@@ -99,7 +99,7 @@ from typing import (IO, Any, AnyStr, Callable, Dict, Iterator, List, NamedTuple,
 from orch.common import (SPACE, exit_status, file_write, lines_of, plain_positive_number,
                          read_bytes, read_bytes_opt, read_raw, read_text, rm_f, stderr_write,
                          stdout_write, trim)
-from orch.git import Git, GitFailure, git_failed
+from orch.git import CANNOT_START, Git, GitFailure, cannot_start_refusal, git_failed
 from orch.jq import JQ_WHITESPACE, JqUnreadable, jq_alternative, jq_field
 from orch.space_class import SPACE_CLASS
 from orch.wakeup import STOP_SIGNALS, Wakeup, held_steps
@@ -1119,11 +1119,13 @@ def _planned(args: List[str], bench_dir: str) -> _Plan:
     for name in ("spec.md", "snapshot"):
         if not os.path.isfile("%s/%s" % (fixture, name)):
             raise _Failed("%s/%s: missing" % (fixture, name))
-    repo = Git().at(bench_dir).toplevel_read()
-    if isinstance(repo, GitFailure):
-        stderr_write(repo.stderr)
+    read = Git().at(bench_dir).toplevel_read()
+    if isinstance(read, GitFailure):
+        if read.code == CANNOT_START:
+            raise _Failed(cannot_start_refusal(read))
+        stderr_write(read.stderr)
         raise _Failed("%s: not in a git repo" % bench_dir)
-    git = Git(cwd=repo)
+    git = Git(cwd=read)
     definition = "agents/orch-lens-%s.md" % lens
     sha = git.resolve_commit(rev)
     if sha is None:
@@ -1138,7 +1140,7 @@ def _planned(args: List[str], bench_dir: str) -> _Plan:
         raise _Failed("%s: already exists" % out)
     if shutil.which("claude") is None:
         raise _Failed("claude: not on PATH")
-    return _Plan(lens, fixture, repo, sha, definition, snapshot, out, runs, model)
+    return _Plan(lens, fixture, read, sha, definition, snapshot, out, runs, model)
 
 
 def frontmatter(lines: List[str], key: str) -> str:

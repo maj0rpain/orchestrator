@@ -271,11 +271,12 @@ RETIRE_WRITES = ("the body of issue #14\nthe retire of #14's ticket breakdown\n"
                  "the changelog comment on issue #14\n")
 
 
-def retired(seed):
+def assert_retired(seed):
     """#14's breakdown retired: no ticket linked, #20 and #21 closed as not
     planned."""
-    return (seed.sub_issues_of(14), [(seed.state_of(n), seed.reason_of(n)) for n in (20, 21)]) == (
-        [], [("CLOSED", "not planned")] * 2)
+    assert seed.sub_issues_of(14) == []
+    for n in (20, 21):
+        assert (seed.state_of(n), seed.reason_of(n)) == ("CLOSED", "not planned"), f"#{n}"
 
 
 @pytest.mark.parametrize("how", ["retire", "recommended"])
@@ -287,7 +288,7 @@ def test_a_retire_runs_after_the_publish_editing_no_ticket(root, seed, how):
     seed.fail_after("adapter_sub_issues", 1)
 
     assert apply(root, seed, d, "recommended", "--tickets", how) == 0
-    assert retired(seed)
+    assert_retired(seed)
     assert "Build alpha." in seed.body_of(20)
     assert read_raw(str(d / "applied.log")) == RETIRE_WRITES
     assert read_raw(str(d / "changelog.md")).endswith("\n" + RETIRED_SECTION)
@@ -603,7 +604,7 @@ def test_a_resume_whose_retire_was_pending_lists_the_sub_issues_once(root, seed)
     seed.fail_after("adapter_sub_issues", 1)
 
     assert resume(root, seed, d) == 0
-    assert retired(seed)
+    assert_retired(seed)
     assert read_raw(str(d / "applied.log")) == RETIRE_WRITES
 
 
@@ -617,7 +618,7 @@ def test_a_resume_after_a_retire_died_part_way_lists_once_and_retires_the_rest(r
     seed.fail_after("adapter_sub_issues", 1)
 
     assert resume(root, seed, d) == 0
-    assert retired(seed)
+    assert_retired(seed)
 
 
 def test_tickets_follow_with_no_listing_lists_once_and_refuses_an_item_naming_no_sub_issue(

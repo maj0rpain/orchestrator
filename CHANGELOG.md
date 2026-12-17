@@ -1,5 +1,83 @@
 # Changelog
 
+## 7.3.287
+
+The test-value tool's docs now say that a `unittest.TestCase` method calling `self.skipTest()` is recorded and measured: pytest's unittest plugin keeps that skip itself, so it reaches the tool's call wrapper with no exception. This corrects the 7.3.258 entry's claim that the tool "records and scores exactly as before", which did not hold when it was released: since 7.3.258 such a skip has been recorded and measured. This change does not alter that behaviour; the module docstring, the skip-exception tuple's comment and the call wrapper's skip-rule comment now say so. The runner test is renamed to `test_the_runner_records_only_the_tests_whose_call_ran_and_fails_only_a_setup_error`, so its name states both claims it asserts.
+
+## 7.3.286
+
+The autopilot up tests now read the `exec` verb only through `step()`: a new
+`execs` helper beside `ups` lists the busy probes run, and the busy-probe
+fixture filters through `step()` too. The order test's build filter names an
+argv `argv`. No behaviour changes.
+
+## 7.3.285
+
+The gh fake's own labelled-listing cut tests are one parametrized test, every plain gh fake in the suite is built by conftest's `fake(seed)`, and CONTRIBUTING's Develop section and the `seed` fixture no longer name gh fake layout tests that do not exist.
+
+The Review record's mid-redo fallback reads more plainly: its redo count is bound with a conditional expression, so it only ever holds a redo count or None. Its tests define the `state_reads` fixture above its first user and pin that an empty flow state handed over counts as no redo in progress, and redo's malformed-record refusal test states each row's budget in its own column. No change in behaviour.
+
+## 7.3.284
+
+The hooks' entry-pattern helpers `entry_pattern` and `holds_entry_name` now refuse a bare string given as entry names with a `TypeError`, rather than reading it as one name per character and building a pattern that matches almost any prompt; `names_entry_point` is refused through `holds_entry_name`. The grilling hook's `trigger` and `orch_interview` getters are documented in the same words as the quick-implementation hook's `lift_trigger`, and the test conftest's `no_entry_pattern` fixture no longer shadows the file-level `refuse` helper.
+
+## 7.3.283
+
+The lens bench's `run` no longer reports a git that cannot start as a bench directory outside a git repo. Where git cannot start (status 127), it refuses with one line, `lens-bench.py: git could not be started (<reason>) - install git and put it on PATH`, the refusal orch.sh dies with, and passes none of git's stderr through. The refusal and its reason parse now live once, in the git adapter's `cannot_start_refusal`, which the checkout-root resolution and the lens bench both use; orch.sh's own death line is unchanged.
+
+## 7.3.282
+
+The Bash guard's `$$`-pairing hook tests are tidied: the parametrized deny test is renamed to cover both its paired and its unpaired dollar runs, and the heredoc `$$(pkill x)` pass case is a row of the parametrized pass test rather than a one-case test of its own. No change in behaviour.
+
+## 7.3.281
+
+The CHANGELOG's 7.3.262 entry now names `review-pass known-items`, not `review known-items`, as the command that stopped stripping CRs from the PR body and comments itself.
+
+## 7.3.280
+
+The default-branch lookup's carrier now names the environment, handed gh
+adapter and handed repo pin its rebinding uses as keyword-only constructor
+parameters, which `of()` passes in, and its docstrings no longer claim only a
+test hands in the gh adapter and pin. The base module's tests build every gh
+fake through one shared helper. No behaviour changes.
+
+## 7.3.279
+
+The retire check in the spec-review apply tickets tests is now an assertion
+helper, `assert_retired`, with one assert per check, so a failing retire test
+reports which check failed: a sub-issue left linked on the spec issue, or which
+ticket was not closed as not planned. No change in behaviour.
+
+## 7.3.278
+
+The `gh` adapter's paged GraphQL helper now takes its GraphQL variables as bare `name=value` strings and passes each one raw (`-f`) itself, and names its parse and its cut at the issue-list limit as separate steps. The gh calls behind `issue next` and the quick autopilot's candidate listing are unchanged.
+
+## 7.3.277
+
+The checkout scan's tests share one read-only repository: the module fixture `walked` now plants the side checkouts `padded` (marker `012`) and `two` (a marker of two lines) and gives ticket worktree t9 a copied marker `9`, and the classify test's expected rows assert each checkout's marker issue. The second repository the `marked` fixture built, and its two tests, are gone. No change in behaviour.
+
+## 7.3.276
+
+The archive test for an orchestrator directory that cannot be listed now
+scopes its listdir refusal to the one archive call it guards, in a
+`monkeypatch.context()` block, in place of lifting every patch with
+`monkeypatch.undo()`.
+
+An unparsed comments read now gives one reason, `its comments did not parse`,
+everywhere a reason is given: `comments.trusted`'s death, the Doctor's flow
+handoffs check, finding triage's bundle member read and Standing's timeline
+read all build it from one shared constant. Standing's death for that read,
+which said `the comments could not be read`, now reads `could not read issue
+#<n>'s comments to <purpose>: its comments did not parse`.
+
+## 7.3.275
+
+`orch.sh base show`, `base clear` and plain `base set` read the checkout's base setting once per run, after any write, and hand that one value to the base note and the active-flow note, rather than reading it again for each. Nothing they print, refuse or exit with changes (#5802).
+
+## 7.3.274
+
+The Bash hook's command walker reads backtick backslash removal through clearer names, with no change in which commands it denies or passes. The escape function is now `_escape_at`, returning an `_Escape` record of the characters it takes, the code bash reads of them and whether the removal drops the backslash, with each outcome named at its return. The characters the removal drops a backslash before are named removal targets, the odd-backtick test has one spelling, the extra `_QUOTE_KINDS` constant is gone, and a `$` run is counted from the positions of the backslashes the removal dropped, recorded as they are read. Four new deny cases pin `$` runs built from several dropped backslashes and the escape outcomes no case reached.
+
 ## 7.3.273
 
 The merged-PR backstop for a finished checkout checks for a recorded PR once, through `close_missed_finish_read`, which returns the default branch and the merged PRs that may close the issue. Its three recorded-PR failed-read tests are one parametrized test, and a new test proves a flow-less checkout closes only through a merge whose head is exactly its branch. No change in behaviour.
@@ -55,7 +133,7 @@ The completed close reason is now named once, as `COMPLETED` in the gh adapter (
 
 ## 7.3.262
 
-Internal cleanup of the handoff section parser, with no change in what any command prints. The parse lookup is renamed `heading_section`, so it no longer reads one letter away from the parser `sections_of`. Every `## Autopilot` line the code builds is spelled from one constant. The ticket module's `## Ticket` heading check now asks the parser's `section_count` instead of repeating its CR, fence and heading rule. `review known-items` no longer strips CRs from the PR body and comments itself, so the parser's rule (drop each line's trailing CR) is the only one on that read. Comment splitting stays CR-blind now that the strip is gone, so a CRLF comment still splits where its LF twin does.
+Internal cleanup of the handoff section parser, with no change in what any command prints. The parse lookup is renamed `heading_section`, so it no longer reads one letter away from the parser `sections_of`. Every `## Autopilot` line the code builds is spelled from one constant. The ticket module's `## Ticket` heading check now asks the parser's `section_count` instead of repeating its CR, fence and heading rule. `review-pass known-items` no longer strips CRs from the PR body and comments itself, so the parser's rule (drop each line's trailing CR) is the only one on that read. Comment splitting stays CR-blind now that the strip is gone, so a CRLF comment still splits where its LF twin does.
 
 ## 7.3.261
 

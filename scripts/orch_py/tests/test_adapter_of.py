@@ -2,9 +2,9 @@
 command, a handed-in adapter answered as it is (#5087)."""
 from __future__ import annotations
 
+from conftest import fake
 from orch import gh as gh_module
 from orch.gh import adapter_of
-from orch.gh_fake import FakeGh
 
 
 def counted_adapters(monkeypatch):
@@ -33,9 +33,9 @@ def test_a_maker_is_lazy_and_memoises_one_adapter_carrying_its_settings(store, m
     assert (len(made), second is first, second.limits.no_wait) == (1, True, True)
 
 
-def test_a_maker_answers_the_handed_in_adapter_and_makes_none(store, monkeypatch):
+def test_a_maker_answers_the_handed_in_adapter_and_makes_none(store, seed, monkeypatch):
     made = counted_adapters(monkeypatch)
-    handed = FakeGh(str(store), {}, sleep=lambda _: None)
+    handed = fake(seed)
     gh_of = adapter_of(handed, {"ORCH_GH_FAKE_STORE": str(store)})
 
     assert (gh_of() is handed, gh_of() is handed, made) == (True, True, [])

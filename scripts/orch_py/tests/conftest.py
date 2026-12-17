@@ -232,8 +232,8 @@ def store(tmp_path):
 def seed(store):
     """The store's FakeStore, which seeds the store and reads it back - where
     a test reads or writes a store field, but for the exceptions
-    CONTRIBUTING's Develop section names: the gh fake's own layout tests, a
-    held operation's fifo, and a whole-store snapshot. Its readers answer the
+    CONTRIBUTING's Develop section names: a held operation's fifo, and a
+    whole-store snapshot. Its readers answer the
     parsed values the fake itself reads: state_of, labels_of, title_of,
     body_of, comments_of, reason_of and duplicate_of for an issue;
     pr_state_of, pr_body_of, pr_comments_of, draft_of, pr_head_of,
@@ -667,10 +667,10 @@ def no_entry_pattern(monkeypatch):
     a hook call that builds a pattern fails the test."""
     from orch.hooks import core
 
-    def refuse(names, exact=None):
+    def pattern_refused(names, exact=None):
         raise AssertionError("entry pattern built for %r" % (names,))
 
-    monkeypatch.setattr(core, "entry_pattern", refuse)
+    monkeypatch.setattr(core, "entry_pattern", pattern_refused)
 
 
 @contextlib.contextmanager

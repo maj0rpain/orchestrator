@@ -60,31 +60,30 @@ class LookupAdapters:
     memo too: through kept_default it keeps the DefaultBranch its first
     default_branch call answered, empty when made, and every later call on
     it answers that. It also records what at() rebinds it from: the
-    environment, and the gh adapter and repo pin a test handed in - None and
-    None under an empty environment from the bare constructor, what was
-    handed from of()."""
+    environment <env>, and the gh adapter <handed_gh> and repo pin
+    <handed_pin> it was handed - None and None under an empty environment
+    from the bare constructor, what was handed from of()."""
 
-    def __init__(self, gh_of: Callable[[], Any], git, pin) -> None:
+    def __init__(self, gh_of: Callable[[], Any], git, pin, *,
+                 env: Optional[Mapping[str, str]] = None,
+                 handed_gh: Any = None, handed_pin: Any = None) -> None:
         self._gh_of = gh_of
         self.git = git
         self.pin = pin
         self._default: Optional[DefaultBranch] = None
-        self._env: Mapping[str, str] = {}
-        self._handed_gh: Any = None
-        self._handed_pin: Any = None
+        self._env: Mapping[str, str] = {} if env is None else env
+        self._handed_gh = handed_gh
+        self._handed_pin = handed_pin
 
     @classmethod
     def of(cls, gh, git, env: Mapping[str, str], pin=None) -> "LookupAdapters":
-        """A noun's carrier: the gh adapter <gh> when a test handed one in,
+        """A noun's carrier: the gh adapter <gh> when one was handed in,
         else one made from <env> at the first gh() call (adapter_of); the git
         adapter <git>; the repo pin <pin>, else one on <git>'s origin under
         <env>."""
         made_pin = RepoPin(env, git) if pin is None else pin
-        adapters = cls(adapter_of(gh, env, made_pin), git, made_pin)
-        adapters._env = env
-        adapters._handed_gh = gh
-        adapters._handed_pin = pin
-        return adapters
+        return cls(adapter_of(gh, env, made_pin), git, made_pin,
+                   env=env, handed_gh=gh, handed_pin=pin)
 
     def at(self, root: str) -> "LookupAdapters":
         """This carrier rebound at the checkout root <root>: a fresh one, its
@@ -220,7 +219,10 @@ def run(argv: List[str], root: str, gh=None, git=None,
     """`orch.sh base <op>` in the checkout root <root> cli.main resolved:
     the real adapters and the process's environment unless a test hands in
     others. set, the one op reading the flow at <root>, reads every git fact
-    through the adapter bound there, wherever the process runs."""
+    through the adapter bound there, wherever the process runs. show and
+    clear read the base setting once, clear after its unset, for the base
+    note; where git cannot read the config they die instead, so `base clear`
+    keeps its unset and then refuses."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
     op, rest = (argv[0], argv[1:]) if argv else ("", [])
@@ -236,18 +238,17 @@ def run(argv: List[str], root: str, gh=None, git=None,
         exit_on_failure(git.config_unset("local", "orchestrator.base"))
     else:
         die("unknown base op: %s (want %s)" % (op or "<none>", OPS))
-    base_note(git, lambda: default_branch(adapters).name)
+    base_note(base_setting(git), lambda: default_branch(adapters).name)
     return 0
 
 
-def base_note(git, default: Callable[[], str]) -> None:
-    """Prints the base note, "<base> (<source>)": the base branch in effect
-    now (base_in_effect, <default> answering the default branch), its source
-    `set` when the base setting is set, else `default`. Where git cannot read
-    the config it dies instead, so `base set` and `base clear` keep their
-    write and then refuse."""
-    source = "set" if base_setting(git) else "default"
-    stdout_write("%s (%s)\n" % (base_in_effect(lambda: base_setting(git), default), source))
+def base_note(setting: str, default: Callable[[], str]) -> None:
+    """Prints the base note, "<base> (<source>)", from the base setting's
+    value <setting>, empty when it is unset: the base branch in effect now
+    (base_in_effect, <default> answering the default branch), its source
+    `set` when the setting is set, else `default`."""
+    source = "set" if setting else "default"
+    stdout_write("%s (%s)\n" % (base_in_effect(lambda: setting, default), source))
 
 
 SET_USAGE = "usage: orch.sh base set <branch> [--flow]"
@@ -264,9 +265,12 @@ def set_verb(argv: List[str], adapters: LookupAdapters, root: str,
     note, then, beside an active flow whose own base differs from the base
     now in effect, says the flow keeps it: the setting reaches only flows
     started after it. A write or unset git refuses ends the run with git's
-    status and stderr, before either note. An existing state file is read
-    once, before origin is asked, which doubles as its readability check. The default branch is
-    read at most once, through the lookup's adapters <adapters>."""
+    status and stderr, before either note. The base setting is read once,
+    after that write or unset, for both notes; where git cannot read the
+    config it dies instead, so plain `base set` keeps its write and then
+    refuses. An existing state file is read once, before origin is asked,
+    which doubles as its readability check. The default branch is read at
+    most once, through the lookup's adapters <adapters>."""
     from orch.flow_state import STATE_UNREADABLE_MSG, flow_state_file, flow_state_get_many
     branch, flow = "", False
     for arg in argv:
@@ -294,11 +298,12 @@ def set_verb(argv: List[str], adapters: LookupAdapters, root: str,
     else:
         failure = git.config_set("local", "orchestrator.base", branch)
     exit_on_failure(failure)
-    base_note(git, lambda: found.name)
+    setting = base_setting(git)
+    base_note(setting, lambda: found.name)
     if state["phase"] != "done":
         # The flow base fallback, over the run's one default-branch read.
         kept = state["base"] or found.name
-        if kept != base_in_effect(lambda: base_setting(git), lambda: found.name):
+        if kept != base_in_effect(lambda: setting, lambda: found.name):
             stdout_write("note: the active flow %s keeps its own base branch: %s\n"
                          % (state["slug"], kept))
     return 0

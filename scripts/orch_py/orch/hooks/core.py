@@ -268,15 +268,24 @@ def context(event: str, text: str, host: str = "") -> str:
     })
 
 
+def _refuse_bare_names(names: Sequence[str]) -> None:
+    """Raise TypeError when <names> is a bare str: a str is itself a
+    sequence of str, so it would be read as one name per character."""
+    if isinstance(names, str):
+        raise TypeError("names must be a sequence of names, not a str")
+
+
 def entry_pattern(names: Sequence[str], exact: Optional[str] = None) -> Pattern[str]:
     """The pattern of a "/" or "$" reference to an entry point, standing as
     its own word: "$grill-me x" matches, "$grilling-notes" and prose do not.
-    <names> is a sequence of names, each matched under any scope;
-    <exact>, when given, is one more alternative matched only as written,
-    for a command such as orchestrator:interview, because a bare /interview
-    is not ours. One grammar for the grilling trigger, the orch-interview
-    pointer check and the quick-implementation lift, so they cannot drift;
-    each hook builds it in a getter that names_entry_point calls."""
+    <names> is a sequence of names, each matched under any scope; a bare
+    str raises TypeError; <exact>, when given, is one more alternative
+    matched only as written, for a command such as orchestrator:interview,
+    because a bare /interview is not ours. One grammar for the grilling
+    trigger, the orch-interview pointer check and the quick-implementation
+    lift, so they cannot drift; each hook builds it in a getter that
+    names_entry_point calls."""
+    _refuse_bare_names(names)
     # Imported here: only a hook that names an entry point builds a pattern,
     # and every hook imports this module.
     import re
@@ -291,7 +300,9 @@ def entry_pattern(names: Sequence[str], exact: Optional[str] = None) -> Pattern[
 
 def holds_entry_name(text: str, names: Sequence[str], exact: Optional[str] = None) -> bool:
     """Whether <text> holds one of <names>, or <exact>, as a plain substring:
-    text that holds none can never match their entry pattern."""
+    text that holds none can never match their entry pattern. A bare str
+    as <names> raises TypeError."""
+    _refuse_bare_names(names)
     return any(name in text for name in names) or bool(exact and exact in text)
 
 

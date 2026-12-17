@@ -14,8 +14,8 @@ import os
 
 import pytest
 
-from conftest import (AUTOPILOT, GH_502, GITHUB_ORIGIN, flow_state, git_repo, move_elsewhere,
-                      snapshot, write, write_files)
+from conftest import (AUTOPILOT, GH_502, GITHUB_ORIGIN, fake, flow_state, git_repo,
+                      move_elsewhere, snapshot, write, write_files)
 from orch import audit, spec
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
@@ -634,7 +634,7 @@ def test_pause_round_in_autopilot_releases_the_claim_then_prints_the_block(
 
 def test_pause_round_in_autopilot_counts_a_claim_already_gone_as_freed(
         root, seed, capsys, autopilot_flow):
-    FakeGh(seed.store, {}).claim_delete(21)
+    fake(seed).claim_delete(21)
 
     assert orch_spec(root, seed, "pause", "--round", "1/2", env=AUTOPILOT) == 0
     assert capsys.readouterr() == (ROUND_BLOCK % (1, 2, 2, CLAUDE_NEXT), "")

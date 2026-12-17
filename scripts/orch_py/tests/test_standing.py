@@ -17,8 +17,8 @@ import socket
 
 import pytest
 
-from conftest import (PINNED_CLOCK, died_of, fake, hold_flow, marker_of, snapshot,
-                      unwritable_temp_file)
+from conftest import (PINNED_CLOCK, comments_answer, died_of, fake, hold_flow, marker_of,
+                      snapshot, unwritable_temp_file)
 from orch.gh import ClaimRow, GhFailed
 from orch.gh_fake import FakeGh
 from orch.standing import (Chain, Standing, claim_of, claims_read, claims_read_or_die, host_id,
@@ -550,6 +550,17 @@ def test_unreadable_comments_fail_a_limit_stop_writing_nothing(seed, store, caps
         "orch: could not read issue #70's comments to count the stops in a row: HTTP 500"
         " comments - writes that landed: none; the claim stays held\n")
     assert snapshot(store) == before
+
+
+def test_comments_that_do_not_parse_fail_a_limit_stop_writing_nothing(seed, capsys, chain_of):
+    tr_seed(seed, 72, "orch:spec", "orch:running")
+    seed.lag("adapter_issue_comments", 1, comments_answer(False))
+    before = seed.settled()
+
+    assert died_of(capsys, lambda: limit_stop(chain_of(72))) == (
+        1, "", "orch: could not read issue #72's comments to count the stops in a row: its"
+        " comments did not parse - writes that landed: none; the claim stays held\n")
+    assert seed.settled() == before
 
 
 def test_a_github_limit_stop_adds_no_label_and_names_the_rate_limit_and_its_reset(

@@ -469,7 +469,7 @@ class FindingTriage:
             return marker.search(comments.render(kept)) is not None, ""
         if reason:
             return False, "gh could not read member #%s's comments: %s" % (m, reason)
-        return False, "could not read member #%s's comments: its comments did not parse" % m
+        return False, "could not read member #%s's comments: %s" % (m, comments.UNPARSED)
 
     # --- the triage comment ---
 

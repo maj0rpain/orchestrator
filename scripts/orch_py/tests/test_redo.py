@@ -203,13 +203,13 @@ def test_redo_review_refuses_every_terminal_state_but_stop_touching_nothing(
     assert untouched(root, store) == before
 
 
-@pytest.mark.parametrize("iteration, branch, redo_count, under", [
-    (5, BRANCH, 0, ""),
-    (1, redone(1), 1, "pre-redo-1"),
+@pytest.mark.parametrize("iteration, budget, branch, redo_count, under", [
+    (5, 5, BRANCH, 0, ""),
+    (1, 1, redone(1), 1, "pre-redo-1"),
 ], ids=["flat", "retired"])
 def test_redo_review_refuses_a_malformed_record_quoting_the_rewrite_to_make(
-        root, seed, store, capsys, handed_state, iteration, branch, redo_count, under):
-    reviewing(root, seed, iteration=iteration, budget=iteration, branch=branch,
+        root, seed, store, capsys, handed_state, iteration, budget, branch, redo_count, under):
+    reviewing(root, seed, iteration=iteration, budget=budget, branch=branch,
               redo_count=redo_count)
     path = record(root, iteration, "## Terminal state", "Stop", "CI failed twice.", under=under)
     before = untouched(root, store)

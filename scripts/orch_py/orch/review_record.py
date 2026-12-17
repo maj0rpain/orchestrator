@@ -108,8 +108,8 @@ def _terminal_record(root: str, i: str, state: Optional[Mapping[str, str]]) -> s
     if not os.path.exists(flat):
         redo_state = state if state is not None else flow_state_get_many(
             flow_state_file(root), FALLBACK_KEYS)
-        n = redo_state and redo_midway(redo_state["issue"], redo_state["slug"],
-                                       redo_state["branch"], redo_state["redo_count"])
+        n = redo_midway(redo_state["issue"], redo_state["slug"], redo_state["branch"],
+                        redo_state["redo_count"]) if redo_state else None
         if n:
             retired = "%s/pre-redo-%s/%s" % (review_dir(root), n, os.path.basename(flat))
             if os.path.exists(retired):

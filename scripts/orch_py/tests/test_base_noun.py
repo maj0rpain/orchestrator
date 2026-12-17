@@ -10,18 +10,19 @@ import json
 
 import pytest
 
-from conftest import (GH_502, GITHUB_ORIGIN, CountingGh, fake, hold_flow, origin_main_clone,
-                      outcome, run_git, worktree_add, write)
+from conftest import (GH_502, GITHUB_ORIGIN, CountingGh, ReadCountingGit, fake, hold_flow,
+                      origin_main_clone, outcome, run_git, worktree_add, write)
 
 from orch import base as module
 from orch.git import FakeGit, Git
 
 
-def checkout(tmp_path, **config):
-    """A FakeGit at tmp_path with the acme/widgets origin, its local config
-    holding <config> (each key's . spelled __)."""
+def checkout(tmp_path, fake_class=FakeGit, **config):
+    """A <fake_class> fake, FakeGit unless another is named, at tmp_path with
+    the acme/widgets origin, its local config holding <config> (each key's .
+    spelled __)."""
     local = {key.replace("__", "."): value for key, value in config.items()}
-    return FakeGit(GITHUB_ORIGIN, toplevel=str(tmp_path), local_config=local)
+    return fake_class(GITHUB_ORIGIN, toplevel=str(tmp_path), local_config=local)
 
 
 def orch(capsys, seed, git, *argv, env=None, gh=None):
@@ -255,6 +256,54 @@ def test_set_from_another_directory_sets_the_handed_checkout_s_base_beside_its_f
                                               git=Git(), env={})) == (
         0, "uat (set)\nnote: the active flow flowbase keeps its own base branch: main\n", "")
     assert run_git(root, "config", "orchestrator.base") == "uat"
+
+
+# --- one base-setting read per run ------------------------------------------------------
+
+
+@pytest.mark.parametrize("config, line", [({"orchestrator__base": "uat"}, "uat (set)\n"),
+                                          ({}, "main (default)\n")], ids=["set", "unset"])
+def test_show_reads_the_base_setting_once(tmp_path, seed, capsys, config, line):
+    git = on_origin_head(checkout(tmp_path, ReadCountingGit, **config))
+
+    assert orch(capsys, seed, git, "show") == (0, line, "")
+    assert git.base_reads == 1
+
+
+def test_clear_reads_the_base_setting_once(tmp_path, seed, capsys):
+    git = on_origin_head(checkout(tmp_path, ReadCountingGit, orchestrator__base="uat"))
+
+    assert orch(capsys, seed, git, "clear") == (0, "main (default)\n", "")
+    assert git.base_reads == 1
+
+
+def test_set_beside_a_flow_with_another_base_reads_the_base_setting_once(tmp_path, seed, capsys):
+    hold_flow(tmp_path, slug="flowbase", phase="spec", base="main")
+    git = on_origin(on_origin_head(checkout(tmp_path, ReadCountingGit)), "uat")
+
+    assert orch(capsys, seed, git, "set", "uat") == (
+        0, "uat (set)\nnote: the active flow flowbase keeps its own base branch: main\n", "")
+    assert git.base_reads == 1
+
+
+def test_set_naming_the_default_branch_reads_the_base_setting_once(tmp_path, seed, capsys):
+    git = on_origin(on_origin_head(checkout(tmp_path, ReadCountingGit, orchestrator__base="uat")),
+                    "main")
+
+    assert orch(capsys, seed, git, "set", "main") == (0, "main (default)\n", "")
+    assert git.base_reads == 1
+
+
+@pytest.mark.parametrize("argv, after", [(("set", "uat"), "uat"), (("clear",), "<unset>")],
+                         ids=["set", "clear"])
+def test_set_and_clear_make_their_write_then_refuse_a_config_git_cannot_read(tmp_path, seed,
+                                                                             capsys, argv, after):
+    git = on_origin(on_origin_head(checkout(tmp_path, orchestrator__base="keep")), "uat")
+    git.config_read_fails.add("global")
+
+    assert orch(capsys, seed, git, *argv) == (1, "", UNREADABLE_CONFIG)
+    git.config_read_fails.clear()
+    assert setting(git) == after
 
 
 # --- set --flow ------------------------------------------------------------------------
