@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.264
+
+Test-only readability fixes around the Branch record tests. The Branch record module's two unreadable-config death tests are now one test, parametrized over its one-record and every-record reads, each still asserting its own death. The shared read-counting FakeGit counts its base-setting reads with a plain `if`, and is renamed from `VerdictReadCounting` to `ReadCountingGit`, after the git reads it counts rather than the side checkout's finished verdict, which is now one of its users; CONTRIBUTING names it by its new name.
+
 ## 7.3.263
 
 The completed close reason is now named once, as `COMPLETED` in the gh adapter (`orch/gh.py`), where it was the ticket module's own constant and a bare `"completed"` literal everywhere else: the ticket noun, finding triage, the issue noun's close, `pr`'s missed-close repair and the gh fake's default close reason all use it. `ticket_edge_preconditions` takes the parent and sub-issue listing keyword-only and holds the one check that it is handed both or neither, so a direct call handed half the pair raises before any GitHub read rather than wording a refusal as `#None`. The ticket landing tests' `reclaim` helper takes an optional gh, and the reclaim test that records closes calls it instead of copying its body. No command's behaviour, output or exit code changes.
