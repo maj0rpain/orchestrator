@@ -616,16 +616,16 @@ def side_checkout_add(argv: Sequence[str], side_run: SideCheckoutRun) -> str:
         if os.path.exists(path):
             die("side checkout %s already exists" % path)
         exclude_orch_dirs(git)
-        main = git.at(main_root)
-        if git_failed(main.fetch_branch(base)):
+        main_git = git.at(main_root)
+        if git_failed(main_git.fetch_branch(base)):
             die("could not fetch base branch %s from origin - no side checkout was made" % base)
-        if git_failed(main.worktree_add_detached(path, "refs/remotes/origin/" + base)):
+        if git_failed(main_git.worktree_add_detached(path, "refs/remotes/origin/" + base)):
             die("could not add side checkout " + path)
         gitdir = git.at(path).absolute_git_dir()
         if gitdir is None or not _marker_written(gitdir, issue):
             # A freshly added worktree holds nothing of anyone's, so no force
             # is needed.
-            main.worktree_remove(path)
+            main_git.worktree_remove(path)
             die("could not write the side-checkout marker - removed %s again" % path)
     stdout_write(path + "\n")
     return path

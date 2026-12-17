@@ -1822,8 +1822,8 @@ def run(
     settings and the checkouts."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
-    checkout = git.at(root)
-    pin = RepoPin(env, checkout)
-    ap = Autopilot(root, checkout, env, pin, adapter_of(gh, env, pin), clock, starter, sleep,
+    root_git = git.at(root)
+    pin = RepoPin(env, root_git)
+    ap = Autopilot(root, root_git, env, pin, adapter_of(gh, env, pin), clock, starter, sleep,
                    wakeup)
     return dispatch(ap, argv[0] if argv else "", argv[1:])

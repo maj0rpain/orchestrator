@@ -58,13 +58,19 @@ class LookupAdapters:
     the adapter at the first gh() call and answers that one from then on, the
     git adapter <git> and the repo pin <pin>. The carrier is the lookup's
     memo too: it keeps the DefaultBranch its first default_branch call
-    answered, empty when made, and every later call on it answers that."""
+    answered, empty when made, and every later call on it answers that.
+    It also records what at() rebinds it from: the environment, and the gh
+    adapter and repo pin a test handed in - None and None under an empty
+    environment from the bare constructor, what was handed from of()."""
 
     def __init__(self, gh_of: Callable[[], Any], git, pin) -> None:
         self._gh_of = gh_of
         self.git = git
         self.pin = pin
         self._default: Optional[DefaultBranch] = None
+        self._env: Mapping[str, str] = {}
+        self._handed_gh: Any = None
+        self._handed_pin: Any = None
 
     @classmethod
     def of(cls, gh, git, env: Mapping[str, str], pin=None) -> "LookupAdapters":
@@ -72,8 +78,20 @@ class LookupAdapters:
         else one made from <env> at the first gh() call (adapter_of); the git
         adapter <git>; the repo pin <pin>, else one on <git>'s origin under
         <env>."""
-        pin = RepoPin(env, git) if pin is None else pin
-        return cls(adapter_of(gh, env, pin), git, pin)
+        made_pin = RepoPin(env, git) if pin is None else pin
+        adapters = cls(adapter_of(gh, env, made_pin), git, made_pin)
+        adapters._env = env
+        adapters._handed_gh = gh
+        adapters._handed_pin = pin
+        return adapters
+
+    def at(self, root: str) -> "LookupAdapters":
+        """This carrier rebound at the checkout root <root>: a fresh one, its
+        memo empty, made by of() from the gh adapter and repo pin this one was
+        handed, its git adapter bound at <root> and its environment - so a pin
+        not handed is a new one on the bound adapter."""
+        root_git = self.git.at(root)
+        return LookupAdapters.of(self._handed_gh, root_git, self._env, self._handed_pin)
 
     def gh(self) -> Any:
         """The gh adapter, as the memoised maker answers it: made at the
