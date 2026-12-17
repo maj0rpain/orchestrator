@@ -1199,14 +1199,16 @@ class Gh:
                             variables: Sequence[str],
                             warner: Callable[[int], None]) -> List[T]:
         """The rows <build> makes of the paged GraphQL read of <query>,
-        filtered by <jq>, with the owner and name variables and the raw (-f)
-        <variables> before the query; oldest first and cut at the effective
-        issue-list limit, the newest dropped, <warner> called with the cut
-        row count."""
-        rows = json_rows(self._gh(
+        filtered by <jq>, with the owner and name variables and then each
+        name=value string of <variables>, passed raw (-f), before the query;
+        oldest first and cut at the effective issue-list limit, the newest
+        dropped, <warner> called with the cut row count."""
+        raw_variables = [token for variable in variables for token in ("-f", variable)]
+        parsed = json_rows(self._gh(
             ["api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
-             *variables, "-f", "query=" + query, "--jq", jq]
-        ), build)[:effective_issue_list_limit(self.env)]
+             *raw_variables, "-f", "query=" + query, "--jq", jq]
+        ), build)
+        rows = parsed[:effective_issue_list_limit(self.env)]
         warner(len(rows))
         return rows
 
@@ -1217,7 +1219,7 @@ class Gh:
         warns, naming the label, when the cut is reached. The label goes in
         raw (-f), so gh neither converts it nor reads an @-label as a file."""
         return self._paged_graphql_rows(
-            TITLED_ROWS_QUERY, TITLED_ROWS_JQ, issue_row, ["-f", "label=" + label],
+            TITLED_ROWS_QUERY, TITLED_ROWS_JQ, issue_row, ["label=" + label],
             lambda count: labelled_limit_warn(self.env, count, label))
 
     def _state_rows(self, labels: Sequence[str], search: str = "") -> List[StateRow]:
