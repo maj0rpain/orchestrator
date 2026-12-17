@@ -33,6 +33,7 @@ from orch.common import (
 )
 from orch.filed_finding import finding_untriaged, review_labels
 from orch.gh import (
+    COMPLETED,
     GhFailed,
     adapter,
     gh_or_die,
@@ -418,7 +419,7 @@ class Issue:
             )
         else:
             gh_or_die("close issue #" + n, self.gh.issue_close, int(n),
-                      reason="completed", comment=comment)
+                      reason=COMPLETED, comment=comment)
         return 0
 
 
