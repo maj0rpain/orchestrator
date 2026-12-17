@@ -3,7 +3,8 @@
 Each operation is named for what its callers need, as the gh adapter's are
 (ADR-0033), and each is named once here, with every caller it serves:
 
-- origin_url: the repo pin (orch.repo) and doctor;
+- origin_url: the repo pin (orch.repo), its one caller, which keeps the URL
+  it read; doctor reads origin through the pin;
 - toplevel, the checkout a directory is in: root resolution's
   outside-a-checkout remedy (orch.root), the hooks, the width reader, the
   dev width hook, the checkout scan's kind (orch.checkout), side-checkout

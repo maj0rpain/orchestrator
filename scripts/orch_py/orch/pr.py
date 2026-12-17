@@ -70,7 +70,8 @@ from orch.common import (canonical_number, die, file_write_atomic, first_line, i
 from orch.flow_state import (STATE_UNREADABLE_MSG, StateUnreadable, flow_base_fallback_into,
                              flow_holding_phase, flow_state_file, recorded_number,
                              require_state_read, require_value, state_write_many)
-from orch.gh import GhFailed, MergedPr, OpenPr, Unparsed, gh_or_die, gh_reason, label_listed
+from orch.gh import (COMPLETED, GhFailed, MergedPr, OpenPr, Unparsed, gh_or_die, gh_reason,
+                     label_listed)
 from orch.git import Git, git_failed, git_push_reason
 from orch.markdown import unfenced_lines
 from orch.repo import REPO_REMEDY
@@ -128,22 +129,19 @@ class _Run:
     default-branch lookup's carrier (LookupAdapters) - the git adapter, the
     repo pin resolved once, the gh adapter, made at its first call by its
     memoised maker, and the memo of the default branch, asked of GitHub at
-    most once on it - env, the environment, and handed_gh, the gh adapter a
-    test handed in (None for none), which bound rebuilds the adapters
-    from."""
+    most once on it - and env, the environment."""
 
-    def __init__(self, adapters: LookupAdapters, env: Mapping[str, str], handed_gh=None) -> None:
+    def __init__(self, adapters: LookupAdapters, env: Mapping[str, str]) -> None:
         self.adapters = adapters
         self.env = env
-        self.handed_gh = handed_gh
 
     def bound(self, root: str) -> "_Run":
         """This command with its git adapter bound at the checkout root
         <root>, so a verb that reads the checkout there reads every fact of
-        it there, wherever the process runs: the lookup's adapters rebuilt
-        around the bound adapter, the repo pin on it."""
-        adapters = LookupAdapters.of(self.handed_gh, self.git.at(root), self.env)
-        return _Run(adapters, self.env, self.handed_gh)
+        it there, wherever the process runs: the lookup's adapters rebound
+        there (LookupAdapters.at), the repo pin on the bound adapter unless
+        the carrier was handed one."""
+        return _Run(self.adapters.at(root), self.env)
 
     @property
     def git(self):
@@ -201,7 +199,7 @@ def pr_close_missed(gh, issue: str, merged: MergedPr, default: str, now: float) 
     if int(now) - merged_epoch < PR_CLOSE_GRACE:
         return 3
     try:
-        gh.issue_close(int(issue), reason="completed",
+        gh.issue_close(int(issue), reason=COMPLETED,
                        comment="Closed by the orchestrator: PR #%d merged into `%s` with"
                                " `Closes #%s`, but GitHub did not close this issue."
                                % (merged.number, default, issue))
@@ -910,5 +908,5 @@ def run(
     verb = VERBS.get(op)
     if verb is None:
         die("unknown pr op: %s (want %s)" % (op or "<none>", OPS))
-    code = verb(argv[1:], _Run(LookupAdapters.of(gh, git, env), env, gh), root)
+    code = verb(argv[1:], _Run(LookupAdapters.of(gh, git, env), env), root)
     return 0 if code is None else code

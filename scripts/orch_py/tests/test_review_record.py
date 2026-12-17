@@ -63,15 +63,18 @@ def test_review_terminal_answers_unreadable_for_a_review_directory_it_cannot_mak
     assert (terminal.word, terminal.detail, terminal.record) == ("unreadable", message, "")
 
 
-def test_the_terminal_record_is_the_flat_one_else_falls_back_mid_redo(tmp_path):
+def test_the_terminal_record_is_the_flat_one_else_falls_back_mid_redo(tmp_path,
+                                                                      state_reads):
     root = tmp_path / "repo"
     hold_flow(root, slug="x", phase="review", issue=7, branch="orch/7-x-redo-1", redo_count=1)
     retired = record(root, 2, raw="## Terminal state\nstop - CI is red\n", under="pre-redo-1")
 
     assert review_terminal(str(root), "2", "5") == ("stop", "CI is red", str(retired))
+    assert len(state_reads) == 1
 
     flat = record(root, 2, raw="## Terminal state\nready\n")
     assert review_terminal(str(root), "2", "5") == ("ready", "", str(flat))
+    assert len(state_reads) == 1
 
 
 @pytest.fixture
@@ -95,26 +98,6 @@ def test_a_state_handed_over_is_used_without_reading_flow_state(tmp_path, state_
     state = {"issue": "7", "slug": "x", "branch": "orch/7-x-redo-1", "redo_count": "1"}
 
     assert review_terminal(str(root), "2", "5", state) == ("ready", "", str(retired))
-    assert state_reads == []
-
-
-def test_with_no_state_flow_state_is_read_once_when_the_flat_record_is_gone(tmp_path,
-                                                                            state_reads):
-    root = tmp_path / "repo"
-    hold_flow(root, slug="x", phase="review", issue=7, branch="orch/7-x-redo-1", redo_count=1)
-    retired = record(root, 2, raw="## Terminal state\nstopped\n", under="pre-redo-1")
-
-    assert review_terminal(str(root), "2", "5").record == str(retired)
-    assert len(state_reads) == 1
-
-
-def test_with_no_state_flow_state_is_not_read_while_the_flat_record_exists(tmp_path,
-                                                                          state_reads):
-    root = tmp_path / "repo"
-    hold_flow(root, slug="x", phase="review", issue=7, branch="orch/7-x-redo-1", redo_count=1)
-    flat = record(root, 2, raw="## Terminal state\nready\n")
-
-    assert review_terminal(str(root), "2", "5") == ("ready", "", str(flat))
     assert state_reads == []
 
 

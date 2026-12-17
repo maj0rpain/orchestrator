@@ -15,8 +15,8 @@ from orch.gh import SubIssue
 from orch.repo import REPO_REMEDY
 from orch.ticket import (blocked_by_section_numbers, has_ticket_heading,
                          rewrite_blocked_by_section, strip_ticket_sections, ticket_block,
-                         ticket_exists, ticket_reset, ticket_retire, ticket_sub_issues,
-                         ticket_unblock)
+                         ticket_edge_preconditions, ticket_exists, ticket_reset, ticket_retire,
+                         ticket_sub_issues, ticket_unblock)
 
 
 # --- the sub-issue listing ----------------------------------------------------------
@@ -327,6 +327,16 @@ def test_an_edge_change_handed_half_the_listing_raises_before_any_read(seed, com
         command(fake(seed), "802", "801", **handed)
 
 
+@pytest.mark.parametrize("handed", [{"parent": "96"}, {"listing": HANDED}])
+def test_edge_preconditions_handed_half_the_listing_raise_before_any_read(seed, handed):
+    seed.offline()
+
+    with pytest.raises(ValueError) as raised:
+        ticket_edge_preconditions(fake(seed), "802", [801], **handed)
+
+    assert str(raised.value) == "ticket_edge_preconditions takes parent and listing both or neither"
+
+
 @pytest.mark.parametrize("n, prepare", [
     ("805", lambda seed: seed.issue(805, "closed")),
     ("802", lambda seed: seed.lag("adapter_sub_issues", 1, "801\tOPEN\t0\t")),
@@ -484,6 +494,20 @@ def test_a_retire_github_fails_dies_naming_the_step(seed, capsys, retiring, oper
 
     assert died_of(capsys, lambda: ticket_retire(fake(seed), "14", str(retiring))) == (
         1, "", "orch: %s\n" % message)
+
+
+def test_a_retire_handed_the_listing_lists_nothing_and_retires_every_ticket_in_it(
+        seed, retiring):
+    seed.fail("adapter_sub_issues", GH_502)
+    handed = [SubIssue(20, "OPEN", 0, ""), SubIssue(21, "CLOSED", 0, "completed"),
+              SubIssue(22, "CLOSED", 0, "not planned")]
+
+    ticket_retire(fake(seed), "14", str(retiring), listing=handed)
+
+    assert (seed.state_of(20), seed.reason_of(20)) == ("CLOSED", "not planned")
+    assert seed.comments_of(21) == [RETIRED + "\n"]
+    assert seed.sub_issues_of(14) == []
+    assert seed.body_of(14) == "# Spec\n\nBody.\n"
 
 
 # --- ticket reset -----------------------------------------------------------------------

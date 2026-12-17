@@ -430,9 +430,9 @@ def report(repo, n):
     write(repo, Path(".orchestrator", "reports", "%s.md" % n), "Ticket: #%s" % n)
 
 
-def reclaim(seed, env=None):
-    """`ticket reclaim 90`: its exit code."""
-    return orch_ticket(seed, "reclaim", str(SPEC), env=env)
+def reclaim(seed, env=None, gh=None):
+    """`ticket reclaim 90`, on <gh> when given: its exit code."""
+    return orch_ticket(seed, "reclaim", str(SPEC), env=env, gh=gh)
 
 
 def merged(seed, capsys, n):
@@ -459,7 +459,7 @@ def test_a_reported_merged_ticket_is_closed_and_removed_and_a_rerun_does_nothing
     merged(seed, capsys, 7)
     gh = CloseReasonsRecorded(seed)
 
-    assert orch_ticket(seed, "reclaim", str(SPEC), gh=gh) == 0
+    assert reclaim(seed, gh=gh) == 0
 
     assert capsys.readouterr() == ("closed ticket #7\n" + removed(7), "")
     assert seed.state_of(7) == "CLOSED"

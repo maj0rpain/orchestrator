@@ -25,6 +25,7 @@ from conftest import (ARCHIVE_STAMP, AUTOPILOT, CLAUDE, GH_502, PINNED_CLOCK, co
                       run_git, snapshot, state_json, write)
 from orch import redo
 from orch.git import FakeGit, Git, GitFailure, Worktree
+from orch.review_record import MALFORMED_SHAPE
 
 ISSUE, SLUG, PR = 21, "redotest", 30
 BRANCH = "orch/21-redotest"
@@ -202,31 +203,21 @@ def test_redo_review_refuses_every_terminal_state_but_stop_touching_nothing(
     assert untouched(root, store) == before
 
 
+@pytest.mark.parametrize("iteration, branch, redo_count, under", [
+    (5, BRANCH, 0, ""),
+    (1, redone(1), 1, "pre-redo-1"),
+], ids=["flat", "retired"])
 def test_redo_review_refuses_a_malformed_record_quoting_the_rewrite_to_make(
-        root, seed, store, capsys):
-    reviewing(root, seed)
-    path = record(root, 5, "## Terminal state", "Stop", "CI failed twice.")
+        root, seed, store, capsys, handed_state, iteration, branch, redo_count, under):
+    reviewing(root, seed, iteration=iteration, budget=iteration, branch=branch,
+              redo_count=redo_count)
+    path = record(root, iteration, "## Terminal state", "Stop", "CI failed twice.", under=under)
     before = untouched(root, store)
 
-    assert died_of(capsys, lambda: orch_redo(root, seed, checkout(root, BRANCH), "review")) == (
-        1, "", "orch: the review loop's last iteration (5) has a malformed terminal state -"
+    assert died_of(capsys, lambda: orch_redo(root, seed, checkout(root, branch), "review")) == (
+        1, "", "orch: the review loop's last iteration (%s) has a malformed terminal state -"
                " rewrite the first line of %s in the shape below; redo only runs once a loop"
-               " actually ends.\nexpected: first line 'ready', or 'stop' with its reason after a"
-               " separator (-, –, —, :) or on the lines below\n" % path)
-    assert untouched(root, store) == before
-
-
-def test_redo_review_mid_redo_refuses_a_malformed_retired_record_naming_it(
-        root, seed, store, capsys, handed_state):
-    reviewing(root, seed, iteration=1, budget=1, branch=redone(1), redo_count=1)
-    path = record(root, 1, "## Terminal state", "Stop", "CI failed twice.", under="pre-redo-1")
-    before = untouched(root, store)
-
-    assert died_of(capsys, lambda: orch_redo(root, seed, checkout(root, redone(1)), "review")) == (
-        1, "", "orch: the review loop's last iteration (1) has a malformed terminal state -"
-               " rewrite the first line of %s in the shape below; redo only runs once a loop"
-               " actually ends.\nexpected: first line 'ready', or 'stop' with its reason after a"
-               " separator (-, –, —, :) or on the lines below\n" % path)
+               " actually ends.\n%s\n" % (iteration, path, MALFORMED_SHAPE))
     assert untouched(root, store) == before
 
 
