@@ -1,5 +1,19 @@
 # Changelog
 
+## 7.3.276
+
+The archive test for an orchestrator directory that cannot be listed now
+scopes its listdir refusal to the one archive call it guards, in a
+`monkeypatch.context()` block, in place of lifting every patch with
+`monkeypatch.undo()`.
+
+An unparsed comments read now gives one reason, `its comments did not parse`,
+everywhere a reason is given: `comments.trusted`'s death, the Doctor's flow
+handoffs check, finding triage's bundle member read and Standing's timeline
+read all build it from one shared constant. Standing's death for that read,
+which said `the comments could not be read`, now reads `could not read issue
+#<n>'s comments to <purpose>: its comments did not parse`.
+
 ## 7.3.275
 
 `orch.sh base show`, `base clear` and plain `base set` read the checkout's base setting once per run, after any write, and hand that one value to the base note and the active-flow note, rather than reading it again for each. Nothing they print, refuse or exit with changes (#5802).
