@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.256
+
+The side-checkout teardown site now gives only the refusal's error as its second return item - empty when the checkout is removed or git refuses the removal - so prune and the `remove` path's relayed `die` name it `error`; the archive output is still printed and no longer returned. `side_checkout_remove_worktree`'s docstring now claims only git's removal refusal and its remedy, and names the callers that word the teardown's other refusals. A `SideCheckoutRun.of` constructor builds every side-checkout run - autopilot's sweep and add, the side-checkout noun's add and prune - taking the environment once. No message or exit status of `side-checkout prune`, `remove`, `archive`, `/orchestrator:finish` or the autopilot sweep changes.
+
 ## 7.3.255
 
 A `spec-review apply` run whose ticket answer retires the breakdown now lists the spec issue's sub-issues once: the retire is handed the listing the run already read, on a first run and on a resumed one, where before it listed them again. `ticket retire <parent>` and redo's retire keep reading their own listing. In the same module, the autopilot run kind's local is named `autopilot_run`, one helper owns the `<option> needs a value` refusal for the apply's options and `--resume --round`, and the run mode is passed by keyword, with no change in behaviour.
