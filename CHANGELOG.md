@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.288
+
+The Bash hook now denies a `pgrep` or `pkill` that bash runs after a quote left open inside backtick text, such as ``x=`echo 'a`; pkill x``. Its command walker ends backtick text at its first unescaped backtick, as bash does, closing every quote or `$(` opened inside it, in a backtick substitution inside double quotes or a `$(`, in unquoted backtick text, and in such text an earlier part of the command opened. An escaped backtick or backslash pair there still closes nothing, so a pkill that bash quotes, as in ``x=`echo 'a\`; pkill x'` ``, keeps passing.
+
 ## 7.3.287
 
 The test-value tool's docs now say that a `unittest.TestCase` method calling `self.skipTest()` is recorded and measured: pytest's unittest plugin keeps that skip itself, so it reaches the tool's call wrapper with no exception. This corrects the 7.3.258 entry's claim that the tool "records and scores exactly as before", which did not hold when it was released: since 7.3.258 such a skip has been recorded and measured. This change does not alter that behaviour; the module docstring, the skip-exception tuple's comment and the call wrapper's skip-rule comment now say so. The runner test is renamed to `test_the_runner_records_only_the_tests_whose_call_ran_and_fails_only_a_setup_error`, so its name states both claims it asserts.
