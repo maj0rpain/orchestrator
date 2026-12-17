@@ -1408,7 +1408,7 @@ def check_flow_handoffs(d: Doctor) -> None:
             return
         if fetched == Fetch.COMMENTS_UNREAD:
             d.fail("could not read issue #%s's handoff comments: %s"
-                   % (issue, reason or "gh's output is not a comment list"))
+                   % (issue, reason or "its comments did not parse"))
             return
     state_file = flow_state_file(d.root)
     for name in due:
