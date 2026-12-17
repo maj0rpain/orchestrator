@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.268
+
+The default-branch lookup's carrier now keeps its answer through its own `kept_default` method, so no code outside `LookupAdapters` touches its memo, with no change in behaviour. In the tests, one `CountingGit` serves the suite: doctor's per-method wrapper moves to the shared fixtures and the base tests read their counts through it. The base tests' helpers build each checkout and gh fake once, and two lookup tests that repeated the carrier tests go, their no-output check kept on the carrier test of a failed GitHub read.
+
 ## 7.3.267
 
 Test locals that took the name of a helper or fixture defined in the same
