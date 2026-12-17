@@ -381,11 +381,11 @@ def test_force_recreates_a_busy_project_reporting_what_it_killed(up, side):
     assert status == 0
 
 
-@pytest.mark.parametrize("what, argv", [("up", ("--force",)), ("build", ("--force",))])
-def test_a_forced_failure_reports_failed_and_makes_no_kill_claim(up, side, docker, what, argv):
+@pytest.mark.parametrize("what", ["up", "build"])
+def test_a_forced_failure_reports_failed_and_makes_no_kill_claim(up, side, docker, what):
     docker.fail(what, "side")
 
-    out, _, status, _ = up(*argv)
+    out, _, status, _ = up("--force")
 
     assert status == 1
     assert "(side)  failed" in out
@@ -614,11 +614,11 @@ def test_an_old_id_still_the_container_s_image_is_kept(up, rebuilt):
     assert removed(up()[3]) == []
 
 
-@pytest.mark.parametrize("what, argv", [("up", ()), ("build", ())])
-def test_a_failed_up_or_build_removes_nothing(up, rebuilt, what, argv):
+@pytest.mark.parametrize("what", ["up", "build"])
+def test_a_failed_up_or_build_removes_nothing(up, rebuilt, what):
     rebuilt.fail(what, "default")
 
-    assert removed(up(*argv)[3]) == []
+    assert removed(up()[3]) == []
 
 
 @pytest.mark.parametrize("argv, probed, build, up_argv, killed", [
@@ -639,7 +639,7 @@ def test_the_images_are_looked_up_then_built_then_probed_then_upped_then_removed
         if not order or order[-1] != name:
             order.append(name)
     assert order == ["image inspect", "build", "exec", "up", "image inspect", "image rm"]
-    assert [argv for argv in argvs(calls) if step(argv) == "build"] == [
+    assert [call for call in argvs(calls) if step(call) == "build"] == [
         "compose --env-file .env " + build]
     assert ups(calls) == ["compose --env-file .env " + up_argv]
     assert out.split("\n")[1].endswith(killed)
