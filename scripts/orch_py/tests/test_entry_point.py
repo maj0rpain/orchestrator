@@ -13,7 +13,7 @@ from conftest import (GENERIC_REMEDY, NOT_IN_A_REPOSITORY, PACKAGE_ROOT, died_of
                       foreign_imports, fresh_loaded, git_repo, needs_stdlib_module_names,
                       outcome, plant_raising_modules)
 from orch import cli, route, state
-from orch.git import FakeGit, Git
+from orch.git import FakeGit, Git, GitFailure
 from orch.help import HELP
 from orch.__main__ import main
 
@@ -155,6 +155,54 @@ def test_every_help_spelling_prints_help(capsys, argv):
 def test_outside_a_checkout_every_noun_dies_before_it_runs(capsys, argv):
     assert died_of(capsys, lambda: cli.main(list(argv), git=FakeGit(toplevel=None), env={})) == (
         1, "", NOT_IN_A_REPOSITORY % (os.getcwd(), GENERIC_REMEDY))
+
+
+# The line every noun dies with when git cannot start, its reason to fill in.
+COULD_NOT_START = "orch: git could not be started (%s) - install git and put it on PATH\n"
+
+
+def git_failing_root_read(code, stderr, **state):
+    """A FakeGit whose root read answers status <code> and <stderr>."""
+    fake = FakeGit(**state)
+    fake.seed("toplevel_read", answer=GitFailure(code, stderr))
+    return fake
+
+
+@pytest.mark.parametrize("argv", [("status",), ("no-such-noun",), ()],
+                         ids=["noun", "unknown-noun", "no-noun"])
+def test_a_git_that_cannot_start_dies_naming_its_reason_and_the_install_remedy(capsys, argv):
+    git = git_failing_root_read(127, "git could not be started (No such file or directory)\n",
+                                toplevel="/the/checkout")
+
+    assert died_of(capsys, lambda: cli.main(list(argv), git=git, env={})) == (
+        1, "", COULD_NOT_START % "No such file or directory")
+
+
+@pytest.mark.parametrize("stderr, reason", [
+    ("\n  sh: 1: git-real: not found  \nsecond\n", "sh: 1: git-real: not found"),
+    ("", "exit status 127"),
+], ids=["shim-line", "no-stderr"])
+def test_a_git_exiting_127_on_its_own_dies_naming_its_first_line_or_its_status(
+        capsys, stderr, reason):
+    git = git_failing_root_read(127, stderr)
+
+    assert died_of(capsys, lambda: cli.main(["help"], git=git, env={})) == (
+        1, "", COULD_NOT_START % reason)
+
+
+def test_a_root_read_refused_outside_a_checkout_keeps_the_line_and_oldpwd_remedy(capsys):
+    git = git_failing_root_read(128, "fatal: not a git repository\n",
+                                checkouts={"/came/from": "/came/from"})
+
+    assert died_of(capsys, lambda: cli.main(["help"], git=git, env={"OLDPWD": "/came/from"})) == (
+        1, "", NOT_IN_A_REPOSITORY % (os.getcwd(), "the checkout you came from, /came/from,"))
+
+
+def test_the_real_adapter_with_no_git_on_path_dies_naming_the_reason(capsys, tmp_path):
+    git = Git(env=dict(os.environ, PATH=str(tmp_path)))
+
+    assert died_of(capsys, lambda: cli.main(["help"], git=git, env={})) == (
+        1, "", COULD_NOT_START % "No such file or directory")
 
 
 def removed_directory(monkeypatch, tmp_path):

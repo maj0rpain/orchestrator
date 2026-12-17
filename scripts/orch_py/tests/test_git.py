@@ -1875,14 +1875,26 @@ def test_a_top_level_operation_bound_to_a_subdirectory_runs_at_its_checkout_s_to
     assert git.name_status("HEAD~1", "HEAD", "sub") == [("M", "sub/a.txt")]
 
 
-def test_a_bound_adapter_whose_git_cannot_start_still_raises(bound, tmp_path):
+def test_a_bound_adapter_whose_git_is_not_on_path_answers_its_failure_values(bound, tmp_path):
     checkout, _ = bound
     nowhere = tmp_path / "no-git"
     nowhere.mkdir()
     git = Git(env=dict(os.environ, PATH=str(nowhere))).at(str(checkout))
+    failed = git.branch_create("b", "HEAD")
 
-    with pytest.raises(OSError):
-        git.current_branch()
+    assert git.current_branch() is None
+    assert failed.code == 127 and failed.stderr.startswith("git could not be started (")
+
+
+def test_a_git_without_execute_permission_answers_status_127_naming_the_reason(bound, tmp_path):
+    checkout, _ = bound
+    shadow = tmp_path / "shadow"
+    shadow.mkdir()
+    (shadow / "git").write_text("#!/bin/sh\n")
+    git = Git(env=dict(os.environ, PATH=str(shadow))).at(str(checkout))
+    failed = git.branch_create("b", "HEAD")
+
+    assert failed.code == 127 and "Permission denied" in failed.stderr
 
 
 def test_dirty_file_hashes_bound_to_a_checkout_root_list_its_files_from_another_directory(
@@ -1966,6 +1978,24 @@ def test_a_view_s_toplevel_is_its_root_or_none_in_no_checkout():
 
     assert (fake.at("/other/sub").toplevel(), fake.at("/nowhere").toplevel(),
             fake.at("/top/sub").toplevel()) == ("/other", None, "/top")
+
+
+def test_an_unseeded_root_read_answers_the_toplevel_else_the_could_not_failure():
+    fake = bound_fake()
+
+    assert (fake.toplevel_read(), fake.at("/nowhere").toplevel_read(),
+            FakeGit().toplevel_read()) == ("/top", GitFailure(1, ""), GitFailure(1, ""))
+
+
+def test_an_unseeded_view_s_root_read_answers_its_own_checkout_s_root():
+    assert bound_fake().at("/other/sub").toplevel_read() == "/other"
+
+
+def test_a_seeded_root_read_wins_over_the_toplevel():
+    fake = bound_fake()
+    fake.seed("toplevel_read", answer=GitFailure(127, "git could not be started (x)\n"))
+
+    assert fake.toplevel_read() == GitFailure(127, "git could not be started (x)\n")
 
 
 def test_a_view_binds_through_the_fake():

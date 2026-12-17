@@ -4,13 +4,14 @@ Each operation is named for what its callers need, as the gh adapter's are
 (ADR-0033), and each is named once here, with every caller it serves:
 
 - origin_url: the repo pin (orch.repo) and doctor;
-- toplevel, the checkout a directory is in: root resolution and its
+- toplevel, the checkout a directory is in: root resolution's
   outside-a-checkout remedy (orch.root), the hooks, the width reader, the
   dev width hook, the checkout scan's kind (orch.checkout), side-checkout
   remove, the ticket worktree's facts, the verification noun's
   checkout_named and finding triage's labels;
-- toplevel_read, the checkout a directory is in with git's refusal kept,
-  worktree_force_remove and worktree_prune: the lens bench
+- toplevel_read, the checkout a directory is in with git's refusal kept:
+  root resolution (orch.root) and the lens bench (orch.lens_bench);
+- worktree_force_remove and worktree_prune: the lens bench
   (orch.lens_bench);
 - changed_paths and has_head_commit: an audit body's drift line;
 - has_commit: an audit body's drift line, a side checkout's finished
@@ -293,6 +294,12 @@ _CONFIG_KEY_NOT_SET = 5
 _CONFIG_GET_UNSET = 1
 # `git -C <path>`'s exit status when it cannot change to <path>.
 _CANNOT_CHANGE_DIRECTORY = 128
+# The status a `git` that cannot start answers: the shell's "command not
+# found", as the docker adapter's run answers for a docker that cannot start.
+CANNOT_START = 127
+# The stderr line, its newline aside, a `git` that cannot start answers: the
+# operating system's reason in the parentheses.
+COULD_NOT_START = "git could not be started (%s)"
 
 
 def _check_config_scope(scope: str) -> None:
@@ -380,8 +387,9 @@ class Git:
         """A `git` run, reading <data> on stdin, or nothing when None. In a
         directory it cannot change to - missing, not a directory, or not
         enterable - the failed run `git -C` answers there: status 128 and
-        git's `cannot change to` line. A `git` that cannot start raises
-        OSError."""
+        git's `cannot change to` line. A `git` that cannot start answers a
+        failed run too, never an exception: status 127, empty stdout and the
+        stderr `git could not be started (<reason>)`."""
         import subprocess
 
         source = {"stdin": subprocess.DEVNULL} if data is None else {"input": data}
@@ -396,14 +404,16 @@ class Git:
                 **source,
             )
         except OSError as error:
-            # Only the directory's refusal is git's answer; any other error
-            # names the git that could not start, and is raised.
-            if where is None or error.filename != where:
-                raise
-            refusal = "fatal: cannot change to '%s': %s\n" % (where, error.strerror)
+            # The directory's refusal is git's own answer; any other error
+            # names the git that could not start.
+            if where is not None and error.filename == where:
+                status = _CANNOT_CHANGE_DIRECTORY
+                stderr = "fatal: cannot change to '%s': %s\n" % (where, error.strerror)
+            else:
+                status = CANNOT_START
+                stderr = COULD_NOT_START % (error.strerror or error) + "\n"
             return subprocess.CompletedProcess(
-                ["git", *args], _CANNOT_CHANGE_DIRECTORY, b"",
-                refusal.encode("utf-8", "surrogateescape"))
+                ["git", *args], status, b"", stderr.encode("utf-8", "surrogateescape"))
 
     def _output(self, args: List[str]) -> Optional[str]:
         """The one line a `git` run prints, its newline stripped; None when
@@ -1459,7 +1469,13 @@ class FakeGit:
         return self._answer("worktree_add_detached", path, ref)
 
     def toplevel_read(self) -> Union[str, GitFailure]:
-        return self._answer("toplevel_read")
+        """What seed() set; unseeded, the toplevel when there is one, else
+        the "could not" value."""
+        seeded = self._answers.get(_call_key(self._key_root, "toplevel_read", ()), _UNSEEDED)
+        if seeded is not _UNSEEDED:
+            return seeded
+        root = self.toplevel()
+        return COULD_NOT["toplevel_read"] if root is None else root
 
     def show(self, spec: str) -> Union[bytes, GitFailure]:
         return self._answer("show", spec)
