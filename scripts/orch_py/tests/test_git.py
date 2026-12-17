@@ -1907,11 +1907,11 @@ def test_dirty_file_hashes_bound_to_a_checkout_root_list_its_files_from_another_
 # with /other/sub in it; /nowhere is in no checkout.
 
 
-def bound_fake(**state):
-    """A FakeGit at /top, whose checkouts map /top/sub to it and /other/sub to
-    /other, with <state> besides."""
-    return FakeGit(toplevel="/top", checkouts={"/top/sub": "/top", "/other/sub": "/other"},
-                   **state)
+def bound_fake(cls=FakeGit, **state):
+    """A FakeGit - an instance of <cls> - at /top, whose checkouts map /top/sub
+    to it and /other/sub to /other, with <state> besides."""
+    return cls(toplevel="/top", checkouts={"/top/sub": "/top", "/other/sub": "/other"},
+               **state)
 
 
 def test_the_fake_s_own_toplevel_and_a_directory_in_it_bind_the_fake_itself():
@@ -1985,6 +1985,97 @@ def test_a_relative_bind_joins_onto_the_view_s_root_or_the_fake_s_toplevel():
 
     assert fake.at("/other").at("sub").current_branch() == "side"
     assert (fake.at("sub"), fake.at("elsewhere").current_branch()) == (fake, "away")
+
+
+class OnTrunk(FakeGit):
+    """FakeGit whose current_branch answers trunk, whatever was seeded."""
+
+    def current_branch(self):
+        return "trunk"
+
+
+class BranchReadsCounted(FakeGit):
+    """FakeGit counting its current_branch reads in branch_reads, whichever
+    checkout they are bound to."""
+
+    def __init__(self, **state):
+        super().__init__(**state)
+        self.branch_reads = 0
+
+    def current_branch(self):
+        self.branch_reads += 1
+        return super().current_branch()
+
+
+def test_a_subclass_s_override_answers_through_another_checkout_s_view():
+    fake = bound_fake(cls=OnTrunk)
+    fake.at("/other").seed("current_branch", answer="side")
+
+    assert fake.at("/other/sub").current_branch() == "trunk"
+
+
+def test_a_count_an_override_keeps_through_a_view_lands_on_the_fake():
+    fake = bound_fake(cls=BranchReadsCounted)
+    fake.at("/other").current_branch()
+    fake.at("/nowhere").current_branch()
+    fake.current_branch()
+
+    assert fake.branch_reads == 3
+
+
+def test_a_subclass_s_view_answers_and_binds_for_its_own_checkout():
+    fake = bound_fake(cls=BranchReadsCounted)
+    view = fake.at("/other/sub")
+    view.seed("current_branch", answer="side")
+
+    assert (view.toplevel(), fake.at("/nowhere").toplevel(), view.at("/top") is fake,
+            view.at("/other/sub").current_branch(), view.at("").current_branch(),
+            fake.current_branch()) == ("/other", None, True, "side", "side", None)
+
+
+def test_binding_a_view_runs_no_subclass_s_init():
+    fake = bound_fake(cls=BranchReadsCounted)
+    fake.current_branch()
+    fake.at("/other")
+
+    assert (fake.branch_reads, fake.root) == (1, "/top")
+
+
+class BoundReadsCounted(FakeGit):
+    """FakeGit counting in bound_reads the current_branch reads of a checkout
+    bound with at, by wrapping what the parent's at answers, as the
+    verdict-read-counting fake counts its bound branch reads."""
+
+    def __init__(self, **state):
+        super().__init__(**state)
+        self.bound_reads = 0
+
+    def at(self, path):
+        return _ReadCounted(super().at(path), self)
+
+
+class _ReadCounted:
+    """<bound>, what BoundReadsCounted's at answered, each of its
+    current_branch reads counted in <counting>'s bound_reads."""
+
+    def __init__(self, bound, counting):
+        self._bound = bound
+        self._counting = counting
+
+    def __getattr__(self, name):
+        return getattr(self._bound, name)
+
+    def current_branch(self):
+        self._counting.bound_reads += 1
+        return self._bound.current_branch()
+
+
+def test_a_subclass_wrapping_the_parent_s_at_sees_its_wrapping_apply_through_a_view():
+    fake = bound_fake(cls=BoundReadsCounted)
+    fake.at("/other").at("/other/sub").current_branch()
+    fake.at("/other").current_branch()
+
+    assert fake.bound_reads == 2
 
 
 def test_no_operation_names_a_location_but_path_exists_at_s_revision():

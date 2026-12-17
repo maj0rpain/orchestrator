@@ -1260,7 +1260,8 @@ class FakeGit:
     else a view of the fake bound to the checkout root <path> resolves to:
     one git fact is seeded once per checkout, `fake.at(path).seed(...)`, and
     reads the same through the root and any directory <checkouts> maps to
-    it."""
+    it. A view runs the fake's own class's operations, so a subclass's
+    overrides apply through it as they do on the fake."""
 
     def __init__(
         self,
@@ -1299,12 +1300,13 @@ class FakeGit:
     def at(self, path: str) -> FakeGit:
         """This fake bound to <path>, joined onto its toplevel when relative,
         as Git.at joins it: the fake itself where <path> resolves, through
-        <checkouts>, to its own toplevel."""
+        <checkouts>, to its own toplevel, else a view of it that runs this
+        fake's own class's operations - a subclass's overrides included."""
         bound = _bound_path(self.root, path)
         root = self.checkouts.get(bound, bound)
         if root == self.root:
             return self
-        return _FakeGitView(self, root, self.checkouts.get(bound))
+        return _view_class(type(self))(self, root, self.checkouts.get(bound))
 
     def seed(self, name: str, *args: Any, answer: Any) -> None:
         """Seeds operation <name>'s answer to <args>: <answer>, replacing any
@@ -1640,7 +1642,11 @@ class _FakeGitView(FakeGit):
     fake, its every piece of state shared - read and written through to it -
     but its seeded answers, read and written, keyed by the view's <root>, and
     its toplevel <toplevel>, the root <checkouts> maps its path to, None for a
-    path it does not map."""
+    path it does not map. A view runs the fake's own class's operations: for
+    a FakeGit subclass, at() answers a view of _view_class's making, which
+    derives from this class and then the subclass, so this class's at,
+    toplevel, __init__ and read- and write-through win and the subclass's
+    overrides answer every other operation."""
 
     def __init__(self, fake: FakeGit, root: str, toplevel: Optional[str]) -> None:
         # Its own attributes, set past __setattr__, which hands every other
@@ -1665,6 +1671,21 @@ class _FakeGitView(FakeGit):
 
     def toplevel(self) -> Optional[str]:
         return self._toplevel
+
+
+# The view class of each fake class at() has bound a view of, made once.
+_VIEW_CLASSES: Dict[type, type] = {FakeGit: _FakeGitView}
+
+
+def _view_class(fake_class: type) -> type:
+    """The class of a view of a <fake_class> fake: _FakeGitView for FakeGit,
+    else a class deriving from _FakeGitView and then <fake_class>, made on the
+    first ask and kept for every later one."""
+    view_class = _VIEW_CLASSES.get(fake_class)
+    if view_class is None:
+        view_class = type("%sView" % fake_class.__name__, (_FakeGitView, fake_class), {})
+        _VIEW_CLASSES[fake_class] = view_class
+    return view_class
 
 
 # The config file FakeGit's blocked write names in git's lock refusal, and its
