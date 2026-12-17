@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.259
+
+The Junie doctor's checks are restructured, with no change in what `orch.sh doctor` prints or how often it reads each Junie log. The function that runs both checks now does their shared log read: the session check only finds the session id, a separate step reports the session's agent runs from the lines it is given, and the unrecognised-model check takes the newest log's lines as a list and reads no log itself, so its docstring no longer misstates when that log is read. The agent tests' Junie log reader patch is renamed `patch_junie_log_reader`, a name that covers both its jobs, and the unreadable-newest-log test now pins its read counts.
+
 ## 7.3.258
 
 The test-value tool (`scripts/dev/test_value.py`) is plainer to read, and it
