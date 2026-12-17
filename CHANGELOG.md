@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.261
+
+The hooks' entry-point helpers take their names in one shape: `entry_pattern` in `orch.hooks.core` now takes the entry names as a sequence and joins them itself, as `holds_entry_name` and `names_entry_point` already did, and `names_entry_point`'s getter parameter is named `build_pattern`. Each pattern getter is paired with the names it is built from in one private wrapper beside it - the grilling hook's `_names_trigger` and `_names_orch_interview`, and the quick-implementation hook's `_names_lift` - so no call site restates the pairing by hand. The grilling import-cost test is folded into the guard import-cost test, now named for any hook call that returns at once. No hook's behaviour or import cost changes.
+
 ## 7.3.260
 
 The Review record module's mid-redo fallback read and its tests are tidied, with no change in behaviour: the fallback read's local for the flow state values it uses is now named `redo_state`, the terminal-record fallback test counts flow state reads in place of two tests that repeated its cases, and each flat/retired malformed-record pair in the doctor and redo tests is one parametrized test with its message written once.
