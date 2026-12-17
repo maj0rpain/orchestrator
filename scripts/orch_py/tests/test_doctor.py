@@ -6,11 +6,10 @@ checkout a FakeGit - or, for a handed checkout read from another repository's
 directory, a real one - and GitHub the gh fake on its store."""
 from __future__ import annotations
 
-import builtins
-import io
 import os
 import platform
 import re
+import shutil
 import socket
 import subprocess
 import time
@@ -19,9 +18,10 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (GH_502, SideCheckouts, VerdictReadCounting, comments_answer, died_of,
-                      exclude_orchestrator, git_repo, hold_flow, labels_doc, linked_worktree,
-                      record, run_git, sha_of, unreadable, write, write_files, write_labels_doc)
+from conftest import (GH_502, CountingGit, SideCheckouts, VerdictReadCounting, comments_answer,
+                      died_of, exclude_orchestrator, git_repo, hold_flow, labels_doc,
+                      linked_worktree, opens_tally, record, run_git, sha_of, unreadable, write,
+                      write_files, write_labels_doc)
 from orch import doctor
 from orch.autopilot_session import epoch_iso
 from orch.gh_fake import FakeGh
@@ -118,18 +118,18 @@ class Run:
 
 
 def orch_doctor(capsys, seed, tmp_path, *argv, git=None, env=None, gh_class=FakeGh,
-                ssh_lookup=no_ssh_lookup, plugin=None, err=""):
+                ssh_lookup=no_ssh_lookup, plugin=None, pin=None, err=""):
     """`orch.sh doctor <argv>` in-process in the checkout <git> (checkout_git's
     when None), under <env> (doctor_env's when None), the gh fake of
-    <gh_class> on <seed>'s store pinned to the checkout's repo, run from the
-    plugin root <plugin> (tmp_path/PLUGIN when None), printing <err> on
-    stderr."""
+    <gh_class> on <seed>'s store pinned by <pin> (a pin on the checkout's
+    repo when None), run from the plugin root <plugin> (tmp_path/PLUGIN when
+    None), printing <err> on stderr."""
     git = checkout_git(tmp_path) if git is None else git
     env = doctor_env(tmp_path) if env is None else env
     if plugin is None:
         plugin = str(tmp_path / PLUGIN)
         os.makedirs(plugin, exist_ok=True)
-    pin = RepoPin(env, git, ssh_lookup=ssh_lookup)
+    pin = RepoPin(env, git, ssh_lookup=ssh_lookup) if pin is None else pin
     gh = gh_class(seed.store, env, pin=pin, sleep=lambda _: None)
     code = doctor.run(list(argv), git.toplevel(), gh=gh, git=git, env=env, pin=pin, plugin=plugin)
     out, printed = capsys.readouterr()
@@ -1595,10 +1595,14 @@ def test_an_empty_or_uncountable_budget_reads_as_the_default_of_five(capsys, see
     assert "ok    review loop iteration (2) within budget (5)\n" in run.out
 
 
+@pytest.mark.parametrize("redo, under", [
+    ({}, ""),
+    ({"issue": 7, "branch": "orch/7-x-redo-1", "redo_count": 1}, "pre-redo-1"),
+], ids=["flat", "retired"])
 def test_a_malformed_record_fails_naming_its_shape_and_the_record_to_rewrite(
-        capsys, seed, tmp_path):
-    flow(tmp_path, phase="review", iteration=5, budget=5)
-    path = record(tmp_path, 5, "## Terminal state", "**stop**", "CI failed twice.")
+        capsys, seed, tmp_path, redo, under):
+    flow(tmp_path, phase="review", iteration=5, budget=5, **redo)
+    path = record(tmp_path, 5, "## Terminal state", "**stop**", "CI failed twice.", under=under)
 
     run = flow_doctor(capsys, seed, tmp_path)
 
@@ -1606,18 +1610,6 @@ def test_a_malformed_record_fails_naming_its_shape_and_the_record_to_rewrite(
             "%srewrite the first line of %s in the expected shape above\n"
             % (MALFORMED_SHAPE, INDENT, path)) in run.out
     assert run.code == 1
-
-
-def test_mid_redo_a_malformed_retired_record_is_the_one_named_to_rewrite(capsys, seed, tmp_path):
-    flow(tmp_path, phase="review", issue=7, branch="orch/7-x-redo-1", redo_count=1, iteration=5,
-         budget=5)
-    path = record(tmp_path, 5, "## Terminal state", "**stop**", under="pre-redo-1")
-
-    run = flow_doctor(capsys, seed, tmp_path)
-
-    assert ("FAIL  review loop's last iteration (5) has a malformed terminal state - %s\n"
-            "%srewrite the first line of %s in the expected shape above\n"
-            % (MALFORMED_SHAPE, INDENT, path)) in run.out
 
 
 def test_a_review_directory_that_cannot_be_made_is_the_terminal_check_s_one_fail(
@@ -2256,7 +2248,7 @@ def test_the_finished_check_reads_the_records_and_base_setting_once_for_all_its_
     none, one, several = (flow_less_reads(capsys, seed, tmp_path, n) for n in (0, 1, 3))
 
     assert several == one
-    assert (one[0] - none[0], one[1] - none[1] <= 1) == (1, True)
+    assert (one[0] - none[0], none[1], one[1]) == (1, 1, 1)
 
 
 def test_a_base_setting_git_cannot_read_is_one_more_fail_from_the_finished_check(
@@ -2624,52 +2616,6 @@ def test_offline_side_flows_are_one_more_skipped_github_check(capsys, seed, tmp_
 # --- git calls per worktree -------------------------------------------------------
 
 
-class CountingGit:
-    """<git>, a FakeGit, counting every method call made on it or on an
-    adapter bound from it: <calls> all of them, <by_method> each adapter
-    method's, one tally <by_method> shared with every adapter bound from
-    it."""
-
-    def __init__(self, git, by_method=None):
-        self._git = git
-        self.by_method = Counter() if by_method is None else by_method
-
-    @property
-    def calls(self):
-        return sum(self.by_method.values())
-
-    def at(self, path):
-        self.by_method["at"] += 1
-        return CountingGit(self._git.at(path), self.by_method)
-
-    def __getattr__(self, name):
-        attr = getattr(self._git, name)
-        if not callable(attr):
-            return attr
-
-        def counted(*args, **kwargs):
-            self.by_method[name] += 1
-            return attr(*args, **kwargs)
-
-        return counted
-
-
-def opens_tally(monkeypatch):
-    """A Counter of the files opened from here on, by path, as open and
-    io.open are called."""
-    opens = Counter()
-    real_open = io.open
-
-    def counted(file, *args, **kwargs):
-        if isinstance(file, (str, os.PathLike)):
-            opens[os.fspath(file)] += 1
-        return real_open(file, *args, **kwargs)
-
-    monkeypatch.setattr(builtins, "open", counted)
-    monkeypatch.setattr(io, "open", counted)
-    return opens
-
-
 def plain_worktree_calls(capsys, seed, tmp_path, n):
     """The FakeGit calls doctor --env makes in a clone with <n> plain
     worktrees beside its checkout, their git pointers under tmp_path."""
@@ -2694,14 +2640,15 @@ def test_five_plain_worktrees_cost_doctor_as_many_git_calls_as_two(capsys, seed,
 
 
 def every_kind_of_worktree(tmp_path):
-    """checkout_git's checkout beside a side checkout, ticket worktree 12
-    and two hand-made worktrees: its SideCheckouts, and each hand-made
-    worktree's git pointer."""
+    """checkout_git's checkout beside two side checkouts (one recording
+    issue 20, one no issue), ticket worktree 12 and two hand-made
+    worktrees: its SideCheckouts, and each side and hand-made worktree's
+    git pointer."""
     sides = SideCheckouts(tmp_path, checkout_git(tmp_path))
-    sides.add("dside", "quick/20-dside")
+    pointers = [os.path.join(sides.add("dside", "quick/20-dside", marker="20\n"), ".git"),
+                os.path.join(sides.add("eside", "eside", marker=""), ".git")]
     sides.worktrees.append(
         Worktree(str(tmp_path / ".orchestrator" / "worktrees" / "t12"), "main--t12"))
-    pointers = []
     for name in ("w0", "w1"):
         path = linked_worktree(tmp_path, tmp_path / "plain" / name)
         sides.worktrees.append(Worktree(path, "pw-" + name))
@@ -2719,7 +2666,7 @@ def test_a_bare_run_lists_the_worktrees_once_and_classifies_each_checkout_once(
     orch_doctor(capsys, seed, tmp_path, git=counting, env=flow_env(tmp_path))
 
     assert (counting.by_method["worktree_list"], counting.by_method["main_checkout"]) == (1, 0)
-    assert [opened[pointer] for pointer in pointers] == [1, 1]
+    assert [opened[pointer] for pointer in pointers] == [1, 1, 1, 1]
 
 
 def test_a_flow_run_lists_the_worktrees_once_and_reads_no_pointer_labels_doc_or_reference(
@@ -2736,7 +2683,7 @@ def test_a_flow_run_lists_the_worktrees_once_and_reads_no_pointer_labels_doc_or_
                 env=flow_env(tmp_path, JUNIE_EXTENSION_ROOT="/j"), plugin=plugin)
 
     assert counting.by_method["worktree_list"] == 1
-    assert [opened[pointer] for pointer in pointers] == [0, 0]
+    assert [opened[pointer] for pointer in pointers] == [0, 0, 0, 0]
     assert (opened[str(tmp_path / "docs" / "agents" / "triage-labels.md")],
             opened[os.path.join(plugin, "docs", "host-capabilities.md")]) == (0, 0)
 
@@ -2809,6 +2756,83 @@ def test_a_bare_run_reads_the_labels_doc_and_the_capabilities_reference_once(
         "ok    5 triage labels documented in docs/agents/triage-labels.md",
         "ok    every triage label exists on the repo",
     ]) + "\n")
+
+
+def test_a_bare_run_without_gh_repo_reads_origin_s_url_once(capsys, seed, tmp_path):
+    healthy(seed)
+    counting = CountingGit(checkout_git(tmp_path))
+
+    run = orch_doctor(capsys, seed, tmp_path, git=counting, env=flow_env(tmp_path))
+
+    assert counting.by_method["origin_url"] == 1
+    assert "ok    origin: " + ORIGIN + "\n" in run.out
+
+
+def test_a_bare_run_with_gh_repo_reads_origin_s_url_once_through_the_pin(
+        capsys, seed, tmp_path):
+    healthy(seed)
+    counting = CountingGit(checkout_git(tmp_path))
+    env = flow_env(tmp_path, GH_REPO="acme/widgets")
+    pin = RepoPin(env, counting, ssh_lookup=no_ssh_lookup)
+
+    run = orch_doctor(capsys, seed, tmp_path, git=counting, env=env, pin=pin)
+
+    assert "ok    origin: " + ORIGIN + "\n" in run.out
+    assert (pin.origin_url(), counting.by_method["origin_url"]) == (ORIGIN, 1)
+
+
+def test_with_github_giving_no_default_branch_the_local_fallback_is_asked_once_per_run(
+        capsys, seed, tmp_path):
+    healthy(seed)
+    seed.default_branch("\n")
+    sides = SideCheckouts(tmp_path, checkout_git(tmp_path, origin_head="develop"))
+    sides.add("first", "quick/20-first")
+    sides.add("second", "quick/21-second")
+    counting = CountingGit(sides.git)
+
+    run = orch_doctor(capsys, seed, tmp_path, git=counting, env=flow_env(tmp_path))
+
+    assert counting.by_method["origin_head_branch"] == 1
+    assert ("warn  default branch not resolved from GitHub - falling back to develop.\n"
+            in run.out)
+    assert "ok    base branch: develop (default)\n" in run.out
+
+
+def path_lookups(monkeypatch):
+    """A Counter of the PATH lookups made from here on, by command, as
+    shutil.which is called."""
+    tally = Counter()
+    real_which = shutil.which
+
+    def counted(command, *args, **kwargs):
+        tally[command] += 1
+        return real_which(command, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "which", counted)
+    return tally
+
+
+def test_a_bare_run_looks_gh_up_on_path_once(capsys, seed, tmp_path, monkeypatch):
+    healthy(seed)
+    lookups = path_lookups(monkeypatch)
+
+    run = orch_doctor(capsys, seed, tmp_path, env=flow_env(tmp_path))
+
+    assert lookups["gh"] == 1
+    assert "ok    gh present\n" in run.out
+
+
+def test_a_verification_command_word_is_looked_up_on_path_once_per_run(
+        capsys, seed, tmp_path, monkeypatch):
+    lookups = path_lookups(monkeypatch)
+
+    report = verification(capsys, seed, tmp_path, {
+        "CLAUDE.md": "Full verification: git status\nTicket verification: vctool quick\n",
+        "AGENTS.md": "Branch verification: vctool all\n"}, "vctool")
+
+    assert (lookups["git"], lookups["vctool"]) == (1, 1)
+    assert ("ok    Full verification command: git\n" in report,
+            report.count("verification command: vctool\n")) == (True, 2)
 
 
 def boom(*_args):

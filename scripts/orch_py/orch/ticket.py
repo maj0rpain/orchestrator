@@ -61,11 +61,12 @@ from orch.common import (ORCH_DIR_NAME, canonical_number, die, file_write_atomic
                          lines_print, mkdir_p_or_die, nonempty_file, plain_number, read_raw,
                          rm_f_or_die, state_word, stdout_write, subshell, without_cr)
 from orch.flow_state import flow_state_file, require_state_read
-from orch.gh import (GhFailed, SubIssue, adapter_of, gh_die, gh_or_die,
+from orch.gh import (COMPLETED, GhFailed, SubIssue, adapter_of, gh_die, gh_or_die,
                      verify_twice)
 from orch.git import NO_GIT_REASON, Git, git_failed
 from orch.git_helpers import require_clean_tree
-from orch.markdown import fenced, unfenced_lines
+from orch.handoff import section_count
+from orch.markdown import fenced
 from orch.repo import REPO_REMEDY, RepoPin
 from orch.temp_file import temp_text_file
 from orch.ticket_worktree import (NONE, TICKET_TEARDOWN_BRANCH_FAILED, WORKTREE, TicketFacts,
@@ -87,10 +88,6 @@ BLOCKED_BY_HEADING = "## Blocked by"
 
 # The refusal of a parent that is no plain issue number, the parent appended.
 PARENT_NOT_PLAIN = "parent must be a plain issue number, got: "
-
-# The close reason `ticket close` and `ticket reclaim` name, spelt alike in
-# gh's --reason and GitHub's state_reason: the one close `ticket reset` undoes.
-COMPLETED = "completed"
 
 # A line that is a `#` or `##` heading: what ends a section.
 _SECTION_END = re.compile(r"##?([ \t]|$)")
@@ -130,16 +127,10 @@ def ticket_listing_state(listing: Sequence[SubIssue], n: str) -> str:
     return ""
 
 
-def _body_lines(body: str) -> List[str]:
-    """<body>'s lines with their trailing CR dropped: the lines-only half of
-    _read, which has_ticket_heading reads without fence states (#5258)."""
-    return [without_cr(line) for line in lines_of(body)]
-
-
 def _read(body: str):
-    """<body>'s lines with their trailing CR dropped (_body_lines), and the
-    fence state of each."""
-    lines = _body_lines(body)
+    """<body>'s lines with their trailing CR dropped, and the fence state of
+    each."""
+    lines = [without_cr(line) for line in lines_of(body)]
     return lines, fenced(lines)
 
 
@@ -147,7 +138,7 @@ def has_ticket_heading(body: str) -> bool:
     """Whether <body> has a line that is exactly TICKET_HEADING outside a
     code fence - the test `ticket exists` uses, and the line
     strip_ticket_sections cuts from."""
-    return any(line == TICKET_HEADING for _, line in unfenced_lines(_body_lines(body)))
+    return section_count(body, TICKET_HEADING) > 0
 
 
 def strip_ticket_sections(body: str) -> str:
@@ -370,13 +361,17 @@ def ticket_exists(gh, parent: str) -> Optional[str]:
     return ticket_breakdown(gh, parent)[0]
 
 
-def ticket_edge_preconditions(gh, n: str, by: Sequence[int], parent: Optional[str] = None,
+def ticket_edge_preconditions(gh, n: str, by: Sequence[int], *, parent: Optional[str] = None,
                               listing: Optional[Sequence[SubIssue]] = None) -> None:
     """Dies, before any write, unless ticket <n> is a sub-issue, is open,
     and every <by> issue is its sibling - checked in that order, against
     one sub-issue listing of <n>'s parent. A caller holding that listing
     hands <parent> and <listing>, and no GitHub read is made; else two
-    are: <n>'s parent, then its listing. A closed blocker is allowed."""
+    are: <n>'s parent, then its listing. A closed blocker is allowed. The
+    pair is checked here: one without the other is a ValueError, raised
+    before any GitHub read."""
+    if (parent is None) != (listing is None):
+        raise ValueError("ticket_edge_preconditions takes parent and listing both or neither")
     no_ticket = "#%s is not a sub-issue, so it is no ticket of a breakdown" % n
     if listing is None:
         found = gh_or_die("read issue #%s's parent" % n, gh.issue_parent, int(n))
@@ -408,16 +403,15 @@ def ticket_edges_change(gh, verb: str, n: str, by_text: str, *, parent: Optional
     edges verified twice against the wanted set, and the `## Blocked by`
     rewrite. Either re-run is idempotent. A caller that already holds <n>'s
     parent and its sub-issue listing hands both, as <parent> and <listing>,
-    and the preconditions are checked against them; one without the other
-    is a ValueError, raised before any GitHub read."""
-    if (parent is None) != (listing is None):
-        raise ValueError("ticket_edges_change takes parent and listing both or neither")
+    and the preconditions are checked against them; ticket_edge_preconditions
+    checks the pair, and one without the other is its ValueError, raised
+    before any GitHub read."""
     if not plain_number(n):
         die("not a plain issue number: " + n)
     if not by_text:
         die("--by must be plain issue numbers, got nothing")
     by = issue_number_list("--by", by_text)
-    ticket_edge_preconditions(gh, n, by, parent, listing)
+    ticket_edge_preconditions(gh, n, by, parent=parent, listing=listing)
     before = ticket_blockers(gh, n)
     block = verb == "block"
     for b in by:
@@ -498,14 +492,17 @@ RETIRED_BY_REDO = ("This ticket was retired by an orchestrator redo: its spec, #
                    " redone and will be broken down into tickets again.")
 
 
-def ticket_retire(gh, parent: str, root: str) -> None:
+def ticket_retire(gh, parent: str, root: str, *,
+                  listing: Optional[Sequence[SubIssue]] = None) -> None:
     """`ticket retire <parent>`: every sub-issue of <parent> closed as not
     planned with the retirement comment, a closed one commented on unless it
     carries either wording, its saved report dropped and it unlinked; then the
     parent's own saved report dropped, every `## Ticket` section cut from its
-    body and its breakdown save point removed. A breakdown already retired
-    writes nothing. Any GitHub failure dies."""
-    subs = ticket_sub_issues(gh, parent)
+    body and its breakdown save point removed. A caller holding <parent>'s
+    sub-issue listing hands it in as <listing>, and no listing is read; else
+    the retire reads its own. A breakdown already retired writes nothing. Any
+    GitHub failure dies."""
+    subs = ticket_sub_issues(gh, parent) if listing is None else listing
     parent = canonical_number(parent)
     message, old_message = RETIRED % parent, RETIRED_BY_REDO % parent
     for row in subs:
@@ -722,7 +719,7 @@ def ticket_close(args: List[str], gh_of, git, root: str, _env: Mapping[str, str]
     not landed is never closed (#1146). With no ticket worktree, no check
     runs. Every refusal comes before any gh call, leaving the issue open.
     Every git read runs through the adapter bound at <root>."""
-    checkout = git.at(root)
+    root_git = git.at(root)
     n, unmerged = ticket_unmerged_args(args, CLOSE_USAGE)
     if not n:
         die(CLOSE_USAGE)
@@ -730,10 +727,10 @@ def ticket_close(args: List[str], gh_of, git, root: str, _env: Mapping[str, str]
         die("not a plain issue number: " + n)
     n = canonical_number(n)
     if not unmerged:
-        facts = ticket_facts(checkout, root, n)
+        facts = ticket_facts(root_git, root, n)
         if facts.worktree == WORKTREE:
             ticket_facts_require_wt_branch(facts)
-            ticket_branch_merged_or_die(checkout, facts.wt_branch, "close it anyway")
+            ticket_branch_merged_or_die(root_git, facts.wt_branch, "close it anyway")
     gh_or_die("close ticket #" + n, gh_of().issue_close, int(n), reason=COMPLETED)
 
 
@@ -750,39 +747,39 @@ def ticket_merge(git, root: str, text: str) -> None:
     dies, the ticket branch left rebased. Every read runs through the adapter
     bound at <root>, the rebase through one bound at the ticket worktree and
     the fast-forward through one bound at the parent's checkout."""
-    checkout = git.at(root)
+    root_git = git.at(root)
     n = ticket_worktree_number(text)
-    facts = ticket_facts(checkout, root, n)
+    facts = ticket_facts(root_git, root, n)
     ticket_facts_require_worktree(facts, WORKTREE)
     ticket_facts_require_wt_branch(facts)
     path, wt_branch = facts.path, facts.wt_branch
-    parent = branch_record(checkout, wt_branch).ticket_parent
+    parent = branch_record(root_git, wt_branch).ticket_parent
     if parent is None:
         die("branch %s records no forked-from branch" % wt_branch)
-    require_clean_tree(checkout, path,
+    require_clean_tree(root_git, path,
                        "ticket worktree %s is dirty - commit or discard its changes first" % path)
-    parent_checkout = branch_checkout(checkout, parent)
+    parent_checkout = branch_checkout(root_git, parent)
     if parent_checkout is None:
         die("%s, the branch %s was forked from, is checked out nowhere - check it out first"
             % (parent, wt_branch))
-    require_clean_tree(checkout, parent_checkout,
+    require_clean_tree(root_git, parent_checkout,
                        "%s, the checkout of %s, is dirty - commit or discard its changes first"
                        % (parent_checkout, parent))
-    worktree = checkout.at(path)
-    failed = worktree.rebase("refs/heads/" + parent)
+    worktree_git = root_git.at(path)
+    failed = worktree_git.rebase("refs/heads/" + parent)
     if failed is not None:
         # A conflict is a rebase stopped with unmerged paths; anything else -
         # a refusing hook, say - is a plain failure, named by git's first
         # line.
-        unmerged = worktree.unmerged_paths()
-        if rebase_in_progress(checkout, path) and git_failed(worktree.rebase_abort()):
+        unmerged = worktree_git.unmerged_paths()
+        if rebase_in_progress(root_git, path) and git_failed(worktree_git.rebase_abort()):
             die("could not abort the rebase in ticket worktree %s - it is left mid-rebase" % path)
         if unmerged:
             die("rebasing %s onto %s hit a conflict - aborted; both branches are as they were"
                 % (wt_branch, parent), 3)
         said = failed.stderr.split("\n", 1)[0]
         die("rebasing %s onto %s failed: %s" % (wt_branch, parent, said or NO_GIT_REASON))
-    if git_failed(checkout.at(parent_checkout).merge_ff_only("refs/heads/" + wt_branch)):
+    if git_failed(root_git.at(parent_checkout).merge_ff_only("refs/heads/" + wt_branch)):
         die("could not fast-forward %s to %s in %s" % (parent, wt_branch, parent_checkout))
 
 
@@ -863,12 +860,12 @@ def ticket_reclaim(args: List[str], gh_of, git, root: str, env: Mapping[str, str
     untouched); anything else, discard it so it is rebuilt. One line per
     action; a failed write dies naming the ticket. Every git read and command
     runs through the adapter bound at <root>."""
-    checkout = git.at(root)
+    root_git = git.at(root)
     parent = _one_arg(args, "usage: orch.sh ticket reclaim <parent>")
     if not plain_number(parent):
         die(PARENT_NOT_PLAIN + parent)
     parent = canonical_number(parent)
-    branch = checkout_branch(checkout, root)
+    branch = checkout_branch(root_git, root)
     if branch is None:
         die("the current checkout is on no branch - nothing to reclaim onto")
     recorded = flow_issue = ""
@@ -878,8 +875,8 @@ def ticket_reclaim(args: List[str], gh_of, git, root: str, env: Mapping[str, str
         state = require_state_read(state_file, env, ("branch", "issue", "phase"), 1)
         recorded, flow_issue = state["branch"], state["issue"]
         active = state["phase"] != "done"
-    ticket_reclaim_guard(checkout, parent, branch, active, recorded, flow_issue)
-    discard_own_branch_work(checkout, root, env, "ticket reclaim", branch, recorded, active)
+    ticket_reclaim_guard(root_git, parent, branch, active, recorded, flow_issue)
+    discard_own_branch_work(root_git, root, env, "ticket reclaim", branch, recorded, active)
     gh = gh_of()
     def reported(n: str) -> bool:
         return os.path.isfile(ticket_report_path(root, n))
@@ -892,25 +889,25 @@ def ticket_reclaim(args: List[str], gh_of, git, root: str, env: Mapping[str, str
     # is gone.
     if not subs and reported(parent):
         leftovers.append(parent)
-    leftovers += [n for n, _ in ticket_worktrees_under(checkout, root)]
+    leftovers += [n for n, _ in ticket_worktrees_under(root_git, root)]
     # Numerically, each once, as bash's sort -un keeps the first of a run.
     first: Dict[int, str] = {}
     for n in leftovers:
         first.setdefault(int(n), n)
     for number in sorted(first):
         n = first[number]
-        facts = ticket_facts(checkout, root, n)
+        facts = ticket_facts(root_git, root, n)
         is_reported = reported(n)
-        merged = ticket_branch_merged(checkout, facts.own_branch) if facts.own_exists \
+        merged = ticket_branch_merged(root_git, facts.own_branch) if facts.own_exists \
             else is_reported
         if is_reported and merged:
             if n == parent:
                 stdout_write("ticket #%s already landed\n" % n)
             ticket_reclaim_close(gh, n, parent)
-            ticket_reclaim_remove(checkout, facts)
+            ticket_reclaim_remove(root_git, facts)
         elif is_reported and facts.worktree == WORKTREE:
-            discard_work_in(checkout, facts.path, "ticket #" + n)
-            status = subshell(lambda: ticket_merge(checkout, root, n))
+            discard_work_in(root_git, facts.path, "ticket #" + n)
+            status = subshell(lambda: ticket_merge(root_git, root, n))
             if status == 3:
                 stdout_write("conflict %s\n" % n)
                 sys.exit(3)
@@ -918,9 +915,9 @@ def ticket_reclaim(args: List[str], gh_of, git, root: str, env: Mapping[str, str
                 die("ticket #%s: could not merge its branch" % n)
             stdout_write("merged ticket #%s\n" % n)
             ticket_reclaim_close(gh, n, parent)
-            ticket_reclaim_remove(checkout, facts)
+            ticket_reclaim_remove(root_git, facts)
         else:
-            ticket_reclaim_remove(checkout, facts)
+            ticket_reclaim_remove(root_git, facts)
             ticket_report_remove(root, n)
             stdout_write("discarded ticket #%s\n" % n)
 

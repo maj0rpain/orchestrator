@@ -45,9 +45,9 @@ class Picker(Ticker):
         path."""
         path = "%s/.orchestrator/checkouts/%s" % (self.main, name)
         gitdir = Path(self.main) / "git-dir" / "worktrees" / name
-        main = self.git.at(self.main)
-        main.seed("fetch_branch", "main", answer=None)
-        main.seed("worktree_add_detached", path, "refs/remotes/origin/main", answer=None)
+        main_git = self.git.at(self.main)
+        main_git.seed("fetch_branch", "main", answer=None)
+        main_git.seed("worktree_add_detached", path, "refs/remotes/origin/main", answer=None)
         self.git.at(path).seed("absolute_git_dir", answer=str(gitdir))
         gitdir.mkdir(parents=True, exist_ok=True)
         (gitdir / "HEAD").write_text("ref: refs/heads/main\n")
@@ -376,7 +376,7 @@ def test_a_hand_labelled_issue_gets_a_side_checkout_its_flow_and_the_minimal_pla
     assert p.recorded(side) == "spec"
     plan = p.seed.comments_of(7)[-1]
     assert plan.startswith("<!-- orch:handoff 01-plan -->\n")
-    assert "Rounds: 2\nBudget: 3\n" in plan
+    assert "## Autopilot\n\nRounds: 2\nBudget: 3\n" in plan
     assert "This issue was adopted to be reviewed as it stands: no spec was written for it." in plan
     assert p.labels(7) == ["orch:running", "orch:spec", "ready-for-agent"]
     assert p.runs() == ["7"]

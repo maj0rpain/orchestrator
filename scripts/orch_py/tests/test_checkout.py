@@ -127,6 +127,39 @@ def test_the_scan_classifies_every_checkout_the_main_checkout_first(walked):
     ])
 
 
+@pytest.fixture(scope="module")
+def marked(tmp_path_factory):
+    """A <main> of its own, built once for this file and only read, with
+    side checkouts padded (marker 012) and two (marker of two lines), ticket
+    worktree t4 carrying a copied marker 4, and a hand-made worktree beside
+    it: (main, base, the scan of them all by path)."""
+    base = tmp_path_factory.mktemp("marked").resolve()
+    main = feature_repo(base)
+    sides = main / ".orchestrator" / "checkouts"
+    mark_side(worktree_add(main, sides / "padded", "-b", "padded"), "012\n")
+    mark_side(worktree_add(main, sides / "two", "-b", "two"), "7\n8\n")
+    ticket = worktree_add(main, main / ".orchestrator" / "worktrees" / "t4",
+                          "-b", "orch/1-feature--t4")
+    mark_side(ticket, "4\n")
+    worktree_add(main, base / "hand", "-b", "hand")
+    scan = {checkout.path: checkout for checkout in checkouts(Git(cwd=str(main)))}
+    return main, base, scan
+
+
+def test_the_scan_carries_a_side_checkout_s_marker_issue_in_canonical_form(marked):
+    main, _, scan = marked
+
+    assert scan[str(main / ".orchestrator" / "checkouts" / "padded")].issue == "12"
+
+
+def test_the_scan_carries_no_issue_for_a_marker_of_no_plain_number_or_any_other_kind(marked):
+    main, base, scan = marked
+    others = (main, main / ".orchestrator" / "checkouts" / "two",
+              main / ".orchestrator" / "worktrees" / "t4", base / "hand")
+
+    assert [scan[str(path)].issue for path in others] == [None, None, None, None]
+
+
 def test_the_scan_outside_a_repository_fails_and_checkouts_or_die_names_it(tmp_path, capsys):
     git = Git(cwd=str(tmp_path))
 

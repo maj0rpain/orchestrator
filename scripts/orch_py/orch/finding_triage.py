@@ -44,6 +44,7 @@ from orch.filed_finding import (
     label_ensure,
 )
 from orch.gh import (
+    COMPLETED,
     GhFailed,
     gh_or_die,
     gh_reason,
@@ -243,7 +244,7 @@ class FindingTriage:
         close = "close issue #" + issue
         if outcome == "close-fixed":
             gh_or_die(relabel, self.gh.issue_relabel, n, remove=remove)
-            gh_or_die(close, self.gh.issue_close, n, reason="completed")
+            gh_or_die(close, self.gh.issue_close, n, reason=COMPLETED)
         elif outcome == "wontfix":
             gh_or_die(relabel, self.gh.issue_relabel, n, add=[outcome_label], remove=remove)
             gh_or_die(close, self.gh.issue_close, n, reason="not planned")
