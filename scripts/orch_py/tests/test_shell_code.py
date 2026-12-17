@@ -157,8 +157,9 @@ def test_a_backtick_ends_every_frame_left_open_in_backtick_text_in_the_words_vie
     assert views(line) == [expected]
 
 
-@pytest.mark.parametrize("line, expected", BACKTICK_TEXT_ENDS, ids=BACKTICK_TEXT_ENDS_IDS)
-def test_the_line_after_a_backtick_ending_frames_left_open_in_backtick_text_is_top_level(line, expected):
+@pytest.mark.parametrize(
+    "line", [line for line, _ in BACKTICK_TEXT_ENDS], ids=BACKTICK_TEXT_ENDS_IDS)
+def test_the_line_after_a_backtick_ending_frames_left_open_in_backtick_text_is_top_level(line):
     assert flags(line, "y") == "11"
 
 
