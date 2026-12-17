@@ -185,6 +185,11 @@ class Ticker:
         file_write(self.path(name), text)
 
     def text(self, name):
+        """The file's text, read through the read_raw this module imports by
+        name: conftest's unreadable patches orch.common.read_raw, not this
+        binding, so a test that blocks the tick's reads of a file still
+        reads the real file here. Keep it by name, and keep this module out
+        of conftest's RAW_READERS."""
         return read_raw(self.path(name))
 
     def stamp(self, text):
