@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.277
+
+The checkout scan's tests share one read-only repository: the module fixture `walked` now plants the side checkouts `padded` (marker `012`) and `two` (a marker of two lines) and gives ticket worktree t9 a copied marker `9`, and the classify test's expected rows assert each checkout's marker issue. The second repository the `marked` fixture built, and its two tests, are gone. No change in behaviour.
+
 ## 7.3.276
 
 The archive test for an orchestrator directory that cannot be listed now
