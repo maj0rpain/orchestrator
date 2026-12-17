@@ -261,9 +261,9 @@ def run(
     # The git adapter bound at root once, wherever the process runs, and the
     # gh adapter on the pin of its repo, made at the first GitHub call: only
     # the issue ops and an autopilot flow's pause --round make one.
-    checkout = git.at(root)
+    root_git = git.at(root)
     call = SpecCall(state["issue"], state["phase"], root, env,
-                    adapter_of(gh, env, RepoPin(env, checkout)), checkout)
+                    adapter_of(gh, env, RepoPin(env, root_git)), root_git)
     if op in ISSUE_OPS:
         return issue_op(op, args, call)
     if op == "pause":

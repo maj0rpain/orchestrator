@@ -9,13 +9,14 @@ import os
 
 import pytest
 
-from conftest import (archive_clock, archive_main, archived, block_archive, committed, died_of,
-                      done_flow, fake, origin_clone, run_git, side_checkout)
-from orch.base import LookupAdapters
-from orch.git import Git
+from conftest import (ARCHIVE_STAMP, archive_clock, archive_main, archived, block_archive,
+                      committed, died_of, done_flow, fake, origin_clone, run_git, side_checkout,
+                      worktree_add)
+from orch.git import FakeGit, Git
 from orch.side_checkout import (
     SideCheckoutRun,
     side_checkout_add,
+    side_checkout_archive_and_remove,
     side_checkout_archive_and_remove_or_exit,
     side_checkout_for_issue,
     side_checkout_prune,
@@ -71,6 +72,44 @@ def test_a_side_checkout_whose_archive_cannot_be_made_keeps_the_worktree(main, c
     assert (sc / ".orchestrator" / "state.json").is_file()
 
 
+def archive_and_remove(main, path, policy):
+    """side_checkout_archive_and_remove on the side checkout at <path>, run
+    from the main checkout: its (status, error)."""
+    return side_checkout_archive_and_remove(
+        Git(cwd=str(main)), str(path), str(main), str(main), policy, str(main), archive_clock)
+
+
+def test_the_teardown_site_archives_the_flow_removes_the_checkout_and_gives_no_error(
+        main, capsys):
+    sc = side_checkout(main, "alpha")
+    done_flow(sc, "alpha-flow")
+
+    assert (archive_and_remove(main, sc, "warn"), capsys.readouterr()) == ((0, ""), (
+        ".orchestrator/archive/%s-alpha-flow\nremoved side checkout %s\n" % (ARCHIVE_STAMP, sc),
+        ""))
+
+
+def test_the_teardown_site_whose_removal_git_refuses_under_warn_gives_no_error(main, capsys):
+    sc = side_checkout(main, "alpha")
+    done_flow(sc, "alpha-flow")
+    (sc / "wip.txt").write_text("wip\n")
+
+    assert (archive_and_remove(main, sc, "warn"), capsys.readouterr()) == ((1, ""), (
+        ".orchestrator/archive/%s-alpha-flow\n" % ARCHIVE_STAMP, refusal(sc)))
+
+
+def test_the_teardown_site_gives_the_ticket_worktree_refusal_for_a_checkout_with_no_flow(
+        main, capsys):
+    sc = side_checkout(main, "alpha")
+    ticket = worktree_add(sc, sc / ".orchestrator" / "worktrees" / "t7", "-b", "alpha--t7")
+
+    assert (archive_and_remove(main, sc, "warn"), capsys.readouterr(), sc.exists()) == ((2, (
+        "orch: ticket worktrees are left under %s - moving them would break git's record of"
+        " them:\n       %s (orch.sh ticket-worktree remove 7)\n"
+        "     Remove each with orch.sh ticket-worktree remove <n> first." % (sc, ticket))),
+        ("", ""), True)
+
+
 @pytest.fixture
 def cloned(tmp_path, seed):
     """A clone of a bare origin, main checked out with one commit pushed, and
@@ -87,7 +126,23 @@ def cloned(tmp_path, seed):
 def run_on(seed, git, root):
     """The side-checkout run on the git adapter <git> from the checkout at
     <root>, the gh fake on <seed>'s store, stamped by archive_clock."""
-    return SideCheckoutRun(LookupAdapters.of(fake(seed), git, {}), {}, root, archive_clock)
+    return SideCheckoutRun.of(fake(seed), git, {}, root, archive_clock)
+
+
+def test_a_run_of_holds_the_environment_root_clock_and_here_on_a_carrier_of_its_adapters():
+    gh, git, pin, env = object(), object(), object(), {"GH_REPO": "o/r"}
+
+    side_run = SideCheckoutRun.of(gh, git, env, "/root", archive_clock, pin=pin, here="/here")
+
+    assert (side_run.env, side_run.root, side_run.clock, side_run.here, side_run.git,
+            side_run.adapters.pin, side_run.gh) == (env, "/root", archive_clock, "/here", git,
+                                                    pin, gh)
+
+
+def test_a_run_of_without_a_pin_pins_the_repo_over_the_environment_the_run_holds():
+    side_run = SideCheckoutRun.of(object(), FakeGit(), {"GH_REPO": "o/r"}, "/root", archive_clock)
+
+    assert side_run.adapters.pin.env is side_run.env
 
 
 def test_a_side_checkout_added_for_an_issue_is_found_for_it_then_swept_once_merged(

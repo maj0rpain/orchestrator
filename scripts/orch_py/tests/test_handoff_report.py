@@ -96,15 +96,11 @@ EMPTY_PLAN = PLAN_BASE.replace("Standard library only.", "  \t")
 ], ids=["plain-plan", "autopilot-plan", "empty-section"])
 def test_a_crlf_plan_reports_the_lines_and_status_of_its_lf_twin(
         tmp_path, text, autopilot, expected, status):
-    state = str(tmp_path / "state.json")
-    reports = []
-    for twin, ending in (("lf", "\n"), ("crlf", "\r\n")):
-        plan = tmp_path / twin / "01-plan.md"
-        plan.parent.mkdir()
-        plan.write_bytes(text.replace("\n", ending).encode())
-        reports.append(handoff_report(str(plan), state, {}, autopilot=autopilot))
+    plan = tmp_path / "01-plan.md"
+    plan.write_bytes(text.replace("\n", "\r\n").encode())
 
-    assert reports == [(expected, status)] * 2
+    assert handoff_report(str(plan), str(tmp_path / "state.json"), {}, autopilot=autopilot) == (
+        expected, status)
 
 
 def test_handoff_check_relays_an_invalid_report_as_its_fail_lines_aligned(tmp_path, capsys):

@@ -13,7 +13,7 @@ import pytest
 from orch import comments
 from orch.gh import GhFailed, Unparsed
 
-from conftest import ABSENT, PlantedPrComments, comments_answer, died_of, fake
+from conftest import ABSENT, comments_answer, died_of, fake
 
 TRUSTED = {"author": "ann", "createdAt": "2026-02-01T00:00:00Z", "body": "Bundled into #63",
            "url": "https://github.com/o/r/issues/66#issuecomment-1"}
@@ -99,9 +99,9 @@ def test_an_absent_or_null_body_reads_back_as_empty_text(seed):
 
 
 def test_an_absent_or_null_body_of_a_pr_comment_reads_back_as_empty_text(seed):
-    gh = PlantedPrComments(seed.store, {}, answer=comments_answer(ABSENT, None))
+    seed.lag("adapter_pr_comments", 1, comments_answer(ABSENT, None))
 
-    assert [c["body"] for c in comments.trusted_or_raise(gh, "70", kind="pr")] == ["", ""]
+    assert [c["body"] for c in comments.trusted_or_raise(fake(seed), "70", kind="pr")] == ["", ""]
 
 
 @NOT_TEXT_BODIES
@@ -130,6 +130,6 @@ def test_an_untrusted_comment_s_body_that_is_no_text_fails_the_read(seed):
 
 
 def test_a_pr_comment_s_body_that_is_no_text_fails_the_read(seed):
-    gh = PlantedPrComments(seed.store, {}, answer=comments_answer("Fine.", 5))
+    seed.lag("adapter_pr_comments", 1, comments_answer("Fine.", 5))
 
-    assert comments.trusted_read(gh, "70", kind="pr") == (None, "")
+    assert comments.trusted_read(fake(seed), "70", kind="pr") == (None, "")

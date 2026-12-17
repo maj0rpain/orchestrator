@@ -6,6 +6,7 @@ import stat
 
 import pytest
 
+from conftest import CountingGit
 from orch.git import FakeGit
 from orch.repo import RepoPin, repo_from_url, ssh_host
 
@@ -58,6 +59,15 @@ def test_a_preset_gh_repo_wins_over_origin_and_pins_its_own_host():
     assert RepoPin({"GH_REPO": ""}, origin).gh_env() == {
         "GH_REPO": "fork/widgets", "GH_HOST": "github.com"}
     assert RepoPin({}, FakeGit()).gh_env() is None
+
+
+def test_the_pin_reads_origin_once_across_its_resolve_and_a_later_origin_url_read():
+    git = CountingGit(FakeGit({"origin": "https://github.com/fork/widgets.git"}))
+    pin = RepoPin({}, git)
+
+    assert (pin.resolve().name, pin.origin_url()) == (
+        "fork/widgets", "https://github.com/fork/widgets.git")
+    assert git.by_method["origin_url"] == 1
 
 
 def fixture_ssh(tmp_path, monkeypatch, script):

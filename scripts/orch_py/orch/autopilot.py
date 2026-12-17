@@ -41,7 +41,6 @@ from orch import liveness
 from orch.agent import autopilot_setting_check, default_plugin_root
 from orch.autopilot_session import (LimitPause, autopilot_active, autopilot_dir, early_pause,
                                     epoch_iso, github_pause, iso_epoch, usage_pause)
-from orch.base import LookupAdapters
 from orch.branch import branch_name_flow
 from orch.checkout import checkout_has_flow, main_checkout_or_die
 from orch.common import (canonical_number, capture, comment_text_or_die, die, exit_status,
@@ -56,8 +55,9 @@ from orch.gh import (CandidateRow, GhFailed, OpenPr, Pool, Unparsed, adapter_of,
                      gh_reason, label_listed, pools_parse)
 from orch.git import Git
 from orch.git_helpers import config_scope_read_or_die
-from orch.handoff import (autopilot_block_values, handoff_check, handoff_comment_missing,
-                          handoff_comment_post, handoff_required, recorded_issue)
+from orch.handoff import (AUTOPILOT_HEADING, autopilot_block_values, handoff_check,
+                          handoff_comment_missing, handoff_comment_post, handoff_required,
+                          recorded_issue)
 from orch.host import CLAUDE, host_detect, plugin_cmd
 from orch.issue_timeline import (timeline_answers, timeline_body, timeline_handoff,
                                  timeline_question, timeline_read_or_die, timeline_reentered,
@@ -299,7 +299,8 @@ def plan_number(ap: Autopilot, gh, root: str, key: str) -> int:
         handoff_comment_missing(issue, "01-plan")
     values = autopilot_block_values(timeline_body(entries, index), key)
     if len(values) != 1 or not is_positive_int(values[0]):
-        die("issue #%s's plan comment has no valid ## Autopilot %s line" % (issue, key))
+        die("issue #%s's plan comment has no valid %s %s line"
+            % (issue, AUTOPILOT_HEADING, key))
     return int(values[0])
 
 
@@ -825,8 +826,7 @@ def side_run_of(tick_run: TickRun) -> SideCheckoutRun:
     adapter and repo pin: its default-branch answer shared within that sweep
     or add, and read afresh by the next."""
     ap = tick_run.ap
-    return SideCheckoutRun(LookupAdapters.of(tick_run.gh, ap.git, ap.env, ap.pin), ap.env,
-                           ap.root, ap.clock)
+    return SideCheckoutRun.of(tick_run.gh, ap.git, ap.env, ap.root, ap.clock, pin=ap.pin)
 
 
 def pause_until(tick_run: TickRun, pause: LimitPause) -> bool:
@@ -1176,7 +1176,7 @@ def minimal_plan(ap: Autopilot) -> str:
     for heading in handoff_required("01-plan.md", flow_state_file(ap.root)):
         text += "%s\n\n%s\n\n" % (
             heading, MINIMAL_PLAN_DECISION if heading == "## Decisions" else "None")
-    return text + "## Autopilot\n\nRounds: %s\nBudget: %s\n" % (rounds, budget)
+    return text + "%s\n\nRounds: %s\nBudget: %s\n" % (AUTOPILOT_HEADING, rounds, budget)
 
 
 def post_minimal_plan(tick_run: TickRun, issue: str) -> None:
@@ -1822,8 +1822,8 @@ def run(
     settings and the checkouts."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
-    checkout = git.at(root)
-    pin = RepoPin(env, checkout)
-    ap = Autopilot(root, checkout, env, pin, adapter_of(gh, env, pin), clock, starter, sleep,
+    root_git = git.at(root)
+    pin = RepoPin(env, root_git)
+    ap = Autopilot(root, root_git, env, pin, adapter_of(gh, env, pin), clock, starter, sleep,
                    wakeup)
     return dispatch(ap, argv[0] if argv else "", argv[1:])

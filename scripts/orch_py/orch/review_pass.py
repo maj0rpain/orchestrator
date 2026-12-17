@@ -20,8 +20,10 @@ body and in each PR comment that is an earlier pass's (REVIEW_PASS_HEADINGS),
 tagged declined, then the Spec rulings lines of every PR comment and each of
 the spec issue's Spec ruling comments, joined into one entry - tagged spec
 ruling. With no open PR, only the issue's rulings and the --deviations file
-are read. CRs are removed from every text read. Its refusals come in the order
-the bash verb gave them, every one before the write, and the file is built
+are read. The PR body and comments are read through the section parser's rule,
+each line's one trailing CR dropped; the --deviations file and the issue's Spec
+ruling texts have every CR removed. Its refusals come in the order the bash
+verb gave them, every one before the write, and the file is built
 aside and moved into place, so a refused or failed run leaves <path> as it
 was.
 
@@ -160,9 +162,8 @@ def known_items(argv: List[str], gh, git) -> int:
     deviations = declined = rulings = ""
     pr = current_open_pr(gh, git, code=1)
     if pr is not None:
-        body = gh_or_die("read the body of PR #%d" % pr, gh.pr_body, pr).replace("\r", "")
-        text = comments.rendered(gh, "read the comments of PR #%d" % pr, str(pr),
-                                 kind="pr").replace("\r", "")
+        body = gh_or_die("read the body of PR #%d" % pr, gh.pr_body, pr)
+        text = comments.rendered(gh, "read the comments of PR #%d" % pr, str(pr), kind="pr")
         if not devfile:
             deviations += section_entries_append(body, "## Deviations")
         declined += section_entries_append(body, "## Review", "declined")
