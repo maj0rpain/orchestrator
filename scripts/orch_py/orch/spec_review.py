@@ -558,11 +558,11 @@ def run(
     # gh adapter on the pin of its repo, made at the first GitHub call:
     # apply's refusals before it make none, and prompt makes one only for the
     # Fidelity lens, the one whose plan handoff may be read from a comment.
-    checkout = git.at(root)
-    pin = RepoPin(env, checkout) if pin is None else pin
+    root_git = git.at(root)
+    pin = RepoPin(env, root_git) if pin is None else pin
     gh_of = adapter_of(gh, env, pin=pin)
     if op == "apply":
-        return spec_review_apply.apply(argv[1:], gh_of, checkout, env, root)
+        return spec_review_apply.apply(argv[1:], gh_of, root_git, env, root)
     if op == "check":
         return check(argv[1:], env)
     if op == "wait":

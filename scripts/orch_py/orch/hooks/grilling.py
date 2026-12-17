@@ -19,10 +19,13 @@ is ignored.
 
 Its two patterns, the trigger and the orch-interview pointer check's, are
 module-level getters that build core's entry pattern each time they are
-called, with no cache. Each is searched through core.names_entry_point,
-which calls it only once a plain substring test shows the prompt holds a
-name it matches (ENTRY_NAMES or orchestrator:interview for the trigger,
-orch-interview for the pointer check), so most prompts build neither. Off
+called, with no cache. Each is searched through its own wrapper,
+_names_trigger or _names_orch_interview, the one place it is paired with
+the names it matches (ENTRY_NAMES or orchestrator:interview for the
+trigger, orch-interview for the pointer check). Each wrapper calls
+core.names_entry_point, which calls the getter only once a plain substring
+test shows the prompt holds one of those names, so most prompts build
+neither. Off
 Antigravity, main first scans the raw stdin text with core.holds_entry_name,
 the same substring test: with no \\u escape, no entry point's name and no
 plan-confirmed prompt in it, nothing can be sent, so it returns before the
@@ -85,13 +88,25 @@ ORCH_INTERVIEW_COMMAND = "orchestrator:interview"
 def trigger() -> Pattern[str]:
     """The pattern of a prompt naming a planning entry point, built by core
     when called."""
-    return core.entry_pattern("|".join(ENTRY_NAMES), ORCH_INTERVIEW_COMMAND)
+    return core.entry_pattern(ENTRY_NAMES, ORCH_INTERVIEW_COMMAND)
+
+
+def _names_trigger(prompt: str) -> bool:
+    """Whether <prompt> names a planning entry point: trigger, searched only
+    once the prompt holds one of the names it is built from."""
+    return core.names_entry_point(prompt, trigger, ENTRY_NAMES, ORCH_INTERVIEW_COMMAND)
 
 
 def orch_interview() -> Pattern[str]:
     """The pattern of a prompt naming the orch-interview skill, built by core
     when called."""
-    return core.entry_pattern(ORCH_INTERVIEW_SKILL)
+    return core.entry_pattern((ORCH_INTERVIEW_SKILL,))
+
+
+def _names_orch_interview(prompt: str) -> bool:
+    """Whether <prompt> names the orch-interview skill: orch_interview,
+    searched only once the prompt holds that name."""
+    return core.names_entry_point(prompt, orch_interview, (ORCH_INTERVIEW_SKILL,))
 
 
 def _nothing_to_send(stdin_text: str, env: Mapping[str, str]) -> bool:
@@ -177,8 +192,7 @@ def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
         if not junie:
             return core.Result()
         plan_confirmed = payload.prompt == PLAN_CONFIRMED
-        if not plan_confirmed and not core.names_entry_point(
-                payload.prompt, trigger, ENTRY_NAMES, ORCH_INTERVIEW_COMMAND):
+        if not plan_confirmed and not _names_trigger(payload.prompt):
             return core.Result()
     elif GRILLING_SKILL not in payload.skill and ORCH_INTERVIEW_SKILL not in payload.skill:
         # grill-me and grill-with-docs route through grilling rather than
@@ -213,8 +227,7 @@ def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
     if plan_confirmed:
         point_to_closing = True
     elif event == "UserPromptSubmit":
-        point_to_closing = not core.names_entry_point(payload.prompt, orch_interview,
-                                                      (ORCH_INTERVIEW_SKILL,))
+        point_to_closing = not _names_orch_interview(payload.prompt)
     else:
         point_to_closing = ORCH_INTERVIEW_SKILL not in payload.skill
     text = _message(payload.host, env, root, point_to_closing, plan_confirmed)
@@ -260,11 +273,9 @@ def _antigravity(payload: core.Payload, env: Mapping[str, str]) -> core.Result:
             return _remove_pending(pending, core.Result())
         point_to_closing = _pending_points_to_closing(pending)
         consumed = pending
-    elif payload.invocation == 0 and not sent and \
-            core.names_entry_point(payload.prompt, trigger, ENTRY_NAMES, ORCH_INTERVIEW_COMMAND):
+    elif payload.invocation == 0 and not sent and _names_trigger(payload.prompt):
         consumed = ""
-        point_to_closing = not core.names_entry_point(payload.prompt, orch_interview,
-                                                      (ORCH_INTERVIEW_SKILL,))
+        point_to_closing = not _names_orch_interview(payload.prompt)
     else:
         return core.Result()
 

@@ -16,7 +16,7 @@ import re
 from typing import List, Optional, Tuple
 
 from orch import trust
-from orch.common import lines_of
+from orch.common import lines_of, without_cr
 from orch.flow_state import recorded_number
 from orch.gh import Unparsed, gh_or_die, gh_or_reason
 from orch.jq import jq_tostring
@@ -116,10 +116,12 @@ def split(text: str) -> List[str]:
     pass split its file before the noun was converted: a comment opens at every line that is a
     comment marker, one quoted inside a body included, and holds the lines
     up to the next, each newline-terminated; lines before the first marker
-    belong to none."""
+    belong to none. A line is matched as a marker with one trailing CR
+    dropped, so a CRLF comment splits as its LF twin does; the lines kept
+    are not changed."""
     comments: List[List[str]] = []
     for line in lines_of(text):
-        if _MARKER.fullmatch(line):
+        if _MARKER.fullmatch(without_cr(line)):
             comments.append([])
         elif comments:
             comments[-1].append(line)

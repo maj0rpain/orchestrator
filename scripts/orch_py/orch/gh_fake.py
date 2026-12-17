@@ -215,8 +215,9 @@ from typing import Callable, Dict, Iterator, List, Mapping, Optional, Sequence, 
 from orch import gh as real
 from orch.common import (canonical_number, file_lines, file_write, plain_number, read_raw,
                          read_text, rm_f_or_raise, rm_rf_or_raise, stderr_write, trim)
-from orch.gh import (Authorship, CandidateRow, Check, Checks, GhFailed, IssueRow, LabelledBody, Limits, ListedPr,
-                     MergedPr, MergedPrHead, OpenPr, OpenPrBody, StateRow, Unparsed)
+from orch.gh import (COMPLETED, Authorship, CandidateRow, Check, Checks, GhFailed, IssueRow,
+                     LabelledBody, Limits, ListedPr, MergedPr, MergedPrHead, OpenPr, OpenPrBody,
+                     StateRow, Unparsed)
 from orch.git import Git
 
 # The author and timestamp of every comment the fake's own operations write.
@@ -977,7 +978,7 @@ class FakeGh:
     def _labelled_open(self, *labels: str, match: Callable[..., bool] = all) -> List[int]:
         """The open issues carrying every label - with <match> any, any of
         them - cut at the search limit as a labelled listing is."""
-        limit = min(real.issue_list_limit(self.env), real.ISSUE_SEARCH_CAP)
+        limit = real.effective_issue_list_limit(self.env)
         return [n for n in self._open_numbers()
                 if match(real.label_listed(_labels(self.store, n), label)
                          for label in labels)][:limit]
@@ -1209,7 +1210,7 @@ class FakeGh:
             _reason_write(self.store, n, "duplicate")
             _duplicate_of_write(self.store, n, duplicate_of)
         else:
-            _reason_write(self.store, n, reason or "completed")
+            _reason_write(self.store, n, reason or COMPLETED)
 
     def issue_reopen(self, n: int) -> None:
         """The stored issue OPEN again, its close reason and duplicate gone."""
@@ -1336,7 +1337,9 @@ class FakeGh:
 
     def issue_open_blockers(self, n: int) -> Optional[int]:
         """The count of stored blockers still open - None where
-        no_dependency_summary lists n."""
+        no_dependency_summary lists n. Fails as gh does where the store holds
+        no issue #n: the real read of the issue fails there, and a stand-in 0
+        would hide that."""
         self._failing("adapter_issue_open_blockers")
         self._known(n)
         if str(n) in file_lines(_store_path(self.store, "no_dependency_summary")):
@@ -1621,6 +1624,9 @@ class FakeGh:
 
     def pr_comments(self, n: int) -> List[dict]:
         self._failing("adapter_pr_comments")
+        stale = self._lagging("adapter_pr_comments")
+        if stale is not None:
+            return real.parse_comments(stale)
         self._pr_known(n)
         return _comments(n, _pr_comments_path(self.store, n))
 
