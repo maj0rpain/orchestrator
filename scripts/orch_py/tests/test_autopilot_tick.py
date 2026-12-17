@@ -27,7 +27,7 @@ import pytest
 from conftest import (PROC_START as START, hold_flow, iso, main_checkout_lookups,
                       orch_autopilot, proc_add, unreadable)
 from orch import autopilot, liveness
-from orch.common import file_write
+from orch.common import file_write, read_raw
 from orch.gh_fake import FakeGh
 from orch.repo import RepoPin
 from orch.standing import REDO_PAIRS, host_id, label_entries
@@ -82,9 +82,8 @@ class Child:
 
     def wait(self):
         self.waited = True
-        if self.watched is not None and os.path.isfile(self.watched):
-            with open(self.watched) as f:
-                self.watched_at_wait = f.read()
+        if self.watched is not None:
+            self.watched_at_wait = read_raw(self.watched)
         return self.code
 
 
@@ -186,11 +185,7 @@ class Ticker:
         file_write(self.path(name), text)
 
     def text(self, name):
-        path = self.path(name)
-        if not os.path.isfile(path):
-            return None
-        with open(path) as f:
-            return f.read()
+        return read_raw(self.path(name))
 
     def stamp(self, text):
         """The housekeeping stamp holding <text>; None removes it."""
@@ -802,15 +797,22 @@ def done_pr(t, n, state, mergeable, head=None):
     t.seed.pr_mergeable(100 + n, mergeable)
 
 
+def done_prs_unsyncable(t):
+    """Done issues #35-#37, each with an open CONFLICTING PR, that cannot
+    take a sync request: #35 is at orch:sync already, #36 at needs-human and
+    #37 at orch:running."""
+    for n, label in ((35, "orch:sync"), (36, "needs-human"), (37, "orch:running")):
+        done_pr(t, n, "open", "CONFLICTING")
+        t.seed.labels(n, "orch:done", label)
+
+
 def test_a_conflicting_open_pr_of_a_done_issue_gets_a_sync_request_and_nothing_else(t, capsys):
     done_pr(t, 30, "open", "CONFLICTING")
     done_pr(t, 31, "open", "UNKNOWN")
     done_pr(t, 32, "open", "MERGEABLE")
     done_pr(t, 33, "closed", "CONFLICTING")
     done_pr(t, 34, "merged", "CONFLICTING")
-    for n, label in ((35, "orch:sync"), (36, "needs-human"), (37, "orch:running")):
-        done_pr(t, n, "open", "CONFLICTING")
-        t.seed.labels(n, "orch:done", label)
+    done_prs_unsyncable(t)
     t.seed.issue(38, "open", "orch:done")
     t.seed.pr(138, "open", "orch/380-other", "main")
     t.seed.pr_mergeable(138, "CONFLICTING")
@@ -833,9 +835,7 @@ def test_a_conflicting_open_pr_of_a_done_issue_gets_a_sync_request_and_nothing_e
 
 
 def test_open_prs_are_listed_only_when_a_done_issue_can_take_a_sync_request(t, capsys):
-    for n, label in ((35, "orch:sync"), (36, "needs-human"), (37, "orch:running")):
-        done_pr(t, n, "open", "CONFLICTING")
-        t.seed.labels(n, "orch:done", label)
+    done_prs_unsyncable(t)
     t.seed.pr(199, "open", "orch/99-widget", "main")
     t.seed.pr_cross(199)
 
