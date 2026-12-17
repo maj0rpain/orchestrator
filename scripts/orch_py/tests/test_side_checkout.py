@@ -128,8 +128,8 @@ def run_on(seed, git, root):
     return SideCheckoutRun.of(fake(seed), git, {}, root, archive_clock)
 
 
-def test_a_run_of_holds_the_environment_root_clock_and_here_on_a_carrier_of_its_adapters(main):
-    gh, git, pin, env = object(), Git(cwd=str(main)), object(), {"GH_REPO": "o/r"}
+def test_a_run_of_holds_the_environment_root_clock_and_here_on_a_carrier_of_its_adapters():
+    gh, git, pin, env = object(), object(), object(), {"GH_REPO": "o/r"}
 
     side_run = SideCheckoutRun.of(gh, git, env, "/root", archive_clock, pin=pin, here="/here")
 
@@ -138,9 +138,8 @@ def test_a_run_of_holds_the_environment_root_clock_and_here_on_a_carrier_of_its_
                                                     pin, gh)
 
 
-def test_a_run_of_without_a_pin_pins_the_repo_over_the_environment_the_run_holds(main):
-    side_run = SideCheckoutRun.of(object(), Git(cwd=str(main)), {"GH_REPO": "o/r"}, "/root",
-                                  archive_clock)
+def test_a_run_of_without_a_pin_pins_the_repo_over_the_environment_the_run_holds():
+    side_run = SideCheckoutRun.of(object(), object(), {"GH_REPO": "o/r"}, "/root", archive_clock)
 
     assert side_run.adapters.pin.env is side_run.env
 
