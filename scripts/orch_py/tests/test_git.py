@@ -10,7 +10,7 @@ import subprocess
 
 import pytest
 
-from conftest import (GLOBAL_CONFIG, VerdictReadCounting, committed, conflict_edits,
+from conftest import (GLOBAL_CONFIG, ReadCountingGit, committed, conflict_edits,
                       copied_origin, git_identity, git_repo, origin_clone, run_git,
                       run_git_failing, ticket_t5, tip, worktree_add, write_staged)
 from orch.git import COULD_NOT, FakeGit, Git, GitFailure, Worktree, git_push_reason
@@ -2050,7 +2050,7 @@ def test_binding_a_view_runs_no_subclass_s_init():
 
 
 def test_a_subclass_wrapping_the_parent_s_at_sees_its_wrapping_apply_through_a_view():
-    fake = bound_fake(cls=VerdictReadCounting)
+    fake = bound_fake(cls=ReadCountingGit)
     fake.at("/other").at("/other/sub").current_branch()
     fake.at("/other").current_branch()
 
