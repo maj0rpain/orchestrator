@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (GITHUB_ORIGIN, CountingGh, SideCheckouts, VerdictReadCounting, block_archive, fake,
+from conftest import (GITHUB_ORIGIN, CountingGh, ReadCountingGit, SideCheckouts, block_archive, fake,
                       hold_flow, linked_worktree, outcome, sha_of)
 from orch import side_checkout
 from orch.base import LookupAdapters
@@ -439,7 +439,7 @@ def test_add_asks_for_the_default_branch_at_most_once(capsys, tmp_path, seed, co
 
 def test_a_sweep_over_flow_less_side_checkouts_reads_records_and_base_setting_once(
         capsys, tmp_path, seed):
-    counted = Clone(tmp_path, seed, cls=VerdictReadCounting)
+    counted = Clone(tmp_path, seed, cls=ReadCountingGit)
     for i in range(3):
         counted.quick("f%d" % i, 30 + i, 70 + i)
 
@@ -449,7 +449,7 @@ def test_a_sweep_over_flow_less_side_checkouts_reads_records_and_base_setting_on
 
 def test_a_sweep_where_every_side_checkout_holds_a_flow_reads_no_record(
         capsys, tmp_path, seed):
-    counted = Clone(tmp_path, seed, cls=VerdictReadCounting)
+    counted = Clone(tmp_path, seed, cls=ReadCountingGit)
     counted.flow("w1", 74)
     counted.flow("w2", 75)
 
@@ -458,7 +458,7 @@ def test_a_sweep_where_every_side_checkout_holds_a_flow_reads_no_record(
 
 
 def test_records_git_cannot_read_stop_the_sweep_with_nothing_removed(capsys, tmp_path, seed):
-    unreadable = Clone(tmp_path, seed, cls=VerdictReadCounting, records_unreadable=True)
+    unreadable = Clone(tmp_path, seed, cls=ReadCountingGit, records_unreadable=True)
     ur = unreadable.quick("ur", 33, 76)
 
     assert prune(capsys, unreadable) == (1, "", "orch: cannot read local git config\n")
@@ -466,7 +466,7 @@ def test_records_git_cannot_read_stop_the_sweep_with_nothing_removed(capsys, tmp
 
 
 def test_add_warns_of_a_sweep_its_records_stopped_and_goes_on(capsys, tmp_path, seed):
-    unreadable = Adding(tmp_path, seed, cls=VerdictReadCounting, records_unreadable=True)
+    unreadable = Adding(tmp_path, seed, cls=ReadCountingGit, records_unreadable=True)
     unreadable.quick("ua", 34, 77)
     path, _ = unreadable.addable("after-ua")
 
@@ -486,7 +486,7 @@ def test_a_base_setting_git_cannot_read_stops_the_sweep_with_nothing_removed(
 
 
 def test_add_and_its_sweep_share_one_read_of_the_base_setting(capsys, tmp_path, seed):
-    counted = Adding(tmp_path, seed, cls=VerdictReadCounting)
+    counted = Adding(tmp_path, seed, cls=ReadCountingGit)
     counted.quick("s1", 36, 79)
     counted.quick("s2", 37, 80)
     path, _ = counted.addable("after-s")

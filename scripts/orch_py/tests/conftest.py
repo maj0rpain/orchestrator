@@ -1292,14 +1292,15 @@ class SideCheckouts:
         self.git.commits[head] = {}
 
 
-class VerdictReadCounting(FakeGit):
-    """FakeGit counting, at the git adapter's boundary, the reads a side
-    checkout's finished verdict can make: record_reads, the config_regexp
-    reads over the branch records' keys; base_reads, the config_value reads
-    of the base setting; and branch_reads, the current_branch reads of a
-    checkout bound with at. <records_unreadable> answers every record read as
-    an unreadable config does, the base setting still read. Any test counting
-    reads of the branch records uses its record_reads."""
+class ReadCountingGit(FakeGit):
+    """FakeGit counting reads at the git adapter's boundary: record_reads,
+    the config_regexp reads over the branch records' keys; base_reads, the
+    config_value reads of the base setting; and branch_reads, the
+    current_branch reads of a checkout bound with at. <records_unreadable>
+    answers every record read as an unreadable config does, the base setting
+    still read. A side checkout's finished verdict is one user, counting all
+    three; any test counting reads of the branch records uses its
+    record_reads."""
 
     def __init__(self, *args, records_unreadable=False, **kwargs):
         super().__init__(*args, **kwargs)
@@ -1314,7 +1315,8 @@ class VerdictReadCounting(FakeGit):
         return super().config_regexp(scope, pattern)
 
     def config_value(self, key):
-        self.base_reads += key == "orchestrator.base"
+        if key == "orchestrator.base":
+            self.base_reads += 1
         return super().config_value(key)
 
     def at(self, path):
@@ -1326,7 +1328,7 @@ class VerdictReadCounting(FakeGit):
 
 
 class _BranchReadCounted:
-    """<bound>, what VerdictReadCounting's at answered, each of its
+    """<bound>, what ReadCountingGit's at answered, each of its
     current_branch reads counted in <counting>'s branch_reads."""
 
     def __init__(self, bound, counting):
