@@ -20,11 +20,29 @@ none, also across a trailing-`|` line continuation.
 An unquoted `'` in code (in no frame, a `$(` frame or a backtick frame) opens
 an ANSI-C quote when the run of `$` ending the part, counted from the end of
 its last backslash escape, has odd length: bash pairs `$$` as the PID, and an
-escaped `$` is literal, so `$$'` and `\\$'` open a plain single quote and
-`\\$$'` an ANSI-C one. Inside it a backslash takes the next character, the
-newline at a line's end included, and only an unescaped `'` closes it; no
-substitution opens in it, as bash runs none in ANSI-C text. Inside double
-quotes and in an unquoted heredoc body `$'` is plain text.
+escaped `$` is literal, so outside backtick text (see below) `$$'` and `\\$'`
+open a plain single quote and `\\$$'` an ANSI-C one. Inside it a backslash
+takes the next character, the newline at a line's end included, and only an
+unescaped `'` closes it; no substitution opens in it, as bash runs none in
+ANSI-C text. Inside double quotes and in an unquoted heredoc body `$'` is
+plain text.
+
+Backtick text - a backtick frame, unquoted backtick text (read in no frame
+while the part's unquoted text holds an odd count of unescaped backticks, an
+unquoted backtick being plain text and no frame) and a quote frame opened in
+either - is read after bash's backslash removal, which drops a backslash
+before `$` or `\\`, and before `"` in a backtick frame inside double quotes
+(not one inside a `$(` frame or a heredoc body), before the inner command is
+parsed (#5680). The character after a dropped backslash is read as if it
+stood there unescaped, so in backtick text `\\$'` opens an ANSI-C quote,
+`\\\\$'` a plain single quote, `\\\\'` none, and in a backtick frame
+inside double quotes `\\"` opens or closes a double quote of the inner
+command; a backtick inside that inner double quote closes it and the backtick
+frame together, as bash ends a backtick substitution at its first unescaped
+backtick. A `\\`` keeps its reading as an escape, its text read as code. An
+accepted false negative: a `;` or newline inside unquoted backtick text splits
+the part, so after it no backtick is counted and a `\\$'` opens a plain single
+quote (`x=` backtick `:; printf \\$'it\\'s'` backtick `; pgrep x`).
 
 An unescaped `$(` (and so a `$((`) or backtick inside double quotes, `${...}`
 included, opens a substitution frame, closed by its matching `)` or the next
@@ -89,9 +107,8 @@ the terminator: the body starts on the next line, as bash starts it there. A
 backslash continuation, or a quote or double-quoted substitution opened after
 the `<<` and still open at the line's end, delays the body instead, until the
 `<<`'s command line ends - the first line that ends unjoined with no frame open
-deeper than at the `<<` (none, since a `<<` inside a frame is a plain
-character) - so the lines between are read as code of the part holding the
-`<<`, as bash runs them. An unquoted `$(` or backtick delays nothing: it is no
+- so the lines between are read as code of the part holding the `<<`, as bash
+runs them. An unquoted `$(` or backtick delays nothing: it is no
 frame (its `(` is an open compound, a backtick plain text), so after a `<<`
 line that ends inside one opened after the `<<` the body starts on the next
 line, though bash reads it only after the substitution closes - an accepted
@@ -134,15 +151,19 @@ if TYPE_CHECKING:
 else:
     Test = object
 
-# The single- and double-quote frame kinds, a single- or double-quoted span
-# whose characters stay out of the unquoted text; their characters open every
-# quote frame, `$'...'` included.
+# The single- and double-quote frame kinds: a single- or double-quoted span,
+# whose characters stay out of the unquoted text.
 _QUOTES = ("'", '"')
+# The characters that open a quote frame when read unquoted, a `$'...'` one
+# included (see quote_kind).
+_QUOTE_OPENERS = frozenset(("'", '"'))
 # The ANSI-C quote frame: a `$'...'` span, opened by a `'` after a run of `$`
 # of odd length, counted from the end of the part's last backslash escape (see
 # the module docstring), in which a backslash escapes and only an unescaped
 # `'` closes it. Its characters stay out of the unquoted text too.
 _ANSI_C = "$'"
+# Every quote frame kind, the ANSI-C one included.
+_QUOTE_KINDS = frozenset(_QUOTES + (_ANSI_C,))
 # The substitution frames, opened inside double quotes: a `(` for a `$(` and
 # for each `(` inside it, a backtick for a backtick substitution. Their
 # characters are code, kept in the unquoted text.
@@ -157,11 +178,21 @@ _BACKTICK_CLOSER = " ) "
 # text except that `"` is a plain character, which no character closes.
 _BODY = "<<"
 # The frames whose characters stay out of the unquoted text.
-_TEXT_FRAMES = frozenset(_QUOTES + (_ANSI_C, _BODY))
-# The character that closes each quote frame.
-_QUOTE_CLOSER = {"'": "'", '"': '"', _ANSI_C: "'"}
+_TEXT_FRAMES = _QUOTE_KINDS | {_BODY}
+# The character that closes each text frame, by kind: None for a heredoc body,
+# which no character closes.
+_TEXT_CLOSER = {"'": "'", '"': '"', _ANSI_C: "'", _BODY: None}
+# The text frames in which a backslash escapes the character after it.
+_ESCAPING = frozenset(('"', _ANSI_C, _BODY))
 # The text frames in which a `$(` or backtick opens a substitution frame.
-_SUBSTITUTING = ('"', _BODY)
+_SUBSTITUTING = frozenset(('"', _BODY))
+# The characters before which bash removes a backslash in backtick text before
+# it parses the inner command: `$` and `\` in any backtick text, and `"` too
+# in a backtick frame inside double quotes. bash removes one before a backtick
+# as well, but a "\`" keeps its reading as an escape here: no poll hides in it,
+# as the poll deny splits words on backticks.
+_REMOVED = "$\\"
+_REMOVED_IN_QUOTES = _REMOVED + '"'
 
 # The run of characters each frame takes whole: unquoted (no frame), inside
 # single quotes, inside double quotes, inside ANSI-C quotes, inside a `$(`,
@@ -193,7 +224,6 @@ _COMPOUND_TOKEN = re.compile(
 )
 _COMMAND_POSITION_SET = frozenset(_COMMAND_POSITION)
 _SUBSTITUTION_AFTER_SET = frozenset(_SUBSTITUTION_AFTER)
-_QUOTES_SET = frozenset(_QUOTES)
 _RUN_MATCH = {key: pattern.match for key, pattern in _RUNS.items()}
 # The characters a case pattern's `)` never directly follows, blanks aside:
 # a separator (a newline inside a substitution is written as `;`) or a
@@ -460,15 +490,13 @@ class _Held:
 
 class _Heredoc:
     """A heredoc opened on a line: its delimiter word, whether tabs are
-    stripped (`<<-`), the count of frames open at its `<<`, its body's reader
-    (None for a quoted delimiter, whose body is skipped whole) and the held
-    call of the part holding its `<<`, None until that part splits and
-    attaches it."""
+    stripped (`<<-`), its body's reader (None for a quoted delimiter, whose
+    body is skipped whole) and the held call of the part holding its `<<`,
+    None until that part splits and attaches it."""
 
-    def __init__(self, word: str, strip: bool, quoted: bool, depth: int):
+    def __init__(self, word: str, strip: bool, quoted: bool):
         self.word = word
         self.strip = strip
-        self.depth = depth
         self.reader = None if quoted else _Walk.body_reader()
         self.held = None
 
@@ -514,16 +542,46 @@ class _Heredoc:
         return ""
 
 
+def _ends_in_odd_run(text: str, char: str) -> bool:
+    """Whether <text> ends in a run of <char> of odd length."""
+    return (len(text) - len(text.rstrip(char))) % 2 == 1
+
+
 def _continues(line: str) -> bool:
     """Whether <line> ends in an unescaped backslash, which joins the next
     line to it."""
-    return (len(line) - len(line.rstrip("\\"))) % 2 == 1
+    return _ends_in_odd_run(line, "\\")
+
+
+def _backtick_escape(line: str, i: int, removed: str) -> int:
+    """The count of characters of <line> the backslash at <i> takes, in text
+    where bash's backtick backslash removal drops a backslash before each
+    character of <removed> ("" outside backtick text): 1 when it is dropped,
+    so the character after it is read as if it stood there unescaped; 2 for
+    an escape of the character after it. A dropped backslash before a `\\`
+    leaves one backslash, which escapes what follows: 3 to take the next
+    character too, 4 to take the next escape pair whole (one the removal
+    drops a backslash from, or a `\\``), and 2 to take nothing more before a
+    backtick, which bash's own pairing leaves unescaped, so it closes, or
+    before a line-ending backslash, which continues the line."""
+    after = line[i + 1:i + 2]
+    if not after or after not in removed:
+        return 2
+    if after != "\\":
+        return 1
+    following = line[i + 2:i + 4]
+    if following[:1] in ("", "`") or following == "\\":
+        return 2
+    if following[0] == "\\" and following[1] in removed + "`":
+        return 4
+    return 3
 
 
 class _Walk:
     """One walk's state: the part being read, its unquoted text and head, the
     substitution code of the heredoc bodies it opened that have ended, where
-    the part's last backslash escape ended, the arithmetic depth and the open
+    the part's last backslash escape ended, the count of unescaped backticks
+    its unquoted text holds read in no frame, the arithmetic depth and the open
     compounds carried across parts, how much of the part's unquoted text the
     open compounds have read, whether the part starts inside an open
     compound, the frames open, innermost last - quotes, ANSI-C quotes, a body
@@ -539,6 +597,7 @@ class _Walk:
         self.head = None
         self.body_code = ""
         self.escape_end = None
+        self.backticks = 0
         self.arith = 0
         self.compounds = _Compounds()
         self.scanned = 0
@@ -575,6 +634,7 @@ class _Walk:
         self.part = self.unquoted = self.body_code = ""
         self.scanned = 0
         self.escape_end = None
+        self.backticks = 0
         return held
 
     def call(self) -> bool:
@@ -663,11 +723,15 @@ class _Walk:
         quotes or a heredoc body, which opens a substitution frame, or any
         other character, such as a `$` that opens none."""
         c = line[i]
-        if c == "\\" and kind != "'":
-            self.part += line[i:i + 2]
-            return i + 2
-        if c == _QUOTE_CLOSER.get(kind):
+        if c == "\\" and kind in _ESCAPING:
+            taken = _backtick_escape(line, i, self.removed())
+            self.part += line[i:i + taken]
+            return i + taken
+        if c == _TEXT_CLOSER[kind]:
             self.close_frame(c, "")
+        elif c == _BACKTICK and kind == '"' and self.quoted_backtick(len(self.frames) - 2):
+            self.close_frame("", "")
+            self.close_frame(c, _BACKTICK_CLOSER)
         elif kind in _SUBSTITUTING and line.startswith("$(", i):
             self.open_frame(_PAREN, "$(", "$(")
             return i + 2
@@ -700,16 +764,41 @@ class _Walk:
         else:
             self.add(c)
 
+    def removed(self) -> str:
+        """The characters before which bash's backtick backslash removal
+        drops a backslash read now, in backtick text or a quote frame opened
+        in it: _REMOVED_IN_QUOTES in a backtick frame inside double quotes,
+        _REMOVED in another backtick frame and in unquoted backtick text - no
+        frame, while the part's unquoted text holds an odd count of unescaped
+        backticks - else ""."""
+        k = len(self.frames) - 1
+        if k >= 0 and self.frames[k].kind in _QUOTE_KINDS:
+            k -= 1
+        if k < 0:
+            return _REMOVED if self.backticks % 2 else ""
+        if self.frames[k].kind != _BACKTICK:
+            return ""
+        return _REMOVED_IN_QUOTES if self.quoted_backtick(k) else _REMOVED
+
+    def quoted_backtick(self, k: int) -> bool:
+        """Whether frame <k> is a backtick frame inside double quotes: the
+        frame just outside it is a double-quote frame, not a `$(` frame or a
+        heredoc body."""
+        return k > 0 and self.frames[k].kind == _BACKTICK and self.frames[k - 1].kind == '"'
+
     def quote_kind(self, c: str) -> str:
         """The kind of quote frame an unquoted quote <c> read now opens:
         _ANSI_C for a `'` after a run of `$` of odd length, counted from the
         end of the part's last backslash escape, since bash pairs `$$` and
-        an escaped `$` is literal; else <c>."""
+        an escaped `$` is literal; else <c>. A backslash backtick text's
+        removal dropped before a `$` is no part of the run: after the last
+        escape, a backslash in code before a `$` is only ever such a one,
+        and one inside a quoted span is cut off from the run by its closing
+        quote."""
         if c != "'":
             return c
-        tail = self.part[self.escape_end or 0:]
-        dollars = len(tail) - len(tail.rstrip("$"))
-        return _ANSI_C if dollars % 2 else c
+        tail = self.part[self.escape_end or 0:].replace("\\$", "$")
+        return _ANSI_C if _ends_in_odd_run(tail, "$") else c
 
     def ends_case_pattern(self) -> bool:
         """Whether a `)` read now inside a `(` frame, the word before it
@@ -750,21 +839,25 @@ class _Walk:
                 self.part += chunk
                 if not is_text:
                     self.unquoted += chunk
+                if not kind:
+                    self.backticks += chunk.count(_BACKTICK)
                 i = run.end()
                 continue
             c = line[i]
             if is_text:
                 i = self.read_quoted(line, i, kind)
                 continue
-            if c in _QUOTES_SET:
+            if c in _QUOTE_OPENERS:
                 self.open_frame(self.quote_kind(c), c, " ")
             elif c == "\\":
                 if i + 1 >= n:
                     continued = True
                     break
-                self.add(line[i:i + 2])
-                self.escape_end = len(self.part)
-                i += 2
+                taken = _backtick_escape(line, i, self.removed())
+                self.add(line[i:i + taken])
+                if taken > 1:
+                    self.escape_end = len(self.part)
+                i += taken
                 continue
             elif kind:
                 self.read_substitution(c, kind)
@@ -806,16 +899,15 @@ class _Walk:
         if self.arith + arith_count(self.unquoted) <= 0:
             found = heredoc_word(line[i + 2:])
             if found is not None:
-                self.heredocs.append(_Heredoc(*found, len(self.frames)))
+                self.heredocs.append(_Heredoc(*found))
         self.add("<<")
         return i + 2
 
     def command_line_ended(self) -> bool:
         """Whether the line just read ended the command line holding the
         first queued heredoc's `<<`, so the queued bodies start on the next
-        line: it ended unjoined, with no frame open deeper than at that
-        `<<`."""
-        return not self.joined and len(self.frames) <= self.heredocs[0].depth
+        line: it ended unjoined and no frame is open."""
+        return not self.joined and not self.frames
 
     def run(self, command: str) -> bool:
         """Walks <command> line by line. Once a line ends the command line
