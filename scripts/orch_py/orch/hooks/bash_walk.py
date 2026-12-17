@@ -43,10 +43,13 @@ and `\\\\(` is an escaped `(`, and in a backtick frame inside double quotes
 `\\"` opens or closes a double quote of the inner command. A `\\`` keeps its
 reading as an escape, its text read as code.
 Backtick text ends at its first unescaped backtick, as bash ends it whatever
-is open inside it (#5798): a backtick read in any frame opened in backtick
-text closes every frame back to and including the innermost backtick frame,
-or, with none open, every frame, being then the closing backtick of the
-unquoted backtick text. So a quote or `$(` left open there closes at that
+is open inside it (#5798). For this end rule and the `\\`` and `\\\\` rule
+below, backtick text also takes in unquoted backtick text an earlier part
+opened, up to its closing backtick, though that text still gets no backslash
+removal (see the false negative below). A backtick read in any frame opened
+in backtick text closes every frame back to and including the innermost
+backtick frame, or, with none open, every frame, being then the closing
+backtick of the unquoted backtick text. So a quote or `$(` left open there closes at that
 backtick, and the code after it is read as after any closed backtick text. A
 `\\`` or `\\\\` there closes nothing, in every frame, a single quote included,
 as bash's backtick-end scan pairs them; in a single quote a backslash before
