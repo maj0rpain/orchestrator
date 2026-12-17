@@ -405,9 +405,8 @@ def test_comments_exits_2_when_github_cannot_be_read_leaving_the_file(
     if lag:
         seed.lag("adapter_pr_comments", 1, lag)
     git = checkout_git(root, QUICK)
-    gh = FakeGh(seed.store, CLAUDE, pin=RepoPin(CLAUDE, git), sleep=lambda _: None)
 
-    assert orch_pr(seed, git, "comments", str(pr_comments), gh=gh) == 2
+    assert orch_pr(seed, git, "comments", str(pr_comments)) == 2
     assert capsys.readouterr() == ("", "orch: %s\n" % line)
     assert pr_comments.read_text() == "known content\n"
 
