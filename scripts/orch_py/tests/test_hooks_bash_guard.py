@@ -183,6 +183,30 @@ def test_a_pkill_quoted_behind_an_escaped_backtick_in_backtick_text_passes(comma
     assert guard(command) == ("", "", 0)
 
 
+# A `#` comment in unquoted backtick text ends at the backtick that ends the
+# text, and a `<<` there queues no heredoc, so bash runs the code after that
+# backtick (#5846). The last command is an accepted false deny: bash reads its
+# `pkill x` as heredoc text.
+@pytest.mark.parametrize("command", [
+    "x=`echo #`; pkill x", "x=`:; echo #`; pkill x", "x=`cat <<EOF`\npkill x",
+    "x=`cat <<'E'\nfoo`; pkill x\nE", "x=`cat <<\"E\"\nfoo`; pkill x\nE",
+    "x=`cat <<\\E\nfoo`; pkill x\nE", "x=`:; cat <<'E'\nfoo`; pkill x\nE",
+    "x=`:; cat <<\"E\"\nfoo`; pkill x\nE", "x=`:; cat <<\\E\nfoo`; pkill x\nE",
+    "x=$(echo `cat <<'E'\nfoo`); pkill x\nE", "x=$(echo `cat <<\"E\"\nfoo`); pkill x\nE",
+    "x=$(echo `cat <<\\E\nfoo`); pkill x\nE", "x=`cat <<E\nfoo`; pkill x\nE",
+    "x=`echo # a\\\\`; pkill x", "x=`echo # a\nb`; pkill x", "x=`cat <<E\npkill x\nE`",
+], ids=shown)
+def test_a_pkill_after_a_comment_or_heredoc_in_backtick_text_is_denied(command):
+    assert decision(guard(command)) == "deny"
+
+
+@pytest.mark.parametrize("command", [
+    "x=`echo # pkill x`", "x=`echo # a\\`; pkill x`",
+], ids=shown)
+def test_a_pkill_in_a_comment_in_backtick_text_passes(command):
+    assert guard(command) == ("", "", 0)
+
+
 # A substitution inside double quotes is run as code, so its pgrep or pkill
 # word counts as unquoted (#5077).
 @pytest.mark.parametrize("command", [
