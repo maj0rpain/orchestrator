@@ -267,20 +267,29 @@ def test_none_writes_no_ticket_and_quotes_a_declined_text_edit(root, seed):
         "the body of issue #14\nthe changelog comment on issue #14\n")
 
 
+RETIRE_WRITES = ("the body of issue #14\nthe retire of #14's ticket breakdown\n"
+                 "the changelog comment on issue #14\n")
+
+
+def retired(seed):
+    """#14's breakdown retired: no ticket linked, #20 and #21 closed as not
+    planned."""
+    return (seed.sub_issues_of(14), [(seed.state_of(n), seed.reason_of(n)) for n in (20, 21)]) == (
+        [], [("CLOSED", "not planned")] * 2)
+
+
 @pytest.mark.parametrize("how", ["retire", "recommended"])
 def test_a_retire_runs_after_the_publish_editing_no_ticket(root, seed, how):
     d = tickets_dir(root, seed)
     fetch(d)
     if how == "recommended":
         edit(d / "tickets.md", "@@ recommend apply", "@@ recommend retire")
+    seed.fail_after("adapter_sub_issues", 1)
 
     assert apply(root, seed, d, "recommended", "--tickets", how) == 0
-    assert seed.sub_issues_of(14) == []
-    assert (seed.state_of(20), seed.reason_of(20)) == ("CLOSED", "not planned")
+    assert retired(seed)
     assert "Build alpha." in seed.body_of(20)
-    assert read_raw(str(d / "applied.log")) == (
-        "the body of issue #14\nthe retire of #14's ticket breakdown\n"
-        "the changelog comment on issue #14\n")
+    assert read_raw(str(d / "applied.log")) == RETIRE_WRITES
     assert read_raw(str(d / "changelog.md")).endswith("\n" + RETIRED_SECTION)
 
 
@@ -575,30 +584,6 @@ def test_an_edge_run_lists_the_sub_issues_once_and_reads_no_edge_precondition(ro
     assert apply(root, seed, d, "recommended", "--tickets", "recommended") == 0
     assert (seed.blockers_of(20), seed.blockers_of(21)) == ([21], [])
     assert read_raw(str(d / "applied.log")) == WRITES
-
-
-RETIRE_WRITES = ("the body of issue #14\nthe retire of #14's ticket breakdown\n"
-                 "the changelog comment on issue #14\n")
-
-
-def retired(seed):
-    """#14's breakdown retired: no ticket linked, #20 and #21 closed as not
-    planned."""
-    return (seed.sub_issues_of(14), [(seed.state_of(n), seed.reason_of(n)) for n in (20, 21)]) == (
-        [], [("CLOSED", "not planned")] * 2)
-
-
-@pytest.mark.parametrize("how", ["retire", "recommended"])
-def test_a_retire_run_lists_the_sub_issues_once(root, seed, how):
-    d = tickets_dir(root, seed)
-    fetch(d)
-    if how == "recommended":
-        edit(d / "tickets.md", "@@ recommend apply", "@@ recommend retire")
-    seed.fail_after("adapter_sub_issues", 1)
-
-    assert apply(root, seed, d, "recommended", "--tickets", how) == 0
-    assert retired(seed)
-    assert read_raw(str(d / "applied.log")) == RETIRE_WRITES
 
 
 def test_a_collapsed_retire_run_lists_once_and_cuts_the_ticket_section(root, seed):
