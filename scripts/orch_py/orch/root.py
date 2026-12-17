@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from typing import Mapping
 
 from orch.common import die
-from orch.git import CANNOT_START, GitFailure, could_not_start, could_not_start_reason
+from orch.git import CANNOT_START, GitFailure, cannot_start_refusal
 
 GENERIC_TARGET = "the repo's checkout (its root or a worktree)"
 DELETED_DIRECTORY = "a deleted directory"
@@ -43,15 +43,14 @@ def working_directory(env: Mapping[str, str]) -> str:
 
 def checkout_root(git, env: Mapping[str, str]) -> str:
     """The root of the checkout the git adapter <git> runs in. Where git
-    cannot start (status 127), dies `git could not be started (<reason>) -
-    install git and put it on PATH`, naming no doctor, which resolves the
-    root through git too; outside a checkout, dies as orch.sh does."""
-    root = git.toplevel_read()
-    if not isinstance(root, GitFailure):
-        return root
-    if root.code == CANNOT_START:
-        die(could_not_start(_start_reason(root.stderr))
-            + " - install git and put it on PATH")
+    cannot start (status 127), dies with the adapter's cannot_start_refusal,
+    naming no doctor, which resolves the root through git too; outside a
+    checkout, dies as orch.sh does."""
+    read = git.toplevel_read()
+    if not isinstance(read, GitFailure):
+        return read
+    if read.code == CANNOT_START:
+        die(cannot_start_refusal(read))
     target = GENERIC_TARGET
     came = env.get("OLDPWD", "")
     if came:
@@ -64,14 +63,3 @@ def checkout_root(git, env: Mapping[str, str]) -> str:
         % (working_directory(env), target)
     )
 
-
-def _start_reason(stderr: str) -> str:
-    """Why git could not start, from a status-127 run's <stderr>: the reason
-    in the git adapter's could-not-start line; else its first non-empty
-    line, stripped, as a shim that started and exited 127 wrote it; else
-    its status."""
-    lines = [line.strip() for line in stderr.splitlines() if line.strip()]
-    if not lines:
-        return "exit status %d" % CANNOT_START
-    reason = could_not_start_reason(lines[0])
-    return lines[0] if reason is None else reason

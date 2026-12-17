@@ -614,6 +614,47 @@ def test_run_refuses_a_bench_directory_in_no_git_checkout(tmp_path, monkeypatch,
     assert sorted(path.name for path in (tmp_path / "plain").iterdir()) == ["dev"]
 
 
+def run_where_git_cannot_start(tmp_path, monkeypatch, capfd, path):
+    """`run` from a fixture's bench directory under tmp_path/plain, with
+    TMPDIR there, PATH <path> and no git checkout around it, asserting it
+    leaves no output directory and nothing in TMPDIR but the bench directory:
+    (exit status, stdout, stderr)."""
+    dev = tmp_path / "plain" / "dev"
+    fixture = dev / "lens-bench" / "implementability"
+    fixture.mkdir(parents=True)
+    (fixture / "spec.md").write_text("The spec.\n")
+    (fixture / "snapshot").write_text("HEAD\n")
+    monkeypatch.setenv("TMPDIR", str(tmp_path / "plain"))
+    monkeypatch.setenv("PATH", path)
+    out = tmp_path / "out"
+
+    status = lens_bench.main(["run", "implementability", "--definition", "HEAD", "--out",
+                              str(out)], str(dev), FakeClaude(tmp_path / "config"))
+    stdout, err = capfd.readouterr()
+
+    assert not out.exists()
+    assert sorted(path.name for path in (tmp_path / "plain").iterdir()) == ["dev"]
+    return status, stdout, err
+
+
+def test_run_refuses_once_naming_the_reason_when_git_is_not_on_path(
+        tmp_path, monkeypatch, capfd, claude_bin):
+    assert run_where_git_cannot_start(tmp_path, monkeypatch, capfd, str(claude_bin)) == (
+        1, "", "lens-bench.py: git could not be started (No such file or directory)"
+        " - install git and put it on PATH\n")
+
+
+def test_run_refuses_once_naming_a_shim_s_first_line_when_its_git_exits_127(
+        tmp_path, monkeypatch, capfd, claude_bin):
+    (claude_bin / "git").write_text(
+        "#!/bin/sh\necho 'shim: broken' >&2\necho 'more detail' >&2\nexit 127\n")
+    (claude_bin / "git").chmod(0o755)
+
+    assert run_where_git_cannot_start(tmp_path, monkeypatch, capfd, str(claude_bin)) == (
+        1, "", "lens-bench.py: git could not be started (shim: broken)"
+        " - install git and put it on PATH\n")
+
+
 def test_a_definition_git_cannot_show_stops_run_with_git_s_stderr_and_status(
         bench, capfd, monkeypatch):
     monkeypatch.setattr(Git, "show",
