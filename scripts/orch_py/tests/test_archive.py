@@ -11,6 +11,8 @@ against FakeGit.
 Every expected text is a literal of the noun's output, byte for byte."""
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from conftest import (ARCHIVE_STAMP, archive_clock, archive_main, archived, archived_clash,
@@ -218,13 +220,15 @@ def test_an_orchestrator_directory_that_cannot_be_listed_archives_nothing(
     done_flow(main, "first")
     orch = main / ".orchestrator"
     before = ((orch / "state.json").read_text(), (orch / "handoff" / "spec.md").read_text())
-    refuse(monkeypatch, "listdir", orch)
+    with monkeypatch.context() as patch:
+        refuse(patch, "listdir", orch)
+        result = archive_in_place(main, capsys)
 
-    assert archive_in_place(main, capsys) == (
-        1, "", "orch: could not list %s - nothing was archived\n" % orch)
-    # The listing allowed again, so what is left can be read.
-    monkeypatch.undo()
-    assert sorted(p.name for p in orch.iterdir()) == ["handoff", "state.json"]
+    assert result == (1, "", "orch: could not list %s - nothing was archived\n" % orch)
+    # The block's end allows the listing again, so what is left can be read.
+    # The read goes through os.listdir, the call the refusal patches, rather
+    # than iterdir(), so it fails if the refusal outlived the block.
+    assert sorted(os.listdir(orch)) == ["handoff", "state.json"]
     assert ((orch / "state.json").read_text(),
             (orch / "handoff" / "spec.md").read_text()) == before
 
