@@ -2130,9 +2130,10 @@ def test_settings_report_junie_unrecognized_model_fails_with_allowed_names_and_r
     ]
 
 
-def count_junie_log_reads(monkeypatch, unreadable=()):
-    """Counts agent's Junie log reads by file name, through its one log
-    reader; reading a log named in <unreadable> raises OSError."""
+def patch_junie_log_reader(monkeypatch, unreadable=()):
+    """Patches agent's one Junie log reader to do two jobs: count its reads
+    by file name, returned as a Counter, and make reading a log named in
+    <unreadable> raise OSError."""
     reads = Counter()
     real_reader = agent._junie_read_log
 
@@ -2168,7 +2169,7 @@ def test_junie_doctor_never_reads_a_log_older_than_the_newest_naming_the_session
     write_junie_index(home, [{"sessionId": "s1", "projectDir": str(root), "updatedAt": "5"}])
     write_junie_log(home, "log-older.log", "s1\n" + junie_run_line("old-model"), mtime=100)
     write_junie_log(home, "log-newer.log", "s1\n" + junie_run_line("new-model"), mtime=200)
-    reads = count_junie_log_reads(monkeypatch)
+    reads = patch_junie_log_reader(monkeypatch)
 
     records = settings_records(capsys, FakeGit(toplevel=str(root)), home, tmp_path / "no-agents")
 
@@ -2238,7 +2239,7 @@ def test_junie_doctor_reads_once_a_newest_log_not_naming_the_session(
     write_junie_index(home, [{"sessionId": "s1", "projectDir": str(root), "updatedAt": "5"}])
     write_junie_log(home, "log-older.log", "s1\n" + junie_run_line("old-model"), mtime=100)
     write_junie_log(home, "log-newer.log", unrecognized_line("bad"), mtime=200)
-    reads = count_junie_log_reads(monkeypatch)
+    reads = patch_junie_log_reader(monkeypatch)
     git = FakeGit(toplevel=str(root), local_config={"orchestrator.junie.model.fixer": "bad"})
 
     records = settings_records(capsys, git, home, tmp_path / "no-agents")
@@ -2254,7 +2255,7 @@ def test_junie_doctor_reads_every_log_once_when_none_names_the_session(
     write_junie_index(home, [{"sessionId": "lost", "projectDir": str(root), "updatedAt": "5"}])
     write_junie_log(home, "log-older.log", "nothing\n", mtime=100)
     write_junie_log(home, "log-newer.log", unrecognized_line("bad"), mtime=200)
-    reads = count_junie_log_reads(monkeypatch)
+    reads = patch_junie_log_reader(monkeypatch)
     git = FakeGit(toplevel=str(root), local_config={"orchestrator.junie.model.fixer": "bad"})
 
     records = settings_records(capsys, git, home, tmp_path / "no-agents")
@@ -2270,7 +2271,7 @@ def test_junie_doctor_with_no_session_for_the_checkout_reads_the_newest_log_once
     write_junie_index(home, [{"sessionId": "s1", "projectDir": "/elsewhere", "updatedAt": "5"}])
     write_junie_log(home, "log-older.log", "s1\n", mtime=100)
     write_junie_log(home, "log-newer.log", unrecognized_line("bad"), mtime=200)
-    reads = count_junie_log_reads(monkeypatch)
+    reads = patch_junie_log_reader(monkeypatch)
     git = FakeGit(toplevel=str(root), local_config={"orchestrator.junie.model.fixer": "bad"})
 
     records = settings_records(capsys, git, home, tmp_path / "no-agents")
@@ -2285,13 +2286,14 @@ def test_junie_doctor_skips_an_unreadable_newest_log(root, tmp_path, home, capsy
     write_junie_log(
         home, "log-newer.log", "s1\n" + junie_run_line("new-model") + unrecognized_line("bad"), mtime=200
     )
-    count_junie_log_reads(monkeypatch, unreadable={"log-newer.log"})
+    reads = patch_junie_log_reader(monkeypatch, unreadable={"log-newer.log"})
     git = FakeGit(toplevel=str(root), local_config={"orchestrator.junie.model.fixer": "bad"})
 
     records = settings_records(capsys, git, home, tmp_path / "no-agents")
 
     assert ("warn", "junie orch-fixer ran model old-model, effort low (set model bad, effort inherit)") in records
     assert not any("did not recognise" in message for _, message in records)
+    assert reads == {"log-newer.log": 1, "log-older.log": 1}
 
 
 def test_settings_report_junie_copy_drift_warns_via_shared_sync_plan(root, tmp_path, home, capsys):
