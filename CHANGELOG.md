@@ -1,5 +1,18 @@
 # Changelog
 
+## 7.3.258
+
+The test-value tool (`scripts/dev/test_value.py`) is plainer to read, and it
+records and scores exactly as before. Its tracing plugin's call wrapper now
+decides the call-phase skip rule on its own: a test body that raised pytest's
+skip exception or `unittest.SkipTest` writes no traced record, and an xfail
+keeps its record. The logreport hook only collects failed items. The scoring's
+zero-coverage guard tests whether the function was measured directly, instead
+of a double negative. In the tool's tests, one test is renamed to say what it
+asserts, and the count-2 `Not measured:` line is written inside its one test.
+A dynamic pass that loses an xdist worker's shard still does not fail: its
+functions are already reported as not measured and are never candidates.
+
 ## 7.3.257
 
 Internal tidy of the gh adapter's issue listings and their test fake, with no change in behaviour: one `effective_issue_list_limit` helper now gives the lesser of the issue-list limit and GitHub's search cap to the limit warning, both paged GraphQL listings and the fake's labelled-open listing, and both paged listings run through one private helper with their argv and warnings unchanged. `FakeGh.pr_comments` now lags as `FakeGh.issue_comments` does, so PR-comment test cases plant their answer through the fake store's lag and the per-test `PlantedPrComments` subclass is gone. The fake has its own test module, which pins its labelled-open cut, its PR comments lag and its open-blockers read failing on an issue the store does not hold, as gh does.
