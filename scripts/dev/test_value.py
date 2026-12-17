@@ -56,11 +56,15 @@ flag tests that do not provide clear, useful behavioral signal:
   is not measured - pytest skipped it by a marker or a fixture, it errored
   in setup, it skipped inside its body (a call-phase skip is not recorded;
   an xfail is, as its body ran), or it was lost with an xdist worker that
-  crashed before writing its shard. A missing measurement is not an empty
-  run: such a function gets none of the three zero-coverage signals and is
-  never a candidate, as Protection cannot see it. Its static smells are
-  still listed and scored. It is marked "not_measured" in the JSON and the
-  report counts it. A --no-dynamic report marks none.
+  crashed before writing its shard. One call-phase skip is recorded and
+  measured all the same: a unittest.TestCase method that calls
+  self.skipTest() is kept by pytest's unittest plugin, so it reaches the
+  call wrapper with no exception and gets a traced record. A missing
+  measurement is not an empty run: such a function gets none of the three
+  zero-coverage signals and is never a candidate, as Protection cannot see
+  it. Its static smells are still listed and scored. It is marked
+  "not_measured" in the JSON and the report counts it. A --no-dynamic
+  report marks none.
 
   Coverage sameness: every dynamic signal but the three zero-coverage ones
   says only that another test runs the same production lines and arcs. That
@@ -573,7 +577,10 @@ _used_subprocess = False
 _used_py_subprocess = False
 _failed_items = []
 # pytest reports a unittest.SkipTest raised in a plain test body as a skip,
-# but the call wrapper's outcome still holds the raw unittest.SkipTest.
+# but the call wrapper's outcome still holds the raw unittest.SkipTest. A
+# unittest.TestCase method's self.skipTest() never reaches the call wrapper
+# as an exception: pytest's unittest plugin keeps that skip itself, so the
+# outcome holds none and this tuple cannot see it.
 _SKIP_EXCEPTIONS = (pytest.skip.Exception, unittest.SkipTest)
 
 _orig_popen_init = subprocess.Popen.__init__
@@ -812,7 +819,9 @@ def pytest_runtest_call(item):
     # lines it ran first are no measurement. An xfail's body did run, and
     # any xfail ends in no skip exception - a marker xfail in its body's own
     # exception, or none when it passes, and pytest.xfail() in XFailed, which
-    # subclasses Failed - so it is recorded.
+    # subclasses Failed - so it is recorded. A unittest.TestCase method's
+    # self.skipTest() also reaches here with no exception, as pytest's
+    # unittest plugin keeps that skip itself, so it keeps its record too.
     if outcome.excinfo is not None and issubclass(outcome.excinfo[0], _SKIP_EXCEPTIONS):
         return
     _results[item.nodeid] = {

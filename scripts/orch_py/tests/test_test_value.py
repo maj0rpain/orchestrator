@@ -193,8 +193,9 @@ def test_raises_unittest_skiptest_in_its_body():
 '''
 
 
-def test_the_runner_records_only_the_tests_whose_call_ran(tmp_path,
-                                                         monkeypatch):
+def test_the_runner_records_only_the_tests_whose_call_ran_and_fails_only_a_setup_error(
+    tmp_path, monkeypatch
+):
     monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
     sample = tmp_path / "test_sample.py"
     sample.write_text(SAMPLE_TESTS)
