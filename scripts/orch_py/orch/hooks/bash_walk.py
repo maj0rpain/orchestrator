@@ -22,10 +22,10 @@ an ANSI-C quote when the run of `$` ending the part, counted from the end of
 its last backslash escape, has odd length: bash pairs `$$` as the PID, and an
 escaped `$` is literal, so outside backtick text (see below) `$$'` and `\\$'`
 open a plain single quote and `\\$$'` an ANSI-C one. Inside it a backslash
-takes the next character, the newline at a line's end included, and only an
-unescaped `'` closes it; no substitution opens in it, as bash runs none in
-ANSI-C text. Inside double quotes and in an unquoted heredoc body `$'` is
-plain text.
+takes the next character, the newline at a line's end included, and an
+unescaped `'` closes it, as does a backtick in backtick text (see the end rule
+below); no substitution opens in it, as bash runs none in ANSI-C text. Inside
+double quotes and in an unquoted heredoc body `$'` is plain text.
 
 Backtick text - a backtick frame, unquoted backtick text (read in no frame
 while the part's unquoted text holds an odd count of unescaped backticks, a
@@ -63,13 +63,15 @@ though bash removes a backslash and runs that code (`x=` backtick
 the text after it is read as after any closed backtick text.
 
 An unescaped backtick inside double quotes, `${...}` included, opens a
-substitution frame, and so does a `$(` (and so a `$((`) there when the run of
-`$` ending the part, counted as for `$'` from the end of its last backslash
-escape, has odd length with that `$(`'s own `$` counted: `"$$("` is the PID and
-plain text, while `"$$$("` and `"\\$$("` open a frame. A frame is closed by its
-matching `)` or the next unescaped backtick, after which the double quote
-resumes (#5077); a `)` that ends a case pattern - one that follows a word on
-its line while a `case` is the innermost open compound - closes no frame. A
+substitution frame, save in backtick text, where it ends that text (see the end
+rule above), and so does a `$(` (and so a `$((`) there when the run of `$`
+ending the part, counted as for `$'` from the end of its last backslash escape,
+has odd length with that `$(`'s own `$` counted: `"$$("` is the PID and plain
+text, while `"$$$("` and `"\\$$("` open a frame. A `$(` frame is closed by its
+matching `)` and a backtick frame by its next unescaped backtick, after which
+the double quote resumes (#5077), while a frame opened in backtick text closes
+by the end rule above; a `)` that ends a case pattern - one that follows a word
+on its line while a `case` is the innermost open compound - closes no frame. A
 compound opened inside a frame and still open when the frame closes closes with
 it. The frame's characters go into the unquoted text, its backticks as `$( `
 and ` ) ` and each newline as `;`, while a quoted span inside it is replaced by
@@ -180,8 +182,9 @@ _QUOTES = ("'", '"')
 _QUOTE_OPENERS = frozenset(("'", '"'))
 # The ANSI-C quote frame: a `$'...'` span, opened by a `'` after a run of `$`
 # of odd length, counted from the end of the part's last backslash escape (see
-# the module docstring), in which a backslash escapes and only an unescaped
-# `'` closes it. Its characters stay out of the unquoted text too.
+# the module docstring), in which a backslash escapes and an unescaped `'`
+# closes it, as does a backtick in backtick text (see end_backtick_text). Its
+# characters stay out of the unquoted text too.
 _ANSI_C = "$'"
 # Every quote frame kind, the ANSI-C one included.
 _QUOTE_KINDS = frozenset(_QUOTES + (_ANSI_C,))
@@ -210,7 +213,8 @@ _TEXT_FRAMES = _QUOTE_KINDS | {_BODY}
 _TEXT_CLOSER = {"'": "'", '"': '"', _ANSI_C: "'", _BODY: None}
 # The text frames in which a backslash escapes the character after it.
 _ESCAPING = frozenset(('"', _ANSI_C, _BODY))
-# The text frames in which a `$(` or backtick opens a substitution frame.
+# The text frames in which a `$(` or backtick opens a substitution frame,
+# save a backtick in backtick text, which ends it (see end_backtick_text).
 _SUBSTITUTING = frozenset(('"', _BODY))
 # The characters before which bash removes a backslash in backtick text before
 # it parses the inner command: `$` and `\` in any backtick text, and `"` too
