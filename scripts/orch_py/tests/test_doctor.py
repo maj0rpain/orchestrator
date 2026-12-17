@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (GH_502, CountingGit, SideCheckouts, VerdictReadCounting, comments_answer,
+from conftest import (GH_502, CountingGit, ReadCountingGit, SideCheckouts, comments_answer,
                       died_of, exclude_orchestrator, git_repo, hold_flow, labels_doc,
                       linked_worktree, opens_tally, record, run_git, sha_of, unreadable, write,
                       write_files, write_labels_doc)
@@ -2235,7 +2235,7 @@ def flow_less_reads(capsys, seed, tmp_path, n):
     recording a base."""
     clone = tmp_path / ("sides-%d" % n)
     clone.mkdir()
-    sides = SideCheckouts(clone, checkout_git(clone, git_class=VerdictReadCounting))
+    sides = SideCheckouts(clone, checkout_git(clone, git_class=ReadCountingGit))
     for i in range(n):
         sides.add("fl%d" % i, "quick/%d-fl%d" % (50 + i, i))
     orch_doctor(capsys, seed, clone, "--env", git=sides.git)
