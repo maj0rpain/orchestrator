@@ -1,5 +1,12 @@
 # Changelog
 
+## 7.3.247
+
+The verification noun's test that `verification stop` stops the live runs of a
+checkout and its ticket worktrees now starts its runs through `side_runs` and
+checks its stop through `stop_outcome`, like the other stop tests, and sits
+beside them. What it checks is unchanged.
+
 ## 7.3.246
 
 The host capabilities reference's subagent pool fallback now records what a
