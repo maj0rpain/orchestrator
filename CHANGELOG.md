@@ -1,5 +1,12 @@
 # Changelog
 
+## 7.3.286
+
+The autopilot up tests now read the `exec` verb only through `step()`: a new
+`execs` helper beside `ups` lists the busy probes run, and the busy-probe
+fixture filters through `step()` too. The order test's build filter names an
+argv `argv`. No behaviour changes.
+
 ## 7.3.285
 
 The gh fake's own labelled-listing cut tests are one parametrized test, every plain gh fake in the suite is built by conftest's `fake(seed)`, and CONTRIBUTING's Develop section and the `seed` fixture no longer name gh fake layout tests that do not exist.
