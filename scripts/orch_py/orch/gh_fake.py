@@ -1336,7 +1336,9 @@ class FakeGh:
 
     def issue_open_blockers(self, n: int) -> Optional[int]:
         """The count of stored blockers still open - None where
-        no_dependency_summary lists n."""
+        no_dependency_summary lists n. Fails as gh does where the store holds
+        no issue #n: the real read of the issue fails there, and a stand-in 0
+        would hide that."""
         self._failing("adapter_issue_open_blockers")
         self._known(n)
         if str(n) in file_lines(_store_path(self.store, "no_dependency_summary")):

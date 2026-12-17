@@ -1,0 +1,25 @@
+"""The gh adapter's fake, `orch.gh_fake`, in its own behaviour: what `FakeGh`
+answers, or how it fails, on a tmp_path store a test seeded, each case
+calling `FakeGh` directly rather than through a noun."""
+from __future__ import annotations
+
+import pytest
+
+from orch.gh import GhFailed, Unparsed
+from orch.gh_fake import FakeGh
+
+
+def test_a_lagged_single_record_read_seeded_no_stale_answer_is_unparsed(seed):
+    seed.issue(162, "open", "ready-for-agent")
+    seed.lag("adapter_issue_title_labels", 1)
+
+    with pytest.raises(Unparsed) as failed:
+        FakeGh(seed.store, {}).issue_title_labels(162)
+    assert failed.value.stderr == "gh answered a listing that does not parse"
+
+
+def test_the_open_blockers_read_of_an_unstored_issue_fails_as_gh_does(seed):
+    seed.issue(162, "open")
+
+    with pytest.raises(GhFailed):
+        FakeGh(seed.store, {}).issue_open_blockers(163)
