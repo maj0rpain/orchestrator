@@ -181,3 +181,68 @@ def test_a_branch_recording_no_base_dies_where_git_cannot_read_the_global_config
 
 def test_a_flow_recording_its_base_answers_with_no_gh_adapter_made():
     assert flow_base_fallback_into("release", unmade(FakeGit(GITHUB_ORIGIN))) == "release"
+
+
+# A checkout other than the fake's own, with its origin/HEAD and a valid
+# branch of its own: what at(root) binds a carrier to.
+OTHER = "/other"
+
+
+def two_checkouts():
+    """A fake at /repo, origin/HEAD naming trunk, and OTHER, origin/HEAD
+    naming develop, each name a valid branch at its own root."""
+    git = FakeGit(GITHUB_ORIGIN, toplevel="/repo", checkouts={OTHER: OTHER})
+    git.seed("is_branch_name", "trunk", answer=True)
+    git.seed("origin_head_branch", answer="trunk")
+    other = git.at(OTHER)
+    other.seed("is_branch_name", "develop", answer=True)
+    other.seed("origin_head_branch", answer="develop")
+    return git
+
+
+def test_a_rebound_carrier_reads_at_the_root_with_the_handed_gh_and_pin(seed):
+    git = two_checkouts()
+    pin = RepoPin({}, git)
+    gh = FakeGh(seed.store, {}, pin=pin, sleep=lambda _: None)
+
+    rebound = LookupAdapters.of(gh, git, {}, pin).at(OTHER)
+
+    assert (rebound.git.toplevel(), rebound.gh(), rebound.pin) == (OTHER, gh, pin)
+
+
+def test_a_carrier_handed_no_gh_or_pin_rebinds_with_a_fresh_pin_on_the_root():
+    env = {"GH_REPO": "acme/widgets"}
+    adapters = LookupAdapters.of(None, two_checkouts(), env)
+
+    rebound = adapters.at(OTHER)
+
+    assert isinstance(rebound.pin, RepoPin) and rebound.pin is not adapters.pin
+    assert (rebound.pin.git, rebound.pin.env) == (rebound.git, env)
+
+
+def test_a_rebound_carrier_looks_the_default_branch_up_again_at_its_root():
+    git = two_checkouts()
+    adapters = LookupAdapters.of(None, git, {}, RepoPin({}, FakeGit()))
+    assert default_branch(adapters) == ("trunk", "origin-head")
+
+    assert default_branch(adapters.at(OTHER)) == ("develop", "origin-head")
+
+
+def test_a_bare_carrier_rebinds_with_a_fresh_pin_under_an_empty_environment():
+    adapters = unmade(two_checkouts())
+
+    rebound = adapters.at(OTHER)
+
+    assert rebound.git.toplevel() == OTHER and rebound.pin is not adapters.pin
+    assert (rebound.pin.git, rebound.pin.env) == (rebound.git, {})
+
+
+def test_a_carrier_handed_a_gh_alone_keeps_it_with_a_fresh_pin_on_the_root(seed):
+    git = two_checkouts()
+    gh = FakeGh(seed.store, {}, pin=RepoPin({}, git), sleep=lambda _: None)
+    adapters = LookupAdapters.of(gh, git, {})
+
+    rebound = adapters.at(OTHER)
+
+    assert rebound.gh() is gh and rebound.pin is not adapters.pin
+    assert rebound.pin.git == rebound.git
