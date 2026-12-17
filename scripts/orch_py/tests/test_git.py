@@ -1872,23 +1872,21 @@ def test_a_top_level_operation_bound_to_a_subdirectory_runs_at_its_checkout_s_to
     assert git.name_status("HEAD~1", "HEAD", "sub") == [("M", "sub/a.txt")]
 
 
-def test_a_bound_adapter_whose_git_is_not_on_path_answers_its_failure_values(bound, tmp_path):
-    checkout, _ = bound
+def test_a_bound_adapter_whose_git_is_not_on_path_answers_its_failure_values(tmp_path):
     nowhere = tmp_path / "no-git"
     nowhere.mkdir()
-    git = Git(env=dict(os.environ, PATH=str(nowhere))).at(str(checkout))
+    git = Git(env=dict(os.environ, PATH=str(nowhere))).at(str(tmp_path))
     failed = git.branch_create("b", "HEAD")
 
     assert git.current_branch() is None
     assert failed.code == 127 and failed.stderr.startswith("git could not be started (")
 
 
-def test_a_git_without_execute_permission_answers_status_127_naming_the_reason(bound, tmp_path):
-    checkout, _ = bound
+def test_a_git_without_execute_permission_answers_status_127_naming_the_reason(tmp_path):
     shadow = tmp_path / "shadow"
     shadow.mkdir()
     (shadow / "git").write_text("#!/bin/sh\n")
-    git = Git(env=dict(os.environ, PATH=str(shadow))).at(str(checkout))
+    git = Git(env=dict(os.environ, PATH=str(shadow))).at(str(tmp_path))
     failed = git.branch_create("b", "HEAD")
 
     assert failed.code == 127 and "Permission denied" in failed.stderr
