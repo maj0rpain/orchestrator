@@ -1595,10 +1595,14 @@ def test_an_empty_or_uncountable_budget_reads_as_the_default_of_five(capsys, see
     assert "ok    review loop iteration (2) within budget (5)\n" in run.out
 
 
+@pytest.mark.parametrize("redo, under", [
+    ({}, ""),
+    ({"issue": 7, "branch": "orch/7-x-redo-1", "redo_count": 1}, "pre-redo-1"),
+], ids=["flat", "retired"])
 def test_a_malformed_record_fails_naming_its_shape_and_the_record_to_rewrite(
-        capsys, seed, tmp_path):
-    flow(tmp_path, phase="review", iteration=5, budget=5)
-    path = record(tmp_path, 5, "## Terminal state", "**stop**", "CI failed twice.")
+        capsys, seed, tmp_path, redo, under):
+    flow(tmp_path, phase="review", iteration=5, budget=5, **redo)
+    path = record(tmp_path, 5, "## Terminal state", "**stop**", "CI failed twice.", under=under)
 
     run = flow_doctor(capsys, seed, tmp_path)
 
@@ -1606,18 +1610,6 @@ def test_a_malformed_record_fails_naming_its_shape_and_the_record_to_rewrite(
             "%srewrite the first line of %s in the expected shape above\n"
             % (MALFORMED_SHAPE, INDENT, path)) in run.out
     assert run.code == 1
-
-
-def test_mid_redo_a_malformed_retired_record_is_the_one_named_to_rewrite(capsys, seed, tmp_path):
-    flow(tmp_path, phase="review", issue=7, branch="orch/7-x-redo-1", redo_count=1, iteration=5,
-         budget=5)
-    path = record(tmp_path, 5, "## Terminal state", "**stop**", under="pre-redo-1")
-
-    run = flow_doctor(capsys, seed, tmp_path)
-
-    assert ("FAIL  review loop's last iteration (5) has a malformed terminal state - %s\n"
-            "%srewrite the first line of %s in the expected shape above\n"
-            % (MALFORMED_SHAPE, INDENT, path)) in run.out
 
 
 def test_a_review_directory_that_cannot_be_made_is_the_terminal_check_s_one_fail(
