@@ -226,6 +226,8 @@ def test_an_orchestrator_directory_that_cannot_be_listed_archives_nothing(
 
     assert result == (1, "", "orch: could not list %s - nothing was archived\n" % orch)
     # The block's end allows the listing again, so what is left can be read.
+    # The read goes through os.listdir, the call the refusal patches, rather
+    # than iterdir(), so it fails if the refusal outlived the block.
     assert sorted(os.listdir(orch)) == ["handoff", "state.json"]
     assert ((orch / "state.json").read_text(),
             (orch / "handoff" / "spec.md").read_text()) == before
