@@ -319,13 +319,11 @@ add, list and remove, and the verification noun's run and stop.
   description) tuple in the store's order, never the labels file's lines. A
   test that checks a run left the store as it was, but for the
   fault-injection files it seeded and the counters the fake moves as it
-  reads, compares `FakeStore`'s `settled` before and after the run. Three
-  places spell the layout outside `orch.gh_fake`: the layout tests in
-  `test_gh_fake.py`, the fake's own tests, which read and write it raw
-  because the layout or the writer's encoding is what they test; a test
-  that holds an operation on the store's `hold/<operation>` fifo and waits
-  for its `held` file; and `conftest.py`'s `snapshot`, which
-  compares the whole store before and after a run.
+  reads, compares `FakeStore`'s `settled` before and after the run. Two
+  places spell the layout outside `orch.gh_fake`: a test that holds an
+  operation on the store's `hold/<operation>` fifo and waits for its `held`
+  file; and `conftest.py`'s `snapshot`, which compares the whole store
+  before and after a run.
   `orch.gh.adapter` picks the
   fake whenever `ORCH_GH_FAKE_STORE` is set, so a test that runs orch.sh as a
   process reaches it too, and the fake honours the store's failure files

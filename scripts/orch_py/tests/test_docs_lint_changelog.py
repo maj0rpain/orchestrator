@@ -8,7 +8,7 @@ import shutil
 
 import pytest
 
-from conftest import answered, committed, git_repo, lines, run_git, tip, write
+from conftest import answered, committed, fake, git_repo, lines, run_git, tip, write
 from orch import docs_lint
 from orch.docs_lint.changelog import scan_changelog, scan_changelog_fragments
 from orch.gh_fake import FakeGh
@@ -128,11 +128,11 @@ def repo(tmp_path, repo_template):
 
 
 @pytest.fixture
-def gh(seed, store):
+def gh(seed):
     """The gh fake, issues #12 and #13 in its store with no parent."""
     for n in (12, 13):
         seed.issue(n, "open")
-    return FakeGh(str(store), {}, sleep=lambda _: None)
+    return fake(seed)
 
 
 def fragments(repo, gh, base="main", no_bump=""):
