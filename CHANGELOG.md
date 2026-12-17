@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.266
+
+Every `orch.sh` noun run where `git` is missing from the PATH, or present but not executable, now ends in one line, `orch: git could not be started (<reason>) - install git and put it on PATH`, instead of a Python traceback. The git adapter no longer raises for a git that cannot start: every operation answers its ordinary failure value, a read its None and a command a status-127 failure. In the test fakes, a `FakeGit` subclass's overrides now apply through a view of another checkout bound with `at`, where they used to be silently lost. The git adapter's module docstring now names every caller of `toplevel` and `is_ancestor`, and two redundant adapter tests are folded into their neighbours.
+
 ## 7.3.265
 
 The test suite no longer fails at random with a `shutil.Error` on a missing `maintenance.lock`. Every repository the tests build from conftest's shared git templates now starts with git's background maintenance off (`maintenance.auto = false`, `gc.auto = 0`), so no background `git maintenance run --auto` is still writing in a repository while a fixture copies it. This covers the Verification, docs-lint changelog, lens bench and autopilot up fixtures, which copied a repository they had committed in without turning maintenance off; `origin_clone` no longer turns it off itself, since its repositories inherit the setting. Test-only: no command's behaviour changes.
