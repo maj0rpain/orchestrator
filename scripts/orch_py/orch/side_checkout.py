@@ -388,10 +388,10 @@ class SideCheckoutRun(NamedTuple):
     @classmethod
     def of(cls, gh, git, env: Mapping[str, str], root: str, clock: Callable[[], float],
            pin=None, here: Optional[str] = None) -> "SideCheckoutRun":
-        """The run every side-checkout run is built by: on a carrier of its
-        own, LookupAdapters.of over <gh>, <git>, <env> and <pin>, with
-        <env>, <root>, <clock> and <here> - the environment taken once, so
-        the carrier and the run hold the same one."""
+        """A side-checkout run on a carrier of its own, LookupAdapters.of
+        over <gh>, <git>, <env> and <pin>, holding <env>, <root>, <clock>
+        and <here>: the environment is taken once, so the carrier and the
+        run hold the same one."""
         return cls(LookupAdapters.of(gh, git, env, pin), env, root, clock, here)
 
     @property
