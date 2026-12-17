@@ -11,7 +11,9 @@ It carries the quoting stack across lines - single quotes, $'...', double
 quotes, ${...}, $(...), backticks - line continuation, heredocs (quoted or
 not, <<-, several on one line) and the arithmetic frame, and starts fresh at
 each file's first line: each call to top_level or words is one file. Lines are
-bytes, read a byte at a time, as under LC_ALL=C.
+bytes, read a byte at a time, as under LC_ALL=C. An unescaped $$ is the PID,
+read as one token that opens nothing, so a $', $(, $(( or ${ opens only on an
+odd run of unescaped $: $$' opens a plain quote, $$$' an ANSI-C quote.
 
 A heredoc's delimiter is read as bash reads it: one shell word after << or <<-
 and any blanks, a run of characters other than blanks and ; & | < > ( ),
@@ -181,6 +183,9 @@ class _Scanner:
                 c2 = line[i:i + 2]
                 if c == b"\\":
                     i += 1
+                elif c2 == b"$$":
+                    # the PID: its second $ opens nothing
+                    i += 1
                 elif c2 == b"$(":
                     i = self.open_subst(line, i)
                 elif c2 == b"${":
@@ -227,6 +232,10 @@ class _Scanner:
                 i += 1
             elif c == b"#" and (prev == b"" or prev in _COMMENT_AFTER):
                 return
+            elif c2 == b"$$":
+                # the PID, kept in the words view: its second $ opens nothing
+                out += c2
+                i += 1
             elif c2 == b"$'":
                 self.push(ANSI)
                 i += 1
