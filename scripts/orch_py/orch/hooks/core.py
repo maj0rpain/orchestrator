@@ -1,8 +1,8 @@
 """What every hook shares: the payload reader, the hook-host rule
-(payload_host), the deny, block and context output each host reads, the Bash
-hook's rewriting allow, each host's ask tool, agy's read and shell tools,
-marker paths, the tool-path handling, the plugin root and its skill files,
-and the entry-point grammar of the grilling and quick-implementation hooks.
+(payload_host), the deny, block and context output each host reads, each
+host's ask tool, agy's read and shell tools, marker paths, the tool-path
+handling, the plugin root and its skill files, and the entry-point grammar of
+the grilling and quick-implementation hooks.
 
 Every hook reads the same JSON payload from stdin and, when it decides or
 injects context, writes one JSON object. Hosts differ in both: Junie's
@@ -232,16 +232,6 @@ def deny(reason: str, host: str = "") -> str:
         "decision": "block",
         "reason": reason,
     })
-
-
-def allow(updated_input) -> str:
-    """A PreToolUse allow with the tool's input replaced by <updated_input>,
-    in Claude Code's hookSpecificOutput shape."""
-    return _json({"hookSpecificOutput": {
-        "hookEventName": "PreToolUse",
-        "permissionDecision": "allow",
-        "updatedInput": updated_input,
-    }})
 
 
 def block(reason: str, host: str = "") -> str:

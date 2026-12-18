@@ -1,6 +1,5 @@
-"""The Bash hook, PreToolUse on Bash (run_command on Antigravity): the one
-decision for a plugin subagent's or an autopilot session's shell command
-(#2001, #2002, #2085, #2567).
+"""The Bash hook, PreToolUse on Bash (run_command on Antigravity): the poll
+deny on a plugin subagent's or an autopilot session's shell command (#2085).
 
 The hook reads every host's payload through core.read_payload - on
 Antigravity, whose root hooks.json runs it with `--host antigravity` on
@@ -12,42 +11,19 @@ the hook's environment, an Antigravity subagent (its conversationId differs
 from its rootConversationId), or a plugin subagent (an agent_type starting
 `orchestrator:orch-` or `orch-`). Everything else - an Antigravity root
 session's command, a payload with no command, and a payload that is not JSON
-- passes through with no output and no walk. Off Antigravity, a call with no
-autopilot whose raw text holds neither `orch-` nor a JSON `\\u` escape
-passes before any JSON parse.
+- passes through with no output. Off Antigravity, a call with no autopilot
+whose raw text holds neither `orch-` nor a JSON `\\u` escape passes before
+any JSON parse.
 
-The hook then walks the command at most once (orch.hooks.bash_walk) and
-emits exactly one decision, on every host, in this order:
-  1. deny, in the host's shape (core.deny), when the command holds an
-     unquoted pgrep or pkill word, under every permission mode. `pgrep -f x`
-     in a wait loop matches the polling shell's own command line, so the
-     loop never ends; `pkill -f x` kills that shell. A word inside a `$(...)` or backtick substitution within
-     double quotes (#5077) or in an unquoted-delimiter heredoc body (#5133)
-     counts as unquoted, as bash runs it; a quoted-delimiter body is still
-     text. The walk goes on past a stdin reader looking for one.
-  2. else deny, when a part is a plain stdin read (is_reader), naming the
-     first such part, under any mode but bypassPermissions: nothing will feed
-     it, so it would hang. A part that starts inside an open compound command
-     (a group, subshell, loop, `if`, `case` or function body) is not judged:
-     its stdin is whatever feeds the compound as a whole, a redirection after
-     its closer or a pipe before its opener. Accepted false negative: an
-     unfed reader inside a compound, `{ echo start; cat; }`, passes and would
-     hang, and so does a reader on an inner line of a multi-line command
-     substitution or array literal, which the walker keeps inside an open `(`
-     (#3049).
-  3. else, under bypassPermissions and never on Antigravity, allow with the
-     command rewritten to `exec </dev/null`, a newline, then the original, so
-     a stray read gets end-of-file at once; heredocs and here-strings inside the command still
-     feed their readers, as they redirect after the exec, and a pipe feeds
-     only the commands after it. An already-prefixed command is returned
-     unchanged, still allowed. Under bypassPermissions the walk looks only
-     for a pgrep or pkill word.
-  4. else no output.
-
-Step 3's host check is explicit, not left to agy's payload carrying no
-permission mode: agy's "allow", the one decision that carries a rewritten
-command, would also approve the call past agy's own permission check
-(ADR-0072), so on Antigravity only steps 1 and 2 apply.
+An in-scope command is refused, in the host's shape (core.deny) and under
+every permission mode, when it holds a pgrep or pkill word, or a path ending
+in /pgrep or /pkill, anywhere outside single quotes and quoted-delimiter
+heredoc bodies (is_poll): `pgrep -f x` in a wait loop matches the polling
+shell's own command line, so the loop never ends, and `pkill -f x` kills that
+shell. Double quotes, backticks, `$(...)`, `#` comments and unquoted heredoc
+bodies all count, so a mention there is refused too and the reason says how
+to quote it. Anything else gets no output: the hook never rewrites or allows
+a command. The check is approximate on purpose, not a bash parser (ADR-0074).
 """
 from __future__ import annotations
 
@@ -55,7 +31,6 @@ TYPE_CHECKING = False
 if TYPE_CHECKING:
     from typing import Mapping, Optional
 
-from orch.common import SPACE
 from orch.hooks import core
 from orch.host import ANTIGRAVITY
 
@@ -69,170 +44,116 @@ def _autopilot_active(env: Mapping[str, str]) -> bool:
 
     return autopilot_active(env)
 
-# The line a bypassPermissions rewrite puts before the command.
-STDIN_CLOSE = "exec </dev/null\n"
 
 # The agent_type prefixes of the plugin's own subagents.
 AGENT_PREFIXES = ("orchestrator:orch-", "orch-")
 
 # The poll deny's reason.
 POLL_REASON = (
-    "This Bash call holds an unquoted pgrep or pkill word. pgrep and pkill match this"
-    " shell's own command line, so a poll never ends and a kill kills this shell. To wait"
-    " for a re-callable command (verification run, review ci, spec-review wait), run the"
+    "This Bash call holds a pgrep or pkill word outside single quotes. pgrep and pkill match"
+    " this shell's own command line, so a poll never ends and a kill kills this shell. To"
+    " wait for a re-callable command (verification run, review ci, spec-review wait), run the"
     " same command again: it goes on waiting for the same work, and exits 75 while it is"
     " still running. To wait for any other long command, rerun it in the foreground with"
     " timeout: 600000; if the host moves it to the background, wait for its completion"
     " notice and use its exit code, never starting a second copy (host capability *Run a"
-    " long command*). If the word is only an argument, such as a grep pattern, quote it.")
+    " long command*). If the word is only text, such as a grep pattern or a message, put it"
+    " in single quotes or in a heredoc with a quoted delimiter (`<<'EOF'`); double quotes do"
+    " not hide it.")
 
-# Lazily compiled regexes for in-scope command scanning so out-of-scope calls
-# (root session Bash tool calls) pay no `re` import or compilation cost.
-_POLL_SPLIT = None
-_REDIRECT_ALONE = None
-_REDIRECT = None
-_ASSIGNMENT = None
-_PYTHON_CODE = None
-
-
-def _ensure_regexes() -> None:
-    global _POLL_SPLIT, _REDIRECT_ALONE, _REDIRECT, _ASSIGNMENT, _PYTHON_CODE
-    if _POLL_SPLIT is not None:
-        return
-    import re
-
-    # The characters a pgrep or pkill word is split on, besides whitespace.
-    _POLL_SPLIT = re.compile(r"[;&|()$`]")
-    # An output redirection word: alone (its target the next word), or joined
-    # to its target.
-    _REDIRECT_ALONE = re.compile(r"([0-9]*|&)>(>|&)?\Z")
-    _REDIRECT = re.compile(r"([0-9]*|&)>")
-    # A leading VAR=value word.
-    _ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
-    # A python single-dash word giving it its code or module (-c, -m, -c<code>,
-    # -Ic1, -Bmpytest): c or m after zero or more no-argument flag letters. `i`
-    # is left out (python then reads stdin after the code); W and X are left out
-    # (they take the rest of the word as their value).
-    _PYTHON_CODE = re.compile(r"-[bBdEIOPqRsSuvx]*[cm]")
+# The words a poll is: pgrep and pkill, bare or as the end of a path.
+POLL_WORDS = ("pgrep", "pkill")
+POLL_PATHS = ("/pgrep", "/pkill")
+# The characters that end a heredoc's delimiter word.
+DELIMITER_END = " \t\n;&|()<>"
+# A delimiter word with its quoting removed, so its terminator line.
+UNQUOTE = str.maketrans("", "", "'\"\\")
+# The characters the kept text splits into words on, each mapped to a space.
+WORD_SPLIT = str.maketrans(dict.fromkeys("\t\n;&|()$`", " "))
 
 
-def read_words(text: str) -> list:
-    """The words bash's `read -ra` splits <text> into under the default IFS:
-    its first line, split on spaces and tabs."""
-    first = text.split("\n", 1)[0]
-    if "\t" in first:
-        first = first.replace("\t", " ")
-    return [word for word in first.split(" ") if word]
+def _heredoc(command: str, start: int) -> tuple:
+    """The heredoc a `<<` ending just before index <start> of <command>
+    opens, and the index after its delimiter word. The heredoc is (its
+    terminator, whether its body lines drop leading tabs, whether its
+    delimiter holds quoting), or None when the word is empty."""
+    strip_tabs = command.startswith("-", start)
+    word_start = start + strip_tabs
+    while word_start < len(command) and command[word_start] in " \t":
+        word_start += 1
+    word_end = word_start
+    while word_end < len(command) and command[word_end] not in DELIMITER_END:
+        word_end += 1
+    word = command[word_start:word_end]
+    if not word:
+        return None, word_end
+    terminator = word.translate(UNQUOTE)
+    return (terminator, strip_tabs, terminator != word), word_end
 
 
-def is_poll(unquoted: str) -> bool:
-    """Whether the unquoted text of a command part holds a word equal to
-    pgrep or pkill, or a path ending in /pgrep or /pkill (#2085). Words split
-    on whitespace and on `;`, `&`, `|`, `(`, `)`, `$` and backtick."""
-    if "pgrep" not in unquoted and "pkill" not in unquoted:
-        return False
-    _ensure_regexes()
-    return any(word in ("pgrep", "pkill") or word.endswith(("/pgrep", "/pkill"))
-               for word in read_words(_POLL_SPLIT.sub(" ", unquoted)))
+def _body_end(command: str, start: int, terminator: str, strip_tabs: bool) -> int:
+    """The index just past the terminator line of a heredoc body starting at
+    index <start> of <command>, or the command's end when no line ends it."""
+    while start < len(command):
+        line_end = command.find("\n", start)
+        if line_end < 0:
+            line_end = len(command)
+        line = command[start:line_end]
+        if (line.lstrip("\t") if strip_tabs else line) == terminator:
+            return line_end + 1
+        start = line_end + 1
+    return len(command)
 
 
-# The stdin-read deny's reason, naming the reader part.
-READER_REASON = ("This Bash call reads stdin, which nothing will feed, so it would hang: '%s'."
-                 " Supply input with a heredoc, <<<, a pipe or </dev/null.")
-
-_PYTHON_NO_READ = ("-h", "-V", "-VV", "-?", "--help", "--version", "--help-all", "--help-env",
-                   "--help-xoptions")
-# node's no-read options, besides a word starting --eval= or --run=. Not
-# --print=*, bare -p or --print (node reads its script from stdin under them),
-# nor the joined short forms -e<code> and -p<code> (node rejects them).
-_NODE_NO_READ = ("-h", "-v", "--help", "--version", "--v8-options", "--completion-bash",
-                 "--test")
-
-
-def is_no_read_option(interpreter: str, word: str) -> bool:
-    """Whether option <word> is a no-read option of <interpreter> (node, or
-    else python or python3): one under which the program reads no script from
-    stdin, because it gives the program its code, its module or its mode, or
-    makes it print and exit."""
-    if interpreter == "node":
-        return word in _NODE_NO_READ or word.startswith(("--eval=", "--run="))
-    _ensure_regexes()
-    return word in _PYTHON_NO_READ or bool(_PYTHON_CODE.match(word))
-
-
-def script_is_stdin(interpreter: str, args: list) -> bool:
-    """Whether <interpreter> run with <args> reads its script from stdin. The
-    words are read left to right and the first decisive one decides: a
-    no-read option, no; a lone -, yes; a word that is not an option, no (it
-    names a script, or is an option's value); no decisive word, yes. Words
-    after a lone - belong to the script, so they never excuse the read."""
-    for word in args:
-        if is_no_read_option(interpreter, word):
-            return False
-        if word == "-":
-            return True
-        if not word.startswith("-"):
-            return False
-    return True
-
-
-def is_reader(head: str) -> bool:
-    """Whether the pipeline head <head> is a plain stdin read (#2002). A head
-    is a plain read when its first word, after leading VAR=value words and
-    with output redirections dropped (they feed nothing to stdin, so they
-    name no file argument), is `cat` with no file argument (only options
-    other than --help and --version, or `-`), `read`, `python`, `python3` or
-    `node` whose script is stdin (script_is_stdin), or `bash`/`sh` with `-s`
-    first - and the head holds no `<`, which would feed it. A `|` feeds only
-    the commands after it, so only the head is judged. First-word matching
-    only."""
-    if "<" in head:
-        return False
-    _ensure_regexes()
-    words = []
-    skip = False
-    for word in read_words(head):
-        if skip:
-            skip = False
-        elif _REDIRECT_ALONE.match(word):
-            skip = True
-        elif not _REDIRECT.match(word):
-            words.append(word)
-    k = 0
-    while k < len(words) and _ASSIGNMENT.match(words[k]):
-        k += 1
-    if k >= len(words):
-        return False
-    command, args = words[k], words[k + 1:]
-    if command == "cat":
-        return (all(word.startswith("-") for word in args)
-                and not any(word in ("--help", "--version") for word in args))
-    if command in ("python", "python3", "node"):
-        return script_is_stdin(command, args)
-    if command == "read":
-        return True
-    if command in ("bash", "sh"):
-        return args[:1] == ["-s"]
-    return False
-
-
-class _Scan:
-    """The walk's test: a pgrep or pkill word ends the walk; else, when
-    readers are wanted, the first part outside every compound whose head is
-    a plain stdin read is kept, leading whitespace trimmed."""
-
-    def __init__(self, readers_wanted: bool):
-        self.readers_wanted = readers_wanted
-        self.poll = False
-        self.reader = ""
-
-    def part(self, part: str, unquoted: str, head: str, inside: bool) -> bool:
-        if is_poll(unquoted):
-            self.poll = True
-            return True
-        if self.readers_wanted and not inside and not self.reader and is_reader(head):
-            self.reader = part.lstrip(SPACE)
-        return False
+def is_poll(command: str) -> bool:
+    """Whether <command> holds a pgrep or pkill word, or a path ending in
+    /pgrep or /pkill, outside single quotes and quoted-delimiter heredoc
+    bodies (#2085, ADR-0074). One pass keeps the command's text, dropping
+    single-quoted text, the quote marks of single and double quotes and an
+    escape's backslash, and the body of each heredoc whose delimiter holds
+    quoting, up to its terminator line; a single quote or such a body left
+    open drops the rest. An unquoted-delimiter body is kept as it stands. A
+    `<<` opens a heredoc inside double quotes too, but `<<<` none. The kept text is split
+    on blanks and on `;`, `&`, `|`, `(`, `)`, `$` and backtick."""
+    kept = []
+    heredocs = []
+    in_double = False
+    i = 0
+    while i < len(command):
+        char = command[i]
+        if char == "\\":
+            kept.append(command[i + 1:i + 2])
+            i += 2
+        elif char == "'" and not in_double:
+            close = command.find("'", i + 1)
+            if close < 0:
+                break
+            i = close + 1
+        elif char == '"':
+            in_double = not in_double
+            i += 1
+        elif command.startswith("<<<", i):
+            kept.append("<<<")
+            i += 3
+        elif command.startswith("<<", i):
+            heredoc, i = _heredoc(command, i + 2)
+            if heredoc:
+                heredocs.append(heredoc)
+            kept.append(" ")
+        elif char == "\n":
+            kept.append(char)
+            i += 1
+            for terminator, strip_tabs, quoted in heredocs:
+                body_end = _body_end(command, i, terminator, strip_tabs)
+                if not quoted:
+                    kept.append(command[i:body_end])
+                i = body_end
+            heredocs = []
+        else:
+            kept.append(char)
+            i += 1
+    words = "".join(kept).translate(WORD_SPLIT).split(" ")
+    return any(word in POLL_WORDS or word.endswith(POLL_PATHS) for word in words)
 
 
 def _cannot_be_in_scope(stdin_text: str, env: Mapping[str, str]) -> bool:
@@ -269,37 +190,11 @@ def _command_in_scope(payload: core.Payload, env: Mapping[str, str]) -> Optional
     return command
 
 
-def _deny_reason(command: str, readers_wanted: bool) -> str:
-    """The reason <command> is denied, from one walk: POLL_REASON for a
-    pgrep or pkill word, else, when <readers_wanted>, READER_REASON naming
-    its first plain stdin read; "" when it is not denied."""
-    from orch.hooks import bash_walk
-
-    scan = _Scan(readers_wanted)
-    # The command as the bash hook walked it, read through `$(...)`: its
-    # trailing newlines and any NUL gone.
-    bash_walk.walk(command.replace("\0", "").rstrip("\n"), scan.part)
-    if scan.poll:
-        return POLL_REASON
-    if scan.reader:
-        return READER_REASON % scan.reader
-    return ""
-
-
 def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
     if _cannot_be_in_scope(stdin_text, env):
         return core.Result()
     payload = core.read_payload(stdin_text, env)
     command = _command_in_scope(payload, env)
-    if command is None:
+    if command is None or not is_poll(command):
         return core.Result()
-    # Never a bypass on Antigravity, whatever its payload reads: agy's allow
-    # would approve the call past agy's own permission check (ADR-0072).
-    bypass = payload.host != ANTIGRAVITY and payload.permission_mode == "bypassPermissions"
-    reason = _deny_reason(command, readers_wanted=not bypass)
-    if reason:
-        return core.Result(out=core.deny(reason, payload.host))
-    if not bypass:
-        return core.Result()
-    rewritten = command if command.startswith(STDIN_CLOSE) else STDIN_CLOSE + command
-    return core.Result(out=core.allow(dict(payload.tool_args, command=rewritten)))
+    return core.Result(out=core.deny(POLL_REASON, payload.host))

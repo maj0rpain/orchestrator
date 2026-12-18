@@ -186,8 +186,9 @@ its root session's planning. On Antigravity:
   check`'s view is pasted into chat. It reads `agy`'s `transcript_full.jsonl`,
   and fails open when it cannot.
 - **`run_command` guard** (`bash_guard`, on `PreToolUse` for `run_command`):
-  a subagent's, or an `ORCH_AUTOPILOT=1` session's, command with an unquoted
-  `pgrep` or `pkill` word, or a plain stdin read, is refused. Your own
+  a subagent's, or an `ORCH_AUTOPILOT=1` session's, command with a `pgrep` or
+  `pkill` word outside single quotes and quoted-delimiter heredoc bodies is
+  refused, and the refusal says how to quote a mere mention. Your own
   session's commands are untouched, and no command is ever rewritten, since
   `agy`'s rewriting decision would also approve the call.
 - **Session reset** (`session_start`, on `SessionStart`): a new root session
