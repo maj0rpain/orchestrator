@@ -11,7 +11,7 @@ line on a bad argument. In the per-file form without --root, when git cannot
 start, it prints one `width.py: git could not be started (<reason>) - install
 git and put it on PATH` line, no findings, and exits 1; the --root forms need
 no git. The docs linter's line width check runs its --root
-form's root scan in process (orch.docs_lint.shell).
+form's root scan in process (orch.docs_lint.width).
 A repo-development tool: it does not ship to users. It needs Python 3.9 or
 newer and no bash.
 
