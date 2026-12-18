@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.291
+
+The gh adapter's paged GraphQL read names the local holding its `-f` flag tokens `raw_variable_args`, after what it holds, and the docstrings of `adapter_of` and the branch noun's `_Run.bound` now say a gh adapter or repo pin is used "when one was handed in", not only when a test hands one in, since the autopilot's side run hands one in too. Nothing changes in behaviour.
+
 ## 7.3.290
 
 The base module's tests build their gh fakes inline or through the conftest's `fake(seed)`, rather than through a local `fake_gh` helper that replaced one line with one call. A shared builder for the tests' gh fakes was weighed and declined, and is recorded as out of scope. Tests only: no change in behaviour.
