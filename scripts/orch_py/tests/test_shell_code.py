@@ -132,3 +132,100 @@ def test_top_level_flags_each_line_starting_outside_any_open_construct(lines, ex
 def test_each_file_starts_at_top_level_whatever_the_last_one_left_open():
     assert flags("s='open", "cat <<EOF", "$(") == "100"
     assert flags("y", "z") == "11"
+
+
+# bash ends backtick text at its first unescaped backtick, whatever is open
+# inside it; these lines leave a frame open in backtick text.
+BACKTICK_TEXT_ENDS = [
+    ("x=`echo 'a`; grep -q foo file | head", "x=`echo q ; grep -q foo file | head"),
+    ('x=`echo "a`; grep -q foo file | head', "x=`echo q ; grep -q foo file | head"),
+    ("x=`echo ${a`; grep -q foo file | head", "x=`echo q ; grep -q foo file | head"),
+    ('x=`echo "${a`; grep -q foo file | head', "x=`echo q ; grep -q foo file | head"),
+    ("x=`echo $(a`; grep -q foo file | head", "x=`echo $(a ; grep -q foo file | head"),
+    ("x=`echo $((a`; grep -q foo file | head", "x=`echo $((a ; grep -q foo file | head"),
+    ("x=`(( a`; grep -q foo file | head", "x=`(( a ; grep -q foo file | head"),
+    ("x=`echo $'a`; grep -q foo file | head", "x=`echo q ; grep -q foo file | head"),
+]
+BACKTICK_TEXT_ENDS_IDS = [
+    "single-quote", "double-quote", "parameter", "parameter-in-double-quotes",
+    "substitution", "arithmetic-substitution", "arithmetic-command", "ansi-c-quote",
+]
+
+
+@pytest.mark.parametrize("line, expected", BACKTICK_TEXT_ENDS, ids=BACKTICK_TEXT_ENDS_IDS)
+def test_a_backtick_ends_every_frame_left_open_in_backtick_text_in_the_words_view(line, expected):
+    assert views(line) == [expected]
+
+
+@pytest.mark.parametrize(
+    "line", [line for line, _ in BACKTICK_TEXT_ENDS], ids=BACKTICK_TEXT_ENDS_IDS)
+def test_the_line_after_a_backtick_ending_frames_left_open_in_backtick_text_is_top_level(line):
+    assert flags(line, "y") == "11"
+
+
+@pytest.mark.parametrize("line, expected", [
+    ("x=`echo 'a\\`", "10"),
+    ("x=`echo 'a\\\\`", "11"),
+    ('x=`echo "a\\`', "10"),
+    ('x=`echo "a\\\\`', "11"),
+    ("x=`echo ${a\\`", "10"),
+    ("x=`echo ${a\\\\`", "11"),
+    ("x=`echo $(a\\`", "10"),
+    ("x=`echo $(a\\\\`", "11"),
+], ids=[
+    "escaped-backtick-in-single-quote", "escaped-backslash-in-single-quote",
+    "escaped-backtick-in-double-quote", "escaped-backslash-in-double-quote",
+    "escaped-backtick-in-parameter", "escaped-backslash-in-parameter",
+    "escaped-backtick-in-substitution", "escaped-backslash-in-substitution",
+])
+def test_an_escaped_backtick_or_backslash_in_backtick_text_ends_nothing(line, expected):
+    assert flags(line, "y") == expected
+
+
+def test_a_backslash_before_a_quote_is_text_so_the_quote_still_closes_a_single_quote_in_backtick_text():
+    assert views("x=`echo 'a\\' b`") == ["x=`echo q b "]
+
+
+@pytest.mark.parametrize("lines, expected", [
+    (("x=`echo # a`; grep -q foo file | head", "y"), ["x=`echo  ; grep -q foo file | head", "y"]),
+    (("x=`echo # a\\\\`; grep -q foo file | head", "y"),
+     ["x=`echo  ; grep -q foo file | head", "y"]),
+    (("x=`echo # a", "b`; pkill x", "y"), ["x=`echo ", "b ; pkill x", "y"]),
+], ids=[
+    "comment-ends-at-the-backtick", "escaped-backslash-in-comment-ends-nothing",
+    "comment-with-no-backtick-ends-its-line",
+])
+def test_a_comment_in_backtick_text_ends_at_the_backtick_ending_that_text_in_the_words_view(
+        lines, expected):
+    assert views(*lines) == expected
+
+
+@pytest.mark.parametrize("lines, expected", [
+    (("x=`echo # a`; b", "y"), "11"),
+    (("x=`echo # a\\`; b", "y"), "10"),
+    (("x=`echo # a\\\\`; grep -q foo file | head", "y"), "11"),
+    (("x=`echo # a", "b`; pkill x", "y"), "101"),
+    (("x=`echo $(echo # a`", "y"), "11"),
+], ids=[
+    "comment-ends-at-the-backtick", "escaped-backtick-in-comment-ends-nothing",
+    "escaped-backslash-in-comment-ends-nothing", "comment-with-no-backtick-ends-its-line",
+    "comment-in-a-substitution",
+])
+def test_a_comment_in_backtick_text_ends_at_the_backtick_ending_that_text(lines, expected):
+    assert flags(*lines) == expected
+
+
+@pytest.mark.parametrize("lines, expected", [
+    (("x=`cat <<EOF`", "y"), ["x=`cat <<EOF ", "y"]),
+    (("x=`echo $(cat <<E`", "y"), ["x=`echo $(cat <<E ", "y"]),
+], ids=["heredoc", "heredoc-in-a-substitution"])
+def test_a_heredoc_in_backtick_text_is_plain_words_in_the_words_view(lines, expected):
+    assert views(*lines) == expected
+
+
+@pytest.mark.parametrize("lines", [
+    ("x=`cat <<EOF`", "y"),
+    ("x=`echo $(cat <<E`", "y"),
+], ids=["heredoc", "heredoc-in-a-substitution"])
+def test_a_heredoc_in_backtick_text_queues_no_body_so_the_next_line_is_top_level(lines):
+    assert flags(*lines) == "11"

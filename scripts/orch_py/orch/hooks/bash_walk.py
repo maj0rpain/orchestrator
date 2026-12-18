@@ -7,12 +7,13 @@ substitution code joins the part holding the `<<` (see below); an unquoted
 `#` at a word start (a line's start that no backslash continuation joined,
 the part's start, or right after an unescaped blank or one of `;&|()`; the
 part, and so its last character, carries over a line continuation) ends its
-line - and calls a test with each part, its unquoted text (the part with
-every quoted span, `$'...'` included, quotes included, replaced by a space -
-the `$` before a `$'...'` stays - except that the text of a command
-substitution inside double quotes or in an unquoted heredoc body is kept as
-code, as bash runs it), its head and whether it starts inside an open
-compound command.
+line, save in unquoted backtick text, where it ends at the next unescaped
+backtick on its line (see the end rule below) - and calls a test with each
+part, its unquoted text (the part with every quoted span, `$'...'` included,
+quotes included, replaced by a space - the `$` before a `$'...'` stays -
+except that the text of a command substitution inside double quotes or in an
+unquoted heredoc body is kept as code, as bash runs it), its head and whether
+it starts inside an open compound command.
 The head is the part's text before its first unquoted single `|` (a `|&`
 counts as that `|`; the head holds neither), or the whole part when it holds
 none, also across a trailing-`|` line continuation.
@@ -54,6 +55,18 @@ backtick, and the code after it is read as after any closed backtick text. A
 `\\`` or `\\\\` there closes nothing, in every frame, a single quote included,
 as bash's backtick-end scan pairs them; in a single quote a backslash before
 any other character is text, so `\\'` still closes it.
+A `#` comment and a `<<` read in unquoted backtick text, plain or carried,
+are read under the end rule too (#5846). The comment ends at the next
+unescaped backtick on its line, a `\\`` or `\\\\` in it closing nothing, as
+bash's backtick-end scan ignores `#`; that backtick then ends the text,
+counted or clearing the carried flag. With no backtick after it the comment
+ends its line. A `<<` there queues no heredoc: it is plain text, as it is
+inside every frame, so the lines after it are read as code up to the backtick
+that ends the text, and the code after that backtick as after any closed
+backtick text. An accepted false deny: such a line holding a pgrep or pkill
+command word is denied, though bash reads it as heredoc text (`x=` backtick
+`cat <<E` newline `pkill x` newline `E` backtick), beside the false deny for a
+heredoc body inside a substitution below.
 An accepted false negative: a `;`, `&&`, `||` or newline inside unquoted
 backtick text splits the part, and the next part reads the text up to the
 closing backtick with no backslash removal, so there a `\\\\'` is an escaped
@@ -78,7 +91,8 @@ and ` ) ` and each newline as `;`, while a quoted span inside it is replaced by
 a space, its own substitutions walked in turn. A frame splits no part, and
 inside it `#`, `<<` and `|` are plain characters, so a heredoc body or a
 comment inside a substitution inside double quotes or an unquoted heredoc body
-(see below) is read as code: an accepted false deny. Two accepted false
+(see below) is read as code: an accepted false deny, beside the one for a
+`<<` in unquoted backtick text above. Two accepted false
 negatives beside it. A `)` in such a comment or heredoc body closes the frame
 early, so the double quote or the heredoc body text resumes and the code after
 it reads as quoted text or body text (`echo "$(echo a # )` newline
@@ -107,6 +121,8 @@ A heredoc delimiter follows bash's word rule (the whole shell word after `<<`
 or `<<-`, quotes removed), and a `<<` inside arithmetic - while the depth
 carried across parts (each one's `((` minus `))`, stopped at 0 at a split)
 plus the current part's count is above 0 - is a shift and opens no heredoc.
+A `<<` in unquoted backtick text queues no heredoc either: it is plain text,
+read under the end rule (see above).
 Every heredoc a line opens is queued in order, with its own word, `<<-` flag
 and quotedness (a word holding any `'`, `"` or `\\` is quoted), and their
 bodies are read in turn from the line after the one that ends the `<<`'s
@@ -167,6 +183,10 @@ BLANK = " \t"
 # The characters before an unquoted `#` that make it start a comment: bash's
 # word start, the same set as orch.shell_code's _COMMENT_AFTER.
 _COMMENT_AFTER = BLANK + ";&|()"
+# A comment in unquoted backtick text, up to the next unescaped backtick on its
+# line or the line's end: a `\`` or `\\` in it closes nothing, as bash's
+# backtick-end scan pairs them (see read_comment).
+_BACKTICK_TEXT_COMMENT = re.compile(r"(?:[^\\`]|\\[\\`]?)*")
 
 # A test: (part, unquoted text, head, inside) to True, which ends the walk.
 if TYPE_CHECKING:
@@ -850,17 +870,19 @@ class _Walk:
         """The characters before which bash's backtick backslash removal
         drops a backslash read now, in backtick text or any frame opened in
         it, since bash removes them from the whole backtick text before it
-        parses it: by the innermost backtick frame, _REMOVAL_TARGETS_IN_QUOTES
-        when it is inside double quotes, else _REMOVAL_TARGETS; with no
-        backtick frame open, _REMOVAL_TARGETS in unquoted backtick text - while
-        the part's unquoted text holds an odd count of unescaped backticks, as
-        count_backticks counts them, but not in text an earlier part opened -
-        else ""."""
+        parses it. With a backtick frame open, by the innermost one:
+        _REMOVAL_TARGETS_IN_QUOTES when quoted_backtick says it is inside
+        double quotes, else _REMOVAL_TARGETS. With none open, _REMOVAL_TARGETS
+        in unquoted backtick text - while the part's unquoted text holds an
+        odd count of unescaped backticks, as count_backticks counts them, the
+        text after a `<<` there included, as it queues no heredoc (see
+        read_redirect), but not in text an earlier part opened - else "". A
+        comment there takes none: its backslashes are text, and only a `\\``
+        or `\\\\` in it is paired (see read_comment)."""
         k = self.backtick_frame()
         if k >= 0:
-            if self.quoted_backtick(k):
-                return _REMOVAL_TARGETS_IN_QUOTES
-            return _REMOVAL_TARGETS
+            return (_REMOVAL_TARGETS_IN_QUOTES if self.quoted_backtick(k)
+                    else _REMOVAL_TARGETS)
         return _REMOVAL_TARGETS if self.backticks % 2 == 1 else ""
 
     def backtick_frame(self) -> int:
@@ -913,10 +935,11 @@ class _Walk:
         self.backticks += count
 
     def quoted_backtick(self, k: int) -> bool:
-        """Whether frame <k> is a backtick frame inside double quotes: the
-        frame just outside it is a double-quote frame, not a `$(` frame or a
-        heredoc body."""
-        return k > 0 and self.frames[k].kind == _BACKTICK and self.frames[k - 1].kind == '"'
+        """Whether the backtick frame at index <k> of the open frames is
+        inside double quotes: the frame just outside it is a double-quote
+        frame, not a `$(` frame or a heredoc body. <k> is a backtick frame's
+        index, as backtick_frame returns it."""
+        return k > 0 and self.frames[k - 1].kind == '"'
 
     def dollar_run(self) -> int:
         """The length of the run of `$` ending the part, counted from the end
@@ -955,16 +978,35 @@ class _Walk:
         <line_start> (a line's first character, on a line no backslash
         continuation joined, since a newline ends a word), the part is empty,
         or its last character is in _COMMENT_AFTER and no backslash escape
-        added it."""
+        added it. The comment ends its line, save in unquoted backtick text,
+        where it ends at the next unescaped backtick on its line, which ends
+        that text (see read_comment)."""
         if line_start or not self.part:
             return True
         escaped = self.escape_end == len(self.part)
         return self.part[-1] in _COMMENT_AFTER and not escaped
 
+    def read_comment(self, line: str, i: int) -> int:
+        """Reads the comment that the unquoted `#` at <i> of <line> starts, and
+        returns the index after it. In unquoted backtick text it ends at the
+        next unescaped backtick on its line, as bash's backtick-end scan
+        ignores `#` - a `\\`` or `\\\\` in it closes nothing - and that
+        backtick ends the text (see end_backtick_text), counted or clearing
+        the carried flag; the comment goes into the part, never the unquoted
+        text. Else, or with no backtick after it, the comment ends its line,
+        none of it read."""
+        if self.in_backtick_text():
+            end = _BACKTICK_TEXT_COMMENT.match(line, i).end()
+            if end < len(line):
+                self.part += line[i:end]
+                self.end_backtick_text(_BACKTICK)
+                return end + 1
+        return len(line)
+
     def read_line(self, line: str) -> bool:
-        """Reads physical <line> up to its end or its comment, splitting parts
-        and queueing each heredoc it opens; True when a test ended the
-        walk."""
+        """Reads physical <line> up to its end or a comment that ends it,
+        splitting parts and queueing each heredoc it opens (see read_comment
+        and read_redirect); True when a test ended the walk."""
         line_start = not self.joined
         continued = False
         run_match = _RUN_MATCH
@@ -1002,7 +1044,8 @@ class _Walk:
                 self.read_substitution(c, kind)
             elif c == "#":
                 if self.comment_starts(i == 0 and line_start):
-                    break
+                    i = self.read_comment(line, i)
+                    continue
                 self.add(c)
             elif c == ";":
                 if self.call():
@@ -1028,14 +1071,17 @@ class _Walk:
     def read_redirect(self, line: str, i: int) -> int:
         """Reads the unquoted `<` at <i> of <line>, and returns the index after
         what it took: a `<<<`, a `<<`, which queues a heredoc unless it is a
-        shift inside arithmetic, or a single `<`."""
+        shift inside arithmetic or is read in unquoted backtick text, where it
+        is plain text read under the end rule, so the lines after it are read
+        as code up to the backtick that ends that text (see the module
+        docstring), or a single `<`."""
         if line.startswith("<<<", i):
             self.add("<<<")
             return i + 3
         if not line.startswith("<<", i):
             self.add("<")
             return i + 1
-        if self.arith + arith_count(self.unquoted) <= 0:
+        if self.arith + arith_count(self.unquoted) <= 0 and not self.in_backtick_text():
             found = heredoc_word(line[i + 2:])
             if found is not None:
                 self.heredocs.append(_Heredoc(*found))
