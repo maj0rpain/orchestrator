@@ -4,7 +4,7 @@ index. A base check is one the --base-rules run makes too."""
 from __future__ import annotations
 
 from orch.docs_lint import (agents, audits, capabilities, changelog, commands, docker, docs,
-                            junie, names, orch_sh, phrases, review_pass, shell, skills)
+                            junie, names, orch_sh, phrases, review_pass, skills, width)
 from orch.docs_lint.checks import Check, Chosen, Header, Title
 from orch.docs_lint.phrases import Site
 
@@ -250,7 +250,7 @@ CHECKS = [
     Chosen(changelog.fragment_check, base=True),
     Header("line width (#1524)"),
     Check("no covered Markdown or shell comment line is past 80 columns",
-          shell.scan_line_width),
+          width.scan_line_width),
     Header("orch-interview's Closing section (#1980)"),
     Check("orch-interview's Closing section has four numbered route options",
           skills.scan_interview_closing),
