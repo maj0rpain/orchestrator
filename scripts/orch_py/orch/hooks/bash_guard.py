@@ -31,7 +31,7 @@ from collections import namedtuple
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from typing import Mapping, Optional
+    from typing import Mapping, Optional, Tuple
 
 from orch.hooks import core
 from orch.host import ANTIGRAVITY
@@ -84,7 +84,7 @@ Heredoc.__doc__ = (
 )
 
 
-def _heredoc(command: str, start: int) -> tuple[Optional[Heredoc], int]:
+def _heredoc(command: str, start: int) -> Tuple[Optional[Heredoc], int]:
     """The Heredoc a `<<` ending just before index <start> of <command>
     opens, or None when its delimiter word is empty, and the index after
     that word."""
