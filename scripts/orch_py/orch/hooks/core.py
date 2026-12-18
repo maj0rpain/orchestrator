@@ -55,14 +55,13 @@ Payload = namedtuple(
         "execution",
         "continuation_active",
         "agent_type",
-        "permission_mode",
     ),
 )
 Payload.__doc__ = (
     """Every payload field the hooks read, each a string ("" when missing or
-    null) - agent_type and permission_mode among them, Claude Code's and
-    Junie's alone - but stop_active and continuation_active, True only
-    when their field is JSON true; subagent, Antigravity's alone; tool_args,
+    null) - agent_type among them, Claude Code's and Junie's alone - but
+    stop_active and continuation_active, True only when their field is JSON
+    true; subagent, Antigravity's alone; tool_args,
     the tool call's arguments object ({} when it is none); workspaces, a
     tuple of strings; and invocation and execution, Antigravity's counts,
     each an int, or None when missing or no JSON integer."""
@@ -149,7 +148,6 @@ def read_payload(stdin_text: str, env: Optional[Mapping[str, str]] = None) -> Pa
         execution=None,
         continuation_active=False,
         agent_type=_text(data.get("agent_type")),
-        permission_mode=_text(data.get("permission_mode")),
     )
 
 
@@ -190,7 +188,6 @@ def _antigravity_payload(data: dict) -> Payload:
         execution=_count(data.get("executionNum")),
         continuation_active=data.get("continuationActive") is True,
         agent_type="",
-        permission_mode="",
     )
 
 
