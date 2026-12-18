@@ -25,13 +25,13 @@ def test_the_reader_reads_every_field_a_hook_reads():
         session_id="abc123", project_path="/p", cwd="/c", hook_event_name="PostToolUse",
         tool_name="Skill", tool_input={"skill": "mattpocock-skills:grilling", "file_path": "/f"},
         transcript_path="/t.jsonl", stop_hook_active=True, source="clear", prompt="hi",
-        agent_type="orchestrator:orch-fixer", permission_mode="default"))
+        agent_type="orchestrator:orch-fixer"))
 
     assert (read.session, read.cwd, read.host, read.event, read.tool, read.skill,
             read.tool_path, read.transcript, read.stop_active, read.start_source,
-            read.prompt, read.agent_type, read.permission_mode) == (
+            read.prompt, read.agent_type) == (
         "abc123", "/p", "junie", "PostToolUse", "Skill", "mattpocock-skills:grilling", "/f",
-        "/t.jsonl", True, "clear", "hi", "orchestrator:orch-fixer", "default")
+        "/t.jsonl", True, "clear", "hi", "orchestrator:orch-fixer")
 
 
 def test_every_absent_field_reads_empty():
@@ -39,17 +39,16 @@ def test_every_absent_field_reads_empty():
 
     assert (read.session, read.cwd, read.host, read.event, read.tool, read.skill,
             read.tool_path, read.transcript, read.stop_active, read.start_source,
-            read.prompt, read.agent_type, read.permission_mode) == (
-        "", os.getcwd(), "claude", "", "", "", "", "", False, "", "", "", "")
+            read.prompt, read.agent_type) == (
+        "", os.getcwd(), "claude", "", "", "", "", "", False, "", "", "")
 
 
 def test_null_fields_read_empty():
     read = core.read_payload(payload(session_id=None, tool_input={"skill": None}, prompt=None,
-                                     transcript_path=None, agent_type=None,
-                                     permission_mode=None))
+                                     transcript_path=None, agent_type=None))
 
-    assert (read.session, read.skill, read.prompt, read.transcript, read.agent_type,
-            read.permission_mode) == ("", "", "", "", "", "")
+    assert (read.session, read.skill, read.prompt, read.transcript, read.agent_type) == (
+        "", "", "", "", "")
 
 
 @pytest.mark.parametrize("tool_input, expected", [
@@ -94,27 +93,24 @@ def test_a_payload_that_is_no_object_leaves_every_field_empty(text, tmp_path, mo
     assert (read.session, read.skill, read.cwd) == ("", "", os.getcwd())
 
 
-def test_the_reader_reads_claude_code_s_agent_type_and_permission_mode():
-    read = core.read_payload(payload(cwd="/c", agent_type="orch-implementer",
-                                     permission_mode="bypassPermissions"))
+def test_the_reader_reads_claude_code_s_agent_type():
+    read = core.read_payload(payload(cwd="/c", agent_type="orch-implementer"))
 
-    assert (read.host, read.agent_type, read.permission_mode) == (
-        "claude", "orch-implementer", "bypassPermissions")
+    assert (read.host, read.agent_type) == ("claude", "orch-implementer")
 
 
 @pytest.mark.parametrize("value, expected", [
     (True, "true"),
-    (["bypassPermissions"], '["bypassPermissions"]'),
+    (["orch-implementer"], '["orch-implementer"]'),
 ], ids=["true", "array"])
-def test_a_permission_mode_that_is_no_string_reads_as_its_json_text(value, expected):
-    assert core.read_payload(payload(cwd="/c", permission_mode=value)).permission_mode == expected
+def test_an_agent_type_that_is_no_string_reads_as_its_json_text(value, expected):
+    assert core.read_payload(payload(cwd="/c", agent_type=value)).agent_type == expected
 
 
-def test_a_nul_inside_agent_type_or_permission_mode_is_dropped():
-    read = core.read_payload(payload(cwd="/c", agent_type="orch\x00-implementer",
-                                     permission_mode="bypass\x00Permissions"))
+def test_a_nul_inside_agent_type_is_dropped():
+    read = core.read_payload(payload(cwd="/c", agent_type="orch\x00-implementer"))
 
-    assert (read.agent_type, read.permission_mode) == ("orch-implementer", "bypassPermissions")
+    assert read.agent_type == "orch-implementer"
 
 
 # --- Antigravity's payload ----------------------------------------------------
@@ -177,11 +173,10 @@ def test_on_antigravity_a_tool_call_that_is_no_object_reads_empty():
     assert (read.tool, read.tool_args, read.tool_path) == ("", {}, "")
 
 
-def test_on_antigravity_agent_type_and_permission_mode_read_empty():
-    read = core.read_payload(payload(agent_type="orch-implementer",
-                                     permission_mode="bypassPermissions"), ANTIGRAVITY)
+def test_on_antigravity_agent_type_reads_empty():
+    read = core.read_payload(payload(agent_type="orch-implementer"), ANTIGRAVITY)
 
-    assert (read.agent_type, read.permission_mode) == ("", "")
+    assert read.agent_type == ""
 
 
 def test_without_the_host_key_the_reader_reads_claude_code_s_payload():
