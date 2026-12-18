@@ -1,5 +1,11 @@
 # Changelog
 
+## 7.4.2
+
+Rename the docs linter's width rule module from `shell` to `width`
+(`orch.docs_lint.width`), and its test module to `test_docs_lint_width`, so
+the rule is found under the name of its subject. No behaviour changes.
+
 ## 7.4.1
 
 The Bash guard's poll check now consumes the queued heredoc bodies in a helper of its own, leaving its character loop flat; what the guard refuses and allows is unchanged.
