@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.3
+
+The Bash guard hook module spells its heredoc reader's return type `Tuple[Optional[Heredoc], int]`, with `Tuple` imported under its `TYPE_CHECKING` guard, so every tuple annotation in the `orch` package takes the same shape. No behaviour changes.
+
 ## 7.4.2
 
 Rename the docs linter's width rule module from `shell` to `width`
