@@ -80,7 +80,6 @@ def walked(tmp_path_factory):
     worktrees = main / ".orchestrator" / "worktrees"
     sides = main / ".orchestrator" / "checkouts"
     side = worktree_add(main, sides / "alpha", "-b", "side-branch")
-    mark_side(side)
     made = {
         "side": side,
         "padded": worktree_add(main, sides / "padded", "-b", "padded"),
@@ -97,6 +96,7 @@ def walked(tmp_path_factory):
     }
     for name in ("t0", "t01", "tfoo", "t9"):
         made[name] = worktree_add(main, worktrees / name, "--detach")
+    mark_side(side)
     mark_side(made["padded"], "012\n")
     mark_side(made["two"], "7\n8\n")
     mark_side(made["t9"], "9\n")

@@ -481,14 +481,14 @@ def test_a_failed_up_reports_failed_and_the_later_project_still_runs(tmp_path, u
     assert "compose: up failed\n" in err
 
 
-@pytest.mark.parametrize("argv", [(), ("--fresh",)], ids=["plain", "fresh"])
-def test_a_failed_build_reports_failed_and_runs_no_probe_and_no_up(tmp_path, up, docker, argv):
+@pytest.mark.parametrize("options", [(), ("--fresh",)], ids=["plain", "fresh"])
+def test_a_failed_build_reports_failed_and_runs_no_probe_and_no_up(tmp_path, up, docker, options):
     commit = plugin_tree(tmp_path / "plugin", ".env")
     docker.containers("default", "cid")
     docker.running("default", "cid")
     docker.fail("build", "default")
 
-    out, _, status, calls = up(*argv)
+    out, _, status, calls = up(*options)
 
     assert (out.split("\n")[1:], status) == (
         [".env          (default)  failed   orchestrator %s @ %s" % (VERSION, commit), ""], 1)
