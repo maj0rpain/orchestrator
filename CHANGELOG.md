@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.0
+
+The Bash hook keeps one guard, the pgrep/pkill poll deny, read through a short, deliberately approximate check: a `pgrep` or `pkill` word (or a path ending in `/pgrep` or `/pkill`) anywhere outside single quotes and quoted-delimiter heredoc bodies is refused, and the refusal now says to put a mere mention in single quotes or a `<<'EOF'` heredoc, since double quotes do not hide it. The stdin-read guard is removed on every host, with the bypassPermissions `exec </dev/null` rewrite, so the hook no longer refuses a bare `cat` or `read` nor rewrites any command; the agent instruction line is the fallback. The 1,140-line command walker and the `orch.shell_code` scanner are deleted, the docs linter's early-exit-pipe rule with them, and the width rule judges every `#` line of a shell file as a comment. ADR-0074 records that the guard is approximate on purpose and that its misreading of an unusual shell form is not a finding. Closes the review nits #5859 and #5860.
+
 ## 7.3.291
 
 The gh adapter's paged GraphQL read names the local holding its `-f` flag tokens `raw_variable_args`, after what it holds, and the docstrings of `adapter_of` and the branch noun's `_Run.bound` now say a gh adapter or repo pin is used "when one was handed in", not only when a test hands one in, since the autopilot's side run hands one in too. Nothing changes in behaviour.
