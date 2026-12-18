@@ -64,37 +64,22 @@ def test_a_whole_line_shell_comment_is_flagged_its_code_trailing_comment_and_she
 
 
 def heredoc_case(opener, terminator):
-    """A heredoc holding an over-long # line, then an over-long comment after
-    its terminator: its four lines."""
-    return ["cat " + opener, wide_line("# inside the heredoc body ", 90), terminator,
-            wide_line("# after the heredoc ", 90)]
+    """A heredoc holding an over-long # line: its three lines."""
+    return ["cat " + opener, wide_line("# inside the heredoc body ", 90), terminator]
 
 
-def test_heredoc_bodies_of_each_opener_are_spared_and_comments_after_their_terminators_flagged(
-        tmp_path):
-    write(tmp_path, "scripts/orch/heredoc.sh",
-          *heredoc_case("<<EOF", "EOF"), *heredoc_case("<<'END'", "END"),
-          *heredoc_case('<<"X1"', "X1"), *heredoc_case("<<-EOF", "\tEOF"),
-          'grep -q y <<<"$v"', wide_line("# after a herestring ", 90))
+def test_an_over_long_hash_line_inside_a_heredoc_body_is_flagged(tmp_path):
+    write(tmp_path, "scripts/orch/heredoc.sh", *heredoc_case("<<'EOF'", "EOF"))
 
-    assert scan(tmp_path) == [past("scripts/orch/heredoc.sh", n, 90) for n in (4, 8, 12, 16, 18)]
+    assert scan(tmp_path) == [past("scripts/orch/heredoc.sh", 2, 90)]
 
 
-def test_a_comment_after_a_quoted_heredoc_word_is_flagged_one_in_a_multi_line_string_spared(
-        tmp_path):
-    write(tmp_path, "scripts/orch/quoted.sh",
-          "echo \"cat <<'EOF' is quoted, no heredoc\"",
-          wide_line("# after a quoted <<EOF ", 90),
-          'awk "', wide_line("# inside a multi-line string ", 90), '"')
-
-    assert scan(tmp_path) == [past("scripts/orch/quoted.sh", 2, 90)]
-
-
-def test_shellcheck_directives_and_a_one_token_shell_comment_are_spared(tmp_path):
+def test_shellcheck_directives_a_url_and_a_one_token_shell_comment_are_spared(tmp_path):
     write(tmp_path, "scripts/orch/exempt.sh",
           "#!/usr/bin/env bash",
           wide_line("# shellcheck disable=SC2016 because of a reason ", 90),
           wide_line("#shellcheck source=setup.sh ", 90),
+          wide_line("# see https://example.com for ", 90),
           wide_line("  # ", 90))
 
     assert scan(tmp_path) == []
@@ -304,11 +289,6 @@ def test_state_left_open_in_one_file_never_leaks_into_the_next_the_output_in_sca
     write(tmp_path, "docs/c-frontmatter.md", "---", "title: never closed")
     write(tmp_path, "docs/d-after-frontmatter.md", "---", "title: x", "---",
           wide_line("Some prose ", 81))
-    write(tmp_path, "scripts/a-heredoc.sh", wide_line("# whole-line comment ", 90),
-          wide_line("echo code ", 90), "cat <<EOF", "body")
-    write(tmp_path, "scripts/b-after-heredoc.sh", wide_line("# after a heredoc file ", 90))
-    write(tmp_path, "scripts/c-quote.sh", 'echo "never closed')
-    write(tmp_path, "scripts/d-after-quote.sh", wide_line("# after a quote file ", 90))
     write(tmp_path, "scripts/e-empty.sh")
     write(tmp_path, "scripts/f-after-empty.sh", wide_line("# whole-line comment ", 90),
           wide_line("echo code ", 90))
@@ -316,8 +296,7 @@ def test_state_left_open_in_one_file_never_leaks_into_the_next_the_output_in_sca
 
     assert scan(tmp_path) == [
         past("docs/b-after-fence.md", 1, 81), past("docs/d-after-frontmatter.md", 4, 81),
-        past("scripts/a-heredoc.sh", 1, 90), past("scripts/b-after-heredoc.sh", 1, 90),
-        past("scripts/d-after-quote.sh", 1, 90), past("scripts/f-after-empty.sh", 1, 90),
+        past("scripts/f-after-empty.sh", 1, 90),
         past("skills/z.md", 1, 81)]
 
 

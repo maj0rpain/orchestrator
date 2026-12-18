@@ -12,19 +12,23 @@ repo is skipped). With --root and no files, it scans every covered file under
 <dir>, in the order the locale collates their paths.
 
 Covered: every *.md under skills/, agents/, commands/ and docs/, the root
-README.md, CONTRIBUTING.md, GLOSSARY.md and CLAUDE.md, and the whole-line
-comments of every *.sh under scripts/ outside heredoc bodies and open quotes
-(orch.shell_code's top-level flag). Frontmatter, fenced code, table rows,
-lines with a URL, "# shellcheck" directives and one-token lines are exempt.
+README.md, CONTRIBUTING.md, GLOSSARY.md and CLAUDE.md, and every whole-line
+"#" comment of every *.sh under scripts/: a line whose text after its leading
+blanks starts with "#". Frontmatter, fenced code, table rows, lines with a
+URL, a line-1 shebang, "# shellcheck" directives and one-token lines are
+exempt.
 Columns count characters, so a multi-byte character is one column.
 
 Every line of a markdown file is decoded once as UTF-8 with surrogateescape.
 Frontmatter is judged by the frontmatter rule, orch.markdown's
 frontmatter_end, on those decoded lines, and fenced code by the fence rule,
-orch.markdown's fenced, on the decoded lines after the frontmatter. Every
-other check is a port of the deleted bash rule, byte for byte: files are read as bytes and split on newlines alone as awk
-splits them, every pattern matched on bytes with [[:space:]] the C locale's
-class, and columns are the line's bytes less its UTF-8 continuation bytes, the
+orch.markdown's fenced, on the decoded lines after the frontmatter. A shell
+file's comment rule departs from the deleted bash rule too: it judges every
+whole-line "#" comment, where the bash rule skipped some. Every other check is
+a port of
+the deleted bash rule, byte for byte: files are read as bytes and split on
+newlines alone as awk splits them, every pattern matched on bytes with
+[[:space:]] the C locale's class, and columns are the line's bytes less its UTF-8 continuation bytes, the
 awk's LC_ALL=C count. A repo-development tool,
 not an orch.sh noun. It exits 0 with or without findings; a bad argument
 prints the usage line and exits 2. In the per-file form without --root, a git
@@ -45,7 +49,6 @@ from typing import List, Optional, Sequence, Union
 from orch.common import SPACE, byte_lines, join_lines, read_bytes, stderr_write, stdout_write
 from orch.git import CANNOT_START, Git, GitFailure, cannot_start_refusal
 from orch.markdown import fenced, frontmatter_end
-from orch.shell_code import top_level
 
 StrOrBytesPath = Union[str, bytes, "os.PathLike[str]"]
 
@@ -111,7 +114,6 @@ def line_findings(name: bytes, data: bytes) -> List[bytes]:
     if not any(len(line) > LIMIT for line in lines):
         return []
     is_shell = name.endswith(b".sh")
-    tops = top_level(lines) if is_shell else []
     spared = [] if is_shell else _markdown_spared(lines)
     findings: List[bytes] = []
     for number, line in enumerate(lines, 1):
@@ -119,7 +121,7 @@ def line_findings(name: bytes, data: bytes) -> List[bytes]:
             continue
         stripped = line.lstrip(_SPACE)
         if is_shell:
-            if not tops[number - 1] or not stripped.startswith(b"#"):
+            if not stripped.startswith(b"#"):
                 continue
             if number == 1 and stripped.startswith(b"#!"):
                 continue

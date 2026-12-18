@@ -20,6 +20,7 @@ from conftest import (agy_event, agy_read, agy_tool_call, ask_payload, bash_even
                       edit_event, hook_marker, plant_raising_modules, prompt_event,
                       skill_event, start_event, stop_payload)
 from hook import main as hook_main
+from orch.hooks import bash_guard
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[3]
 HOOK_PY = PLUGIN_ROOT / "scripts" / "orch_py" / "hook.py"
@@ -136,15 +137,13 @@ def test_the_paste_stop_guard_line_blocks_a_turn_end_before_the_view_is_pasted(t
     assert str(view) in json.loads(out)["reason"]
 
 
-def test_the_bash_guard_line_denies_a_subagent_s_unfed_stdin_read(tmp_path):
-    payload = bash_event("echo a; cat", agent="orchestrator:orch-implementer")
+def test_the_bash_guard_line_denies_a_subagent_s_pgrep_with_the_poll_reason(tmp_path):
+    payload = bash_event("pgrep -f x", agent="orchestrator:orch-implementer")
 
     out, err, status = run_line(command_of("bash_guard"), payload, tmp_path,
                                 env={"ORCH_AUTOPILOT": ""})
 
-    assert (json.loads(out)["reason"], err, status) == (
-        "This Bash call reads stdin, which nothing will feed, so it would hang: 'cat'."
-        " Supply input with a heredoc, <<<, a pipe or </dev/null.", "", 0)
+    assert (json.loads(out)["reason"], err, status) == (bash_guard.POLL_REASON, "", 0)
 
 
 def run_main(capsys, *argv):

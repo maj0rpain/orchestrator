@@ -107,7 +107,7 @@ def run_entry(entry, arg, payload, env, watched, cwd=None):
 # Each hook call that returns at once, with what it must leave unloaded: the
 # slow starters, json, and the modules only its later branches need.
 @pytest.mark.parametrize("hook, payload, extras", [
-    pytest.param("bash_guard", bash_event("git status", agent=None), ("orch.hooks.bash_walk",),
+    pytest.param("bash_guard", bash_event("git status", agent=None), (),
                  id="bash-guard-main-session"),
     pytest.param("guard", edit_event("/tmp/a.py", "/"), ("orch.git", "orch.flow_state"),
                  id="guard-unarmed"),
