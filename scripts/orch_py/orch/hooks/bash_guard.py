@@ -27,6 +27,8 @@ a command. The check is approximate on purpose, not a bash parser (ADR-0074).
 """
 from __future__ import annotations
 
+from collections import namedtuple
+
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from typing import Mapping, Optional
@@ -68,15 +70,24 @@ POLL_PATHS = ("/pgrep", "/pkill")
 DELIMITER_END = " \t\n;&|()<>"
 # A delimiter word with its quoting removed, so its terminator line.
 UNQUOTE = str.maketrans("", "", "'\"\\")
+# The double-quote marks and backslashes dropped from an unquoted-delimiter
+# body, which tracks no quotes, so an apostrophe there hides nothing.
+BODY_UNQUOTE = str.maketrans("", "", "\"\\")
 # The characters the kept text splits into words on, each mapped to a space.
 WORD_SPLIT = str.maketrans(dict.fromkeys("\t\n;&|()$`", " "))
 
 
-def _heredoc(command: str, start: int) -> tuple:
-    """The heredoc a `<<` ending just before index <start> of <command>
-    opens, and the index after its delimiter word. The heredoc is (its
-    terminator, whether its body lines drop leading tabs, whether its
-    delimiter holds quoting), or None when the word is empty."""
+Heredoc = namedtuple("Heredoc", ("terminator", "strip_tabs", "quoted"))
+Heredoc.__doc__ = (
+    """A heredoc a `<<` opens: its terminator line, whether its body lines
+    drop leading tabs, and whether its delimiter word holds quoting."""
+)
+
+
+def _heredoc(command: str, start: int) -> tuple[Optional[Heredoc], int]:
+    """The Heredoc a `<<` ending just before index <start> of <command>
+    opens, or None when its delimiter word is empty, and the index after
+    that word."""
     strip_tabs = command.startswith("-", start)
     word_start = start + strip_tabs
     while word_start < len(command) and command[word_start] in " \t":
@@ -88,18 +99,18 @@ def _heredoc(command: str, start: int) -> tuple:
     if not word:
         return None, word_end
     terminator = word.translate(UNQUOTE)
-    return (terminator, strip_tabs, terminator != word), word_end
+    return Heredoc(terminator, strip_tabs, terminator != word), word_end
 
 
-def _body_end(command: str, start: int, terminator: str, strip_tabs: bool) -> int:
-    """The index just past the terminator line of a heredoc body starting at
+def _body_end(command: str, start: int, heredoc: Heredoc) -> int:
+    """The index just past <heredoc>'s terminator line, its body starting at
     index <start> of <command>, or the command's end when no line ends it."""
     while start < len(command):
         line_end = command.find("\n", start)
         if line_end < 0:
             line_end = len(command)
         line = command[start:line_end]
-        if (line.lstrip("\t") if strip_tabs else line) == terminator:
+        if (line.lstrip("\t") if heredoc.strip_tabs else line) == heredoc.terminator:
             return line_end + 1
         start = line_end + 1
     return len(command)
@@ -112,9 +123,10 @@ def is_poll(command: str) -> bool:
     single-quoted text, the quote marks of single and double quotes and an
     escape's backslash, and the body of each heredoc whose delimiter holds
     quoting, up to its terminator line; a single quote or such a body left
-    open drops the rest. An unquoted-delimiter body is kept as it stands. A
-    `<<` opens a heredoc inside double quotes too, but `<<<` none. The kept text is split
-    on blanks and on `;`, `&`, `|`, `(`, `)`, `$` and backtick."""
+    open drops the rest. An unquoted-delimiter body is kept with its
+    double-quote marks and backslashes dropped, tracking no quotes. A `<<`
+    opens a heredoc inside double quotes too, but `<<<` none. The kept text
+    is split on blanks and on `;`, `&`, `|`, `(`, `)`, `$` and backtick."""
     kept = []
     heredocs = []
     in_double = False
@@ -143,10 +155,10 @@ def is_poll(command: str) -> bool:
         elif char == "\n":
             kept.append(char)
             i += 1
-            for terminator, strip_tabs, quoted in heredocs:
-                body_end = _body_end(command, i, terminator, strip_tabs)
-                if not quoted:
-                    kept.append(command[i:body_end])
+            for heredoc in heredocs:
+                body_end = _body_end(command, i, heredoc)
+                if not heredoc.quoted:
+                    kept.append(command[i:body_end].translate(BODY_UNQUOTE))
                 i = body_end
             heredocs = []
         else:
