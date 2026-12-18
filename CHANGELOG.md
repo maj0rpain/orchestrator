@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.3.290
+
+The base module's tests build their gh fakes inline or through the conftest's `fake(seed)`, rather than through a local `fake_gh` helper that replaced one line with one call. A shared builder for the tests' gh fakes was weighed and declined, and is recorded as out of scope. Tests only: no change in behaviour.
+
+The test-value tool's docs now cover every skip raised in a `unittest.TestCase` method's body - `self.skipTest()`, `raise unittest.SkipTest` and `pytest.skip()` - not only `self.skipTest()`, as the 7.3.287 entry said. Each such skip is recorded and measured: unittest's run loop catches it and pytest's unittest plugin keeps it and reports it as a skip, so it reaches the tool's call wrapper with no exception. The call wrapper's skip-rule comment now calls that record the rule's known gap, a real skip whose lines are no measurement, rather than grouping it with the xfail. The tool's behaviour does not change.
+
+Four test-only readability fixes. The checkout tests' `walked` fixture writes all four side-checkout markers in one block, in the order its docstring lists them: alpha, padded, two and t9. The Standing tests' two limit-stop tests for comments that cannot be read are one test, `test_comments_that_cannot_be_read_fail_a_limit_stop_writing_nothing`, parametrized over its gh-fails and unparsed-comment rows, both checking the store with `seed.settled()` and the whole exit code, stdout and stderr. The hooks-core tests' refusal-message regex is renamed from `BARE_NAMES` to `BARE_NAMES_REFUSAL`, and the comment that explained the old name is gone. The autopilot-up failed-build test names the options `up()` is run with `options`, as the order test does. No change in behaviour.
+
 ## 7.3.289
 
 The Bash hook now denies a `pgrep` or `pkill` that bash runs after a `#` comment or a `<<` in unquoted backtick text, such as ``x=`echo #`; pkill x``. A comment there ends at the backtick that ends the text, and a `<<` there queues no heredoc, so the code after the closing backtick is checked. The docs linter's shell reader ends every quote, `${`, `$(` and arithmetic frame opened in backtick text at the backtick that ends it, and reads comments and `<<` there the same way, so a quote left open in backtick text no longer hides a pipe from the early-exit-pipe rule.
