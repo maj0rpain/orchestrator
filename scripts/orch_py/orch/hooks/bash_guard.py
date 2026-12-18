@@ -116,6 +116,20 @@ def _body_end(command: str, start: int, heredoc: Heredoc) -> int:
     return len(command)
 
 
+def _bodies(command: str, start: int, heredocs: list[Heredoc]) -> tuple[str, int]:
+    """The kept text of the bodies of <heredocs>, queued in order, the first
+    starting at index <start> of <command>, and the index just past the
+    last: an unquoted-delimiter body kept with its double-quote marks and
+    backslashes dropped, a quoted-delimiter body dropped."""
+    kept = []
+    for heredoc in heredocs:
+        body_end = _body_end(command, start, heredoc)
+        if not heredoc.quoted:
+            kept.append(command[start:body_end].translate(BODY_UNQUOTE))
+        start = body_end
+    return "".join(kept), start
+
+
 def is_poll(command: str) -> bool:
     """Whether <command> holds a pgrep or pkill word, or a path ending in
     /pgrep or /pkill, outside single quotes and quoted-delimiter heredoc
@@ -154,12 +168,8 @@ def is_poll(command: str) -> bool:
             kept.append(" ")
         elif char == "\n":
             kept.append(char)
-            i += 1
-            for heredoc in heredocs:
-                body_end = _body_end(command, i, heredoc)
-                if not heredoc.quoted:
-                    kept.append(command[i:body_end].translate(BODY_UNQUOTE))
-                i = body_end
+            body_text, i = _bodies(command, i + 1, heredocs)
+            kept.append(body_text)
             heredocs = []
         else:
             kept.append(char)
