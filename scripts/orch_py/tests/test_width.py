@@ -252,6 +252,37 @@ def test_the_per_file_form_skips_a_file_in_no_repo_a_missing_or_non_regular_file
                     str(root / "docs/dir.md"), str(loose / "docs/a.md")) == (0, "", "")
 
 
+def wide_file_where_git_cannot_start(tmp_path, monkeypatch):
+    """A git repo under <tmp_path> holding docs/a.md, one line of 81
+    columns, with PATH an empty directory so git cannot start: the repo."""
+    repo = tmp_path / "repo"
+    git_repo(repo)
+    write(repo, "docs/a.md", wide_line("Some prose ", 81))
+    empty = tmp_path / "empty-path"
+    empty.mkdir()
+    monkeypatch.setenv("PATH", str(empty))
+    return repo
+
+
+def test_the_per_file_form_without_root_refuses_once_when_git_cannot_start(
+        tmp_path, capsysbinary, monkeypatch):
+    repo = wide_file_where_git_cannot_start(tmp_path, monkeypatch)
+
+    assert run_main(capsysbinary, str(repo / "docs/a.md"), str(repo / "docs/a.md")) == (
+        1, "", "width.py: git could not be started (No such file or directory)"
+        " - install git and put it on PATH\n")
+
+
+def test_the_root_forms_print_their_findings_when_git_cannot_start(
+        tmp_path, capsysbinary, monkeypatch):
+    repo = wide_file_where_git_cannot_start(tmp_path, monkeypatch)
+    finding = past("docs/a.md", 1, 81) + "\n"
+
+    assert run_main(capsysbinary, "--root", str(repo), str(repo / "docs/a.md")) == (
+        0, finding, "")
+    assert run_main(capsysbinary, "--root", str(repo)) == (0, finding, "")
+
+
 def test_the_per_file_form_names_a_symlinked_file_by_its_own_name_the_root_scan_leaves_it_out(
         tmp_path):
     write(tmp_path, "elsewhere/real.md", wide_line("Some prose ", 81))

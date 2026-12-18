@@ -180,6 +180,9 @@ forms: `width.py [--root <dir>] <file>...` checks the given files, judging
 coverage by each file's path inside `--root` or else its own git repo root, and
 `width.py --root <dir>` scans every covered file under `<dir>`. It names each
 over-long line's file, line and length, and exits 0 with or without findings.
+In the first form without `--root`, a git that cannot start is refused once,
+before any finding: `width.py: git could not be started (<reason>) - install
+git and put it on PATH` on stderr and exit 1; the `--root` forms need no git.
 The docs lint's line width check (`orch.docs_lint`'s `shell.py`) runs the
 second form's root scan in process.
 The project's edit hook, `scripts/dev/hook-edit-width.py`
