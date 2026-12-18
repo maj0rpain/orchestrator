@@ -23,9 +23,9 @@ Every line of a markdown file is decoded once as UTF-8 with surrogateescape.
 Frontmatter is judged by the frontmatter rule, orch.markdown's
 frontmatter_end, on those decoded lines, and fenced code by the fence rule,
 orch.markdown's fenced, on the decoded lines after the frontmatter. A shell
-file's comment rule departs from the deleted bash rule too: that rule skipped
-"#" lines inside heredoc bodies and open quotes, and this one judges every
-whole-line "#" comment, those lines included. Every other check is a port of
+file's comment rule departs from the deleted bash rule too: it judges every
+whole-line "#" comment, where the bash rule skipped some. Every other check is
+a port of
 the deleted bash rule, byte for byte: files are read as bytes and split on
 newlines alone as awk splits them, every pattern matched on bytes with
 [[:space:]] the C locale's class, and columns are the line's bytes less its UTF-8 continuation bytes, the
