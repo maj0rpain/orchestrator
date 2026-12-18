@@ -89,7 +89,7 @@ def _heredoc(command: str, start: int) -> tuple[Optional[Heredoc], int]:
     opens, or None when its delimiter word is empty, and the index after
     that word."""
     strip_tabs = command.startswith("-", start)
-    word_start = start + strip_tabs
+    word_start = start + 1 if strip_tabs else start
     while word_start < len(command) and command[word_start] in " \t":
         word_start += 1
     word_end = word_start
