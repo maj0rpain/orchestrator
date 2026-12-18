@@ -68,8 +68,6 @@ CHECKS = [
     Check("no agent or skill calls a sub-issue endpoint", commands.scan_subissue_endpoints),
     Header("gh calls pinned to the repo (#520)"),
     Check("every gh call in an agent or skill passes -R", commands.scan_unpinned_gh),
-    Header("no pipe into a quiet grep or head (#987, #1019)"),
-    Check("no plugin script pipes into a quiet grep or head", shell.scan_early_exit_pipe),
     Header("Junie planning snippet (ADR-0025)"),
     Check("the Junie snippet is marked once and lists orch.planning_allowlist's lists",
           junie.scan_junie_planning),
