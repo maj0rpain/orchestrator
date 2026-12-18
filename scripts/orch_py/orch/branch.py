@@ -197,7 +197,7 @@ class _Run(NamedTuple):
         """This command with its git adapter bound at root, so a verb that
         reads the checkout there reads every fact of it there, wherever the
         process runs: the lookup's adapters rebound there (LookupAdapters.at),
-        the repo pin on the bound adapter unless a test handed one in."""
+        the repo pin on the bound adapter unless one was handed in."""
         return self._replace(adapters=self.adapters.at(self.root))
 
 
