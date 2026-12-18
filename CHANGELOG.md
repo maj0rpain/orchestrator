@@ -1,5 +1,25 @@
 # Changelog
 
+## 7.3.289
+
+The Bash hook now denies a `pgrep` or `pkill` that bash runs after a `#` comment or a `<<` in unquoted backtick text, such as ``x=`echo #`; pkill x``. A comment there ends at the backtick that ends the text, and a `<<` there queues no heredoc, so the code after the closing backtick is checked. The docs linter's shell reader ends every quote, `${`, `$(` and arithmetic frame opened in backtick text at the backtick that ends it, and reads comments and `<<` there the same way, so a quote left open in backtick text no longer hides a pipe from the early-exit-pipe rule.
+
+`width.py <file>...` without `--root` refuses a git that cannot start (#5849)
+
+The per-file form of the width rule without `--root` now reads each file's
+repo root with the root read that keeps git's refusal. When git cannot start
+it refuses once, before printing any finding: `width.py: git could not be
+started (<reason>) - install git and put it on PATH` on stderr, nothing on
+stdout, exit 1. Any other failed root read still means "in no repo", and the
+`--root` forms need no git. The lens bench's outside-a-checkout test and its
+two git-cannot-start tests now share one fixture helper.
+
+Root cause: the git adapter's `toplevel` read collapses every failure, a git
+that cannot start included, into "none", which the width rule read as "in no
+repo", silently skipping every file at exit 0. Fixed at the width rule's
+per-file form; the dev width hook and the plugin hooks fail open by contract,
+and every orch.sh noun's caller runs behind root resolution's own refusal.
+
 ## 7.3.288
 
 The Bash hook now denies a `pgrep` or `pkill` that bash runs after a quote left open inside backtick text, such as ``x=`echo 'a`; pkill x``. Its command walker ends backtick text at its first unescaped backtick, as bash does, closing every quote or `$(` opened inside it, in a backtick substitution inside double quotes or a `$(`, in unquoted backtick text, and in such text an earlier part of the command opened. An escaped backtick or backslash pair there still closes nothing, so a pkill that bash quotes, as in ``x=`echo 'a\`; pkill x'` ``, keeps passing.
