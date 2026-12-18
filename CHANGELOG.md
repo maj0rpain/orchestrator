@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.4
+
+The Bash hook's heredoc reader skips the `-` of a `<<-` opener with an explicit conditional, `start + 1 if strip_tabs else start`, instead of adding the strip-tabs flag to the integer index, so the arithmetic reads without knowing that a bool counts as 1. Nothing changes in behaviour.
+
 ## 7.4.3
 
 The Bash guard hook module spells its heredoc reader's return type `Tuple[Optional[Heredoc], int]`, with `Tuple` imported under its `TYPE_CHECKING` guard, so every tuple annotation in the `orch` package takes the same shape. No behaviour changes.
