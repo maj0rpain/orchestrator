@@ -9,8 +9,12 @@ it is finished only when its HEAD names a commit and its git folder holds an
 index (a volume cloned before the marker). Any other clone is unfinished - a
 container stop cut it short, and the step's cleanup of a failed clone never
 ran - so a start warns, empties the clone directory and clones again. A
-port of the bash autopilot-container.sh, step for step, with its `orch:`
-lines, warnings and exit codes. Its tests: tests/test_autopilot_container.py.
+start whose finished test cannot read - a marker it cannot test for a reason
+other than its absence, or a git failure of the HEAD test other than git's
+answer that HEAD names no commit - dies with an `orch:` line naming what it
+could not read, and empties nothing. A port of the bash
+autopilot-container.sh, step for step, with its `orch:` lines, warnings and
+exit codes. Its tests: tests/test_autopilot_container.py.
 
 Environment: REPO (owner/name), GH_TOKEN, and CLAUDE_CODE_OAUTH_TOKEN or
 ANTHROPIC_API_KEY are required. ORCH_GIT_NAME, ORCH_GIT_EMAIL,
@@ -50,6 +54,7 @@ import io
 import os
 import re
 import shutil
+import stat
 import sys
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from enum import Enum
@@ -60,7 +65,7 @@ from orch.common import (IFS, die, is_positive_int, mkdir_p_or_die, nonempty_fil
                          subshell, text_file_write, warn)
 from orch.autopilot import SETTING_PREFIX
 from orch.gh import GhFailed, Unparsed, adapter
-from orch.git import Git, git_failed
+from orch.git import Git, git_failed, git_reason
 from orch.parallel import PARALLEL_KEY
 
 # The clone's directory when ORCH_CLONE_DIR is unset: the repo volume's mount
@@ -202,17 +207,39 @@ def _emptied(directory: str) -> None:
             rm_f(path)
 
 
+def _marker_present(marker: str) -> bool:
+    """Whether the finished marker <marker> is there, a file: absent only
+    where testing it fails with FileNotFoundError. Any other failure dies
+    `clone: cannot read <marker>`, so a marker that cannot be tested never
+    reads as absent."""
+    try:
+        return stat.S_ISREG(os.stat(marker).st_mode)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        die("clone: cannot read " + marker)
+
+
 def _clone_finished(env: Mapping[str, str], clone_dir: str) -> bool:
     """Whether the git clone at <clone_dir> is finished: it carries the
     finished marker, or - a volume cloned before the marker - its git folder
     holds an index and its HEAD names a commit. A clone killed during its
     checkout has a HEAD commit but no index yet, as git writes the index
-    only once every file is checked out."""
+    only once every file is checked out. A test that cannot read dies, so a
+    volume in use is never taken for a cut-short clone: the marker's, as
+    _marker_present does, and the HEAD test's, where git fails other than by
+    answering that HEAD names no commit, `clone: cannot read the git state
+    of <clone_dir>; <git's reason>`."""
     git_dir = os.path.join(clone_dir, ".git")
-    if os.path.isfile(os.path.join(git_dir, CLONE_FINISHED_MARKER)):
+    if _marker_present(os.path.join(git_dir, CLONE_FINISHED_MARKER)):
         return True
-    return (os.path.isfile(os.path.join(git_dir, "index"))
-            and Git(cwd=clone_dir, env=env).has_head_commit())
+    if not os.path.isfile(os.path.join(git_dir, "index")):
+        return False
+    head = Git(cwd=clone_dir, env=env).head_commit_read()
+    if not isinstance(head, bool):
+        # Neither answer: the adapter's GitFailure.
+        die("clone: cannot read the git state of %s; %s" % (clone_dir, git_reason(head.stderr)))
+    return head
 
 
 def _repo_cloned(gh, repo: str, clone_dir: str) -> None:
@@ -229,10 +256,11 @@ def _repo_cloned(gh, repo: str, clone_dir: str) -> None:
 def _clone(env: Mapping[str, str], gh, orch_sh: str, clone_dir: str) -> None:
     """Step 5: clone, or reuse a finished clone, then record it finished
     with the finished marker. An unfinished clone - one a container stop cut
-    short - is warned about, emptied and cloned again. A reused clone must
-    be a clone of REPO: its origin, read by orch's one parser (`repo show
-    --name`, GH_REPO removed), is compared case-insensitively, and an origin
-    that is missing or unparseable is refused too."""
+    short - is warned about, emptied and cloned again; a clone whose
+    finished test cannot read is refused, with nothing emptied. A reused
+    clone must be a clone of REPO: its origin, read by orch's one parser
+    (`repo show --name`, GH_REPO removed), is compared case-insensitively,
+    and an origin that is missing or unparseable is refused too."""
     if not orch_sh or not os.path.isfile(orch_sh):
         die("clone: ORCH_SH does not name an orch.sh")
     repo = env["REPO"]
@@ -266,7 +294,7 @@ def _clone(env: Mapping[str, str], gh, orch_sh: str, clone_dir: str) -> None:
         die("clone: cannot enter " + clone_dir)
     os.chdir(here)
     marker = os.path.join(clone_dir, ".git", CLONE_FINISHED_MARKER)
-    if not os.path.isfile(marker):
+    if not _marker_present(marker):
         text_file_write(marker, "", "clone: cannot write " + marker)
 
 

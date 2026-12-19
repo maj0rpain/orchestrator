@@ -381,17 +381,27 @@ def test_an_unfinished_clone_that_cannot_be_emptied_is_refused_without_a_clone(
 
 
 @contextlib.contextmanager
-def unlistable(directory):
-    """<directory> enterable but not listable (0o300) for the with block,
-    then 0o700 again, whatever the block raised. Skips the test under root,
-    which lists any directory."""
+def chmodded(directory, mode, root_does):
+    """<directory> at <mode> for the with block, then 0o700 again, whatever
+    the block raised. Skips the test under root, which <root_does>."""
     if os.geteuid() == 0:
-        pytest.skip("root lists any directory")
-    directory.chmod(0o300)
+        pytest.skip("root " + root_does)
+    directory.chmod(mode)
     try:
         yield
     finally:
         directory.chmod(0o700)
+
+
+def unlistable(directory):
+    """<directory> enterable but not listable (0o300) for the with block."""
+    return chmodded(directory, 0o300, "lists any directory")
+
+
+def unsearchable(directory):
+    """<directory> listable but not searchable (0o600) for the with block, so
+    no path under it can be tested."""
+    return chmodded(directory, 0o600, "searches any directory")
 
 
 def test_an_unfinished_clone_whose_directory_cannot_be_listed_is_refused_without_a_clone(
@@ -405,6 +415,34 @@ def test_an_unfinished_clone_whose_directory_cannot_be_listed_is_refused_without
             container.watched()) == (
         1, ["orch: clone: cannot empty %s of its unfinished clone; remove the repo volume"
             " (docker compose down -v)" % container.clone], [], [])
+
+
+def test_a_clone_whose_marker_cannot_be_tested_is_refused_with_its_files_kept(
+        container, capsys):
+    reused(container, REPO_ORIGIN)
+    finished_marker(container).write_text("")
+
+    with unsearchable(container.clone / ".git"):
+        started = start(container, capsys)
+
+    assert (started.code, orch_lines(started.err), clones(container), container.watched()) == (
+        1, ["orch: clone: cannot read %s" % finished_marker(container)], [], [])
+    assert (container.clone / "README").read_text() == "readme\n"
+
+
+def test_an_older_clone_whose_git_state_cannot_be_read_is_refused_with_its_files_kept(
+        container, capsys):
+    reused(container, REPO_ORIGIN)
+    with (container.clone / ".git" / "config").open("a") as config:
+        config.write("[core\n")
+
+    started = start(container, capsys)
+
+    assert (started.code, clones(container), container.watched()) == (1, [], [])
+    assert re.fullmatch(r"orch: clone: cannot read the git state of %s; fatal: bad config line"
+                        r" \d+ in file \.git/config" % re.escape(str(container.clone)),
+                        "\n".join(orch_lines(started.err)))
+    assert (container.clone / "README").read_text() == "readme\n"
 
 
 def test_a_finished_marker_that_cannot_be_written_is_refused_before_the_settings(
