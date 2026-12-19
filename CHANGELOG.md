@@ -1,5 +1,11 @@
 # Changelog
 
+## 7.4.46
+
+The two `autopilot start` refusal tests that also hold closed-issue rows are renamed so that each name covers every row it holds: `test_start_refuses_an_issue_that_is_closed_not_ready_or_already_started_writing_nothing` and `test_start_refuses_a_closed_issue_before_a_plan_with_no_autopilot_block_posting_nothing`. Their rows, ids and assertions are unchanged. No change in behaviour.
+
+Rename the issue-read tests' helper `audit_body` to `retired_form_body`, so it is no longer mistaken for the production `audit.audit_body` that builds the `--run` shape.
+
 ## 7.4.45
 
 Doctor's repo check tests the "repo not found" case in the positive: a failed read of the repo's default branch reports the FAIL and its set-url remedy first, and the warn for a read GitHub did not answer is the tail. Doctor's output does not change.
