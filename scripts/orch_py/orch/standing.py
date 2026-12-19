@@ -361,10 +361,9 @@ class Chain:
         self.done: List[str] = []
         self.state_file = state_file
         self.mkstemp = mkstemp
-        for key, value in self._record():
-            if key == "landed":
-                self.done.append(value)
-                self.landed.append(value)
+        for value in self.values("landed"):
+            self.done.append(value)
+            self.landed.append(value)
 
     def _record(self) -> List[Tuple[str, str]]:
         """The landed record's lines, each (key, value); none without one."""
