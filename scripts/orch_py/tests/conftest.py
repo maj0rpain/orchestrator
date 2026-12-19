@@ -38,6 +38,7 @@ import pytest
 
 from orch import (audit, autopilot, branch, finding_triage, handoff, issue, pr, review, review_pass,
                   spec_review, ticket_worktree, verification)
+from orch.archive import ArchiveRefused
 from orch.branch_record import branch_record_key
 from orch.cli import run_context
 from orch.common import read_bytes_opt, read_raw
@@ -1629,6 +1630,13 @@ def died_of(capsys, run):
         run()
     out, err = capsys.readouterr()
     return died.value.code, out, err
+
+
+def refusal_of(call):
+    """(reason, detail lines) of the ArchiveRefused <call> must raise."""
+    with pytest.raises(ArchiveRefused) as refused:
+        call()
+    return refused.value.reason, refused.value.details
 
 
 # The modules whose raw read unreadable blocks: orch.common's, the one

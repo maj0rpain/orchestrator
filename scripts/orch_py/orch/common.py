@@ -1,8 +1,9 @@
 """The primitives no concept owns, which the entry path and the hooks load on
 every run:
 
-- the `orch: ` message lines: die, warn, message_line, and err_line, a
-  captured error's first line quoted inside a message of our own;
+- the `orch: ` message lines: die, warn, message_line, err_line, a
+  captured error's first line quoted inside a message of our own, and
+  refusal_text, a refusal's reason and detail lines joined into one message;
 - the stream writes: stdout_write and stderr_write, through surrogateescape,
   and lines_print, the lines printed to stdout, each ended by a newline;
 - the @@-line helpers: is_at_line, and AT_LINE_ESCAPE_HINT, what the refusal
@@ -100,6 +101,13 @@ def message_line(message: str) -> str:
     """The `orch: <message>` line die and warn print, newline included, for a
     caller that hands the line on rather than printing it."""
     return "orch: " + message + "\n"
+
+
+def refusal_text(reason: str, details: Sequence[str]) -> str:
+    """A refusal's full message, before die's `orch: `: <reason> alone when
+    there are no <details>, else <reason>, a colon, and each detail line on
+    a line of its own - the one place that join is spelled."""
+    return "\n".join([reason + ":", *details]) if details else reason
 
 
 def stdout_write(text: str) -> None:
