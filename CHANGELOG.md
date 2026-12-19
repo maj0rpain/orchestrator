@@ -1,5 +1,16 @@
 # Changelog
 
+## 7.4.22
+
+The autopilot container no longer starts its watcher in a clone cut short by a
+container stop or restart during its first clone. The entrypoint now records a
+finished clone with an `orchestrator-clone-finished` file in the clone's
+`.git`, and reuses only a clone it knows to be finished; a volume cloned before
+this change is still reused when its HEAD names a commit and its `.git` holds
+an index. A start that finds an unfinished clone logs `clone: <dir> holds an
+unfinished clone - cloning it again`, empties the clone directory and clones
+the repo again.
+
 ## 7.4.21
 
 `orch.sh pr release` now closes only the still-open issues referred to by a PR merged into the base branch since the last release PR was opened, so an issue reopened after a release, or kept open past it, no longer gets a `Closes` line in every later release PR (ADR-0075). The refusal for nothing to close names the release PR that bounded the list.
