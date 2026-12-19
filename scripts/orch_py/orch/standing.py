@@ -31,8 +31,10 @@ tick's stop hands a chain its landed record (a tick's, the issue's stop
 record run/<issue>.stop), a state file of one TSV line per event -
 `landed <write>` for a write whose call succeeded, `tried <write>` before a
 comment's call (it may have landed though the call failed), `plan <value>`
-for what a limit stop's first successful comments read fixed, and `stop
-<kind> <first line>` for the wrapper's backstop line. A chain started on it
+for what a limit stop's first successful comments read fixed, `stop
+<kind> <first line>` for the wrapper's backstop line, and `opened <JSON array
+of kind, phase, detail>`, the record's opening stop, which the tick's stop
+writes (autopilot's opening_stop). A chain started on it
 skips the writes earlier attempts landed, and a comment tried before is
 looked for before it is posted again. A line that cannot be written ends
 the attempt, dying through the chain's death like a failed write, and the
@@ -468,7 +470,7 @@ class Chain:
         removed, a death included."""
         if name in self.done:
             return
-        if ("tried", name) in self._record():
+        if name in self.values("tried"):
             entries = self.timeline("check for this stop's comment")
             if timeline_has_body(entries, text):
                 self.add(name)
