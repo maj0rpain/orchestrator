@@ -1511,8 +1511,17 @@ class FakeGh:
         """A new open PR, numbered as next_pr sets (else one past the
         highest issue or PR number held), a draft under <draft>, carrying
         each label named in the repo's casing but those pr_label_drops
-        lists - as a gh whose label mutation did not land."""
+        lists - as a gh whose label mutation did not land. Fails as gh does,
+        naming the two branches and the PR's URL, where <head> already has an
+        open PR into <base> that is not a fork's - GitHub's one open PR per
+        head and base; a fork PR from a branch of the same name is no
+        conflict."""
         self._failing("adapter_pr_create", compound=bool(labels))
+        for held in self._prs("OPEN"):
+            if (_pr_head(self.store, held) == head and _pr_base(self.store, held) == base
+                    and not _cross_repository_flag(self.store, held)):
+                raise GhFailed('a pull request for branch "%s" into branch "%s" already exists:'
+                               "\n%s\n" % (head, base, _pr_url(self.store, held)))
         n = self._next_number("next_pr")
         _pr_state_write(self.store, n, "OPEN")
         _pr_base_write(self.store, n, base)

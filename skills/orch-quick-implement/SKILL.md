@@ -342,7 +342,12 @@ including any the spec review in step 2 took - or `None (<host>).` It
 pushes the branch and opens the PR against the base branch `branch off`
 recorded. With one or more spec questions, append `--draft`:
 `bash "$ORCH" pr publish <issue> "<title>" <body-file> --draft` opens the
-PR as a draft. Without any, it opens without the flag, not a draft. Append
+PR as a draft. Without any, it opens without the flag, not a draft. When the
+branch already has an open PR - an earlier `pr publish` opened it and died
+partway - `pr publish` updates that PR instead of opening a second, saying so:
+`--draft` turns it back into a draft if it is ready, and without the flag a
+draft stays a draft, with a warning naming `pr ready`, since `pr publish`
+never marks a PR ready. Append
 `--label <name>` once for each label the repo's own instructions (its
 `CLAUDE.md`, `AGENTS.md` or `CONTRIBUTING.md`) require on this PR, judged
 against the same diff the body check read - none when they require none -
@@ -351,11 +356,15 @@ add one afterwards with `gh pr edit`. A `pr publish` that refuses the body
 for a piece `docs/pr-writing.md`'s layout requires has pushed nothing: fix
 the body file and rerun it. Any other failed `pr
 publish`, with `--draft` or without, stops this skill, relaying its reason;
-one with `--draft` is never retried without it. The body starts with
+one with `--draft` is never retried without it. A rerun once that reason is
+fixed finishes the work: it finds any PR the failed run opened and updates
+it. The body starts with
 `Closes #<issue>` when that base branch is the default branch, and
 `Refs #<issue>` otherwise - the issue closes when the release PR carries the
 work into the default branch (the `orch-release` skill). Either way `pr publish`
 writes that line, so the body file carries no closing keyword of its own.
+When it updates a PR it found, the line follows the base that PR targets
+instead, and `pr publish` warns when that differs from the recorded base.
 Without a spec question it is not a draft, because the review pass in step 6
 already happened, so there is no loop left to promote it - a draft would leave
 it stuck with nothing watching it. With one, the draft waits on a human's

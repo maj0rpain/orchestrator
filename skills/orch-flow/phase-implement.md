@@ -75,9 +75,12 @@ prints `implement`.
    flow's base branch. `pr open` itself writes the issue line ahead of the
    body - `Closes #<issue>` when the base branch is the default branch, `Refs
    #<issue>` otherwise - so the body file carries no closing keyword of its
-   own. On a restart that updates the PR the flow already records, the line
-   follows the base that PR actually targets, and `pr open` warns when that
-   differs from the flow's base.
+   own. On a restart, `pr open` updates the PR the flow already records -
+   or, when the flow records none, the PR open on the flow's branch that an
+   earlier run opened but did not record, which it records first and names
+   on one line - rather than opening a second. The line then follows the base
+   that PR actually targets, and `pr open` warns when that differs from the
+   flow's base.
    Write the body file, a temporary file outside the repo, by the
    `## Style rules` and `## Body layout` sections of `docs/pr-writing.md`
    (under the plugin root), which own its headings and style. Its
@@ -94,7 +97,8 @@ prints `implement`.
    judged against the same diff - none when they require
    none. The PR then carries them from creation, so CI's first run sees
    them; never add one afterwards with `gh pr edit`. A `pr open` that fails
-   on a label stops the phase, relaying its reason.
+   on a label stops the phase, relaying its reason; a rerun of `pr open`
+   updates the PR it opened, adding each label the PR lacks.
 6. Invoke the `orch-handoff` skill for `03-implement.md`, assembling these
    sections from every saved ticket report, step 3's combined verification and
    step 4's base sync:

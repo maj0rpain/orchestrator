@@ -444,10 +444,16 @@ orch.sh - deterministic operations for the orchestrator flow
                               branch, or, when a PR is already recorded,
                               update that PR instead (dying if it is closed,
                               merged or on another branch) - Closes its issue into the default
-                              branch, Refs it into any other. --label,
+                              branch, Refs it into any other. With none
+                              recorded but one open on the flow's branch (a
+                              fork's ignored), records that PR on the branch
+                              and in state, then updates it rather than
+                              opening a second, saying so; a listing GitHub
+                              cannot answer fails, changing nothing. --label,
                               repeatable, opens it carrying that label, read
                               back once the PR is recorded: one missing, or a
-                              failed read, fails naming the PR. Refused
+                              failed read, fails naming the PR; an update
+                              adds each label the PR lacks. Refused
                               while the spec issue has an open sub-issue, or
                               when GitHub cannot be read
   pr publish <issue> <title> <body-file> [--draft] [--label <name>]...
@@ -459,8 +465,16 @@ orch.sh - deterministic operations for the orchestrator flow
                               - for a quick implementation whose review pass
                               already ran. --draft opens it as a draft, for a
                               pass that met a spec question. --label as pr
-                              open's. Refused while <issue> has an open
-                              sub-issue, or when GitHub cannot be read
+                              open's. With an open PR on the branch already
+                              (a fork's ignored), records it on the branch and
+                              updates it - title, body, each label it lacks -
+                              rather than opening a second, saying so;
+                              --draft turns it back into a draft if ready,
+                              and without it a draft stays one, with a
+                              warning naming pr ready: it never marks a PR
+                              ready. A listing GitHub cannot answer fails,
+                              changing nothing. Refused while <issue> has an
+                              open sub-issue, or when GitHub cannot be read
   pr release [--force] <title> <body-file>
                               open the release PR: a non-draft PR from the
                               base branch in effect into the default branch,
