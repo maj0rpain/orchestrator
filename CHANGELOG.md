@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.38
+
+The branch noun's restart path names its missing-fields step on its own line, and the branch-record writer states that it writes nothing when given no fields. Its tests share one GitHub-default-branch setup helper, lift git's write refusals through their own helper, and build the restart setup on the unrecorded one. No behaviour changes.
+
 ## 7.4.37
 
 The docs linter's gh calls rule now reports an agent or skill file it cannot read, as `<file>: could not be read, so its gh calls is unchecked`, and still checks the files after it, where before such a file passed with no finding. The rule's fence handling is reworked to state where a fence delimiter ends a call, with no change to what it flags.
