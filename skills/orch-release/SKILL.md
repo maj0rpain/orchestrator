@@ -1,6 +1,6 @@
 ---
 name: orch-release
-description: Open the release PR that carries the base branch back into the default branch, closing every still-open issue whose work reached the base branch. Use when the human asks to release the base branch (for instance a uat or feature branch), or runs /orchestrator:release.
+description: Open the release PR that carries the base branch back into the default branch, closing every still-open issue whose work reached the base branch since the last release PR was opened. Use when the human asks to release the base branch (for instance a uat or feature branch), or runs /orchestrator:release.
 ---
 
 # Orchestrator release
