@@ -9,7 +9,8 @@ list's and issue's usage refusals and remove's exactly-one-slug refusal stay
 on real repositories. Each
 expected message, exit code and order of checks is the noun's contract,
 verbatim. add and prune through run are test_side_checkout_add_prune.py's,
-but for each run from another repository's directory, here."""
+except for each run from another repository's directory and each run from
+inside a side checkout its sweep removes, which are here."""
 from __future__ import annotations
 
 import os
@@ -30,13 +31,14 @@ def main(tmp_path):
     return archive_main(tmp_path)
 
 
-def orch(capsys, monkeypatch, cwd, *argv, git=None):
+def orch(capsys, monkeypatch, cwd, *argv, git=None, gh=None):
     """`orch.sh side-checkout <argv>` run from <cwd>, in a context made at
-    the checkout of the real git adapter there (or <git>), no gh adapter, at
-    archive_clock's time: (exit code, stdout, stderr)."""
+    the checkout of the real git adapter there (or <git>), the gh adapter
+    <gh> (none when None), at archive_clock's time: (exit code, stdout,
+    stderr)."""
     monkeypatch.chdir(str(cwd))
     git = Git(cwd=str(cwd)) if git is None else git
-    return outcome(capsys, lambda: module.run(list(argv), run_context(git, {}),
+    return outcome(capsys, lambda: module.run(list(argv), run_context(git, {}), gh=gh,
                                               clock=archive_clock))
 
 
@@ -199,6 +201,55 @@ def test_prune_from_another_directory_sweeps_the_handed_checkout_s_side_checkout
     assert from_elsewhere(capsys, monkeypatch, tmp_path, main, "prune", gh=fake(seed)) == (
         0, "removed side checkout %s\ndeleted branch quick/7-qk\n" % qk, "")
     assert not qk.exists()
+
+
+# --- add and prune from inside a side checkout their sweep removes ------------
+
+
+def finished_in(tmp_path, seed, capsys, monkeypatch):
+    """A clone (origin_main_clone) with the default branch seeded as main,
+    and its side checkout alpha added through the noun's run, alpha's
+    quick/5-alpha branch merged by PR #9 and issue #5 closed, the process
+    moved into it: (the clone's root, alpha's path)."""
+    clone, _ = origin_main_clone(tmp_path, {"a.txt": "a\n"})
+    exclude_orchestrator(clone)
+    seed.default_branch("main\n")
+    assert orch(capsys, monkeypatch, clone, "add", "alpha", gh=fake(seed))[0] == 0
+    path = str(clone / ".orchestrator/checkouts/alpha")
+    run_git(path, "checkout", "-qb", "quick/5-alpha")
+    run_git(path, "commit", "-q", "--allow-empty", "-m", "work")
+    seed.pr(9, "merged", "quick/5-alpha", "main")
+    seed.pr_head(9, run_git(path, "rev-parse", "HEAD"))
+    seed.issue(5, "closed")
+    monkeypatch.chdir(path)
+    return clone, path
+
+
+def swept_away(path):
+    """The finished sweep's report of removing the side checkout at <path>,
+    the one the command ran in, and deleting its quick/5-alpha branch."""
+    return ("removed side checkout %s\nThis session's working directory was that side checkout,"
+            " and it is gone - close this session.\ndeleted branch quick/5-alpha\n" % path)
+
+
+def test_the_noun_s_prune_run_inside_the_side_checkout_it_removes_still_deletes_its_branch(
+        capsys, monkeypatch, tmp_path, seed):
+    clone, path = finished_in(tmp_path, seed, capsys, monkeypatch)
+
+    assert module.run(["prune"], run_context(Git(), {}), gh=fake(seed), clock=archive_clock) == 0
+    assert capsys.readouterr() == (swept_away(path), "")
+    assert not has_branch(clone, "quick/5-alpha")
+
+
+def test_the_noun_s_add_run_inside_a_side_checkout_its_sweep_removes_still_adds(
+        capsys, monkeypatch, tmp_path, seed):
+    clone, path = finished_in(tmp_path, seed, capsys, monkeypatch)
+    beta = str(clone / ".orchestrator/checkouts/beta")
+
+    assert module.run(["add", "beta"], run_context(Git(), {}), gh=fake(seed),
+                      clock=archive_clock) == 0
+    assert capsys.readouterr() == (beta + "\n", swept_away(path))
+    assert run_git(beta, "rev-parse", "HEAD") == run_git(clone, "rev-parse", "main")
 
 
 # --- remove --------------------------------------------------------------------

@@ -273,8 +273,8 @@ def create_verb(argv: List[str], cmd: CheckoutRun) -> int:
         if cmd.checkout.branch() != name:
             if git_failed(git.checkout_existing_branch(name)):
                 die("could not check out %s" % name)
-        exit_on_failure(branch_record_set(
-            git, name, **missing_record_fields(git, name, state, cmd.adapters)))
+        fields = missing_record_fields(git, name, state, cmd.adapters)
+        exit_on_failure(branch_record_set(git, name, **fields))
         stdout_write(name + "\n")
         return 0
     refuse_busy_checkout(cmd.checkout, env, "branch")

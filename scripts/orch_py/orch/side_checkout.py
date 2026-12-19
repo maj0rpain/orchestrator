@@ -12,11 +12,16 @@ marker records. A side checkout is a worktree the plugin makes under the main
 checkout's .orchestrator/checkouts/; the marker in the worktree's own git
 folder - which git deletes with the worktree - is what makes it one, never a
 flow's state file, since a hand-made worktree can hold a flow too.
-The verbs run as the bash noun ran them, save one departure: an issue number
-is read in canonical form (canonical_number), so `add --issue 012` writes 12
-into the marker, `list` and `issue` print a marker an older version wrote as
-012 as 12, and the side checkout for issue 12 is found by a 012 marker, where
-bash kept each as written.
+The verbs run as the bash noun ran them, save two departures. First, an
+issue number is read in canonical form (canonical_number), so `add --issue
+012` writes 12 into the marker, `list` and `issue` print a marker an older
+version wrote as 012 as 12, and the side checkout for issue 12 is found by a
+012 marker, where bash kept each as written. Second, a side checkout holding
+a finished flow is finished only while it is on that flow's branch
+(side_checkout_verdict's flow arm). So prune and add's sweep leave standing a flow checkout on another
+branch or on none (a detached HEAD, or a rebase under way), and doctor does
+not warn about it as a finished side checkout left standing, where bash
+judged it by its flow and tip_covered alone, whatever branch it was on.
 """
 from __future__ import annotations
 
@@ -27,7 +32,8 @@ import time
 from contextlib import contextmanager, redirect_stdout
 from typing import Callable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
-from orch.archive import ArchiveRefused, archive_flow, archive_refuse_ticket_worktrees
+from orch.archive import (ArchiveRefused, archive_flow, archive_refusal_dies,
+                          archive_refuse_ticket_worktrees)
 from orch.base import LookupAdapters, base_in_effect, base_of_record, base_setting, default_branch
 from orch.branch_record import BranchRecords, branch_issue_of, branch_records
 from orch.checkout import (SIDE_CHECKOUT_MARKER, BoundCheckout, Checkout, checkout_has_flow,
@@ -35,11 +41,11 @@ from orch.checkout import (SIDE_CHECKOUT_MARKER, BoundCheckout, Checkout, checko
                            main_checkout_or_die, side_checkout_marked,
                            side_checkout_marker, side_checkout_marker_issue_in)
 from orch.common import (ORCH_DIR_NAME, canonical_number, capture, die, file_write_atomic,
-                         first_line, plain_number, refusal_text, state_word, stdout_write,
-                         subshell, warn)
+                         plain_number, refusal_text, state_word, stdout_write, subshell,
+                         warn)
 from orch.flow_state import flow_state_file, flow_state_get_many, recorded_number
 from orch.gh import GhFailed, Unparsed, gh_reason
-from orch.git import Git, git_failed
+from orch.git import Git, git_failed, git_reason
 from orch.git_helpers import exclude_orch_dirs
 from orch.slug import normalize_slug
 from orch.trust import trust_filter_prs
@@ -231,9 +237,10 @@ def verdict_reads(git, default: Callable[[], str], setting: Callable[[], str]) -
 
 def side_checkout_finished(gh, git, checkout: Checkout, reads: VerdictReads) -> Verdict:
     """Whether the side checkout <checkout>, as the checkout scan found it, is
-    finished, as bash side_checkout_finished judged it - the sweep's own test
-    and the glossary's **Finished**: the verdict side_checkout_verdict gives,
-    without its branch."""
+    finished, as bash side_checkout_finished judged it, save the flow arm's
+    branch test, the module docstring's second departure - the sweep's own
+    test and the glossary's **Finished**: the verdict side_checkout_verdict
+    gives, without its branch."""
     return side_checkout_verdict(gh, git, checkout, reads)[0]
 
 
@@ -301,18 +308,17 @@ def side_checkout_remove_worktree(main: BoundCheckout, path: str, here: str,
     <main>, never with force. Then notes the removal and, when <here>
     (the directory the command ran in, read before the removal) was inside
     <path>, tells the human to close the session. It words git's removal
-    refusal alone: the first line of git's stderr, with its remedy - commit
-    or discard the changes, then run orch.sh side-checkout remove <name> -
-    and dies with it under the `die` <policy>; under `warn` it warns and
-    gives False.
+    refusal alone: git's reason, as git_reason words it, with its remedy -
+    commit or discard the changes, then run orch.sh side-checkout remove
+    <name> - and dies with it under the `die` <policy>; under `warn` it
+    warns and gives False.
     The teardown's other refusals, raised as ArchiveRefused before this
     removal, are worded by side_checkout_archive_and_remove's callers."""
     refused = main.git.worktree_remove(path)
     if refused is not None:
-        reason = refused.stderr.split("\n", 1)[0]
         message = ("could not remove side checkout %s: %s - left as it stands. Commit or"
                    " discard its changes, then run orch.sh side-checkout remove %s."
-                   % (path, reason, os.path.basename(path)))
+                   % (path, git_reason(refused.stderr), os.path.basename(path)))
         if policy == "die":
             die(message)
         warn(message)
@@ -477,8 +483,9 @@ def side_checkout_close_missed(side_run: SideCheckoutRun, path: str, branch: str
 def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun,
                         reads: Optional[VerdictReads] = None) -> int:
     """`side-checkout prune`, the sweep behind /orchestrator:finish, as the
-    bash noun ran it. Every verdict is read first, so a GitHub that
-    cannot be read removes nothing at all. Then each finished side checkout,
+    bash noun ran it, save the module docstring's second departure: a flow
+    checkout off its flow's branch is left standing. Every verdict is read
+    first, so a GitHub that cannot be read removes nothing at all. Then each finished side checkout,
     in git's order, has its merged-PR close run, its flow archived into the
     main checkout, its worktree removed - never with force - and its local
     branch deleted with -D, which -d would refuse for a squash merge; a
@@ -555,7 +562,7 @@ def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun,
                 continue
             refused = git.branch_delete(branch)
             if refused is not None:
-                warn("could not delete branch %s: %s" % (branch, first_line(refused.stderr)))
+                warn("could not delete branch %s: %s" % (branch, git_reason(refused.stderr)))
                 failed = True
                 continue
             stdout_write("deleted branch %s\n" % branch)
@@ -725,11 +732,9 @@ def remove_verb(argv: Sequence[str], git, root: str, clock: Callable[[], float])
             " alone" % path)
     side.require_clean("side checkout %s has uncommitted changes or untracked files -"
                        " commit or discard them first; it is never removed with force" % path)
-    try:
+    with archive_refusal_dies():
         side_checkout_archive_and_remove(BoundCheckout.at(git, main_root), path, here, "die",
                                          root, clock)
-    except ArchiveRefused as refused:
-        die(refused.message)
     return 0
 
 

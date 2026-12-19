@@ -1,5 +1,31 @@
 # Changelog
 
+## 7.4.38
+
+The branch noun's restart path names its missing-fields step on its own line, and the branch-record writer states that it writes nothing when given no fields. Its tests share one GitHub-default-branch setup helper, lift git's write refusals through their own helper, and build the restart setup on the unrecorded one. No behaviour changes.
+
+## 7.4.37
+
+The docs linter's gh calls rule now reports an agent or skill file it cannot read, as `<file>: could not be read, so its gh calls is unchecked`, and still checks the files after it, where before such a file passed with no finding. The rule's fence handling is reworked to state where a fence delimiter ends a call, with no change to what it flags.
+
+## 7.4.36
+
+Tidy the archive code, with no change in behaviour: the archive noun, `orch.sh init`'s archive of a done flow and `orch.sh side-checkout remove` die of a refused archive through one helper, with every message and exit code unchanged; `archive_flow` takes its archive home from every caller, with no fallback of its own; a duplicate archive test is dropped; and the archive and status modules' docstrings say that `run` works in its context.
+
+## 7.4.35
+
+The side-checkout module's docstrings now name its second departure from the bash noun: a side checkout holding a finished flow is finished only while it is on that flow's branch, so prune and add's sweep leave a flow checkout on another branch, or on none, standing, and doctor does not warn about it. Behaviour is unchanged. The two side-checkout noun `run` tests from inside a side checkout move to the noun's test file, whose docstring now names them, and a test helper names an index before it assigns through it.
+
+## 7.4.34
+
+Move the autopilot tick's opening stop onto the stop record's `Chain`, in the standing module: `Chain.opening_stop` reads or records the record's `opened` line beside the chain's other record keys, as the named `OpeningStop(kind, phase, detail)` in place of a bare triple, and `stop_contained` runs its contained stop attempt as a named function. A refactor with no behaviour change: every stop and stale-cleanup resume lands, resumes and fails with the same comments, labels and messages, and the `opened` line's on-disk format is unchanged.
+
+## 7.4.33
+
+`orch.sh issue fetch` on an audit-filed issue no longer reports a git that cannot start or cannot read the repository as `cited files changed since <sha>: unknown (no commit on HEAD)`: the drift line now names git's own reason, such as `unknown (fatal: not a git repository)`, and keeps `no commit on HEAD` for an unborn branch. The messages for a ticket merge's failed rebase, a side checkout's refused removal, the finished sweep's failed branch delete and the `git status failed - cannot check the working tree` line now name git's first non-empty error line, trimmed, or `git gave no reason`, so none of them shows a blank reason.
+
+Keep each of the Filed finding module's label decisions in one place, with no change in behaviour: `audit file` splits its picks once into filed or open, and the one label read covers that split's filed side; the label-read page size is one constant, `LABEL_READ_LIMIT`, in the gh adapter, read by the filing, the doctor's labels-exist check and the autopilot tick; the filing's severity-label check and the tick's standing-label check share one drift predicate, `label_drifted`, which folds case as the label-name match does (ASCII only); a filing's label travels as a named `FilingLabel` (formerly finding triage's `BundleLabel`); `filing_labels_ready`'s `own` parameter is renamed `create_only`; and CONTRIBUTING.md and the module docstring now say review file uses only the location test, the needs-triage label and the category label.
+
 ## 7.4.32
 
 The verification module's opening docstring no longer says `run` keeps every one of the bash noun's `orch:` messages and exit codes: it names the three lines `run` adds on a stale run - a replacement, a second replacement's death and a discarded result - and that death's exit 1. The verification noun's judgement of a finished result is renamed from `finished` to `attach_or_discard`, as it returns a verdict. Its tests are tidied: the could-not-be-stopped replacement test and the runner-died test are renamed for what they assert; a run replaced by its own write is set up by one helper, `replaced_by_its_own_write`, and the run, wait for its start and read stderr step by another, `run_until_started`; and each marked still-starting test is a row of its unmarked twin's parametrized test. No change in behaviour.

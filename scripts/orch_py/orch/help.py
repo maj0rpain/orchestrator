@@ -626,7 +626,7 @@ orch.sh - deterministic operations for the orchestrator flow
                               rebase conflict aborts the rebase and exits 3,
                               both branches at their prior tips. A rebase
                               that fails any other way is aborted and exits
-                              1, naming git's first line; an abort that fails
+                              1, naming git's reason; an abort that fails
                               exits 1, leaving the worktree mid-rebase
   ticket-worktree add <n>     fork <current-branch>--t<n> from the current
                               branch's tip, record the forked-from branch on

@@ -25,7 +25,7 @@ from collections import namedtuple
 from orch.common import (ORCH_DIR_NAME, canonical_number, die, list_join, plain_number,
                          plain_positive_number, read_raw, read_text, refusal_text)
 from orch.flow_state import flow_state_file, flow_state_get_many
-from orch.git import Worktree, git_failed
+from orch.git import Worktree, git_failed, git_reason
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -172,12 +172,12 @@ class BoundCheckout:
         --porcelain --untracked-files=normal` text - empty when it is clean,
         untracked files counted whatever the user's git config - and "". A
         git status that cannot run must never read as a clean tree, so
-        instead (None, the line saying why, naming git's first error
-        line)."""
+        instead (None, the line saying why, naming git's reason as
+        git_reason words it)."""
         status = self.git.status()
         if not isinstance(status, str):
             return None, ("git status failed - cannot check the working tree: "
-                          + status.stderr.split("\n", 1)[0])
+                          + git_reason(status.stderr))
         return status, ""
 
     def require_clean(self, dirty: str) -> None:

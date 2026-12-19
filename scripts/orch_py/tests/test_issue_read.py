@@ -11,7 +11,7 @@ from orch import audit, issue
 from orch.cli import run_context
 from orch.gh import Unparsed
 from orch.gh_fake import FakeGh
-from orch.git import FakeGit, Git
+from orch.git import FakeGit, Git, GitFailure
 from orch.repo import REPO_REMEDY, RepoPin
 
 
@@ -673,12 +673,20 @@ def test_an_audit_filed_body_prints_which_cited_files_changed(seed, capsys, tmp_
     assert content(out) == body + "\n"
 
 
+class HeadUnreadGit(FakeGit):
+    """A checkout whose HEAD read fails: git cannot read the repository."""
+
+    def head_commit_read(self):
+        return GitFailure(128, "fatal: not a git repository\n")
+
+
 @pytest.mark.parametrize("git, reason", [
     (FakeGit(toplevel=CHECKOUT, commits={SHA: {}}), "no commit on HEAD"),
     (FakeGit(toplevel=CHECKOUT, commits={"head": {}}, head="head"), "commit not in this clone"),
     (FakeGit(toplevel=CHECKOUT, commits={SHA: {}, "head": {}}, head="head", diff_fails=True),
      "git comparison failed"),
-], ids=["unborn", "not-in-clone", "failed"])
+    (HeadUnreadGit(toplevel=CHECKOUT, commits={SHA: {}}), "fatal: not a git repository"),
+], ids=["unborn", "not-in-clone", "failed", "git-failed"])
 def test_a_comparison_that_cannot_be_made_says_why_and_still_writes(seed, capsys, tmp_path, git, reason):
     code, out = fetched_drift(seed, tmp_path, audit_body(SHA, "a.md:1"), git)
 

@@ -16,9 +16,9 @@ Each operation is named for what its callers need, as the gh adapter's are
 - worktree_force_remove and worktree_prune: the lens bench
   (orch.lens_bench);
 - changed_paths: an audit body's drift line;
-- has_head_commit: an audit body's drift line;
 - head_commit_read, whether HEAD names a commit with git's failure kept:
-  the autopilot container's finished-clone check (orch.autopilot_container);
+  an audit body's drift line and the autopilot container's finished-clone
+  check (orch.autopilot_container);
 - has_commit: an audit body's drift line, a side checkout's finished
   verdict (orch.side_checkout) and `review ci`'s no-CI-evidence check;
 - resolve_commit: audit begin's HEAD commit, finding triage's scan, Lines
@@ -131,7 +131,7 @@ for its effect - answers Optional[GitFailure], None when it is done, else git's
 status and stderr. A read answers its value; on a git failure, its "could not"
 value, or git's own failure where the read hands it on: toplevel_read,
 show, status and head_commit_read answer a GitFailure with git's status
-and stderr, and dirty_paths git's first stderr line. config_value tells a
+and stderr, and dirty_paths git's reason (git_reason). config_value tells a
 config git cannot read, a GitFailure, from an unset key, None, so no caller
 takes one for the other; orch.git_helpers' config_value_or_die dies on the
 failure.
@@ -200,7 +200,7 @@ NO_GIT_REASON = "git gave no reason"
 # read's is what it answers on a git failure, save
 # the reads that hand git's own failure on - toplevel_read, show and
 # status, whose real failure carries git's status and stderr,
-# dirty_paths, whose carries git's first stderr line when it printed one,
+# dirty_paths, whose carries git's reason (git_reason),
 # and config_value, whose real failure carries git's status and stderr and
 # whose None is the unset-key answer, never its failure answer. A
 # command's is GitFailure(1, ""), a failure with no stderr, since a real
@@ -589,11 +589,6 @@ class Git:
         names = run.stdout.decode("utf-8", "surrogateescape").split("\0")
         return {name for name in names if name}
 
-    def has_head_commit(self) -> bool:
-        """Whether HEAD names a commit: False on an unborn branch, and where
-        git fails."""
-        return self.head_commit_read() is True
-
     def head_commit_read(self) -> Union[bool, GitFailure]:
         """Whether HEAD names a commit, with git's failure kept: True for a
         commit; False where `rev-parse --verify -q` answers that it names
@@ -797,13 +792,12 @@ class Git:
         file, in the checkout, relative to its top level, in `git status
         --porcelain=v1 -z -uall`'s order: each untracked file named on its
         own, and both sides of a rename or copy, since the source is gone
-        from where it was. When status cannot run, git's own error line, its
-        stderr's first, instead: a str, never a list, so it cannot read as a
-        clean tree."""
+        from where it was. When status cannot run, git's reason, as
+        git_reason words it, instead: a str, never a list, so it cannot read
+        as a clean tree."""
         run = self._run(["status", "--porcelain=v1", "-z", "-uall"])
         if run.returncode != 0:
-            line = run.stderr.decode("utf-8", "surrogateescape").split("\n", 1)[0]
-            return line or COULD_NOT["dirty_paths"]
+            return git_reason(run.stderr.decode("utf-8", "surrogateescape"))
         paths: List[str] = []
         for dirty_path, source in _status_records(run.stdout):
             paths.append(dirty_path)
@@ -1462,9 +1456,6 @@ class FakeGit:
             return None
         old, new = self.commits[base], self.commits[self.head]
         return {path for path in paths if old.get(path) != new.get(path)}
-
-    def has_head_commit(self) -> bool:
-        return self.head is not None
 
     def head_commit_read(self) -> Union[bool, GitFailure]:
         return self.head is not None

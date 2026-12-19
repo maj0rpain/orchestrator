@@ -12,7 +12,7 @@ import os
 import time
 from typing import Callable, List, Tuple
 
-from orch.archive import ArchiveRefused, archive_flow, archive_root
+from orch.archive import archive_flow, archive_refusal_dies, archive_root
 from orch.base import LookupAdapters, base_branch_into
 from orch.checkout import BoundCheckout, refuse_busy_checkout
 from orch.common import ORCH_DIR_NAME, die, plain_number, stderr_write, stdout_write
@@ -186,10 +186,8 @@ def run(
     state_file = flow_state_file(root)
     archive_note = ""
     if os.path.isfile(state_file):
-        try:
+        with archive_refusal_dies():
             archive_note = archive_flow(git, root, root, clock, home=archive_root(checkout))
-        except ArchiveRefused as refused:
-            die(refused.message)
     make_folders(handoff_dir(root), os.path.join(root, ORCH_DIR_NAME, "review"))
     exclude_orch_dirs(git)
     if not flow_state_create(state_file, seed):

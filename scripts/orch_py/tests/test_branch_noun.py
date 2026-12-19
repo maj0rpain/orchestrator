@@ -384,15 +384,23 @@ def test_create_forks_from_the_base_the_flow_records_over_the_base_setting(
     assert made(tmp_path, git) == (FLOW, ORIGIN_TIP, "uat", ORIGIN_TIP, FLOW, None)
 
 
-def test_a_state_json_recording_no_base_forks_from_the_flow_base_fallback_s_base(
-        tmp_path, seed, capsys):
-    # GitHub's default branch, never the base setting or origin/HEAD's branch.
+def default_branch_trunk(seed, git):
+    """Seeds GitHub's default branch as trunk, <git>'s remotes as the
+    GitHub origin, trunk, main and uat as branch names, and origin/HEAD's
+    branch as main, so the flow base fallback has a default branch unlike
+    both the base setting and origin/HEAD's."""
     seed.default_branch("trunk")
-    git = flowing(tmp_path, base=None, orchestrator__base="uat")
     git.remotes = dict(GITHUB_ORIGIN)
     for name in ("trunk", "main", "uat"):
         git.seed("is_branch_name", name, answer=True)
     git.seed("origin_head_branch", answer="main")
+
+
+def test_a_state_json_recording_no_base_forks_from_the_flow_base_fallback_s_base(
+        tmp_path, seed, capsys):
+    # GitHub's default branch, never the base setting or origin/HEAD's branch.
+    git = flowing(tmp_path, base=None, orchestrator__base="uat")
+    default_branch_trunk(seed, git)
     git.seed("fetch_branch", "trunk", answer=None)
     git.seed("resolve_commit", "refs/remotes/origin/trunk", answer=LOCAL_TIP)
 
@@ -529,12 +537,20 @@ def test_the_fresh_path_on_a_tree_that_cannot_be_read_exits_1_writing_nothing(
 
 # The restart: the flow's own branch, recorded and made.
 
+STATE_SHA = "c" * 40
 
-def restarting(tmp_path, on="main", **forked):
-    """flowing's flow with FLOW made and recorded, its git config holding a
-    base and a base SHA unlike any create would write."""
+
+def unrecorded(tmp_path, on="main", base_sha=STATE_SHA, **forked):
+    """flowing's flow with FLOW made and recorded in flow state, its state
+    base SHA <base_sha>, and FLOW recording nothing in its git config."""
     forked.setdefault("branches", (FLOW,))
-    return flowing(tmp_path, on=on, recorded_branch=FLOW, **{
+    return flowing(tmp_path, on=on, recorded_branch=FLOW, base_sha=base_sha, **forked)
+
+
+def restarting(tmp_path, on="main", base_sha=None, **forked):
+    """unrecorded's flow, its state base SHA <base_sha>, with FLOW's git
+    config holding a base and a base SHA unlike any create would write."""
+    return unrecorded(tmp_path, on=on, base_sha=base_sha, **{
         "branch__%s__orchestrator_base" % FLOW: "main",
         "branch__%s__orchestrator_base_sha" % FLOW: "moved-marker"}, **forked)
 
@@ -624,13 +640,19 @@ def test_a_restart_on_a_dirty_branch_not_the_flow_s_dies_discarding_nothing(
 
 # git's refusal of a local config write while .git/config is locked.
 LOCKED = "error: could not lock config file .git/config: File exists\n"
-STATE_SHA = "c" * 40
 
 
-def refusing(git, *fields):
-    """<git> with the local write of each of FLOW's record <fields> refused,
-    and only those."""
-    git.config_write_fails = {("local", branch_record_key(FLOW, field)) for field in fields}
+def refusing(git, field, *fields):
+    """<git> with the local write of FLOW's record <field> and of each of
+    its <fields> refused, and only those."""
+    git.config_write_fails = {("local", branch_record_key(FLOW, refused))
+                              for refused in (field, *fields)}
+    return git
+
+
+def lifted(git):
+    """<git> with every config write refusal lifted."""
+    git.config_write_fails = set()
     return git
 
 
@@ -640,7 +662,7 @@ def test_a_rerun_after_a_refused_base_write_records_the_base_and_base_sha_from_f
 
     assert create(capsys, seed, git) == (255, "", LOCKED)
     assert made(tmp_path, git) == (FLOW, ORIGIN_TIP, None, None, FLOW, None)
-    assert create(capsys, seed, refusing(git)) == (0, FLOW + "\n", "")
+    assert create(capsys, seed, lifted(git)) == (0, FLOW + "\n", "")
     assert made(tmp_path, git) == (FLOW, ORIGIN_TIP, "main", ORIGIN_TIP, FLOW, None)
 
 
@@ -658,9 +680,8 @@ def test_a_restart_whose_record_is_whole_writes_nothing_and_looks_up_no_default_
         tmp_path, seed, capsys):
     # Flow state records no base and a base SHA unlike the record's; every
     # local config write is refused, so any write would fail the run.
-    seed.default_branch("trunk")
     git = restarting(tmp_path, base=None, base_sha=STATE_SHA)
-    git.remotes = dict(GITHUB_ORIGIN)
+    default_branch_trunk(seed, git)
     git.config_write_fails = {"local"}
     counted, gh = CountingGit(git), CountingGh(seed.store, {}, sleep=lambda _: None)
     state = state_json(tmp_path).read_text()
@@ -669,13 +690,6 @@ def test_a_restart_whose_record_is_whole_writes_nothing_and_looks_up_no_default_
     assert (state_json(tmp_path).read_text(), recorded(git, FLOW)) == (
         state, ("main", "moved-marker", FLOW, None))
     assert (gh.default_asks, counted.by_method["origin_head_branch"]) == ([], 0)
-
-
-def unrecorded(tmp_path, on="main", base_sha=STATE_SHA, **forked):
-    """flowing's flow with FLOW made and recorded in flow state, its state
-    base SHA <base_sha>, and FLOW recording nothing in its git config."""
-    forked.setdefault("branches", (FLOW,))
-    return flowing(tmp_path, on=on, recorded_branch=FLOW, base_sha=base_sha, **forked)
 
 
 def test_a_restart_whose_completing_write_is_refused_dies_with_git_s_status_and_stderr(
@@ -694,12 +708,8 @@ def test_a_restart_whose_completing_write_is_refused_dies_with_git_s_status_and_
 def test_a_restart_with_no_base_in_flow_state_records_the_flow_base_fallback_s_base(
         tmp_path, seed, capsys):
     # GitHub's default branch, never the base setting or origin/HEAD's branch.
-    seed.default_branch("trunk")
     git = unrecorded(tmp_path, base=None, orchestrator__base="uat")
-    git.remotes = dict(GITHUB_ORIGIN)
-    for name in ("trunk", "main", "uat"):
-        git.seed("is_branch_name", name, answer=True)
-    git.seed("origin_head_branch", answer="main")
+    default_branch_trunk(seed, git)
 
     assert create(capsys, seed, git) == (0, FLOW + "\n", "")
     assert recorded(git, FLOW) == ("trunk", STATE_SHA, FLOW, None)
