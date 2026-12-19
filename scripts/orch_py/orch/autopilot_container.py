@@ -9,9 +9,9 @@ it is finished only when its HEAD names a commit and its git folder holds an
 index (a volume cloned before the marker). Any other clone is unfinished - a
 container stop cut it short, and the step's cleanup of a failed clone never
 ran - so a start warns, empties the clone directory and clones again. A
-start whose finished test cannot read - a marker it cannot test for a reason
-other than its absence, or a git failure of the HEAD test other than git's
-answer that HEAD names no commit - dies with an `orch:` line naming what it
+start whose finished test cannot read - a marker or an index it cannot test
+for a reason other than its absence, or a git failure of the HEAD test other
+than git's answer that HEAD names no commit - dies with an `orch:` line naming what it
 could not read, and empties nothing. A port of the bash
 autopilot-container.sh, step for step, with its `orch:` lines, warnings and
 exit codes. Its tests: tests/test_autopilot_container.py.
@@ -207,17 +207,17 @@ def _emptied(directory: str) -> None:
             rm_f(path)
 
 
-def _marker_present(marker: str) -> bool:
-    """Whether the finished marker <marker> is there, a file: absent only
-    where testing it fails with FileNotFoundError. Any other failure dies
-    `clone: cannot read <marker>`, so a marker that cannot be tested never
-    reads as absent."""
+def _file_present(path: str) -> bool:
+    """Whether <path> is there, a file: absent only where testing it fails
+    with FileNotFoundError. Any other failure dies `clone: cannot read
+    <path>`, so a file the finished test needs never reads as absent when
+    it cannot be tested."""
     try:
-        return stat.S_ISREG(os.stat(marker).st_mode)
+        return stat.S_ISREG(os.stat(path).st_mode)
     except FileNotFoundError:
         return False
     except OSError:
-        die("clone: cannot read " + marker)
+        die("clone: cannot read " + path)
 
 
 def _clone_finished(env: Mapping[str, str], clone_dir: str) -> bool:
@@ -226,14 +226,14 @@ def _clone_finished(env: Mapping[str, str], clone_dir: str) -> bool:
     holds an index and its HEAD names a commit. A clone killed during its
     checkout has a HEAD commit but no index yet, as git writes the index
     only once every file is checked out. A test that cannot read dies, so a
-    volume in use is never taken for a cut-short clone: the marker's, as
-    _marker_present does, and the HEAD test's, where git fails other than by
-    answering that HEAD names no commit, `clone: cannot read the git state
-    of <clone_dir>; <git's reason>`."""
+    volume in use is never taken for a cut-short clone: the marker's and the
+    index's, as _file_present does, and the HEAD test's, where git fails
+    other than by answering that HEAD names no commit, `clone: cannot read
+    the git state of <clone_dir>; <git's reason>`."""
     git_dir = os.path.join(clone_dir, ".git")
-    if _marker_present(os.path.join(git_dir, CLONE_FINISHED_MARKER)):
+    if _file_present(os.path.join(git_dir, CLONE_FINISHED_MARKER)):
         return True
-    if not os.path.isfile(os.path.join(git_dir, "index")):
+    if not _file_present(os.path.join(git_dir, "index")):
         return False
     head = Git(cwd=clone_dir, env=env).head_commit_read()
     if not isinstance(head, bool):
@@ -294,7 +294,7 @@ def _clone(env: Mapping[str, str], gh, orch_sh: str, clone_dir: str) -> None:
         die("clone: cannot enter " + clone_dir)
     os.chdir(here)
     marker = os.path.join(clone_dir, ".git", CLONE_FINISHED_MARKER)
-    if not _marker_present(marker):
+    if not _file_present(marker):
         text_file_write(marker, "", "clone: cannot write " + marker)
 
 

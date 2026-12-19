@@ -430,6 +430,20 @@ def test_a_clone_whose_marker_cannot_be_tested_is_refused_with_its_files_kept(
     assert (container.clone / "README").read_text() == "readme\n"
 
 
+def test_an_older_clone_whose_index_cannot_be_tested_is_refused_with_its_files_kept(
+        container, capsys):
+    reused(container, REPO_ORIGIN)
+    index = container.clone / ".git" / "index"
+    index.unlink()
+    index.symlink_to(index)
+
+    started = start(container, capsys)
+
+    assert (started.code, orch_lines(started.err), clones(container), container.watched()) == (
+        1, ["orch: clone: cannot read %s" % index], [], [])
+    assert (container.clone / "README").read_text() == "readme\n"
+
+
 def test_an_older_clone_whose_git_state_cannot_be_read_is_refused_with_its_files_kept(
         container, capsys):
     reused(container, REPO_ORIGIN)
