@@ -726,9 +726,12 @@ def lens_state_line(lens: Lens) -> str:
 
 
 def occurrences(text: str, needle: str) -> int:
-    """0, 1 or 2 - how often <needle> occurs in <text>, counting no further
-    than two."""
-    return min(text.count(needle), 2)
+    """0, 1 or 2 - how many places <needle> matches in <text>, overlapping
+    ones included, counting no further than two."""
+    first = text.find(needle)
+    if first == -1:
+        return 0
+    return 2 if text.find(needle, first + 1) != -1 else 1
 
 
 class Edited:

@@ -351,6 +351,26 @@ def test_a_batch_violation_is_refused_naming_its_line(root, capsys, changes, err
     assert_refused(root, capsys, d, refused(*err))
 
 
+@pytest.mark.parametrize("line, changes, err", [
+    # Two places six characters apart in one table separator row.
+    (("Alpha line.", "| --- | --- | --- |"),
+     {10: ["| --- | --- |"], 12: ["| :-- | --: |"]},
+     "batch.md line 9: item 1: its anchor matches more than one place in the body"),
+    # Once as read, but item 1's edit makes it two overlapping places.
+    (("Beta line.", "Beta very very."),
+     {10: ["Beta very"], 12: ["Beta very very"], 19: ["very very"]},
+     "batch.md line 18: item 2: its anchor no longer matches exactly once after the earlier"
+     " items' edits"),
+])
+def test_an_anchor_matching_at_two_overlapping_places_is_refused(root, capsys, line, changes,
+                                                                 err):
+    d = round_dir(root)
+    (d / "spec.md").write_text(SRC_BODY.replace(*line))
+    rewrite_lines(d / "batch.md", changes)
+
+    assert_refused(root, capsys, d, refused(err))
+
+
 @pytest.mark.parametrize("changes, lenses, err", [
     ({16: [..., "@@ lens fidelity ran"]}, {},
      ["batch.md line 17: the @@ lens lines come first, before any item"]),
