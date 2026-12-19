@@ -552,7 +552,8 @@ def pr_adopt(cmd: _Run, state_file: str, branch: str, number: int) -> str:
     (pr_record_on_branch), then as `pr` in flow state at <state_file>, a
     failed write dying with the branch record left in place, so the next
     run finds the PR again - then one line saying so. Answers the number as
-    state records it, for the update path (update_pr) to write to."""
+    text, as a state read gives it, for the update path (update_pr) to
+    write to."""
     pr_record_on_branch(cmd, branch, number)
     state_write_many(state_file, {"pr": number})
     warn("PR #%d is open on branch %s but was not recorded in state - it is updated rather than"
