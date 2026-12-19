@@ -12,15 +12,16 @@ from __future__ import annotations
 import importlib
 import os
 import re
-from typing import List
+from typing import Iterator, List
 
 from orch import cli
 from orch.common import file_lines
-from orch.docs_lint.markdown import (command_files, file_text, flat_text, matching_lines,
-                                     md_section, readable_lines, relative,
+from orch.docs_lint.markdown import (command_files, file_text, flat_lines, flat_text,
+                                     matching_lines, md_section, readable_lines, relative,
                                      skill_and_agent_top_files, skill_and_agent_tree_files,
                                      text_lines, unread_finding, walked_files)
 from orch.docs_lint.orch_sh import USES_ORCH
+from orch.markdown import FENCE_DELIMITER, fenced
 from orch.space_class import SPACE_CLASS
 
 # --- commands (#127) ----------------------------------------------------------
@@ -103,13 +104,42 @@ def scan_subissue_endpoints(root: str) -> List[str]:
 
 # A gh call left to gh's own default repo reaches the upstream in a fork, so
 # every gh call in a brief either goes through orch.sh or passes -R with the
-# repo `orch.sh repo show --name` resolved. A call is `gh <group> <verb>`
-# followed by an argument - a flag, a <placeholder>, a quote, or a $ - read up
-# to the next backtick, pipe or semicolon; a bare `gh <group> <verb>` in
-# running text is a mention, not a call. Each file is read with whitespace
-# collapsed, so a call wrapped across lines is still seen.
-GH_CALL = re.compile("gh [a-z][a-z-]* [a-z][a-z-]* [-<\"'$][^`|;]*")
+# repo `orch.sh repo show --name` resolved. A call is `gh <group> <verb>`, its
+# gh at a word start - not after a letter, digit, _ or - - followed by an
+# argument: a flag, a <placeholder>, a quote, or a $. A bare `gh <group>
+# <verb>` in running text is a mention, not a call. A call's text runs to the
+# next backtick, pipe, semicolon, && or call start, so a -R pins only the
+# call whose own text holds it; a single & ends nothing, as it can sit in a
+# URL. Text outside fences is read with whitespace collapsed, so a call
+# wrapped across prose lines is still seen; inside a fence each line is read
+# alone, a backslash at its end joining the next, as a shell reads it, and a
+# fence delimiter line ends a call. The rule stays approximate: it reads no
+# quoting, $( ) or heredoc, and a -R a call puts after a quoted gh call, or
+# on a later fenced line with no backslash, draws a false finding.
+GH_CALL_START = "(?<![A-Za-z0-9_-])gh [a-z][a-z-]* [a-z][a-z-]* [-<\"'$]"
+GH_CALL = re.compile("%s(?:(?!&&|%s)[^`|;])*" % (GH_CALL_START, GH_CALL_START))
 PINNED = re.compile("(^| )(-R|--repo)( |=|$)")
+
+
+def gh_call_texts(lines: List[str]) -> Iterator[str]:
+    """The texts of <lines> a gh call is sought in, in order, each flattened
+    as flat_lines flattens it: each run of lines outside every fence, and
+    each line inside one, by orch.markdown's fenced rule, joined to the next
+    line inside it when its last character, its CR and trailing blanks
+    ignored, is a backslash. A fence delimiter line is in no text."""
+    run: List[str] = []
+    run_state = 0
+    for line, state in zip(lines, fenced(lines)):
+        continued = bool(run) and state == run_state and (
+            state == 0 or run[-1].rstrip(" \t\r").endswith("\\"))
+        if run and not continued:
+            yield flat_lines(run)
+            run = []
+        if state != FENCE_DELIMITER:
+            run.append(line)
+            run_state = state
+    if run:
+        yield flat_lines(run)
 
 
 def scan_unpinned_gh(root: str) -> List[str]:
@@ -117,7 +147,8 @@ def scan_unpinned_gh(root: str) -> List[str]:
     gh call without -R: <call>"."""
     return ["%s: gh call without -R: %s" % (relative(root, path), call)
             for path in skill_and_agent_tree_files(root)
-            for call in GH_CALL.findall(flat_text(file_text(path)))
+            for text in gh_call_texts(readable_lines(path) or [])
+            for call in GH_CALL.findall(text)
             if not PINNED.search(call)]
 
 
