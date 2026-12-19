@@ -1,5 +1,16 @@
 # Changelog
 
+## 7.4.23
+
+A watcher's tick no longer reads the repo's labels on every pass. It checks the
+standing labels with its hourly housekeeping, before the housekeeping stamp is
+written, and just before its first label write - a stale claim's stop, a sync
+request or a claim - at most once a tick. An idle tick, and one held by a usage
+limit pause or the early GitHub pause that stops no stale claim, reads no
+labels. A failed check stops the tick with the same message as before, leaving
+no claim, stop record or `orch:sync` behind, and at housekeeping the stamp
+unwritten, so the next tick tries again.
+
 ## 7.4.22
 
 The autopilot container no longer starts its watcher in a clone cut short by a
