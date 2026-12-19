@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import os
 
+from orch.common import die
+from orch.git import CANNOT_START, GitFailure, cannot_start_refusal
+
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from typing import Mapping
-
-from orch.common import die
-from orch.git import CANNOT_START, GitFailure, cannot_start_refusal
 
 GENERIC_TARGET = "the repo's checkout (its root or a worktree)"
 DELETED_DIRECTORY = "a deleted directory"

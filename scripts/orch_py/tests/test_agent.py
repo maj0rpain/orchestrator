@@ -610,12 +610,6 @@ def excluded(common):
     return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
 
 
-def handed(root):
-    """The run context of the real checkout at <root>, made through an
-    unbound real adapter, as the dispatch makes it from another directory."""
-    return run_context(Git(), {}, str(root))
-
-
 @pytest.mark.parametrize("argv, out", [
     (["get", "implementer"], "model sonnet\neffort inherit\n"),
     (["show"], "implementer model sonnet (local) effort inherit (inherit)\n"),
@@ -627,7 +621,7 @@ def test_a_read_from_another_directory_reads_the_handed_checkout_s_setting(
     monkeypatch.setenv("HOME", str(tmp_path))
     git_repo(root).config_set("local", "orchestrator.model.implementer", "sonnet")
 
-    assert agent.run(argv, handed(root)) == 0
+    assert agent.run(argv, run_context(Git(), {}, str(root))) == 0
     assert capsys.readouterr().out.startswith(out)
 
 
@@ -637,8 +631,8 @@ def test_set_from_another_directory_stores_and_excludes_in_the_handed_checkout(
     plugin = fake_plugin(tmp_path)
     git_repo(root)
 
-    assert agent.run(["set", "implementer", "--host", "junie", "--model", "gpt-5"], handed(root),
-                     plugin_root=str(plugin)) == 0
+    assert agent.run(["set", "implementer", "--host", "junie", "--model", "gpt-5"],
+                     run_context(Git(), {}, str(root)), plugin_root=str(plugin)) == 0
     assert (Git(cwd=str(root)).config_value("orchestrator.junie.model.implementer"),
             excluded(root / ".git").count(".junie/agents/orch-*.md")) == ("gpt-5", 1)
 
@@ -650,7 +644,7 @@ def test_clear_from_another_directory_unsets_the_handed_checkout_s_setting(
     checkout = git_repo(root)
     checkout.config_set("local", "orchestrator.junie.model.implementer", "gpt-5")
 
-    assert agent.run(["clear", "implementer", "--host", "junie"], handed(root),
+    assert agent.run(["clear", "implementer", "--host", "junie"], run_context(Git(), {}, str(root)),
                      plugin_root=str(plugin)) == 0
     assert checkout.config_value("orchestrator.junie.model.implementer") is None
 
@@ -661,7 +655,7 @@ def test_sync_from_another_directory_copies_the_handed_checkout_s_settings(
     plugin = fake_plugin(tmp_path)
     git_repo(root).config_set("local", "orchestrator.junie.model.implementer", "gpt-5")
 
-    assert agent.run(["sync", "--host", "junie"], handed(root),
+    assert agent.run(["sync", "--host", "junie"], run_context(Git(), {}, str(root)),
                      plugin_root=str(plugin)) == 0
     assert copy_names(root / ".junie" / "agents") == ["orch-implementer.md"]
 
@@ -672,7 +666,7 @@ def test_definition_from_another_directory_reads_the_handed_checkout_s_tier(
     plugin = tooled_plugin(tmp_path)
     git_repo(root).config_set("local", "orchestrator.antigravity.model.lens", "pro")
 
-    assert agent.run(["definition", "orch-lens-fidelity"], handed(root),
+    assert agent.run(["definition", "orch-lens-fidelity"], run_context(Git(), {}, str(root)),
                      plugin_root=str(plugin)) == 0
     assert capsys.readouterr() == (definition_lines(plugin, "orch-lens-fidelity", "pro"), "")
 

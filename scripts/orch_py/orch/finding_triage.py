@@ -31,10 +31,6 @@ import os
 import re
 from typing import Callable, Dict, List, Mapping, Optional, Set, Tuple
 
-TYPE_CHECKING = False
-if TYPE_CHECKING:
-    from orch.cli import RunContext
-
 from orch.base import LookupAdapters, default_branch
 from orch.common import body_file_text, canonical_number, die, plain_number, read_raw
 from orch import comments
@@ -59,6 +55,10 @@ from orch.git import git_failed
 from orch.host import finding_triage_cmd
 from orch.lines_fate import NEVER_REACHED, lines_fate
 from orch.triage_labels import TRIAGE_ROLES, TriageLabels
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from orch.cli import RunContext
 
 # The verbs, each a FindingTriage method of its name.
 OPS = "scan|apply|bundle"

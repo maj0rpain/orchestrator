@@ -12,10 +12,6 @@ import os
 import time
 from typing import Callable, List, Tuple
 
-TYPE_CHECKING = False
-if TYPE_CHECKING:
-    from orch.cli import RunContext
-
 from orch.archive import archive_flow, archive_refusal_dies, archive_root
 from orch.base import LookupAdapters, base_branch_into
 from orch.checkout import BoundCheckout, refuse_busy_checkout
@@ -29,6 +25,10 @@ from orch.planning_allowlist import (PLANNING_RECORD_REDIRECT, dirty_outside_all
 from orch.slug import normalize_slug
 from orch.triage_labels import TriageLabels
 from orch.trust import warn_issue
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from orch.cli import RunContext
 
 USAGE = "usage: orch.sh init <slug> [--issue N]"
 
@@ -129,17 +129,18 @@ def validate_adopted_issue(gh, root: str, issue: str) -> None:
             % (issue, label))
 
 
-def make_folders(*folders: str) -> None:
-    """mkdir -p <folders>: each folder made with its parents, one already
-    there no failure. A folder it cannot make prints mkdir's own message
-    for it, the others still made, then exits 1."""
+def make_folders(*folders: Tuple[str, str]) -> None:
+    """mkdir -p each (<folder>, <named>) of <folders>: each folder made with
+    its parents, one already there no failure. A folder it cannot make
+    prints mkdir's own message for it, naming it <named>, the others still
+    made, then exits 1."""
     failed = False
-    for folder in folders:
+    for folder, named in folders:
         try:
             os.makedirs(folder, exist_ok=True)
         except OSError as err:
             stderr_write("mkdir: cannot create directory '%s': %s\n"
-                         % (folder, os.strerror(err.errno) if err.errno else err))
+                         % (named, os.strerror(err.errno) if err.errno else err))
             failed = True
     if failed:
         raise SystemExit(1)
@@ -170,7 +171,7 @@ def run(
     # Adoption is validated before anything is written, and before a done
     # flow is archived, so a bad --issue leaves it untouched and re-runnable.
     if issue:
-        validate_adopted_issue(adapters.gh(), root, issue)
+        validate_adopted_issue(adapters.gh(), checkout.directory, issue)
         warn_issue(adapters.gh(), issue, env)
     # The whole seed is built before anything is written, so a build that
     # fails leaves the previous state untouched. Its base is the base branch
@@ -183,12 +184,17 @@ def run(
     # archive_flow, not the archive noun: in a side checkout the old flow
     # moves to the main checkout's archive, but the worktree stays - the new
     # flow lives here.
-    state_file = flow_state_file(root)
+    directory = checkout.directory
+    state_file = flow_state_file(directory)
     archive_note = ""
     if os.path.isfile(state_file):
         with archive_refusal_dies():
-            archive_note = archive_flow(git, root, root, clock, home=archive_root(checkout))
-    make_folders(handoff_dir(root), os.path.join(root, ORCH_DIR_NAME, "review"))
+            archive_note = archive_flow(git, root, directory, clock,
+                                        home=archive_root(checkout), directory=directory)
+    # Made at the directory, named under the root as given.
+    make_folders((handoff_dir(directory), handoff_dir(root)),
+                 (os.path.join(directory, ORCH_DIR_NAME, "review"),
+                  os.path.join(root, ORCH_DIR_NAME, "review")))
     exclude_orch_dirs(git)
     if not flow_state_create(state_file, seed):
         die("could not write %s/state.json" % ORCH_DIR_NAME)

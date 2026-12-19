@@ -22,10 +22,6 @@ import io
 import time
 from typing import Any, Callable, List, Mapping, Tuple
 
-TYPE_CHECKING = False
-if TYPE_CHECKING:
-    from orch.cli import RunContext
-
 from orch.branch import branch_name_redo, branch_retire
 from orch.checkout import refuse_ticket_worktrees
 from orch.common import die, dir_stamp, int_as_test_reads, stdout_write
@@ -40,6 +36,10 @@ from orch.review_record import (Terminal, redo_midway, review_budget_fallback, r
                                 review_terminal)
 from orch.spec import SPEC_PAUSED_MARKER, SPEC_ROUND_MARKER
 from orch.ticket import ticket_reset, ticket_retire
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from orch.cli import RunContext
 
 OPS = "review|spec"
 

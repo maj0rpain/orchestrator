@@ -36,7 +36,7 @@ import os
 import re
 from typing import List, Mapping
 
-from orch.base import LookupAdapters, recorded_base_into
+from orch.base import CheckoutRun, LookupAdapters, recorded_base_into
 from orch.checkout import BoundCheckout
 from orch import comments
 from orch.common import (ORCH_DIR_NAME, canonical_number, die, mkdir_p_or_die, plain_number,
@@ -106,9 +106,9 @@ def next_iteration(directory: str) -> int:
 def begin(argv: List[str], adapters: LookupAdapters, env: Mapping[str, str],
           checkout: BoundCheckout) -> int:
     """`review-pass begin <issue>`: prints the next numbered report prefix,
-    <root>/.orchestrator/review-pass/<branch>/iteration-NN, <root> the root
-    of <checkout>, the handle of the checkout root, making the directory,
-    unless the branch checked out there is its own base - read through the
+    <here>/.orchestrator/review-pass/<branch>/iteration-NN, <here> the
+    resolved directory of <checkout>, the handle of the checkout root,
+    making the review pass directory, unless the branch checked out there is its own base - read through the
     lookup's adapters <adapters> - or an active flow holds the branch or
     <issue>."""
     if len(argv) != 1:
@@ -117,13 +117,12 @@ def begin(argv: List[str], adapters: LookupAdapters, env: Mapping[str, str],
     if not plain_number(issue):
         die("issue must be a plain issue number, got: %s" % issue)
     issue = canonical_number(issue)
-    root = checkout.root
     branch = checkout.branch_or_die()
     if branch == recorded_base_into(adapters, branch):
         die("%s is the base branch - a review pass reviews a branch's change against it;"
             " check out the change's branch" % branch)
     try:
-        hold = flow_holding_phase(flow_state_file(root), branch, issue)
+        hold = flow_holding_phase(flow_state_file(checkout.directory), branch, issue)
     except StateUnreadable:
         die(STATE_UNREADABLE_MSG)
     if hold is not None:
@@ -136,8 +135,10 @@ def begin(argv: List[str], adapters: LookupAdapters, env: Mapping[str, str],
         die("the active flow holds issue #%s at phase '%s', which is not a flow phase -"
             " refusing to review it; run orch.sh doctor --flow" % (hold.issue, hold.phase))
     exclude_orch_dirs(checkout.git)
-    directory = os.path.join(root, ORCH_DIR_NAME, "review-pass", branch)
-    mkdir_p_or_die(directory, "cannot make the review pass directory %s" % directory)
+    directory = os.path.join(checkout.directory, ORCH_DIR_NAME, "review-pass", branch)
+    # Made at the directory, named under the root as given.
+    mkdir_p_or_die(directory, "cannot make the review pass directory %s"
+                   % os.path.join(checkout.root, ORCH_DIR_NAME, "review-pass", branch))
     print("%s/%s%02d" % (directory, PREFIX, next_iteration(directory)))
     return 0
 
@@ -193,8 +194,7 @@ def run(argv: List[str], context: RunContext, gh=None, pin=None) -> int:
     op = argv[0] if argv else ""
     if op not in OPS.split("|"):
         die("unknown review-pass op: %s (want %s)" % (op or "<none>", OPS))
-    adapters = LookupAdapters.of(gh, context.git, context.env, pin)
-    checkout = BoundCheckout.of(context)
+    cmd = CheckoutRun.of(context, gh, pin)
     if op == "known-items":
-        return known_items(argv[1:], adapters.gh(), checkout)
-    return begin(argv[1:], adapters, context.env, checkout)
+        return known_items(argv[1:], cmd.adapters.gh(), cmd.checkout)
+    return begin(argv[1:], cmd.adapters, cmd.env, cmd.checkout)

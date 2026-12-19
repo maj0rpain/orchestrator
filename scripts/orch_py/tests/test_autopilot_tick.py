@@ -466,7 +466,7 @@ def test_a_drifted_colour_or_description_is_updated_and_a_missing_label_created(
         t.seed.repo_labels())
 
 
-class LabelUpsertsGh(ClaimListingCountingGh):
+class LabelUpsertsGh(CountingGh):
     """The gh fake, keeping the name of each label it is asked to upsert,
     in order, in upserts."""
 

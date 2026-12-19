@@ -33,10 +33,6 @@ import os
 import sys
 from typing import List, NamedTuple, Tuple
 
-TYPE_CHECKING = False
-if TYPE_CHECKING:
-    from orch.cli import RunContext
-
 from orch.branch import branch_name_ticket
 from orch.branch_record import branch_record, branch_record_set
 from orch.checkout import (BoundCheckout, ticket_worktrees_dir, ticket_worktrees_under,
@@ -44,6 +40,10 @@ from orch.checkout import (BoundCheckout, ticket_worktrees_dir, ticket_worktrees
 from orch.common import die, lines_print, plain_positive_number, stdout_write, warn
 from orch.git import git_failed
 from orch.git_helpers import exclude_orch_dirs
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from orch.cli import RunContext
 
 # The worktree states ticket_facts reads, one word each: a worktree sits at
 # the path; git's record names the path and nothing is there; git's record
@@ -96,8 +96,8 @@ def ticket_facts(checkout: BoundCheckout, n: str) -> TicketFacts:
     checkout <checkout>, and writes nothing.
     Reads git's record of the checkouts on every call and dies, exit 1, only
     when it cannot be read, never reading that as none."""
-    git, root = checkout.git, checkout.root
-    path = ticket_worktree_path(root, n)
+    git = checkout.git
+    path = ticket_worktree_path(checkout.directory, n)
     worktrees = worktree_list_or_die(git)
     entry = next((worktree for worktree in worktrees if worktree.path == path), None)
     state, wt_branch = NONE, ""
@@ -109,7 +109,7 @@ def ticket_facts(checkout: BoundCheckout, n: str) -> TicketFacts:
     parent = checkout.branch() or ""
     own_branch = branch_name_ticket(parent, n) if parent else ""
     own_exists = bool(own_branch) and git.branch_exists(own_branch)
-    return TicketFacts(n, root, path, state, wt_branch, parent, own_branch, own_exists)
+    return TicketFacts(n, checkout.root, path, state, wt_branch, parent, own_branch, own_exists)
 
 
 def ticket_facts_require_worktree(facts: TicketFacts, *states: str) -> None:
@@ -163,7 +163,7 @@ def add(args: List[str], checkout: BoundCheckout) -> None:
     """Forks <parent>--t<n> from the tip of <parent>, the branch checked out
     in <checkout> - named in full, so a tag of its name is never taken for
     it - records the forked-from branch on it, checks it out at
-    .orchestrator/worktrees/t<n> under <checkout>'s root and prints the
+    .orchestrator/worktrees/t<n> under <checkout>'s directory and prints the
     path. The exclude entry is written before the branch exists; anything
     failing after that takes the worktree and the branch back out before
     dying."""
@@ -252,7 +252,7 @@ def list_(args: List[str], checkout: BoundCheckout) -> None:
     worktrees are that checkout's business."""
     if args:
         die("usage: orch.sh ticket-worktree list")
-    worktrees = ticket_worktrees_under(checkout.git, checkout.root)
+    worktrees = ticket_worktrees_under(checkout.git, checkout.directory)
     lines_print(["%s %s" % pair for pair in worktrees])
 
 
