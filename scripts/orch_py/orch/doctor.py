@@ -53,7 +53,7 @@ from orch.common import (ORCH_DIR_NAME, capture, die, err_line, file_lines, int_
                          list_join, stderr_write, stdout_write, trim)
 from orch.flow_state import (flow_state_file, flow_state_get_many, recorded_number,
                              require_state_exists)
-from orch.gh import GhFailed, adapter_of, claim_ref, gh_reason, label_listed
+from orch.gh import GhFailed, adapter_of, claim_ref, gh_reason, gh_repo_not_found, label_listed
 from orch.git import Git, Worktree
 from orch.git_helpers import EXCLUDED_DIRS, exclude_missing
 from orch.handoff import (Fetch, Readiness, handoff_report, handoff_scratch_dir,
@@ -116,7 +116,9 @@ class Doctor:
         self.gh_answer = ""
         # The GitHub host the probe asked about.
         self.gh_host = ""
-        # Whether GitHub answered for the repo; gh's stderr where it did not.
+        # Whether the default-branch read answered; gh's stderr where it
+        # failed. A failed read is not by itself a missing repo: GitHub may
+        # have given no answer at all - check_gh_repo reads which.
         self.repo_seen = False
         self.repo_reason = ""
         # The default branch as GitHub reports it, when a valid branch name.
@@ -460,7 +462,12 @@ def check_gh_repo(d: Doctor) -> None:
     checkout with none is a FAIL here, and gh_gate counts every later GitHub
     check on the skip line. gh's own default repo, which in a fork is the
     upstream, is only a warn: every call is pinned to the resolved repo
-    regardless."""
+    regardless.
+
+    The probe's failed default-branch read is reported here, once: a FAIL
+    with the set-url remedy only when gh's text says the repo is not there,
+    else a warn - a read GitHub did not answer (a rate limit, a 5xx, a
+    dropped connection, a refused token) says nothing about origin."""
     repo = d.pin.resolve()
     if repo is None:
         d.fail(REPO_CAUSE)
@@ -479,6 +486,9 @@ def check_gh_repo(d: Doctor) -> None:
             d.warn("gh's default repo is %s; the orchestrator uses %s" % (default, repo.name))
     if not d.gh_gate() or d.repo_seen:
         return
+    if not gh_repo_not_found(d.repo_reason):
+        d.warn("the repo's default branch could not be read: " + gh_reason(d.repo_reason))
+        return
     d.fail("GitHub cannot see %s - origin may point somewhere you cannot see: %s"
            % (repo.name, gh_reason(d.repo_reason)))
     d.remedy("git remote set-url origin https://github.com/<owner>/<repo>.git")
@@ -489,8 +499,9 @@ def check_default_branch(d: Doctor) -> None:
     answer missing, the lookup falls back to a local pointer and then to the
     literal main, and a branch forked from the wrong place looks fine until
     review."""
-    # Silent when the repo itself did not resolve: check_gh_repo has said so,
-    # and a second line derived from the first buries it.
+    # Silent whenever the read failed - the repo missing or GitHub not
+    # answering: check_gh_repo has said which, and a second line derived
+    # from the first buries it.
     if not d.gh_gate() or not d.repo_seen:
         return
     if d.repo_branch:
