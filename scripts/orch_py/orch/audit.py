@@ -311,6 +311,7 @@ _SECTION_KINDS = ("scope", "areas", "note", "top", "finding", "none")
 _FIELD = re.compile(r"([A-Z][A-Za-z /]*):" + SPACE_CLASS + r"*(.*)", re.S)
 _AREA_BLOCK = re.compile(
     r"@@" + SPACE_CLASS + r"+finding" + SPACE_CLASS + r"+([0-9]+)" + SPACE_CLASS + r"*")
+_AREA_NONE = re.compile(r"@@" + SPACE_CLASS + r"+none" + SPACE_CLASS + r"*")
 _SOURCE = re.compile(r"(area-[0-9]+):([0-9]+)")
 RELATED = "**Related:**"
 _RELATED_TAIL = re.compile(r"#[0-9]+( #[0-9]+)*")
@@ -406,9 +407,11 @@ def area_load(directory: str, name: str) -> Optional[AreaBlocks]:
     """<directory>/<name>.md's `@@ finding <k>` blocks, each its text and its
     first line under the key <name>:<k>; None when there is no such file. Dies
     on a second block under a number already seen, compared as written, so
-    no block shadows another. A file that exists but cannot be read, or is
-    gone after its existence check, dies `could not read <path>`, never
-    parsed as empty."""
+    no block shadows another. An `@@ none` line ends the open block; any
+    other line starting with `@@` dies `<name>.md line <n>: not an
+    area-file line: <line>`, inside a fence too, so no stray line cuts a
+    block short. A file that exists but cannot be read, or is gone after its
+    existence check, dies `could not read <path>`, never parsed as empty."""
     path = directory + "/" + name + ".md"
     if not os.path.isfile(path):
         return None
@@ -423,8 +426,10 @@ def area_load(directory: str, name: str) -> Optional[AreaBlocks]:
                 die("%s.md line %d: a second @@ finding %s"
                     % (name, line_number, block))
             blocks[key] = ["", line_number + 1]
-        elif line.startswith("@@"):
+        elif _AREA_NONE.fullmatch(line):
             key = ""
+        elif line.startswith("@@"):
+            die("%s.md line %d: not an area-file line: %s" % (name, line_number, line))
         elif key:
             blocks[key][0] += line + "\n"
     return {key: (text, at) for key, (text, at) in blocks.items()}
