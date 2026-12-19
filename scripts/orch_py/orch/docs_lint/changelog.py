@@ -85,6 +85,16 @@ class _Unread(NamedTuple):
     finding: str
 
 
+class _Versions(NamedTuple):
+    """A plugin manifest's versions, as _versions reads them: its problem at
+    HEAD (<refused>), its failed-read findings (<unread>), and its version at
+    the merge-base (<old>) and at HEAD (<new>)."""
+    refused: List[str]
+    unread: List[str]
+    old: Optional[str]
+    new: Optional[str]
+
+
 def _read(git: Git, root: str, rev: str, path: str, what: str) -> Union[bytes, _Unread]:
     """The bytes of <path> at <rev> (HEAD or the merge-base) in the repo at
     <root>; no bytes when `ls-tree` lists no <path> at <rev>. Else, when git
@@ -118,21 +128,21 @@ def _refused(path: str, problem: Optional[bytes]) -> List[str]:
     return ["%s: %s" % (path, problem.decode("utf-8", "surrogateescape"))]
 
 
-def _versions(git: Git, root: str, merge_base: str,
-              path: str) -> Tuple[List[str], List[str], Optional[str], Optional[str]]:
-    """The plugin manifest <path>'s problem at HEAD in the version-bump
-    module's words, `<path>: <problem>`, none when it is well formed or git
-    cannot show it at HEAD; its failed-read findings; then its version at
-    <merge_base> and at HEAD, each "" when it has none and None when git
-    cannot show it."""
+def _versions(git: Git, root: str, merge_base: str, path: str) -> _Versions:
+    """The plugin manifest <path>'s versions: <refused>, its problem at HEAD
+    in the version-bump module's words, `<path>: <problem>`, none when it is
+    well formed or git cannot show it at HEAD; <unread>, its failed-read
+    findings; then <old> and <new>, its version at <merge_base> and at HEAD,
+    each "" when it has none and None when git cannot show it."""
     old = _shown(git, root, merge_base, path, "its version")
     new = _read(git, root, "HEAD", path, "its version")
     unread = [read.finding for read in (old, new) if isinstance(read, _Unread)]
     old_version = None if isinstance(old, _Unread) else version_field(old)
     if isinstance(new, _Unread):
-        return [], unread, old_version, None
-    return (_refused(path, manifest_problem(new)), unread, old_version,
-            version_field(lines_of(new.decode("utf-8", "surrogateescape"))))
+        return _Versions(refused=[], unread=unread, old=old_version, new=None)
+    new_version = version_field(lines_of(new.decode("utf-8", "surrogateescape")))
+    return _Versions(refused=_refused(path, manifest_problem(new)), unread=unread,
+                     old=old_version, new=new_version)
 
 
 def _well_formed(git: Git, root: str, added: str) -> List[str]:
@@ -247,25 +257,25 @@ def scan_changelog_fragments(root: str, base: str, no_bump: str, gh) -> List[str
                  " are unchecked"]
     else:
         found = _fragments(git, root, changes, no_bump, gh)
-    refused, unread, old, new = _versions(git, root, merge_base, PLUGIN_JSON)
-    found += refused
-    if unread:
-        found += unread
-    elif old != new:
+    plugin = _versions(git, root, merge_base, PLUGIN_JSON)
+    found += plugin.refused
+    if plugin.unread:
+        found += plugin.unread
+    elif plugin.old != plugin.new:
         found.append("%s: version changed from %s to %s; the version-bump Action bumps it on"
-                     " merge" % (PLUGIN_JSON, old, new))
-    other_refused, other_unread, other_old, other_new = _versions(git, root, merge_base,
-                                                                  ANTIGRAVITY_JSON)
-    found += other_refused
-    if other_unread:
-        found += other_unread
-    elif other_old and other_old != other_new:
+                     " merge" % (PLUGIN_JSON, plugin.old, plugin.new))
+    antigravity = _versions(git, root, merge_base, ANTIGRAVITY_JSON)
+    found += antigravity.refused
+    if antigravity.unread:
+        found += antigravity.unread
+    elif antigravity.old and antigravity.old != antigravity.new:
         found.append("%s: version changed from %s to %s; the version-bump Action bumps it on"
-                     " merge" % (ANTIGRAVITY_JSON, other_old, other_new))
-    # old is None when plugin.json's merge-base read failed, flagged above.
-    elif not other_old and other_new and old is not None and other_new != old:
+                     " merge" % (ANTIGRAVITY_JSON, antigravity.old, antigravity.new))
+    # plugin.old is None when plugin.json's merge-base read failed, flagged above.
+    elif (not antigravity.old and antigravity.new and plugin.old is not None
+          and antigravity.new != plugin.old):
         found.append("%s: initial version %s does not match %s (%s)" % (
-            ANTIGRAVITY_JSON, other_new, PLUGIN_JSON, old))
+            ANTIGRAVITY_JSON, antigravity.new, PLUGIN_JSON, plugin.old))
     old_log = _shown(git, root, merge_base, CHANGELOG, "its headings")
     new_log = _shown(git, root, "HEAD", CHANGELOG, "its headings")
     log_unread = [read.finding for read in (old_log, new_log) if isinstance(read, _Unread)]
