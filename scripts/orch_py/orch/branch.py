@@ -14,9 +14,9 @@ module's, which alone spells those keys; the verbs read and write it there.
 from __future__ import annotations
 
 import os
-from typing import Dict, List, Mapping, NamedTuple, Optional
+from typing import Dict, List, Mapping, Optional
 
-from orch.base import LookupAdapters, base_branch_into, base_of_record
+from orch.base import CheckoutRun, LookupAdapters, base_branch_into, base_of_record
 from orch.branch_record import branch_record, branch_record_key, branch_record_set
 from orch.checkout import (BUSY_SIGNALS, BoundCheckout, checkout_busy, discard_flow_branch_work,
                            refuse_busy_checkout, require_flow_branch)
@@ -176,36 +176,12 @@ def fork_new_branch(git, name: str, start: str) -> None:
 OPS = "create|off|busy|base-sha|sync|retire"
 
 
-class _Run(NamedTuple):
-    """One branch command's context, built from the run's context, the one
-    argument every verb but retire takes after its own arguments: adapters,
-    the default-branch lookup's (LookupAdapters) - the gh adapter's maker,
-    the run context's git adapter and the repo pin; checkout, the handle
-    (BoundCheckout) of the checkout root; and env, the environment."""
-
-    adapters: LookupAdapters
-    checkout: BoundCheckout
-    env: Mapping[str, str]
-
-    @property
-    def git(self):
-        """The git adapter the lookup's adapters hold."""
-        return self.adapters.git
-
-    @property
-    def directory(self) -> str:
-        """The checkout's directory, as the handle resolved it: where its
-        verbs read and write the flow state."""
-        return self.checkout.directory
-
-
 def run(argv: List[str], context: RunContext, gh=None, pin=None) -> int:
     """`orch.sh branch <op>` in <context>: the real gh adapter and a repo pin
     on the context's adapter unless a test hands in others."""
     git = context.git
     op, rest = (argv[0], argv[1:]) if argv else ("", [])
-    cmd = _Run(LookupAdapters.of(gh, git, context.env, pin), BoundCheckout.of(context),
-               context.env)
+    cmd = CheckoutRun.of(context, gh, pin)
     if op == "busy":
         return busy_verb(rest, cmd)
     if op == "base-sha":
@@ -265,9 +241,9 @@ def missing_record_fields(git, name: str, state: Mapping[str, str],
     return fields
 
 
-def create_verb(argv: List[str], cmd: _Run) -> int:
+def create_verb(argv: List[str], cmd: CheckoutRun) -> int:
     """`branch create`: the flow's branch orch/<issue>-<slug>, named from
-    the flow state of the checkout at cmd.directory. A restarted implement phase
+    the flow state of the checkout at cmd.checkout.directory. A restarted implement phase
     finds it already made - state.branch records it and it exists locally -
     and, after the discard rule's decision, it is checked out if not
     current, with no busy refusal; then the branch's record is completed -
@@ -285,7 +261,7 @@ def create_verb(argv: List[str], cmd: _Run) -> int:
     the name printed. A refusal before the fork writes and discards nothing.
     The state refusals come before the usage check, as bash's did."""
     git, env = cmd.git, cmd.env
-    state_file = flow_state_file(cmd.directory)
+    state_file = flow_state_file(cmd.checkout.directory)
     state = require_state_read(state_file, env, ("slug", "issue", "branch", "base", "base_sha"),
                                1)
     if argv:
@@ -313,9 +289,9 @@ def create_verb(argv: List[str], cmd: _Run) -> int:
     return 0
 
 
-def off_verb(argv: List[str], cmd: _Run) -> int:
+def off_verb(argv: List[str], cmd: CheckoutRun) -> int:
     """`branch off <name>`: a quick implementation keeps no state.json, so
-    the caller names the branch. It refuses a busy checkout at cmd.directory,
+    the caller names the branch. It refuses a busy checkout at cmd.checkout.directory,
     under cmd.env, with exit 3,
     every signal applying, before anything else, so it never moves another
     implementation's branch or carries its edits; then forks <name> from the
@@ -337,8 +313,8 @@ def off_verb(argv: List[str], cmd: _Run) -> int:
     return 0
 
 
-def busy_verb(argv: List[str], cmd: _Run) -> int:
-    """`branch busy`: whether the checkout at cmd.directory, under cmd.env, is a
+def busy_verb(argv: List[str], cmd: CheckoutRun) -> int:
+    """`branch busy`: whether the checkout at cmd.checkout.directory, under cmd.env, is a
     busy checkout, every signal applying - exit 3 with the one line naming
     what holds it on stdout, exit 0 printing nothing when it is free, exit
     1 on a usage error, a working tree that cannot be read, or a local git
@@ -353,7 +329,7 @@ def busy_verb(argv: List[str], cmd: _Run) -> int:
     return 3
 
 
-def base_sha_verb(argv: List[str], cmd: _Run) -> int:
+def base_sha_verb(argv: List[str], cmd: CheckoutRun) -> int:
     """`branch base-sha`: the current branch's base SHA, as branch off,
     branch create or branch sync recorded it. A branch made before that was
     recorded falls back to the merge-base with the base it belongs to
@@ -390,12 +366,12 @@ def on_origin_base(git, sha: Optional[str], base: str) -> bool:
     return sha is not None and git.ref_exists(ref) and git.is_ancestor(sha, ref)
 
 
-def sync_verb(argv: List[str], cmd: _Run) -> int:
+def sync_verb(argv: List[str], cmd: CheckoutRun) -> int:
     """`branch sync [--finish]`: a base sync of the current plugin-made
     branch - origin's tip of its base merged in, never a rebase, never the
     local base - its base SHA moved to that tip, and a push when it tracks
     its own name. The branch is the one the flow of the checkout at
-    cmd.directory holds, its base the flow's (through the flow base fallback, read through
+    cmd.checkout.directory holds, its base the flow's (through the flow base fallback, read through
     cmd.adapters), else one whose git config records a base. Exit 3
     is a conflict, or a pending base merge a failed sync left, the merge left
     in progress for a resolver with nothing else moved; every refusal is exit 1
@@ -416,7 +392,7 @@ def sync_verb(argv: List[str], cmd: _Run) -> int:
     finish = joined == "--finish"
     git, env = cmd.git, cmd.env
     branch = cmd.checkout.branch_or_die(suffix=" - nothing was synced")
-    state_file = flow_state_file(cmd.directory)
+    state_file = flow_state_file(cmd.checkout.directory)
     state = {"branch": "", "base": ""}
     if os.path.isfile(state_file):
         state = require_state_read(state_file, env, ("branch", "base"), 1)

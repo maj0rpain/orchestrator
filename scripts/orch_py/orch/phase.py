@@ -14,10 +14,6 @@ from __future__ import annotations
 import time
 from typing import Callable, List, Mapping
 
-TYPE_CHECKING = False
-if TYPE_CHECKING:
-    from orch.cli import RunContext
-
 from orch.autopilot_session import autopilot_active
 from orch.common import die
 from orch.flow_state import flow_state_file, phase_write, require_state_read, require_value
@@ -26,6 +22,10 @@ from orch.handoff import handoff_check, handoff_dir, handoff_file_for, handoff_s
 from orch.host import print_next_block
 from orch.phases import phase_next, phase_writer
 from orch.repo import RepoPin
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from orch.cli import RunContext
 
 OPS = "advance|boundary"
 

@@ -23,12 +23,12 @@ from __future__ import annotations
 
 import os
 
+from orch.hooks import core
+from orch.host import ANTIGRAVITY
+
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from typing import Mapping, Optional
-
-from orch.hooks import core
-from orch.host import ANTIGRAVITY
 
 
 def repo_root(env: Mapping[str, str], directory: str) -> Optional[str]:

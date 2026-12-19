@@ -36,7 +36,7 @@ import os
 import re
 from typing import List, Mapping
 
-from orch.base import LookupAdapters, recorded_base_into
+from orch.base import CheckoutRun, LookupAdapters, recorded_base_into
 from orch.checkout import BoundCheckout
 from orch import comments
 from orch.common import (ORCH_DIR_NAME, canonical_number, die, mkdir_p_or_die, plain_number,
@@ -194,8 +194,7 @@ def run(argv: List[str], context: RunContext, gh=None, pin=None) -> int:
     op = argv[0] if argv else ""
     if op not in OPS.split("|"):
         die("unknown review-pass op: %s (want %s)" % (op or "<none>", OPS))
-    adapters = LookupAdapters.of(gh, context.git, context.env, pin)
-    checkout = BoundCheckout.of(context)
+    cmd = CheckoutRun.of(context, gh, pin)
     if op == "known-items":
-        return known_items(argv[1:], adapters.gh(), checkout)
-    return begin(argv[1:], adapters, context.env, checkout)
+        return known_items(argv[1:], cmd.adapters.gh(), cmd.checkout)
+    return begin(argv[1:], cmd.adapters, cmd.env, cmd.checkout)

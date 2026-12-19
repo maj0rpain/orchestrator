@@ -147,13 +147,13 @@ import os
 import sys
 from collections import namedtuple
 
+from orch.common import ORCH_DIR_NAME, lines_of, stderr_write, trim
+
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     import subprocess
     from typing import (Any, Dict, Iterable, Iterator, List, Mapping, Optional,
                         Sequence, Set, Tuple, Union)
-
-from orch.common import ORCH_DIR_NAME, lines_of, stderr_write, trim
 
 
 Worktree = namedtuple("Worktree", ("path", "branch"))

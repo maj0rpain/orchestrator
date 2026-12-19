@@ -20,12 +20,12 @@ import os
 import time
 from collections import namedtuple
 
+from orch.common import (ORCH_DIR_NAME, UTC_STAMP_FORMAT, file_write_atomic, read_text,
+                         read_text_or_die, rm_f, warn)
+
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from typing import Callable, List, Mapping, Optional, Tuple
-
-from orch.common import (ORCH_DIR_NAME, UTC_STAMP_FORMAT, file_write_atomic, read_text,
-                         read_text_or_die, rm_f, warn)
 
 # A GitHub pause is never recorded further ahead than this many seconds:
 # no GitHub limit names a later reset.

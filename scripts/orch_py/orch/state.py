@@ -22,13 +22,13 @@ import sys
 import time
 from typing import Any, Callable, List, Mapping, Sequence
 
-TYPE_CHECKING = False
-if TYPE_CHECKING:
-    from orch.cli import RunContext
-
 from orch.common import die, plain_number, stderr_write, stdout_write
 from orch.flow_state import (STATE_KEYS, STATE_UNREADABLE_MSG, flow_state_file, flow_state_get,
                              require_state_exists, require_state_readable, state_write_many)
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from orch.cli import RunContext
 
 OPS = "get|set"
 

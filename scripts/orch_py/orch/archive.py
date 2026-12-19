@@ -39,14 +39,14 @@ import time
 from contextlib import contextmanager
 from typing import Callable, Iterator, List, Optional, Sequence
 
-TYPE_CHECKING = False
-if TYPE_CHECKING:
-    from orch.cli import RunContext
-
 from orch.checkout import (CHECKOUTS_UNREADABLE, BoundCheckout,
                            ticket_worktrees_among, ticket_worktrees_refusal)
 from orch.common import ORCH_DIR_NAME, die, dir_stamp, refusal_text, stdout_write
 from orch.flow_state import flow_state_file, flow_state_get_many, require_state_exists
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from orch.cli import RunContext
 
 # The top-level entries under .orchestrator/ that belong to no flow, which
 # archive_flow leaves in place: the archive itself, the side checkouts, the
