@@ -465,8 +465,16 @@ orch.sh - deterministic operations for the orchestrator flow
                               - for a quick implementation whose review pass
                               already ran. --draft opens it as a draft, for a
                               pass that met a spec question. --label as pr
-                              open's. Refused while <issue> has an open
-                              sub-issue, or when GitHub cannot be read
+                              open's. With an open PR on the branch already
+                              (a fork's ignored), records it on the branch and
+                              updates it - title, body, each label it lacks -
+                              rather than opening a second, saying so;
+                              --draft turns it back into a draft if ready,
+                              and without it a draft stays one, with a
+                              warning naming pr ready: it never marks a PR
+                              ready. A listing GitHub cannot answer fails,
+                              changing nothing. Refused while <issue> has an
+                              open sub-issue, or when GitHub cannot be read
   pr release [--force] <title> <body-file>
                               open the release PR: a non-draft PR from the
                               base branch in effect into the default branch,
