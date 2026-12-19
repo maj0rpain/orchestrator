@@ -30,7 +30,7 @@ and round reach it through.
 from __future__ import annotations
 
 import os
-from typing import Callable, List, Mapping, NamedTuple, Optional, Tuple
+from typing import Callable, List, Mapping, NamedTuple, Tuple
 
 from orch import spec_round
 from orch.autopilot_session import autopilot_active
@@ -44,6 +44,10 @@ from orch.host import print_next_block
 from orch.issue import Issue
 from orch.repo import RepoPin
 from orch.standing import standing_pause
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from orch.cli import RunContext
 
 # The verbs, in the unknown-op message's order.
 OPS = "fetch|update|comment|comments|pause|round|round-dir"
@@ -236,21 +240,13 @@ def round_op(args: List[str], root: str, env: Mapping[str, str]) -> int:
     return 0
 
 
-def run(
-    argv: List[str],
-    root: str,
-    gh=None,
-    git=None,
-    env: Optional[Mapping[str, str]] = None,
-) -> int:
-    """`orch.sh spec <op> ...` in the checkout root <root> cli.main
-    resolved: the real adapters and the process's environment unless a test
-    hands in fakes. Every op but round makes the entry read of the flow's
-    issue and phase here, before the op is checked, then builds the SpecCall
-    once and hands it on; round reserves exit 1 for "no round marker", so it
+def run(argv: List[str], context: RunContext, gh=None) -> int:
+    """`orch.sh spec <op> ...` in the run's context <context>: the real gh
+    adapter unless a test hands in a fake. Every op but round makes the entry
+    read of the flow's issue and phase here, before the op is checked, then
+    builds the SpecCall once and hands it on; round reserves exit 1 for "no round marker", so it
     makes its own read, dying exit 2, and is handed no SpecCall."""
-    env = os.environ if env is None else env
-    git = Git() if git is None else git
+    root, env = context.root, context.env
     op = argv[0] if argv else ""
     args = argv[1:]
     if op == "round":
@@ -258,12 +254,11 @@ def run(
     state = require_state_read(flow_state_file(root), env, ("issue", "phase"), 1)
     if op not in OPS.split("|"):
         die("unknown spec op: %s (want %s)" % (op or "<none>", OPS))
-    # The git adapter bound at root once, wherever the process runs, and the
-    # gh adapter on the pin of its repo, made at the first GitHub call: only
-    # the issue ops and an autopilot flow's pause --round make one.
-    root_git = git.at(root)
+    # The gh adapter on the pin of the checkout's repo, made at the first
+    # GitHub call: only the issue ops and an autopilot flow's pause --round
+    # make one.
     call = SpecCall(state["issue"], state["phase"], root, env,
-                    adapter_of(gh, env, RepoPin(env, root_git)), root_git)
+                    adapter_of(gh, env, RepoPin(env, context.git)), context.git)
     if op in ISSUE_OPS:
         return issue_op(op, args, call)
     if op == "pause":

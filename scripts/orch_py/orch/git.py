@@ -48,8 +48,8 @@ Each operation is named for what its callers need, as the gh adapter's are
 - main_checkout: the checkout scan's main checkout, which the autopilot and
   side-checkout nouns read, side-checkout archive's and the gh adapter's
   rate-limit pause;
-- current_branch: the checkout scan's checkout_branch, which every verb
-  that reads a checkout's branch calls;
+- current_branch: the bound-checkout handle's branch (orch.checkout's
+  BoundCheckout), which every verb that reads a checkout's branch calls;
 - absolute_git_dir: the checkout scan and side-checkout add;
 - worktree_add_detached: side-checkout add and the lens bench;
 - worktree_remove: side-checkout add's rollback and teardown, and the ticket
@@ -83,8 +83,9 @@ Each operation is named for what its callers need, as the gh adapter's are
 - rebase_abort: the ticket nouns and the discard sequence (orch.checkout);
 - merge_in_progress, merge_abort, reset_hard and clean: the discard
   sequence;
-- status: the clean-tree check (orch.git_helpers) and autopilot-up
-  (orch.autopilot_up);
+- status: the clean-tree check (orch.checkout's BoundCheckout.tree_status
+  and require_clean), which the side-checkout verdict reads, and
+  autopilot-up (orch.autopilot_up);
 - short_head: autopilot-up;
 - config_regexp: the agent and autopilot nouns' scoped config and the
   branch records (orch.branch_record), through orch.git_helpers'
@@ -111,7 +112,10 @@ A hook's adapter runs git in the environment the hook was handed, never
 os.environ (orch.hooks).
 An operation runs where its adapter is bound, and `at(path)` binds it: the
 adapter in the same environment at <path>, as `git -C <path>` run from its
-own directory, a top-level operation at the bound checkout's top level. A
+own directory, a top-level operation at the bound checkout's top level.
+`directory()`, on Git, FakeGit and the fake's view alike, answers the
+directory an adapter runs in, starting no git: the bound-checkout handle
+(orch.checkout's BoundCheckout) resolves its path through it. A
 bound directory git cannot change to answers as `git -C` does, status 128
 and git's `cannot change to` line, never an exception. No operation names
 a location: path_exists_at's `at` names a revision.
@@ -422,6 +426,14 @@ class Git:
         adapter's directory does - a relative <path> joined onto it, an
         empty one binding nothing."""
         return Git(cwd=_bound_path(self.cwd, path), env=self.env)
+
+    def directory(self) -> str:
+        """The directory every operation runs in, absolute: the bound one,
+        joined onto the process's current directory when relative, or the
+        process's current directory when unbound. Starts no git."""
+        if self.cwd is None:
+            return os.getcwd()
+        return self.cwd if self.cwd.startswith("/") else os.path.join(os.getcwd(), self.cwd)
 
     def _run(
         self, args: List[str], cwd: Optional[str] = None, data: Optional[bytes] = None
@@ -1404,6 +1416,10 @@ class FakeGit:
             answer = COULD_NOT[name]
         return list(answer) if isinstance(answer, list) else answer
 
+    def directory(self) -> Optional[str]:
+        """The directory the fake runs in: its toplevel, None for none."""
+        return self.root
+
     def origin_url(self) -> Optional[str]:
         return self.remotes.get("origin")
 
@@ -1753,14 +1769,19 @@ class _FakeGitView(FakeGit):
 
     def at(self, path: str) -> FakeGit:
         """The fake bound to <path>, joined onto this view's root when
-        relative: this view itself for an empty <path>, which binds
-        nothing."""
-        if not path:
+        relative: this view itself for a <path> resolving to its own root,
+        an empty one included, which binds nothing new."""
+        bound = _bound_path(self._key_root, path)
+        if bound == self._key_root:
             return self
-        return self._fake.at(_bound_path(self._key_root, path))
+        return self._fake.at(bound)
 
     def toplevel(self) -> Optional[str]:
         return self._toplevel
+
+    def directory(self) -> Optional[str]:
+        """The directory the view runs in: its root."""
+        return self._key_root
 
 
 # The view class of each fake class at() has bound a view of, made once.

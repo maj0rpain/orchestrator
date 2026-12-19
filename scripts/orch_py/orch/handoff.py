@@ -65,6 +65,10 @@ import os
 from typing import (Callable, Dict, List, Mapping, NamedTuple, NoReturn, Optional,
                     Sequence, Tuple, Union)
 
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from orch.cli import RunContext
+
 from orch.autopilot_session import autopilot_active
 from orch.common import (ORCH_DIR_NAME, die, file_write_atomic, is_positive_int, lines_of,
                          lines_print, move_files_aside, read_existing_or_die, read_raw, rm_f,
@@ -72,7 +76,6 @@ from orch.common import (ORCH_DIR_NAME, die, file_write_atomic, is_positive_int,
 from orch.flow_state import (flow_state_file, flow_state_get_many, recorded_number,
                              require_issue, require_state_readable, require_value)
 from orch.gh import GhFailed, adapter_of, gh_reason
-from orch.git import Git
 from orch.issue_timeline import (Entry, timeline_body, timeline_die, timeline_handoff, timeline_read,
                                  timeline_read_or_die)
 from orch.markdown import fenced
@@ -789,18 +792,15 @@ def section_verb(argv: List[str]) -> int:
     return 0
 
 
-def run(argv: List[str], root: str, gh=None, git=None,
-        env: Optional[Mapping[str, str]] = None) -> int:
-    """`orch.sh handoff <op>` in the checkout root <root> cli.main resolved:
-    the real adapters and the process's environment unless a test hands in
-    others."""
-    env = os.environ if env is None else env
-    git = Git() if git is None else git
+def run(argv: List[str], context: RunContext, gh=None) -> int:
+    """`orch.sh handoff <op>` in the run's context <context>: the real gh
+    adapter unless a test hands in another."""
+    root, env = context.root, context.env
     op, rest = (argv[0], argv[1:]) if argv else ("", [])
-    # The gh adapter, made at the first GitHub call, on the pin of the repo of
-    # the checkout at root, resolved once: only the comment store and the
-    # comment verbs make one.
-    gh_of = adapter_of(gh, env, RepoPin(env, git.at(root)))
+    # The gh adapter, made at the first GitHub call, on the pin of the
+    # checkout's repo, resolved once: only the comment store and the comment
+    # verbs make one.
+    gh_of = adapter_of(gh, env, RepoPin(env, context.git))
     if op == "path":
         return path_verb(rest, gh_of, env, root)
     if op == "post":

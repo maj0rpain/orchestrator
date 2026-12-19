@@ -10,6 +10,8 @@ from __future__ import annotations
 import pytest
 
 from orch import glossary
+from orch.cli import run_context
+from orch.git import FakeGit
 
 # The bash suite's fixture glossary. Flow ends at the next term line and holds
 # an inner blank line; Round ends at a section heading and has a scoped alias;
@@ -66,10 +68,10 @@ def write_glossary(root, text):
 
 
 def orch_glossary(root, *argv):
-    """`orch.sh glossary <argv>` in-process, in the checkout at <root>: its
-    exit code, a SystemExit's included."""
+    """`orch.sh glossary <argv>` in-process, in a context made at the
+    checkout at <root>: its exit code, a SystemExit's included."""
     try:
-        return glossary.run(list(argv), str(root))
+        return glossary.run(list(argv), run_context(FakeGit(toplevel=str(root)), {}, str(root)))
     except SystemExit as died:
         return died.code
 

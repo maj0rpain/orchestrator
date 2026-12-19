@@ -14,8 +14,9 @@ import pytest
 
 from conftest import GH_502, git_repo, labels_doc, move_elsewhere, snapshot, write_labels_doc
 from orch import breakdown
+from orch.cli import run_context
 from orch.gh_fake import FakeGh
-from orch.git import FakeGit
+from orch.git import FakeGit, Git
 from orch.repo import REPO_REMEDY, RepoPin
 
 # The checkout's origin: a GitHub repo, so the Repo resolves.
@@ -23,7 +24,8 @@ ORIGIN = {"origin": "https://github.com/o/r.git"}
 
 
 def orch_breakdown(root, seed, *argv, remotes=ORIGIN, fake_gh=FakeGh):
-    """`orch.sh breakdown <argv>` in-process, in the checkout at <root> with
+    """`orch.sh breakdown <argv>` in-process, in a context made at the
+    checkout at <root> with
     <remotes> as its remotes, with the gh fake - a <fake_gh> - on <seed>'s
     store pinned to that checkout's origin: its exit code, a SystemExit's
     included."""
@@ -31,7 +33,7 @@ def orch_breakdown(root, seed, *argv, remotes=ORIGIN, fake_gh=FakeGh):
     pin = RepoPin({}, git)
     gh = fake_gh(seed.store, {}, pin=pin, sleep=lambda _: None)
     try:
-        return breakdown.run(list(argv), str(root), gh=gh, git=git, env={}, pin=pin)
+        return breakdown.run(list(argv), run_context(git, {}, str(root)), gh=gh, pin=pin)
     except SystemExit as died:
         return died.code
 
@@ -115,8 +117,8 @@ def test_state_from_another_directory_reads_the_handed_checkout_s_repo(
     seed.issue(50, "open")
     move_elsewhere(tmp_path, monkeypatch)
 
-    assert breakdown.run(["state", "50"], str(root),
-                         env={"ORCH_GH_FAKE_STORE": str(seed.store)}) == 0
+    context = run_context(Git(), {"ORCH_GH_FAKE_STORE": str(seed.store)}, str(root))
+    assert breakdown.run(["state", "50"], context) == 0
     assert capsys.readouterr() == ("none\n", "")
 
 

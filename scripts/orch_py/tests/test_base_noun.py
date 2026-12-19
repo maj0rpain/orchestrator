@@ -11,9 +11,11 @@ import json
 import pytest
 
 from conftest import (GH_502, GITHUB_ORIGIN, CountingGh, ReadCountingGit, fake, hold_flow,
-                      origin_main_clone, outcome, run_git, worktree_add, write)
+                      origin_main_clone, outcome, run_git, uat_default_clone, worktree_add,
+                      write)
 
 from orch import base as module
+from orch.cli import run_context
 from orch.git import FakeGit, Git
 
 
@@ -26,11 +28,12 @@ def checkout(tmp_path, fake_class=FakeGit, **config):
 
 
 def orch(capsys, seed, git, *argv, env=None, gh=None):
-    """`orch.sh base <argv>` in-process, through <git> and the gh fake over
-    <seed>'s store (or <gh>): (exit code, stdout, stderr)."""
+    """`orch.sh base <argv>` in-process, in a context made at the checkout of
+    <git>, through the gh fake over <seed>'s store (or <gh>): (exit code,
+    stdout, stderr)."""
     gh = fake(seed) if gh is None else gh
-    return outcome(capsys, lambda: module.run(list(argv), git.toplevel(), gh=gh, git=git,
-                                              env={} if env is None else env))
+    context = run_context(git, {} if env is None else env)
+    return outcome(capsys, lambda: module.run(list(argv), context, gh=gh))
 
 
 def on_origin_head(git, name="main"):
@@ -262,10 +265,25 @@ def test_set_from_another_directory_sets_the_handed_checkout_s_base_beside_its_f
     run_git(root, "push", "-q", "origin", "HEAD:refs/heads/uat")
     hold_flow(root, slug="flowbase", phase="spec", issue=7, base="main")
 
-    assert outcome(capsys, lambda: module.run(["set", "uat"], str(root), gh=fake(seed),
-                                              git=Git(), env={})) == (
+    assert outcome(capsys, lambda: module.run(["set", "uat"], run_context(Git(), {}, str(root)),
+                                              gh=fake(seed))) == (
         0, "uat (set)\nnote: the active flow flowbase keeps its own base branch: main\n", "")
     assert run_git(root, "config", "orchestrator.base") == "uat"
+
+
+def test_show_and_clear_from_another_directory_read_the_handed_checkout_s_base(
+        tmp_path, seed, capsys, elsewhere):
+    # The process's repository has no origin and no base setting.
+    root = uat_default_clone(tmp_path)
+    run_git(root, "config", "orchestrator.base", "main")
+
+    def base(op):
+        return outcome(capsys, lambda: module.run([op], run_context(Git(), {}, str(root)),
+                                                  gh=fake(seed)))
+
+    assert base("show") == (0, "main (set)\n", "")
+    assert base("clear") == (0, "uat (default)\n", "")
+    assert base("show") == (0, "uat (default)\n", "")
 
 
 # --- one base-setting read per run ------------------------------------------------------

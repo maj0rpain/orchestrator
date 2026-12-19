@@ -2,17 +2,17 @@
 given its number: the reads (fetch, comments, labels, ready and next) and the
 writes (update, comment, publish, triage and close).
 
-run(argv, root) takes the arguments after `issue`, as orch.sh hands them on, and
-returns the exit code; a usage error or a failed gh call dies through
-orch.common.die. Every verb keeps the bash noun's usage lines, the order it
-checks its arguments in, its stdout, its exit codes and its `orch:` messages,
-and checks every argument before its first gh call, so no write lands before a
-usage error. Two departures: close reads its issue and --duplicate-of
-numbers in canonical form (canonical_number), so `close 12 --duplicate-of 012`
-dies as a duplicate of itself, where bash went ahead; and update, comment and
-publish read their body file whole where they check it, as bytes, and hand gh
-that text, so one that cannot be read dies `could not read <path>` before any
-GitHub call, where bash had gh fail on it at the write.
+run(argv, context) takes the arguments after `issue`, as orch.sh hands them on,
+and the run's context, and returns the exit code; a usage error or a failed gh
+call dies through orch.common.die. Every verb keeps the bash noun's usage
+lines, the order it checks its arguments in, its stdout, its exit codes and its
+`orch:` messages, and checks every argument before its first gh call, so no
+write lands before a usage error. Two departures: close reads its issue and
+--duplicate-of numbers in canonical form (canonical_number), so `close 12
+--duplicate-of 012` dies as a duplicate of itself, where bash went ahead; and
+update, comment and publish read their body file whole where they check it, as
+bytes, and hand gh that text, so one that cannot be read dies `could not read
+<path>` before any GitHub call, where bash had gh fail on it at the write.
 
 `issue update` stays a dumb "replace the body with these exact bytes"
 primitive: fold-in choreography belongs in the calling skill's prose.
@@ -21,6 +21,10 @@ from __future__ import annotations
 
 import os
 from typing import List, Mapping, Optional
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from orch.cli import RunContext
 
 from orch import audit, comments, marked_comment, standing, trust
 from orch.common import (
@@ -46,7 +50,6 @@ from orch.gh import (
     open_issue_read,
     verify_twice,
 )
-from orch.git import Git
 from orch.host import finding_triage_cmd
 from orch.jq import jq_tostring
 from orch.repo import REPO_REMEDY
@@ -412,19 +415,10 @@ class Issue:
         return 0
 
 
-def run(
-    argv: List[str],
-    root: str,
-    gh=None,
-    git=None,
-    env: Optional[Mapping[str, str]] = None,
-) -> int:
-    """`orch.sh issue <op> ...`: the real adapters and the process's
-    environment unless a test hands in fakes. <root> is the checkout root
-    cli.main resolved, unused here."""
-    env = os.environ if env is None else env
-    git = Git() if git is None else git
-    noun = Issue(adapter(env) if gh is None else gh, git, env)
+def run(argv: List[str], context: RunContext, gh=None) -> int:
+    """`orch.sh issue <op> ...` in the run's context <context>: the real gh
+    adapter unless a test hands in a fake."""
+    noun = Issue(adapter(context.env) if gh is None else gh, context.git, context.env)
     op = argv[0] if argv else ""
     if op not in OPS.split("|"):
         die("unknown issue op: %s (want %s)" % (op or "<none>", OPS))

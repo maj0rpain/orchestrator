@@ -16,6 +16,7 @@ import pytest
 from conftest import (CLAUDE, GH_502, died_of, flow_state, labels_doc, orch_autopilot,
                       snapshot, write_labels_doc)
 from orch import autopilot
+from orch.cli import run_context
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
 from orch.phases import handoff_sections
@@ -167,7 +168,7 @@ def test_show_dies_on_a_value_out_of_range_naming_the_key_and_the_value(
     git = checkout(root, {key("permission-mode"): "plan", key(name): value})
 
     code, out, err = died_of(capsys, lambda: autopilot.run(
-        ["show"], str(root), gh=FakeGh(seed.store, CLAUDE), git=git, env=CLAUDE))
+        ["show"], run_context(git, CLAUDE, str(root)), gh=FakeGh(seed.store, CLAUDE)))
 
     assert (code, err) == (1, "orch: orchestrator.autopilot.%s is %s - %s\n" % (name, value, why))
     assert [line.split(" ")[0] for line in out.splitlines()] == [
