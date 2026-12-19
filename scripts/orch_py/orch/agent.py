@@ -251,6 +251,8 @@ def _copies(host: str) -> CopySpec:
 def default_plugin_root() -> str:
     """The plugin root, resolved from this module's own resolved location so
     symlinked plugin installs still locate agents/orch-*.md."""
+    # From scripts/orch_py/orch/agent.py up through orch/, orch_py/ and
+    # scripts/ to the plugin root.
     return os.path.dirname(os.path.dirname(os.path.dirname(
         os.path.dirname(os.path.realpath(__file__)))))
 
