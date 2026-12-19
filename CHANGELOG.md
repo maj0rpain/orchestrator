@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.32
+
+The verification module's opening docstring no longer says `run` keeps every one of the bash noun's `orch:` messages and exit codes: it names the three lines `run` adds on a stale run - a replacement, a second replacement's death and a discarded result - and that death's exit 1. The verification noun's judgement of a finished result is renamed from `finished` to `attach_or_discard`, as it returns a verdict. Its tests are tidied: the could-not-be-stopped replacement test and the runner-died test are renamed for what they assert; a run replaced by its own write is set up by one helper, `replaced_by_its_own_write`, and the run, wait for its start and read stderr step by another, `run_until_started`; and each marked still-starting test is a row of its unmarked twin's parametrized test. No change in behaviour.
+
 ## 7.4.31
 
 Reshape the pr module's open-and-publish update path with no change to `pr open`, `pr publish` or `pr release` output: the requested PR's issue, title, body file and labels travel as one record, `PrNaming`'s fields are named for the wording they hold, the restart path's `update_pr` and the one-line `_Run.default()` wrapper are inlined at their callers, and each function holds a PR in one form. One case reads differently: a PR recorded in flow state with leading zeros, such as `007`, which only a hand edit of state leaves, is now named and printed by `pr open` as `7`.
