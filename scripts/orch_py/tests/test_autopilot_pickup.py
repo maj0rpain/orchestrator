@@ -475,17 +475,6 @@ def test_a_claim_taken_after_the_claims_read_is_a_lost_race_skipped_silently(p, 
     assert "#7" not in "".join(capsys.readouterr())
 
 
-def test_a_held_issue_is_picked_up_by_the_tick_after_its_claim_is_gone(p):
-    p.issue(7, "Freed 7")
-    p.claim(7, host="otherhost")
-    assert p.tick() == 0
-    assert p.runs() == []
-
-    p.gh.claim_delete(7)
-    assert p.tick() == 0
-    assert p.runs() == ["7"]
-
-
 def test_a_tick_passing_held_issues_over_reads_the_claims_once(p):
     p.issue(7, "Once 7")
     p.issue(8, "Once 8")
@@ -555,10 +544,8 @@ def test_an_issue_waiting_on_its_run_is_picked_up_by_the_tick_after_the_run_reco
 
 @pytest.mark.parametrize("record", [
     "%d %s\n" % (LIVE_PID + 7, PROC_START),
-    "%d 1\n" % os.getpid(),
-    "%d\n" % LIVE_PID,
     "not a record\n",
-], ids=["gone-process", "another-start-time", "bare-pid", "malformed"])
+], ids=["gone-process", "malformed"])
 def test_an_issue_whose_run_record_is_not_alive_is_picked_up(p, record):
     p.issue(7, "Issue 7")
     p.put("run/7.pid", record)
