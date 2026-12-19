@@ -50,9 +50,11 @@ class BoundCheckout:
     <root>, the checkout's path as the caller gave it, which every message
     naming the checkout names, and <git>, the adapter bound there, through
     which a caller makes its repository-wide reads too. Made by at for any
-    checkout, or by of for the run context's root, binding nothing again.
-    Its path is resolved once, when it is made, to the directory its adapter
-    runs in, as `git -C` resolves it, and every read of it uses that."""
+    checkout, by of for the run context's root, or by the constructor for a
+    carrier that already holds a root and the adapter bound there, the last
+    two binding nothing again. Its path is resolved once, when it is made,
+    to the directory its adapter runs in, as `git -C` resolves it, and every
+    read of it uses that."""
 
     __slots__ = ("root", "git", "_directory")
 
