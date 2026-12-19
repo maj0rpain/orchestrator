@@ -88,6 +88,20 @@ def test_archive_refuses_while_a_ticket_worktree_is_left(main, monkeypatch, caps
     assert run_git(t4, "rev-parse", "--show-toplevel") == str(t4)
 
 
+def test_archive_handed_a_relative_root_names_it_as_given_when_it_refuses(
+        main, monkeypatch, capsys):
+    done_flow(main, "my-feature")
+    t4 = worktree_add(main, main / ".orchestrator" / "worktrees" / "t4", "-b", "f--t4")
+    monkeypatch.chdir(main.parent)
+
+    assert died_of(capsys, lambda: archive.run([], run_context(Git(), {}, "main"),
+                                               clock=archive_clock)) == (1, "", (
+        "orch: ticket worktrees are left under main - moving them would break git's record of"
+        " them:\n       %s (orch.sh ticket-worktree remove 4)\n"
+        "     Remove each with orch.sh ticket-worktree remove <n> first.\n" % t4))
+    assert (main / ".orchestrator" / "state.json").is_file()
+
+
 def test_archive_in_a_side_checkout_archives_into_the_main_checkout_then_removes_it(
         main, monkeypatch, capsys):
     sc = side_checkout(main, "alpha")

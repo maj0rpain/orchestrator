@@ -100,14 +100,17 @@ def archive_root(checkout: BoundCheckout) -> str:
     return home
 
 
-def archive_refuse_ticket_worktrees(git, root: str) -> None:
+def archive_refuse_ticket_worktrees(git, root: str, directory: Optional[str] = None) -> None:
     """Raises ArchiveRefused while ticket worktrees are left under the
     checkout at <root>, the one place the archive's reason is given - or
-    when the worktree list cannot be read, never reading that as none."""
+    when the worktree list cannot be read, never reading that as none. The
+    list is matched at <directory>, the directory a handle resolved for
+    <root>, or <root> itself when None; the refusal names <root>."""
     worktrees = git.worktree_list()
     if worktrees is None:
         raise ArchiveRefused(CHECKOUTS_UNREADABLE)
-    left = ticket_worktrees_among([worktree.path for worktree in worktrees], root)
+    here = root if directory is None else directory
+    left = ticket_worktrees_among([worktree.path for worktree in worktrees], here)
     if left:
         raise ArchiveRefused(*ticket_worktrees_refusal(
             left, root, "moving them would break git's record of them"))
@@ -154,7 +157,7 @@ def _make_archive_dir(base: str) -> str:
 
 
 def archive_flow(git, root: str, here_root: str, clock: Callable[[], float] = time.time,
-                 home: Optional[str] = None) -> str:
+                 home: Optional[str] = None, directory: Optional[str] = None) -> str:
     """Moves the flow in the checkout at <root> into a directory of its own
     under <home>'s .orchestrator/archive/, named <stamp>-<slug> for
     <clock>'s stamp and the flow's slug - or, when that name is already
@@ -162,7 +165,9 @@ def archive_flow(git, root: str, here_root: str, clock: Callable[[], float] = ti
     gives the directory made, relative to <here_root>, the checkout the
     command runs in, when inside it, else in full. <home> is the caller's
     when it holds one; when None it is resolved first, by archive_root on
-    <root>'s handle through <git>.
+    <root>'s handle through <git>. The flow is read and moved at
+    <directory>, the directory a handle resolved for <root>, or <root>
+    itself when None; a refusal naming the checkout names <root>.
 
     Every refusal raises ArchiveRefused, in this order: the home that cannot
     be resolved, an unreadable worktree list, and ticket worktrees left
@@ -176,9 +181,10 @@ def archive_flow(git, root: str, here_root: str, clock: Callable[[], float] = ti
     and a rerun archives what is left into a fresh directory. There is no
     rollback."""
     home = archive_root(BoundCheckout.at(git, root)) if home is None else home
-    orch = os.path.join(root, ORCH_DIR_NAME)
-    state_file = flow_state_file(root)
-    archive_refuse_ticket_worktrees(git, root)
+    here = root if directory is None else directory
+    orch = os.path.join(here, ORCH_DIR_NAME)
+    state_file = flow_state_file(here)
+    archive_refuse_ticket_worktrees(git, root, here)
     # A state.json that is not exactly one JSON object still archives - abort
     # is the remedy for it - under a slug standing in for the one it cannot
     # give.
@@ -187,7 +193,8 @@ def archive_flow(git, root: str, here_root: str, clock: Callable[[], float] = ti
     try:
         names = sorted(name for name in os.listdir(orch) if not name.startswith("."))
     except OSError:
-        raise ArchiveRefused("could not list %s - nothing was archived" % orch) from None
+        raise ArchiveRefused("could not list %s - nothing was archived"
+                             % os.path.join(root, ORCH_DIR_NAME)) from None
     dest = _make_archive_dir(
         os.path.join(home, ORCH_DIR_NAME, "archive", dir_stamp(clock) + "-" + slug))
     entries = [
@@ -227,7 +234,8 @@ def _archive_checkout(context: RunContext, clock: Callable[[], float]) -> None:
     home = archive_root(checkout)
     # Only a side checkout archives anywhere but in place.
     if home == directory:
-        stdout_write(archive_flow(git, directory, directory, clock, home=home) + "\n")
+        stdout_write(archive_flow(git, root, directory, clock, home=home, directory=directory)
+                     + "\n")
         return
     # Deferred: orch.side_checkout imports this module at its top for the
     # archive, so a top-level import here would be an import-time cycle.

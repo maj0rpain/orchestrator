@@ -184,19 +184,20 @@ def _resume(args: List[str], call: ReviewCall) -> None:
     `budget` are never written. A failed clear dies naming the report."""
     if args:
         die("usage: orch.sh review resume")
-    state = require_state_read(flow_state_file(call.root), call.env, RESUME_KEYS, 1)
-    i = state["iteration"]
-    word = review_terminal(call.root, i, review_budget_fallback(state["budget"]), state).word
-    if word not in ("pending", "interrupted"):
-        die("nothing to resume: review terminal says %s" % (word or "nothing"))
     # The handle of the checkout root, through the adapter already bound there.
     checkout = BoundCheckout(call.root, call.git)
+    state = require_state_read(flow_state_file(checkout.directory), call.env, RESUME_KEYS, 1)
+    i = state["iteration"]
+    word = review_terminal(checkout.directory, i, review_budget_fallback(state["budget"]),
+                           state).word
+    if word not in ("pending", "interrupted"):
+        die("nothing to resume: review terminal says %s" % (word or "nothing"))
     branch = checkout.branch_or_rebasing()
     if branch is None:
         die("review resume: the current checkout is on no branch - nothing was discarded")
     discard_own_branch_work(checkout, call.env, "review resume", branch,
                             state["branch"], state["phase"] != "done")
-    path = review_record_path(call.root, i)
+    path = review_record_path(checkout.directory, i)
     if not os.path.isfile(path):
         stem = path[:-len(".md")]
         for report in sorted(glob.glob(glob.escape(stem) + "-*.md")):
@@ -556,7 +557,9 @@ def _ready(args: List[str], call: ReviewCall) -> None:
     so a re-run finishes the flow. stdout is the PR number alone; in a side
     checkout, which outlives its PR, stderr points at the finish command
     that clears it once the PR merges. Its arguments are ignored."""
-    state_file = flow_state_file(call.root)
+    # The handle of the checkout root, through the adapter already bound there.
+    checkout = BoundCheckout(call.root, call.git)
+    state_file = flow_state_file(checkout.directory)
     state = require_state_read(state_file, call.env, ["pr", "issue"], 1)
     pr = state["pr"]
     require_value("pr", pr)
@@ -567,7 +570,7 @@ def _ready(args: List[str], call: ReviewCall) -> None:
     finish("done", "marked PR #%s ready" % pr, state["issue"], state_file, call.gh_of, call.env,
            call.clock)
     stdout_write(pr + "\n")
-    if BoundCheckout(call.root, call.git).kind() == "side":
+    if checkout.kind() == "side":
         warn("this is a side checkout - once PR #%s merges, run %s to archive its flow and"
              " remove it" % (pr, flow_cmd(call.env, "finish")))
 

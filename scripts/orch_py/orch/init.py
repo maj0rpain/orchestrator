@@ -170,7 +170,7 @@ def run(
     # Adoption is validated before anything is written, and before a done
     # flow is archived, so a bad --issue leaves it untouched and re-runnable.
     if issue:
-        validate_adopted_issue(adapters.gh(), root, issue)
+        validate_adopted_issue(adapters.gh(), checkout.directory, issue)
         warn_issue(adapters.gh(), issue, env)
     # The whole seed is built before anything is written, so a build that
     # fails leaves the previous state untouched. Its base is the base branch
@@ -183,14 +183,16 @@ def run(
     # archive_flow, not the archive noun: in a side checkout the old flow
     # moves to the main checkout's archive, but the worktree stays - the new
     # flow lives here.
-    state_file = flow_state_file(root)
+    directory = checkout.directory
+    state_file = flow_state_file(directory)
     archive_note = ""
     if os.path.isfile(state_file):
         try:
-            archive_note = archive_flow(git, root, root, clock, home=archive_root(checkout))
+            archive_note = archive_flow(git, root, directory, clock,
+                                        home=archive_root(checkout), directory=directory)
         except ArchiveRefused as refused:
             die(refused.message)
-    make_folders(handoff_dir(root), os.path.join(root, ORCH_DIR_NAME, "review"))
+    make_folders(handoff_dir(directory), os.path.join(directory, ORCH_DIR_NAME, "review"))
     exclude_orch_dirs(git)
     if not flow_state_create(state_file, seed):
         die("could not write %s/state.json" % ORCH_DIR_NAME)
