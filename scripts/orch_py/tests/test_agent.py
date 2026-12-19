@@ -12,7 +12,7 @@ from collections import Counter
 import pytest
 
 from conftest import died_of, git_repo
-from orch import agent
+from orch import agent, junie_session
 from orch.git import FakeGit, Git
 from orch.root import checkout_root
 
@@ -2131,11 +2131,11 @@ def test_settings_report_junie_unrecognized_model_fails_with_allowed_names_and_r
 
 
 def patch_junie_log_reader(monkeypatch, unreadable=()):
-    """Patches agent's one Junie log reader to do two jobs: count its reads
-    by file name, returned as a Counter, and make reading a log named in
-    <unreadable> raise OSError."""
+    """Patches junie_session's one Junie log reader to do two jobs: count its
+    reads by file name, returned as a Counter, and make reading a log named
+    in <unreadable> raise OSError."""
     reads = Counter()
-    real_reader = agent._junie_read_log
+    real_reader = junie_session._junie_read_log
 
     def reader(path):
         name = os.path.basename(path)
@@ -2144,7 +2144,7 @@ def patch_junie_log_reader(monkeypatch, unreadable=()):
             raise OSError("unreadable " + name)
         return real_reader(path)
 
-    monkeypatch.setattr(agent, "_junie_read_log", reader)
+    monkeypatch.setattr(junie_session, "_junie_read_log", reader)
     return reads
 
 
