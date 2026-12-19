@@ -8,9 +8,11 @@ prints, and the base noun's run: `base set` (its --flow form included),
 `base show` and `base clear`, with the base note, require_on_origin's checks,
 a valid branch name and then origin's answer, which both `base set` forms
 reach, and every usage line, unknown-op line and message of the bash noun,
-its bash body gone. orch.sh hands both nouns to the package. The base noun reads
-the Flow state module, which imports this one for its readers, so its verbs
-import it when they run.
+its bash body gone - and CheckoutRun, one noun run on a checkout, as the
+branch noun, the pr noun and review-pass carry it: the lookup's adapters, the
+checkout's handle and the environment. orch.sh hands both nouns to the
+package. The base noun reads the Flow state module, which imports this one
+for its readers, so its verbs import it when they run.
 
 GitHub is asked first, and only when the repo pin resolves: origin/HEAD is a
 local pointer frozen at clone time, which in a clone taken while a feature
@@ -108,7 +110,7 @@ class CheckoutRun(NamedTuple):
 
     @classmethod
     def of(cls, context: RunContext, gh, pin=None) -> "CheckoutRun":
-        """The carrier of <context>: the lookup's adapters on the gh adapter
+        """The run of <context>: the lookup's adapters on the gh adapter
         <gh> and the repo pin <pin> (LookupAdapters.of makes either when none
         is handed in), the handle of the context's root and its environment.
         The checkout module is imported here, as the run starts, so the

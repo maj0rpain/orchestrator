@@ -976,7 +976,7 @@ def pr_ready(args: List[str], cmd: CheckoutRun) -> int:
 
 
 # The ops this noun runs, each taking the arguments after the op and the run's
-# context (CheckoutRun), and returning its exit code (None for 0).
+# CheckoutRun, made from its context, and returning its exit code (None for 0).
 VERBS = {
     "open": pr_open,
     "publish": pr_publish,
