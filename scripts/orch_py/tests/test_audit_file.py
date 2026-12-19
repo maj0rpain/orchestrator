@@ -478,10 +478,12 @@ def test_a_title_differing_in_case_or_matching_a_closed_issue_is_filed_anew(
 
 def test_a_failed_open_issue_listing_writes_no_label(seed, root, batch):
     seed.fail("adapter_issues_open_titles", GH_502)
+    gh = writes_gh(seed)
 
-    file_run(seed, root, batch, "1")
+    file_run(seed, root, batch, "1", gh=gh)
 
     assert seed.repo_labels() == [("needs-triage", "000000", "The repo's own")]
+    assert gh.writes == []
 
 
 # --- file --run: refusals and gh failures --------------------------------------
