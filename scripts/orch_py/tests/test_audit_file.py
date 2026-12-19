@@ -32,10 +32,10 @@ def temp_dir(tmp_path, monkeypatch):
     assert list(path.iterdir()) == []
 
 
-def head_at(root, sha=SHA):
-    """The checkout at <root>, its HEAD <sha>."""
+def head_at(root):
+    """The checkout at <root>, its HEAD SHA."""
     git = FakeGit(toplevel=str(root))
-    git.seed("resolve_commit", "HEAD", answer=sha)
+    git.seed("resolve_commit", "HEAD", answer=SHA)
     return git
 
 
@@ -375,6 +375,7 @@ def test_the_triage_label_is_the_repo_s_name_for_needs_triage(seed, root, batch)
     file_run(seed, root, batch, "1")
 
     assert seed.labels_of(40) == ["triage me", "bug"]
+    assert [name for name, _, _ in seed.repo_labels()] == ["needs-triage", "triage me", "bug"]
 
 
 @pytest.mark.parametrize("twin, state", [
