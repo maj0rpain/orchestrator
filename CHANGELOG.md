@@ -1,5 +1,51 @@
 # Changelog
 
+## 7.4.17
+
+`review ci` now reads every page of the rules a base branch's rulesets apply, 100 to a page, so a `required_status_checks` rule listed after the 30th keeps the CI grace instead of being missed.
+
+## 7.4.16
+
+`orch.sh audit report` and `orch.sh audit file --run` now refuse a cited area file holding a line that starts with `@@` and is neither a `@@ finding <k>` header nor `@@ none`, with `orch: <name>.md line <n>: not an area-file line: <line>`, before anything is written or filed. Before, such a line - a diff hunk header quoted in a finding's Evidence, or a mistyped header like `@@ finding 1 - title` - silently ended the block, so the report and the filed issue lost the finding's later fields, or the run died naming the ranked file for a fault in the area file.
+
+## 7.4.15
+
+`orch.sh doctor` no longer fails every role with no Junie model set when the
+newest Junie log names `inherit` as an unrecognised model value. `inherit` is
+the agent setting's word for no model set, whether the key is unset or holds
+the literal word, so it names no role's model; any other value Junie did not
+recognise still fails the role that has it set, with the same remedies.
+
+## 7.4.14
+
+`orch.sh autopilot start` now refuses a closed issue before any write, with
+`orch: issue #<n> is closed` as `autopilot resume`, `reply` and `sync` word
+it, instead of posting the plan comment and adding `orch:spec` to an issue no
+watcher will ever pick up. A closed issue is refused before the ready-label
+and phase-label refusals and before the plan is checked.
+
+## 7.4.13
+
+The finished sweep no longer removes a side checkout that holds a done, merged flow while it is on another branch or a detached HEAD. Such a side checkout is finished only on its flow's recorded branch; on any other, `side-checkout prune`, the sweep inside `side-checkout add` and the watcher's housekeeping skip it as `on <branch>, not the flow's branch <flow branch>` (`on no branch, ...` when detached) and leave its worktree, its flow's state and every branch in place, and `doctor` stops calling it finished.
+
+## 7.4.12
+
+A rerun of `branch create` on a flow's branch already made now completes the
+branch's record - its base and base SHA, each from flow state and only where
+the record lacks it - so a record write git refused, or a process killed before
+it, no longer leaves the flow's branch read as a foreign branch while every
+rerun reports success. A rerun whose write git refuses again fails with git's
+status and prints no branch name.
+
+## 7.4.11
+
+A watcher no longer starts the next phase of an issue, or its sync, while the
+session this clone started for it earlier has not yet exited. The tick now
+skips such an issue silently, before reading it, until that session's wrapper
+is gone, so an exiting session's wrapper no longer stops the next session's
+verification runs or takes its GitHub limit hit file, and two sessions never
+work in one side checkout. The glossary's Pickup rule states the wait.
+
 ## 7.4.10
 
 `spec-review check` and `spec-review apply` now refuse an anchor that matches

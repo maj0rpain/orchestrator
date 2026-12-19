@@ -1347,9 +1347,11 @@ def _check_junie_unrecognized(
     records: List[Tuple[str, str]],
 ) -> None:
     """Best-effort FAIL on Junie's own Unrecognized 'model' value lines when
-    the value is a role's effective Junie model. <newest_lines> is a list,
-    never None: the lines of the newest Junie log, [] when there is no newest
-    log or it cannot be read. This check reads no log itself."""
+    the value is a role's effective Junie model. The value inherit names no
+    role's model - it is the setting's word for no model set, stored or not,
+    and reaches no agent copy - so it fails no role. <newest_lines> is a
+    list, never None: the lines of the newest Junie log, [] when there is no
+    newest log or it cannot be read. This check reads no log itself."""
     values: List[str] = []
     seen = set()
     # A line reports the value of its last occurrence, but each value's last
@@ -1362,7 +1364,7 @@ def _check_junie_unrecognized(
         for occurrence in occurrences:
             last_line[occurrence] = line
         val = occurrences[-1]
-        if val and val not in seen:
+        if val and val != "inherit" and val not in seen:
             seen.add(val)
             values.append(val)
     for val in values:

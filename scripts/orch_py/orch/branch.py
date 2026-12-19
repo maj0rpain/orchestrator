@@ -4,10 +4,10 @@ name and its redo form, a ticket branch's name, the discard rule's
 own-branch proof and discard (as bash's discard_own_branch_work was),
 branch_retire, every arm of `branch retire <old> <new>`, the start-point
 decision and the fork branch off and branch create share, branch create's
-own discard-rule decision, and the noun's run: its dispatch over the six
-verbs and its create, off, busy, base-sha, sync and retire verbs, each with
-the bash noun's usage line, output, exit codes and `orch: ` messages, its
-bash body gone. A branch's record - its base, base SHA, PR, retirement and
+own discard-rule decision and the record fields its restart completes, and
+the noun's run: its dispatch over the six verbs and its create, off, busy,
+base-sha, sync and retire verbs, each with the bash noun's usage line,
+output, exit codes and `orch: ` messages, its bash body gone. A branch's record - its base, base SHA, PR, retirement and
 ticket parent, and the branch kinds read off it - is the Branch record
 module's, which alone spells those keys; the verbs read and write it there.
 Each verb that reads the checkout root it is handed - busy, off, create and
@@ -18,7 +18,7 @@ base-sha and retire read the repository where the adapter runs.
 from __future__ import annotations
 
 import os
-from typing import List, Mapping, NamedTuple, Optional
+from typing import Dict, List, Mapping, NamedTuple, Optional
 
 from orch.base import LookupAdapters, base_branch_into, base_of_record
 from orch.branch_record import branch_record, branch_record_key, branch_record_set
@@ -252,13 +252,34 @@ def discard_create_work(git, root: str, env: Mapping[str, str], name: str) -> No
             " discarded" % (branch, name))
 
 
+def missing_record_fields(git, name: str, state: Mapping[str, str],
+                          adapters: LookupAdapters) -> Dict[str, str]:
+    """The fields of the flow's branch <name>'s record a restarted branch
+    create writes, each one the record lacks, from the flow state <state>:
+    the base, through the flow base fallback (read through <adapters>, the
+    default branch looked up only then); the base SHA, where state's
+    base_sha is not empty. None of a field the record holds, so a whole
+    record gives none and a base SHA a base sync moved stays as it is."""
+    record = branch_record(git, name)
+    fields = {}
+    if record.base is None:
+        fields["base"] = flow_base_fallback_into(state["base"], adapters)
+    if record.base_sha is None and state["base_sha"]:
+        fields["base_sha"] = state["base_sha"]
+    return fields
+
+
 def create_verb(argv: List[str], cmd: _Run) -> int:
     """`branch create`: the flow's branch orch/<issue>-<slug>, named from
     the flow state of the checkout at cmd.root. A restarted implement phase
     finds it already made - state.branch records it and it exists locally -
-    and it is checked out if not current and printed, after the discard
-    rule's decision, with no busy refusal and no write: base_sha and the
-    branch's recorded base stay as they are (ADR-0054). Otherwise, in this
+    and, after the discard rule's decision, it is checked out if not
+    current, with no busy refusal; then the branch's record is completed -
+    only the fields it lacks written from flow state (missing_record_fields),
+    so a record a failed or killed first run left missing or half-written is
+    whole, and base_sha and the branch's recorded base and base SHA stay as
+    they are (ADR-0054) - and the name printed. A refused write ends the run
+    with git's status and stderr, no name printed. Otherwise, in this
     order: the busy refusal, exit 3, on the branch signal only - the flow
     mid-pipeline is its own; the start point off the flow's base (through
     the flow base fallback, read through cmd.adapters);
@@ -272,7 +293,8 @@ def create_verb(argv: List[str], cmd: _Run) -> int:
     cmd = cmd.bound()
     git, root, env = cmd.git, cmd.root, cmd.env
     state_file = flow_state_file(root)
-    state = require_state_read(state_file, env, ("slug", "issue", "branch", "base"), 1)
+    state = require_state_read(state_file, env, ("slug", "issue", "branch", "base", "base_sha"),
+                               1)
     if argv:
         die("usage: orch.sh branch create")
     require_value("issue", state["issue"])
@@ -282,6 +304,8 @@ def create_verb(argv: List[str], cmd: _Run) -> int:
         if checkout_branch(git) != name:
             if git_failed(git.checkout_existing_branch(name)):
                 die("could not check out %s" % name)
+        exit_on_failure(branch_record_set(
+            git, name, **missing_record_fields(git, name, state, cmd.adapters)))
         stdout_write(name + "\n")
         return 0
     refuse_busy_checkout(git, root, env, "branch")

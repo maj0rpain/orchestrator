@@ -85,6 +85,13 @@ class Clone(SideCheckouts):
         self.merged(self.seed, n, branch, sha_of(name))
         return path
 
+    def switch(self, path, branch):
+        """The side checkout at <path> moved onto <branch>, a local branch,
+        as the checkout scan reads it - onto a detached HEAD when None."""
+        self.worktrees[[w.path for w in self.worktrees].index(path)] = Worktree(path, branch)
+        if branch is not None:
+            self.git.branches[branch] = None
+
     def hand_made(self, name, **state):
         """A hand-made worktree <name> beside the clone, holding a flow of
         <state>: its path."""
@@ -265,7 +272,7 @@ def test_the_whole_sweep_asks_github_for_the_default_branch_once(capsys, clone):
 
 def test_a_side_checkout_on_no_branch_is_skipped_as_having_none(capsys, clone):
     nb = clone.add("nb", "quick/1-nb")
-    clone.worktrees[-1] = Worktree(nb, None)
+    clone.switch(nb, None)
 
     assert prune(capsys, clone) == (0, "skipped %s: no branch\nno finished side checkouts\n" % nb,
                                     "")
@@ -293,6 +300,40 @@ def test_a_tip_past_its_merged_pr_s_head_keeps_the_checkout_and_its_branch(
         "skipped %s: %s has commits past PR #81's merged head %s\nno finished side checkouts\n"
         % (path, branch, sha_of("up")[:7])))
     assert branch in clone.git.branches
+
+
+@pytest.mark.parametrize("on,named", [("quick/13-bar", "quick/13-bar"), (None, "no branch")])
+def test_a_finished_flow_checkout_on_another_branch_is_skipped_and_left_whole(
+        capsys, clone, on, named):
+    path = clone.flow("of", 91)
+    clone.switch(path, on)
+
+    assert prune(capsys, clone) == (0, (
+        "skipped %s: on %s, not the flow's branch orch/of-flow\nno finished side checkouts\n"
+        % (path, named)), "")
+    assert (Path(path) / ".orchestrator" / "state.json").is_file()
+    assert not (clone.tmp_path / ".orchestrator" / "archive").exists()
+    assert sorted(clone.git.branches) == sorted(b for b in ("orch/of-flow", on) if b)
+
+
+@pytest.mark.parametrize("dt_on,po_on", [("quick/13-bar", "quick/14-baz"), (None, None)])
+def test_a_flow_checkout_off_its_branch_still_gives_the_dirty_tree_and_open_pr_reasons_first(
+        capsys, clone, dt_on, po_on):
+    dt = clone.flow("dt", 92)
+    clone.git.at(dt).seed("status", answer="?? wip.txt\n")
+    clone.switch(dt, dt_on)
+    po = clone.flow("po", 93)
+    clone.seed.pr(93, "open", "orch/po-flow", "main")
+    clone.switch(po, po_on)
+
+    assert prune(capsys, clone) == (0, "".join(line + "\n" for line in [
+        "skipped %s: uncommitted changes or untracked files" % dt,
+        "skipped %s: PR #93 is open" % po,
+        "no finished side checkouts",
+    ]), "")
+    assert (Path(dt) / ".orchestrator" / "state.json").is_file()
+    assert (Path(po) / ".orchestrator" / "state.json").is_file()
+    assert {"orch/dt-flow", "orch/po-flow"} <= set(clone.git.branches)
 
 
 def test_a_tip_behind_its_merged_pr_s_head_is_swept(capsys, clone):

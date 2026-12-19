@@ -239,13 +239,19 @@ def side_checkout_verdict(gh, git, checkout: Checkout, reads: VerdictReads
     """Whether the side checkout <checkout>, as the checkout scan found it,
     is finished, and the branch the sweep deletes when it is - "" where none
     was read: a clean tree, and either a finished flow (finished_flow, its
-    recorded branch), or no flow and a PR merged from the branch the scan
-    read for it into the base branch recorded for it (base_of_record over
-    <reads>' records, else <reads>' base in effect) - and the branch's tip
-    held by a merged PR (tip_covered), so the sweep's branch -D never drops
-    a commit. Read through the gh adapter <gh> and the git adapter <git>. A
-    git status that cannot run is unread, as an unreadable GitHub is, so
-    nothing is removed on a tree that could not be read."""
+    recorded branch) with the checkout on that branch, or no flow and a PR
+    merged from the branch the scan read for it into the base branch
+    recorded for it (base_of_record over <reads>' records, else <reads>'
+    base in effect) - and the branch's tip held by a merged PR
+    (tip_covered), so the sweep's branch -D never drops a commit. A
+    finished flow's checkout on another branch, or on none (a detached HEAD,
+    or a rebase under way), is not finished, its flow's own verdict
+    notwithstanding: the sweep judges a flow checkout only on its flow's
+    branch, and does not judge the branch it is on now, whatever that
+    branch's own PRs say. Read
+    through the gh adapter <gh> and the git adapter <git>. A git status that
+    cannot run is unread, as an unreadable GitHub is, so nothing is removed
+    on a tree that could not be read."""
     path = checkout.path
     status, why = tree_status(git, path)
     if status is None:
@@ -256,6 +262,9 @@ def side_checkout_verdict(gh, git, checkout: Checkout, reads: VerdictReads
         verdict, branch, merged = finished_flow(gh, flow_state_file(path), reads.default)
         if verdict.code != FINISHED:
             return verdict, branch
+        if checkout.branch != branch:
+            return Verdict(NOT_FINISHED, "on %s, not the flow's branch %s"
+                           % (checkout.branch or "no branch", branch)), branch
         return tip_covered(git, branch, merged), branch
     branch = checkout.branch
     if branch is None:
