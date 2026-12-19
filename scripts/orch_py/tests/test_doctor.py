@@ -18,10 +18,10 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (GH_502, CountingGit, ReadCountingGit, SideCheckouts, comments_answer,
-                      died_of, exclude_orchestrator, git_repo, hold_flow, labels_doc,
-                      linked_worktree, opens_tally, record, run_git, sha_of, unreadable, write,
-                      write_files, write_labels_doc)
+from conftest import (API_LIMIT, GH_502, CountingGit, ReadCountingGit, SideCheckouts,
+                      comments_answer, died_of, exclude_orchestrator, git_repo, hold_flow,
+                      labels_doc, linked_worktree, opens_tally, record, run_git, sha_of,
+                      unreadable, write, write_files, write_labels_doc)
 from orch import doctor
 from orch.autopilot_session import epoch_iso
 from orch.gh_fake import FakeGh
@@ -371,8 +371,6 @@ def test_a_repo_github_will_not_show_fails_with_gh_s_first_line(
     assert run.code == 1
 
 
-# gh's own primary-limit wording, which the adapter turns into its limit line.
-API_LIMIT = "API rate limit exceeded for user ID 1."
 CONNECTION_LOST = ("error connecting to api.github.com\n"
                    "check your internet connection or https://githubstatus.com")
 

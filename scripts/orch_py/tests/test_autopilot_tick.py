@@ -24,7 +24,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (PROC_START as START, hold_flow, iso, main_checkout_lookups,
+from conftest import (API_LIMIT, PROC_START as START, hold_flow, iso, main_checkout_lookups,
                       orch_autopilot, proc_add, unreadable)
 from orch import autopilot, liveness, standing
 from orch.common import file_write, read_raw
@@ -35,7 +35,6 @@ from test_side_checkout_add_prune import Clone
 from test_standing import LosingGh
 
 NOW = 1780315200
-API_LIMIT = "API rate limit exceeded for user ID 1."
 # A live session's pid, its process started at START, as this process's is.
 LIVE_PID = 4242
 # The pid of the fake starter's first child, and the start time the fake

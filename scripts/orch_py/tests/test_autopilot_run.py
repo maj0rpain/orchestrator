@@ -18,8 +18,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (SideCheckouts, fake, hold_flow, iso, main_checkout_lookups, marker_of,
-                      orch_autopilot)
+from conftest import (API_LIMIT, SideCheckouts, fake, hold_flow, iso, main_checkout_lookups,
+                      marker_of, orch_autopilot)
 from orch import autopilot
 from orch.git import FakeGit
 from test_autopilot import ORIGIN, plan_comment
@@ -38,7 +38,6 @@ HEADLESS_PROMPT = (
 HUMAN = ["needs-human", "orch:spec", "ready-for-agent"]
 LIMITED = ["orch:limited", "orch:spec", "ready-for-agent"]
 RUNNING = ["orch:running", "orch:spec", "ready-for-agent"]
-API_LIMIT = "API rate limit exceeded for user ID 1."
 
 
 def epoch_of(text):
