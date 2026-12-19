@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.47
+
+Rename the local holding each filed issue's rewritten body in `orch.sh audit file`'s Related-line writer from `related` to `new_body`, so it no longer reads as the **Related:** line alone. Issue bodies, **Related:** lines and `orch:` messages are unchanged.
+
 ## 7.4.46
 
 The two `autopilot start` refusal tests that also hold closed-issue rows are renamed so that each name covers every row it holds: `test_start_refuses_an_issue_that_is_closed_not_ready_or_already_started_writing_nothing` and `test_start_refuses_a_closed_issue_before_a_plan_with_no_autopilot_block_posting_nothing`. Their rows, ids and assertions are unchanged. No change in behaviour.
