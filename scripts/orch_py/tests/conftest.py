@@ -677,19 +677,25 @@ def no_entry_pattern(monkeypatch):
 
 
 @contextlib.contextmanager
-def read_only(directory):
-    """<directory> - a hook's TMPDIR, or a checkout's state directory -
-    read-only (0o500) for the with block, so no file in it can be written or
-    deleted, then writable (0o700) again, whatever the block raised. Skips the test under root, which writes and
-    deletes in any directory."""
+def chmodded(directory, mode, root_does):
+    """<directory>, a str or a Path, at <mode> for the with block, then
+    0o700 again, whatever the block raised. Skips the test under root, which
+    <root_does>."""
     if os.geteuid() == 0:
-        pytest.skip("root writes and deletes in any directory")
+        pytest.skip("root " + root_does)
     path = Path(directory)
-    path.chmod(0o500)
+    path.chmod(mode)
     try:
         yield
     finally:
         path.chmod(0o700)
+
+
+def read_only(directory):
+    """<directory>, any directory the test needs unwritable, read-only
+    (0o500) for the with block, so no file in it can be written or
+    deleted."""
+    return chmodded(directory, 0o500, "writes and deletes in any directory")
 
 
 def hook_marker(directory, kind, session):

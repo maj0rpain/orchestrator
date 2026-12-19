@@ -122,7 +122,6 @@ from __future__ import annotations
 
 import os
 import secrets
-import shutil
 import signal
 import subprocess
 import sys
@@ -145,6 +144,7 @@ from orch.common import (
     read_text,
     require_poll_knobs,
     rm_f,
+    rm_rf,
     warn,
 )
 from orch.git import Git
@@ -307,7 +307,7 @@ class RunRecord:
         return file_write_atomic(self.file(name), text, make_directory=False)
 
     def remove(self) -> None:
-        shutil.rmtree(self.path, ignore_errors=True)
+        rm_rf(self.path)
 
     def group(self) -> Optional[int]:
         """The process group the record names: its pid's; None when it names
