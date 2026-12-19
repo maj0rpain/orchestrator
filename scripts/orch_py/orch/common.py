@@ -20,7 +20,7 @@ every run:
   join_lines (awk's records read and printed), and list_join;
 - the file reads: read_text (as bash's $(<file) gives it), read_raw,
   read_bytes, read_bytes_opt, file_lines and nonempty_file, the dying reads
-  read_or_die, read_existing_or_die, body_file_text, read_text_or_die,
+  read_or_die, read_existing_or_die, read_text_or_die, file_or_die,
   comment_file_or_die and comment_text_or_die, and read_cache, a run-scoped
   cache of them;
 - the file writes: file_write, file_write_atomic, text_file_write,
@@ -377,16 +377,6 @@ def read_existing_or_die(path: str, code: int = 1) -> str:
     return text
 
 
-def body_file_text(path: str, code: int = 1) -> str:
-    """The whole text of the body file a write sends to GitHub, read as its
-    bytes (read_existing_or_die), so gh is given them unchanged. Dies `body
-    file not found` unless <path> is a file, and `could not read <path>` when
-    it cannot be read, each with exit <code>."""
-    if not os.path.isfile(path):
-        die("body file not found: " + path, code)
-    return read_existing_or_die(path, code)
-
-
 def read_text_or_die(path: str) -> Optional[str]:
     """The text of the file at <path> (read_text), its trailing newlines
     dropped; None when it does not exist. Dies `could not read <path>` when
@@ -455,6 +445,16 @@ def read_text(path: str) -> Optional[str]:
     drops them; None when it cannot be read."""
     text = read_raw(path)
     return None if text is None else text.rstrip("\n")
+
+
+def file_or_die(what: str, path: str, code: int = 1) -> str:
+    """The whole text of the <what> file at <path> a verb was given, read as
+    its bytes (read_existing_or_die), so gh is given them unchanged. Dies
+    `<what> file not found` unless <path> is a file, and `could not read
+    <path>` when it cannot be read, each with exit <code>."""
+    if not os.path.isfile(path):
+        die("%s file not found: %s" % (what, path), code)
+    return read_existing_or_die(path, code)
 
 
 def comment_file_or_die(what: str, path: str) -> str:

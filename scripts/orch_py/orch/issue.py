@@ -28,10 +28,10 @@ if TYPE_CHECKING:
 
 from orch import audit, comments, marked_comment, standing, trust
 from orch.common import (
-    body_file_text,
     canonical_number,
     comment_text_or_die,
     die,
+    file_or_die,
     file_write_atomic,
     list_join,
     plain_number,
@@ -216,7 +216,7 @@ class Issue:
 
     def update(self, args: List[str]) -> int:
         n = self.file_args_issue("update", "", args)
-        body = body_file_text(args[1])
+        body = file_or_die("body", args[1])
         gh_or_die("replace the body of issue #" + n, self.gh.issue_body_edit, int(n), body=body)
         return 0
 
@@ -224,7 +224,7 @@ class Issue:
         """The stateless counterpart to spec comment: a standalone spec review
         posts its summary on whatever issue it was pointed at."""
         n = self.file_args_issue("comment", "", args)
-        body = body_file_text(args[1])
+        body = file_or_die("body", args[1])
         gh_or_die("comment on issue #" + n, self.gh.issue_comment, int(n), body=body)
         return 0
 
@@ -241,7 +241,7 @@ class Issue:
         title, body_file = trim(args[0]), args[1]
         if not title:
             die("the title is empty")
-        body = body_file_text(body_file)
+        body = file_or_die("body", body_file)
         ready = self.triage_labels.label("ready-for-agent")
         n = gh_or_die("create the issue", self.gh.issue_create, title, labels=[ready], body=body)
 

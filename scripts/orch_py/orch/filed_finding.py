@@ -19,11 +19,10 @@ It is the one copy: the bash filed-finding.sh went with the bash autopilot noun.
 """
 from __future__ import annotations
 
-import os
 import re
 from typing import List, NamedTuple, Optional, Sequence, Tuple
 
-from orch.common import SPACE, die, read_existing_or_die, trim
+from orch.common import SPACE, die, file_or_die, trim
 from orch.gh import LABEL_READ_LIMIT, GhFailed, gh_or_die, label_drifted, label_listed
 from orch.space_class import SPACE_CLASS
 from orch.triage_labels import TriageLabels
@@ -226,9 +225,7 @@ def finding_input_read(title: str, finding_file: str) -> str:
     emptiness check, as bash's $(...) drops one."""
     if not title:
         die("the title is empty")
-    if not os.path.isfile(finding_file):
-        die("finding file not found: " + finding_file)
-    text = read_existing_or_die(finding_file)
+    text = file_or_die("finding", finding_file)
     if not text.strip(SPACE + "\0"):
         die("finding file is empty: " + finding_file)
     return text

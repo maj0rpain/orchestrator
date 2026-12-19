@@ -118,6 +118,22 @@ def test_ask_with_a_missing_question_file_is_refused(root, seed, capsys, tmp_pat
         1, ("", "orch: question file not found: %s\n" % missing))
 
 
+def test_reenter_with_a_missing_re_entry_file_is_refused(root, seed, capsys, tmp_path, reviewed):
+    missing = str(tmp_path / "none.md")
+
+    assert (run_ap(seed, root, AUTOPILOT, "reenter", "review", missing), capsys.readouterr()) == (
+        1, ("", "orch: re-entry file not found: %s\n" % missing))
+
+
+def test_ask_posts_the_question_file_with_its_nul_bytes_dropped(root, seed, tmp_path, asking):
+    q = tmp_path / "q.md"
+    q.write_bytes(b"Keep\0 it?\0\n")
+
+    assert run_ap(seed, root, AUTOPILOT, "ask", "spec", str(q)) == 0
+    assert seed.comments_of(7) == [
+        "<!-- orch:question spec -->\n@o\n\nKeep it?\n\n" + REPLY_FORMAT]
+
+
 # --- answer ---------------------------------------------------------------------
 
 

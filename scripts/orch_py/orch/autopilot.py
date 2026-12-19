@@ -46,9 +46,9 @@ from orch.autopilot_session import (LimitPause, autopilot_active, autopilot_dir,
 from orch.branch import branch_name_flow
 from orch.checkout import checkout_has_flow, main_checkout_or_die
 from orch.common import (canonical_number, capture, comment_file_or_die, die, exit_status,
-                         file_write_atomic, is_positive_int, lines_of, lines_print, plain_number,
-                         read_existing_or_die, read_raw, read_text, rm_f, stderr_write,
-                         stdout_write, subshell, warn)
+                         file_or_die, file_write_atomic, is_positive_int, lines_of, lines_print,
+                         plain_number, read_raw, read_text, rm_f, stderr_write, stdout_write,
+                         subshell, warn)
 from orch.filed_finding import finding_untriaged
 from orch.flow_state import (flow_state_file, flow_state_get_many, require_state_exists,
                              state_write_many)
@@ -429,12 +429,9 @@ def phase_arg(phase: str, code: int = 1) -> None:
 
 
 def file_text(what: str, path: str) -> str:
-    """<path>'s text with its NUL bytes dropped; dies `<what> file not
-    found` when it is no file, and `could not read <path>` when it cannot be
-    read - bash autopilot_file_text."""
-    if not os.path.isfile(path):
-        die("%s file not found: %s" % (what, path))
-    return read_existing_or_die(path).replace("\0", "")
+    """The <what> file's text (file_or_die) with its NUL bytes dropped -
+    bash autopilot_file_text."""
+    return file_or_die(what, path).replace("\0", "")
 
 
 def flow_issue(ap: Autopilot, code: int = 1) -> str:
