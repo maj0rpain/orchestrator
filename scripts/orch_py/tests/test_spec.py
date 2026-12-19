@@ -178,7 +178,8 @@ def test_a_failed_fetch_dies_with_gh_s_reason_writing_no_file(root, seed, capsys
 
 def test_fetch_of_an_audit_filed_body_prints_its_drift_line(root, seed, capsys, tmp_path, flow):
     sha = "0123456789abcdef0123456789abcdef01234567"
-    seed.body(14, audit.audit_body_render("A finding.\n", sha, ["README.md:1"]))
+    # The retired one-finding form's shape: free text above the shared tail.
+    seed.body(14, "A finding.\n\n" + audit.audit_body_tail(sha, ["README.md:1"]))
     tree = {"README.md": "readme"}
     git = FakeGit(toplevel=str(root), commits={sha: tree, "head": dict(tree)}, head="head")
 

@@ -1,8 +1,9 @@
-"""`audit file <title> --category <c> --finding-file <f> --location <loc>...`
-and `audit file --run <dir> <numbers>`, in-process against the gh fake's
-store: the issues they file - title, body and labels, a run's **Related:**
-lines - what they print, and their refusals, each made before any write or
-GitHub call. Every case checks that no body temp file is left behind."""
+"""`audit file --run <dir> <numbers>`, in-process against the gh fake's
+store: the issues it files - title, body and labels, a run's **Related:**
+lines - what it prints, and its refusals, each made before any write or
+GitHub call; `audit file` in any other shape is refused with the audit usage
+text, as the help's audit block names it. Every case checks that no body
+temp file is left behind."""
 from __future__ import annotations
 
 import shutil
@@ -10,23 +11,14 @@ import tempfile
 
 import pytest
 
-from orch import audit
 from orch.git import FakeGit
+from orch.help import HELP
 from conftest import (
-    ASCII_SPACE, AUDIT_FIXTURES, AUDIT_USAGE, GH_502, NBSP, edit, fake, labels_doc, orch_audit,
-    snapshot, write_files, write_labels_doc,
+    AUDIT_FIXTURES, AUDIT_USAGE, GH_502, edit, fake, labels_doc, orch_audit, snapshot,
+    write_files, write_labels_doc,
 )
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
-FINDING = "A doc says --force is required.\n\nThe code takes no such flag.\n\n\n"
-TITLE = "Docs name a flag that is gone"
-# The title edged with whitespace, and the title GitHub stores for it.
-EDGED_TITLES = [
-    pytest.param(ASCII_SPACE + TITLE + ASCII_SPACE, TITLE, id="padded"),
-    pytest.param(NBSP + TITLE + NBSP, NBSP + TITLE + NBSP, id="nbsp-edged"),
-]
-# The one-finding form's usage line: the last form of the audit usage.
-USAGE = "orch: usage: " + AUDIT_USAGE.rpartition("   or: ")[2]
 
 
 @pytest.fixture(autouse=True)
@@ -40,151 +32,11 @@ def temp_dir(tmp_path, monkeypatch):
     assert list(path.iterdir()) == []
 
 
-@pytest.fixture
-def finding(tmp_path):
-    """The finding file, holding FINDING."""
-    path = tmp_path / "finding.md"
-    path.write_text(FINDING)
-    return path
-
-
-@pytest.fixture
-def parts(finding):
-    """The flags a filing takes: documentation, the finding file and two
-    locations."""
-    return ["--category", "documentation", "--finding-file", str(finding),
-            "--location", "docs/a.md:12", "--location", "README.md:3-9"]
-
-
 def head_at(root, sha=SHA):
-    """The checkout at <root>, its HEAD <sha>; None for a branch with no
-    commit."""
+    """The checkout at <root>, its HEAD <sha>."""
     git = FakeGit(toplevel=str(root))
-    if sha is not None:
-        git.seed("resolve_commit", "HEAD", answer=sha)
+    git.seed("resolve_commit", "HEAD", answer=sha)
     return git
-
-
-def test_a_finding_is_filed_with_its_body_locations_head_and_labels(seed, root, parts, capsys):
-    seed.next_issue(31)
-
-    code = orch_audit(head_at(root), "file", TITLE, *parts, gh=fake(seed))
-
-    assert (code, capsys.readouterr()) == (0, ("31\n", ""))
-    assert seed.title_of(31) == TITLE
-    assert seed.labels_of(31) == ["needs-triage", "documentation"]
-    assert seed.body_of(31) == (
-        "A doc says --force is required.\n\nThe code takes no such flag.\n\n"
-        "**Location:** `docs/a.md:12`\n\n**Location:** `README.md:3-9`\n\n"
-        "**Audited at:** %s\n\n" % SHA)
-
-
-# --- labels ------------------------------------------------------------------
-
-
-def test_missing_labels_are_created_and_the_repo_s_own_left_as_they_are(
-        seed, root, parts):
-    seed.label("needs-triage", "000000", "The repo's own")
-
-    orch_audit(head_at(root), "file", "T", *parts, gh=fake(seed))
-
-    assert seed.repo_labels() == [
-        ("needs-triage", "000000", "The repo's own"),
-        ("documentation", "0075ca", "Improvements or additions to documentation"),
-    ]
-
-
-def test_a_failed_label_create_is_ignored(seed, root, parts, capsys):
-    seed.fail("adapter_label_create", GH_502)
-
-    code = orch_audit(head_at(root), "file", "T", *parts, gh=fake(seed))
-
-    assert (code, capsys.readouterr().out) == (0, "1\n")
-    assert seed.labels_of(1) == ["needs-triage", "documentation"]
-
-
-def test_the_triage_label_is_the_repo_s_name_for_needs_triage(seed, root, parts):
-    write_labels_doc(root, labels_doc(("needs-triage", "triage me")))
-
-    orch_audit(head_at(root), "file", "T", *parts, gh=fake(seed))
-
-    assert seed.labels_of(1) == ["triage me", "documentation"]
-    assert [name for name, _, _ in seed.repo_labels()] == ["triage me", "documentation"]
-
-
-# --- an issue already open ---------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    "given, stored", [pytest.param(TITLE, TITLE, id="exact")] + EDGED_TITLES)
-def test_an_open_issue_with_the_title_as_stored_files_nothing_and_prints_its_number(
-        seed, store, root, parts, given, stored, capsys):
-    seed.issue(5, "open")
-    seed.title(5, stored)
-    before = snapshot(store)
-
-    code = orch_audit(head_at(root), "file", given, *parts, gh=fake(seed))
-
-    assert (code, capsys.readouterr()) == (
-        0, ("5\n", "orch: #5 is already open with this title; nothing filed\n"))
-    assert snapshot(store) == before
-
-
-@pytest.mark.parametrize("given, stored", EDGED_TITLES)
-def test_a_title_with_no_open_twin_is_filed_as_github_stores_it(
-        seed, root, parts, given, stored, capsys):
-    seed.next_issue(31)
-
-    code = orch_audit(head_at(root), "file", given, *parts, gh=fake(seed))
-
-    assert (code, capsys.readouterr().out) == (0, "31\n")
-    assert seed.title_of(31) == stored
-
-
-@pytest.fixture
-def twins(seed):
-    """Open issue #5 and closed issue #6, each titled."""
-    seed.issue(5, "open")
-    seed.title(5, TITLE)
-    seed.issue(6, "closed")
-    seed.title(6, "Closed twin")
-
-
-@pytest.mark.parametrize("title", [TITLE.lower(), "Closed twin"])
-def test_a_title_differing_in_case_or_closed_is_filed_anew(
-        seed, root, parts, twins, title, capsys):
-    code = orch_audit(head_at(root), "file", title, *parts, gh=fake(seed))
-
-    assert (code, capsys.readouterr().out) == (0, "7\n")
-
-
-# --- gh failures ---------------------------------------------------------------
-
-
-@pytest.mark.parametrize("operation, message", [
-    ("adapter_issues_open_titles", "list the open issues"),
-    ("adapter_issue_create", "create the issue"),
-])
-def test_a_failed_gh_call_dies_naming_the_step_and_files_nothing(
-        seed, root, parts, operation, message, capsys):
-    seed.fail(operation, GH_502)
-
-    code = orch_audit(head_at(root), "file", "T", *parts, gh=fake(seed))
-
-    assert (code, capsys.readouterr()) == (
-        1, ("", "orch: gh could not %s: HTTP 502: Bad Gateway\n" % message))
-    assert seed.title_of(1) is None
-
-
-def test_a_failed_open_issue_listing_writes_no_label(seed, root, parts):
-    seed.fail("adapter_issues_open_titles", GH_502)
-
-    orch_audit(head_at(root), "file", "T", *parts, gh=fake(seed))
-
-    assert seed.repo_labels() == []
-
-
-# --- refusals ------------------------------------------------------------------
 
 
 class NoGh:
@@ -195,118 +47,47 @@ class NoGh:
         raise AssertionError("a refusal reached gh: " + name)
 
 
-def refused(seed, root, capsys, *argv, git=None):
+def refused(seed, root, capsys, *argv):
     """The exit code and stderr of `audit file <argv>`, which must refuse
     before any GitHub call, printing nothing on stdout."""
-    code = orch_audit(head_at(root) if git is None else git, "file", *argv, gh=NoGh())
+    code = orch_audit(head_at(root), "file", *argv, gh=NoGh())
     out, err = capsys.readouterr()
     assert out == ""
     return code, err
 
 
-@pytest.mark.parametrize("argv", [
-    [],
-    ["T", "--category", "bug", "--location", "a.md:1"],
-    ["T", "--category", "bug", "--finding-file", "{f}", "--location", "a.md:1", "--bogus", "x"],
-    ["T", "--category", "question", "--finding-file", "{f}", "--location", "a.md:1"],
-], ids=["no-title", "no-finding-file", "unknown-flag", "unknown-category"])
-def test_a_malformed_command_is_refused_with_the_usage_line(seed, root, finding, argv, capsys):
-    argv = [arg.replace("{f}", str(finding)) for arg in argv]
-
-    assert refused(seed, root, capsys, *argv) == (1, USAGE)
+# --- a call in any other shape -------------------------------------------------
 
 
-def bad(tmp_path, finding, case):
-    """The argv of refusal <case>, and the message it is refused with."""
-    blank = tmp_path / "blank.md"
-    blank.write_text("  \n\n")
-    f = str(finding)
-    alone = audit.ALONE
-    return {
-        "empty title": (["", "--category", "bug", "--finding-file", f, "--location", "a:x"],
-                        "the title is empty"),
-        "missing finding file": (
-            ["T", "--category", "bug", "--finding-file", "/nonexistent/f.md", "--location", "a:x"],
-            "finding file not found: /nonexistent/f.md"),
-        "whitespace finding file": (
-            ["T", "--category", "bug", "--finding-file", str(blank), "--location", "a.md:1"],
-            "finding file is empty: %s" % blank),
-        "title reference": (
-            ["Fix it as in finding 2", "--category", "bug", "--finding-file", f,
-             "--location", "a:x"],
-            "the title says 'finding 2': " + alone),
-        "bad location": (["T", "--category", "bug", "--finding-file", f, "--location", "a.md:x"],
-                         "not a location: a.md:x (want <file>:<line> or <file>:<start>-<end>)"),
-        "backtick location": (["T", "--category", "bug", "--finding-file", f,
-                               "--location", "a`b.md:1"],
-                              "the rendered body does not parse back: locations"
-                              " (given 'a`b.md:1', parsed '')"),
-    }[case]
+def test_the_retired_one_finding_form_is_refused_with_the_usage_writing_nothing(
+        seed, store, root, tmp_path, capsys):
+    finding = tmp_path / "finding.md"
+    finding.write_text("A doc says --force is required.\n")
 
-
-@pytest.mark.parametrize("case", [
-    "empty title", "missing finding file", "whitespace finding file",
-    "title reference", "bad location", "backtick location",
-])
-def test_a_bad_input_is_refused_naming_it_before_any_write(
-        seed, store, root, tmp_path, finding, case, capsys):
-    argv, message = bad(tmp_path, finding, case)
-
-    assert refused(seed, root, capsys, *argv) == (1, "orch: %s\n" % message)
+    assert refused(seed, root, capsys, "Docs name a flag that is gone",
+                   "--category", "documentation", "--finding-file", str(finding),
+                   "--location", "docs/a.md:12") == (1, AUDIT_USAGE)
     assert snapshot(store) == {}
 
 
-def test_a_head_with_no_commit_is_refused_before_any_github_call(
-        seed, root, parts, capsys):
-    code, err = refused(seed, root, capsys, "T", *parts, git=head_at(root, sha=None))
-
-    assert (code, err) == (1, "orch: cannot read the HEAD commit\n")
+def test_audit_file_with_no_argument_is_refused_with_the_usage(seed, store, root, capsys):
+    assert refused(seed, root, capsys) == (1, AUDIT_USAGE)
+    assert snapshot(store) == {}
 
 
-@pytest.mark.parametrize("text, given", [
-    ("It reads the line\n**Location:** `x.md:1`\nas a site.\n",
-     "locations (given 'a.md:1', parsed 'x.md:1\na.md:1')"),
-    ("It reads the line\n**Audited at:** abc123\nas a SHA.\n",
-     "audited at (given '%s', parsed 'abc123\n%s')" % (SHA, SHA)),
-])
-def test_a_finding_holding_a_labelled_line_does_not_parse_back(
-        seed, root, finding, text, given, capsys):
-    finding.write_text(text)
-
-    code, err = refused(seed, root, capsys, "T", "--category", "bug",
-                        "--finding-file", str(finding), "--location", "a.md:1")
-
-    assert (code, err) == (1, "orch: the rendered body does not parse back: %s\n" % given)
+def help_audit_entries():
+    """The command lines of the help's audit block, in order."""
+    return [line.strip() for line in HELP.split("\n") if line.startswith("  audit ")]
 
 
-@pytest.mark.parametrize("text, line, phrase", [
-    ("Line one.\nSame as Finding 4 here.\n", 2, "Finding 4"),
-    ("Line one, see finding\n3 here.\n", 1, "finding 3"),
-    ("First paragraph.\n\nSee candidates #12, then\nthis  report.\n", 3, "candidates #12"),
-    ("```\nfinding 1\n```\n\nIn this\nreport here.\n", 5, "this\nreport"),
-], ids=["a-line", "wrapped", "after-a-blank", "after-a-fence"])
-def test_a_finding_naming_a_report_s_numbering_is_refused_at_its_line(
-        seed, root, finding, parts, text, line, phrase, capsys):
-    finding.write_text(text)
-    phrase = phrase.replace("\n", " ")
+def test_the_help_s_audit_block_names_the_usage_s_three_forms_and_one_audit_file():
+    usage_forms = [line.split("orch.sh ", 1)[1] for line in AUDIT_USAGE.splitlines()]
 
-    code, err = refused(seed, root, capsys, "T", *parts)
-
-    assert (code, err) == (1, "orch: %s line %d says '%s': %s\n"
-                           % (finding, line, phrase, audit.ALONE))
-
-
-@pytest.mark.parametrize("text", [
-    "The report says `finding 4`.\n```\nthis report\n```\n",
-    "Quoted:\n````\n```\nfinding 1\n````\n",
-    "Quoted:\n~~~\nthis report\n~~~\n",
-], ids=["a-span-and-a-fence", "four-backticks-holding-three", "tildes"])
-def test_the_report_in_a_span_or_a_fence_is_no_reference(
-        seed, root, finding, parts, text):
-    finding.write_text(text)
-
-    assert orch_audit(head_at(root), "file", "T", *parts, gh=fake(seed)) == 0
-    assert seed.title_of(1) == "T"
+    assert help_audit_entries() == usage_forms == [
+        "audit begin <code|docs|tests>",
+        "audit report <dir> <out.html>",
+        "audit file --run <dir> <numbers>",
+    ]
 
 
 # --- a run's picked findings: file --run ---------------------------------------
@@ -563,6 +344,59 @@ def test_a_shared_issue_rerun_after_its_related_write_failed_takes_the_line(
 
     assert file_run(seed, root, batch, "1,2,3") == 0
     assert seed.body_of(40).endswith("\n\n**Related:** #41\n\n")
+
+
+# --- file --run: labels and open titles ----------------------------------------
+
+
+def test_a_missing_category_label_is_created_and_the_repo_s_own_left_as_it_is(
+        seed, root, batch):
+    file_run(seed, root, batch, "1")
+
+    assert seed.repo_labels() == [
+        ("needs-triage", "000000", "The repo's own"),
+        ("bug", "d73a4a", "Something isn't working"),
+    ]
+
+
+def test_a_failed_label_create_is_forgiven_and_the_issue_filed_with_both_labels(
+        seed, root, batch, capsys):
+    seed.fail("adapter_label_create", GH_502)
+
+    code = file_run(seed, root, batch, "1")
+
+    assert (code, capsys.readouterr().out) == (0, "1\t40\tfiled\n")
+    assert seed.labels_of(40) == ["needs-triage", "bug"]
+
+
+def test_the_triage_label_is_the_repo_s_name_for_needs_triage(seed, root, batch):
+    write_labels_doc(root, labels_doc(("needs-triage", "triage me")))
+
+    file_run(seed, root, batch, "1")
+
+    assert seed.labels_of(40) == ["triage me", "bug"]
+
+
+@pytest.mark.parametrize("twin, state", [
+    ("latent bug in a.sh", "open"),
+    ("Latent bug in a.sh", "closed"),
+], ids=["open-differing-in-case", "closed"])
+def test_a_title_differing_in_case_or_matching_a_closed_issue_is_filed_anew(
+        seed, root, batch, twin, state, capsys):
+    seed.issue(5, state)
+    seed.title(5, twin)
+
+    code = file_run(seed, root, batch, "1")
+
+    assert (code, capsys.readouterr().out) == (0, "1\t40\tfiled\n")
+
+
+def test_a_failed_open_issue_listing_writes_no_label(seed, root, batch):
+    seed.fail("adapter_issues_open_titles", GH_502)
+
+    file_run(seed, root, batch, "1")
+
+    assert seed.repo_labels() == [("needs-triage", "000000", "The repo's own")]
 
 
 # --- file --run: refusals and gh failures --------------------------------------
