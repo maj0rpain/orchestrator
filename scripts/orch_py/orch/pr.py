@@ -7,8 +7,10 @@ no flow state, `pr release`, `pr comment`, `pr comments`, `pr fetch`, `pr
 read` and `pr update`, the verbs that act on the branch's open PR's draft
 state, `pr draft` and `pr ready`, and the current branch's open PR,
 current_open_pr, which the review-pass noun uses too. orch.sh hands the noun
-to the package, and the bash pr module is gone: each helper keeps the name it
-had there, with its messages and its order of steps.
+to the package, and the bash pr module is gone: each helper ported from it
+keeps the name it had there, with its messages and its order of steps;
+pr_open_checked, pr_rewrite and pr_record_on_branch are new with #5883 and
+had no bash name.
 
 A branch's open PR has one rule, branch_open_pr: current_open_pr asks it of
 the current branch, pr open of the flow's branch before it creates and pr
@@ -492,7 +494,7 @@ def pr_body_check(body_file: str, required: Sequence[str]) -> str:
 def pr_push_and_body(cmd: _Run, branch: str, base: str, issue: str, body_file: str,
                      outcome: str) -> Iterator[str]:
     """The one place the push-then-issue-line rule lives, for open_pr and
-    update_pr: pushes <branch> to origin, then yields the path of a temp
+    pr_rewrite: pushes <branch> to origin, then yields the path of a temp
     file holding <body_file> behind its issue line - Closes into the default
     branch, so GitHub links the PR as a closer, Refs into any other base,
     since GitHub acts on a closing keyword only there - removed on exit. A
