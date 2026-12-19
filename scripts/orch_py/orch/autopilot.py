@@ -2,8 +2,8 @@
 package, and the bash autopilot module is gone: each helper is named for its
 bash one without the `autopilot_` prefix, its bash name noted as `bash
 <name>`, and keeps its messages and its order of steps.
-run(argv, root) takes the arguments after `autopilot`, as orch.sh hands them on,
-and returns the exit code; every error dies through orch.common.die. It
+run(argv, context) takes the arguments after `autopilot`, as orch.sh hands them
+on, and the run's context, and returns the exit code; every error dies through orch.common.die. It
 dispatches every verb, refusing an unknown op and each verb's arguments with
 bash's messages, and runs them all - `settings`, `show`, `active`, `rounds`,
 `budget`, `start`, `candidates`, `watch`, the question, reply and re-entry verbs
@@ -11,13 +11,15 @@ bash's messages, and runs them all - `settings`, `show`, `active`, `rounds`,
 request verbs `sync`, `sync-finish`, `sync-dropped` and `sync-fail`, over the
 Standing module's transitions, `run`, the session wrapper a tick starts, with
 its session end, the pause files it reads and extends, and the review budget
-record, and `tick` - the pause checks, the label check, the claims read and
-stale cleanup, the done read, the merged-PR close through the pr module
-in-process, the hourly housekeeping, sync detection, and ranking and Pickup
-within the Cap and the Sync slots, each run started detached as `orch.sh
-autopilot run <issue>` - with the bash noun's stdout, exit codes and `orch:`
-messages, in a plain and an autopilot (ORCH_AUTOPILOT=1) session. One
-departure: `autopilot run <issue>` reads its issue in canonical form
+record, and `tick` - the pause checks, the claims read and stale cleanup,
+the done read, the merged-PR close through the pr module in-process, the
+hourly housekeeping, sync detection, and ranking and Pickup within the Cap
+and the Sync slots, each run started detached as `orch.sh autopilot run
+<issue>`, with the label check, at most once a tick, run with the hourly
+housekeeping and before the tick's first label write - with the bash noun's
+stdout, exit codes and `orch:` messages, in a plain and an autopilot
+(ORCH_AUTOPILOT=1) session. One departure: `autopilot run <issue>` reads
+its issue in canonical form
 (canonical_number), so the messages and paths naming it give it without
 leading zeros, where bash kept them as written. The orch.sh children it starts: the watch's fresh `orch.sh
 autopilot tick` per tick, a tick's init and redo in a side checkout, its runs,
@@ -54,7 +56,6 @@ from orch.flow_state import (flow_state_file, flow_state_get_many, require_state
 from orch.gh import (CandidateRow, GhFailed, OpenPr, Pool, Unparsed, adapter_of,
                      any_labels_phrase, claim_ref, gh_die, gh_issue_not_found, gh_or_die,
                      gh_reason, label_listed, pools_parse)
-from orch.git import Git
 from orch.git_helpers import config_scope_read_or_die
 from orch.handoff import (AUTOPILOT_HEADING, autopilot_block_values, handoff_check,
                           handoff_comment_missing, handoff_comment_post, handoff_required,
@@ -82,6 +83,10 @@ from orch.triage_labels import TriageLabels
 from orch.trust import (Untrusted, authorship_check, issue_check, trust_filter_prs,
                         writer_text)
 from orch.wakeup import STOP_SIGNALS, Wakeup, do_nothing, held_steps
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from orch.cli import RunContext
 
 
 # --- the noun -------------------------------------------------------------------
@@ -865,12 +870,14 @@ def github_early(tick_run: TickRun, reserve: int) -> None:
 
 
 def labels_ensure(gh) -> None:
-    """The labels a tick ensures exist with their colour and description,
-    bash autopilot_labels_ensure: reads the repo's labels once and upserts
-    only the standing labels missing or drifted in colour or description -
-    names and colours compared case-insensitively, descriptions exactly -
-    so with nothing drifted it writes nothing. A failed read or upsert dies,
-    stopping the tick."""
+    """The label check, bash autopilot_labels_ensure: the standing labels
+    made to exist with their colour and description. Reads the repo's
+    labels once and upserts only the standing labels missing or drifted in
+    colour or description - names and colours compared case-insensitively,
+    descriptions exactly - so with nothing drifted it writes nothing. A
+    failed read or upsert dies, stopping the tick. A tick runs it through
+    labels_check_once: with its hourly housekeeping and just before its
+    first label write, at most once."""
     try:
         have = gh.labels_detail(1000)
     except GhFailed as failed:
@@ -884,6 +891,22 @@ def labels_ensure(gh) -> None:
         except GhFailed as failed:
             die("could not upsert the label %s: %s - the tick stops"
                 % (name, gh_reason(failed.stderr)))
+
+
+def labels_check_once(gh) -> Callable[[], None]:
+    """The tick's once-per-tick label check over <gh>: its first call runs
+    labels_ensure, every later call does nothing. A check that died ended
+    the tick, so there is no failed check to remember."""
+    checked = False
+
+    def check() -> None:
+        nonlocal checked
+        if checked:
+            return
+        labels_ensure(gh)
+        checked = True
+
+    return check
 
 
 def opened_read(value: str) -> Optional[Tuple[str, str, str]]:
@@ -955,23 +978,26 @@ def backstop_line(log: str) -> str:
     return lines[-1] if lines else ""
 
 
-def cleanup_stale(tick_run: TickRun, claims) -> Set[str]:
+def cleanup_stale(tick_run: TickRun, claims, labels_check: Callable[[], None]) -> Set[str]:
     """Stale claims released, bash autopilot_cleanup_stale: every claim of
-    <claims> - the tick's one read - held by this clone (its claim
-    identity, standing.host_id) whose process is gone (liveness's to name)
-    is a failure stop, quoting its session log's backstop line when it has
-    one, and both of the issue's records go with the claim. A stop that
-    cannot land is contained: the claim, the records and the issue's stop
-    record stay held for a later tick, whose stop resumes that record -
-    pickup's stop's included - from the first write that did not land, as
-    the record's opening stop, so a record pickup opened is finished as
-    pickup's stop and not as this failure (stop_contained), and a GitHub
-    pause holding after it ends the cleanup early;
-    a GitHub pause file that exists but cannot be read dies `could not read
-    <path>` there (github_paused), ending the tick with the claim held.
-    Other claim identities' claims - another clone's or another machine's -
-    are never touched. The issues whose claims it released, by number as
-    <claims> gives them: every other issue <claims> lists stays held."""
+    <claims> - the tick's one read - held by this clone (its claim identity,
+    standing.host_id) whose process is gone (liveness's to name) is a
+    failure stop, quoting its session log's backstop line when it has one,
+    and both of the issue's records go with the claim. The tick's
+    <labels_check> runs just before each stop, ahead of its stop record, so
+    a check that dies ends the tick with the claim held, the issue not
+    stopped and no stop record left. A stop that cannot land is contained:
+    the claim, the records and the issue's stop record stay held for a later
+    tick, whose stop resumes that record - pickup's stop's included - from
+    the first write that did not land, as the record's opening stop, so a
+    record pickup opened is finished as pickup's stop and not as this
+    failure (stop_contained), and a GitHub pause holding after it ends the
+    cleanup early; a GitHub pause file that exists but cannot be read dies
+    `could not read <path>` there (github_paused), ending the tick with the
+    claim held. Other claim identities' claims - another clone's or another
+    machine's - are never touched. The issues whose claims it released, by
+    number as <claims> gives them: every other issue <claims> lists stays
+    held."""
     ap, main = tick_run.ap, tick_run.main
     me = host_id(ap.env, main)
     released: Set[str] = set()
@@ -992,6 +1018,7 @@ def cleanup_stale(tick_run: TickRun, claims) -> Set[str]:
         detail += "; log: " + log if log else "; no session log"
         tail = ("the next tick tries again; if the issue is gone for good, delete the claim ref"
                 " by hand: git push origin :" + claim_ref(int(claim.issue)))
+        labels_check()
         if stop_contained(tick_run, claim.issue, tail, "failure", claim.phase, detail):
             liveness.issue_forget(main, claim.issue)
             released.add(claim.issue)
@@ -1042,7 +1069,8 @@ def close_missed(tick_run: TickRun,
     return [(issue, standing) for issue, standing in table if issue not in closed]
 
 
-def sync_detect(gh, table: List[Tuple[str, Standing]]) -> None:
+def sync_detect(gh, table: List[Tuple[str, Standing]],
+                labels_check: Callable[[], None]) -> None:
     """The sync request auto-detection, bash autopilot_sync_detect, from the
     done <table>'s `(<issue>, <standing>)` pairs (it reads no issue
     itself). Only the issues whose Standing has running, sync and human all
@@ -1050,10 +1078,11 @@ def sync_detect(gh, table: List[Tuple[str, Standing]]) -> None:
     take a sync request. When the table holds such an issue, reads the
     repo's open PRs once, fork PRs dropped, as the adapter's OpenPr records,
     then files a sync request on every such issue whose one open
-    same-repository PR (head branch `orch/<issue>-`) is CONFLICTING; when it
-    holds none, reads nothing. An issue with no such PR is skipped
-    silently, one with several warned about; a failed read or write warns
-    and skips that issue only."""
+    same-repository PR (head branch `orch/<issue>-`) is CONFLICTING, the
+    tick's <labels_check> run just before each, its death ending the tick
+    with no orch:sync added; when it holds none, reads nothing. An issue
+    with no such PR is skipped silently, one with several warned about; a
+    failed read or write warns and skips that issue only."""
     eligible = [issue for issue, standing in table
                 if not (standing.running or standing.sync or standing.human)]
     if not eligible:
@@ -1081,6 +1110,7 @@ def sync_detect(gh, table: List[Tuple[str, Standing]]) -> None:
             continue
         if matching[0].mergeable != "CONFLICTING":
             continue
+        labels_check()
         failed_why = standing_sync_request(gh, issue)
         if failed_why:
             warn("could not add %s to issue #%s: %s - sync detection skips it"
@@ -1091,21 +1121,24 @@ def sync_detect(gh, table: List[Tuple[str, Standing]]) -> None:
 HOUSEKEEPING_EVERY = 3600
 
 
-def housekeeping(tick_run: TickRun) -> None:
+def housekeeping(tick_run: TickRun, labels_check: Callable[[], None]) -> None:
     """The tick's hourly housekeeping, bash autopilot_housekeeping. The
     housekeeping stamp (<autopilot dir>/housekeeping, the epoch of the last
     run) gates it: a missing stamp, one that does not parse as an epoch,
     one dated in the future and one more than an hour old each run it. The
-    stamp is written first; when it cannot be, the step warns and is
-    skipped. The session logs are pruned, a failure warned and never
-    failing the step; then the finished sweep /orchestrator:finish runs, its
-    report on stderr, a failed sweep warned and never failing the step."""
+    tick's <labels_check> runs first, its death ending the tick with the
+    stamp unwritten, so the next tick's housekeeping is due again. Then the
+    stamp is written; when it cannot be, the step warns and is skipped. The
+    session logs are pruned, a failure warned and never failing the step;
+    then the finished sweep /orchestrator:finish runs, its report on stderr,
+    a failed sweep warned and never failing the step."""
     ap, main = tick_run.ap, tick_run.main
     stamp = autopilot_dir(main) + "/housekeeping"
     now = int(ap.clock())
     text = read_text(stamp) or ""
     if is_positive_int(text) and int(text) <= now and now - int(text) <= HOUSEKEEPING_EVERY:
         return
+    labels_check()
     if not file_write_atomic(stamp, "%d\n" % now):
         warn("could not write the housekeeping stamp %s: housekeeping is skipped" % stamp)
         return
@@ -1376,21 +1409,25 @@ def tick_verb(ap: Autopilot) -> int:
     the gate, ORCH_AUTOPILOT_TICK=1 set for all it starts, run from the main
     checkout. In order: the GitHub limit pause check (while it holds the
     tick ends there, making no GitHub call, not even closing merged PRs),
-    the early-pause quota read, the labels, the one read of the claims on
-    origin and the stale claims released from it, one read of the done
-    issues, the merged-PR close (which needs no session, so the usage and
-    early pauses never hold it), the three limit-pause checks (usage, core,
-    graphql), the hourly housekeeping, sync detection when auto-sync is
-    true, from the done table less the issues the close closed, then
-    Pickup. One listing of the flow issues ranks them (flow_ranked); a
-    phase is claimed while the claim count is below the cap, a sync request
-    while it is below the cap plus the sync slots (half the cap, rounded
-    down), and the first phase issue the cap leaves no room for ends the
-    loop. The claims read decides which issues are held: those it lists
-    less those whose claims cleanup released, whoever's claim it is - this
-    clone's, live or a stale one whose stop could not land, or another
-    claim identity's - and the claim count is their number. Right after the
-    cap check a held issue is skipped silently, costing no GitHub call, no
+    the early-pause quota read, the one read of the claims on origin and the
+    stale claims released from it, one read of the done issues, the
+    merged-PR close (which needs no session, so the usage and early pauses
+    never hold it), the three limit-pause checks (usage, core, graphql), the
+    hourly housekeeping, sync detection when auto-sync is true, from the
+    done table less the issues the close closed, then Pickup. The label
+    check is no step of its own: one labels_check_once, made here, runs with
+    the hourly housekeeping and just before the tick's first label write -
+    its first stale stop, its first sync request filed, or its first claim -
+    at most once a tick, so a tick that reaches none of them reads no
+    labels. One listing of the flow issues ranks them (flow_ranked); a phase
+    is claimed while the claim count is below the cap, a sync request while
+    it is below the cap plus the sync slots (half the cap, rounded down),
+    and the first phase issue the cap leaves no room for ends the loop. The
+    claims read decides which issues are held: those it lists less those
+    whose claims cleanup released, whoever's claim it is - this clone's,
+    live or a stale one whose stop could not land, or another claim
+    identity's - and the claim count is their number. Right after the cap
+    check a held issue is skipped silently, costing no GitHub call, no
     claim commit and no push, and nothing more under the cap: its claim is
     already counted. A claim freed after the claims read is left for the
     next tick. Then a ranked issue whose run record still names a live
@@ -1400,12 +1437,14 @@ def tick_verb(ap: Autopilot) -> int:
     cap. Each other ranked issue the cap leaves room for is read once,
     directly, just before its claim: one no longer pickable, or at another
     phase than its row, is skipped silently, and the pickup acts on that
-    read's limited flag. A failed read stops the tick, naming it. A claim
-    create that origin rejects as already held - now only a claim another
-    watcher took since the claims read, a lost race - skips its issue
-    silently; one that fails for another reason stops the tick, naming
-    it. The tick ends after stale cleanup, after housekeeping and after any
-    pickup that leave a GitHub pause holding."""
+    read's limited flag; the label check runs after that read and before
+    the claim, so a check that dies leaves no claim held. A failed read
+    stops the tick, naming it. A claim create that origin rejects as
+    already held - now only a claim another watcher took since the claims
+    read, a lost race - skips its issue silently; one that fails for
+    another reason stops the tick, naming it. The tick ends after stale
+    cleanup, after housekeeping and after any pickup that leave a GitHub
+    pause holding."""
     gate(ap)
     # Exported to every child; the gh adapter's limit handling
     # reads it to record a GitHub limit the tick meets.
@@ -1426,11 +1465,11 @@ def tick_verb(ap: Autopilot) -> int:
         return 0
     reserve = int(ap.setting("github-reserve")[0])
     github_early(tick_run, reserve)
-    labels_ensure(gh)
+    labels_check = labels_check_once(gh)
     claims = claims_read_or_die(gh)
     # The held issues are the read's claims less those cleanup released: a
     # claim create on any of them is rejected by origin, whoever holds it.
-    released = cleanup_stale(tick_run, claims)
+    released = cleanup_stale(tick_run, claims, labels_check)
     held = {claim.issue for claim in claims} - released
     count = len(held)
     if pause_until(tick_run, github_pause(main)):
@@ -1442,11 +1481,11 @@ def tick_verb(ap: Autopilot) -> int:
     if reserve > 0 and (pause_until(tick_run, early_pause(main, "core"))
                         or pause_until(tick_run, early_pause(main, "graphql"))):
         return 0
-    housekeeping(tick_run)
+    housekeeping(tick_run, labels_check)
     if pause_until(tick_run, github_pause(main)):
         return 0
     if auto_sync == "true":
-        sync_detect(gh, table)
+        sync_detect(gh, table, labels_check)
     slots = cap // 2
     pid = os.getpid()
     for issue, phase in flow_ranked(gh):
@@ -1471,6 +1510,8 @@ def tick_verb(ap: Autopilot) -> int:
             die("could not read issue #%s: %s" % (issue, reason))
         if not standing.pickable() or standing.session_phase() != phase:
             continue
+        # Before the claim: a check that dies leaves no claim held.
+        labels_check()
         code, reason = standing_claim(gh, issue, phase, pid, ap.env, main, ap.clock)
         if code == 2:
             continue
@@ -1611,7 +1652,7 @@ def review_budget_record(ap: Autopilot, gh, side: str) -> None:
     budget = plan_number(ap, gh, side, "Budget")
     state_file = flow_state_file(side)
     require_state_exists(state_file, ap.env)
-    state_write_many(state_file, [("budget", str(budget))], ap.clock)
+    state_write_many(state_file, {"budget": budget}, ap.clock)
 
 
 def pools_read(gh) -> List[Pool]:
@@ -1865,26 +1906,19 @@ VERBS: Mapping[str, Tuple[int, str, Callable[..., int]]] = {
 
 def run(
     argv: List[str],
-    root: str,
+    context: RunContext,
     gh=None,
-    git=None,
-    env: Optional[Mapping[str, str]] = None,
     clock: Callable[[], float] = time.time,
     starter: Callable[..., object] = subprocess.Popen,
     sleep: Callable[[float], None] = time.sleep,
     wakeup: Callable[[], Wakeup] = Wakeup,
 ) -> int:
-    """`orch.sh autopilot <op> [<arg>...]` in the checkout root <root>
-    cli.main resolved: the real adapters, the process's environment, the
-    system clock and its sleep, subprocess.Popen as the process starter and
-    orch.wakeup's Wakeup as the signal-safe wait the watch arms, unless a
-    test hands in others. Every git read runs through the adapter bound at
-    <root> once, here, wherever the process runs: the repo pin, the
-    settings and the checkouts."""
-    env = os.environ if env is None else env
-    git = Git() if git is None else git
-    root_git = git.at(root)
-    pin = RepoPin(env, root_git)
-    ap = Autopilot(root, root_git, env, pin, adapter_of(gh, env, pin), clock, starter, sleep,
-                   wakeup)
+    """`orch.sh autopilot <op> [<arg>...]` in the run's context <context>:
+    the real gh adapter, the system clock and its sleep, subprocess.Popen as
+    the process starter and orch.wakeup's Wakeup as the signal-safe wait the
+    watch arms, unless a test hands in others."""
+    env = context.env
+    pin = RepoPin(env, context.git)
+    ap = Autopilot(context.root, context.git, env, pin, adapter_of(gh, env, pin), clock, starter,
+                   sleep, wakeup)
     return dispatch(ap, argv[0] if argv else "", argv[1:])

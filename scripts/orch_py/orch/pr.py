@@ -19,8 +19,8 @@ holds open there that the local record does not - an earlier run died
 between the create and the record - is recorded and updated (pr_adopt,
 publish_found), never opened a second time.
 
-run(argv, root) takes the arguments after `pr`, as orch.sh hands them on, and
-returns the exit code; every error dies through orch.common.die, with bash's
+run(argv, context) takes the arguments after `pr`, as orch.sh hands them on,
+and the run's context, and returns the exit code; every error dies through orch.common.die, with bash's
 messages and in bash's order of guards and side effects. An op it does not run
 dies with bash's "unknown pr op" refusal, naming every op. Two departures:
 pr publish reads its issue in canonical form (canonical_number), so the
@@ -65,29 +65,33 @@ import os
 import re
 import time
 from contextlib import contextmanager
-from typing import (Callable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Set,
-                    Tuple, TypeVar)
+from typing import (Callable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple,
+                    TypeVar)
 
 from orch import comments
 from orch.autopilot_session import iso_epoch
 from orch.base import LookupAdapters, base_branch_into, default_branch, recorded_base_into
 from orch.branch import branch_name_flow
 from orch.branch_record import branch_record_set
-from orch.checkout import checkout_branch, current_branch_or_die
+from orch.checkout import BoundCheckout
 from orch.ci import ci_ready_gate
 from orch.common import (canonical_number, die, file_write_atomic, first_line, is_positive_int,
                          lines_of, plain_number, read_existing_or_die, read_raw, stdout_write, warn)
 from orch.flow_state import (STATE_UNREADABLE_MSG, StateUnreadable, flow_base_fallback_into,
                              flow_holding_phase, flow_state_file, recorded_number,
                              require_state_read, require_value, state_write_many)
-from orch.gh import (COMPLETED, GhFailed, MergedPr, OpenPr, Unparsed, gh_or_die, gh_reason,
-                     label_listed)
+from orch.gh import (COMPLETED, GhFailed, MergedPr, MergedPrCreated, OpenPr, Unparsed, gh_or_die,
+                     gh_reason, label_listed)
 from orch.git import Git, git_failed, git_push_reason
 from orch.markdown import unfenced_lines
 from orch.repo import REPO_REMEDY
 from orch.temp_file import temp_text_file
 from orch.ticket import require_no_open_tickets
 from orch.trust import trust_filter_prs
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from orch.cli import RunContext
 
 # Every op of the pr noun, as its unknown-op refusal names them.
 OPS = "open|publish|release|comment|comments|fetch|read|update|draft|ready"
@@ -113,14 +117,14 @@ BLAST_RADIUS = "**Blast Radius:**"
 _REFERENCE = re.compile(r"(?:^|[^\w])(?:refs|closes|fixes|resolves):?\s+#([0-9]+)", re.IGNORECASE)
 
 
-def current_open_pr(gh, git, code: int) -> Optional[int]:
-    """The current branch's open PR number, the newest the Trust module
-    trusts, or None when the branch has none. Every other failure dies
-    with <code>: a detached HEAD;
-    no repo (checked here, after the detached-HEAD check, so nothing reaches
-    gh unpinned); a GitHub that cannot be read; a listing that does not
-    parse."""
-    branch = current_branch_or_die(git, code)
+def current_open_pr(gh, checkout: BoundCheckout, code: int) -> Optional[int]:
+    """The open PR number of the branch checked out in <checkout>, the
+    newest the Trust module trusts, or None when the branch has none. Every
+    other failure dies with <code>: a detached HEAD, through the handle's
+    refusal; no repo (checked here, after the detached-HEAD check, so
+    nothing reaches gh unpinned); a GitHub that cannot be read; a listing
+    that does not parse."""
+    branch = checkout.branch_or_die(code)
     if not gh.pin():
         die(REPO_REMEDY, code)
     return branch_open_pr(gh, branch, code)
@@ -142,24 +146,18 @@ def branch_open_pr(gh, branch: str, code: int = 1) -> Optional[int]:
 # --- one run ------------------------------------------------------------------
 
 
-class _Run:
-    """One pr command's adapters and environment: adapters, the
+class _Run(NamedTuple):
+    """One pr command's context, built from the run's context, the one
+    argument every verb takes after its own arguments: adapters, the
     default-branch lookup's carrier (LookupAdapters) - the git adapter, the
     repo pin resolved once, the gh adapter, made at its first call by its
     memoised maker, and the memo of the default branch, asked of GitHub at
-    most once on it - and env, the environment."""
+    most once on it; checkout, the handle (BoundCheckout) of the checkout
+    root; and env, the environment."""
 
-    def __init__(self, adapters: LookupAdapters, env: Mapping[str, str]) -> None:
-        self.adapters = adapters
-        self.env = env
-
-    def bound(self, root: str) -> "_Run":
-        """This command with its git adapter bound at the checkout root
-        <root>, so a verb that reads the checkout there reads every fact of
-        it there, wherever the process runs: the lookup's adapters rebound
-        there (LookupAdapters.at), the repo pin on the bound adapter unless
-        the carrier was handed one."""
-        return _Run(self.adapters.at(root), self.env)
+    adapters: LookupAdapters
+    checkout: BoundCheckout
+    env: Mapping[str, str]
 
     @property
     def git(self):
@@ -266,7 +264,7 @@ def merged_prs_read(read: Callable[[], List[MergedPr]], subject: str,
     return None
 
 
-def pr_merged_closing_read(cmd: _Run, skip: str,
+def pr_merged_closing_read(adapters: LookupAdapters, skip: str,
                            issue: str) -> Optional[Tuple[str, List[MergedPr]]]:
     """The backstop's listing read, for a finished checkout with no
     recorded PR and for the tick's backstop: the default branch, then the
@@ -276,29 +274,29 @@ def pr_merged_closing_read(cmd: _Run, skip: str,
     records. None after a warning ending in <skip>, the caller's words for
     what it gives up, when any read fails or the merged PRs do not
     parse."""
-    default = cmd.default()
+    default = default_branch(adapters).name
     try:
-        since = cmd.gh().issue_created_at(int(issue))
+        since = adapters.gh().issue_created_at(int(issue))
     except GhFailed as failed:
         warn("could not read the creation time of issue #%s: %s - %s"
              % (issue, gh_reason(failed.stderr), skip))
         return None
-    prs = merged_prs_read(lambda: cmd.gh().prs_merged_closing(default, since),
+    prs = merged_prs_read(lambda: adapters.gh().prs_merged_closing(default, since),
                           "the merged PRs", skip)
     if prs is None:
         return None
     return default, trust_filter_prs("the merged PRs", prs)
 
 
-def pr_merged_recorded(cmd: _Run, skip: str, issue: str,
+def pr_merged_recorded(adapters: LookupAdapters, skip: str, issue: str,
                        number: str) -> Optional[Tuple[str, List[MergedPr]]]:
     """The backstop's read for a recorded PR: the default branch, then PR
     <number> as zero or one MergedPr record - the PR when it merged into
     the default branch - a fork PR dropped (trust_filter_prs, naming
     <issue>). None after a warning ending in <skip>, the caller's words for
     what it gives up, when the read fails or its answer does not parse."""
-    default = cmd.default()
-    prs = merged_prs_read(lambda: cmd.gh().pr_merged_closing(int(number), default),
+    default = default_branch(adapters).name
+    prs = merged_prs_read(lambda: adapters.gh().pr_merged_closing(int(number), default),
                           "PR #" + number, skip)
     if prs is None:
         return None
@@ -321,15 +319,15 @@ def close_missed_issues(issues: Sequence[str], gh=None, git=None,
     if not issues:
         return closed
     env = os.environ if env is None else env
-    cmd = _Run(LookupAdapters.of(gh, Git() if git is None else git, env), env)
-    read = pr_merged_closing_read(cmd, "no merged-PR close this tick", issues[0])
+    adapters = LookupAdapters.of(gh, Git() if git is None else git, env)
+    read = pr_merged_closing_read(adapters, "no merged-PR close this tick", issues[0])
     if read is None:
         return closed
     default, prs = read
     at = now()
     for issue in issues:
         picked = prs_by_prefix(prs, branch_name_flow(issue, ""))
-        if pr_close_newest(cmd.gh(), issue, default, picked, at)[0] == 0:
+        if pr_close_newest(adapters.gh(), issue, default, picked, at)[0] == 0:
             closed.add(issue)
     return closed
 
@@ -337,7 +335,7 @@ def close_missed_issues(issues: Sequence[str], gh=None, git=None,
 FINISH_USAGE = "usage: close_missed_finish <issue> <pr> <branch>"
 
 
-def close_missed_finish_read(cmd: _Run, skip: str, issue: str, number: str,
+def close_missed_finish_read(adapters: LookupAdapters, skip: str, issue: str, number: str,
                              branch: str) -> Optional[Tuple[str, List[MergedPr]]]:
     """The finished checkout's read for the backstop: the default branch,
     then the merged PRs that may close <issue> - recorded PR <number> as
@@ -345,8 +343,8 @@ def close_missed_finish_read(cmd: _Run, skip: str, issue: str, number: str,
     merges whose head is exactly <branch>. None after the read's warning
     ending in <skip>, the caller's words for what it gives up."""
     if number:
-        return pr_merged_recorded(cmd, skip, issue, number)
-    read = pr_merged_closing_read(cmd, skip, issue)
+        return pr_merged_recorded(adapters, skip, issue, number)
+    read = pr_merged_closing_read(adapters, skip, issue)
     if read is None:
         return None
     default, prs = read
@@ -356,7 +354,6 @@ def close_missed_finish_read(cmd: _Run, skip: str, issue: str, number: str,
 def close_missed_finish(
     args: List[str],
     adapters: LookupAdapters,
-    env: Optional[Mapping[str, str]] = None,
     now: Callable[[], float] = time.time,
 ) -> None:
     """Called in-process by side_checkout.py's sweep once per finished
@@ -370,17 +367,16 @@ def close_missed_finish(
     since no later sweep will see it. A failed read or close warns and
     never fails the sweep. Read through the sweep's carrier <adapters>, so
     its default branch is the one the sweep's verdicts read; the process's
-    environment and clock unless a test hands in others."""
+    clock unless a test hands in another."""
     if len(args) != 3 or not plain_number(args[0]) or not (args[1] == "" or plain_number(args[1])):
         die(FINISH_USAGE)
     issue, number, branch = args
-    cmd = _Run(adapters, os.environ if env is None else env)
     skip = "no merged-PR close for issue #" + issue
-    read = close_missed_finish_read(cmd, skip, issue, number, branch)
+    read = close_missed_finish_read(adapters, skip, issue, number, branch)
     if read is None:
         return
     default, picked = read
-    status, closed = pr_close_newest(cmd.gh(), issue, default, picked, now())
+    status, closed = pr_close_newest(adapters.gh(), issue, default, picked, now())
     if status == 3:
         warn("issue #%s is still open: PR #%d merged less than %d minutes ago - GitHub may yet"
              " close it, and no later sweep will check" % (issue, closed, PR_CLOSE_GRACE // 60))
@@ -552,13 +548,13 @@ def pr_adopt(cmd: _Run, state_file: str, branch: str, number: int) -> str:
     (pr_record_on_branch), then as `pr` in flow state at <state_file>, a
     failed write dying with the branch record left in place, so the next
     run finds the PR again - then one line saying so. Answers the number as
-    state records it, for the update path (update_pr) to write to."""
+    text, as a state read gives it, for the update path (update_pr) to
+    write to."""
     pr_record_on_branch(cmd, branch, number)
-    recorded = str(number)
-    state_write_many(state_file, [("pr", recorded)])
+    state_write_many(state_file, {"pr": number})
     warn("PR #%d is open on branch %s but was not recorded in state - it is updated rather than"
          " a second one opened, and is now recorded in state" % (number, branch))
-    return recorded
+    return str(number)
 
 
 class PrNaming(NamedTuple):
@@ -685,7 +681,7 @@ def pr_labels_check(gh, pr: int, labels: Sequence[str]) -> None:
 # --- the verbs ----------------------------------------------------------------
 
 
-def pr_open(args: List[str], cmd: _Run, root: str) -> None:
+def pr_open(args: List[str], cmd: _Run) -> None:
     """`pr open <title> <body-file> [--label <name>]...`: the flow's own PR,
     opened from its branch into its base as a draft - the review loop has
     not run yet, so marking it ready is the loop's success condition - and
@@ -695,11 +691,8 @@ def pr_open(args: List[str], cmd: _Run, root: str) -> None:
     body check and the open-tickets refusal and before the push: a PR found
     there is recorded (pr_adopt) and updated as a recorded one is, its draft
     state left alone, and a listing GitHub cannot answer dies with nothing
-    pushed, created or recorded. Prints the PR's number. Every git read and
-    command runs through the adapter bound at <root> (_Run.bound), wherever
-    the process runs: the base fallback, the push and the branch record."""
-    cmd = cmd.bound(root)
-    state_file = flow_state_file(root)
+    pushed, created or recorded. Prints the PR's number."""
+    state_file = flow_state_file(cmd.checkout.root)
     state = require_state_read(state_file, cmd.env, ("issue", "branch", "base", "pr"), 1)
     if len(args) < 2:
         die(OPEN_USAGE)
@@ -717,7 +710,7 @@ def pr_open(args: List[str], cmd: _Run, root: str) -> None:
         found = branch_open_pr(cmd.gh(), branch)
         if found is None:
             number = open_pr(cmd, branch, base, issue, title, body_file, True, labels)
-            state_write_many(state_file, [("pr", str(number))])
+            state_write_many(state_file, {"pr": number})
             pr_labels_check(cmd.gh(), number, labels)
             stdout_write("%d\n" % number)
             return
@@ -726,7 +719,7 @@ def pr_open(args: List[str], cmd: _Run, root: str) -> None:
     stdout_write(recorded + "\n")
 
 
-def pr_publish(args: List[str], cmd: _Run, _root: str) -> None:
+def pr_publish(args: List[str], cmd: _Run) -> None:
     """`pr publish <issue> <title> <body-file> [--draft] [--label <name>]...`:
     the PR-opening boundary a quick implementation calls. Stateless: it
     opens a PR on the current branch into its recorded base and reads and
@@ -747,7 +740,7 @@ def pr_publish(args: List[str], cmd: _Run, _root: str) -> None:
     if not plain_number(issue):
         die("issue must be a plain issue number, got: " + issue)
     issue = canonical_number(issue)
-    branch = current_branch_or_die(cmd.git)
+    branch = cmd.checkout.branch_or_die()
     base = recorded_base_into(cmd.adapters, branch)
     pr_body_check(body_file, PR_BODY_HEADINGS)
     require_no_open_tickets(cmd.gh(), issue, "pr publish")
@@ -772,7 +765,20 @@ def referenced_issues(bodies: str) -> List[str]:
     return [str(n) for n in sorted(found)]
 
 
-def pr_release(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
+def last_release(cmd: _Run, base: str, default: str) -> Optional[MergedPrCreated]:
+    """The last release PR from <base> into <default>: of the merged PRs
+    between them, fork PRs dropped (trust_filter_prs), the one with the
+    greatest creation time, whatever order gh answers in; None when there is
+    none (ADR-0075). Dies on a failed read or one that does not parse."""
+    base_into_default = "%s into %s" % (base, default)
+    merged = gh_or_die("list the merged PRs from " + base_into_default,
+                       cmd.gh().prs_merged_created, base, default,
+                       unparsed="the merged PRs from %s could not be read" % base_into_default)
+    kept = trust_filter_prs(base_into_default, merged)
+    return max(kept, key=lambda pr: pr.created_at, default=None)
+
+
+def pr_release(args: List[str], cmd: _Run) -> Optional[int]:
     """The release PR: carries the base branch in effect back into the
     default branch. Stateless like pr publish, and pushes nothing - the base
     branch is already on origin."""
@@ -799,10 +805,12 @@ def pr_release(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
     kept = trust_filter_prs(base, open_prs)
     if kept:
         die("a release PR from %s is already open: #%d" % (base_into_default, kept[0].number))
+    last = last_release(cmd, base, default)
     # Read from the merged PRs' bodies rather than GitHub's closing-issue
     # links: GitHub only links closing keywords on PRs into the default
     # branch, and a Refs line never links at all.
-    bodies = gh_or_die("list the PRs merged into " + base, cmd.gh().prs_merged_bodies, base)
+    bodies = gh_or_die("list the PRs merged into " + base, cmd.gh().prs_merged_bodies, base,
+                       last.created_at if last else "")
     refs = referenced_issues(bodies)
     issues: List[str] = []
     # The listing of open issues leaves pull requests out, so a reference to
@@ -813,8 +821,9 @@ def pr_release(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
         open_issues = {str(n) for n, _ in listed}
         issues = [n for n in refs if n in open_issues]
     if not issues and not force:
-        die("nothing to close: no PR merged into %s refers to a still-open issue"
-            " - pass --force to release anyway" % base)
+        since = " since release PR #%d was opened" % last.number if last else ""
+        die("nothing to close: no PR merged into %s%s refers to a still-open issue"
+            " - pass --force to release anyway" % (base, since))
     # Only Summary: a release PR carries PRs already reviewed (#1387).
     body = pr_body_check(body_file, ("Summary",))
     head = "".join("Closes #%s\n" % n for n in issues) + ("\n" if issues else "")
@@ -828,7 +837,7 @@ def pr_release(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
     return None
 
 
-def pr_comment(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
+def pr_comment(args: List[str], cmd: _Run) -> Optional[int]:
     """A stateless post on the current branch's open PR, the PR counterpart
     of issue comment - for a standalone review pass, which records its
     declines there. Three outcomes: 0 posted (printing the PR number), 1 only
@@ -841,7 +850,7 @@ def pr_comment(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
     path = args[0]
     if not os.path.isfile(path):
         die("body file not found: " + path, 2)
-    number = current_open_pr(cmd.gh(), cmd.git, 2)
+    number = current_open_pr(cmd.gh(), cmd.checkout, 2)
     if number is None:
         return 1
     gh_or_die("comment on PR #%d" % number, cmd.gh().pr_comment, number, path, code=2)
@@ -849,7 +858,7 @@ def pr_comment(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
     return None
 
 
-def pr_comments(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
+def pr_comments(args: List[str], cmd: _Run) -> Optional[int]:
     """The PR counterpart of issue comments (#418), so a standalone review
     pass reads earlier passes' declines: the trusted comments of the current
     branch's open PR written to the file in issue comments' format. Exits as
@@ -858,7 +867,7 @@ def pr_comments(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
     if len(args) != 1:
         die("usage: orch.sh pr comments <file>", 2)
     path = args[0]
-    number = current_open_pr(cmd.gh(), cmd.git, 2)
+    number = current_open_pr(cmd.gh(), cmd.checkout, 2)
     if number is None:
         return 1
     text = comments.rendered(cmd.gh(), "read the comments of PR #%d" % number, str(number), "pr",
@@ -869,16 +878,17 @@ def pr_comments(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
 
 
 def required_open_pr(cmd: _Run) -> int:
-    """The PR pr fetch and pr update work on: the current branch's open PR.
+    """The PR pr fetch and pr update work on: the open PR of the branch
+    checked out in <cmd>'s checkout.
     Unlike pr comment, no open PR is an ordinary failure here, since both run
     where a PR is known to exist: every failure dies with exit 1."""
-    number = current_open_pr(cmd.gh(), cmd.git, 1)
+    number = current_open_pr(cmd.gh(), cmd.checkout, 1)
     if number is None:
-        die("no open PR for branch %s" % checkout_branch(cmd.git))
+        die("no open PR for branch %s" % cmd.checkout.branch())
     return number
 
 
-def pr_fetch(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
+def pr_fetch(args: List[str], cmd: _Run) -> Optional[int]:
     """The PR counterpart of issue fetch: the current branch's open PR's
     body written to the file, every carriage return removed, so GitHub's
     web-UI CRLF lines reach agents as LF, and gh's one newline kept. The
@@ -894,7 +904,7 @@ def pr_fetch(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
     return None
 
 
-def pr_update(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
+def pr_update(args: List[str], cmd: _Run) -> Optional[int]:
     """The PR counterpart of issue update, with one guard issue update has
     no need for: the body's first line is the Closes/Refs line pr open wrote,
     and a correction must never drop or change it, so a file that does not
@@ -918,7 +928,7 @@ def pr_update(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
     return None
 
 
-def pr_read(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
+def pr_read(args: List[str], cmd: _Run) -> Optional[int]:
     """`pr read <issue> <file>`: writes the body of the open PR whose body
     opens with the issue line `Closes #<issue>` or `Refs #<issue>` (the
     newest, where several do), a `---` line, then its diff, to <file>. One
@@ -948,35 +958,32 @@ def pr_read(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
     return None
 
 
-def open_pr_draft_flag(cmd: _Run, root: str) -> Optional[Tuple[int, bool]]:
-    """pr draft's and pr ready's shared front, on <cmd> bound at <root>:
+def open_pr_draft_flag(cmd: _Run) -> Optional[Tuple[int, bool]]:
+    """pr draft's and pr ready's shared front, on <cmd> in its checkout:
     refuses, exit 2, a branch an active flow holds or a state.json that
     cannot be read, then answers the current branch's open PR number and
     whether it is a draft; None when the branch has no open PR, as
     current_open_pr answers."""
-    branch = current_branch_or_die(cmd.git, 2)
+    branch = cmd.checkout.branch_or_die(2)
     try:
-        hold = flow_holding_phase(flow_state_file(root), branch, "")
+        hold = flow_holding_phase(flow_state_file(cmd.checkout.root), branch, "")
     except StateUnreadable:
         die(STATE_UNREADABLE_MSG, 2)
     if hold is not None:
         die("the active flow holds %s at phase %s - its PR changes state only through the"
             " review loop" % (branch, hold.phase), 2)
-    n = current_open_pr(cmd.gh(), cmd.git, 2)
+    n = current_open_pr(cmd.gh(), cmd.checkout, 2)
     if n is None:
         return None
     _, is_draft = gh_or_die("read PR #%d" % n, cmd.gh().pr_state_draft, n, code=2)
     return n, is_draft
 
 
-def pr_draft(args: List[str], cmd: _Run, root: str) -> int:
-    """`pr draft`: the current branch's open PR turned into a draft. Every
-    git read runs through the adapter bound at <root> (_Run.bound), wherever
-    the process runs."""
+def pr_draft(args: List[str], cmd: _Run) -> int:
+    """`pr draft`: the current branch's open PR turned into a draft."""
     if args:
         die("usage: orch.sh pr draft", 2)
-    cmd = cmd.bound(root)
-    found = open_pr_draft_flag(cmd, root)
+    found = open_pr_draft_flag(cmd)
     if found is None:
         return 1
     n, is_draft = found
@@ -988,14 +995,12 @@ def pr_draft(args: List[str], cmd: _Run, root: str) -> int:
     return 0
 
 
-def pr_ready(args: List[str], cmd: _Run, root: str) -> int:
+def pr_ready(args: List[str], cmd: _Run) -> int:
     """`pr ready`: the current branch's open draft PR marked ready, once the
-    CI gate lets it through. Every git read runs through the adapter bound
-    at <root> (_Run.bound), wherever the process runs."""
+    CI gate lets it through."""
     if args:
         die("usage: orch.sh pr ready", 2)
-    cmd = cmd.bound(root)
-    found = open_pr_draft_flag(cmd, root)
+    found = open_pr_draft_flag(cmd)
     if found is None:
         return 1
     n, is_draft = found
@@ -1008,8 +1013,8 @@ def pr_ready(args: List[str], cmd: _Run, root: str) -> int:
     return 0
 
 
-# The ops this noun runs, each taking the arguments after the op, the run's
-# adapters and the checkout's root, and returning its exit code (None for 0).
+# The ops this noun runs, each taking the arguments after the op and the run's
+# context (_Run), and returning its exit code (None for 0).
 VERBS = {
     "open": pr_open,
     "publish": pr_publish,
@@ -1024,21 +1029,14 @@ VERBS = {
 }
 
 
-def run(
-    argv: List[str],
-    root: str,
-    gh=None,
-    git=None,
-    env: Optional[Mapping[str, str]] = None,
-) -> int:
-    """`orch.sh pr <op> ...` in the checkout root <root> cli.main resolved:
-    the real adapters and the process's environment unless a test hands in
-    others."""
-    env = os.environ if env is None else env
-    git = Git() if git is None else git
+def run(argv: List[str], context: RunContext, gh=None) -> int:
+    """`orch.sh pr <op> ...` in <context>: the real gh adapter unless a test
+    hands in another."""
     op = argv[0] if argv else ""
     verb = VERBS.get(op)
     if verb is None:
         die("unknown pr op: %s (want %s)" % (op or "<none>", OPS))
-    code = verb(argv[1:], _Run(LookupAdapters.of(gh, git, env), env), root)
+    cmd = _Run(LookupAdapters.of(gh, context.git, context.env), BoundCheckout.of(context),
+               context.env)
+    code = verb(argv[1:], cmd)
     return 0 if code is None else code

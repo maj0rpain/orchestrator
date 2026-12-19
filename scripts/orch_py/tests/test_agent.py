@@ -3,7 +3,8 @@ from another repository's directory, a real one - and tmp_path: immutable
 HostSpec table, canonical roles and name shapes, scoped config caching, all seven CLI
 verbs (set, show, clear, get, definition, sync, roles), partial-mutation order
 on errors, shared agent_sync_plan, and .junie/agents/ and .agents/agents/
-copy-sync."""
+copy-sync. And what importing the agent module, and the autopilot module
+that imports it, leaves unloaded in a fresh interpreter (#5902)."""
 from __future__ import annotations
 
 import os
@@ -11,8 +12,9 @@ from collections import Counter
 
 import pytest
 
-from conftest import died_of, git_repo
-from orch import agent
+from conftest import died_of, fresh_loaded, git_repo
+from orch import agent, junie_session
+from orch.cli import run_context
 from orch.git import FakeGit, Git
 from orch.root import checkout_root
 
@@ -23,9 +25,7 @@ def orch_agent(git, *argv, env=None, plugin_root=None):
     try:
         return agent.run(
             list(argv),
-            git.toplevel(),
-            git=git,
-            env={} if env is None else env,
+            run_context(git, {} if env is None else env),
             plugin_root=plugin_root,
         )
     except SystemExit as died:
@@ -610,14 +610,35 @@ def excluded(common):
     return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
 
 
+def handed(root):
+    """The run context of the real checkout at <root>, made through an
+    unbound real adapter, as the dispatch makes it from another directory."""
+    return run_context(Git(), {}, str(root))
+
+
+@pytest.mark.parametrize("argv, out", [
+    (["get", "implementer"], "model sonnet\neffort inherit\n"),
+    (["show"], "implementer model sonnet (local) effort inherit (inherit)\n"),
+], ids=["get", "show"])
+def test_a_read_from_another_directory_reads_the_handed_checkout_s_setting(
+        root, tmp_path, capsys, monkeypatch, elsewhere, argv, out):
+    # The process's repository has a config of its own, holding no setting,
+    # and HOME a global config holding none.
+    monkeypatch.setenv("HOME", str(tmp_path))
+    git_repo(root).config_set("local", "orchestrator.model.implementer", "sonnet")
+
+    assert agent.run(argv, handed(root)) == 0
+    assert capsys.readouterr().out.startswith(out)
+
+
 def test_set_from_another_directory_stores_and_excludes_in_the_handed_checkout(
         root, tmp_path, capsys, elsewhere):
     # The process's repository has a config and an exclude file of its own.
     plugin = fake_plugin(tmp_path)
     git_repo(root)
 
-    assert agent.run(["set", "implementer", "--host", "junie", "--model", "gpt-5"], str(root),
-                     git=Git(), env={}, plugin_root=str(plugin)) == 0
+    assert agent.run(["set", "implementer", "--host", "junie", "--model", "gpt-5"], handed(root),
+                     plugin_root=str(plugin)) == 0
     assert (Git(cwd=str(root)).config_value("orchestrator.junie.model.implementer"),
             excluded(root / ".git").count(".junie/agents/orch-*.md")) == ("gpt-5", 1)
 
@@ -629,8 +650,8 @@ def test_clear_from_another_directory_unsets_the_handed_checkout_s_setting(
     checkout = git_repo(root)
     checkout.config_set("local", "orchestrator.junie.model.implementer", "gpt-5")
 
-    assert agent.run(["clear", "implementer", "--host", "junie"], str(root),
-                     git=Git(), env={}, plugin_root=str(plugin)) == 0
+    assert agent.run(["clear", "implementer", "--host", "junie"], handed(root),
+                     plugin_root=str(plugin)) == 0
     assert checkout.config_value("orchestrator.junie.model.implementer") is None
 
 
@@ -640,8 +661,8 @@ def test_sync_from_another_directory_copies_the_handed_checkout_s_settings(
     plugin = fake_plugin(tmp_path)
     git_repo(root).config_set("local", "orchestrator.junie.model.implementer", "gpt-5")
 
-    assert agent.run(["sync", "--host", "junie"], str(root),
-                     git=Git(), env={}, plugin_root=str(plugin)) == 0
+    assert agent.run(["sync", "--host", "junie"], handed(root),
+                     plugin_root=str(plugin)) == 0
     assert copy_names(root / ".junie" / "agents") == ["orch-implementer.md"]
 
 
@@ -651,8 +672,8 @@ def test_definition_from_another_directory_reads_the_handed_checkout_s_tier(
     plugin = tooled_plugin(tmp_path)
     git_repo(root).config_set("local", "orchestrator.antigravity.model.lens", "pro")
 
-    assert agent.run(["definition", "orch-lens-fidelity"], str(root),
-                     git=Git(), env={}, plugin_root=str(plugin)) == 0
+    assert agent.run(["definition", "orch-lens-fidelity"], handed(root),
+                     plugin_root=str(plugin)) == 0
     assert capsys.readouterr() == (definition_lines(plugin, "orch-lens-fidelity", "pro"), "")
 
 
@@ -2130,22 +2151,39 @@ def test_settings_report_junie_unrecognized_model_fails_with_allowed_names_and_r
     ]
 
 
-def patch_junie_log_reader(monkeypatch, unreadable=()):
-    """Patches agent's one Junie log reader to do two jobs: count its reads
-    by file name, returned as a Counter, and make reading a log named in
-    <unreadable> raise OSError."""
+def patch_junie_log_reader(monkeypatch, unreadable=(), decodes=None):
+    """Patches junie_session's one Junie log reader to do two jobs: count its
+    reads by file name, returned as a Counter, and make reading a log named
+    in <unreadable> raise OSError. Each log's bytes are handed out as a bytes
+    subclass that counts its decodes by file name into <decodes>, when given."""
     reads = Counter()
-    real_reader = agent._junie_read_log
+    real_reader = junie_session._junie_read_log
 
     def reader(path):
         name = os.path.basename(path)
         reads[name] += 1
         if name in unreadable:
             raise OSError("unreadable " + name)
-        return real_reader(path)
+        return DecodeRecordingBytes(real_reader(path), name, decodes)
 
-    monkeypatch.setattr(agent, "_junie_read_log", reader)
+    monkeypatch.setattr(junie_session, "_junie_read_log", reader)
     return reads
+
+
+class DecodeRecordingBytes(bytes):
+    """A Junie log's bytes that count each decode by the log's file name into
+    <decodes>, a Counter, when one is given."""
+
+    def __new__(cls, data, name, decodes):
+        instance = super().__new__(cls, data)
+        instance.name = name
+        instance.decodes = decodes
+        return instance
+
+    def decode(self, *args, **kwargs):
+        if self.decodes is not None:
+            self.decodes[self.name] += 1
+        return super().decode(*args, **kwargs)
 
 
 def junie_run_line(model):
@@ -2329,6 +2367,103 @@ def test_junie_doctor_skips_an_unreadable_newest_log(root, tmp_path, home, capsy
     assert ("warn", "junie orch-fixer ran model old-model, effort low (set model bad, effort inherit)") in records
     assert not any("did not recognise" in message for _, message in records)
     assert reads == {"log-newer.log": 1, "log-older.log": 1}
+
+
+def junie_doctor_records(records):
+    """The Junie doctor records among the settings report's <records>: those
+    after the last Claude Code settings row and before Junie's first."""
+    claude_auditor = next(
+        index for index, (_, message) in enumerate(records) if message.startswith("agent auditor: ")
+    )
+    junie_implementer = next(
+        index for index, (_, message) in enumerate(records)
+        if message.startswith("agent junie implementer: ")
+    )
+    return records[claude_auditor + 1:junie_implementer]
+
+
+def test_junie_doctor_with_no_set_model_and_no_session_for_the_checkout_reads_no_log(
+    root, tmp_path, home, capsys, monkeypatch
+):
+    write_junie_index(home, [{"sessionId": "s1", "projectDir": "/elsewhere", "updatedAt": "5"}])
+    write_junie_log(home, "log-older.log", "s1\n", mtime=100)
+    write_junie_log(home, "log-newer.log", unrecognized_line("bad"), mtime=200)
+    reads = patch_junie_log_reader(monkeypatch)
+
+    records = settings_records(capsys, FakeGit(toplevel=str(root)), home, tmp_path / "no-agents")
+
+    assert junie_doctor_records(records) == [
+        ("ok", "junie session: cannot tell (no session for this checkout)"),
+    ]
+    assert reads == {}
+
+
+def test_junie_doctor_with_no_set_model_reports_the_session_but_never_decodes_a_newest_log_not_its_own(
+    root, tmp_path, home, capsys, monkeypatch
+):
+    write_junie_index(home, [{"sessionId": "s1", "projectDir": str(root), "updatedAt": "5"}])
+    write_junie_log(home, "log-older.log", "s1\n" + junie_run_line("old-model"), mtime=100)
+    write_junie_log(home, "log-newer.log", unrecognized_line("bad"), mtime=200)
+    decodes = Counter()
+    patch_junie_log_reader(monkeypatch, decodes=decodes)
+
+    records = settings_records(capsys, FakeGit(toplevel=str(root)), home, tmp_path / "no-agents")
+
+    assert junie_doctor_records(records) == [
+        ("ok", "junie orch-fixer ran model old-model, effort low (set model inherit, effort inherit)"),
+    ]
+    assert decodes == {"log-older.log": 1}
+
+
+def test_junie_doctor_with_a_hand_stored_inherit_model_and_no_session_for_the_checkout_reads_no_log(
+    root, tmp_path, home, capsys, monkeypatch
+):
+    write_junie_index(home, [{"sessionId": "s1", "projectDir": "/elsewhere", "updatedAt": "5"}])
+    write_junie_log(home, "log-older.log", "s1\n", mtime=100)
+    write_junie_log(home, "log-newer.log", unrecognized_line("inherit"), mtime=200)
+    reads = patch_junie_log_reader(monkeypatch)
+    git = FakeGit(toplevel=str(root), local_config={"orchestrator.junie.model.fixer": "inherit"})
+
+    records = settings_records(capsys, git, home, tmp_path / "no-agents")
+
+    assert junie_doctor_records(records) == [
+        ("ok", "junie session: cannot tell (no session for this checkout)"),
+    ]
+    assert reads == {}
+
+
+def test_junie_doctor_tries_only_the_newest_5_logs_for_the_session_and_says_so(
+    root, tmp_path, home, capsys, monkeypatch
+):
+    write_junie_index(home, [{"sessionId": "s1", "projectDir": str(root), "updatedAt": "5"}])
+    write_junie_log(home, "log-7.log", "s1\n" + junie_run_line("old-model"), mtime=100)
+    write_junie_log(home, "log-6.log", "nothing\n", mtime=200)
+    for age in range(5, 0, -1):
+        write_junie_log(home, "log-%d.log" % age, "nothing\n", mtime=1000 - age)
+    reads = patch_junie_log_reader(monkeypatch, unreadable={"log-1.log"})
+
+    records = settings_records(capsys, FakeGit(toplevel=str(root)), home, tmp_path / "no-agents")
+
+    assert junie_doctor_records(records) == [
+        ("ok", "junie session: cannot tell (none of the newest 5 logs names session s1)"),
+    ]
+    assert reads == {"log-%d.log" % age: 1 for age in range(1, 6)}
+
+
+def test_junie_doctor_tries_all_of_5_logs_once_and_says_no_log_names_the_session(
+    root, tmp_path, home, capsys, monkeypatch
+):
+    write_junie_index(home, [{"sessionId": "lost", "projectDir": str(root), "updatedAt": "5"}])
+    for age in range(1, 6):
+        write_junie_log(home, "log-%d.log" % age, "nothing\n", mtime=1000 - age)
+    reads = patch_junie_log_reader(monkeypatch, unreadable={"log-3.log"})
+
+    records = settings_records(capsys, FakeGit(toplevel=str(root)), home, tmp_path / "no-agents")
+
+    assert junie_doctor_records(records) == [
+        ("ok", "junie session: cannot tell (no log names session lost)"),
+    ]
+    assert reads == {"log-%d.log" % age: 1 for age in range(1, 6)}
 
 
 def test_settings_report_junie_copy_drift_warns_via_shared_sync_plan(root, tmp_path, home, capsys):
@@ -2565,3 +2700,19 @@ def test_doctor_fails_naming_an_untranslatable_plugin_agent_and_carries_on(
             " --host antigravity, then start a new agy session" % fixer,
         ),
     ] + antigravity_drift(copies_dir, missing_copies(others))
+
+
+# --- import cost, each in a fresh interpreter ---------------------------------
+
+
+def test_importing_the_agent_module_leaves_json_dataclasses_pathlib_typing_and_junie_unloaded():
+    watched = ("json", "dataclasses", "pathlib", "typing", "orch.junie_session")
+
+    assert fresh_loaded("import orch.agent\n", watched=watched) == ("", [])
+
+
+def test_importing_the_autopilot_module_leaves_dataclasses_pathlib_and_junie_unloaded():
+    # json and typing are not watched: the autopilot module imports them itself.
+    watched = ("dataclasses", "pathlib", "orch.junie_session")
+
+    assert fresh_loaded("import orch.autopilot\n", watched=watched) == ("", [])

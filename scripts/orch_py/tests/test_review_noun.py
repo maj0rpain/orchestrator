@@ -15,6 +15,7 @@ from conftest import (AUTOPILOT, PINNED_CLOCK, CLAUDE, TICKET_PARENT, FakeClock,
                       committed, fake, hold_flow, orch_review, outcome, rebasing, record,
                       record_base, run_git, run_git_failing, state_json, worktree_add, write)
 from orch import review
+from orch.cli import run_context
 from orch.git import Git
 from orch.git_helpers import exclude_orch_dirs
 
@@ -85,6 +86,14 @@ def test_a_loop_s_first_iteration_renews_its_flake_rerun_in_the_same_write(root,
     assert orch_review(seed, root, "begin") == 0
     assert capsys.readouterr() == ("1\n", "")
     assert (state_of(root)["iteration"], state_of(root)["flake_rerun_used"]) == (1, False)
+
+
+def test_a_loop_s_first_iteration_records_its_flake_rerun_as_json_false(root, capsys, seed):
+    """JSON false, never the number 0, which compares equal to False."""
+    flow(root, iteration=0, budget=5, flake_rerun_used=True)
+
+    assert orch_review(seed, root, "begin") == 0
+    assert state_of(root)["flake_rerun_used"] is False
 
 
 def test_the_iteration_after_a_recorded_terminal_state_starts_a_loop_renewing_the_rerun(
@@ -457,6 +466,6 @@ def test_resume_from_another_directory_reads_the_handed_checkout_s_branch_record
     (resuming / "stray.txt").write_text("junk\n")
 
     assert outcome(capsys, lambda: review.run(
-        ["resume"], str(resuming), git=Git(), env=AUTOPILOT, gh=fake(seed))) == (
+        ["resume"], run_context(Git(), AUTOPILOT, str(resuming)), gh=fake(seed))) == (
         0, "rerun 2\n", "")
     assert run_git(resuming, "status", "--porcelain") == ""

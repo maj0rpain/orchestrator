@@ -1,10 +1,9 @@
 """The helpers that take the git adapter, beside it: the directories the
 plugin keeps out of git status (EXCLUDED_DIRS) and the git exclude writer that
-keeps them out (exclude_orch_dirs, exclude_line, exclude_missing), the
-working tree's status (tree_status) and the clean-tree refusal bash's
-require_clean_tree made (require_clean_tree), the keys a git config scope
-holds, dying where git cannot read it (config_scope_read_or_die), and one
-key's value, dying the same way (config_value_or_die). orch.git stays the
+keeps them out (exclude_orch_dirs, exclude_line, exclude_missing), the keys
+a git config scope holds, dying where git cannot read it
+(config_scope_read_or_die), and one key's value, dying the same way
+(config_value_or_die). orch.git stays the
 adapter alone, with its fake."""
 from __future__ import annotations
 
@@ -14,7 +13,7 @@ from orch.common import ORCH_DIR_NAME, die, list_join, read_raw
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from typing import Dict, List, Optional, Sequence, Tuple
+    from typing import Dict, List, Optional, Sequence
 
 # The directories the plugin writes to and keeps out of git status: its own,
 # and .scratch/, where planning drafts land.
@@ -71,32 +70,6 @@ def exclude_missing(lines: Sequence[str], git) -> List[str]:
     through the git adapter <git>, lacks as a whole line, in order: every one
     when the file cannot be read."""
     return _exclude_missing_at(lines, _exclude_file(git))
-
-
-def tree_status(git, path: str) -> Tuple[Optional[str], str]:
-    """As bash's tree_status was, its bash copy gone: the working tree at
-    <path>'s `git status --porcelain --untracked-files=normal` text, read
-    through the git adapter <git> bound there - empty when it is clean,
-    untracked files counted whatever the user's git config - and "". A git status that cannot run must never
-    read as a clean tree, so instead (None, the line saying why, naming
-    git's first error line)."""
-    status = git.at(path).status()
-    if not isinstance(status, str):
-        return None, ("git status failed - cannot check the working tree: "
-                      + status.stderr.split("\n", 1)[0])
-    return status, ""
-
-
-def require_clean_tree(git, path: str, dirty: str) -> None:
-    """As bash's require_clean_tree was, its bash copy gone: returns when
-    the working tree at <path> is clean (tree_status). Dies with <dirty> when it is dirty, and with
-    tree_status's own line when git status cannot run: that must refuse,
-    never read as a clean tree."""
-    status, why = tree_status(git, path)
-    if status is None:
-        die(why)
-    if status:
-        die(dirty)
 
 
 def config_scope_read_or_die(git, scope: str, pattern: str) -> Dict[str, str]:

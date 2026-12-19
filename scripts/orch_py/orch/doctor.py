@@ -29,8 +29,9 @@ that needs none costs nothing; the host check reads both marks of the
 capabilities reference in one pass. A fill that raises keeps no answer, so
 each check reading it meets the failure and reports as it would alone.
 
-run(argv, root) takes the arguments after `doctor`, as orch.sh hands them on; it
-returns the exit code, and a usage error dies through orch.common.die, exit 1.
+run(argv, context) takes the arguments after `doctor`, as orch.sh hands them
+on, and the run's context; it returns the exit code, and a usage error dies
+through orch.common.die, exit 1.
 """
 from __future__ import annotations
 
@@ -46,7 +47,7 @@ from typing import (Callable, Dict, List, Mapping, NamedTuple, Optional, Sequenc
 from orch import agent, comments, glossary
 from orch.autopilot_session import autopilot_active, iso_epoch
 from orch.base import base_setting, default_branch_local
-from orch.checkout import (Checkout, checkouts_listed, checkouts_unreadable,
+from orch.checkout import (BoundCheckout, Checkout, checkouts_listed, checkouts_unreadable,
                            ticket_worktrees_among)
 from orch.ci import VERDICT_FAILING, VERDICT_GREEN, VERDICT_NONE, VERDICT_PENDING, ci_probe
 from orch.common import (ORCH_DIR_NAME, capture, die, err_line, file_lines, int_as_test_reads,
@@ -54,7 +55,7 @@ from orch.common import (ORCH_DIR_NAME, capture, die, err_line, file_lines, int_
 from orch.flow_state import (flow_state_file, flow_state_get_many, recorded_number,
                              require_state_exists)
 from orch.gh import GhFailed, adapter_of, claim_ref, gh_reason, gh_repo_not_found, label_listed
-from orch.git import Git, Worktree
+from orch.git import Worktree
 from orch.git_helpers import EXCLUDED_DIRS, exclude_missing
 from orch.handoff import (Fetch, Readiness, handoff_report, handoff_scratch_dir,
                           handoff_store)
@@ -71,6 +72,10 @@ from orch.standards import standards_resolution
 from orch.standing import (claims_read, host_id, label_verdict, live_phase, phase_label,
                            redo_phase, Standing, standing_read)
 from orch.triage_labels import LABELS_DOC, expected_labels
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from orch.cli import RunContext
 
 T = TypeVar("T")
 
@@ -1006,9 +1011,11 @@ AGENT_REPORTERS = {"ok": Doctor.ok, "warn": Doctor.warn, "fail": Doctor.fail,
 def check_agent_settings(d: Doctor) -> None:
     """Claude Code's, Junie's and Antigravity's agent settings, the Junie
     session and the models Junie did not recognise, Antigravity's stray
-    effort and untranslatable agents, and the copies' sync drift, single-
-    sourced in the agent module and read from it in-process: each record
-    reported as its kind. A read that dies is this check's one FAIL."""
+    effort and untranslatable agents, and the copies' sync drift, read
+    in-process through the agent module's settings report, whose Junie
+    session and unrecognised-model records are orch.junie_session's: each
+    record reported as its kind. A read that dies is this check's one
+    FAIL."""
     records = d.answer_or_fail(lambda: agent.settings_report(d.git, d.root, d.env, d.plugin))
     for kind, message in records or ():
         AGENT_REPORTERS[kind](d, message)
@@ -1477,7 +1484,8 @@ def check_flow_worktree_clean(d: Doctor) -> None:
     the phase that left it - caught here, at the top of /orchestrator:next.
     Silent on a clean tree; a git status that cannot run is this check's
     FAIL, never the end of the report."""
-    dirty = d.answer_or_fail(lambda: dirty_outside_allowlist(d.git, d.root))
+    # The handle of the checkout root, through the adapter already bound there.
+    dirty = d.answer_or_fail(lambda: dirty_outside_allowlist(BoundCheckout(d.root, d.git)))
     if not dirty:
         return
     d.fail("the working tree has changes outside the planning allowlist: " + list_join(dirty))
@@ -1557,30 +1565,23 @@ def run_flow(d: Doctor) -> None:
 
 def run(
     argv: List[str],
-    root: str,
+    context: RunContext,
     gh=None,
-    git=None,
-    env: Optional[Mapping[str, str]] = None,
     pin: Optional[RepoPin] = None,
     plugin: str = PLUGIN_ROOT,
 ) -> int:
-    """`orch.sh doctor [--env|--flow]` in the checkout root <root> cli.main
-    resolved: the real adapters, the process's environment and this
-    package's plugin root unless a test hands in others. Every git read
-    runs through the adapter bound at <root> once, here, wherever the
-    process runs: the repo pin's origin, the exclude and base checks, the
-    flow's branch and upstream, the worktree list and the dirty paths."""
-    env = os.environ if env is None else env
-    git = Git() if git is None else git
+    """`orch.sh doctor [--env|--flow]` in the run's context <context>: the
+    real gh adapter, a repo pin on the context's adapter and this package's
+    plugin root unless a test hands in others."""
     if len(argv) > 1:
         die(USAGE)
     flag = argv[0] if argv else ""
     scope = SCOPES.get(flag)
     if scope is None:
         die("unknown doctor flag: %s (want --env or --flow)" % flag)
-    root_git = git.at(root)
-    pin = RepoPin(env, root_git) if pin is None else pin
-    d = Doctor(env, root_git, root, pin, adapter_of(gh, env, pin), plugin)
+    env = context.env
+    pin = RepoPin(env, context.git) if pin is None else pin
+    d = Doctor(env, context.git, context.root, pin, adapter_of(gh, env, pin), plugin)
     d.probe(scope)
     if scope != "flow":
         d.run(ENV_CHECKS)

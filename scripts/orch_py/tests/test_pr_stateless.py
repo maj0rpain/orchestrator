@@ -4,7 +4,9 @@ for the verbs that need no flow state: the verb dispatch and its unknown-op
 refusal, `pr release`, `pr comment`, `pr comments`, `pr fetch`, `pr update`
 and `pr read`, each usage line, fork PRs (#1977) and no repo (#3050) across
 the verbs that list the branch's PRs, and one case of each verb run once
-more under ORCH_AUTOPILOT=1 (release's cases in full)."""
+more under ORCH_AUTOPILOT=1 (release's cases in full). release, comment,
+comments, fetch and update for a handed checkout read from another
+repository's directory run on a real repository."""
 from __future__ import annotations
 
 import os
@@ -12,12 +14,14 @@ import tempfile
 
 import pytest
 
-from conftest import (CLAUDE, GH_502, GITHUB_ORIGIN, CountingGh, comments_answer, orch_pr,
-                      snapshot)
+from conftest import (CLAUDE, GH_502, GITHUB_ORIGIN, CountingGh, comments_answer, fake, git_repo,
+                      orch_pr, outcome, run_git, snapshot)
+from orch import pr
+from orch.cli import run_context
 from orch.common import read_raw
 from orch.gh import json_rows, open_pr_body
 from orch.gh_fake import FakeGh
-from orch.git import FakeGit
+from orch.git import FakeGit, Git
 from orch.repo import REPO_REMEDY, RepoPin
 
 BRANCH = "orch/12-foo"
@@ -60,6 +64,20 @@ def test_release_reads_the_default_branch_once_with_no_base_set(root, seed, caps
     assert capsys.readouterr() == ("", "orch: the base branch is the default branch (main) - "
                                        "there is nothing to release; set another with base set\n")
     assert gh.default_asks == ["acme/widgets"]
+
+
+def test_release_from_another_directory_releases_the_handed_checkout_s_base(
+        root, seed, capsys, release_body, elsewhere):
+    # The process's repository sets no base, so its base would be main, the
+    # default branch, and there would be nothing to release.
+    git_repo(root, origin=GITHUB_ORIGIN).config_set("local", "orchestrator.base", "uat")
+    seed.default_branch("main")
+    seed.next_pr(70)
+
+    assert outcome(capsys, lambda: pr.run(
+        ["release", "--force", "Release", release_body], run_context(Git(), CLAUDE, str(root)),
+        gh=fake(seed))) == (0, "70\n", "")
+    assert (seed.pr_head_of(70), seed.pr_base_of(70)) == ("uat", "main")
 
 
 @pytest.fixture
@@ -267,6 +285,155 @@ def test_release_past_a_fork_s_release_pr_saying_it_was_ignored(seed, capsys,
     assert seed.pr_numbers() == [57, 70]
 
 
+# The last release PR's opening, and times either side of it.
+OPENED = "2026-02-01T00:00:00Z"
+BEFORE = "2026-01-10T00:00:00Z"
+AFTER = "2026-02-05T00:00:00Z"
+
+
+def merged_at(seed, n, body, at, base="uat"):
+    """PR #n merged from topic into <base> at the UTC timestamp <at>, its
+    body <body>."""
+    merged(seed, n, body, base)
+    seed.pr_merged(n, at)
+
+
+def release_pr(seed, n, opened, state="merged", head="uat", base="main"):
+    """PR #n from <head> into <base> in <state>, opened at the UTC timestamp
+    <opened>: an earlier release PR, with the defaults."""
+    seed.pr(n, state, head, base)
+    seed.pr_created(n, opened)
+
+
+def nothing_since(n):
+    """The nothing-to-close refusal bounded by release PR #<n>."""
+    return ("orch: nothing to close: no PR merged into uat since release PR #%d was opened"
+            " refers to a still-open issue - pass --force to release anyway\n" % n)
+
+
+def test_release_closes_only_what_merged_since_the_last_release_pr_was_opened(
+        seed, capsys, released, release_body):
+    # #7 was referred to before the last release, and since reopened.
+    merged_at(seed, 60, "Refs #7", BEFORE)
+    release_pr(seed, 61, OPENED)
+    merged_at(seed, 63, "Refs #5", AFTER)
+    seed.next_pr(70)
+
+    assert orch_pr(seed, released, "release", "Release", release_body, env=CLAUDE) == 0
+    assert capsys.readouterr() == ("70\n", "")
+    assert seed.pr_body_of(70) == "Closes #5\n\n" + read_raw(release_body)
+
+
+def test_release_with_nothing_merged_since_the_last_release_refuses_naming_it(
+        seed, capsys, released, release_body):
+    merged_at(seed, 60, "Refs #7", BEFORE)
+    release_pr(seed, 61, OPENED)
+    seed.next_pr(70)
+
+    assert orch_pr(seed, released, "release", "Release", release_body, env=CLAUDE) == 1
+    assert capsys.readouterr() == ("", nothing_since(61))
+    assert orch_pr(seed, released, "release", "--force", "Release", release_body, env=CLAUDE) == 0
+    assert capsys.readouterr() == ("70\n", "")
+    assert seed.pr_body_of(70) == read_raw(release_body)
+
+
+@pytest.mark.parametrize("at", ["2026-02-02T00:00:00Z", OPENED],
+                         ids=["while-the-release-pr-was-open", "at-its-opening"])
+def test_release_closes_what_merged_once_the_last_release_pr_was_opened(
+        seed, capsys, released, release_body, at):
+    release_pr(seed, 61, OPENED)
+    seed.pr_merged(61, "2026-02-03T00:00:00Z")
+    merged_at(seed, 63, "Refs #5", at)
+    seed.next_pr(70)
+
+    assert orch_pr(seed, released, "release", "Release", release_body, env=CLAUDE) == 0
+    assert seed.pr_body_of(70).startswith("Closes #5\n\n## Summary")
+
+
+def test_release_past_a_release_pr_closed_without_merging(seed, capsys, released,
+                                                          release_body):
+    merged_at(seed, 60, "Refs #7", BEFORE)
+    release_pr(seed, 61, OPENED, state="closed")
+    seed.next_pr(70)
+
+    assert orch_pr(seed, released, "release", "Release", release_body, env=CLAUDE) == 0
+    assert capsys.readouterr() == ("70\n", "")
+    assert seed.pr_body_of(70).startswith("Closes #7\n\n## Summary")
+
+
+def test_release_past_a_fork_s_merged_release_pr_saying_it_was_ignored(
+        seed, capsys, released, release_body):
+    merged_at(seed, 60, "Refs #7", BEFORE)
+    release_pr(seed, 61, OPENED)
+    seed.pr_cross(61)
+    seed.next_pr(70)
+
+    assert orch_pr(seed, released, "release", "Release", release_body, env=CLAUDE) == 0
+    assert capsys.readouterr() == (
+        "70\n", "orch: ignored 1 PR(s) from forks for uat into main\n")
+    assert seed.pr_body_of(70).startswith("Closes #7\n\n## Summary")
+
+
+def test_release_past_merged_prs_between_other_branches(seed, capsys, released,
+                                                       release_body):
+    merged_at(seed, 60, "Refs #7", BEFORE)
+    release_pr(seed, 61, OPENED, head="topic")
+    release_pr(seed, 63, OPENED, base="next")
+    seed.next_pr(70)
+
+    assert orch_pr(seed, released, "release", "Release", release_body, env=CLAUDE) == 0
+    assert seed.pr_body_of(70).startswith("Closes #7\n\n## Summary")
+
+
+def test_release_is_bounded_by_the_newest_opened_of_two_release_prs(
+        seed, capsys, released, release_body):
+    # #61 opened last though numbered first; #64 is listed first.
+    release_pr(seed, 61, "2026-03-01T00:00:00Z")
+    release_pr(seed, 64, OPENED)
+    merged_at(seed, 60, "Refs #7", "2026-02-15T00:00:00Z")
+    merged_at(seed, 63, "Refs #5", "2026-03-05T00:00:00Z")
+    seed.next_pr(70)
+
+    assert orch_pr(seed, released, "release", "Release", release_body, env=CLAUDE) == 0
+    assert seed.pr_body_of(70).startswith("Closes #5\n\n## Summary")
+
+
+@pytest.mark.parametrize("force", [(), ("--force",)], ids=["plain", "force"])
+def test_release_dies_on_a_failed_read_of_the_earlier_release_prs(
+        seed, capsys, released, release_body, referring, force):
+    release_pr(seed, 61, BEFORE)
+    seed.fail("adapter_prs_merged_created", GH_502)
+
+    assert orch_pr(seed, released, "release", *force, "Release", release_body, env=CLAUDE) == 1
+    assert capsys.readouterr() == (
+        "", "orch: gh could not list the merged PRs from uat into main: HTTP 502: Bad Gateway\n")
+    assert seed.pr_numbers() == [61, 62, 63, 64, 65]
+
+
+@pytest.mark.parametrize("force", [(), ("--force",)], ids=["plain", "force"])
+def test_release_dies_on_earlier_release_prs_that_do_not_parse(
+        seed, capsys, released, release_body, referring, force):
+    release_pr(seed, 61, BEFORE)
+    seed.pr_cross(61, "maybe")
+
+    assert orch_pr(seed, released, "release", *force, "Release", release_body, env=CLAUDE) == 1
+    assert capsys.readouterr() == (
+        "", "orch: the merged PRs from uat into main could not be read\n")
+    assert seed.pr_numbers() == [61, 62, 63, 64, 65]
+
+
+@pytest.mark.parametrize("force", [(), ("--force",)], ids=["plain", "force"])
+def test_release_since_an_earlier_release_dies_on_a_failed_body_listing(
+        seed, capsys, released, release_body, referring, force):
+    release_pr(seed, 61, BEFORE)
+    seed.fail("adapter_prs_merged_bodies", GH_502)
+
+    assert orch_pr(seed, released, "release", *force, "Release", release_body, env=CLAUDE) == 1
+    assert capsys.readouterr() == (
+        "", "orch: gh could not list the PRs merged into uat: HTTP 502: Bad Gateway\n")
+    assert seed.pr_numbers() == [61, 62, 63, 64, 65]
+
+
 # --- pr comment and pr comments ------------------------------------------------------
 
 QUICK = "quick/12-foo"
@@ -437,6 +604,21 @@ def mine(seed):
     seed.pr_body(56, "Closes #99")
     seed.pr(57, "open", BRANCH, "main")
     seed.pr_body(57, "Closes #12\n\nAdds `quote_meta`, needed for meta#ts.\n")
+
+
+@pytest.mark.parametrize("verb, path, said", [
+    ("comment", "note", "57\n"), ("comments", "pr_comments", ""), ("fetch", "fetched", ""),
+    ("update", "new_body", ""),
+])
+def test_a_verb_from_another_directory_works_on_the_handed_checkout_s_open_pr(
+        root, seed, capsys, request, mine, elsewhere, verb, path, said):
+    # The process's repository is on an unborn branch with no open PR.
+    git_repo(root, origin=GITHUB_ORIGIN)
+    run_git(root, "checkout", "-qb", BRANCH)
+
+    assert outcome(capsys, lambda: pr.run(
+        [verb, str(request.getfixturevalue(path))], run_context(Git(), CLAUDE, str(root)),
+        gh=fake(seed))) == (0, said, "")
 
 
 @pytest.mark.parametrize("verb, path", [("fetch", "fetched"), ("update", "new_body")])

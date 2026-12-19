@@ -1,5 +1,50 @@
 # Changelog
 
+## 7.4.24
+
+Finding triage's scan now asks git each question at most once per finding when it checks lines a commit deleted: the merge base, the ref's commits touching the file, each diff from the filed commit and each last-seen commit's ancestry are looked up once and kept for that finding, so a scan or re-check over many findings starts fewer git processes. Every finding's result and detail is unchanged.
+
+The Flow state writers now take each key's JSON value as given - a branch
+name as a string, a count as a number, a flag as a boolean, a cleared key as
+null - instead of text they guessed a type from. Only `orch.sh state set`
+still turns its command-line text into a JSON value, by the same rule as
+before. `state.json`, every command's output and what `state set` stores are
+unchanged.
+
+## 7.4.23
+
+A watcher's tick no longer reads the repo's labels on every pass. It checks the
+standing labels with its hourly housekeeping, before the housekeeping stamp is
+written, and just before its first label write - a stale claim's stop, a sync
+request or a claim - at most once a tick. An idle tick, and one held by a usage
+limit pause or the early GitHub pause that stops no stale claim, reads no
+labels. A failed check stops the tick with the same message as before, leaving
+no claim, stop record or `orch:sync` behind, and at housekeeping the stamp
+unwritten, so the next tick tries again.
+
+## 7.4.22
+
+The autopilot container no longer starts its watcher in a clone cut short by a
+container stop or restart during its first clone. The entrypoint now records a
+finished clone with an `orchestrator-clone-finished` file in the clone's
+`.git`, and reuses only a clone it knows to be finished; a volume cloned before
+this change is still reused when its HEAD names a commit and its `.git` holds
+an index. A start that finds an unfinished clone logs `clone: <dir> holds an
+unfinished clone - cloning it again`, empties the clone directory and clones
+the repo again.
+
+## 7.4.21
+
+`orch.sh pr release` now closes only the still-open issues referred to by a PR merged into the base branch since the last release PR was opened, so an issue reopened after a release, or kept open past it, no longer gets a `Closes` line in every later release PR (ADR-0075). The refusal for nothing to close names the release PR that bounded the list.
+
+## 7.4.20
+
+Junie's session and log reading for `orch.sh doctor` moved out of the agent module into `orch.junie_session`, and the agent host table no longer carries a per-host doctor-check field. Importing the agent module no longer loads `json`, `dataclasses`, `pathlib` or `typing`, and importing the autopilot module no longer loads `dataclasses` or `pathlib`, so every `orch.sh agent` and `orch.sh autopilot` verb starts with less to load. Doctor now reads Junie's newest log for the unrecognised-model check only when some role has a Junie model set, and the search for the log naming the newest Junie session reads at most the newest 5 logs. When more than 5 logs exist and none of the newest 5 names the session, the `junie session: cannot tell` line now says `none of the newest 5 logs names session <id>`.
+
+## 7.4.19
+
+Every `orch.sh` noun now runs its git at the top of the checkout it was handed. The dispatch builds one run context (the checkout root, the git adapter bound there and the environment) and hands it to every noun, so the agent noun's `show` and `get`, `parallel`, `route`, `issue` and the other verbs that used the process's directory now answer for the checkout's root wherever they run. The Checkout module's new `BoundCheckout` handle replaces the eight helpers that rebound a git adapter at a path, and the read of a checkout's git folder now resolves a relative path one way for its pointer read and its fallback.
+
 ## 7.4.18
 
 Doctor no longer reports every failed read of the repo's default branch as `GitHub cannot see <repo>` with a `git remote set-url origin` remedy and exit 1. That FAIL is now kept for a read whose gh text says the repo is not there (`Could not resolve to a Repository` or `HTTP 404`). Any other failed read - a rate limit, a 5xx, a dropped connection, an HTTP 401 or 403, or no text at all - is the warn `the repo's default branch could not be read: <reason>`, with no remedy, and doctor's exit stays 0 for it.

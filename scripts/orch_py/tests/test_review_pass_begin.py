@@ -10,6 +10,7 @@ from __future__ import annotations
 import pytest
 
 from orch import review_pass
+from orch.cli import run_context
 from orch.git import FakeGit, Git
 from conftest import (CLAUDE_DETECTED, GITHUB_ORIGIN, fake, flow_state, git_repo,
                       orch_review_pass, outcome, record_base, run_git, state_json)
@@ -223,7 +224,7 @@ def test_begin_from_another_directory_numbers_and_excludes_in_the_handed_checkou
     record_base(root, BRANCH, "trunk")
 
     assert outcome(capsys, lambda: review_pass.run(
-        ["begin", "12"], str(root), gh=fake(seed), git=Git(), env={})) == (
+        ["begin", "12"], run_context(Git(), {}, str(root)), gh=fake(seed))) == (
         0, "%s/iteration-01\n" % pass_dir(root), "")
     assert exclude_of(root).read_text().endswith(".orchestrator/\n.scratch/\n")
 

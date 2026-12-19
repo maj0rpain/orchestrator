@@ -134,6 +134,14 @@ def history(tmp_path_factory):
     sha["squashed"] = author.edit("src/del_squashed.sh", delete((9, 13)), "delete squashed")
     author.edit("src/del_squashed.sh", reword(26), "a later edit to the squashed file")
     sha["split"] = author.edit("src/del_split.sh", delete((9, 10), (12, 13)), "in two hunks")
+    # A PR head adding lines, squash-merged onto main as the same edit; main
+    # then deletes the added lines, and a later commit edits the file again.
+    sha["added_base"] = author.commit({"src/added.sh": lines("added", 20)}, "the code a PR adds to")
+    add = insert(6, "pr added a", "pr added b", "pr added c")
+    sha["added_head"] = author.branch_head("pr-added", sha["added_base"], "src/added.sh", add)
+    author.edit("src/added.sh", add, "the adding PR, squash-merged")
+    sha["added_del"] = author.edit("src/added.sh", delete((6, 8)), "delete the added lines")
+    author.edit("src/added.sh", reword(15), "a later edit to the added file")
 
     # PR heads that never merged, off one base: the filed lines decide, never
     # the file.
@@ -180,11 +188,11 @@ def history(tmp_path_factory):
     return Git(cwd=str(author.root)), sha
 
 
-def ask(history, filed, path, start, end, git=None):
+def ask(history, git, filed, path, start, end):
     """lines_fate of lines <start>-<end> of <path> at the commit named
-    <filed>, asked of main: (fate, detail)."""
-    real, sha = history
-    return tuple(lines_fate(git or real, sha[filed], REF, path, start, end))
+    <filed>, asked of main through <git>: (fate, detail)."""
+    sha = history[1]
+    return tuple(lines_fate(git, sha[filed], REF, path, start, end))
 
 
 def fate(result, commit=None):
@@ -217,6 +225,11 @@ CASES = {
     "deleted through a squash merge": (
         "squashed_head", "src/del_squashed.sh", 11, 11, fate("changed", "squashed")),
     "off-ref lines main deleted": ("mb_head", "src/mb.sh", 10, 10, fate("changed", "mb_del")),
+    "deleted in two hunks": ("filed", "src/del_split.sh", 9, 13, fate("changed", "split")),
+    "off-ref, deleted in two hunks": (
+        "split_head", "src/del_split.sh", 10, 14, fate("changed", "split")),
+    "off-ref added lines, squash-merged, then deleted": (
+        "added_head", "src/added.sh", 6, 8, fate("changed", "added_del")),
     # Off-ref heads: their lines decide, never their file.
     "never-reached": ("unmerged", "src/other.sh", 2, 2, fate("never-reached")),
     "never-reached, added": ("um2", "src/um2.sh", 6, 7, fate("never-reached")),
@@ -234,9 +247,35 @@ def expected(history, answer):
     return result, history[1][commit] if commit else ""
 
 
+class Recording:
+    """The adapter <git>, each operation asked of it noted, with its
+    arguments, in <asked>, in the order asked."""
+
+    def __init__(self, git):
+        self._git = git
+        self.asked = []
+
+    def __getattr__(self, name):
+        operation = getattr(self._git, name)
+
+        def recorded(*args):
+            self.asked.append((name, args))
+            return operation(*args)
+
+        return recorded
+
+
+def repeated(asked):
+    """The questions of <asked> asked again after their first time."""
+    return [question for n, question in enumerate(asked) if question in asked[:n]]
+
+
 @pytest.mark.parametrize("filed, path, start, end, answer", CASES.values(), ids=list(CASES))
 def test_lines_fate_reads_what_became_of_the_filed_lines(history, filed, path, start, end, answer):
-    assert ask(history, filed, path, start, end) == expected(history, answer)
+    git = Recording(history[0])
+
+    assert ask(history, git, filed, path, start, end) == expected(history, answer)
+    assert repeated(git.asked) == []
 
 
 class Failing:
@@ -278,6 +317,7 @@ FALLBACKS = {
     "names, filed, path, start, end, answer", FALLBACKS.values(), ids=list(FALLBACKS))
 def test_a_failed_git_operation_takes_its_stand_in(history, names, filed, path, start, end,
                                                     answer):
-    git = Failing(history[0], *names)
+    git = Recording(Failing(history[0], *names))
 
-    assert ask(history, filed, path, start, end, git=git) == expected(history, answer)
+    assert ask(history, git, filed, path, start, end) == expected(history, answer)
+    assert repeated(git.asked) == []
