@@ -29,7 +29,6 @@ from __future__ import annotations
 
 import contextlib
 import io
-import json
 import os
 import shutil
 import signal
@@ -909,36 +908,6 @@ def labels_check_once(gh) -> Callable[[], None]:
     return check
 
 
-def opened_read(value: str) -> Optional[Tuple[str, str, str]]:
-    """The opening stop an `opened` line's <value> holds - its kind, phase
-    and detail, a JSON array of three strings - or None when it holds no
-    such array."""
-    try:
-        stop = json.loads(value)
-    except ValueError:
-        return None
-    if not (isinstance(stop, list) and len(stop) == 3
-            and all(isinstance(part, str) for part in stop)):
-        return None
-    kind, phase, detail = stop
-    return kind, phase, detail
-
-
-def opening_stop(chain: Chain, kind: str, phase: str, detail: str) -> Tuple[str, str, str]:
-    """The kind, phase and detail <chain>'s stop runs with: its record's
-    opening stop - the stop of the attempt that opened the record, its
-    newest readable `opened` line - when it holds one. Otherwise the
-    caller's <kind>, <phase> and <detail>, first recorded as a new `opened`
-    line (nothing without a record); a line that cannot be written dies as
-    Chain.put does, before any GitHub write."""
-    for value in reversed(chain.values("opened")):
-        stop = opened_read(value)
-        if stop is not None:
-            return stop
-    chain.put("opened", json.dumps([kind, phase, detail]))
-    return kind, phase, detail
-
-
 def stop_contained(tick_run: TickRun, issue: str, tail: str, kind: str, phase: str,
                    detail: str) -> bool:
     """The tick's one way to run a stop, bash autopilot_stop_contained: a
@@ -950,7 +919,7 @@ def stop_contained(tick_run: TickRun, issue: str, tail: str, kind: str, phase: s
     (liveness.stop_path), so a later tick's retry resumes from the first
     write that did not land: the record is removed when the stop lands and
     kept when it fails. A resumed record is finished as its opening stop
-    (opening_stop), whoever resumes it: the caller's <kind>, <phase> and
+    (Chain.opening_stop), whoever resumes it: the caller's <kind>, <phase> and
     <detail> are used, and recorded, only for a record that holds no
     readable one, so a stop pickup opened lands as pickup's stop when stale
     cleanup finishes it. A record that cannot be made (stop_record_make)
@@ -963,7 +932,12 @@ def stop_contained(tick_run: TickRun, issue: str, tail: str, kind: str, phase: s
              " record" % issue)
         record = ""
     chain = Chain(tick_run.gh, issue, state_file=record)
-    if subshell(lambda: standing_stop(chain, *opening_stop(chain, kind, phase, detail))) == 0:
+
+    def attempt() -> None:
+        stop = chain.opening_stop(kind, phase, detail)
+        standing_stop(chain, stop.kind, stop.phase, stop.detail)
+
+    if subshell(attempt) == 0:
         liveness.stop_forget(tick_run.main, issue)
         return True
     warn("could not stop issue #%s - its claim stays held; %s" % (issue, tail))
