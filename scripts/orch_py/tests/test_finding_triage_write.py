@@ -615,16 +615,11 @@ def test_members_in_the_repos_own_labels_are_checked_and_applied(orch, seed, new
     assert sorted(seed.labels_of(22)) == ["bug", "finding-bundle", "hitl"]
 
 
-@pytest.mark.parametrize("failing", [False, True], ids=["label-exists", "create-fails"])
-def test_a_label_the_repo_has_is_not_created_again_and_a_failed_create_is_forgiven(
-    seed, new_bundle, failing
-):
+def test_a_label_the_repo_has_is_not_created_again(seed, new_bundle):
     triaged(seed, 15, "review:major", "ready-for-agent", "bug")
     triaged(seed, 16, "review:nit", "ready-for-agent", "bug")
     seed.label("finding-bundle", "123456", "The repo's own")
     seed.label("bug", "654321", "The repo's own bug")
-    if failing:
-        seed.fail("adapter_label_create", GH_502)
     seed.next_issue(21)
 
     assert new_bundle("ready-for-agent", "bug", "15", "16") == (0, "21\n", "")
@@ -632,6 +627,20 @@ def test_a_label_the_repo_has_is_not_created_again_and_a_failed_create_is_forgiv
     assert seed.repo_labels() == [
         ("finding-bundle", "123456", "The repo's own"), ("bug", "654321", "The repo's own bug")]
     assert [closed_into(seed, m)[2] for m in (15, 16)] == [21, 21]
+
+
+def test_a_failed_label_create_is_forgiven(seed, new_bundle):
+    triaged(seed, 15, "review:major", "ready-for-agent", "bug")
+    triaged(seed, 16, "review:nit", "ready-for-agent", "bug")
+    seed.label("bug", "654321", "The repo's own bug")
+    seed_label_create_failure(seed)
+    seed.next_issue(21)
+
+    assert new_bundle("ready-for-agent", "bug", "15", "16") == (0, "21\n", "")
+    assert sorted(seed.labels_of(21)) == ["bug", "finding-bundle", "ready-for-agent"]
+    assert [closed_into(seed, m)[2] for m in (15, 16)] == [21, 21]
+    assert seed.repo_labels() == [("bug", "654321", "The repo's own bug")]
+    assert label_create_failure_met(seed) is True
 
 
 def test_a_repo_with_both_labels_in_another_casing_makes_no_label_write(seed, new_bundle):
