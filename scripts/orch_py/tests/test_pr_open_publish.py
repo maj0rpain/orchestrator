@@ -69,6 +69,28 @@ def body_file(tmp_path, text=COMPLETE_BODY, name="body.md"):
     return str(path)
 
 
+# The title and body writes to PR #50 that fail, each with the message
+# naming it and the writes that landed before it.
+WRITE_FAILURES = [
+    pytest.param("adapter_pr_title_edit",
+                 "gh could not write the title of PR #50: HTTP 502: Bad Gateway", id="title"),
+    pytest.param("adapter_pr_body_edit", "gh could not write the body of PR #50: HTTP 502:"
+                 " Bad Gateway - already written: the title", id="body"),
+]
+
+
+def listing_failures(branch):
+    """The listings of <branch>'s open PRs GitHub cannot answer, each a
+    seeding of the store and the message naming it."""
+    return [
+        pytest.param(lambda store: store.fail("adapter_prs_open", GH_502),
+                     "gh could not list the open PRs from %s: HTTP 502: Bad Gateway" % branch,
+                     id="failed"),
+        pytest.param(lambda store: store.pr_cross(50, "maybe"),
+                     "the open PRs from %s could not be read" % branch, id="unparsed"),
+    ]
+
+
 @pytest.fixture
 def github(seed):
     """The repo's default branch main, issues #16 to #25 open, and the next
@@ -680,15 +702,12 @@ def test_a_rejected_push_on_restart_leaves_the_pr_unwritten(tmp_path, root, reco
         "old title", "old body", ["keep-me"])
 
 
-@pytest.mark.parametrize("operation, message", [
-    ("adapter_pr_title_edit", "gh could not write the title of PR #50: HTTP 502: Bad Gateway"),
-    ("adapter_pr_body_edit", "gh could not write the body of PR #50: HTTP 502: Bad Gateway"
-     " - already written: the title"),
-    ("adapter_pr_labels", "gh could not read the labels of PR #50: HTTP 502: Bad Gateway"
-     " - already written: the title, the body"),
-    ("adapter_pr_label_add", "gh could not add the label 'other' to PR #50: HTTP 502: Bad"
-     " Gateway - already written: the title, the body"),
-], ids=["title", "body", "labels-read", "label-add"])
+@pytest.mark.parametrize("operation, message", WRITE_FAILURES + [
+    pytest.param("adapter_pr_labels", "gh could not read the labels of PR #50: HTTP 502: Bad"
+                 " Gateway - already written: the title, the body", id="labels-read"),
+    pytest.param("adapter_pr_label_add", "gh could not add the label 'other' to PR #50: HTTP"
+                 " 502: Bad Gateway - already written: the title, the body", id="label-add"),
+])
 def test_a_failed_write_on_restart_names_it_and_the_writes_that_landed(
         tmp_path, root, recorded, store, capsys, operation, message):
     recorded.fail(operation, GH_502)
@@ -760,12 +779,7 @@ def test_a_fork_s_open_pr_from_the_branch_is_ignored_and_a_pr_opened(tmp_path, r
     assert seed.pr_body_of(50) == "old body"
 
 
-@pytest.mark.parametrize("seeding, message", [
-    (lambda store: store.fail("adapter_prs_open", GH_502),
-     "gh could not list the open PRs from %s: HTTP 502: Bad Gateway" % FLOW_BRANCH),
-    (lambda store: store.pr_cross(50, "maybe"),
-     "the open PRs from %s could not be read" % FLOW_BRANCH),
-], ids=["failed", "unparsed"])
+@pytest.mark.parametrize("seeding, message", listing_failures(FLOW_BRANCH))
 def test_a_listing_github_cannot_answer_dies_pushing_opening_and_recording_nothing(
         tmp_path, root, unrecorded, seed, capsys, seeding, message):
     seeding(unrecorded)
@@ -778,11 +792,7 @@ def test_a_listing_github_cannot_answer_dies_pushing_opening_and_recording_nothi
     assert state_json(root).read_text() == before
 
 
-@pytest.mark.parametrize("operation, message", [
-    ("adapter_pr_title_edit", "gh could not write the title of PR #50: HTTP 502: Bad Gateway"),
-    ("adapter_pr_body_edit", "gh could not write the body of PR #50: HTTP 502: Bad Gateway"
-     " - already written: the title"),
-], ids=["title", "body"])
+@pytest.mark.parametrize("operation, message", WRITE_FAILURES)
 def test_a_failed_write_to_a_found_pr_dies_naming_it_the_pr_still_recorded(
         tmp_path, root, unrecorded, capsys, operation, message):
     unrecorded.fail(operation, GH_502)
@@ -895,11 +905,7 @@ def test_a_failed_draft_turn_dies_naming_the_pr_before_the_push_the_branch_recor
     assert marker_of(git, QUICK_BRANCH) == "50"
 
 
-@pytest.mark.parametrize("operation, message", [
-    ("adapter_pr_title_edit", "gh could not write the title of PR #50: HTTP 502: Bad Gateway"),
-    ("adapter_pr_body_edit", "gh could not write the body of PR #50: HTTP 502: Bad Gateway"
-     " - already written: the title"),
-], ids=["title", "body"])
+@pytest.mark.parametrize("operation, message", WRITE_FAILURES)
 def test_a_failed_write_to_publish_s_found_pr_dies_naming_it_the_branch_recording_it(
         tmp_path, root, published, seed, capsys, operation, message):
     published.fail(operation, GH_502)
@@ -933,12 +939,7 @@ def test_publish_without_draft_leaves_a_draft_it_finds_a_draft_naming_pr_ready(
     assert seed.draft_of(50)
 
 
-@pytest.mark.parametrize("seeding, message", [
-    (lambda store: store.fail("adapter_prs_open", GH_502),
-     "gh could not list the open PRs from %s: HTTP 502: Bad Gateway" % QUICK_BRANCH),
-    (lambda store: store.pr_cross(50, "maybe"),
-     "the open PRs from %s could not be read" % QUICK_BRANCH),
-], ids=["failed", "unparsed"])
+@pytest.mark.parametrize("seeding, message", listing_failures(QUICK_BRANCH))
 def test_a_listing_github_cannot_answer_dies_publishing_and_recording_nothing(
         tmp_path, root, published, seed, capsys, seeding, message):
     seeding(published)

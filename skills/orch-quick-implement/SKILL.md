@@ -363,6 +363,8 @@ it. The body starts with
 `Refs #<issue>` otherwise - the issue closes when the release PR carries the
 work into the default branch (the `orch-release` skill). Either way `pr publish`
 writes that line, so the body file carries no closing keyword of its own.
+When it updates a PR it found, the line follows the base that PR targets
+instead, and `pr publish` warns when that differs from the recorded base.
 Without a spec question it is not a draft, because the review pass in step 6
 already happened, so there is no loop left to promote it - a draft would leave
 it stuck with nothing watching it. With one, the draft waits on a human's
