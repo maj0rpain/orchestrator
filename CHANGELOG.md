@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.37
+
+The docs linter's gh calls rule now reports an agent or skill file it cannot read, as `<file>: could not be read, so its gh calls is unchecked`, and still checks the files after it, where before such a file passed with no finding. The rule's fence handling is reworked to state where a fence delimiter ends a call, with no change to what it flags.
+
 ## 7.4.36
 
 Tidy the archive code, with no change in behaviour: the archive noun, `orch.sh init`'s archive of a done flow and `orch.sh side-checkout remove` die of a refused archive through one helper, with every message and exit code unchanged; `archive_flow` takes its archive home from every caller, with no fallback of its own; a duplicate archive test is dropped; and the archive and status modules' docstrings say that `run` works in its context.
