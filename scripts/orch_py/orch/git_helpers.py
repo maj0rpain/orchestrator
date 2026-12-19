@@ -75,9 +75,9 @@ def exclude_missing(lines: Sequence[str], git) -> List[str]:
 
 def tree_status(git, path: str) -> Tuple[Optional[str], str]:
     """As bash's tree_status was, its bash copy gone: the working tree at
-    <path>'s `git status
-    --porcelain` text, read through the git adapter <git> bound there -
-    empty when it is clean - and "". A git status that cannot run must never
+    <path>'s `git status --porcelain --untracked-files=normal` text, read
+    through the git adapter <git> bound there - empty when it is clean,
+    untracked files counted whatever the user's git config - and "". A git status that cannot run must never
     read as a clean tree, so instead (None, the line saying why, naming
     git's first error line)."""
     status = git.at(path).status()
