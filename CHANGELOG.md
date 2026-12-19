@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.20
+
+Junie's session and log reading for `orch.sh doctor` moved out of the agent module into `orch.junie_session`, and the agent host table no longer carries a per-host doctor-check field. Importing the agent module no longer loads `json`, `dataclasses`, `pathlib` or `typing`, and importing the autopilot module no longer loads `dataclasses` or `pathlib`, so every `orch.sh agent` and `orch.sh autopilot` verb starts with less to load. Doctor now reads Junie's newest log for the unrecognised-model check only when some role has a Junie model set, and the search for the log naming the newest Junie session reads at most the newest 5 logs. When more than 5 logs exist and none of the newest 5 names the session, the `junie session: cannot tell` line now says `none of the newest 5 logs names session <id>`.
+
 ## 7.4.19
 
 Every `orch.sh` noun now runs its git at the top of the checkout it was handed. The dispatch builds one run context (the checkout root, the git adapter bound there and the environment) and hands it to every noun, so the agent noun's `show` and `get`, `parallel`, `route`, `issue` and the other verbs that used the process's directory now answer for the checkout's root wherever they run. The Checkout module's new `BoundCheckout` handle replaces the eight helpers that rebound a git adapter at a path, and the read of a checkout's git folder now resolves a relative path one way for its pointer read and its fallback.
