@@ -1,5 +1,11 @@
 # Changelog
 
+## 7.4.7
+
+Git reads the plugin relies on now answer the same under any user git config: the clean-tree check sees untracked files under `status.showUntrackedFiles = no`, so a side checkout or ticket worktree holding untracked work is no longer removed; finding triage's Lines fate reads the file's own zero-context hunks under `diff.interHunkContext` or a `textconv` driver, and its commit lists hold commits only under `log.showSignature` and `log.follow`; and the verification tree state hashes git's own patch under `diff.external` or a `textconv` driver. The resolver's dirty-tree test names its untracked mode too. Under default config nothing changes, and recorded tree states still match.
+
+`pr open` and `pr publish` now ask GitHub whether the branch already has an open PR before they create one. When an earlier run opened the PR but did not record it - a label that did not land, gh printing no PR URL, or a state write that failed - a rerun records that PR and updates its title, body and missing labels instead of dying on gh's refusal of a second PR. Fork PRs from a branch of the same name are ignored. `pr publish --draft` turns a ready PR it finds back into a draft, and without `--draft` a draft PR it finds stays a draft. The gh fake now refuses a second open PR from one head into one base, as GitHub does.
+
 ## 7.4.6
 
 The docs linter's gh calls rule judges each gh call on its own text. A call starts only where `gh` starts a word, so prose such as "through each issue <n>" draws no finding, and a call's text now also ends at `&&`, at the next gh call, and, inside a fenced code block, at its line's end (a trailing backslash joins the next line) or the fence's closing line. An unpinned call beside a pinned one, or beside another command's `-R`, is now reported.
