@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.31
+
+Reshape the pr module's open-and-publish update path with no change to `pr open`, `pr publish` or `pr release` output: the requested PR's issue, title, body file and labels travel as one record, `PrNaming`'s fields are named for the wording they hold, the restart path's `update_pr` and the one-line `_Run.default()` wrapper are inlined at their callers, and each function holds a PR in one form. One case reads differently: a PR recorded in flow state with leading zeros, such as `007`, which only a hand edit of state leaves, is now named and printed by `pr open` as `7`.
+
 ## 7.4.30
 
 The autopilot container's clone step no longer reads a test it could not make as absence: a `.git` it cannot test, a clone directory it cannot list and a `.git` gitfile now stop the start with `clone: cannot read <path>` instead of a misleading "not a git clone" refusal or a clone over the volume. Emptying an unfinished clone now deletes `.git/index` first and `.git` last, so a container stopped partway through leaves a clone the next start reads as unfinished and clones again, with no manual volume removal. The clone step's helpers that can exit carry the `_or_die` suffix, the HEAD read's failure is tested by `GitFailure`, the module docstring no longer calls it a step-for-step port, and the tests share one `chmodded` helper and fold the two cannot-empty refusal tests into one.
