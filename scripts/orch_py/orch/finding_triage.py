@@ -30,7 +30,7 @@ import re
 from typing import Callable, Dict, List, Mapping, NamedTuple, Optional, Set, Tuple
 
 from orch.base import LookupAdapters, default_branch
-from orch.common import canonical_number, die, plain_number, read_existing_or_die, read_raw
+from orch.common import body_file_text, canonical_number, die, plain_number, read_raw
 from orch import comments
 from orch.filed_finding import (
     FILED_SEVERITIES,
@@ -298,9 +298,7 @@ class FindingTriage:
             die(BUNDLE_USAGE)
         if category_other(category) is None:
             die("unknown --category '%s' - expected bug or enhancement" % category)
-        if not os.path.isfile(path):
-            die("body file not found: " + path)
-        body = read_existing_or_die(path)
+        body = body_file_text(path)
         if len(members) < 2:
             die("a new bundle needs at least 2 members - got #%s alone" % members[0])
         return body

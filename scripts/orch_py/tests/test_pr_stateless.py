@@ -8,7 +8,6 @@ more under ORCH_AUTOPILOT=1 (release's cases in full)."""
 from __future__ import annotations
 
 import os
-import tempfile
 
 import pytest
 
@@ -71,10 +70,9 @@ def summaryless(tmp_path):
 
 
 @pytest.fixture
-def released(root, seed, tmp_path, monkeypatch):
+def released(root, seed):
     """A checkout whose base setting is uat, main its default branch; issues
-    #5, #6, #7 and #9 open, #3 and #8 closed, #62 an open pull request; and
-    the temporary directory a temp file lands in, tmp_path/tmp, empty: the
+    #5, #6, #7 and #9 open, #3 and #8 closed, #62 an open pull request: the
     checkout's git adapter."""
     seed.default_branch("main")
     for n in (5, 6, 7, 9):
@@ -83,8 +81,6 @@ def released(root, seed, tmp_path, monkeypatch):
         seed.issue(n, "closed")
     seed.issue(62, "open")
     seed.pull(62)
-    (tmp_path / "tmp").mkdir()
-    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "tmp"))
     return checkout_git(root, base="uat")
 
 
@@ -145,7 +141,7 @@ def referring(seed):
 
 
 def test_release_closes_every_still_open_issue_referred_to_above_the_caller_s_body(
-        seed, tmp_path, capsys, released, release_body, referring):
+        seed, capsys, released, release_body, referring):
     seed.next_pr(71)
     # No per-reference state read happens: every state read failing changes
     # nothing.
@@ -158,18 +154,16 @@ def test_release_closes_every_still_open_issue_referred_to_above_the_caller_s_bo
         "## Summary\n\nShips the uat project.\n\nSome detail.\n")
     assert (seed.pr_head_of(71), seed.pr_base_of(71), seed.pr_title_of(71),
             seed.draft_of(71)) == ("uat", "main", "Release uat", False)
-    assert os.listdir(str(tmp_path / "tmp")) == []
 
 
-def test_a_failed_release_pr_open_dies_naming_both_branches_its_temp_body_removed(
-        seed, tmp_path, capsys, released, release_body, referring):
+def test_a_failed_release_pr_open_dies_naming_both_branches_opening_nothing(
+        seed, capsys, released, release_body, referring):
     seed.fail("adapter_pr_create", GH_502)
 
     assert orch_pr(seed, released, "release", "Release", release_body, env=CLAUDE) == 1
     assert capsys.readouterr() == (
         "", "orch: gh could not open the release PR from uat into main: HTTP 502: Bad Gateway\n")
     assert seed.pr_numbers() == [62, 63, 64, 65]
-    assert os.listdir(str(tmp_path / "tmp")) == []
 
 
 def test_release_force_still_lists_the_open_issues_before_any_pr_opens(

@@ -24,13 +24,13 @@ from typing import List, Mapping, Optional
 
 from orch import audit, comments, marked_comment, standing, trust
 from orch.common import (
+    body_file_text,
     canonical_number,
     comment_text_or_die,
     die,
     file_write_atomic,
     list_join,
     plain_number,
-    read_existing_or_die,
     state_word,
     trim,
     warn,
@@ -62,16 +62,6 @@ def require_issue_number(n: str, usage: str, code: int = 1) -> None:
     number."""
     if not plain_number(n):
         die("issue must be a plain issue number, got: %s (%s)" % (n, usage), code)
-
-
-def body_file_text(path: str) -> str:
-    """The whole text of the body file update, comment and publish send, read
-    as its bytes (read_existing_or_die), so gh is given them unchanged. Dies
-    `body file not found` unless <path> is a file, and `could not read <path>`
-    when it cannot be read."""
-    if not os.path.isfile(path):
-        die("body file not found: " + path)
-    return read_existing_or_die(path)
 
 
 class Issue:

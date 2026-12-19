@@ -10,7 +10,6 @@ autopilot candidates - most session-independent cases run in a plain and an
 autopilot (ORCH_AUTOPILOT=1) session."""
 from __future__ import annotations
 
-import tempfile
 
 import pytest
 
@@ -407,19 +406,14 @@ def test_start_refuses_a_missing_plan_file(root, seed, capsys, tmp_path):
         1, ("", "orch: plan file not found: %s\n" % missing))
 
 
-def test_a_failed_plan_post_dies_with_the_reason_adding_no_label_and_leaving_no_temp_file(
-        root, seed, capsys, monkeypatch, plan, tmp_path):
+def test_a_failed_plan_post_dies_with_the_reason_adding_no_label(root, seed, capsys, plan):
     seed.issue(7, "open", "ready-for-agent")
     seed.fail("adapter_issue_comment_url", "HTTP 502 post")
-    temp = tmp_path / "tmp"
-    temp.mkdir()
-    monkeypatch.setattr(tempfile, "tempdir", str(temp))
 
     assert (orch_autopilot(seed, checkout(root), CLAUDE, "start", "7", str(plan)),
             capsys.readouterr()) == (
         1, ("", "orch: gh could not post the 01-plan handoff on issue #7: HTTP 502 post\n"))
     assert seed.labels_of(7) == ["ready-for-agent"]
-    assert list(temp.iterdir()) == []
 
 
 def test_a_failed_label_add_dies_naming_the_comment_posted_and_a_re_run_labels_it(

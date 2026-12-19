@@ -57,9 +57,9 @@ from orch.branch_record import branch_issue_of, branch_record
 from orch.breakdown_save_point import BreakdownSavePoint
 from orch.checkout import (branch_checkout, checkout_branch, discard_work_in, rebase_in_progress,
                            require_flow_branch, ticket_worktrees_under)
-from orch.common import (ORCH_DIR_NAME, canonical_number, die, file_write_atomic, lines_of,
-                         lines_print, mkdir_p_or_die, nonempty_file, plain_number,
-                         read_existing_or_die, read_raw, rm_f_or_die, state_word, stdout_write,
+from orch.common import (ORCH_DIR_NAME, body_file_text, canonical_number, die,
+                         file_write_atomic, lines_of, lines_print, mkdir_p_or_die, nonempty_file,
+                         plain_number, read_raw, rm_f_or_die, state_word, stdout_write,
                          subshell, without_cr)
 from orch.flow_state import flow_state_file, require_state_read
 from orch.gh import (COMPLETED, GhFailed, SubIssue, adapter_of, gh_die, gh_or_die,
@@ -561,11 +561,9 @@ def ticket_publish(args: List[str], gh_of, root: str) -> None:
         die(PARENT_NOT_PLAIN + parent)
     if not title:
         die("the title is empty")
-    if not os.path.isfile(body_file):
-        die("body file not found: " + body_file)
     # Read whole where it is checked, before any GitHub call, so gh is given
     # its bytes unchanged.
-    body = read_existing_or_die(body_file)
+    body = body_file_text(body_file)
     # A wholly empty --blocked-by "" means no blockers. The list comes back
     # de-duplicated: GitHub stores a blocking edge once however often it is
     # requested, so a duplicate would leave the readback's set permanently

@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import json
 import re
-import tempfile
 from pathlib import Path
 
 import pytest
@@ -309,21 +308,17 @@ def test_post_of_an_invalid_handoff_prints_its_fail_lines_and_posts_nothing(
     assert snapshot(seed.store) == before
 
 
-def test_a_post_gh_refuses_exits_1_with_gh_s_reason_leaving_no_temp_file(
-        root, seed, capsys, tmp_path, monkeypatch):
+def test_a_post_gh_refuses_exits_1_with_gh_s_reason_posting_nothing(
+        root, seed, capsys, tmp_path):
     flow_state(root, "spec", 7)
     on_issue(seed)
     path = write(tmp_path, "draft.md", raw=PLAN)
-    temp = tmp_path / "temp"
-    temp.mkdir()
-    monkeypatch.setattr(tempfile, "tempdir", str(temp))
     seed.fail("adapter_issue_comment", GH_502)
 
     assert orch_handoff(root, seed, "post", "01-plan", str(path), env=AUTOPILOT) == 1
     assert capsys.readouterr() == (
         "", "orch: gh could not post the 01-plan handoff on issue #7: HTTP 502: Bad Gateway\n")
     assert seed.comments_of(7) == []
-    assert list(temp.iterdir()) == []
 
 
 def test_a_post_on_a_recorded_issue_that_is_no_number_exits_1_with_gh_s_refusal(

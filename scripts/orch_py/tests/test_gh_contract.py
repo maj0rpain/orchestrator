@@ -784,24 +784,14 @@ PR_URL = "https://github.com/fork/widgets/pull/18\n"
 STDIN_BODY = ["--body-file", "-"]
 
 
-@pytest.mark.parametrize("call, argv, answer", [
-    (lambda gh, text: gh.issue_create("T", text, ["bug"]),
-     ["issue", "create", "--title", "T", *STDIN_BODY, "--label", "bug"], ISSUE_URL),
-    (lambda gh, text: gh.issue_body_edit(5, text),
-     ["issue", "edit", "5", *STDIN_BODY], ISSUE_URL),
-    (lambda gh, text: gh.issue_comment(5, text),
-     ["issue", "comment", "5", *STDIN_BODY], ISSUE_URL),
-    (lambda gh, text: gh.issue_comment_url(5, text),
-     ["issue", "comment", "5", *STDIN_BODY], ISSUE_URL),
-    (lambda gh, text: gh.pr_create("main", "topic", "T", text),
-     ["pr", "create", "--base", "main", "--head", "topic", "--title", "T", *STDIN_BODY],
-     PR_URL),
-    (lambda gh, text: gh.pr_comment(4, text), ["pr", "comment", "4", *STDIN_BODY], PR_URL),
-    (lambda gh, text: gh.pr_body_edit(4, text), ["pr", "edit", "4", *STDIN_BODY], PR_URL),
-], ids=["issue-create", "issue-body-edit", "issue-comment", "issue-comment-url", "pr-create",
-        "pr-comment", "pr-body-edit"])
-def test_a_body_goes_to_gh_on_its_standard_input(fixture_gh, call, argv, answer):
-    fixture_gh.reply(argv, answer)
+# The issue writes and pr create are pinned the same way by their own tests
+# above and below: these are the two body writes no other test pins.
+@pytest.mark.parametrize("call, argv", [
+    (lambda gh, text: gh.pr_comment(4, text), ["pr", "comment", "4", *STDIN_BODY]),
+    (lambda gh, text: gh.pr_body_edit(4, text), ["pr", "edit", "4", *STDIN_BODY]),
+], ids=["pr-comment", "pr-body-edit"])
+def test_a_body_goes_to_gh_on_its_standard_input(fixture_gh, call, argv):
+    fixture_gh.reply(argv, PR_URL)
 
     call(real_gh(fixture_gh), "## Body\r\n\ntext\n\n")
 
