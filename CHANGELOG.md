@@ -1,5 +1,23 @@
 # Changelog
 
+## 7.4.42
+
+The orch-release skill now says what `orch.sh pr release` does: only still-open issues referred to by a PR merged into the base branch since the last release PR was opened get a `Closes` line, never a closed issue, a PR or an unknown number. `pr release` itself behaves and prints exactly as before; its last-release lookup now names the branch pair with the string the command already built, and the fake gh's merged-PR reads select by head and base in one place and read an empty `since` as no bound explicitly.
+
+The test suite's GitHub fake, `orch.gh_fake`, names two pieces of knowledge once, with no change in behaviour: the open PRs from a head into a base are one private generator that both its open-PR list and its PR create's duplicate check read (the duplicate check never takes the open-PR list's fault), and gh's primary rate-limit wording is one `API_LIMIT` constant, the default of `FakeStore.ratelimit`, that the tests' shared setup imports instead of restating it.
+
+## 7.4.41
+
+Correct where and when the autopilot tick's label check is said to run: the autopilot module docstring now lists it beside the hourly housekeeping, not after `orch.sh autopilot run <issue>`, and the `autopilot tick` help's housekeeping says it first checks the eight labels, then deletes the session logs, then runs the finished sweep, as the code does. The tick and pickup tests are tidied with no behaviour change: the counting gh fake is renamed `CountingGh`, the label-failure and paused rows are named, the lazy-site failure tests run on the label read failure alone, and one stderr assert is flipped to match the rest.
+
+## 7.4.40
+
+Name the parts of the plugin's version checks honestly, with no change in what they report: the docs linter's changelog rule reads each manifest's versions by named field, through a private `_Versions` record bound to `plugin` and `antigravity`, rather than by tuple position, and the version-bump module holds `version_line`'s verdict in `judged` rather than `line`.
+
+## 7.4.39
+
+The filing tests now record label writes through one shared gh fake, `LabelWritesGh` in the shared test fixtures, and each test asserts the writes it recorded: a "no label write" test fails on any label create or upsert, including `finding-triage bundle`'s, which could not see a create before. The probe helpers `seed_label_create_failure` and `label_create_failure_met` are gone, and the noun-level tests repeating the label helper's casing and past-the-page cases are dropped. Test-only: no command's behaviour changes.
+
 ## 7.4.38
 
 The branch noun's restart path names its missing-fields step on its own line, and the branch-record writer states that it writes nothing when given no fields. Its tests share one GitHub-default-branch setup helper, lift git's write refusals through their own helper, and build the restart setup on the unrecorded one. No behaviour changes.

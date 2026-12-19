@@ -171,8 +171,8 @@ def version_line(lines: List[bytes]) -> Union[Tuple[int, re.Match], bytes]:
 def manifest_problem(data: bytes) -> Optional[bytes]:
     """What is wrong with the plugin manifest <data>, its bytes, as
     version_line judges its version line. None when it is well formed."""
-    line = version_line(data.split(b"\n"))
-    return line if isinstance(line, bytes) else None
+    judged = version_line(data.split(b"\n"))
+    return judged if isinstance(judged, bytes) else None
 
 
 def checked_fragments(root: str, entries: List[str]) -> Tuple[int, List[List[bytes]]]:
@@ -209,10 +209,10 @@ def checked_manifests(root: str) -> Tuple[List[bytes], List[Manifest]]:
         if not os.path.isfile(os.path.join(root, pj)):
             raise Stopped(pj, b"missing")
         lines = read(root, pj).split(b"\n")
-        line = version_line(lines)
-        if isinstance(line, bytes):
-            raise Stopped(pj, line)
-        index, match = line
+        judged = version_line(lines)
+        if isinstance(judged, bytes):
+            raise Stopped(pj, judged)
+        index, match = judged
         if not parts:
             parts = list(match.groups())
         elif list(match.groups()) != parts:

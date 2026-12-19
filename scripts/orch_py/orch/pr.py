@@ -737,12 +737,14 @@ def referenced_issues(bodies: str) -> List[str]:
     return [str(n) for n in sorted(found)]
 
 
-def last_release(cmd: CheckoutRun, base: str, default: str) -> Optional[MergedPrCreated]:
+def last_release(cmd: CheckoutRun, base: str, default: str,
+                 base_into_default: str) -> Optional[MergedPrCreated]:
     """The last release PR from <base> into <default>: of the merged PRs
     between them, fork PRs dropped (trust_filter_prs), the one with the
     greatest creation time, whatever order gh answers in; None when there is
-    none (ADR-0075). Dies on a failed read or one that does not parse."""
-    base_into_default = "%s into %s" % (base, default)
+    none (ADR-0075). <base_into_default> is the caller's "<base> into
+    <default>", which every message names. Dies on a failed read or one that
+    does not parse."""
     merged = gh_or_die("list the merged PRs from " + base_into_default,
                        cmd.adapters.gh().prs_merged_created, base, default,
                        unparsed="the merged PRs from %s could not be read" % base_into_default)
@@ -777,7 +779,7 @@ def pr_release(args: List[str], cmd: CheckoutRun) -> Optional[int]:
     kept = trust_filter_prs(base, open_prs)
     if kept:
         die("a release PR from %s is already open: #%d" % (base_into_default, kept[0].number))
-    last = last_release(cmd, base, default)
+    last = last_release(cmd, base, default, base_into_default)
     # Read from the merged PRs' bodies rather than GitHub's closing-issue
     # links: GitHub only links closing keywords on PRs into the default
     # branch, and a Refs line never links at all.

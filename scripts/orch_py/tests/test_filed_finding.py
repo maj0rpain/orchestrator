@@ -10,9 +10,8 @@ import pytest
 from orch import filed_finding
 from orch.filed_finding import FilingLabel, FindingBody, finding_body_parse
 from orch.gh import label_drifted
-from orch.gh_fake import FakeGh
 from orch.triage_labels import TriageLabels
-from conftest import fake, lines
+from conftest import fake, lines, writes_gh
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
 URL = "https://github.com/acme/widgets/pull/42"
@@ -36,27 +35,6 @@ def without(body, label):
 MAJOR = ("review:major", "d93f0b", "Review finding filed at major severity")
 TRIAGE = FilingLabel("needs-triage", "e4e669", "Not yet triaged")
 BUG = FilingLabel("bug", "d73a4a", "Something isn't working")
-
-
-class LabelWritesGh(FakeGh):
-    """The gh fake, keeping each label write it is asked for, in order, in
-    writes: (operation, name)."""
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.writes = []
-
-    def label_create(self, name, colour, description):
-        self.writes.append(("create", name))
-        return super().label_create(name, colour, description)
-
-    def label_upsert(self, name, colour, description):
-        self.writes.append(("upsert", name))
-        return super().label_upsert(name, colour, description)
-
-
-def writes_gh(seed):
-    return LabelWritesGh(seed.store, {}, sleep=lambda _: None)
 
 
 def test_a_repo_with_every_label_present_and_right_gets_no_label_write(seed):

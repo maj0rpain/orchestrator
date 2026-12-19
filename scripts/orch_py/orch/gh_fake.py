@@ -229,6 +229,8 @@ COMMENT_AUTHOR = "fake-gh"
 COMMENT_CREATED = "2026-01-01T00:00:00Z"
 OFFLINE = "dial tcp: lookup api.github.com: no such host\n"
 NOAUTH = "HTTP 401: Bad credentials (https://api.github.com/graphql)\n"
+# gh's own primary-limit wording, which the adapter turns into its limit line.
+API_LIMIT = "API rate limit exceeded for user ID 1."
 # What the auth status says under noauth, where every other operation answers
 # NOAUTH.
 NOAUTH_STATUS = "You are not logged into any GitHub hosts. To log in, run: gh auth login\n"
@@ -1450,9 +1452,16 @@ class FakeGh:
         first, as ListedPr records, the flag read by _cross_repository_flag
         (Unparsed on one stored as neither `true` nor `false`)."""
         self._failing("adapter_prs_open")
-        return [ListedPr(n, _cross_repository_flag(self.store, n)) for n in self._prs("OPEN")
-                if _pr_head(self.store, n) == head
-                and (not base or _pr_base(self.store, n) == base)]
+        return [ListedPr(n, _cross_repository_flag(self.store, n))
+                for n in self._prs_open_from(head, base)]
+
+    def _prs_open_from(self, head: str, base: str) -> Iterator[int]:
+        """The numbers of the stored open PRs from <head>, into <base> where
+        one is named, newest first - with no fault check, so pr_create's
+        duplicate check never takes prs_open's fault."""
+        for n in self._prs("OPEN"):
+            if _pr_head(self.store, n) == head and (not base or _pr_base(self.store, n) == base):
+                yield n
 
     def _prs(self, state: str) -> Iterator[int]:
         """The numbers of the stored PRs in <state>, newest first."""
@@ -1478,15 +1487,20 @@ class FakeGh:
                        _cross_repository_flag(self.store, n))
                 for n in self._prs("OPEN")]
 
+    def _merged_from(self, head: str, base: str) -> Iterator[int]:
+        """The numbers of the stored merged PRs whose stored head is <head>
+        and whose stored base is <base>, newest first."""
+        for n in self._prs("MERGED"):
+            if _pr_head(self.store, n) == head and _pr_base(self.store, n) == base:
+                yield n
+
     def prs_merged(self, head: str, base: str) -> List[MergedPrHead]:
         """The merged PRs from <head> into <base>, newest first, as
         MergedPrHead records, the head SHA as _head_oid reads it, the flag
         as prs_open reads it."""
         self._failing("adapter_prs_merged")
         return [MergedPrHead(n, _head_oid(self.store, n), _cross_repository_flag(self.store, n))
-                for n in self._prs("MERGED")
-                if _pr_head(self.store, n) == head
-                and _pr_base(self.store, n) == base]
+                for n in self._merged_from(head, base)]
 
     def prs_merged_created(self, head: str, base: str) -> List[MergedPrCreated]:
         """The merged PRs from <head> into <base>, newest first, as
@@ -1495,9 +1509,7 @@ class FakeGh:
         self._failing("adapter_prs_merged_created")
         return [MergedPrCreated(n, _pr_created_at(self.store, n),
                                 _cross_repository_flag(self.store, n))
-                for n in self._prs("MERGED")
-                if _pr_head(self.store, n) == head
-                and _pr_base(self.store, n) == base]
+                for n in self._merged_from(head, base)]
 
     def prs_merged_closing(self, base: str, since: str) -> List[MergedPr]:
         """The merged PRs into <base> merged at or after <since>, newest
@@ -1529,14 +1541,15 @@ class FakeGh:
                          _closing(self.store, n), _cross_repository_flag(self.store, n))]
 
     def prs_merged_bodies(self, base: str, since: str) -> str:
-        """The stored body of every merged PR into <base> - merged at or
-        after <since>, the stored merged_at (the epoch where unset), where it
-        is not empty - newest first, each followed by a newline."""
+        """The stored body of every merged PR into <base>, newest first,
+        each followed by a newline - merged at or after <since>, the stored
+        merged_at (the epoch where unset); an empty <since> means no bound,
+        as the adapter reads it."""
         self._failing("adapter_prs_merged_bodies")
         return "".join((_pr_body(self.store, n) or "") + "\n"
                        for n in self._prs("MERGED")
                        if _pr_base(self.store, n) == base
-                       and _merged_at(self.store, n) >= since)
+                       and (not since or _merged_at(self.store, n) >= since))
 
     def pr_create(self, base: str, head: str, title: str, body: str,
                   draft: bool = False, labels: Sequence[str] = ()) -> int:
@@ -1550,9 +1563,8 @@ class FakeGh:
         head and base; a fork PR from a branch of the same name is no
         conflict."""
         self._failing("adapter_pr_create", compound=bool(labels))
-        for held in self._prs("OPEN"):
-            if (_pr_head(self.store, held) == head and _pr_base(self.store, held) == base
-                    and not _cross_repository_flag(self.store, held)):
+        for held in self._prs_open_from(head, base):
+            if not _cross_repository_flag(self.store, held):
                 raise GhFailed('a pull request for branch "%s" into branch "%s" already exists:'
                                "\n%s\n" % (head, base, _pr_url(self.store, held)))
         n = self._next_number("next_pr")
@@ -2164,7 +2176,7 @@ class FakeStore:
     def unfail(self) -> None:
         rm_rf_or_raise(_store_path(self.store, "fail"))
 
-    def ratelimit(self, stderr: str = "API rate limit exceeded for user ID 1.") -> None:
+    def ratelimit(self, stderr: str = API_LIMIT) -> None:
         """Every operation but the quota read fails with <stderr>."""
         file_write(_store_path(self.store, "ratelimit"), stderr + "\n")
 
