@@ -491,12 +491,12 @@ def check_gh_repo(d: Doctor) -> None:
             d.warn("gh's default repo is %s; the orchestrator uses %s" % (default, repo.name))
     if not d.gh_gate() or d.repo_seen:
         return
-    if not gh_repo_not_found(d.repo_reason):
-        d.warn("the repo's default branch could not be read: " + gh_reason(d.repo_reason))
+    if gh_repo_not_found(d.repo_reason):
+        d.fail("GitHub cannot see %s - origin may point somewhere you cannot see: %s"
+               % (repo.name, gh_reason(d.repo_reason)))
+        d.remedy("git remote set-url origin https://github.com/<owner>/<repo>.git")
         return
-    d.fail("GitHub cannot see %s - origin may point somewhere you cannot see: %s"
-           % (repo.name, gh_reason(d.repo_reason)))
-    d.remedy("git remote set-url origin https://github.com/<owner>/<repo>.git")
+    d.warn("the repo's default branch could not be read: " + gh_reason(d.repo_reason))
 
 
 def check_default_branch(d: Doctor) -> None:
