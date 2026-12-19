@@ -1,5 +1,5 @@
 """The Filed finding module's additions for finding triage: the filed
-severities and their label test, the category table and its label create,
+severities and their label test, the category table,
 a filing's labels made ready from one read of the repo's labels, the other
 category, and the body parse of a filed finding's issue body,
 rendered or written by hand in the closer's format."""
@@ -28,11 +28,6 @@ LEGACY = lines(
 
 def without(body, label):
     return "".join(line for line in body.splitlines(True) if not line.startswith(label))
-
-
-def test_an_unknown_category_creates_no_label(seed):
-    assert filed_finding.category_label_ensure(fake(seed), "question") is False
-    assert seed.repo_labels() == []
 
 
 # --- a filing's labels made ready ---------------------------------------------

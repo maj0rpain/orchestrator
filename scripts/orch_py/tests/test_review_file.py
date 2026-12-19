@@ -385,7 +385,7 @@ def test_a_failed_label_read_dies_before_any_label_or_issue_write(
     assert seed.state_of(19) is None
 
 
-def test_a_failed_severity_label_ensure_dies_before_any_other_label_or_the_issue(
+def test_a_failed_severity_label_upsert_dies_before_any_other_label_or_the_issue(
         root, seed, filing, parts, capsys):
     seed.next_issue(19)
     seed.fail("adapter_label_upsert", GH_502)

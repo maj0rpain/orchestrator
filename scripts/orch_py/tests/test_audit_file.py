@@ -13,11 +13,10 @@ import tempfile
 import pytest
 
 from orch import audit
-from orch.gh import GhFailed
 from orch.git import FakeGit
 from conftest import (
-    ASCII_SPACE, AUDIT_FIXTURES, AUDIT_USAGE, GH_502, NBSP, edit, fake, labels_doc, orch_audit,
-    snapshot, write_files, write_labels_doc,
+    ASCII_SPACE, AUDIT_FIXTURES, AUDIT_USAGE, GH_502, NBSP, edit, fake, label_create_failure_met,
+    labels_doc, orch_audit, seed_label_create_failure, snapshot, write_files, write_labels_doc,
 )
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
@@ -113,22 +112,6 @@ def test_the_triage_label_is_the_repo_s_name_for_needs_triage(seed, root, parts)
 
     assert seed.labels_of(1) == ["triage me", "documentation"]
     assert [name for name, _, _ in seed.repo_labels()] == ["triage me", "documentation"]
-
-
-def seed_label_create_failure(seed):
-    """The next label create fails, once."""
-    seed.fail_times("adapter_label_create", 1, GH_502)
-
-
-def label_create_failure_met(seed) -> bool:
-    """Whether the label create failure seed_label_create_failure seeded was
-    met: a create made now no longer meets it. Call it last: an unmet one's
-    probe label is created."""
-    try:
-        fake(seed).label_create("probe", "ffffff", "")
-    except GhFailed:
-        return False
-    return True
 
 
 @pytest.mark.parametrize("triage, category", [
