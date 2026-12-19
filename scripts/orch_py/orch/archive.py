@@ -223,11 +223,11 @@ def _archive_checkout(context: RunContext, clock: Callable[[], float]) -> None:
     through its adapter: in place, its directory printed, or - in a side
     checkout - through the side checkout's teardown."""
     checkout = BoundCheckout.of(context)
-    root, git = checkout.root, checkout.git
+    root, directory, git = checkout.root, checkout.directory, checkout.git
     home = archive_root(checkout)
     # Only a side checkout archives anywhere but in place.
-    if home == checkout.directory:
-        stdout_write(archive_flow(git, root, checkout.directory, clock, home=home) + "\n")
+    if home == directory:
+        stdout_write(archive_flow(git, directory, directory, clock, home=home) + "\n")
         return
     # Deferred: orch.side_checkout imports this module at its top for the
     # archive, so a top-level import here would be an import-time cycle.

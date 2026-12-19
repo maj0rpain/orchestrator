@@ -341,7 +341,7 @@ def side_checkout_archive_and_remove(main: BoundCheckout, path: str, here: str, 
     policy, for the caller to word. A made archive is noted here, before the
     removal."""
     if checkout_has_flow(path):
-        stdout_write(archive_flow(main.git, path, here_root, clock, home=main.root) + "\n")
+        stdout_write(archive_flow(main.git, path, here_root, clock, home=main.directory) + "\n")
     else:
         archive_refuse_ticket_worktrees(main.git, path)
     return side_checkout_remove_worktree(main, path, here, policy)
@@ -567,7 +567,7 @@ def _archive_main_in_place(main: BoundCheckout, root: str, clock: Callable[[], f
     archived in place, its branch left checked out, each noted; a refused
     archive warned of with its full message. Whether it was archived."""
     try:
-        shown = archive_flow(main.git, main.root, root, clock, home=main.root)
+        shown = archive_flow(main.git, main.directory, root, clock, home=main.directory)
     except ArchiveRefused as refused:
         warn("could not archive the main checkout's flow: " + refused.message)
         return False
