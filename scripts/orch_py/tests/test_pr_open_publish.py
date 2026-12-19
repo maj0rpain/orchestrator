@@ -575,16 +575,22 @@ def test_open_refuses_when_github_cannot_list_the_tickets(tmp_path, root, open_t
 # --- pr open: the update path (#1609) -----------------------------------------------
 
 
-@pytest.fixture
-def recorded(root, github):
-    """PR #50, open from FLOW_BRANCH into main, titled `old title` with body
-    `old body` and the label keep-me, recorded in the flow's state."""
-    flow(root, pr=50)
-    github.pr(50, "open", FLOW_BRANCH, "main")
+def old_pr(github, branch):
+    """Seed PR #50 on <github>, open from <branch> into main, titled
+    `old title` with body `old body` and the label keep-me; return
+    <github>."""
+    github.pr(50, "open", branch, "main")
     github.pr_body(50, "old body")
     github.pr_labels(50, "keep-me")
     github.pr_title(50, "old title")
     return github
+
+
+@pytest.fixture
+def recorded(root, github):
+    """old_pr's PR #50 from FLOW_BRANCH, recorded in the flow's state."""
+    flow(root, pr=50)
+    return old_pr(github, FLOW_BRANCH)
 
 
 def test_a_restart_updates_the_recorded_pr_creating_none(tmp_path, root, recorded, seed, capsys):
@@ -720,15 +726,10 @@ FOUND = ("orch: PR #%d is open on branch " + FLOW_BRANCH + " but was not recorde
 
 @pytest.fixture
 def unrecorded(root, github):
-    """PR #50, open from FLOW_BRANCH into main, titled `old title` with body
-    `old body` and the label keep-me, that the flow's state does not
+    """old_pr's PR #50 from FLOW_BRANCH, that the flow's state does not
     record."""
     flow(root)
-    github.pr(50, "open", FLOW_BRANCH, "main")
-    github.pr_body(50, "old body")
-    github.pr_labels(50, "keep-me")
-    github.pr_title(50, "old title")
-    return github
+    return old_pr(github, FLOW_BRANCH)
 
 
 @pytest.mark.parametrize("marker", [None, "50"], ids=["unmarked", "marked-on-the-branch"])
@@ -838,13 +839,8 @@ PUBLISH_FOUND = ("orch: PR #%d is open on branch " + QUICK_BRANCH + " - it is up
 
 @pytest.fixture
 def published(github):
-    """PR #50, open and ready from QUICK_BRANCH into main, titled `old title`
-    with body `old body` and the label keep-me."""
-    github.pr(50, "open", QUICK_BRANCH, "main")
-    github.pr_body(50, "old body")
-    github.pr_labels(50, "keep-me")
-    github.pr_title(50, "old title")
-    return github
+    """old_pr's PR #50 from QUICK_BRANCH, ready."""
+    return old_pr(github, QUICK_BRANCH)
 
 
 def published_pr(seed):
