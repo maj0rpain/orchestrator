@@ -392,11 +392,10 @@ LABEL_FAILURES = [
 ]
 # No pause, a usage limit pause and an early GitHub pause, each held.
 PAUSES = [
-    lambda t: None,
-    lambda t: t.pause("limit", NOW + 3600),
-    lambda t: t.pause("github-early-core", NOW + 600),
+    pytest.param(lambda t: None, id="unpaused"),
+    pytest.param(lambda t: t.pause("limit", NOW + 3600), id="usage"),
+    pytest.param(lambda t: t.pause("github-early-core", NOW + 600), id="early"),
 ]
-PAUSE_IDS = ["unpaused", "usage", "early"]
 
 
 def test_an_idle_tick_with_a_fresh_stamp_reads_no_labels(t, capsys):
@@ -406,7 +405,7 @@ def test_an_idle_tick_with_a_fresh_stamp_reads_no_labels(t, capsys):
     assert "labels" not in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("paused", PAUSES[1:], ids=PAUSE_IDS[1:])
+@pytest.mark.parametrize("paused", PAUSES[1:])
 def test_a_paused_tick_that_stops_no_stale_claim_reads_no_labels(t, paused):
     t.stamp(None)
     paused(t)
@@ -734,7 +733,7 @@ def test_a_paused_tick_still_cleans_stale_claims(t):
     assert t.labels(9) == ["needs-human", "orch:spec"]
 
 
-@pytest.mark.parametrize("paused", PAUSES, ids=PAUSE_IDS)
+@pytest.mark.parametrize("paused", PAUSES)
 def test_a_tick_with_a_fresh_stamp_checks_the_labels_before_a_stale_stop(t, paused):
     paused(t)
     t.seed.issue(5, "open", "orch:spec", "orch:running")
@@ -745,7 +744,7 @@ def test_a_tick_with_a_fresh_stamp_checks_the_labels_before_a_stale_stop(t, paus
     assert_stopped_once(t, 5)
 
 
-@pytest.mark.parametrize("paused", PAUSES, ids=PAUSE_IDS)
+@pytest.mark.parametrize("paused", PAUSES)
 @pytest.mark.parametrize("operation,message", LABEL_FAILURES)
 def test_a_failed_label_check_before_a_stale_stop_stops_the_tick_leaving_the_claim_held(
         t, capsys, paused, operation, message):

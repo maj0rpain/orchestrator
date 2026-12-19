@@ -11,13 +11,15 @@ bash's messages, and runs them all - `settings`, `show`, `active`, `rounds`,
 request verbs `sync`, `sync-finish`, `sync-dropped` and `sync-fail`, over the
 Standing module's transitions, `run`, the session wrapper a tick starts, with
 its session end, the pause files it reads and extends, and the review budget
-record, and `tick` - the pause checks, the label check, the claims read and
-stale cleanup, the done read, the merged-PR close through the pr module
-in-process, the hourly housekeeping, sync detection, and ranking and Pickup
-within the Cap and the Sync slots, each run started detached as `orch.sh
-autopilot run <issue>` - with the bash noun's stdout, exit codes and `orch:`
-messages, in a plain and an autopilot (ORCH_AUTOPILOT=1) session. One
-departure: `autopilot run <issue>` reads its issue in canonical form
+record, and `tick` - the pause checks, the claims read and stale cleanup,
+the done read, the merged-PR close through the pr module in-process, the
+hourly housekeeping, sync detection, and ranking and Pickup within the Cap
+and the Sync slots, each run started detached as `orch.sh autopilot run
+<issue>`, with the label check, at most once a tick, run with the hourly
+housekeeping and before the tick's first label write - with the bash noun's
+stdout, exit codes and `orch:` messages, in a plain and an autopilot
+(ORCH_AUTOPILOT=1) session. One departure: `autopilot run <issue>` reads
+its issue in canonical form
 (canonical_number), so the messages and paths naming it give it without
 leading zeros, where bash kept them as written. The orch.sh children it starts: the watch's fresh `orch.sh
 autopilot tick` per tick, a tick's init and redo in a side checkout, its runs,
