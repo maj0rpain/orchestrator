@@ -2192,6 +2192,35 @@ def test_junie_session_of_two_equally_new_logs_comes_from_the_name_sorting_first
 JUNIE_FAIL = "Junie did not recognise model %s, set for %s (local) - it fell back to the session model"
 
 
+def test_junie_unrecognized_inherit_names_no_roles_model_while_another_value_still_fails(
+    root, tmp_path, home, capsys
+):
+    write_junie_log(home, "log-a.log", unrecognized_line("inherit") + unrecognized_line("bad-model"))
+    empty_plugin = tmp_path / "no-agents"
+
+    def failures(git):
+        records = settings_records(capsys, git, home, empty_plugin)
+        return [record for record in records if record[0] in ("fail", "remedy")]
+
+    # No Junie model stored for any role.
+    assert failures(FakeGit(toplevel=str(root))) == []
+
+    # The literal word inherit stored by hand, at local and at global scope.
+    inherit_stored = {
+        "local_config": {"orchestrator.junie.model.fixer": "inherit"},
+        "global_config": {"orchestrator.junie.model.closer": "inherit"},
+    }
+    assert failures(FakeGit(toplevel=str(root), **inherit_stored)) == []
+
+    # A role storing the other unrecognised value still fails, as before.
+    inherit_stored["local_config"]["orchestrator.junie.model.lens"] = "bad-model"
+    assert failures(FakeGit(toplevel=str(root), **inherit_stored)) == [
+        ("fail", JUNIE_FAIL % ("bad-model", "lens")),
+        ("remedy", "Allowed LLM names: for-bad-model"),
+        ("remedy", "orch.sh agent set lens --host junie --model <id>"),
+    ]
+
+
 def test_junie_unrecognized_value_named_second_on_a_line_takes_that_lines_allowed_names(
     root, tmp_path, home, capsys
 ):
