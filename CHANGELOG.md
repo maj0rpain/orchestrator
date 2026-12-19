@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.27
+
+The gh adapter's seven body-taking writes take the body as text and send it to gh on its standard input (`--body-file -`), so no filing, comment or PR body write makes a temporary file any more, apart from the autopilot tick's minimal plan comment. Bodies and comments reach GitHub byte for byte as before. `issue update`, `issue comment`, `issue publish`, `ticket publish`, `pr comment` (exit 2) and `finding-triage bundle` now die `could not read <path>` on an unreadable body file before any GitHub call, and the `could not create a temp file ...` messages of those writes are gone.
+
 ## 7.4.26
 
 A watcher's tick now passes over, in its pickup loop, every issue whose
