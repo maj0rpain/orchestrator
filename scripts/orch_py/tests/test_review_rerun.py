@@ -15,7 +15,8 @@ import pytest
 from conftest import (AUTOPILOT, CLAUDE, GITHUB_LIMIT_LINE, GITHUB_ORIGIN, NOW, answered,
                       git_repo, move_elsewhere, orch_review, outcome, pause_of)
 from orch import review
-from orch.git import FakeGit
+from orch.cli import run_context
+from orch.git import FakeGit, Git
 from orch.repo import REPO_REMEDY
 
 
@@ -141,8 +142,9 @@ def test_a_rerun_from_another_directory_pins_the_handed_checkout_s_repo(
     seed.checks(7, "all", "failing")
     move_elsewhere(tmp_path, monkeypatch)
 
-    code = outcome(capsys, lambda: review.run(
-        ["rerun", "7"], str(root), env=dict(CLAUDE, ORCH_GH_FAKE_STORE=str(seed.store))))
+    env = dict(CLAUDE, ORCH_GH_FAKE_STORE=str(seed.store))
+
+    code = outcome(capsys, lambda: review.run(["rerun", "7"], run_context(Git(), env, str(root))))
 
     assert code == (0, "4242\n", "")
     assert seed.reruns() == ["4242"]

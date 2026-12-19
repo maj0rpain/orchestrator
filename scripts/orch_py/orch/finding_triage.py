@@ -1,7 +1,7 @@
 """orch.sh's finding-triage noun (ADR-0067): finding triage's scan, apply and
 bundle, on the issues a review loop filed (ADR-0031).
 
-run(argv, root) takes the arguments after `finding-triage`, as orch.sh hands
+run(argv, context) takes the arguments after `finding-triage`, as orch.sh hands
 them on, and returns the exit code; a usage error, a refusal or a failed gh call
 dies through orch.common.die, every death exit 1. Every verb keeps the bash
 noun's usage lines, the order it checks its arguments in, its stdout and its
@@ -32,6 +32,10 @@ import re
 import tempfile
 from typing import Callable, Dict, List, Mapping, NamedTuple, Optional, Set, Tuple
 
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from orch.cli import RunContext
+
 from orch.base import LookupAdapters, default_branch
 from orch.common import canonical_number, die, plain_number, read_raw
 from orch import comments
@@ -51,7 +55,7 @@ from orch.gh import (
     label_listed,
     open_issue_read,
 )
-from orch.git import Git, git_failed
+from orch.git import git_failed
 from orch.host import finding_triage_cmd
 from orch.lines_fate import NEVER_REACHED, lines_fate
 from orch.temp_file import temp_text_file
@@ -629,22 +633,17 @@ def scan_args(args: List[str]) -> Tuple[bool, str, str]:
 
 def run(
     argv: List[str],
-    root: str,
+    context: RunContext,
     gh=None,
-    git=None,
-    env: Optional[Mapping[str, str]] = None,
     pin=None,
     fate: Callable = lines_fate,
     mkstemp: Callable[[], Tuple[int, str]] = tempfile.mkstemp,
 ) -> int:
-    """`orch.sh finding-triage <op> ...`: the real adapters, the process's
-    environment, the real Lines fate and the real temporary-file maker
-    unless a test hands in others. <root> is the checkout root cli.main
-    resolved, unused here."""
-    env = os.environ if env is None else env
-    git = Git() if git is None else git
-    noun = FindingTriage(LookupAdapters.of(gh, git, env, pin), env, fate,
-                         mkstemp)
+    """`orch.sh finding-triage <op> ...` in the run's context <context>: the
+    real gh adapter, the real Lines fate and the real temporary-file maker
+    unless a test hands in others."""
+    noun = FindingTriage(LookupAdapters.of(gh, context.git, context.env, pin), context.env,
+                         fate, mkstemp)
     op = argv[0] if argv else ""
     if op not in OPS.split("|"):
         die("usage: orch.sh finding-triage <scan|apply|bundle> ...")

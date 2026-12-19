@@ -287,7 +287,7 @@ def finish(seed, *args, gh=None):
     <gh> (the gh fake on <seed>'s store when None), at NOW: its exit
     code."""
     adapters = LookupAdapters.of(fake(seed) if gh is None else gh, checkout(), {})
-    result = pr.close_missed_finish(list(args), adapters, env={}, now=lambda: NOW)
+    result = pr.close_missed_finish(list(args), adapters, now=lambda: NOW)
     return 0 if result is None else result
 
 

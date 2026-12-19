@@ -4,7 +4,9 @@ for the verbs that need no flow state: the verb dispatch and its unknown-op
 refusal, `pr release`, `pr comment`, `pr comments`, `pr fetch`, `pr update`
 and `pr read`, each usage line, fork PRs (#1977) and no repo (#3050) across
 the verbs that list the branch's PRs, and one case of each verb run once
-more under ORCH_AUTOPILOT=1 (release's cases in full)."""
+more under ORCH_AUTOPILOT=1 (release's cases in full). release, comment,
+comments, fetch and update for a handed checkout read from another
+repository's directory run on a real repository."""
 from __future__ import annotations
 
 import os
@@ -12,12 +14,14 @@ import tempfile
 
 import pytest
 
-from conftest import (CLAUDE, GH_502, GITHUB_ORIGIN, CountingGh, comments_answer, orch_pr,
-                      snapshot)
+from conftest import (CLAUDE, GH_502, GITHUB_ORIGIN, CountingGh, comments_answer, fake, git_repo,
+                      orch_pr, outcome, run_git, snapshot)
+from orch import pr
+from orch.cli import run_context
 from orch.common import read_raw
 from orch.gh import json_rows, open_pr_body
 from orch.gh_fake import FakeGh
-from orch.git import FakeGit
+from orch.git import FakeGit, Git
 from orch.repo import REPO_REMEDY, RepoPin
 
 BRANCH = "orch/12-foo"
@@ -60,6 +64,20 @@ def test_release_reads_the_default_branch_once_with_no_base_set(root, seed, caps
     assert capsys.readouterr() == ("", "orch: the base branch is the default branch (main) - "
                                        "there is nothing to release; set another with base set\n")
     assert gh.default_asks == ["acme/widgets"]
+
+
+def test_release_from_another_directory_releases_the_handed_checkout_s_base(
+        root, seed, capsys, release_body, elsewhere):
+    # The process's repository sets no base, so its base would be main, the
+    # default branch, and there would be nothing to release.
+    git_repo(root, origin=GITHUB_ORIGIN).config_set("local", "orchestrator.base", "uat")
+    seed.default_branch("main")
+    seed.next_pr(70)
+
+    assert outcome(capsys, lambda: pr.run(
+        ["release", "--force", "Release", release_body], run_context(Git(), CLAUDE, str(root)),
+        gh=fake(seed))) == (0, "70\n", "")
+    assert (seed.pr_head_of(70), seed.pr_base_of(70)) == ("uat", "main")
 
 
 @pytest.fixture
@@ -586,6 +604,21 @@ def mine(seed):
     seed.pr_body(56, "Closes #99")
     seed.pr(57, "open", BRANCH, "main")
     seed.pr_body(57, "Closes #12\n\nAdds `quote_meta`, needed for meta#ts.\n")
+
+
+@pytest.mark.parametrize("verb, path, said", [
+    ("comment", "note", "57\n"), ("comments", "pr_comments", ""), ("fetch", "fetched", ""),
+    ("update", "new_body", ""),
+])
+def test_a_verb_from_another_directory_works_on_the_handed_checkout_s_open_pr(
+        root, seed, capsys, request, mine, elsewhere, verb, path, said):
+    # The process's repository is on an unborn branch with no open PR.
+    git_repo(root, origin=GITHUB_ORIGIN)
+    run_git(root, "checkout", "-qb", BRANCH)
+
+    assert outcome(capsys, lambda: pr.run(
+        [verb, str(request.getfixturevalue(path))], run_context(Git(), CLAUDE, str(root)),
+        gh=fake(seed))) == (0, said, "")
 
 
 @pytest.mark.parametrize("verb, path", [("fetch", "fetched"), ("update", "new_body")])

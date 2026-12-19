@@ -36,6 +36,7 @@ from conftest import (
     write,
 )
 from orch import verification
+from orch.cli import run_context
 from orch.git import FakeGit, Git
 
 # The knobs every call runs under unless a test sets its own: a block long
@@ -106,7 +107,7 @@ def verify(root, *argv, **knobs):
     env = dict(os.environ, **KNOBS)
     env.update(knobs)
     try:
-        return verification.run(list(argv), str(root), git=Git(cwd=str(root)), env=env)
+        return verification.run(list(argv), run_context(Git(cwd=str(root)), env, str(root)))
     except SystemExit as died:
         return died.code
 
@@ -227,7 +228,7 @@ def test_a_git_config_git_cannot_read_refuses_the_ceiling_read(refusing_repo, ca
     git.seed("main_checkout", answer=str(refusing_repo))
 
     assert died_of(capsys, lambda: verification.run(
-        ["run", "true"], str(refusing_repo), git=git, env=dict(os.environ, **KNOBS))) == (
+        ["run", "true"], run_context(git, dict(os.environ, **KNOBS)))) == (
         1, "", "orch: cannot read git config\n")
     assert records(refusing_repo) == []
 
@@ -429,7 +430,7 @@ def test_stop_from_another_directory_stops_the_handed_checkout_s_live_run(
     group = group_of(started(capsys, repo, tmp_path, gated(tmp_path)))
     env = dict(os.environ, **KNOBS)
 
-    assert verification.run(["stop", str(repo)], str(repo), git=Git(), env=env) == 0
+    assert verification.run(["stop", str(repo)], run_context(Git(), env, str(repo))) == 0
     assert (gone(group), records(repo)) == (True, [])
 
 
@@ -725,7 +726,7 @@ def test_a_run_from_another_directory_is_handed_the_checkout_s_finished_result(
     bash_record(repo, command, pid="99999999 x\n", out="recorded\n", err="", status="0\n")
     env = dict(os.environ, **KNOBS)
 
-    assert verification.run(["run", command], str(repo), git=Git(), env=env) == 0
+    assert verification.run(["run", command], run_context(Git(), env, str(repo))) == 0
     assert capsys.readouterr() == ("recorded\n", "")
 
 

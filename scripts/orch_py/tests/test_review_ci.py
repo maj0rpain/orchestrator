@@ -20,7 +20,8 @@ from conftest import (CLAUDE, GITHUB_LIMIT_LINE, GITHUB_ORIGIN, NOW, FakeClock,
 from orch import review, wait
 from orch.ci import CiCall, Verdict, ci_classify, ci_ready_gate, ci_unreachable
 from orch.gh import Check
-from orch.git import FakeGit
+from orch.cli import run_context
+from orch.git import FakeGit, Git
 from orch.repo import REPO_REMEDY
 
 # review_ci_flow's short knobs.
@@ -667,7 +668,8 @@ def test_ci_from_another_directory_reads_the_pr_head_in_the_handed_checkout(
     clock = FakeClock()
     env = dict(CLAUDE, ORCH_GH_FAKE_STORE=str(seed.store), **dict(KNOBS, ORCH_CI_GRACE="600"))
 
-    code = review.run(["ci"], str(bare_flow), env=env, clock=clock, sleep=clock.sleep)
+    code = review.run(["ci"], run_context(Git(), env, str(bare_flow)), clock=clock,
+                      sleep=clock.sleep)
 
     assert answered(capsys, code) == (0, NO_SIGNALS, "")
 

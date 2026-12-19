@@ -6,8 +6,8 @@ tests/test_entry_point.py pin the printed output to the HELP constant; per-entry
 checks, such as the `branch retire` one in tests/test_branch.py, pin an entry's
 wording.
 
-run(argv) takes the arguments after `help` and ignores them, as cmd_help did,
-printing the text and returning 0. A pipe closed before the text is all read
+run(argv, context) takes the arguments after `help` and ignores them, as
+cmd_help did, and the run's context, which it ignores too, printing the text and returning 0. A pipe closed before the text is all read
 ends the process as SIGPIPE ended cat, through orch.cli's main.
 """
 from __future__ import annotations
@@ -15,6 +15,8 @@ from __future__ import annotations
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from typing import List
+
+    from orch.cli import RunContext
 
 from orch.common import stdout_write
 
@@ -1169,7 +1171,7 @@ orch.sh - deterministic operations for the orchestrator flow
 """
 
 
-def run(argv: List[str]) -> int:
-    """`orch.sh help`: prints HELP, whatever <argv> holds."""
+def run(argv: List[str], context: RunContext) -> int:
+    """`orch.sh help`: prints HELP, whatever <argv> and <context> hold."""
     stdout_write(HELP)
     return 0
