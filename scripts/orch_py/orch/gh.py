@@ -21,6 +21,11 @@ while it stood, and read it here the way its jq expression did, so an error
 body GitHub answers with is read too. The claim list, the claim create and the claim delete are the
 three operations the real adapter makes through git rather than gh, as the
 bash adapter's were: a claim is a ref on origin.
+The seven body-taking writes - the issue create, the issue body edit, the
+issue comment and its URL-answering twin, the PR create, the PR comment and
+the PR body edit - take the body as text, and the adapter alone decides how
+it reaches gh: on gh's standard input, read by `--body-file -`. A caller
+makes no file for a body.
 
 The real adapter, Gh, reproduces the bash gh adapter's guard: every call is
 pinned to the repo (orch.repo), dying with the remedy when none resolves, and
@@ -1082,6 +1087,11 @@ def _start_gh(args: Sequence[str], **run_kwargs) -> subprocess.CompletedProcess:
                        % (err.strerror or err)) from err
 
 
+# The flags a body-taking gh command reads its body by: gh's standard input,
+# where the call writes the text.
+_STDIN_BODY = ("--body-file", "-")
+
+
 def _strip_one_newline(text: str) -> str:
     """<text> less the one newline gh's --jq ends a single value with."""
     return text[:-1] if text.endswith("\n") else text
@@ -1108,33 +1118,41 @@ class Gh:
         that reserves exit 1 for a "no" and dies with the remedy itself."""
         return self.repo_pin.resolve() is not None
 
-    def _run(self, args: Sequence[str]) -> str:
+    def _run(self, args: Sequence[str], body: Optional[str] = None) -> str:
         """gh run once with <args>, pinned: its stdout on success; else
-        GhFailed with its stderr. No repo dies with the remedy, exit 1,
+        GhFailed with its stderr. A <body> given is written whole to gh's
+        standard input, encoded as UTF-8 with surrogateescape; without one
+        gh's standard input is empty. No repo dies with the remedy, exit 1,
         calling no gh."""
-        return self._run_status(args)[1]
+        return self._run_status(args, body=body)[1]
 
-    def _run_status(self, args: Sequence[str], answered: Sequence[int] = (0,)) -> Tuple[int, str]:
+    def _run_status(self, args: Sequence[str], answered: Sequence[int] = (0,),
+                    body: Optional[str] = None) -> Tuple[int, str]:
         """_run, taking each exit status in <answered> as an answer: that
         status and gh's stdout."""
         env = self.repo_pin.gh_env()
         if env is None:
             die(REPO_REMEDY)
+        if body is None:
+            given = dict(stdin=subprocess.DEVNULL)
+        else:
+            given = dict(input=body.encode("utf-8", "surrogateescape"))
         run = _start_gh(
             args,
             env=env,
-            stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
+            **given,
         )
         if run.returncode not in answered:
             raise GhFailed(_text(run.stderr), _text(run.stdout))
         return run.returncode, _text(run.stdout)
 
-    def _gh(self, args: Sequence[str], compound: bool = False) -> str:
+    def _gh(self, args: Sequence[str], compound: bool = False, body: Optional[str] = None) -> str:
         """The guard: _run through the rate-limit handling - the stdout of
-        the deciding attempt alone. A <compound> write is never retried."""
-        return self.limits.run(lambda: self._run(args), compound)
+        the deciding attempt alone. A <compound> write is never retried; a
+        retried one is a fresh gh given the whole <body> again."""
+        return self.limits.run(lambda: self._run(args, body), compound)
 
     def _rate_limit(self) -> str:
         """The core and graphql pools, read once: never retried or handled,
@@ -1314,31 +1332,31 @@ class Gh:
         labelled_limit_warn(self.env, len(rows), *labels)
         return rows
 
-    def issue_create(self, title: str, body_file: str, labels: Sequence[str]) -> int:
-        """Files the issue under every label named; its number. Unparsed
-        where gh succeeded but printed no issue URL."""
-        args = ["issue", "create", "--title", title, "--body-file", body_file]
+    def issue_create(self, title: str, body: str, labels: Sequence[str]) -> int:
+        """Files the issue under every label named, its body the text <body>;
+        its number. Unparsed where gh succeeded but printed no issue URL."""
+        args = ["issue", "create", "--title", title, *_STDIN_BODY]
         for label in labels:
             args += ["--label", label]
-        out = self._gh(args).rstrip("\n")
+        out = self._gh(args, body=body).rstrip("\n")
         number = urlnumber_of(out)
         if number is None:
             raise Unparsed("gh issue create printed no issue URL: " + out)
         return number
 
-    def issue_body_edit(self, n: int, body_file: str) -> None:
-        """Replaces the issue's body with the file's contents."""
-        self._gh(["issue", "edit", str(n), "--body-file", body_file])
+    def issue_body_edit(self, n: int, body: str) -> None:
+        """Replaces the issue's body with the text <body>."""
+        self._gh(["issue", "edit", str(n), *_STDIN_BODY], body=body)
 
-    def issue_comment(self, n: int, body_file: str) -> None:
-        """Posts the file's contents as a comment on the issue."""
-        self._gh(["issue", "comment", str(n), "--body-file", body_file])
+    def issue_comment(self, n: int, body: str) -> None:
+        """Posts the text <body> as a comment on the issue."""
+        self._gh(["issue", "comment", str(n), *_STDIN_BODY], body=body)
 
-    def issue_comment_url(self, n: int, body_file: str) -> str:
-        """Posts the file's contents as a comment on the issue, as
-        issue_comment does, and answers the URL gh printed for it - the first
-        line it printed, "" where it printed none."""
-        out = self._gh(["issue", "comment", str(n), "--body-file", body_file])
+    def issue_comment_url(self, n: int, body: str) -> str:
+        """Posts the text <body> as a comment on the issue, as issue_comment
+        does, and answers the URL gh printed for it - the first line it
+        printed, "" where it printed none."""
+        out = self._gh(["issue", "comment", str(n), *_STDIN_BODY], body=body)
         return out.split("\n", 1)[0]
 
     def issue_relabel(
@@ -1434,19 +1452,19 @@ class Gh:
 
     # --- PR operations ---
 
-    def pr_create(self, base: str, head: str, title: str, body_file: str,
+    def pr_create(self, base: str, head: str, title: str, body: str,
                   draft: bool = False, labels: Sequence[str] = ()) -> int:
-        """Opens the PR from <head> into <base> - a draft under <draft>,
-        carrying each label named, in order - and answers its number. gh
-        adds the labels in a mutation after the create, so the PR can open
-        before they land: given a label the call is a compound write, never
-        retried, as a retry would fail on a PR that did open. Unparsed where
-        gh succeeded but printed no PR URL."""
+        """Opens the PR from <head> into <base> - its body the text <body>, a
+        draft under <draft>, carrying each label named, in order - and
+        answers its number. gh adds the labels in a mutation after the
+        create, so the PR can open before they land: given a label the call
+        is a compound write, never retried, as a retry would fail on a PR
+        that did open. Unparsed where gh succeeded but printed no PR URL."""
         args = ["pr", "create"] + (["--draft"] if draft else [])
         for label in labels:
             args += ["--label", label]
-        out = self._gh(args + ["--base", base, "--head", head, "--title", title,
-                               "--body-file", body_file], compound=bool(labels)).rstrip("\n")
+        out = self._gh(args + ["--base", base, "--head", head, "--title", title, *_STDIN_BODY],
+                       compound=bool(labels), body=body).rstrip("\n")
         number = urlnumber_of(out, "pull")
         if number is None:
             raise Unparsed("gh pr create printed no PR URL: %s\n" % out)
@@ -1613,13 +1631,13 @@ class Gh:
         """Turns the ready PR back into a draft."""
         self._gh(["pr", "ready", str(n), "--undo"])
 
-    def pr_comment(self, n: int, body_file: str) -> None:
-        """Posts the file's contents as a comment on the PR."""
-        self._gh(["pr", "comment", str(n), "--body-file", body_file])
+    def pr_comment(self, n: int, body: str) -> None:
+        """Posts the text <body> as a comment on the PR."""
+        self._gh(["pr", "comment", str(n), *_STDIN_BODY], body=body)
 
-    def pr_body_edit(self, n: int, body_file: str) -> None:
-        """Replaces the PR's body with the file's contents."""
-        self._gh(["pr", "edit", str(n), "--body-file", body_file])
+    def pr_body_edit(self, n: int, body: str) -> None:
+        """Replaces the PR's body with the text <body>."""
+        self._gh(["pr", "edit", str(n), *_STDIN_BODY], body=body)
 
     def pr_title_edit(self, n: int, title: str) -> None:
         """Replaces the PR's title."""

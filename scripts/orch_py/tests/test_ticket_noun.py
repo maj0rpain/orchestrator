@@ -21,7 +21,7 @@ from __future__ import annotations
 import pytest
 
 from conftest import (AUTOPILOT, CLAUDE, GH_502, RECLAIM_ACTIVE, RECLAIM_DONE, TICKET_PARENT,
-                      died_of, fake, hold_flow, no_worktrees, snapshot, wt_path)
+                      died_of, fake, hold_flow, no_worktrees, snapshot, unreadable, wt_path)
 from orch import ticket
 from orch.cli import run_context
 from orch.git import FakeGit
@@ -244,6 +244,17 @@ def test_publish_refuses_bad_arguments_before_any_write(root, seed, store, capsy
     assert died_of(capsys, lambda: orch_ticket(
         root, seed, "publish", *(arg.format(body=body) for arg in argv))) == (
         1, "", "orch: %s\n" % message)
+    assert snapshot(store) == before
+
+
+def test_publish_of_a_body_file_that_cannot_be_read_dies_naming_it_before_any_github_call(
+        root, seed, store, capsys, body, parent, monkeypatch):
+    seed.offline()
+    before = snapshot(store)
+    unreadable(monkeypatch, body)
+
+    assert died_of(capsys, lambda: orch_ticket(root, seed, "publish", "50", "T", body)) == (
+        1, "", "orch: could not read %s\n" % body)
     assert snapshot(store) == before
 
 

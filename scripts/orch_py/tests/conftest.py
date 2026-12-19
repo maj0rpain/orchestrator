@@ -1634,8 +1634,9 @@ def died_of(capsys, run):
 # The modules whose raw read unreadable blocks: orch.common's, the one
 # read_or_die and read_existing_or_die look up, and each module that imports
 # read_raw by name for a read a test makes unreadable.
-RAW_READERS = ("orch.common", "orch.docs_lint.markdown", "orch.glossary", "orch.handoff",
-               "orch.lens_bench", "orch.pr", "orch.standards", "orch.triage_labels")
+RAW_READERS = ("orch.common", "orch.docs_lint.markdown", "orch.finding_triage", "orch.glossary",
+               "orch.handoff", "orch.lens_bench", "orch.pr", "orch.standards",
+               "orch.triage_labels")
 
 # The modules whose bytes read unreadable blocks: orch.common's, the one its
 # read_bytes and a cached read_raw look up, and each module that imports
@@ -1692,20 +1693,17 @@ def orch_issue(seed, *argv, gh=None, git=None, env=None, pin=None):
         return died.code
 
 
-def orch_finding_triage(seed, git, *argv, env=None, gh_class=FakeGh, fate=lines_fate,
-                        mkstemp=tempfile.mkstemp):
+def orch_finding_triage(seed, git, *argv, env=None, gh_class=FakeGh, fate=lines_fate):
     """`orch.sh finding-triage <argv>` in-process, in a context made at the
     checkout of the git adapter <git>, under <env> (empty when None), with
-    the Lines fate <fate>
-    and the temporary-file maker <mkstemp>, and a <gh_class> - FakeGh or a
-    subclass - on <seed>'s store pinned to <git>'s origin as its gh adapter:
-    its exit code, a SystemExit's included."""
+    the Lines fate <fate>, and a <gh_class> - FakeGh or a subclass - on
+    <seed>'s store pinned to <git>'s origin as its gh adapter: its exit code,
+    a SystemExit's included."""
     env = {} if env is None else env
     pin = RepoPin(env, git)
     gh = gh_class(seed.store, env, pin=pin, sleep=lambda _: None)
     try:
-        return finding_triage.run(list(argv), run_context(git, env), gh=gh, pin=pin, fate=fate,
-                                  mkstemp=mkstemp)
+        return finding_triage.run(list(argv), run_context(git, env), gh=gh, pin=pin, fate=fate)
     except SystemExit as died:
         return died.code
 
@@ -1957,19 +1955,29 @@ def edit(path, old, new):
 
 
 # Pure POSIX /bin/sh fixture gh: logs GH_REPO, GH_HOST and argv as NUL-delimited
-# records to calls.log, then sources replies.sh which matches exact argv via
-# shell builtins and emits the registered stdout/stderr/exit with zero Python
-# startup overhead.
+# records to calls.log, numbers the call from the seq counter, then sources
+# replies.sh which matches exact argv via shell builtins and emits the
+# registered stdout/stderr/exit with zero Python startup overhead. A matched
+# reply, unless registered unread, and an unmatched call first copy the call's
+# standard input to stdin/<k>, k the call's place in calls.log from 0.
 FIXTURE_GH_SH = r'''#!/bin/sh
 ROOT=${0%/bin/gh}
+_n=0
+[ -f "$ROOT/seq" ] && read -r _n <"$ROOT/seq"
+echo $((_n + 1)) >"$ROOT/seq"
+_in="$ROOT/stdin/$_n"
 {
   printf '%s\0%s\0%s\0' "${GH_REPO+S}${GH_REPO-}" "${GH_HOST+S}${GH_HOST-}" "$#"
   for _a in "$@"; do printf '%s\0' "$_a"; done
 } >>"$ROOT/calls.log"
 . "$ROOT/replies.sh"
+cat >"$_in"
 printf 'fixture gh: no reply for: %s\n' "$*" >&2
 exit 127
 '''
+
+# The reply step that copies a call's standard input to its stdin/<k> file.
+FIXTURE_GH_READ = 'cat >"$_in"; '
 
 
 def _sh_emit(root: Path, tag: str, text: str, fd_suffix: str) -> str:
@@ -1991,11 +1999,13 @@ class FixtureGh:
     """A fixture `gh` in <root>/bin, for the real gh adapter's contract tests
     (ADR-0033): it answers by exact argv the replies registered with reply().
     path() is a PATH with it first; calls() is every call made, in order, as
-    (GH_REPO, GH_HOST, argv), None for an unset variable."""
+    (GH_REPO, GH_HOST, argv), None for an unset variable; inputs() is every
+    call's argv beside the bytes it read from its standard input."""
 
     def __init__(self, root):
         self.root = root
         (root / "bin").mkdir()
+        (root / "stdin").mkdir()
         self._replies = []
         self._save()
         (root / "calls.log").write_bytes(b"")
@@ -2012,10 +2022,12 @@ class FixtureGh:
                 cond.append('[ "${%d}" = %s ]' % (pos, shlex.quote(arg)))
             head = ("if " if idx == 0 else "elif ") + " && ".join(cond) + "; then\n"
             answers = reply["answers"]
+            read = "" if reply["unread"] else FIXTURE_GH_READ
             if len(answers) == 1:
                 ans = answers[0]
                 body = (
                     "  "
+                    + read
                     + _sh_emit(self.root, "r%d_0.out" % idx, ans["stdout"], "")
                     + _sh_emit(self.root, "r%d_0.err" % idx, ans["stderr"], " >&2")
                     + "exit %d\n" % ans["exit"]
@@ -2037,7 +2049,7 @@ class FixtureGh:
                         )
                     )
                 body = (
-                    "  _c=0\n"
+                    "  " + read + "_c=0\n"
                     "  [ -f %s ] && read -r _c <%s\n"
                     "  echo $((_c + 1)) >%s\n"
                     '  case "$_c" in\n'
@@ -2049,14 +2061,15 @@ class FixtureGh:
             script_lines.append("fi\n")
         (self.root / "replies.sh").write_text("".join(script_lines), encoding="utf-8")
 
-    def reply(self, argv, stdout="", stderr="", exit=0, then=()):
+    def reply(self, argv, stdout="", stderr="", exit=0, then=(), unread=False):
         """Registers the answer to <argv>, then each answer in <then>, a
-        (stdout, stderr, exit) triple, for its later calls. Registering an argv
-        again replaces its reply."""
+        (stdout, stderr, exit) triple, for its later calls. Each call first
+        reads its whole standard input; under <unread> it reads none and
+        answers at once. Registering an argv again replaces its reply."""
         answers = [{"stdout": stdout, "stderr": stderr, "exit": exit}]
         answers += [{"stdout": o, "stderr": e, "exit": x} for o, e, x in then]
         self._replies = [r for r in self._replies if r["argv"] != list(argv)]
-        self._replies.append({"argv": list(argv), "answers": answers})
+        self._replies.append({"argv": list(argv), "answers": answers, "unread": unread})
         self._save()
 
     def calls(self):
@@ -2079,6 +2092,13 @@ class FixtureGh:
 
     def argvs(self):
         return [argv for _, _, argv in self.calls()]
+
+    def inputs(self):
+        """Every call made, in order, as (argv, the bytes it read from its
+        standard input), None for a call whose reply read none."""
+        stdin = self.root / "stdin"
+        return [(argv, (stdin / str(k)).read_bytes() if (stdin / str(k)).exists() else None)
+                for k, argv in enumerate(self.argvs())]
 
     def path(self):
         return "%s%s%s" % (self.root / "bin", os.pathsep, os.environ["PATH"])

@@ -6,8 +6,8 @@ the single writes (begin, sync request, resume) and the chain transitions
 phase's close), each failure dying with the writes that landed and the claim
 held, and the resumable chain's landed record - the cases the deleted bash
 Standing sections held. Ask and re-entry are driven through
-autopilot.run in test_autopilot_questions.py, their marker refusals, partway
-failures and ask's temp body file here."""
+autopilot.run in test_autopilot_questions.py, their marker refusals and
+partway failures here."""
 from __future__ import annotations
 
 import hashlib
@@ -18,7 +18,7 @@ import socket
 import pytest
 
 from conftest import (PINNED_CLOCK, comments_answer, died_of, fake, hold_flow, marker_of,
-                      snapshot, unwritable_temp_file)
+                      snapshot)
 from orch.gh import ClaimRow, GhFailed
 from orch.gh_fake import FakeGh
 from orch.standing import (Chain, Standing, claim_of, claims_read, claims_read_or_die, host_id,
@@ -447,20 +447,6 @@ def test_a_stop_of_an_empty_phase_dies_writing_nothing(seed, store, capsys, chai
     assert snapshot(store) == before
 
 
-def test_a_stop_whose_body_cannot_be_written_posts_nothing_and_leaves_no_file(
-        seed, capsys, chain_of, tmp_path):
-    tr_seed(seed, 72, "orch:spec", "orch:running")
-    tmp = tmp_path / "tmp"
-    tmp.mkdir()
-    unwritable = unwritable_temp_file(tmp)
-
-    assert died_of(capsys, lambda: standing_stop(chain_of(72, mkstemp=unwritable), "failure",
-                                                 "spec", "boom"))[2] == (
-        "orch: could not write the temp file to post the failure comment - writes that landed:"
-        " added needs-human, removed orch:limited; the claim stays held\n")
-    assert (seed.claim_held(72), seed.comments_of(72), os.listdir(str(tmp))) == (True, [], [])
-
-
 def test_ask_failing_partway_names_the_writes_that_landed_the_claim_held(
         seed, capsys, chain_of):
     tr_seed(seed, 74, "orch:spec", "orch:running")
@@ -593,8 +579,8 @@ class LosingGh(FakeGh):
 
     lost = False
 
-    def issue_comment(self, n, body_file):
-        super().issue_comment(n, body_file)
+    def issue_comment(self, n, *given, **named):
+        super().issue_comment(n, *given, **named)
         if not LosingGh.lost:
             LosingGh.lost = True
             raise GhFailed("HTTP 502\n")
@@ -686,18 +672,14 @@ def unwritable_record(tmp_path):
 
 
 def test_a_question_comment_whose_tried_line_cannot_be_recorded_dies_before_its_post(
-        seed, capsys, chain_of, unwritable_record, tmp_path, monkeypatch):
+        seed, capsys, chain_of, unwritable_record):
     tr_seed(seed, 92, "orch:spec", "orch:running")
-    temp = tmp_path / "temp"
-    temp.mkdir()
-    monkeypatch.setattr("tempfile.tempdir", str(temp))
 
     assert died_of(capsys, lambda: standing_ask(
         chain_of(92, state_file=unwritable_record), "spec", "Q", "o"))[2] == (
         "orch: could not write the tried line to the landed record - writes that landed: none;"
         " the claim stays held\n")
-    assert (seed.comments_of(92), os.listdir(str(temp)), seed.claim_held(92)) == (
-        [], [], True)
+    assert (seed.comments_of(92), seed.claim_held(92)) == ([], True)
 
 
 def test_a_sync_finish_whose_landed_line_cannot_be_recorded_dies_naming_its_relabel(
