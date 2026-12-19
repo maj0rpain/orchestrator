@@ -1,13 +1,19 @@
 """orch.sh's pr noun (ADR-0067): `pr open` and `pr publish`, with the
 helpers they share - the push-then-issue-line step (pr_push_and_body),
-open_pr, update_pr, pr_label_value, pr_labels_check and the PR-writing
-standard's body check (pr_body_check) - the verbs that need no flow state,
-`pr release`, `pr comment`, `pr comments`, `pr fetch`, `pr read` and `pr
-update`, the verbs that act on the branch's open PR's draft state, `pr
-draft` and `pr ready`, and the current branch's open PR, current_open_pr,
-which the review-pass noun uses too. orch.sh hands the noun to the
-package, and the bash pr module is gone: each helper keeps the name it had
-there, with its messages and its order of steps.
+open_pr, update_pr, pr_record_on_branch, pr_label_value, pr_labels_check and
+the PR-writing standard's body check (pr_body_check) - the verbs that need
+no flow state, `pr release`, `pr comment`, `pr comments`, `pr fetch`, `pr
+read` and `pr update`, the verbs that act on the branch's open PR's draft
+state, `pr draft` and `pr ready`, and the current branch's open PR,
+current_open_pr, which the review-pass noun uses too. orch.sh hands the noun
+to the package, and the bash pr module is gone: each helper keeps the name it
+had there, with its messages and its order of steps.
+
+A branch's open PR has one rule, branch_open_pr: current_open_pr asks it of
+the current branch, and pr open of the flow's branch before it creates
+(#5883), so a PR GitHub holds open there that flow state does not record -
+an earlier run died between the create and the record - is recorded and
+updated (pr_adopt), never opened a second time.
 
 run(argv, root) takes the arguments after `pr`, as orch.sh hands them on, and
 returns the exit code; every error dies through orch.common.die, with bash's
@@ -113,6 +119,14 @@ def current_open_pr(gh, git, code: int) -> Optional[int]:
     branch = current_branch_or_die(git, code)
     if not gh.pin():
         die(REPO_REMEDY, code)
+    return branch_open_pr(gh, branch, code)
+
+
+def branch_open_pr(gh, branch: str, code: int = 1) -> Optional[int]:
+    """<branch>'s open PR number, into any base, the newest the Trust
+    module trusts - its PR filter dropping the fork PRs, with its one line
+    when it drops any - or None when the branch has none. A GitHub that
+    cannot be read, and a listing that does not parse, die with <code>."""
     prs = gh_or_die("list the open PRs from " + branch, gh.prs_open, branch, code=code,
                     unparsed="the open PRs from %s could not be read" % branch)
     kept = trust_filter_prs(branch, prs)
@@ -504,25 +518,50 @@ def open_pr(cmd: _Run, branch: str, base: str, issue: str, title: str, body_file
     """Pushes <branch> and opens its PR into <base> under <title>, the body
     behind its issue line (pr_push_and_body) - a draft under <draft>,
     carrying each of <labels> from creation (#1299) - and answers its
-    number. Once the PR exists it records the number on the branch as
-    branch.<b>.orchestrator-pr (#1200), so a busy check tells, locally,
-    that the branch's work is handed off; a failed record only warns: the PR
-    is open either way, and the branch merely stays busy."""
+    number. Once the PR exists it records the number on the branch
+    (pr_record_on_branch). A create that fails after the PR opened - gh's
+    label mutation failing, or no PR URL printed - dies before that record:
+    pr open's next run finds the PR on the branch (branch_open_pr)."""
     with pr_push_and_body(cmd, branch, base, issue, body_file, "no PR was opened") as tmp:
         number = gh_or_die("open the PR for branch %s (issue #%s)" % (branch, issue),
                            cmd.gh().pr_create, base, branch, title, tmp,
                            draft=draft, labels=labels)
+    pr_record_on_branch(cmd, branch, number)
+    return number
+
+
+def pr_record_on_branch(cmd: _Run, branch: str, number: int) -> None:
+    """Records PR <number> on <branch> as branch.<b>.orchestrator-pr
+    (#1200), so a busy check tells, locally, that the branch's work is
+    handed off; a failed record only warns: the PR is open either way, and
+    the branch merely stays busy."""
     if git_failed(branch_record_set(cmd.git, branch, pr=str(number))):
         warn("could not record PR #%d on branch %s - it counts as busy until you switch off it"
              % (number, branch))
-    return number
+
+
+def pr_adopt(cmd: _Run, state_file: str, branch: str, number: int) -> str:
+    """pr open's record of PR <number>, found open on the flow's <branch>
+    though flow state records no PR (#5883) - an earlier run that opened it
+    and died before recording it: recorded on the branch
+    (pr_record_on_branch), then as `pr` in flow state at <state_file>, a
+    failed write dying with the branch record left in place, so the next
+    run finds the PR again - then one line saying so. Answers the number as
+    state records it, for the update path (update_pr) to write to."""
+    pr_record_on_branch(cmd, branch, number)
+    recorded = str(number)
+    state_write_many(state_file, [("pr", recorded)])
+    warn("PR #%d is open on branch %s but was not recorded in state - it is updated rather than"
+         " a second one opened, and is now recorded in state" % (number, branch))
+    return recorded
 
 
 def update_pr(cmd: _Run, recorded: str, branch: str, base: str, issue: str, title: str,
               body_file: str, labels: Sequence[str]) -> None:
     """pr open's restart path (#1609), for a flow whose state already names
-    its PR, <recorded>: the PR must be open on <branch>, else it dies naming
-    it and creates none. It pushes, then writes the title, the body (issue
+    its PR, <recorded> - recorded by an earlier run, or just now by this
+    one (pr_adopt) for a PR found open on <branch>: the PR must be open on
+    <branch>, else it dies naming it and creates none. It pushes, then writes the title, the body (issue
     line included, as on creation, from the PR's own base, warning when that
     is not the flow's <base>) and each of <labels> the PR lacks, removing
     none. A failed push dies before any PR write; a failed write dies naming
@@ -588,7 +627,12 @@ def pr_open(args: List[str], cmd: _Run, root: str) -> None:
     opened from its branch into its base as a draft - the review loop has
     not run yet, so marking it ready is the loop's success condition - and
     recorded in state and on the branch; or, with a PR already recorded,
-    that PR updated (update_pr). Prints the PR's number. Every git read and
+    that PR updated (update_pr), with no listing made. With none recorded,
+    it first lists the flow's branch's open PRs (branch_open_pr), after the
+    body check and the open-tickets refusal and before the push: a PR found
+    there is recorded (pr_adopt) and updated as a recorded one is, its draft
+    state left alone, and a listing GitHub cannot answer dies with nothing
+    pushed, created or recorded. Prints the PR's number. Every git read and
     command runs through the adapter bound at <root> (_Run.bound), wherever
     the process runs: the base fallback, the push and the branch record."""
     cmd = cmd.bound(root)
@@ -606,14 +650,17 @@ def pr_open(args: List[str], cmd: _Run, root: str) -> None:
     base = flow_base_fallback_into(state["base"], cmd.adapters)
     pr_body_check(body_file, PR_BODY_HEADINGS)
     require_no_open_tickets(cmd.gh(), issue, "pr open")
-    if recorded:
-        update_pr(cmd, recorded, branch, base, issue, title, body_file, labels)
-        stdout_write(recorded + "\n")
-        return
-    number = open_pr(cmd, branch, base, issue, title, body_file, True, labels)
-    state_write_many(state_file, [("pr", str(number))])
-    pr_labels_check(cmd.gh(), number, labels)
-    stdout_write("%d\n" % number)
+    if not recorded:
+        found = branch_open_pr(cmd.gh(), branch)
+        if found is None:
+            number = open_pr(cmd, branch, base, issue, title, body_file, True, labels)
+            state_write_many(state_file, [("pr", str(number))])
+            pr_labels_check(cmd.gh(), number, labels)
+            stdout_write("%d\n" % number)
+            return
+        recorded = pr_adopt(cmd, state_file, branch, found)
+    update_pr(cmd, recorded, branch, base, issue, title, body_file, labels)
+    stdout_write(recorded + "\n")
 
 
 def pr_publish(args: List[str], cmd: _Run, _root: str) -> None:

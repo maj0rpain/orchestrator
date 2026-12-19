@@ -444,10 +444,16 @@ orch.sh - deterministic operations for the orchestrator flow
                               branch, or, when a PR is already recorded,
                               update that PR instead (dying if it is closed,
                               merged or on another branch) - Closes its issue into the default
-                              branch, Refs it into any other. --label,
+                              branch, Refs it into any other. With none
+                              recorded but one open on the flow's branch (a
+                              fork's ignored), records that PR on the branch
+                              and in state, then updates it rather than
+                              opening a second, saying so; a listing GitHub
+                              cannot answer fails, changing nothing. --label,
                               repeatable, opens it carrying that label, read
                               back once the PR is recorded: one missing, or a
-                              failed read, fails naming the PR. Refused
+                              failed read, fails naming the PR; an update
+                              adds each label the PR lacks. Refused
                               while the spec issue has an open sub-issue, or
                               when GitHub cannot be read
   pr publish <issue> <title> <body-file> [--draft] [--label <name>]...

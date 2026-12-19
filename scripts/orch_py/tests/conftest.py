@@ -675,9 +675,9 @@ def no_entry_pattern(monkeypatch):
 
 @contextlib.contextmanager
 def read_only(directory):
-    """<directory>, a hook's TMPDIR, read-only (0o500) for the with block, so
-    no marker in it can be written or deleted, then writable (0o700) again,
-    whatever the block raised. Skips the test under root, which writes and
+    """<directory> - a hook's TMPDIR, or a checkout's state directory -
+    read-only (0o500) for the with block, so no file in it can be written or
+    deleted, then writable (0o700) again, whatever the block raised. Skips the test under root, which writes and
     deletes in any directory."""
     if os.geteuid() == 0:
         pytest.skip("root writes and deletes in any directory")
