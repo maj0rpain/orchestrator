@@ -86,7 +86,22 @@ def test_a_pr_create_beside_a_fork_other_base_or_closed_pr_from_the_head_opens(
     assert fake(seed).pr_create("main", "feature", "T", "Body.\n") == 51
 
 
-TEXT = b"## Body\r\n\ncaf\xe9 ends here".decode("utf-8", "surrogateescape")
+def test_a_pr_create_under_a_failing_open_pr_list_still_opens_and_still_refuses_a_duplicate(
+        seed):
+    seed.pr(50, "open", "feature", "main")
+    seed.fail("adapter_prs_open")
+    seed.next_pr(51)
+    gh = fake(seed)
+
+    opened = gh.pr_create("main", "topic", "T", "Body.\n")
+    with pytest.raises(GhFailed) as failed:
+        gh.pr_create("main", "feature", "T", "Body.\n")
+    assert (opened, failed.value.stderr) == (
+        51, 'a pull request for branch "feature" into branch "main" already exists:\n'
+        "https://github.com/o/r/pull/50\n")
+
+
+TEXT =b"## Body\r\n\ncaf\xe9 ends here".decode("utf-8", "surrogateescape")
 
 
 @pytest.mark.parametrize("write, stored", [

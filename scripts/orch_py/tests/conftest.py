@@ -44,6 +44,8 @@ from orch.cli import run_context
 from orch.common import read_bytes_opt, read_raw
 from orch.gh import GhFailed
 from orch.gh_fake import FakeGh, FakeStore
+# gh's primary-limit wording, named in the fake, for the tests that import it from here.
+from orch.gh_fake import API_LIMIT  # noqa: F401
 from orch.git import FakeGit, Git, GitFailure, Worktree
 from orch.lines_fate import lines_fate
 from orch.marked_comment import marked_comment_write
@@ -55,8 +57,6 @@ from protocol_bound import (pytest_configure, pytest_exception_interact,  # noqa
 
 # A gh failure's stderr: its first line is the reason a message names.
 GH_502 = "HTTP 502: Bad Gateway\nsecond line"
-# gh's own primary-limit wording, which the adapter turns into its limit line.
-API_LIMIT = "API rate limit exceeded for user ID 1."
 # The ASCII whitespace GitHub trims from an issue title's ends.
 ASCII_SPACE = " \t\n\r\v\f"
 # The root of the checkout a test runs in when it needs no file there: no

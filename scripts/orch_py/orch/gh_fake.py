@@ -229,6 +229,8 @@ COMMENT_AUTHOR = "fake-gh"
 COMMENT_CREATED = "2026-01-01T00:00:00Z"
 OFFLINE = "dial tcp: lookup api.github.com: no such host\n"
 NOAUTH = "HTTP 401: Bad credentials (https://api.github.com/graphql)\n"
+# gh's own primary-limit wording, which the adapter turns into its limit line.
+API_LIMIT = "API rate limit exceeded for user ID 1."
 # What the auth status says under noauth, where every other operation answers
 # NOAUTH.
 NOAUTH_STATUS = "You are not logged into any GitHub hosts. To log in, run: gh auth login\n"
@@ -1450,9 +1452,16 @@ class FakeGh:
         first, as ListedPr records, the flag read by _cross_repository_flag
         (Unparsed on one stored as neither `true` nor `false`)."""
         self._failing("adapter_prs_open")
-        return [ListedPr(n, _cross_repository_flag(self.store, n)) for n in self._prs("OPEN")
-                if _pr_head(self.store, n) == head
-                and (not base or _pr_base(self.store, n) == base)]
+        return [ListedPr(n, _cross_repository_flag(self.store, n))
+                for n in self._prs_open_from(head, base)]
+
+    def _prs_open_from(self, head: str, base: str) -> Iterator[int]:
+        """The numbers of the stored open PRs from <head>, into <base> where
+        one is named, newest first - with no fault check, so pr_create's
+        duplicate check never takes prs_open's fault."""
+        for n in self._prs("OPEN"):
+            if _pr_head(self.store, n) == head and (not base or _pr_base(self.store, n) == base):
+                yield n
 
     def _prs(self, state: str) -> Iterator[int]:
         """The numbers of the stored PRs in <state>, newest first."""
@@ -1550,9 +1559,8 @@ class FakeGh:
         head and base; a fork PR from a branch of the same name is no
         conflict."""
         self._failing("adapter_pr_create", compound=bool(labels))
-        for held in self._prs("OPEN"):
-            if (_pr_head(self.store, held) == head and _pr_base(self.store, held) == base
-                    and not _cross_repository_flag(self.store, held)):
+        for held in self._prs_open_from(head, base):
+            if not _cross_repository_flag(self.store, held):
                 raise GhFailed('a pull request for branch "%s" into branch "%s" already exists:'
                                "\n%s\n" % (head, base, _pr_url(self.store, held)))
         n = self._next_number("next_pr")
@@ -2164,7 +2172,7 @@ class FakeStore:
     def unfail(self) -> None:
         rm_rf_or_raise(_store_path(self.store, "fail"))
 
-    def ratelimit(self, stderr: str = "API rate limit exceeded for user ID 1.") -> None:
+    def ratelimit(self, stderr: str = API_LIMIT) -> None:
         """Every operation but the quota read fails with <stderr>."""
         file_write(_store_path(self.store, "ratelimit"), stderr + "\n")
 
