@@ -285,6 +285,28 @@ def bound(main, path):
     return BoundCheckout.at(Git(cwd=str(main)), str(path))
 
 
+# --- the handle's kind ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("name, kind", [
+    ("main", "main"), ("side", "side"), ("t7", "ticket")])
+def test_a_handle_answers_its_checkout_s_kind(walked, name, kind):
+    main, made = walked
+    path = main if name == "main" else made[name]
+
+    assert bound(main, path).kind() == kind
+
+
+def test_a_handle_at_a_hand_made_ticket_named_worktree_answers_hand_made(ticketed):
+    main, _ = ticketed
+
+    assert bound(main, main / ".orchestrator" / "worktrees" / "t0").kind() == "hand-made"
+
+
+def test_a_handle_in_no_checkout_answers_no_kind(tmp_path):
+    assert bound(tmp_path, tmp_path).kind() is None
+
+
 # --- the busy-checkout refusal --------------------------------------------------------
 
 

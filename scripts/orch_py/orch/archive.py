@@ -41,7 +41,7 @@ TYPE_CHECKING = False
 if TYPE_CHECKING:
     from orch.cli import RunContext
 
-from orch.checkout import (CHECKOUTS_UNREADABLE, BoundCheckout, checkout_kind,
+from orch.checkout import (CHECKOUTS_UNREADABLE, BoundCheckout,
                            ticket_worktrees_among, ticket_worktrees_refusal)
 from orch.common import ORCH_DIR_NAME, die, dir_stamp, refusal_text, stdout_write
 from orch.flow_state import flow_state_file, flow_state_get_many, require_state_exists
@@ -93,8 +93,7 @@ def archive_root(checkout: BoundCheckout) -> str:
     Raises ArchiveRefused when the checkouts cannot be read, or <checkout>
     is a side checkout and the main checkout cannot be read - never
     archiving a side checkout's flow in place."""
-    # "" binds the handle's adapter nowhere new: it is already bound there.
-    kind = checkout_kind(checkout.git, "")
+    kind = checkout.kind()
     home = checkout.git.main_checkout() if kind == "side" else checkout.root
     if kind is None or home is None:
         raise ArchiveRefused("could not read the checkouts - nothing was archived")
