@@ -387,10 +387,15 @@ class Chain:
                          "could not write the %s line to the landed record%s"
                          % (key, self.landed_suffix()))
 
+    def values(self, key: str) -> List[str]:
+        """The values of the record's <key> lines, oldest first; none
+        without a record."""
+        return [value for have, value in self._record() if have == key]
+
     def get(self, key: str) -> Optional[str]:
         """The value of the record's newest <key> line; None when there is
         none."""
-        values = [value for have, value in self._record() if have == key]
+        values = self.values(key)
         return values[-1] if values else None
 
     def landed_suffix(self) -> str:
