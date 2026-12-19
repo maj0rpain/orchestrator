@@ -57,17 +57,22 @@ class BoundCheckout:
     checkout, by of for the run context's root, or by the constructor for a
     carrier that already holds a root and the adapter bound there, the last
     two binding nothing again. Its path is resolved once, when it is made,
-    to the directory its adapter runs in, as `git -C` resolves it, and every
-    read of it uses that."""
+    to <directory>, the directory its adapter runs in, as `git -C` resolves
+    it - <root> itself when the adapter names no directory. Every
+    filesystem read at the checkout uses <directory>, and every message
+    naming the checkout names <root>."""
 
-    __slots__ = ("root", "git", "_directory")
+    __slots__ = ("root", "git", "directory", "_directory")
 
     def __init__(self, root: str, git) -> None:
         """The handle for the checkout at <root>, through <git>, an adapter
         already bound there."""
         self.root = root
         self.git = git
+        # The adapter's own answer: the git pointer is read only where it
+        # names a directory, never at the <root> fallback.
         self._directory = git.directory()
+        self.directory = root if self._directory is None else self._directory
 
     @classmethod
     def at(cls, git, path: str) -> BoundCheckout:
@@ -558,7 +563,7 @@ def checkout_busy(checkout: BoundCheckout, env: Mapping[str, str],
     unknown = [signal for signal in signals if signal not in BUSY_SIGNALS]
     if unknown:
         raise ValueError("not a busy signal: %s" % ", ".join(unknown))
-    state_file = flow_state_file(checkout.root)
+    state_file = flow_state_file(checkout.directory)
     if "flow" in signals and os.path.isfile(state_file):
         state = flow_state_get_many(state_file, ("slug", "phase"))
         if state is None:

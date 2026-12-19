@@ -94,7 +94,7 @@ def archive_root(checkout: BoundCheckout) -> str:
     is a side checkout and the main checkout cannot be read - never
     archiving a side checkout's flow in place."""
     kind = checkout.kind()
-    home = checkout.git.main_checkout() if kind == "side" else checkout.root
+    home = checkout.git.main_checkout() if kind == "side" else checkout.directory
     if kind is None or home is None:
         raise ArchiveRefused("could not read the checkouts - nothing was archived")
     return home
@@ -222,11 +222,12 @@ def _archive_checkout(context: RunContext, clock: Callable[[], float]) -> None:
     """The noun's archive of the flow in the checkout at <context>'s root,
     through its adapter: in place, its directory printed, or - in a side
     checkout - through the side checkout's teardown."""
-    root, git = context.root, context.git
-    home = archive_root(BoundCheckout.of(context))
+    checkout = BoundCheckout.of(context)
+    root, git = checkout.root, checkout.git
+    home = archive_root(checkout)
     # Only a side checkout archives anywhere but in place.
-    if home == root:
-        stdout_write(archive_flow(git, root, root, clock, home=home) + "\n")
+    if home == checkout.directory:
+        stdout_write(archive_flow(git, root, checkout.directory, clock, home=home) + "\n")
         return
     # Deferred: orch.side_checkout imports this module at its top for the
     # archive, so a top-level import here would be an import-time cycle.

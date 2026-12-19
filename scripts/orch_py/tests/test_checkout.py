@@ -29,6 +29,7 @@ from conftest import (
     tip,
     worktree_add,
 )
+from orch.archive import archive_root
 from orch.checkout import (
     BoundCheckout,
     Checkout,
@@ -44,6 +45,7 @@ from orch.checkout import (
 )
 from orch.cli import run_context
 from orch.git import FakeGit, Git, GitFailure
+from orch.ticket_worktree import WORKTREE, ticket_facts
 
 UNREADABLE = "orch: could not read the checkouts - git worktree list failed\n"
 
@@ -232,6 +234,53 @@ def test_a_relative_path_under_an_unbound_fake_reads_its_git_folder_at_an_absolu
     monkeypatch.chdir(tmp_path)
 
     assert BoundCheckout.at(FakeGit(), "wt").git_dir() == str(gitdir)
+
+
+def test_a_handle_whose_adapter_names_no_directory_answers_its_root_as_its_directory():
+    assert BoundCheckout("wt", FakeGit()).directory == "wt"
+
+
+def near_wt(decoyed, monkeypatch):
+    """The handle for <decoyed>'s near wt, made from the relative path wt
+    under an adapter bound at near, the process then moved to far."""
+    _, near, far = decoyed
+    monkeypatch.chdir(near)
+    checkout = BoundCheckout.at(Git(cwd=str(near)), "wt")
+    monkeypatch.chdir(far)
+    return checkout
+
+
+def test_a_relative_path_s_directory_is_the_adapter_s_directory_joined_with_it(
+        decoyed, monkeypatch):
+    _, near, _ = decoyed
+
+    assert near_wt(decoyed, monkeypatch).directory == str(near / "wt")
+
+
+def test_a_relative_path_s_busy_check_reads_the_near_checkout_s_flow_state(
+        decoyed, monkeypatch):
+    _, near, far = decoyed
+    hold_flow(near / "wt", slug="near", phase="spec")
+    hold_flow(far / "wt", slug="far", phase="spec")
+
+    assert checkout_busy(near_wt(decoyed, monkeypatch), CLAUDE_DETECTED, ("flow",))[0] == (
+        "busy: a flow is mid-pipeline (slug: near, phase: spec)")
+
+
+def test_a_relative_path_s_in_place_archive_home_is_the_near_checkout(decoyed, monkeypatch):
+    _, near, _ = decoyed
+
+    assert archive_root(near_wt(decoyed, monkeypatch)) == str(near / "wt")
+
+
+def test_a_relative_path_s_ticket_facts_read_the_near_checkout_s_ticket_worktree(
+        main, decoyed, monkeypatch):
+    _, near, far = decoyed
+    t3 = worktree_add(main, near / "wt" / ".orchestrator" / "worktrees" / "t3", "-b", "wt--t3")
+    git_repo(far / "wt" / ".orchestrator" / "worktrees" / "t3")
+    facts = ticket_facts(near_wt(decoyed, monkeypatch), "3")
+
+    assert (facts.root, facts.path, facts.worktree) == ("wt", str(t3), WORKTREE)
 
 
 # --- the ticket-worktree refusal ----------------------------------------------------
@@ -641,6 +690,19 @@ def test_the_flow_branch_discard_in_an_interactive_main_checkout_names_the_comma
         " - discard it yourself (a.txt, stray.py merge in progress): git -C \"%s\" merge --abort;"
         " git -C \"%s\" reset --hard && git -C \"%s\" clean -fd\n" % (main, main, main))
     assert bound(main, main).merging() is True
+
+
+def test_the_flow_branch_discard_s_refusal_names_a_relative_path_as_given(
+        stuck, capsys, monkeypatch):
+    main, _ = stuck
+    (main / "stray.py").write_text("x\n")
+    monkeypatch.chdir(main.parent)
+
+    assert died_of(capsys, lambda: discard_flow_branch_work(
+        BoundCheckout.at(Git(), "main"), {})) == (
+        1, "", "orch: uncommitted or in-progress work on the flow's branch in the main checkout"
+        " - discard it yourself (stray.py): git -C \"main\" reset --hard"
+        " && git -C \"main\" clean -fd\n")
 
 
 def test_the_flow_branch_discard_in_an_interactive_ticket_worktree_discards(stuck):
