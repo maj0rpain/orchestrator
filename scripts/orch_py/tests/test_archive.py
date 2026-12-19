@@ -17,9 +17,9 @@ import pytest
 
 from conftest import (ARCHIVE_STAMP, archive_clock, archive_main, archived, archived_clash,
                       block_archive, died_of, done_flow, files_under, fresh_loaded, hold_flow,
-                      move_elsewhere, refuse, run_git, side_checkout, worktree_add)
+                      move_elsewhere, refusal_of, refuse, run_git, side_checkout, worktree_add)
 from orch import archive
-from orch.archive import ArchiveRefused, archive_flow, archive_root
+from orch.archive import archive_flow, archive_root
 from orch.git import FakeGit, Git
 
 
@@ -189,13 +189,6 @@ def archive_into_main(main, root):
     checkout <main>'s archive, shown from <main>: the directory it gives."""
     return archive_flow(Git(cwd=str(main)), str(root), str(main), archive_clock,
                         home=str(main))
-
-
-def refusal_of(call):
-    """(reason, detail lines) of the ArchiveRefused <call> must raise."""
-    with pytest.raises(ArchiveRefused) as refused:
-        call()
-    return refused.value.reason, refused.value.details
 
 
 def archive_in_place(main):

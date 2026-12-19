@@ -1,19 +1,17 @@
 """The side-checkout concept module's teardown - archive-then-remove, called
 directly - and add, the issue lookup and the sweep, against real
 repositories under tmp_path: git's worktree semantics are git's, so no fake
-models them; only the teardown's unreadable worktree list runs on FakeGit,
-as a real repository's cannot be made to fail there. Each message is the one
-the bash side-checkout noun gave, verbatim."""
+models them; of the git-reading cases, only the teardown's unreadable
+worktree list runs on FakeGit, as a real repository's cannot be made to fail
+there. Each message is the one the bash side-checkout noun gave, verbatim."""
 from __future__ import annotations
 
 import os
 
 import pytest
 
-from conftest import (ARCHIVE_STAMP, archive_clock, archive_main, archived, block_archive,
-                      committed, died_of, done_flow, fake, origin_clone, run_git, side_checkout,
-                      worktree_add)
-from orch.archive import ArchiveRefused
+from conftest import (ARCHIVE_STAMP, archive_clock, archive_main, committed, died_of, done_flow,
+                      fake, origin_clone, refusal_of, run_git, side_checkout, worktree_add)
 from orch.git import FakeGit, Git
 from orch.side_checkout import (
     SideCheckoutRun,
@@ -39,13 +37,6 @@ def archive_and_remove(main, path, policy, here=None, git=None):
         git, str(path), str(main), here, policy, str(main), archive_clock)
 
 
-def refusal_of(call):
-    """(reason, detail lines) of the ArchiveRefused <call> must raise."""
-    with pytest.raises(ArchiveRefused) as refused:
-        call()
-    return refused.value.reason, refused.value.details
-
-
 def test_a_removal_from_inside_the_side_checkout_says_to_close_the_session(main, capsys):
     sc = side_checkout(main, "alpha")
 
@@ -68,18 +59,6 @@ def test_a_refused_removal_under_die_dies_with_the_same_message(main, capsys):
     code, _, err = died_of(capsys, lambda: archive_and_remove(main, sc, "die"))
     assert (code, err) == (1, refusal(sc))
     assert (sc / "wip.txt").is_file()
-
-
-def test_a_side_checkout_whose_archive_cannot_be_made_keeps_the_worktree(main, capsys):
-    sc = side_checkout(main, "alpha")
-    done_flow(sc, "second")
-    block_archive(main)
-
-    assert refusal_of(lambda: archive_and_remove(main, sc, "die")) == (
-        "could not create the archive directory %s - nothing was archived"
-        % archived(main, "second"), ())
-    assert capsys.readouterr() == ("", "")
-    assert (sc / ".orchestrator" / "state.json").is_file()
 
 
 def test_the_teardown_site_archives_the_flow_removes_the_checkout_and_gives_true(
