@@ -12,12 +12,14 @@ advance makes before it leaves implement, require_no_open_tickets, which
 the pr noun's `pr open` and `pr publish` call too. orch.sh hands the noun
 to the package, and the bash ticket module is gone: each helper keeps the
 name it had there, with its messages and its order of steps, and no bash
-code calls into it. One departure: close, report, reset, retire and reclaim
+code calls into it. Two departures. Close, report, reset, retire and reclaim
 read their number argument in canonical form (canonical_number), so the
 messages and paths naming it give it without leading zeros, where bash kept
 them as written; parent, next, list, block, unblock, exists and publish
 keep it as written; and merge refuses a number with a leading zero
-(ticket_worktree_number).
+(ticket_worktree_number). And publish reads its body file whole where it
+checks it, so one that cannot be read dies `could not read <path>` before any
+GitHub call, where bash had gh fail on it at the create.
 
 run(argv, root) takes the arguments after `ticket`, as orch.sh hands them on,
 and returns the exit code; every error dies through orch.common.die. Its verbs

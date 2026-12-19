@@ -7,12 +7,12 @@ returns the exit code; a usage error or a failed gh call dies through
 orch.common.die. Every verb keeps the bash noun's usage lines, the order it
 checks its arguments in, its stdout, its exit codes and its `orch:` messages,
 and checks every argument before its first gh call, so no write lands before a
-usage error. One departure: close reads its issue and --duplicate-of numbers
-in canonical form (canonical_number), so `close 12 --duplicate-of 012` dies
-as a duplicate of itself, where bash went ahead. update, comment and publish
-read their body file whole where they check it, as bytes, and hand gh that
-text: one that cannot be read dies `could not read <path>` before any GitHub
-call, where gh used to fail on it at the write.
+usage error. Two departures: close reads its issue and --duplicate-of
+numbers in canonical form (canonical_number), so `close 12 --duplicate-of 012`
+dies as a duplicate of itself, where bash went ahead; and update, comment and
+publish read their body file whole where they check it, as bytes, and hand gh
+that text, so one that cannot be read dies `could not read <path>` before any
+GitHub call, where bash had gh fail on it at the write.
 
 `issue update` stays a dumb "replace the body with these exact bytes"
 primitive: fold-in choreography belongs in the calling skill's prose.
