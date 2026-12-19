@@ -13,7 +13,9 @@ run, the flow-issue read at the issue-list limit, the direct read before
 each claim, the cap, lost claims and the order, side checkouts, refusals
 and failed steps, limited issues, the trust check, sync requests, pickup
 rank and sync slots, a pickup that meets a GitHub limit, and contained
-stops."""
+stops. Beside the lost claims, the skip of a held issue - one whose claim
+the tick's claims read lists and its stale cleanup did not release - with
+no direct read and no claim attempt."""
 from __future__ import annotations
 
 import json
@@ -24,6 +26,7 @@ from pathlib import Path
 import pytest
 
 from conftest import API_LIMIT, PROC_START, hold_flow, stat_of
+from orch.gh_fake import FakeStore
 from orch.git import GitFailure
 from orch.side_checkout import short_slug
 from test_autopilot_tick import (CHILD_START, LIVE_PID, NOW, ClaimListingCountingGh, Ticker,
@@ -107,7 +110,7 @@ def p(tmp_path, seed, proc, claude_bin, monkeypatch):
     return Picker(tmp_path, seed, proc, claude_bin)
 
 
-# --- the cap, lost claims and the order ------------------------------------------
+# --- the cap, held claims and the order ------------------------------------------
 
 
 def test_a_tick_under_a_cap_of_2_starts_the_two_oldest_and_the_third_waits(p):
@@ -121,7 +124,7 @@ def test_a_tick_under_a_cap_of_2_starts_the_two_oldest_and_the_third_waits(p):
     assert p.seed.claim_held(9) is False
 
 
-def test_claims_of_other_claim_identities_count_against_the_cap_and_a_lost_claim_skips_its_issue(p):
+def test_claims_of_other_claim_identities_count_against_the_cap_and_a_held_claim_skips_its_issue(p):
     p.issue(7, "Issue 7")
     p.issue(8, "Issue 8")
     p.claim(7, host="otherhost")
@@ -258,14 +261,15 @@ def test_a_limited_issue_ranks_by_what_it_resumes(p):
     assert p.runs() == ["31", "32", "21"]
 
 
-def test_a_sync_request_lost_to_another_watcher_is_skipped_and_the_next_claimed(p):
+def test_a_sync_request_another_watcher_holds_is_passed_over_unread_and_the_next_claimed(p):
     rank_sides(p)
     p.set("cap", "6")
     p.claim(31, host="otherhost")
 
-    assert p.tick() == 0
+    assert p.tick(gh_class=ReadCounting) == 0
     assert p.runs()[:2] == ["32", "22"]
     assert "31" not in p.runs()
+    assert 31 not in p.gh.reads
 
 
 # --- the flow listing and the direct read before each claim -----------------------
@@ -359,6 +363,135 @@ def test_a_failed_flow_listing_fails_the_tick_naming_the_labels(p, capsys):
     assert capsys.readouterr().err.endswith(
         "orch: could not list the issues labelled orch:spec or orch:implement or orch:review or"
         " orch:sync: HTTP 502\n")
+
+
+# --- an issue whose claim the tick's claims read lists ------------------------------
+
+
+def test_an_issue_another_claim_identity_holds_is_not_read_claimed_or_started(p, capsys):
+    p.issue(7, "Held 7")
+    p.claim(7, host="otherhost")
+
+    assert p.tick(gh_class=ReadCounting) == 0
+    assert (p.gh.reads, p.children.calls, p.text("run/7.tick")) == ([], [], None)
+    assert (p.labels(7), p.seed.claim_held(7)) == (READY_SPEC, True)
+    assert "7" not in "".join(capsys.readouterr())
+
+
+@pytest.mark.parametrize("failing", ["adapter_issue_state_labels", "adapter_claim_create"])
+def test_a_held_issue_whose_direct_read_or_claim_create_would_fail_does_not_stop_the_tick(
+        p, failing):
+    p.issue(7, "Held 7")
+    p.claim(7, host="otherhost")
+    p.seed.fail(failing, "HTTP 502")
+
+    assert p.tick() == 0
+
+
+def test_a_held_issue_ranked_first_counts_once_against_the_cap(p):
+    for n in (7, 8, 9):
+        p.issue(n, "Held cap %d" % n)
+    p.claim(7, host="otherhost")
+    p.set("cap", "2")
+
+    assert p.tick() == 0
+    assert p.runs() == ["8"]
+
+
+def test_an_issue_this_clone_s_live_claim_holds_is_passed_over_and_its_claim_not_stopped(p):
+    p.issue(7, "Own live 7")
+    p.claim(7)
+    p.put("run/7.tick", "%d %s\n" % (os.getpid(), PROC_START))
+    p.seed.fail("adapter_claim_create", "HTTP 502")
+
+    assert p.tick(gh_class=ReadCounting) == 0
+    assert (p.gh.reads, p.children.calls, p.seed.comments_of(7)) == ([], [], [])
+    assert (p.labels(7), p.seed.claim_held(7)) == (READY_SPEC, True)
+
+
+def test_an_issue_whose_stale_claim_cannot_be_stopped_is_warned_of_and_passed_over(p, capsys):
+    p.issue(7, "Own stale 7")
+    p.claim(7)
+    p.seed.fail("adapter_issue_relabel", "HTTP 500 relabel")
+    p.seed.fail("adapter_claim_create", "HTTP 502")
+
+    assert p.tick(gh_class=ReadCounting) == 0
+    assert "orch: could not stop issue #7 - its claim stays held;" in capsys.readouterr().err
+    assert (p.gh.reads, p.seed.claim_held(7)) == ([], True)
+
+
+def test_an_issue_whose_stale_claim_the_tick_released_is_read_directly_and_not_claimed(
+        p, capsys):
+    p.issue(7, "Released 7")
+    p.claim(7)
+    p.seed.lag("adapter_issues_any_labelled_rows", 1, '[7,"OPEN",["orch:spec","ready-for-agent"]]')
+
+    assert p.tick(gh_class=ReadCounting) == 0
+    assert (p.gh.reads, p.seed.claim_held(7), p.runs()) == ([7], False, [])
+    assert "could not" not in capsys.readouterr().err
+
+
+class RacedGh(ReadCounting):
+    """The read-counting gh fake, on which another watcher's claim on issue
+    #7 lands after the tick's claims read, just before its claim create."""
+
+    def claim_create(self, n, phase, pid, host, started):
+        if n == 7:
+            FakeStore(self.store).claim(7, host="otherhost")
+        return super().claim_create(n, phase, pid, host, started)
+
+
+def test_a_claim_taken_after_the_claims_read_is_a_lost_race_skipped_silently(p, capsys):
+    p.issue(7, "Raced 7")
+    p.issue(8, "Raced 8")
+
+    assert p.tick(gh_class=RacedGh) == 0
+    assert p.runs() == ["8"]
+    assert [claim.host for claim in p.gh.claim_list() if claim.issue == "7"] == ["otherhost"]
+    assert p.labels(7) == READY_SPEC
+    assert "#7" not in "".join(capsys.readouterr())
+
+
+def test_a_held_issue_is_picked_up_by_the_tick_after_its_claim_is_gone(p):
+    p.issue(7, "Freed 7")
+    p.claim(7, host="otherhost")
+    assert p.tick() == 0
+    assert p.runs() == []
+
+    p.gh.claim_delete(7)
+    assert p.tick() == 0
+    assert p.runs() == ["7"]
+
+
+def test_a_tick_passing_held_issues_over_reads_the_claims_once(p):
+    p.issue(7, "Once 7")
+    p.issue(8, "Once 8")
+    p.claim(7, host="otherhost")
+    p.claim(8)
+    p.put("run/8.tick", "%d %s\n" % (os.getpid(), PROC_START))
+
+    assert p.tick() == 0
+    assert p.gh.claim_reads == 1
+
+
+class FreeingGh(ReadCounting):
+    """The read-counting gh fake, on which the claim on issue #7 is deleted
+    after the tick's claims read, as it lists the flow issues."""
+
+    def issues_any_labelled_rows(self, *labels):
+        self.claim_delete(7)
+        return super().issues_any_labelled_rows(*labels)
+
+
+def test_a_claim_freed_within_a_tick_is_passed_over_and_picked_up_by_the_next(p):
+    p.issue(7, "Freed within 7")
+    p.claim(7, host="otherhost")
+
+    assert p.tick(gh_class=FreeingGh) == 0
+    assert (p.gh.reads, p.runs(), p.seed.claim_held(7)) == ([], [], False)
+
+    assert p.tick() == 0
+    assert p.runs() == ["7"]
 
 
 # --- an issue whose earlier run is still alive ------------------------------------
