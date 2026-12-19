@@ -141,11 +141,14 @@ def test_a_category_label_the_repo_has_is_left_as_it_is_and_still_applied(
         root, seed, filing, parts, capsys):
     seed.label("bug", "123456", "The repo's own bug")
     seed.next_issue(23)
+    gh = writes_gh(seed)
 
-    assert orch_review(seed, root, "file", "major", "T", *with_flag(parts, "--axis", "spec")) == 0
+    assert orch_review(seed, root, "file", "major", "T", *with_flag(parts, "--axis", "spec"),
+                       gh=gh) == 0
     assert capsys.readouterr() == ("23\n", "")
     assert ("bug", "123456", "The repo's own bug") in seed.repo_labels()
     assert "bug" in issue_labels(seed, 23)
+    assert gh.writes == [("upsert", "review:major"), ("create", "needs-triage")]
 
 
 def test_a_category_label_gh_fails_to_create_for_another_reason_does_not_stop_filing(
@@ -190,12 +193,14 @@ def test_the_repo_s_renamed_triage_label_it_has_is_read_and_left_as_it_is(
     write_labels_doc(root, labels_doc(("needs-triage", "triage me"),
                                       ("ready-for-agent", "ready-for-agent")))
     seed.label("Triage Me", "000000", "The repo's own")
+    gh = writes_gh(seed)
 
-    assert orch_review(seed, root, "file", "nit", "Rename it", *parts) == 0
+    assert orch_review(seed, root, "file", "nit", "Rename it", *parts, gh=gh) == 0
     n = capsys.readouterr().out.strip()
     assert issue_labels(seed, n) == ["Triage Me", "enhancement", "review:nit"]
     assert [label[0] for label in seed.repo_labels()] == ["Triage Me", "review:nit",
                                                           "enhancement"]
+    assert gh.writes == [("upsert", "review:nit"), ("create", "enhancement")]
 
 
 # --- the guards, in order, before any write -----------------------------------

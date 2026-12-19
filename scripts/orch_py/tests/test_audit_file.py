@@ -435,12 +435,15 @@ def test_a_shared_issue_rerun_after_its_related_write_failed_takes_the_line(
 
 def test_a_missing_category_label_is_created_and_the_repo_s_own_left_as_it_is(
         seed, root, batch):
-    file_run(seed, root, batch, "1")
+    gh = writes_gh(seed)
+
+    file_run(seed, root, batch, "1", gh=gh)
 
     assert seed.repo_labels() == [
         ("needs-triage", "000000", "The repo's own"),
         ("bug", "d73a4a", "Something isn't working"),
     ]
+    assert gh.writes == [("create", "bug")]
 
 
 def test_a_failed_label_create_is_forgiven_and_the_issue_filed_with_both_labels(
