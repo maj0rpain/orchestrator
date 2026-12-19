@@ -5,7 +5,11 @@ agree with CHANGELOG.md's top entry.
 
 The CHANGELOG rule runs in the full run only; the fragment rule runs against
 the real root only when CHANGELOG_BASE holds main's commit, and waives its
-one-fragment part when NO_VERSION_BUMP is set; the workflow's "Read main's
+one-fragment part when NO_VERSION_BUMP is set, a labelled PR then adding no
+file under changelog.d/ but .gitkeep. Whatever NO_VERSION_BUMP is, the
+fragment rule judges each plugin manifest at HEAD by the version-bump
+module's own check of its version line, so the PR refuses what
+scripts/version-bump.py would refuse on main. The workflow's "Read main's
 commit" step (.github/workflows/fragment.yml) sets both, and its check step
 runs the fragment rule (--base-rules) with the GH_TOKEN its parent lookup
 reads issues with."""
@@ -24,7 +28,7 @@ from orch.git import Git, GitFailure
 from orch.markdown import unfenced_lines
 from orch.space_class import SPACE_CLASS
 from orch.version_bump import (ANTIGRAVITY_JSON, CHANGELOG, FRAGMENT_NAME, FRAGMENTS, KEEP,
-                               PLUGIN_JSON, fragment_problem)
+                               PLUGIN_JSON, fragment_problem, manifest_problem)
 
 _VERSION = re.compile(SPACE_CLASS + '*"version"' + SPACE_CLASS + '*:' + SPACE_CLASS + '*"([^"]*)"')
 _NOT_BLANK = re.compile("[^" + re.escape(SPACE) + "]")
@@ -106,17 +110,29 @@ def _shown(git: Git, root: str, rev: str, path: str, what: str) -> Union[List[st
     return lines_of(shown.decode("utf-8", "surrogateescape"))
 
 
+def _refused(path: str, problem: Optional[bytes]) -> List[str]:
+    """The finding for the version-bump module's <problem> with <path>,
+    `<path>: <problem>`; no line when it has none."""
+    if problem is None:
+        return []
+    return ["%s: %s" % (path, problem.decode("utf-8", "surrogateescape"))]
+
+
 def _versions(git: Git, root: str, merge_base: str,
-              path: str) -> Tuple[List[str], Optional[str], Optional[str]]:
-    """The plugin manifest <path>'s failed-read findings, then its version at
+              path: str) -> Tuple[List[str], List[str], Optional[str], Optional[str]]:
+    """The plugin manifest <path>'s problem at HEAD in the version-bump
+    module's words, `<path>: <problem>`, none when it is well formed or git
+    cannot show it at HEAD; its failed-read findings; then its version at
     <merge_base> and at HEAD, each "" when it has none and None when git
     cannot show it."""
     old = _shown(git, root, merge_base, path, "its version")
-    new = _shown(git, root, "HEAD", path, "its version")
+    new = _read(git, root, "HEAD", path, "its version")
     unread = [read.finding for read in (old, new) if isinstance(read, _Unread)]
     old_version = None if isinstance(old, _Unread) else version_field(old)
-    new_version = None if isinstance(new, _Unread) else version_field(new)
-    return unread, old_version, new_version
+    if isinstance(new, _Unread):
+        return [], unread, old_version, None
+    return (_refused(path, manifest_problem(new)), unread, old_version,
+            version_field(lines_of(new.decode("utf-8", "surrogateescape"))))
 
 
 def _well_formed(git: Git, root: str, added: str) -> List[str]:
@@ -126,10 +142,7 @@ def _well_formed(git: Git, root: str, added: str) -> List[str]:
     shown = _read(git, root, "HEAD", added, "the fragment")
     if isinstance(shown, _Unread):
         return [shown.finding]
-    problem = fragment_problem(shown)
-    if problem is None:
-        return []
-    return ["%s: %s" % (added, problem.decode("utf-8", "surrogateescape"))]
+    return _refused(added, fragment_problem(shown))
 
 
 def _parent_named(added: str, gh) -> List[str]:
@@ -169,7 +182,10 @@ def _fragments(git: Git, root: str, changes: List[Tuple[str, str]], no_bump: str
     (status, path): no fragment the merge-base holds is modified or deleted,
     nor changelog.d/.gitkeep changed; and, unless <no_bump> is non-empty,
     exactly one fragment is added, well named, well formed and named for no
-    sub-issue (its parent looked up through <gh>)."""
+    sub-issue (its parent looked up through <gh>). With <no_bump> non-empty,
+    no file but changelog.d/.gitkeep is added: each added file is flagged,
+    in the diff's order, whatever it holds, with no other check of it, since
+    version-bump.py would refuse it or gather it into a bump on main."""
     found = []
     added = []
     for status, path in changes:
@@ -181,7 +197,8 @@ def _fragments(git: Git, root: str, changes: List[Tuple[str, str]], no_bump: str
         else:
             found.append("%s: an existing fragment is %s" % (path, _changed(status)))
     if no_bump:
-        return found
+        return found + ["%s: a no-version-bump PR adds no fragment; remove the file or the label"
+                        % path for path in added]
     if not added:
         found.append(FRAGMENTS + "/: no changelog fragment added; add one,"
                      " changelog.d/<issue>.md")
@@ -202,18 +219,24 @@ def scan_changelog_fragments(root: str, base: str, no_bump: str, gh) -> List[str
     <no_bump> is non-empty, it adds exactly one file under changelog.d/, named
     <digits>.md, well-formed as scripts/version-bump.py reads it (judged by
     the version-bump module from its bytes at HEAD), and named for no
-    sub-issue (its parent looked up through the gh adapter <gh>): a fragment is named for the PR's
-    issue, never a ticket (CLAUDE.md Versioning). Always: plugin.json's
-    version is unchanged, CHANGELOG.md gains no ## heading, and no fragment
-    the merge-base holds is modified or deleted. changelog.d/.gitkeep is not a
-    fragment: adding it counts for nothing, and changing it is flagged on its
-    own. A path absent at a revision reads as empty; a manifest, CHANGELOG.md
-    or the fragment git cannot show at HEAD or the merge-base is flagged as
-    unreadable, and the check that reads it is skipped, never run on empty
-    content - the fragment's parent lookup still runs. A changelog.d/ git
-    cannot diff against the merge-base is flagged, and the fragment checks
-    are skipped, never run on an empty diff; the manifest and CHANGELOG.md
-    checks still run."""
+    sub-issue (its parent looked up through the gh adapter <gh>): a fragment
+    is named for the PR's issue, never a ticket (CLAUDE.md Versioning). With
+    <no_bump> non-empty, it adds no file under changelog.d/ but .gitkeep, each
+    added file flagged with no other check of it. Always: each plugin
+    manifest at HEAD passes the version-bump module's check of its version
+    line (manifest_problem), a problem reported in the module's words before
+    that manifest's other findings; plugin.json's version is unchanged,
+    CHANGELOG.md gains no ## heading, and no fragment the merge-base holds is
+    modified or deleted. changelog.d/.gitkeep is not a fragment: adding it
+    counts for nothing, and changing it is flagged on its own. A path absent
+    at a revision reads as empty, so a manifest absent at HEAD has no single
+    "version" line; a manifest, CHANGELOG.md or the fragment git cannot show
+    at HEAD or the merge-base is flagged as unreadable, and the check that
+    reads it is skipped, never run on empty content - the fragment's parent
+    lookup still runs, and a manifest unreadable at the merge-base alone is
+    still judged at HEAD. A changelog.d/ git cannot diff against the
+    merge-base is flagged, and the fragment checks are skipped, never run on
+    an empty diff; the manifest and CHANGELOG.md checks still run."""
     git = Git(cwd=root)
     merge_base = git.merge_base(base, "HEAD")
     if merge_base is None:
@@ -224,13 +247,16 @@ def scan_changelog_fragments(root: str, base: str, no_bump: str, gh) -> List[str
                  " are unchecked"]
     else:
         found = _fragments(git, root, changes, no_bump, gh)
-    unread, old, new = _versions(git, root, merge_base, PLUGIN_JSON)
+    refused, unread, old, new = _versions(git, root, merge_base, PLUGIN_JSON)
+    found += refused
     if unread:
         found += unread
     elif old != new:
         found.append("%s: version changed from %s to %s; the version-bump Action bumps it on"
                      " merge" % (PLUGIN_JSON, old, new))
-    other_unread, other_old, other_new = _versions(git, root, merge_base, ANTIGRAVITY_JSON)
+    other_refused, other_unread, other_old, other_new = _versions(git, root, merge_base,
+                                                                  ANTIGRAVITY_JSON)
+    found += other_refused
     if other_unread:
         found += other_unread
     elif other_old and other_old != other_new:
