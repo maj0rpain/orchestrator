@@ -1,5 +1,12 @@
 # Changelog
 
+## 7.4.26
+
+A watcher's tick now passes over, in its pickup loop, every issue whose
+claim its claims read lists and its stale cleanup did not release: no GitHub
+read, no claim commit and no push to origin per held issue per tick. A claim
+freed after the tick's claims read is picked up by the next tick.
+
 ## 7.4.25
 
 Filing a finding no longer writes labels that are already there. `review file`,
