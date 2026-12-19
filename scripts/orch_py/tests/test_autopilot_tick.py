@@ -30,6 +30,7 @@ from conftest import (API_LIMIT, PROC_START as START, hold_flow, iso, main_check
                       orch_autopilot, proc_add, unreadable)
 from orch import autopilot, liveness, standing
 from orch.common import file_write, read_raw
+from orch.gh import LABEL_READ_LIMIT
 from orch.gh_fake import FakeGh
 from orch.repo import RepoPin
 from orch.standing import REDO_PAIRS, host_id, label_entries
@@ -463,6 +464,30 @@ def test_a_drifted_colour_or_description_is_updated_and_a_missing_label_created(
         t.seed.repo_labels())
 
 
+class LabelUpsertsGh(ClaimListingCountingGh):
+    """The gh fake, keeping the name of each label it is asked to upsert,
+    in order, in upserts."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.upserts = []
+
+    def label_upsert(self, name, colour, description):
+        self.upserts.append(name)
+        return super().label_upsert(name, colour, description)
+
+
+def test_a_standing_label_past_the_read_s_page_reads_as_missing_and_is_upserted(t):
+    t.stamp(None)
+    seed_labels(t.seed, skip="orch:sync")
+    for i in range(LABEL_READ_LIMIT):
+        t.seed.label("filler-%d" % i, "ffffff", "")
+    t.seed.label("orch:sync", "0075ca", "Autopilot: base sync requested on a done flow")
+
+    assert t.tick(gh_class=LabelUpsertsGh) == 0
+    assert t.gh.upserts == ["orch:sync"]
+
+
 @pytest.mark.parametrize("operation,message", LABEL_FAILURES)
 def test_a_failed_label_check_at_due_housekeeping_stops_the_tick_leaving_the_stamp_unwritten(
         t, capsys, operation, message):
@@ -679,8 +704,13 @@ def test_a_stale_stop_whose_opening_stop_cannot_be_recorded_ends_the_stop_not_th
     append = standing.text_file_append
     # The opened line is appended to a directory, which cannot be appended
     # to; every other record line is appended as usual.
-    monkeypatch.setattr(standing, "text_file_append", lambda path, text, unappended: append(
-        str(tmp_path) if text.startswith("opened\t") else path, text, unappended))
+    def append_failing_opened(path, text, unappended):
+        if text.startswith("opened\t"):
+            append(str(tmp_path), text, unappended)
+        else:
+            append(path, text, unappended)
+
+    monkeypatch.setattr(standing, "text_file_append", append_failing_opened)
 
     assert t.tick() == 0
     err = capsys.readouterr().err

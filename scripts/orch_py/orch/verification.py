@@ -5,7 +5,9 @@ command, ADR-0065).
 run(argv, context) takes the arguments after `verification`, as orch.sh hands
 them on, and returns the exit code; a usage error or a failure dies through
 orch.common.die, exit 1. Both verbs keep the bash noun's usage lines, stdout,
-exit codes and `orch:` messages.
+exit codes and `orch:` messages, but for the three lines `run` adds on a stale
+run - a replacement, a second replacement's death and a discarded result - and
+that death's exit 1.
 
 The noun's terms:
 
@@ -122,7 +124,6 @@ from __future__ import annotations
 
 import os
 import secrets
-import shutil
 import signal
 import subprocess
 import sys
@@ -145,6 +146,7 @@ from orch.common import (
     read_text,
     require_poll_knobs,
     rm_f,
+    rm_rf,
     warn,
 )
 from orch.git import Git
@@ -307,7 +309,7 @@ class RunRecord:
         return file_write_atomic(self.file(name), text, make_directory=False)
 
     def remove(self) -> None:
-        shutil.rmtree(self.path, ignore_errors=True)
+        rm_rf(self.path)
 
     def group(self) -> Optional[int]:
         """The process group the record names: its pid's; None when it names
@@ -501,7 +503,7 @@ class Verification:
         if not record.exists():
             return FRESH
         if record.has("status"):
-            return self.finished(record, state)
+            return self.attach_or_discard(record, state)
         if record.read("state") == state:
             if not self.died(record):
                 return ATTACH
@@ -513,11 +515,11 @@ class Verification:
             return self.replace(record)
         if record.has("status"):
             # It finished while judged: its result is judged as any other.
-            return self.finished(record, state)
+            return self.attach_or_discard(record, state)
         record.remove()
         return FRESH
 
-    def finished(self, record: RunRecord, state: str) -> str:
+    def attach_or_discard(self, record: RunRecord, state: str) -> str:
         """ATTACH when the finished run in <record> began or ended on
         <state>; else its result is discarded, saying so, and FRESH. A record
         with no state-end is judged by its state alone."""

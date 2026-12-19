@@ -9,12 +9,10 @@ the phase argument, answer on a truncated state.json, the label casing,
 answer with no repo, and the session ops' issue read."""
 from __future__ import annotations
 
-import os
-
 import pytest
 
 from conftest import (AUTOPILOT, CLAUDE, GH_502, flow_state, git_repo, hold_flow, marker_of,
-                      move_elsewhere, orch_autopilot, run_git, snapshot)
+                      move_elsewhere, orch_autopilot, read_only, run_git, snapshot)
 from orch import autopilot
 from orch.cli import run_context
 from orch.git import Git
@@ -148,20 +146,16 @@ def test_answer_writes_the_question_then_each_later_comment_after_a_rule(
         "@o\n\n" + QUESTION + "\n" + REPLY_FORMAT + "\n---\n1: A\n---\nthanks\n")
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only directory")
 def test_answer_into_a_read_only_directory_exits_2_leaving_the_file(
         root, seed, capsys, tmp_path, asked):
     seed.comment(7, "o", "2026-01-02T00:00:00Z", "1: A")
     directory = tmp_path / "ro"
     directory.mkdir()
     kept = text_file(directory, "ans.md", "keep\n")
-    os.chmod(str(directory), 0o555)
-    try:
+    with read_only(directory):
         assert (run_ap(seed, root, CLAUDE, "answer", "spec", kept), capsys.readouterr()) == (
             2, ("", "orch: could not write %s\n" % kept))
         assert open(kept).read() == "keep\n"
-    finally:
-        os.chmod(str(directory), 0o755)
 
 
 def test_answer_for_a_phase_never_asked_exits_2_never_no_reply_s_1(

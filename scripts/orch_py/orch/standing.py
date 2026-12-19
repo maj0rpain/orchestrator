@@ -35,7 +35,7 @@ comment's call (it may have landed though the call failed), `plan <value>`
 for what a limit stop's first successful comments read fixed, `stop
 <kind> <first line>` for the wrapper's backstop line, and `opened <JSON array
 of kind, phase, detail>`, the record's opening stop, which the tick's stop
-writes (autopilot's opening_stop). A chain started on it
+reads or records through Chain.opening_stop. A chain started on it
 skips the writes earlier attempts landed, and a comment tried before is
 looked for before it is posted again. A line that cannot be written ends
 the attempt, dying through the chain's death like a failed write, and the
@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import json
 import os
 import socket
 import sys
@@ -354,6 +355,28 @@ def standing_begin(gh, issue, limited: bool = False) -> str:
 # --- the chain ------------------------------------------------------------------
 
 
+class OpeningStop(NamedTuple):
+    """The stop of the attempt that opened a landed record, kept in it as
+    its `opened` line: the stop's kind, phase and detail."""
+    kind: str
+    phase: str
+    detail: str
+
+
+def opened_read(value: str) -> Optional[OpeningStop]:
+    """The opening stop an `opened` line's <value> holds - its kind, phase
+    and detail, a JSON array of three strings - or None when it holds no
+    such array."""
+    try:
+        stop = json.loads(value)
+    except ValueError:
+        return None
+    if not (isinstance(stop, list) and len(stop) == 3
+            and all(isinstance(part, str) for part in stop)):
+        return None
+    return OpeningStop(*stop)
+
+
 class Chain:
     """One chain transition's writes on issue <issue>, through the gh
     adapter <gh>: the writes that landed, seeded with <landed>, and the
@@ -427,6 +450,21 @@ class Chain:
         first = next((line for line in text.split("\n")
                       if line and not line.startswith("<!--")), "")
         self.put("stop", "%s\t%s" % (kind, first))
+
+    def opening_stop(self, kind: str, phase: str, detail: str) -> OpeningStop:
+        """The opening stop the chain's stop runs with: its record's
+        opening stop - the stop of the attempt that opened the record, its
+        newest readable `opened` line - when it holds one. Otherwise the
+        caller's <kind>, <phase> and <detail>, first recorded as a new
+        `opened` line (nothing without a record); a line that cannot be
+        written dies as put does, before any GitHub write."""
+        for value in reversed(self.values("opened")):
+            stop = opened_read(value)
+            if stop is not None:
+                return stop
+        fallback = OpeningStop(kind, phase, detail)
+        self.put("opened", json.dumps(list(fallback)))
+        return fallback
 
     def step(self, name: str, what: str, write: Callable[[], None]) -> None:
         """One adapter write: skipped when an earlier attempt landed <name>;

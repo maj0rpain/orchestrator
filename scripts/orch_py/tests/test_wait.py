@@ -6,13 +6,12 @@ limited mark that ends a call as still running, and the decision whether a
 limit wait fits in what is left of the block."""
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import pytest
 
 from orch import wait
-from conftest import died_of, unmakeable_wait_folder
+from conftest import died_of, read_only, unmakeable_wait_folder
 from conftest import FakeClock as Clock
 
 KEY = "review ci 4 0123abc"
@@ -146,17 +145,13 @@ def test_a_guard_whose_wait_folder_cannot_be_made_dies_with_its_code_naming_it(
     assert died == (1, "", "orch: could not create %s/.orchestrator/wait\n" % tmp_path)
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only directory")
 def test_a_total_that_cannot_be_stored_at_the_block_s_end_dies_leaving_the_old_total(
         tmp_path, capsys):
     clock = Clock()
     total = opened(tmp_path, block="1", clock=clock, code=2)
     folder = tmp_path / ".orchestrator" / "wait"
-    folder.chmod(0o555)
-    try:
+    with read_only(folder):
         died = died_of(capsys, lambda: total.tick("5"))
-    finally:
-        folder.chmod(0o755)
 
     assert died == (2, "", "orch: could not store the wait\n")
     assert sorted(p.name for p in folder.iterdir()) == [Path(total.file).name]

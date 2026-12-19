@@ -10,11 +10,11 @@ bash suite's fake orch.sh, and the watcher exec monkeypatched to a recorder.
 ORCH_SH names a stub orch.sh that logs each run: in-process, nothing may run
 it. Assertions are on what a start leaves: its exit status, stderr, the gh
 calls the fake records, the orch calls and the watcher exec recorded, the git
-config and the clone directory. Three runs start the entry script as a
+config and the clone directory - and, in the order test, the order of the
+module's own deletions, recorded by wrapping them. Three runs start the entry script as a
 process: two end to end, and one that checks the process writes no bytecode."""
 from __future__ import annotations
 
-import contextlib
 import os
 import re
 import subprocess
@@ -24,7 +24,8 @@ from typing import Callable, List, NamedTuple, Optional
 
 import pytest
 
-from conftest import committed, git_repo, plant_raising_modules, read_only, run_git, unreadable
+from conftest import (chmodded, committed, git_repo, plant_raising_modules, read_only, run_git,
+                      unreadable, write_staged)
 from orch import autopilot_container, cli, parallel
 from orch.agent import AGENT_ROLES
 from orch.autopilot import AUTOPILOT_SETTING_NAMES
@@ -364,33 +365,71 @@ def test_an_unfinished_clone_whose_clone_again_fails_is_left_empty(container, ca
     assert os.listdir(str(container.clone)) == []
 
 
-def test_an_unfinished_clone_that_cannot_be_emptied_is_refused_without_a_clone(
-        container, capsys):
+def cut_with_an_index(container):
+    """The clone directory as a clone killed during its fetch, with an index
+    of staged files and several entries beside its git folder."""
     cut_during_fetch(container)
-    stuck = container.clone / "stuck"
-    stuck.mkdir()
-    (stuck / "leftover").write_text("partial\n")
-
-    with read_only(stuck):
-        started = start(container, capsys)
-
-    assert (started.code, orch_lines(started.err)[1:], clones(container),
-            container.watched()) == (
-        1, ["orch: clone: cannot empty %s of its unfinished clone; remove the repo volume"
-            " (docker compose down -v)" % container.clone], [], [])
+    write_staged(container.clone, {"one": "1\n", "two": "2\n", "three": "3\n"})
 
 
-@contextlib.contextmanager
-def chmodded(directory, mode, root_does):
-    """<directory> at <mode> for the with block, then 0o700 again, whatever
-    the block raised. Skips the test under root, which <root_does>."""
-    if os.geteuid() == 0:
-        pytest.skip("root " + root_does)
-    directory.chmod(mode)
-    try:
-        yield
-    finally:
-        directory.chmod(0o700)
+# The module's own file and directory deletions.
+DELETIONS = ("rm_f", "rm_rf")
+
+
+def wrap_deletion(monkeypatch, name, after):
+    """autopilot_container's deletion <name> wrapped: each call still deletes,
+    then calls <after> with the deleted path."""
+    delete = getattr(autopilot_container, name)
+
+    def wrapped(path, *args, **kwargs):
+        delete(path, *args, **kwargs)
+        after(path)
+    monkeypatch.setattr(autopilot_container, name, wrapped)
+
+
+def deletions_recorded(container, monkeypatch):
+    """The module's own deletions wrapped, each still deleting: the list each
+    deleted path is appended to, relative to the clone directory."""
+    deleted: List[str] = []
+
+    def record(path):
+        deleted.append(os.path.relpath(path, str(container.clone)))
+    for name in DELETIONS:
+        wrap_deletion(monkeypatch, name, record)
+    return deleted
+
+
+def stopped_after_first_deletion(monkeypatch):
+    """The module's own deletions wrapped so the first ends the start once it
+    has deleted, as a container stop would."""
+    def stop(path):
+        sys.exit(143)
+    for name in DELETIONS:
+        wrap_deletion(monkeypatch, name, stop)
+
+
+def test_an_unfinished_clone_is_emptied_index_first_and_git_folder_last(
+        container, capsys, monkeypatch):
+    cut_with_an_index(container)
+    deleted = deletions_recorded(container, monkeypatch)
+
+    start(container, capsys)
+
+    assert (deleted[0], deleted[-1]) == (os.path.join(".git", "index"), ".git")
+
+
+def test_an_emptying_stopped_after_its_first_deletion_is_cloned_again_at_the_next_start(
+        container, capsys, monkeypatch):
+    cut_with_an_index(container)
+    with monkeypatch.context() as stopping:
+        stopped_after_first_deletion(stopping)
+        start(container, capsys)
+    left = ((container.clone / ".git").is_dir(), (container.clone / ".git" / "index").exists())
+
+    second = start(container, capsys)
+
+    assert (left, second.code, orch_lines(second.err)[:1], len(clones(container))) == (
+        (True, False), 0, [unfinished_line(container)], 1)
 
 
 def unlistable(directory):
@@ -404,17 +443,88 @@ def unsearchable(directory):
     return chmodded(directory, 0o600, "searches any directory")
 
 
-def test_an_unfinished_clone_whose_directory_cannot_be_listed_is_refused_without_a_clone(
-        container, capsys):
+def read_only_subdirectory(container):
+    """A read-only subdirectory with a file in it, added to the clone
+    directory: the with block in which it cannot be emptied."""
+    stuck = container.clone / "stuck"
+    stuck.mkdir()
+    (stuck / "leftover").write_text("partial\n")
+    return read_only(stuck)
+
+
+def unlistable_directory(container):
+    """The with block in which the clone directory cannot be listed."""
+    return unlistable(container.clone)
+
+
+@pytest.mark.parametrize("blocked", [read_only_subdirectory, unlistable_directory],
+                         ids=["read-only-subdirectory", "unlistable-directory"])
+def test_an_unfinished_clone_that_cannot_be_emptied_is_refused_without_a_clone(
+        container, capsys, blocked):
     cut_during_fetch(container)
 
-    with unlistable(container.clone):
+    with blocked(container):
         started = start(container, capsys)
 
     assert (started.code, orch_lines(started.err)[1:], clones(container),
             container.watched()) == (
         1, ["orch: clone: cannot empty %s of its unfinished clone; remove the repo volume"
             " (docker compose down -v)" % container.clone], [], [])
+
+
+def unenterable(directory):
+    """<directory> neither listable nor searchable (0o000) for the with
+    block."""
+    return chmodded(directory, 0o000, "lists and searches any directory")
+
+
+@pytest.mark.parametrize("blocked", [unsearchable, unenterable],
+                         ids=["unsearchable", "neither-listable-nor-searchable"])
+def test_a_finished_clone_whose_git_folder_cannot_be_tested_is_refused_with_its_files_kept(
+        container, capsys, blocked):
+    reused(container, REPO_ORIGIN)
+
+    with blocked(container.clone):
+        started = start(container, capsys)
+
+    assert (started.code, orch_lines(started.err), clones(container), container.watched()) == (
+        1, ["orch: clone: cannot read %s" % (container.clone / ".git")], [], [])
+    assert (container.clone / "README").read_text() == "readme\n"
+
+
+def test_a_file_at_the_clone_directory_is_refused_and_kept(container, capsys):
+    container.clone.write_text("x\n")
+
+    started = start(container, capsys)
+
+    assert (started.code, orch_lines(started.err), clones(container), container.watched()) == (
+        1, ["orch: clone: cannot read %s" % (container.clone / ".git")], [], [])
+    assert container.clone.read_text() == "x\n"
+
+
+def test_a_git_file_beside_other_files_is_refused_unwarned_with_every_file_kept(
+        container, capsys):
+    container.clone.mkdir()
+    (container.clone / ".git").write_text("gitdir: elsewhere\n")
+    (container.clone / "file").write_text("x\n")
+
+    started = start(container, capsys)
+
+    assert (started.code, orch_lines(started.err), clones(container), container.watched()) == (
+        1, ["orch: clone: cannot read %s" % finished_marker(container)], [], [])
+    assert ((container.clone / ".git").read_text(), (container.clone / "file").read_text()) == (
+        "gitdir: elsewhere\n", "x\n")
+
+
+def test_a_non_empty_unlistable_directory_that_is_no_git_clone_is_refused(container, capsys):
+    container.clone.mkdir()
+    (container.clone / "file").write_text("x\n")
+
+    with unlistable(container.clone):
+        started = start(container, capsys)
+
+    assert (started.code, orch_lines(started.err), clones(container), container.watched()) == (
+        1, ["orch: clone: cannot read %s" % container.clone], [], [])
 
 
 def test_a_clone_whose_marker_cannot_be_tested_is_refused_with_its_files_kept(

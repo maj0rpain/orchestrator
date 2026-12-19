@@ -38,7 +38,6 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
 import time
 from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
@@ -52,6 +51,7 @@ from orch.common import (
     mkdir_p_or_die,
     plain_number,
     read_existing_or_die,
+    rm_rf,
     text_file_write,
     trim,
     warn,
@@ -64,6 +64,7 @@ from orch.filed_finding import (
     needs_triage_label,
 )
 from orch.gh import adapter, gh_or_die
+from orch.git import GitFailure, git_reason
 from orch.git_helpers import exclude_orch_dirs
 from orch.markdown import (
     FENCE_DELIMITER,
@@ -108,8 +109,9 @@ def head_commit(git) -> str:
 
 
 def audit_open_find(listing: Sequence[Tuple[int, str]], title: str) -> Optional[int]:
-    """The number of the first open issue in <listing> whose title is
-    exactly <title>; None when there is none."""
+    """The number of the first entry of <listing>, (number, title) pairs,
+    whose title is exactly <title> - an open issue's number or an earlier
+    pick's, as the listing holds; None when there is none."""
     for n, name in listing:
         if name == title:
             return n
@@ -157,7 +159,7 @@ def audit_begin(argv: List[str], git, root: str, clock: Callable[[], float]) -> 
         made = True
     finally:
         if not made:
-            shutil.rmtree(run_dir, ignore_errors=True)
+            rm_rf(run_dir)
     print(run_dir)
     return 0
 
@@ -195,7 +197,10 @@ def drift_line(body: str, git) -> Optional[str]:
     prefix = "cited files changed since %s:" % sha
     changed = git.changed_paths(sha, cited)
     if changed is None:
-        if not git.has_head_commit():
+        head = git.head_commit_read()
+        if isinstance(head, GitFailure):
+            reason = git_reason(head.stderr)
+        elif not head:
             reason = "no commit on HEAD"
         elif not git.has_commit(sha):
             reason = "commit not in this clone"
@@ -851,6 +856,20 @@ class _Pick(NamedTuple):
     body: str
 
 
+class _Outcome(NamedTuple):
+    """A picked finding's filed-or-open outcome, decided before any issue
+    is written: the open issue already holding its title, or the earlier
+    pick of the run filed under its title - at most one of the two."""
+
+    issue: Optional[int]
+    pick: Optional[int]
+
+    @property
+    def files(self) -> bool:
+        """Whether the run files the finding: neither matched."""
+        return self.issue is None and self.pick is None
+
+
 def audit_file(argv: List[str], gh, git) -> int:
     """`audit file --run <dir> <numbers>`: files the ranked findings
     <numbers> (comma separated) of the audit run <dir> as issues, in number
@@ -892,13 +911,16 @@ def audit_file(argv: List[str], gh, git) -> int:
             die("the rendered body does not parse back: audited at of finding %d" % n)
 
     existing = list(gh_or_die("list the open issues", gh.issues_open_titles))
-    categories = _categories_filed([audit_run.findings[n - 1] for n in picked], existing)
+    split = _picks_split(audit_run, picked, existing)
+    filed_categories = [audit_run.findings[n - 1].category for n in picked if split[n].files]
+    categories = list(dict.fromkeys(filed_categories))
     picks: Dict[int, _Pick] = {}
     triage: Optional[str] = None
     for n in picked:
         finding = audit_run.findings[n - 1]
-        found = audit_open_find(existing, finding.title)
-        if found is not None:
+        outcome = split[n]
+        if not outcome.files:
+            found = outcome.issue if outcome.pick is None else picks[outcome.pick].issue
             picks[n] = _Pick(found, False, bodies[n])
             print("%d\t%d\topen" % (n, found), flush=True)
             continue
@@ -909,27 +931,25 @@ def audit_file(argv: List[str], gh, git) -> int:
         made = gh_or_die("create the issue", gh.issue_create, finding.title,
                          labels=[triage, finding.category], body=bodies[n] + "\n\n")
         picks[n] = _Pick(made, True, bodies[n])
-        existing.append((made, finding.title))
         print("%d\t%d\tfiled" % (n, made), flush=True)
     _related_write_all(audit_run, picks, gh)
     return 0
 
 
-def _categories_filed(findings: Sequence[Finding],
-                      existing: Sequence[Tuple[int, str]]) -> List[str]:
-    """The categories a run files <findings> under, each once, in pick
-    order: those of the findings it files - each one whose title no open
-    issue in <existing> holds, nor an earlier finding of <findings> - as
-    audit_open_find matches a title."""
-    titles = {title for _, title in existing}
-    categories: List[str] = []
-    for finding in findings:
-        if finding.title in titles:
-            continue
-        titles.add(finding.title)
-        if finding.category not in categories:
-            categories.append(finding.category)
-    return categories
+def _picks_split(audit_run: Run, picked: Sequence[int],
+                 existing: Sequence[Tuple[int, str]]) -> Dict[int, _Outcome]:
+    """Each of <audit_run>'s findings <picked>, in pick order, split as
+    filed or open, by audit_open_find alone: open against the issue of
+    <existing> holding its title, else against the earlier pick this run
+    files under its title, else filed."""
+    filed: List[Tuple[int, str]] = []
+    split: Dict[int, _Outcome] = {}
+    for n in picked:
+        title = audit_run.findings[n - 1].title
+        split[n] = _Outcome(audit_open_find(existing, title), audit_open_find(filed, title))
+        if split[n].files:
+            filed.append((n, title))
+    return split
 
 
 def _nums_union(a: Sequence[int], b: Sequence[int]) -> List[int]:
