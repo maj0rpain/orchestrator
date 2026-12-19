@@ -1,12 +1,17 @@
 """finding-triage scan in-process, against the gh adapter's fake on a tmp_path
-store and FakeGit, with a fake Lines fate function: no repository. Each case
-is checked by the scan's stdout, its exit code and its `orch:` message."""
+store and FakeGit, with a fake Lines fate function: no repository, but for the
+scan run from another repository's directory, on a real repository and the
+real Lines fate. Each case is checked by the scan's stdout, its exit code and
+its `orch:` message."""
 from __future__ import annotations
 
 import pytest
 
-from conftest import CHECKOUT, GH_502, GITHUB_ORIGIN, checkout, labels_doc, orch_finding_triage
-from orch.git import FakeGit, GitFailure
+from conftest import (CHECKOUT, GH_502, GITHUB_ORIGIN, checkout, fake, labels_doc, move_elsewhere,
+                      orch_finding_triage, origin_main_clone, outcome, write_labels_doc)
+from orch import finding_triage
+from orch.cli import run_context
+from orch.git import FakeGit, Git, GitFailure
 from orch.lines_fate import Fate
 
 HEAD = "a" * 40
@@ -275,6 +280,19 @@ def test_the_triage_state_names_the_repo_s_own_labels(seed, tmp_path, capsys):
 
     assert scan(seed, git=scanning) == 0
     assert capsys.readouterr().out == "23\t7\tsrc/other.sh:2\tunchanged\t-\ttriage,agent\n"
+
+
+def test_a_scan_from_another_directory_reads_the_handed_checkout_s_labels_origin_and_commits(
+        seed, tmp_path, monkeypatch, capsys):
+    clone, filed = origin_main_clone(tmp_path, {"src/other.sh": "one\ntwo\n"})
+    write_labels_doc(clone, labels_doc(("needs-triage", "triage")))
+    finding(seed, 1, ["review:nit", "triage"], "`src/other.sh:2` at " + filed)
+    # The process's repository has no origin, no filing commit and no labels doc.
+    move_elsewhere(tmp_path, monkeypatch)
+
+    assert outcome(capsys, lambda: finding_triage.run(
+        ["scan"], run_context(Git(), {}, str(clone)), gh=fake(seed))) == (
+        0, "1\t7\tsrc/other.sh:2\tunchanged\t-\ttriage\n", "")
 
 
 def test_an_explicit_finding_is_scanned_alone(seed, capsys):

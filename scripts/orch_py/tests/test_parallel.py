@@ -4,14 +4,17 @@ orchestrator.parallel in base 10, or 3 when it is unset, and refuses a value
 that is not a positive integer, an argument, and an op it does not have - each
 checked by its stdout, its exit code and its `orch:` message, as the bash
 parallel noun answered. So is its refusal of a git config git cannot read, on
-an unseeded FakeGit whose config_read_fails names the global scope."""
+an unseeded FakeGit whose config_read_fails names the global scope. Run
+from another repository's directory, it reads the handed checkout's cap, on
+real repositories."""
 from __future__ import annotations
 
 import pytest
 
-from conftest import died_of
+from conftest import died_of, git_repo
 from orch import parallel
-from orch.git import FakeGit
+from orch.cli import run_context
+from orch.git import FakeGit, Git
 
 KEY = "orchestrator.parallel"
 
@@ -21,7 +24,7 @@ def orch_parallel(*argv, value=None):
     orchestrator.parallel, none when None: its exit code."""
     git = FakeGit(toplevel="/nonexistent/checkout")
     git.seed("config_value", KEY, answer=value)
-    return parallel.run(list(argv), "/nonexistent/checkout", git=git)
+    return parallel.run(list(argv), run_context(git, {}))
 
 
 def test_the_cap_is_3_when_orchestrator_parallel_is_unset(capsys):
@@ -44,5 +47,14 @@ def test_a_cap_that_is_not_a_positive_integer_is_refused(capsys, value):
 def test_show_refuses_a_git_config_git_cannot_read(capsys):
     git = FakeGit(toplevel="/nonexistent/checkout", config_read_fails={"global"})
 
-    assert died_of(capsys, lambda: parallel.run(["show"], "/nonexistent/checkout", git=git)) == (
+    assert died_of(capsys, lambda: parallel.run(["show"], run_context(git, {}))) == (
         1, "", "orch: cannot read git config\n")
+
+
+def test_show_from_another_directory_reads_the_handed_checkout_s_cap(
+        root, capsys, elsewhere):
+    # The process's repository has a config of its own, holding no cap.
+    git_repo(root).config_set("local", KEY, "5")
+
+    assert parallel.run(["show"], run_context(Git(), {}, str(root))) == 0
+    assert capsys.readouterr() == ("5\n", "")

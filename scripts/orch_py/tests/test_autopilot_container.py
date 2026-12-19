@@ -465,7 +465,8 @@ def parallel_show(container, capsys):
     the real git config: its stdout."""
     env = {"PATH": os.environ["PATH"], "HOME": str(container.home)}
     capsys.readouterr()
-    parallel.run(["show"], str(container.clone), git=Git(cwd=str(container.clone), env=env))
+    parallel.run(["show"], cli.run_context(Git(cwd=str(container.clone), env=env), env,
+                                           str(container.clone)))
     return capsys.readouterr().out
 
 

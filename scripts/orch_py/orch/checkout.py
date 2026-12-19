@@ -1,14 +1,17 @@
-"""The checkout concept's module: the main checkout, the current branch and
-a checkout's branch, the branch a rebase in progress is rebasing, the
+"""The checkout concept's module: the bound-checkout handle (BoundCheckout),
+one checkout's facts read through a git adapter bound at it once, and the
+helpers that take a handle in place of an adapter and a path - the
+side-checkout marker read, the busy-checkout check and refusal and the
+flow-branch discard - each making its repository-wide reads through the
+handle's adapter; the main checkout, the
 checkout a branch is checked out in, whether a path is a ticket worktree's
 and which of a list of paths are, the checkout scan (of a worktree list it
 reads or of one already read, each side checkout's marker issue with it),
 one checkout's kind, the side-checkout marker-content rule, what a checkout
 the scan found holds (read from its Checkout, never through the git adapter),
-whether a merge or a rebase is in progress, the ticket-worktree refusal, the
-busy-checkout refusal, and the discard rule's pieces (ADR-0054): the
-flow-branch proof, the work to discard, the discard sequence in a checkout
-and the flow-branch discard. All of it is
+the ticket-worktree refusal, and the discard rule's pieces (ADR-0054): the
+flow-branch proof and the flow-branch discard, the work to discard and the
+discard sequence being the handle's. All of it is
 this module's alone, the bash copies gone with the bash side-checkout,
 ticket and branch nouns (ADR-0067), but for the main checkout's read itself,
 which the git adapter keeps (orch.git's main_checkout), the gh adapter's
@@ -22,6 +25,8 @@ from collections import namedtuple
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from typing import List, Mapping, Optional, Tuple
+
+    from orch.cli import RunContext
 
 from orch.common import (ORCH_DIR_NAME, canonical_number, die, list_join, plain_number,
                          plain_positive_number, read_raw, read_text, refusal_text)
@@ -42,6 +47,149 @@ Checkout.__doc__ = (
 
 # The failed checkout read's message - the one place it is spelled.
 CHECKOUTS_UNREADABLE = "could not read the checkouts - git worktree list failed"
+
+
+class BoundCheckout:
+    """One checkout's facts, read through a git adapter bound at it once:
+    <root>, the checkout's path as the caller gave it, which every message
+    naming the checkout names, and <git>, the adapter bound there, through
+    which a caller makes its repository-wide reads too. Made by at for any
+    checkout, by of for the run context's root, or by the constructor for a
+    carrier that already holds a root and the adapter bound there, the last
+    two binding nothing again. Its path is resolved once, when it is made,
+    to the directory its adapter runs in, as `git -C` resolves it, and every
+    read of it uses that."""
+
+    __slots__ = ("root", "git", "_directory")
+
+    def __init__(self, root: str, git) -> None:
+        """The handle for the checkout at <root>, through <git>, an adapter
+        already bound there."""
+        self.root = root
+        self.git = git
+        self._directory = git.directory()
+
+    @classmethod
+    def at(cls, git, path: str) -> BoundCheckout:
+        """The handle for the checkout at <path>, the git adapter <git> bound
+        there: a relative <path> is joined onto <git>'s directory, the
+        process's when <git> is unbound, and an empty one binds nothing new.
+        The adapter is bound at the absolute directory that resolves to, so
+        a later change of the process's directory moves none of its reads."""
+        bound = git.at(path)
+        directory = bound.directory()
+        return cls(path, bound if directory is None else bound.at(directory))
+
+    @classmethod
+    def of(cls, context: RunContext) -> BoundCheckout:
+        """The handle for the checkout at <context>'s root, through its
+        adapter, already bound there."""
+        return cls(context.root, context.git)
+
+    def branch(self) -> Optional[str]:
+        """The branch checked out, read in full and its refs/heads/ taken
+        off, never through --short; None on a detached HEAD."""
+        return self.git.current_branch()
+
+    def branch_or_die(self, code: int = 1, suffix: str = "") -> str:
+        """The branch checked out; dies on a detached HEAD, exit <code> - 2
+        for a verb that reserves exit 1 for a "no" - saying "not on a branch
+        (detached HEAD)" and <suffix>."""
+        branch = self.branch()
+        if branch is None:
+            die("not on a branch (detached HEAD)" + suffix, code)
+        return branch
+
+    def branch_or_rebasing(self) -> Optional[str]:
+        """The branch checked out, but a rebase in progress - which detaches
+        HEAD - yields the branch it is rebasing, read from git's own
+        rebase-merge or rebase-apply head-name record. None on a detached
+        HEAD with no rebase in progress."""
+        branch = self.branch()
+        if branch is not None:
+            return branch
+        gitdir = self.git_dir()
+        if gitdir is None:
+            return None
+        for record in ("rebase-merge", "rebase-apply"):
+            ref = read_raw(os.path.join(gitdir, record, "head-name"))
+            ref = "" if ref is None else ref.rstrip("\n")
+            if ref.startswith("refs/heads/") and len(ref) > len("refs/heads/"):
+                return ref[len("refs/heads/"):]
+        return None
+
+    def git_dir(self) -> Optional[str]:
+        """The checkout's absolute git folder, read from its own git pointer
+        without starting git for a readable pointer: .git in the checkout is
+        the git folder itself in a main worktree, and in a linked worktree a
+        file whose "gitdir: <dir>" line names it, <dir> relative to the
+        checkout when it is not absolute, its . and .. parts resolved. When
+        that read fails (the pointer is missing, unreadable or names no
+        folder holding a HEAD, or the path is no checkout's root, or the
+        adapter names no directory) it asks the bound adapter. None only
+        when git fails too."""
+        gitdir = None if self._directory is None else _pointer_gitdir(self._directory)
+        return self.git.absolute_git_dir() if gitdir is None else gitdir
+
+    def merging(self) -> bool:
+        """Whether a merge is in progress."""
+        return self.git.merge_in_progress()
+
+    def rebasing(self) -> bool:
+        """Whether a rebase is in progress: the git folder (git_dir) holds
+        git's rebase-merge or rebase-apply record. False where the path is
+        no checkout."""
+        gitdir = self.git_dir()
+        return gitdir is not None and (os.path.isdir(gitdir + "/rebase-merge")
+                                       or os.path.isdir(gitdir + "/rebase-apply"))
+
+    def work_to_discard(self) -> Tuple[bool, bool, List[str]]:
+        """The one definition of work to discard: (a merge in progress, a
+        rebase in progress, the paths dirty outside the planning allowlist).
+        A tree that cannot be read dies, never read as no work to
+        discard."""
+        from orch.planning_allowlist import dirty_outside_allowlist
+
+        return self.merging(), self.rebasing(), dirty_outside_allowlist(self)
+
+    def discard(self, who: str) -> None:
+        """The discard sequence every site of the discard rule (ADR-0054)
+        runs: a merge or rebase in progress is aborted, then the tree is
+        reset and cleaned. Nothing to discard changes nothing. A failed step
+        prints git's stderr, then dies "<who>: <git command> failed in
+        <root>"."""
+        if self.merging() and git_failed(self.git.merge_abort()):
+            die("%s: git merge --abort failed in %s" % (who, self.root))
+        if self.rebasing() and git_failed(self.git.rebase_abort()):
+            die("%s: git rebase --abort failed in %s" % (who, self.root))
+        if git_failed(self.git.reset_hard()):
+            die("%s: git reset --hard failed in %s" % (who, self.root))
+        if git_failed(self.git.clean()):
+            die("%s: git clean failed in %s" % (who, self.root))
+
+    def tree_status(self) -> Tuple[Optional[str], str]:
+        """As bash's tree_status was: the working tree's `git status
+        --porcelain --untracked-files=normal` text - empty when it is clean,
+        untracked files counted whatever the user's git config - and "". A
+        git status that cannot run must never read as a clean tree, so
+        instead (None, the line saying why, naming git's first error
+        line)."""
+        status = self.git.status()
+        if not isinstance(status, str):
+            return None, ("git status failed - cannot check the working tree: "
+                          + status.stderr.split("\n", 1)[0])
+        return status, ""
+
+    def require_clean(self, dirty: str) -> None:
+        """As bash's require_clean_tree was: returns when the working tree is
+        clean (tree_status). Dies with <dirty> when it is dirty, and with
+        tree_status's own line when git status cannot run: that must refuse,
+        never read as a clean tree."""
+        status, why = self.tree_status()
+        if status is None:
+            die(why)
+        if status:
+            die(dirty)
 
 
 def checkouts_unreadable() -> None:
@@ -65,45 +213,6 @@ def worktree_list_or_die(git) -> List[Worktree]:
     if worktrees is None:
         checkouts_unreadable()
     return worktrees
-
-
-def current_branch_or_die(git, code: int = 1, suffix: str = "", *,
-                          path: str = "") -> str:
-    """The branch checked out in the checkout at <path> (where the git
-    adapter <git> runs when empty), read through checkout_branch; dies on a
-    detached HEAD, exit <code> - 2 for a verb that reserves exit 1 for a
-    "no" - saying "not on a branch (detached HEAD)" and <suffix>."""
-    branch = checkout_branch(git, path)
-    if branch is None:
-        die("not on a branch (detached HEAD)" + suffix, code)
-    return branch
-
-
-def checkout_branch(git, path: str = "") -> Optional[str]:
-    """The branch checked out in the checkout at <path> (where the git
-    adapter <git> runs when empty, as at("") binds nothing), read in full and
-    its refs/heads/ taken off, never through --short; None on a detached
-    HEAD."""
-    return git.at(path).current_branch()
-
-
-def checkout_branch_or_rebasing(git, path: str) -> Optional[str]:
-    """checkout_branch of the checkout at <path>, but a rebase in progress -
-    which detaches HEAD - yields the branch it is rebasing, read from git's
-    own rebase-merge or rebase-apply head-name record. None on a detached
-    HEAD with no rebase in progress."""
-    branch = checkout_branch(git, path)
-    if branch is not None:
-        return branch
-    gitdir = checkout_gitdir_into(git, path)
-    if gitdir is None:
-        return None
-    for record in ("rebase-merge", "rebase-apply"):
-        ref = read_raw(os.path.join(gitdir, record, "head-name"))
-        ref = "" if ref is None else ref.rstrip("\n")
-        if ref.startswith("refs/heads/") and len(ref) > len("refs/heads/"):
-            return ref[len("refs/heads/"):]
-    return None
 
 
 def branch_checkout(git, branch: str) -> Optional[str]:
@@ -176,16 +285,33 @@ def side_checkout_marked(gitdir: str) -> bool:
     return os.path.isfile(os.path.join(gitdir, SIDE_CHECKOUT_MARKER))
 
 
-def side_checkout_marker(git, path: str) -> Optional[str]:
-    """The ownership marker's path for the worktree at <path>; None when it
+def side_checkout_marker(checkout: BoundCheckout) -> Optional[str]:
+    """The ownership marker's path for the worktree <checkout>; None when it
     carries none. The git folder comes from the worktree's own git pointer
-    (checkout_gitdir_into), so a worktree costs no git process; only a
-    pointer that cannot be read that way asks git, through the adapter
-    <git>."""
-    gitdir = checkout_gitdir_into(git, path)
+    (its git_dir), so a worktree costs no git process; only a pointer that
+    cannot be read that way asks git, through the handle's adapter."""
+    return _marker_in(checkout.git_dir())
+
+
+def _marker_in(gitdir: Optional[str]) -> Optional[str]:
+    """The ownership marker's path in the git folder <gitdir>; None when
+    <gitdir> is None or holds no marker."""
     if gitdir is None or not side_checkout_marked(gitdir):
         return None
     return os.path.join(gitdir, SIDE_CHECKOUT_MARKER)
+
+
+def _scanned_marker(git, path: str) -> Optional[str]:
+    """The ownership marker the checkout scan finds for the worktree at
+    <path>, an absolute path the worktree list gave, as side_checkout_marker
+    reads it - but the handle, binding the git adapter <git> at <path>, is
+    made only when the worktree's git pointer cannot be read, so a readable
+    pointer costs the scan no adapter call, whatever the number of
+    worktrees."""
+    gitdir = _pointer_gitdir(path)
+    if gitdir is None:
+        return side_checkout_marker(BoundCheckout.at(git, path))
+    return _marker_in(gitdir)
 
 
 def side_checkout_marker_issue_in(marker: Optional[str]) -> Optional[str]:
@@ -213,7 +339,7 @@ def checkout_classify_marked(git, index: int, paths: List[str]) -> Tuple[str, Op
         return "main", None
     if any(ticket_path(path, root) for root in paths):
         return "ticket", None
-    marker = side_checkout_marker(git, path)
+    marker = _scanned_marker(git, path)
     if marker is not None:
         return "side", marker
     return "hand-made", None
@@ -227,7 +353,8 @@ def checkout_classify(git, index: int, paths: List[str]) -> str:
 def checkout_kind(git, path: str) -> Optional[str]:
     """The kind checkout_classify gives (main, ticket, side or hand-made)
     the checkout holding <path>, a folder inside a checkout included, as
-    bash checkout_kind was, classifying only the matching entry. None when <path> is
+    bash checkout_kind was, classifying only the matching entry - an empty
+    <path> the one <git> is bound in, binding nothing new. None when <path> is
     in no checkout, the list fails, or no entry matches."""
     top = git.at(path).toplevel()
     worktrees = git.worktree_list() if top is not None else None
@@ -270,23 +397,18 @@ def checkout_holding(checkout: Checkout) -> str:
     return "(no branch)"
 
 
-def checkout_gitdir_into(git, path: str) -> Optional[str]:
-    """The absolute git folder of the checkout at <path>, read from its own
-    git pointer without starting
-    git for a readable pointer: <path>/.git is the git folder itself in a
-    main worktree, and in a linked worktree a file whose "gitdir: <dir>"
-    line names it, <dir> relative to <path> when it is not absolute, its .
-    and .. parts resolved. When that read fails (the pointer is missing,
-    unreadable or names no folder holding a HEAD, or <path> is no checkout's
-    root) it asks the git adapter <git>. None only when git fails too."""
-    base = path if path.startswith("/") else os.path.join(os.getcwd(), path)
+def _pointer_gitdir(base: str) -> Optional[str]:
+    """The git folder the git pointer of the checkout at <base>, an absolute
+    path, names - <base>/.git itself when it is a folder - when that folder
+    holds a HEAD; None when the pointer is missing, unreadable or names no
+    such folder. Starts no git."""
     pointer = base + "/.git"
     gitdir: Optional[str] = pointer
     if os.path.isfile(pointer):
         gitdir = _pointed_gitdir(base, pointer)
     if gitdir is not None and os.path.isfile(gitdir + "/HEAD"):
         return gitdir
-    return git.at(path).absolute_git_dir()
+    return None
 
 
 def _pointed_gitdir(base: str, pointer: str) -> Optional[str]:
@@ -320,38 +442,6 @@ def _pointed_gitdir(base: str, pointer: str) -> Optional[str]:
     return resolved
 
 
-def merge_in_progress(git, path: str) -> bool:
-    """Whether a merge is in progress in the checkout at <path>."""
-    return git.at(path).merge_in_progress()
-
-
-def rebase_in_progress(git, path: str) -> bool:
-    """Whether a rebase is in progress in the checkout at <path>: its git
-    folder, read as checkout_gitdir_into reads it, holds git's
-    rebase-merge or rebase-apply record. False where <path> is no
-    checkout."""
-    gitdir = checkout_gitdir_into(git, path)
-    return gitdir is not None and (os.path.isdir(gitdir + "/rebase-merge")
-                                   or os.path.isdir(gitdir + "/rebase-apply"))
-
-
-def discard_work_in(git, path: str, who: str) -> None:
-    """The discard sequence every site of the discard rule (ADR-0054) runs
-    in the checkout at <path>: a merge or rebase in
-    progress is aborted, then the tree is reset and cleaned, through the git
-    adapter <git>. Nothing to discard changes nothing. A failed step prints
-    git's stderr, then dies "<who>: <git command> failed in <path>"."""
-    path_git = git.at(path)
-    if merge_in_progress(git, path) and git_failed(path_git.merge_abort()):
-        die("%s: git merge --abort failed in %s" % (who, path))
-    if rebase_in_progress(git, path) and git_failed(path_git.rebase_abort()):
-        die("%s: git rebase --abort failed in %s" % (who, path))
-    if git_failed(path_git.reset_hard()):
-        die("%s: git reset --hard failed in %s" % (who, path))
-    if git_failed(path_git.clean()):
-        die("%s: git clean failed in %s" % (who, path))
-
-
 def require_flow_branch(who: str, branch: str, recorded: str) -> None:
     """Dies (exit 1, "nothing was discarded") unless <branch> is <recorded>,
     the branch the flow state records, whatever the phase - as bash's
@@ -366,34 +456,26 @@ def require_flow_branch(who: str, branch: str, recorded: str) -> None:
             % (who, branch, recorded))
 
 
-def work_to_discard(git, root: str) -> Tuple[bool, bool, List[str]]:
-    """The one definition of work to discard in the checkout at <root>,
-    every part read there: (a merge in progress, a rebase in progress, the
-    paths dirty outside the planning allowlist). A tree that cannot be read
-    dies, never read as no work to discard."""
-    from orch.planning_allowlist import dirty_outside_allowlist
-
-    return (merge_in_progress(git, root), rebase_in_progress(git, root),
-            dirty_outside_allowlist(git, root))
-
-
-def discard_flow_branch_work(git, root: str, env: Mapping[str, str]) -> None:
+def discard_flow_branch_work(checkout: BoundCheckout, env: Mapping[str, str]) -> None:
     """The flow-branch case of the discard rule (ADR-0054), in the checkout
-    at <root>: a merge or rebase in progress is aborted, and a tree dirty
+    <checkout>: a merge or rebase in progress is aborted, and a tree dirty
     outside the planning allowlist is reset and cleaned. Each caller first
     settles that the branch is the one to discard on; this checks no
     ownership. Nothing to discard changes nothing. In an interactive flow's
     main checkout - not an autopilot session by <env>, and checkout_kind
-    main - it dies instead, naming the exact discard commands and writing
-    nothing, as it does when it cannot tell whether <root> is the main
-    checkout. A failed step dies naming it."""
-    merging, rebasing, dirty = work_to_discard(git, root)
+    main, read through the handle's adapter - it dies instead, naming the
+    exact discard commands and writing nothing, as it does when it cannot
+    tell whether the checkout is the main one. A failed step dies naming
+    it."""
+    merging, rebasing, dirty = checkout.work_to_discard()
     if not (merging or rebasing or dirty):
         return
     from orch.autopilot_session import autopilot_active
 
+    root = checkout.root
     if not autopilot_active(env):
-        kind = checkout_kind(git, root)
+        # "" binds the handle's adapter nowhere new: it is already bound here.
+        kind = checkout_kind(checkout.git, "")
         if kind is None:
             die("could not tell whether %s is the main checkout - nothing was discarded" % root)
         if kind == "main":
@@ -403,7 +485,7 @@ def discard_flow_branch_work(git, root: str, env: Mapping[str, str]) -> None:
                 " discard it yourself (%s%s): %sgit -C \"%s\" reset --hard && git -C \"%s\""
                 " clean -fd" % (list_join(dirty), " merge in progress" if merging else "",
                                 commands, root, root))
-    discard_work_in(git, root, "could not discard")
+    checkout.discard("could not discard")
 
 
 def ticket_worktrees_under(git, root: str) -> List[Tuple[str, str]]:
@@ -447,24 +529,24 @@ def refuse_ticket_worktrees(git, root: str, reason: str) -> None:
 BUSY_SIGNALS = ("flow", "branch", "tree")
 
 
-def checkout_busy(git, root: str, env: Mapping[str, str],
+def checkout_busy(checkout: BoundCheckout, env: Mapping[str, str],
                   signals: Tuple[str, ...]) -> Optional[Tuple[str, str]]:
-    """The line naming what makes the checkout at <root> a busy checkout -
+    """The line naming what makes the checkout <checkout> a busy checkout -
     one holding work a new branch must not move - and its remedy, or None
     when it is free.
-    Reads local git and state facts only, through the git adapter <git>,
-    never GitHub: the branch and the tree are read in the checkout at
-    <root>, wherever in the same repository <git> runs, and the branch's
+    Reads local git and state facts only, through the handle, never GitHub:
+    the branch and the tree are read in the checkout, and the branch's
     record behind the branch signal, which every checkout of the repository
-    shares, through <git> in one read. The signals are checked in this order, the first
-    that holds reported, and only those in <signals> apply:
+    shares, through the handle's adapter in one read. The signals are
+    checked in this order, the first that holds reported, and only those in
+    <signals> apply:
       flow    a flow mid-pipeline (phase not done); a state file that
               cannot be read counts as one
-      branch  the branch checked out at <root> records a base but no PR; a
+      branch  the branch checked out there records a base but no PR; a
               detached HEAD there never does, nor does a branch a redo
               retired, nor a ticket branch; a local config that cannot be
               read dies, exit 1, never read as free
-      tree    the working tree at <root> has changes outside the planning
+      tree    the working tree there has changes outside the planning
               allowlist; a tree that cannot be read dies, exit 1, never
               read as free
     A signal outside BUSY_SIGNALS raises ValueError: a programming error.
@@ -472,7 +554,7 @@ def checkout_busy(git, root: str, env: Mapping[str, str],
     unknown = [signal for signal in signals if signal not in BUSY_SIGNALS]
     if unknown:
         raise ValueError("not a busy signal: %s" % ", ".join(unknown))
-    state_file = flow_state_file(root)
+    state_file = flow_state_file(checkout.root)
     if "flow" in signals and os.path.isfile(state_file):
         state = flow_state_get_many(state_file, ("slug", "phase"))
         if state is None:
@@ -489,28 +571,28 @@ def checkout_busy(git, root: str, env: Mapping[str, str],
     if "branch" in signals:
         from orch.branch_record import branch_record
 
-        branch = checkout_branch(git, root)
+        branch = checkout.branch()
         if branch is not None:
-            record = branch_record(git, branch)
+            record = branch_record(checkout.git, branch)
             if record.records_base and not record.retired and record.pr is None:
                 return ("busy: branch %s has no PR yet" % branch,
                         "Open its PR, or switch off it.")
     if "tree" in signals:
         from orch.planning_allowlist import dirty_outside_allowlist
 
-        dirty = dirty_outside_allowlist(git, root)
+        dirty = dirty_outside_allowlist(checkout)
         if dirty:
             return ("busy: the working tree has changes outside the planning allowlist: %s"
                     % list_join(dirty), "Commit, stash, or discard these changes.")
     return None
 
 
-def refuse_busy_checkout(git, root: str, env: Mapping[str, str], *signals: str) -> None:
+def refuse_busy_checkout(checkout: BoundCheckout, env: Mapping[str, str], *signals: str) -> None:
     """The busy-checkout refusal: checks the
     <signals> named, as checkout_busy does; in a busy checkout it dies with
     the line naming what holds it and its remedy, exit 3, a code no other
     failure of its callers uses, so a skill can tell a busy checkout apart
     from every other refusal."""
-    busy = checkout_busy(git, root, env, signals)
+    busy = checkout_busy(checkout, env, signals)
     if busy is not None:
         die("%s\n     %s" % busy, 3)

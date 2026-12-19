@@ -17,6 +17,7 @@ from conftest import (AUTOPILOT, CLAUDE, GITHUB_ORIGIN, answered, archive_main, 
                       hold_flow, mark_side, move_elsewhere, orch_review, run_git, side_checkout,
                       snapshot, state_json, worktree_add)
 from orch import review
+from orch.cli import run_context
 from orch.git import Git
 
 HINT = " - the flow stays in review"
@@ -178,8 +179,10 @@ def test_ready_from_another_repository_s_directory_marks_the_pr_ready_on_the_han
     fixture_gh.reply(["pr", "ready", "7"])
     move_elsewhere(tmp_path, monkeypatch)
 
-    assert answered(capsys, review.run(["ready"], str(root),
-                                       env=dict(CLAUDE, PATH=fixture_gh.path()))) == (0, "7\n", "")
+    env = dict(CLAUDE, PATH=fixture_gh.path())
+
+    assert answered(capsys, review.run(["ready"], run_context(Git(), env, str(root)))) == (
+        0, "7\n", "")
     assert [repo for repo, _, _ in fixture_gh.calls()] == ["acme/widgets", "acme/widgets"]
 
 
@@ -224,7 +227,9 @@ def test_ready_from_another_directory_points_a_side_checkout_at_finish(
     reviewing_at(sc, seed, 70)
     move_elsewhere(tmp_path, monkeypatch)
 
-    code = review.run(["ready"], str(sc), env=dict(CLAUDE, ORCH_GH_FAKE_STORE=str(seed.store)))
+    env = dict(CLAUDE, ORCH_GH_FAKE_STORE=str(seed.store))
+
+    code = review.run(["ready"], run_context(Git(), env, str(sc)))
 
     assert answered(capsys, code) == (0, "70\n", POINTER % 70)
 

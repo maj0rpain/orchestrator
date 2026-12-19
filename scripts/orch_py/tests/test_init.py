@@ -17,6 +17,7 @@ from conftest import (ARCHIVE_STAMP, CLAUDE_DETECTED, GH_502, GITHUB_ORIGIN, PIN
                       orch_review_pass, outcome, run_git, side_checkout, snapshot, state_json,
                       worktree_add, write_labels_doc)
 from orch import init
+from orch.cli import run_context
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit, Git
 from orch.repo import RepoPin
@@ -37,15 +38,14 @@ def checkout_git(root, dirty=(), base="main"):
 
 
 def orch_init(seed, git, *argv, env=None, clock=lambda: PINNED_CLOCK):
-    """`orch.sh init <argv>` in-process, on the gh fake over <seed>'s store,
-    at the time <clock> reads, PINNED_CLOCK unless given: its exit code, a
-    SystemExit's included."""
+    """`orch.sh init <argv>` in-process, in a context made at the checkout of
+    <git>, on the gh fake over <seed>'s store, at the time <clock> reads,
+    PINNED_CLOCK unless given: its exit code, a SystemExit's included."""
     env = dict(CLAUDE_DETECTED) if env is None else env
     pin = RepoPin(env, git)
     gh = FakeGh(seed.store, env, pin=pin, sleep=lambda _: None)
     try:
-        return init.run(list(argv), git.toplevel(), gh=gh, git=git, env=env, pin=pin,
-                        clock=clock)
+        return init.run(list(argv), run_context(git, env), gh=gh, pin=pin, clock=clock)
     except SystemExit as died:
         return died.code
 
@@ -418,9 +418,9 @@ def test_init_from_another_directory_seeds_and_excludes_in_the_handed_checkout(
     run_git(fresh, "config", "orchestrator.base", "uat")
     before = exclude_of(fresh).read_text()
 
+    context = run_context(Git(), dict(CLAUDE_DETECTED), str(fresh))
     assert outcome(capsys, lambda: init.run(
-        ["feat"], str(fresh), gh=fake(seed), git=Git(), env=dict(CLAUDE_DETECTED),
-        clock=lambda: PINNED_CLOCK)) == (0, "feat\n", "")
+        ["feat"], context, gh=fake(seed), clock=lambda: PINNED_CLOCK)) == (0, "feat\n", "")
     assert (json.loads(state_json(fresh).read_text())["base"], exclude_of(fresh).read_text()) == (
         "uat", before + ".orchestrator/\n.scratch/\n")
 

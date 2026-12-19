@@ -20,6 +20,8 @@ from conftest import (ARCHIVE_STAMP, archive_clock, archive_main, archived, arch
                       move_elsewhere, refusal_of, refuse, run_git, side_checkout, worktree_add)
 from orch import archive
 from orch.archive import archive_flow, archive_root
+from orch.checkout import BoundCheckout
+from orch.cli import run_context
 from orch.git import FakeGit, Git
 
 
@@ -29,12 +31,11 @@ def main(tmp_path):
 
 
 def orch_archive(at, monkeypatch, env=None, git=None):
-    """`orch.sh archive` in-process, run from the directory <at>, under
-    <env> (empty when None): its exit code."""
+    """`orch.sh archive` in-process, run from the directory <at>, in a
+    context made there under <env> (empty when None): its exit code."""
     monkeypatch.chdir(at)
-    git = Git() if git is None else git
-    return archive.run([], git.toplevel(), git=git, env={} if env is None else env,
-                       clock=archive_clock)
+    return archive.run([], run_context(Git() if git is None else git,
+                                       {} if env is None else env), clock=archive_clock)
 
 
 def test_archive_in_the_main_checkout_moves_the_flow_in_place(main, monkeypatch, capsys):
@@ -56,7 +57,7 @@ def test_archive_from_another_directory_moves_the_handed_checkout_s_flow_in_plac
     done_flow(main, "my-feature")
     move_elsewhere(tmp_path, monkeypatch)
 
-    assert archive.run([], str(main), git=Git(), env={}, clock=archive_clock) == 0
+    assert archive.run([], run_context(Git(), {}, str(main)), clock=archive_clock) == 0
     assert capsys.readouterr() == (".orchestrator/archive/%s-my-feature\n" % ARCHIVE_STAMP, "")
     assert sorted(p.name for p in archived(main, "my-feature").iterdir()) == [
         "handoff", "state.json"]
@@ -250,7 +251,7 @@ def test_a_side_checkout_whose_main_checkout_cannot_be_read_has_no_archive_root(
     unread = FakeGit(toplevel=str(sc), checkouts={str(sc): str(sc)})
     unread.seed("worktree_list", answer=Git(cwd=str(main)).worktree_list())
 
-    assert refusal_of(lambda: archive_root(unread, str(sc))) == (
+    assert refusal_of(lambda: archive_root(BoundCheckout.at(unread, str(sc)))) == (
         "could not read the checkouts - nothing was archived", ())
 
 
@@ -328,7 +329,7 @@ def test_a_move_failing_after_some_moved_leaves_them_moved_and_the_state_in_plac
 def test_a_hand_made_worktree_archives_in_place(main, tmp_path):
     hand = worktree_add(main, tmp_path.resolve() / "hand", "-b", "hand")
 
-    assert archive_root(Git(cwd=str(main)), str(hand)) == str(hand)
+    assert archive_root(BoundCheckout.at(Git(cwd=str(main)), str(hand))) == str(hand)
 
 
 # --- import direction, each in a fresh interpreter ---

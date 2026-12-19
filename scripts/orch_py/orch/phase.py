@@ -4,22 +4,24 @@ state the next one needs is recorded, and `phase boundary`, the block that
 ends a phase's session. Beside them finish, the finished phase's close,
 which phase advance runs and review ready calls in process.
 
-run(argv, root) takes the arguments after `phase`, as orch.sh hands them on, and
-returns the exit code; every error dies through orch.common.die. It keeps the
+run(argv, context) takes the arguments after `phase`, as orch.sh hands them on,
+and the run's context, and returns the exit code; every error dies through orch.common.die. It keeps the
 bash noun's stdout, exit codes and `orch:` messages, in a plain and an autopilot
 (ORCH_AUTOPILOT=1) session.
 """
 from __future__ import annotations
 
-import os
 import time
-from typing import Callable, List, Mapping, Optional
+from typing import Callable, List, Mapping
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from orch.cli import RunContext
 
 from orch.autopilot_session import autopilot_active
 from orch.common import die
 from orch.flow_state import flow_state_file, phase_write, require_state_read, require_value
 from orch.gh import adapter_of
-from orch.git import Git
 from orch.handoff import handoff_check, handoff_dir, handoff_file_for, handoff_store
 from orch.host import print_next_block
 from orch.phases import phase_next, phase_writer
@@ -100,25 +102,17 @@ def boundary(args: List[str], root: str, env: Mapping[str, str]) -> None:
     print_boundary(state["phase"], root, env)
 
 
-def run(
-    argv: List[str],
-    root: str,
-    gh=None,
-    git=None,
-    env: Optional[Mapping[str, str]] = None,
-    clock: Callable[[], float] = time.time,
-) -> int:
-    """`orch.sh phase <op>` in the checkout root <root> cli.main resolved:
-    the real adapters, the process's environment and the system clock unless
-    a test hands in others."""
-    env = os.environ if env is None else env
-    git = Git() if git is None else git
+def run(argv: List[str], context: RunContext, gh=None,
+        clock: Callable[[], float] = time.time) -> int:
+    """`orch.sh phase <op>` in the run's context <context>: the real gh
+    adapter and the system clock unless a test hands in others."""
+    root, env = context.root, context.env
     op = argv[0] if argv else ""
     if op == "advance":
         # The gh adapter, made at the first GitHub call, on the pin of the
-        # repo of the checkout at root, resolved once: only an autopilot
-        # session and leaving implement make one.
-        advance(argv[1:], root, adapter_of(gh, env, RepoPin(env, git.at(root))), env, clock)
+        # checkout's repo, resolved once: only an autopilot session and
+        # leaving implement make one.
+        advance(argv[1:], root, adapter_of(gh, env, RepoPin(env, context.git)), env, clock)
     elif op == "boundary":
         boundary(argv[1:], root, env)
     else:

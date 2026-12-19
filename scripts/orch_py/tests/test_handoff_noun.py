@@ -19,7 +19,8 @@ from conftest import (AUTOPILOT, CLAUDE, GH_502, GITHUB_ORIGIN, died_of, fake, f
                       git_repo, hold_flow, lines, marker_of, move_elsewhere, snapshot,
                       state_json, write)
 from orch import handoff
-from orch.git import FakeGit
+from orch.cli import run_context
+from orch.git import FakeGit, Git
 
 NAMES = "01-plan|02-spec|03-implement"
 NO_ISSUE = "orch: no issue recorded in state - the spec phase must publish one first\n"
@@ -37,11 +38,11 @@ PLAN = lines("## Decisions", "Use X.", "", "## Rejected alternatives", "Y, becau
 
 
 def orch_handoff(root, seed, *argv, env=None):
-    """`orch.sh handoff <argv>` in-process in the checkout at <root>, on
-    <seed>'s store, under <env> (Claude Code's plain session when None): its
-    exit code."""
-    return handoff.run(list(argv), str(root), gh=fake(seed), git=FakeGit(toplevel=str(root)),
-                       env=CLAUDE if env is None else env)
+    """`orch.sh handoff <argv>` in-process, in a context made at the checkout
+    at <root>, on <seed>'s store, under <env> (Claude Code's plain session
+    when None): its exit code."""
+    context = run_context(FakeGit(toplevel=str(root)), CLAUDE if env is None else env, str(root))
+    return handoff.run(list(argv), context, gh=fake(seed))
 
 
 def handoff_file(root, name, text):
@@ -366,8 +367,8 @@ def test_fetch_from_another_directory_reads_the_handed_checkout_s_repo(
     out = tmp_path / "plan.md"
     move_elsewhere(tmp_path, monkeypatch)
 
-    assert handoff.run(["fetch", "01-plan", str(out)], str(root),
-                       env=dict(AUTOPILOT, PATH=fixture_gh.path())) == 0
+    context = run_context(Git(), dict(AUTOPILOT, PATH=fixture_gh.path()), str(root))
+    assert handoff.run(["fetch", "01-plan", str(out)], context) == 0
     assert out.read_text() == PLAN
     assert [repo for repo, _, _ in fixture_gh.calls()] == ["acme/widgets"]
 
