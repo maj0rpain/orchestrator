@@ -13,7 +13,7 @@ import os
 import pytest
 
 from orch.gh import (Authorship, CandidateRow, Check, ClaimRow, Gh, GhFailed, IssueRow,
-                     LabelledBody, ListedPr, MergedPr, MergedPrHead, OpenPr, OpenPrBody, Pool,
+                     LabelledBody, ListedPr, MergedPr, MergedPrCreated, MergedPrHead, OpenPr, OpenPrBody, Pool,
                      StateRow, SubIssue, Unparsed, candidate_row, gh_die, gh_or_die, gh_or_reason,
                      json_record, pools_parse)
 from orch.git import FakeGit, Git
@@ -1137,6 +1137,38 @@ def test_a_merged_prs_line_that_does_not_parse_is_unparsed(fixture_gh, line):
     assert failed.value.stderr == LISTING_UNPARSED
 
 
+def prs_merged_created_argv(head, base):
+    return ["pr", "list", "--head", head, "--base", base, "--state", "merged",
+            "--json", "number,createdAt,isCrossRepository",
+            "--jq", ".[] | [.number, .createdAt, .isCrossRepository] | tojson"]
+
+
+def test_prs_merged_created_lists_each_merged_pr_from_the_head_into_the_base_unfiltered(
+        fixture_gh):
+    fixture_gh.reply(prs_merged_created_argv("uat", "main"),
+                     '[61,"2026-03-02T00:00:00Z",true]\n[58,"2026-03-01T00:00:00Z",false]\n')
+    fixture_gh.reply(prs_merged_created_argv("none", "main"), "")
+    gh = real_gh(fixture_gh)
+
+    assert gh.prs_merged_created("uat", "main") == [
+        MergedPrCreated(61, "2026-03-02T00:00:00Z", True),
+        MergedPrCreated(58, "2026-03-01T00:00:00Z", False)]
+    assert gh.prs_merged_created("none", "main") == []
+
+
+@pytest.mark.parametrize("line", [
+    "61\t2026-03-02T00:00:00Z\tfalse", '[61,"2026-03-02T00:00:00Z"]',
+    '[61,null,false]', '[61,"2026-03-02T00:00:00Z","false"]',
+], ids=["not json", "short", "creation time null", "flag a string"])
+def test_a_merged_created_line_that_does_not_parse_is_unparsed(fixture_gh, line):
+    fixture_gh.reply(prs_merged_created_argv("uat", "main"),
+                     '[62,"2026-03-01T00:00:00Z",false]\n%s\n' % line)
+
+    with pytest.raises(Unparsed) as failed:
+        real_gh(fixture_gh).prs_merged_created("uat", "main")
+    assert failed.value.stderr == LISTING_UNPARSED
+
+
 PR_BODY = ["pr", "view", "4", "--json", "body", "--jq", ".body"]
 
 
@@ -1433,7 +1465,16 @@ def test_prs_merged_bodies_is_every_merged_pr_s_body_each_ending_in_a_newline(fi
                       "--json", "body", "--jq", ".[].body"],
                      "Closes #3\n\nOne.\nRefs #4\n")
 
-    assert real_gh(fixture_gh).prs_merged_bodies("next") == "Closes #3\n\nOne.\nRefs #4\n"
+    assert real_gh(fixture_gh).prs_merged_bodies("next", "") == "Closes #3\n\nOne.\nRefs #4\n"
+
+
+def test_prs_merged_bodies_since_a_time_searches_the_prs_merged_at_or_after_it(fixture_gh):
+    fixture_gh.reply(["pr", "list", "--base", "next", "--state", "merged",
+                      "--search", "merged:>=2026-03-01T00:00:00Z sort:created-desc",
+                      "--limit", "1000", "--json", "body", "--jq", ".[].body"],
+                     "Refs #4\n")
+
+    assert real_gh(fixture_gh).prs_merged_bodies("next", "2026-03-01T00:00:00Z") == "Refs #4\n"
 
 
 def test_issue_created_at_is_the_creation_time_gh_answers(fixture_gh):

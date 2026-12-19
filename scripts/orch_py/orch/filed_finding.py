@@ -2,14 +2,16 @@
 review:<severity> label until finding triage gives it one of its own labels
 (ADR-0031). The issue and finding-triage nouns read it - issue triage and
 finding triage: its filed severities and their label test, its categories with
-each one's label, the create that makes a missing label, and its issue body
-parsed back into its fields. It also holds the filing checks audit file and
-review file make: the flag parse, the input and location checks and the
-needs-triage label made ready; and what review file alone needs - each
-severity's label and its upsert, the category a review axis starts in, and the
-body rendered from its parts, and the untriaged finding check autopilot's
-candidates verdict and issue triage make. It is the one copy: the bash
-filed-finding.sh went with the bash autopilot noun.
+each one's label, and its issue body parsed back into its fields. It holds
+a filing's labels made ready from one read of the repo's labels - the
+severity's label upserted only when missing or drifted, the repo's own labels
+created only when missing - for review file, audit file and finding triage's
+apply and bundle. It also holds the filing checks audit file and review file
+make: the flag parse, the input and location checks and the needs-triage
+label; and what review file alone needs - each severity's label, the category a
+review axis starts in, and the body rendered from its parts, and the untriaged
+finding check autopilot's candidates verdict and issue triage make. It is the
+one copy: the bash filed-finding.sh went with the bash autopilot noun.
 """
 from __future__ import annotations
 
@@ -138,45 +140,51 @@ def category_other(category: str) -> Optional[str]:
     return CATEGORY_OTHER.get(category)
 
 
-def label_ensure(gh, name: str, colour: str, description: str) -> None:
-    """Creates label <name>, with <colour> and <description>, where the repo
-    has none: the label is the repo's, so it is never rewritten, and a failed
-    create - most often because the label exists - is forgiven; a label truly
-    missing then fails the write that applies it."""
-    try:
-        gh.label_create(name, colour, description)
-    except GhFailed:
-        pass
+def category_label(category: str) -> Tuple[str, str, str]:
+    """The table category <category>'s label: its name, colour and
+    description."""
+    return next(entry for entry in FILED_CATEGORIES if entry[0] == category)
 
 
-def category_label_ensure(gh, category: str) -> bool:
-    """Creates <category>'s label where the repo has none, with its colour
-    and description, through label_ensure. False, creating nothing, for a
-    category not in the table."""
-    for name, colour, description in FILED_CATEGORIES:
-        if name == category:
-            label_ensure(gh, name, colour, description)
-            return True
-    return False
+def needs_triage_label(label: str) -> Tuple[str, str, str]:
+    """The repo's needs-triage label <label>, as the triage-label mapping
+    names it, with the colour and description a filing makes it with."""
+    return label, "e4e669", "Not yet triaged"
 
 
-def severity_label_ensure(gh, severity: str) -> None:
-    """Makes the filed severity <severity>'s review:<severity> label, with
-    its colour and description, creating it or rewriting the one that
-    exists: the label is this plugin's own, so overwriting it is safe, and
-    filing needs no listing step. A failed write dies."""
-    colour, description = filed_severity_label(severity) or ("", "")
-    name = "review:" + severity
-    gh_or_die("create label " + name, gh.label_upsert, name, colour, description)
+# The most labels a filing reads, as the doctor's and the tick's label reads
+# take: a label past them reads as missing.
+LABEL_READ_LIMIT = 1000
 
 
-def needs_triage_label_ready(gh, triage: TriageLabels) -> str:
-    """The repo's needs-triage label, read through <triage>, made through
-    label_ensure where it is missing, with the triage label's colour and
-    description: the label is the repo's, so it is never rewritten."""
-    label = triage.label("needs-triage")
-    label_ensure(gh, label, "e4e669", "Not yet triaged")
-    return label
+def filing_labels_ready(gh, own: Sequence[Tuple[str, str, str]], severity: str = "",
+                        hint: str = "") -> None:
+    """Makes a filing's labels ready, writing only what one read of the
+    repo's labels, at most LABEL_READ_LIMIT of them, shows is needed. First
+    the filed severity <severity>'s review:<severity> label, the plugin's
+    own: upserted when none of its name is listed, or the listed one's
+    colour or description has drifted - name and colour compared in any
+    casing, the description exactly; none for no severity. Then each of
+    <own>, a (name, colour, description) label of the repo's: created only
+    when no label of its name in any casing is listed, never rewritten, a
+    failed create - most often a label another filing just made - forgiven;
+    a label truly missing then fails the write that applies it. A failed
+    read dies, with <hint>, before any label write; a failed upsert dies,
+    leaving the repo's own labels as they were."""
+    have = gh_or_die("read the repo's labels", gh.labels_detail, LABEL_READ_LIMIT, hint=hint)
+    if severity:
+        colour, description = filed_severity_label(severity) or ("", "")
+        name = "review:" + severity
+        right = {(got.lower(), hue.lower(), text) for got, hue, text in have}
+        if (name.lower(), colour.lower(), description) not in right:
+            gh_or_die("create label " + name, gh.label_upsert, name, colour, description)
+    names = [got for got, _, _ in have]
+    for label in own:
+        if not label_listed(names, label[0]):
+            try:
+                gh.label_create(*label)
+            except GhFailed:
+                pass
 
 
 # --- the filing checks ------------------------------------------------------

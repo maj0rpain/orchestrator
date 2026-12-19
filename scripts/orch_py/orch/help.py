@@ -105,15 +105,17 @@ orch.sh - deterministic operations for the orchestrator flow
   autopilot tick              one watcher pass: while a GitHub API rate-limit
                               pause holds, the tick does nothing. Otherwise it
                               reads the GitHub quota for the early pause,
-                              ensures the eight labels, cleans up this clone's
-                              stale claims and closes the issues of merged
-                              PRs. Then, unless a usage limit pause or an
-                              early GitHub pause holds the tick, it runs the
-                              hourly housekeeping (deletes session logs older
-                              than 14 days, then the finished sweep removes
-                              side checkouts and their branches; a GitHub rate
-                              limit hit there ends the tick before pickup),
-                              detects
+                              cleans up this clone's stale claims and closes
+                              the issues of merged PRs. Then, unless a usage
+                              limit pause or an early GitHub pause holds the
+                              tick, it runs the hourly housekeeping (deletes
+                              session logs older than 14 days, then the
+                              finished sweep removes side checkouts and their
+                              branches; a GitHub rate limit hit there ends the
+                              tick before pickup; it checks the eight labels,
+                              as the tick does before its first label write -
+                              a stale stop, paused or not, a sync request or
+                              a claim - at most once a tick), detects
                               done issues whose PR needs a sync (when
                               auto-sync is on) and labels them orch:sync, then
                               claims each open
@@ -485,8 +487,10 @@ orch.sh - deterministic operations for the orchestrator flow
                               open the release PR: a non-draft PR from the
                               base branch in effect into the default branch,
                               its body one Closes line per still-open issue
-                              any PR merged into the base branch refers to
-                              (Refs/Closes/Fixes/Resolves #N), then
+                              a PR merged into the base branch since the
+                              last release PR was opened refers to
+                              (Refs/Closes/Fixes/Resolves #N; with no
+                              earlier release, any PR merged into it), then
                               <body-file>. Refuses on the default branch,
                               while a release PR is already open (printing
                               it), and with nothing to close unless --force;

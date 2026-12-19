@@ -1,6 +1,7 @@
 """The Filed finding module's additions for finding triage: the filed
-severities and their label test, the category table and its label create,
-the other category, and the body parse of a filed finding's issue body,
+severities and their label test, the category table,
+a filing's labels made ready from one read of the repo's labels, the other
+category, and the body parse of a filed finding's issue body,
 rendered or written by hand in the closer's format."""
 from __future__ import annotations
 
@@ -8,6 +9,7 @@ import pytest
 
 from orch import filed_finding
 from orch.filed_finding import FindingBody, finding_body_parse
+from orch.gh_fake import FakeGh
 from orch.triage_labels import TriageLabels
 from conftest import fake, lines
 
@@ -28,8 +30,114 @@ def without(body, label):
     return "".join(line for line in body.splitlines(True) if not line.startswith(label))
 
 
-def test_an_unknown_category_creates_no_label(seed):
-    assert filed_finding.category_label_ensure(fake(seed), "question") is False
+# --- a filing's labels made ready ---------------------------------------------
+
+MAJOR = ("review:major", "d93f0b", "Review finding filed at major severity")
+TRIAGE = ("needs-triage", "e4e669", "Not yet triaged")
+BUG = ("bug", "d73a4a", "Something isn't working")
+
+
+class LabelWritesGh(FakeGh):
+    """The gh fake, keeping each label write it is asked for, in order, in
+    writes: (operation, name)."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.writes = []
+
+    def label_create(self, name, colour, description):
+        self.writes.append(("create", name))
+        return super().label_create(name, colour, description)
+
+    def label_upsert(self, name, colour, description):
+        self.writes.append(("upsert", name))
+        return super().label_upsert(name, colour, description)
+
+
+def writes_gh(seed):
+    return LabelWritesGh(seed.store, {}, sleep=lambda _: None)
+
+
+def test_a_repo_with_every_label_present_and_right_gets_no_label_write(seed):
+    for label in (BUG, MAJOR, TRIAGE):
+        seed.label(*label)
+    gh = writes_gh(seed)
+
+    filed_finding.filing_labels_ready(gh, [TRIAGE, BUG], "major")
+    assert gh.writes == []
+
+
+def test_a_repo_with_none_of_the_labels_gets_each_severity_first(seed):
+    filed_finding.filing_labels_ready(fake(seed), [TRIAGE, BUG], "major")
+    assert seed.repo_labels() == [MAJOR, TRIAGE, BUG]
+
+
+def test_a_drifted_severity_label_is_rewritten_and_the_repo_s_own_left_as_it_is(seed):
+    seed.label("review:major", "d93f0b", "An older description")
+    seed.label("bug", "123456", "The repo's own bug")
+
+    filed_finding.filing_labels_ready(fake(seed), [BUG], "major")
+    assert seed.repo_labels() == [("bug", "123456", "The repo's own bug"), MAJOR]
+
+
+def test_labels_listed_in_another_casing_read_as_present(seed):
+    seed.label("Review:Major", "D93F0B", MAJOR[2])
+    seed.label("Needs-Triage", "000000", "Mine")
+    gh = writes_gh(seed)
+
+    filed_finding.filing_labels_ready(gh, [TRIAGE], "major")
+    assert gh.writes == []
+
+
+def test_a_severity_label_whose_description_differs_in_casing_is_rewritten(seed):
+    seed.label("review:major", "d93f0b", MAJOR[2].lower())
+
+    filed_finding.filing_labels_ready(fake(seed), [], "major")
+    assert seed.repo_labels() == [MAJOR]
+
+
+def test_labels_past_the_read_s_page_read_as_missing_and_get_today_s_write(seed):
+    for i in range(1000):
+        seed.label("filler-%d" % i, "ffffff", "")
+    for label in (MAJOR, TRIAGE):
+        seed.label(*label)
+    gh = writes_gh(seed)
+
+    filed_finding.filing_labels_ready(gh, [TRIAGE], "major")
+    assert gh.writes == [("upsert", "review:major"), ("create", "needs-triage")]
+
+
+def test_no_severity_makes_the_repo_s_own_labels_alone(seed):
+    filed_finding.filing_labels_ready(fake(seed), [BUG])
+    assert seed.repo_labels() == [BUG]
+
+
+def test_a_failed_label_read_dies_before_any_label_write(seed, capsys):
+    seed.fail("adapter_labels_detail", "HTTP 502: Bad Gateway")
+    gh = writes_gh(seed)
+
+    with pytest.raises(SystemExit) as died:
+        filed_finding.filing_labels_ready(gh, [TRIAGE], "major")
+    assert died.value.code == 1
+    assert capsys.readouterr().err == (
+        "orch: gh could not read the repo's labels: HTTP 502: Bad Gateway\n")
+    assert gh.writes == []
+
+
+def test_a_failed_create_of_the_repo_s_own_label_is_forgiven(seed):
+    seed.fail("adapter_label_create", "HTTP 502: Bad Gateway")
+
+    filed_finding.filing_labels_ready(fake(seed), [TRIAGE, BUG], "major")
+    assert seed.repo_labels() == [MAJOR]
+
+
+def test_a_failed_severity_upsert_dies_leaving_the_repo_s_labels_as_they_were(seed, capsys):
+    seed.fail("adapter_label_upsert", "HTTP 502: Bad Gateway")
+
+    with pytest.raises(SystemExit):
+        filed_finding.filing_labels_ready(fake(seed), [TRIAGE, BUG], "major")
+    assert capsys.readouterr().err == (
+        "orch: gh could not create label review:major: HTTP 502: Bad Gateway\n")
     assert seed.repo_labels() == []
 
 

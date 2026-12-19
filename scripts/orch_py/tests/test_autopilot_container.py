@@ -14,6 +14,7 @@ config and the clone directory. Three runs start the entry script as a
 process: two end to end, and one that checks the process writes no bytecode."""
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import subprocess
@@ -23,7 +24,7 @@ from typing import Callable, List, NamedTuple, Optional
 
 import pytest
 
-from conftest import git_repo, plant_raising_modules, run_git, unreadable
+from conftest import committed, git_repo, plant_raising_modules, read_only, run_git, unreadable
 from orch import autopilot_container, cli, parallel
 from orch.agent import AGENT_ROLES
 from orch.autopilot import AUTOPILOT_SETTING_NAMES
@@ -32,6 +33,8 @@ from orch.gh_fake import FakeStore
 from orch.git import Git
 
 REPO = "owner/name"
+# The origin a clone of REPO has.
+REPO_ORIGIN = "https://github.com/%s.git" % REPO
 # The stub orch.sh: one line per run - its pid, directory, ORCH_HOST_ID and
 # arguments - in the log beside it.
 STUB_ORCH_SH = ('#!/usr/bin/env bash\n'
@@ -278,18 +281,195 @@ def clones(container):
 
 
 def reused(container, origin=None):
-    """The clone directory as a reused clone: a repository with <origin> as
-    its origin when one is given."""
+    """The clone directory as a finished clone made before the finished
+    marker: a repository with a commit and an index, with <origin> as its
+    origin when one is given."""
     git_repo(container.clone, origin)
+    committed(container.clone, {"README": "readme\n"}, "first")
 
 
-def test_a_second_start_reuses_the_clone(container, capsys):
+def finished_marker(container):
+    return container.clone / ".git" / "orchestrator-clone-finished"
+
+
+def test_a_first_start_writes_the_finished_marker_and_a_second_reuses_the_clone(
+        container, capsys):
     start(container, capsys)
+    marked = finished_marker(container).is_file()
 
     second = start(container, capsys)
 
-    assert (second.code, len(clones(container))) == (0, 1)
+    assert (marked, second.code, len(clones(container))) == (True, 0, 1)
     assert "removed local" not in second.err
+
+
+def cut_during_fetch(container):
+    """The clone directory as a clone killed during its fetch: origin
+    written, no commit, a file left beside it."""
+    git_repo(container.clone, REPO_ORIGIN)
+    (container.clone / "leftover").write_text("partial\n")
+
+
+def cut_during_checkout(container):
+    """The clone directory as a clone killed during its checkout: a commit
+    and its origin, the index not yet written."""
+    reused(container, REPO_ORIGIN)
+    (container.clone / ".git" / "index").unlink()
+    (container.clone / "leftover").write_text("partial\n")
+
+
+def cut_before_origin(container):
+    """The clone directory as a clone killed before git wrote its origin."""
+    git_repo(container.clone)
+
+
+def unfinished_line(container):
+    return "orch: clone: %s holds an unfinished clone - cloning it again" % container.clone
+
+
+@pytest.mark.parametrize("cut", [cut_during_fetch, cut_during_checkout, cut_before_origin],
+                         ids=["during-fetch", "during-checkout", "before-origin"])
+def test_an_unfinished_clone_is_warned_about_emptied_and_cloned_again(container, capsys, cut):
+    cut(container)
+
+    started = start(container, capsys)
+
+    assert (started.code, orch_lines(started.err)[:1], len(clones(container)),
+            len(container.watched())) == (0, [unfinished_line(container)], 1, 1)
+    assert not (container.clone / "leftover").exists()
+
+
+def test_an_older_finished_clone_is_reused_with_its_files_kept_and_gains_the_marker(
+        container, capsys):
+    reused(container, REPO_ORIGIN)
+    host_id_file(container).parent.mkdir(parents=True)
+    host_id_file(container).write_text("autopilot-0123456789ab\n")
+
+    started = start(container, capsys)
+
+    assert (started.code, clones(container), container.watched()[0].host_id) == (
+        0, [], "autopilot-0123456789ab")
+    assert ((container.clone / "README").read_text(), finished_marker(container).is_file()) == (
+        "readme\n", True)
+
+
+def test_an_unfinished_clone_whose_clone_again_fails_is_left_empty(container, capsys):
+    cut_during_fetch(container)
+    container.seed.clone_fails("leftover")
+
+    started = start(container, capsys)
+
+    assert (started.code, orch_lines(started.err), container.watched()) == (
+        1, [unfinished_line(container), "orch: clone: gh repo clone %s failed" % REPO], [])
+    assert os.listdir(str(container.clone)) == []
+
+
+def test_an_unfinished_clone_that_cannot_be_emptied_is_refused_without_a_clone(
+        container, capsys):
+    cut_during_fetch(container)
+    stuck = container.clone / "stuck"
+    stuck.mkdir()
+    (stuck / "leftover").write_text("partial\n")
+
+    with read_only(stuck):
+        started = start(container, capsys)
+
+    assert (started.code, orch_lines(started.err)[1:], clones(container),
+            container.watched()) == (
+        1, ["orch: clone: cannot empty %s of its unfinished clone; remove the repo volume"
+            " (docker compose down -v)" % container.clone], [], [])
+
+
+@contextlib.contextmanager
+def chmodded(directory, mode, root_does):
+    """<directory> at <mode> for the with block, then 0o700 again, whatever
+    the block raised. Skips the test under root, which <root_does>."""
+    if os.geteuid() == 0:
+        pytest.skip("root " + root_does)
+    directory.chmod(mode)
+    try:
+        yield
+    finally:
+        directory.chmod(0o700)
+
+
+def unlistable(directory):
+    """<directory> enterable but not listable (0o300) for the with block."""
+    return chmodded(directory, 0o300, "lists any directory")
+
+
+def unsearchable(directory):
+    """<directory> listable but not searchable (0o600) for the with block, so
+    no path under it can be tested."""
+    return chmodded(directory, 0o600, "searches any directory")
+
+
+def test_an_unfinished_clone_whose_directory_cannot_be_listed_is_refused_without_a_clone(
+        container, capsys):
+    cut_during_fetch(container)
+
+    with unlistable(container.clone):
+        started = start(container, capsys)
+
+    assert (started.code, orch_lines(started.err)[1:], clones(container),
+            container.watched()) == (
+        1, ["orch: clone: cannot empty %s of its unfinished clone; remove the repo volume"
+            " (docker compose down -v)" % container.clone], [], [])
+
+
+def test_a_clone_whose_marker_cannot_be_tested_is_refused_with_its_files_kept(
+        container, capsys):
+    reused(container, REPO_ORIGIN)
+    finished_marker(container).write_text("")
+
+    with unsearchable(container.clone / ".git"):
+        started = start(container, capsys)
+
+    assert (started.code, orch_lines(started.err), clones(container), container.watched()) == (
+        1, ["orch: clone: cannot read %s" % finished_marker(container)], [], [])
+    assert (container.clone / "README").read_text() == "readme\n"
+
+
+def test_an_older_clone_whose_index_cannot_be_tested_is_refused_with_its_files_kept(
+        container, capsys):
+    reused(container, REPO_ORIGIN)
+    index = container.clone / ".git" / "index"
+    index.unlink()
+    index.symlink_to(index)
+
+    started = start(container, capsys)
+
+    assert (started.code, orch_lines(started.err), clones(container), container.watched()) == (
+        1, ["orch: clone: cannot read %s" % index], [], [])
+    assert (container.clone / "README").read_text() == "readme\n"
+
+
+def test_an_older_clone_whose_git_state_cannot_be_read_is_refused_with_its_files_kept(
+        container, capsys):
+    reused(container, REPO_ORIGIN)
+    with (container.clone / ".git" / "config").open("a") as config:
+        config.write("[core\n")
+
+    started = start(container, capsys)
+
+    assert (started.code, clones(container), container.watched()) == (1, [], [])
+    assert re.fullmatch(r"orch: clone: cannot read the git state of %s; fatal: bad config line"
+                        r" \d+ in file \.git/config" % re.escape(str(container.clone)),
+                        "\n".join(orch_lines(started.err)))
+    assert (container.clone / "README").read_text() == "readme\n"
+
+
+def test_a_finished_marker_that_cannot_be_written_is_refused_before_the_settings(
+        container, capsys, tmp_path):
+    reused(container, REPO_ORIGIN)
+    finished_marker(container).symlink_to(tmp_path / "nowhere" / "marker")
+
+    started = start(container, capsys)
+
+    assert (started.code, orch_lines(started.err), container.argvs(), container.watched()) == (
+        1, ["orch: clone: cannot write %s" % finished_marker(container)],
+        ["repo show --name"], [])
+    assert not host_id_file(container).exists()
 
 
 def test_a_non_empty_directory_that_is_no_git_clone_is_refused_and_left_alone(container, capsys):
@@ -322,6 +502,7 @@ def test_a_clone_of_another_repo_is_refused_with_the_mismatch_line_and_kept_unto
     assert (clones(container), container.argvs(), container.watched()) == (
         [], ["repo show --name"], [])
     assert not (container.clone / ".orchestrator" / "autopilot" / "host-id").exists()
+    assert not finished_marker(container).exists()
     assert run_git(container.clone, "remote", "get-url", "origin") == \
         "https://github.com/owner/old-repo.git"
 
@@ -534,7 +715,7 @@ KEPT_KEYS = [("orchestrator.junie.model.implementer", "keepme"),
 def shadowed(container):
     """The clone as a reused clone of REPO holding every SHADOWS key and
     non-shadowing keys locally."""
-    reused(container, "https://github.com/%s.git" % REPO)
+    reused(container, REPO_ORIGIN)
     for key, value in SHADOWS + KEPT_KEYS:
         run_git(container.clone, "config", key, value)
 
@@ -624,7 +805,7 @@ def test_an_empty_host_id_file_is_written_again(container, capsys):
 
 
 def test_a_host_id_file_that_cannot_be_written_is_refused(container, capsys, tmp_path):
-    reused(container, "https://github.com/%s.git" % REPO)
+    reused(container, REPO_ORIGIN)
     host_id_file(container).parent.mkdir(parents=True)
     host_id_file(container).symlink_to(tmp_path / "nowhere" / "host-id")
 
@@ -635,7 +816,7 @@ def test_a_host_id_file_that_cannot_be_written_is_refused(container, capsys, tmp
 
 
 def test_a_host_id_file_holding_only_a_newline_is_refused_as_empty(container, capsys):
-    reused(container, "https://github.com/%s.git" % REPO)
+    reused(container, REPO_ORIGIN)
     host_id_file(container).parent.mkdir(parents=True)
     host_id_file(container).write_text("\n")
 
@@ -647,7 +828,7 @@ def test_a_host_id_file_holding_only_a_newline_is_refused_as_empty(container, ca
 
 def test_a_host_id_file_unreadable_at_its_read_is_refused_as_unread(container, capsys,
                                                                     monkeypatch):
-    reused(container, "https://github.com/%s.git" % REPO)
+    reused(container, REPO_ORIGIN)
     host_id_file(container).parent.mkdir(parents=True)
     host_id_file(container).write_text("autopilot-0123456789ab\n")
     unreadable(monkeypatch, str(host_id_file(container)))

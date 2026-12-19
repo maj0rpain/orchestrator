@@ -206,6 +206,16 @@ class MergedPrHead(NamedTuple):
     cross_repository: bool
 
 
+class MergedPrCreated(NamedTuple):
+    """One PR of the merged PRs from a head branch into a base branch: its
+    number, its creation time (a UTC timestamp) and whether it comes from a
+    fork (isCrossRepository)."""
+
+    number: int
+    created_at: str
+    cross_repository: bool
+
+
 class OpenPr(NamedTuple):
     """One PR of the open PRs with their mergeability: its number, its head
     branch, its mergeability - gh's MERGEABLE, CONFLICTING or UNKNOWN - and
@@ -694,6 +704,13 @@ def merged_pr_head(value: object) -> MergedPrHead:
     isCrossRepository], as its MergedPrHead. Raises Unparsed "gh answered a
     listing that does not parse" on a value that is not one."""
     return MergedPrHead(*_json_fields(value, _json_number, _json_string, _json_flag))
+
+
+def merged_pr_created(value: object) -> MergedPrCreated:
+    """One decoded prs_merged_created array, [number, createdAt,
+    isCrossRepository], as its MergedPrCreated. Raises Unparsed "gh answered
+    a listing that does not parse" on a value that is not one."""
+    return MergedPrCreated(*_json_fields(value, _json_number, _json_string, _json_flag))
 
 
 def open_pr(value: object) -> OpenPr:
@@ -1503,6 +1520,18 @@ class Gh:
              "--jq", '.[] | [.number, (.headRefOid // ""), .isCrossRepository] | tojson']
         ), merged_pr_head)
 
+    def prs_merged_created(self, head: str, base: str) -> List[MergedPrCreated]:
+        """The PRs from <head> merged into <base>, newest opened first, as
+        MergedPrCreated records (merged_pr_created, Unparsed on a line that
+        does not parse) - unfiltered: trust_filter_prs drops the fork PRs.
+        pr release's read of the earlier release PRs, whose newest opening
+        bounds its list (ADR-0075)."""
+        return json_rows(self._gh(
+            ["pr", "list", "--head", head, "--base", base, "--state", "merged",
+             "--json", "number,createdAt,isCrossRepository",
+             "--jq", ".[] | [.number, .createdAt, .isCrossRepository] | tojson"]
+        ), merged_pr_created)
+
     def prs_merged_closing(self, base: str, since: str) -> List[MergedPr]:
         """Every PR merged into <base> at or after the UTC timestamp
         <since>, newest created first and cut at the issue-list limit, as
@@ -1534,13 +1563,17 @@ class Gh:
         ), _merged_pr_into)
         return [pr] if into == base and pr.merged_at else []
 
-    def prs_merged_bodies(self, base: str) -> str:
-        """The body of every PR merged into <base>, cut at the issue-list
-        limit, each followed by a newline, as gh prints them: pr release
-        reads its issue references out of the whole text (#139)."""
-        return self._gh(["pr", "list", "--base", base, "--state", "merged",
-                         "--limit", str(issue_list_limit(self.env)),
-                         "--json", "body", "--jq", ".[].body"])
+    def prs_merged_bodies(self, base: str, since: str) -> str:
+        """The body of every PR merged into <base> - at or after the UTC
+        timestamp <since>, newest created first, where it is not empty - cut
+        at the issue-list limit, each followed by a newline, as gh prints
+        them: pr release reads its issue references out of the whole text
+        (#139), since the last release PR was opened (ADR-0075)."""
+        args = ["pr", "list", "--base", base, "--state", "merged"]
+        if since:
+            args += ["--search", "merged:>=%s sort:created-desc" % since]
+        return self._gh(args + ["--limit", str(issue_list_limit(self.env)),
+                                "--json", "body", "--jq", ".[].body"])
 
     def pr_body(self, n: int) -> str:
         """The PR's body as GitHub holds it."""
@@ -1739,7 +1772,8 @@ class Gh:
         """The repo's labels, at most <limit> of them, in GitHub's order,
         each (name, colour, description) as gh's @tsv prints them - the
         colour without a leading #, the description possibly empty; none for
-        a repo with none. The tick's label check reads them once."""
+        a repo with none. The tick's label check reads them, at most once
+        a tick."""
         answer = self._gh(["label", "list", "--limit", str(limit),
                            "--json", "name,color,description",
                            "--jq", '.[] | [.name, .color, (.description // "")] | @tsv'])

@@ -37,7 +37,7 @@ import glob
 import os
 import re
 import time
-from typing import Callable, Dict, List, Mapping, NamedTuple, Optional
+from typing import Any, Callable, Dict, List, Mapping, NamedTuple, Optional
 
 from orch.common import (canonical_number, die, int_as_test_reads, lines_print, list_join,
                          plain_number, read_existing_or_die, rm_f_or_die, stdout_write, warn)
@@ -45,11 +45,10 @@ from orch.branch import discard_own_branch_work
 from orch.checkout import BoundCheckout, checkout_kind
 from orch.ci import FAILING_BUCKETS, CiCall, ci_counted, ci_once, ci_ready_gate, ci_wait
 from orch.filed_finding import (FILED_AXES, FILED_SEVERITIES, FindingBody, category_for_axis,
-                                category_label_ensure,
+                                category_label, filing_labels_ready,
                                 finding_body_parse, finding_body_render, finding_flags_parse,
-                                finding_input_read, finding_location_check,
-                                needs_triage_label_ready, severity_label_ensure)
-from orch.flow_state import (Pair, flow_state_file, recorded_number, require_state,
+                                finding_input_read, finding_location_check, needs_triage_label)
+from orch.flow_state import (flow_state_file, recorded_number, require_state,
                              require_state_read, require_value, state_write_many)
 from orch.gh import GhFailed, adapter_of, gh_or_die, gh_reason
 from orch.git import Git
@@ -120,11 +119,11 @@ def _begin(args: List[str], call: ReviewCall) -> None:
     if n > int(budget, 10):
         die("budget of %s iterations spent - stop the loop and report, do not start another"
             % budget)
-    pairs: List[Pair] = [("iteration", str(n))]
+    values: Dict[str, Any] = {"iteration": n}
     # test's reading, not arithmetic's: an empty iteration is no loop's first.
     if int_as_test_reads(prior) == 0 or _terminal_recorded(call.root, prior):
-        pairs.append(("flake_rerun_used", "false"))
-    state_write_many(state_file, pairs, call.clock)
+        values["flake_rerun_used"] = False
+    state_write_many(state_file, values, call.clock)
     stdout_write("%d\n" % n)
 
 
@@ -297,8 +296,12 @@ def _file(args: List[str], call: ReviewCall) -> None:
     prints its number alone. Every check - the flags, the severity, the
     axis, the title, the finding file, the location, the flow's recorded PR
     and its head SHA read from GitHub, and the rendered body's round trip
-    through the parser - comes before any label or issue write, so a
-    malformed finding never reaches GitHub."""
+    through the parser - comes before the repo's labels are read and any
+    label or issue write, so a malformed finding never reaches GitHub. The
+    labels are made ready once, writing only what that read shows is
+    needed: the review:<severity> label upserted when missing or drifted,
+    the repo's needs-triage and category labels created when missing - with
+    every label present and right, the issue create is the one write."""
     pr = require_state_read(flow_state_file(call.root), call.env, ["pr"], 1)["pr"]
     if len(args) < 2:
         die(FILE_USAGE)
@@ -344,9 +347,8 @@ def _file(args: List[str], call: ReviewCall) -> None:
         if parsed != value:
             die("the rendered body does not parse back: %s (given '%s', parsed '%s')"
                 % (field, value, parsed))
-    severity_label_ensure(gh, severity)
-    triage = needs_triage_label_ready(gh, TriageLabels(lambda: call.root))
-    category_label_ensure(gh, category)
+    triage = TriageLabels(lambda: call.root).label("needs-triage")
+    filing_labels_ready(gh, [needs_triage_label(triage), category_label(category)], severity)
     # The title carries no severity prefix: the label holds it, where
     # triage can change it, and the title reads as an issue.
     n = gh_or_die("create the issue", gh.issue_create, title,

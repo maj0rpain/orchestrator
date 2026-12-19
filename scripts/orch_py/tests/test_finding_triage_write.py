@@ -12,7 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (GH_502, checkout, labels_doc, orch_finding_triage, outcome, snapshot,
+from conftest import (GH_502, checkout, label_create_failure_met, labels_doc,
+                      orch_finding_triage, outcome, seed_label_create_failure, snapshot,
                       unreadable, write_labels_doc)
 from orch.gh_fake import FakeGh
 
@@ -129,19 +130,56 @@ def test_stale_labels_in_another_casing_are_removed(orch, seed, comment):
     assert sorted(seed.labels_of(31)) == ["Review:Major", "enhancement", "ready-for-human"]
 
 
-@pytest.mark.parametrize("failing", [False, True], ids=["label-exists", "create-fails"])
-def test_a_category_label_create_that_fails_is_forgiven_leaving_the_repos_own(
-    orch, seed, comment, failing
-):
+def test_a_flipped_category_s_label_create_that_fails_is_forgiven(orch, seed, comment):
     triaged(seed, 2, "review:major", "needs-triage", "bug")
-    seed.label("bug", "123456", "The repo's own bug")
-    if failing:
-        seed.fail("adapter_label_create", GH_502)
+    seed.fail("adapter_label_create", GH_502)
 
-    assert orch("apply", "2", "ready-for-agent", "--category", "bug",
+    assert orch("apply", "2", "ready-for-agent", "--category", "enhancement",
                 "--comment-file", str(comment)) == (0, "", "")
-    assert sorted(seed.labels_of(2)) == ["bug", "ready-for-agent", "review:major"]
-    assert seed.repo_labels() == [("bug", "123456", "The repo's own bug")]
+    assert sorted(seed.labels_of(2)) == ["enhancement", "ready-for-agent", "review:major"]
+    assert seed.repo_labels() == []
+
+
+@pytest.mark.parametrize("outcome, category, carried", [
+    pytest.param("ready-for-agent", "bug", "bug", id="category-kept"),
+    pytest.param("ready-for-human", "bug", "Bug", id="category-kept-in-another-casing"),
+    pytest.param("close-fixed", None, "bug", id="close-fixed"),
+    pytest.param("wontfix", None, "bug", id="wontfix"),
+])
+def test_an_outcome_adding_no_category_reads_and_writes_no_label(
+    orch, seed, comment, outcome, category, carried
+):
+    triaged(seed, 2, "review:major", "needs-triage", carried)
+    seed.fail("adapter_labels_detail", GH_502)
+    given = ["--category", category] if category else []
+
+    assert orch("apply", "2", outcome, *given, "--comment-file", str(comment))[0] == 0
+    assert seed.repo_labels() == []
+
+
+@pytest.mark.parametrize("listed", ["enhancement", "Enhancement"])
+def test_a_flipped_category_the_repo_has_makes_no_label_write(orch, seed, comment, listed):
+    triaged(seed, 2, "review:major", "needs-triage", "bug")
+    seed.label(listed, "123456", "The repo's own")
+    labels = seed.repo_labels()
+    seed_label_create_failure(seed)
+
+    assert orch("apply", "2", "ready-for-agent", "--category", "enhancement",
+                "--comment-file", str(comment)) == (0, "", "")
+    assert seed.repo_labels() == labels
+    assert label_create_failure_met(seed) is False
+
+
+def test_a_failed_label_read_dies_before_the_comment_leaving_the_finding(orch, seed, comment):
+    triaged(seed, 2, "review:major", "needs-triage", "bug")
+    seed.fail("adapter_labels_detail", GH_502)
+
+    assert orch("apply", "2", "ready-for-agent", "--category", "enhancement",
+                "--comment-file", str(comment)) == (
+        1, "", "orch: gh could not read the repo's labels: HTTP 502: Bad Gateway\n")
+    assert seed.comments_of(2) == []
+    assert sorted(seed.labels_of(2)) == ["bug", "needs-triage", "review:major"]
+    assert seed.repo_labels() == []
 
 
 EVERY_ROLE = ("needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "wontfix")
@@ -599,16 +637,11 @@ def test_members_in_the_repos_own_labels_are_checked_and_applied(orch, seed, new
     assert sorted(seed.labels_of(22)) == ["bug", "finding-bundle", "hitl"]
 
 
-@pytest.mark.parametrize("failing", [False, True], ids=["label-exists", "create-fails"])
-def test_a_label_the_repo_has_is_not_created_again_and_a_failed_create_is_forgiven(
-    seed, new_bundle, failing
-):
+def test_a_label_the_repo_has_is_not_created_again(seed, new_bundle):
     triaged(seed, 15, "review:major", "ready-for-agent", "bug")
     triaged(seed, 16, "review:nit", "ready-for-agent", "bug")
     seed.label("finding-bundle", "123456", "The repo's own")
     seed.label("bug", "654321", "The repo's own bug")
-    if failing:
-        seed.fail("adapter_label_create", GH_502)
     seed.next_issue(21)
 
     assert new_bundle("ready-for-agent", "bug", "15", "16") == (0, "21\n", "")
@@ -616,6 +649,49 @@ def test_a_label_the_repo_has_is_not_created_again_and_a_failed_create_is_forgiv
     assert seed.repo_labels() == [
         ("finding-bundle", "123456", "The repo's own"), ("bug", "654321", "The repo's own bug")]
     assert [closed_into(seed, m)[2] for m in (15, 16)] == [21, 21]
+
+
+def test_a_failed_label_create_is_forgiven(seed, new_bundle):
+    triaged(seed, 15, "review:major", "ready-for-agent", "bug")
+    triaged(seed, 16, "review:nit", "ready-for-agent", "bug")
+    seed.label("bug", "654321", "The repo's own bug")
+    seed_label_create_failure(seed)
+    seed.next_issue(21)
+
+    assert new_bundle("ready-for-agent", "bug", "15", "16") == (0, "21\n", "")
+    assert sorted(seed.labels_of(21)) == ["bug", "finding-bundle", "ready-for-agent"]
+    assert [closed_into(seed, m)[2] for m in (15, 16)] == [21, 21]
+    assert seed.repo_labels() == [("bug", "654321", "The repo's own bug")]
+    assert label_create_failure_met(seed) is True
+
+
+def test_a_repo_with_both_labels_in_another_casing_makes_no_label_write(seed, new_bundle):
+    triaged(seed, 15, "review:major", "ready-for-agent", "bug")
+    triaged(seed, 16, "review:nit", "ready-for-agent", "bug")
+    seed.label("Finding-Bundle", "123456", "The repo's own")
+    seed.label("BUG", "654321", "The repo's own bug")
+    labels = seed.repo_labels()
+    seed_label_create_failure(seed)
+    seed.next_issue(21)
+
+    assert new_bundle("ready-for-agent", "bug", "15", "16") == (0, "21\n", "")
+    assert seed.repo_labels() == labels
+    assert label_create_failure_met(seed) is False
+
+
+def test_a_failed_label_read_dies_before_the_bundle_touching_no_member(seed, new_bundle):
+    triaged(seed, 17, "review:major", "ready-for-agent", "bug")
+    triaged(seed, 18, "review:nit", "ready-for-agent", "enhancement")
+    seed.fail("adapter_labels_detail", GH_502)
+    seed.next_issue(22)
+
+    assert new_bundle("ready-for-agent", "bug", "17", "18") == (
+        1, "", "orch: gh could not read the repo's labels: HTTP 502: Bad Gateway"
+               " - no member was touched\n")
+    assert (seed.state_of(22), seed.repo_labels()) == (None, [])
+    for m in (17, 18):
+        assert state_and_reason(seed, m) == ("OPEN", None)
+        assert seed.comments_of(m) == []
 
 
 def test_a_failed_bundle_create_dies_touching_no_member(seed, new_bundle):
