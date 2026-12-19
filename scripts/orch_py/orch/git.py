@@ -36,8 +36,9 @@ Each operation is named for what its callers need, as the gh adapter's are
 - is_ancestor: Lines fate, branch sync and the ticket nouns' merged check
   (ticket-worktree remove, ticket close and ticket reclaim);
 - origin_head_branch: the default-branch lookup (orch.base);
-- is_branch_name: the default-branch lookup, base set --flow's name check
-  and doctor's default-branch check;
+- is_branch_name: the default-branch lookup, the name check both base set
+  forms make (orch.base's require_on_origin) and doctor's default-branch
+  check;
 - dirty_paths: the planning allowlist's flow-start scan;
 - tree_state and text_hash: the verification noun;
 - config_value: orch.git_helpers' config_value_or_die, which the
@@ -501,12 +502,15 @@ class Git:
         return (text.strip() or None) if text is not None else None
 
     def _file_log(self, flags: List[str], ref: str, since: str, path: str) -> Optional[List[str]]:
-        """The full SHAs a `log <flags>` of the commits of <ref> since
-        <since> touching <path> lists, in its order, each line taken as it
-        is, unfiltered as the bash scan took them; None when it cannot run,
-        never the empty list of a log that found no commit."""
+        """The full SHAs a `log --no-show-signature --no-follow <flags>` of
+        the commits of <ref> since <since> touching <path> lists, in its
+        order, each line taken as it is, unfiltered as the bash scan took
+        them: no signature lines and no commit of an earlier name, whatever
+        the user's `log.showSignature` and `log.follow`. None when it cannot
+        run, never the empty list of a log that found no commit."""
         text = self._text_at_top(
-            ["log", *flags, "--format=%H", ref, "^" + since, "--", ":(top,literal)" + path]
+            ["log", "--no-show-signature", "--no-follow", *flags, "--format=%H", ref,
+             "^" + since, "--", ":(top,literal)" + path]
         )
         if text is None:
             return None
@@ -625,11 +629,13 @@ class Git:
 
     def file_diff(self, old: str, new: str, path: str) -> Optional[FileDiff]:
         """The zero-context diff of the one file <path>, from the top level,
-        between revisions <old> and <new>, whatever the user's diff config;
-        None when the diff cannot be made."""
+        between revisions <old> and <new>, whatever the user's diff config:
+        no hunks fused (`--inter-hunk-context=0`), no external tool, and the
+        file's own lines, never a textconv driver's (`--no-textconv`); None
+        when the diff cannot be made."""
         run = self._run_at_top(
-            ["diff", "--exit-code", "-U0", "--no-ext-diff", "--no-color", old, new,
-             "--", ":(top,literal)" + path]
+            ["diff", "--exit-code", "-U0", "--inter-hunk-context=0", "--no-ext-diff",
+             "--no-textconv", "--no-color", old, new, "--", ":(top,literal)" + path]
         )
         if run.returncode not in (0, 1):
             return None
@@ -664,21 +670,26 @@ class Git:
 
     def file_commits(self, ref: str, since: str, path: str) -> Optional[List[str]]:
         """The commits of <ref> not in <since> that touch <path>, newest
-        first: `log <ref> ^<since> -- <path>`."""
+        first: `log --no-show-signature --no-follow <ref> ^<since> --
+        <path>`."""
         return self._file_log([], ref, since, path)
 
     def first_parent_file_commits(self, ref: str, since: str, path: str) -> Optional[List[str]]:
         """The same, along <ref>'s first-parent line alone, a merge counted
-        by what it brought its first parent."""
+        by what it brought its first parent: `log --no-show-signature
+        --no-follow --first-parent <ref> ^<since> -- <path>`."""
         return self._file_log(["--first-parent"], ref, since, path)
 
     def file_commits_oldest_first(self, ref: str, since: str, path: str) -> Optional[List[str]]:
-        """The commits file_commits lists, oldest first."""
+        """The commits file_commits lists, oldest first: `log
+        --no-show-signature --no-follow --reverse <ref> ^<since> --
+        <path>`."""
         return self._file_log(["--reverse"], ref, since, path)
 
     def newest_file_commit(self, ref: str, since: str, path: str) -> Optional[str]:
-        """The newest of the commits file_commits lists; None when there is
-        none, or when the log cannot run."""
+        """The newest of the commits file_commits lists, `log
+        --no-show-signature --no-follow -1 <ref> ^<since> -- <path>`; None
+        when there is none, or when the log cannot run."""
         newest = self._file_log(["-1"], ref, since, path)
         return newest[0] if newest else None
 
@@ -687,11 +698,14 @@ class Git:
     ) -> Optional[List[str]]:
         """The newest commit of <ref> not in <since> to touch any of the
         <ranges>, (start, end) line ranges of <path> at <ref>, alone in its
-        list: `log -1 -L <start>,<end>:<path>...`. Empty when none did, or
-        its first line is no full SHA-1 name; None when the log cannot run,
-        as for a range past the file's end."""
+        list: `log --no-show-signature -1 -L <start>,<end>:<path>...`, so no
+        signature line comes first whatever the user's `log.showSignature`.
+        Empty when none did, or its first line is no full SHA-1 name; None
+        when the log cannot run, as for a range past the file's end."""
         follow = [arg for start, end in ranges for arg in ("-L", "%d,%d:%s" % (start, end, path))]
-        text = self._text_at_top(["log", "-1", "--format=%H", *follow, ref, "^" + since])
+        text = self._text_at_top(
+            ["log", "--no-show-signature", "-1", "--format=%H", *follow, ref, "^" + since]
+        )
         if text is None:
             return None
         first = text.split("\n", 1)[0]
@@ -762,8 +776,10 @@ class Git:
         a record a bash runner left still matches: the object name of a text
         holding what `rev-parse HEAD` prints, `none` after it when it fails (an
         unborn branch, where it prints HEAD), the tracked files' changes
-        against HEAD, staged or not, as a binary diff, and a line per untracked
-        file git does not ignore, by its object name, .orchestrator left out.
+        against HEAD, staged or not - on an unborn branch, against the index -
+        as git's own binary diff of the files' bytes, whatever the user's diff
+        config (`--no-ext-diff --no-textconv`), and a line per untracked file
+        git does not ignore, by its object name, .orchestrator left out.
         Ignored files never count. None outside a checkout."""
         top = self._top()
         if top is None:
@@ -771,9 +787,10 @@ class Git:
         named_head = self._run_at_top(["rev-parse", "HEAD"])
         head = named_head.stdout + (b"" if named_head.returncode == 0 else b"none\n")
         text = b"head " + head.rstrip(b"\n") + b"\n"
-        diff = self._run_at_top(["diff", "HEAD", "--binary"])
+        patch = ["--binary", "--no-ext-diff", "--no-textconv"]
+        diff = self._run_at_top(["diff", "HEAD", *patch])
         if diff.returncode != 0:
-            diff = self._run_at_top(["diff", "--binary"])
+            diff = self._run_at_top(["diff", *patch])
         if diff.returncode == 0:
             text += diff.stdout
         listed = self._run_at_top(
@@ -1032,13 +1049,19 @@ class Git:
         return _run_failure(self._run_at_top(args))
 
     def origin_has_branch(self, name: str) -> Optional[bool]:
-        """Whether origin has branch <name>, on ls-remote's own exit codes:
-        True yes, False origin answered and it does not, None origin could
-        not be asked."""
-        code = self._run(
-            ["ls-remote", "--quiet", "--exit-code", "origin", "refs/heads/" + name]
-        ).returncode
-        return {0: True, 2: False}.get(code)
+        """Whether origin has exactly branch <name>: True when a line
+        ls-remote prints names the ref refs/heads/<name> itself, False when
+        origin answered without one - ls-remote reads its argument as a
+        pattern, so a glob or a name that is only the tail of a deeper
+        branch matches other refs, and those count for nothing - and None
+        when origin could not be asked."""
+        ref = "refs/heads/" + name
+        run = self._run(["ls-remote", "--quiet", "--exit-code", "origin", ref])
+        if run.returncode == 0:
+            refs = (line.partition("\t")[2]
+                    for line in lines_of(run.stdout.decode("utf-8", "surrogateescape")))
+            return ref in refs
+        return False if run.returncode == 2 else None
 
     def push_set_upstream(self, remote: str, refspec: str) -> Optional[GitFailure]:
         """`git push -q -u <remote> <refspec>`: None when it landed and the
@@ -1196,10 +1219,11 @@ class Git:
     # else git's status and stderr; what they print on stdout is dropped.
 
     def status(self) -> Union[str, GitFailure]:
-        """`git status --porcelain`'s text, empty for a clean tree; when
-        status cannot run, git's status and stderr instead, never a str, so
-        it cannot read as a clean tree."""
-        output = self._output_or_failure(["status", "--porcelain"])
+        """`git status --porcelain --untracked-files=normal`'s text, empty
+        for a clean tree, untracked files listed whatever the user's
+        `status.showUntrackedFiles`; when status cannot run, git's status and
+        stderr instead, never a str, so it cannot read as a clean tree."""
+        output = self._output_or_failure(["status", "--porcelain", "--untracked-files=normal"])
         if isinstance(output, GitFailure):
             return output
         return output.decode("utf-8", "surrogateescape")

@@ -675,9 +675,9 @@ def no_entry_pattern(monkeypatch):
 
 @contextlib.contextmanager
 def read_only(directory):
-    """<directory>, a hook's TMPDIR, read-only (0o500) for the with block, so
-    no marker in it can be written or deleted, then writable (0o700) again,
-    whatever the block raised. Skips the test under root, which writes and
+    """<directory> - a hook's TMPDIR, or a checkout's state directory -
+    read-only (0o500) for the with block, so no file in it can be written or
+    deleted, then writable (0o700) again, whatever the block raised. Skips the test under root, which writes and
     deletes in any directory."""
     if os.geteuid() == 0:
         pytest.skip("root writes and deletes in any directory")
@@ -907,14 +907,20 @@ def git_argv(root, *args):
             "-c", "commit.gpgsign=false", *args]
 
 
-def run_git(root, *args, env=None):
+def git_bytes(root, *args, env=None):
     """git <args> in the repository at <root>, as a test author t with
     signing off, in <env> when given, else this process's environment: its
-    stdout, stripped. A failure raises."""
+    stdout, as the bytes git wrote. A failure raises."""
     return subprocess.run(
         git_argv(root, *args),
         check=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, env=env,
-    ).stdout.decode().strip()
+    ).stdout
+
+
+def run_git(root, *args, env=None):
+    """git <args> in the repository at <root>, as git_bytes runs it: its
+    stdout, decoded and stripped. A failure raises."""
+    return git_bytes(root, *args, env=env).decode().strip()
 
 
 def run_git_failing(root, *args):

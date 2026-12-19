@@ -305,8 +305,8 @@ holds:
   --verify MERGE_HEAD` succeeds), or a rebase is (a `rebase-merge` or
   `rebase-apply` directory under `git -C <checkout> rev-parse
   --absolute-git-dir`);
-- the tree is dirty (`git -C <checkout> status --porcelain` prints
-  anything).
+- the tree is dirty (`git -C <checkout> status --porcelain
+  --untracked-files=normal` prints anything).
 
 **A driver's base sync** and **A driver's ticket resolution** both judge a
 resolution by this test.

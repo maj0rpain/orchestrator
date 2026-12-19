@@ -1415,7 +1415,7 @@ class Gh:
         carrying each label named, in order - and answers its number. gh
         adds the labels in a mutation after the create, so the PR can open
         before they land: given a label the call is a compound write, never
-        retried, as a rerun would fail on a PR that did open. Unparsed where
+        retried, as a retry would fail on a PR that did open. Unparsed where
         gh succeeded but printed no PR URL."""
         args = ["pr", "create"] + (["--draft"] if draft else [])
         for label in labels:

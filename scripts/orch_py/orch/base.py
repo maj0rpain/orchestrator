@@ -5,9 +5,10 @@ branch's record in the Branch record module, which alone spells the base
 and base-SHA keys and writes them - the default-branch noun,
 `orch.sh default-branch [--sha]`, run_default_branch, beside the lookup it
 prints, and the base noun's run: `base set` (its --flow form included),
-`base show` and `base clear`, with the base note, require_on_origin's checks
-and every usage line, unknown-op line and message of the bash noun, its bash
-body gone. orch.sh hands both nouns to the package. The base noun reads
+`base show` and `base clear`, with the base note, require_on_origin's checks,
+a valid branch name and then origin's answer, which both `base set` forms
+reach, and every usage line, unknown-op line and message of the bash noun,
+its bash body gone. orch.sh hands both nouns to the package. The base noun reads
 the Flow state module, which imports this one for its readers, so its verbs
 import it when they run.
 
@@ -258,9 +259,10 @@ def set_verb(argv: List[str], adapters: LookupAdapters, root: str,
              env: Mapping[str, str]) -> int:
     """`base set <branch> [--flow]`, --flow before or after the one branch
     name, anything else a usage error. Plain, it sets the checkout's base
-    setting once origin has the branch, unsetting it instead when the branch
-    is the default branch GitHub or origin/HEAD named - storing that would
-    pin today's default and outlive a rename of it - but never on the main
+    setting once require_on_origin finds the name a valid branch name and
+    origin has the branch, unsetting it instead when the branch is the
+    default branch GitHub or origin/HEAD named - storing that would pin
+    today's default and outlive a rename of it - but never on the main
     fallback, a guess rather than the default's name. It prints the base
     note, then, beside an active flow whose own base differs from the base
     now in effect, says the flow keeps it: the setting reaches only flows
@@ -268,9 +270,10 @@ def set_verb(argv: List[str], adapters: LookupAdapters, root: str,
     status and stderr, before either note. The base setting is read once,
     after that write or unset, for both notes; where git cannot read the
     config it dies instead, so plain `base set` keeps its write and then
-    refuses. An existing state file is read once, before origin is asked,
-    which doubles as its readability check. The default branch is read at
-    most once, through the lookup's adapters <adapters>."""
+    refuses. An existing state file is read once, before the name is
+    checked and origin asked, which doubles as its readability check. An
+    invalid name writes nothing and asks origin nothing. The default branch
+    is read at most once, through the lookup's adapters <adapters>."""
     from orch.flow_state import STATE_UNREADABLE_MSG, flow_state_file, flow_state_get_many
     branch, flow = "", False
     for arg in argv:
@@ -310,8 +313,12 @@ def set_verb(argv: List[str], adapters: LookupAdapters, root: str,
 
 
 def require_on_origin(git, branch: str) -> None:
-    """Dies unless origin answers that it has <branch> - the one check both
-    `base set` and `base set --flow` make before writing anything."""
+    """Dies unless <branch> is a valid branch name and origin then answers
+    that it has it - the one check both `base set` and `base set --flow`
+    make before writing anything. An invalid name is refused before origin
+    is asked, so the refusal costs no network call."""
+    if not git.is_branch_name(branch):
+        die("%s is not a valid branch name - nothing was set" % branch)
     has = git.origin_has_branch(branch)
     if has is False:
         die("branch %s does not exist on origin - push it first, or check the name" % branch)
@@ -328,8 +335,8 @@ def set_flow(branch: str, git, state_file: str, env: Mapping[str, str]) -> int:
     only while the flow has no branch - before it first branches, or after a
     redo retires that branch. The checks run in a fixed order, the first that
     fails reported and nothing written unless all pass: a flow to correct,
-    its state readable, the flow not done, no branch, a valid branch name,
-    origin's answer that it has it."""
+    its state readable, the flow not done, no branch, then require_on_origin's
+    two: a valid branch name, origin's answer that it has it."""
     from orch.flow_state import STATE_UNREADABLE_MSG, flow_state_get_many, state_write_many
     if not os.path.isfile(state_file):
         die("no active flow - nothing was set")
@@ -343,8 +350,6 @@ def set_flow(branch: str, git, state_file: str, env: Mapping[str, str]) -> int:
         if state["phase"] == "review":
             die(held + "change again once %s retires it" % flow_cmd(env, "redo"))
         die(held + "no longer change; abort to start again on another base")
-    if not git.is_branch_name(branch):
-        die("%s is not a valid branch name - nothing was set" % branch)
     require_on_origin(git, branch)
     state_write_many(state_file, [("base", branch, True)])
     stdout_write("%s (flow)\n" % branch)

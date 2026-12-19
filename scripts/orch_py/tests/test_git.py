@@ -4,6 +4,7 @@ the templates built once for this file - and against the fake, giving the
 same answers."""
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import subprocess
@@ -11,10 +12,12 @@ import subprocess
 import pytest
 
 from conftest import (GLOBAL_CONFIG, ReadCountingGit, committed, conflict_edits,
-                      copied_origin, git_identity, git_repo, origin_clone, run_git,
-                      run_git_failing, ticket_t5, tip, worktree_add, write_staged)
+                      copied_origin, died_of, git_argv, git_bytes, git_identity, git_repo,
+                      origin_clone, run_git, run_git_failing, ticket_t5, tip, worktree_add,
+                      write_staged)
 from orch.git import (COULD_NOT, FakeGit, Git, GitFailure, Worktree, cannot_start_refusal,
                       git_push_reason)
+from orch.git_helpers import require_clean_tree
 
 ORIGIN = "https://github.com/fork/widgets.git"
 
@@ -462,6 +465,44 @@ def test_a_file_s_diff_reads_the_same_from_a_real_repo_and_the_fake(history, whe
     assert fails_alike(git, "file_diff", MISSING, MAIN, "f.txt") is None
 
 
+def deleted_then_changed(tmp_path):
+    """A repository whose second commit deletes f.txt's line 2 and changes
+    its line 4, one unchanged line apart: its root and the two commits."""
+    root = tmp_path / "hunks"
+    git_repo(root)
+    old = committed(root, {"f.txt": "1\n2\n3\n4\n5\n"}, "first")
+    new = committed(root, {"f.txt": "1\n3\n40\n5\n"}, "second")
+    return root, old, new
+
+
+# The zero-context hunks of deleted_then_changed's diff: a deletion, then a change.
+APART_HUNKS = ["@@ -2 +1,0 @@", "@@ -4 +3 @@"]
+
+
+def test_a_file_s_diff_keeps_zero_context_hunks_apart_under_diff_inter_hunk_context(tmp_path):
+    root, old, new = deleted_then_changed(tmp_path)
+    run_git(root, "config", "diff.interHunkContext", "1")
+
+    assert hunk_headers(Git(cwd=str(root)).file_diff(old, new, "f.txt")) == APART_HUNKS
+
+
+def textconv_driver(root, path, command):
+    """<path> in the repository at <root> diffed through a `textconv`
+    driver running the sh line <command>, the attribute in the repository's
+    own info/attributes, so it shows in no diff."""
+    attributes = root / ".git" / "info" / "attributes"
+    attributes.parent.mkdir(exist_ok=True)
+    attributes.write_text("%s diff=conv\n" % path)
+    run_git(root, "config", "diff.conv.textconv", command)
+
+
+def test_a_file_s_diff_counts_the_file_s_own_lines_under_a_textconv_driver(tmp_path):
+    root, old, new = deleted_then_changed(tmp_path)
+    textconv_driver(root, "f.txt", "sed p")
+
+    assert hunk_headers(Git(cwd=str(root)).file_diff(old, new, "f.txt")) == APART_HUNKS
+
+
 def test_name_statuses_read_the_same_from_a_real_repo_and_the_fake(history, where):
     _, root, sha = history
     git = adapter(root, where)
@@ -556,6 +597,69 @@ def test_the_newest_commit_touching_lines_reads_the_same_from_a_real_repo_and_th
     assert fails_alike(git, "newest_lines_commit", MAIN, sha["c1"], "f.txt", [(9, 9)]) is None
 
 
+def signed(root):
+    """HEAD of the repository at <root> written again with a `gpgsig` header
+    and moved to: the signed commit's SHA. No signing tool is needed."""
+    raw = git_bytes(root, "cat-file", "commit", "HEAD")
+    header, _, message = raw.partition(b"\n\n")
+    signature = (b"gpgsig -----BEGIN PGP SIGNATURE-----\n \n planted\n"
+                 b" -----END PGP SIGNATURE-----")
+    commit = subprocess.run(
+        git_argv(root, "hash-object", "-t", "commit", "-w", "--stdin"), check=True,
+        input=header + b"\n" + signature + b"\n\n" + message, stdout=subprocess.PIPE,
+    ).stdout.decode().strip()
+    run_git(root, "update-ref", "HEAD", commit)
+    return commit
+
+
+@pytest.fixture(scope="module")
+def signature_shown(tmp_path_factory):
+    """A repository under `log.showSignature`, built once for this file and
+    only read, its `gpg.program` a planted command that prints one line on
+    stderr and fails, whose f.txt had line 2 changed by an unsigned commit,
+    then line 1 by a signed one: its root, its first commit, and the two later
+    commits, newest first."""
+    base_dir = tmp_path_factory.mktemp("signature-shown")
+    gpg = base_dir / "bin" / "gpg"
+    gpg.parent.mkdir()
+    gpg.write_text("#!/bin/sh\necho 'gpg: planted verification line' >&2\nexit 1\n")
+    gpg.chmod(0o755)
+    root = base_dir / "signed"
+    git_repo(root)
+    base = committed(root, {"f.txt": "1\n2\n"}, "first")
+    unsigned = committed(root, {"f.txt": "1\n20\n"}, "second")
+    committed(root, {"f.txt": "10\n20\n"}, "third")
+    newest = signed(root)
+    run_git(root, "config", "gpg.program", str(gpg))
+    run_git(root, "config", "log.showSignature", "true")
+    return root, base, [newest, unsigned]
+
+
+def test_a_file_s_commit_list_holds_commits_only_under_log_show_signature(signature_shown):
+    root, base, commits = signature_shown
+
+    assert Git(cwd=str(root)).file_commits("HEAD", base, "f.txt") == commits
+
+
+def test_the_newest_commit_touching_lines_is_found_under_log_show_signature(signature_shown):
+    root, base, commits = signature_shown
+
+    assert Git(cwd=str(root)).newest_lines_commit("HEAD", base, "f.txt", [(1, 1)]) \
+        == commits[:1]
+
+
+def test_a_renamed_file_s_commit_list_holds_only_its_current_path_s_under_log_follow(
+        tmp_path):
+    root = tmp_path / "renamed"
+    git_repo(root)
+    base = committed(root, {"old.txt": "a\nb\nc\nd\n"}, "first")
+    committed(root, {"old.txt": "a\nb\nc\nd\ne\n"}, "edit the old name")
+    renamed = committed(root, {"old.txt": None, "new.txt": "a\nb\nc\nd\ne\n"}, "rename")
+    run_git(root, "config", "log.follow", "true")
+
+    assert Git(cwd=str(root)).file_commits("HEAD", base, "new.txt") == [renamed]
+
+
 def test_a_reverse_blame_s_last_seen_commits_read_the_same_from_a_real_repo_and_the_fake(
         history, where):
     _, root, sha = history
@@ -646,6 +750,68 @@ def test_the_tree_state_follows_tracked_and_untracked_content_but_no_ignored_fil
     (worked / "sub" / "new.txt").write_text("newer\n")
 
     assert (unmoved, git.tree_state() != before) == (before, True)
+
+
+def test_the_tree_state_is_the_object_name_of_head_the_binary_diff_and_the_untracked_files(
+        tmp_path):
+    root = tmp_path / "pinned"
+    git_repo(root)
+    head = committed(root, {"a.txt": "a\n"}, "first")
+    (root / "a.txt").write_text("a2\n")
+    (root / "new.txt").write_text("new\n")
+    diff = git_bytes(root, "diff", "HEAD", "--binary")
+    untracked = run_git(root, "hash-object", "new.txt")
+    text = b"head %s\n%suntracked new.txt %s\n" % (head.encode(), diff, untracked.encode())
+
+    assert Git(cwd=str(root)).tree_state() == \
+        hashlib.sha1(b"blob %d\0" % len(text) + text).hexdigest()
+
+
+def a_tracked_file(tmp_path, branch):
+    """A repository holding f.txt, committed on a <branch> of "born", or
+    only added to the index of an unborn branch: its root."""
+    root = tmp_path / branch
+    git_repo(root)
+    write_staged(root, {"f.txt": "f\n"})
+    if branch == "born":
+        run_git(root, "commit", "-qm", "first")
+    return root
+
+
+def external_diff(root):
+    """`diff.external` set in <root>'s config to a tool that prints nothing."""
+    run_git(root, "config", "diff.external", "true")
+
+
+def lossy_textconv(root):
+    """f.txt diffed in <root> through a `textconv` driver printing only its
+    line count."""
+    textconv_driver(root, "f.txt", "wc -l <")
+
+
+@pytest.mark.parametrize("branch", ["born", "unborn"])
+@pytest.mark.parametrize("reshape", [external_diff, lossy_textconv],
+                         ids=["diff-external", "lossy-textconv"])
+def test_two_edits_of_a_tracked_file_give_two_tree_states_whatever_the_diff_config(
+        tmp_path, branch, reshape):
+    root = a_tracked_file(tmp_path, branch)
+    reshape(root)
+    git = Git(cwd=str(root))
+    (root / "f.txt").write_text("one\n")
+    first = git.tree_state()
+    (root / "f.txt").write_text("two\n")
+
+    assert git.tree_state() != first
+
+
+def test_the_tree_state_under_diff_external_is_the_default_config_s(tmp_path):
+    root = a_tracked_file(tmp_path, "born")
+    (root / "f.txt").write_text("edited\n")
+    git = Git(cwd=str(root))
+    default = git.tree_state()
+    external_diff(root)
+
+    assert git.tree_state() == default
 
 
 def untracked_tree(tmp_path, names):
@@ -1190,6 +1356,25 @@ def test_origin_s_answer_for_a_branch_reads_the_same_from_a_real_repo_and_the_fa
     assert fails_alike(git, "origin_has_branch", "main") is None
 
 
+def test_origin_has_no_branch_named_by_a_pattern_that_matches_another(retiring):
+    run_git(retiring, "push", "-q", "origin", "main:refs/heads/release-1")
+
+    assert Git(cwd=str(retiring)).origin_has_branch("release-*") is False
+
+
+def test_origin_has_no_branch_whose_name_is_only_the_tail_of_a_deeper_one(retiring):
+    run_git(retiring, "push", "-q", "origin", "main:refs/heads/x/refs/heads/deep")
+
+    assert Git(cwd=str(retiring)).origin_has_branch("deep") is False
+
+
+def test_origin_has_the_exact_branch_beside_a_deeper_one_ending_in_its_name(retiring):
+    run_git(retiring, "push", "-q", "origin", "main:refs/heads/x/refs/heads/deep",
+            "main:refs/heads/deep")
+
+    assert Git(cwd=str(retiring)).origin_has_branch("deep") is True
+
+
 def test_a_tracking_push_lands_and_sets_the_upstream(retiring):
     git = Git(cwd=str(retiring))
 
@@ -1701,6 +1886,20 @@ def test_a_status_that_cannot_run_gives_git_s_status_and_stderr(tmp_path):
 
     assert failed.code == 128 and failed.stderr.startswith("fatal: not a git repository")
     assert FakeGit().at(str(tmp_path)).status() == GitFailure(1, "")
+
+
+def test_an_untracked_file_is_in_the_status_and_dirties_the_tree_under_show_untracked_no(
+        tmp_path, capsys):
+    root = tmp_path / "untracked"
+    git_repo(root)
+    committed(root, {"kept.txt": "k\n"}, "first")
+    (root / "new.txt").write_text("new\n")
+    run_git(root, "config", "status.showUntrackedFiles", "no")
+    dirty = "%s is dirty" % root
+
+    assert Git().at(str(root)).status() == "?? new.txt\n"
+    assert died_of(capsys, lambda: require_clean_tree(Git(), str(root), dirty)) == (
+        1, "", "orch: %s\n" % dirty)
 
 
 def test_a_merge_in_progress_is_seen_and_aborted_the_same_from_a_real_repo_and_the_fake(

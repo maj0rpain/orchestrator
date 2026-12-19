@@ -1,5 +1,33 @@
 # Changelog
 
+## 7.4.10
+
+`spec-review check` and `spec-review apply` now refuse an anchor that matches
+at two overlapping places, such as `| --- | --- |` in a three-column table's
+separator row, as they refuse any other ambiguous anchor - in the body as read
+and after the earlier items' edits - so an edit never lands at a place its
+writer did not choose.
+
+## 7.4.9
+
+`orch.sh base set <branch>` now refuses a name that is not a valid branch name, such as `release-*`, with `<name> is not a valid branch name - nothing was set`, before origin is asked and before anything is written, as `base set --flow` already did; a pattern can no longer become the checkout's base branch. Every check that asks whether origin has a branch (both `base set` forms, `branch retire`, the fork's start of `branch create` and `branch off`, and doctor's base and flow-upstream checks) now answers about exactly that branch: a pattern, or a name that is only the tail of a deeper branch on origin, answers no.
+
+## 7.4.8
+
+The docs linter's fragment rule now refuses on the PR what `scripts/version-bump.py` would refuse on `main`: a PR carrying the `no-version-bump` label that adds any file under `changelog.d/` but `.gitkeep` is flagged, and each plugin manifest at HEAD must pass the version-bump script's own check of its version line - exactly one line holding `"version"`, that whole line a MAJOR.MINOR.PATCH version line - whatever the label.
+
+## 7.4.7
+
+Git reads the plugin relies on now answer the same under any user git config: the clean-tree check sees untracked files under `status.showUntrackedFiles = no`, so a side checkout or ticket worktree holding untracked work is no longer removed; finding triage's Lines fate reads the file's own zero-context hunks under `diff.interHunkContext` or a `textconv` driver, and its commit lists hold commits only under `log.showSignature` and `log.follow`; and the verification tree state hashes git's own patch under `diff.external` or a `textconv` driver. The resolver's dirty-tree test names its untracked mode too. Under default config nothing changes, and recorded tree states still match.
+
+`pr open` and `pr publish` now ask GitHub whether the branch already has an open PR before they create one. When an earlier run opened the PR but did not record it - a label that did not land, gh printing no PR URL, or a state write that failed - a rerun records that PR and updates its title, body and missing labels instead of dying on gh's refusal of a second PR. Fork PRs from a branch of the same name are ignored. `pr publish --draft` turns a ready PR it finds back into a draft, and without `--draft` a draft PR it finds stays a draft. The gh fake now refuses a second open PR from one head into one base, as GitHub does.
+
+## 7.4.6
+
+The docs linter's gh calls rule judges each gh call on its own text. A call starts only where `gh` starts a word, so prose such as "through each issue <n>" draws no finding, and a call's text now also ends at `&&`, at the next gh call, and, inside a fenced code block, at its line's end (a trailing backslash joins the next line) or the fence's closing line. An unpinned call beside a pinned one, or beside another command's `-R`, is now reported.
+
+A verification run whose command writes into its own checkout - a coverage or junit report, a rewritten snapshot or lock file - is now delivered on the next call instead of being discarded and run again, and a run stopped at the ceiling after such writes is delivered as failed. A live run on a changed working tree is still stopped and replaced, now with an `orch:` line saying so; when the tree changes again under that replacement, the call stops it and exits 1 naming the remedy, instead of restarting the command on every call. A discarded finished result is announced too.
+
 ## 7.4.5
 
 A watcher's stop that could not land, and that a later tick's stale cleanup finishes, now lands as the stop that opened it: the stop record keeps its opening stop - the kind, phase and detail of the first attempt - and every resumed attempt runs with it. A refused issue whose claim release failed no longer gains a false "the session's process is gone" failure comment, a failed pickup step whose stop comment errored keeps the step's own reason, and a stop comment that landed is never posted twice. A stop record with no readable opening stop, such as one an older version left, is still finished as stale cleanup's own failure stop.
