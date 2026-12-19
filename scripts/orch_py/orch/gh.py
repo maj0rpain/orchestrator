@@ -414,6 +414,11 @@ def verify_twice(what: str, unverified: str, verifier: Callable[[], bool]) -> No
 # dotless i, and a non-ASCII letter stays as it is.
 _ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
 
+# The most labels a read of the repo's labels asks gh for, the one page size
+# of the filing's, the doctor's labels-exist and the tick's label reads: a
+# label past it reads as missing.
+LABEL_READ_LIMIT = 1000
+
 
 def label_listed(labels: Sequence[str], label: str) -> bool:
     """Whether <label> is one of <labels>, matched whole, literally and
@@ -424,6 +429,17 @@ def label_listed(labels: Sequence[str], label: str) -> bool:
         return False
     want = label.translate(_ASCII_LOWER)
     return any(have.translate(_ASCII_LOWER) == want for have in labels)
+
+
+def label_drifted(have: Sequence[Tuple[str, str, str]], name: str, colour: str,
+                  description: str) -> bool:
+    """Whether no label of <have>, the (name, colour, description) labels
+    labels_detail answers, is the wanted one: name and colour matched in any
+    casing, folded as label_listed folds a name, the description exactly. A
+    missing label is drifted too, so its caller upserts either alike."""
+    want = (name.translate(_ASCII_LOWER), colour.translate(_ASCII_LOWER), description)
+    return not any((got.translate(_ASCII_LOWER), hue.translate(_ASCII_LOWER), text) == want
+                   for got, hue, text in have)
 
 
 # --- answers, split into lines and records ---------------------------------

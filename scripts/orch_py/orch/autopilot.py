@@ -53,9 +53,9 @@ from orch.common import (canonical_number, capture, comment_file_or_die, die, ex
 from orch.filed_finding import finding_untriaged
 from orch.flow_state import (flow_state_file, flow_state_get_many, require_state_exists,
                              state_write_many)
-from orch.gh import (CandidateRow, GhFailed, OpenPr, Pool, Unparsed, adapter_of,
+from orch.gh import (LABEL_READ_LIMIT, CandidateRow, GhFailed, OpenPr, Pool, Unparsed, adapter_of,
                      any_labels_phrase, claim_ref, gh_die, gh_issue_not_found, gh_or_die,
-                     gh_reason, label_listed, pools_parse)
+                     gh_reason, label_drifted, label_listed, pools_parse)
 from orch.git_helpers import config_scope_read_or_die
 from orch.handoff import (AUTOPILOT_HEADING, autopilot_block_values, handoff_check,
                           handoff_comment_missing, handoff_comment_post, handoff_required,
@@ -879,12 +879,11 @@ def labels_ensure(gh) -> None:
     labels_check_once: with its hourly housekeeping and just before its
     first label write, at most once."""
     try:
-        have = gh.labels_detail(1000)
+        have = gh.labels_detail(LABEL_READ_LIMIT)
     except GhFailed as failed:
         die("could not read the repo's labels: %s - the tick stops" % gh_reason(failed.stderr))
-    seen = {(name.lower(), colour.lower(), description) for name, colour, description in have}
     for name, colour, description in label_entries():
-        if (name.lower(), colour.lower(), description) in seen:
+        if not label_drifted(have, name, colour, description):
             continue
         try:
             gh.label_upsert(name, colour, description)
