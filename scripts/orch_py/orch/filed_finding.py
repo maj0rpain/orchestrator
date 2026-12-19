@@ -7,24 +7,21 @@ a filing's labels made ready from one read of the repo's labels - the
 severity's label upserted only when missing or drifted, the repo's own labels
 created only when missing - for review file, audit file and finding triage's
 apply and bundle. It also holds the filing checks audit file and review file
-make: the flag parse, the input and location checks, the needs-triage label
-and the body temp file; and what review file alone needs - each severity's label, the category a review
-axis starts in, and the body rendered from its parts, and the untriaged
-finding check autopilot's candidates verdict and issue triage make.
-It is the one copy: the bash filed-finding.sh went with the bash autopilot
-noun.
+make: the flag parse, the input and location checks and the needs-triage
+label; and what review file alone needs - each severity's label, the category a
+review axis starts in, and the body rendered from its parts, and the untriaged
+finding check autopilot's candidates verdict and issue triage make. It is the
+one copy: the bash filed-finding.sh went with the bash autopilot noun.
 """
 from __future__ import annotations
 
 import os
 import re
-from contextlib import contextmanager
-from typing import Iterator, List, NamedTuple, Optional, Sequence, Tuple
+from typing import List, NamedTuple, Optional, Sequence, Tuple
 
-from orch.common import SPACE, die, read_existing_or_die, text_file_write, trim
+from orch.common import SPACE, die, read_existing_or_die, trim
 from orch.gh import GhFailed, gh_or_die, label_listed
 from orch.space_class import SPACE_CLASS
-from orch.temp_file import temp_text_file
 from orch.triage_labels import TriageLabels
 
 # A review label: review: in any casing, followed by at least one character.
@@ -242,26 +239,6 @@ def finding_location_check(location: str) -> None:
     naming both shapes in the refusal."""
     if not finding_location_ok(location):
         die("not a location: %s (want <file>:<line> or <file>:<start>-<end>)" % location)
-
-
-# The refusal when a finding's body temp file cannot be written.
-_BODY_UNWRITTEN = "could not write the issue body to its temp file"
-
-
-@contextmanager
-def finding_body_file_new(body: str) -> Iterator[str]:
-    """Yields the path of the temp file holding a finding's issue body
-    <body>, removed on exit, so a refusal or a gh failure that dies leaves
-    none behind."""
-    with temp_text_file(body, "could not create a temp file for the issue body",
-                        _BODY_UNWRITTEN) as path:
-        yield path
-
-
-def finding_body_file_rewrite(path: str, body: str) -> None:
-    """Rewrites the body temp file <path>, made by finding_body_file_new, to
-    hold <body>."""
-    text_file_write(path, body, _BODY_UNWRITTEN)
 
 
 def finding_body_render(finding: str, fields: FindingBody) -> str:

@@ -46,7 +46,6 @@ from orch.common import (AT_LINE_ESCAPE_HINT, canonical_number, die, is_at_line,
                          lines_print, plain_number, read_existing_or_die, without_cr)
 from orch.gh import adapter_of
 from orch.repo import REPO_REMEDY, RepoPin
-from orch.temp_file import temp_text_file
 from orch.ticket import (PARENT_NOT_PLAIN, blockers_set, issue_number_list, ticket_create,
                          ticket_exists, ticket_link)
 from orch.triage_labels import TriageLabels
@@ -224,11 +223,9 @@ def publish(args: List[str], gh_of, root: str) -> int:
         fresh = not n
         if fresh:
             ticket = tickets[k]
-            unmade = "could not create a temp file for ticket %s's body" % k
-            with temp_text_file(ticket.body, unmade, unmade) as body_file:
-                n = str(_or_die_naming(
-                    "ticket %s of the draft: the create failed" % k,
-                    lambda: ticket_create(gh, labels, ticket.title, body_file)))
+            n = str(_or_die_naming(
+                "ticket %s of the draft: the create failed" % k,
+                lambda: ticket_create(gh, labels, ticket.title, ticket.body)))
             # Recorded before the link, so a rerun can tell "created,
             # unlinked" from "not created". A failed write dies here.
             save_point.record(k, n, "created")

@@ -10,12 +10,11 @@ repository's directory run on a real repository."""
 from __future__ import annotations
 
 import os
-import tempfile
 
 import pytest
 
 from conftest import (CLAUDE, GH_502, GITHUB_ORIGIN, CountingGh, comments_answer, fake, git_repo,
-                      orch_pr, outcome, run_git, snapshot)
+                      orch_pr, outcome, run_git, snapshot, unreadable)
 from orch import pr
 from orch.cli import run_context
 from orch.common import read_raw
@@ -89,10 +88,9 @@ def summaryless(tmp_path):
 
 
 @pytest.fixture
-def released(root, seed, tmp_path, monkeypatch):
+def released(root, seed):
     """A checkout whose base setting is uat, main its default branch; issues
-    #5, #6, #7 and #9 open, #3 and #8 closed, #62 an open pull request; and
-    the temporary directory a temp file lands in, tmp_path/tmp, empty: the
+    #5, #6, #7 and #9 open, #3 and #8 closed, #62 an open pull request: the
     checkout's git adapter."""
     seed.default_branch("main")
     for n in (5, 6, 7, 9):
@@ -101,8 +99,6 @@ def released(root, seed, tmp_path, monkeypatch):
         seed.issue(n, "closed")
     seed.issue(62, "open")
     seed.pull(62)
-    (tmp_path / "tmp").mkdir()
-    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "tmp"))
     return checkout_git(root, base="uat")
 
 
@@ -163,7 +159,7 @@ def referring(seed):
 
 
 def test_release_closes_every_still_open_issue_referred_to_above_the_caller_s_body(
-        seed, tmp_path, capsys, released, release_body, referring):
+        seed, capsys, released, release_body, referring):
     seed.next_pr(71)
     # No per-reference state read happens: every state read failing changes
     # nothing.
@@ -176,18 +172,16 @@ def test_release_closes_every_still_open_issue_referred_to_above_the_caller_s_bo
         "## Summary\n\nShips the uat project.\n\nSome detail.\n")
     assert (seed.pr_head_of(71), seed.pr_base_of(71), seed.pr_title_of(71),
             seed.draft_of(71)) == ("uat", "main", "Release uat", False)
-    assert os.listdir(str(tmp_path / "tmp")) == []
 
 
-def test_a_failed_release_pr_open_dies_naming_both_branches_its_temp_body_removed(
-        seed, tmp_path, capsys, released, release_body, referring):
+def test_a_failed_release_pr_open_dies_naming_both_branches_opening_nothing(
+        seed, capsys, released, release_body, referring):
     seed.fail("adapter_pr_create", GH_502)
 
     assert orch_pr(seed, released, "release", "Release", release_body, env=CLAUDE) == 1
     assert capsys.readouterr() == (
         "", "orch: gh could not open the release PR from uat into main: HTTP 502: Bad Gateway\n")
     assert seed.pr_numbers() == [62, 63, 64, 65]
-    assert os.listdir(str(tmp_path / "tmp")) == []
 
 
 def test_release_force_still_lists_the_open_issues_before_any_pr_opens(
@@ -510,6 +504,25 @@ def test_comment_refuses_a_missing_body_file_with_2(root, seed, capsys):
     assert capsys.readouterr() == ("", "orch: body file not found: /nonexistent/body.md\n")
 
 
+def test_comment_of_a_body_file_that_cannot_be_read_dies_with_2_before_any_github_call(
+        root, seed, capsys, note, monkeypatch):
+    seed.offline()
+    unreadable(monkeypatch, note)
+
+    assert orch_pr(seed, checkout_git(root, QUICK), "comment", note) == 2
+    assert capsys.readouterr() == ("", "orch: could not read %s\n" % note)
+
+
+def test_comment_posts_the_files_bytes_unchanged(root, seed, tmp_path):
+    seed.pr(57, "open", QUICK, "main")
+    path = tmp_path / "note.md"
+    path.write_bytes(b"caf\xe9 line\r\nnext\n\n")
+
+    assert orch_pr(seed, checkout_git(root, QUICK), "comment", str(path)) == 0
+    assert [c.encode("utf-8", "surrogateescape") for c in seed.pr_comments_of(57)] == [
+        b"caf\xe9 line\r\nnext\n\n"]
+
+
 @pytest.fixture
 def pr_comments(tmp_path):
     """The file pr comments writes, seeded with known content."""
@@ -722,6 +735,15 @@ def test_fetch_and_update_refusals_exit_1_without_calling_gh(root, seed, capsys,
 
     assert orch_pr(seed, checkout_git(root), *argv) == 1
     assert capsys.readouterr() == ("", "orch: %s\n" % line)
+
+
+def test_update_of_a_body_file_that_cannot_be_read_dies_before_any_github_call(
+        root, seed, capsys, new_body, monkeypatch):
+    seed.offline()
+    unreadable(monkeypatch, str(new_body))
+
+    assert orch_pr(seed, checkout_git(root), "update", str(new_body)) == 1
+    assert capsys.readouterr() == ("", "orch: could not read %s\n" % new_body)
 
 
 # --- no repo (#3050) -----------------------------------------------------------------
