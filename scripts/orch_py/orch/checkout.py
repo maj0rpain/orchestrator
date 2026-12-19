@@ -67,8 +67,12 @@ class BoundCheckout:
     def at(cls, git, path: str) -> BoundCheckout:
         """The handle for the checkout at <path>, the git adapter <git> bound
         there: a relative <path> is joined onto <git>'s directory, the
-        process's when <git> is unbound, and an empty one binds nothing."""
-        return cls(path, git.at(path))
+        process's when <git> is unbound, and an empty one binds nothing new.
+        The adapter is bound at the absolute directory that resolves to, so
+        a later change of the process's directory moves none of its reads."""
+        bound = git.at(path)
+        directory = bound.directory()
+        return cls(path, bound if directory is None else bound.at(directory))
 
     @classmethod
     def of(cls, context: RunContext) -> BoundCheckout:

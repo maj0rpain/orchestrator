@@ -1769,11 +1769,12 @@ class _FakeGitView(FakeGit):
 
     def at(self, path: str) -> FakeGit:
         """The fake bound to <path>, joined onto this view's root when
-        relative: this view itself for an empty <path>, which binds
-        nothing."""
-        if not path:
+        relative: this view itself for a <path> resolving to its own root,
+        an empty one included, which binds nothing new."""
+        bound = _bound_path(self._key_root, path)
+        if bound == self._key_root:
             return self
-        return self._fake.at(_bound_path(self._key_root, path))
+        return self._fake.at(bound)
 
     def toplevel(self) -> Optional[str]:
         return self._toplevel

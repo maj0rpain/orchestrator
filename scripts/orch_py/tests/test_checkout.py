@@ -215,6 +215,17 @@ def test_a_relative_path_under_an_unbound_adapter_is_read_from_the_process_s_dir
     assert (checkout.git_dir(), checkout.root) == (gitdir, "wt")
 
 
+@pytest.mark.parametrize("path", ["wt", "wt/sub"], ids=["pointer", "fallback"])
+def test_a_relative_path_under_an_unbound_adapter_is_resolved_once_when_the_handle_is_made(
+        decoyed, monkeypatch, path):
+    gitdir, near, far = decoyed
+    monkeypatch.chdir(near)
+    checkout = BoundCheckout.at(Git(), path)
+    monkeypatch.chdir(far)
+
+    assert (checkout.git_dir(), checkout.root) == (gitdir, path)
+
+
 # --- the ticket-worktree refusal ----------------------------------------------------
 
 

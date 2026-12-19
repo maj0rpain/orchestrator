@@ -143,6 +143,7 @@ def test_a_finding_filed_from_another_directory_reads_the_handed_checkout(
         ["triage me", "documentation"], True)
 
 
+# --- an issue already open ---------------------------------------------------
 
 
 @pytest.mark.parametrize(
