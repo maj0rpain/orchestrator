@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.48
+
+The bound-checkout handle's holders now read a checkout's files at the directory it resolved when it was made, not at the path as the caller gave it - save the archive noun's side-checkout teardown, which still reads at that path - so a handle made from a relative path reads the same checkout's flow state, ticket worktrees, ticket reports and archive home as its git reads do; its new `directory` attribute holds that directory, and messages still name the path as given. The handle answers its own kind with `kind()`, which the flow-branch discard, the archive home rule and review ready now ask. The fake git adapter's `directory()` and its view's now answer an absolute directory as the real adapter's does, so `BoundCheckout.at(FakeGit(), "wt")` binds once instead of at `wt/wt`. A duplicated relative-path test is removed. No message, exit code or command changes.
+
 ## 7.4.47
 
 Rename the local holding each filed issue's rewritten body in `orch.sh audit file`'s Related-line writer from `related` to `new_body`, so it no longer reads as the **Related:** line alone. Issue bodies, **Related:** lines and `orch:` messages are unchanged.

@@ -14,8 +14,8 @@ import pytest
 
 from conftest import (ARCHIVE_STAMP, CLAUDE_DETECTED, GH_502, GITHUB_ORIGIN, PINNED_CLOCK, archived,
                       committed, done_flow, fake, git_repo, hold_flow, labels_doc,
-                      orch_review_pass, outcome, run_git, side_checkout, snapshot, state_json,
-                      worktree_add, write_labels_doc)
+                      orch_review_pass, outcome, refuse, run_git, side_checkout, snapshot,
+                      state_json, worktree_add, write_labels_doc)
 from orch import init
 from orch.cli import run_context
 from orch.gh_fake import FakeGh
@@ -37,15 +37,16 @@ def checkout_git(root, dirty=(), base="main"):
     return git
 
 
-def orch_init(seed, git, *argv, env=None, clock=lambda: PINNED_CLOCK):
-    """`orch.sh init <argv>` in-process, in a context made at the checkout of
-    <git>, on the gh fake over <seed>'s store, at the time <clock> reads,
-    PINNED_CLOCK unless given: its exit code, a SystemExit's included."""
+def orch_init(seed, git, *argv, env=None, clock=lambda: PINNED_CLOCK, root=None):
+    """`orch.sh init <argv>` in-process, in a context made at <root> - the
+    checkout of <git> when None - on the gh fake over <seed>'s store, at the
+    time <clock> reads, PINNED_CLOCK unless given: its exit code, a
+    SystemExit's included."""
     env = dict(CLAUDE_DETECTED) if env is None else env
     pin = RepoPin(env, git)
     gh = FakeGh(seed.store, env, pin=pin, sleep=lambda _: None)
     try:
-        return init.run(list(argv), run_context(git, env), gh=gh, pin=pin, clock=clock)
+        return init.run(list(argv), run_context(git, env, root), gh=gh, pin=pin, clock=clock)
     except SystemExit as died:
         return died.code
 
@@ -332,6 +333,26 @@ def test_a_done_flow_is_archived_in_place_its_note_printed_before_the_slug(
         ("second", "spec")
     assert sorted(p.name for p in (main / ".orchestrator").iterdir()) == \
         ["archive", "handoff", "review", "state.json"]
+
+
+def test_a_done_flow_handed_as_a_relative_root_prints_its_note_relative_to_it(
+        main, seed, monkeypatch, capsys):
+    monkeypatch.chdir(main.parent)
+
+    assert orch_init(seed, Git(), "second", root=main.name) == 0
+    assert capsys.readouterr() == (
+        ".orchestrator/archive/%s-first\nsecond\n" % ARCHIVE_STAMP, "")
+    assert slug_of(main) == "second"
+
+
+def test_a_relative_root_s_folder_that_cannot_be_made_is_named_under_it(
+        fresh, seed, monkeypatch, capsys):
+    refuse(monkeypatch, "makedirs", fresh / ".orchestrator" / "handoff")
+    monkeypatch.chdir(fresh.parent)
+
+    assert orch_init(seed, Git(), "second", root=fresh.name) == 1
+    assert capsys.readouterr() == (
+        "", "mkdir: cannot create directory 'fresh/.orchestrator/handoff': Permission denied\n")
 
 
 def test_from_a_side_checkout_a_done_flow_moves_into_the_main_checkout_s_archive(
