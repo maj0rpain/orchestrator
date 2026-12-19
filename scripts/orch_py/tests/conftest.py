@@ -42,6 +42,7 @@ from orch.archive import ArchiveRefused
 from orch.branch_record import branch_record_key
 from orch.cli import run_context
 from orch.common import read_bytes_opt, read_raw
+from orch.gh import GhFailed
 from orch.gh_fake import FakeGh, FakeStore
 from orch.git import FakeGit, Git, GitFailure, Worktree
 from orch.lines_fate import lines_fate
@@ -1505,6 +1506,22 @@ def main_checkout_lookups(monkeypatch, git):
 def fake(seed):
     """The gh fake on <seed>'s store, its retries never sleeping."""
     return FakeGh(seed.store, {}, sleep=lambda _: None)
+
+
+def seed_label_create_failure(seed):
+    """The next label create fails, once."""
+    seed.fail_times("adapter_label_create", 1, GH_502)
+
+
+def label_create_failure_met(seed) -> bool:
+    """Whether the label create failure seed_label_create_failure seeded was
+    met: a create made now no longer meets it. Call it last: a met one's
+    probe label is created."""
+    try:
+        fake(seed).label_create("probe", "ffffff", "")
+    except GhFailed:
+        return False
+    return True
 
 
 class CountingGit:

@@ -1,5 +1,26 @@
 # Changelog
 
+## 7.4.26
+
+A watcher's tick now passes over, in its pickup loop, every issue whose
+claim its claims read lists and its stale cleanup did not release: no GitHub
+read, no claim commit and no push to origin per held issue per tick. A claim
+freed after the tick's claims read is picked up by the next tick.
+
+## 7.4.25
+
+Filing a finding no longer writes labels that are already there. `review file`,
+both forms of `audit file`, `finding-triage apply` and `finding-triage bundle`
+read the repo's labels once and write only a label that is missing, or a
+`review:<severity>` label whose colour or description has drifted, so in the
+common case a filed finding costs one GitHub write, the issue create. A label
+listed in another casing reads as present, and the repo's own labels are never
+rewritten. `audit file --run` reads once per run, and not at all when every
+pick is already open; `finding-triage apply` reads only on an outcome that adds
+a category the finding does not carry. A failed label read now stops the
+command with `orch: gh could not read the repo's labels: <reason>` before any
+label or issue write.
+
 ## 7.4.24
 
 Finding triage's scan now asks git each question at most once per finding when it checks lines a commit deleted: the merge base, the ref's commits touching the file, each diff from the filed commit and each last-seen commit's ancestry are looked up once and kept for that finding, so a scan or re-check over many findings starts fewer git processes. Every finding's result and detail is unchanged.

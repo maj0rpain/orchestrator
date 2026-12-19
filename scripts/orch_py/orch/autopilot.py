@@ -978,7 +978,7 @@ def backstop_line(log: str) -> str:
     return lines[-1] if lines else ""
 
 
-def cleanup_stale(tick_run: TickRun, claims, labels_check: Callable[[], None]) -> int:
+def cleanup_stale(tick_run: TickRun, claims, labels_check: Callable[[], None]) -> Set[str]:
     """Stale claims released, bash autopilot_cleanup_stale: every claim of
     <claims> - the tick's one read - held by this clone (its claim identity,
     standing.host_id) whose process is gone (liveness's to name) is a
@@ -995,10 +995,12 @@ def cleanup_stale(tick_run: TickRun, claims, labels_check: Callable[[], None]) -
     cleanup early; a GitHub pause file that exists but cannot be read dies
     `could not read <path>` there (github_paused), ending the tick with the
     claim held. Other claim identities' claims - another clone's or another
-    machine's - are never touched. The number of claims it released."""
+    machine's - are never touched. The issues whose claims it released, by
+    number as <claims> gives them: every other issue <claims> lists stays
+    held."""
     ap, main = tick_run.ap, tick_run.main
     me = host_id(ap.env, main)
-    released = 0
+    released: Set[str] = set()
     for claim in claims:
         if claim.host != me:
             continue
@@ -1019,7 +1021,7 @@ def cleanup_stale(tick_run: TickRun, claims, labels_check: Callable[[], None]) -
         labels_check()
         if stop_contained(tick_run, claim.issue, tail, "failure", claim.phase, detail):
             liveness.issue_forget(main, claim.issue)
-            released += 1
+            released.add(claim.issue)
         elif github_paused(tick_run):
             break
     return released
@@ -1418,22 +1420,31 @@ def tick_verb(ap: Autopilot) -> int:
     its first stale stop, its first sync request filed, or its first claim -
     at most once a tick, so a tick that reaches none of them reads no
     labels. One listing of the flow issues ranks them (flow_ranked); a phase
-    is claimed while the claim count - the claims read less those cleanup
-    released - is below the cap, a sync request while it is below the cap
-    plus the sync slots (half the cap, rounded down), and the first phase
-    issue the cap leaves no room for ends the loop. A ranked issue the cap
-    leaves room for whose run record still names a live process
-    (liveness.run_alive) - this clone's wrapper of an earlier session, which
-    may outlive its release - is skipped silently before the direct read,
-    costing no GitHub call, no claim and no place under the cap. Each other
-    ranked issue the cap leaves room for is read once, directly, just before
-    its claim: one no longer pickable, or at another phase than its row, is
-    skipped silently, and the pickup acts on that read's limited flag; the
-    label check runs after that read and before the claim, so a check that
-    dies leaves no claim held. A failed read, or a claim create that fails
-    for a reason other than a lost race, stops the tick, naming it. The tick
-    ends after stale cleanup, after housekeeping and after any pickup that
-    leave a GitHub pause holding."""
+    is claimed while the claim count is below the cap, a sync request while
+    it is below the cap plus the sync slots (half the cap, rounded down),
+    and the first phase issue the cap leaves no room for ends the loop. The
+    claims read decides which issues are held: those it lists less those
+    whose claims cleanup released, whoever's claim it is - this clone's,
+    live or a stale one whose stop could not land, or another claim
+    identity's - and the claim count is their number. Right after the cap
+    check a held issue is skipped silently, costing no GitHub call, no
+    claim commit and no push, and nothing more under the cap: its claim is
+    already counted. A claim freed after the claims read is left for the
+    next tick. Then a ranked issue whose run record still names a live
+    process (liveness.run_alive) - this clone's wrapper of an earlier
+    session, which may outlive its release - is skipped silently before the
+    direct read, costing no GitHub call, no claim and no place under the
+    cap. Each other ranked issue the cap leaves room for is read once,
+    directly, just before its claim: one no longer pickable, or at another
+    phase than its row, is skipped silently, and the pickup acts on that
+    read's limited flag; the label check runs after that read and before
+    the claim, so a check that dies leaves no claim held. A failed read
+    stops the tick, naming it. A claim create that origin rejects as
+    already held - now only a claim another watcher took since the claims
+    read, a lost race - skips its issue silently; one that fails for
+    another reason stops the tick, naming it. The tick ends after stale
+    cleanup, after housekeeping and after any pickup that leave a GitHub
+    pause holding."""
     gate(ap)
     # Exported to every child; the gh adapter's limit handling
     # reads it to record a GitHub limit the tick meets.
@@ -1456,8 +1467,11 @@ def tick_verb(ap: Autopilot) -> int:
     github_early(tick_run, reserve)
     labels_check = labels_check_once(gh)
     claims = claims_read_or_die(gh)
-    # The claim count is the read's claims less those cleanup released.
-    count = len(claims) - cleanup_stale(tick_run, claims, labels_check)
+    # The held issues are the read's claims less those cleanup released: a
+    # claim create on any of them is rejected by origin, whoever holds it.
+    released = cleanup_stale(tick_run, claims, labels_check)
+    held = {claim.issue for claim in claims} - released
+    count = len(held)
     if pause_until(tick_run, github_pause(main)):
         return 0
     table = close_missed(tick_run, done_read(gh))
@@ -1480,6 +1494,10 @@ def tick_verb(ap: Autopilot) -> int:
             if sync:
                 continue
             break
+        # A held claim is already in the count: the issue is passed over,
+        # silently, with no read and no claim.
+        if issue in held:
+            continue
         # The wrapper an earlier tick of this clone started for the issue
         # may outlive its release: the issue waits for it, silently.
         if liveness.run_alive(main, issue, ap.env):
