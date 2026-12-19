@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.13
+
+The finished sweep no longer removes a side checkout that holds a done, merged flow while it is on another branch or a detached HEAD. Such a side checkout is finished only on its flow's recorded branch; on any other, `side-checkout prune`, the sweep inside `side-checkout add` and the watcher's housekeeping skip it as `on <branch>, not the flow's branch <flow branch>` (`on no branch, ...` when detached) and leave its worktree, its flow's state and every branch in place, and `doctor` stops calling it finished.
+
 ## 7.4.12
 
 A rerun of `branch create` on a flow's branch already made now completes the
