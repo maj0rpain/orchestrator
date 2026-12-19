@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.21
+
+`orch.sh pr release` now closes only the still-open issues referred to by a PR merged into the base branch since the last release PR was opened, so an issue reopened after a release, or kept open past it, no longer gets a `Closes` line in every later release PR (ADR-0075). The refusal for nothing to close names the release PR that bounded the list.
+
 ## 7.4.20
 
 Junie's session and log reading for `orch.sh doctor` moved out of the agent module into `orch.junie_session`, and the agent host table no longer carries a per-host doctor-check field. Importing the agent module no longer loads `json`, `dataclasses`, `pathlib` or `typing`, and importing the autopilot module no longer loads `dataclasses` or `pathlib`, so every `orch.sh agent` and `orch.sh autopilot` verb starts with less to load. Doctor now reads Junie's newest log for the unrecognised-model check only when some role has a Junie model set, and the search for the log naming the newest Junie session reads at most the newest 5 logs. When more than 5 logs exist and none of the newest 5 names the session, the `junie session: cannot tell` line now says `none of the newest 5 logs names session <id>`.
