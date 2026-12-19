@@ -541,6 +541,17 @@ def rm_f(path: str) -> None:
         pass
 
 
+def rm_rf(path: str) -> None:
+    """rm -rf <path>, its failure ignored: a link or a file removed, a
+    directory with all it holds."""
+    if os.path.isdir(path) and not os.path.islink(path):
+        import shutil
+
+        shutil.rmtree(path, ignore_errors=True)
+    else:
+        rm_f(path)
+
+
 def rm_f_or_raise(path: str) -> None:
     """rm -f <path>: nothing there is no failure, but an entry there that
     cannot be removed raises its OSError - unlike rm_f, which hides that."""

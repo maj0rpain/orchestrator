@@ -373,7 +373,7 @@ def cut_with_an_index(container):
 
 
 # The module's own file and directory deletions.
-DELETIONS = ("rm_f", "rmtree")
+DELETIONS = ("rm_f", "rm_rf")
 
 
 def wrap_deletion(monkeypatch, name, after):

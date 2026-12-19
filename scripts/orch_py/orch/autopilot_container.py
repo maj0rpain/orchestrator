@@ -60,12 +60,11 @@ import stat
 import sys
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from enum import Enum
-from shutil import rmtree
 from typing import Mapping, Optional, Sequence, Tuple
 
 from orch import cli
 from orch.common import (IFS, die, is_positive_int, mkdir_p_or_die, nonempty_file, read_text, rm_f,
-                         subshell, text_file_write, warn)
+                         rm_rf, subshell, text_file_write, warn)
 from orch.autopilot import SETTING_PREFIX
 from orch.gh import GhFailed, Unparsed, adapter
 from orch.git import Git, GitFailure, git_failed, git_reason
@@ -186,14 +185,6 @@ def _identity(env: Mapping[str, str], gh, git) -> None:
             die("commit identity: cannot write " + key)
 
 
-def _deleted(path: str) -> None:
-    """<path> deleted, a directory with all it holds, its failure ignored."""
-    if os.path.isdir(path) and not os.path.islink(path):
-        rmtree(path, ignore_errors=True)
-    else:
-        rm_f(path)
-
-
 def _emptied(directory: str) -> None:
     """Every entry under <directory> deleted, each failure ignored: the git
     folder's index first, then every entry but the git folder, then the git
@@ -209,8 +200,8 @@ def _emptied(directory: str) -> None:
         names = []
     for name in names:
         if name != ".git":
-            _deleted(os.path.join(directory, name))
-    _deleted(git_dir)
+            rm_rf(os.path.join(directory, name))
+    rm_rf(git_dir)
 
 
 def _stat_or_die(path: str) -> Optional[os.stat_result]:
