@@ -74,9 +74,7 @@ ROUTES = {
     "audit": bogus_row(
         "usage: orch.sh audit begin <code|docs|tests>\n"
         "   or: orch.sh audit report <dir> <out.html>\n"
-        "   or: orch.sh audit file --run <dir> <numbers>\n"
-        "   or: orch.sh audit file <title> --category <bug|enhancement|documentation>"
-        " --finding-file <f> --location <<file>:<line>|<file>:<start>-<end>> [--location ...]"),
+        "   or: orch.sh audit file --run <dir> <numbers>"),
     "autopilot": bogus_row(
         "unknown autopilot op: --bogus (want show|settings|active|rounds|budget|start|candidates"
         "|tick|watch|run|ask|answer|reenter|questions|reply|resume|sync|sync-finish|sync-dropped"

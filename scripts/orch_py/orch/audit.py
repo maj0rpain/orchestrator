@@ -4,32 +4,35 @@ verb, which renders a run directory's ranked file and area files into one
 HTML page, byte for byte as the bash renderer it replaced did (the golden
 files in tests/audit_report/ pin it) save one departure - a zero-padded
 `@@ top` or `@@ areas` number shows in canonical form (canonical_number), so
-`@@ top 010` links #finding-10 and `@@ areas 03` shows 3 - its file verb, which files one audit
-finding as a GitHub issue, or with --run a run's picked findings from its
-ranked file, linking the overlapping ones by a **Related:** line, and an
-audit-filed body's drift line, which the issue noun reads. run() is the
-noun's entry point; its filing checks are the Filed finding module's
-(orch/filed_finding.py), its run-directory stamp the common module's and its
-git exclude writer orch.git_helpers'.
+`@@ top 010` links #finding-10 and `@@ areas 03` shows 3 - its file verb,
+which with --run files a run's picked findings from its ranked file, linking
+the overlapping ones by a **Related:** line, and an audit-filed body's drift
+line, which the issue noun reads. run() is the noun's entry point; its filing
+helpers are the Filed finding module's (orch/filed_finding.py), its
+run-directory stamp the common module's and its git exclude writer
+orch.git_helpers'.
 
 begin's checks all come before the run directory is made, and a write
 failing after it is made removes it again; the git exclude lines already
 written stay, as in bash. report's checks of the ranked file all come before
-anything is written, and file's checks before any write or GitHub call, as
---run's are; --run prints and flushes each finding's line as it gets its
-issue number, so a run that fails partway shows the findings already filed,
-and a rerun finds them open by title rather than filing them again.
+anything is written, and file's before any write or GitHub call; file prints
+and flushes each finding's line as it gets its issue number, so a run that
+fails partway shows the findings already filed, and a rerun finds them open
+by title rather than filing them again. file in any shape but --run is
+refused with the usage text.
 
-An audit-filed body is the finding's text, a blank line, one **Location:**
-line per location and the **Audited at:** line naming the commit audited,
-each followed by a blank line. In a --run body the finding's fields, each a
-paragraph with its label in bold, stand in for the finding's text, and a
-**Related:** line may follow the **Audited at:** line. Its drift line says
-which of the cited files changed since the audited commit: compared tree to
-tree with HEAD, so no ancestry is needed, uncommitted changes are not
-counted, and a renamed file is listed as the path the body cites. The body
-is untrusted: only a hexadecimal value reaches git as the commit, and every
-path reaches it as a literal one (orch.git).
+An audit-filed body is the finding's fields, each a paragraph with its label
+in bold, then one **Location:** line per location and the **Audited at:**
+line naming the commit audit begin recorded, each followed by a blank line;
+a **Related:** line may follow the **Audited at:** line. A body with free
+text above its **Location:** and **Audited at:** lines was filed by the
+retired one-finding form, and is still read: its labelled lines are found
+wherever they stand. The drift line says which of the cited files changed
+since the audited commit: compared tree to tree with HEAD, so no ancestry is
+needed, uncommitted changes are not counted, and a renamed file is listed as
+the path the body cites. The body is untrusted: only a hexadecimal value
+reaches git as the commit, and every path reaches it as a literal one
+(orch.git).
 """
 from __future__ import annotations
 
@@ -57,9 +60,6 @@ from orch.filed_finding import (
     FILED_CATEGORY_NAMES,
     category_label,
     filing_labels_ready,
-    finding_flags_parse,
-    finding_input_read,
-    finding_location_check,
     finding_location_ok,
     needs_triage_label,
 )
@@ -98,12 +98,6 @@ def audit_body_tail(sha: str, locations: Sequence[str]) -> str:
     return "".join(line + "\n\n" for line in lines)
 
 
-def audit_body_render(finding: str, sha: str, locations: Sequence[str]) -> str:
-    """The issue body: the finding's text <finding>, its trailing newlines
-    stripped, a blank line, then audit_body_tail."""
-    return finding.rstrip("\n") + "\n\n" + audit_body_tail(sha, locations)
-
-
 def head_commit(git) -> str:
     """The HEAD commit, read through the git adapter <git>; dies when it
     cannot be read."""
@@ -122,100 +116,13 @@ def audit_open_find(listing: Sequence[Tuple[int, str]], title: str) -> Optional[
     return None
 
 
-def audit_file(args: List[str], gh, git) -> int:
-    """`audit file <title> --category <c> --finding-file <f> --location
-    <loc>...`: files one finding as a GitHub issue and prints its number.
-    Every check - the title, the finding file, the category, the locations, a
-    reference to a report's numbering in the title or the finding, HEAD's SHA
-    and the round trip of the rendered body - comes before any GitHub read or
-    write. The title is trimmed first, as GitHub stores it. An open issue
-    with exactly that title files nothing and reads no labels: its number is
-    printed, with the already-open line on stderr, and the exit is 0.
-    Otherwise the repo's labels are read once and only the missing ones of
-    its needs-triage and category labels are created - with both present,
-    the issue create is the one write; a failed read dies before any label
-    or issue write."""
-    usage = audit_file_usage()
-    if not args:
-        die(usage)
-    # GitHub stores the title trimmed: the open-title match compares against that.
-    title = trim(args[0])
-    category, finding_file, locations = "", "", []
-    for flag, value in finding_flags_parse(
-            usage, ("--category", "--finding-file", "--location"), args[1:]):
-        if flag == "--location":
-            locations.append(value)
-        elif flag == "--category":
-            if category:
-                die(usage)
-            category = value
-        else:
-            if finding_file:
-                die(usage)
-            finding_file = value
-    if not (finding_file and category and locations):
-        die(usage)
-    if category not in FILED_CATEGORY_NAMES:
-        die(usage)
-
-    finding_text = finding_input_read(title, finding_file)
-    title_reference = ref_find(title)
-    if title_reference:
-        die("the title says '%s': %s" % (title_reference[0], ALONE))
-    # Trailing newlines dropped, as bash's $(<file) drops them.
-    text = finding_text.rstrip("\n")
-    text_reference = ref_find(text)
-    if text_reference:
-        die("%s line %d says '%s': %s"
-            % (finding_file, text_reference[1], text_reference[0], ALONE))
-    for location in locations:
-        finding_location_check(location)
-    sha = head_commit(git)
-
-    body = audit_body_render(text, sha, locations)
-    got_locations, got_shas = body_parse(body)
-    given, parsed = "\n".join(locations), "\n".join(got_locations)
-    if parsed != given:
-        die("the rendered body does not parse back: locations (given '%s', parsed '%s')"
-            % (given, parsed))
-    if got_shas != [sha]:
-        die("the rendered body does not parse back: audited at (given '%s', parsed '%s')"
-            % (sha, "\n".join(got_shas)))
-
-    # An open issue with this exact title is the finding already filed.
-    existing = audit_open_find(
-        gh_or_die("list the open issues", gh.issues_open_titles), title)
-    if existing is not None:
-        warn("#%d is already open with this title; nothing filed" % existing)
-        print(existing)
-        return 0
-
-    triage = TriageLabels(git.toplevel).label("needs-triage")
-    filing_labels_ready(gh, [needs_triage_label(triage), category_label(category)])
-    n = gh_or_die("create the issue", gh.issue_create, title, labels=[triage, category],
-                  body=body)
-    print(n)
-    return 0
-
-
-def audit_file_usage() -> str:
-    """The one-finding form's usage line, its categories the filed-finding
-    list's, in order."""
-    return (
-        "usage: orch.sh audit file <title> --category <%s> --finding-file <f>"
-        " --location <<file>:<line>|<file>:<start>-<end>> [--location ...]"
-        % "|".join(FILED_CATEGORY_NAMES)
-    )
-
-
 def audit_usage() -> str:
-    """The usage text naming every form of the audit command, one per
+    """The usage text naming the audit command's three forms, one per
     line."""
     return (
         "usage: orch.sh audit begin <%s>\n"
         "   or: orch.sh audit report <dir> <out.html>\n"
-        "   or: orch.sh audit file --run <dir> <numbers>\n"
-        "   or: %s" % ("|".join(AUDIT_KINDS), audit_file_usage()[len("usage: "):])
+        "   or: orch.sh audit file --run <dir> <numbers>" % "|".join(AUDIT_KINDS)
     )
 
 
@@ -919,7 +826,7 @@ def audit_report(argv: List[str]) -> int:
     return 0
 
 
-def audit_batch_body(finding: Finding, commit: str) -> str:
+def audit_body(finding: Finding, commit: str) -> str:
     """The issue body of resolved finding <finding>: each field other than
     the steering four and Location as a paragraph with its label in bold, then
     audit_body_tail of its locations and <commit>, the commit audit begin
@@ -944,7 +851,7 @@ class _Pick(NamedTuple):
     body: str
 
 
-def audit_file_batch(argv: List[str], gh, git) -> int:
+def audit_file(argv: List[str], gh, git) -> int:
     """`audit file --run <dir> <numbers>`: files the ranked findings
     <numbers> (comma separated) of the audit run <dir> as issues, in number
     order. Every check - the ranked file's reader, the numbers, the bodies'
@@ -977,7 +884,7 @@ def audit_file_batch(argv: List[str], gh, git) -> int:
     bodies: Dict[int, str] = {}
     for n in picked:
         finding = audit_run.findings[n - 1]
-        bodies[n] = audit_body_norm(audit_batch_body(finding, audit_run.commit))
+        bodies[n] = audit_body_norm(audit_body(finding, audit_run.commit))
         got_locations, got_shas = body_parse(bodies[n])
         if got_locations != finding.locations:
             die("the rendered body does not parse back: locations of finding %d" % n)
@@ -1094,9 +1001,9 @@ def run(
         die(audit_usage())
     if op == "file":
         gh = adapter(context.env) if gh is None else gh
-        if argv[1:2] == ["--run"]:
-            return audit_file_batch(argv[2:], gh, context.git)
-        return audit_file(argv[1:], gh, context.git)
+        if argv[1:2] != ["--run"]:
+            die(audit_usage())
+        return audit_file(argv[2:], gh, context.git)
     if op == "report":
         return audit_report(argv[1:])
     # begin reads the checkout - its HEAD and exclude file - beside the run

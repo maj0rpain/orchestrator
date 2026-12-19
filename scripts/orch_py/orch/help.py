@@ -735,21 +735,6 @@ orch.sh - deterministic operations for the orchestrator flow
                               warning). Prints one line
                               per finding: number, issue, filed|open,
                               tab-separated; a rerun finishes a failed batch
-  audit file <title> --category <c> --finding-file <f> --location <<file>:<line>>...
-                              file one audit finding as a GitHub issue
-                              labelled the repo's needs-triage and the
-                              --category label, creating either if missing;
-                              prints the number. The body is the finding file,
-                              then one **Location:** line per --location (each
-                              <file>:<line> or <file>:<start>-<end>) and an
-                              **Audited at:** line with HEAD's SHA, refused
-                              before any write unless it parses back to them,
-                              and refused when the title or the finding file
-                              refers to a report's numbering (finding 3,
-                              this report).
-                              An open issue with exactly this title, trimmed,
-                              files nothing: its number is printed, with an
-                              already-open line on stderr, exiting 0
   review begin                claim the next iteration, refusing once the
                               flow's budget is spent (5 when none is set)
   review path [n]             record path, .orchestrator/review/iteration-NN.md,

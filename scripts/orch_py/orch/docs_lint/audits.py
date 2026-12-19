@@ -1,5 +1,5 @@
 """The docs linter's audit rules (#2485): each audit skill's Hand off step
-files its picks through the batch form, audit file --run, and its Hunt step
+files its picks through audit file --run, and its Hunt step
 reads agent get auditor while the skill runs no agent sync command, runs
 audit begin and names the area-<k>.md findings file (ADR-0064); its Report
 step runs audit report and its Rank step states each category it files under
@@ -31,7 +31,7 @@ _NUMBERED_STEP = re.compile("## [0-9]+\\. ")
 
 def scan_hand_off_batch(root: str, skill: str) -> List[str]:
     """One line when <skill>'s Hand off step does not file its picks through
-    the batch form (audit file --run)."""
+    audit file --run."""
     if "audit file --run" in step_section(root + "/" + skill, "Hand off"):
         return []
     return [skill + ": the Hand off step does not file through audit file --run"]

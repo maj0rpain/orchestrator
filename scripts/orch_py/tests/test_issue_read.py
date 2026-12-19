@@ -635,8 +635,9 @@ SHA = "0123456789abcdef0123456789abcdef01234567"
 
 
 def audit_body(sha, *locations):
-    """An audit-filed body, as the audit module renders one."""
-    return audit.audit_body_render("A finding.\n", sha, locations)
+    """An audit-filed body in the shape the retired one-finding form filed:
+    free text above the shared body tail, which is still read."""
+    return "A finding.\n\n" + audit.audit_body_tail(sha, locations)
 
 
 def audited_repo(**changed):

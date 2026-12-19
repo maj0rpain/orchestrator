@@ -1,6 +1,6 @@
 """The docs linter's audit rules, orch.docs_lint.audits, in process on
-tmp_path roots: each audit skill's Hand off step files through the batch form,
-its Hunt step reads agent get auditor, runs audit begin and names the
+tmp_path roots: each audit skill's Hand off step files through audit file
+--run, its Hunt step reads agent get auditor, runs audit begin and names the
 area-<k>.md findings file and runs no agent sync, its Report step runs audit
 report and its Rank step states its categories, and orch-audit-tests' opening
 names the brief that holds the quality rule (#2485, #2528). Each test asserts
@@ -18,7 +18,7 @@ TESTS = "skills/orch-audit-tests/SKILL.md"
 NO_BATCH = ": the Hand off step does not file through audit file --run"
 
 
-# --- hand off through the batch form -------------------------------------------
+# --- hand off through audit file --run -----------------------------------------
 
 def test_a_hand_off_that_files_one_finding_at_a_time_is_flagged(tmp_path):
     write(tmp_path, DOCS, "# A", "", "## 6. Hand off", "",
@@ -27,7 +27,7 @@ def test_a_hand_off_that_files_one_finding_at_a_time_is_flagged(tmp_path):
     assert scan_hand_off_batch(str(tmp_path), DOCS) == [DOCS + NO_BATCH]
 
 
-def test_a_hand_off_through_the_batch_form_is_spared(tmp_path):
+def test_a_hand_off_through_audit_file_run_is_spared(tmp_path):
     write(tmp_path, DOCS, "# A", "", "## 6. Hand off", "", "Run `audit file --run <run> 3,7`.")
 
     assert scan_hand_off_batch(str(tmp_path), DOCS) == []

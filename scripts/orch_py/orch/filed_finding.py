@@ -6,10 +6,12 @@ each one's label, and its issue body parsed back into its fields. It holds
 a filing's labels made ready from one read of the repo's labels - the
 severity's label upserted only when missing or drifted, the repo's own labels
 created only when missing - for review file, audit file and finding triage's
-apply and bundle. It also holds the filing checks audit file and review file
-make: the flag parse, the input and location checks and the needs-triage
-label; and what review file alone needs - each severity's label, the category a
-review axis starts in, and the body rendered from its parts, and the untriaged
+apply and bundle. It also holds the filing helpers audit file takes from it,
+which review file uses too: the category names, the location test, the
+needs-triage label and the category label. What review file alone needs is
+here as well: the flag parse, the finding-file input check, the dying
+location check, each severity's label, the category a review axis starts in,
+and the body rendered from its parts. Last, the untriaged
 finding check autopilot's candidates verdict and issue triage make. It is the
 one copy: the bash filed-finding.sh went with the bash autopilot noun.
 """
