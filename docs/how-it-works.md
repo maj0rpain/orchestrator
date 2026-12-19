@@ -311,7 +311,10 @@ phase: a ref under `refs/orch/claims` on origin, held until the session ends.
 At most **cap** sessions run at once per repo; the cap is soft. A tick takes
 sync requests first, then the phase furthest along (review, implement, spec),
 oldest issue first within each, and sync requests may also take the **sync
-slots** - half the cap rounded down - beyond the cap.
+slots** - half the cap rounded down - beyond the cap. An issue whose earlier
+session, started in the same clone, has not yet exited is left for a later
+tick, even with its claim released: the tick neither reads nor claims it, and
+it takes no place under the cap.
 
 ### Setup
 

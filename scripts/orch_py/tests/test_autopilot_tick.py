@@ -205,11 +205,16 @@ class Ticker:
 
     def claim(self, n, host="this-host", phase="spec", live=False):
         """A claim on issue #n by <host> at <phase>; with <live>, a run
-        record naming a process the fake /proc holds."""
+        record naming a process the fake /proc holds (see wrapping)."""
         self.seed.claim(n, host=host, phase=phase)
         if live:
-            proc_add(self.proc, LIVE_PID + n, START)
-            self.put("run/%d.pid" % n, "%d %s\n" % (LIVE_PID + n, START))
+            self.wrapping(n)
+
+    def wrapping(self, n):
+        """Issue #n's run record, naming a process the fake /proc holds: the
+        wrapper an earlier tick of this clone started for it, still alive."""
+        proc_add(self.proc, LIVE_PID + n, START)
+        self.put("run/%d.pid" % n, "%d %s\n" % (LIVE_PID + n, START))
 
     def tick(self, *argv, gh_class=None):
         """`orch.sh autopilot tick <argv>` on a counting gh fake (a

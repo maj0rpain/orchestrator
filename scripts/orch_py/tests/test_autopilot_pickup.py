@@ -26,8 +26,8 @@ import pytest
 from conftest import PROC_START, hold_flow, stat_of
 from orch.git import GitFailure
 from orch.side_checkout import short_slug
-from test_autopilot_tick import (API_LIMIT, CHILD_START, NOW, ClaimListingCountingGh, Ticker,
-                                 assert_stopped_once, stop_record_kept)
+from test_autopilot_tick import (API_LIMIT, CHILD_START, LIVE_PID, NOW, ClaimListingCountingGh,
+                                 Ticker, assert_stopped_once, stop_record_kept)
 from test_standing import LosingGh
 
 READY_SPEC = ["orch:spec", "ready-for-agent"]
@@ -359,6 +359,74 @@ def test_a_failed_flow_listing_fails_the_tick_naming_the_labels(p, capsys):
     assert capsys.readouterr().err.endswith(
         "orch: could not list the issues labelled orch:spec or orch:implement or orch:review or"
         " orch:sync: HTTP 502\n")
+
+
+# --- an issue whose earlier run is still alive ------------------------------------
+
+
+def test_an_issue_whose_run_record_is_live_is_not_read_claimed_or_started(p, capsys):
+    p.issue(7, "Issue 7")
+    p.wrapping(7)
+
+    assert p.tick(gh_class=ReadCounting) == 0
+    assert (p.gh.reads, p.children.calls, p.seed.claim_held(7)) == ([], [], False)
+    assert p.labels(7) == READY_SPEC
+    assert p.text("run/7.tick") is None
+    assert "7" not in "".join(capsys.readouterr())
+
+
+def test_an_issue_waiting_on_its_live_run_takes_no_place_under_the_cap(p):
+    p.issue(7, "Issue 7")
+    p.issue(8, "Issue 8")
+    p.wrapping(7)
+    p.set("cap", "1")
+
+    assert p.tick() == 0
+    assert p.runs() == ["8"]
+    assert p.seed.claim_held(7) is False
+
+
+def test_an_issue_waiting_on_its_run_is_picked_up_by_the_tick_after_the_run_record_is_gone(p):
+    p.issue(7, "Issue 7")
+    p.wrapping(7)
+    assert p.tick() == 0
+    assert p.runs() == []
+
+    os.remove(p.path("run", "7.pid"))
+    assert p.tick() == 0
+    assert p.runs() == ["7"]
+
+
+@pytest.mark.parametrize("record", [
+    "%d %s\n" % (LIVE_PID + 7, PROC_START),
+    "%d 1\n" % os.getpid(),
+    "%d\n" % LIVE_PID,
+    "not a record\n",
+], ids=["gone-process", "another-start-time", "bare-pid", "malformed"])
+def test_an_issue_whose_run_record_is_not_alive_is_picked_up(p, record):
+    p.issue(7, "Issue 7")
+    p.put("run/7.pid", record)
+
+    assert p.tick() == 0
+    assert p.runs() == ["7"]
+
+
+def test_a_live_tick_record_alone_does_not_hold_its_issue_back(p):
+    p.issue(7, "Issue 7")
+    p.put("run/7.tick", "%d %s\n" % (os.getpid(), PROC_START))
+
+    assert p.tick() == 0
+    assert p.runs() == ["7"]
+
+
+def test_a_sync_request_whose_run_record_is_live_waits_like_a_phase(p):
+    p.side("sync-seven", 7, "done")
+    p.seed.issue(7, "open", "orch:done", "orch:sync")
+    p.wrapping(7)
+
+    assert p.tick(gh_class=ReadCounting) == 0
+    assert (p.gh.reads, p.children.calls, p.seed.claim_held(7)) == ([], [], False)
+    assert p.labels(7) == ["orch:done", "orch:sync"]
 
 
 # --- side checkouts, init and the plan comment -------------------------------------

@@ -12,9 +12,12 @@ across ticks so a retried stop resumes), the record format,
 start-time reader: field 22 of /proc/<pid>/stat under ORCH_PROC_DIR (default
 /proc) on a host with /proc, else `ps -o lstart=`, its words joined by `_`. A
 record is alive while its pid runs with the start time it records; a
-bare-pid or malformed one is stale. It owns too the watch pidfile, under the
-clone's git common directory, holding its watch's record and held by the
-watch lock - an exclusive flock on it, which its watch keeps for its whole
+bare-pid or malformed one is stale. It answers whether an issue's claim is
+alive (issue_alive, its run record, else its tick record) and whether the
+wrapper this clone started for an issue still runs (run_alive, its run record
+alone), which the tick asks before it picks the issue up. It owns too the
+watch pidfile, under the clone's git common directory, holding its watch's
+record and held by the watch lock - an exclusive flock on it, which its watch keeps for its whole
 life and only the holder of which removes it - and the session log naming
 (logs/<issue>-<phase>-<stamp>.log) and its retention: a session log last
 modified more than 14 days ago is deleted (logs_prune). A session writes the
@@ -115,6 +118,16 @@ def issue_alive(main: str, issue: str, env: Mapping[str, str]) -> Tuple[bool, st
     names, its first word, "" where there is no record."""
     record = issue_record(main, issue)
     return record_alive(record, env), record.split(" ", 1)[0].rstrip("\n")
+
+
+def run_alive(main: str, issue: str, env: Mapping[str, str]) -> bool:
+    """Whether issue <issue>'s run record under the main checkout <main>
+    names a live process, by the record-alive rule: whether the wrapper this
+    clone started for the issue still runs. Never its tick record, which can
+    outlive its claim and name the tick itself. A missing, empty,
+    unreadable, malformed or bare-pid run record is no live run."""
+    record = read_text(_issue_file(main, issue, "pid"))
+    return record is not None and record_alive(record, env)
 
 
 def record_write(pid: int, path: str, env: Mapping[str, str]) -> bool:
