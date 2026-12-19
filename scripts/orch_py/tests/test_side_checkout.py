@@ -94,14 +94,14 @@ def test_the_teardown_site_raises_the_ticket_worktree_refusal_for_a_checkout_wit
 
 def test_the_teardown_site_refuses_a_flow_less_checkout_whose_worktree_list_is_unreadable(
         tmp_path, capsys):
-    main, sc = str(tmp_path), str(tmp_path / ".orchestrator" / "checkouts" / "alpha")
+    root, sc = str(tmp_path), str(tmp_path / ".orchestrator" / "checkouts" / "alpha")
     os.makedirs(sc)
     # The removal would go through, so only the refusal keeps the worktree;
     # the worktree list, never seeded, cannot be read.
-    unread = FakeGit(toplevel=main)
+    unread = FakeGit(toplevel=root)
     unread.seed("worktree_remove", sc, answer=None)
 
-    assert refusal_of(lambda: archive_and_remove(main, sc, "warn", git=unread)) == (
+    assert refusal_of(lambda: archive_and_remove(root, sc, "warn", git=unread)) == (
         "could not read the checkouts - git worktree list failed", ())
     assert (capsys.readouterr(), os.path.isdir(sc)) == (("", ""), True)
 
