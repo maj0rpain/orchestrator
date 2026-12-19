@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.4.12
+
+A rerun of `branch create` on a flow's branch already made now completes the
+branch's record - its base and base SHA, each from flow state and only where
+the record lacks it - so a record write git refused, or a process killed before
+it, no longer leaves the flow's branch read as a foreign branch while every
+rerun reports success. A rerun whose write git refuses again fails with git's
+status and prints no branch name.
+
 ## 7.4.11
 
 A watcher no longer starts the next phase of an issue, or its sync, while the
