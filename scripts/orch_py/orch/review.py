@@ -566,7 +566,8 @@ def _ready(args: List[str], call: ReviewCall) -> None:
     finish("done", "marked PR #%s ready" % pr, state["issue"], state_file, call.gh_of, call.env,
            call.clock)
     stdout_write(pr + "\n")
-    if checkout_kind(call.git, call.root) == "side":
+    # "" binds the call's adapter nowhere new: it is already bound at the root.
+    if checkout_kind(call.git, "") == "side":
         warn("this is a side checkout - once PR #%s merges, run %s to archive its flow and"
              " remove it" % (pr, flow_cmd(call.env, "finish")))
 

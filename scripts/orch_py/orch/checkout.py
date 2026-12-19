@@ -348,7 +348,8 @@ def checkout_classify(git, index: int, paths: List[str]) -> str:
 def checkout_kind(git, path: str) -> Optional[str]:
     """The kind checkout_classify gives (main, ticket, side or hand-made)
     the checkout holding <path>, a folder inside a checkout included, as
-    bash checkout_kind was, classifying only the matching entry. None when <path> is
+    bash checkout_kind was, classifying only the matching entry - an empty
+    <path> the one <git> is bound in, binding nothing new. None when <path> is
     in no checkout, the list fails, or no entry matches."""
     top = git.at(path).toplevel()
     worktrees = git.worktree_list() if top is not None else None

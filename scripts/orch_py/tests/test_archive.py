@@ -20,6 +20,7 @@ from conftest import (ARCHIVE_STAMP, archive_clock, archive_main, archived, arch
                       move_elsewhere, refuse, run_git, side_checkout, worktree_add)
 from orch import archive
 from orch.archive import archive_flow, archive_root
+from orch.checkout import BoundCheckout
 from orch.cli import run_context
 from orch.git import FakeGit, Git
 
@@ -199,7 +200,7 @@ def test_a_side_checkout_whose_main_checkout_cannot_be_read_has_no_archive_root(
     unread = FakeGit(toplevel=str(sc), checkouts={str(sc): str(sc)})
     unread.seed("worktree_list", answer=Git(cwd=str(main)).worktree_list())
 
-    assert died_of(capsys, lambda: archive_root(unread, str(sc))) == (
+    assert died_of(capsys, lambda: archive_root(BoundCheckout.at(unread, str(sc)))) == (
         1, "", "orch: could not read the checkouts - nothing was archived\n")
 
 
@@ -280,7 +281,7 @@ def test_a_move_failing_after_some_moved_leaves_them_moved_and_the_state_in_plac
 def test_a_hand_made_worktree_archives_in_place(main, tmp_path):
     hand = worktree_add(main, tmp_path.resolve() / "hand", "-b", "hand")
 
-    assert archive_root(Git(cwd=str(main)), str(hand)) == str(hand)
+    assert archive_root(BoundCheckout.at(Git(cwd=str(main)), str(hand))) == str(hand)
 
 
 # --- import direction, each in a fresh interpreter ---
