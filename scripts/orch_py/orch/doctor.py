@@ -54,7 +54,8 @@ from orch.common import (ORCH_DIR_NAME, capture, die, err_line, file_lines, int_
                          list_join, stderr_write, stdout_write, trim)
 from orch.flow_state import (flow_state_file, flow_state_get_many, recorded_number,
                              require_state_exists)
-from orch.gh import GhFailed, adapter_of, claim_ref, gh_reason, gh_repo_not_found, label_listed
+from orch.gh import (LABEL_READ_LIMIT, GhFailed, adapter_of, claim_ref, gh_reason, gh_repo_not_found,
+                     label_listed)
 from orch.git import Worktree
 from orch.git_helpers import EXCLUDED_DIRS, exclude_missing
 from orch.handoff import (Fetch, Readiness, handoff_report, handoff_scratch_dir,
@@ -695,10 +696,6 @@ def check_labels_doc(d: Doctor) -> None:
     d.remedy("fix %s's table, or delete it to use the canonical names" % LABELS_DOC)
 
 
-# The most labels the labels-exist check asks gh to list.
-LABEL_LIMIT = 1000
-
-
 def check_labels_exist(d: Doctor) -> None:
     """The spec phase applies a label at `gh issue create`, so a label the
     repo does not have kills the phase after the whole exchange has been
@@ -711,7 +708,7 @@ def check_labels_exist(d: Doctor) -> None:
     if not want:
         return
     try:
-        have = d.gh.labels(LABEL_LIMIT)
+        have = d.gh.labels(LABEL_READ_LIMIT)
     except GhFailed as failed:
         # GitHub answered the auth probe and then would not answer this: an
         # absent answer rather than a "no".
@@ -723,9 +720,9 @@ def check_labels_exist(d: Doctor) -> None:
         return
     # Found every one is definitive whatever the page held, so the cut-off
     # caveat only ever qualifies a negative.
-    if len(have) >= LABEL_LIMIT:
+    if len(have) >= LABEL_READ_LIMIT:
         d.warn("the repo has more than %d labels - cannot confirm: %s"
-               % (LABEL_LIMIT, list_join(missing)))
+               % (LABEL_READ_LIMIT, list_join(missing)))
         return
     d.fail("triage labels missing from the repo: " + list_join(missing))
     # Quoted, because a label that needs quoting is exactly the one pasted

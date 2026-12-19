@@ -22,7 +22,7 @@ import re
 from typing import List, NamedTuple, Optional, Sequence, Tuple
 
 from orch.common import SPACE, die, read_existing_or_die, trim
-from orch.gh import GhFailed, gh_or_die, label_listed
+from orch.gh import LABEL_READ_LIMIT, GhFailed, gh_or_die, label_drifted, label_listed
 from orch.space_class import SPACE_CLASS
 from orch.triage_labels import TriageLabels
 
@@ -154,11 +154,6 @@ def needs_triage_label(label: str) -> Tuple[str, str, str]:
     return label, "e4e669", "Not yet triaged"
 
 
-# The most labels a filing reads, as the doctor's and the tick's label reads
-# take: a label past them reads as missing.
-LABEL_READ_LIMIT = 1000
-
-
 def filing_labels_ready(gh, own: Sequence[Tuple[str, str, str]], severity: str = "",
                         hint: str = "") -> None:
     """Makes a filing's labels ready, writing only what one read of the
@@ -177,8 +172,7 @@ def filing_labels_ready(gh, own: Sequence[Tuple[str, str, str]], severity: str =
     if severity:
         colour, description = filed_severity_label(severity) or ("", "")
         name = "review:" + severity
-        right = {(got.lower(), hue.lower(), text) for got, hue, text in have}
-        if (name.lower(), colour.lower(), description) not in right:
+        if label_drifted(have, name, colour, description):
             gh_or_die("create label " + name, gh.label_upsert, name, colour, description)
     names = [got for got, _, _ in have]
     for label in own:
