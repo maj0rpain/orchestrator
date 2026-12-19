@@ -143,6 +143,92 @@ def test_every_unpinned_call_in_a_file_is_flagged_and_a_nested_skill_file_is_rea
         'skills/orch-x/deep/ref.md: gh call without -R: gh issue close "$n"']
 
 
+def test_a_fenced_call_is_flagged_though_the_next_line_holds_a_pinned_call(tmp_path):
+    write(tmp_path, "agents/orch-a.md", "```sh", 'gh pr view "$n" --json body',
+          'gh issue view "$n" -R "$repo" --json body', "```")
+
+    assert scan_unpinned_gh(str(tmp_path)) == [
+        'agents/orch-a.md: gh call without -R: gh pr view "$n" --json body ']
+
+
+def test_a_fenced_call_is_flagged_though_the_next_line_passes_another_command_r(tmp_path):
+    write(tmp_path, "skills/orch-x/SKILL.md", "```sh", 'gh pr view "$n" --json body',
+          "grep -R x .", "```")
+
+    assert scan_unpinned_gh(str(tmp_path)) == [
+        'skills/orch-x/SKILL.md: gh call without -R: gh pr view "$n" --json body ']
+
+
+def test_a_call_in_a_tilde_fence_is_flagged_though_prose_after_the_fence_holds_r(tmp_path):
+    write(tmp_path, "agents/orch-a.md", "~~~", "gh pr view <n> --json body", "~~~",
+          "Then pass -R to it.")
+
+    assert scan_unpinned_gh(str(tmp_path)) == [
+        "agents/orch-a.md: gh call without -R: gh pr view <n> --json body "]
+
+
+def test_a_call_ends_at_the_next_gh_call_on_its_line_but_not_at_a_bare_mention(tmp_path):
+    write(tmp_path, "agents/orch-a.md", "```sh",
+          'gh pr view "$n" gh issue view "$n" -R "$repo"',
+          'gh pr edit "$n" --body "use gh issue view here" -R "$repo"', "```")
+
+    assert scan_unpinned_gh(str(tmp_path)) == [
+        'agents/orch-a.md: gh call without -R: gh pr view "$n" ']
+
+
+def test_prose_with_a_word_ending_in_gh_is_spared(tmp_path):
+    write(tmp_path, "skills/orch-x/SKILL.md", "Walk through each issue <n> in turn,",
+          "then my-gh pr view <n> for each.")
+
+    assert scan_unpinned_gh(str(tmp_path)) == []
+
+
+def test_a_call_opened_by_a_command_substitution_is_flagged(tmp_path):
+    write(tmp_path, "agents/orch-a.md", "```sh", 'x=$(gh pr view "$n" --json body)', "```")
+
+    assert scan_unpinned_gh(str(tmp_path)) == [
+        'agents/orch-a.md: gh call without -R: gh pr view "$n" --json body) ']
+
+
+def test_a_call_ends_at_and_and_so_the_command_after_it_pins_nothing(tmp_path):
+    write(tmp_path, "agents/orch-a.md",
+          'Run `gh pr view "$n" && gh issue view "$n" -R "$repo"`.')
+    write(tmp_path, "agents/orch-b.md", 'Run `gh pr view "$n" && grep -R x .`.')
+
+    assert scan_unpinned_gh(str(tmp_path)) == [
+        'agents/orch-a.md: gh call without -R: gh pr view "$n" ',
+        'agents/orch-b.md: gh call without -R: gh pr view "$n" ']
+
+
+def test_a_single_ampersand_in_an_argument_ends_no_call(tmp_path):
+    write(tmp_path, "agents/orch-a.md",
+          'Run `gh pr view "https://github.com/o/r/pull/1?a=1&b=2" -R "$repo"`.')
+
+    assert scan_unpinned_gh(str(tmp_path)) == []
+
+
+def test_a_fenced_call_continued_by_a_backslash_is_pinned_by_r_on_its_next_line(tmp_path):
+    write(tmp_path, "agents/orch-a.md", "```sh", 'gh pr view "$n" \\ \r',
+          '  -R "$repo" --json body', "```")
+
+    assert scan_unpinned_gh(str(tmp_path)) == []
+
+
+def test_a_fenced_call_continued_by_a_backslash_is_flagged_as_both_lines(tmp_path):
+    write(tmp_path, "agents/orch-a.md", "```sh", 'gh pr view "$n" \\', "  --json body", "```")
+
+    assert scan_unpinned_gh(str(tmp_path)) == [
+        'agents/orch-a.md: gh call without -R: gh pr view "$n" \\ --json body ']
+
+
+def test_a_call_in_a_fence_opened_right_after_another_closes_is_flagged(tmp_path):
+    write(tmp_path, "agents/orch-a.md", "```", "echo", "```", "```",
+          "gh pr view <n> --json body", "```")
+
+    assert scan_unpinned_gh(str(tmp_path)) == [
+        "agents/orch-a.md: gh call without -R: gh pr view <n> --json body "]
+
+
 # --- routed nouns and their verbs are in the CLI conventions ------------------
 
 CONVENTIONS = "docs/agents/cli-conventions.md"

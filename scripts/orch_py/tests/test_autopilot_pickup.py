@@ -28,6 +28,7 @@ from orch.git import GitFailure
 from orch.side_checkout import short_slug
 from test_autopilot_tick import (API_LIMIT, CHILD_START, NOW, ClaimListingCountingGh, Ticker,
                                  assert_stopped_once, stop_record_kept)
+from test_standing import LosingGh
 
 READY_SPEC = ["orch:spec", "ready-for-agent"]
 HUMAN_SPEC = ["needs-human", "orch:spec", "ready-for-agent"]
@@ -749,6 +750,86 @@ def test_a_failed_step_whose_release_fails_is_resumed_by_stale_cleanup_posting_o
     assert_stopped_once(p, 7)
     assert "step init failed: orch: not ready" in p.seed.comments_of(7)[0]
     assert not stop_record_kept(p, 7)
+
+
+def assert_refused_once(p, n):
+    """Issue #n carries one comment, a spec-phase refusal's, and the labels
+    needs-human and orch:spec; its claim is released and its stop record
+    gone."""
+    assert len(p.seed.comments_of(n)) == 1
+    assert "Autopilot refused to run the spec phase" in p.seed.comments_of(n)[0]
+    assert (p.labels(n), p.seed.claim_held(n)) == (HUMAN_SPEC, False)
+    assert not stop_record_kept(p, n)
+
+
+def test_a_refusal_whose_release_fails_is_finished_by_stale_cleanup_as_the_refusal(p):
+    p.issue(8, "Refused release 8")
+    p.seed.authorship(8, "stranger", "NONE")
+    p.seed.fail_times("adapter_claim_delete", 1, "HTTP 500 push")
+
+    assert p.tick() == 0
+    assert (p.seed.claim_held(8), len(p.seed.comments_of(8))) == (True, 1)
+    assert stop_record_kept(p, 8)
+
+    # The first tick's process has exited: its tick record names a gone
+    # process.
+    p.put("run/8.tick", "999999 1\n")
+    assert p.tick() == 0
+    assert_refused_once(p, 8)
+
+
+def test_a_refused_stop_that_fails_again_under_stale_cleanup_is_finished_as_the_refusal_later(
+        p, capsys):
+    p.issue(8, "Refused twice 8")
+    p.seed.authorship(8, "stranger", "NONE")
+    p.seed.fail_times("adapter_claim_delete", 2, "HTTP 500 push")
+
+    assert p.tick() == 0
+    # The first tick's process has exited: its tick record names a gone
+    # process.
+    p.put("run/8.tick", "999999 1\n")
+    capsys.readouterr()
+    assert p.tick() == 0
+    assert ("orch: could not stop issue #8 - its claim stays held; the next tick tries again;"
+            " if the issue is gone for good, delete the claim ref by hand: git push origin"
+            " :refs/orch/claims/8\n") in capsys.readouterr().err
+    assert (p.seed.claim_held(8), stop_record_kept(p, 8)) == (True, True)
+
+    assert p.tick() == 0
+    assert_refused_once(p, 8)
+
+
+def test_a_failed_step_whose_comment_did_not_land_is_finished_with_the_step_s_reason(p):
+    p.issue(7, "Comment lost 7", "orch:spec")
+    p.children.fails["init"] = "orch: not ready\n"
+    p.seed.fail_times("adapter_issue_comment", 1, "HTTP 500 comment")
+
+    assert p.tick() == 0
+    assert (p.seed.claim_held(7), p.seed.comments_of(7)) == (True, [])
+
+    # The first tick's process has exited: its tick record names a gone
+    # process.
+    p.put("run/7.tick", "999999 1\n")
+    assert p.tick() == 0
+    assert_stopped_once(p, 7)
+    assert "step init failed: orch: not ready" in p.seed.comments_of(7)[0]
+    assert "is gone" not in p.seed.comments_of(7)[0]
+
+
+def test_a_failed_step_whose_comment_landed_but_errored_is_not_posted_again(p):
+    LosingGh.lost = False
+    p.issue(7, "Comment errored 7", "orch:spec")
+    p.children.fails["init"] = "orch: not ready\n"
+
+    assert p.tick(gh_class=LosingGh) == 0
+    assert (p.seed.claim_held(7), len(p.seed.comments_of(7))) == (True, 1)
+
+    # The first tick's process has exited: its tick record names a gone
+    # process.
+    p.put("run/7.tick", "999999 1\n")
+    assert p.tick(gh_class=LosingGh) == 0
+    assert_stopped_once(p, 7)
+    assert "step init failed: orch: not ready" in p.seed.comments_of(7)[0]
 
 
 def test_a_pickup_whose_stop_meets_a_github_limit_ends_the_tick(p, capsys):

@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.5
+
+A watcher's stop that could not land, and that a later tick's stale cleanup finishes, now lands as the stop that opened it: the stop record keeps its opening stop - the kind, phase and detail of the first attempt - and every resumed attempt runs with it. A refused issue whose claim release failed no longer gains a false "the session's process is gone" failure comment, a failed pickup step whose stop comment errored keeps the step's own reason, and a stop comment that landed is never posted twice. A stop record with no readable opening stop, such as one an older version left, is still finished as stale cleanup's own failure stop.
+
 ## 7.4.4
 
 The Bash hook's heredoc reader skips the `-` of a `<<-` opener with an explicit conditional, `start + 1 if strip_tabs else start`, instead of adding the strip-tabs flag to the integer index, so the arithmetic reads without knowing that a bool counts as 1. Nothing changes in behaviour.
