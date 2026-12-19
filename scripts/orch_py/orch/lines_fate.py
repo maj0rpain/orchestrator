@@ -133,16 +133,16 @@ class _FiledLines:
     <path> at <old>, the commit that filed them, against <ref>. It lives for
     one lines_fate call and keeps, for that call, each git answer more than
     one read needs - a "could not" answer too - so no git question is asked
-    twice. Each method
-    takes only what varies between its calls: the <ranges>, lines of <path>
-    at <old>, and for held, the commit it asks about."""
+    twice. Each method takes only what varies between its calls: held the
+    commit it asks about and the <ranges>, lines of <path> at <old>; rows_to
+    and reaches_ref the commit they ask about, and no ranges."""
 
     git: Any
     old: str
     ref: str
     path: str
-    # The hunk rows of the diff from <old> to each commit held asked about,
-    # by commit.
+    # The hunk rows of the diff from <old> to each commit rows_to was asked
+    # about, by commit.
     _rows: Dict[str, List[Hunk]] = field(
         default_factory=dict, init=False, repr=False, compare=False)
 
@@ -161,7 +161,7 @@ class _FiledLines:
         return self.git.merge_base(self.old, self.ref)
 
     @cached_property
-    def commits(self) -> Optional[List[str]]:
+    def file_commits(self) -> Optional[List[str]]:
         """The commits of <ref> since <old> that touch <path>, newest first,
         looked up on first read and kept; None when git cannot list them."""
         return self.git.file_commits(self.ref, self.old, self.path)
@@ -198,9 +198,9 @@ class _FiledLines:
             return True
         if self.held(self.base, ranges):
             return True
-        if self.commits is None:
+        if self.file_commits is None:
             return True
-        return any(self.held(commit, ranges) for commit in self.commits)
+        return any(self.held(commit, ranges) for commit in self.file_commits)
 
     def squash_deleting_commit(self, ranges: Sequence[Range]) -> Optional[str]:
         """The commit on <ref>'s first-parent line that deleted the newest of
@@ -262,7 +262,7 @@ class _FiledLines:
             if deleter is None:
                 return None
             deleters.add(deleter)
-        for commit in self.commits or []:
+        for commit in self.file_commits or []:
             if commit in deleters:
                 return commit
         return None
