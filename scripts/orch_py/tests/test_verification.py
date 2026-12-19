@@ -1,8 +1,10 @@
 """The verification noun (a re-callable command, ADR-0065), in-process: `run`
 and `stop` driven through orch.verification.run against real repositories in
 tmp_path and real tiny subprocesses, with the block, grace, ceiling and poll
-knobs turned down to fractions of a second. Process lifetime is the behaviour
-under test, so no process is faked; a group surviving the KILL, which no
+knobs turned down to fractions of a second. Process lifetime and git's real
+tree state are the behaviour under test, so neither is faked: the cases of a
+run's own writes (#5884) run commands that write inside the repository
+itself, across two calls. A group surviving the KILL, which no
 real process can show, is made with os.killpg monkeypatched to signal
 nothing. The refusal of a git config git cannot read runs on FakeGit
 instead: a real broken config fails an earlier read before the ceiling
@@ -39,6 +41,18 @@ from orch.git import FakeGit, Git
 # The knobs every call runs under unless a test sets its own: a block long
 # enough to deliver a quick run, over the shared short grace and fast poll.
 KNOBS = dict(VERIFICATION_KNOBS, ORCH_WAIT_BLOCK="10")
+
+# The lines a call prints when it replaces a live run, when it would replace a
+# replacement, and when it discards a finished result.
+REPLACED = ("orch: the working tree changed since this command's run began - that run is"
+            " stopped and a fresh one started\n")
+REPLACED_TWICE = ("orch: the working tree changed under two runs of this command in a row - a"
+                  " command that changes the working tree while it runs cannot be waited for"
+                  " across calls: have git ignore the files it writes, then run the same"
+                  " command again\n")
+DISCARDED = ("orch: the working tree is not the one this command's finished run was on - its"
+             " result is discarded and the command run again\n")
+STILL = "orch: still running after 0.05s - run the same command again\n"
 
 
 def one_commit_repo(root):
@@ -254,6 +268,7 @@ def test_a_stale_live_run_is_stopped_inside_the_call_and_a_fresh_one_started(
     code = verify(repo, "run", trapped, ORCH_WAIT_BLOCK="0.05")
 
     assert (code, gone(old), (tmp_path / "log").read_text()) == (75, True, "TERM\n")
+    assert capsys.readouterr() == ("", REPLACED + STILL)
     assert until(lambda: starts(tmp_path) == 2)
 
 
@@ -264,7 +279,7 @@ def test_a_stale_live_run_ignoring_term_is_killed_inside_the_call(repo, tmp_path
 
     code = verify(repo, "run", command, ORCH_WAIT_BLOCK="0.05")
 
-    assert (code, gone(old)) == (75, True)
+    assert (code, gone(old), capsys.readouterr().err) == (75, True, REPLACED + STILL)
 
 
 def test_a_run_of_another_command_is_left_alone(repo, tmp_path, capsys):
@@ -658,9 +673,9 @@ def pid_written_late(record, pid):
 
 
 @pytest.mark.skipif(not os.path.isdir("/proc/self"), reason="the pid is a /proc start time")
-@pytest.mark.parametrize("verb", ["run", "stop"])
+@pytest.mark.parametrize("verb, err", [("run", REPLACED), ("stop", "")])
 def test_a_stale_record_still_starting_has_its_runner_stopped_once_its_pid_is_there(
-        repo, capsys, planted, verb):
+        repo, capsys, planted, verb, err):
     leader = planted("exec sleep 30")
     record = bash_record(repo, "true", state="stale\n")
     timer = pid_written_late(record, proc_record(leader))
@@ -668,7 +683,7 @@ def test_a_stale_record_still_starting_has_its_runner_stopped_once_its_pid_is_th
     code = verify(repo, verb, "true" if verb == "run" else str(repo))
     timer.join()
 
-    assert (code, gone(leader), records(repo)) == (0, True, [])
+    assert (code, gone(leader), records(repo), capsys.readouterr().err) == (0, True, [], err)
 
 
 def test_a_stale_record_still_starting_whose_pid_never_comes_exits_75_and_is_left(
@@ -677,7 +692,7 @@ def test_a_stale_record_still_starting_whose_pid_never_comes_exits_75_and_is_lef
 
     code = verify(repo, "run", "true", ORCH_WAIT_BLOCK="0.05")
 
-    assert (code, capsys.readouterr().out, records(repo)) == (75, "", [record.name])
+    assert (code, tuple(capsys.readouterr()), records(repo)) == (75, ("", STILL), [record.name])
 
 
 def test_a_runner_whose_pid_cannot_be_recorded_is_stopped_and_its_record_removed(
@@ -722,8 +737,8 @@ def test_a_stale_finished_result_is_discarded_and_the_run_made_again(repo, tmp_p
 
     code = verify(repo, "run", command)
 
-    assert (code, capsys.readouterr().out, starts(tmp_path), records(repo)) == (
-        0, "done edited\n", 1, [])
+    assert (code, tuple(capsys.readouterr()), starts(tmp_path), records(repo)) == (
+        0, ("done edited\n", DISCARDED), 1, [])
 
 
 def test_a_record_removed_once_its_status_is_there_never_keeps_its_runner(
@@ -888,3 +903,217 @@ def test_a_runner_whose_checkout_is_gone_before_its_command_starts_removes_its_r
         timeout=10)
 
     assert (runner.returncode, record.exists()) == (1, False)
+
+
+# --- a run's own writes, and replacements in a row (#5884) --------------------
+
+
+# A command tail writing bytes no other run writes.
+FRESH_BYTES = "date +%s%N"
+
+
+@pytest.mark.parametrize("written", ["report.xml", "README.md"])
+def test_a_finished_run_whose_command_wrote_into_its_checkout_is_delivered_once(
+        repo, tmp_path, capsys, written):
+    command = gated(tmp_path, '%s >"%s"; echo done' % (FRESH_BYTES, repo / written))
+    record = started(capsys, repo, tmp_path, command)
+    (tmp_path / "gate").write_text("")
+    assert until(lambda: (record / "status").exists())
+
+    code = verify(repo, "run", command)
+
+    assert (code, tuple(capsys.readouterr()), starts(tmp_path), records(repo)) == (
+        0, ("done\n", ""), 1, [])
+
+
+def test_a_run_stopped_at_its_ceiling_after_writing_into_its_checkout_is_failed_once(
+        repo, tmp_path, capsys):
+    git(repo, "config", "orchestrator.verification.timeout", "0.3")
+    command = ('echo start >>"%s"; %s >report.xml; echo partial;'
+               ' while :; do { sleep 0.005; } 2>/dev/null; done') % (
+                   tmp_path / "starts", FRESH_BYTES)
+    record = started(capsys, repo, tmp_path, command)
+    assert until(lambda: (record / "status").exists())
+
+    code = verify(repo, "run", command)
+
+    assert (code, tuple(capsys.readouterr()), starts(tmp_path)) == (
+        1, ("partial\n", "orch: the run was still going after the ceiling of 0.3s"
+                         " (orchestrator.verification.timeout) and was stopped\n"), 1)
+
+
+def writing(tmp_path, repo):
+    """A command line that writes bytes no other run writes into <repo>'s
+    report.xml, then logs one start and waits for tmp_path/gate: each run
+    changes the tree under the one before it."""
+    return '%s >"%s"; %s' % (FRESH_BYTES, repo / "report.xml", gated(tmp_path))
+
+
+def again(repo, command):
+    """The same line run again under a block too short to deliver: its exit
+    code."""
+    return verify(repo, "run", command, ORCH_WAIT_BLOCK="0.05")
+
+
+def test_a_live_run_on_a_changed_tree_is_replaced_once_saying_so(repo, tmp_path, capsys):
+    command = writing(tmp_path, repo)
+    old = group_of(started(capsys, repo, tmp_path, command))
+
+    code = again(repo, command)
+
+    assert (code, tuple(capsys.readouterr()), gone(old)) == (75, ("", REPLACED + STILL), True)
+    assert until(lambda: starts(tmp_path) == 2)
+
+
+def test_a_tree_changed_under_a_replacement_stops_it_and_dies(repo, tmp_path, capsys):
+    command = writing(tmp_path, repo)
+    started(capsys, repo, tmp_path, command)
+    assert again(repo, command) == 75
+    assert until(lambda: starts(tmp_path) == 2)
+    replacement = group_of(the_record(repo))
+    capsys.readouterr()
+
+    code = again(repo, command)
+
+    assert (code, tuple(capsys.readouterr()), gone(replacement), records(repo)) == (
+        1, ("", REPLACED_TWICE), True, [])
+    assert starts(tmp_path) == 2
+
+
+def replaced_by_an_edit(repo, tmp_path, capsys, command, edit="edited\n"):
+    """Starts <command> as a live run, edits README.md to <edit> and runs the
+    same line again, replacing it: the replacement's record, once it has
+    started."""
+    count = starts(tmp_path)
+    started(capsys, repo, tmp_path, command)
+    (repo / "README.md").write_text(edit)
+    assert again(repo, command) == 75
+    assert until(lambda: starts(tmp_path) == count + 2)
+    assert capsys.readouterr().err == REPLACED + STILL
+    return the_record(repo)
+
+
+def first_replacement(repo, tmp_path, capsys, command, edit="edited again\n"):
+    """Whether a tree change under the live run of <command> is a first
+    replacement: the next call's exit code and stderr."""
+    (repo / "README.md").write_text(edit)
+    return again(repo, command), capsys.readouterr().err
+
+
+def test_after_a_death_the_same_line_starts_a_fresh_unmarked_run(repo, tmp_path, capsys):
+    command = writing(tmp_path, repo)
+    started(capsys, repo, tmp_path, command)
+    assert again(repo, command) == 75
+    assert until(lambda: starts(tmp_path) == 2)
+    assert again(repo, command) == 1
+    capsys.readouterr()
+
+    fresh = again(repo, command)
+    assert until(lambda: starts(tmp_path) == 3)
+    fresh_err = capsys.readouterr().err
+    replaced = again(repo, command)
+
+    assert (fresh, fresh_err, replaced, capsys.readouterr().err) == (
+        75, STILL, 75, REPLACED + STILL)
+
+
+def test_a_delivered_replacement_ends_the_row(repo, tmp_path, capsys):
+    command = gated(tmp_path)
+    replaced_by_an_edit(repo, tmp_path, capsys, command)
+    (tmp_path / "gate").write_text("")
+    assert (verify(repo, "run", command), capsys.readouterr()) == (0, ("done\n", ""))
+    (tmp_path / "gate").unlink()
+    started(capsys, repo, tmp_path, command)
+
+    assert first_replacement(repo, tmp_path, capsys, command) == (75, REPLACED + STILL)
+
+
+def test_a_stopped_replacement_ends_the_row(repo, tmp_path, capsys):
+    command = gated(tmp_path)
+    replaced_by_an_edit(repo, tmp_path, capsys, command)
+    assert verify(repo, "stop", str(repo)) == 0
+    started(capsys, repo, tmp_path, command)
+
+    assert first_replacement(repo, tmp_path, capsys, command) == (75, REPLACED + STILL)
+
+
+def test_a_discarded_finished_replacement_says_so_and_ends_the_row(repo, tmp_path, capsys):
+    command = gated(tmp_path)
+    record = replaced_by_an_edit(repo, tmp_path, capsys, command)
+    (tmp_path / "gate").write_text("")
+    assert until(lambda: (record / "status").exists())
+    (tmp_path / "gate").unlink()
+    (repo / "README.md").write_text("edited once more\n")
+
+    discarded = again(repo, command)
+    assert until(lambda: starts(tmp_path) == 3)
+    discarded_err = capsys.readouterr().err
+
+    assert (discarded, discarded_err) == (75, DISCARDED + STILL)
+    assert first_replacement(repo, tmp_path, capsys, command) == (75, REPLACED + STILL)
+
+
+@pytest.mark.skipif(not os.path.isdir("/proc/self"), reason="the pid is a /proc start time")
+def test_a_marked_stale_record_still_starting_dies_once_its_pid_is_there(
+        repo, capsys, planted):
+    leader = planted("exec sleep 30")
+    record = bash_record(repo, "true", state="stale\n", replaced="\n")
+    timer = pid_written_late(record, proc_record(leader))
+
+    code = verify(repo, "run", "true")
+    timer.join()
+
+    assert (code, tuple(capsys.readouterr()), gone(leader), records(repo)) == (
+        1, ("", REPLACED_TWICE), True, [])
+
+
+def test_a_marked_stale_record_still_starting_whose_pid_never_comes_exits_75_and_is_left(
+        repo, capsys):
+    record = bash_record(repo, "true", state="stale\n", replaced="\n")
+
+    code = again(repo, "true")
+
+    assert (code, tuple(capsys.readouterr()), records(repo)) == (75, ("", STILL), [record.name])
+
+
+def test_a_replacement_whose_group_survives_the_kill_keeps_its_record_and_present_death(
+        repo, tmp_path, capsys, monkeypatch):
+    command = gated(tmp_path)
+    record = replaced_by_an_edit(repo, tmp_path, capsys, command)
+    group = group_of(record)
+    signalling_nothing_to(monkeypatch, group)
+    (repo / "README.md").write_text("edited again\n")
+
+    code = verify(repo, "run", command, ORCH_VERIFICATION_GRACE="0.1")
+
+    assert (code, capsys.readouterr().err, records(repo)) == (
+        1, "orch: the stale run of this command (process group %d) could not be stopped"
+           " - stop it by hand\n" % group, [record.name])
+
+
+def test_a_termed_bash_runner_record_on_a_stale_tree_is_a_first_replacement(
+        repo, tmp_path, capsys, planted):
+    # The leader ends at once, leaving its sleep in the group it led.
+    leader = planted("sleep 30 & exit 0")
+    command = gated(tmp_path)
+    bash_record(repo, command, state="stale\n", pid="%d x\n" % leader, termed="\n")
+
+    replaced = again(repo, command)
+    assert until(lambda: starts(tmp_path) == 1)
+    replaced_err = capsys.readouterr().err
+
+    assert (replaced, replaced_err, gone(leader)) == (75, REPLACED + STILL, True)
+    assert first_replacement(repo, tmp_path, capsys, command) == (1, REPLACED_TWICE)
+
+
+def test_a_stale_record_whose_runner_died_is_replaced_silently_by_an_unmarked_run(
+        repo, tmp_path, capsys):
+    command = gated(tmp_path)
+    bash_record(repo, command, state="stale\n", pid="99999999 x\n", replaced="\n")
+
+    fresh = again(repo, command)
+    assert until(lambda: starts(tmp_path) == 1)
+    fresh_err = capsys.readouterr().err
+
+    assert (fresh, fresh_err) == (75, STILL)
+    assert first_replacement(repo, tmp_path, capsys, command) == (75, REPLACED + STILL)

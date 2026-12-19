@@ -16,14 +16,16 @@ The noun's terms:
   checkout's root, its identity token and the command. A record holds root
   and id (the checkout and its token), state (the working-tree state the run
   began on: the git adapter's tree_state), pid (the runner's liveness record,
-  `<pid> <start-time>`), out, err, status (written once the run ends) and
-  overrun (the ceiling, for a run stopped at it). A record is built whole in
-  a dot-named temporary directory in the store and renamed into place, so no
-  call sees one without its state, and no lookup or sweep takes the
-  temporary directory for a record. The bash noun's grace marks (termed,
-  killed, waiting) are never written; in a record a bash runner left they are
-  ignored, but that a termed record with no status is stopped by its process
-  group even when its leader is dead.
+  `<pid> <start-time>`), out, err, state-end (the working-tree state its
+  command left, read the same way), status (written once the run ends),
+  overrun (the ceiling, for a run stopped at it) and replaced (an empty
+  mark: the run is a replacement). A record is built whole in a dot-named
+  temporary directory in the store and renamed into place, so no call sees
+  one without its state, or a replacement without its mark, and no lookup
+  or sweep takes the temporary directory for a record. The bash noun's grace
+  marks (termed, killed, waiting) are never written; in a record a bash
+  runner left they are ignored, but that a termed record with no status is
+  stopped by its process group even when its leader is dead.
 - A checkout's **identity token**, in its own .orchestrator/verification/id,
   is made once: a checkout removed and made again at the same path has none,
   so it is another checkout.
@@ -34,8 +36,11 @@ The noun's terms:
   group, so the record's pid names the group that holds both, then ignores
   TERM, so a TERM to the group stops the command and the runner sees it end.
   It waits on the command, never reading its record to decide it is done,
-  writes status, and exits; so removing the record, by whoever, never keeps
-  it alive. It writes each file to a temporary name inside its record and
+  writes state-end, then status, and exits; so removing the record, by
+  whoever, never keeps it alive, and a call that sees status never finds an
+  end state still to come. A tree it cannot read, or a state-end it cannot
+  write, leaves the record with no end state, and status is written all the
+  same. It writes each file to a temporary name inside its record and
   renames it, never making the directory: when the record is gone the write
   fails and the runner exits. When its checkout is already gone it cannot
   start the command, and removes its record and exits.
@@ -45,15 +50,17 @@ The noun's terms:
   token still holds the record's id as the runner read it at its start, kept
   in memory, so a record removed mid-run never reads as a changed token. When
   either check fails, it sends TERM to the group, waits the grace, removes its
-  own record, then sends KILL to the group, which ends the runner too: no call
-  will ever deliver to a gone checkout, so no verification process outlives
-  the checkout it ran in, however the checkout was removed.
+  own record, writing no end state, then sends KILL to the group, which ends
+  the runner too: no call will ever deliver to a gone checkout, so no
+  verification process outlives the checkout it ran in, however the checkout
+  was removed.
 - The **ceiling** is git config orchestrator.verification.timeout (default
   3600 s), the runner's own timer on its wait: at the ceiling it sends TERM to
   the group, waits the grace (ORCH_VERIFICATION_GRACE, default 5 s), writes
-  overrun and status 1, then sends KILL to the group, which ends the runner
-  too; a failed write never skips that KILL. The next call delivers it as
-  failed.
+  state-end, overrun and status 1, then sends KILL to the group, which ends
+  the runner too; a failed read or write never skips that KILL, and a
+  state-end it could not write never skips status. The next call delivers it
+  as failed.
 - The **orphan sweep**, at the start of every `run`, clears the records of
   checkouts that no longer exist or were made again at their path, stopping a
   live run there first, and removes a temporary directory, or a record still
@@ -64,18 +71,33 @@ A call blocks ORCH_WAIT_BLOCK seconds (default 570), looking for status every
 ORCH_VERIFICATION_INTERVAL seconds (default 0.2). A run that finishes inside
 the call is delivered whole, with its status - a command's own 75 as 1 - and
 its record removed once printed; one still going leaves stdout empty, says so
-on stderr and exits 75, and the same line run again attaches to it. A live
-run or a finished result whose state no longer matches is stale: the result
-is discarded, the live run stopped and a fresh one started. A record with no
-pid and no status, made under a minute ago, is a run still starting: a
-matching one is waited on as a live one; a stale one is waited on for its pid,
-within the block, then stopped as any stale live run, so its runner is never
-left going once its record is removed - a call whose block is spent first
-exits 75. One whose runner died leaving no status is removed, and a call
-waiting on it dies. A run of another command is left alone. A call that
-starts a runner but cannot record its pid sends KILL to its group, as a start
-that failed rather than a stop, so no grace; then it removes its record and
-dies naming the failure: no record is left without a pid under a live runner.
+on stderr and exits 75, and the same line run again attaches to it.
+
+A finished result is delivered to a call whose tree state is its state or
+its state-end - its command's own writes never make it stale - and one with
+no state-end (a runner that could not read the tree, an earlier version's or
+a bash runner's) by its state alone. On any other state it is stale: it is
+discarded, with an orch: line saying so, and a fresh run started. A live
+run, with no end state yet, is stale on any state but its own, whoever
+changed the tree: it is stopped and a fresh run, marked replaced, started -
+a **replacement** - with an orch: line saying so. When the stale run is
+itself marked replaced, the tree changed under two runs in a row, as under
+a command that changes the tree while it runs, which every call would
+replace: the call stops it, removes its record, starts no run and dies,
+naming the remedy; the same line run again starts a fresh, unmarked run. A
+mark lives and dies with its record, so a delivery, a discarded result, a
+`stop` and the orphan sweep each end the row. A record with no pid and no
+status, made under a minute ago, is a run still starting: a matching one is
+waited on as a live one; a stale one is waited on for its pid, within the
+block, then stopped as any stale live run, so its runner is never left going
+once its record is removed - a call whose block is spent first exits 75. One
+whose runner died leaving no status is removed, with no line and no mark, as
+nothing was stopped, and a call waiting on it dies; a bash runner's termed
+record is stopped by its group, a replacement. A run of another command is
+left alone. A call that starts a runner but cannot record its pid sends KILL
+to its group, as a start that failed rather than a stop, so no grace; then it
+removes its record and dies naming the failure: no record is left without a
+pid under a live runner.
 
 Every stop - TERM, a grace, KILL to the survivors, a grace - finishes inside
 the call that began it, in batches: a `run` stops in at most two (the orphan
@@ -155,6 +177,23 @@ LEFTOVER_AGE = 60
 STOP_TURN = 0.05
 
 ENDED = "the run ended without a status - run the same command again"
+
+# The lines of a stale run stopped and replaced, of a replacement that would be
+# replaced in its turn, and of a finished result discarded.
+REPLACED = ("the working tree changed since this command's run began - that run is stopped"
+            " and a fresh one started")
+REPLACED_TWICE = ("the working tree changed under two runs of this command in a row - a command"
+                  " that changes the working tree while it runs cannot be waited for across"
+                  " calls: have git ignore the files it writes, then run the same command"
+                  " again")
+DISCARDED = ("the working tree is not the one this command's finished run was on - its result"
+             " is discarded and the command run again")
+
+# attach_or_clear's verdicts: the call takes the run in the record; or a fresh
+# run is started, in place of a stale run the call stopped or of none.
+ATTACH = "attach"
+REPLACEMENT = "replacement"
+FRESH = "fresh"
 
 # The runner's start, a `-c` program that runs this module as __main__. It
 # drops the empty entry -c puts first on sys.path, so nothing in the runner's
@@ -437,45 +476,85 @@ class Verification:
         if key is None:
             die("could not name the record of the run in %s" % self.store)
         record = RunRecord(os.path.join(self.store, key))
-        while not self.attach_or_clear(record, state):
-            if self.build_and_start(record, command, ceiling, token, state):
+        while True:
+            verdict = self.attach_or_clear(record, state)
+            if verdict == ATTACH:
+                break
+            if self.build_and_start(record, command, ceiling, token, state,
+                                    replacement=verdict == REPLACEMENT):
                 break
         return self.wait(record)
 
-    def attach_or_clear(self, record: RunRecord, state: str) -> bool:
-        """Attaches the call to <record> when it holds a live run, or one
-        still starting, on <state>: True. Otherwise clears it and answers
-        False, as for no record: a stale record, or one whose runner died
-        leaving no status, is removed - a stale live run stopped first, the
-        call dying when its group survives the KILL, and a stale run still
-        starting waited on for its pid first, the call exiting 75 when its
-        block is spent before it comes."""
+    def attach_or_clear(self, record: RunRecord, state: str) -> str:
+        """ATTACH when <record> holds a run the call takes on <state>: a live
+        run, or one still starting, that began on it, or a finished one that
+        began or ended on it. Otherwise clears it, for a fresh run: REPLACEMENT
+        when a stale run was stopped, else FRESH. A finished result on neither
+        state is discarded, saying so; a record whose runner died leaving no
+        status is removed; a stale run still starting is waited on for its pid
+        first, the call exiting 75 when its block is spent before it comes; a
+        stale live run is stopped (replace)."""
         if not record.exists():
-            return False
+            return FRESH
+        if record.has("status"):
+            return self.finished(record, state)
         if record.read("state") == state:
             if not self.died(record):
-                return True
-        elif not self.wait_for_pids([record]):
+                return ATTACH
+            record.remove()
+            return FRESH
+        if not self.wait_for_pids([record]):
             sys.exit(still_running(self.block_text))
-        elif self.stoppable(record):
-            group = record.group()
-            if stop_batch([group], self.grace):
-                die("the stale run of this command (process group %d) could not be stopped"
-                    " - stop it by hand" % group)
+        if self.stoppable(record):
+            return self.replace(record)
+        if record.has("status"):
+            # It finished while judged: its result is judged as any other.
+            return self.finished(record, state)
         record.remove()
-        return False
+        return FRESH
+
+    def finished(self, record: RunRecord, state: str) -> str:
+        """ATTACH when the finished run in <record> began or ended on
+        <state>; else its result is discarded, saying so, and FRESH. A record
+        with no state-end is judged by its state alone."""
+        if state in (record.read("state"), record.read("state-end")):
+            return ATTACH
+        warn(DISCARDED)
+        record.remove()
+        return FRESH
+
+    def replace(self, record: RunRecord) -> str:
+        """Stops the stale run in <record> and removes its record:
+        REPLACEMENT, saying so. Dies when its group survives the KILL, the
+        record kept, and when the run was itself a replacement, starting no
+        run, as a command changing the tree while it runs would be replaced
+        by every call."""
+        twice = record.has("replaced")
+        group = record.group()
+        if stop_batch([group], self.grace):
+            die("the stale run of this command (process group %d) could not be stopped"
+                " - stop it by hand" % group)
+        record.remove()
+        if twice:
+            die(REPLACED_TWICE)
+        warn(REPLACED)
+        return REPLACEMENT
 
     def build_and_start(self, record: RunRecord, command: str, ceiling: str, token: str,
-                        state: str) -> bool:
-        """Builds <record> whole in a temporary directory, renames it into
-        place and starts its runner: True. False when another call's record
-        took the name first: the temporary directory is removed, for the
-        call to attach to the winner."""
+                        state: str, replacement: bool) -> bool:
+        """Builds <record> whole in a temporary directory, marked replaced
+        when it is a <replacement>, renames it into place and starts its
+        runner: True. False when another call's record took the name first:
+        the temporary directory is removed, for the call to attach to the
+        winner."""
         try:
             temporary = RunRecord(tempfile.mkdtemp(prefix=".", dir=self.store))
         except OSError:
             die("could not create a record in %s" % self.store)
-        for name, text in (("root", self.root), ("id", token), ("state", state)):
+        files = [("root", self.root), ("id", token), ("state", state)]
+        if replacement:
+            files.append(("replaced", ""))
+        for name, text in files:
             if not temporary.write(name, text + "\n"):
                 temporary.remove()
                 die("could not write the record of the run in %s" % temporary.path)
@@ -686,16 +765,29 @@ def runner_main(argv: List[str]) -> int:
                     signal_groups([group], signal.SIGKILL)
                 return 1
             continue
+        write_end_state(record, root)
         record.write("status", "%d\n" % exit_status(code))
         return 0
     signal_groups([group], signal.SIGTERM)
     wait_grace(child, grace)
     try:
+        write_end_state(record, root)
         if record.write("overrun", ceiling + "\n"):
             record.write("status", "1\n")
     finally:
         signal_groups([group], signal.SIGKILL)
     return 1
+
+
+def write_end_state(record: RunRecord, root: str) -> None:
+    """Writes the tree state of the checkout root <root>, as its command left
+    it, to <record>'s state-end. A tree the runner cannot read, or a write
+    that fails, leaves the record with no end state, judged by its state
+    alone: the status that follows is written all the same, so the result is
+    never lost to it."""
+    end = Git().at(root).tree_state()
+    if end is not None:
+        record.write("state-end", end + "\n")
 
 
 def wait_grace(child: Popen, grace: str) -> None:
