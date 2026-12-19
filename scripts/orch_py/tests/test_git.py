@@ -2218,12 +2218,15 @@ def test_a_view_s_toplevel_is_its_root_or_none_in_no_checkout():
             fake.at("/top/sub").toplevel()) == ("/other", None, "/top")
 
 
-def test_a_fake_s_directory_is_its_toplevel_and_a_view_s_its_root():
+def test_a_fake_s_directory_is_its_toplevel_and_a_view_s_its_root(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    here = str(tmp_path.resolve())
     fake = bound_fake()
 
     assert (fake.directory(), fake.at("/top/sub").directory(), fake.at("/other/sub").directory(),
-            fake.at("/nowhere").directory(), FakeGit().directory()) == (
-        "/top", "/top", "/other", "/nowhere", None)
+            fake.at("/nowhere").directory(), FakeGit().at("wt").directory(),
+            FakeGit(toplevel="top").directory(), FakeGit().directory()) == (
+        "/top", "/top", "/other", "/nowhere", here + "/wt", here + "/top", None)
 
 
 def test_an_unseeded_root_read_answers_the_toplevel_else_the_could_not_failure():

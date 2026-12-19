@@ -206,15 +206,6 @@ def test_a_relative_path_s_git_folder_is_read_from_the_adapter_s_directory(decoy
     assert (checkout.git_dir(), checkout.root) == (gitdir, path)
 
 
-def test_a_relative_path_under_an_unbound_adapter_is_read_from_the_process_s_directory(
-        decoyed, monkeypatch):
-    gitdir, near, _ = decoyed
-    monkeypatch.chdir(near)
-    checkout = BoundCheckout.at(Git(), "wt")
-
-    assert (checkout.git_dir(), checkout.root) == (gitdir, "wt")
-
-
 @pytest.mark.parametrize("path", ["wt", "wt/sub"], ids=["pointer", "fallback"])
 def test_a_relative_path_under_an_unbound_adapter_is_resolved_once_when_the_handle_is_made(
         decoyed, monkeypatch, path):
@@ -224,6 +215,23 @@ def test_a_relative_path_under_an_unbound_adapter_is_resolved_once_when_the_hand
     monkeypatch.chdir(far)
 
     assert (checkout.git_dir(), checkout.root) == (gitdir, path)
+
+
+def test_a_relative_path_under_an_unbound_fake_is_bound_once(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    checkout = BoundCheckout.at(FakeGit(), "wt")
+
+    assert (checkout.git.directory(), checkout.root) == (str(tmp_path.resolve() / "wt"), "wt")
+
+
+def test_a_relative_path_under_an_unbound_fake_reads_its_git_folder_at_an_absolute_base(
+        tmp_path, monkeypatch):
+    gitdir = tmp_path.resolve() / "wt" / ".git"
+    gitdir.mkdir(parents=True)
+    (gitdir / "HEAD").write_text("ref: refs/heads/wt\n")
+    monkeypatch.chdir(tmp_path)
+
+    assert BoundCheckout.at(FakeGit(), "wt").git_dir() == str(gitdir)
 
 
 # --- the ticket-worktree refusal ----------------------------------------------------

@@ -371,8 +371,9 @@ run and stop.
   `at` of the fake's own toplevel, or a directory it maps there, answers the
   fake itself. A view shares the fake's every other piece of state. The
   fake's `directory()` answers its toplevel, and a view's its checkout root,
-  where the real adapter's answers its bound directory, made absolute, or the
-  process's when it is unbound.
+  each made absolute as the real adapter's bound directory is, joined onto
+  the process's directory when relative; the fake's answers None when it has
+  no toplevel, where the real adapter's answers the process's directory.
 - `orch.docker_fake.FakeDocker`, the docker adapter's fake: the real adapter
   with its one process boundary, the `docker` run, answered from the on-disk
   store `ORCH_DOCKER_FAKE_STORE` names, each run recorded in the store's
