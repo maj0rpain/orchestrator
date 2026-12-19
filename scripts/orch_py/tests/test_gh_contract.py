@@ -778,6 +778,84 @@ def test_issue_comment_url_posts_the_file_and_answers_the_first_line_gh_printed(
     assert fixture_gh.argvs() == [COMMENT]
 
 
+ISSUE_URL = "https://github.com/fork/widgets/issues/42\n"
+PR_URL = "https://github.com/fork/widgets/pull/18\n"
+STDIN_BODY = ["--body-file", "-"]
+
+
+@pytest.mark.parametrize("call, argv, answer", [
+    (lambda gh, text: gh.issue_create("T", labels=["bug"], body=text),
+     ["issue", "create", "--title", "T", *STDIN_BODY, "--label", "bug"], ISSUE_URL),
+    (lambda gh, text: gh.issue_body_edit(5, body=text),
+     ["issue", "edit", "5", *STDIN_BODY], ISSUE_URL),
+    (lambda gh, text: gh.issue_comment(5, body=text),
+     ["issue", "comment", "5", *STDIN_BODY], ISSUE_URL),
+    (lambda gh, text: gh.issue_comment_url(5, body=text),
+     ["issue", "comment", "5", *STDIN_BODY], ISSUE_URL),
+    (lambda gh, text: gh.pr_create("main", "topic", "T", body=text),
+     ["pr", "create", "--base", "main", "--head", "topic", "--title", "T", *STDIN_BODY],
+     PR_URL),
+    (lambda gh, text: gh.pr_comment(4, body=text), ["pr", "comment", "4", *STDIN_BODY], PR_URL),
+    (lambda gh, text: gh.pr_body_edit(4, body=text), ["pr", "edit", "4", *STDIN_BODY], PR_URL),
+], ids=["issue-create", "issue-body-edit", "issue-comment", "issue-comment-url", "pr-create",
+        "pr-comment", "pr-body-edit"])
+def test_a_body_given_as_text_goes_to_gh_on_its_standard_input(fixture_gh, call, argv, answer):
+    fixture_gh.reply(argv, answer)
+
+    call(real_gh(fixture_gh), "## Body\r\n\ntext\n\n")
+
+    assert fixture_gh.inputs() == [(argv, b"## Body\r\n\ntext\n\n")]
+
+
+def test_a_text_body_arrives_with_no_newline_added_and_a_non_utf8_byte_as_that_byte(fixture_gh):
+    argv = ["issue", "comment", "5", *STDIN_BODY]
+    fixture_gh.reply(argv, ISSUE_URL)
+
+    real_gh(fixture_gh).issue_comment(5, body=b"caf\xe9 ends here".decode("utf-8", "surrogateescape"))
+
+    assert fixture_gh.inputs() == [(argv, b"caf\xe9 ends here")]
+
+
+def test_a_gh_that_fails_before_reading_a_large_text_body_fails_the_write_with_its_stderr(
+        fixture_gh):
+    argv = ["pr", "edit", "4", *STDIN_BODY]
+    fixture_gh.reply(argv, stderr="HTTP 422: Validation Failed\n", exit=1, unread=True)
+
+    with pytest.raises(GhFailed) as failed:
+        real_gh(fixture_gh).pr_body_edit(4, body="x" * (4 << 20))
+
+    assert failed.value.stderr == "HTTP 422: Validation Failed\n"
+    assert fixture_gh.inputs() == [(argv, None)]
+
+
+@pytest.fixture
+def session_input():
+    """The test process's own standard input, fd 0, holding bytes until the
+    test ends."""
+    held = os.dup(0)
+    read, write = os.pipe()
+    os.write(write, b"the session's own input\n")
+    os.close(write)
+    os.dup2(read, 0)
+    os.close(read)
+    yield
+    os.dup2(held, 0)
+    os.close(held)
+
+
+@pytest.mark.parametrize("call, argv", [
+    (lambda gh: gh.issue_body(5), BODY),
+    (lambda gh: gh.pr_ready(4), ["pr", "ready", "4"]),
+], ids=["read", "write"])
+def test_a_call_carrying_no_body_sends_gh_an_empty_standard_input(
+        fixture_gh, session_input, call, argv):
+    fixture_gh.reply(argv, "Body.\n")
+
+    call(real_gh(fixture_gh))
+
+    assert fixture_gh.inputs() == [(argv, b"")]
+
+
 def test_issue_relabel_is_one_edit_and_none_with_nothing_named(fixture_gh):
     argv = ["issue", "edit", "5", "--remove-label", "wip", "--remove-label", "needs-triage",
             "--add-label", "ready-for-agent"]
@@ -1654,6 +1732,33 @@ def test_a_secondary_limit_the_retry_clears_answers_the_retry(fixture_gh):
 
     assert real_gh(fixture_gh, sleeps=sleeps, ORCH_GH_LIMIT_WAIT="0.5").issue_body(5) == "Body."
     assert sleeps == [0.5]
+
+
+def test_a_text_write_retried_after_a_secondary_limit_sends_the_same_bytes_again(fixture_gh):
+    argv = ["issue", "comment", "5", "--body-file", "-"]
+    fixture_gh.reply(argv, stderr=SECONDARY + "\n", exit=1, then=[(ISSUE_URL, "", 0)])
+    sleeps = []
+
+    real_gh(fixture_gh, sleeps=sleeps).issue_comment(5, body="Retried.\n")
+
+    assert fixture_gh.inputs() == [(argv, b"Retried.\n"), (argv, b"Retried.\n")]
+    assert sleeps == [60.0]
+
+
+def test_a_text_pr_create_carrying_a_label_is_given_up_at_once(fixture_gh):
+    labelled = ["pr", "create", "--label", "bug", "--base", "main", "--head", "topic",
+                "--title", "T", "--body-file", "-"]
+    fixture_gh.reply(labelled, stderr=SECONDARY + "\n", exit=1)
+    fixture_gh.reply(RATE_LIMIT, pools(0, 5))
+    sleeps = []
+
+    with pytest.raises(GhFailed) as failed:
+        real_gh(fixture_gh, sleeps=sleeps).pr_create("main", "topic", "T", labels=["bug"],
+                                                     body="Body.\n")
+
+    assert failed.value.stderr.startswith("orch: GitHub API rate limit reached")
+    assert fixture_gh.inputs() == [(labelled, b"Body.\n"), (RATE_LIMIT, b"")]
+    assert sleeps == []
 
 
 def test_a_close_with_a_comment_is_a_compound_write_given_up_at_once(fixture_gh):

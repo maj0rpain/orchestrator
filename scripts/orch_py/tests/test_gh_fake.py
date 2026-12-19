@@ -89,3 +89,26 @@ def test_a_pr_create_beside_a_fork_other_base_or_closed_pr_from_the_head_opens(
     body.write_text("Body.\n")
 
     assert fake(seed).pr_create("main", "feature", "T", str(body)) == 51
+
+
+TEXT = b"## Body\r\n\ncaf\xe9 ends here".decode("utf-8", "surrogateescape")
+
+
+@pytest.mark.parametrize("write, stored", [
+    (lambda gh: gh.issue_create("T", labels=["bug"], body=TEXT), lambda seed, n: seed.body_of(n)),
+    (lambda gh: gh.issue_body_edit(5, body=TEXT), lambda seed, _: seed.body_of(5)),
+    (lambda gh: gh.issue_comment(5, body=TEXT), lambda seed, _: seed.comments_of(5)[-1]),
+    (lambda gh: gh.issue_comment_url(5, body=TEXT), lambda seed, _: seed.comments_of(5)[-1]),
+    (lambda gh: gh.pr_create("main", "topic", "T", body=TEXT), lambda seed, n: seed.pr_body_of(n)),
+    (lambda gh: gh.pr_comment(4, body=TEXT), lambda seed, _: seed.pr_comments_of(4)[-1]),
+    (lambda gh: gh.pr_body_edit(4, body=TEXT), lambda seed, _: seed.pr_body_of(4)),
+], ids=["issue-create", "issue-body-edit", "issue-comment", "issue-comment-url", "pr-create",
+        "pr-comment", "pr-body-edit"])
+def test_a_body_given_as_text_is_stored_byte_for_byte(seed, write, stored):
+    seed.issue(5, "open")
+    seed.pr(4, "open", "feature", "main")
+
+    answer = write(fake(seed))
+
+    assert stored(seed, answer).encode("utf-8", "surrogateescape") == (
+        b"## Body\r\n\ncaf\xe9 ends here")
