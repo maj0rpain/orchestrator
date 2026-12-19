@@ -19,9 +19,8 @@ from orch.cli import run_context
 from orch.git import FakeGit, Git
 from orch.help import HELP
 from conftest import (
-    AUDIT_FIXTURES, AUDIT_USAGE, GH_502, committed, edit, fake, git_repo,
-    label_create_failure_met, labels_doc, orch_audit, seed_label_create_failure, snapshot,
-    write_files, write_labels_doc,
+    AUDIT_FIXTURES, AUDIT_USAGE, GH_502, committed, edit, fake, git_repo, labels_doc, orch_audit,
+    snapshot, write_files, write_labels_doc, writes_gh,
 )
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
@@ -238,14 +237,15 @@ def test_a_filed_issue_carries_its_title_needs_triage_and_its_category(seed, roo
 def test_a_rerun_reports_each_finding_open_and_writes_nothing(seed, store, root, batch, capsys):
     file_run(seed, root, batch, "3,1")
     capsys.readouterr()
-    for write in ("adapter_issue_create", "adapter_issue_body_edit", "adapter_label_create"):
+    for write in ("adapter_issue_create", "adapter_issue_body_edit"):
         seed.fail(write)
     before = snapshot(store)
+    gh = writes_gh(seed)
 
-    code = file_run(seed, root, batch, "1,3")
+    code = file_run(seed, root, batch, "1,3", gh=gh)
 
     assert (code, capsys.readouterr()) == (0, ("1\t40\topen\n3\t41\topen\n", ""))
-    assert snapshot(store) == before
+    assert (snapshot(store), gh.writes) == (before, [])
 
 
 def test_a_run_whose_every_pick_is_open_reads_no_labels(seed, root, batch, capsys):
@@ -273,11 +273,11 @@ def test_a_run_with_every_label_it_files_under_makes_no_label_write(seed, root, 
     seed.label("Bug", "111111", "The repo's own")
     seed.label("enhancement", "222222", "The repo's own")
     labels = seed.repo_labels()
-    seed_label_create_failure(seed)
+    gh = writes_gh(seed)
 
-    assert file_run(seed, root, batch, "1,2,3") == 0
+    assert file_run(seed, root, batch, "1,2,3", gh=gh) == 0
     assert seed.repo_labels() == labels
-    assert label_create_failure_met(seed) is False
+    assert gh.writes == []
 
 
 def test_a_run_makes_only_the_labels_of_the_picks_it_files(seed, root, batch, capsys):
@@ -446,12 +446,15 @@ def test_a_shared_issue_rerun_after_its_related_write_failed_takes_the_line(
 
 def test_a_missing_category_label_is_created_and_the_repo_s_own_left_as_it_is(
         seed, root, batch):
-    file_run(seed, root, batch, "1")
+    gh = writes_gh(seed)
+
+    file_run(seed, root, batch, "1", gh=gh)
 
     assert seed.repo_labels() == [
         ("needs-triage", "000000", "The repo's own"),
         ("bug", "d73a4a", "Something isn't working"),
     ]
+    assert gh.writes == [("create", "bug")]
 
 
 def test_a_failed_label_create_is_forgiven_and_the_issue_filed_with_both_labels(
@@ -489,10 +492,12 @@ def test_a_title_differing_in_case_or_matching_a_closed_issue_is_filed_anew(
 
 def test_a_failed_open_issue_listing_writes_no_label(seed, root, batch):
     seed.fail("adapter_issues_open_titles", GH_502)
+    gh = writes_gh(seed)
 
-    file_run(seed, root, batch, "1")
+    file_run(seed, root, batch, "1", gh=gh)
 
     assert seed.repo_labels() == [("needs-triage", "000000", "The repo's own")]
+    assert gh.writes == []
 
 
 # --- file --run: refusals and gh failures --------------------------------------

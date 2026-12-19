@@ -42,7 +42,6 @@ from orch.archive import ArchiveRefused
 from orch.branch_record import branch_record_key
 from orch.cli import run_context
 from orch.common import read_bytes_opt, read_raw
-from orch.gh import GhFailed
 from orch.gh_fake import FakeGh, FakeStore
 from orch.git import FakeGit, Git, GitFailure, Worktree
 from orch.lines_fate import lines_fate
@@ -1512,20 +1511,29 @@ def fake(seed):
     return FakeGh(seed.store, {}, sleep=lambda _: None)
 
 
-def seed_label_create_failure(seed):
-    """The next label create fails, once."""
-    seed.fail_times("adapter_label_create", 1, GH_502)
+class LabelWritesGh(FakeGh):
+    """The gh fake, keeping each label write it is asked for, in order, in
+    <writes> - the list handed in, a fresh one when none is: (operation,
+    name), operation create or upsert, kept before the write is made, so a
+    failed one is kept too."""
+
+    def __init__(self, *args, writes=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.writes = [] if writes is None else writes
+
+    def label_create(self, name, colour, description):
+        self.writes.append(("create", name))
+        return super().label_create(name, colour, description)
+
+    def label_upsert(self, name, colour, description):
+        self.writes.append(("upsert", name))
+        return super().label_upsert(name, colour, description)
 
 
-def label_create_failure_met(seed) -> bool:
-    """Whether the label create failure seed_label_create_failure seeded was
-    met: a create made now no longer meets it. Call it last: a met one's
-    probe label is created."""
-    try:
-        fake(seed).label_create("probe", "ffffff", "")
-    except GhFailed:
-        return False
-    return True
+def writes_gh(seed):
+    """The label-write recording gh fake on <seed>'s store, its retries
+    never sleeping."""
+    return LabelWritesGh(seed.store, {}, sleep=lambda _: None)
 
 
 class CountingGit:
@@ -1708,9 +1716,9 @@ def orch_issue(seed, *argv, gh=None, git=None, env=None, pin=None):
 def orch_finding_triage(seed, git, *argv, env=None, gh_class=FakeGh, fate=lines_fate):
     """`orch.sh finding-triage <argv>` in-process, in a context made at the
     checkout of the git adapter <git>, under <env> (empty when None), with
-    the Lines fate <fate>, and a <gh_class> - FakeGh or a subclass - on
-    <seed>'s store pinned to <git>'s origin as its gh adapter: its exit code,
-    a SystemExit's included."""
+    the Lines fate <fate>, and a <gh_class> - FakeGh, a subclass, or a
+    functools.partial of one - on <seed>'s store pinned to <git>'s origin as
+    its gh adapter: its exit code, a SystemExit's included."""
     env = {} if env is None else env
     pin = RepoPin(env, git)
     gh = gh_class(seed.store, env, pin=pin, sleep=lambda _: None)
