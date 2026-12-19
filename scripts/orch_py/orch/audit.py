@@ -58,11 +58,12 @@ from orch.common import (
 )
 from orch.filed_finding import (
     FILED_CATEGORY_NAMES,
-    category_label_ensure,
+    category_label,
+    filing_labels_ready,
     finding_body_file_new,
     finding_body_file_rewrite,
     finding_location_ok,
-    needs_triage_label_ready,
+    needs_triage_label,
 )
 from orch.gh import adapter, gh_or_die
 from orch.git_helpers import exclude_orch_dirs
@@ -859,7 +860,11 @@ def audit_file(argv: List[str], gh, git) -> int:
     round trip - comes before any GitHub read or write. Prints, per finding,
     its number, its issue number and filed or open, tab-separated, flushed as
     its finding gets its issue number, so a failure partway leaves the lines
-    of the findings already filed."""
+    of the findings already filed. The repo's labels are read once, when the
+    loop reaches the first pick it files, and only the missing ones of the
+    needs-triage label and every category the run files under are created;
+    a run whose every pick is open reads none, and a failed read dies with
+    the open lines before it printed, before any label or issue write."""
     if len(argv) != 2:
         die(audit_usage())
     audit_run = ranked_read(argv[0])
@@ -890,9 +895,9 @@ def audit_file(argv: List[str], gh, git) -> int:
 
     with finding_body_file_new("") as body_file:
         existing = list(gh_or_die("list the open issues", gh.issues_open_titles))
+        categories = _categories_filed([audit_run.findings[n - 1] for n in picked], existing)
         picks: Dict[int, _Pick] = {}
         triage: Optional[str] = None
-        ensured: List[str] = []
         for n in picked:
             finding = audit_run.findings[n - 1]
             found = audit_open_find(existing, finding.title)
@@ -901,10 +906,9 @@ def audit_file(argv: List[str], gh, git) -> int:
                 print("%d\t%d\topen" % (n, found), flush=True)
                 continue
             if triage is None:
-                triage = needs_triage_label_ready(gh, TriageLabels(git.toplevel))
-            if finding.category not in ensured:
-                category_label_ensure(gh, finding.category)
-                ensured.append(finding.category)
+                triage = TriageLabels(git.toplevel).label("needs-triage")
+                filing_labels_ready(gh, [needs_triage_label(triage)]
+                                    + [category_label(category) for category in categories])
             finding_body_file_rewrite(body_file, bodies[n] + "\n\n")
             made = gh_or_die("create the issue", gh.issue_create, finding.title, body_file,
                              [triage, finding.category])
@@ -913,6 +917,23 @@ def audit_file(argv: List[str], gh, git) -> int:
             print("%d\t%d\tfiled" % (n, made), flush=True)
         _related_write_all(audit_run, picks, body_file, gh)
     return 0
+
+
+def _categories_filed(findings: Sequence[Finding],
+                      existing: Sequence[Tuple[int, str]]) -> List[str]:
+    """The categories a run files <findings> under, each once, in pick
+    order: those of the findings it files - each one whose title no open
+    issue in <existing> holds, nor an earlier finding of <findings> - as
+    audit_open_find matches a title."""
+    titles = {title for _, title in existing}
+    categories: List[str] = []
+    for finding in findings:
+        if finding.title in titles:
+            continue
+        titles.add(finding.title)
+        if finding.category not in categories:
+            categories.append(finding.category)
+    return categories
 
 
 def _nums_union(a: Sequence[int], b: Sequence[int]) -> List[int]:

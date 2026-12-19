@@ -1,6 +1,7 @@
 """`audit file --run <dir> <numbers>`, in-process against the gh fake's
 store: the issues it files - title, body and labels, a run's **Related:**
-lines - what it prints, and its refusals, each made before any write or
+lines - what it prints, the labels written only where one read of the repo's
+labels shows them missing, and its refusals, each made before any write or
 GitHub call; `audit file` in any other shape is refused with the audit usage
 text, as the help's audit block names it. Every case checks that no body
 temp file is left behind. The form run from another repository's directory
@@ -17,8 +18,9 @@ from orch.cli import run_context
 from orch.git import FakeGit, Git
 from orch.help import HELP
 from conftest import (
-    AUDIT_FIXTURES, AUDIT_USAGE, GH_502, committed, edit, fake, git_repo, labels_doc,
-    orch_audit, snapshot, write_files, write_labels_doc,
+    AUDIT_FIXTURES, AUDIT_USAGE, GH_502, committed, edit, fake, git_repo,
+    label_create_failure_met, labels_doc, orch_audit, seed_label_create_failure, snapshot,
+    write_files, write_labels_doc,
 )
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
@@ -247,6 +249,62 @@ def test_a_rerun_reports_each_finding_open_and_writes_nothing(seed, store, root,
 
     assert (code, capsys.readouterr()) == (0, ("1\t40\topen\n3\t41\topen\n", ""))
     assert snapshot(store) == before
+
+
+def test_a_run_whose_every_pick_is_open_reads_no_labels(seed, root, batch, capsys):
+    file_run(seed, root, batch, "3,1")
+    capsys.readouterr()
+    seed.fail("adapter_labels_detail", GH_502)
+
+    code = file_run(seed, root, batch, "1,3")
+
+    assert (code, capsys.readouterr()) == (0, ("1\t40\topen\n3\t41\topen\n", ""))
+
+
+def test_a_run_reads_the_labels_once_for_several_findings_and_categories(
+        seed, root, batch, capsys):
+    seed.fail_after("adapter_labels_detail", 1, GH_502)
+
+    code = file_run(seed, root, batch, "1,2,3")
+
+    assert (code, capsys.readouterr().out) == (
+        0, "1\t40\tfiled\n2\t41\tfiled\n3\t42\tfiled\n")
+    assert [name for name, _, _ in seed.repo_labels()] == ["needs-triage", "bug", "enhancement"]
+
+
+def test_a_run_with_every_label_it_files_under_makes_no_label_write(seed, root, batch, capsys):
+    seed.label("Bug", "111111", "The repo's own")
+    seed.label("enhancement", "222222", "The repo's own")
+    labels = seed.repo_labels()
+    seed_label_create_failure(seed)
+
+    assert file_run(seed, root, batch, "1,2,3") == 0
+    assert seed.repo_labels() == labels
+    assert label_create_failure_met(seed) is False
+
+
+def test_a_run_makes_only_the_labels_of_the_picks_it_files(seed, root, batch, capsys):
+    seed.issue(50, "open")
+    seed.title(50, "Latent bug in a.sh")
+    seed.body(50, "mine")
+
+    assert file_run(seed, root, batch, "1,2") == 0
+    assert [name for name, _, _ in seed.repo_labels()] == ["needs-triage", "enhancement"]
+
+
+def test_a_failed_label_read_dies_after_the_earlier_open_lines_writing_nothing(
+        seed, root, batch, capsys):
+    seed.issue(50, "open")
+    seed.title(50, "Latent bug in a.sh")
+    seed.body(50, "mine")
+    labels = seed.repo_labels()
+    seed.fail("adapter_labels_detail", GH_502)
+
+    code = file_run(seed, root, batch, "1,3")
+
+    assert (code, capsys.readouterr()) == (1, (
+        "1\t50\topen\n", "orch: gh could not read the repo's labels: HTTP 502: Bad Gateway\n"))
+    assert (seed.repo_labels(), seed.title_of(40)) == (labels, None)
 
 
 def test_an_already_open_title_is_reported_open_and_not_filed_again(
