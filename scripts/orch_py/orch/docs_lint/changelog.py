@@ -139,9 +139,10 @@ def _versions(git: Git, root: str, merge_base: str, path: str) -> _Versions:
     unread = [read.finding for read in (old, new) if isinstance(read, _Unread)]
     old_version = None if isinstance(old, _Unread) else version_field(old)
     if isinstance(new, _Unread):
-        return _Versions([], unread, old_version, None)
-    return _Versions(_refused(path, manifest_problem(new)), unread, old_version,
-                     version_field(lines_of(new.decode("utf-8", "surrogateescape"))))
+        return _Versions(refused=[], unread=unread, old=old_version, new=None)
+    new_version = version_field(lines_of(new.decode("utf-8", "surrogateescape")))
+    return _Versions(refused=_refused(path, manifest_problem(new)), unread=unread,
+                     old=old_version, new=new_version)
 
 
 def _well_formed(git: Git, root: str, added: str) -> List[str]:
