@@ -344,7 +344,7 @@ def test_start_with_no_url_from_gh_ends_its_first_line_at_the_issue(
     ("12", "closed", ("ready-for-agent", "orch:review"), "issue #12 is closed"),
 ], ids=["not ready", "already started", "closed", "closed and not ready",
         "closed and already started"])
-def test_start_refuses_an_issue_that_is_not_ready_or_already_started_writing_nothing(
+def test_start_refuses_an_issue_that_is_closed_not_ready_or_already_started_writing_nothing(
         root, seed, store, capsys, plan, issue, state, labels, message):
     seed.issue(int(issue), state, *labels)
     before = snapshot(store)
@@ -378,7 +378,7 @@ def test_start_on_a_failed_issue_read_dies_in_one_line_with_gh_s_reason(
              "orch: plan {bad} is not valid - nothing posted\n"),
     ("closed", "orch: issue #9 is closed\n"),
 ], ids=["open", "closed"])
-def test_start_refuses_a_plan_with_no_autopilot_block_posting_nothing(
+def test_start_refuses_a_closed_issue_before_a_plan_with_no_autopilot_block_posting_nothing(
         root, seed, store, capsys, tmp_path, state, stderr):
     seed.issue(9, state, "ready-for-agent")
     bad = tmp_path / "bad.md"

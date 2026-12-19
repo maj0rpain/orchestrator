@@ -634,7 +634,7 @@ def test_under_autopilot_fetch_reads_no_trust_and_warns_nothing(seed, capsys, tm
 SHA = "0123456789abcdef0123456789abcdef01234567"
 
 
-def audit_body(sha, *locations):
+def retired_form_body(sha, *locations):
     """An audit-filed body in the shape the retired one-finding form filed:
     free text above the shared body tail, which is still read."""
     return "A finding.\n\n" + audit.audit_body_tail(sha, locations)
@@ -664,7 +664,7 @@ def fetched_drift(seed, tmp_path, body, git, *flag):
     (("gone.md:1", "b.md:1"), {"gone.md": "new"}, "gone.md"),
 ], ids=["none", "one-of-two", "body-order", "listed-once", "absent-at-the-audit"])
 def test_an_audit_filed_body_prints_which_cited_files_changed(seed, capsys, tmp_path, locations, changed, files):
-    body = audit_body(SHA, *locations)
+    body = retired_form_body(SHA, *locations)
 
     code, out = fetched_drift(seed, tmp_path, body, audited_repo(**changed))
 
@@ -688,7 +688,7 @@ class HeadUnreadGit(FakeGit):
     (HeadUnreadGit(toplevel=CHECKOUT, commits={SHA: {}}), "fatal: not a git repository"),
 ], ids=["unborn", "not-in-clone", "failed", "git-failed"])
 def test_a_comparison_that_cannot_be_made_says_why_and_still_writes(seed, capsys, tmp_path, git, reason):
-    code, out = fetched_drift(seed, tmp_path, audit_body(SHA, "a.md:1"), git)
+    code, out = fetched_drift(seed, tmp_path, retired_form_body(SHA, "a.md:1"), git)
 
     assert code == 0
     assert capsys.readouterr().out == "cited files changed since %s: unknown (%s)\n" % (SHA, reason)
@@ -708,7 +708,7 @@ def test_any_other_body_prints_nothing_more(seed, capsys, tmp_path, body):
 
 
 def test_fetch_json_of_an_audit_filed_body_prints_no_drift_line(seed, capsys, tmp_path):
-    code, _ = fetched_drift(seed, tmp_path, audit_body(SHA, "a.md:1"),
+    code, _ = fetched_drift(seed, tmp_path, retired_form_body(SHA, "a.md:1"),
                             audited_repo(**{"a.md": "x"}), "--json")
 
     assert code == 0

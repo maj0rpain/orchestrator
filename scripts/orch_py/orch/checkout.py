@@ -57,17 +57,23 @@ class BoundCheckout:
     checkout, by of for the run context's root, or by the constructor for a
     carrier that already holds a root and the adapter bound there, the last
     two binding nothing again. Its path is resolved once, when it is made,
-    to the directory its adapter runs in, as `git -C` resolves it, and every
-    read of it uses that."""
+    to <directory>, the directory its adapter runs in, as `git -C` resolves
+    it - <root> itself when the adapter names no directory. Its holders
+    read the checkout's files at <directory>, save the archive noun's
+    side-checkout teardown, which is handed <root> and reads there; every
+    message naming the checkout names <root>."""
 
-    __slots__ = ("root", "git", "_directory")
+    __slots__ = ("root", "git", "directory", "_directory")
 
     def __init__(self, root: str, git) -> None:
         """The handle for the checkout at <root>, through <git>, an adapter
         already bound there."""
         self.root = root
         self.git = git
+        # The adapter's own answer: the git pointer is read only where it
+        # names a directory, never at the <root> fallback.
         self._directory = git.directory()
+        self.directory = root if self._directory is None else self._directory
 
     @classmethod
     def at(cls, git, path: str) -> BoundCheckout:
@@ -85,6 +91,12 @@ class BoundCheckout:
         """The handle for the checkout at <context>'s root, through its
         adapter, already bound there."""
         return cls(context.root, context.git)
+
+    def kind(self) -> Optional[str]:
+        """The checkout's kind, as checkout_kind gives it: main, ticket, side
+        or hand-made; None when it is in no checkout or the list fails."""
+        # "" binds the handle's adapter nowhere new: it is already bound here.
+        return checkout_kind(self.git, "")
 
     def branch(self) -> Optional[str]:
         """The branch checked out, read in full and its refs/heads/ taken
@@ -462,11 +474,10 @@ def discard_flow_branch_work(checkout: BoundCheckout, env: Mapping[str, str]) ->
     outside the planning allowlist is reset and cleaned. Each caller first
     settles that the branch is the one to discard on; this checks no
     ownership. Nothing to discard changes nothing. In an interactive flow's
-    main checkout - not an autopilot session by <env>, and checkout_kind
-    main, read through the handle's adapter - it dies instead, naming the
-    exact discard commands and writing nothing, as it does when it cannot
-    tell whether the checkout is the main one. A failed step dies naming
-    it."""
+    main checkout - not an autopilot session by <env>, and the handle's
+    kind main - it dies instead, naming the exact discard commands and
+    writing nothing, as it does when it cannot tell whether the checkout is
+    the main one. A failed step dies naming it."""
     merging, rebasing, dirty = checkout.work_to_discard()
     if not (merging or rebasing or dirty):
         return
@@ -474,8 +485,7 @@ def discard_flow_branch_work(checkout: BoundCheckout, env: Mapping[str, str]) ->
 
     root = checkout.root
     if not autopilot_active(env):
-        # "" binds the handle's adapter nowhere new: it is already bound here.
-        kind = checkout_kind(checkout.git, "")
+        kind = checkout.kind()
         if kind is None:
             die("could not tell whether %s is the main checkout - nothing was discarded" % root)
         if kind == "main":
@@ -554,7 +564,7 @@ def checkout_busy(checkout: BoundCheckout, env: Mapping[str, str],
     unknown = [signal for signal in signals if signal not in BUSY_SIGNALS]
     if unknown:
         raise ValueError("not a busy signal: %s" % ", ".join(unknown))
-    state_file = flow_state_file(checkout.root)
+    state_file = flow_state_file(checkout.directory)
     if "flow" in signals and os.path.isfile(state_file):
         state = flow_state_get_many(state_file, ("slug", "phase"))
         if state is None:

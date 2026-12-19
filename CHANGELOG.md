@@ -1,5 +1,31 @@
 # Changelog
 
+## 7.4.48
+
+The bound-checkout handle's holders now read a checkout's files at the directory it resolved when it was made, not at the path as the caller gave it - save the archive noun's side-checkout teardown, which still reads at that path - so a handle made from a relative path reads the same checkout's flow state, ticket worktrees, ticket reports and archive home as its git reads do; its new `directory` attribute holds that directory, and messages still name the path as given. The handle answers its own kind with `kind()`, which the flow-branch discard, the archive home rule and review ready now ask. The fake git adapter's `directory()` and its view's now answer an absolute directory as the real adapter's does, so `BoundCheckout.at(FakeGit(), "wt")` binds once instead of at `wt/wt`. A duplicated relative-path test is removed. No message, exit code or command changes.
+
+## 7.4.47
+
+Rename the local holding each filed issue's rewritten body in `orch.sh audit file`'s Related-line writer from `related` to `new_body`, so it no longer reads as the **Related:** line alone. Issue bodies, **Related:** lines and `orch:` messages are unchanged.
+
+## 7.4.46
+
+The two `autopilot start` refusal tests that also hold closed-issue rows are renamed so that each name covers every row it holds: `test_start_refuses_an_issue_that_is_closed_not_ready_or_already_started_writing_nothing` and `test_start_refuses_a_closed_issue_before_a_plan_with_no_autopilot_block_posting_nothing`. Their rows, ids and assertions are unchanged. No change in behaviour.
+
+Rename the issue-read tests' helper `audit_body` to `retired_form_body`, so it is no longer mistaken for the production `audit.audit_body` that builds the `--run` shape.
+
+## 7.4.45
+
+Doctor's repo check tests the "repo not found" case in the positive: a failed read of the repo's default branch reports the FAIL and its set-url remedy first, and the warn for a read GitHub did not answer is the tail. Doctor's output does not change.
+
+## 7.4.44
+
+The spec review check's overlapping-anchor refusal test names its body-substitution parameter `body_edit` in place of `line`, so the name says it holds the (old, new) edit made to the spec body.
+
+## 7.4.43
+
+`Git.tree_state`'s docstring no longer overstates its independence from diff config: it says the hashed diff is never an external tool's or a textconv driver's output (`--no-ext-diff --no-textconv`), since diff shape keys such as `diff.noprefix` or `diff.algorithm` still change the state. Its tests reuse the `orch.wait.blob_hash` helper as their oracle in place of a hand-written git blob hash, and two misleading local names are renamed; no behaviour changes.
+
 ## 7.4.42
 
 The orch-release skill now says what `orch.sh pr release` does: only still-open issues referred to by a PR merged into the base branch since the last release PR was opened get a `Closes` line, never a closed issue, a PR or an unknown number. `pr release` itself behaves and prints exactly as before; its last-release lookup now names the branch pair with the string the command already built, and the fake gh's merged-PR reads select by head and base in one place and read an empty `since` as no bound explicitly.

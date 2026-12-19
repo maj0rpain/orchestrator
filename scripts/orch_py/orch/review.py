@@ -42,7 +42,7 @@ from typing import Any, Callable, Dict, List, Mapping, NamedTuple, Optional
 from orch.common import (canonical_number, die, int_as_test_reads, lines_print, list_join,
                          plain_number, read_existing_or_die, rm_f_or_die, stdout_write, warn)
 from orch.branch import discard_own_branch_work
-from orch.checkout import BoundCheckout, checkout_kind
+from orch.checkout import BoundCheckout
 from orch.ci import FAILING_BUCKETS, CiCall, ci_counted, ci_once, ci_ready_gate, ci_wait
 from orch.filed_finding import (FILED_AXES, FILED_SEVERITIES, FindingBody, category_for_axis,
                                 category_label, filing_labels_ready,
@@ -184,23 +184,26 @@ def _resume(args: List[str], call: ReviewCall) -> None:
     `budget` are never written. A failed clear dies naming the report."""
     if args:
         die("usage: orch.sh review resume")
-    state = require_state_read(flow_state_file(call.root), call.env, RESUME_KEYS, 1)
-    i = state["iteration"]
-    word = review_terminal(call.root, i, review_budget_fallback(state["budget"]), state).word
-    if word not in ("pending", "interrupted"):
-        die("nothing to resume: review terminal says %s" % (word or "nothing"))
     # The handle of the checkout root, through the adapter already bound there.
     checkout = BoundCheckout(call.root, call.git)
+    state = require_state_read(flow_state_file(checkout.directory), call.env, RESUME_KEYS, 1)
+    i = state["iteration"]
+    word = review_terminal(checkout.directory, i, review_budget_fallback(state["budget"]),
+                           state).word
+    if word not in ("pending", "interrupted"):
+        die("nothing to resume: review terminal says %s" % (word or "nothing"))
     branch = checkout.branch_or_rebasing()
     if branch is None:
         die("review resume: the current checkout is on no branch - nothing was discarded")
     discard_own_branch_work(checkout, call.env, "review resume", branch,
                             state["branch"], state["phase"] != "done")
-    path = review_record_path(call.root, i)
+    path = review_record_path(checkout.directory, i)
     if not os.path.isfile(path):
         stem = path[:-len(".md")]
         for report in sorted(glob.glob(glob.escape(stem) + "-*.md")):
-            rm_f_or_die(report, "could not clear the dead iteration's reviewer report " + report)
+            # Cleared at the directory, named under the root as given.
+            named = os.path.join(review_dir(checkout.root), os.path.basename(report))
+            rm_f_or_die(report, "could not clear the dead iteration's reviewer report " + named)
         stdout_write("rerun %s\n" % i)
     elif word == "pending":
         stdout_write("next\n")
@@ -556,7 +559,9 @@ def _ready(args: List[str], call: ReviewCall) -> None:
     so a re-run finishes the flow. stdout is the PR number alone; in a side
     checkout, which outlives its PR, stderr points at the finish command
     that clears it once the PR merges. Its arguments are ignored."""
-    state_file = flow_state_file(call.root)
+    # The handle of the checkout root, through the adapter already bound there.
+    checkout = BoundCheckout(call.root, call.git)
+    state_file = flow_state_file(checkout.directory)
     state = require_state_read(state_file, call.env, ["pr", "issue"], 1)
     pr = state["pr"]
     require_value("pr", pr)
@@ -567,8 +572,7 @@ def _ready(args: List[str], call: ReviewCall) -> None:
     finish("done", "marked PR #%s ready" % pr, state["issue"], state_file, call.gh_of, call.env,
            call.clock)
     stdout_write(pr + "\n")
-    # "" binds the call's adapter nowhere new: it is already bound at the root.
-    if checkout_kind(call.git, "") == "side":
+    if checkout.kind() == "side":
         warn("this is a side checkout - once PR #%s merges, run %s to archive its flow and"
              " remove it" % (pr, flow_cmd(call.env, "finish")))
 

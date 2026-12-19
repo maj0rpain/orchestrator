@@ -657,7 +657,7 @@ def pr_open(args: List[str], cmd: CheckoutRun) -> None:
     and updated as a recorded one is, its draft state left alone, and a
     listing GitHub cannot answer dies with nothing pushed, created or
     recorded. Prints the PR's number."""
-    state_file = flow_state_file(cmd.checkout.root)
+    state_file = flow_state_file(cmd.checkout.directory)
     state = require_state_read(state_file, cmd.env, ("issue", "branch", "base", "pr"), 1)
     if len(args) < 2:
         die(OPEN_USAGE)
@@ -937,7 +937,7 @@ def open_pr_draft_flag(cmd: CheckoutRun) -> Optional[Tuple[int, bool]]:
     current_open_pr answers."""
     branch = cmd.checkout.branch_or_die(2)
     try:
-        hold = flow_holding_phase(flow_state_file(cmd.checkout.root), branch, "")
+        hold = flow_holding_phase(flow_state_file(cmd.checkout.directory), branch, "")
     except StateUnreadable:
         die(STATE_UNREADABLE_MSG, 2)
     if hold is not None:
