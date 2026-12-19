@@ -47,3 +47,14 @@ the full verification bare: step f runs it through `verification run` as well.
   session's runs still outlive it.
 - The 600 s figure is the host's. One setting, `ORCH_WAIT_BLOCK`, holds the
   block length kept under it, for all three commands.
+
+## Note: a run's own writes, and a second replacement in a row
+
+Since #5884 a verification run records the working-tree state its command left
+beside the one it began on, and a finished run is delivered to a call on either,
+so a command that writes into its own checkout no longer has its result
+discarded. A live run on a changed tree is still stopped and replaced, now with
+an `orch:` line saying so; when the tree has changed again under that
+replacement, the call stops it and dies, exit 1, rather than replace it a second
+time, since a command that changes the tree while it runs would otherwise be
+restarted by every call and never deliver.
