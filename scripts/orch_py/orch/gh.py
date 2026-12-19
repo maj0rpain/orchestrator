@@ -1150,15 +1150,15 @@ class Gh:
         if env is None:
             die(REPO_REMEDY)
         if body is None:
-            given = dict(stdin=subprocess.DEVNULL)
+            stdin_args = dict(stdin=subprocess.DEVNULL)
         else:
-            given = dict(input=body.encode("utf-8", "surrogateescape"))
+            stdin_args = dict(input=body.encode("utf-8", "surrogateescape"))
         run = _start_gh(
             args,
             env=env,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            **given,
+            **stdin_args,
         )
         if run.returncode not in answered:
             raise GhFailed(_text(run.stderr), _text(run.stdout))
