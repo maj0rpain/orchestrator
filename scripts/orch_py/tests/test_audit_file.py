@@ -19,9 +19,8 @@ from orch.cli import run_context
 from orch.git import FakeGit, Git
 from orch.help import HELP
 from conftest import (
-    AUDIT_FIXTURES, AUDIT_USAGE, GH_502, committed, edit, fake, git_repo,
-    label_create_failure_met, labels_doc, orch_audit, seed_label_create_failure, snapshot,
-    write_files, write_labels_doc,
+    AUDIT_FIXTURES, AUDIT_USAGE, GH_502, committed, edit, fake, git_repo, labels_doc, orch_audit,
+    snapshot, write_files, write_labels_doc, writes_gh,
 )
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
@@ -273,11 +272,11 @@ def test_a_run_with_every_label_it_files_under_makes_no_label_write(seed, root, 
     seed.label("Bug", "111111", "The repo's own")
     seed.label("enhancement", "222222", "The repo's own")
     labels = seed.repo_labels()
-    seed_label_create_failure(seed)
+    gh = writes_gh(seed)
 
-    assert file_run(seed, root, batch, "1,2,3") == 0
+    assert file_run(seed, root, batch, "1,2,3", gh=gh) == 0
     assert seed.repo_labels() == labels
-    assert label_create_failure_met(seed) is False
+    assert gh.writes == []
 
 
 def test_a_run_makes_only_the_labels_of_the_picks_it_files(seed, root, batch, capsys):

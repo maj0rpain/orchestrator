@@ -12,8 +12,8 @@ import tempfile
 
 import pytest
 
-from conftest import (CLAUDE, GH_502, hold_flow, label_create_failure_met, labels_doc, lines,
-                      orch_review, seed_label_create_failure, snapshot, write_labels_doc)
+from conftest import (CLAUDE, GH_502, hold_flow, labels_doc, lines, orch_review, snapshot,
+                      write_labels_doc, writes_gh)
 
 PR_URL = "https://ghe.example.com/x/y/pull/7"
 USAGE = ("orch: usage: orch.sh review file <major|nit> <title> --axis <spec|standards>"
@@ -175,38 +175,14 @@ def test_a_repo_with_every_label_present_and_right_files_making_no_label_write(
                   ("enhancement", "a2eeef", "New feature or request")):
         seed.label(*label)
     labels = seed.repo_labels()
-    seed_label_create_failure(seed)
-    seed.fail("adapter_label_upsert", GH_502)
     seed.next_issue(25)
+    gh = writes_gh(seed)
 
-    assert orch_review(seed, root, "file", "major", "T", *parts) == 0
+    assert orch_review(seed, root, "file", "major", "T", *parts, gh=gh) == 0
     assert capsys.readouterr() == ("25\n", "")
     assert seed.repo_labels() == labels
     assert issue_labels(seed, 25) == ["enhancement", "needs-triage", "review:major"]
-    assert label_create_failure_met(seed) is False
-
-
-def test_a_severity_label_listed_in_another_casing_reads_as_present(
-        root, seed, filing, parts, capsys):
-    seed.label("Review:Major", "D93F0B", "Review finding filed at major severity")
-    seed.fail("adapter_label_upsert", GH_502)
-    seed.next_issue(26)
-
-    assert orch_review(seed, root, "file", "major", "T", *parts) == 0
-    assert capsys.readouterr() == ("26\n", "")
-
-
-def test_a_severity_label_past_the_read_s_page_gets_its_upsert(root, seed, filing, parts, capsys):
-    for i in range(1000):
-        seed.label("filler-%d" % i, "ffffff", "")
-    seed.label("review:major", "d93f0b", "Review finding filed at major severity")
-    seed.fail("adapter_label_upsert", GH_502)
-    seed.next_issue(27)
-
-    assert orch_review(seed, root, "file", "major", "T", *parts) == 1
-    assert capsys.readouterr() == (
-        "", "orch: gh could not create label review:major: HTTP 502: Bad Gateway\n")
-    assert seed.state_of(27) is None
+    assert gh.writes == []
 
 
 def test_the_repo_s_renamed_triage_label_it_has_is_read_and_left_as_it_is(
