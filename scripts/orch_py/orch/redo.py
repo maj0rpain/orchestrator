@@ -21,7 +21,7 @@ import contextlib
 import io
 import os
 import time
-from typing import Callable, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, List, Mapping, Optional, Tuple
 
 from orch.branch import branch_name_redo, branch_retire
 from orch.checkout import refuse_ticket_worktrees
@@ -104,18 +104,18 @@ def redo_retire_attempt(state_file: str, git, gh_of, issue: str, slug: str, n: s
         branch_retire(git, branch, new_branch)
     # Recorded immediately: the rename already happened for real, so
     # state.branch has to track it - with redo_count, in one write.
-    state_write_many(state_file, [("branch", new_branch, True), ("redo_count", n)], clock)
+    state_write_many(state_file, {"branch": new_branch, "redo_count": int(n)}, clock)
 
 
-def redo_step_back(state_file: str, phase: str, pairs: Sequence[Tuple[str, str]],
+def redo_step_back(state_file: str, phase: str, values: Mapping[str, Any],
                    clock: Callable[[], float]) -> None:
     """Each redo's closing write, taken after every other step. It owns the
-    attempt-clear trio (branch, pr and base_sha null): it appends the trio to
-    <pairs> and records them with <phase> in one phase_write, so the phase,
-    those keys and the trio are recorded together or not at all, with
-    phase_write's PHASES check and failure wording."""
+    attempt-clear trio (branch, pr and base_sha null): it merges the trio
+    after the keys of <values> and records them with <phase> in one
+    phase_write, so the phase, those keys and the trio are recorded together
+    or not at all, with phase_write's PHASES check and failure wording."""
     phase_write(state_file, phase, clock,
-                list(pairs) + [("branch", "null"), ("pr", "null"), ("base_sha", "null")])
+                {**values, "branch": None, "pr": None, "base_sha": None})
 
 
 # The keys each redo's entry read takes, in one read.
@@ -192,7 +192,7 @@ def review(args: List[str], root: str, git, gh_of, env: Mapping[str, str],
     # The one closing write: a death before it leaves phase review with the
     # branch, PR and iteration its guards need, and a rerun finds the stopped
     # loop's last record under pre-redo-<n>/.
-    redo_step_back(state_file, "implement", [("iteration", "0")], clock)
+    redo_step_back(state_file, "implement", {"iteration": 0}, clock)
     stdout_write(n + "\n")
 
 
@@ -244,7 +244,7 @@ def spec(args: List[str], root: str, git, gh_of, env: Mapping[str, str],
     # round 1. The round directories stay, since round 1's round-dir clears
     # them.
     handoff_file_retire(label, [SPEC_PAUSED_MARKER, SPEC_ROUND_MARKER], root)
-    redo_step_back(state_file, "spec", [("issue", "null")] if new_issue else [], clock)
+    redo_step_back(state_file, "spec", {"issue": None} if new_issue else {}, clock)
 
 
 def run(

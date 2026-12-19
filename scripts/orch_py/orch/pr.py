@@ -554,11 +554,10 @@ def pr_adopt(cmd: _Run, state_file: str, branch: str, number: int) -> str:
     run finds the PR again - then one line saying so. Answers the number as
     state records it, for the update path (update_pr) to write to."""
     pr_record_on_branch(cmd, branch, number)
-    recorded = str(number)
-    state_write_many(state_file, [("pr", recorded)])
+    state_write_many(state_file, {"pr": number})
     warn("PR #%d is open on branch %s but was not recorded in state - it is updated rather than"
          " a second one opened, and is now recorded in state" % (number, branch))
-    return recorded
+    return str(number)
 
 
 class PrNaming(NamedTuple):
@@ -717,7 +716,7 @@ def pr_open(args: List[str], cmd: _Run, root: str) -> None:
         found = branch_open_pr(cmd.gh(), branch)
         if found is None:
             number = open_pr(cmd, branch, base, issue, title, body_file, True, labels)
-            state_write_many(state_file, [("pr", str(number))])
+            state_write_many(state_file, {"pr": number})
             pr_labels_check(cmd.gh(), number, labels)
             stdout_write("%d\n" % number)
             return
