@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.9
+
+`orch.sh base set <branch>` now refuses a name that is not a valid branch name, such as `release-*`, with `<name> is not a valid branch name - nothing was set`, before origin is asked and before anything is written, as `base set --flow` already did; a pattern can no longer become the checkout's base branch. Every check that asks whether origin has a branch (both `base set` forms, `branch retire`, the fork's start of `branch create` and `branch off`, and doctor's base and flow-upstream checks) now answers about exactly that branch: a pattern, or a name that is only the tail of a deeper branch on origin, answers no.
+
 ## 7.4.8
 
 The docs linter's fragment rule now refuses on the PR what `scripts/version-bump.py` would refuse on `main`: a PR carrying the `no-version-bump` label that adds any file under `changelog.d/` but `.gitkeep` is flagged, and each plugin manifest at HEAD must pass the version-bump script's own check of its version line - exactly one line holding `"version"`, that whole line a MAJOR.MINOR.PATCH version line - whatever the label.
