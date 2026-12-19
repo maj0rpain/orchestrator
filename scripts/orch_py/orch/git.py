@@ -36,8 +36,9 @@ Each operation is named for what its callers need, as the gh adapter's are
 - is_ancestor: Lines fate, branch sync and the ticket nouns' merged check
   (ticket-worktree remove, ticket close and ticket reclaim);
 - origin_head_branch: the default-branch lookup (orch.base);
-- is_branch_name: the default-branch lookup, base set --flow's name check
-  and doctor's default-branch check;
+- is_branch_name: the default-branch lookup, the name check both base set
+  forms make (orch.base's require_on_origin) and doctor's default-branch
+  check;
 - dirty_paths: the planning allowlist's flow-start scan;
 - tree_state and text_hash: the verification noun;
 - config_value: orch.git_helpers' config_value_or_die, which the
@@ -1048,13 +1049,19 @@ class Git:
         return _run_failure(self._run_at_top(args))
 
     def origin_has_branch(self, name: str) -> Optional[bool]:
-        """Whether origin has branch <name>, on ls-remote's own exit codes:
-        True yes, False origin answered and it does not, None origin could
-        not be asked."""
-        code = self._run(
-            ["ls-remote", "--quiet", "--exit-code", "origin", "refs/heads/" + name]
-        ).returncode
-        return {0: True, 2: False}.get(code)
+        """Whether origin has exactly branch <name>: True when a line
+        ls-remote prints names the ref refs/heads/<name> itself, False when
+        origin answered without one - ls-remote reads its argument as a
+        pattern, so a glob or a name that is only the tail of a deeper
+        branch matches other refs, and those count for nothing - and None
+        when origin could not be asked."""
+        ref = "refs/heads/" + name
+        run = self._run(["ls-remote", "--quiet", "--exit-code", "origin", ref])
+        if run.returncode == 0:
+            refs = (line.partition("\t")[2]
+                    for line in lines_of(run.stdout.decode("utf-8", "surrogateescape")))
+            return ref in refs
+        return False if run.returncode == 2 else None
 
     def push_set_upstream(self, remote: str, refspec: str) -> Optional[GitFailure]:
         """`git push -q -u <remote> <refspec>`: None when it landed and the

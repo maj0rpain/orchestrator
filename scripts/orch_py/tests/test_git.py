@@ -1356,6 +1356,25 @@ def test_origin_s_answer_for_a_branch_reads_the_same_from_a_real_repo_and_the_fa
     assert fails_alike(git, "origin_has_branch", "main") is None
 
 
+def test_origin_has_no_branch_named_by_a_pattern_that_matches_another(retiring):
+    run_git(retiring, "push", "-q", "origin", "main:refs/heads/release-1")
+
+    assert Git(cwd=str(retiring)).origin_has_branch("release-*") is False
+
+
+def test_origin_has_no_branch_whose_name_is_only_the_tail_of_a_deeper_one(retiring):
+    run_git(retiring, "push", "-q", "origin", "main:refs/heads/x/refs/heads/deep")
+
+    assert Git(cwd=str(retiring)).origin_has_branch("deep") is False
+
+
+def test_origin_has_the_exact_branch_beside_a_deeper_one_ending_in_its_name(retiring):
+    run_git(retiring, "push", "-q", "origin", "main:refs/heads/x/refs/heads/deep",
+            "main:refs/heads/deep")
+
+    assert Git(cwd=str(retiring)).origin_has_branch("deep") is True
+
+
 def test_a_tracking_push_lands_and_sets_the_upstream(retiring):
     git = Git(cwd=str(retiring))
 
