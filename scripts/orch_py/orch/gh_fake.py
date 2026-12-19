@@ -1478,15 +1478,20 @@ class FakeGh:
                        _cross_repository_flag(self.store, n))
                 for n in self._prs("OPEN")]
 
+    def _merged_from(self, head: str, base: str) -> Iterator[int]:
+        """The numbers of the stored merged PRs whose stored head is <head>
+        and whose stored base is <base>, newest first."""
+        for n in self._prs("MERGED"):
+            if _pr_head(self.store, n) == head and _pr_base(self.store, n) == base:
+                yield n
+
     def prs_merged(self, head: str, base: str) -> List[MergedPrHead]:
         """The merged PRs from <head> into <base>, newest first, as
         MergedPrHead records, the head SHA as _head_oid reads it, the flag
         as prs_open reads it."""
         self._failing("adapter_prs_merged")
         return [MergedPrHead(n, _head_oid(self.store, n), _cross_repository_flag(self.store, n))
-                for n in self._prs("MERGED")
-                if _pr_head(self.store, n) == head
-                and _pr_base(self.store, n) == base]
+                for n in self._merged_from(head, base)]
 
     def prs_merged_created(self, head: str, base: str) -> List[MergedPrCreated]:
         """The merged PRs from <head> into <base>, newest first, as
@@ -1495,9 +1500,7 @@ class FakeGh:
         self._failing("adapter_prs_merged_created")
         return [MergedPrCreated(n, _pr_created_at(self.store, n),
                                 _cross_repository_flag(self.store, n))
-                for n in self._prs("MERGED")
-                if _pr_head(self.store, n) == head
-                and _pr_base(self.store, n) == base]
+                for n in self._merged_from(head, base)]
 
     def prs_merged_closing(self, base: str, since: str) -> List[MergedPr]:
         """The merged PRs into <base> merged at or after <since>, newest
@@ -1529,14 +1532,15 @@ class FakeGh:
                          _closing(self.store, n), _cross_repository_flag(self.store, n))]
 
     def prs_merged_bodies(self, base: str, since: str) -> str:
-        """The stored body of every merged PR into <base> - merged at or
-        after <since>, the stored merged_at (the epoch where unset), where it
-        is not empty - newest first, each followed by a newline."""
+        """The stored body of every merged PR into <base>, newest first,
+        each followed by a newline - merged at or after <since>, the stored
+        merged_at (the epoch where unset); an empty <since> means no bound,
+        as the adapter reads it."""
         self._failing("adapter_prs_merged_bodies")
         return "".join((_pr_body(self.store, n) or "") + "\n"
                        for n in self._prs("MERGED")
                        if _pr_base(self.store, n) == base
-                       and _merged_at(self.store, n) >= since)
+                       and (not since or _merged_at(self.store, n) >= since))
 
     def pr_create(self, base: str, head: str, title: str, body: str,
                   draft: bool = False, labels: Sequence[str] = ()) -> int:

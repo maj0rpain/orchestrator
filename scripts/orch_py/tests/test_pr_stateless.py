@@ -392,15 +392,18 @@ def test_release_is_bounded_by_the_newest_opened_of_two_release_prs(
     assert seed.pr_body_of(70).startswith("Closes #5\n\n## Summary")
 
 
+@pytest.mark.parametrize("operation, message", [
+    ("adapter_prs_merged_created", "gh could not list the merged PRs from uat into main"),
+    ("adapter_prs_merged_bodies", "gh could not list the PRs merged into uat"),
+], ids=["earlier-release-prs", "bounded-merged-bodies"])
 @pytest.mark.parametrize("force", [(), ("--force",)], ids=["plain", "force"])
-def test_release_dies_on_a_failed_read_of_the_earlier_release_prs(
-        seed, capsys, released, release_body, referring, force):
+def test_release_since_an_earlier_release_dies_on_a_failed_merged_pr_read(
+        seed, capsys, released, release_body, referring, force, operation, message):
     release_pr(seed, 61, BEFORE)
-    seed.fail("adapter_prs_merged_created", GH_502)
+    seed.fail(operation, GH_502)
 
     assert orch_pr(seed, released, "release", *force, "Release", release_body, env=CLAUDE) == 1
-    assert capsys.readouterr() == (
-        "", "orch: gh could not list the merged PRs from uat into main: HTTP 502: Bad Gateway\n")
+    assert capsys.readouterr() == ("", "orch: %s: HTTP 502: Bad Gateway\n" % message)
     assert seed.pr_numbers() == [61, 62, 63, 64, 65]
 
 
@@ -413,18 +416,6 @@ def test_release_dies_on_earlier_release_prs_that_do_not_parse(
     assert orch_pr(seed, released, "release", *force, "Release", release_body, env=CLAUDE) == 1
     assert capsys.readouterr() == (
         "", "orch: the merged PRs from uat into main could not be read\n")
-    assert seed.pr_numbers() == [61, 62, 63, 64, 65]
-
-
-@pytest.mark.parametrize("force", [(), ("--force",)], ids=["plain", "force"])
-def test_release_since_an_earlier_release_dies_on_a_failed_body_listing(
-        seed, capsys, released, release_body, referring, force):
-    release_pr(seed, 61, BEFORE)
-    seed.fail("adapter_prs_merged_bodies", GH_502)
-
-    assert orch_pr(seed, released, "release", *force, "Release", release_body, env=CLAUDE) == 1
-    assert capsys.readouterr() == (
-        "", "orch: gh could not list the PRs merged into uat: HTTP 502: Bad Gateway\n")
     assert seed.pr_numbers() == [61, 62, 63, 64, 65]
 
 
