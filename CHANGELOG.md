@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.16
+
+`orch.sh audit report` and `orch.sh audit file --run` now refuse a cited area file holding a line that starts with `@@` and is neither a `@@ finding <k>` header nor `@@ none`, with `orch: <name>.md line <n>: not an area-file line: <line>`, before anything is written or filed. Before, such a line - a diff hunk header quoted in a finding's Evidence, or a mistyped header like `@@ finding 1 - title` - silently ended the block, so the report and the filed issue lost the finding's later fields, or the run died naming the ranked file for a fault in the area file.
+
 ## 7.4.15
 
 `orch.sh doctor` no longer fails every role with no Junie model set when the
