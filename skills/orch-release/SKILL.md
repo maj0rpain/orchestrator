@@ -62,7 +62,8 @@ Read what the release carries, for instance with `git fetch origin` and
 
 Never write `Closes`, `Fixes`, `Resolves` or `Refs` lines into the summary.
 `pr release` writes one `Closes #N` line per issue above your body, and it is
-the only source of that list, so no issue can be dropped from it.
+the only source of that list: every issue a PR merged since the last release PR
+was opened refers to is on it.
 
 ## 3. Open the release PR
 

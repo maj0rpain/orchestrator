@@ -50,9 +50,9 @@ def filter_comments(n: str, comments: List[dict]) -> List[dict]:
 def trust_filter_prs(subject: str, prs: Sequence[PrRecord]) -> List[PrRecord]:
     """The gh adapter's PR records - ListedPr, OpenPrBody, OpenPr,
     MergedPrHead, MergedPrCreated or MergedPr - without the fork PRs (cross_repository
-    true), in order. <subject> is the branch or `#<issue>` the PRs were
-    looked up for: when it dropped any, one `orch: ignored N PR(s) from
-    forks for <subject>` line."""
+    true), in order. <subject> is what the PRs were looked up for - a branch,
+    a branch pair, `#<issue>` or a listing: when it dropped any, one `orch:
+    ignored N PR(s) from forks for <subject>` line."""
     kept = [pr for pr in prs if not pr.cross_repository]
     dropped = len(prs) - len(kept)
     if dropped:

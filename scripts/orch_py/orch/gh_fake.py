@@ -221,8 +221,7 @@ from orch.common import (canonical_number, file_lines, file_write, plain_number,
                          read_text, rm_f_or_raise, rm_rf_or_raise, stderr_write, trim)
 from orch.gh import (COMPLETED, Authorship, CandidateRow, Check, Checks, GhFailed, IssueRow,
                      LabelledBody, Limits, ListedPr, MergedPr, MergedPrCreated, MergedPrHead, OpenPr,
-                     OpenPrBody,
-                     StateRow, Unparsed)
+                     OpenPrBody, StateRow, Unparsed)
 from orch.git import Git
 
 # The author and timestamp of every comment the fake's own operations write.
