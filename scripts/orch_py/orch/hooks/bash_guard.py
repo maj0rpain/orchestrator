@@ -29,12 +29,12 @@ from __future__ import annotations
 
 from collections import namedtuple
 
+from orch.hooks import core
+from orch.host import ANTIGRAVITY
+
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from typing import Mapping, Optional, Tuple
-
-from orch.hooks import core
-from orch.host import ANTIGRAVITY
 
 
 def _autopilot_active(env: Mapping[str, str]) -> bool:

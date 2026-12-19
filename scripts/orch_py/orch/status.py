@@ -12,16 +12,16 @@ from __future__ import annotations
 
 import os
 
+from orch.checkout import checkout_holding, checkouts_or_die
+from orch.common import stdout_write
+from orch.flow_state import flow_state_file
+from orch.host import flow_cmd
+
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from typing import List, Mapping
     from orch.base import LookupAdapters
     from orch.cli import RunContext
-
-from orch.checkout import checkout_holding, checkouts_or_die
-from orch.common import stdout_write
-from orch.flow_state import flow_state_file
-from orch.host import flow_cmd
 
 # The keys the flow lines read, in one read.
 FLOW_KEYS = ("slug", "phase", "issue", "branch", "pr", "iteration", "redo_count", "base",

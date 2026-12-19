@@ -13,15 +13,15 @@ import os
 import re
 import stat
 
+from orch.agent import AGENT_ROLES, agent_role_of
+from orch.common import lines_of, read_raw
+from orch.host import JUNIE
+
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from typing import Any, Dict, List, Optional, Tuple
 
     from orch.agent import ConfigCache
-
-from orch.agent import AGENT_ROLES, agent_role_of
-from orch.common import lines_of, read_raw
-from orch.host import JUNIE
 
 # The shape of the log line Junie writes when it runs an orch agent.
 _JUNIE_EXEC_RE = re.compile(

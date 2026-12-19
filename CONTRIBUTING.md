@@ -78,6 +78,8 @@ False`, and a record is a `collections.namedtuple`) and imports what only one
 branch needs inside that branch; `tests/test_hooks_import_cost.py` pins it for
 the guard hooks', the grilling hook's and `orch.sh help`'s early-return calls,
 and for the Autopilot session module's import, which loads no `typing`.
+A module's `TYPE_CHECKING = False` block, the assignment and its
+`if TYPE_CHECKING:`, goes after the module's last module-level import.
 The package
 directory never goes on `PYTHONPATH`, which would split a plugin path holding a
 colon and hand the directory on to every command the noun starts; the caller's

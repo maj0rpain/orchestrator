@@ -61,13 +61,13 @@ from __future__ import annotations
 
 import os
 
-TYPE_CHECKING = False
-if TYPE_CHECKING:
-    from typing import Mapping, Optional, Pattern
-
 from orch.common import rm_f_or_raise
 from orch.hooks import core
 from orch.host import ANTIGRAVITY, JUNIE
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from typing import Mapping, Optional, Pattern
 
 # The plugin's own planning interview skill, named once.
 ORCH_INTERVIEW_SKILL = "orch-interview"

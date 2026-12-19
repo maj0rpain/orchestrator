@@ -20,12 +20,12 @@ from __future__ import annotations
 import os
 from collections import namedtuple
 
+from orch.host import ANTIGRAVITY, CLAUDE, JUNIE, hook_host
+from orch.jq import jq_alternative, jq_tostring
+
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from typing import Callable, Mapping, Optional, Pattern, Sequence
-
-from orch.host import ANTIGRAVITY, CLAUDE, JUNIE, hook_host
-from orch.jq import jq_alternative, jq_tostring
 
 
 Result = namedtuple("Result", ("out", "err", "status"), defaults=("", "", 0))

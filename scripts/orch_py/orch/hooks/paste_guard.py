@@ -86,13 +86,13 @@ from __future__ import annotations
 import os
 import time
 
-TYPE_CHECKING = False
-if TYPE_CHECKING:
-    from typing import Callable, List, Mapping, Optional, Tuple
-
 from orch.hooks import core
 from orch.host import ANTIGRAVITY, JUNIE
 from orch.jq import JQ_WHITESPACE, JqUnreadable, jq_alternative, jq_field
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from typing import Callable, List, Mapping, Optional, Tuple
 
 # Seconds the guards keep re-reading the transcript for the paste before they
 # refuse. env's ORCH_PASTE_GUARD_WAIT, a whole number of seconds no larger,
