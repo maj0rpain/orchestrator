@@ -752,6 +752,27 @@ def test_a_recorded_pr_is_updated_without_listing_the_branch_s_open_prs(tmp_path
     assert seed.pr_title_of(50) == "New title"
 
 
+def test_a_recorded_pr_that_is_no_plain_number_is_named_as_recorded(tmp_path, root, recorded,
+                                                                     seed, capsys):
+    flow(root, pr="x50")
+
+    assert open_outcome(tmp_path, recorded, checkout_git(root, FLOW_BRANCH), capsys) == (
+        1, "", "orch: gh could not read the state of PR #x50, recorded in state: GraphQL: Could"
+        " not resolve to a PullRequest with the number of x50. (repository.pullRequest)\n")
+    assert (seed.pr_title_of(50), seed.pr_body_of(50)) == ("old title", "old body")
+
+
+def test_a_restart_on_a_recorded_pr_with_leading_zeros_prints_it_without_them(
+        tmp_path, root, github, seed, capsys):
+    flow(root, pr="007")
+    github.pr(7, "open", FLOW_BRANCH, "main")
+
+    assert pr_open(tmp_path, github, checkout_git(root, FLOW_BRANCH), title="New title") == 0
+
+    assert capsys.readouterr() == ("7\n", "")
+    assert seed.pr_title_of(7) == "New title"
+
+
 # --- pr open: an open PR state does not record (#5883) ------------------------------
 
 # The line a run that found the branch's open PR prints, given its number.
