@@ -237,14 +237,15 @@ def test_a_filed_issue_carries_its_title_needs_triage_and_its_category(seed, roo
 def test_a_rerun_reports_each_finding_open_and_writes_nothing(seed, store, root, batch, capsys):
     file_run(seed, root, batch, "3,1")
     capsys.readouterr()
-    for write in ("adapter_issue_create", "adapter_issue_body_edit", "adapter_label_create"):
+    for write in ("adapter_issue_create", "adapter_issue_body_edit"):
         seed.fail(write)
     before = snapshot(store)
+    gh = writes_gh(seed)
 
-    code = file_run(seed, root, batch, "1,3")
+    code = file_run(seed, root, batch, "1,3", gh=gh)
 
     assert (code, capsys.readouterr()) == (0, ("1\t40\topen\n3\t41\topen\n", ""))
-    assert snapshot(store) == before
+    assert (snapshot(store), gh.writes) == (before, [])
 
 
 def test_a_run_whose_every_pick_is_open_reads_no_labels(seed, root, batch, capsys):
