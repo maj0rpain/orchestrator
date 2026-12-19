@@ -3,7 +3,8 @@ from another repository's directory, a real one - and tmp_path: immutable
 HostSpec table, canonical roles and name shapes, scoped config caching, all seven CLI
 verbs (set, show, clear, get, definition, sync, roles), partial-mutation order
 on errors, shared agent_sync_plan, and .junie/agents/ and .agents/agents/
-copy-sync."""
+copy-sync. And what importing the agent module, and the autopilot module
+that imports it, leaves unloaded in a fresh interpreter (#5902)."""
 from __future__ import annotations
 
 import os
@@ -11,7 +12,7 @@ from collections import Counter
 
 import pytest
 
-from conftest import died_of, git_repo
+from conftest import died_of, fresh_loaded, git_repo
 from orch import agent, junie_session
 from orch.git import FakeGit, Git
 from orch.root import checkout_root
@@ -2679,3 +2680,19 @@ def test_doctor_fails_naming_an_untranslatable_plugin_agent_and_carries_on(
             " --host antigravity, then start a new agy session" % fixer,
         ),
     ] + antigravity_drift(copies_dir, missing_copies(others))
+
+
+# --- import cost, each in a fresh interpreter ---------------------------------
+
+
+def test_importing_the_agent_module_leaves_json_dataclasses_pathlib_typing_and_junie_unloaded():
+    watched = ("json", "dataclasses", "pathlib", "typing", "orch.junie_session")
+
+    assert fresh_loaded("import orch.agent\n", watched=watched) == ("", [])
+
+
+def test_importing_the_autopilot_module_leaves_dataclasses_pathlib_and_junie_unloaded():
+    # json and typing are not watched: the autopilot module imports them itself.
+    watched = ("dataclasses", "pathlib", "orch.junie_session")
+
+    assert fresh_loaded("import orch.autopilot\n", watched=watched) == ("", [])

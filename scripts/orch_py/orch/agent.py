@@ -17,10 +17,8 @@ from __future__ import annotations
 
 import os
 import re
-from dataclasses import dataclass
-from pathlib import Path
+from collections import namedtuple
 from types import MappingProxyType
-from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from orch.common import (
     die,
@@ -36,6 +34,17 @@ from orch.git import Git
 from orch.git_helpers import config_scope_read_or_die, exclude_line
 from orch.host import ANTIGRAVITY, CLAUDE, HOSTS, JUNIE, host_detect, known_host
 from orch.markdown import frontmatter_end
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+
+    # A syncing host's frontmatter writer: what agent sync writes for a
+    # plugin agent whose file holds the text, given the role's copy value per
+    # kind (an invalid or unset value already read as inherit). It raises
+    # UntranslatableAgentError when the host cannot take that agent as
+    # written.
+    CopyWriter = Callable[[str, Mapping[str, str]], str]
 
 # The verbs, in the unknown-op message's order.
 OPS = "set|show|clear|get|definition|sync|roles"
@@ -86,22 +95,15 @@ ANTIGRAVITY_TOOL_MAP: Mapping[str, str] = MappingProxyType({
 })
 
 
-@dataclass(frozen=True)
-class KindRule:
+# The record types below are collections.namedtuples, not dataclasses, as
+# orch.host's Host row is: every agent and autopilot verb imports this module,
+# and dataclasses brings inspect, ast and re with it.
+KindRule = namedtuple("KindRule", ("allowed", "pattern", "note"), defaults=(None, None, None))
+KindRule.__doc__ = (
     """Validation rule for one setting kind on one host: either an explicit
     tuple of allowed words, or a full-match regex pattern with its explanatory
     printf note (inherit is always allowed for pattern rules)."""
-
-    allowed: Optional[Tuple[str, ...]] = None
-    pattern: Optional[str] = None
-    note: Optional[str] = None
-
-
-# A syncing host's frontmatter writer: what agent sync writes for a plugin
-# agent whose file holds the text, given the role's copy value per kind
-# (an invalid or unset value already read as inherit). It raises
-# UntranslatableAgentError when the host cannot take that agent as written.
-CopyWriter = Callable[[str, Mapping[str, str]], str]
+)
 
 
 class UntranslatableAgentError(Exception):
@@ -114,8 +116,16 @@ class UntranslatableAgentError(Exception):
         self.part = part
 
 
-@dataclass(frozen=True)
-class CopySpec:
+CopySpec = namedtuple("CopySpec", (
+    "directory",
+    "exclude",
+    "at_inherit",
+    # A CopyWriter.
+    "writer",
+    "always_planned",
+    "session_start_cli",
+))
+CopySpec.__doc__ = (
     """The copy fields of a syncing host: its copy directory under the
     checkout root, the .git/info/exclude pattern that keeps the copies out of
     git, whether a role at inherit still gets copies, its frontmatter writer,
@@ -125,28 +135,25 @@ class CopySpec:
     name of the host's CLI when that CLI reads its copy directory only when a
     session starts, else None: agent sync reports the copies it changes on
     such a host, and doctor's drift remedies name the new session it needs."""
-
-    directory: str
-    exclude: str
-    at_inherit: bool
-    writer: CopyWriter
-    always_planned: bool
-    session_start_cli: Optional[str]
+)
 
 
-@dataclass(frozen=True)
-class HostSpec:
+class HostSpec(namedtuple("HostSpec", (
+    "key_prefix",
+    "line_prefix",
+    "clear_flag",
+    "flag_host",
+    # A mapping of each setting kind to its KindRule.
+    "rules",
+    # A CopySpec, or None on a host that syncs no copies.
+    "copies",
+), defaults=(None,))):
     """Immutable specification of one host's agent-only settings in the
     agent host table; its display name is its host row's name. Its setting
     kinds are the keys of its rules, in the order show and doctor print
     them. A host with copies is a syncing host."""
 
-    key_prefix: str
-    line_prefix: str
-    clear_flag: str
-    flag_host: bool
-    rules: Mapping[str, KindRule]
-    copies: Optional[CopySpec] = None
+    __slots__ = ()
 
     @property
     def kinds(self) -> Tuple[str, ...]:
@@ -241,7 +248,8 @@ def _copies(host: str) -> CopySpec:
 def default_plugin_root() -> str:
     """The plugin root, resolved from this module's own resolved location so
     symlinked plugin installs still locate agents/orch-*.md."""
-    return str(Path(__file__).resolve().parents[3])
+    return os.path.dirname(os.path.dirname(os.path.dirname(
+        os.path.dirname(os.path.realpath(__file__)))))
 
 
 def _config_pattern() -> str:
@@ -585,50 +593,43 @@ def antigravity_copy_content(agent_text: str, model: str) -> str:
     return _marked_copy(lines, extra)
 
 
-@dataclass(frozen=True)
-class PlannedWrite:
+PlannedWrite = namedtuple("PlannedWrite", ("name", "state", "content"))
+PlannedWrite.__doc__ = (
     """One agent copy agent_sync_plan wants written or updated."""
-
-    name: str
-    state: str
-    content: str
+)
 
 
-@dataclass(frozen=True)
-class UntranslatedAgent:
+UntranslatedAgent = namedtuple("UntranslatedAgent", ("name", "path", "reason", "part"))
+UntranslatedAgent.__doc__ = (
     """A wanted plugin agent the host's writer could not turn into a copy:
     its name, its file's full path, the writer's reason, read after the
     name, and the part of the file to fix, read after "fix"."""
-
-    name: str
-    path: str
-    reason: str
-    part: str
+)
 
 
-@dataclass(frozen=True)
-class SyncPlan:
+SyncPlan = namedtuple("SyncPlan", (
+    "directory",
+    # Each of the six below a tuple: of agent names, but untranslatable's of
+    # UntranslatedAgents and writes' of PlannedWrites.
+    "want",
+    "refused",
+    "unreadable",
+    "untranslatable",
+    "writes",
+    "deletes",
+))
+SyncPlan.__doc__ = (
     """What agent sync would change in a checkout's copy directory without
     mutating disk - the one comparison agent sync and doctor share."""
-
-    directory: str
-    want: Tuple[str, ...]
-    refused: Tuple[str, ...]
-    unreadable: Tuple[str, ...]
-    untranslatable: Tuple[UntranslatedAgent, ...]
-    writes: Tuple[PlannedWrite, ...]
-    deletes: Tuple[str, ...]
+)
 
 
-@dataclass(frozen=True)
-class SyncContext:
+SyncContext = namedtuple("SyncContext", ("cache", "root", "plugin_root"))
+SyncContext.__doc__ = (
     """What every agent sync path reads together: the config cache, the
     checkout root, and the plugin root whose agents/ the copies come from,
     already resolved. Built by sync_context alone."""
-
-    cache: ConfigCache
-    root: str
-    plugin_root: str
+)
 
 
 def sync_context(cache: ConfigCache, root: str, plugin_root: Optional[str] = None) -> SyncContext:
