@@ -12,11 +12,16 @@ marker records. A side checkout is a worktree the plugin makes under the main
 checkout's .orchestrator/checkouts/; the marker in the worktree's own git
 folder - which git deletes with the worktree - is what makes it one, never a
 flow's state file, since a hand-made worktree can hold a flow too.
-The verbs run as the bash noun ran them, save one departure: an issue number
-is read in canonical form (canonical_number), so `add --issue 012` writes 12
-into the marker, `list` and `issue` print a marker an older version wrote as
-012 as 12, and the side checkout for issue 12 is found by a 012 marker, where
-bash kept each as written.
+The verbs run as the bash noun ran them, save two departures. First, an
+issue number is read in canonical form (canonical_number), so `add --issue
+012` writes 12 into the marker, `list` and `issue` print a marker an older
+version wrote as 012 as 12, and the side checkout for issue 12 is found by a
+012 marker, where bash kept each as written. Second, a side checkout holding
+a finished flow is finished only while it is on that flow's branch
+(side_checkout_verdict's flow arm). So prune and add's sweep leave standing a flow checkout on another
+branch or on none (a detached HEAD, or a rebase under way), and doctor does
+not warn about it as a finished side checkout left standing, where bash
+judged it by its flow and tip_covered alone, whatever branch it was on.
 """
 from __future__ import annotations
 
@@ -231,9 +236,10 @@ def verdict_reads(git, default: Callable[[], str], setting: Callable[[], str]) -
 
 def side_checkout_finished(gh, git, checkout: Checkout, reads: VerdictReads) -> Verdict:
     """Whether the side checkout <checkout>, as the checkout scan found it, is
-    finished, as bash side_checkout_finished judged it - the sweep's own test
-    and the glossary's **Finished**: the verdict side_checkout_verdict gives,
-    without its branch."""
+    finished, as bash side_checkout_finished judged it, save the flow arm's
+    branch test, the module docstring's second departure - the sweep's own
+    test and the glossary's **Finished**: the verdict side_checkout_verdict
+    gives, without its branch."""
     return side_checkout_verdict(gh, git, checkout, reads)[0]
 
 
@@ -476,8 +482,9 @@ def side_checkout_close_missed(side_run: SideCheckoutRun, path: str, branch: str
 def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun,
                         reads: Optional[VerdictReads] = None) -> int:
     """`side-checkout prune`, the sweep behind /orchestrator:finish, as the
-    bash noun ran it. Every verdict is read first, so a GitHub that
-    cannot be read removes nothing at all. Then each finished side checkout,
+    bash noun ran it, save the module docstring's second departure: a flow
+    checkout off its flow's branch is left standing. Every verdict is read
+    first, so a GitHub that cannot be read removes nothing at all. Then each finished side checkout,
     in git's order, has its merged-PR close run, its flow archived into the
     main checkout, its worktree removed - never with force - and its local
     branch deleted with -D, which -d would refuse for a squash merge; a

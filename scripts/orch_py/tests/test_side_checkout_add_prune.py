@@ -89,7 +89,8 @@ class Clone(SideCheckouts):
     def switch(self, path, branch):
         """The side checkout at <path> moved onto <branch>, a local branch,
         as the checkout scan reads it - onto a detached HEAD when None."""
-        self.worktrees[[w.path for w in self.worktrees].index(path)] = Worktree(path, branch)
+        at = [w.path for w in self.worktrees].index(path)
+        self.worktrees[at] = Worktree(path, branch)
         if branch is not None:
             self.git.branches[branch] = None
 
