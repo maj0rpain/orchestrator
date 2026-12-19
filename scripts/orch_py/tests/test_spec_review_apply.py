@@ -20,7 +20,9 @@ import pytest
 from conftest import (AUTOPILOT_ONLY, GITHUB_ORIGIN, flow_state, git_repo, move_elsewhere,
                       orch_spec_review, rewrite_lines, snapshot)
 from orch import spec_review
+from orch.cli import run_context
 from orch.common import read_raw
+from orch.git import Git
 
 BODY = """# Spec
 
@@ -236,8 +238,9 @@ def test_recommended_from_another_directory_publishes_on_the_handed_checkout_s_r
     d = round_dir(root, seed)
     move_elsewhere(tmp_path, monkeypatch)
 
+    context = run_context(Git(), {"ORCH_GH_FAKE_STORE": str(seed.store)}, str(root))
     assert spec_review.run(["apply", str(d), "recommended", "--round", "1/2", "--issue", "14"],
-                           str(root), env={"ORCH_GH_FAKE_STORE": str(seed.store)}) == 0
+                           context) == 0
     assert seed.body_of(14) == CLEAN
 
 

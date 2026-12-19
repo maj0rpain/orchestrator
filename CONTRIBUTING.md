@@ -255,8 +255,11 @@ under `changelog.d/` but `.gitkeep`, each file it adds flagged. The other
 rules still hold, the manifest check included.
 
 **The pytest fakes.** Each test uses `tmp_path` and `monkeypatch`, and an
-in-process test hands a noun's `run` a checkout root and its fakes
-(`issue.run(argv, root, gh=..., git=..., env=...)`). ADR-0067 excepts code a
+in-process test hands a noun's `run` a run context that `orch.cli`'s
+`run_context` made from its fake git adapter and environment, and its other
+fakes (`issue.run(argv, run_context(git, env), gh=...)`); a noun not yet on
+the context is handed a checkout root and its fakes
+(`branch.run(argv, root, gh=..., git=..., env=...)`). ADR-0067 excepts code a
 fake would only restate: Lines fate is tested against real repositories; the
 verification noun's `run` is handed the
 real `Git` adapter on real repositories and starts real processes, since process
@@ -310,11 +313,12 @@ repository's directory (conftest's `move_elsewhere`), where git's `-C` and
 working-directory semantics, which `FakeGit` does not model, are the behaviour
 under test: the agent noun's set, clear, sync and definition, archive, audit
 begin, autopilot ask, base set, breakdown state, the branch noun's create,
-off, busy and sync, `doctor --flow`, handoff fetch, init, phase advance, the pr
-noun's open, draft and ready, redo review and spec, the review noun's ci,
-ready, rerun and resume, review-pass begin, spec comment, spec-review apply,
-status, the ticket noun's close, merge and reclaim, the ticket-worktree noun's
-add, list and remove, and the verification noun's run and stop.
+off, busy and sync, `doctor --flow`, handoff fetch, init, issue ready, phase
+advance, the pr noun's open, draft and ready, redo review and spec, the review
+noun's ci, ready, rerun and resume, review-pass begin, spec comment,
+spec-review apply, status, the ticket noun's close, merge and reclaim, the
+ticket-worktree noun's add, list and remove, and the verification noun's run
+and stop.
 
 - `orch.gh_fake.FakeGh`, the gh adapter's fake, and `FakeStore`, which seeds
   and reads the shared fake store, the file store whose layout `orch.gh_fake`'s

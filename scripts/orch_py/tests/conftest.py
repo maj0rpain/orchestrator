@@ -39,6 +39,7 @@ import pytest
 from orch import (audit, autopilot, branch, finding_triage, handoff, issue, pr, review,
                   review_pass, spec_review, ticket_worktree, verification)
 from orch.branch_record import branch_record_key
+from orch.cli import run_context
 from orch.common import read_bytes_opt, read_raw
 from orch.gh_fake import FakeGh, FakeStore
 from orch.git import FakeGit, Git, GitFailure, Worktree
@@ -1660,23 +1661,24 @@ def orch_branch_from_elsewhere(capsys, seed, root, *argv):
 
 
 def orch_issue(seed, *argv, gh=None, git=None, env=None, pin=None):
-    """`orch.sh issue <argv>` in-process: its exit code, a SystemExit's
-    included. <gh> is the gh fake on <seed>'s store when None, <pin> its repo
-    pin (a resolved one when None); <git> a checkout at CHECKOUT when None."""
+    """`orch.sh issue <argv>` in-process, in a context made at the checkout
+    of <git> (a checkout at CHECKOUT when None): its exit code, a
+    SystemExit's included. <gh> is the gh fake on <seed>'s store when None,
+    <pin> its repo pin (a resolved one when None)."""
     env = {} if env is None else env
     if gh is None:
         gh = FakeGh(seed.store, env, pin=pin, sleep=lambda _: None)
     try:
-        return issue.run(list(argv), CHECKOUT, gh=gh, git=git or FakeGit(toplevel=CHECKOUT),
-                         env=env)
+        return issue.run(list(argv), run_context(git or FakeGit(toplevel=CHECKOUT), env), gh=gh)
     except SystemExit as died:
         return died.code
 
 
 def orch_finding_triage(seed, git, *argv, env=None, gh_class=FakeGh, fate=lines_fate,
                         mkstemp=tempfile.mkstemp):
-    """`orch.sh finding-triage <argv>` in-process, in the checkout of the git
-    adapter <git>, under <env> (empty when None), with the Lines fate <fate>
+    """`orch.sh finding-triage <argv>` in-process, in a context made at the
+    checkout of the git adapter <git>, under <env> (empty when None), with
+    the Lines fate <fate>
     and the temporary-file maker <mkstemp>, and a <gh_class> - FakeGh or a
     subclass - on <seed>'s store pinned to <git>'s origin as its gh adapter:
     its exit code, a SystemExit's included."""
@@ -1684,8 +1686,8 @@ def orch_finding_triage(seed, git, *argv, env=None, gh_class=FakeGh, fate=lines_
     pin = RepoPin(env, git)
     gh = gh_class(seed.store, env, pin=pin, sleep=lambda _: None)
     try:
-        return finding_triage.run(list(argv), git.toplevel(), gh=gh, git=git, env=env, pin=pin,
-                                  fate=fate, mkstemp=mkstemp)
+        return finding_triage.run(list(argv), run_context(git, env), gh=gh, pin=pin, fate=fate,
+                                  mkstemp=mkstemp)
     except SystemExit as died:
         return died.code
 
@@ -1837,8 +1839,8 @@ def pause_of(main):
 
 
 def orch_spec_review(root, *argv, seed=None, env=None, clock=None, sleep=None):
-    """`orch.sh spec-review <argv>` in-process, in the checkout at <root>
-    (a FakeGit's toplevel), under <env> (empty when None), with the gh fake on
+    """`orch.sh spec-review <argv>` in-process, in a context made at the
+    checkout at <root> (a FakeGit's toplevel), under <env> (empty when None), with the gh fake on
     <seed>'s store when one is given, and the clock and sleep a wait reads
     when given: its exit code, a SystemExit's included."""
     env = {} if env is None else env
@@ -1846,8 +1848,8 @@ def orch_spec_review(root, *argv, seed=None, env=None, clock=None, sleep=None):
     timing = {name: value for name, value in (("clock", clock), ("sleep", sleep))
               if value is not None}
     try:
-        return spec_review.run(list(argv), str(root), gh=gh, git=FakeGit(toplevel=str(root)),
-                               env=env, **timing)
+        context = run_context(FakeGit(toplevel=str(root)), env, str(root))
+        return spec_review.run(list(argv), context, gh=gh, **timing)
     except SystemExit as died:
         return died.code
 
