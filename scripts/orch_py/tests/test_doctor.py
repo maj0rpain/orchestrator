@@ -20,7 +20,7 @@ import pytest
 
 from conftest import (API_LIMIT, GH_502, CountingGit, ReadCountingGit, SideCheckouts,
                       comments_answer, died_of, exclude_orchestrator, git_repo, hold_flow,
-                      labels_doc, linked_worktree, opens_tally, record, run_git, sha_of,
+                      labels_doc, linked_worktree, opens_tally, read_only, record, run_git, sha_of,
                       unreadable, write, write_files, write_labels_doc)
 from orch import doctor
 from orch.autopilot_session import epoch_iso
@@ -1966,13 +1966,10 @@ def test_handoff_comment_copies_that_cannot_be_written_are_one_fail(capsys, seed
     autopilot_flow(seed, tmp_path)
     scratch = tmp_path / ".orchestrator" / "scratch"
     scratch.mkdir(parents=True)
-    scratch.chmod(0o555)
-    try:
+    with read_only(scratch):
         # Each copy's own line on stderr, as handoff_comment_write prints it.
         run = autopilot_doctor(capsys, seed, tmp_path, err="".join(
             "orch: could not write %s/%s\n" % (scratch, name) for name in HANDOFFS_AT["implement"]))
-    finally:
-        scratch.chmod(0o755)
 
     assert handoff_lines(run) == [
         "FAIL  could not write the copies of issue #7's handoff comments to %s" % scratch]

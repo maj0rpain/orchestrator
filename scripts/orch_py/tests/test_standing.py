@@ -18,7 +18,7 @@ import socket
 import pytest
 
 from conftest import (PINNED_CLOCK, comments_answer, died_of, fake, hold_flow, marker_of,
-                      snapshot)
+                      read_only, snapshot)
 from orch.gh import ClaimRow, GhFailed
 from orch.gh_fake import FakeGh
 from orch.standing import (Chain, Standing, claim_of, claims_read, claims_read_or_die, host_id,
@@ -111,12 +111,9 @@ def test_a_finish_failing_in_its_release_has_recorded_the_phase_and_holds_the_cl
     assert seed.claim_held(50) is True
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only directory")
 def test_a_finish_failing_on_its_phase_write_leaves_the_label_one_step_ahead_then_re_runs(
         seed, state, running, capsys):
-    directory = os.path.dirname(state)
-    os.chmod(directory, 0o555)
-    try:
+    with read_only(os.path.dirname(state)):
         assert died_of(capsys, lambda: finish(seed, state)) == (
             1, "", "orch: could not record phase implement in %s - writes that landed: wrote"
                    " the spec, moved the phase label to orch:implement; the claim stays held\n"
@@ -124,8 +121,6 @@ def test_a_finish_failing_on_its_phase_write_leaves_the_label_one_step_ahead_the
         assert seed.labels_of(50) == ["orch:running", "orch:implement"]
         assert seed.claim_held(50) is True
         assert phase_of(state) == "spec"
-    finally:
-        os.chmod(directory, 0o755)
 
     finish(seed, state)
 

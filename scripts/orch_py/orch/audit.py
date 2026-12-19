@@ -38,7 +38,6 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
 import time
 from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
@@ -52,6 +51,7 @@ from orch.common import (
     mkdir_p_or_die,
     plain_number,
     read_existing_or_die,
+    rm_rf,
     text_file_write,
     trim,
     warn,
@@ -157,7 +157,7 @@ def audit_begin(argv: List[str], git, root: str, clock: Callable[[], float]) -> 
         made = True
     finally:
         if not made:
-            shutil.rmtree(run_dir, ignore_errors=True)
+            rm_rf(run_dir)
     print(run_dir)
     return 0
 

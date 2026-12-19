@@ -14,15 +14,13 @@ is no number reaching gh as it is."""
 from __future__ import annotations
 
 import json
-import os
-from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
 
 from conftest import (ARCHIVE_STAMP, AUTOPILOT, CLAUDE, GH_502, PINNED_CLOCK, committed,
-                      declined_push, died_of, fake, files_under, hold_flow, origin_clone, record,
-                      run_git, snapshot, state_json, write)
+                      declined_push, died_of, fake, files_under, hold_flow, origin_clone,
+                      read_only, record, run_git, snapshot, state_json, write)
 from orch import redo
 from orch.cli import run_context
 from orch.git import FakeGit, Git, GitFailure, Worktree
@@ -766,18 +764,6 @@ def test_redo_review_in_an_autopilot_session_retires_the_implement_comment_once(
 # last: a death at it leaves the flow at its old phase with the keys its
 # guards need.
 
-@contextmanager
-def state_unwritable(root):
-    """The state file's directory read-only for the block: no state write
-    lands, and nothing else is changed."""
-    directory = str(orch(root))
-    os.chmod(directory, 0o555)
-    try:
-        yield
-    finally:
-        os.chmod(directory, 0o755)
-
-
 def unrecorded(root, *keys):
     """The death of a closing write recording phase, then <keys>, then the
     trio."""
@@ -785,14 +771,13 @@ def unrecorded(root, *keys):
             % (", ".join(("phase",) + keys + ("branch", "pr", "base_sha")), state_json(root)))
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only directory")
 def test_new_issue_whose_closing_write_fails_keeps_the_issue_and_a_rerun_finishes(
         root, seed, capsys):
     implementing(root, seed, issue=70)
     handoffs(root, **{"02_spec__md": "# spec\n"})
     state_before = state_json(root).read_text()
 
-    with state_unwritable(root):
+    with read_only(orch(root)):
         assert died_of(capsys, lambda: orch_redo(root, seed, checkout(root), "spec",
                                                  "--new-issue")) == (
             1, "", unrecorded(root, "issue"))
