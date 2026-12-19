@@ -163,7 +163,7 @@ def add(args: List[str], checkout: BoundCheckout) -> None:
     """Forks <parent>--t<n> from the tip of <parent>, the branch checked out
     in <checkout> - named in full, so a tag of its name is never taken for
     it - records the forked-from branch on it, checks it out at
-    .orchestrator/worktrees/t<n> under <checkout>'s root and prints the
+    .orchestrator/worktrees/t<n> under <checkout>'s directory and prints the
     path. The exclude entry is written before the branch exists; anything
     failing after that takes the worktree and the branch back out before
     dying."""

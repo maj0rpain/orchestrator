@@ -14,8 +14,8 @@ import pytest
 
 from conftest import (ARCHIVE_STAMP, CLAUDE_DETECTED, GH_502, GITHUB_ORIGIN, PINNED_CLOCK, archived,
                       committed, done_flow, fake, git_repo, hold_flow, labels_doc,
-                      orch_review_pass, outcome, run_git, side_checkout, snapshot, state_json,
-                      worktree_add, write_labels_doc)
+                      orch_review_pass, outcome, refuse, run_git, side_checkout, snapshot,
+                      state_json, worktree_add, write_labels_doc)
 from orch import init
 from orch.cli import run_context
 from orch.gh_fake import FakeGh
@@ -343,6 +343,16 @@ def test_a_done_flow_handed_as_a_relative_root_prints_its_note_relative_to_it(
     assert capsys.readouterr() == (
         ".orchestrator/archive/%s-first\nsecond\n" % ARCHIVE_STAMP, "")
     assert slug_of(main) == "second"
+
+
+def test_a_relative_root_s_folder_that_cannot_be_made_is_named_under_it(
+        fresh, seed, monkeypatch, capsys):
+    refuse(monkeypatch, "makedirs", fresh / ".orchestrator" / "handoff")
+    monkeypatch.chdir(fresh.parent)
+
+    assert orch_init(seed, Git(), "second", root=fresh.name) == 1
+    assert capsys.readouterr() == (
+        "", "mkdir: cannot create directory 'fresh/.orchestrator/handoff': Permission denied\n")
 
 
 def test_from_a_side_checkout_a_done_flow_moves_into_the_main_checkout_s_archive(

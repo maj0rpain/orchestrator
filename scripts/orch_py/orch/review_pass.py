@@ -136,7 +136,9 @@ def begin(argv: List[str], adapters: LookupAdapters, env: Mapping[str, str],
             " refusing to review it; run orch.sh doctor --flow" % (hold.issue, hold.phase))
     exclude_orch_dirs(checkout.git)
     directory = os.path.join(checkout.directory, ORCH_DIR_NAME, "review-pass", branch)
-    mkdir_p_or_die(directory, "cannot make the review pass directory %s" % directory)
+    # Made at the directory, named under the root as given.
+    mkdir_p_or_die(directory, "cannot make the review pass directory %s"
+                   % os.path.join(checkout.root, ORCH_DIR_NAME, "review-pass", branch))
     print("%s/%s%02d" % (directory, PREFIX, next_iteration(directory)))
     return 0
 

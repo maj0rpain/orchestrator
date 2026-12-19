@@ -129,17 +129,18 @@ def validate_adopted_issue(gh, root: str, issue: str) -> None:
             % (issue, label))
 
 
-def make_folders(*folders: str) -> None:
-    """mkdir -p <folders>: each folder made with its parents, one already
-    there no failure. A folder it cannot make prints mkdir's own message
-    for it, the others still made, then exits 1."""
+def make_folders(*folders: Tuple[str, str]) -> None:
+    """mkdir -p each (<folder>, <named>) of <folders>: each folder made with
+    its parents, one already there no failure. A folder it cannot make
+    prints mkdir's own message for it, naming it <named>, the others still
+    made, then exits 1."""
     failed = False
-    for folder in folders:
+    for folder, named in folders:
         try:
             os.makedirs(folder, exist_ok=True)
         except OSError as err:
             stderr_write("mkdir: cannot create directory '%s': %s\n"
-                         % (folder, os.strerror(err.errno) if err.errno else err))
+                         % (named, os.strerror(err.errno) if err.errno else err))
             failed = True
     if failed:
         raise SystemExit(1)
@@ -192,7 +193,10 @@ def run(
                                         home=archive_root(checkout), directory=directory)
         except ArchiveRefused as refused:
             die(refused.message)
-    make_folders(handoff_dir(directory), os.path.join(directory, ORCH_DIR_NAME, "review"))
+    # Made at the directory, named under the root as given.
+    make_folders((handoff_dir(directory), handoff_dir(root)),
+                 (os.path.join(directory, ORCH_DIR_NAME, "review"),
+                  os.path.join(root, ORCH_DIR_NAME, "review")))
     exclude_orch_dirs(git)
     if not flow_state_create(state_file, seed):
         die("could not write %s/state.json" % ORCH_DIR_NAME)

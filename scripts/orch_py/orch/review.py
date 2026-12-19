@@ -201,7 +201,9 @@ def _resume(args: List[str], call: ReviewCall) -> None:
     if not os.path.isfile(path):
         stem = path[:-len(".md")]
         for report in sorted(glob.glob(glob.escape(stem) + "-*.md")):
-            rm_f_or_die(report, "could not clear the dead iteration's reviewer report " + report)
+            # Cleared at the directory, named under the root as given.
+            named = os.path.join(review_dir(checkout.root), os.path.basename(report))
+            rm_f_or_die(report, "could not clear the dead iteration's reviewer report " + named)
         stdout_write("rerun %s\n" % i)
     elif word == "pending":
         stdout_write("next\n")
