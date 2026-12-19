@@ -2,6 +2,7 @@
 standard-library-only runtime."""
 from __future__ import annotations
 
+import importlib
 import os
 import signal
 import subprocess
@@ -12,8 +13,7 @@ import pytest
 from conftest import (GENERIC_REMEDY, NOT_IN_A_REPOSITORY, PACKAGE_ROOT, died_of,
                       foreign_imports, fresh_loaded, git_repo, needs_stdlib_module_names,
                       outcome, plant_raising_modules)
-from orch import cli, repo, review_pass, route, slug
-from orch import help as help_noun
+from orch import cli, repo, slug
 from orch.git import FakeGit, Git, GitFailure
 from orch.help import HELP
 from orch.__main__ import main
@@ -233,18 +233,19 @@ def test_from_a_removed_directory_names_pwd_or_stand_in_and_oldpwd_checkout(
 
 
 @pytest.mark.parametrize("sigpipe", [True, False], ids=["sigpipe-row", "other-row"])
-def test_a_noun_is_handed_its_arguments_and_the_checkout_root(monkeypatch, sigpipe):
-    """The root cli.main resolved reaches a noun whose row is not on the run
-    context, through the SIGPIPE wrapper or directly, by the row's
-    <sigpipe>: the fake toplevel, not the working directory. Every noun has
-    moved, so repo's row stands in, flipped off the context."""
-    monkeypatch.setitem(cli.NOUNS, "repo", cli.NOUNS["repo"]._replace(sigpipe=sigpipe,
-                                                                      takes_context=False))
+def test_a_row_stating_only_its_module_and_closed_pipe_behaviour_is_handed_the_context(
+        monkeypatch, sigpipe):
+    """A row built from its module and <sigpipe> alone, the one entry shape:
+    its entry is handed the arguments and the run's context, the fake's
+    toplevel its root."""
+    monkeypatch.setitem(cli.NOUNS, "repo", cli.Noun("orch.repo", sigpipe=sigpipe))
     calls = []
-    monkeypatch.setattr(repo, "run", lambda argv, root: calls.append((argv, root)) or 0)
+    monkeypatch.setattr(repo, "run", lambda argv, context: calls.append((argv, context)) or 0)
 
     assert cli.main(["repo", "get", "x"], git=FakeGit(toplevel="/the/checkout"), env={}) == 0
-    assert calls == [(["get", "x"], "/the/checkout")]
+    [(argv, context)] = calls
+    assert (argv, context.root, context.git.toplevel()) == (["get", "x"], "/the/checkout",
+                                                           "/the/checkout")
 
 
 def checkout_with_subdirectory(tmp_path):
@@ -287,23 +288,24 @@ def test_a_run_context_handed_a_root_binds_the_adapter_there(monkeypatch, tmp_pa
     assert (context.root, context.git.toplevel()) == (top, top)
 
 
-def captured_entry(monkeypatch, module):
-    """<module>'s entry replaced by one recording each (argv, context) it is
-    handed: the list it records into."""
+def captured_entry(monkeypatch, module, entry="run"):
+    """<module>'s entry function <entry> replaced by one recording each
+    (argv, context) it is handed: the list it records into."""
     calls = []
-    monkeypatch.setattr(module, "run", lambda argv, context: calls.append((argv, context)) or 0)
+    monkeypatch.setattr(module, entry, lambda argv, context: calls.append((argv, context)) or 0)
     return calls
 
 
-@pytest.mark.parametrize("noun, module", [("slug", slug), ("help", help_noun),
-                                         ("route", route), ("review-pass", review_pass)])
+@pytest.mark.parametrize("noun", sorted(cli.NOUNS))
 @pytest.mark.parametrize("sigpipe", [True, False], ids=["sigpipe-row", "other-row"])
-def test_a_moved_noun_is_handed_its_arguments_and_a_context_bound_at_the_root(
-        monkeypatch, tmp_path, noun, module, sigpipe):
-    """Through the closed-pipe wrapper or without it, by the row's
-    <sigpipe>: the root the fake resolves, its adapter answering there."""
-    monkeypatch.setitem(cli.NOUNS, noun, cli.NOUNS[noun]._replace(sigpipe=sigpipe))
-    calls = captured_entry(monkeypatch, module)
+def test_every_noun_is_handed_its_arguments_and_a_context_bound_at_the_root(
+        monkeypatch, noun, sigpipe):
+    """Every row, slug and help included, through the closed-pipe wrapper or
+    without it, by the row's <sigpipe>: the root the fake resolves, its
+    adapter answering there."""
+    row = cli.NOUNS[noun]
+    monkeypatch.setitem(cli.NOUNS, noun, row._replace(sigpipe=sigpipe))
+    calls = captured_entry(monkeypatch, importlib.import_module(row.module), row.entry)
     env = {}
 
     assert cli.main([noun, "a", "b"], git=FakeGit(toplevel="/the/checkout"), env=env) == 0

@@ -21,9 +21,8 @@ environment for a dispatched run and binds the adapter at the checkout root,
 so every git read made through the context runs at that root wherever the
 process runs. The entry shape: every noun's entry is entry(argv, context),
 the arguments after the noun and the run's RunContext, followed by any
-keywords of its own that are not location. A row whose noun has not yet moved
-onto that shape says takes_context=False and is handed context.root in the
-context's place, a field allowed only while nouns move.
+keywords of its own that are not location - slug and help take the context
+and ignore it.
 """
 from __future__ import annotations
 
@@ -43,13 +42,10 @@ from orch.root import checkout_root
 
 # A collections.namedtuple rather than typing.NamedTuple, so a run imports no
 # typing (TYPE_CHECKING above).
-class Noun(namedtuple("Noun", ["module", "sigpipe", "entry", "takes_context"],
-                      defaults=["run", False])):
+class Noun(namedtuple("Noun", ["module", "sigpipe", "entry"], defaults=["run"])):
     """One noun's row: the module holding its entry function <entry> (a str,
-    "run" by default), whether a closed stdout pipe ends its run silently
-    (<sigpipe>, a bool stated on every row), and whether <entry> is handed the
-    run's context after the arguments (<takes_context>, the transitional
-    field: False hands it the context's root)."""
+    "run" by default), and whether a closed stdout pipe ends its run silently
+    (<sigpipe>, a bool stated on every row)."""
 
     __slots__ = ()
 
@@ -74,45 +70,44 @@ def run_context(git=None, env: Optional[Mapping[str, str]] = None,
 
 
 # The nouns, each by its row: main hands its entry the arguments after the
-# noun, and the run's context, or its root while the row's noun has not
-# moved. A new noun takes sigpipe=True, the silent death of every noun
-# converted since init; the nouns converted before init keep sigpipe=False,
-# their flush failure on a closed pipe, as they always ended.
+# noun and the run's context. A new noun takes sigpipe=True, the silent
+# death of every noun converted since init; the nouns converted before init
+# keep sigpipe=False, their flush failure on a closed pipe, as they always
+# ended.
 NOUNS: Dict[str, Noun] = {
-    "issue": Noun("orch.issue", sigpipe=False, takes_context=True),
-    "finding-triage": Noun("orch.finding_triage", sigpipe=False, takes_context=True),
-    "verification": Noun("orch.verification", sigpipe=False, takes_context=True),
-    "audit": Noun("orch.audit", sigpipe=False, takes_context=True),
-    "review-pass": Noun("orch.review_pass", sigpipe=False, takes_context=True),
-    "spec-review": Noun("orch.spec_review", sigpipe=False, takes_context=True),
-    "spec": Noun("orch.spec", sigpipe=False, takes_context=True),
-    "breakdown": Noun("orch.breakdown", sigpipe=False, takes_context=True),
-    "glossary": Noun("orch.glossary", sigpipe=False, takes_context=True),
-    "parallel": Noun("orch.parallel", sigpipe=False, takes_context=True),
-    "route": Noun("orch.route", sigpipe=False, takes_context=True),
-    "agent": Noun("orch.agent", sigpipe=False, takes_context=True),
-    "slug": Noun("orch.slug", sigpipe=True, takes_context=True),
-    "status": Noun("orch.status", sigpipe=True, takes_context=True),
-    "archive": Noun("orch.archive", sigpipe=True, takes_context=True),
-    "init": Noun("orch.init", sigpipe=True, takes_context=True),
-    "phase": Noun("orch.phase", sigpipe=True, takes_context=True),
-    "handoff": Noun("orch.handoff", sigpipe=True, takes_context=True),
-    "redo": Noun("orch.redo", sigpipe=True, takes_context=True),
-    "ticket": Noun("orch.ticket", sigpipe=True, takes_context=True),
-    "ticket-worktree": Noun("orch.ticket_worktree", sigpipe=True, takes_context=True),
-    "pr": Noun("orch.pr", sigpipe=True, takes_context=True),
-    "review": Noun("orch.review", sigpipe=True, takes_context=True),
-    "doctor": Noun("orch.doctor", sigpipe=True, takes_context=True),
-    "help": Noun("orch.help", sigpipe=True, takes_context=True),
-    "autopilot": Noun("orch.autopilot", sigpipe=True, takes_context=True),
-    "side-checkout": Noun("orch.side_checkout", sigpipe=True, takes_context=True),
-    "branch": Noun("orch.branch", sigpipe=True, takes_context=True),
-    "repo": Noun("orch.repo", sigpipe=True, takes_context=True),
+    "issue": Noun("orch.issue", sigpipe=False),
+    "finding-triage": Noun("orch.finding_triage", sigpipe=False),
+    "verification": Noun("orch.verification", sigpipe=False),
+    "audit": Noun("orch.audit", sigpipe=False),
+    "review-pass": Noun("orch.review_pass", sigpipe=False),
+    "spec-review": Noun("orch.spec_review", sigpipe=False),
+    "spec": Noun("orch.spec", sigpipe=False),
+    "breakdown": Noun("orch.breakdown", sigpipe=False),
+    "glossary": Noun("orch.glossary", sigpipe=False),
+    "parallel": Noun("orch.parallel", sigpipe=False),
+    "route": Noun("orch.route", sigpipe=False),
+    "agent": Noun("orch.agent", sigpipe=False),
+    "slug": Noun("orch.slug", sigpipe=True),
+    "status": Noun("orch.status", sigpipe=True),
+    "archive": Noun("orch.archive", sigpipe=True),
+    "init": Noun("orch.init", sigpipe=True),
+    "phase": Noun("orch.phase", sigpipe=True),
+    "handoff": Noun("orch.handoff", sigpipe=True),
+    "redo": Noun("orch.redo", sigpipe=True),
+    "ticket": Noun("orch.ticket", sigpipe=True),
+    "ticket-worktree": Noun("orch.ticket_worktree", sigpipe=True),
+    "pr": Noun("orch.pr", sigpipe=True),
+    "review": Noun("orch.review", sigpipe=True),
+    "doctor": Noun("orch.doctor", sigpipe=True),
+    "help": Noun("orch.help", sigpipe=True),
+    "autopilot": Noun("orch.autopilot", sigpipe=True),
+    "side-checkout": Noun("orch.side_checkout", sigpipe=True),
+    "branch": Noun("orch.branch", sigpipe=True),
+    "repo": Noun("orch.repo", sigpipe=True),
     # default-branch's entry lives in the base module, beside base's own.
-    "default-branch": Noun("orch.base", sigpipe=True, entry="run_default_branch",
-                           takes_context=True),
-    "base": Noun("orch.base", sigpipe=True, takes_context=True),
-    "state": Noun("orch.state", sigpipe=True, takes_context=True),
+    "default-branch": Noun("orch.base", sigpipe=True, entry="run_default_branch"),
+    "base": Noun("orch.base", sigpipe=True),
+    "state": Noun("orch.state", sigpipe=True),
 }
 
 # The other spellings main runs as a noun - help's option spellings and
@@ -123,10 +118,7 @@ ALIASES: Dict[str, str] = {"-h": "help", "--help": "help", "health": "doctor"}
 def _entry(row: Noun) -> Callable[[List[str], RunContext], int]:
     """<row>'s entry, taking the arguments and the run's context. Its module
     is imported on call, so a run loads only the noun it runs."""
-    entry = getattr(importlib.import_module(row.module), row.entry)
-    if row.takes_context:
-        return entry
-    return lambda argv, context: entry(argv, context.root)
+    return getattr(importlib.import_module(row.module), row.entry)
 
 
 def _sigpipe_as_bash(run: Callable[[List[str], RunContext], int], argv: List[str],
