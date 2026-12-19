@@ -12,10 +12,6 @@ import os
 import time
 from typing import Callable, List, Tuple
 
-TYPE_CHECKING = False
-if TYPE_CHECKING:
-    from orch.cli import RunContext
-
 from orch.archive import archive_flow, archive_refusal_dies, archive_root
 from orch.base import LookupAdapters, base_branch_into
 from orch.checkout import BoundCheckout, refuse_busy_checkout
@@ -29,6 +25,10 @@ from orch.planning_allowlist import (PLANNING_RECORD_REDIRECT, dirty_outside_all
 from orch.slug import normalize_slug
 from orch.triage_labels import TriageLabels
 from orch.trust import warn_issue
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from orch.cli import RunContext
 
 USAGE = "usage: orch.sh init <slug> [--issue N]"
 

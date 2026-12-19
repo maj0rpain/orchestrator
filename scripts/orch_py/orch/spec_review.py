@@ -47,10 +47,6 @@ import sys
 import time
 from typing import Callable, List, Mapping, Sequence
 
-TYPE_CHECKING = False
-if TYPE_CHECKING:
-    from orch.cli import RunContext
-
 from orch import spec_review_apply
 from orch.common import (ORCH_DIR_NAME, canonical_number, capture, die, err_line, lines_of,
                          lines_print, plain_number, read_existing_or_die, read_raw,
@@ -68,6 +64,10 @@ from orch.spec_round import (ROUND_BATCH, ROUND_COMMENTS, ROUND_GLOSSARY, ROUND_
                              ROUND_SPEC, ROUND_TICKETS, ROUND_VIEW, Round, dir_reset, in_flow,
                              rounds_dir)
 from orch.wait import StoredTotal, still_running, wait_block
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from orch.cli import RunContext
 
 # The verbs.
 OPS = "begin|check|apply|wait|prompt"

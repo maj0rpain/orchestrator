@@ -22,16 +22,16 @@ from __future__ import annotations
 import os
 from collections import namedtuple
 
+from orch.common import (ORCH_DIR_NAME, canonical_number, die, list_join, plain_number,
+                         plain_positive_number, read_raw, read_text, refusal_text)
+from orch.flow_state import flow_state_file, flow_state_get_many
+from orch.git import Worktree, git_failed, git_reason
+
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from typing import List, Mapping, Optional, Tuple
 
     from orch.cli import RunContext
-
-from orch.common import (ORCH_DIR_NAME, canonical_number, die, list_join, plain_number,
-                         plain_positive_number, read_raw, read_text, refusal_text)
-from orch.flow_state import flow_state_file, flow_state_get_many
-from orch.git import Worktree, git_failed, git_reason
 
 
 Checkout = namedtuple("Checkout", ("kind", "flow", "branch", "path", "issue"),

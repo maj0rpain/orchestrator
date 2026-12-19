@@ -22,10 +22,6 @@ from __future__ import annotations
 import os
 from typing import List, Mapping, Optional
 
-TYPE_CHECKING = False
-if TYPE_CHECKING:
-    from orch.cli import RunContext
-
 from orch import audit, comments, marked_comment, standing, trust
 from orch.common import (
     body_file_text,
@@ -54,6 +50,10 @@ from orch.host import finding_triage_cmd
 from orch.jq import jq_tostring
 from orch.repo import REPO_REMEDY
 from orch.triage_labels import TRIAGE_ROLES, TriageLabels
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from orch.cli import RunContext
 
 # The verbs, each an Issue method of its name: the dispatch table, in the
 # unknown-op message's order.

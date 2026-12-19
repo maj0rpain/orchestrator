@@ -22,13 +22,13 @@ deletion all end in a silent exit 0.
 """
 from __future__ import annotations
 
-TYPE_CHECKING = False
-if TYPE_CHECKING:
-    from typing import Mapping
-
 from orch.common import rm_f
 from orch.hooks import core
 from orch.host import ANTIGRAVITY
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from typing import Mapping
 
 
 def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:

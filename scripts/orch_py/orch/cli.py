@@ -31,13 +31,13 @@ import os
 import sys
 from collections import namedtuple
 
-TYPE_CHECKING = False
-if TYPE_CHECKING:
-    from typing import Callable, Dict, List, Mapping, Optional
-
 from orch.common import die
 from orch.git import Git
 from orch.root import checkout_root
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from typing import Callable, Dict, List, Mapping, Optional
 
 
 # A collections.namedtuple rather than typing.NamedTuple, so a run imports no

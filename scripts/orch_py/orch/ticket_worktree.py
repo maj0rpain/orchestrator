@@ -33,10 +33,6 @@ import os
 import sys
 from typing import List, NamedTuple, Tuple
 
-TYPE_CHECKING = False
-if TYPE_CHECKING:
-    from orch.cli import RunContext
-
 from orch.branch import branch_name_ticket
 from orch.branch_record import branch_record, branch_record_set
 from orch.checkout import (BoundCheckout, ticket_worktrees_dir, ticket_worktrees_under,
@@ -44,6 +40,10 @@ from orch.checkout import (BoundCheckout, ticket_worktrees_dir, ticket_worktrees
 from orch.common import die, lines_print, plain_positive_number, stdout_write, warn
 from orch.git import git_failed
 from orch.git_helpers import exclude_orch_dirs
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from orch.cli import RunContext
 
 # The worktree states ticket_facts reads, one word each: a worktree sits at
 # the path; git's record names the path and nothing is there; git's record

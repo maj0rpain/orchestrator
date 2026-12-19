@@ -32,11 +32,11 @@ import re
 import sys
 from typing import List, NamedTuple, Optional, Tuple
 
+from orch.common import die, lines_of, lines_print, read_raw, stderr_write, stdout_write, warn
+
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from orch.cli import RunContext
-
-from orch.common import die, lines_of, lines_print, read_raw, stderr_write, stdout_write, warn
 
 # The verbs, in the unknown-op message's order.
 OPS = "terms|show|match"

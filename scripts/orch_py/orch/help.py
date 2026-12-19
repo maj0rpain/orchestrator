@@ -12,13 +12,13 @@ ends the process as SIGPIPE ended cat, through orch.cli's main.
 """
 from __future__ import annotations
 
+from orch.common import stdout_write
+
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from typing import List
 
     from orch.cli import RunContext
-
-from orch.common import stdout_write
 
 # The command list. Its first line follows the opening quotes' backslash, so
 # the text starts at "orch.sh"; each entry names its command at two spaces, its

@@ -51,12 +51,6 @@ def labelled(tmp_path_factory):
     return root, committed(root, {"a.txt": "a\n"}, "one")
 
 
-def handed(root):
-    """The run context of the real checkout at <root>, made through an
-    unbound real adapter, as the dispatch makes it from another directory."""
-    return run_context(Git(), {}, str(root))
-
-
 class NoGh:
     """A gh adapter any call of fails the test: a refusal is made before
     any GitHub call."""
@@ -185,7 +179,8 @@ def test_a_run_filed_from_another_directory_takes_the_handed_checkout_s_triage_l
     # The process's repository holds no triage-labels doc.
     checkout, _ = labelled
 
-    assert audit.run(["file", "--run", str(batch), "3"], handed(checkout), gh=fake(seed)) == 0
+    assert audit.run(["file", "--run", str(batch), "3"], run_context(Git(), {}, str(checkout)),
+                     gh=fake(seed)) == 0
     assert seed.labels_of(40)[0] == "triage me"
 
 
