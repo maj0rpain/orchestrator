@@ -113,6 +113,7 @@ def test_a_body_file_that_cannot_be_read_dies_naming_it_before_any_github_call(
     orch, seed, store, body, monkeypatch, argv
 ):
     seed.issue(23, "open")
+    seed.offline()
     before = snapshot(store)
     unreadable(monkeypatch, str(body))
 

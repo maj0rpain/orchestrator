@@ -248,6 +248,7 @@ def test_publish_refuses_bad_arguments_before_any_write(root, seed, store, capsy
 
 def test_publish_of_a_body_file_that_cannot_be_read_dies_naming_it_before_any_github_call(
         root, seed, store, capsys, body, parent, monkeypatch):
+    seed.offline()
     before = snapshot(store)
     unreadable(monkeypatch, body)
 
