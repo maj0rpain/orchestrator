@@ -188,11 +188,11 @@ def history(tmp_path_factory):
     return Git(cwd=str(author.root)), sha
 
 
-def ask(history, filed, path, start, end, git=None):
+def ask(history, git, filed, path, start, end):
     """lines_fate of lines <start>-<end> of <path> at the commit named
-    <filed>, asked of main: (fate, detail)."""
-    real, sha = history
-    return tuple(lines_fate(git or real, sha[filed], REF, path, start, end))
+    <filed>, asked of main through <git>: (fate, detail)."""
+    sha = history[1]
+    return tuple(lines_fate(git, sha[filed], REF, path, start, end))
 
 
 def fate(result, commit=None):
@@ -247,9 +247,35 @@ def expected(history, answer):
     return result, history[1][commit] if commit else ""
 
 
+class Recording:
+    """The adapter <git>, each operation asked of it noted, with its
+    arguments, in <asked>, in the order asked."""
+
+    def __init__(self, git):
+        self._git = git
+        self.asked = []
+
+    def __getattr__(self, name):
+        operation = getattr(self._git, name)
+
+        def recorded(*args):
+            self.asked.append((name, args))
+            return operation(*args)
+
+        return recorded
+
+
+def repeated(asked):
+    """The questions of <asked> asked again after their first time."""
+    return [question for n, question in enumerate(asked) if question in asked[:n]]
+
+
 @pytest.mark.parametrize("filed, path, start, end, answer", CASES.values(), ids=list(CASES))
 def test_lines_fate_reads_what_became_of_the_filed_lines(history, filed, path, start, end, answer):
-    assert ask(history, filed, path, start, end) == expected(history, answer)
+    git = Recording(history[0])
+
+    assert ask(history, git, filed, path, start, end) == expected(history, answer)
+    assert repeated(git.asked) == []
 
 
 class Failing:
@@ -291,49 +317,7 @@ FALLBACKS = {
     "names, filed, path, start, end, answer", FALLBACKS.values(), ids=list(FALLBACKS))
 def test_a_failed_git_operation_takes_its_stand_in(history, names, filed, path, start, end,
                                                     answer):
-    git = Failing(history[0], *names)
-
-    assert ask(history, filed, path, start, end, git=git) == expected(history, answer)
-
-
-class Recording:
-    """The adapter <git>, each operation asked of it noted, with its
-    arguments, in <asked>, in the order asked."""
-
-    def __init__(self, git):
-        self._git = git
-        self.asked = []
-
-    def __getattr__(self, name):
-        operation = getattr(self._git, name)
-
-        def recorded(*args):
-            self.asked.append((name, args))
-            return operation(*args)
-
-        return recorded
-
-
-def repeated(asked):
-    """The questions of <asked> asked again after their first time."""
-    return [question for n, question in enumerate(asked) if question in asked[:n]]
-
-
-@pytest.mark.parametrize("filed, path, start, end, answer", CASES.values(), ids=list(CASES))
-def test_one_call_asks_each_git_question_once(history, filed, path, start, end, answer):
-    git = Recording(history[0])
-
-    ask(history, filed, path, start, end, git=git)
-
-    assert repeated(git.asked) == []
-
-
-@pytest.mark.parametrize(
-    "names, filed, path, start, end, answer", FALLBACKS.values(), ids=list(FALLBACKS))
-def test_a_failed_operation_is_asked_once_per_call(history, names, filed, path, start, end,
-                                                   answer):
     git = Recording(Failing(history[0], *names))
 
-    ask(history, filed, path, start, end, git=git)
-
+    assert ask(history, git, filed, path, start, end) == expected(history, answer)
     assert repeated(git.asked) == []
