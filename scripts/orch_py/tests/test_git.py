@@ -4,7 +4,6 @@ the templates built once for this file - and against the fake, giving the
 same answers."""
 from __future__ import annotations
 
-import hashlib
 import os
 import shutil
 import subprocess
@@ -18,6 +17,7 @@ from conftest import (GLOBAL_CONFIG, ReadCountingGit, committed, conflict_edits,
 from orch.checkout import BoundCheckout
 from orch.git import (COULD_NOT, FakeGit, Git, GitFailure, Worktree, cannot_start_refusal,
                       git_push_reason, git_reason)
+from orch.wait import blob_hash
 
 ORIGIN = "https://github.com/fork/widgets.git"
 
@@ -785,16 +785,16 @@ def test_the_tree_state_is_the_object_name_of_head_the_binary_diff_and_the_untra
     text = b"head %s\n%suntracked new.txt %s\n" % (head.encode(), diff, untracked.encode())
 
     assert Git(cwd=str(root)).tree_state() == \
-        hashlib.sha1(b"blob %d\0" % len(text) + text).hexdigest()
+        blob_hash(text.decode("utf-8", "surrogateescape"))
 
 
-def a_tracked_file(tmp_path, branch):
-    """A repository holding f.txt, committed on a <branch> of "born", or
-    only added to the index of an unborn branch: its root."""
-    root = tmp_path / branch
+def a_tracked_file(tmp_path, head):
+    """A repository holding f.txt, committed when <head> is "born", or only
+    added to the index of an unborn branch when it is "unborn": its root."""
+    root = tmp_path / head
     git_repo(root)
     write_staged(root, {"f.txt": "f\n"})
-    if branch == "born":
+    if head == "born":
         run_git(root, "commit", "-qm", "first")
     return root
 
@@ -810,12 +810,12 @@ def lossy_textconv(root):
     textconv_driver(root, "f.txt", "wc -l <")
 
 
-@pytest.mark.parametrize("branch", ["born", "unborn"])
+@pytest.mark.parametrize("head", ["born", "unborn"])
 @pytest.mark.parametrize("reshape", [external_diff, lossy_textconv],
                          ids=["diff-external", "lossy-textconv"])
 def test_two_edits_of_a_tracked_file_give_two_tree_states_whatever_the_diff_config(
-        tmp_path, branch, reshape):
-    root = a_tracked_file(tmp_path, branch)
+        tmp_path, head, reshape):
+    root = a_tracked_file(tmp_path, head)
     reshape(root)
     git = Git(cwd=str(root))
     (root / "f.txt").write_text("one\n")

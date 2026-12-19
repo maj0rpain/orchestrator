@@ -814,9 +814,10 @@ class Git:
         holding what `rev-parse HEAD` prints, `none` after it when it fails (an
         unborn branch, where it prints HEAD), the tracked files' changes
         against HEAD, staged or not - on an unborn branch, against the index -
-        as git's own binary diff of the files' bytes, whatever the user's diff
-        config (`--no-ext-diff --no-textconv`), and a line per untracked file
-        git does not ignore, by its object name, .orchestrator left out.
+        as git's own binary diff of the files' bytes, never an external tool's
+        or a textconv driver's output (`--no-ext-diff --no-textconv`), and a
+        line per untracked file git does not ignore, by its object name,
+        .orchestrator left out.
         Ignored files never count. None outside a checkout."""
         top = self._top()
         if top is None:
@@ -824,10 +825,10 @@ class Git:
         named_head = self._run_at_top(["rev-parse", "HEAD"])
         head = named_head.stdout + (b"" if named_head.returncode == 0 else b"none\n")
         text = b"head " + head.rstrip(b"\n") + b"\n"
-        patch = ["--binary", "--no-ext-diff", "--no-textconv"]
-        diff = self._run_at_top(["diff", "HEAD", *patch])
+        patch_flags = ["--binary", "--no-ext-diff", "--no-textconv"]
+        diff = self._run_at_top(["diff", "HEAD", *patch_flags])
         if diff.returncode != 0:
-            diff = self._run_at_top(["diff", *patch])
+            diff = self._run_at_top(["diff", *patch_flags])
         if diff.returncode == 0:
             text += diff.stdout
         listed = self._run_at_top(
