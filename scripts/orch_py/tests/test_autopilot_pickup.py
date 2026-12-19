@@ -23,7 +23,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import PROC_START, hold_flow, proc_add, stat_of
+from conftest import PROC_START, hold_flow, stat_of
 from orch.git import GitFailure
 from orch.side_checkout import short_slug
 from test_autopilot_tick import (API_LIMIT, CHILD_START, LIVE_PID, NOW, ClaimListingCountingGh,
@@ -96,12 +96,6 @@ class Picker(Ticker):
 
     def runs(self):
         return self.children.runs()
-
-    def wrapping(self, n):
-        """Issue #n's run record, naming a process the fake /proc holds: the
-        wrapper an earlier tick of this clone started for it, still alive."""
-        proc_add(self.proc, LIVE_PID + n, PROC_START)
-        self.put("run/%d.pid" % n, "%d %s\n" % (LIVE_PID + n, PROC_START))
 
     def recorded(self, path):
         return json.loads((Path(path) / ".orchestrator" / "state.json").read_text())["phase"]

@@ -788,7 +788,7 @@ def run_state(w):
     (None with no record)."""
     record = file_text(w.path("run", "7.pid"))
     pid = None if record is None else int(record.split()[0])
-    return liveness.run_alive(w.main, "7", {}), pid
+    return liveness.run_alive(w.main, "7", w.env), pid
 
 
 def test_the_run_record_names_the_wrapper_through_its_session_and_session_end_then_goes(w):
