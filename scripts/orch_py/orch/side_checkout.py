@@ -498,7 +498,7 @@ def side_checkout_close_missed(side_run: SideCheckoutRun, path: str, branch: str
     if state_read != "OPEN":
         return
     subshell(lambda: close_missed_finish([issue, pr, branch], side_run.adapters,
-                                         env=side_run.env, now=side_run.clock))
+                                         now=side_run.clock))
 
 
 def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun,
