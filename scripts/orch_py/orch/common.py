@@ -1,8 +1,9 @@
 """The primitives no concept owns, which the entry path and the hooks load on
 every run:
 
-- the `orch: ` message lines: die, warn, message_line, and err_line, a
-  captured error's first line quoted inside a message of our own;
+- the `orch: ` message lines: die, warn, message_line, err_line, a
+  captured error's first line quoted inside a message of our own, and
+  refusal_text, a refusal's reason and detail lines joined into one message;
 - the stream writes: stdout_write and stderr_write, through surrogateescape,
   and lines_print, the lines printed to stdout, each ended by a newline;
 - the @@-line helpers: is_at_line, and AT_LINE_ESCAPE_HINT, what the refusal
