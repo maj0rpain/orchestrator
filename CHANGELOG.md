@@ -1,5 +1,16 @@
 # Changelog
 
+## 7.4.24
+
+Finding triage's scan now asks git each question at most once per finding when it checks lines a commit deleted: the merge base, the ref's commits touching the file, each diff from the filed commit and each last-seen commit's ancestry are looked up once and kept for that finding, so a scan or re-check over many findings starts fewer git processes. Every finding's result and detail is unchanged.
+
+The Flow state writers now take each key's JSON value as given - a branch
+name as a string, a count as a number, a flag as a boolean, a cleared key as
+null - instead of text they guessed a type from. Only `orch.sh state set`
+still turns its command-line text into a JSON value, by the same rule as
+before. `state.json`, every command's output and what `state set` stores are
+unchanged.
+
 ## 7.4.23
 
 A watcher's tick no longer reads the repo's labels on every pass. It checks the
