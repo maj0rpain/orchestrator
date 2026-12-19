@@ -305,12 +305,15 @@ orch.sh - deterministic operations for the orchestrator flow
                               the branch's git config, as branch off does.
                               Refuses with exit 3 in a busy checkout, its own
                               flow aside, changing nothing. When state.branch
-                              records the branch and it exists, checks it out
-                              and prints it, base_sha untouched. A dirty tree
-                              or merge/rebase in progress is discarded, or
-                              refused with exit 1 in an interactive main
-                              checkout; any other existing branch is refused
-                              before anything is discarded
+                              records the branch and it exists, checks it out,
+                              completes the branch's record from state where
+                              it lacks the base or base SHA, and prints it,
+                              base_sha untouched; when git refuses that write
+                              it exits with git's status, printing no name. A
+                              dirty tree or merge/rebase in progress is
+                              discarded, or refused with exit 1 in an
+                              interactive main checkout; any other existing
+                              branch is refused before anything is discarded
   branch off <name>           create and check out <name> off the base branch
                               in effect, recording that base on the branch
                               (branch.<name>.orchestrator-base in local git
