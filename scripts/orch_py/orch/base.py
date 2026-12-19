@@ -41,6 +41,7 @@ from orch.repo import RepoPin
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
+    from orch.checkout import BoundCheckout
     from orch.cli import RunContext
 
 # The sources the lookup answers from, named as the bash lookup named them.
@@ -92,6 +93,34 @@ class LookupAdapters:
         if self._default is None:
             self._default = work()
         return self._default
+
+
+class CheckoutRun(NamedTuple):
+    """One noun run on a checkout, as the branch noun, the pr noun and
+    review-pass carry it: adapters, the default-branch lookup's
+    (LookupAdapters) - the gh adapter's memoised maker, the run context's git
+    adapter, the repo pin and the default branch's memo; checkout, the handle
+    (BoundCheckout) of the run context's root; and env, the environment."""
+
+    adapters: LookupAdapters
+    checkout: BoundCheckout
+    env: Mapping[str, str]
+
+    @classmethod
+    def of(cls, context: RunContext, gh, pin=None) -> "CheckoutRun":
+        """The carrier of <context>: the lookup's adapters on the gh adapter
+        <gh> and the repo pin <pin> (LookupAdapters.of makes either when none
+        is handed in), the handle of the context's root and its environment.
+        The checkout module is imported here, as the run starts, so the
+        modules that import this one on every run never load it."""
+        from orch.checkout import BoundCheckout
+        return cls(LookupAdapters.of(gh, context.git, context.env, pin),
+                   BoundCheckout.of(context), context.env)
+
+    @property
+    def git(self):
+        """The git adapter the lookup's adapters hold."""
+        return self.adapters.git
 
 
 def default_branch(adapters: LookupAdapters) -> DefaultBranch:
