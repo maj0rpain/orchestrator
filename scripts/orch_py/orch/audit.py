@@ -981,10 +981,10 @@ def _related_write_all(audit_run: Run, picks: Dict[int, _Pick], gh) -> None:
         unioned = _nums_union(had, pooled[number])
         if unioned == had:
             continue
-        related = "%s\n\n%s %s\n\n" % (
+        new_body = "%s\n\n%s %s\n\n" % (
             picks[matched_pick].body, RELATED, " ".join("#%d" % k for k in unioned))
         gh_or_die("write issue #%d's Related line" % number, gh.issue_body_edit, number,
-                  body=related)
+                  body=new_body)
 
 
 def run(
