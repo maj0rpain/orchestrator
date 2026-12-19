@@ -1,5 +1,8 @@
-"""The temporary text file a body is handed to gh from (temp_text_file): made,
-written, and removed on exit."""
+"""The temporary text file a text is checked from where its check reads a
+file (temp_text_file): made, written, and removed on exit. Its one caller is
+the autopilot tick's minimal plan comment, validated from the file before it
+is posted; a body bound for gh goes to the gh adapter as text, never through
+a file."""
 from __future__ import annotations
 
 import contextlib

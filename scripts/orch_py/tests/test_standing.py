@@ -6,8 +6,8 @@ the single writes (begin, sync request, resume) and the chain transitions
 phase's close), each failure dying with the writes that landed and the claim
 held, and the resumable chain's landed record - the cases the deleted bash
 Standing sections held. Ask and re-entry are driven through
-autopilot.run in test_autopilot_questions.py, their marker refusals, partway
-failures and ask's temp body file here."""
+autopilot.run in test_autopilot_questions.py, their marker refusals and
+partway failures here."""
 from __future__ import annotations
 
 import hashlib
@@ -672,18 +672,14 @@ def unwritable_record(tmp_path):
 
 
 def test_a_question_comment_whose_tried_line_cannot_be_recorded_dies_before_its_post(
-        seed, capsys, chain_of, unwritable_record, tmp_path, monkeypatch):
+        seed, capsys, chain_of, unwritable_record):
     tr_seed(seed, 92, "orch:spec", "orch:running")
-    temp = tmp_path / "temp"
-    temp.mkdir()
-    monkeypatch.setattr("tempfile.tempdir", str(temp))
 
     assert died_of(capsys, lambda: standing_ask(
         chain_of(92, state_file=unwritable_record), "spec", "Q", "o"))[2] == (
         "orch: could not write the tried line to the landed record - writes that landed: none;"
         " the claim stays held\n")
-    assert (seed.comments_of(92), os.listdir(str(temp)), seed.claim_held(92)) == (
-        [], [], True)
+    assert (seed.comments_of(92), seed.claim_held(92)) == ([], True)
 
 
 def test_a_sync_finish_whose_landed_line_cannot_be_recorded_dies_naming_its_relabel(

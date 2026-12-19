@@ -64,14 +64,11 @@ def test_a_failed_pr_comments_read_spends_no_lag(seed):
     assert gh.pr_comments(57) == [{"body": "Stale."}]
 
 
-def test_a_pr_create_whose_head_already_has_an_open_pr_into_the_base_fails_as_gh_does(
-        seed, tmp_path):
+def test_a_pr_create_whose_head_already_has_an_open_pr_into_the_base_fails_as_gh_does(seed):
     seed.pr(50, "open", "feature", "main")
-    body = tmp_path / "body.md"
-    body.write_text("Body.\n")
 
     with pytest.raises(GhFailed) as failed:
-        fake(seed).pr_create("main", "feature", "T", str(body))
+        fake(seed).pr_create("main", "feature", "T", "Body.\n")
     assert (failed.value.stderr, seed.pr_numbers()) == (
         'a pull request for branch "feature" into branch "main" already exists:\n'
         "https://github.com/o/r/pull/50\n", [50])
@@ -81,30 +78,28 @@ def test_a_pr_create_whose_head_already_has_an_open_pr_into_the_base_fails_as_gh
     ("open", "main", "true"), ("open", "uat", "false"), ("closed", "main", "false"),
 ], ids=["fork", "other-base", "closed"])
 def test_a_pr_create_beside_a_fork_other_base_or_closed_pr_from_the_head_opens(
-        seed, tmp_path, state, base, cross):
+        seed, state, base, cross):
     seed.pr(50, state, "feature", base)
     seed.pr_cross(50, cross)
     seed.next_pr(51)
-    body = tmp_path / "body.md"
-    body.write_text("Body.\n")
 
-    assert fake(seed).pr_create("main", "feature", "T", str(body)) == 51
+    assert fake(seed).pr_create("main", "feature", "T", "Body.\n") == 51
 
 
 TEXT = b"## Body\r\n\ncaf\xe9 ends here".decode("utf-8", "surrogateescape")
 
 
 @pytest.mark.parametrize("write, stored", [
-    (lambda gh: gh.issue_create("T", labels=["bug"], body=TEXT), lambda seed, n: seed.body_of(n)),
-    (lambda gh: gh.issue_body_edit(5, body=TEXT), lambda seed, _: seed.body_of(5)),
-    (lambda gh: gh.issue_comment(5, body=TEXT), lambda seed, _: seed.comments_of(5)[-1]),
-    (lambda gh: gh.issue_comment_url(5, body=TEXT), lambda seed, _: seed.comments_of(5)[-1]),
-    (lambda gh: gh.pr_create("main", "topic", "T", body=TEXT), lambda seed, n: seed.pr_body_of(n)),
-    (lambda gh: gh.pr_comment(4, body=TEXT), lambda seed, _: seed.pr_comments_of(4)[-1]),
-    (lambda gh: gh.pr_body_edit(4, body=TEXT), lambda seed, _: seed.pr_body_of(4)),
+    (lambda gh: gh.issue_create("T", TEXT, ["bug"]), lambda seed, n: seed.body_of(n)),
+    (lambda gh: gh.issue_body_edit(5, TEXT), lambda seed, _: seed.body_of(5)),
+    (lambda gh: gh.issue_comment(5, TEXT), lambda seed, _: seed.comments_of(5)[-1]),
+    (lambda gh: gh.issue_comment_url(5, TEXT), lambda seed, _: seed.comments_of(5)[-1]),
+    (lambda gh: gh.pr_create("main", "topic", "T", TEXT), lambda seed, n: seed.pr_body_of(n)),
+    (lambda gh: gh.pr_comment(4, TEXT), lambda seed, _: seed.pr_comments_of(4)[-1]),
+    (lambda gh: gh.pr_body_edit(4, TEXT), lambda seed, _: seed.pr_body_of(4)),
 ], ids=["issue-create", "issue-body-edit", "issue-comment", "issue-comment-url", "pr-create",
         "pr-comment", "pr-body-edit"])
-def test_a_body_given_as_text_is_stored_byte_for_byte(seed, write, stored):
+def test_a_body_is_stored_byte_for_byte(seed, write, stored):
     seed.issue(5, "open")
     seed.pr(4, "open", "feature", "main")
 
