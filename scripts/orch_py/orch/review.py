@@ -45,7 +45,7 @@ from orch.branch import discard_own_branch_work
 from orch.checkout import checkout_branch_or_rebasing, checkout_kind
 from orch.ci import FAILING_BUCKETS, CiCall, ci_counted, ci_once, ci_ready_gate, ci_wait
 from orch.filed_finding import (FILED_AXES, FILED_SEVERITIES, FindingBody, category_for_axis,
-                                category_label_ensure, finding_body_file_new,
+                                category_label_ensure,
                                 finding_body_parse, finding_body_render, finding_flags_parse,
                                 finding_input_read, finding_location_check,
                                 needs_triage_label_ready, severity_label_ensure)
@@ -341,19 +341,18 @@ def _file(args: List[str], call: ReviewCall) -> None:
     # The PR's number is left out: the parser reads it off the URL.
     parts = FindingBody(axis, severity, reason, file, line, sha, url, "", why, question)
     body = finding_body_render(finding_text, parts)
-    with finding_body_file_new(body) as body_file:
-        got = finding_body_parse(body)._replace(pr_number="")
-        for field, value, parsed in zip(FindingBody._fields, parts, got):
-            if parsed != value:
-                die("the rendered body does not parse back: %s (given '%s', parsed '%s')"
-                    % (field, value, parsed))
-        severity_label_ensure(gh, severity)
-        triage = needs_triage_label_ready(gh, TriageLabels(lambda: call.root))
-        category_label_ensure(gh, category)
-        # The title carries no severity prefix: the label holds it, where
-        # triage can change it, and the title reads as an issue.
-        n = gh_or_die("create the issue", gh.issue_create, title, body_file,
-                      ["review:" + severity, triage, category])
+    got = finding_body_parse(body)._replace(pr_number="")
+    for field, value, parsed in zip(FindingBody._fields, parts, got):
+        if parsed != value:
+            die("the rendered body does not parse back: %s (given '%s', parsed '%s')"
+                % (field, value, parsed))
+    severity_label_ensure(gh, severity)
+    triage = needs_triage_label_ready(gh, TriageLabels(lambda: call.root))
+    category_label_ensure(gh, category)
+    # The title carries no severity prefix: the label holds it, where
+    # triage can change it, and the title reads as an issue.
+    n = gh_or_die("create the issue", gh.issue_create, title,
+                  labels=["review:" + severity, triage, category], body=body)
     # The number alone: the record cites a number, and the caller would
     # otherwise be parsing a URL out of prose every time.
     stdout_write("%d\n" % n)

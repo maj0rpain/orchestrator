@@ -2,7 +2,8 @@
 and `audit file --run <dir> <numbers>`, in-process against the gh fake's
 store: the issues they file - title, body and labels, a run's **Related:**
 lines - what they print, and their refusals, each made before any write or
-GitHub call. Every case checks that no body temp file is left behind."""
+GitHub call. Every case runs with no temporary directory to make a file
+in."""
 from __future__ import annotations
 
 import shutil
@@ -30,14 +31,10 @@ USAGE = "orch: usage: " + AUDIT_USAGE.rpartition("   or: ")[2]
 
 
 @pytest.fixture(autouse=True)
-def temp_dir(tmp_path, monkeypatch):
-    """The directory every temp file is made in; empty again when the test
-    ends, so no body temp file was left behind."""
-    path = tmp_path / "tmp"
-    path.mkdir()
-    monkeypatch.setattr(tempfile, "tempdir", str(path))
-    yield path
-    assert list(path.iterdir()) == []
+def no_temp_dir(tmp_path, monkeypatch):
+    """Python's temporary directory pointed at one that does not exist, so
+    a filing that needed a temporary file would fail."""
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "missing"))
 
 
 @pytest.fixture

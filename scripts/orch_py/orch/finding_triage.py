@@ -21,19 +21,16 @@ function it is handed - orch.lines_fate's own unless a test hands in another -
 and every git command through the git adapter's named operations.
 
 apply and bundle are its writes. Each comment they post opens with the AI
-disclaimer and goes from a temporary file, made by the temporary-file maker
-the noun is handed - tempfile.mkstemp unless a test hands in another - and
-removed on every path, a death included.
+disclaimer and goes to the gh adapter as text.
 """
 from __future__ import annotations
 
 import os
 import re
-import tempfile
 from typing import Callable, Dict, List, Mapping, NamedTuple, Optional, Set, Tuple
 
 from orch.base import LookupAdapters, default_branch
-from orch.common import canonical_number, die, plain_number, read_raw
+from orch.common import canonical_number, die, plain_number, read_existing_or_die, read_raw
 from orch import comments
 from orch.filed_finding import (
     FILED_SEVERITIES,
@@ -54,7 +51,6 @@ from orch.gh import (
 from orch.git import Git, git_failed
 from orch.host import finding_triage_cmd
 from orch.lines_fate import NEVER_REACHED, lines_fate
-from orch.temp_file import temp_text_file
 from orch.triage_labels import TRIAGE_ROLES, TriageLabels
 
 # The verbs, each a FindingTriage method of its name.
@@ -107,12 +103,11 @@ class FindingTriage:
     and the repo pin - with <env> naming the host and the knobs and <fate>
     the Lines fate function the scan reads."""
 
-    def __init__(self, adapters: LookupAdapters, env: Mapping[str, str], fate: Callable,
-                 mkstemp: Callable[[], Tuple[int, str]] = tempfile.mkstemp) -> None:
+    def __init__(self, adapters: LookupAdapters, env: Mapping[str, str],
+                 fate: Callable) -> None:
         self.adapters = adapters
         self.env = env
         self.fate = fate
-        self.mkstemp = mkstemp
         self.triage_labels = TriageLabels(adapters.git.toplevel)
 
     @property
@@ -276,26 +271,27 @@ class FindingTriage:
         never a review: label - prints its number, then closes each member
         into it. Every member is checked before any write; the state and
         category may be stricter than the members', never looser."""
-        self.bundle_new_args_check(title, path, state, category, members)
+        body = self.bundle_new_body(title, path, state, category, members)
         pending = self.bundle_members_read(members)
         self.bundle_stricter_check(state, category, pending)
         # The finding-bundle label is the plugin's, but created only where
         # missing, as the triage labels are.
         label_ensure(self.gh, *BUNDLE_LABEL)
         category_label_ensure(self.gh, category)
-        b = gh_or_die("create the bundle issue", self.gh.issue_create, title, path,
-                      [BUNDLE_LABEL.name, self.triage_labels.label(state), category],
-                      hint=UNTOUCHED)
+        b = gh_or_die("create the bundle issue", self.gh.issue_create, title,
+                      labels=[BUNDLE_LABEL.name, self.triage_labels.label(state), category],
+                      body=body, hint=UNTOUCHED)
         print(b)
         self.bundle_members_close(str(b), members, fresh=True)
         return 0
 
     @staticmethod
-    def bundle_new_args_check(title: Optional[str], path: str, state: str, category: str,
-                              members: List[str]) -> None:
-        """Dies unless a new bundle's arguments are whole: a title, a body file,
-        a ready state and a category given, the category known, the body file
-        there and at least two members."""
+    def bundle_new_body(title: Optional[str], path: str, state: str, category: str,
+                        members: List[str]) -> str:
+        """The new bundle's body, the body file read whole; dies unless a new
+        bundle's arguments are whole: a title, a body file, a ready state and
+        a category given, the category known, the body file there and
+        readable, and at least two members."""
         if not title or not path or not state or not category:
             die(BUNDLE_USAGE)
         if state not in ("ready-for-agent", "ready-for-human"):
@@ -304,8 +300,10 @@ class FindingTriage:
             die("unknown --category '%s' - expected bug or enhancement" % category)
         if not os.path.isfile(path):
             die("body file not found: " + path)
+        body = read_existing_or_die(path)
         if len(members) < 2:
             die("a new bundle needs at least 2 members - got #%s alone" % members[0])
+        return body
 
     def bundle_resume(self, into: str, members: List[str]) -> int:
         """Resumes bundle #<into>, which must be an open finding-bundle
@@ -413,27 +411,24 @@ class FindingTriage:
         resumes."""
         if not members:
             return  # every member was already closed into B
-        with temp_text_file("Bundled into #%s\n" % b,
-                            "could not create a temp file for the bundle comments",
-                            "could not write the temp file for the bundle comments",
-                            mkstemp=self.mkstemp) as comment_file:
-            marker = bundled_marker(b)
-            for i, m in enumerate(members):
-                why, held = self.bundle_member_close(b, m, comment_file, marker,
-                                                     fresh=fresh)
-                if why:
-                    left = members[i:]
-                    die("bundle #%s: %s - members %s: %s; resume with: orch.sh finding-triage"
-                        " bundle --into %s %s"
-                        % (b, why, held, " ".join("#" + n for n in left), b, " ".join(left)))
+        comment = triage_comment("Bundled into #%s\n" % b)
+        marker = bundled_marker(b)
+        for i, m in enumerate(members):
+            why, held = self.bundle_member_close(b, m, comment, marker, fresh=fresh)
+            if why:
+                left = members[i:]
+                die("bundle #%s: %s - members %s: %s; resume with: orch.sh finding-triage"
+                    " bundle --into %s %s"
+                    % (b, why, held, " ".join("#" + n for n in left), b, " ".join(left)))
 
-    def bundle_member_close(self, b: str, m: str, comment_file: str, marker, *,
+    def bundle_member_close(self, b: str, m: str, comment: str, marker, *,
                             fresh: bool) -> Tuple[str, str]:
-        """Closes member #<m> into bundle #<b>: ("", "") when it read back
-        closed, else what failed and whether the member is "left open" or
-        "not confirmed closed". Its trusted comments are read for <marker>
-        only when the bundle was not just created (not <fresh>): a bundle
-        made in this call cannot be named on any member yet."""
+        """Closes member #<m> into bundle #<b>, posting <comment> on it: ("",
+        "") when it read back closed, else what failed and whether the member
+        is "left open" or "not confirmed closed". Its trusted comments are
+        read for <marker> only when the bundle was not just created (not
+        <fresh>): a bundle made in this call cannot be named on any member
+        yet."""
         marked = False
         if not fresh:
             marked, why = self.bundle_member_marked(m, marker)
@@ -441,7 +436,7 @@ class FindingTriage:
                 return (why, "left open")
         if not marked:
             try:
-                self.triage_comment_post(m, comment_file)
+                self.gh.issue_comment(int(m), body=comment)
             except GhFailed as failed:
                 return ("gh could not comment on member #%s: %s" % (m, gh_reason(failed.stderr)),
                         "left open")
@@ -474,21 +469,14 @@ class FindingTriage:
     # --- the triage comment ---
 
     def triage_comment_post(self, issue: str, path: str) -> None:
-        """Posts the file at <path> on the issue under the AI disclaimer,
-        from a temporary file removed on every path; a gh failure raises
-        GhFailed. Dies, posting nothing, when the temporary file cannot be
-        made, or when the comment cannot be built from <path> into it - an
-        unreadable file would otherwise post the disclaimer alone (#1335)."""
-        unwritten = ("could not write the triage comment from %s - nothing was posted on"
-                     " issue #%s" % (path, issue))
+        """Posts the file at <path> on the issue under the AI disclaimer; a
+        gh failure raises GhFailed. Dies, posting nothing, when <path> cannot
+        be read - the disclaimer alone would otherwise be posted (#1335)."""
         text = triage_comment_text(path)
         if text is None:
-            die(unwritten)
-        with temp_text_file(text,
-                            "could not create a temp file for the triage comment on issue #%s"
-                            " - nothing was posted" % issue,
-                            unwritten, mkstemp=self.mkstemp) as tmp:
-            self.gh.issue_comment(int(issue), tmp)
+            die("could not write the triage comment from %s - nothing was posted on"
+                " issue #%s" % (path, issue))
+        self.gh.issue_comment(int(issue), body=text)
 
     def triage_comment_posted(self, issue: str, path: str) -> bool:
         """Whether one of the issue's trusted comments already equals what
@@ -504,14 +492,19 @@ class FindingTriage:
         return any(c["body"].rstrip("\n") == want for c in kept)
 
 
+def triage_comment(text: str) -> str:
+    """A comment finding triage posts, exactly: the AI disclaimer, a blank
+    line, then <text>."""
+    return TRIAGE_COMMENT_DISCLAIMER + "\n\n" + text
+
+
 def triage_comment_text(path: str) -> Optional[str]:
-    """The triage comment exactly as posted for the file at <path>: the AI
-    disclaimer, a blank line, then the file's text - or None when the file
-    cannot be read."""
+    """The triage comment exactly as posted for the file at <path>
+    (triage_comment), or None when the file cannot be read."""
     text = read_raw(path)
     if text is None:
         return None
-    return TRIAGE_COMMENT_DISCLAIMER + "\n\n" + text
+    return triage_comment(text)
 
 
 def apply_args(args: List[str]) -> Tuple[str, str, str, str]:
@@ -635,16 +628,13 @@ def run(
     env: Optional[Mapping[str, str]] = None,
     pin=None,
     fate: Callable = lines_fate,
-    mkstemp: Callable[[], Tuple[int, str]] = tempfile.mkstemp,
 ) -> int:
     """`orch.sh finding-triage <op> ...`: the real adapters, the process's
-    environment, the real Lines fate and the real temporary-file maker
-    unless a test hands in others. <root> is the checkout root cli.main
-    resolved, unused here."""
+    environment and the real Lines fate unless a test hands in others.
+    <root> is the checkout root cli.main resolved, unused here."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
-    noun = FindingTriage(LookupAdapters.of(gh, git, env, pin), env, fate,
-                         mkstemp)
+    noun = FindingTriage(LookupAdapters.of(gh, git, env, pin), env, fate)
     op = argv[0] if argv else ""
     if op not in OPS.split("|"):
         die("usage: orch.sh finding-triage <scan|apply|bundle> ...")

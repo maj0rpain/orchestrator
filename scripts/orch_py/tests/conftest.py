@@ -1616,8 +1616,9 @@ def died_of(capsys, run):
 # The modules whose raw read unreadable blocks: orch.common's, the one
 # read_or_die and read_existing_or_die look up, and each module that imports
 # read_raw by name for a read a test makes unreadable.
-RAW_READERS = ("orch.common", "orch.docs_lint.markdown", "orch.glossary", "orch.handoff",
-               "orch.lens_bench", "orch.pr", "orch.standards", "orch.triage_labels")
+RAW_READERS = ("orch.common", "orch.docs_lint.markdown", "orch.finding_triage", "orch.glossary",
+               "orch.handoff", "orch.lens_bench", "orch.pr", "orch.standards",
+               "orch.triage_labels")
 
 # The modules whose bytes read unreadable blocks: orch.common's, the one its
 # read_bytes and a cached read_raw look up, and each module that imports
@@ -1673,19 +1674,18 @@ def orch_issue(seed, *argv, gh=None, git=None, env=None, pin=None):
         return died.code
 
 
-def orch_finding_triage(seed, git, *argv, env=None, gh_class=FakeGh, fate=lines_fate,
-                        mkstemp=tempfile.mkstemp):
+def orch_finding_triage(seed, git, *argv, env=None, gh_class=FakeGh, fate=lines_fate):
     """`orch.sh finding-triage <argv>` in-process, in the checkout of the git
-    adapter <git>, under <env> (empty when None), with the Lines fate <fate>
-    and the temporary-file maker <mkstemp>, and a <gh_class> - FakeGh or a
-    subclass - on <seed>'s store pinned to <git>'s origin as its gh adapter:
-    its exit code, a SystemExit's included."""
+    adapter <git>, under <env> (empty when None), with the Lines fate <fate>,
+    and a <gh_class> - FakeGh or a subclass - on <seed>'s store pinned to
+    <git>'s origin as its gh adapter: its exit code, a SystemExit's
+    included."""
     env = {} if env is None else env
     pin = RepoPin(env, git)
     gh = gh_class(seed.store, env, pin=pin, sleep=lambda _: None)
     try:
         return finding_triage.run(list(argv), git.toplevel(), gh=gh, git=git, env=env, pin=pin,
-                                  fate=fate, mkstemp=mkstemp)
+                                  fate=fate)
     except SystemExit as died:
         return died.code
 

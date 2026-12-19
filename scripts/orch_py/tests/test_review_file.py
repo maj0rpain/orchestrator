@@ -7,6 +7,8 @@ failed label ensure or issue create. Its usage line and the no-flow refusal
 are test_review_noun.py's."""
 from __future__ import annotations
 
+import tempfile
+
 import pytest
 
 from conftest import (CLAUDE, GH_502, hold_flow, labels_doc, lines, orch_review, snapshot,
@@ -85,6 +87,17 @@ def test_a_major_is_filed_under_its_labels_its_body_rendered_and_its_number_alon
         "**Severity:** major - Misleads a reader", "", "**Location:** `scripts/a.sh:12` at abc1234",
         "", "**PR:** " + PR_URL, "", "**Why not fixed in the loop:** found in the final iteration",
         "")
+
+
+def test_a_finding_files_with_no_temporary_directory_to_make_a_file_in(
+        root, seed, filing, parts, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "missing"))
+    seed.next_issue(19)
+
+    assert orch_review(seed, root, "file", "major", "Comment drifted", *parts) == 0
+    assert capsys.readouterr() == ("19\n", "")
+    assert seed.title_of(19) == "Comment drifted"
+    assert seed.body_of(19).startswith("The reviewer said this.\n\nIt spans two paragraphs.\n")
 
 
 def test_flags_in_any_order_a_spec_question_a_range_and_padded_values_file_trimmed(

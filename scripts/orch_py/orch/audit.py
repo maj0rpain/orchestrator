@@ -56,8 +56,6 @@ from orch.common import (
 from orch.filed_finding import (
     FILED_CATEGORY_NAMES,
     category_label_ensure,
-    finding_body_file_new,
-    finding_body_file_rewrite,
     finding_flags_parse,
     finding_input_read,
     finding_location_check,
@@ -167,27 +165,27 @@ def audit_file(args: List[str], gh, git) -> int:
     sha = head_commit(git)
 
     body = audit_body_render(text, sha, locations)
-    with finding_body_file_new(body) as body_file:
-        got_locations, got_shas = body_parse(body)
-        given, parsed = "\n".join(locations), "\n".join(got_locations)
-        if parsed != given:
-            die("the rendered body does not parse back: locations (given '%s', parsed '%s')"
-                % (given, parsed))
-        if got_shas != [sha]:
-            die("the rendered body does not parse back: audited at (given '%s', parsed '%s')"
-                % (sha, "\n".join(got_shas)))
+    got_locations, got_shas = body_parse(body)
+    given, parsed = "\n".join(locations), "\n".join(got_locations)
+    if parsed != given:
+        die("the rendered body does not parse back: locations (given '%s', parsed '%s')"
+            % (given, parsed))
+    if got_shas != [sha]:
+        die("the rendered body does not parse back: audited at (given '%s', parsed '%s')"
+            % (sha, "\n".join(got_shas)))
 
-        # An open issue with this exact title is the finding already filed.
-        existing = audit_open_find(
-            gh_or_die("list the open issues", gh.issues_open_titles), title)
-        if existing is not None:
-            warn("#%d is already open with this title; nothing filed" % existing)
-            print(existing)
-            return 0
+    # An open issue with this exact title is the finding already filed.
+    existing = audit_open_find(
+        gh_or_die("list the open issues", gh.issues_open_titles), title)
+    if existing is not None:
+        warn("#%d is already open with this title; nothing filed" % existing)
+        print(existing)
+        return 0
 
-        triage = needs_triage_label_ready(gh, TriageLabels(git.toplevel))
-        category_label_ensure(gh, category)
-        n = gh_or_die("create the issue", gh.issue_create, title, body_file, [triage, category])
+    triage = needs_triage_label_ready(gh, TriageLabels(git.toplevel))
+    category_label_ensure(gh, category)
+    n = gh_or_die("create the issue", gh.issue_create, title, labels=[triage, category],
+                  body=body)
     print(n)
     return 0
 
@@ -974,30 +972,28 @@ def audit_file_batch(argv: List[str], gh, git) -> int:
         if got_shas != [audit_run.commit]:
             die("the rendered body does not parse back: audited at of finding %d" % n)
 
-    with finding_body_file_new("") as body_file:
-        existing = list(gh_or_die("list the open issues", gh.issues_open_titles))
-        picks: Dict[int, _Pick] = {}
-        triage: Optional[str] = None
-        ensured: List[str] = []
-        for n in picked:
-            finding = audit_run.findings[n - 1]
-            found = audit_open_find(existing, finding.title)
-            if found is not None:
-                picks[n] = _Pick(found, False, bodies[n])
-                print("%d\t%d\topen" % (n, found), flush=True)
-                continue
-            if triage is None:
-                triage = needs_triage_label_ready(gh, TriageLabels(git.toplevel))
-            if finding.category not in ensured:
-                category_label_ensure(gh, finding.category)
-                ensured.append(finding.category)
-            finding_body_file_rewrite(body_file, bodies[n] + "\n\n")
-            made = gh_or_die("create the issue", gh.issue_create, finding.title, body_file,
-                             [triage, finding.category])
-            picks[n] = _Pick(made, True, bodies[n])
-            existing.append((made, finding.title))
-            print("%d\t%d\tfiled" % (n, made), flush=True)
-        _related_write_all(audit_run, picks, body_file, gh)
+    existing = list(gh_or_die("list the open issues", gh.issues_open_titles))
+    picks: Dict[int, _Pick] = {}
+    triage: Optional[str] = None
+    ensured: List[str] = []
+    for n in picked:
+        finding = audit_run.findings[n - 1]
+        found = audit_open_find(existing, finding.title)
+        if found is not None:
+            picks[n] = _Pick(found, False, bodies[n])
+            print("%d\t%d\topen" % (n, found), flush=True)
+            continue
+        if triage is None:
+            triage = needs_triage_label_ready(gh, TriageLabels(git.toplevel))
+        if finding.category not in ensured:
+            category_label_ensure(gh, finding.category)
+            ensured.append(finding.category)
+        made = gh_or_die("create the issue", gh.issue_create, finding.title,
+                         labels=[triage, finding.category], body=bodies[n] + "\n\n")
+        picks[n] = _Pick(made, True, bodies[n])
+        existing.append((made, finding.title))
+        print("%d\t%d\tfiled" % (n, made), flush=True)
+    _related_write_all(audit_run, picks, gh)
     return 0
 
 
@@ -1006,8 +1002,7 @@ def _nums_union(a: Sequence[int], b: Sequence[int]) -> List[int]:
     return sorted(set(a) | set(b))
 
 
-def _related_write_all(audit_run: Run, picks: Dict[int, _Pick], body_file: str,
-                       gh) -> None:
+def _related_write_all(audit_run: Run, picks: Dict[int, _Pick], gh) -> None:
     """Writes each picked finding's issue's **Related:** paragraph, <picks>
     keyed by finding number in pick order: the issues of the picks it
     overlaps, but its own. The picks sharing an issue pool their links, and
@@ -1051,10 +1046,10 @@ def _related_write_all(audit_run: Run, picks: Dict[int, _Pick], body_file: str,
         unioned = _nums_union(had, pooled[number])
         if unioned == had:
             continue
-        finding_body_file_rewrite(body_file, "%s\n\n%s %s\n\n" % (
-            picks[matched_pick].body, RELATED, " ".join("#%d" % k for k in unioned)))
+        related = "%s\n\n%s %s\n\n" % (
+            picks[matched_pick].body, RELATED, " ".join("#%d" % k for k in unioned))
         gh_or_die("write issue #%d's Related line" % number, gh.issue_body_edit, number,
-                  body_file)
+                  body=related)
 
 
 def run(
