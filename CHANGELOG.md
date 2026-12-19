@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.4.10
+
+`spec-review check` and `spec-review apply` now refuse an anchor that matches
+at two overlapping places, such as `| --- | --- |` in a three-column table's
+separator row, as they refuse any other ambiguous anchor - in the body as read
+and after the earlier items' edits - so an edit never lands at a place its
+writer did not choose.
+
 ## 7.4.9
 
 `orch.sh base set <branch>` now refuses a name that is not a valid branch name, such as `release-*`, with `<name> is not a valid branch name - nothing was set`, before origin is asked and before anything is written, as `base set --flow` already did; a pattern can no longer become the checkout's base branch. Every check that asks whether origin has a branch (both `base set` forms, `branch retire`, the fork's start of `branch create` and `branch off`, and doctor's base and flow-upstream checks) now answers about exactly that branch: a pattern, or a name that is only the tail of a deeper branch on origin, answers no.
