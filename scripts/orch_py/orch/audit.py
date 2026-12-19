@@ -108,8 +108,9 @@ def head_commit(git) -> str:
 
 
 def audit_open_find(listing: Sequence[Tuple[int, str]], title: str) -> Optional[int]:
-    """The number of the first open issue in <listing> whose title is
-    exactly <title>; None when there is none."""
+    """The number of the first entry of <listing>, (number, title) pairs,
+    whose title is exactly <title> - an open issue's number or an earlier
+    pick's, as the listing holds; None when there is none."""
     for n, name in listing:
         if name == title:
             return n

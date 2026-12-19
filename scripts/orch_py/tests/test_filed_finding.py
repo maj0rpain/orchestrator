@@ -144,18 +144,17 @@ def test_a_failed_severity_upsert_dies_leaving_the_repo_s_labels_as_they_were(se
 
 # --- a label drifted from the wanted one --------------------------------------
 
-BUG_LISTED = [("bug", "d73a4a", "Something isn't working")]
+BUG_LISTED = [BUG]
 
 
 @pytest.mark.parametrize("have,wanted,drifted", [
-    pytest.param([], ("bug", "d73a4a", "Something isn't working"), True, id="missing"),
-    pytest.param(BUG_LISTED, ("BUG", "D73A4A", "Something isn't working"), False,
+    pytest.param([], BUG, True, id="missing"),
+    pytest.param(BUG_LISTED, BUG._replace(name="BUG", colour="D73A4A"), False,
                  id="name-and-colour-in-another-casing"),
-    pytest.param(BUG_LISTED, ("bug", "000000", "Something isn't working"), True,
-                 id="colour-changed"),
-    pytest.param(BUG_LISTED, ("bug", "d73a4a", "Something is not working"), True,
+    pytest.param(BUG_LISTED, BUG._replace(colour="000000"), True, id="colour-changed"),
+    pytest.param(BUG_LISTED, BUG._replace(description="Something is not working"), True,
                  id="description-changed"),
-    pytest.param(BUG_LISTED, ("bug", "d73a4a", "Something isn't working"), False, id="all-right"),
+    pytest.param(BUG_LISTED, BUG, False, id="all-right"),
     pytest.param([("Ärger", "d73a4a", "")], ("ärger", "d73a4a", ""), True,
                  id="non-ascii-casing"),
 ])
