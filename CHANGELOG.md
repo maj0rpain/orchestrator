@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.8
+
+The docs linter's fragment rule now refuses on the PR what `scripts/version-bump.py` would refuse on `main`: a PR carrying the `no-version-bump` label that adds any file under `changelog.d/` but `.gitkeep` is flagged, and each plugin manifest at HEAD must pass the version-bump script's own check of its version line - exactly one line holding `"version"`, that whole line a MAJOR.MINOR.PATCH version line - whatever the label.
+
 ## 7.4.7
 
 Git reads the plugin relies on now answer the same under any user git config: the clean-tree check sees untracked files under `status.showUntrackedFiles = no`, so a side checkout or ticket worktree holding untracked work is no longer removed; finding triage's Lines fate reads the file's own zero-context hunks under `diff.interHunkContext` or a `textconv` driver, and its commit lists hold commits only under `log.showSignature` and `log.follow`; and the verification tree state hashes git's own patch under `diff.external` or a `textconv` driver. The resolver's dirty-tree test names its untracked mode too. Under default config nothing changes, and recorded tree states still match.
