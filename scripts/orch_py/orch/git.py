@@ -147,13 +147,13 @@ import os
 import sys
 from collections import namedtuple
 
+from orch.common import ORCH_DIR_NAME, lines_of, stderr_write, trim
+
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     import subprocess
     from typing import (Any, Dict, Iterable, Iterator, List, Mapping, Optional,
                         Sequence, Set, Tuple, Union)
-
-from orch.common import ORCH_DIR_NAME, lines_of, stderr_write, trim
 
 
 Worktree = namedtuple("Worktree", ("path", "branch"))
@@ -380,6 +380,12 @@ def _run_failure(run: "subprocess.CompletedProcess[bytes]") -> Optional[GitFailu
     return GitFailure(run.returncode, run.stderr.decode("utf-8", "surrogateescape"))
 
 
+def _absolute(path: str) -> str:
+    """<path> as an absolute directory: itself when absolute, else joined
+    onto the process's current directory, where git resolves it."""
+    return path if path.startswith("/") else os.path.join(os.getcwd(), path)
+
+
 def _bound_path(base: Optional[str], path: str) -> Optional[str]:
     """The directory `git -C <path>` run from <base> changes to: <base> for
     an empty <path>, <path> joined onto <base> otherwise, <path> itself when
@@ -450,9 +456,7 @@ class Git:
         """The directory every operation runs in, absolute: the bound one,
         joined onto the process's current directory when relative, or the
         process's current directory when unbound. Starts no git."""
-        if self.cwd is None:
-            return os.getcwd()
-        return self.cwd if self.cwd.startswith("/") else os.path.join(os.getcwd(), self.cwd)
+        return os.getcwd() if self.cwd is None else _absolute(self.cwd)
 
     def _run(
         self, args: List[str], cwd: Optional[str] = None, data: Optional[bytes] = None
@@ -1443,8 +1447,10 @@ class FakeGit:
         return list(answer) if isinstance(answer, list) else answer
 
     def directory(self) -> Optional[str]:
-        """The directory the fake runs in: its toplevel, None for none."""
-        return self.root
+        """The directory the fake runs in, absolute as Git.directory answers
+        it: its toplevel, joined onto the process's current directory when
+        relative; None for none."""
+        return None if self.root is None else _absolute(self.root)
 
     def origin_url(self) -> Optional[str]:
         return self.remotes.get("origin")
@@ -1806,8 +1812,10 @@ class _FakeGitView(FakeGit):
         return self._toplevel
 
     def directory(self) -> Optional[str]:
-        """The directory the view runs in: its root."""
-        return self._key_root
+        """The directory the view runs in, absolute as Git.directory answers
+        it: its root, joined onto the process's current directory when
+        relative."""
+        return _absolute(self._key_root)
 
 
 # The view class of each fake class at() has bound a view of, made once.

@@ -36,10 +36,6 @@ from __future__ import annotations
 import re
 from typing import Callable, Dict, List, NamedTuple, NoReturn, Tuple, TypeVar
 
-TYPE_CHECKING = False
-if TYPE_CHECKING:
-    from orch.cli import RunContext
-
 from orch.breakdown_save_point import BreakdownSavePoint
 from orch.common import (AT_LINE_ESCAPE_HINT, canonical_number, die, file_or_die, is_at_line,
                          lines_of, lines_print, plain_number, without_cr)
@@ -48,6 +44,10 @@ from orch.repo import REPO_REMEDY, RepoPin
 from orch.ticket import (PARENT_NOT_PLAIN, blockers_set, issue_number_list, ticket_create,
                          ticket_exists, ticket_link)
 from orch.triage_labels import TriageLabels
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from orch.cli import RunContext
 
 # The verbs, in the unknown-op message's order.
 OPS = "publish|state"

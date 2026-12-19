@@ -65,10 +65,6 @@ import os
 from typing import (Callable, Dict, List, Mapping, NamedTuple, NoReturn, Optional,
                     Sequence, Tuple, Union)
 
-TYPE_CHECKING = False
-if TYPE_CHECKING:
-    from orch.cli import RunContext
-
 from orch.autopilot_session import autopilot_active
 from orch.common import (ORCH_DIR_NAME, die, file_write_atomic, is_positive_int, lines_of,
                          lines_print, move_files_aside, read_existing_or_die, read_raw, rm_f,
@@ -82,6 +78,10 @@ from orch.markdown import fenced
 from orch.marked_comment import marked_comment_write
 from orch.phases import PHASE_TABLE, handoff_sections, handoffs_due, phase_handoff
 from orch.repo import RepoPin
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from orch.cli import RunContext
 
 # The text under the marker of the comment that retires a handoff.
 RETIRED_TEXT = "Retired by an orchestrator redo: this handoff described work the redo sets aside.\n"

@@ -23,13 +23,13 @@ its root session's guard.
 """
 from __future__ import annotations
 
-TYPE_CHECKING = False
-if TYPE_CHECKING:
-    from typing import Mapping, Pattern
-
 from orch.common import rm_f_or_raise
 from orch.hooks import core
 from orch.host import ANTIGRAVITY
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from typing import Mapping, Pattern
 
 SKILL = "orch-quick-implement"
 

@@ -108,16 +108,6 @@ def test_flow_state_seed_and_create_write_initial_state_json(tmp_path, issue, ex
     }
 
 
-@pytest.mark.parametrize("write", [phase_write, phase_write_try])
-def test_the_phase_writers_refuse_a_phase_outside_the_phase_table(tmp_path, capsys, write):
-    state = tmp_path / "state.json"
-    state.write_text('{"phase":"spec"}')
-
-    assert died_of(capsys, lambda: write(str(state), "plan")) == (
-        1, "", "orch: not a flow phase: plan (want one of: spec implement review done)\n")
-    assert state.read_text() == '{"phase":"spec"}'
-
-
 @pytest.mark.parametrize("text", [None, "not json"])
 def test_the_phase_write_dies_leaving_the_file_as_it_was_when_it_is_absent_or_not_an_object(
         tmp_path, capsys, text):
@@ -239,9 +229,11 @@ def test_a_failed_phase_write_with_keys_records_neither_the_phase_nor_any_key(tm
 
 
 @pytest.mark.parametrize("write", [phase_write, phase_write_try])
-def test_a_phase_write_outside_the_phase_table_writes_none_of_its_keys(tmp_path, capsys, write):
+def test_the_phase_writers_refuse_a_phase_outside_the_phase_table_writing_none_of_its_keys(
+        tmp_path, capsys, write):
     state = tmp_path / "state.json"
     state.write_text(MANY_STATE)
 
-    assert died_of(capsys, lambda: write(str(state), "plan", values={"pr": None}))[0] == 1
+    assert died_of(capsys, lambda: write(str(state), "plan", values={"pr": None})) == (
+        1, "", "orch: not a flow phase: plan (want one of: spec implement review done)\n")
     assert state.read_text() == MANY_STATE

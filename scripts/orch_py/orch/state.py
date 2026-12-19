@@ -6,7 +6,7 @@ which the other nouns import for its readers and writers: this one is only
 the command surface over them. The key table, its owner column included, is
 orch.flow_state's STATE_KEYS. The one value that reaches the writer as
 untyped text is `state set`'s command-line argument, so the coercion that
-turns it into a JSON value (flow_state_json) lives here, beside its one
+turns it into a JSON value (cli_value_json) lives here, beside its one
 caller, and the writer takes every value as given.
 
 The one departure from bash: on a state.json that is not exactly one JSON
@@ -22,13 +22,13 @@ import sys
 import time
 from typing import Any, Callable, List, Mapping, Sequence
 
-TYPE_CHECKING = False
-if TYPE_CHECKING:
-    from orch.cli import RunContext
-
 from orch.common import die, plain_number, stderr_write, stdout_write
 from orch.flow_state import (STATE_KEYS, STATE_UNREADABLE_MSG, flow_state_file, flow_state_get,
                              require_state_exists, require_state_readable, state_write_many)
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from orch.cli import RunContext
 
 OPS = "get|set"
 
@@ -38,11 +38,11 @@ OWNERS = {key: owner for key, _, _, owner in STATE_KEYS}
 # The keys state set may write, in table order.
 SETTABLE = [key for key, owner in OWNERS.items() if owner == "-"]
 
-# The words flow_state_json stores as JSON literals.
+# The words `state set` stores as JSON literals.
 _JSON_WORDS = {"null": None, "true": True, "false": False}
 
 
-def flow_state_json(value: str) -> Any:
+def cli_value_json(value: str) -> Any:
     """<value>, a command-line text, as `state set` stores it, as the bash
     writer stored it: null, true and false literally, an all-digit value as
     a number, anything else as a string."""
@@ -81,7 +81,7 @@ def get(argv: Sequence[str], state_file: str, env: Mapping[str, str]) -> None:
 def set_key(argv: Sequence[str], state_file: str, env: Mapping[str, str],
             clock: Callable[[], float]) -> None:
     """`orch.sh state set <key> <value>`: <value> stored under <key>,
-    coerced by flow_state_json, updated stamped, printing
+    coerced by cli_value_json, updated stamped, printing
     nothing. Only the keys skill prose sets are public: every other key has a
     command that owns it, and that command's guard is the point - a phase
     set here would skip the handoff phase advance validates. Dies, in bash's
@@ -99,7 +99,7 @@ def set_key(argv: Sequence[str], state_file: str, env: Mapping[str, str],
     if owner != "-":
         die("state set refuses %s: %s" % (key, owner))
     require_state_readable(state_file)
-    state_write_many(state_file, {key: flow_state_json(value)}, clock)
+    state_write_many(state_file, {key: cli_value_json(value)}, clock)
 
 
 def run(argv: List[str], context: RunContext,

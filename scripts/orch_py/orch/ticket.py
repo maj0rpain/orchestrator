@@ -867,13 +867,13 @@ def ticket_reclaim(args: List[str], gh_of, checkout: BoundCheckout,
     if not plain_number(parent):
         die(PARENT_NOT_PLAIN + parent)
     parent = canonical_number(parent)
-    git, root = checkout.git, checkout.root
+    git, directory = checkout.git, checkout.directory
     branch = checkout.branch()
     if branch is None:
         die("the current checkout is on no branch - nothing to reclaim onto")
     recorded = flow_issue = ""
     active = False
-    state_file = flow_state_file(root)
+    state_file = flow_state_file(directory)
     if os.path.isfile(state_file):
         state = require_state_read(state_file, env, ("branch", "issue", "phase"), 1)
         recorded, flow_issue = state["branch"], state["issue"]
@@ -882,7 +882,7 @@ def ticket_reclaim(args: List[str], gh_of, checkout: BoundCheckout,
     discard_own_branch_work(checkout, env, "ticket reclaim", branch, recorded, active)
     gh = gh_of()
     def reported(n: str) -> bool:
-        return os.path.isfile(ticket_report_path(root, n))
+        return os.path.isfile(ticket_report_path(directory, n))
 
     subs = ticket_sub_issues(gh, parent)
     leftovers = [str(row.number) for row in subs
@@ -892,7 +892,7 @@ def ticket_reclaim(args: List[str], gh_of, checkout: BoundCheckout,
     # is gone.
     if not subs and reported(parent):
         leftovers.append(parent)
-    leftovers += [n for n, _ in ticket_worktrees_under(git, root)]
+    leftovers += [n for n, _ in ticket_worktrees_under(git, directory)]
     # Numerically, each once, as bash's sort -un keeps the first of a run.
     first: Dict[int, str] = {}
     for n in leftovers:
@@ -921,7 +921,7 @@ def ticket_reclaim(args: List[str], gh_of, checkout: BoundCheckout,
             ticket_reclaim_remove(checkout, facts)
         else:
             ticket_reclaim_remove(checkout, facts)
-            ticket_report_remove(root, n)
+            ticket_report_remove(directory, n)
             stdout_write("discarded ticket #%s\n" % n)
 
 
