@@ -19,7 +19,7 @@ from conftest import (ARCHIVE_STAMP, archive_clock, archive_main, archived, arch
                       block_archive, died_of, done_flow, files_under, fresh_loaded, hold_flow,
                       move_elsewhere, refuse, run_git, side_checkout, worktree_add)
 from orch import archive
-from orch.archive import archive_flow, archive_root
+from orch.archive import ArchiveRefused, archive_flow, archive_root
 from orch.git import FakeGit, Git
 
 
@@ -123,6 +123,34 @@ def test_a_side_checkout_whose_move_fails_is_kept_and_archive_dies(main, monkeyp
     assert str(sc) in run_git(main, "worktree", "list")
 
 
+def test_a_side_checkout_with_a_ticket_worktree_left_is_kept_and_archive_dies_naming_it(
+        main, monkeypatch, capsys):
+    sc = side_checkout(main, "alpha")
+    done_flow(sc, "second")
+    t7 = worktree_add(sc, sc / ".orchestrator" / "worktrees" / "t7", "-b", "second--t7")
+
+    assert died_of(capsys, lambda: orch_archive(sc, monkeypatch)) == (1, "", (
+        "orch: ticket worktrees are left under %s - moving them would break git's record of"
+        " them:\n       %s (orch.sh ticket-worktree remove 7)\n"
+        "     Remove each with orch.sh ticket-worktree remove <n> first.\n" % (sc, t7)))
+    assert (sc / ".orchestrator" / "state.json").is_file()
+    assert not (main / ".orchestrator" / "archive").exists()
+    assert str(sc) in run_git(main, "worktree", "list")
+
+
+def test_a_side_checkout_whose_archive_directory_cannot_be_made_is_kept_and_archive_dies(
+        main, monkeypatch, capsys):
+    sc = side_checkout(main, "alpha")
+    done_flow(sc, "second")
+    block_archive(main)
+
+    assert died_of(capsys, lambda: orch_archive(sc, monkeypatch)) == (1, "", (
+        "orch: could not create the archive directory %s - nothing was archived\n"
+        % archived(main, "second")))
+    assert (sc / ".orchestrator" / "state.json").is_file()
+    assert str(sc) in run_git(main, "worktree", "list")
+
+
 def test_with_no_active_flow_archive_dies_naming_the_host_s_start_command(
         main, monkeypatch, capsys):
     assert died_of(capsys, lambda: orch_archive(main, monkeypatch, {"CLAUDECODE": "1"})) == (
@@ -163,10 +191,17 @@ def archive_into_main(main, root):
                         home=str(main))
 
 
-def archive_in_place(main, capsys):
+def refusal_of(call):
+    """(reason, detail lines) of the ArchiveRefused <call> must raise."""
+    with pytest.raises(ArchiveRefused) as refused:
+        call()
+    return refused.value.reason, refused.value.details
+
+
+def archive_in_place(main):
     """archive_flow on the main checkout <main>'s flow, archived in place and
-    shown from <main>, which must die: its (exit code, stdout, stderr)."""
-    return died_of(capsys, lambda: archive_into_main(main, main))
+    shown from <main>, which must be refused: (reason, detail lines)."""
+    return refusal_of(lambda: archive_into_main(main, main))
 
 
 def test_archive_flow_with_no_home_archives_a_main_checkout_s_flow_in_place(main):
@@ -177,8 +212,7 @@ def test_archive_flow_with_no_home_archives_a_main_checkout_s_flow_in_place(main
     assert files_under(archived(main, "first")) == ["handoff/spec.md", "state.json"]
 
 
-def test_unreadable_checkouts_die_before_the_ticket_worktree_refusal_moving_nothing(
-        main, capsys):
+def test_unreadable_checkouts_are_refused_before_the_ticket_worktrees_moving_nothing(main):
     done_flow(main, "first")
     worktree_add(main, main / ".orchestrator" / "worktrees" / "t4", "-b", "f--t4")
     # Bound at <main>, a fake with no toplevel of its own reads no top level
@@ -187,44 +221,66 @@ def test_unreadable_checkouts_die_before_the_ticket_worktree_refusal_moving_noth
     unread = FakeGit()
     unread.seed("worktree_list", answer=Git(cwd=str(main)).worktree_list())
 
-    assert died_of(capsys, lambda: archive_flow(unread, str(main), str(main), archive_clock)) \
-        == (1, "", "orch: could not read the checkouts - nothing was archived\n")
+    assert refusal_of(lambda: archive_flow(unread, str(main), str(main), archive_clock)) == (
+        "could not read the checkouts - nothing was archived", ())
     assert sorted(p.name for p in (main / ".orchestrator").iterdir()) == [
         "handoff", "state.json", "worktrees"]
 
 
-def test_a_side_checkout_whose_main_checkout_cannot_be_read_has_no_archive_root(
-        main, capsys):
+def test_ticket_worktrees_left_are_refused_naming_each_and_the_remedy_moving_nothing(main):
+    done_flow(main, "first")
+    t4 = worktree_add(main, main / ".orchestrator" / "worktrees" / "t4", "-b", "f--t4")
+
+    assert archive_in_place(main) == (
+        "ticket worktrees are left under %s - moving them would break git's record of them"
+        % main, ("       %s (orch.sh ticket-worktree remove 4)" % t4,
+                 "     Remove each with orch.sh ticket-worktree remove <n> first."))
+    assert sorted(p.name for p in (main / ".orchestrator").iterdir()) == [
+        "handoff", "state.json", "worktrees"]
+
+
+def test_an_unreadable_worktree_list_under_a_handed_home_archives_nothing(main):
+    done_flow(main, "first")
+    # Handed the home, the archive reads no checkout kind; the fake's
+    # worktree list, never seeded, cannot be read.
+    unread = FakeGit(toplevel=str(main))
+
+    assert refusal_of(lambda: archive_flow(unread, str(main), str(main), archive_clock,
+                                           home=str(main))) == (
+        "could not read the checkouts - git worktree list failed", ())
+    assert sorted(p.name for p in (main / ".orchestrator").iterdir()) == [
+        "handoff", "state.json"]
+
+
+def test_a_side_checkout_whose_main_checkout_cannot_be_read_has_no_archive_root(main):
     sc = side_checkout(main, "alpha")
     unread = FakeGit(toplevel=str(sc), checkouts={str(sc): str(sc)})
     unread.seed("worktree_list", answer=Git(cwd=str(main)).worktree_list())
 
-    assert died_of(capsys, lambda: archive_root(unread, str(sc))) == (
-        1, "", "orch: could not read the checkouts - nothing was archived\n")
+    assert refusal_of(lambda: archive_root(unread, str(sc))) == (
+        "could not read the checkouts - nothing was archived", ())
 
 
-def test_an_archive_directory_that_cannot_be_made_archives_nothing(main, capsys):
+def test_an_archive_directory_that_cannot_be_made_archives_nothing(main):
     done_flow(main, "first")
     block_archive(main)
     before = (main / ".orchestrator" / "state.json").read_text()
 
-    code, out, err = archive_in_place(main, capsys)
-    assert (code, out, err) == (1, "", (
-        "orch: could not create the archive directory %s - nothing was archived\n"
-        % archived(main, "first")))
+    assert archive_in_place(main) == (
+        "could not create the archive directory %s - nothing was archived"
+        % archived(main, "first"), ())
     assert (main / ".orchestrator" / "state.json").read_text() == before
 
 
-def test_an_orchestrator_directory_that_cannot_be_listed_archives_nothing(
-        main, monkeypatch, capsys):
+def test_an_orchestrator_directory_that_cannot_be_listed_archives_nothing(main, monkeypatch):
     done_flow(main, "first")
     orch = main / ".orchestrator"
     before = ((orch / "state.json").read_text(), (orch / "handoff" / "spec.md").read_text())
     with monkeypatch.context() as patch:
         refuse(patch, "listdir", orch)
-        result = archive_in_place(main, capsys)
+        result = archive_in_place(main)
 
-    assert result == (1, "", "orch: could not list %s - nothing was archived\n" % orch)
+    assert result == ("could not list %s - nothing was archived" % orch, ())
     # The block's end allows the listing again, so what is left can be read.
     # The read goes through os.listdir, the call the refusal patches, rather
     # than iterdir(), so it fails if the refusal outlived the block.
@@ -263,16 +319,15 @@ def test_a_pre_existing_archive_directory_leaves_the_archive_whole_in_a_fresh_on
 
 
 def test_a_move_failing_after_some_moved_leaves_them_moved_and_the_state_in_place(
-        main, monkeypatch, capsys):
+        main, monkeypatch):
     done_flow(main, "first")
     (main / ".orchestrator" / "a-notes.md").write_text("n\n")
     refuse(monkeypatch, "rename", main / ".orchestrator" / "handoff")
     orch, dest = main / ".orchestrator", archived(main, "first")
 
-    code, _, err = archive_in_place(main, capsys)
-    assert (code, err) == (1, (
-        "orch: could not move %s/handoff into %s - moved there: %s/a-notes.md; left in"
-        " place: %s/handoff %s/state.json\n" % (orch, dest, orch, orch, orch)))
+    assert archive_in_place(main) == (
+        "could not move %s/handoff into %s - moved there: %s/a-notes.md; left in"
+        " place: %s/handoff %s/state.json" % (orch, dest, orch, orch, orch), ())
     assert (dest / "a-notes.md").is_file()
     assert (orch / "state.json").is_file()
 

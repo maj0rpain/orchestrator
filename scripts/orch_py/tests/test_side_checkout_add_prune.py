@@ -586,7 +586,9 @@ def test_a_side_checkout_whose_flow_cannot_be_archived_stays_whole(capsys, clone
     code, out, err = prune(capsys, clone)
     assert (code, err) == (1, (
         "orch: could not archive the flow in side checkout %s: ticket worktrees are left under"
-        " %s - moving them would break git's record of them: - left as it stands\n" % (tw, tw)))
+        " %s - moving them would break git's record of them - left as it stands:\n"
+        "       %s (orch.sh ticket-worktree remove 8)\n"
+        "     Remove each with orch.sh ticket-worktree remove <n> first.\n" % (tw, tw, ticket)))
     assert out == "removed side checkout %s\ndeleted branch quick/12-ac\n" % ac
     assert (Path(tw) / ".orchestrator" / "state.json").is_file()
     assert "orch/tw-flow" in clone.git.branches
@@ -602,7 +604,9 @@ def test_a_flow_less_side_checkout_with_a_ticket_worktree_under_it_stays_whole(c
     code, out, err = prune(capsys, clone)
     assert (code, err) == (1, (
         "orch: could not remove side checkout %s: ticket worktrees are left under %s - moving"
-        " them would break git's record of them: - left as it stands\n" % (qt, qt)))
+        " them would break git's record of them - left as it stands:\n"
+        "       %s (orch.sh ticket-worktree remove 9)\n"
+        "     Remove each with orch.sh ticket-worktree remove <n> first.\n" % (qt, qt, ticket)))
     assert out == "removed side checkout %s\ndeleted branch quick/15-ad\n" % ad
     assert (Path(ticket) / "work.txt").read_text() == "uncommitted\n"
     assert Path(qt, ".git").is_file()
@@ -618,6 +622,25 @@ def test_a_main_checkout_flow_that_cannot_be_archived_is_warned_of_with_one_pref
     assert prune(capsys, clone) == (1, "", (
         "orch: could not archive the main checkout's flow: could not create the archive"
         " directory %s - nothing was archived\n" % clone.archived("main-flow")))
+    assert (clone.tmp_path / ".orchestrator" / "state.json").is_file()
+
+
+def test_a_main_checkout_flow_with_a_ticket_worktree_left_is_warned_of_naming_it(
+        capsys, clone):
+    hold_flow(clone.tmp_path, slug="main-flow", phase="done", branch="orch/main-flow", pr="67")
+    clone.seed.pr(67, "merged", "orch/main-flow", "main")
+    ticket = linked_worktree(clone.tmp_path,
+                             clone.tmp_path / ".orchestrator" / "worktrees" / "t6")
+    clone.worktrees.append(Worktree(ticket, "orch/main-flow--t6"))
+    ae = clone.quick("ae", 16, 68)
+
+    assert prune(capsys, clone) == (
+        1, "removed side checkout %s\ndeleted branch quick/16-ae\n" % ae, (
+            "orch: could not archive the main checkout's flow: ticket worktrees are left under"
+            " %s - moving them would break git's record of them:\n"
+            "       %s (orch.sh ticket-worktree remove 6)\n"
+            "     Remove each with orch.sh ticket-worktree remove <n> first.\n"
+            % (clone.main, ticket)))
     assert (clone.tmp_path / ".orchestrator" / "state.json").is_file()
 
 

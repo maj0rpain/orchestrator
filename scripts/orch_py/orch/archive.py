@@ -19,10 +19,14 @@ only then is the worktree removed, never with force (ADR-0037), through the
 side checkout's teardown in orch.side_checkout; a refused removal is kept and
 warned of, and the archive still counts as made, exit 0.
 
+archive_flow and archive_root never die: every case in which nothing, or
+only part, of a flow was archived raises ArchiveRefused, a reason and its
+detail lines, which each caller words itself.
+
 run(argv, root) takes the arguments after `archive`, as orch.sh hands them on,
 and ignores them, as the bash noun did; it returns the exit code, and every
-error dies through orch.common.die, exit 1. It keeps the bash noun's stdout,
-exit codes and `orch:` messages.
+error dies through orch.common.die, exit 1, a refused archive with its full
+message. It keeps the bash noun's stdout, exit codes and `orch:` messages.
 """
 from __future__ import annotations
 
@@ -30,10 +34,11 @@ import errno
 import os
 import shutil
 import time
-from typing import Callable, List, Mapping, Optional
+from typing import Callable, List, Mapping, Optional, Sequence
 
-from orch.checkout import checkout_kind, refuse_ticket_worktrees
-from orch.common import ORCH_DIR_NAME, die, dir_stamp, mkdir_p_or_die, stdout_write
+from orch.checkout import (CHECKOUTS_UNREADABLE, checkout_kind, ticket_worktrees_among,
+                           ticket_worktrees_refusal)
+from orch.common import ORCH_DIR_NAME, die, dir_stamp, refusal_text, stdout_write
 from orch.flow_state import flow_state_file, flow_state_get_many, require_state_exists
 from orch.git import Git
 
@@ -59,25 +64,49 @@ FLOW_LESS_ENTRIES = ("archive", "checkouts", "spec-review", "review-pass", "audi
                      "autopilot", "breakdown", "reports", "verification", "wait")
 
 
+class ArchiveRefused(Exception):
+    """The archive's refusal: nothing, or only part, of a flow was archived.
+    <reason> is one line, with no `orch: ` prefix and no trailing colon;
+    <details> are the lines under it, which may be none. Each caller words
+    it: message is what a caller that dies prints after `orch: `."""
+
+    def __init__(self, reason: str, details: Sequence[str] = ()) -> None:
+        super().__init__(reason)
+        self.reason = reason
+        self.details = tuple(details)
+
+    @property
+    def message(self) -> str:
+        """The full message: the reason, and any detail lines under it."""
+        return refusal_text(self.reason, self.details)
+
+
 def archive_root(git, root: str) -> str:
     """The checkout whose .orchestrator/archive/ receives the flow in the
     checkout at <root> - the one computation of the rule. A side checkout's
     flow goes to the main checkout's archive; any other checkout, a ticket
-    or hand-made worktree included, archives in place. Dies when the
-    checkouts cannot be read, or <root> is a side checkout and the main
-    checkout cannot be read - never archiving a side checkout's flow in
+    or hand-made worktree included, archives in place. Raises ArchiveRefused
+    when the checkouts cannot be read, or <root> is a side checkout and the
+    main checkout cannot be read - never archiving a side checkout's flow in
     place."""
     kind = checkout_kind(git, root)
     home = git.main_checkout() if kind == "side" else root
     if kind is None or home is None:
-        die("could not read the checkouts - nothing was archived")
+        raise ArchiveRefused("could not read the checkouts - nothing was archived")
     return home
 
 
 def archive_refuse_ticket_worktrees(git, root: str) -> None:
-    """Refuses while ticket worktrees are left under the checkout at <root>,
-    the one place the archive's reason is given."""
-    refuse_ticket_worktrees(git, root, "moving them would break git's record of them")
+    """Raises ArchiveRefused while ticket worktrees are left under the
+    checkout at <root>, the one place the archive's reason is given - or
+    when the worktree list cannot be read, never reading that as none."""
+    worktrees = git.worktree_list()
+    if worktrees is None:
+        raise ArchiveRefused(CHECKOUTS_UNREADABLE)
+    left = ticket_worktrees_among([worktree.path for worktree in worktrees], root)
+    if left:
+        raise ArchiveRefused(*ticket_worktrees_refusal(
+            left, root, "moving them would break git's record of them"))
 
 
 def _move_into(entry: str, dest: str) -> bool:
@@ -101,10 +130,13 @@ def _make_archive_dir(base: str) -> str:
     or - when the name is already taken - <base>-2, then -3 and so on: the
     first name nothing else holds, each taken by an exclusive mkdir, so no
     two archives ever share a directory. Gives the directory made. A failure
-    other than a taken name dies naming the directory tried; one making the
-    parent names <base>."""
+    other than a taken name raises ArchiveRefused naming the directory
+    tried; one making the parent names <base>."""
     unmade = "could not create the archive directory %s - nothing was archived"
-    mkdir_p_or_die(os.path.dirname(base), unmade % base)
+    try:
+        os.makedirs(os.path.dirname(base), exist_ok=True)
+    except OSError:
+        raise ArchiveRefused(unmade % base) from None
     dest, suffix = base, 1
     while True:
         try:
@@ -114,7 +146,7 @@ def _make_archive_dir(base: str) -> str:
             suffix += 1
             dest = "%s-%d" % (base, suffix)
         except OSError:
-            die(unmade % dest)
+            raise ArchiveRefused(unmade % dest) from None
 
 
 def archive_flow(git, root: str, here_root: str, clock: Callable[[], float] = time.time,
@@ -127,13 +159,15 @@ def archive_flow(git, root: str, here_root: str, clock: Callable[[], float] = ti
     command runs in, when inside it, else in full. <home> is the caller's
     when it holds one; when None it is resolved first, by archive_root.
 
-    Refuses while ticket worktrees are left under <root>. A failed listing
-    of <root>'s .orchestrator/ dies naming it before anything is made or
-    moved - a missing one too, since every caller archives only a flow whose
-    state.json it has seen. A failed archive-directory creation or move dies
+    Every refusal raises ArchiveRefused, in this order: the home that cannot
+    be resolved, an unreadable worktree list, and ticket worktrees left
+    under <root> (archive_refuse_ticket_worktrees); a failed listing of
+    <root>'s .orchestrator/, naming it, before anything is made or moved - a
+    missing one too, since every caller archives only a flow whose
+    state.json it has seen; a failed archive-directory creation or move,
     naming the path. state.json moves last, so a move failing partway leaves
     the flow recognisable where it stands - the entries already moved stay in
-    the new archive directory, the rest in place, the message naming both -
+    the new archive directory, the rest in place, the reason naming both -
     and a rerun archives what is left into a fresh directory. There is no
     rollback."""
     home = archive_root(git, root) if home is None else home
@@ -148,7 +182,7 @@ def archive_flow(git, root: str, here_root: str, clock: Callable[[], float] = ti
     try:
         names = sorted(name for name in os.listdir(orch) if not name.startswith("."))
     except OSError:
-        die("could not list %s - nothing was archived" % orch)
+        raise ArchiveRefused("could not list %s - nothing was archived" % orch) from None
     dest = _make_archive_dir(
         os.path.join(home, ORCH_DIR_NAME, "archive", dir_stamp(clock) + "-" + slug))
     entries = [
@@ -160,8 +194,9 @@ def archive_flow(git, root: str, here_root: str, clock: Callable[[], float] = ti
         entries.append(state_file)
     for i, entry in enumerate(entries):
         if not _move_into(entry, dest):
-            die("could not move %s into %s - moved there: %s; left in place: %s"
-                % (entry, dest, " ".join(entries[:i]) or "nothing", " ".join(entries[i:])))
+            raise ArchiveRefused("could not move %s into %s - moved there: %s; left in place: %s"
+                                 % (entry, dest, " ".join(entries[:i]) or "nothing",
+                                    " ".join(entries[i:])))
     prefix = here_root + "/"
     return dest[len(prefix):] if dest.startswith(prefix) else dest
 
@@ -178,23 +213,33 @@ def run(
     others, the archive directory stamped by <clock>. Every git read runs
     through the adapter bound at <root> once, here, wherever the process
     runs: the checkout's kind, the main checkout, the ticket-worktree
-    refusal and the removal."""
+    refusal and the removal. A refused archive dies with its full
+    message."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
     root_git = git.at(root)
     require_state_exists(flow_state_file(root), env)
+    try:
+        _archive_checkout(root_git, root, clock)
+    except ArchiveRefused as refused:
+        die(refused.message)
+    return 0
+
+
+def _archive_checkout(root_git, root: str, clock: Callable[[], float]) -> None:
+    """The noun's archive of the flow in the checkout at <root>, through
+    <root_git>: in place, its directory printed, or - in a side checkout -
+    through the side checkout's teardown."""
     home = archive_root(root_git, root)
     # Only a side checkout archives anywhere but in place.
     if home == root:
         stdout_write(archive_flow(root_git, root, root, clock, home=home) + "\n")
-        return 0
+        return
     # Deferred: orch.side_checkout imports this module at its top for the
     # archive, so a top-level import here would be an import-time cycle.
-    from orch.side_checkout import side_checkout_archive_and_remove_or_exit
+    from orch.side_checkout import side_checkout_archive_and_remove
     # The directory the command runs in, read before the removal: the close
     # note's test of whether the session's working directory is gone.
     here = os.path.realpath(os.getcwd())
     # A refused removal is kept and warned of: the archive has still succeeded.
-    side_checkout_archive_and_remove_or_exit(root_git, root, home, here, "warn", root,
-                                              clock)
-    return 0
+    side_checkout_archive_and_remove(root_git, root, home, here, "warn", root, clock)

@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from typing import List, Mapping, Optional, Tuple
 
 from orch.common import (ORCH_DIR_NAME, canonical_number, die, list_join, plain_number,
-                         plain_positive_number, read_raw, read_text)
+                         plain_positive_number, read_raw, read_text, refusal_text)
 from orch.flow_state import flow_state_file, flow_state_get_many
 from orch.git import Worktree, git_failed
 
@@ -40,10 +40,13 @@ Checkout.__doc__ = (
 )
 
 
+# The failed checkout read's message - the one place it is spelled.
+CHECKOUTS_UNREADABLE = "could not read the checkouts - git worktree list failed"
+
+
 def checkouts_unreadable() -> None:
-    """Dies naming the failed checkout read - the one place its message is
-    spelled."""
-    die("could not read the checkouts - git worktree list failed")
+    """Dies naming the failed checkout read."""
+    die(CHECKOUTS_UNREADABLE)
 
 
 def main_checkout_or_die(git) -> str:
@@ -418,18 +421,25 @@ def ticket_worktrees_among(paths: List[str], root: str) -> List[Tuple[str, str]]
     return [(os.path.basename(path)[1:], path) for path in paths if ticket_path(path, root)]
 
 
+def ticket_worktrees_refusal(left: List[Tuple[str, str]], root: str,
+                             reason: str) -> Tuple[str, List[str]]:
+    """The ticket-worktree refusal's reason line and detail lines, for the
+    ticket worktrees <left> under the checkout at <root>, as
+    ticket_worktrees_under gives them - the one place its wording is
+    spelled. The detail lines name each ticket worktree and the command
+    that removes it, then the remedy. <reason> is the clause after the
+    dash: why the caller cannot proceed."""
+    named = ["       %s (orch.sh ticket-worktree remove %s)" % (path, n) for n, path in left]
+    return ("ticket worktrees are left under %s - %s" % (root, reason),
+            named + ["     Remove each with orch.sh ticket-worktree remove <n> first."])
+
+
 def refuse_ticket_worktrees(git, root: str, reason: str) -> None:
-    """Dies, naming every ticket worktree under the checkout at <root> and
-    the command that removes each, when any is left. <reason> is the clause
-    after the dash: why the caller cannot proceed."""
+    """Dies with the ticket-worktree refusal (ticket_worktrees_refusal) when
+    any ticket worktree is left under the checkout at <root>."""
     left = ticket_worktrees_under(git, root)
-    if not left:
-        return
-    named = "\n".join(
-        "       %s (orch.sh ticket-worktree remove %s)" % (path, n) for n, path in left
-    )
-    die("ticket worktrees are left under %s - %s:\n%s\n"
-        "     Remove each with orch.sh ticket-worktree remove <n> first." % (root, reason, named))
+    if left:
+        die(refusal_text(*ticket_worktrees_refusal(left, root, reason)))
 
 
 # The busy signals, in the order checkout_busy checks them. init checks

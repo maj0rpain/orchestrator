@@ -101,6 +101,13 @@ def message_line(message: str) -> str:
     return "orch: " + message + "\n"
 
 
+def refusal_text(reason: str, details: Sequence[str]) -> str:
+    """A refusal's full message, before die's `orch: `: <reason> alone when
+    there are no <details>, else <reason>, a colon, and each detail line on
+    a line of its own - the one place that join is spelled."""
+    return "\n".join([reason + ":", *details]) if details else reason
+
+
 def stdout_write(text: str) -> None:
     """Writes <text> to stdout, bytes read through surrogateescape going back
     as they were."""
