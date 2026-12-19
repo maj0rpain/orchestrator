@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.51
+
+The Lines fate module's filed-lines history class names its kept list of the ref's commits that touch the file `file_commits`, for the git adapter operation it keeps, so it no longer reads like the first-parent commit list of the squash-deleting-commit lookup. The class docstring now says that `held` takes the commit it asks about and the ranges while `rows_to` and `reaches_ref` take only the commit, in one unbroken paragraph, and the kept hunk rows' comment names `rows_to` as the method that keeps them. No behaviour changes.
+
 ## 7.4.50
 
 The state noun's helper that turns `state set`'s command-line value into a JSON value is renamed from `flow_state_json` to `cli_value_json`, and its table comment now says that `state set` stores those words as JSON literals; the out-of-scope record's retirement note names the new helper. The two flow-state tests that refused a phase outside the phase table are folded into one, parametrized over both phase writers, which asserts the full `not a flow phase` message and a multi-key state file left unchanged. No message, exit code or command changes.
