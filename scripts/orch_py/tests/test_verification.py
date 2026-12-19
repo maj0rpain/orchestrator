@@ -152,8 +152,7 @@ def test_a_run_still_going_exits_75_and_the_same_line_again_attaches(repo, tmp_p
     (tmp_path / "gate").write_text("")
     delivered = verify(repo, "run", command)
 
-    assert (first, tuple(first_out)) == (
-        75, ("", "orch: still running after 0.05s - run the same command again\n"))
+    assert (first, tuple(first_out)) == (75, ("", STILL))
     assert (again, delivered, capsys.readouterr().out, starts(tmp_path)) == (75, 0, "done\n", 1)
     assert records(repo) == []
 
@@ -949,17 +948,11 @@ def writing(tmp_path, repo):
     return '%s >"%s"; %s' % (FRESH_BYTES, repo / "report.xml", gated(tmp_path))
 
 
-def again(repo, command):
-    """The same line run again under a block too short to deliver: its exit
-    code."""
-    return verify(repo, "run", command, ORCH_WAIT_BLOCK="0.05")
-
-
 def test_a_live_run_on_a_changed_tree_is_replaced_once_saying_so(repo, tmp_path, capsys):
     command = writing(tmp_path, repo)
     old = group_of(started(capsys, repo, tmp_path, command))
 
-    code = again(repo, command)
+    code = verify(repo, "run", command, ORCH_WAIT_BLOCK="0.05")
 
     assert (code, capsys.readouterr(), gone(old)) == (75, ("", REPLACED + STILL), True)
     assert until(lambda: starts(tmp_path) == 2)
@@ -968,12 +961,12 @@ def test_a_live_run_on_a_changed_tree_is_replaced_once_saying_so(repo, tmp_path,
 def test_a_tree_changed_under_a_replacement_stops_it_and_dies(repo, tmp_path, capsys):
     command = writing(tmp_path, repo)
     started(capsys, repo, tmp_path, command)
-    assert again(repo, command) == 75
+    assert verify(repo, "run", command, ORCH_WAIT_BLOCK="0.05") == 75
     assert until(lambda: starts(tmp_path) == 2)
     replacement = group_of(the_record(repo))
     capsys.readouterr()
 
-    code = again(repo, command)
+    code = verify(repo, "run", command, ORCH_WAIT_BLOCK="0.05")
 
     assert (code, capsys.readouterr(), gone(replacement), records(repo)) == (
         1, ("", REPLACED_TWICE), True, [])
@@ -985,7 +978,7 @@ def replaced_by_an_edit(repo, tmp_path, capsys, command):
     again, replacing it: the replacement's record, once it has started."""
     started(capsys, repo, tmp_path, command)
     (repo / "README.md").write_text("edited\n")
-    assert again(repo, command) == 75
+    assert verify(repo, "run", command, ORCH_WAIT_BLOCK="0.05") == 75
     assert until(lambda: starts(tmp_path) == 2)
     assert capsys.readouterr().err == REPLACED + STILL
     return the_record(repo)
@@ -995,21 +988,21 @@ def edited_and_run_again(repo, capsys, command):
     """Edits README.md and runs <command> again: the call's exit code and
     stderr."""
     (repo / "README.md").write_text("edited again\n")
-    return again(repo, command), capsys.readouterr().err
+    return verify(repo, "run", command, ORCH_WAIT_BLOCK="0.05"), capsys.readouterr().err
 
 
 def test_after_a_death_the_same_line_starts_a_fresh_unmarked_run(repo, tmp_path, capsys):
     command = writing(tmp_path, repo)
     started(capsys, repo, tmp_path, command)
-    assert again(repo, command) == 75
+    assert verify(repo, "run", command, ORCH_WAIT_BLOCK="0.05") == 75
     assert until(lambda: starts(tmp_path) == 2)
-    assert again(repo, command) == 1
+    assert verify(repo, "run", command, ORCH_WAIT_BLOCK="0.05") == 1
     capsys.readouterr()
 
-    fresh = again(repo, command)
+    fresh = verify(repo, "run", command, ORCH_WAIT_BLOCK="0.05")
     assert until(lambda: starts(tmp_path) == 3)
     fresh_err = capsys.readouterr().err
-    replaced = again(repo, command)
+    replaced = verify(repo, "run", command, ORCH_WAIT_BLOCK="0.05")
 
     assert (fresh, fresh_err, replaced, capsys.readouterr().err) == (
         75, STILL, 75, REPLACED + STILL)
@@ -1043,7 +1036,7 @@ def test_a_discarded_finished_replacement_says_so_and_ends_the_row(repo, tmp_pat
     (tmp_path / "gate").unlink()
     (repo / "README.md").write_text("edited once more\n")
 
-    discarded = again(repo, command)
+    discarded = verify(repo, "run", command, ORCH_WAIT_BLOCK="0.05")
     assert until(lambda: starts(tmp_path) == 3)
     discarded_err = capsys.readouterr().err
 
@@ -1069,7 +1062,7 @@ def test_a_marked_stale_record_still_starting_whose_pid_never_comes_exits_75_and
         repo, capsys):
     record = bash_record(repo, "true", state="stale\n", replaced="\n")
 
-    code = again(repo, "true")
+    code = verify(repo, "run", "true", ORCH_WAIT_BLOCK="0.05")
 
     assert (code, capsys.readouterr(), records(repo)) == (75, ("", STILL), [record.name])
 
@@ -1096,7 +1089,7 @@ def test_a_termed_bash_runner_record_on_a_stale_tree_is_a_first_replacement(
     command = gated(tmp_path)
     bash_record(repo, command, state="stale\n", pid="%d x\n" % leader, termed="\n")
 
-    replaced = again(repo, command)
+    replaced = verify(repo, "run", command, ORCH_WAIT_BLOCK="0.05")
     assert until(lambda: starts(tmp_path) == 1)
     replaced_err = capsys.readouterr().err
 
@@ -1109,7 +1102,7 @@ def test_a_stale_record_whose_runner_died_is_replaced_silently_by_an_unmarked_ru
     command = gated(tmp_path)
     bash_record(repo, command, state="stale\n", pid="99999999 x\n", replaced="\n")
 
-    fresh = again(repo, command)
+    fresh = verify(repo, "run", command, ORCH_WAIT_BLOCK="0.05")
     assert until(lambda: starts(tmp_path) == 1)
     fresh_err = capsys.readouterr().err
 
