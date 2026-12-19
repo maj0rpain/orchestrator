@@ -282,11 +282,11 @@ class FindingTriage:
         never a review: label - prints its number, then closes each member
         into it. Every member is checked before any write; the state and
         category may be stricter than the members', never looser. Then one
-        read of the repo's labels, before the create, and the finding-bundle
-        and category labels created only where it lists neither name in any
-        casing - the finding-bundle label is the plugin's, but never
-        rewritten, as the repo's own are; a failed read dies touching no
-        member."""
+        read of the repo's labels, before the create, and each of the
+        finding-bundle and category labels created when the read does not
+        list its name in any casing - the finding-bundle label is the
+        plugin's, but never rewritten, as the repo's own are; a failed read
+        dies touching no member."""
         self.bundle_new_args_check(title, path, state, category, members)
         pending = self.bundle_members_read(members)
         self.bundle_stricter_check(state, category, pending)
