@@ -15,7 +15,9 @@ Each operation is named for what its callers need, as the gh adapter's are
   width reader's per-file form without --root (orch.width);
 - worktree_force_remove and worktree_prune: the lens bench
   (orch.lens_bench);
-- changed_paths and has_head_commit: an audit body's drift line;
+- changed_paths: an audit body's drift line;
+- has_head_commit: an audit body's drift line and the autopilot
+  container's finished-clone check (orch.autopilot_container);
 - has_commit: an audit body's drift line, a side checkout's finished
   verdict (orch.side_checkout) and `review ci`'s no-CI-evidence check;
 - resolve_commit: audit begin's HEAD commit, finding triage's scan, Lines
