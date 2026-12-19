@@ -1513,7 +1513,7 @@ def seed_label_create_failure(seed):
 
 def label_create_failure_met(seed) -> bool:
     """Whether the label create failure seed_label_create_failure seeded was
-    met: a create made now no longer meets it. Call it last: an unmet one's
+    met: a create made now no longer meets it. Call it last: a met one's
     probe label is created."""
     try:
         fake(seed).label_create("probe", "ffffff", "")

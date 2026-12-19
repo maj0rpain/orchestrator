@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import (CLAUDE, GH_502, hold_flow, labels_doc, lines, orch_review, snapshot,
-                      write_labels_doc)
+from conftest import (CLAUDE, GH_502, hold_flow, label_create_failure_met, labels_doc, lines,
+                      orch_review, seed_label_create_failure, snapshot, write_labels_doc)
 
 PR_URL = "https://ghe.example.com/x/y/pull/7"
 USAGE = ("orch: usage: orch.sh review file <major|nit> <title> --axis <spec|standards>"
@@ -162,7 +162,7 @@ def test_a_repo_with_every_label_present_and_right_files_making_no_label_write(
                   ("enhancement", "a2eeef", "New feature or request")):
         seed.label(*label)
     labels = seed.repo_labels()
-    seed.fail("adapter_label_create", GH_502)
+    seed_label_create_failure(seed)
     seed.fail("adapter_label_upsert", GH_502)
     seed.next_issue(25)
 
@@ -170,6 +170,7 @@ def test_a_repo_with_every_label_present_and_right_files_making_no_label_write(
     assert capsys.readouterr() == ("25\n", "")
     assert seed.repo_labels() == labels
     assert issue_labels(seed, 25) == ["enhancement", "needs-triage", "review:major"]
+    assert label_create_failure_met(seed) is False
 
 
 def test_a_severity_label_listed_in_another_casing_reads_as_present(

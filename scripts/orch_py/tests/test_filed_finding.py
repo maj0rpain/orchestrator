@@ -61,11 +61,10 @@ def writes_gh(seed):
 def test_a_repo_with_every_label_present_and_right_gets_no_label_write(seed):
     for label in (BUG, MAJOR, TRIAGE):
         seed.label(*label)
-    seed.fail("adapter_label_create")
-    seed.fail("adapter_label_upsert")
+    gh = writes_gh(seed)
 
-    filed_finding.filing_labels_ready(fake(seed), [TRIAGE, BUG], "major")
-    assert seed.repo_labels() == [BUG, MAJOR, TRIAGE]
+    filed_finding.filing_labels_ready(gh, [TRIAGE, BUG], "major")
+    assert gh.writes == []
 
 
 def test_a_repo_with_none_of_the_labels_gets_each_severity_first(seed):
