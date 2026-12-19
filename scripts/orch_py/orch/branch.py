@@ -10,15 +10,11 @@ base-sha, sync and retire verbs, each with the bash noun's usage line,
 output, exit codes and `orch: ` messages, its bash body gone. A branch's record - its base, base SHA, PR, retirement and
 ticket parent, and the branch kinds read off it - is the Branch record
 module's, which alone spells those keys; the verbs read and write it there.
-Each verb that reads the checkout root it is handed - busy, off, create and
-sync - binds the git adapter there once, at its start (_Run.bound), so it
-reads one checkout from one place whatever directory the process runs in;
-base-sha and retire read the repository where the adapter runs.
 """
 from __future__ import annotations
 
 import os
-from typing import Dict, List, Mapping, NamedTuple, Optional
+from typing import TYPE_CHECKING, Dict, List, Mapping, NamedTuple, Optional
 
 from orch.base import LookupAdapters, base_branch_into, base_of_record
 from orch.branch_record import branch_record, branch_record_key, branch_record_set
@@ -29,8 +25,11 @@ from orch.checkout import (BUSY_SIGNALS, checkout_branch, checkout_branch_or_reb
 from orch.common import die, stdout_write
 from orch.flow_state import (flow_base_fallback_into, flow_state_file, require_state_read,
                              require_value, state_write_many)
-from orch.git import Git, exit_on_failure, git_failed, git_push_reason
+from orch.git import exit_on_failure, git_failed, git_push_reason
 from orch.git_helpers import config_value_or_die, require_clean_tree
+
+if TYPE_CHECKING:
+    from orch.cli import RunContext
 
 
 def branch_name_flow(issue: str, slug: str) -> str:
@@ -178,11 +177,11 @@ OPS = "create|off|busy|base-sha|sync|retire"
 
 
 class _Run(NamedTuple):
-    """One branch command's context, the one argument every verb but retire
-    takes after its own arguments: adapters, the default-branch lookup's
-    (LookupAdapters) - the gh adapter's maker, the git adapter and the repo
-    pin; root, the checkout root cli.main resolved; and env, the
-    environment."""
+    """One branch command's context, built from the run's context, the one
+    argument every verb but retire takes after its own arguments: adapters,
+    the default-branch lookup's (LookupAdapters) - the gh adapter's maker,
+    the run context's git adapter and the repo pin; root, the checkout
+    root; and env, the environment."""
 
     adapters: LookupAdapters
     root: str
@@ -193,23 +192,13 @@ class _Run(NamedTuple):
         """The git adapter the lookup's adapters hold."""
         return self.adapters.git
 
-    def bound(self) -> "_Run":
-        """This command with its git adapter bound at root, so a verb that
-        reads the checkout there reads every fact of it there, wherever the
-        process runs: the lookup's adapters rebound there (LookupAdapters.at),
-        the repo pin on the bound adapter unless one was handed in."""
-        return self._replace(adapters=self.adapters.at(self.root))
 
-
-def run(argv: List[str], root: str, gh=None, git=None,
-        env: Optional[Mapping[str, str]] = None, pin=None) -> int:
-    """`orch.sh branch <op>` in the checkout root <root> cli.main resolved:
-    the real adapters and the process's environment unless a test hands in
-    others."""
-    env = os.environ if env is None else env
-    git = Git() if git is None else git
+def run(argv: List[str], context: RunContext, gh=None, pin=None) -> int:
+    """`orch.sh branch <op>` in <context>: the real gh adapter and a repo pin
+    on the context's adapter unless a test hands in others."""
+    git = context.git
     op, rest = (argv[0], argv[1:]) if argv else ("", [])
-    cmd = _Run(LookupAdapters.of(gh, git, env, pin), root, env)
+    cmd = _Run(LookupAdapters.of(gh, git, context.env, pin), context.root, context.env)
     if op == "busy":
         return busy_verb(rest, cmd)
     if op == "base-sha":
@@ -287,10 +276,7 @@ def create_verb(argv: List[str], cmd: _Run) -> int:
     base_sha in one write; the base and base SHA in the branch's git config,
     where branch sync and branch base-sha find them once the flow is gone;
     the name printed. A refusal before the fork writes and discards nothing.
-    The state refusals come before the usage check, as bash's did. Every
-    read and command runs through the adapter bound at cmd.root (_Run.bound),
-    wherever the process runs."""
-    cmd = cmd.bound()
+    The state refusals come before the usage check, as bash's did."""
     git, root, env = cmd.git, cmd.root, cmd.env
     state_file = flow_state_file(root)
     state = require_state_read(state_file, env, ("slug", "issue", "branch", "base", "base_sha"),
@@ -330,13 +316,10 @@ def off_verb(argv: List[str], cmd: _Run) -> int:
     cmd.adapters), records that base and the base tip at
     branching as the branch's base SHA in its git config - where pr publish
     and its reviewers find them, even if the setting moves - and prints the
-    name. A record git refuses ends the run as bash's `set -e` did. Every
-    read and command runs through the adapter bound at cmd.root
-    (_Run.bound), wherever the process runs."""
+    name. A record git refuses ends the run as bash's `set -e` did."""
     if len(argv) != 1:
         die("usage: orch.sh branch off <name>")
     name = argv[0]
-    cmd = cmd.bound()
     git, root, env = cmd.git, cmd.root, cmd.env
     refuse_busy_checkout(git, root, env, *BUSY_SIGNALS)
     base = base_branch_into(cmd.adapters)
@@ -353,11 +336,9 @@ def busy_verb(argv: List[str], cmd: _Run) -> int:
     what holds it on stdout, exit 0 printing nothing when it is free, exit
     1 on a usage error, a working tree that cannot be read, or a local git
     config that cannot be read (the branch signal's branch_record). Exit 3
-    is used by no other failure, so a skill can branch on it. Every read runs through the adapter bound at
-    cmd.root (_Run.bound), wherever the process runs."""
+    is used by no other failure, so a skill can branch on it."""
     if argv:
         die("usage: orch.sh branch busy")
-    cmd = cmd.bound()
     git, root, env = cmd.git, cmd.root, cmd.env
     busy = checkout_busy(git, root, env, BUSY_SIGNALS)
     if busy is None:
@@ -421,17 +402,12 @@ def sync_verb(argv: List[str], cmd: _Run) -> int:
     only among the branch's own commits - those not on origin/<base>, so a
     merge in the base's history is never taken for a sync merge - with fix
     commits above it accepted, must have its second parent on origin/<base>;
-    that parent is recorded as the base SHA, then pushed.
-    Every read and command runs through the adapter bound at cmd.root
-    (_Run.bound), wherever the process runs: the current branch, config,
-    merge and tree checks, fetch, commit reads, merge, branch record and
-    push, and the flow base fallback's default-branch lookup."""
+    that parent is recorded as the base SHA, then pushed."""
     # bash's case on "$*": the arguments joined by spaces.
     joined = " ".join(argv)
     if joined not in ("", "--finish"):
         die("usage: orch.sh branch sync [--finish]")
     finish = joined == "--finish"
-    cmd = cmd.bound()
     git, root, env = cmd.git, cmd.root, cmd.env
     branch = current_branch_or_die(git, suffix=" - nothing was synced")
     state_file = flow_state_file(root)

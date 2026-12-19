@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import os
 import re
-from typing import List, Mapping, Optional
+from typing import TYPE_CHECKING, List, Mapping
 
 from orch.base import LookupAdapters, recorded_base_into
 from orch.checkout import current_branch_or_die
@@ -48,13 +48,15 @@ from orch.flow_state import (
     flow_state_file,
 )
 from orch.gh import gh_or_die
-from orch.git import Git
 from orch.git_helpers import exclude_orch_dirs
 from orch.handoff import section_count
 from orch.host import flow_cmd
 from orch.known_items import known_items_write, section_entries_append, text_entries_append
 from orch.marked_comment import marked_comment_texts
 from orch.pr import current_open_pr
+
+if TYPE_CHECKING:
+    from orch.cli import RunContext
 
 # The verbs.
 OPS = "begin|known-items"
@@ -104,8 +106,8 @@ def begin(argv: List[str], adapters: LookupAdapters, env: Mapping[str, str], roo
     """`review-pass begin <issue>`: prints the next numbered report prefix,
     <root>/.orchestrator/review-pass/<branch>/iteration-NN, making the
     directory, unless the current branch is its own base - read through the
-    lookup's adapters <adapters>, their git adapter bound at <root> - or an
-    active flow holds the branch or <issue>."""
+    lookup's adapters <adapters> - or an active flow holds the branch or
+    <issue>."""
     if len(argv) != 1:
         die("usage: orch.sh review-pass begin <issue>")
     issue = argv[0]
@@ -181,25 +183,13 @@ def known_items(argv: List[str], gh, git) -> int:
     return 0
 
 
-def run(
-    argv: List[str],
-    root: str,
-    gh=None,
-    git=None,
-    env: Optional[Mapping[str, str]] = None,
-    pin=None,
-) -> int:
-    """`orch.sh review-pass <op> ...` in the checkout root <root> cli.main
-    resolved: the real adapters and the process's environment unless a test
-    hands in others."""
-    env = os.environ if env is None else env
-    git = Git() if git is None else git
+def run(argv: List[str], context: RunContext, gh=None, pin=None) -> int:
+    """`orch.sh review-pass <op> ...` in <context>: the real gh adapter and a
+    repo pin on the context's adapter unless a test hands in others."""
     op = argv[0] if argv else ""
     if op not in OPS.split("|"):
         die("unknown review-pass op: %s (want %s)" % (op or "<none>", OPS))
+    adapters = LookupAdapters.of(gh, context.git, context.env, pin)
     if op == "known-items":
-        return known_items(argv[1:], LookupAdapters.of(gh, git, env, pin).gh(), git)
-    # begin reads the checkout at root - its branch, base and exclude file -
-    # beside the flow there: through the adapter bound at root once, wherever
-    # the process runs.
-    return begin(argv[1:], LookupAdapters.of(gh, git.at(root), env, pin), env, root)
+        return known_items(argv[1:], adapters.gh(), context.git)
+    return begin(argv[1:], adapters, context.env, context.root)

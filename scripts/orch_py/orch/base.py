@@ -60,21 +60,13 @@ class LookupAdapters:
     git adapter <git> and the repo pin <pin>. The carrier is the lookup's
     memo too: through kept_default it keeps the DefaultBranch its first
     default_branch call answered, empty when made, and every later call on
-    it answers that. It also records what at() rebinds it from: the
-    environment <env>, and the gh adapter <handed_gh> and repo pin
-    <handed_pin> it was handed - None and None under an empty environment
-    from the bare constructor, what was handed from of()."""
+    it answers that."""
 
-    def __init__(self, gh_of: Callable[[], Any], git, pin, *,
-                 env: Optional[Mapping[str, str]] = None,
-                 handed_gh: Any = None, handed_pin: Any = None) -> None:
+    def __init__(self, gh_of: Callable[[], Any], git, pin) -> None:
         self._gh_of = gh_of
         self.git = git
         self.pin = pin
         self._default: Optional[DefaultBranch] = None
-        self._env: Mapping[str, str] = {} if env is None else env
-        self._handed_gh = handed_gh
-        self._handed_pin = handed_pin
 
     @classmethod
     def of(cls, gh, git, env: Mapping[str, str], pin=None) -> "LookupAdapters":
@@ -83,16 +75,7 @@ class LookupAdapters:
         adapter <git>; the repo pin <pin>, else one on <git>'s origin under
         <env>."""
         made_pin = RepoPin(env, git) if pin is None else pin
-        return cls(adapter_of(gh, env, made_pin), git, made_pin,
-                   env=env, handed_gh=gh, handed_pin=pin)
-
-    def at(self, root: str) -> "LookupAdapters":
-        """This carrier rebound at the checkout root <root>: a fresh one, its
-        memo empty, made by of() from the gh adapter and repo pin this one was
-        handed, its git adapter bound at <root> and its environment - so a pin
-        not handed is a new one on the bound adapter."""
-        root_git = self.git.at(root)
-        return LookupAdapters.of(self._handed_gh, root_git, self._env, self._handed_pin)
+        return cls(adapter_of(gh, env, made_pin), git, made_pin)
 
     def gh(self) -> Any:
         """The gh adapter, as the memoised maker answers it: made at the

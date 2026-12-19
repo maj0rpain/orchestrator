@@ -232,16 +232,16 @@ def test_from_a_removed_directory_names_pwd_or_stand_in_and_oldpwd_checkout(
                                       % os.path.realpath(str(checkout))))
 
 
-@pytest.mark.parametrize("noun, module", [("repo", repo), ("review-pass", review_pass)],
-                         ids=["sigpipe-noun", "other-noun"])
-def test_a_noun_is_handed_its_arguments_and_the_checkout_root(monkeypatch, noun, module):
-    """The root cli.main resolved reaches the noun it dispatches, through the
-    SIGPIPE wrapper or directly: the fake toplevel, not the working
-    directory."""
+@pytest.mark.parametrize("sigpipe", [True, False], ids=["sigpipe-row", "other-row"])
+def test_a_noun_is_handed_its_arguments_and_the_checkout_root(monkeypatch, sigpipe):
+    """The root cli.main resolved reaches a noun not yet moved onto the run
+    context, through the SIGPIPE wrapper or directly, by the row's
+    <sigpipe>: the fake toplevel, not the working directory."""
+    monkeypatch.setitem(cli.NOUNS, "repo", cli.NOUNS["repo"]._replace(sigpipe=sigpipe))
     calls = []
-    monkeypatch.setattr(module, "run", lambda argv, root: calls.append((argv, root)) or 0)
+    monkeypatch.setattr(repo, "run", lambda argv, root: calls.append((argv, root)) or 0)
 
-    assert cli.main([noun, "get", "x"], git=FakeGit(toplevel="/the/checkout"), env={}) == 0
+    assert cli.main(["repo", "get", "x"], git=FakeGit(toplevel="/the/checkout"), env={}) == 0
     assert calls == [(["get", "x"], "/the/checkout")]
 
 
@@ -294,7 +294,7 @@ def captured_entry(monkeypatch, module):
 
 
 @pytest.mark.parametrize("noun, module", [("slug", slug), ("help", help_noun),
-                                         ("route", route)])
+                                         ("route", route), ("review-pass", review_pass)])
 @pytest.mark.parametrize("sigpipe", [True, False], ids=["sigpipe-row", "other-row"])
 def test_a_moved_noun_is_handed_its_arguments_and_a_context_bound_at_the_root(
         monkeypatch, tmp_path, noun, module, sigpipe):

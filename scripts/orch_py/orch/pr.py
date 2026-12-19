@@ -19,8 +19,8 @@ holds open there that the local record does not - an earlier run died
 between the create and the record - is recorded and updated (pr_adopt,
 publish_found), never opened a second time.
 
-run(argv, root) takes the arguments after `pr`, as orch.sh hands them on, and
-returns the exit code; every error dies through orch.common.die, with bash's
+run(argv, context) takes the arguments after `pr`, as orch.sh hands them on,
+and the run's context, and returns the exit code; every error dies through orch.common.die, with bash's
 messages and in bash's order of guards and side effects. An op it does not run
 dies with bash's "unknown pr op" refusal, naming every op. Two departures:
 pr publish reads its issue in canonical form (canonical_number), so the
@@ -65,8 +65,8 @@ import os
 import re
 import time
 from contextlib import contextmanager
-from typing import (Callable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Set,
-                    Tuple, TypeVar)
+from typing import (TYPE_CHECKING, Callable, Iterator, List, Mapping, NamedTuple, Optional,
+                    Sequence, Set, Tuple, TypeVar)
 
 from orch import comments
 from orch.autopilot_session import iso_epoch
@@ -88,6 +88,9 @@ from orch.repo import REPO_REMEDY
 from orch.temp_file import temp_text_file
 from orch.ticket import require_no_open_tickets
 from orch.trust import trust_filter_prs
+
+if TYPE_CHECKING:
+    from orch.cli import RunContext
 
 # Every op of the pr noun, as its unknown-op refusal names them.
 OPS = "open|publish|release|comment|comments|fetch|read|update|draft|ready"
@@ -147,19 +150,12 @@ class _Run:
     default-branch lookup's carrier (LookupAdapters) - the git adapter, the
     repo pin resolved once, the gh adapter, made at its first call by its
     memoised maker, and the memo of the default branch, asked of GitHub at
-    most once on it - and env, the environment."""
+    most once on it - and env, the environment. A dispatched run's is built
+    from its context."""
 
     def __init__(self, adapters: LookupAdapters, env: Mapping[str, str]) -> None:
         self.adapters = adapters
         self.env = env
-
-    def bound(self, root: str) -> "_Run":
-        """This command with its git adapter bound at the checkout root
-        <root>, so a verb that reads the checkout there reads every fact of
-        it there, wherever the process runs: the lookup's adapters rebound
-        there (LookupAdapters.at), the repo pin on the bound adapter unless
-        the carrier was handed one."""
-        return _Run(self.adapters.at(root), self.env)
 
     @property
     def git(self):
@@ -695,10 +691,7 @@ def pr_open(args: List[str], cmd: _Run, root: str) -> None:
     body check and the open-tickets refusal and before the push: a PR found
     there is recorded (pr_adopt) and updated as a recorded one is, its draft
     state left alone, and a listing GitHub cannot answer dies with nothing
-    pushed, created or recorded. Prints the PR's number. Every git read and
-    command runs through the adapter bound at <root> (_Run.bound), wherever
-    the process runs: the base fallback, the push and the branch record."""
-    cmd = cmd.bound(root)
+    pushed, created or recorded. Prints the PR's number."""
     state_file = flow_state_file(root)
     state = require_state_read(state_file, cmd.env, ("issue", "branch", "base", "pr"), 1)
     if len(args) < 2:
@@ -949,7 +942,8 @@ def pr_read(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
 
 
 def open_pr_draft_flag(cmd: _Run, root: str) -> Optional[Tuple[int, bool]]:
-    """pr draft's and pr ready's shared front, on <cmd> bound at <root>:
+    """pr draft's and pr ready's shared front, on <cmd> at the checkout root
+    <root>:
     refuses, exit 2, a branch an active flow holds or a state.json that
     cannot be read, then answers the current branch's open PR number and
     whether it is a draft; None when the branch has no open PR, as
@@ -970,12 +964,9 @@ def open_pr_draft_flag(cmd: _Run, root: str) -> Optional[Tuple[int, bool]]:
 
 
 def pr_draft(args: List[str], cmd: _Run, root: str) -> int:
-    """`pr draft`: the current branch's open PR turned into a draft. Every
-    git read runs through the adapter bound at <root> (_Run.bound), wherever
-    the process runs."""
+    """`pr draft`: the current branch's open PR turned into a draft."""
     if args:
         die("usage: orch.sh pr draft", 2)
-    cmd = cmd.bound(root)
     found = open_pr_draft_flag(cmd, root)
     if found is None:
         return 1
@@ -990,11 +981,9 @@ def pr_draft(args: List[str], cmd: _Run, root: str) -> int:
 
 def pr_ready(args: List[str], cmd: _Run, root: str) -> int:
     """`pr ready`: the current branch's open draft PR marked ready, once the
-    CI gate lets it through. Every git read runs through the adapter bound
-    at <root> (_Run.bound), wherever the process runs."""
+    CI gate lets it through."""
     if args:
         die("usage: orch.sh pr ready", 2)
-    cmd = cmd.bound(root)
     found = open_pr_draft_flag(cmd, root)
     if found is None:
         return 1
@@ -1024,21 +1013,13 @@ VERBS = {
 }
 
 
-def run(
-    argv: List[str],
-    root: str,
-    gh=None,
-    git=None,
-    env: Optional[Mapping[str, str]] = None,
-) -> int:
-    """`orch.sh pr <op> ...` in the checkout root <root> cli.main resolved:
-    the real adapters and the process's environment unless a test hands in
-    others."""
-    env = os.environ if env is None else env
-    git = Git() if git is None else git
+def run(argv: List[str], context: RunContext, gh=None) -> int:
+    """`orch.sh pr <op> ...` in <context>: the real gh adapter unless a test
+    hands in another."""
     op = argv[0] if argv else ""
     verb = VERBS.get(op)
     if verb is None:
         die("unknown pr op: %s (want %s)" % (op or "<none>", OPS))
-    code = verb(argv[1:], _Run(LookupAdapters.of(gh, git, env), env), root)
+    cmd = _Run(LookupAdapters.of(gh, context.git, context.env), context.env)
+    code = verb(argv[1:], cmd, context.root)
     return 0 if code is None else code
