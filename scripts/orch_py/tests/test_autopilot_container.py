@@ -14,6 +14,7 @@ config and the clone directory. Three runs start the entry script as a
 process: two end to end, and one that checks the process writes no bytecode."""
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import subprocess
@@ -32,6 +33,8 @@ from orch.gh_fake import FakeStore
 from orch.git import Git
 
 REPO = "owner/name"
+# The origin a clone of REPO has.
+REPO_ORIGIN = "https://github.com/%s.git" % REPO
 # The stub orch.sh: one line per run - its pid, directory, ORCH_HOST_ID and
 # arguments - in the log beside it.
 STUB_ORCH_SH = ('#!/usr/bin/env bash\n'
@@ -303,14 +306,14 @@ def test_a_first_start_writes_the_finished_marker_and_a_second_reuses_the_clone(
 def cut_during_fetch(container):
     """The clone directory as a clone killed during its fetch: origin
     written, no commit, a file left beside it."""
-    git_repo(container.clone, "https://github.com/%s.git" % REPO)
+    git_repo(container.clone, REPO_ORIGIN)
     (container.clone / "leftover").write_text("partial\n")
 
 
 def cut_during_checkout(container):
     """The clone directory as a clone killed during its checkout: a commit
     and its origin, the index not yet written."""
-    reused(container, "https://github.com/%s.git" % REPO)
+    reused(container, REPO_ORIGIN)
     (container.clone / ".git" / "index").unlink()
     (container.clone / "leftover").write_text("partial\n")
 
@@ -338,7 +341,7 @@ def test_an_unfinished_clone_is_warned_about_emptied_and_cloned_again(container,
 
 def test_an_older_finished_clone_is_reused_with_its_files_kept_and_gains_the_marker(
         container, capsys):
-    reused(container, "https://github.com/%s.git" % REPO)
+    reused(container, REPO_ORIGIN)
     host_id_file(container).parent.mkdir(parents=True)
     host_id_file(container).write_text("autopilot-0123456789ab\n")
 
@@ -377,9 +380,36 @@ def test_an_unfinished_clone_that_cannot_be_emptied_is_refused_without_a_clone(
             " (docker compose down -v)" % container.clone], [], [])
 
 
+@contextlib.contextmanager
+def unlistable(directory):
+    """<directory> enterable but not listable (0o300) for the with block,
+    then 0o700 again, whatever the block raised. Skips the test under root,
+    which lists any directory."""
+    if os.geteuid() == 0:
+        pytest.skip("root lists any directory")
+    directory.chmod(0o300)
+    try:
+        yield
+    finally:
+        directory.chmod(0o700)
+
+
+def test_an_unfinished_clone_whose_directory_cannot_be_listed_is_refused_without_a_clone(
+        container, capsys):
+    cut_during_fetch(container)
+
+    with unlistable(container.clone):
+        started = start(container, capsys)
+
+    assert (started.code, orch_lines(started.err)[1:], clones(container),
+            container.watched()) == (
+        1, ["orch: clone: cannot empty %s of its unfinished clone; remove the repo volume"
+            " (docker compose down -v)" % container.clone], [], [])
+
+
 def test_a_finished_marker_that_cannot_be_written_is_refused_before_the_settings(
         container, capsys, tmp_path):
-    reused(container, "https://github.com/%s.git" % REPO)
+    reused(container, REPO_ORIGIN)
     finished_marker(container).symlink_to(tmp_path / "nowhere" / "marker")
 
     started = start(container, capsys)
@@ -632,7 +662,7 @@ KEPT_KEYS = [("orchestrator.junie.model.implementer", "keepme"),
 def shadowed(container):
     """The clone as a reused clone of REPO holding every SHADOWS key and
     non-shadowing keys locally."""
-    reused(container, "https://github.com/%s.git" % REPO)
+    reused(container, REPO_ORIGIN)
     for key, value in SHADOWS + KEPT_KEYS:
         run_git(container.clone, "config", key, value)
 
@@ -722,7 +752,7 @@ def test_an_empty_host_id_file_is_written_again(container, capsys):
 
 
 def test_a_host_id_file_that_cannot_be_written_is_refused(container, capsys, tmp_path):
-    reused(container, "https://github.com/%s.git" % REPO)
+    reused(container, REPO_ORIGIN)
     host_id_file(container).parent.mkdir(parents=True)
     host_id_file(container).symlink_to(tmp_path / "nowhere" / "host-id")
 
@@ -733,7 +763,7 @@ def test_a_host_id_file_that_cannot_be_written_is_refused(container, capsys, tmp
 
 
 def test_a_host_id_file_holding_only_a_newline_is_refused_as_empty(container, capsys):
-    reused(container, "https://github.com/%s.git" % REPO)
+    reused(container, REPO_ORIGIN)
     host_id_file(container).parent.mkdir(parents=True)
     host_id_file(container).write_text("\n")
 
@@ -745,7 +775,7 @@ def test_a_host_id_file_holding_only_a_newline_is_refused_as_empty(container, ca
 
 def test_a_host_id_file_unreadable_at_its_read_is_refused_as_unread(container, capsys,
                                                                     monkeypatch):
-    reused(container, "https://github.com/%s.git" % REPO)
+    reused(container, REPO_ORIGIN)
     host_id_file(container).parent.mkdir(parents=True)
     host_id_file(container).write_text("autopilot-0123456789ab\n")
     unreadable(monkeypatch, str(host_id_file(container)))

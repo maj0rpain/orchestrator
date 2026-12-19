@@ -66,9 +66,10 @@ from orch.parallel import PARALLEL_KEY
 # The clone's directory when ORCH_CLONE_DIR is unset: the repo volume's mount
 # target.
 CLONE_DIR_DEFAULT = "/home/orch/repo"
+# The way out of a clone directory the start cannot use: a fresh volume.
+VOLUME_FIX = "remove the repo volume (docker compose down -v)"
 # What a refused clone's line ends with: the two ways out.
-CLONE_FIX = ("remove the repo volume (docker compose down -v) or run a separate compose project"
-             " (-p <name>) for the new repo")
+CLONE_FIX = VOLUME_FIX + " or run a separate compose project (-p <name>) for the new repo"
 # The finished-clone marker, in the clone's git folder, named as
 # orch.checkout's SIDE_CHECKOUT_MARKER is: its presence records that a clone
 # step ended with the clone in place, its content means nothing.
@@ -177,13 +178,13 @@ def _identity(env: Mapping[str, str], gh, git) -> None:
             die("commit identity: cannot write " + key)
 
 
-def _has_entries(directory: str) -> bool:
+def _has_entries(directory: str, when_unlistable: bool = False) -> bool:
     """Whether <directory> holds an entry, as bash's `[ -n "$(ls -A)" ]`:
-    False for one that cannot be listed."""
+    <when_unlistable> for one that cannot be listed."""
     try:
         return bool(os.listdir(directory))
     except OSError:
-        return False
+        return when_unlistable
 
 
 def _emptied(directory: str) -> None:
@@ -239,9 +240,9 @@ def _clone(env: Mapping[str, str], gh, orch_sh: str, clone_dir: str) -> None:
     if has_git and not _clone_finished(env, clone_dir):
         warn("clone: %s holds an unfinished clone - cloning it again" % clone_dir)
         _emptied(clone_dir)
-        if _has_entries(clone_dir):
-            die("clone: cannot empty %s of its unfinished clone; remove the repo volume"
-                " (docker compose down -v)" % clone_dir)
+        # A directory that cannot be listed cannot be shown emptied.
+        if _has_entries(clone_dir, when_unlistable=True):
+            die("clone: cannot empty %s of its unfinished clone; %s" % (clone_dir, VOLUME_FIX))
         _repo_cloned(gh, repo, clone_dir)
     elif has_git:
         unpinned = {name: value for name, value in env.items() if name != "GH_REPO"}
