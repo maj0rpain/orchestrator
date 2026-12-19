@@ -24,6 +24,7 @@ from conftest import (API_LIMIT, GH_502, CountingGit, ReadCountingGit, SideCheck
                       unreadable, write, write_files, write_labels_doc)
 from orch import doctor
 from orch.autopilot_session import epoch_iso
+from orch.cli import run_context
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit, Git, Worktree
 from orch.phases import handoff_sections
@@ -119,11 +120,11 @@ class Run:
 
 def orch_doctor(capsys, seed, tmp_path, *argv, git=None, env=None, gh_class=FakeGh,
                 ssh_lookup=no_ssh_lookup, plugin=None, pin=None, err=""):
-    """`orch.sh doctor <argv>` in-process in the checkout <git> (checkout_git's
-    when None), under <env> (doctor_env's when None), the gh fake of
-    <gh_class> on <seed>'s store pinned by <pin> (a pin on the checkout's
-    repo when None), run from the plugin root <plugin> (tmp_path/PLUGIN when
-    None), printing <err> on stderr."""
+    """`orch.sh doctor <argv>` in-process, in a context made at the checkout
+    of <git> (checkout_git's when None), under <env> (doctor_env's when
+    None), the gh fake of <gh_class> on <seed>'s store pinned by <pin> (a pin
+    on the checkout's repo when None), run from the plugin root <plugin>
+    (tmp_path/PLUGIN when None), printing <err> on stderr."""
     git = checkout_git(tmp_path) if git is None else git
     env = doctor_env(tmp_path) if env is None else env
     if plugin is None:
@@ -131,7 +132,7 @@ def orch_doctor(capsys, seed, tmp_path, *argv, git=None, env=None, gh_class=Fake
         os.makedirs(plugin, exist_ok=True)
     pin = RepoPin(env, git, ssh_lookup=ssh_lookup) if pin is None else pin
     gh = gh_class(seed.store, env, pin=pin, sleep=lambda _: None)
-    code = doctor.run(list(argv), git.toplevel(), gh=gh, git=git, env=env, pin=pin, plugin=plugin)
+    code = doctor.run(list(argv), run_context(git, env), gh=gh, pin=pin, plugin=plugin)
     out, printed = capsys.readouterr()
     assert printed == err
     return Run(code, out, gh)
@@ -144,9 +145,9 @@ def test_doctor_refuses_an_extra_argument_and_an_unknown_flag(capsys, seed, tmp_
     git = checkout_git(tmp_path)
     env = {"PATH": stub_path(tmp_path, *TOOLS)}
 
-    assert died_of(capsys, lambda: doctor.run(["--env", "--flow"], str(tmp_path),
-                                              gh=FakeGh(seed.store, env),
-                                              git=git, env=env)) == (
+    assert died_of(capsys, lambda: doctor.run(["--env", "--flow"],
+                                              run_context(git, env, str(tmp_path)),
+                                              gh=FakeGh(seed.store, env))) == (
         1, "", "orch: usage: orch.sh doctor [--env|--flow]\n")
 
 
@@ -568,8 +569,8 @@ def test_doctor_names_the_orch_sh_of_its_own_plugin_root_by_default(capsys, seed
     git = checkout_git(tmp_path)
     env = doctor_env(tmp_path)
 
-    doctor.run(["--env"], str(tmp_path), gh=FakeGh(seed.store, env, pin=RepoPin(env, git)),
-               git=git, env=env)
+    doctor.run(["--env"], run_context(git, env, str(tmp_path)),
+               gh=FakeGh(seed.store, env, pin=RepoPin(env, git)))
 
     assert "ok    orch.sh: %s/scripts/orch.sh\n" % REPO_ROOT in capsys.readouterr().out
 
@@ -1267,9 +1268,10 @@ def test_bare_doctor_with_no_flow_states_there_is_none(capsys, seed, tmp_path):
 def test_doctor_flow_with_no_flow_refuses_to_answer(capsys, seed, tmp_path):
     env = {"PATH": stub_path(tmp_path, *TOOLS), "ORCHESTRATOR_HOST": "claude"}
 
-    assert died_of(capsys, lambda: doctor.run(["--flow"], str(tmp_path),
-                                              gh=FakeGh(seed.store, env),
-                                              git=checkout_git(tmp_path), env=env)) == (
+    assert died_of(capsys, lambda: doctor.run(["--flow"],
+                                              run_context(checkout_git(tmp_path), env,
+                                                          str(tmp_path)),
+                                              gh=FakeGh(seed.store, env))) == (
         1, "", "orch: no active flow (.orchestrator/state.json not found)."
                " Run /orchestrator:start first.\n")
 
@@ -1474,7 +1476,7 @@ def test_a_flow_doctor_from_another_directory_reads_the_handed_checkout_s_branch
     env = flow_env(tmp_path)
     gh = FakeGh(seed.store, env, pin=RepoPin(env, Git(cwd=str(root))))
 
-    doctor.run(["--flow"], str(root), gh=gh, git=Git(), env=env, plugin=str(tmp_path))
+    doctor.run(["--flow"], run_context(Git(), env, str(root)), gh=gh, plugin=str(tmp_path))
 
     assert "ok    branch: orch/11-x" in capsys.readouterr().out
 

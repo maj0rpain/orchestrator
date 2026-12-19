@@ -32,6 +32,10 @@ import re
 import sys
 from typing import List, NamedTuple, Optional, Tuple
 
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from orch.cli import RunContext
+
 from orch.common import die, lines_of, lines_print, read_raw, stderr_write, stdout_write, warn
 
 # The verbs, in the unknown-op message's order.
@@ -257,9 +261,10 @@ def _match(args: List[str], glossary: str) -> int:
     return 0
 
 
-def run(argv: List[str], root: str) -> int:
-    """`orch.sh glossary <op> ...` on the GLOSSARY.md of the checkout root
-    <root> cli.main resolved."""
+def run(argv: List[str], context: RunContext) -> int:
+    """`orch.sh glossary <op> ...` on the GLOSSARY.md of the root of the run's
+    context <context>."""
+    root = context.root
     op = argv[0] if argv else ""
     if op not in OPS.split("|"):
         die("unknown glossary op: %s (want %s)" % (op or "<none>", OPS), 2)

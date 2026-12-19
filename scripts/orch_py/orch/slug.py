@@ -3,8 +3,8 @@ normalisation a slug gets (normalize_slug), which init and side-checkout name
 a flow with, exposed so a skill names a branch or flow with it rather than
 restating the algorithm as prose.
 
-run(argv) takes the arguments after `slug`, as orch.sh hands them on, and
-returns the exit code; every error dies through orch.common.die, exit 1. It
+run(argv, context) takes the arguments after `slug`, as orch.sh hands them
+on, and the run's context, which it ignores, and returns the exit code; every error dies through orch.common.die, exit 1. It
 keeps the bash noun's usage line, stdout and `orch:` messages: arguments after
 the text are ignored, as bash ignored them.
 """
@@ -17,6 +17,8 @@ from orch.common import die
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from typing import List
+
+    from orch.cli import RunContext
 
 # bash's tr '[:upper:]' '[:lower:]', which lowercases ASCII letters alone.
 _ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
@@ -38,8 +40,9 @@ def normalize_slug(text: str) -> str:
     return slug
 
 
-def run(argv: List[str]) -> int:
-    """`orch.sh slug <text>`: prints the text's slug, one line."""
+def run(argv: List[str], context: RunContext) -> int:
+    """`orch.sh slug <text>`: prints the text's slug, one line, whatever
+    <context> holds."""
     text = argv[0] if argv else ""
     if not text:
         die("usage: orch.sh slug <text>")
