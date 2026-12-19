@@ -851,6 +851,20 @@ class _Pick(NamedTuple):
     body: str
 
 
+class _Outcome(NamedTuple):
+    """A picked finding's filed-or-open outcome, decided before any issue
+    is written: the open issue already holding its title, or the earlier
+    pick of the run filed under its title - at most one of the two."""
+
+    issue: Optional[int]
+    pick: Optional[int]
+
+    @property
+    def files(self) -> bool:
+        """Whether the run files the finding: neither matched."""
+        return self.issue is None and self.pick is None
+
+
 def audit_file(argv: List[str], gh, git) -> int:
     """`audit file --run <dir> <numbers>`: files the ranked findings
     <numbers> (comma separated) of the audit run <dir> as issues, in number
@@ -892,13 +906,16 @@ def audit_file(argv: List[str], gh, git) -> int:
             die("the rendered body does not parse back: audited at of finding %d" % n)
 
     existing = list(gh_or_die("list the open issues", gh.issues_open_titles))
-    categories = _categories_filed([audit_run.findings[n - 1] for n in picked], existing)
+    split = _picks_split(audit_run, picked, existing)
+    filed_categories = [audit_run.findings[n - 1].category for n in picked if split[n].files]
+    categories = list(dict.fromkeys(filed_categories))
     picks: Dict[int, _Pick] = {}
     triage: Optional[str] = None
     for n in picked:
         finding = audit_run.findings[n - 1]
-        found = audit_open_find(existing, finding.title)
-        if found is not None:
+        outcome = split[n]
+        if not outcome.files:
+            found = outcome.issue if outcome.pick is None else picks[outcome.pick].issue
             picks[n] = _Pick(found, False, bodies[n])
             print("%d\t%d\topen" % (n, found), flush=True)
             continue
@@ -909,27 +926,25 @@ def audit_file(argv: List[str], gh, git) -> int:
         made = gh_or_die("create the issue", gh.issue_create, finding.title,
                          labels=[triage, finding.category], body=bodies[n] + "\n\n")
         picks[n] = _Pick(made, True, bodies[n])
-        existing.append((made, finding.title))
         print("%d\t%d\tfiled" % (n, made), flush=True)
     _related_write_all(audit_run, picks, gh)
     return 0
 
 
-def _categories_filed(findings: Sequence[Finding],
-                      existing: Sequence[Tuple[int, str]]) -> List[str]:
-    """The categories a run files <findings> under, each once, in pick
-    order: those of the findings it files - each one whose title no open
-    issue in <existing> holds, nor an earlier finding of <findings> - as
-    audit_open_find matches a title."""
-    titles = {title for _, title in existing}
-    categories: List[str] = []
-    for finding in findings:
-        if finding.title in titles:
-            continue
-        titles.add(finding.title)
-        if finding.category not in categories:
-            categories.append(finding.category)
-    return categories
+def _picks_split(audit_run: Run, picked: Sequence[int],
+                 existing: Sequence[Tuple[int, str]]) -> Dict[int, _Outcome]:
+    """Each of <audit_run>'s findings <picked>, in pick order, split as
+    filed or open, by audit_open_find alone: open against the issue of
+    <existing> holding its title, else against the earlier pick this run
+    files under its title, else filed."""
+    filed: List[Tuple[int, str]] = []
+    split: Dict[int, _Outcome] = {}
+    for n in picked:
+        title = audit_run.findings[n - 1].title
+        split[n] = _Outcome(audit_open_find(existing, title), audit_open_find(filed, title))
+        if split[n].files:
+            filed.append((n, title))
+    return split
 
 
 def _nums_union(a: Sequence[int], b: Sequence[int]) -> List[int]:
