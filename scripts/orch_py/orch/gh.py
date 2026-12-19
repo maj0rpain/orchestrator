@@ -1668,10 +1668,13 @@ class Gh:
 
     def branch_rules(self, branch: str) -> List[str]:
         """The type of every rule the repo's rulesets apply to <branch>, in
-        GitHub's order; none for none."""
+        GitHub's order; none for none. The read takes every page, 100 rules
+        to a page, which gh joins into one JSON array; an answer that is not
+        one array raises Unparsed."""
         return self._api_read(
-            "", "repos/{owner}/{repo}/rules/branches/%s" % branch,
-            lambda answer: _jq_raw_lines([jq_field(rule, "type") for rule in _jq_each(answer)]))
+            "", "repos/{owner}/{repo}/rules/branches/%s?per_page=100" % branch,
+            lambda answer: _jq_raw_lines([jq_field(rule, "type") for rule in _jq_each(answer)]),
+            "--paginate")
 
     # --- GitHub Actions operations ---
 
