@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.45
+
+Doctor's repo check tests the "repo not found" case in the positive: a failed read of the repo's default branch reports the FAIL and its set-url remedy first, and the warn for a read GitHub did not answer is the tail. Doctor's output does not change.
+
 ## 7.4.44
 
 The spec review check's overlapping-anchor refusal test names its body-substitution parameter `body_edit` in place of `line`, so the name says it holds the (old, new) edit made to the spec body.
