@@ -3,7 +3,8 @@ store: the issues it files - title, body and labels, a run's **Related:**
 lines - what it prints, and its refusals, each made before any write or
 GitHub call; `audit file` in any other shape is refused with the audit usage
 text, as the help's audit block names it. Every case checks that no body
-temp file is left behind."""
+temp file is left behind. The form run from another repository's directory
+reads the handed checkout - a real repository - for its triage label."""
 from __future__ import annotations
 
 import shutil
@@ -11,11 +12,13 @@ import tempfile
 
 import pytest
 
-from orch.git import FakeGit
+from orch import audit
+from orch.cli import run_context
+from orch.git import FakeGit, Git
 from orch.help import HELP
 from conftest import (
-    AUDIT_FIXTURES, AUDIT_USAGE, GH_502, edit, fake, labels_doc, orch_audit, snapshot,
-    write_files, write_labels_doc,
+    AUDIT_FIXTURES, AUDIT_USAGE, GH_502, committed, edit, fake, git_repo, labels_doc,
+    orch_audit, snapshot, write_files, write_labels_doc,
 )
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
@@ -37,6 +40,23 @@ def head_at(root):
     git = FakeGit(toplevel=str(root))
     git.seed("resolve_commit", "HEAD", answer=SHA)
     return git
+
+
+@pytest.fixture(scope="module")
+def labelled(tmp_path_factory):
+    """A real checkout, built once for the module and before temp_dir moves
+    the temp files: its triage-labels doc naming needs-triage "triage me",
+    and one commit. Its path and that commit."""
+    root = tmp_path_factory.mktemp("labelled") / "repo"
+    git_repo(root)
+    write_labels_doc(root, labels_doc(("needs-triage", "triage me")))
+    return root, committed(root, {"a.txt": "a\n"}, "one")
+
+
+def handed(root):
+    """The run context of the real checkout at <root>, made through an
+    unbound real adapter, as the dispatch makes it from another directory."""
+    return run_context(Git(), {}, str(root))
 
 
 class NoGh:
@@ -160,6 +180,15 @@ def test_the_body_is_the_resolved_fields_each_location_the_recorded_commit_and_r
     file_run(seed, root, batch, "3,1")
 
     assert seed.body_of(40) == BODY_1
+
+
+def test_a_run_filed_from_another_directory_takes_the_handed_checkout_s_triage_label(
+        seed, labelled, batch, elsewhere):
+    # The process's repository holds no triage-labels doc.
+    checkout, _ = labelled
+
+    assert audit.run(["file", "--run", str(batch), "3"], handed(checkout), gh=fake(seed)) == 0
+    assert seed.labels_of(40)[0] == "triage me"
 
 
 def test_a_blank_line_between_two_locations_files_no_empty_location_line(

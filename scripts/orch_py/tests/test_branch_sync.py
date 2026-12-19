@@ -21,6 +21,7 @@ from conftest import (base_sha_of, commit_of, committed, copied_origin,
                       outcome, record_base, run_git, state_json, tip)
 from orch import branch as module
 from orch.branch_record import branch_record
+from orch.cli import run_context
 from orch.git import FakeGit, Git
 
 FLOW = "orch/11-bsync"
@@ -89,7 +90,7 @@ def advance(repo, name, text, branch="main"):
 def sync(capsys, repo, seed, *argv):
     """`orch.sh branch sync <argv>` in the checkout: (exit, stdout, stderr)."""
     return outcome(capsys, lambda: module.run(
-        ["sync", *argv], str(repo.root), gh=fake(seed), git=Git(cwd=str(repo.root)), env={}))
+        ["sync", *argv], run_context(Git(cwd=str(repo.root)), {}), gh=fake(seed)))
 
 
 def synced(branch, tip_sha):
@@ -726,7 +727,7 @@ def test_a_git_config_git_cannot_read_is_refused_merging_recording_and_pushing_n
     git.config_read_fails.add("global")
 
     assert outcome(capsys, lambda: module.run(
-        ["sync"], str(tmp_path), gh=fake(seed), git=git, env={})) == (
+        ["sync"], run_context(git, {}, str(tmp_path)), gh=fake(seed))) == (
             1, "", "orch: cannot read git config\n")
     assert (git.sent, branch_record(git, FLOW).base_sha) == ([], "b0")
     assert state_json(tmp_path).read_text() == state_before

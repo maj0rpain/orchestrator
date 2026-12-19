@@ -8,6 +8,7 @@ import pytest
 
 from conftest import committed, died_of, git_repo, run_git, worktree_add, write_staged
 from orch import planning_allowlist
+from orch.checkout import BoundCheckout
 from orch.git import FakeGit, Git
 
 
@@ -47,7 +48,7 @@ def test_the_scan_lists_each_dirty_path_outside_the_allowlist_both_sides_of_a_mo
     (root / ".orchestrator" / "worktrees" / "t3" / "x.sh").write_text("x\n")
 
     assert planning_allowlist.dirty_outside_allowlist(
-            Git(cwd=str(root / "new dir")), str(root)) == [
+            BoundCheckout.at(Git(cwd=str(root / "new dir")), str(root))) == [
         "GLOSSARY.md", "copy.sh", "orig.sh", "keep.sh", "moved.sh", "src.sh", "orig.sh",
         ".orchestrator/worktrees/t3/x.sh", "new dir/a b.sh", "new dir/c.sh",
     ]
@@ -58,7 +59,7 @@ def test_a_seeded_dirty_list_is_judged_by_the_allowlist():
     git.at("/repo").seed("dirty_paths", answer=["docs/agents/a.md", "src/a.sh",
                                                 ".scratch/p.md", "docs/adr/0001-x.md"])
 
-    assert planning_allowlist.dirty_outside_allowlist(git, "/repo") == [
+    assert planning_allowlist.dirty_outside_allowlist(BoundCheckout.at(git, "/repo")) == [
         "src/a.sh", "docs/adr/0001-x.md"]
 
 
@@ -66,7 +67,8 @@ def test_a_git_status_that_cannot_run_refuses_with_git_s_own_error_line(capsys):
     git = FakeGit()
     git.at("/repo").seed("dirty_paths", answer="fatal: unable to read index file")
 
-    assert died_of(capsys, lambda: planning_allowlist.dirty_outside_allowlist(git, "/repo")) == (
+    assert died_of(capsys, lambda: planning_allowlist.dirty_outside_allowlist(
+        BoundCheckout.at(git, "/repo"))) == (
         1, "",
         "orch: git status failed - cannot check the working tree:"
         " fatal: unable to read index file\n",
@@ -82,5 +84,6 @@ def test_the_scan_judges_the_checkout_at_root_from_an_adapter_in_another(tmp_pat
     (root / "a.sh").write_text("a2\n")
     (beside / "b.sh").write_text("b2\n")
 
-    assert planning_allowlist.dirty_outside_allowlist(Git(cwd=str(beside)), str(root)) == [
+    assert planning_allowlist.dirty_outside_allowlist(
+        BoundCheckout.at(Git(cwd=str(beside)), str(root))) == [
         "a.sh"]

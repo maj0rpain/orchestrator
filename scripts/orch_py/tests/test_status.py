@@ -23,6 +23,7 @@ from conftest import (
     worktree_add,
 )
 from orch import status
+from orch.cli import run_context
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit, Git, Worktree
 from orch.repo import RepoPin
@@ -37,11 +38,11 @@ def alone(root):
 
 
 def orch_status(seed, git, env=CLAUDE_DETECTED):
-    """`orch.sh status` in-process on the gh fake over <seed>'s store: its
-    exit code."""
+    """`orch.sh status` in-process, in a context made at the checkout of
+    <git>, on the gh fake over <seed>'s store: its exit code."""
     pin = RepoPin(env, git)
     gh = FakeGh(seed.store, env, pin=pin, sleep=lambda _: None)
-    return status.run([], git.toplevel(), gh=gh, git=git, env=env, pin=pin)
+    return status.run([], run_context(git, env), gh=gh, pin=pin)
 
 
 def test_status_prints_every_flow_line_a_flow_records(root, seed, capsys):
@@ -121,7 +122,7 @@ def test_status_from_another_directory_reads_the_handed_checkout_s_default_branc
     root = uat_default_clone(tmp_path)
     hold_flow(root, slug="legacy", phase="spec", issue=7, base="")
 
-    assert status.run([], str(root), git=Git(), env=CLAUDE_DETECTED) == 0
+    assert status.run([], run_context(Git(), CLAUDE_DETECTED, str(root))) == 0
     assert "base:      uat\n" in capsys.readouterr().out
 
 
@@ -152,7 +153,7 @@ def status_at(path, capsys):
     and the sorted lines under it - git lists linked worktrees in no fixed
     order)."""
     git = Git(cwd=str(path))
-    assert status.run([], git.toplevel(), git=git, env=CLAUDE_DETECTED,
+    assert status.run([], run_context(git, CLAUDE_DETECTED),
                       pin=RepoPin(CLAUDE_DETECTED, git)) == 0
     out, err = capsys.readouterr()
     assert err == ""
@@ -164,7 +165,7 @@ def test_with_no_other_checkout_to_list_status_prints_nothing_extra(clone, capsy
     main, lines = clone
     git = Git(cwd=str(main))
 
-    assert status.run([], str(main), git=git, env=CLAUDE_DETECTED,
+    assert status.run([], run_context(git, CLAUDE_DETECTED, str(main)),
                       pin=RepoPin(CLAUDE_DETECTED, git)) == 0
     assert capsys.readouterr() == (lines, "")
 

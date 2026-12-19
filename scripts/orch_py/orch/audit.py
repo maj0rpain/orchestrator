@@ -40,7 +40,7 @@ import os
 import re
 import shutil
 import time
-from typing import Callable, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 from orch.common import (
     ORCH_DIR_NAME,
@@ -65,7 +65,6 @@ from orch.filed_finding import (
     needs_triage_label_ready,
 )
 from orch.gh import adapter, gh_or_die
-from orch.git import Git
 from orch.git_helpers import exclude_orch_dirs
 from orch.markdown import (
     FENCE_DELIMITER,
@@ -75,6 +74,10 @@ from orch.markdown import (
 )
 from orch.space_class import SPACE_CLASS
 from orch.triage_labels import TriageLabels
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from orch.cli import RunContext
 
 # The verbs, each of which run() calls by name.
 OPS = "begin|report|file"
@@ -970,28 +973,23 @@ def _related_write_all(audit_run: Run, picks: Dict[int, _Pick], body_file: str,
 
 def run(
     argv: List[str],
-    root: str,
+    context: RunContext,
     gh=None,
-    git=None,
-    env: Optional[Mapping[str, str]] = None,
     clock: Callable[[], float] = time.time,
 ) -> int:
-    """`orch.sh audit <op> ...` in the checkout root <root> cli.main
-    resolved: the real adapters, the process's environment and the system
-    clock unless a test hands in others."""
-    env = os.environ if env is None else env
-    git = Git() if git is None else git
+    """`orch.sh audit <op> ...` in the checkout of the run's context
+    <context>: the real gh adapter and the system clock unless a test hands
+    in others."""
     op = argv[0] if argv else ""
     if op not in OPS.split("|"):
         die(audit_usage())
     if op == "file":
-        gh = adapter(env) if gh is None else gh
+        gh = adapter(context.env) if gh is None else gh
         if argv[1:2] != ["--run"]:
             die(audit_usage())
-        return audit_file(argv[2:], gh, git)
+        return audit_file(argv[2:], gh, context.git)
     if op == "report":
         return audit_report(argv[1:])
-    # begin reads the checkout at root - its HEAD and exclude file - beside
-    # the run directory it makes there: through the adapter bound at root
-    # once, wherever the process runs.
-    return audit_begin(argv[1:], git.at(root), root, clock)
+    # begin reads the checkout - its HEAD and exclude file - beside the run
+    # directory it makes there.
+    return audit_begin(argv[1:], context.git, context.root, clock)

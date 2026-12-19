@@ -16,8 +16,8 @@ its word, detail and record path, and its budget check
 review_budget_fallback, both from the review-record module
 (orch/review_record.py).
 
-run(argv, root) takes the arguments after `review`, as orch.sh would hand them
-on, and returns the exit code; every error dies through orch.common.die, with
+run(argv, context) takes the arguments after `review`, as orch.sh would hand
+them on, and the run's context, and returns the exit code; every error dies through orch.common.die, with
 bash's messages and in bash's order of guards and side effects, in a plain and
 an autopilot session. Each verb reads its flow state once. orch.sh hands every
 `review` verb here; the bash noun is gone, and nothing here calls back into
@@ -42,7 +42,7 @@ from typing import Callable, Dict, List, Mapping, NamedTuple, Optional
 from orch.common import (canonical_number, die, int_as_test_reads, lines_print, list_join,
                          plain_number, read_existing_or_die, rm_f_or_die, stdout_write, warn)
 from orch.branch import discard_own_branch_work
-from orch.checkout import checkout_branch_or_rebasing, checkout_kind
+from orch.checkout import BoundCheckout, checkout_kind
 from orch.ci import FAILING_BUCKETS, CiCall, ci_counted, ci_once, ci_ready_gate, ci_wait
 from orch.filed_finding import (FILED_AXES, FILED_SEVERITIES, FindingBody, category_for_axis,
                                 category_label_ensure, finding_body_file_new,
@@ -65,14 +65,19 @@ from orch.review_record import (TERMINAL_KEYS, review_budget_fallback, review_di
 from orch.standards import standards_resolution
 from orch.triage_labels import TriageLabels
 
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from orch.cli import RunContext
+
 
 # --- the noun -----------------------------------------------------------------
 
 class ReviewCall(NamedTuple):
-    """One review command's context, built once by run and handed to every
-    verb beside its arguments: the checkout root, the git adapter bound at
-    it, the environment, the clock, gh_of - the maker of the gh adapter, so
-    a verb that makes no GitHub call never makes one - and sleep."""
+    """One review command's context, built once by run from the run's
+    context and handed to every verb beside its arguments: the checkout
+    root, the git adapter bound at it, the environment, the clock, gh_of -
+    the maker of the gh adapter, so a verb that makes no GitHub call never
+    makes one - and sleep."""
 
     root: str
     git: Git
@@ -86,26 +91,19 @@ class ReviewCall(NamedTuple):
 OPS = "begin|path|file|known-items|standards|ci|ci-log|rerun|ready|terminal|resume|retire"
 
 
-def run(argv: List[str], root: str, git=None, env: Optional[Mapping[str, str]] = None,
-        clock: Callable[[], float] = time.time, gh=None,
+def run(argv: List[str], context: RunContext, clock: Callable[[], float] = time.time, gh=None,
         sleep: Callable[[float], None] = time.sleep) -> int:
-    """`orch.sh review <op>` in the checkout root <root> cli.main resolved:
-    the real git and gh adapters, the process's environment and the system
+    """`orch.sh review <op>` in <context>: the real gh adapter and the system
     clock and sleep unless a test hands in others; the exit code. The gh
     adapter is made at an op's first GitHub call (adapter_of), pinned to the
-    repo of the checkout at <root>. Every git read runs through the adapter
-    bound at <root> once, here, wherever the process runs: the repo pin,
-    ci's PR-head reads, ready's side-checkout pointer and resume's
-    branch."""
-    env = os.environ if env is None else env
-    git = Git() if git is None else git
-    root_git = git.at(root)
+    repo of the context's checkout."""
     op, args = (argv[0], argv[1:]) if argv else ("", [])
     verb = _VERBS.get(op)
     if verb is None:
         die("unknown review op: %s (want %s)" % (op or "<none>", OPS))
-    gh_of = adapter_of(gh, env, pin=RepoPin(env, root_git))
-    return verb(args, ReviewCall(root, root_git, env, clock, gh_of, sleep)) or 0
+    gh_of = adapter_of(gh, context.env, pin=RepoPin(context.env, context.git))
+    return verb(args, ReviewCall(context.root, context.git, context.env, clock, gh_of,
+                                 sleep)) or 0
 
 
 def _begin(args: List[str], call: ReviewCall) -> None:
@@ -184,9 +182,7 @@ def _resume(args: List[str], call: ReviewCall) -> None:
     last iteration the dead run's reviewer reports are cleared and `rerun
     <i>` printed; with a record, the iteration finished, and `next`
     (pending) or `terminate` (interrupted) is printed. `iteration` and
-    `budget` are never written. A failed clear dies naming the report.
-    Every git read and command runs through the noun's adapter, bound at
-    the checkout root: the branch, the branch record and the discard."""
+    `budget` are never written. A failed clear dies naming the report."""
     if args:
         die("usage: orch.sh review resume")
     state = require_state_read(flow_state_file(call.root), call.env, RESUME_KEYS, 1)
@@ -194,10 +190,12 @@ def _resume(args: List[str], call: ReviewCall) -> None:
     word = review_terminal(call.root, i, review_budget_fallback(state["budget"]), state).word
     if word not in ("pending", "interrupted"):
         die("nothing to resume: review terminal says %s" % (word or "nothing"))
-    branch = checkout_branch_or_rebasing(call.git, call.root)
+    # The handle of the checkout root, through the adapter already bound there.
+    checkout = BoundCheckout(call.root, call.git)
+    branch = checkout.branch_or_rebasing()
     if branch is None:
         die("review resume: the current checkout is on no branch - nothing was discarded")
-    discard_own_branch_work(call.git, call.root, call.env, "review resume", branch,
+    discard_own_branch_work(checkout, call.env, "review resume", branch,
                             state["branch"], state["phase"] != "done")
     path = review_record_path(call.root, i)
     if not os.path.isfile(path):
@@ -568,7 +566,8 @@ def _ready(args: List[str], call: ReviewCall) -> None:
     finish("done", "marked PR #%s ready" % pr, state["issue"], state_file, call.gh_of, call.env,
            call.clock)
     stdout_write(pr + "\n")
-    if checkout_kind(call.git, call.root) == "side":
+    # "" binds the call's adapter nowhere new: it is already bound at the root.
+    if checkout_kind(call.git, "") == "side":
         warn("this is a side checkout - once PR #%s merges, run %s to archive its flow and"
              " remove it" % (pr, flow_cmd(call.env, "finish")))
 

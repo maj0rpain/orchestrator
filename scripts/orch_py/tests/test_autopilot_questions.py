@@ -16,6 +16,8 @@ import pytest
 from conftest import (AUTOPILOT, CLAUDE, GH_502, flow_state, git_repo, hold_flow, marker_of,
                       move_elsewhere, orch_autopilot, run_git, snapshot)
 from orch import autopilot
+from orch.cli import run_context
+from orch.git import Git
 from orch.repo import REPO_REMEDY
 from test_autopilot import ORIGIN, checkout
 
@@ -80,8 +82,9 @@ def test_ask_from_another_directory_reads_the_handed_checkout_s_handle_and_repo(
     q = text_file(tmp_path, "q.md", "Q\n")
     move_elsewhere(tmp_path, monkeypatch)
 
-    assert autopilot.run(["ask", "spec", q], str(root),
-                         env=dict(AUTOPILOT, ORCH_GH_FAKE_STORE=str(seed.store))) == 0
+    env = dict(AUTOPILOT, ORCH_GH_FAKE_STORE=str(seed.store))
+
+    assert autopilot.run(["ask", "spec", q], run_context(Git(), env, str(root))) == 0
     assert seed.comments_of(7)[0].split("\n")[1] == "@maintainer"
 
 
