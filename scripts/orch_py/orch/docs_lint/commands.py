@@ -130,26 +130,38 @@ def gh_call_texts(lines: List[str]) -> Iterator[str]:
     run: List[str] = []
     run_state = 0
     for line, state in zip(lines, fenced(lines)):
-        continued = bool(run) and state == run_state and (
-            state == 0 or run[-1].rstrip(" \t\r").endswith("\\"))
-        if run and not continued:
+        if state == FENCE_DELIMITER:
+            if run:
+                yield flat_lines(run)
+            run = []
+            continue
+        # run is tested first: it guards run[-1], and after a delimiter it is
+        # empty while run_state still holds the closed fence's state.
+        if run and not (state == run_state and (
+                state == 0 or run[-1].rstrip(" \t\r").endswith("\\"))):
             yield flat_lines(run)
             run = []
-        if state != FENCE_DELIMITER:
-            run.append(line)
-            run_state = state
+        run.append(line)
+        run_state = state
     if run:
         yield flat_lines(run)
 
 
 def scan_unpinned_gh(root: str) -> List[str]:
     """Each gh call in a skill or agent file that passes no -R, as "<file>:
-    gh call without -R: <call>"."""
-    return ["%s: gh call without -R: %s" % (relative(root, path), call)
-            for path in skill_and_agent_tree_files(root)
-            for text in gh_call_texts(readable_lines(path) or [])
-            for call in GH_CALL.findall(text)
-            if not PINNED.search(call)]
+    gh call without -R: <call>"; for a file that cannot be read, one unread
+    finding in place of its calls."""
+    found: List[str] = []
+    for path in skill_and_agent_tree_files(root):
+        lines = readable_lines(path)
+        if lines is None:
+            found.append(unread_finding(relative(root, path), "its gh calls"))
+            continue
+        found += ["%s: gh call without -R: %s" % (relative(root, path), call)
+                  for text in gh_call_texts(lines)
+                  for call in GH_CALL.findall(text)
+                  if not PINNED.search(call)]
+    return found
 
 
 # --- routed nouns and their verbs are in the CLI conventions ------------------
