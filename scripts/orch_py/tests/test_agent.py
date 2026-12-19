@@ -2213,8 +2213,14 @@ def test_junie_unrecognized_inherit_names_no_roles_model_while_another_value_sti
     assert failures(FakeGit(toplevel=str(root), **inherit_stored)) == []
 
     # A role storing the other unrecognised value still fails, as before.
-    inherit_stored["local_config"]["orchestrator.junie.model.lens"] = "bad-model"
-    assert failures(FakeGit(toplevel=str(root), **inherit_stored)) == [
+    bad_model_stored = {
+        "local_config": {
+            **inherit_stored["local_config"],
+            "orchestrator.junie.model.lens": "bad-model",
+        },
+        "global_config": inherit_stored["global_config"],
+    }
+    assert failures(FakeGit(toplevel=str(root), **bad_model_stored)) == [
         ("fail", JUNIE_FAIL % ("bad-model", "lens")),
         ("remedy", "Allowed LLM names: for-bad-model"),
         ("remedy", "orch.sh agent set lens --host junie --model <id>"),
