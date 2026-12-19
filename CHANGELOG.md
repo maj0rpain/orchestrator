@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.18
+
+Doctor no longer reports every failed read of the repo's default branch as `GitHub cannot see <repo>` with a `git remote set-url origin` remedy and exit 1. That FAIL is now kept for a read whose gh text says the repo is not there (`Could not resolve to a Repository` or `HTTP 404`). Any other failed read - a rate limit, a 5xx, a dropped connection, an HTTP 401 or 403, or no text at all - is the warn `the repo's default branch could not be read: <reason>`, with no remedy, and doctor's exit stays 0 for it.
+
 ## 7.4.17
 
 `review ci` now reads every page of the rules a base branch's rulesets apply, 100 to a page, so a `required_status_checks` rule listed after the 30th keeps the CI grace instead of being missed.
