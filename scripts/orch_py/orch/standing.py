@@ -462,9 +462,9 @@ class Chain:
             stop = opened_read(value)
             if stop is not None:
                 return stop
-        stop = OpeningStop(kind, phase, detail)
-        self.put("opened", json.dumps(list(stop)))
-        return stop
+        fallback = OpeningStop(kind, phase, detail)
+        self.put("opened", json.dumps(list(fallback)))
+        return fallback
 
     def step(self, name: str, what: str, write: Callable[[], None]) -> None:
         """One adapter write: skipped when an earlier attempt landed <name>;
