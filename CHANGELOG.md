@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.4.15
+
+`orch.sh doctor` no longer fails every role with no Junie model set when the
+newest Junie log names `inherit` as an unrecognised model value. `inherit` is
+the agent setting's word for no model set, whether the key is unset or holds
+the literal word, so it names no role's model; any other value Junie did not
+recognise still fails the role that has it set, with the same remedies.
+
 ## 7.4.14
 
 `orch.sh autopilot start` now refuses a closed issue before any write, with
