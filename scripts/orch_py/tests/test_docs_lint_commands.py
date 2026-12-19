@@ -229,6 +229,23 @@ def test_a_call_in_a_fence_opened_right_after_another_closes_is_flagged(tmp_path
         "agents/orch-a.md: gh call without -R: gh pr view <n> --json body "]
 
 
+def test_a_fenced_call_ending_in_a_backslash_is_ended_by_the_closing_fence(tmp_path):
+    write(tmp_path, "agents/orch-a.md", "```sh", 'gh pr view "$n" \\', "```",
+          'Then pass -R "$repo" to it.')
+
+    assert scan_unpinned_gh(str(tmp_path)) == [
+        'agents/orch-a.md: gh call without -R: gh pr view "$n" \\ ']
+
+
+def test_a_call_in_each_of_two_fences_back_to_back_is_flagged(tmp_path):
+    write(tmp_path, "agents/orch-a.md", "```", "gh pr view <n> --json body", "```", "```",
+          "gh issue view <n> --json body", "```")
+
+    assert scan_unpinned_gh(str(tmp_path)) == [
+        "agents/orch-a.md: gh call without -R: gh pr view <n> --json body ",
+        "agents/orch-a.md: gh call without -R: gh issue view <n> --json body "]
+
+
 def test_an_unreadable_file_is_reported_and_the_files_after_it_are_still_checked(
         tmp_path, monkeypatch):
     write(tmp_path, "skills/a/SKILL.md", "Read it: `gh issue view <n> --json body`.")
