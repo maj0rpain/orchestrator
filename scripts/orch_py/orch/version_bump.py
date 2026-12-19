@@ -38,7 +38,7 @@ import contextlib
 import locale
 import os
 import re
-from typing import Iterator, List, NamedTuple, Optional, Tuple
+from typing import Iterator, List, NamedTuple, Optional, Tuple, Union
 
 from orch.common import SPACE, byte_lines, join_lines, rm_f_or_raise, stderr_write, stdout_write
 
@@ -154,6 +154,27 @@ def read(root: str, file: str) -> bytes:
         return f.read()
 
 
+def version_line(lines: List[bytes]) -> Union[Tuple[int, re.Match], bytes]:
+    """The index of a plugin manifest's one "version" line among its <lines>,
+    split on newlines alone, and that whole line's MAJOR.MINOR.PATCH match.
+    Else what is wrong with it, bytes: no single line holding "version", or
+    that line no MAJOR.MINOR.PATCH version line, checked in that order."""
+    found = [i for i, line in enumerate(lines) if b'"version"' in line]
+    if len(found) != 1:
+        return b'it has no single "version" line'
+    match = SEMVER_LINE.fullmatch(lines[found[0]])
+    if not match:
+        return b'its "version" line holds no MAJOR.MINOR.PATCH version'
+    return found[0], match
+
+
+def manifest_problem(data: bytes) -> Optional[bytes]:
+    """What is wrong with the plugin manifest <data>, its bytes, as
+    version_line judges its version line. None when it is well formed."""
+    line = version_line(data.split(b"\n"))
+    return line if isinstance(line, bytes) else None
+
+
 def checked_fragments(root: str, entries: List[str]) -> Tuple[int, List[List[bytes]]]:
     """The highest level among the fragments <entries> name, and their prose
     in issue order. Refuses the first entry that is no fragment, then the
@@ -178,26 +199,26 @@ def checked_fragments(root: str, entries: List[str]) -> Tuple[int, List[List[byt
 
 def checked_manifests(root: str) -> Tuple[List[bytes], List[Manifest]]:
     """The version the manifests share, as its three parts, and each
-    manifest. Refuses the first manifest missing, without a single "version"
-    line, with no MAJOR.MINOR.PATCH version, or drifted from the first."""
+    manifest. Refuses the first manifest missing, with the problem
+    version_line finds with its version line - no single "version" line, or
+    no MAJOR.MINOR.PATCH version on it, the check manifest_problem makes for
+    the docs linter - or drifted from the first."""
     parts: List[bytes] = []
     manifests = []
     for pj in PLUGIN_JSONS:
         if not os.path.isfile(os.path.join(root, pj)):
             raise Stopped(pj, b"missing")
         lines = read(root, pj).split(b"\n")
-        found = [i for i, line in enumerate(lines) if b'"version"' in line]
-        if len(found) != 1:
-            raise Stopped(pj, b'it has no single "version" line')
-        match = SEMVER_LINE.fullmatch(lines[found[0]])
-        if not match:
-            raise Stopped(pj, b'its "version" line holds no MAJOR.MINOR.PATCH version')
+        line = version_line(lines)
+        if isinstance(line, bytes):
+            raise Stopped(pj, line)
+        index, match = line
         if not parts:
             parts = list(match.groups())
         elif list(match.groups()) != parts:
             raise Stopped(pj, b"version %s does not match %s (%s)" % (
                 b".".join(match.groups()), os.fsencode(PLUGIN_JSON), b".".join(parts)))
-        manifests.append(Manifest(pj, lines, found[0]))
+        manifests.append(Manifest(pj, lines, index))
     return parts, manifests
 
 

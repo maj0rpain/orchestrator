@@ -340,10 +340,44 @@ def test_a_failed_parent_lookup_is_flagged(well_named, gh, seed):
     assert fragments(well_named, gh) == [LOOKUP_FAILED]
 
 
-def test_with_no_version_bump_no_parent_lookup_runs(well_named, gh, seed):
+def adds_no_fragment(path):
+    """The fragment rule's finding for <path>, added by a no-version-bump PR."""
+    return path + ": a no-version-bump PR adds no fragment; remove the file or the label"
+
+
+@pytest.mark.parametrize("name, fragment_lines", [
+    ("notes.md", ("bump: patch", "", "A fix.")),
+    ("12.md", ("bump: big", "", "A fix.")),
+], ids=["misnamed", "malformed"])
+def test_with_no_version_bump_an_added_file_is_flagged_alone_with_no_other_check(
+        repo, gh, name, fragment_lines):
+    commit(repo, fragment(name, *fragment_lines))
+
+    assert fragments(repo, gh, no_bump="1") == [adds_no_fragment("changelog.d/" + name)]
+
+
+def test_with_no_version_bump_a_well_formed_fragment_is_flagged_with_no_parent_lookup(
+        well_named, gh, seed):
     seed.fail("adapter_issue_parent", "HTTP 502: Bad Gateway")
 
-    assert fragments(well_named, gh, no_bump="1") == []
+    assert fragments(well_named, gh, no_bump="1") == [adds_no_fragment("changelog.d/12.md")]
+
+
+def test_with_no_version_bump_an_added_gitkeep_is_spared(repo, gh):
+    commit(repo, {"changelog.d/.gitkeep": ""})
+
+    assert fragments(repo, gh, no_bump="1") == []
+
+
+def test_with_no_version_bump_added_files_follow_a_changed_fragment_in_the_diff_s_order(
+        repo, gh):
+    commit(repo, dict({"changelog.d/7.md": "bump: patch\n\nReworded.\n"},
+                      **fragment("12.md", "bump: patch", "", "A fix."),
+                      **fragment("notes.md", "Notes.")))
+
+    assert fragments(repo, gh, no_bump="1") == [
+        "changelog.d/7.md: an existing fragment is modified",
+        adds_no_fragment("changelog.d/12.md"), adds_no_fragment("changelog.d/notes.md")]
 
 
 def unshowable(monkeypatch, *specs):
@@ -411,6 +445,84 @@ def test_a_changelog_d_diff_git_cannot_make_skips_only_the_fragment_checks(
         " unchecked",
         MANIFESTS[0] + ": version changed from 4.5.6 to 4.5.7" + BUMPED_BY_HAND,
         "CHANGELOG.md: ## 4.5.7 added; the version-bump Action adds the entry on merge"]
+
+
+NO_SEMVER = ': its "version" line holds no MAJOR.MINOR.PATCH version'
+NO_SINGLE_LINE = ': it has no single "version" line'
+# A manifest whose version line carries a second field after the version.
+SECOND_FIELD = '{\n  "name": "x",\n  "version": "4.5.6", "license": "MIT"\n}\n'
+# A manifest with a second line holding "version", besides its version line.
+SECOND_LINE = '{\n  "name": "x",\n  "version": "4.5.6",\n  "keywords": ["version"]\n}\n'
+
+
+@pytest.mark.parametrize("name", MANIFESTS)
+@pytest.mark.parametrize("text, problem", [(SECOND_FIELD, NO_SEMVER),
+                                           (SECOND_LINE, NO_SINGLE_LINE)],
+                         ids=["a second field", "a second line"])
+def test_a_manifest_version_bump_py_refuses_is_flagged_in_its_words(repo, gh, name, text,
+                                                                    problem):
+    commit(repo, dict({name: text}, **fragment("12.md", "bump: patch", "", "A fix.")))
+
+    assert fragments(repo, gh) == [name + problem]
+
+
+def test_with_no_version_bump_a_manifest_version_bump_py_refuses_is_still_flagged(repo, gh):
+    commit(repo, {MANIFESTS[0]: SECOND_LINE})
+
+    assert fragments(repo, gh, no_bump="1") == [MANIFESTS[0] + NO_SINGLE_LINE]
+
+
+def test_a_refused_manifest_s_finding_comes_before_its_changed_version(repo, gh):
+    commit(repo, dict({MANIFESTS[0]: SECOND_FIELD.replace("4.5.6", "4.5.7")},
+                      **fragment("12.md", "bump: patch", "", "A fix.")))
+
+    assert fragments(repo, gh) == [
+        MANIFESTS[0] + NO_SEMVER,
+        MANIFESTS[0] + ": version changed from 4.5.6 to 4.5.7" + BUMPED_BY_HAND]
+
+
+def test_a_manifest_git_cannot_show_at_head_is_not_judged(repo, gh, monkeypatch):
+    commit(repo, dict({MANIFESTS[0]: SECOND_LINE},
+                      **fragment("12.md", "bump: patch", "", "A fix.")))
+    unshowable(monkeypatch, "HEAD:" + MANIFESTS[0])
+
+    assert fragments(repo, gh) == [could_not_show(MANIFESTS[0], "HEAD", "its version")]
+
+
+@pytest.mark.parametrize("name", MANIFESTS)
+def test_a_manifest_the_pr_deletes_has_no_single_version_line(repo, gh, name):
+    commit(repo, dict({name: None}, **fragment("12.md", "bump: patch", "", "A fix.")))
+
+    assert fragments(repo, gh) == [
+        name + NO_SINGLE_LINE, name + ": version changed from 4.5.6 to " + BUMPED_BY_HAND]
+
+
+def test_a_manifest_git_cannot_show_at_the_merge_base_is_still_judged_at_head(
+        repo, gh, monkeypatch):
+    commit(repo, dict({MANIFESTS[0]: SECOND_FIELD},
+                      **fragment("12.md", "bump: patch", "", "A fix.")))
+    unshowable(monkeypatch, "%s:%s" % (merge_base(repo), MANIFESTS[0]))
+
+    assert fragments(repo, gh) == [
+        MANIFESTS[0] + NO_SEMVER, could_not_show(MANIFESTS[0], "the merge-base", "its version")]
+
+
+def test_with_no_merge_base_a_refused_manifest_is_not_judged(repo, gh):
+    commit(repo, {MANIFESTS[0]: SECOND_FIELD})
+
+    assert fragments(repo, gh, base="no-such-ref") == [
+        "CHANGELOG_BASE: no merge-base with HEAD for 'no-such-ref'"]
+
+
+def test_a_changelog_d_diff_git_cannot_make_still_judges_the_manifests(repo, gh, monkeypatch):
+    commit(repo, dict({MANIFESTS[0]: SECOND_FIELD},
+                      **fragment("12.md", "bump: patch", "", "A fix.")))
+    monkeypatch.setattr(Git, "name_status", lambda git, old, new, path: None)
+
+    assert fragments(repo, gh) == [
+        "changelog.d/: git could not diff it against the merge-base, so its fragments are"
+        " unchecked",
+        MANIFESTS[0] + NO_SEMVER]
 
 
 def test_a_changelog_deleted_by_the_pr_reads_as_no_lines(repo, gh):
