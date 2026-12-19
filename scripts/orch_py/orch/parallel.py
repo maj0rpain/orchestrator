@@ -3,21 +3,24 @@ ticket subagents one frontier runs at once, 1 meaning sequential. Read here
 alone, so the default lives in one place and the skills never call git config;
 it is set with git config orchestrator.parallel.
 
-run(argv, root) takes the arguments after `parallel`, as orch.sh hands them on,
-and returns the exit code; every error dies through orch.common.die, exit 1. The
-verb keeps the bash noun's usage line, stdout, exit codes and `orch:` messages,
-but for one difference: git config's value is read through the git adapter's
-config_value, which trims it, so a padded value such as " 5" is accepted and
-printed trimmed where bash refused it. A git config git cannot read dies with
-`cannot read git config` (config_value_or_die), never read as unset.
+run(argv, context) takes the arguments after `parallel`, as orch.sh hands them
+on, and returns the exit code; every error dies through orch.common.die, exit
+1. The verb keeps the bash noun's usage line, stdout, exit codes and `orch:`
+messages, but for one difference: git config's value is read through the git
+adapter's config_value, which trims it, so a padded value such as " 5" is
+accepted and printed trimmed where bash refused it. A git config git cannot
+read dies with `cannot read git config` (config_value_or_die), never read as
+unset.
 """
 from __future__ import annotations
 
-from typing import List
+from typing import TYPE_CHECKING, List
 
 from orch.common import die, is_positive_int
-from orch.git import Git
 from orch.git_helpers import config_value_or_die
+
+if TYPE_CHECKING:
+    from orch.cli import RunContext
 
 # The verbs.
 OPS = "show"
@@ -44,11 +47,10 @@ def show(argv: List[str], git) -> int:
     return 0
 
 
-def run(argv: List[str], root: str, git=None) -> int:
-    """`orch.sh parallel <op> ...`: the real git adapter unless a test hands in
-    another. <root> is the checkout root cli.main resolved, unused here."""
-    git = Git() if git is None else git
+def run(argv: List[str], context: RunContext) -> int:
+    """`orch.sh parallel <op> ...`, reading git config through <context>'s
+    adapter."""
     op = argv[0] if argv else ""
     if op not in OPS.split("|"):
         die("unknown parallel op: %s (want %s)" % (op or "<none>", OPS))
-    return show(argv[1:], git)
+    return show(argv[1:], context.git)

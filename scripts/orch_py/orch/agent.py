@@ -20,7 +20,7 @@ import stat
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from orch.common import (
     die,
@@ -32,10 +32,12 @@ from orch.common import (
     text_file_write,
     warn,
 )
-from orch.git import Git
 from orch.git_helpers import config_scope_read_or_die, exclude_line
 from orch.host import ANTIGRAVITY, CLAUDE, HOSTS, JUNIE, host_detect, known_host
 from orch.markdown import frontmatter_end
+
+if TYPE_CHECKING:
+    from orch.cli import RunContext
 
 # The verbs, in the unknown-op message's order.
 OPS = "set|show|clear|get|definition|sync|roles"
@@ -1013,40 +1015,30 @@ def _clear(args: List[str], context: SyncContext) -> int:
     return 0
 
 
-def run(
-    argv: List[str],
-    root: str,
-    git=None,
-    env: Optional[Mapping[str, str]] = None,
-    plugin_root: Optional[str] = None,
-) -> int:
-    """`orch.sh agent <op> ...` in the checkout root <root> cli.main
-    resolved: the real git adapter, the process's environment, and the
-    installed plugin's root unless a test hands in others. set, clear and
-    sync run in the one sync context built here, and definition reads its
-    plugin root."""
-    env = os.environ if env is None else env
-    git = Git() if git is None else git
+def run(argv: List[str], context: RunContext, plugin_root: Optional[str] = None) -> int:
+    """`orch.sh agent <op> ...` in the checkout of the run's context
+    <context>, with the installed plugin's root unless a test hands in
+    another. set, clear and sync run in the one sync context built here, and
+    definition reads its plugin root."""
     op = argv[0] if argv else ""
     if op not in OPS.split("|"):
         die("unknown agent op: %s (want %s)" % (op or "<none>", OPS))
     if op == "roles":
         return _roles(argv[1:])
     if op == "show":
-        return _show(argv[1:], ConfigCache(git))
+        return _show(argv[1:], ConfigCache(context.git))
     if op == "get":
-        return _get(argv[1:], ConfigCache(git))
-    # The sync context works in the checkout at root - its agent copies,
-    # its exclude file and the settings they are synced from: through the
-    # adapter bound at root once, wherever the process runs.
-    context = sync_context(ConfigCache(git.at(root)), root, plugin_root)
+        return _get(argv[1:], ConfigCache(context.git))
+    # The sync context works in the checkout - its agent copies, its exclude
+    # file and the settings they are synced from.
+    sync = sync_context(ConfigCache(context.git), context.root, plugin_root)
     if op == "definition":
-        return _definition(argv[1:], context.cache, context.plugin_root)
+        return _definition(argv[1:], sync.cache, sync.plugin_root)
     if op == "set":
-        return _set(argv[1:], context)
+        return _set(argv[1:], sync)
     if op == "clear":
-        return _clear(argv[1:], context)
-    return _sync(argv[1:], context, env)
+        return _clear(argv[1:], sync)
+    return _sync(argv[1:], sync, context.env)
 
 
 def autopilot_setting_check(kind: str, value: str, key: str) -> None:

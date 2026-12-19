@@ -12,7 +12,7 @@ import pytest
 from conftest import (GENERIC_REMEDY, NOT_IN_A_REPOSITORY, PACKAGE_ROOT, died_of,
                       foreign_imports, fresh_loaded, git_repo, needs_stdlib_module_names,
                       outcome, plant_raising_modules)
-from orch import cli, route, slug, state
+from orch import cli, issue, route, slug, state
 from orch import help as help_noun
 from orch.git import FakeGit, Git, GitFailure
 from orch.help import HELP
@@ -232,7 +232,7 @@ def test_from_a_removed_directory_names_pwd_or_stand_in_and_oldpwd_checkout(
                                       % os.path.realpath(str(checkout))))
 
 
-@pytest.mark.parametrize("noun, module", [("state", state), ("route", route)],
+@pytest.mark.parametrize("noun, module", [("state", state), ("issue", issue)],
                          ids=["sigpipe-noun", "other-noun"])
 def test_a_noun_is_handed_its_arguments_and_the_checkout_root(monkeypatch, noun, module):
     """The root cli.main resolved reaches the noun it dispatches, through the
@@ -293,7 +293,8 @@ def captured_entry(monkeypatch, module):
     return calls
 
 
-@pytest.mark.parametrize("noun, module", [("slug", slug), ("help", help_noun)])
+@pytest.mark.parametrize("noun, module", [("slug", slug), ("help", help_noun),
+                                         ("route", route)])
 @pytest.mark.parametrize("sigpipe", [True, False], ids=["sigpipe-row", "other-row"])
 def test_a_moved_noun_is_handed_its_arguments_and_a_context_bound_at_the_root(
         monkeypatch, tmp_path, noun, module, sigpipe):

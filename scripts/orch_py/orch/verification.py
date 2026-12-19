@@ -2,8 +2,8 @@
 from the call that started it and waited for in bounded calls (a re-callable
 command, ADR-0065).
 
-run(argv, root) takes the arguments after `verification`, as orch.sh hands them
-on, and returns the exit code; a usage error or a failure dies through
+run(argv, context) takes the arguments after `verification`, as orch.sh hands
+them on, and returns the exit code; a usage error or a failure dies through
 orch.common.die, exit 1. Both verbs keep the bash noun's usage lines, stdout,
 exit codes and `orch:` messages.
 
@@ -130,7 +130,7 @@ import tempfile
 import time
 from dataclasses import dataclass
 from subprocess import DEVNULL, Popen
-from typing import Dict, List, Mapping, Optional, Sequence, Set
+from typing import TYPE_CHECKING, Dict, List, Mapping, Optional, Sequence, Set
 
 import orch
 from orch.checkout import main_checkout_or_die, ticket_path
@@ -151,6 +151,9 @@ from orch.git import Git
 from orch.git_helpers import config_value_or_die
 from orch.liveness import record_alive, record_of, record_pid
 from orch.wait import still_running, wait_block
+
+if TYPE_CHECKING:
+    from orch.cli import RunContext
 
 # The verbs, each a Verification method of its name.
 OPS = "run|stop"
@@ -696,16 +699,10 @@ def checkout_named(git, path: str) -> str:
     return git.at(absolute).toplevel() or os.path.realpath(absolute)
 
 
-def run(argv: List[str], root: str, git=None,
-        env: Optional[Mapping[str, str]] = None) -> int:
-    """`orch.sh verification <op> ...` in the checkout root <root> cli.main
-    resolved: the real git adapter and the process's environment unless a
-    test hands in others. Every git read runs through the adapter bound at
-    <root> once, here, wherever the process runs: the store, the ceiling,
-    the tree state and the record's name."""
-    env = os.environ if env is None else env
-    git = Git() if git is None else git
-    noun = Verification(git.at(root), env, root)
+def run(argv: List[str], context: RunContext) -> int:
+    """`orch.sh verification <op> ...` in the checkout of the run's context
+    <context>."""
+    noun = Verification(context.git, context.env, context.root)
     op = argv[0] if argv else ""
     if op not in OPS.split("|"):
         die(USAGE)
