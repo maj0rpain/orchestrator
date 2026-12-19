@@ -1006,9 +1006,11 @@ AGENT_REPORTERS = {"ok": Doctor.ok, "warn": Doctor.warn, "fail": Doctor.fail,
 def check_agent_settings(d: Doctor) -> None:
     """Claude Code's, Junie's and Antigravity's agent settings, the Junie
     session and the models Junie did not recognise, Antigravity's stray
-    effort and untranslatable agents, and the copies' sync drift, single-
-    sourced in the agent module and read from it in-process: each record
-    reported as its kind. A read that dies is this check's one FAIL."""
+    effort and untranslatable agents, and the copies' sync drift, read
+    in-process through the agent module's settings report, whose Junie
+    session and unrecognised-model records are orch.junie_session's: each
+    record reported as its kind. A read that dies is this check's one
+    FAIL."""
     records = d.answer_or_fail(lambda: agent.settings_report(d.git, d.root, d.env, d.plugin))
     for kind, message in records or ():
         AGENT_REPORTERS[kind](d, message)
