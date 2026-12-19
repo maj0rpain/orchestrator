@@ -22,15 +22,16 @@ publish_found), never opened a second time.
 run(argv, context) takes the arguments after `pr`, as orch.sh hands them on,
 and the run's context, and returns the exit code; every error dies through orch.common.die, with bash's
 messages and in bash's order of guards and side effects. An op it does not run
-dies with bash's "unknown pr op" refusal, naming every op. Three
+dies with bash's "unknown pr op" refusal, naming every op. Four
 departures: pr publish reads its issue in canonical form (canonical_number),
 so the messages naming it give it without leading zeros, where bash kept them
 as written; pr release's Closes lines give each referenced issue in
 canonical form, once each, so a merged PR body's `Closes #012` closes issue
-12, where bash kept the first spelling seen; and pr comment reads its body
+12, where bash kept the first spelling seen; pr comment reads its body
 file whole where it checks it, so one that cannot be read dies `could not
 read <path>`, exit 2, before any GitHub call, where bash had gh fail on it at
-the post.
+the post; and pr open names and prints a recorded PR in canonical form
+(recorded_number), so state's `007` reads `7`, where bash kept it as written.
 
 The merged-PR backstop (#2477, #2478) lives here alone: PR_CLOSE_GRACE,
 pr_close_missed, its two reads - the merged-PR listing
