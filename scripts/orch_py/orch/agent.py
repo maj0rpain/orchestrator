@@ -7,20 +7,18 @@ Junie (ADR-0052), carrying the role's setting, and .agents/agents/ for
 Antigravity (ADR-0069), carrying Antigravity CLI tool names, mainAgent: false
 and the role's tier, and the definition an Antigravity skill starts an
 agent from when the session has no current copy of it. Every agent-only
-host difference - setting kinds, copy fields, host-only doctor checks -
-lives in that table's rows, keyed by the host constants, but for the one
-host agent definition serves, DEFINITION_HOST; each host's display name is
-the host table's (orch.host.HOSTS)."""
+host difference - setting kinds and copy fields - lives in that table's
+rows, keyed by the host constants, but for the one host agent definition
+serves, DEFINITION_HOST; each host's display name is the host table's
+(orch.host.HOSTS). Doctor's reading of Junie's own session index and logs
+is orch.junie_session's, which settings_report imports only when it
+reaches the Junie row."""
 from __future__ import annotations
 
-import json
 import os
 import re
-import stat
-from dataclasses import dataclass
-from pathlib import Path
+from collections import namedtuple
 from types import MappingProxyType
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from orch.common import (
     die,
@@ -38,7 +36,16 @@ from orch.markdown import frontmatter_end
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
+    from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+
     from orch.cli import RunContext
+
+    # A syncing host's frontmatter writer: what agent sync writes for a
+    # plugin agent whose file holds the text, given the role's copy value per
+    # kind (an invalid or unset value already read as inherit). It raises
+    # UntranslatableAgentError when the host cannot take that agent as
+    # written.
+    CopyWriter = Callable[[str, Mapping[str, str]], str]
 
 # The verbs, in the unknown-op message's order.
 OPS = "set|show|clear|get|definition|sync|roles"
@@ -89,22 +96,15 @@ ANTIGRAVITY_TOOL_MAP: Mapping[str, str] = MappingProxyType({
 })
 
 
-@dataclass(frozen=True)
-class KindRule:
+# The record types below are collections.namedtuples, not dataclasses, as
+# orch.host's Host row is: every agent and autopilot verb imports this module,
+# and dataclasses brings inspect, ast and re with it.
+KindRule = namedtuple("KindRule", ("allowed", "pattern", "note"), defaults=(None, None, None))
+KindRule.__doc__ = (
     """Validation rule for one setting kind on one host: either an explicit
     tuple of allowed words, or a full-match regex pattern with its explanatory
     printf note (inherit is always allowed for pattern rules)."""
-
-    allowed: Optional[Tuple[str, ...]] = None
-    pattern: Optional[str] = None
-    note: Optional[str] = None
-
-
-# A syncing host's frontmatter writer: what agent sync writes for a plugin
-# agent whose file holds the text, given the role's copy value per kind
-# (an invalid or unset value already read as inherit). It raises
-# UntranslatableAgentError when the host cannot take that agent as written.
-CopyWriter = Callable[[str, Mapping[str, str]], str]
+)
 
 
 class UntranslatableAgentError(Exception):
@@ -117,13 +117,16 @@ class UntranslatableAgentError(Exception):
         self.part = part
 
 
-# A host-only doctor check: (cache, checkout root, HOME, records), appending
-# its records in report order.
-DoctorCheck = Callable[["ConfigCache", str, str, List[Tuple[str, str]]], None]
-
-
-@dataclass(frozen=True)
-class CopySpec:
+CopySpec = namedtuple("CopySpec", (
+    "directory",
+    "exclude",
+    "at_inherit",
+    # A CopyWriter.
+    "writer",
+    "always_planned",
+    "session_start_cli",
+))
+CopySpec.__doc__ = (
     """The copy fields of a syncing host: its copy directory under the
     checkout root, the .git/info/exclude pattern that keeps the copies out of
     git, whether a role at inherit still gets copies, its frontmatter writer,
@@ -133,29 +136,25 @@ class CopySpec:
     name of the host's CLI when that CLI reads its copy directory only when a
     session starts, else None: agent sync reports the copies it changes on
     such a host, and doctor's drift remedies name the new session it needs."""
-
-    directory: str
-    exclude: str
-    at_inherit: bool
-    writer: CopyWriter
-    always_planned: bool
-    session_start_cli: Optional[str]
+)
 
 
-@dataclass(frozen=True)
-class HostSpec:
+class HostSpec(namedtuple("HostSpec", (
+    "key_prefix",
+    "line_prefix",
+    "clear_flag",
+    "flag_host",
+    # A mapping of each setting kind to its KindRule.
+    "rules",
+    # A CopySpec, or None on a host that syncs no copies.
+    "copies",
+), defaults=(None,))):
     """Immutable specification of one host's agent-only settings in the
     agent host table; its display name is its host row's name. Its setting
     kinds are the keys of its rules, in the order show and doctor print
     them. A host with copies is a syncing host."""
 
-    key_prefix: str
-    line_prefix: str
-    clear_flag: str
-    flag_host: bool
-    rules: Mapping[str, KindRule]
-    copies: Optional[CopySpec] = None
-    doctor_check: Optional[DoctorCheck] = None
+    __slots__ = ()
 
     @property
     def kinds(self) -> Tuple[str, ...]:
@@ -168,9 +167,11 @@ class HostSpec:
 
 # The agent host table, in the order agent show prints hosts: Claude Code,
 # Junie and Antigravity. Every verb reads this table rather than branching on
-# host names. The syncing rows' writers and Junie's doctor check are defined
-# further down, so each is reached through a lambda that resolves it at call
-# time.
+# host names, but for settings_report's Junie row, which reaches
+# orch.junie_session for doctor's reading of Junie's own session index and
+# logs. A row holds settings and copy fields only. The syncing rows'
+# writers are defined further down, so each is reached through a lambda that
+# resolves it at call time.
 HOST_SPECS: Mapping[str, HostSpec] = MappingProxyType({
     CLAUDE: HostSpec(
         key_prefix="orchestrator",
@@ -207,9 +208,6 @@ HOST_SPECS: Mapping[str, HostSpec] = MappingProxyType({
             ),
             always_planned=True,
             session_start_cli=None,
-        ),
-        doctor_check=lambda cache, root, home, records: _check_junie_doctor(
-            cache, root, home, records
         ),
     ),
     ANTIGRAVITY: HostSpec(
@@ -253,7 +251,8 @@ def _copies(host: str) -> CopySpec:
 def default_plugin_root() -> str:
     """The plugin root, resolved from this module's own resolved location so
     symlinked plugin installs still locate agents/orch-*.md."""
-    return str(Path(__file__).resolve().parents[3])
+    return os.path.dirname(os.path.dirname(os.path.dirname(
+        os.path.dirname(os.path.realpath(__file__)))))
 
 
 def _config_pattern() -> str:
@@ -597,50 +596,43 @@ def antigravity_copy_content(agent_text: str, model: str) -> str:
     return _marked_copy(lines, extra)
 
 
-@dataclass(frozen=True)
-class PlannedWrite:
+PlannedWrite = namedtuple("PlannedWrite", ("name", "state", "content"))
+PlannedWrite.__doc__ = (
     """One agent copy agent_sync_plan wants written or updated."""
-
-    name: str
-    state: str
-    content: str
+)
 
 
-@dataclass(frozen=True)
-class UntranslatedAgent:
+UntranslatedAgent = namedtuple("UntranslatedAgent", ("name", "path", "reason", "part"))
+UntranslatedAgent.__doc__ = (
     """A wanted plugin agent the host's writer could not turn into a copy:
     its name, its file's full path, the writer's reason, read after the
     name, and the part of the file to fix, read after "fix"."""
-
-    name: str
-    path: str
-    reason: str
-    part: str
+)
 
 
-@dataclass(frozen=True)
-class SyncPlan:
+SyncPlan = namedtuple("SyncPlan", (
+    "directory",
+    # Each of the six below a tuple: of agent names, but untranslatable's of
+    # UntranslatedAgents and writes' of PlannedWrites.
+    "want",
+    "refused",
+    "unreadable",
+    "untranslatable",
+    "writes",
+    "deletes",
+))
+SyncPlan.__doc__ = (
     """What agent sync would change in a checkout's copy directory without
     mutating disk - the one comparison agent sync and doctor share."""
-
-    directory: str
-    want: Tuple[str, ...]
-    refused: Tuple[str, ...]
-    unreadable: Tuple[str, ...]
-    untranslatable: Tuple[UntranslatedAgent, ...]
-    writes: Tuple[PlannedWrite, ...]
-    deletes: Tuple[str, ...]
+)
 
 
-@dataclass(frozen=True)
-class SyncContext:
+SyncContext = namedtuple("SyncContext", ("cache", "root", "plugin_root"))
+SyncContext.__doc__ = (
     """What every agent sync path reads together: the config cache, the
     checkout root, and the plugin root whose agents/ the copies come from,
     already resolved. Built by sync_context alone."""
-
-    cache: ConfigCache
-    root: str
-    plugin_root: str
+)
 
 
 def sync_context(cache: ConfigCache, root: str, plugin_root: Optional[str] = None) -> SyncContext:
@@ -1097,305 +1089,6 @@ def _check_host_settings(
                 records.append(("remedy", agent_clear_cmd(host, kind, role, scope)))
 
 
-# The shape of the log line Junie writes when it runs an orch agent.
-_JUNIE_EXEC_RE = re.compile(
-    r"Executing agent custom_agent_(orch-[A-Za-z0-9-]*)_[0-9]* with parameters"
-)
-_JUNIE_LAST_NAME_RE = re.compile(
-    r".*custom_agent_(orch-[A-Za-z0-9-]*)_[0-9]* with parameters"
-)
-# Junie's unrecognised-model phrase at every start position, overlapping ones
-# included: a plain match would miss one starting inside an earlier one's
-# value.
-_JUNIE_UNRECOGNIZED_AT_RE = re.compile(r"(?=Unrecognized 'model' value '([^']*)')")
-_JUNIE_ALLOWED_NAMES_RE = re.compile(r".*(Allowed LLM names:.*)")
-
-
-def _json_sort_key(value: Any) -> Tuple[int, Any]:
-    """Total-order sort key matching jq's sort_by ordering across JSON types:
-    null < false < true < numbers < strings < arrays < objects."""
-    if value is None:
-        return (0, 0)
-    if isinstance(value, bool):
-        return (1, int(value))
-    if isinstance(value, (int, float)):
-        return (2, value)
-    if isinstance(value, str):
-        return (3, value)
-    if isinstance(value, list):
-        return (4, tuple(_json_sort_key(item) for item in value))
-    if isinstance(value, dict):
-        return (5, tuple((k, _json_sort_key(v)) for k, v in sorted(value.items())))
-    return (6, str(value))
-
-
-def _junie_path(home: str, *parts: str) -> str:
-    """<home>/.junie/<parts>, joined as bash's "$HOME"/.junie/... reads it:
-    an empty <home> gives the absolute /.junie/..., never a cwd-relative path."""
-    return "/".join((home, ".junie") + parts)
-
-
-def _junie_logs(home: str) -> List[str]:
-    """Paths of the regular files <home>/.junie/logs/log-*.log, each stat'ed
-    once, newest first by modification time and equal times by name - the
-    log a strict "newer than the best" pass over a name-sorted listing picks
-    comes first. A log whose stat fails is left out; none when the directory
-    cannot be listed."""
-    logs_dir = _junie_path(home, "logs")
-    try:
-        names = os.listdir(logs_dir)
-    except OSError:
-        return []
-    dated: List[Tuple[int, str, str]] = []
-    for name in names:
-        if not (name.startswith("log-") and name.endswith(".log") and len(name) >= 8):
-            continue
-        path = os.path.join(logs_dir, name)
-        try:
-            info = os.stat(path)
-        except OSError:
-            continue
-        if stat.S_ISREG(info.st_mode):
-            dated.append((-info.st_mtime_ns, name, path))
-    dated.sort()
-    return [path for _, _, path in dated]
-
-
-def _junie_read_log(path: str) -> bytes:
-    """The bytes of the Junie log at <path>, raising OSError when it cannot
-    be read: every Junie log read goes through here."""
-    with open(path, "rb") as f:
-        return f.read()
-
-
-def _junie_log_lines(data: bytes) -> List[str]:
-    """The lines of a Junie log's bytes <data>, decoded as UTF-8 with
-    surrogateescape, each with its NUL bytes dropped as bash's read dropped
-    them, so a logged value is compared as it prints."""
-    text = data.decode("utf-8", "surrogateescape")
-    return [line.replace("\0", "") for line in lines_of(text)]
-
-
-def _junie_read_log_lines(path: str) -> List[str]:
-    """The lines of the Junie log at <path>; none when it cannot be read,
-    as the doctor's checks stay best-effort."""
-    try:
-        return _junie_log_lines(_junie_read_log(path))
-    except OSError:
-        return []
-
-
-def _junie_session_log(
-    logs: List[str], sid: str
-) -> Tuple[Optional[List[str]], List[str]]:
-    """Reads <logs> newest first, each once, up to the first that holds
-    <sid>: that log's lines (None when no log holds it) and the lines of the
-    newest log, the first read (none when it cannot be read). A log that
-    cannot be read is skipped."""
-    needle = sid.encode("utf-8", "surrogateescape")
-    newest_lines: List[str] = []
-    for index, path in enumerate(logs):
-        try:
-            data = _junie_read_log(path)
-        except OSError:
-            continue
-        holds_sid = needle in data
-        if index == 0:
-            newest_lines = _junie_log_lines(data)
-            if holds_sid:
-                return newest_lines, newest_lines
-        elif holds_sid:
-            return _junie_log_lines(data), newest_lines
-    return None, newest_lines
-
-
-def _junie_field(line: str, word: str) -> str:
-    """The value after <word>= in a Junie log line (not preceded by a letter),
-    up to a space, comma or closing parenthesis; empty when absent."""
-    match = re.match(r"^.*[^A-Za-z]" + re.escape(word) + r"=([^ ,)]*)", line)
-    return match.group(1) if match is not None else ""
-
-
-def _parse_json_stream(text: str) -> List[Any]:
-    """Parses a stream of zero or more whitespace-separated JSON values (as
-    `jq -s` reads JSONL or multi-line JSON objects)."""
-    decoder = json.JSONDecoder()
-    values: List[Any] = []
-    pos = 0
-    length = len(text)
-    while pos < length:
-        while pos < length and text[pos] in " \t\r\n":
-            pos += 1
-        if pos >= length:
-            break
-        obj, pos = decoder.raw_decode(text, pos)
-        values.append(obj)
-    return values
-
-
-def _check_junie_session(
-    root: str,
-    home: str,
-    records: List[Tuple[str, str]],
-) -> Optional[str]:
-    """The id of the newest Junie session for <root>, read best-effort from
-    <home>/.junie/sessions/index.jsonl with stdlib json (no jq dependency);
-    None, with a "cannot tell" record saying why, when no id is found."""
-    index = _junie_path(home, "sessions", "index.jsonl")
-    if not os.path.isfile(index):
-        records.append(("ok", "junie session: cannot tell (no Junie session index)"))
-        return None
-    # Decoded with surrogateescape, as jq skipped over bytes that are not
-    # UTF-8: only malformed JSON makes the index not parse.
-    text = read_raw(index)
-    values: Optional[List[Any]] = None
-    if text is not None:
-        try:
-            values = _parse_json_stream(text)
-        except json.JSONDecodeError:
-            pass
-    if values is None:
-        records.append(("ok", "junie session: cannot tell (the session index does not parse)"))
-        return None
-    matched: List[Dict[str, Any]] = []
-    for item in values:
-        if item is None:
-            continue
-        if not isinstance(item, dict):
-            records.append(("ok", "junie session: cannot tell (the session index does not parse)"))
-            return None
-        if item.get("projectDir") == root:
-            matched.append(item)
-    matched.sort(key=lambda entry: _json_sort_key(entry.get("updatedAt")))
-    raw_sid = matched[-1].get("sessionId") if matched else None
-    if raw_sid is None or raw_sid is False or raw_sid == "":
-        records.append(("ok", "junie session: cannot tell (no session for this checkout)"))
-        return None
-    return str(raw_sid)
-
-
-def _report_junie_session_runs(
-    cache: ConfigCache,
-    sid: str,
-    log_lines: Optional[List[str]],
-    records: List[Tuple[str, str]],
-) -> None:
-    """Best-effort report of what each orch-* agent ran on in Junie session
-    <sid>, from <log_lines>, the lines of the log naming it (None when no log
-    names it), against each role's Junie setting."""
-    if log_lines is None:
-        records.append(("ok", "junie session: cannot tell (no log names session %s)" % sid))
-        return
-    agents_ran: List[str] = []
-    last_line: Dict[str, str] = {}
-    for line in log_lines:
-        if _JUNIE_EXEC_RE.search(line) is None:
-            continue
-        name_match = _JUNIE_LAST_NAME_RE.match(line)
-        if name_match is None:
-            continue
-        agent_name = name_match.group(1)
-        if agent_name not in last_line:
-            agents_ran.append(agent_name)
-        last_line[agent_name] = line
-    if not agents_ran:
-        records.append(("ok", "junie session: cannot tell (the log holds no agent runs)"))
-        return
-    pending: List[Tuple[str, str]] = []
-    for agent_name in agents_ran:
-        line = last_line[agent_name]
-        model = _junie_field(line, "model")
-        if not model:
-            records.append(("ok", "junie session: cannot tell (the log does not parse)"))
-            return
-        effort = "inherited"
-        for word in ("effort", "reasoningEffort"):
-            val = _junie_field(line, word)
-            if val and val != "null":
-                effort = val
-                break
-        role = agent_role_of(agent_name)
-        if role is not None:
-            set_model, _ = cache.lookup("model", role, JUNIE)
-            set_effort, _ = cache.lookup("effort", role, JUNIE)
-        else:
-            set_model, set_effort = "inherit", "inherit"
-        mismatch = False
-        if set_model != "inherit" and model != set_model and not model.startswith(set_model + "-"):
-            mismatch = True
-        if set_effort != "inherit" and effort != set_effort:
-            mismatch = True
-        verdict = "warn" if mismatch else "ok"
-        pending.append((
-            verdict,
-            "junie %s ran model %s, effort %s (set model %s, effort %s)"
-            % (agent_name, model, effort, set_model, set_effort),
-        ))
-    records.extend(pending)
-
-
-def _check_junie_unrecognized(
-    cache: ConfigCache,
-    newest_lines: List[str],
-    records: List[Tuple[str, str]],
-) -> None:
-    """Best-effort FAIL on Junie's own Unrecognized 'model' value lines when
-    the value is a role's effective Junie model. The value inherit names no
-    role's model - it is the setting's word for no model set, stored or not,
-    and reaches no agent copy - so it fails no role. <newest_lines> is a
-    list, never None: the lines of the newest Junie log, [] when there is no
-    newest log or it cannot be read. This check reads no log itself."""
-    values: List[str] = []
-    seen = set()
-    # A line reports the value of its last occurrence, but each value's last
-    # line is the last naming it anywhere: one line can name two values.
-    last_line: Dict[str, str] = {}
-    for line in newest_lines:
-        occurrences = [m.group(1) for m in _JUNIE_UNRECOGNIZED_AT_RE.finditer(line)]
-        if not occurrences:
-            continue
-        for occurrence in occurrences:
-            last_line[occurrence] = line
-        val = occurrences[-1]
-        if val and val != "inherit" and val not in seen:
-            seen.add(val)
-            values.append(val)
-    for val in values:
-        names_match = _JUNIE_ALLOWED_NAMES_RE.match(last_line[val])
-        names = names_match.group(1) if names_match is not None else ""
-        for role in AGENT_ROLES:
-            effective, src = cache.lookup("model", role, JUNIE)
-            if effective != val:
-                continue
-            records.append((
-                "fail",
-                "Junie did not recognise model %s, set for %s (%s) - it fell back to the session model"
-                % (val, role, src),
-            ))
-            if names:
-                records.append(("remedy", names))
-            records.append(("remedy", "orch.sh agent set %s --host junie --model <id>" % role))
-
-
-def _check_junie_doctor(
-    cache: ConfigCache,
-    root: str,
-    home: str,
-    records: List[Tuple[str, str]],
-) -> None:
-    """Junie's host-only doctor checks, run from its row: the newest Junie
-    session's agent runs, then the models Junie did not recognise, both from
-    one listing of its logs and reading each log at most once."""
-    logs = _junie_logs(home)
-    sid = _check_junie_session(root, home, records)
-    if sid is None:
-        newest_lines = _junie_read_log_lines(logs[0]) if logs else []
-    else:
-        log_lines, newest_lines = _junie_session_log(logs, sid)
-        _report_junie_session_runs(cache, sid, log_lines, records)
-    _check_junie_unrecognized(cache, newest_lines, records)
-
-
 def _check_sync_drift(
     context: SyncContext,
     host: str,
@@ -1470,10 +1163,11 @@ def settings_report(
 ) -> List[Tuple[str, str]]:
     """Doctor's agent settings check, as data: each record a kind (`ok`,
     `warn`, `fail` or `remedy`) and its message, in report order - for each
-    host in table order, its host-only doctor check (Junie's session and the
-    models Junie did not recognise), its settings and, for a syncing host
-    the checkout uses, its copies' drift - for the checkout at <root>, read
-    through the git adapter <git>, a host's own files under <env>'s HOME,
+    host in table order, for Junie first orch.junie_session's records
+    (Junie's session and the models Junie did not recognise), imported only
+    when the loop reaches the Junie row, then its settings and, for a syncing
+    host the checkout uses, its copies' drift - for the checkout at <root>,
+    read through the git adapter <git>, Junie's own files under <env>'s HOME,
     the detected host from <env>, the copies' drift against <plugin_root>'s
     agents, or the installed plugin's when none is handed in - all read in
     the one sync context built here."""
@@ -1481,8 +1175,12 @@ def settings_report(
     context = sync_context(ConfigCache(git), root, plugin_root)
     records: List[Tuple[str, str]] = []
     for host_name, spec in HOST_SPECS.items():
-        if spec.doctor_check is not None:
-            spec.doctor_check(context.cache, context.root, home, records)
+        if host_name == JUNIE:
+            # Deferred so no agent or autopilot verb loads it (coding
+            # standard 7: doctor's settings check is not time-bounded).
+            from orch import junie_session
+
+            records.extend(junie_session.doctor_records(context.cache, context.root, home))
         _check_host_settings(context.cache, host_name, records)
         if spec.syncs_copies and _drift_checked(context, env, host_name):
             _check_sync_drift(context, host_name, records)

@@ -37,7 +37,7 @@ import glob
 import os
 import re
 import time
-from typing import Callable, Dict, List, Mapping, NamedTuple, Optional
+from typing import Any, Callable, Dict, List, Mapping, NamedTuple, Optional
 
 from orch.common import (canonical_number, die, int_as_test_reads, lines_print, list_join,
                          plain_number, read_existing_or_die, rm_f_or_die, stdout_write, warn)
@@ -48,7 +48,7 @@ from orch.filed_finding import (FILED_AXES, FILED_SEVERITIES, FindingBody, categ
                                 category_label, filing_labels_ready, finding_body_file_new,
                                 finding_body_parse, finding_body_render, finding_flags_parse,
                                 finding_input_read, finding_location_check, needs_triage_label)
-from orch.flow_state import (Pair, flow_state_file, recorded_number, require_state,
+from orch.flow_state import (flow_state_file, recorded_number, require_state,
                              require_state_read, require_value, state_write_many)
 from orch.gh import GhFailed, adapter_of, gh_or_die, gh_reason
 from orch.git import Git
@@ -119,11 +119,11 @@ def _begin(args: List[str], call: ReviewCall) -> None:
     if n > int(budget, 10):
         die("budget of %s iterations spent - stop the loop and report, do not start another"
             % budget)
-    pairs: List[Pair] = [("iteration", str(n))]
+    values: Dict[str, Any] = {"iteration": n}
     # test's reading, not arithmetic's: an empty iteration is no loop's first.
     if int_as_test_reads(prior) == 0 or _terminal_recorded(call.root, prior):
-        pairs.append(("flake_rerun_used", "false"))
-    state_write_many(state_file, pairs, call.clock)
+        values["flake_rerun_used"] = False
+    state_write_many(state_file, values, call.clock)
     stdout_write("%d\n" % n)
 
 

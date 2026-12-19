@@ -4,13 +4,14 @@ and the hooks alike (the edit guard and the planning message), and every write
 of the file. Its bash copy, the hooks' readers, is gone. Python init writes a
 new flow's seed - built from the key table's seed column, which holds its spec
 phase, and created in one write - the multi-key writer (state_write_many, and
-state_write_many_try for a caller that words its own failure) sets several
-keys in one write, each value coerced by flow_state_json unless its pair is
-marked a string, the phase writers (phase_write and phase_write_try) check a
-phase against the phases module's table (orch/phases.py's PHASES) and record
-it, with any further keys in the same write, and the state noun's `state
-set` (orch.state) writes one settable key, the key table's owner column
-saying which. The golden state.json files of tests/flow_state/ pin the format
+state_write_many_try for a caller that words its own failure) sets the keys
+of a mapping in one write, each to its JSON value as given, the phase
+writers (phase_write and phase_write_try) check a phase against the phases
+module's table (orch/phases.py's PHASES) and record it, with any further
+keys of the same mapping shape in the same write, and the state noun's
+`state set` (orch.state) writes one settable key, the key table's owner
+column saying which, turning its command-line text into a JSON value
+itself. The golden state.json files of tests/flow_state/ pin the format
 (ADR-0067): those under read/ and refused/ the readers, and those under seed/
 the seed Python writes to the bytes the deleted bash init wrote.
 
@@ -35,11 +36,11 @@ from __future__ import annotations
 import os
 import time
 from collections import namedtuple
+from types import MappingProxyType
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from typing import (Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple,
-                        Union)
+    from typing import Any, Callable, Dict, Mapping, Optional, Sequence, Union
     from orch.base import LookupAdapters
 
 from orch.common import ORCH_DIR_NAME, UTC_STAMP_FORMAT, die, file_write_atomic, plain_number
@@ -146,92 +147,62 @@ def flow_state_create(path: str, state: Mapping[str, Any]) -> bool:
     return file_write_atomic(path, _state_text(state), make_directory=False)
 
 
-# A state write's pairs: each (key, value), value a string coerced as
-# flow_state_json coerces it, or (key, value, True) to store the value as a
-# JSON string, as bash's --string before a pair marked it.
-if TYPE_CHECKING:
-    Pair = Union[Tuple[str, str], Tuple[str, str, bool]]
-else:
-    Pair = object
-
-# The words flow_state_json stores as JSON literals.
-_JSON_WORDS = {"null": None, "true": True, "false": False}
-
-
-def flow_state_json(value: str) -> Any:
-    """<value> as the bash writer stored it: null, true and false
-    literally, an all-digit value as a number, anything else as a string."""
-    if value in _JSON_WORDS:
-        return _JSON_WORDS[value]
-    return int(value) if plain_number(value) else value
-
-
-def state_pairs_json(pairs: Sequence[Pair]) -> Dict[str, Any]:
-    """<pairs> as one object, as the bash writer made it: each value coerced
-    by flow_state_json, or kept a string where its pair is marked; a key
-    given twice keeps its first place and its last value."""
-    obj: Dict[str, Any] = {}
-    for key, value, *string in pairs:
-        obj[key] = value if string and string[0] else flow_state_json(value)
-    return obj
-
-
-def state_write_many_try(path: str, pairs: Sequence[Pair],
+def state_write_many_try(path: str, values: Mapping[str, Any],
                          clock: Callable[[], float] = time.time) -> bool:
-    """Sets every one of <pairs> (state_pairs_json) in the state file at
-    <path> in one write, as the bash multi-key writer made it: updated
-    stamped with the time <clock> reads, then the keys set, each in place in
-    the file's key order and a new one last, the file rewritten as
-    flow_state_create writes it. Whether it succeeded, printing nothing and leaving the file
-    untouched when it is absent, is not exactly one JSON object, or cannot
-    be written."""
+    """Sets every key of <values> in the state file at <path> in one write,
+    each to its JSON value as given: updated stamped with the time <clock>
+    reads, then the keys set, each in place in the file's key order and a
+    new one last, in the mapping's order, the file rewritten as
+    flow_state_create writes it. Whether it succeeded, printing nothing and
+    leaving the file untouched when it is absent, is not exactly one JSON
+    object, or cannot be written."""
     state = _state_object(path)
     if state is None:
         return False
     state = dict(state, updated=now(clock))
-    state.update(state_pairs_json(pairs))
+    state.update(values)
     return flow_state_create(path, state)
 
 
-def state_write_many(path: str, pairs: Sequence[Pair],
+def state_write_many(path: str, values: Mapping[str, Any],
                      clock: Callable[[], float] = time.time) -> None:
     """state_write_many_try, dying "could not record <keys> in <path> - the
-    flow is unchanged" where the write fails, each key named once, in order,
-    as bash's state_write_many died."""
-    if not state_write_many_try(path, pairs, clock):
+    flow is unchanged" where the write fails, each key of <values> named in
+    the mapping's order."""
+    if not state_write_many_try(path, values, clock):
         die("could not record %s in %s - the flow is unchanged"
-            % (", ".join(state_pairs_json(pairs)), path))
+            % (", ".join(values), path))
 
 
-def _phase_pairs(phase: str, pairs: Sequence[Pair]) -> List[Pair]:
-    """The pairs a phase write records: phase first, then <pairs>. Dies
+def _phase_values(phase: str, values: Mapping[str, Any]) -> Dict[str, Any]:
+    """The keys a phase write records: phase first, then <values>. Dies
     unless <phase> is a flow phase, as bash's require_flow_phase did."""
     from orch.phases import PHASES
 
     if phase not in PHASES:
         die("not a flow phase: %s (want one of: %s)" % (phase, " ".join(PHASES)))
-    return [("phase", phase, True)] + list(pairs)
+    return {"phase": phase, **values}
 
 
 def phase_write_try(path: str, phase: str, clock: Callable[[], float] = time.time,
-                    pairs: Sequence[Pair] = ()) -> bool:
+                    values: Mapping[str, Any] = MappingProxyType({})) -> bool:
     """Records <phase> in the state file at <path>, ported from the deleted
-    bash phase_write_try, with <pairs> written with it in one write, as bash
-    phase_write <phase> <key> <value>... wrote them (state_write_many_try):
-    the phase and the keys are recorded together or not at all. Dies unless
-    <phase> is a flow phase, writing nothing; whether the write succeeded
-    otherwise, printing nothing and leaving the file untouched when it is
-    absent, is not exactly one JSON object, or cannot be written, for a
-    caller that words its own failure."""
-    return state_write_many_try(path, _phase_pairs(phase, pairs), clock)
+    bash phase_write_try, with the keys of <values> written with it in one
+    write (state_write_many_try): the phase and the keys are recorded
+    together or not at all. Dies unless <phase> is a flow phase, writing
+    nothing; whether the write succeeded otherwise, printing nothing and
+    leaving the file untouched when it is absent, is not exactly one JSON
+    object, or cannot be written, for a caller that words its own
+    failure."""
+    return state_write_many_try(path, _phase_values(phase, values), clock)
 
 
 def phase_write(path: str, phase: str, clock: Callable[[], float] = time.time,
-                pairs: Sequence[Pair] = ()) -> None:
+                values: Mapping[str, Any] = MappingProxyType({})) -> None:
     """phase_write_try, dying "could not record phase in <path> - the flow
     is unchanged" where the write fails, phase followed by each key of
-    <pairs> once, in order, as bash phase_write died (state_write_many)."""
-    state_write_many(path, _phase_pairs(phase, pairs), clock)
+    <values> in the mapping's order (state_write_many)."""
+    state_write_many(path, _phase_values(phase, values), clock)
 
 
 def _refuse_constant(name: str) -> Any:
