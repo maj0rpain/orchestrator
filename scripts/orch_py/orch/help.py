@@ -81,9 +81,9 @@ orch.sh - deterministic operations for the orchestrator flow
   autopilot rounds            print the Rounds line of the flow's issue's
   autopilot budget            plan comment (budget: its Budget line)
   autopilot start <issue> <plan-file>
-                              the planning close's last step: refuse an issue
-                              without ready-for-agent or with a phase label,
-                              validate the plan (## Autopilot block included),
+                              the planning close's last step: refuse a closed
+                              issue, one without ready-for-agent or one with a
+                              phase label, validate the plan (## Autopilot block included),
                               post it as the plan handoff comment, then add
                               orch:spec. On success prints two lines: the
                               posted comment's URL line and the label

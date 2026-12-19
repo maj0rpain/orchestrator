@@ -681,9 +681,9 @@ def standing_start(gh, issue: str, plan_file: str, ready: str, state_file: str,
                    env: Mapping[str, str]) -> None:
     """`autopilot start <issue> <plan-file>`, bash standing_start: the
     planning close's last step. Refuses an issue that is not a plain number,
-    a missing plan file, an issue whose read fails, one without the repo's
-    <ready> label (its ready-for-agent) and one already carrying a phase
-    label; then checks the plan as the 01-plan handoff with its `##
+    a missing plan file, an issue whose read fails, a closed issue, one
+    without the repo's <ready> label (its ready-for-agent) and one already
+    carrying a phase label; then checks the plan as the 01-plan handoff with its `##
     Autopilot` block required, its FAIL lines on stderr, refusing an invalid
     one. Past them it posts the plan comment, then adds the first phase's
     label - last, so an issue a failed post leaves unlabelled is never
@@ -694,6 +694,8 @@ def standing_start(gh, issue: str, plan_file: str, ready: str, state_file: str,
     if not os.path.isfile(plan_file):
         die("plan file not found: " + plan_file)
     standing = standing_read_or_die(gh, issue)
+    if standing.state != "OPEN":
+        die("issue #%s is closed" % issue)
     if not label_listed(standing.labels, ready):
         die("issue #%s does not carry the '%s' label - an autopilot flow starts from a ready"
             " issue" % (issue, ready))
