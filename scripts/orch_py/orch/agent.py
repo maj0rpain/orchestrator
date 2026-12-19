@@ -166,7 +166,9 @@ class HostSpec(namedtuple("HostSpec", (
 
 # The agent host table, in the order agent show prints hosts: Claude Code,
 # Junie and Antigravity. Every verb reads this table rather than branching on
-# host names. A row holds settings and copy fields only. The syncing rows'
+# host names, but for settings_report's Junie row, which reaches
+# orch.junie_session for doctor's reading of Junie's own session index and
+# logs. A row holds settings and copy fields only. The syncing rows'
 # writers are defined further down, so each is reached through a lambda that
 # resolves it at call time.
 HOST_SPECS: Mapping[str, HostSpec] = MappingProxyType({
