@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.40
+
+Name the parts of the plugin's version checks honestly, with no change in what they report: the docs linter's changelog rule reads each manifest's versions by named field, through a private `_Versions` record bound to `plugin` and `antigravity`, rather than by tuple position, and the version-bump module holds `version_line`'s verdict in `judged` rather than `line`.
+
 ## 7.4.39
 
 The filing tests now record label writes through one shared gh fake, `LabelWritesGh` in the shared test fixtures, and each test asserts the writes it recorded: a "no label write" test fails on any label create or upsert, including `finding-triage bundle`'s, which could not see a create before. The probe helpers `seed_label_create_failure` and `label_create_failure_met` are gone, and the noun-level tests repeating the label helper's casing and past-the-page cases are dropped. Test-only: no command's behaviour changes.
