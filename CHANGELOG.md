@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.36
+
+Tidy the archive code, with no change in behaviour: the archive noun, `orch.sh init`'s archive of a done flow and `orch.sh side-checkout remove` die of a refused archive through one helper, with every message and exit code unchanged; `archive_flow` takes its archive home from every caller, with no fallback of its own; a duplicate archive test is dropped; and the archive and status modules' docstrings say that `run` works in its context.
+
 ## 7.4.35
 
 The side-checkout module's docstrings now name its second departure from the bash noun: a side checkout holding a finished flow is finished only while it is on that flow's branch, so prune and add's sweep leave a flow checkout on another branch, or on none, standing, and doctor does not warn about it. Behaviour is unchanged. The two side-checkout noun `run` tests from inside a side checkout move to the noun's test file, whose docstring now names them, and a test helper names an index before it assigns through it.
