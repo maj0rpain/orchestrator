@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.43
+
+`Git.tree_state`'s docstring no longer overstates its independence from diff config: it says the hashed diff is never an external tool's or a textconv driver's output (`--no-ext-diff --no-textconv`), since diff shape keys such as `diff.noprefix` or `diff.algorithm` still change the state. Its tests reuse the `orch.wait.blob_hash` helper as their oracle in place of a hand-written git blob hash, and two misleading local names are renamed; no behaviour changes.
+
 ## 7.4.42
 
 The orch-release skill now says what `orch.sh pr release` does: only still-open issues referred to by a PR merged into the base branch since the last release PR was opened get a `Closes` line, never a closed issue, a PR or an unknown number. `pr release` itself behaves and prints exactly as before; its last-release lookup now names the branch pair with the string the command already built, and the fake gh's merged-PR reads select by head and base in one place and read an empty `since` as no bound explicitly.
