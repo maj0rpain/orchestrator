@@ -36,8 +36,8 @@ from pathlib import Path
 
 import pytest
 
-from orch import (audit, autopilot, branch, cli, finding_triage, handoff, issue, pr, review,
-                  review_pass, spec_review, ticket_worktree, verification)
+from orch import (audit, autopilot, branch, finding_triage, handoff, issue, pr, review, review_pass,
+                  spec_review, ticket_worktree, verification)
 from orch.branch_record import branch_record_key
 from orch.cli import run_context
 from orch.common import read_bytes_opt, read_raw
@@ -1752,7 +1752,7 @@ def orch_audit(git, *argv, gh=None):
     <git>, with the gh adapter <gh>, at AUDIT_CLOCK: its exit code, a
     SystemExit's included."""
     try:
-        return audit.run(list(argv), cli.run_context(git, {}), gh=gh,
+        return audit.run(list(argv), run_context(git, {}), gh=gh,
                          clock=lambda: AUDIT_CLOCK)
     except SystemExit as died:
         return died.code

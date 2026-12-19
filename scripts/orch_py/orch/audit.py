@@ -37,8 +37,7 @@ import os
 import re
 import shutil
 import time
-from typing import (TYPE_CHECKING, Callable, Dict, List, NamedTuple, Optional, Sequence,
-                    Tuple)
+from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 from orch.common import (
     ORCH_DIR_NAME,
@@ -76,6 +75,7 @@ from orch.markdown import (
 from orch.space_class import SPACE_CLASS
 from orch.triage_labels import TriageLabels
 
+TYPE_CHECKING = False
 if TYPE_CHECKING:
     from orch.cli import RunContext
 

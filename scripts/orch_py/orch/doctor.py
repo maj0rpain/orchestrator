@@ -41,8 +41,8 @@ import re
 import shutil
 import sys
 import time
-from typing import (TYPE_CHECKING, Callable, Dict, List, Mapping, NamedTuple, Optional, Sequence,
-                    Tuple, TypeVar, Union)
+from typing import (Callable, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple, TypeVar,
+                    Union)
 
 from orch import agent, comments, glossary
 from orch.autopilot_session import autopilot_active, iso_epoch
@@ -73,6 +73,7 @@ from orch.standing import (claims_read, host_id, label_verdict, live_phase, phas
                            redo_phase, Standing, standing_read)
 from orch.triage_labels import LABELS_DOC, expected_labels
 
+TYPE_CHECKING = False
 if TYPE_CHECKING:
     from orch.cli import RunContext
 

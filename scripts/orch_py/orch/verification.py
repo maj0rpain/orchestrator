@@ -130,7 +130,7 @@ import tempfile
 import time
 from dataclasses import dataclass
 from subprocess import DEVNULL, Popen
-from typing import TYPE_CHECKING, Dict, List, Mapping, Optional, Sequence, Set
+from typing import Dict, List, Mapping, Optional, Sequence, Set
 
 import orch
 from orch.checkout import main_checkout_or_die, ticket_path
@@ -152,6 +152,7 @@ from orch.git_helpers import config_value_or_die
 from orch.liveness import record_alive, record_of, record_pid
 from orch.wait import still_running, wait_block
 
+TYPE_CHECKING = False
 if TYPE_CHECKING:
     from orch.cli import RunContext
 

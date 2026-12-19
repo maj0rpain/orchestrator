@@ -20,7 +20,7 @@ import stat
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from orch.common import (
     die,
@@ -36,6 +36,7 @@ from orch.git_helpers import config_scope_read_or_die, exclude_line
 from orch.host import ANTIGRAVITY, CLAUDE, HOSTS, JUNIE, host_detect, known_host
 from orch.markdown import frontmatter_end
 
+TYPE_CHECKING = False
 if TYPE_CHECKING:
     from orch.cli import RunContext
 

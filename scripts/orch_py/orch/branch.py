@@ -14,7 +14,7 @@ module's, which alone spells those keys; the verbs read and write it there.
 from __future__ import annotations
 
 import os
-from typing import TYPE_CHECKING, Dict, List, Mapping, NamedTuple, Optional
+from typing import Dict, List, Mapping, NamedTuple, Optional
 
 from orch.base import LookupAdapters, base_branch_into, base_of_record
 from orch.branch_record import branch_record, branch_record_key, branch_record_set
@@ -26,6 +26,7 @@ from orch.flow_state import (flow_base_fallback_into, flow_state_file, require_s
 from orch.git import exit_on_failure, git_failed, git_push_reason
 from orch.git_helpers import config_value_or_die
 
+TYPE_CHECKING = False
 if TYPE_CHECKING:
     from orch.cli import RunContext
 

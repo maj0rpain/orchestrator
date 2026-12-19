@@ -13,10 +13,11 @@ from __future__ import annotations
 
 import functools
 import subprocess
-from typing import TYPE_CHECKING, Callable, Dict, List, Mapping, NamedTuple, Optional
+from typing import Callable, Dict, List, Mapping, NamedTuple, Optional
 
 from orch.common import die, stdout_write
 
+TYPE_CHECKING = False
 if TYPE_CHECKING:
     from orch.cli import RunContext
 

@@ -35,8 +35,8 @@ import subprocess
 import sys
 import tempfile
 import time
-from typing import (TYPE_CHECKING, Any, Callable, ContextManager, Dict, FrozenSet, List, Mapping,
-                    NamedTuple, Optional, Set, Tuple)
+from typing import (Any, Callable, ContextManager, Dict, FrozenSet, List, Mapping, NamedTuple,
+                    Optional, Set, Tuple)
 
 from orch import liveness
 from orch.agent import autopilot_setting_check, default_plugin_root
@@ -82,6 +82,7 @@ from orch.trust import (Untrusted, authorship_check, issue_check, trust_filter_p
                         writer_text)
 from orch.wakeup import STOP_SIGNALS, Wakeup, do_nothing, held_steps
 
+TYPE_CHECKING = False
 if TYPE_CHECKING:
     from orch.cli import RunContext
 

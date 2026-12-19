@@ -65,8 +65,8 @@ import os
 import re
 import time
 from contextlib import contextmanager
-from typing import (TYPE_CHECKING, Callable, Iterator, List, Mapping, NamedTuple, Optional,
-                    Sequence, Set, Tuple, TypeVar)
+from typing import (Callable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple,
+                    TypeVar)
 
 from orch import comments
 from orch.autopilot_session import iso_epoch
@@ -89,6 +89,7 @@ from orch.temp_file import temp_text_file
 from orch.ticket import require_no_open_tickets
 from orch.trust import trust_filter_prs
 
+TYPE_CHECKING = False
 if TYPE_CHECKING:
     from orch.cli import RunContext
 

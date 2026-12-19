@@ -14,11 +14,12 @@ printed trimmed where bash refused it. A git config git cannot read dies with
 """
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, List
+from typing import List
 
 from orch.common import die
 from orch.git_helpers import config_value_or_die
 
+TYPE_CHECKING = False
 if TYPE_CHECKING:
     from orch.cli import RunContext
 

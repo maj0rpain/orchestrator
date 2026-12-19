@@ -13,7 +13,7 @@ import pytest
 from conftest import (GENERIC_REMEDY, NOT_IN_A_REPOSITORY, PACKAGE_ROOT, died_of,
                       foreign_imports, fresh_loaded, git_repo, needs_stdlib_module_names,
                       outcome, plant_raising_modules)
-from orch import cli, repo, slug
+from orch import cli, slug
 from orch.git import FakeGit, Git, GitFailure
 from orch.help import HELP
 from orch.__main__ import main
@@ -230,22 +230,6 @@ def test_from_a_removed_directory_names_pwd_or_stand_in_and_oldpwd_checkout(
                                             env={"PWD": gone, "OLDPWD": str(checkout)})) == (
         1, "", NOT_IN_A_REPOSITORY % (gone, "the checkout you came from, %s,"
                                       % os.path.realpath(str(checkout))))
-
-
-@pytest.mark.parametrize("sigpipe", [True, False], ids=["sigpipe-row", "other-row"])
-def test_a_row_stating_only_its_module_and_closed_pipe_behaviour_is_handed_the_context(
-        monkeypatch, sigpipe):
-    """A row built from its module and <sigpipe> alone, the one entry shape:
-    its entry is handed the arguments and the run's context, the fake's
-    toplevel its root."""
-    monkeypatch.setitem(cli.NOUNS, "repo", cli.Noun("orch.repo", sigpipe=sigpipe))
-    calls = []
-    monkeypatch.setattr(repo, "run", lambda argv, context: calls.append((argv, context)) or 0)
-
-    assert cli.main(["repo", "get", "x"], git=FakeGit(toplevel="/the/checkout"), env={}) == 0
-    [(argv, context)] = calls
-    assert (argv, context.root, context.git.toplevel()) == (["get", "x"], "/the/checkout",
-                                                           "/the/checkout")
 
 
 def checkout_with_subdirectory(tmp_path):

@@ -14,11 +14,12 @@ unset.
 """
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, List
+from typing import List
 
 from orch.common import die, is_positive_int
 from orch.git_helpers import config_value_or_die
 
+TYPE_CHECKING = False
 if TYPE_CHECKING:
     from orch.cli import RunContext
 

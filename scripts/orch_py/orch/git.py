@@ -83,8 +83,9 @@ Each operation is named for what its callers need, as the gh adapter's are
 - rebase_abort: the ticket nouns and the discard sequence (orch.checkout);
 - merge_in_progress, merge_abort, reset_hard and clean: the discard
   sequence;
-- status: the clean-tree check (orch.git_helpers) and autopilot-up
-  (orch.autopilot_up);
+- status: the clean-tree check (orch.checkout's BoundCheckout.tree_status
+  and require_clean), which the side-checkout verdict reads, and
+  autopilot-up (orch.autopilot_up);
 - short_head: autopilot-up;
 - config_regexp: the agent and autopilot nouns' scoped config and the
   branch records (orch.branch_record), through orch.git_helpers'
@@ -111,7 +112,10 @@ A hook's adapter runs git in the environment the hook was handed, never
 os.environ (orch.hooks).
 An operation runs where its adapter is bound, and `at(path)` binds it: the
 adapter in the same environment at <path>, as `git -C <path>` run from its
-own directory, a top-level operation at the bound checkout's top level. A
+own directory, a top-level operation at the bound checkout's top level.
+`directory()`, on Git, FakeGit and the fake's view alike, answers the
+directory an adapter runs in, starting no git: the bound-checkout handle
+(orch.checkout's BoundCheckout) resolves its path through it. A
 bound directory git cannot change to answers as `git -C` does, status 128
 and git's `cannot change to` line, never an exception. No operation names
 a location: path_exists_at's `at` names a revision.

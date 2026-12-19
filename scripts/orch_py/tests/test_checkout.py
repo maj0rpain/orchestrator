@@ -268,12 +268,18 @@ def test_the_ticket_worktree_refusal_dies_when_the_checkouts_cannot_be_read(tmp_
         Git(cwd=str(tmp_path)), str(tmp_path), "why")) == (1, "", UNREADABLE)
 
 
+def bound(main, path):
+    """The handle for the checkout at <path>, made from an adapter run in the
+    checkout at <main>."""
+    return BoundCheckout.at(Git(cwd=str(main)), str(path))
+
+
 # --- the busy-checkout refusal --------------------------------------------------------
 
 
 def refused(capsys, main, *signals):
     return died_of(capsys, lambda: refuse_busy_checkout(
-        BoundCheckout.at(Git(cwd=str(main)), str(main)), CLAUDE_DETECTED, *signals))
+        bound(main, main), CLAUDE_DETECTED, *signals))
 
 
 @pytest.mark.parametrize("phase", ["spec", "implement", "review"])
@@ -298,7 +304,7 @@ def test_a_done_flow_is_no_refusal(main):
     hold_flow(main, slug="foo", phase="done")
 
     assert refuse_busy_checkout(
-        BoundCheckout.at(Git(cwd=str(main)), str(main)), CLAUDE_DETECTED, "flow", "branch") is None
+        bound(main, main), CLAUDE_DETECTED, "flow", "branch") is None
 
 
 def test_a_plugin_made_branch_with_no_pr_is_busy_exit_3(main, capsys):
@@ -319,7 +325,7 @@ def test_a_plugin_made_branch_with_a_pr_retired_or_a_ticket_s_is_no_refusal(main
     run_git(main, "config", "branch.orch/1-feature." + key, value)
 
     assert refuse_busy_checkout(
-        BoundCheckout.at(Git(cwd=str(main)), str(main)), CLAUDE_DETECTED, "flow", "branch") is None
+        bound(main, main), CLAUDE_DETECTED, "flow", "branch") is None
 
 
 def test_a_branch_whose_config_cannot_be_read_dies_rather_than_read_as_free(tmp_path, capsys):
@@ -333,7 +339,7 @@ def test_a_branch_whose_config_cannot_be_read_dies_rather_than_read_as_free(tmp_
 
 
 def test_a_foreign_branch_or_detached_head_is_no_refusal(main):
-    checkout = BoundCheckout.at(Git(cwd=str(main)), str(main))
+    checkout = bound(main, main)
     foreign = refuse_busy_checkout(checkout, CLAUDE_DETECTED, "flow", "branch")
     run_git(main, "checkout", "-q", "--detach")
 
@@ -345,7 +351,7 @@ def test_only_the_signals_named_are_checked(main):
     hold_flow(main, slug="foo", phase="implement")
     run_git(main, "config", "branch.orch/1-feature.orchestrator-base", "main")
 
-    assert refuse_busy_checkout(BoundCheckout.at(Git(cwd=str(main)), str(main)),
+    assert refuse_busy_checkout(bound(main, main),
                                 CLAUDE_DETECTED) is None
 
 
@@ -465,12 +471,6 @@ def start_merge(main):
     """Starts a merge of TICKET into <main>'s branch, stopping on its
     conflict."""
     run_git_failing(main, "merge", "-q", TICKET)
-
-
-def bound(main, path):
-    """The handle for the checkout at <path>, made from an adapter run in the
-    checkout at <main>."""
-    return BoundCheckout.at(Git(cwd=str(main)), str(path))
 
 
 def test_a_rebase_in_progress_is_seen_in_its_own_checkout_only(stuck, tmp_path):
@@ -595,7 +595,7 @@ def test_the_flow_branch_discard_in_an_interactive_main_checkout_names_the_comma
     (main / "stray.py").write_text("x\n")
 
     assert died_of(capsys, lambda: discard_flow_branch_work(
-        BoundCheckout.at(Git(cwd=str(main)), str(main)), {})) == (
+        bound(main, main), {})) == (
         1, "", "orch: uncommitted or in-progress work on the flow's branch in the main checkout"
         " - discard it yourself (a.txt, stray.py merge in progress): git -C \"%s\" merge --abort;"
         " git -C \"%s\" reset --hard && git -C \"%s\" clean -fd\n" % (main, main, main))
@@ -620,7 +620,7 @@ def test_the_flow_branch_discard_names_a_rebase_s_abort_in_an_interactive_main_c
     run_git_failing(main, "rebase", "-q", "refs/heads/orch/1-feature")
 
     assert died_of(capsys, lambda: discard_flow_branch_work(
-        BoundCheckout.at(Git(cwd=str(main)), str(main)), {})) == (
+        bound(main, main), {})) == (
         1, "", "orch: uncommitted or in-progress work on the flow's branch in the main checkout"
         " - discard it yourself (a.txt): git -C \"%s\" rebase --abort;"
         " git -C \"%s\" reset --hard && git -C \"%s\" clean -fd\n" % (main, main, main))

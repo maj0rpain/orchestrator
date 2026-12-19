@@ -29,7 +29,7 @@ run, so no answer outlives it.
 from __future__ import annotations
 
 import os
-from typing import TYPE_CHECKING, Any, Callable, List, Mapping, NamedTuple, Optional
+from typing import Any, Callable, List, Mapping, NamedTuple, Optional
 
 from orch.branch_record import BranchRecord, branch_record
 from orch.common import die, stdout_write
@@ -39,6 +39,7 @@ from orch.git_helpers import config_value_or_die
 from orch.host import flow_cmd
 from orch.repo import RepoPin
 
+TYPE_CHECKING = False
 if TYPE_CHECKING:
     from orch.cli import RunContext
 

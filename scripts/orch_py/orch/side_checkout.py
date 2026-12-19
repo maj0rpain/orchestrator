@@ -25,8 +25,7 @@ import os
 import sys
 import time
 from contextlib import contextmanager, redirect_stdout
-from typing import (TYPE_CHECKING, Callable, Iterator, List, Mapping, NamedTuple, Optional,
-                    Sequence, Tuple)
+from typing import Callable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 from orch.archive import archive_flow, archive_refuse_ticket_worktrees
 from orch.base import LookupAdapters, base_in_effect, base_of_record, base_setting, default_branch
@@ -45,6 +44,7 @@ from orch.git_helpers import exclude_orch_dirs
 from orch.slug import normalize_slug
 from orch.trust import trust_filter_prs
 
+TYPE_CHECKING = False
 if TYPE_CHECKING:
     from orch.cli import RunContext
 

@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import os
 import re
-from typing import TYPE_CHECKING, List, Mapping
+from typing import List, Mapping
 
 from orch.base import LookupAdapters, recorded_base_into
 from orch.checkout import BoundCheckout
@@ -55,6 +55,7 @@ from orch.known_items import known_items_write, section_entries_append, text_ent
 from orch.marked_comment import marked_comment_texts
 from orch.pr import current_open_pr
 
+TYPE_CHECKING = False
 if TYPE_CHECKING:
     from orch.cli import RunContext
 

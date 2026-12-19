@@ -37,7 +37,7 @@ import glob
 import os
 import re
 import time
-from typing import TYPE_CHECKING, Callable, Dict, List, Mapping, NamedTuple, Optional
+from typing import Callable, Dict, List, Mapping, NamedTuple, Optional
 
 from orch.common import (canonical_number, die, int_as_test_reads, lines_print, list_join,
                          plain_number, read_existing_or_die, rm_f_or_die, stdout_write, warn)
@@ -65,6 +65,7 @@ from orch.review_record import (TERMINAL_KEYS, review_budget_fallback, review_di
 from orch.standards import standards_resolution
 from orch.triage_labels import TriageLabels
 
+TYPE_CHECKING = False
 if TYPE_CHECKING:
     from orch.cli import RunContext
 

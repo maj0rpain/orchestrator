@@ -13,10 +13,11 @@ prefix, any other an exact path.
 """
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, List, Sequence
+from typing import List, Sequence
 
 from orch.common import die
 
+TYPE_CHECKING = False
 if TYPE_CHECKING:
     from orch.checkout import BoundCheckout
 
