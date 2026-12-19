@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.44
+
+The spec review check's overlapping-anchor refusal test names its body-substitution parameter `body_edit` in place of `line`, so the name says it holds the (old, new) edit made to the spec body.
+
 ## 7.4.43
 
 `Git.tree_state`'s docstring no longer overstates its independence from diff config: it says the hashed diff is never an external tool's or a textconv driver's output (`--no-ext-diff --no-textconv`), since diff shape keys such as `diff.noprefix` or `diff.algorithm` still change the state. Its tests reuse the `orch.wait.blob_hash` helper as their oracle in place of a hand-written git blob hash, and two misleading local names are renamed; no behaviour changes.
