@@ -2130,10 +2130,11 @@ def test_settings_report_junie_unrecognized_model_fails_with_allowed_names_and_r
     ]
 
 
-def patch_junie_log_reader(monkeypatch, unreadable=()):
+def patch_junie_log_reader(monkeypatch, unreadable=(), decodes=None):
     """Patches junie_session's one Junie log reader to do two jobs: count its
     reads by file name, returned as a Counter, and make reading a log named
-    in <unreadable> raise OSError."""
+    in <unreadable> raise OSError. Each log's bytes are handed out as a bytes
+    subclass that counts its decodes by file name into <decodes>, when given."""
     reads = Counter()
     real_reader = junie_session._junie_read_log
 
@@ -2142,10 +2143,26 @@ def patch_junie_log_reader(monkeypatch, unreadable=()):
         reads[name] += 1
         if name in unreadable:
             raise OSError("unreadable " + name)
-        return real_reader(path)
+        return DecodeRecordingBytes(real_reader(path), name, decodes)
 
     monkeypatch.setattr(junie_session, "_junie_read_log", reader)
     return reads
+
+
+class DecodeRecordingBytes(bytes):
+    """A Junie log's bytes that count each decode by the log's file name into
+    <decodes>, a Counter, when one is given."""
+
+    def __new__(cls, data, name, decodes):
+        instance = super().__new__(cls, data)
+        instance.name = name
+        instance.decodes = decodes
+        return instance
+
+    def decode(self, *args, **kwargs):
+        if self.decodes is not None:
+            self.decodes[self.name] += 1
+        return super().decode(*args, **kwargs)
 
 
 def junie_run_line(model):
@@ -2329,6 +2346,103 @@ def test_junie_doctor_skips_an_unreadable_newest_log(root, tmp_path, home, capsy
     assert ("warn", "junie orch-fixer ran model old-model, effort low (set model bad, effort inherit)") in records
     assert not any("did not recognise" in message for _, message in records)
     assert reads == {"log-newer.log": 1, "log-older.log": 1}
+
+
+def junie_doctor_records(records):
+    """The Junie doctor records among the settings report's <records>: those
+    after the last Claude Code settings row and before Junie's first."""
+    claude_auditor = next(
+        index for index, (_, message) in enumerate(records) if message.startswith("agent auditor: ")
+    )
+    junie_implementer = next(
+        index for index, (_, message) in enumerate(records)
+        if message.startswith("agent junie implementer: ")
+    )
+    return records[claude_auditor + 1:junie_implementer]
+
+
+def test_junie_doctor_with_no_set_model_and_no_session_for_the_checkout_reads_no_log(
+    root, tmp_path, home, capsys, monkeypatch
+):
+    write_junie_index(home, [{"sessionId": "s1", "projectDir": "/elsewhere", "updatedAt": "5"}])
+    write_junie_log(home, "log-older.log", "s1\n", mtime=100)
+    write_junie_log(home, "log-newer.log", unrecognized_line("bad"), mtime=200)
+    reads = patch_junie_log_reader(monkeypatch)
+
+    records = settings_records(capsys, FakeGit(toplevel=str(root)), home, tmp_path / "no-agents")
+
+    assert junie_doctor_records(records) == [
+        ("ok", "junie session: cannot tell (no session for this checkout)"),
+    ]
+    assert reads == {}
+
+
+def test_junie_doctor_with_no_set_model_reports_the_session_but_never_decodes_a_newest_log_not_its_own(
+    root, tmp_path, home, capsys, monkeypatch
+):
+    write_junie_index(home, [{"sessionId": "s1", "projectDir": str(root), "updatedAt": "5"}])
+    write_junie_log(home, "log-older.log", "s1\n" + junie_run_line("old-model"), mtime=100)
+    write_junie_log(home, "log-newer.log", unrecognized_line("bad"), mtime=200)
+    decodes = Counter()
+    patch_junie_log_reader(monkeypatch, decodes=decodes)
+
+    records = settings_records(capsys, FakeGit(toplevel=str(root)), home, tmp_path / "no-agents")
+
+    assert junie_doctor_records(records) == [
+        ("ok", "junie orch-fixer ran model old-model, effort low (set model inherit, effort inherit)"),
+    ]
+    assert decodes == {"log-older.log": 1}
+
+
+def test_junie_doctor_with_a_hand_stored_inherit_model_and_no_session_for_the_checkout_reads_no_log(
+    root, tmp_path, home, capsys, monkeypatch
+):
+    write_junie_index(home, [{"sessionId": "s1", "projectDir": "/elsewhere", "updatedAt": "5"}])
+    write_junie_log(home, "log-older.log", "s1\n", mtime=100)
+    write_junie_log(home, "log-newer.log", unrecognized_line("inherit"), mtime=200)
+    reads = patch_junie_log_reader(monkeypatch)
+    git = FakeGit(toplevel=str(root), local_config={"orchestrator.junie.model.fixer": "inherit"})
+
+    records = settings_records(capsys, git, home, tmp_path / "no-agents")
+
+    assert junie_doctor_records(records) == [
+        ("ok", "junie session: cannot tell (no session for this checkout)"),
+    ]
+    assert reads == {}
+
+
+def test_junie_doctor_tries_only_the_newest_5_logs_for_the_session_and_says_so(
+    root, tmp_path, home, capsys, monkeypatch
+):
+    write_junie_index(home, [{"sessionId": "s1", "projectDir": str(root), "updatedAt": "5"}])
+    write_junie_log(home, "log-7.log", "s1\n" + junie_run_line("old-model"), mtime=100)
+    write_junie_log(home, "log-6.log", "nothing\n", mtime=200)
+    for age in range(5, 0, -1):
+        write_junie_log(home, "log-%d.log" % age, "nothing\n", mtime=1000 - age)
+    reads = patch_junie_log_reader(monkeypatch, unreadable={"log-1.log"})
+
+    records = settings_records(capsys, FakeGit(toplevel=str(root)), home, tmp_path / "no-agents")
+
+    assert junie_doctor_records(records) == [
+        ("ok", "junie session: cannot tell (none of the newest 5 logs names session s1)"),
+    ]
+    assert reads == {"log-%d.log" % age: 1 for age in range(1, 6)}
+
+
+def test_junie_doctor_tries_all_of_5_logs_once_and_says_no_log_names_the_session(
+    root, tmp_path, home, capsys, monkeypatch
+):
+    write_junie_index(home, [{"sessionId": "lost", "projectDir": str(root), "updatedAt": "5"}])
+    for age in range(1, 6):
+        write_junie_log(home, "log-%d.log" % age, "nothing\n", mtime=1000 - age)
+    reads = patch_junie_log_reader(monkeypatch, unreadable={"log-3.log"})
+
+    records = settings_records(capsys, FakeGit(toplevel=str(root)), home, tmp_path / "no-agents")
+
+    assert junie_doctor_records(records) == [
+        ("ok", "junie session: cannot tell (no log names session lost)"),
+    ]
+    assert reads == {"log-%d.log" % age: 1 for age in range(1, 6)}
 
 
 def test_settings_report_junie_copy_drift_warns_via_shared_sync_plan(root, tmp_path, home, capsys):

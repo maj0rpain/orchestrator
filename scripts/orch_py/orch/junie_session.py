@@ -1,10 +1,11 @@
 """Junie's own files, read for orch.sh doctor's agent settings check
 (ADR-0052): the newest Junie session for the checkout, from Junie's session
-index, and what each orch agent ran on in it, from the log naming it; then
-the models Junie did not recognise, from its newest log. Every log is
-listed once and read at most once. doctor_records is the one entry: the
-agent settings report imports this module only when its loop reaches the
-Junie row, so no agent or autopilot verb loads it."""
+index, and what each orch agent ran on in it, from the log naming it among
+the newest few; then, when some role has a Junie model set, the models
+Junie did not recognise, from its newest log. Every log is listed once and
+read at most once. doctor_records is the one entry: the agent settings
+report imports this module only when its loop reaches the Junie row, so no
+agent or autopilot verb loads it."""
 from __future__ import annotations
 
 import json
@@ -32,8 +33,13 @@ _JUNIE_LAST_NAME_RE = re.compile(
 # Junie's unrecognised-model phrase at every start position, overlapping ones
 # included: a plain match would miss one starting inside an earlier one's
 # value.
-_JUNIE_UNRECOGNIZED_AT_RE = re.compile(r"(?=Unrecognized 'model' value '([^']*)')")
+_JUNIE_UNRECOGNIZED_PHRASE = "Unrecognized 'model' value '"
+_JUNIE_UNRECOGNIZED_AT_RE = re.compile(
+    r"(?=%s([^']*)')" % re.escape(_JUNIE_UNRECOGNIZED_PHRASE)
+)
 _JUNIE_ALLOWED_NAMES_RE = re.compile(r".*(Allowed LLM names:.*)")
+# The most logs the search for the log naming a session tries, newest first.
+_SESSION_LOG_TRIES = 5
 
 
 def _json_sort_key(value: Any) -> Tuple[int, Any]:
@@ -111,26 +117,27 @@ def _junie_read_log_lines(path: str) -> List[str]:
 
 
 def _junie_session_log(
-    logs: List[str], sid: str
+    logs: List[str], sid: str, want_newest: bool
 ) -> Tuple[Optional[List[str]], List[str]]:
-    """Reads <logs> newest first, each once, up to the first that holds
-    <sid>: that log's lines (None when no log holds it) and the lines of the
-    newest log, the first read (none when it cannot be read). A log that
-    cannot be read is skipped."""
+    """Reads the newest _SESSION_LOG_TRIES of <logs>, newest first, each
+    once, up to the first that holds <sid>: that log's lines (None when none
+    tried holds it) and the lines of the newest log, the first read (none
+    when it cannot be read, or when <want_newest> is false and it does not
+    hold <sid>, so its bytes are never decoded). A log that cannot be read
+    counts toward the tries and is skipped."""
     needle = sid.encode("utf-8", "surrogateescape")
     newest_lines: List[str] = []
-    for index, path in enumerate(logs):
+    for index, path in enumerate(logs[:_SESSION_LOG_TRIES]):
         try:
             data = _junie_read_log(path)
         except OSError:
             continue
-        holds_sid = needle in data
-        if index == 0:
-            newest_lines = _junie_log_lines(data)
-            if holds_sid:
-                return newest_lines, newest_lines
-        elif holds_sid:
-            return _junie_log_lines(data), newest_lines
+        if needle not in data:
+            if index == 0 and want_newest:
+                newest_lines = _junie_log_lines(data)
+            continue
+        session_lines = _junie_log_lines(data)
+        return session_lines, (session_lines if index == 0 else newest_lines)
     return None, newest_lines
 
 
@@ -203,13 +210,19 @@ def _report_junie_session_runs(
     cache: ConfigCache,
     sid: str,
     log_lines: Optional[List[str]],
+    logs_untried: bool,
     records: List[Tuple[str, str]],
 ) -> None:
     """Best-effort report of what each orch-* agent ran on in Junie session
-    <sid>, from <log_lines>, the lines of the log naming it (None when no log
-    names it), against each role's Junie setting."""
+    <sid>, from <log_lines>, the lines of the log naming it (None when no
+    tried log names it, <logs_untried> saying whether older logs were left
+    untried), against each role's Junie setting."""
     if log_lines is None:
-        records.append(("ok", "junie session: cannot tell (no log names session %s)" % sid))
+        if logs_untried:
+            reason = "none of the newest %d logs names session %s" % (_SESSION_LOG_TRIES, sid)
+        else:
+            reason = "no log names session %s" % sid
+        records.append(("ok", "junie session: cannot tell (%s)" % reason))
         return
     agents_ran: List[str] = []
     last_line: Dict[str, str] = {}
@@ -259,6 +272,13 @@ def _report_junie_session_runs(
     records.extend(pending)
 
 
+def _junie_model_set(cache: ConfigCache) -> bool:
+    """Whether some role has a set Junie model: an effective Junie model
+    other than inherit, so a hand-stored inherit counts as none. Only then
+    can the unrecognised-model check produce a record."""
+    return any(cache.lookup("model", role, JUNIE)[0] != "inherit" for role in AGENT_ROLES)
+
+
 def _check_junie_unrecognized(
     cache: ConfigCache,
     newest_lines: List[str],
@@ -276,6 +296,10 @@ def _check_junie_unrecognized(
     # line is the last naming it anywhere: one line can name two values.
     last_line: Dict[str, str] = {}
     for line in newest_lines:
+        # The plain phrase first: the overlapping-match pattern tries every
+        # character of a line, and most lines never name the phrase.
+        if _JUNIE_UNRECOGNIZED_PHRASE not in line:
+            continue
         occurrences = [m.group(1) for m in _JUNIE_UNRECOGNIZED_AT_RE.finditer(line)]
         if not occurrences:
             continue
@@ -306,16 +330,19 @@ def doctor_records(cache: ConfigCache, root: str, home: str) -> List[Tuple[str, 
     """Junie's doctor records, each a kind and its message, in report order,
     for the checkout at <root> with Junie's files under <home> and each
     role's Junie setting read from the agent settings' config cache <cache>:
-    the newest Junie session's agent runs, then the models Junie did not
-    recognise, both from one listing of its logs and reading each log at most
-    once. It reads no environment."""
+    the newest Junie session's agent runs, then, when some role has a Junie
+    model set, the models Junie did not recognise, both from one listing of
+    its logs and reading each log at most once. It reads no environment."""
     records: List[Tuple[str, str]] = []
     logs = _junie_logs(home)
+    model_set = _junie_model_set(cache)
     sid = _check_junie_session(root, home, records)
     if sid is None:
-        newest_lines = _junie_read_log_lines(logs[0]) if logs else []
+        newest_lines = _junie_read_log_lines(logs[0]) if logs and model_set else []
     else:
-        log_lines, newest_lines = _junie_session_log(logs, sid)
-        _report_junie_session_runs(cache, sid, log_lines, records)
-    _check_junie_unrecognized(cache, newest_lines, records)
+        log_lines, newest_lines = _junie_session_log(logs, sid, model_set)
+        logs_untried = len(logs) > _SESSION_LOG_TRIES
+        _report_junie_session_runs(cache, sid, log_lines, logs_untried, records)
+    if model_set:
+        _check_junie_unrecognized(cache, newest_lines, records)
     return records
