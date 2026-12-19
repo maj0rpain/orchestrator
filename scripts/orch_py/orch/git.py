@@ -786,9 +786,10 @@ class Git:
         named_head = self._run_at_top(["rev-parse", "HEAD"])
         head = named_head.stdout + (b"" if named_head.returncode == 0 else b"none\n")
         text = b"head " + head.rstrip(b"\n") + b"\n"
-        diff = self._run_at_top(["diff", "HEAD", "--binary", "--no-ext-diff", "--no-textconv"])
+        patch = ["--binary", "--no-ext-diff", "--no-textconv"]
+        diff = self._run_at_top(["diff", "HEAD", *patch])
         if diff.returncode != 0:
-            diff = self._run_at_top(["diff", "--binary", "--no-ext-diff", "--no-textconv"])
+            diff = self._run_at_top(["diff", *patch])
         if diff.returncode == 0:
             text += diff.stdout
         listed = self._run_at_top(

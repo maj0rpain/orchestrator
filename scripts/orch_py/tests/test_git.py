@@ -612,17 +612,19 @@ def signed(root):
     return commit
 
 
-@pytest.fixture
-def signature_shown(tmp_path):
-    """A repository under `log.showSignature`, its `gpg.program` a planted
-    command that prints one line on stderr and fails, whose f.txt had line 2
-    changed by an unsigned commit, then line 1 by a signed one: its root, its
-    first commit, and the two later commits, newest first."""
-    gpg = tmp_path / "bin" / "gpg"
+@pytest.fixture(scope="module")
+def signature_shown(tmp_path_factory):
+    """A repository under `log.showSignature`, built once for this file and
+    only read, its `gpg.program` a planted command that prints one line on
+    stderr and fails, whose f.txt had line 2 changed by an unsigned commit,
+    then line 1 by a signed one: its root, its first commit, and the two later
+    commits, newest first."""
+    base_dir = tmp_path_factory.mktemp("signature-shown")
+    gpg = base_dir / "bin" / "gpg"
     gpg.parent.mkdir()
     gpg.write_text("#!/bin/sh\necho 'gpg: planted verification line' >&2\nexit 1\n")
     gpg.chmod(0o755)
-    root = tmp_path / "signed"
+    root = base_dir / "signed"
     git_repo(root)
     base = committed(root, {"f.txt": "1\n2\n"}, "first")
     unsigned = committed(root, {"f.txt": "1\n20\n"}, "second")
