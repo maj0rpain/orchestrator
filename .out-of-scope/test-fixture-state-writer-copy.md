@@ -4,7 +4,7 @@
 gone. The tests are pytest now. The `hold_flow` helper in the pytest conftest
 (`scripts/orch_py/tests/conftest.py`) writes a state.json directly and keeps
 no copy of the coercion `state set` applies, which is `orch.state`'s
-`flow_state_json` (`scripts/orch_py/orch/state.py`); the state writer takes
+`cli_value_json` (`scripts/orch_py/orch/state.py`); the state writer takes
 every value as given and coerces none. The reasoning below rested on a bash
 fixture mirroring the writer's four lines of jq, which no longer holds. It is
 kept for the record only. Do not cite it to reject a request.
