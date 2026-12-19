@@ -64,8 +64,7 @@ from __future__ import annotations
 import os
 import re
 import time
-from contextlib import contextmanager
-from typing import (Callable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Set,
+from typing import (Callable, List, Mapping, NamedTuple, Optional, Sequence, Set,
                     Tuple, TypeVar)
 
 from orch import comments
@@ -85,7 +84,6 @@ from orch.gh import (COMPLETED, GhFailed, MergedPr, OpenPr, Unparsed, gh_or_die,
 from orch.git import Git, git_failed, git_push_reason
 from orch.markdown import unfenced_lines
 from orch.repo import REPO_REMEDY
-from orch.temp_file import temp_text_file
 from orch.ticket import require_no_open_tickets
 from orch.trust import trust_filter_prs
 
@@ -490,16 +488,15 @@ def pr_body_check(body_file: str, required: Sequence[str]) -> str:
     return text
 
 
-@contextmanager
 def pr_push_and_body(cmd: _Run, branch: str, base: str, issue: str, body_file: str,
-                     outcome: str) -> Iterator[str]:
+                     outcome: str) -> str:
     """The one place the push-then-issue-line rule lives, for open_pr and
-    pr_rewrite: pushes <branch> to origin, then yields the path of a temp
-    file holding <body_file> behind its issue line - Closes into the default
+    pr_rewrite: pushes <branch> to origin, then answers the text of
+    <body_file>, read again, behind its issue line - Closes into the default
     branch, so GitHub links the PR as a closer, Refs into any other base,
-    since GitHub acts on a closing keyword only there - removed on exit. A
-    failed push or write dies naming <outcome>, what the failure leaves
-    undone ("no PR was opened", "PR #7 was not updated")."""
+    since GitHub acts on a closing keyword only there. A failed push, or a
+    body file that cannot be read after it, dies naming <outcome>, what the
+    failure leaves undone ("no PR was opened", "PR #7 was not updated")."""
     # Full refs: a tag named like the branch outranks a bare source (#2337).
     failure = cmd.git.push_set_upstream("origin",
                                         "refs/heads/%s:refs/heads/%s" % (branch, branch))
@@ -507,14 +504,10 @@ def pr_push_and_body(cmd: _Run, branch: str, base: str, issue: str, body_file: s
         die("could not push branch %s to origin - %s: %s"
             % (branch, outcome, git_push_reason(failure.stderr)))
     keyword = "Closes" if base == cmd.default() else "Refs"
-    unwritten = "could not write the PR body from %s - %s" % (body_file, outcome)
     text = read_raw(body_file)
     if text is None:
-        die(unwritten)
-    with temp_text_file("%s #%s\n\n%s" % (keyword, issue, text),
-                        "could not create a temp file for the PR body - " + outcome,
-                        unwritten) as path:
-        yield path
+        die("could not write the PR body from %s - %s" % (body_file, outcome))
+    return "%s #%s\n\n%s" % (keyword, issue, text)
 
 
 def open_pr(cmd: _Run, branch: str, base: str, issue: str, title: str, body_file: str,
@@ -527,10 +520,10 @@ def open_pr(cmd: _Run, branch: str, base: str, issue: str, title: str, body_file
     label mutation failing, or no PR URL printed - dies before that record:
     the next run of pr open or pr publish finds the PR on the branch
     (branch_open_pr)."""
-    with pr_push_and_body(cmd, branch, base, issue, body_file, "no PR was opened") as tmp:
-        number = gh_or_die("open the PR for branch %s (issue #%s)" % (branch, issue),
-                           cmd.gh().pr_create, base, branch, title, tmp,
-                           draft=draft, labels=labels)
+    body = pr_push_and_body(cmd, branch, base, issue, body_file, "no PR was opened")
+    number = gh_or_die("open the PR for branch %s (issue #%s)" % (branch, issue),
+                       cmd.gh().pr_create, base, branch, title,
+                       draft=draft, labels=labels, body=body)
     pr_record_on_branch(cmd, branch, number)
     return number
 
@@ -620,11 +613,11 @@ def pr_rewrite(cmd: _Run, recorded: str, branch: str, line_base: str, issue: str
     gh = cmd.gh()
     n = recorded_number(recorded)
     outcome = "PR #%s was not updated" % recorded
-    with pr_push_and_body(cmd, branch, line_base, issue, body_file, outcome) as tmp:
-        gh_or_die("write the title of PR #%s" % recorded, gh.pr_title_edit, n, title)
-        landed = ["the title"]
-        gh_or_die("write the body of PR #%s" % recorded, gh.pr_body_edit, n, tmp,
-                  hint="already written: " + ", ".join(landed))
+    body = pr_push_and_body(cmd, branch, line_base, issue, body_file, outcome)
+    gh_or_die("write the title of PR #%s" % recorded, gh.pr_title_edit, n, title)
+    landed = ["the title"]
+    gh_or_die("write the body of PR #%s" % recorded, gh.pr_body_edit, n, body=body,
+              hint="already written: " + ", ".join(landed))
     landed.append("the body")
     if not labels:
         return
@@ -818,12 +811,9 @@ def pr_release(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
     # Only Summary: a release PR carries PRs already reviewed (#1387).
     body = pr_body_check(body_file, ("Summary",))
     head = "".join("Closes #%s\n" % n for n in issues) + ("\n" if issues else "")
-    text = head + body
-    with temp_text_file(text, "could not create a temp file for the release PR body",
-                        "could not write the release PR body") as tmp:
-        # Not a draft: nothing after this would ever mark it ready.
-        number = gh_or_die("open the release PR from " + base_into_default,
-                           cmd.gh().pr_create, default, base, title, tmp)
+    # Not a draft: nothing after this would ever mark it ready.
+    number = gh_or_die("open the release PR from " + base_into_default,
+                       cmd.gh().pr_create, default, base, title, body=head + body)
     stdout_write("%d\n" % number)
     return None
 
@@ -841,10 +831,11 @@ def pr_comment(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
     path = args[0]
     if not os.path.isfile(path):
         die("body file not found: " + path, 2)
+    body = read_existing_or_die(path, 2)
     number = current_open_pr(cmd.gh(), cmd.git, 2)
     if number is None:
         return 1
-    gh_or_die("comment on PR #%d" % number, cmd.gh().pr_comment, number, path, code=2)
+    gh_or_die("comment on PR #%d" % number, cmd.gh().pr_comment, number, body=body, code=2)
     stdout_write("%d\n" % number)
     return None
 
@@ -914,7 +905,7 @@ def pr_update(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
     if first_line(text) != line:
         die("%s must open with PR #%d's issue line, '%s' - refusing to replace the body"
             % (path, number, line))
-    gh_or_die("replace the body of PR #%d" % number, cmd.gh().pr_body_edit, number, path)
+    gh_or_die("replace the body of PR #%d" % number, cmd.gh().pr_body_edit, number, body=text)
     return None
 
 

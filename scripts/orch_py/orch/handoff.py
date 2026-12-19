@@ -62,9 +62,7 @@ from __future__ import annotations
 import enum
 import functools
 import os
-import tempfile
-from contextlib import contextmanager
-from typing import (Callable, Dict, Iterator, List, Mapping, NamedTuple, NoReturn, Optional,
+from typing import (Callable, Dict, List, Mapping, NamedTuple, NoReturn, Optional,
                     Sequence, Tuple, Union)
 
 from orch.autopilot_session import autopilot_active
@@ -81,7 +79,6 @@ from orch.markdown import fenced
 from orch.marked_comment import marked_comment_write
 from orch.phases import PHASE_TABLE, handoff_sections, handoffs_due, phase_handoff
 from orch.repo import RepoPin
-from orch.temp_file import temp_text_file
 
 # The text under the marker of the comment that retires a handoff.
 RETIRED_TEXT = "Retired by an orchestrator redo: this handoff described work the redo sets aside.\n"
@@ -364,19 +361,6 @@ def handoff_comment_fetch_due(gh, issue: str, phase: str, scratch: str) -> Tuple
     return status, ""
 
 
-@contextmanager
-def handoff_comment_body(name: str, path: str) -> Iterator[str]:
-    """Yields the path of a temp file holding the body of a handoff comment,
-    <name>'s marker then the file at <path>, already validated, and removes
-    it on exit, as bash's handoff_comment_body did. Dies `could not read
-    <path>` when that file cannot be read, before the temp file is written,
-    and dies when the temp file cannot be made or written."""
-    unmade = "could not create a temp file for the handoff comment"
-    with temp_text_file(marked_comment_write("handoff", name) + read_existing_or_die(path),
-                        unmade, unmade) as body:
-        yield body
-
-
 def _post_failed(name: str, issue: str, failed: GhFailed) -> None:
     """Warns that gh could not post the <name> handoff on issue #<issue>,
     with gh's reason from <failed>."""
@@ -391,13 +375,13 @@ def handoff_comment_post(gh, issue: str, name: str, path: str) -> bool:
     so a post never edits an earlier one. False, after `orch: gh could not
     post the <name> handoff on issue #<issue>: <reason>` on stderr, when the
     post fails. Dies `could not read <path>`, posting nothing, when the file
-    cannot be read. The temp body is removed on every path."""
-    with handoff_comment_body(name, path) as body:
-        try:
-            gh.issue_comment(recorded_number(issue), body)
-        except GhFailed as failed:
-            _post_failed(name, issue, failed)
-            return False
+    cannot be read."""
+    body = marked_comment_write("handoff", name) + read_existing_or_die(path)
+    try:
+        gh.issue_comment(recorded_number(issue), body=body)
+    except GhFailed as failed:
+        _post_failed(name, issue, failed)
+        return False
     return True
 
 
@@ -408,14 +392,13 @@ def handoff_comment_post_url(gh, issue: str, name: str, path: str) -> Optional[s
     posted comment's URL, "" where gh printed none. None, after `orch: gh
     could not post the <name> handoff on issue #<issue>: <reason>` on
     stderr, when the post fails. Dies `could not read <path>`, posting
-    nothing, when the file cannot be read. The temp body is removed on every
-    path."""
-    with handoff_comment_body(name, path) as body:
-        try:
-            return gh.issue_comment_url(int(issue), body)
-        except GhFailed as failed:
-            _post_failed(name, issue, failed)
-            return None
+    nothing, when the file cannot be read."""
+    body = marked_comment_write("handoff", name) + read_existing_or_die(path)
+    try:
+        return gh.issue_comment_url(int(issue), body=body)
+    except GhFailed as failed:
+        _post_failed(name, issue, failed)
+        return None
 
 
 def _stem(name: str) -> str:
@@ -453,16 +436,14 @@ def handoff_file_retire(label: str, names: Sequence[str], root: str) -> None:
     move_files_aside(directory, "%s/%s" % (directory, label), "a retired handoff", names)
 
 
-def _handoff_comment_retire(gh, issue: str, names: Sequence[str],
-                            mkstemp: Callable[[], Tuple[int, str]] = tempfile.mkstemp) -> None:
+def _handoff_comment_retire(gh, issue: str, names: Sequence[str]) -> None:
     """Retires each of the handoffs <names> by posting a newer comment
     tagged retired on issue #<issue>, as bash's handoff_comment_retire was. The
     comments are read once, before any post - a failed read dies with gh's
     reason - and every handoff is decided from that read: one with no
     comment, or whose newest is already retired, posts nothing, so a redo
-    that died partway is finished by the next. A temp body file that cannot
-    be made or written, made by <mkstemp>, and a post that fails, each die
-    naming the comments already posted."""
+    that died partway is finished by the next. A post that fails dies naming
+    the comments already posted."""
     entries = timeline_read_or_die(gh, issue)
     posted: List[str] = []
     for name in names:
@@ -471,17 +452,12 @@ def _handoff_comment_retire(gh, issue: str, names: Sequence[str],
             continue
         tail = (" - comments posted: %s; the recorded phase is unchanged, so a re-run"
                 " retires the rest" % (", ".join(posted) or "none"))
-        unmade = ("could not create a temp file for the retired %s handoff comment on issue"
-                  " #%s%s" % (stem, issue, tail))
-        unwritten = ("could not write the retired %s handoff comment on issue #%s%s"
-                     % (stem, issue, tail))
-        with temp_text_file(marked_comment_write("handoff", stem, "retired") + RETIRED_TEXT,
-                            unmade, unwritten, mkstemp) as path:
-            try:
-                gh.issue_comment(recorded_number(issue), path)
-            except GhFailed as failed:
-                die("could not retire the %s handoff on issue #%s: %s%s"
-                    % (stem, issue, gh_reason(failed.stderr), tail))
+        try:
+            gh.issue_comment(recorded_number(issue),
+                             body=marked_comment_write("handoff", stem, "retired") + RETIRED_TEXT)
+        except GhFailed as failed:
+            die("could not retire the %s handoff on issue #%s: %s%s"
+                % (stem, issue, gh_reason(failed.stderr), tail))
         posted.append(stem)
 
 
@@ -555,12 +531,10 @@ class FileStore:
         show(path)
         return path, there
 
-    def retire(self, label: str, names: Sequence[str],
-               mkstemp: Callable[[], Tuple[int, str]] = tempfile.mkstemp) -> None:
+    def retire(self, label: str, names: Sequence[str]) -> None:
         """Sets the handoffs <names> aside, as a redo does: each existing one
         moves into the handoff directory's <label> folder
-        (handoff_file_retire). <mkstemp> is the comment adapter's; a move
-        makes no temp file."""
+        (handoff_file_retire)."""
         handoff_file_retire(label, names, self.root)
 
 
@@ -674,16 +648,14 @@ class CommentStore:
             handoff_comment_missing(issue, _stem(handoff))
         return path, True
 
-    def retire(self, label: str, names: Sequence[str],
-               mkstemp: Callable[[], Tuple[int, str]] = tempfile.mkstemp) -> None:
+    def retire(self, label: str, names: Sequence[str]) -> None:
         """Sets the handoffs <names> aside, as a redo does, ignoring the
         <label>: requires the bound issue - with no handoff named too -
         then retires each handoff on it (_handoff_comment_retire), making
-        the gh adapter only when one is named, handing it <mkstemp>, the
-        maker of each retired comment's temp body file."""
+        the gh adapter only when one is named."""
         issue = self._issue()
         if names:
-            _handoff_comment_retire(self.gh_of(), issue, names, mkstemp)
+            _handoff_comment_retire(self.gh_of(), issue, names)
 
 
 def recorded_issue(root: str, env: Mapping[str, str], code: int = 1) -> str:

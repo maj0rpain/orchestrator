@@ -551,6 +551,28 @@ def test_reply_refusals_post_nothing_and_keep_the_label(
     assert seed.settled() == before
 
 
+def bytes_file(path, data):
+    """<path>, a Path, holding the bytes <data>: its path as a string."""
+    path.write_bytes(data)
+    return str(path)
+
+
+@pytest.mark.parametrize("file, message", [
+    ("missing", "reply file not found"),
+    ("blank", "reply file is empty"),
+    ("undecodable", "could not read reply file"),
+])
+def test_a_reply_file_refusal_dies_before_any_github_call(root, seed, capsys, tmp_path, file,
+                                                          message):
+    seed.offline()
+    path = {"missing": str(tmp_path / "none.md"),
+            "blank": text_file(tmp_path, "b.md", " \t\n\n"),
+            "undecodable": bytes_file(tmp_path / "u.md", b"caf\xe9\n")}[file]
+
+    assert (run_ap(seed, root, CLAUDE, "reply", "46", path), capsys.readouterr()) == (
+        1, ("", "orch: %s: %s\n" % (message, path)))
+
+
 def test_reply_posts_leading_spaces_and_trailing_newlines_as_written(root, seed, tmp_path):
     questioned(seed, 48, "needs-human", "orch:spec")
     reply = "  1: Yes, keep it\n\n"

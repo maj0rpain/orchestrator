@@ -16,6 +16,7 @@ other cases run in a plain and an autopilot session."""
 from __future__ import annotations
 
 import json
+import os
 
 import pytest
 
@@ -948,3 +949,52 @@ def test_a_listing_github_cannot_answer_dies_publishing_and_recording_nothing(
     assert publish_outcome(tmp_path, published, git, capsys) == (1, "", "orch: %s\n" % message)
     assert (seed.pr_numbers(), seed.pr_body_of(50), marker_of(git, QUICK_BRANCH)) == (
         [50], "old body", None)
+
+
+# --- a body file gone when it is read again after the push -------------------------
+
+
+def body_gone_at_push(git, path):
+    """<git>, whose push removes the body file at <path> once it lands: the
+    file is gone when pr open or pr publish reads it again after the push."""
+    push = git.push_set_upstream
+
+    def push_then_remove(remote, ref):
+        failure = push(remote, ref)
+        os.remove(path)
+        return failure
+
+    git.push_set_upstream = push_then_remove
+    return git
+
+
+@pytest.mark.parametrize("verb, branch", [(("open",), FLOW_BRANCH),
+                                          (("publish", "16"), QUICK_BRANCH)],
+                         ids=["open", "publish"])
+def test_a_body_file_gone_after_the_push_dies_opening_no_pr(
+        tmp_path, root, github, seed, capsys, verb, branch):
+    flow(root)
+    path = body_file(tmp_path)
+    git = body_gone_at_push(checkout_git(root, branch), path)
+
+    assert outcome(capsys, lambda: orch_pr(github, git, *verb, "Title", path)) == (
+        1, "", "orch: could not write the PR body from %s - no PR was opened\n" % path)
+    assert (seed.pr_numbers(), marker_of(git, branch)) == ([], None)
+
+
+@pytest.mark.parametrize("verb, branch, warned", [
+    (("open",), FLOW_BRANCH, ""),
+    (("publish", "16"), QUICK_BRANCH, PUBLISH_FOUND % 50),
+], ids=["open", "publish"])
+def test_a_body_file_gone_after_the_push_dies_leaving_the_pr_not_updated(
+        tmp_path, root, github, seed, capsys, verb, branch, warned):
+    flow(root, pr=50)
+    old_pr(github, branch)
+    path = body_file(tmp_path)
+    git = body_gone_at_push(checkout_git(root, branch), path)
+
+    assert outcome(capsys, lambda: orch_pr(github, git, *verb, "New title", path)) == (
+        1, "", warned + "orch: could not write the PR body from %s - PR #50 was not updated\n"
+        % path)
+    assert (seed.pr_numbers(), seed.pr_title_of(50), seed.pr_body_of(50)) == (
+        [50], "old title", "old body")

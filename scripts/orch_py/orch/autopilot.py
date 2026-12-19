@@ -44,7 +44,7 @@ from orch.autopilot_session import (LimitPause, autopilot_active, autopilot_dir,
                                     epoch_iso, github_pause, iso_epoch, usage_pause)
 from orch.branch import branch_name_flow
 from orch.checkout import checkout_has_flow, main_checkout_or_die
-from orch.common import (canonical_number, capture, comment_text_or_die, die, exit_status,
+from orch.common import (canonical_number, capture, comment_file_or_die, die, exit_status,
                          file_write_atomic, is_positive_int, lines_of, lines_print, plain_number,
                          read_existing_or_die, read_raw, read_text, rm_f, stderr_write,
                          stdout_write, subshell, warn)
@@ -516,7 +516,7 @@ def reply_verb(ap: Autopilot, issue: str, path: str) -> int:
     and no reply follows the issue's newest question comment."""
     if not is_positive_int(issue):
         die("not an issue number: " + issue)
-    comment_text_or_die("reply", path)
+    reply = comment_file_or_die("reply", path)
     gh = ap.gh_of()
     standing_human_guard(gh, issue)
     entries = timeline_read_or_die(gh, issue)
@@ -524,7 +524,7 @@ def reply_verb(ap: Autopilot, issue: str, path: str) -> int:
         die("issue #%s has no question comment to reply to" % issue)
     if timeline_replied(entries):
         die("a reply already follows the newest question on issue #%s" % issue)
-    gh_or_die("post the reply on issue #" + issue, gh.issue_comment, int(issue), path)
+    gh_or_die("post the reply on issue #" + issue, gh.issue_comment, int(issue), body=reply)
     reason = standing_resume(gh, issue)
     if reason:
         die("the reply comment landed on issue #%s, but %s could not be removed: %s"

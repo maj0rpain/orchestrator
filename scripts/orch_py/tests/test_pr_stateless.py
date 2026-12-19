@@ -13,7 +13,7 @@ import tempfile
 import pytest
 
 from conftest import (CLAUDE, GH_502, GITHUB_ORIGIN, CountingGh, comments_answer, orch_pr,
-                      snapshot)
+                      snapshot, unreadable)
 from orch.common import read_raw
 from orch.gh import json_rows, open_pr_body
 from orch.gh_fake import FakeGh
@@ -343,6 +343,25 @@ def test_comment_refuses_a_missing_body_file_with_2(root, seed, capsys):
     assert capsys.readouterr() == ("", "orch: body file not found: /nonexistent/body.md\n")
 
 
+def test_comment_of_a_body_file_that_cannot_be_read_dies_with_2_before_any_github_call(
+        root, seed, capsys, note, monkeypatch):
+    seed.offline()
+    unreadable(monkeypatch, note)
+
+    assert orch_pr(seed, checkout_git(root, QUICK), "comment", note) == 2
+    assert capsys.readouterr() == ("", "orch: could not read %s\n" % note)
+
+
+def test_comment_posts_the_files_bytes_unchanged(root, seed, tmp_path):
+    seed.pr(57, "open", QUICK, "main")
+    path = tmp_path / "note.md"
+    path.write_bytes(b"caf\xe9 line\r\nnext\n\n")
+
+    assert orch_pr(seed, checkout_git(root, QUICK), "comment", str(path)) == 0
+    assert [c.encode("utf-8", "surrogateescape") for c in seed.pr_comments_of(57)] == [
+        b"caf\xe9 line\r\nnext\n\n"]
+
+
 @pytest.fixture
 def pr_comments(tmp_path):
     """The file pr comments writes, seeded with known content."""
@@ -540,6 +559,15 @@ def test_fetch_and_update_refusals_exit_1_without_calling_gh(root, seed, capsys,
 
     assert orch_pr(seed, checkout_git(root), *argv) == 1
     assert capsys.readouterr() == ("", "orch: %s\n" % line)
+
+
+def test_update_of_a_body_file_that_cannot_be_read_dies_before_any_github_call(
+        root, seed, capsys, new_body, monkeypatch):
+    seed.offline()
+    unreadable(monkeypatch, str(new_body))
+
+    assert orch_pr(seed, checkout_git(root), "update", str(new_body)) == 1
+    assert capsys.readouterr() == ("", "orch: could not read %s\n" % new_body)
 
 
 # --- no repo (#3050) -----------------------------------------------------------------
