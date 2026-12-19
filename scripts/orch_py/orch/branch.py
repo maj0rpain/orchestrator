@@ -306,7 +306,7 @@ def create_verb(argv: List[str], cmd: _Run) -> int:
     discard_create_work(cmd.checkout, env, name)
     fork_new_branch(git, name, start)
     sha = git.resolve_commit("HEAD") or ""
-    state_write_many(state_file, [("branch", name, True), ("base_sha", sha, True)])
+    state_write_many(state_file, {"branch": name, "base_sha": sha})
     exit_on_failure(branch_record_set(git, name, base=base, base_sha=sha))
     stdout_write(name + "\n")
     return 0
@@ -453,7 +453,7 @@ def sync_verb(argv: List[str], cmd: _Run) -> int:
         tip = _merged_base_tip(cmd.checkout, branch, base)
     exit_on_failure(branch_record_set(git, branch, base_sha=tip))
     if held:
-        state_write_many(state_file, [("base_sha", tip, True)])
+        state_write_many(state_file, {"base_sha": tip})
     # Its own upstream only: a branch made before branch create and branch off
     # passed --no-track (#1152) may still track its base until its first push.
     if upstream == "refs/heads/" + branch:

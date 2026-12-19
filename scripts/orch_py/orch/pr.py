@@ -80,8 +80,8 @@ from orch.common import (canonical_number, die, file_write_atomic, first_line, i
 from orch.flow_state import (STATE_UNREADABLE_MSG, StateUnreadable, flow_base_fallback_into,
                              flow_holding_phase, flow_state_file, recorded_number,
                              require_state_read, require_value, state_write_many)
-from orch.gh import (COMPLETED, GhFailed, MergedPr, OpenPr, Unparsed, gh_or_die, gh_reason,
-                     label_listed)
+from orch.gh import (COMPLETED, GhFailed, MergedPr, MergedPrCreated, OpenPr, Unparsed, gh_or_die,
+                     gh_reason, label_listed)
 from orch.git import Git, git_failed, git_push_reason
 from orch.markdown import unfenced_lines
 from orch.repo import REPO_REMEDY
@@ -548,13 +548,13 @@ def pr_adopt(cmd: _Run, state_file: str, branch: str, number: int) -> str:
     (pr_record_on_branch), then as `pr` in flow state at <state_file>, a
     failed write dying with the branch record left in place, so the next
     run finds the PR again - then one line saying so. Answers the number as
-    state records it, for the update path (update_pr) to write to."""
+    text, as a state read gives it, for the update path (update_pr) to
+    write to."""
     pr_record_on_branch(cmd, branch, number)
-    recorded = str(number)
-    state_write_many(state_file, [("pr", recorded)])
+    state_write_many(state_file, {"pr": number})
     warn("PR #%d is open on branch %s but was not recorded in state - it is updated rather than"
          " a second one opened, and is now recorded in state" % (number, branch))
-    return recorded
+    return str(number)
 
 
 class PrNaming(NamedTuple):
@@ -710,7 +710,7 @@ def pr_open(args: List[str], cmd: _Run) -> None:
         found = branch_open_pr(cmd.gh(), branch)
         if found is None:
             number = open_pr(cmd, branch, base, issue, title, body_file, True, labels)
-            state_write_many(state_file, [("pr", str(number))])
+            state_write_many(state_file, {"pr": number})
             pr_labels_check(cmd.gh(), number, labels)
             stdout_write("%d\n" % number)
             return
@@ -765,6 +765,19 @@ def referenced_issues(bodies: str) -> List[str]:
     return [str(n) for n in sorted(found)]
 
 
+def last_release(cmd: _Run, base: str, default: str) -> Optional[MergedPrCreated]:
+    """The last release PR from <base> into <default>: of the merged PRs
+    between them, fork PRs dropped (trust_filter_prs), the one with the
+    greatest creation time, whatever order gh answers in; None when there is
+    none (ADR-0075). Dies on a failed read or one that does not parse."""
+    base_into_default = "%s into %s" % (base, default)
+    merged = gh_or_die("list the merged PRs from " + base_into_default,
+                       cmd.gh().prs_merged_created, base, default,
+                       unparsed="the merged PRs from %s could not be read" % base_into_default)
+    kept = trust_filter_prs(base_into_default, merged)
+    return max(kept, key=lambda pr: pr.created_at, default=None)
+
+
 def pr_release(args: List[str], cmd: _Run) -> Optional[int]:
     """The release PR: carries the base branch in effect back into the
     default branch. Stateless like pr publish, and pushes nothing - the base
@@ -792,10 +805,12 @@ def pr_release(args: List[str], cmd: _Run) -> Optional[int]:
     kept = trust_filter_prs(base, open_prs)
     if kept:
         die("a release PR from %s is already open: #%d" % (base_into_default, kept[0].number))
+    last = last_release(cmd, base, default)
     # Read from the merged PRs' bodies rather than GitHub's closing-issue
     # links: GitHub only links closing keywords on PRs into the default
     # branch, and a Refs line never links at all.
-    bodies = gh_or_die("list the PRs merged into " + base, cmd.gh().prs_merged_bodies, base)
+    bodies = gh_or_die("list the PRs merged into " + base, cmd.gh().prs_merged_bodies, base,
+                       last.created_at if last else "")
     refs = referenced_issues(bodies)
     issues: List[str] = []
     # The listing of open issues leaves pull requests out, so a reference to
@@ -806,8 +821,9 @@ def pr_release(args: List[str], cmd: _Run) -> Optional[int]:
         open_issues = {str(n) for n, _ in listed}
         issues = [n for n in refs if n in open_issues]
     if not issues and not force:
-        die("nothing to close: no PR merged into %s refers to a still-open issue"
-            " - pass --force to release anyway" % base)
+        since = " since release PR #%d was opened" % last.number if last else ""
+        die("nothing to close: no PR merged into %s%s refers to a still-open issue"
+            " - pass --force to release anyway" % (base, since))
     # Only Summary: a release PR carries PRs already reviewed (#1387).
     body = pr_body_check(body_file, ("Summary",))
     head = "".join("Closes #%s\n" % n for n in issues) + ("\n" if issues else "")

@@ -3,7 +3,7 @@
 This project does not merge the check a phase write makes on the phase it is
 about to record with the check `phase advance` makes on the phase it read from
 `state.json`, nor gives the two one message. The first is
-`orch.flow_state`'s `_phase_pairs`, which dies "not a flow phase: <p> (want
+`orch.flow_state`'s `_phase_values`, which dies "not a flow phase: <p> (want
 one of: ...)"; the second is in `orch.phase`'s `advance`, which dies "not a
 flow phase: '<p>' - run orch.sh doctor --flow" when `phase_next` finds no
 successor.

@@ -215,7 +215,7 @@ branch that gathers a multi-ticket project:
 | `orch.sh base show` | Print the base branch in effect and its source: `set`, or `default`. A git config git cannot read is refused with `cannot read git config`, never read as unset. |
 | `orch.sh base clear` | Go back to the default branch. Succeeds when nothing was set, save that a git config git cannot read fails it with `cannot read git config` after the unset, which is kept; fails with git's status and stderr when git cannot remove the setting. |
 | `orch.sh branch sync` | Bring the current plugin-made branch up to date with its base branch: merge `origin`'s tip of the base into it (never a rebase, never the local base), record that tip as its base SHA, and push with a plain push when the branch has an upstream. Exit 3 on a conflict or a pending merge of the base, the merge left in progress for a resolver; exit 1 on a refusal. `--finish`, after the conflict is committed, finishes the sync without fetching: it records the merge's second parent as the base SHA and pushes. |
-| `orch.sh pr release [--force] <title> <body-file>` | Open the **release PR**: a non-draft PR from the base branch into the default branch. Its body starts with one `Closes #N` line per still-open issue that any PR merged into the base branch refers to (`Refs`, `Closes`, `Fixes` or `Resolves #N`, anywhere in the body). Refuses on the default branch, while a release PR is already open, and with nothing to close unless `--force`. Pushes nothing. |
+| `orch.sh pr release [--force] <title> <body-file>` | Open the **release PR**: a non-draft PR from the base branch into the default branch. Its body starts with one `Closes #N` line per still-open issue that a PR merged into the base branch since the last release PR was opened refers to (`Refs`, `Closes`, `Fixes` or `Resolves #N`, anywhere in the body); the last release PR is the newest-opened merged PR from the base branch into the default branch, fork PRs left out, and with none every PR merged into the base branch counts (ADR-0075). Refuses on the default branch, while a release PR is already open, and with nothing to close unless `--force`, naming the release PR that bounded the list. Pushes nothing. |
 
 `/orchestrator:health` reports the base branch in effect, and FAILs when the
 one you set is gone from `origin`.
@@ -408,7 +408,20 @@ The repo is cloned into a named volume on first start and reused after, so
 side checkouts, flow state and logs survive a restart. A reused clone whose
 origin is not `REPO` is refused, not repaired: remove the repo volume
 (`docker compose down -v`) or run a separate compose project (`-p <name>`) for
-the new repo. Session logs stay
+the new repo. A clone is reused only once it is known to be finished: the
+entrypoint records a finished clone with an `orchestrator-clone-finished` file
+in its `.git`, and a volume cloned before that file existed counts as finished
+when its HEAD names a commit and its `.git` holds an index. A start that finds
+an unfinished clone - one a container stop or restart cut short during the
+first clone - logs `clone: <dir> holds an unfinished clone - cloning it
+again`, empties the clone directory and clones the repo again; one whose
+directory cannot be emptied is refused with a line naming the volume removal.
+A start that cannot tell whether a clone is finished empties nothing and is
+refused: a marker, or an older volume's index, it cannot test for any reason
+but its absence with `clone: cannot read <path>`, and a git failure reading an
+older volume's HEAD with `clone: cannot read the git state of <dir>; <git's
+reason>`.
+Session logs stay
 where the watcher writes them, under `.orchestrator/autopilot/logs/` in that
 volume, and the watcher deletes those last modified more than 14 days ago. At
 most once an hour it also sweeps finished side checkouts, as

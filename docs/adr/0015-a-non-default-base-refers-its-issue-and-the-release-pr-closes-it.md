@@ -1,5 +1,9 @@
 # A non-default base refers its issue and the release PR closes it
 
+Amended by ADR-0075: the `Closes` list is built from the PRs merged into the
+base branch since the last release PR was opened, not from every PR ever
+merged into it.
+
 A flow or quick implementation can now fork from and target a **base branch**
 other than the default, such as `uat` or a long-running feature branch. Every
 orchestrator PR used to open with `Closes #N`, but GitHub only acts on a
