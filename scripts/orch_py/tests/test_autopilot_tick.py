@@ -681,8 +681,9 @@ def test_a_stale_stop_whose_opening_stop_cannot_be_recorded_ends_the_stop_not_th
     # to; every other record line is appended as usual.
     def append_failing_opened(path, text, unappended):
         if text.startswith("opened\t"):
-            path = str(tmp_path)
-        append(path, text, unappended)
+            append(str(tmp_path), text, unappended)
+        else:
+            append(path, text, unappended)
 
     monkeypatch.setattr(standing, "text_file_append", append_failing_opened)
 
