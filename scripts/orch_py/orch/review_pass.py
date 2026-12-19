@@ -37,7 +37,7 @@ import re
 from typing import TYPE_CHECKING, List, Mapping
 
 from orch.base import LookupAdapters, recorded_base_into
-from orch.checkout import current_branch_or_die
+from orch.checkout import BoundCheckout
 from orch import comments
 from orch.common import (ORCH_DIR_NAME, canonical_number, die, mkdir_p_or_die, plain_number,
                          read_existing_or_die)
@@ -102,10 +102,12 @@ def next_iteration(directory: str) -> int:
     return largest + 1
 
 
-def begin(argv: List[str], adapters: LookupAdapters, env: Mapping[str, str], root: str) -> int:
+def begin(argv: List[str], adapters: LookupAdapters, env: Mapping[str, str],
+          checkout: BoundCheckout) -> int:
     """`review-pass begin <issue>`: prints the next numbered report prefix,
-    <root>/.orchestrator/review-pass/<branch>/iteration-NN, making the
-    directory, unless the current branch is its own base - read through the
+    <root>/.orchestrator/review-pass/<branch>/iteration-NN, <root> the root
+    of <checkout>, the handle of the checkout root, making the directory,
+    unless the branch checked out there is its own base - read through the
     lookup's adapters <adapters> - or an active flow holds the branch or
     <issue>."""
     if len(argv) != 1:
@@ -114,8 +116,8 @@ def begin(argv: List[str], adapters: LookupAdapters, env: Mapping[str, str], roo
     if not plain_number(issue):
         die("issue must be a plain issue number, got: %s" % issue)
     issue = canonical_number(issue)
-    git = adapters.git
-    branch = current_branch_or_die(git)
+    root = checkout.root
+    branch = checkout.branch_or_die()
     if branch == recorded_base_into(adapters, branch):
         die("%s is the base branch - a review pass reviews a branch's change against it;"
             " check out the change's branch" % branch)
@@ -132,16 +134,17 @@ def begin(argv: List[str], adapters: LookupAdapters, env: Mapping[str, str], roo
                 " built yet; run %s" % (hold.issue, flow_cmd(env, "next")))
         die("the active flow holds issue #%s at phase '%s', which is not a flow phase -"
             " refusing to review it; run orch.sh doctor --flow" % (hold.issue, hold.phase))
-    exclude_orch_dirs(git)
+    exclude_orch_dirs(checkout.git)
     directory = os.path.join(root, ORCH_DIR_NAME, "review-pass", branch)
     mkdir_p_or_die(directory, "cannot make the review pass directory %s" % directory)
     print("%s/%s%02d" % (directory, PREFIX, next_iteration(directory)))
     return 0
 
 
-def known_items(argv: List[str], gh, git) -> int:
+def known_items(argv: List[str], gh, checkout: BoundCheckout) -> int:
     """`review-pass known-items <issue> <path> [--deviations <file>]`:
-    writes the pass's known-items file to <path>, overwriting it."""
+    writes the pass's known-items file to <path>, overwriting it, the open
+    PR read being that of the branch checked out in <checkout>."""
     if len(argv) < 2:
         die(KNOWN_ITEMS_USAGE)
     issue, path, rest = argv[0], argv[1], argv[2:]
@@ -162,7 +165,7 @@ def known_items(argv: List[str], gh, git) -> int:
         devtext = read_existing_or_die(devfile).replace("\r", "")
 
     deviations = declined = rulings = ""
-    pr = current_open_pr(gh, git, code=1)
+    pr = current_open_pr(gh, checkout, code=1)
     if pr is not None:
         body = gh_or_die("read the body of PR #%d" % pr, gh.pr_body, pr)
         text = comments.rendered(gh, "read the comments of PR #%d" % pr, str(pr), kind="pr")
@@ -190,6 +193,7 @@ def run(argv: List[str], context: RunContext, gh=None, pin=None) -> int:
     if op not in OPS.split("|"):
         die("unknown review-pass op: %s (want %s)" % (op or "<none>", OPS))
     adapters = LookupAdapters.of(gh, context.git, context.env, pin)
+    checkout = BoundCheckout.of(context)
     if op == "known-items":
-        return known_items(argv[1:], adapters.gh(), context.git)
-    return begin(argv[1:], adapters, context.env, context.root)
+        return known_items(argv[1:], adapters.gh(), checkout)
+    return begin(argv[1:], adapters, context.env, checkout)

@@ -48,8 +48,8 @@ Each operation is named for what its callers need, as the gh adapter's are
 - main_checkout: the checkout scan's main checkout, which the autopilot and
   side-checkout nouns read, side-checkout archive's and the gh adapter's
   rate-limit pause;
-- current_branch: the checkout scan's checkout_branch, which every verb
-  that reads a checkout's branch calls;
+- current_branch: the bound-checkout handle's branch (orch.checkout's
+  BoundCheckout), which every verb that reads a checkout's branch calls;
 - absolute_git_dir: the checkout scan and side-checkout add;
 - worktree_add_detached: side-checkout add and the lens bench;
 - worktree_remove: side-checkout add's rollback and teardown, and the ticket

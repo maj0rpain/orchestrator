@@ -1,10 +1,9 @@
 """The checkout concept's module: the bound-checkout handle (BoundCheckout),
-one checkout's facts read through a git adapter bound at it once, which the
-path-taking helpers left that read one checkout (current_branch_or_die,
-checkout_branch) pass through to, and the helpers that take a handle in place
-of an adapter and a path - the side-checkout marker read, the busy-checkout
-check and refusal and the flow-branch discard - each making its
-repository-wide reads through the handle's adapter; the main checkout, the
+one checkout's facts read through a git adapter bound at it once, and the
+helpers that take a handle in place of an adapter and a path - the
+side-checkout marker read, the busy-checkout check and refusal and the
+flow-branch discard - each making its repository-wide reads through the
+handle's adapter; the main checkout, the
 checkout a branch is checked out in, whether a path is a ticket worktree's
 and which of a list of paths are, the checkout scan (of a worktree list it
 reads or of one already read, each side checkout's marker issue with it),
@@ -205,23 +204,6 @@ def worktree_list_or_die(git) -> List[Worktree]:
     if worktrees is None:
         checkouts_unreadable()
     return worktrees
-
-
-def current_branch_or_die(git, code: int = 1, suffix: str = "", *,
-                          path: str = "") -> str:
-    """The branch checked out in the checkout at <path> (where the git
-    adapter <git> runs when empty), read through checkout_branch; dies on a
-    detached HEAD, exit <code> - 2 for a verb that reserves exit 1 for a
-    "no" - saying "not on a branch (detached HEAD)" and <suffix>."""
-    return BoundCheckout.at(git, path).branch_or_die(code, suffix)
-
-
-def checkout_branch(git, path: str = "") -> Optional[str]:
-    """The branch checked out in the checkout at <path> (where the git
-    adapter <git> runs when empty, as at("") binds nothing), read in full and
-    its refs/heads/ taken off, never through --short; None on a detached
-    HEAD."""
-    return BoundCheckout.at(git, path).branch()
 
 
 def branch_checkout(git, branch: str) -> Optional[str]:
