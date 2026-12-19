@@ -30,8 +30,8 @@ from conftest import API_LIMIT, PROC_START, hold_flow, stat_of
 from orch.gh_fake import FakeStore
 from orch.git import GitFailure
 from orch.side_checkout import short_slug
-from test_autopilot_tick import (CHILD_START, LABEL_FAILURES, LIVE_PID, NOW, ClaimListingCountingGh,
-                                 Ticker, assert_stopped_once, stop_record_kept)
+from test_autopilot_tick import (CHILD_START, LABEL_READ_FAILURE, LIVE_PID, NOW, CountingGh, Ticker,
+                                 assert_stopped_once, stop_record_kept)
 from test_standing import LosingGh
 
 READY_SPEC = ["orch:spec", "ready-for-agent"]
@@ -206,7 +206,7 @@ def test_a_tick_with_a_fresh_stamp_checks_the_labels_before_it_claims_an_issue(p
     assert p.runs() == ["7"]
 
 
-@pytest.mark.parametrize("operation,message", LABEL_FAILURES)
+@pytest.mark.parametrize("operation,message", [LABEL_READ_FAILURE])
 def test_a_failed_label_check_before_a_claim_stops_the_tick_creating_no_claim(
         p, capsys, operation, message):
     p.issue(7, "Issue 7")
@@ -298,7 +298,7 @@ def test_a_sync_request_another_watcher_holds_is_passed_over_unread_and_the_next
 # --- the flow listing and the direct read before each claim -----------------------
 
 
-class ReadCounting(ClaimListingCountingGh):
+class ReadCounting(CountingGh):
     """The counting gh fake, keeping each issue it reads directly and
     counting its listings of the flow issues."""
 
