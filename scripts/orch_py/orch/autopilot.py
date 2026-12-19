@@ -73,8 +73,8 @@ from orch.standing import (STANDING_HUMAN_LABEL, STANDING_SYNC_LABEL, STANDING_S
                            Standing, claim_of, claims_read, claims_read_or_die, host_id,
                            label_entries, phase_label, phase_labels_in, redo_phase, redo_rule,
                            standing_ask, standing_begin, standing_claim, standing_claim_release,
-                           standing_human_guard, standing_limit_stop, standing_of, standing_read,
-                           standing_read_or_die, standing_reenter, standing_resume,
+                           standing_human_guard, standing_limit_stop, standing_of,
+                           standing_open_or_die, standing_read, standing_reenter, standing_resume,
                            standing_start, standing_stop, standing_sync_dropped,
                            standing_sync_finish, standing_sync_request)
 from orch.temp_file import temp_text_file
@@ -541,9 +541,7 @@ def sync_verb(ap: Autopilot, issue: str) -> int:
     if not is_positive_int(issue):
         die("not an issue number: " + issue)
     gh = ap.gh_of()
-    standing = standing_read_or_die(gh, issue)
-    if standing.state != "OPEN":
-        die("issue #%s is closed" % issue)
+    standing = standing_open_or_die(gh, issue)
     if not standing.is_done():
         die("issue #%s is not at %s - a sync request needs a done flow"
             % (issue, phase_label("done")))

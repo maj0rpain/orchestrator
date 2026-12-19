@@ -4,8 +4,9 @@ set (the phase labels, orch:running, needs-human, orch:limited and orch:sync)
 and the label entries a tick ensures, the phase-label helpers, the label
 verdict against a recorded phase and the phase-redo rule (REDO_PAIRS), the
 host id, the read of an issue's Standing (standing_read_or_raise, the
-read that raises on failure, standing_read, which hands it back, and
-standing_read_or_die, the read that dies on it) with the sync-request
+read that raises on failure, standing_read, which hands it back,
+standing_read_or_die, the read that dies on it, and standing_open_or_die,
+which dies on a closed issue too) with the sync-request
 and Pickup reads on it, the claims on origin (claims_read, one read;
 standing_claim, the create), and every write to an issue's Standing - each a
 transition: begin, sync request, resume, start, ask, reenter, stop, sync
@@ -249,12 +250,19 @@ def standing_read_or_die(gh, issue: str) -> Standing:
     return gh_or_die("read issue #" + issue, standing_read_or_raise, gh, int(issue))
 
 
-def standing_human_guard(gh, issue: str) -> Standing:
-    """Issue #<issue>'s Standing, read once; dies unless it is open and
-    carries needs-human - bash standing_human_guard."""
+def standing_open_or_die(gh, issue: str) -> Standing:
+    """standing_read_or_die of issue #<issue>, dying "issue #<issue> is
+    closed" unless the issue is open."""
     standing = standing_read_or_die(gh, issue)
     if standing.state != "OPEN":
         die("issue #%s is closed" % issue)
+    return standing
+
+
+def standing_human_guard(gh, issue: str) -> Standing:
+    """Issue #<issue>'s Standing, read once; dies unless it is open and
+    carries needs-human - bash standing_human_guard."""
+    standing = standing_open_or_die(gh, issue)
     if not standing.human:
         die("issue #%s does not carry %s" % (issue, STANDING_HUMAN_LABEL))
     return standing
@@ -681,9 +689,9 @@ def standing_start(gh, issue: str, plan_file: str, ready: str, state_file: str,
                    env: Mapping[str, str]) -> None:
     """`autopilot start <issue> <plan-file>`, bash standing_start: the
     planning close's last step. Refuses an issue that is not a plain number,
-    a missing plan file, an issue whose read fails, one without the repo's
-    <ready> label (its ready-for-agent) and one already carrying a phase
-    label; then checks the plan as the 01-plan handoff with its `##
+    a missing plan file, an issue whose read fails, a closed issue, one
+    without the repo's <ready> label (its ready-for-agent) and one already
+    carrying a phase label; then checks the plan as the 01-plan handoff with its `##
     Autopilot` block required, its FAIL lines on stderr, refusing an invalid
     one. Past them it posts the plan comment, then adds the first phase's
     label - last, so an issue a failed post leaves unlabelled is never
@@ -693,7 +701,7 @@ def standing_start(gh, issue: str, plan_file: str, ready: str, state_file: str,
         die("issue must be a plain issue number, got: " + issue)
     if not os.path.isfile(plan_file):
         die("plan file not found: " + plan_file)
-    standing = standing_read_or_die(gh, issue)
+    standing = standing_open_or_die(gh, issue)
     if not label_listed(standing.labels, ready):
         die("issue #%s does not carry the '%s' label - an autopilot flow starts from a ready"
             " issue" % (issue, ready))
