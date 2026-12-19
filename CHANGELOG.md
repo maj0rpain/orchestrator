@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.50
+
+The state noun's helper that turns `state set`'s command-line value into a JSON value is renamed from `flow_state_json` to `cli_value_json`, and its table comment now says that `state set` stores those words as JSON literals; the out-of-scope record's retirement note names the new helper. The two flow-state tests that refused a phase outside the phase table are folded into one, parametrized over both phase writers, which asserts the full `not a flow phase` message and a multi-key state file left unchanged. No message, exit code or command changes.
+
 ## 7.4.49
 
 Remove three repeated shapes the run-context move left behind, with no change in behaviour: the branch and pr nouns and review-pass now share one `CheckoutRun` in `orch.base` in place of two private `_Run` copies and a hand-built pair; every `TYPE_CHECKING = False` block in the `orch` package sits after the module's last import, as CONTRIBUTING.md now says; and the two per-file `handed` test helpers are spelled inline like every other site.
