@@ -26,7 +26,7 @@ import pytest
 
 from conftest import (PROC_START as START, hold_flow, iso, main_checkout_lookups,
                       orch_autopilot, proc_add, unreadable)
-from orch import autopilot, liveness
+from orch import autopilot, liveness, standing
 from orch.common import file_write, read_raw
 from orch.gh_fake import FakeGh
 from orch.repo import RepoPin
@@ -574,6 +574,49 @@ def test_a_stale_stop_whose_comment_lands_but_errors_looks_it_up_and_posts_no_se
     t.tick(gh_class=LosingGh)
     assert_stopped_once(t, 10)
     assert not stop_record_kept(t, 10)
+
+
+@pytest.mark.parametrize("opened", [
+    "not json", '["failure", "spec"]', '[1, 2, 3]', '{"kind": "refusal"}',
+], ids=["not-json", "two-strings", "not-strings", "not-an-array"])
+def test_a_stale_stop_whose_opening_stop_is_unreadable_lands_as_its_own_failure(t, opened):
+    t.seed.issue(10, "open", "orch:spec", "orch:running")
+    t.claim(10)
+    t.put("run/10.stop", "opened\t%s\n" % opened)
+
+    assert t.tick() == 0
+    assert_stopped_once(t, 10)
+    assert "the session's process (pid unknown) is gone" in t.seed.comments_of(10)[0]
+
+
+def test_a_stale_stop_resuming_an_older_version_s_record_lands_as_its_own_failure(t):
+    t.seed.issue(10, "open", "needs-human", "orch:spec", "orch:running")
+    t.claim(10)
+    t.put("run/10.stop", "landed\tadded needs-human, removed orch:limited\n")
+
+    assert t.tick() == 0
+    assert_stopped_once(t, 10)
+    assert "the session's process (pid unknown) is gone" in t.seed.comments_of(10)[0]
+    assert not stop_record_kept(t, 10)
+
+
+def test_a_stale_stop_whose_opening_stop_cannot_be_recorded_ends_the_stop_not_the_tick(
+        t, capsys, monkeypatch, tmp_path):
+    t.seed.issue(10, "open", "orch:spec", "orch:running")
+    t.claim(10)
+    append = standing.text_file_append
+    # The opened line is appended to a directory, which cannot be appended
+    # to; every other record line is appended as usual.
+    monkeypatch.setattr(standing, "text_file_append", lambda path, text, unappended: append(
+        str(tmp_path) if text.startswith("opened\t") else path, text, unappended))
+
+    assert t.tick() == 0
+    err = capsys.readouterr().err
+    assert ("orch: could not write the opened line to the landed record - writes that landed:"
+            " none; the claim stays held\n") in err
+    assert "orch: could not stop issue #10 - its claim stays held" in err
+    assert (t.seed.comments_of(10), t.labels(10)) == ([], ["orch:running", "orch:spec"])
+    assert t.seed.claim_held(10) is True
 
 
 def test_a_stale_stop_whose_stop_record_cannot_be_written_warns_and_still_lands(t, capsys):

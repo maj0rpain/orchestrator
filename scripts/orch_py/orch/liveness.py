@@ -201,8 +201,10 @@ def hit_path(main: str, issue: str) -> str:
 
 def stop_path(main: str, issue: str) -> str:
     """Issue <issue>'s stop record, beside its run record: the landed record
-    of a tick's stop of the issue, kept across ticks until that stop lands
-    or a tick takes a fresh claim on the issue."""
+    of a tick's stop of the issue - its opening stop, the kind, phase and
+    detail of the attempt that opened it, beside the writes that landed -
+    kept across ticks until that stop lands or a tick takes a fresh claim on
+    the issue."""
     return _issue_file(main, issue, "stop")
 
 

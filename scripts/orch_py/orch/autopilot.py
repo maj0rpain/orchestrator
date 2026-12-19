@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import os
 import shutil
 import signal
@@ -887,6 +888,36 @@ def labels_ensure(gh) -> None:
                 % (name, gh_reason(failed.stderr)))
 
 
+def opened_read(value: str) -> Optional[Tuple[str, str, str]]:
+    """The opening stop an `opened` line's <value> holds - its kind, phase
+    and detail, a JSON array of three strings - or None when it holds no
+    such array."""
+    try:
+        stop = json.loads(value)
+    except ValueError:
+        return None
+    if not (isinstance(stop, list) and len(stop) == 3
+            and all(isinstance(part, str) for part in stop)):
+        return None
+    kind, phase, detail = stop
+    return kind, phase, detail
+
+
+def opening_stop(chain: Chain, kind: str, phase: str, detail: str) -> Tuple[str, str, str]:
+    """The kind, phase and detail <chain>'s stop runs with: its record's
+    opening stop - the stop of the attempt that opened the record, its
+    newest readable `opened` line - when it holds one. Otherwise the
+    caller's <kind>, <phase> and <detail>, first recorded as a new `opened`
+    line (nothing without a record); a line that cannot be written dies as
+    Chain.put does, before any GitHub write."""
+    for value in reversed(chain.values("opened")):
+        stop = opened_read(value)
+        if stop is not None:
+            return stop
+    chain.put("opened", json.dumps([kind, phase, detail]))
+    return kind, phase, detail
+
+
 def stop_contained(tick_run: TickRun, issue: str, tail: str, kind: str, phase: str,
                    detail: str) -> bool:
     """The tick's one way to run a stop, bash autopilot_stop_contained: a
@@ -897,16 +928,21 @@ def stop_contained(tick_run: TickRun, issue: str, tail: str, kind: str, phase: s
     the run's one gh adapter, its landed record the issue's stop record
     (liveness.stop_path), so a later tick's retry resumes from the first
     write that did not land: the record is removed when the stop lands and
-    kept when it fails. A record that cannot be made (stop_record_make)
+    kept when it fails. A resumed record is finished as its opening stop
+    (opening_stop), whoever resumes it: the caller's <kind>, <phase> and
+    <detail> are used, and recorded, only for a record that holds no
+    readable one, so a stop pickup opened lands as pickup's stop when stale
+    cleanup finishes it. A record that cannot be made (stop_record_make)
     warns "could not write the stop record for issue #<issue> - the stop
-    runs with no landed record" first, and the stop runs with none."""
+    runs with no landed record" first, and the stop runs with none, as the
+    caller's stop."""
     record = liveness.stop_path(tick_run.main, issue)
     if not liveness.stop_record_make(tick_run.main, issue):
         warn("could not write the stop record for issue #%s - the stop runs with no landed"
              " record" % issue)
         record = ""
     chain = Chain(tick_run.gh, issue, state_file=record)
-    if subshell(lambda: standing_stop(chain, kind, phase, detail)) == 0:
+    if subshell(lambda: standing_stop(chain, *opening_stop(chain, kind, phase, detail))) == 0:
         liveness.stop_forget(tick_run.main, issue)
         return True
     warn("could not stop issue #%s - its claim stays held; %s" % (issue, tail))
@@ -929,8 +965,10 @@ def cleanup_stale(tick_run: TickRun, claims) -> int:
     one, and both of the issue's records go with the claim. A stop that
     cannot land is contained: the claim, the records and the issue's stop
     record stay held for a later tick, whose stop resumes that record -
-    pickup's stop's included - from the first write that did not land
-    (stop_contained), and a GitHub pause holding after it ends the cleanup early;
+    pickup's stop's included - from the first write that did not land, as
+    the record's opening stop, so a record pickup opened is finished as
+    pickup's stop and not as this failure (stop_contained), and a GitHub
+    pause holding after it ends the cleanup early;
     a GitHub pause file that exists but cannot be read dies `could not read
     <path>` there (github_paused), ending the tick with the claim held.
     Other claim identities' claims - another clone's or another machine's -
