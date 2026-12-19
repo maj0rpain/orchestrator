@@ -2115,9 +2115,15 @@ class FixtureGh:
     def inputs(self):
         """Every call made, in order, as (argv, the bytes it read from its
         standard input), None for a call whose reply read none."""
-        stdin = self.root / "stdin"
-        return [(argv, (stdin / str(k)).read_bytes() if (stdin / str(k)).exists() else None)
-                for k, argv in enumerate(self.argvs())]
+        return [(argv, self._input(k)) for k, argv in enumerate(self.argvs())]
+
+    def _input(self, k):
+        """The bytes call <k> read from its standard input, None when it
+        read none."""
+        path = self.root / "stdin" / str(k)
+        if not path.exists():
+            return None
+        return path.read_bytes()
 
     def path(self):
         return "%s%s%s" % (self.root / "bin", os.pathsep, os.environ["PATH"])
