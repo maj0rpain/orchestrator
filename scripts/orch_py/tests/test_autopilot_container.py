@@ -14,7 +14,6 @@ config and the clone directory. Three runs start the entry script as a
 process: two end to end, and one that checks the process writes no bytecode."""
 from __future__ import annotations
 
-import contextlib
 import os
 import re
 import subprocess
@@ -24,7 +23,8 @@ from typing import Callable, List, NamedTuple, Optional
 
 import pytest
 
-from conftest import committed, git_repo, plant_raising_modules, read_only, run_git, unreadable
+from conftest import (chmodded, committed, git_repo, plant_raising_modules, read_only, run_git,
+                      unreadable)
 from orch import autopilot_container, cli, parallel
 from orch.agent import AGENT_ROLES
 from orch.autopilot import AUTOPILOT_SETTING_NAMES
@@ -364,35 +364,6 @@ def test_an_unfinished_clone_whose_clone_again_fails_is_left_empty(container, ca
     assert os.listdir(str(container.clone)) == []
 
 
-def test_an_unfinished_clone_that_cannot_be_emptied_is_refused_without_a_clone(
-        container, capsys):
-    cut_during_fetch(container)
-    stuck = container.clone / "stuck"
-    stuck.mkdir()
-    (stuck / "leftover").write_text("partial\n")
-
-    with read_only(stuck):
-        started = start(container, capsys)
-
-    assert (started.code, orch_lines(started.err)[1:], clones(container),
-            container.watched()) == (
-        1, ["orch: clone: cannot empty %s of its unfinished clone; remove the repo volume"
-            " (docker compose down -v)" % container.clone], [], [])
-
-
-@contextlib.contextmanager
-def chmodded(directory, mode, root_does):
-    """<directory> at <mode> for the with block, then 0o700 again, whatever
-    the block raised. Skips the test under root, which <root_does>."""
-    if os.geteuid() == 0:
-        pytest.skip("root " + root_does)
-    directory.chmod(mode)
-    try:
-        yield
-    finally:
-        directory.chmod(0o700)
-
-
 def unlistable(directory):
     """<directory> enterable but not listable (0o300) for the with block."""
     return chmodded(directory, 0o300, "lists any directory")
@@ -404,11 +375,27 @@ def unsearchable(directory):
     return chmodded(directory, 0o600, "searches any directory")
 
 
-def test_an_unfinished_clone_whose_directory_cannot_be_listed_is_refused_without_a_clone(
-        container, capsys):
+def read_only_subdirectory(container):
+    """A read-only subdirectory with a file in it, added to the clone
+    directory: the with block in which it cannot be emptied."""
+    stuck = container.clone / "stuck"
+    stuck.mkdir()
+    (stuck / "leftover").write_text("partial\n")
+    return read_only(stuck)
+
+
+def unlistable_directory(container):
+    """The with block in which the clone directory cannot be listed."""
+    return unlistable(container.clone)
+
+
+@pytest.mark.parametrize("blocked", [read_only_subdirectory, unlistable_directory],
+                         ids=["read-only-subdirectory", "unlistable-directory"])
+def test_an_unfinished_clone_that_cannot_be_emptied_is_refused_without_a_clone(
+        container, capsys, blocked):
     cut_during_fetch(container)
 
-    with unlistable(container.clone):
+    with blocked(container):
         started = start(container, capsys)
 
     assert (started.code, orch_lines(started.err)[1:], clones(container),
