@@ -246,8 +246,9 @@ def side_checkout_verdict(gh, git, checkout: Checkout, reads: VerdictReads
     (tip_covered), so the sweep's branch -D never drops a commit. A
     finished flow's checkout on another branch, or on none (a detached HEAD,
     or a rebase under way), is not finished, its flow's own verdict
-    notwithstanding: the glossary's Finished judges a side checkout by the
-    branch it is on, and work there has no merged PR to prove it done. Read
+    notwithstanding: the sweep judges a flow checkout only on its flow's
+    branch, and does not judge the branch it is on now, whatever that
+    branch's own PRs say. Read
     through the gh adapter <gh> and the git adapter <git>. A git status that
     cannot run is unread, as an unreadable GitHub is, so nothing is removed
     on a tree that could not be read."""

@@ -272,7 +272,7 @@ def test_the_whole_sweep_asks_github_for_the_default_branch_once(capsys, clone):
 
 def test_a_side_checkout_on_no_branch_is_skipped_as_having_none(capsys, clone):
     nb = clone.add("nb", "quick/1-nb")
-    clone.worktrees[-1] = Worktree(nb, None)
+    clone.switch(nb, None)
 
     assert prune(capsys, clone) == (0, "skipped %s: no branch\nno finished side checkouts\n" % nb,
                                     "")
