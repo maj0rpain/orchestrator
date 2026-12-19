@@ -62,3 +62,30 @@ def test_a_failed_pr_comments_read_spends_no_lag(seed):
     with pytest.raises(GhFailed):
         gh.pr_comments(57)
     assert gh.pr_comments(57) == [{"body": "Stale."}]
+
+
+def test_a_pr_create_whose_head_already_has_an_open_pr_into_the_base_fails_as_gh_does(
+        seed, tmp_path):
+    seed.pr(50, "open", "feature", "main")
+    body = tmp_path / "body.md"
+    body.write_text("Body.\n")
+
+    with pytest.raises(GhFailed) as failed:
+        fake(seed).pr_create("main", "feature", "T", str(body))
+    assert (failed.value.stderr, seed.pr_numbers()) == (
+        'a pull request for branch "feature" into branch "main" already exists:\n'
+        "https://github.com/o/r/pull/50\n", [50])
+
+
+@pytest.mark.parametrize("state, base, cross", [
+    ("open", "main", "true"), ("open", "uat", "false"), ("closed", "main", "false"),
+], ids=["fork", "other-base", "closed"])
+def test_a_pr_create_beside_a_fork_other_base_or_closed_pr_from_the_head_opens(
+        seed, tmp_path, state, base, cross):
+    seed.pr(50, state, "feature", base)
+    seed.pr_cross(50, cross)
+    seed.next_pr(51)
+    body = tmp_path / "body.md"
+    body.write_text("Body.\n")
+
+    assert fake(seed).pr_create("main", "feature", "T", str(body)) == 51
