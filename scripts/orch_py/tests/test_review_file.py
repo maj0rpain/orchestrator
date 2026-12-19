@@ -70,6 +70,7 @@ def issue_labels(seed, n):
 
 def test_a_major_is_filed_under_its_labels_its_body_rendered_and_its_number_alone_printed(
         root, seed, filing, parts, tmp_path, monkeypatch, capsys):
+    # No temporary directory: the filing must succeed without a temporary file.
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "missing"))
     seed.label("review:major", "ffffff", "An older description")
     seed.label("needs-triage", "000000", "The repo's own")

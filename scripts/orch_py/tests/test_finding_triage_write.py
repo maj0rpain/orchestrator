@@ -467,6 +467,7 @@ def issue_of(seed, n):
 
 def test_bundle_files_the_bundle_and_closes_each_member_into_it(
         seed, new_bundle, tmp_path, monkeypatch):
+    # No temporary directory: the filing must succeed without a temporary file.
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "missing"))
     triaged(seed, 11, "review:major", "ready-for-agent", "bug")
     triaged(seed, 13, "review:nit", "ready-for-human", "enhancement")
