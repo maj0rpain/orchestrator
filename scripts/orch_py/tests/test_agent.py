@@ -2138,12 +2138,8 @@ def test_settings_report_junie_unrecognized_model_fails_with_allowed_names_and_r
         },
     )
     records = settings_records(capsys, git, home, empty_plugin)
-    session_idx = records.index(("ok", "junie session: cannot tell (no Junie session index)"))
-    junie_impl_idx = records.index(
-        ("ok", "agent junie implementer: model inherit (inherit), effort inherit (inherit)")
-    )
-    unrec_records = records[session_idx + 1:junie_impl_idx]
-    assert unrec_records == [
+    assert junie_doctor_records(records) == [
+        ("ok", "junie session: cannot tell (no Junie session index)"),
         ("fail", "Junie did not recognise model bad-model, set for lens (global) - it fell back to the session model"),
         ("remedy", "Allowed LLM names: gpt-5, claude-opus-5-5"),
         ("remedy", "orch.sh agent set lens --host junie --model <id>"),
