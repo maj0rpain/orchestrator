@@ -10,7 +10,8 @@ bash suite's fake orch.sh, and the watcher exec monkeypatched to a recorder.
 ORCH_SH names a stub orch.sh that logs each run: in-process, nothing may run
 it. Assertions are on what a start leaves: its exit status, stderr, the gh
 calls the fake records, the orch calls and the watcher exec recorded, the git
-config and the clone directory. Three runs start the entry script as a
+config and the clone directory - and, in the order test, the order of the
+module's own deletions, recorded by wrapping them. Three runs start the entry script as a
 process: two end to end, and one that checks the process writes no bytecode."""
 from __future__ import annotations
 
@@ -371,24 +372,40 @@ def cut_with_an_index(container):
     write_staged(container.clone, {"one": "1\n", "two": "2\n", "three": "3\n"})
 
 
-def deletions_recorded(container, monkeypatch, stop_after_first=False):
-    """The module's own file and directory deletions wrapped, each still
-    deleting: the list each deleted path is appended to, relative to the
-    clone directory. With <stop_after_first>, the first deletion ends the
-    start once it has deleted, as a container stop would."""
+# The module's own file and directory deletions.
+DELETIONS = ("rm_f", "rmtree")
+
+
+def wrap_deletion(monkeypatch, name, after):
+    """autopilot_container's deletion <name> wrapped: each call still deletes,
+    then calls <after> with the deleted path."""
+    delete = getattr(autopilot_container, name)
+
+    def wrapped(path, *args, **kwargs):
+        delete(path, *args, **kwargs)
+        after(path)
+    monkeypatch.setattr(autopilot_container, name, wrapped)
+
+
+def deletions_recorded(container, monkeypatch):
+    """The module's own deletions wrapped, each still deleting: the list each
+    deleted path is appended to, relative to the clone directory."""
     deleted: List[str] = []
 
-    def recording(delete):
-        def wrapped(path, *args, **kwargs):
-            delete(path, *args, **kwargs)
-            deleted.append(os.path.relpath(path, str(container.clone)))
-            if stop_after_first:
-                sys.exit(143)
-        return wrapped
-
-    monkeypatch.setattr(autopilot_container, "rm_f", recording(autopilot_container.rm_f))
-    monkeypatch.setattr(autopilot_container, "rmtree", recording(autopilot_container.rmtree))
+    def record(path):
+        deleted.append(os.path.relpath(path, str(container.clone)))
+    for name in DELETIONS:
+        wrap_deletion(monkeypatch, name, record)
     return deleted
+
+
+def stopped_after_first_deletion(monkeypatch):
+    """The module's own deletions wrapped so the first ends the start once it
+    has deleted, as a container stop would."""
+    def stop(path):
+        sys.exit(143)
+    for name in DELETIONS:
+        wrap_deletion(monkeypatch, name, stop)
 
 
 def test_an_unfinished_clone_is_emptied_index_first_and_git_folder_last(
@@ -405,7 +422,7 @@ def test_an_emptying_stopped_after_its_first_deletion_is_cloned_again_at_the_nex
         container, capsys, monkeypatch):
     cut_with_an_index(container)
     with monkeypatch.context() as stopping:
-        deletions_recorded(container, stopping, stop_after_first=True)
+        stopped_after_first_deletion(stopping)
         start(container, capsys)
     left = ((container.clone / ".git").is_dir(), (container.clone / ".git" / "index").exists())
 
