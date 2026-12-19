@@ -27,16 +27,16 @@ import time
 from contextlib import contextmanager, redirect_stdout
 from typing import Callable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
-from orch.archive import archive_flow, archive_refuse_ticket_worktrees
+from orch.archive import ArchiveRefused, archive_flow, archive_refuse_ticket_worktrees
 from orch.base import LookupAdapters, base_in_effect, base_of_record, base_setting, default_branch
 from orch.branch_record import BranchRecords, branch_issue_of, branch_records
 from orch.checkout import (SIDE_CHECKOUT_MARKER, BoundCheckout, Checkout, checkout_has_flow,
                            checkout_holding, checkout_kind, checkouts, checkouts_or_die,
                            main_checkout_or_die, side_checkout_marked,
                            side_checkout_marker, side_checkout_marker_issue_in)
-from orch.common import (ORCH_DIR_NAME, canonical_number, capture, die, err_line,
-                         file_write_atomic, first_line, plain_number, state_word,
-                         stdout_write, subshell, warn)
+from orch.common import (ORCH_DIR_NAME, canonical_number, capture, die, file_write_atomic,
+                         first_line, plain_number, refusal_text, state_word, stdout_write,
+                         subshell, warn)
 from orch.flow_state import flow_state_file, flow_state_get_many, recorded_number
 from orch.gh import GhFailed, Unparsed, gh_reason
 from orch.git import Git, git_failed
@@ -305,11 +305,8 @@ def side_checkout_remove_worktree(main: BoundCheckout, path: str, here: str,
     or discard the changes, then run orch.sh side-checkout remove <name> -
     and dies with it under the `die` <policy>; under `warn` it warns and
     gives False.
-    The teardown's other refusals, raised before this removal, are worded
-    by side_checkout_archive_and_remove's callers: side_checkout_prune's
-    `could not archive the flow in` and `could not remove side checkout ...
-    - left as it stands`, and side_checkout_archive_and_remove_or_exit's
-    relayed die."""
+    The teardown's other refusals, raised as ArchiveRefused before this
+    removal, are worded by side_checkout_archive_and_remove's callers."""
     refused = main.git.worktree_remove(path)
     if refused is not None:
         reason = refused.stderr.split("\n", 1)[0]
@@ -327,51 +324,27 @@ def side_checkout_remove_worktree(main: BoundCheckout, path: str, here: str,
 
 def side_checkout_archive_and_remove(main: BoundCheckout, path: str, here: str, policy: str,
                                      here_root: str, clock: Callable[[], float] = time.time
-                                     ) -> Tuple[int, str]:
+                                     ) -> bool:
     """The one site of ADR-0037's order: the flow in the side checkout at
     <path>, if any, is archived into the main checkout <main> first
     (archive_flow, through its adapter, its directory shown from
-    <here_root>), and only then is
-    the worktree removed (see side_checkout_remove_worktree for <here> and
-    <policy>). A side checkout with ticket worktrees left under it is never
-    torn down: archive_flow refuses them when it holds a flow, and this site
-    refuses them, before anything moves, when it holds none. Gives (status,
-    the refusal's error): 0 removed, 1 removal refused under `warn`, 2
-    refused with nothing removed, the worktree standing whatever the policy
-    - the archive failed (partway, the entries it moved stay archived; see
-    archive_flow), or ticket worktrees are left under a checkout holding no
-    flow, or the worktree list could not be read. The refusal's error, on
-    status 2, is the error the refused archive or ticket-worktree check
-    would have printed, held back for the caller to word; it is "" on 0
-    and 1. A made archive is noted here, before the removal, and never
-    returned."""
+    <here_root>), and only then is the worktree removed (see
+    side_checkout_remove_worktree for <here> and <policy>). A side checkout with ticket worktrees left under it is never
+    torn down: archive_flow refuses them when it holds a flow, and the
+    archive's own check (archive_refuse_ticket_worktrees) refuses them,
+    before anything moves, when it holds none. Whether the worktree was
+    removed: False when git refused the removal under `warn`. A teardown
+    refused with nothing removed - the archive failed (partway, the entries
+    it moved stay archived; see archive_flow), or ticket worktrees are left
+    under a checkout holding no flow, or the worktree list could not be read
+    - lets the ArchiveRefused through, the worktree standing whatever the
+    policy, for the caller to word. A made archive is noted here, before the
+    removal."""
     if checkout_has_flow(path):
-        archive_out, err, code = capture(
-            lambda: archive_flow(main.git, path, here_root, clock, home=main.root))
+        stdout_write(archive_flow(main.git, path, here_root, clock, home=main.root) + "\n")
     else:
-        _, err, code = capture(lambda: archive_refuse_ticket_worktrees(main.git, path))
-        archive_out = ""
-    if code != 0:
-        return 2, err.rstrip("\n")
-    if archive_out:
-        stdout_write(archive_out + "\n")
-    removed = side_checkout_remove_worktree(main, path, here, policy)
-    return (0 if removed else 1), ""
-
-
-def side_checkout_archive_and_remove_or_exit(main: BoundCheckout, path: str, here: str,
-                                             policy: str, here_root: str,
-                                             clock: Callable[[], float] = time.time) -> int:
-    """The CLI callers' shape of side_checkout_archive_and_remove - a
-    teardown refused with nothing removed relays the refusal's error through
-    die, everything through its first `orch: ` dropped so it carries one
-    prefix; otherwise its status (0 removed, 1 removal refused under
-    `warn`)."""
-    status, error = side_checkout_archive_and_remove(main, path, here, policy, here_root, clock)
-    if status == 2:
-        head, found, rest = error.partition("orch: ")
-        die(rest if found else head)
-    return status
+        archive_refuse_ticket_worktrees(main.git, path)
+    return side_checkout_remove_worktree(main, path, here, policy)
 
 
 # --- the finished sweep and add -------------------------------------------------
@@ -567,14 +540,17 @@ def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun,
             if path == main_root:
                 failed = not _archive_main_in_place(main, root, clock) or failed
                 continue
-            status, error = side_checkout_archive_and_remove(main, path, here, "warn", root,
-                                                             clock)
-            if status == 2:
+            try:
+                removed = side_checkout_archive_and_remove(main, path, here, "warn", root,
+                                                           clock)
+            except ArchiveRefused as archive_refusal:
                 failure = ("could not archive the flow in" if checkout_has_flow(path)
                            else "could not remove")
-                warn("%s side checkout %s: %s - left as it stands"
-                     % (failure, path, err_line(error)))
-            if status != 0:
+                warn(refusal_text("%s side checkout %s: %s - left as it stands"
+                                  % (failure, path, archive_refusal.reason),
+                                  archive_refusal.details))
+                removed = False
+            if not removed:
                 failed = True
                 continue
             refused = git.branch_delete(branch)
@@ -588,12 +564,12 @@ def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun,
 
 def _archive_main_in_place(main: BoundCheckout, root: str, clock: Callable[[], float]) -> bool:
     """The sweep's step for the main checkout <main>'s finished flow:
-    archived in place, its branch left checked out, each noted; a failed
-    archive warned of with one prefix. Whether it was archived."""
-    shown, err, code = capture(
-        lambda: archive_flow(main.git, main.root, root, clock, home=main.root))
-    if code != 0:
-        warn("could not archive the main checkout's flow: " + err_line(err))
+    archived in place, its branch left checked out, each noted; a refused
+    archive warned of with its full message. Whether it was archived."""
+    try:
+        shown = archive_flow(main.git, main.root, root, clock, home=main.root)
+    except ArchiveRefused as refused:
+        warn("could not archive the main checkout's flow: " + refused.message)
         return False
     stdout_write(shown + "\n")
     stdout_write("archived the main checkout's flow in place - %s is still checked out\n"
@@ -733,8 +709,8 @@ def remove_verb(argv: Sequence[str], git, root: str, clock: Callable[[], float])
     teardown site, side_checkout_archive_and_remove, which guards every
     caller. Then any flow is archived into the main checkout, its directory
     shown from <root>, and the worktree is removed, the branch left in
-    place; a refused teardown dies with its error, removing nothing, and a
-    failed removal dies with the archive standing."""
+    place; a refused teardown dies with the refusal's full message, removing
+    nothing, and a failed removal dies with the archive standing."""
     if len(argv) != 1:
         die(REMOVE_USAGE)
     here = _here()
@@ -749,8 +725,12 @@ def remove_verb(argv: Sequence[str], git, root: str, clock: Callable[[], float])
             " alone" % path)
     side.require_clean("side checkout %s has uncommitted changes or untracked files -"
                        " commit or discard them first; it is never removed with force" % path)
-    return side_checkout_archive_and_remove_or_exit(BoundCheckout.at(git, main_root), path, here,
-                                                    "die", root, clock)
+    try:
+        side_checkout_archive_and_remove(BoundCheckout.at(git, main_root), path, here, "die",
+                                         root, clock)
+    except ArchiveRefused as refused:
+        die(refused.message)
+    return 0
 
 
 def run(argv: List[str], context: RunContext, gh=None,

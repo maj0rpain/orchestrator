@@ -237,7 +237,7 @@ def test_comment_from_another_directory_posts_on_the_handed_checkout_s_repo(
     git_repo(root, GITHUB_ORIGIN["origin"])
     flow_state(root, "spec", 14)
     body = write(tmp_path, "body.md", raw=TRICKY)
-    post = ["issue", "comment", "14", "--body-file", str(body)]
+    post = ["issue", "comment", "14", "--body-file", "-"]
     fixture_gh.reply(post)
     move_elsewhere(tmp_path, monkeypatch)
 
@@ -245,6 +245,7 @@ def test_comment_from_another_directory_posts_on_the_handed_checkout_s_repo(
                     run_context(Git(), {"PATH": fixture_gh.path()}, str(root))) == 0
     assert capsys.readouterr() == ("", "")
     assert fixture_gh.calls() == [("acme/widgets", "github.com", post)]
+    assert fixture_gh.inputs() == [(post, TRICKY.encode())]
 
 
 def test_comments_writes_the_flow_issue_s_comments_without_review_changelogs(

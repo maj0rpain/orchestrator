@@ -1,8 +1,9 @@
 """The primitives no concept owns, which the entry path and the hooks load on
 every run:
 
-- the `orch: ` message lines: die, warn, message_line, and err_line, a
-  captured error's first line quoted inside a message of our own;
+- the `orch: ` message lines: die, warn, message_line, err_line, a
+  captured error's first line quoted inside a message of our own, and
+  refusal_text, a refusal's reason and detail lines joined into one message;
 - the stream writes: stdout_write and stderr_write, through surrogateescape,
   and lines_print, the lines printed to stdout, each ended by a newline;
 - the @@-line helpers: is_at_line, and AT_LINE_ESCAPE_HINT, what the refusal
@@ -19,8 +20,9 @@ every run:
   join_lines (awk's records read and printed), and list_join;
 - the file reads: read_text (as bash's $(<file) gives it), read_raw,
   read_bytes, read_bytes_opt, file_lines and nonempty_file, the dying reads
-  read_or_die, read_existing_or_die, read_text_or_die and
-  comment_text_or_die, and read_cache, a run-scoped cache of them;
+  read_or_die, read_existing_or_die, body_file_text, read_text_or_die,
+  comment_file_or_die and comment_text_or_die, and read_cache, a run-scoped
+  cache of them;
 - the file writes: file_write, file_write_atomic, text_file_write,
   text_file_append, copy_or_die (bash's cp) and mkdir_p_or_die (bash's
   mkdir -p);
@@ -99,6 +101,13 @@ def message_line(message: str) -> str:
     """The `orch: <message>` line die and warn print, newline included, for a
     caller that hands the line on rather than printing it."""
     return "orch: " + message + "\n"
+
+
+def refusal_text(reason: str, details: Sequence[str]) -> str:
+    """A refusal's full message, before die's `orch: `: <reason> alone when
+    there are no <details>, else <reason>, a colon, and each detail line on
+    a line of its own - the one place that join is spelled."""
+    return "\n".join([reason + ":", *details]) if details else reason
 
 
 def stdout_write(text: str) -> None:
@@ -368,6 +377,16 @@ def read_existing_or_die(path: str, code: int = 1) -> str:
     return text
 
 
+def body_file_text(path: str, code: int = 1) -> str:
+    """The whole text of the body file a write sends to GitHub, read as its
+    bytes (read_existing_or_die), so gh is given them unchanged. Dies `body
+    file not found` unless <path> is a file, and `could not read <path>` when
+    it cannot be read, each with exit <code>."""
+    if not os.path.isfile(path):
+        die("body file not found: " + path, code)
+    return read_existing_or_die(path, code)
+
+
 def read_text_or_die(path: str) -> Optional[str]:
     """The text of the file at <path> (read_text), its trailing newlines
     dropped; None when it does not exist. Dies `could not read <path>` when
@@ -438,12 +457,12 @@ def read_text(path: str) -> Optional[str]:
     return None if text is None else text.rstrip("\n")
 
 
-def comment_text_or_die(what: str, path: str) -> str:
-    """The text of the <what> file at <path> that a verb posts to GitHub as
-    a comment, its trailing newlines dropped as read_text drops them. Dies
-    `<what> file not found`, `could not read <what> file` when it cannot be
-    read or is not UTF-8, and `<what> file is empty` when its text is
-    nothing but whitespace."""
+def comment_file_or_die(what: str, path: str) -> str:
+    """The whole text of the <what> file at <path> that a verb posts to
+    GitHub as a comment, its trailing newlines kept. Dies `<what> file not
+    found`, `could not read <what> file` when it cannot be read or is not
+    UTF-8, and `<what> file is empty` when its text is nothing but
+    whitespace."""
     if not os.path.isfile(path):
         die("%s file not found: %s" % (what, path))
     try:
@@ -453,7 +472,13 @@ def comment_text_or_die(what: str, path: str) -> str:
         die("could not read %s file: %s" % (what, path))
     if not trim(text):
         die("%s file is empty: %s" % (what, path))
-    return text.rstrip("\n")
+    return text
+
+
+def comment_text_or_die(what: str, path: str) -> str:
+    """The text of the <what> file at <path> (comment_file_or_die), its
+    trailing newlines dropped as read_text drops them."""
+    return comment_file_or_die(what, path).rstrip("\n")
 
 
 def nonempty_file(path: str) -> bool:

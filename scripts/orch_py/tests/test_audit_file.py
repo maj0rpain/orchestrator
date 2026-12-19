@@ -3,9 +3,10 @@ store: the issues it files - title, body and labels, a run's **Related:**
 lines - what it prints, the labels written only where one read of the repo's
 labels shows them missing, and its refusals, each made before any write or
 GitHub call; `audit file` in any other shape is refused with the audit usage
-text, as the help's audit block names it. Every case checks that no body
-temp file is left behind. The form run from another repository's directory
-reads the handed checkout - a real repository - for its triage label."""
+text, as the help's audit block names it. Every case runs with no temporary
+directory to make a file in. The form run from another repository's
+directory reads the handed checkout - a real repository - for its triage
+label."""
 from __future__ import annotations
 
 import shutil
@@ -27,14 +28,10 @@ SHA = "0123456789abcdef0123456789abcdef01234567"
 
 
 @pytest.fixture(autouse=True)
-def temp_dir(tmp_path, monkeypatch):
-    """The directory every temp file is made in; empty again when the test
-    ends, so no body temp file was left behind."""
-    path = tmp_path / "tmp"
-    path.mkdir()
-    monkeypatch.setattr(tempfile, "tempdir", str(path))
-    yield path
-    assert list(path.iterdir()) == []
+def no_temp_dir(tmp_path, monkeypatch):
+    """Python's temporary directory pointed at one that does not exist, so
+    a filing that needed a temporary file would fail."""
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "missing"))
 
 
 def head_at(root):

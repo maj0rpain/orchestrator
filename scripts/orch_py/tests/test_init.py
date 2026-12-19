@@ -15,7 +15,7 @@ import pytest
 from conftest import (ARCHIVE_STAMP, CLAUDE_DETECTED, GH_502, GITHUB_ORIGIN, PINNED_CLOCK, archived,
                       committed, done_flow, fake, git_repo, hold_flow, labels_doc,
                       orch_review_pass, outcome, run_git, side_checkout, snapshot, state_json,
-                      write_labels_doc)
+                      worktree_add, write_labels_doc)
 from orch import init
 from orch.cli import run_context
 from orch.gh_fake import FakeGh
@@ -437,6 +437,23 @@ def test_a_done_flow_whose_checkouts_cannot_be_read_dies_left_in_place(root, see
         "", "orch: could not read the checkouts - nothing was archived\n")
     assert state_json(root).read_bytes() == before
     assert sorted(p.name for p in (root / ".orchestrator").iterdir()) == ["state.json"]
+
+
+def test_a_done_flow_with_a_ticket_worktree_left_dies_naming_it_left_in_place(
+        main, seed, capsys):
+    # Excluded, as the plugin's first run excludes it, so the ticket
+    # worktree is no change outside the planning allowlist.
+    exclude_of(main).write_text(".orchestrator/\n")
+    t4 = worktree_add(main, main / ".orchestrator" / "worktrees" / "t4", "-b", "first--t4")
+    before = state_json(main).read_bytes()
+
+    assert real_init(seed, main, "second") == 1
+    assert capsys.readouterr() == ("", (
+        "orch: ticket worktrees are left under %s - moving them would break git's record of"
+        " them:\n       %s (orch.sh ticket-worktree remove 4)\n"
+        "     Remove each with orch.sh ticket-worktree remove <n> first.\n" % (main, t4)))
+    assert state_json(main).read_bytes() == before
+    assert not (main / ".orchestrator" / "archive").exists()
 
 
 def test_a_state_file_that_cannot_be_written_dies_naming_it(root, seed, capsys):

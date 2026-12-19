@@ -1160,13 +1160,13 @@ class FakeGh:
         real.labelled_limit_warn(self.env, len(rows), *labels)
         return rows
 
-    def issue_create(self, title: str, body_file: str, labels: Sequence[str]) -> int:
+    def issue_create(self, title: str, body: str, labels: Sequence[str]) -> int:
         self._failing("adapter_issue_create")
         n = self._next_number()
         _state_write(self.store, n, "OPEN")
         # GitHub stores an issue's title with its surrounding whitespace trimmed.
         _title_write(self.store, n, trim(title))
-        _body_write(self.store, n, read_raw(body_file) or "")
+        _body_write(self.store, n, body)
         kept: List[str] = []
         for label in labels:
             if not real.label_listed(kept, label):
@@ -1174,23 +1174,23 @@ class FakeGh:
         _labels_write(self.store, n, kept)
         return n
 
-    def issue_body_edit(self, n: int, body_file: str) -> None:
+    def issue_body_edit(self, n: int, body: str) -> None:
         self._failing("adapter_issue_body_edit")
         self._known(n)
-        _body_write(self.store, n, read_raw(body_file) or "")
+        _body_write(self.store, n, body)
 
-    def issue_comment(self, n: int, body_file: str) -> None:
+    def issue_comment(self, n: int, body: str) -> None:
         self._failing("adapter_issue_comment")
         self._known(n)
-        self._comment_append(_issue_comments_path(self.store, n), read_raw(body_file) or "")
+        self._comment_append(_issue_comments_path(self.store, n), body)
 
-    def issue_comment_url(self, n: int, body_file: str) -> str:
+    def issue_comment_url(self, n: int, body: str) -> str:
         """The comment appended, and its URL - "" where the store holds
         no_comment_url, as a gh that printed none."""
         self._failing("adapter_issue_comment_url")
         self._known(n)
         directory = _issue_comments_path(self.store, n)
-        self._comment_append(directory, read_raw(body_file) or "")
+        self._comment_append(directory, body)
         if os.path.exists(_store_path(self.store, "no_comment_url")):
             return ""
         return "https://github.com/o/r/issues/%d#issuecomment-%s" % (n, _numbered(directory)[-1])
@@ -1538,12 +1538,13 @@ class FakeGh:
                        if _pr_base(self.store, n) == base
                        and _merged_at(self.store, n) >= since)
 
-    def pr_create(self, base: str, head: str, title: str, body_file: str,
+    def pr_create(self, base: str, head: str, title: str, body: str,
                   draft: bool = False, labels: Sequence[str] = ()) -> int:
-        """A new open PR, numbered as next_pr sets (else one past the
-        highest issue or PR number held), a draft under <draft>, carrying
-        each label named in the repo's casing but those pr_label_drops
-        lists - as a gh whose label mutation did not land. Fails as gh does,
+        """A new open PR, its body the text <body> as given, numbered as
+        next_pr sets (else one past the highest issue or PR number held), a
+        draft under <draft>, carrying each label named in the repo's casing
+        but those pr_label_drops lists - as a gh whose label mutation did
+        not land. Fails as gh does,
         naming the two branches and the PR's URL, where <head> already has an
         open PR into <base> that is not a fork's - GitHub's one open PR per
         head and base; a fork PR from a branch of the same name is no
@@ -1559,7 +1560,7 @@ class FakeGh:
         _pr_base_write(self.store, n, base)
         _pr_head_write(self.store, n, head)
         _pr_title_write(self.store, n, title)
-        _pr_body_write(self.store, n, read_raw(body_file) or "")
+        _pr_body_write(self.store, n, body)
         if draft:
             _draft_write(self.store, n)
         drops = _lines(_store_path(self.store, "pr_label_drops"))
@@ -1606,15 +1607,15 @@ class FakeGh:
         self._pr_known(n)
         _draft_write(self.store, n)
 
-    def pr_comment(self, n: int, body_file: str) -> None:
+    def pr_comment(self, n: int, body: str) -> None:
         self._failing("adapter_pr_comment")
         self._pr_known(n)
-        self._comment_append(_pr_comments_path(self.store, n), read_raw(body_file) or "")
+        self._comment_append(_pr_comments_path(self.store, n), body)
 
-    def pr_body_edit(self, n: int, body_file: str) -> None:
+    def pr_body_edit(self, n: int, body: str) -> None:
         self._failing("adapter_pr_body_edit")
         self._pr_known(n)
-        _pr_body_write(self.store, n, read_raw(body_file) or "")
+        _pr_body_write(self.store, n, body)
 
     def pr_title_edit(self, n: int, title: str) -> None:
         self._failing("adapter_pr_title_edit")
