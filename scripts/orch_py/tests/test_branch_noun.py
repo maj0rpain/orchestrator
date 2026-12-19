@@ -16,11 +16,12 @@ import json
 
 import pytest
 
-from conftest import (AUTOPILOT_ONLY, GITHUB_ORIGIN, ReadCountingGit, commit_of, committed,
-                      copied_origin, exclude_orchestrator, fake, git_of, hold_flow,
-                      orch_branch_from_elsewhere, origin_main_clone, outcome, record_base,
-                      run_git, state_json, tip)
+from conftest import (AUTOPILOT_ONLY, GITHUB_ORIGIN, CountingGh, CountingGit, ReadCountingGit,
+                      commit_of, committed, copied_origin, exclude_orchestrator, fake, git_of,
+                      hold_flow, orch_branch_from_elsewhere, origin_main_clone, outcome,
+                      record_base, run_git, state_json, tip)
 from orch import branch as module
+from orch.branch_record import branch_record_key
 from orch.git import FakeGit, Git, GitFailure, Worktree
 from orch.repo import RepoPin
 
@@ -304,16 +305,18 @@ NO_ISSUE = "orch: no issue recorded in state - the spec phase must publish one f
 
 
 def flowing(tmp_path, on="main", recorded_branch=None, base="main", issue=11, phase="implement",
-            main=True, **forked):
+            main=True, base_sha=None, **forked):
     """Flow feat on <issue> in the checkout at tmp_path, at <phase>, its
-    state.json recording branch <recorded_branch> and base <base> (None for
-    no base key), and a FakeGit there as forking makes it on <on> (None for a
-    detached HEAD), with <forked> handed on: the worktree list naming
-    tmp_path the main checkout when <main>, else a hand-made worktree, and
-    every step of the discard sequence working."""
+    state.json recording branch <recorded_branch>, base <base> and base SHA
+    <base_sha> (None for no such key), and a FakeGit there as forking makes
+    it on <on> (None for a detached HEAD), with <forked> handed on: the
+    worktree list naming tmp_path the main checkout when <main>, else a
+    hand-made worktree, and every step of the discard sequence working."""
     state = {"slug": "feat", "phase": phase, "issue": issue, "branch": recorded_branch}
     if base is not None:
         state["base"] = base
+    if base_sha is not None:
+        state["base_sha"] = base_sha
     hold_flow(tmp_path, **state)
     git = forking(tmp_path, base=base or "main", on=on, **forked)
     root = str(tmp_path)
@@ -612,6 +615,109 @@ def test_a_restart_on_a_dirty_branch_not_the_flow_s_dies_discarding_nothing(
     before = untouched(tmp_path, git)
 
     assert create(capsys, seed, git, env=AUTOPILOT_ONLY) == (1, "", foreign_refusal("human-scratch"))
+    assert untouched(tmp_path, git) == before
+
+
+# The restart completes the branch's record: each field it lacks, from flow
+# state, never one it holds.
+
+# git's refusal of a local config write while .git/config is locked.
+LOCKED = "error: could not lock config file .git/config: File exists\n"
+STATE_SHA = "c" * 40
+
+
+def refusing(git, *fields):
+    """<git> with the local write of each of FLOW's record <fields> refused,
+    and only those."""
+    git.config_write_fails = {("local", branch_record_key(FLOW, field)) for field in fields}
+    return git
+
+
+def test_a_rerun_after_a_refused_base_write_records_the_base_and_base_sha_from_flow_state(
+        tmp_path, seed, capsys):
+    git = refusing(flowing(tmp_path), "base")
+
+    assert create(capsys, seed, git) == (255, "", LOCKED)
+    assert made(tmp_path, git) == (FLOW, ORIGIN_TIP, None, None, FLOW, None)
+    assert create(capsys, seed, refusing(git)) == (0, FLOW + "\n", "")
+    assert made(tmp_path, git) == (FLOW, ORIGIN_TIP, "main", ORIGIN_TIP, FLOW, None)
+
+
+def test_a_rerun_after_a_refused_base_sha_write_writes_the_base_sha_only(tmp_path, seed, capsys):
+    # The rerun's base write is refused: it succeeds only by writing none.
+    git = refusing(flowing(tmp_path), "base_sha")
+
+    assert create(capsys, seed, git) == (255, "", LOCKED)
+    assert made(tmp_path, git) == (FLOW, ORIGIN_TIP, "main", None, FLOW, None)
+    assert create(capsys, seed, refusing(git, "base")) == (0, FLOW + "\n", "")
+    assert made(tmp_path, git) == (FLOW, ORIGIN_TIP, "main", ORIGIN_TIP, FLOW, None)
+
+
+def test_a_restart_whose_record_is_whole_writes_nothing_and_looks_up_no_default_branch(
+        tmp_path, seed, capsys):
+    # Flow state records no base and a base SHA unlike the record's; every
+    # local config write is refused, so any write would fail the run.
+    seed.default_branch("trunk")
+    git = restarting(tmp_path, base=None, base_sha=STATE_SHA)
+    git.remotes = dict(GITHUB_ORIGIN)
+    git.config_write_fails = {"local"}
+    counted, gh = CountingGit(git), CountingGh(seed.store, {}, sleep=lambda _: None)
+    state = state_json(tmp_path).read_text()
+
+    assert orch(capsys, "create", git=counted, gh=gh) == (0, FLOW + "\n", "")
+    assert (state_json(tmp_path).read_text(), recorded(git, FLOW)) == (
+        state, ("main", "moved-marker", FLOW, None))
+    assert (gh.default_asks, counted.by_method["origin_head_branch"]) == ([], 0)
+
+
+def unrecorded(tmp_path, on="main", base_sha=STATE_SHA, **forked):
+    """flowing's flow with FLOW made and recorded in flow state, its state
+    base SHA <base_sha>, and FLOW recording nothing in its git config."""
+    forked.setdefault("branches", (FLOW,))
+    return flowing(tmp_path, on=on, recorded_branch=FLOW, base_sha=base_sha, **forked)
+
+
+def test_a_restart_whose_completing_write_is_refused_dies_with_git_s_status_and_stderr(
+        tmp_path, seed, capsys):
+    # The base lands, the base SHA is refused; a further rerun completes it.
+    git = refusing(unrecorded(tmp_path), "base_sha")
+    state = state_json(tmp_path).read_text()
+
+    assert create(capsys, seed, git) == (255, "", LOCKED)
+    assert (state_json(tmp_path).read_text(), recorded(git, FLOW)) == (
+        state, ("main", None, FLOW, None))
+    assert create(capsys, seed, refusing(git, "base")) == (0, FLOW + "\n", "")
+    assert recorded(git, FLOW) == ("main", STATE_SHA, FLOW, None)
+
+
+def test_a_restart_with_no_base_in_flow_state_records_the_flow_base_fallback_s_base(
+        tmp_path, seed, capsys):
+    # GitHub's default branch, never the base setting or origin/HEAD's branch.
+    seed.default_branch("trunk")
+    git = unrecorded(tmp_path, base=None, orchestrator__base="uat")
+    git.remotes = dict(GITHUB_ORIGIN)
+    for name in ("trunk", "main", "uat"):
+        git.seed("is_branch_name", name, answer=True)
+    git.seed("origin_head_branch", answer="main")
+
+    assert create(capsys, seed, git) == (0, FLOW + "\n", "")
+    assert recorded(git, FLOW) == ("trunk", STATE_SHA, FLOW, None)
+
+
+@pytest.mark.parametrize("base_sha", ["", None], ids=["empty", "absent"])
+def test_a_restart_with_no_base_sha_in_flow_state_records_the_base_and_no_base_sha(
+        tmp_path, seed, capsys, base_sha):
+    git = unrecorded(tmp_path, base_sha=base_sha)
+
+    assert create(capsys, seed, git) == (0, FLOW + "\n", "")
+    assert recorded(git, FLOW) == ("main", None, FLOW, None)
+
+
+def test_a_restart_the_discard_rule_refuses_leaves_the_record_missing(tmp_path, seed, capsys):
+    git = unrecorded(tmp_path, on=FLOW, dirty=["README.md"])
+    before = untouched(tmp_path, git)
+
+    assert create(capsys, seed, git) == (1, "", interactive_refusal(tmp_path, "README.md"))
     assert untouched(tmp_path, git) == before
 
 

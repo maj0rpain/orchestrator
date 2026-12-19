@@ -263,9 +263,11 @@ and posts the reply.
 **Pickup rule**:
 The rule a watcher picks issues by: open, neither `orch:running` nor
 `needs-human`, and either a phase label other than `orch:done` or `orch:done`
-with a sync request, while no limit pause holds. A tick takes pickable issues
-by rank - sync requests first, then the review, implement and spec phases, the
-phase furthest along first - and oldest issue first within a rank.
+with a sync request, while no limit pause holds. An issue waits while a
+session the same clone started for it has not yet exited, even with its claim
+released. A tick takes pickable issues by rank - sync requests first, then the
+review, implement and spec phases, the phase furthest along first - and oldest
+issue first within a rank.
 
 **Pickup**:
 A watcher taking one claimed issue to a running session: its issue-trust

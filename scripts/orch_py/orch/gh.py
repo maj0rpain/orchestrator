@@ -319,6 +319,14 @@ def gh_issue_not_found(stderr: str) -> bool:
     return "Could not resolve to an issue or pull request with the number of" in stderr
 
 
+def gh_repo_not_found(stderr: str) -> bool:
+    """Whether a failed repo read's <stderr> says GitHub holds no such repo,
+    in its GraphQL wording or as an HTTP 404. Any other failure - no text, a
+    refused token, a 5xx, a dropped connection, a rate limit - is GitHub not
+    answering, never a "no"."""
+    return "Could not resolve to a Repository" in stderr or "HTTP 404" in stderr
+
+
 def gh_die(what: str, stderr: str, hint: str = "", code: int = 1) -> NoReturn:
     """Dies with "gh could not <what>: <reason>", then " - <hint>" when a
     hint is given; exit <code>, 2 where the bash verb died through die2."""
@@ -1668,10 +1676,15 @@ class Gh:
 
     def branch_rules(self, branch: str) -> List[str]:
         """The type of every rule the repo's rulesets apply to <branch>, in
-        GitHub's order; none for none."""
+        GitHub's order; none for none. The read takes every page, 100 rules
+        to a page, which gh joins into one JSON array. As jq's `.[]` reads
+        it, an object's values are its rules; an answer that is neither an
+        array nor an object, or a rule that is neither an object nor null,
+        raises Unparsed."""
         return self._api_read(
-            "", "repos/{owner}/{repo}/rules/branches/%s" % branch,
-            lambda answer: _jq_raw_lines([jq_field(rule, "type") for rule in _jq_each(answer)]))
+            "", "repos/{owner}/{repo}/rules/branches/%s?per_page=100" % branch,
+            lambda answer: _jq_raw_lines([jq_field(rule, "type") for rule in _jq_each(answer)]),
+            "--paginate")
 
     # --- GitHub Actions operations ---
 

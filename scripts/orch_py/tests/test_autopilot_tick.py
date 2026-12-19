@@ -24,7 +24,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (PROC_START as START, hold_flow, iso, main_checkout_lookups,
+from conftest import (API_LIMIT, PROC_START as START, hold_flow, iso, main_checkout_lookups,
                       orch_autopilot, proc_add, unreadable)
 from orch import autopilot, liveness, standing
 from orch.common import file_write, read_raw
@@ -35,7 +35,6 @@ from test_side_checkout_add_prune import Clone
 from test_standing import LosingGh
 
 NOW = 1780315200
-API_LIMIT = "API rate limit exceeded for user ID 1."
 # A live session's pid, its process started at START, as this process's is.
 LIVE_PID = 4242
 # The pid of the fake starter's first child, and the start time the fake
@@ -205,11 +204,16 @@ class Ticker:
 
     def claim(self, n, host="this-host", phase="spec", live=False):
         """A claim on issue #n by <host> at <phase>; with <live>, a run
-        record naming a process the fake /proc holds."""
+        record naming a process the fake /proc holds (see wrapping)."""
         self.seed.claim(n, host=host, phase=phase)
         if live:
-            proc_add(self.proc, LIVE_PID + n, START)
-            self.put("run/%d.pid" % n, "%d %s\n" % (LIVE_PID + n, START))
+            self.wrapping(n)
+
+    def wrapping(self, n):
+        """Issue #n's run record, naming a process the fake /proc holds: the
+        wrapper an earlier tick of this clone started for it, still alive."""
+        proc_add(self.proc, LIVE_PID + n, START)
+        self.put("run/%d.pid" % n, "%d %s\n" % (LIVE_PID + n, START))
 
     def tick(self, *argv, gh_class=None):
         """`orch.sh autopilot tick <argv>` on a counting gh fake (a
