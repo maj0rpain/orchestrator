@@ -14,6 +14,7 @@ import pytest
 
 from conftest import died_of, fresh_loaded, git_repo
 from orch import agent, junie_session
+from orch.cli import run_context
 from orch.git import FakeGit, Git
 from orch.root import checkout_root
 
@@ -24,9 +25,7 @@ def orch_agent(git, *argv, env=None, plugin_root=None):
     try:
         return agent.run(
             list(argv),
-            git.toplevel(),
-            git=git,
-            env={} if env is None else env,
+            run_context(git, {} if env is None else env),
             plugin_root=plugin_root,
         )
     except SystemExit as died:
@@ -611,14 +610,35 @@ def excluded(common):
     return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
 
 
+def handed(root):
+    """The run context of the real checkout at <root>, made through an
+    unbound real adapter, as the dispatch makes it from another directory."""
+    return run_context(Git(), {}, str(root))
+
+
+@pytest.mark.parametrize("argv, out", [
+    (["get", "implementer"], "model sonnet\neffort inherit\n"),
+    (["show"], "implementer model sonnet (local) effort inherit (inherit)\n"),
+], ids=["get", "show"])
+def test_a_read_from_another_directory_reads_the_handed_checkout_s_setting(
+        root, tmp_path, capsys, monkeypatch, elsewhere, argv, out):
+    # The process's repository has a config of its own, holding no setting,
+    # and HOME a global config holding none.
+    monkeypatch.setenv("HOME", str(tmp_path))
+    git_repo(root).config_set("local", "orchestrator.model.implementer", "sonnet")
+
+    assert agent.run(argv, handed(root)) == 0
+    assert capsys.readouterr().out.startswith(out)
+
+
 def test_set_from_another_directory_stores_and_excludes_in_the_handed_checkout(
         root, tmp_path, capsys, elsewhere):
     # The process's repository has a config and an exclude file of its own.
     plugin = fake_plugin(tmp_path)
     git_repo(root)
 
-    assert agent.run(["set", "implementer", "--host", "junie", "--model", "gpt-5"], str(root),
-                     git=Git(), env={}, plugin_root=str(plugin)) == 0
+    assert agent.run(["set", "implementer", "--host", "junie", "--model", "gpt-5"], handed(root),
+                     plugin_root=str(plugin)) == 0
     assert (Git(cwd=str(root)).config_value("orchestrator.junie.model.implementer"),
             excluded(root / ".git").count(".junie/agents/orch-*.md")) == ("gpt-5", 1)
 
@@ -630,8 +650,8 @@ def test_clear_from_another_directory_unsets_the_handed_checkout_s_setting(
     checkout = git_repo(root)
     checkout.config_set("local", "orchestrator.junie.model.implementer", "gpt-5")
 
-    assert agent.run(["clear", "implementer", "--host", "junie"], str(root),
-                     git=Git(), env={}, plugin_root=str(plugin)) == 0
+    assert agent.run(["clear", "implementer", "--host", "junie"], handed(root),
+                     plugin_root=str(plugin)) == 0
     assert checkout.config_value("orchestrator.junie.model.implementer") is None
 
 
@@ -641,8 +661,8 @@ def test_sync_from_another_directory_copies_the_handed_checkout_s_settings(
     plugin = fake_plugin(tmp_path)
     git_repo(root).config_set("local", "orchestrator.junie.model.implementer", "gpt-5")
 
-    assert agent.run(["sync", "--host", "junie"], str(root),
-                     git=Git(), env={}, plugin_root=str(plugin)) == 0
+    assert agent.run(["sync", "--host", "junie"], handed(root),
+                     plugin_root=str(plugin)) == 0
     assert copy_names(root / ".junie" / "agents") == ["orch-implementer.md"]
 
 
@@ -652,8 +672,8 @@ def test_definition_from_another_directory_reads_the_handed_checkout_s_tier(
     plugin = tooled_plugin(tmp_path)
     git_repo(root).config_set("local", "orchestrator.antigravity.model.lens", "pro")
 
-    assert agent.run(["definition", "orch-lens-fidelity"], str(root),
-                     git=Git(), env={}, plugin_root=str(plugin)) == 0
+    assert agent.run(["definition", "orch-lens-fidelity"], handed(root),
+                     plugin_root=str(plugin)) == 0
     assert capsys.readouterr() == (definition_lines(plugin, "orch-lens-fidelity", "pro"), "")
 
 

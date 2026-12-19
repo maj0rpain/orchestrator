@@ -4,8 +4,8 @@ retire against FakeGit and the gh fake, base-sha against real repositories
 with a real origin under tmp_path, since its fallback is git's merge-base,
 which a fake would only restate - as are create's and off's full-ref naming
 beside same-named tags, git's own refusal of a clashing checkout, and
-create, off and busy for a handed checkout read from another repository's
-directory. base-sha's
+create, off, busy, base-sha and retire for a handed checkout read from another
+repository's directory. base-sha's
 argument case reads no git state, so it runs on the FakeGit at ROOT instead,
 its unseeded current branch presenting a detached HEAD. Each
 expected message, exit code and order of checks is the noun's contract,
@@ -22,6 +22,7 @@ from conftest import (AUTOPILOT_ONLY, GITHUB_ORIGIN, CountingGh, CountingGit, Re
                       record_base, run_git, state_json, tip)
 from orch import branch as module
 from orch.branch_record import branch_record_key
+from orch.cli import run_context
 from orch.git import FakeGit, Git, GitFailure, Worktree
 from orch.repo import RepoPin
 
@@ -32,8 +33,8 @@ def orch(capsys, *argv, git=None, env=None, gh=None):
     """`orch.sh branch <argv>` in-process, through <git> (a FakeGit at ROOT
     when None) and the gh adapter <gh>: (exit code, stdout, stderr)."""
     git = FakeGit(toplevel=ROOT) if git is None else git
-    return outcome(capsys, lambda: module.run(
-        list(argv), git.toplevel(), gh=gh, git=git, env={} if env is None else env))
+    context = run_context(git, {} if env is None else env)
+    return outcome(capsys, lambda: module.run(list(argv), context, gh=gh))
 
 
 # --- off -------------------------------------------------------------------------------
@@ -105,7 +106,7 @@ def test_off_with_a_base_setting_never_looks_up_an_ssh_alias_origin_s_host(tmp_p
     looked_up = []
     pin = RepoPin({}, git, ssh_lookup=lambda host: looked_up.append(host) or host)
 
-    assert outcome(capsys, lambda: module.run(["off", NAME], git.toplevel(), git=git, env={},
+    assert outcome(capsys, lambda: module.run(["off", NAME], run_context(git, {}),
                                               pin=pin)) == (
         0, NAME + "\n", "")
     assert looked_up == []
@@ -952,6 +953,16 @@ def test_with_no_recorded_sha_the_fallback_reads_the_branch_s_record_once(capsys
         (0, merge_base + "\n", ""), 1)
 
 
+def test_base_sha_from_another_directory_reads_the_handed_checkout_s_branch(
+        sha_repo, seed, capsys, elsewhere):
+    # The process's repository is on an unborn branch recording no base.
+    branched = commit_of(sha_repo, "refs/remotes/origin/main")
+    record_base(sha_repo, QUICK, sha=branched)
+
+    assert orch_branch_from_elsewhere(capsys, seed, sha_repo, "base-sha") == (
+        0, branched + "\n", "")
+
+
 def test_a_detached_head_is_refused(sha_repo, seed, capsys):
     run_git(sha_repo, "checkout", "-q", "--detach")
 
@@ -1014,6 +1025,17 @@ def test_retire_beside_tags_named_like_both_branches_moves_the_branch_itself(tag
             run_git(origin, "for-each-ref", "refs/heads/" + OLD),
             run_git(root, "config", "--get", "branch.%s.merge" % NEW)) == (
         old_tip, old_tip, "", "refs/heads/" + NEW)
+
+
+def test_retire_from_another_directory_moves_the_handed_checkout_s_branch(
+        tagged, seed, capsys, elsewhere):
+    # The process's repository has no branch named OLD.
+    root, origin = tagged
+    old_tip = tip(root, OLD)
+
+    assert orch_branch_from_elsewhere(capsys, seed, root, "retire", OLD, NEW) == (
+        0, NEW + "\n", "")
+    assert (tip(root, NEW), tip(origin, NEW)) == (old_tip, old_tip)
 
 
 def test_retire_of_a_name_only_a_tag_has_says_the_branch_does_not_exist(tagged, capsys):

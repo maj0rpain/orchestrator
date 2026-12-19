@@ -1,16 +1,20 @@
 """The review-pass noun's known-items verb, run in-process against FakeGit and
 the gh fake, with the checkout and the known-items file under tmp_path, each
 checked by the file it writes, its exit code and its `orch:` message - as the
-bash review-pass known-items it replaced answered."""
+bash review-pass known-items it replaced answered. Its read of a handed
+checkout from another repository's directory runs on a real repository."""
 from __future__ import annotations
 
 import os
 
 import pytest
 
-from orch.git import FakeGit
+from orch import review_pass
+from orch.cli import run_context
+from orch.git import FakeGit, Git
 from orch.repo import REPO_REMEDY
-from conftest import GH_502, GITHUB_ORIGIN, lines, orch_review_pass
+from conftest import (GH_502, GITHUB_ORIGIN, fake, git_repo, lines, orch_review_pass, outcome,
+                      run_git)
 
 BRANCH = "quick/21-foo"
 USAGE = "usage: orch.sh review-pass known-items <issue> <path> [--deviations <file>]"
@@ -117,6 +121,21 @@ def test_with_an_open_pr_it_reads_its_body_and_earlier_passes_overwriting_the_fi
         "- Does the cache expire - yes, after an hour. - spec ruling",
     )
     assert capsys.readouterr() == ("", "")
+
+
+def test_from_another_directory_it_reads_the_handed_checkout_s_open_pr(
+        tmp_path, seed, files_dir, pr, capsys, elsewhere):
+    # The process's repository is on an unborn branch with no open PR, so a
+    # read there would find no PR body and no Deviations.
+    root = tmp_path / "checkout"
+    git_repo(root, origin=GITHUB_ORIGIN)
+    run_git(root, "checkout", "-qb", BRANCH)
+
+    assert outcome(capsys, lambda: review_pass.run(
+        ["known-items", "21", str(files_dir / "known.md")], run_context(Git(), {}, str(root)),
+        gh=fake(seed))) == (0, "", "")
+    assert (files_dir / "known.md").read_text().startswith(lines(
+        "## Deviations", "- Kept the old cache, since #9 needs it", "## Known items"))
 
 
 def test_a_pr_edited_on_the_web_reads_as_its_lf_twin(seed, git, files_dir, issue):

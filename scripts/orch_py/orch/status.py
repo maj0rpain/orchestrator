@@ -3,8 +3,8 @@ the checkout's own flow - or the "No active flow" line naming the host's
 start command - then every other checkout holding a flow, and every side
 checkout without one, under a heading of their own.
 
-run(argv, root) takes the arguments after `status`, as orch.sh hands them on,
-and ignores them, as the bash noun did; it returns the exit code, and every
+run(argv, context) takes the arguments after `status`, as orch.sh hands them
+on, and ignores them, as the bash noun did, and the run's context; it returns the exit code, and every
 error dies through orch.common.die, exit 1. It keeps the bash noun's stdout,
 exit codes and `orch:` messages.
 """
@@ -14,13 +14,13 @@ import os
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from typing import List, Mapping, Optional
+    from typing import List, Mapping
     from orch.base import LookupAdapters
+    from orch.cli import RunContext
 
 from orch.checkout import checkout_holding, checkouts_or_die
 from orch.common import stdout_write
 from orch.flow_state import flow_state_file
-from orch.git import Git
 from orch.host import flow_cmd
 
 # The keys the flow lines read, in one read.
@@ -81,30 +81,18 @@ def others(git, root: str) -> str:
     return "\nother checkouts:\n" + "".join(listed)
 
 
-def run(
-    argv: List[str],
-    root: str,
-    gh=None,
-    git=None,
-    env: Optional[Mapping[str, str]] = None,
-    pin=None,
-) -> int:
-    """`orch.sh status` in the checkout root <root> cli.main resolved: the
-    real adapters and the process's environment unless a test hands in
-    others. The gh adapter is made only when a flow's base falls back to the
-    default branch. Every git read runs through the adapter bound at <root>
-    once, here, wherever the process runs: the base fallback and the
-    checkouts."""
-    env = os.environ if env is None else env
-    git = Git() if git is None else git
-    root_git = git.at(root)
+def run(argv: List[str], context: RunContext, gh=None, pin=None) -> int:
+    """`orch.sh status` in the run's context <context>: the real gh adapter
+    unless a test hands in another, made only when a flow's base falls back
+    to the default branch."""
+    root, env = context.root, context.env
     state_file = flow_state_file(root)
     if os.path.isfile(state_file):
         from orch.base import LookupAdapters
 
-        adapters = LookupAdapters.of(gh, root_git, env, pin)
+        adapters = LookupAdapters.of(gh, context.git, env, pin)
         stdout_write(flow_lines(root, state_file, adapters, env))
     else:
         stdout_write("No active flow. Run %s from an approved plan.\n" % flow_cmd(env, "start"))
-    stdout_write(others(root_git, root))
+    stdout_write(others(context.git, root))
     return 0

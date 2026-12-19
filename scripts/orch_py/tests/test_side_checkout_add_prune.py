@@ -16,6 +16,7 @@ from conftest import (GITHUB_ORIGIN, CountingGh, ReadCountingGit, SideCheckouts,
                       hold_flow, linked_worktree, opens_tally, outcome, sha_of)
 from orch import side_checkout
 from orch.branch_record import branch_record_key
+from orch.cli import run_context
 from orch.git import FakeGit, GitFailure, Worktree
 
 # The clock the sweep archives and closes at, 2026-06-01T12:00:00Z, and the
@@ -139,12 +140,11 @@ def add(capsys, clone, *argv, gh=None):
 
 
 def noun(capsys, clone, *argv):
-    """`orch.sh side-checkout <argv>` through the noun's run, from the main
-    checkout, at NOW, the gh fake on the clone's store: (exit code, stdout,
-    stderr)."""
+    """`orch.sh side-checkout <argv>` through the noun's run, in a context
+    made at the main checkout, at NOW, the gh fake on the clone's store:
+    (exit code, stdout, stderr)."""
     return outcome(capsys, lambda: side_checkout.run(
-        list(argv), clone.git.toplevel(), gh=fake(clone.seed), git=clone.git, env={},
-        clock=lambda: NOW))
+        list(argv), run_context(clone.git, {}), gh=fake(clone.seed), clock=lambda: NOW))
 
 
 # --- the noun's add and prune ------------------------------------------------------

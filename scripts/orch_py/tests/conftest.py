@@ -36,9 +36,10 @@ from pathlib import Path
 
 import pytest
 
-from orch import (audit, autopilot, branch, finding_triage, handoff, issue, pr, review,
-                  review_pass, spec_review, ticket_worktree, verification)
+from orch import (audit, autopilot, branch, finding_triage, handoff, issue, pr, review, review_pass,
+                  spec_review, ticket_worktree, verification)
 from orch.branch_record import branch_record_key
+from orch.cli import run_context
 from orch.common import read_bytes_opt, read_raw
 from orch.gh_fake import FakeGh, FakeStore
 from orch.git import FakeGit, Git, GitFailure, Worktree
@@ -1049,9 +1050,9 @@ def mid_rebase(repo, wt):
 
 
 def orch_tw(*argv):
-    """`orch.sh ticket-worktree <argv>` in-process in the working directory's
-    checkout: its exit code."""
-    return ticket_worktree.run(list(argv), Git().toplevel())
+    """`orch.sh ticket-worktree <argv>` in-process, in a context made at the
+    working directory's checkout: its exit code."""
+    return ticket_worktree.run(list(argv), run_context(Git(), {}))
 
 
 def wt_path(root, n):
@@ -1653,30 +1654,32 @@ def outcome(capsys, call):
 
 
 def orch_branch_from_elsewhere(capsys, seed, root, *argv):
-    """`orch.sh branch <argv>` handed the checkout at <root>, its git adapter
-    running where the process runs: (exit code, stdout, stderr)."""
+    """`orch.sh branch <argv>` in a context made at the checkout at <root>
+    from a git adapter running where the process runs: (exit code, stdout,
+    stderr)."""
     return outcome(capsys, lambda: branch.run(
-        list(argv), str(root), gh=fake(seed), git=Git(), env={}))
+        list(argv), run_context(Git(), {}, str(root)), gh=fake(seed)))
 
 
 def orch_issue(seed, *argv, gh=None, git=None, env=None, pin=None):
-    """`orch.sh issue <argv>` in-process: its exit code, a SystemExit's
-    included. <gh> is the gh fake on <seed>'s store when None, <pin> its repo
-    pin (a resolved one when None); <git> a checkout at CHECKOUT when None."""
+    """`orch.sh issue <argv>` in-process, in a context made at the checkout
+    of <git> (a checkout at CHECKOUT when None): its exit code, a
+    SystemExit's included. <gh> is the gh fake on <seed>'s store when None,
+    <pin> its repo pin (a resolved one when None)."""
     env = {} if env is None else env
     if gh is None:
         gh = FakeGh(seed.store, env, pin=pin, sleep=lambda _: None)
     try:
-        return issue.run(list(argv), CHECKOUT, gh=gh, git=git or FakeGit(toplevel=CHECKOUT),
-                         env=env)
+        return issue.run(list(argv), run_context(git or FakeGit(toplevel=CHECKOUT), env), gh=gh)
     except SystemExit as died:
         return died.code
 
 
 def orch_finding_triage(seed, git, *argv, env=None, gh_class=FakeGh, fate=lines_fate,
                         mkstemp=tempfile.mkstemp):
-    """`orch.sh finding-triage <argv>` in-process, in the checkout of the git
-    adapter <git>, under <env> (empty when None), with the Lines fate <fate>
+    """`orch.sh finding-triage <argv>` in-process, in a context made at the
+    checkout of the git adapter <git>, under <env> (empty when None), with
+    the Lines fate <fate>
     and the temporary-file maker <mkstemp>, and a <gh_class> - FakeGh or a
     subclass - on <seed>'s store pinned to <git>'s origin as its gh adapter:
     its exit code, a SystemExit's included."""
@@ -1684,36 +1687,37 @@ def orch_finding_triage(seed, git, *argv, env=None, gh_class=FakeGh, fate=lines_
     pin = RepoPin(env, git)
     gh = gh_class(seed.store, env, pin=pin, sleep=lambda _: None)
     try:
-        return finding_triage.run(list(argv), git.toplevel(), gh=gh, git=git, env=env, pin=pin,
-                                  fate=fate, mkstemp=mkstemp)
+        return finding_triage.run(list(argv), run_context(git, env), gh=gh, pin=pin, fate=fate,
+                                  mkstemp=mkstemp)
     except SystemExit as died:
         return died.code
 
 
 def orch_pr(seed, git, *argv, env=None, gh=None):
-    """`orch.sh pr <argv>` in-process, in the checkout of the git adapter
-    <git>, under <env> (Claude Code's plain session when None), with the gh
-    adapter <gh> - the gh fake on <seed>'s store pinned to <git>'s origin
-    when None: its exit code, a SystemExit's included."""
+    """`orch.sh pr <argv>` in-process, in a context made at the checkout of
+    the git adapter <git>, under <env> (Claude Code's plain session when
+    None), with the gh adapter <gh> - the gh fake on <seed>'s store pinned to
+    <git>'s origin when None: its exit code, a SystemExit's included."""
     env = CLAUDE if env is None else env
     if gh is None:
         gh = FakeGh(seed.store, env, pin=RepoPin(env, git), sleep=lambda _: None)
     try:
-        return pr.run(list(argv), git.toplevel(), gh=gh, git=git, env=env)
+        return pr.run(list(argv), run_context(git, env), gh=gh)
     except SystemExit as died:
         return died.code
 
 
 def orch_autopilot(seed, git, env, *argv, gh=None, **extra):
-    """`orch.sh autopilot <argv>` in-process, in the checkout of the git
-    adapter <git>, under <env>, with the gh adapter <gh> - the gh fake on
-    <seed>'s store pinned to <git>'s origin, its retries never sleeping,
-    when None - and autopilot.run's clock, starter and sleep in <extra>
-    where a case hands them in: its exit code, a SystemExit's included."""
+    """`orch.sh autopilot <argv>` in-process, in a context made at the
+    checkout of the git adapter <git>, under <env>, with the gh adapter <gh>
+    - the gh fake on <seed>'s store pinned to <git>'s origin, its retries
+    never sleeping, when None - and autopilot.run's clock, starter and sleep
+    in <extra> where a case hands them in: its exit code, a SystemExit's
+    included."""
     if gh is None:
         gh = FakeGh(seed.store, env, pin=RepoPin(env, git), sleep=lambda _: None)
     try:
-        return autopilot.run(list(argv), git.toplevel(), gh=gh, git=git, env=env, **extra)
+        return autopilot.run(list(argv), run_context(git, env), gh=gh, **extra)
     except SystemExit as died:
         return died.code
 
@@ -1748,23 +1752,23 @@ def orch_audit(git, *argv, gh=None):
     <git>, with the gh adapter <gh>, at AUDIT_CLOCK: its exit code, a
     SystemExit's included."""
     try:
-        return audit.run(list(argv), git.toplevel(), gh=gh, git=git, env={},
+        return audit.run(list(argv), run_context(git, {}), gh=gh,
                          clock=lambda: AUDIT_CLOCK)
     except SystemExit as died:
         return died.code
 
 
 def orch_review_pass(seed, git, *argv, gh=None, env=None):
-    """`orch.sh review-pass <argv>` in-process, in the checkout of the git
-    adapter <git>, under <env> (empty when None), with the gh adapter <gh> -
-    the gh fake on <seed>'s store pinned to <git>'s origin when None: its
-    exit code, a SystemExit's included."""
+    """`orch.sh review-pass <argv>` in-process, in a context made at the
+    checkout of the git adapter <git>, under <env> (empty when None), with
+    the gh adapter <gh> - the gh fake on <seed>'s store pinned to <git>'s
+    origin when None: its exit code, a SystemExit's included."""
     env = {} if env is None else env
     pin = RepoPin(env, git)
     if gh is None:
         gh = FakeGh(seed.store, env, pin=pin, sleep=lambda _: None)
     try:
-        return review_pass.run(list(argv), git.toplevel(), gh=gh, git=git, env=env, pin=pin)
+        return review_pass.run(list(argv), run_context(git, env), gh=gh, pin=pin)
     except SystemExit as died:
         return died.code
 
@@ -1799,19 +1803,19 @@ GITHUB_ORIGIN = {"origin": "https://github.com/acme/widgets.git"}
 
 
 def orch_review(seed, root, *argv, env=None, git=None, clock=None, gh=None):
-    """`orch.sh review <argv>` in-process in the checkout at <root>, under
-    <env> (Claude Code's plain session when None), the git adapter <git> - a
-    FakeGit at <root> with its origin on GitHub when None - and the gh adapter
-    <gh> - the gh fake on <seed>'s store pinned through <git> when None -
-    <clock> (a FakeClock when None) the time and sleep of both: its exit code,
-    a SystemExit's included."""
+    """`orch.sh review <argv>` in-process, in a context made at the checkout
+    at <root>, under <env> (Claude Code's plain session when None), from the
+    git adapter <git> - a FakeGit at <root> with its origin on GitHub when
+    None - and the gh adapter <gh> - the gh fake on <seed>'s store pinned
+    through <git> when None - <clock> (a FakeClock when None) the time and
+    sleep of both: its exit code, a SystemExit's included."""
     env = CLAUDE if env is None else env
     git = FakeGit(GITHUB_ORIGIN, toplevel=str(root)) if git is None else git
     clock = FakeClock() if clock is None else clock
     if gh is None:
         gh = FakeGh(seed.store, env, pin=RepoPin(env, git), sleep=clock.sleep, now=clock)
     try:
-        return review.run(list(argv), git.toplevel(), git=git, gh=gh, env=env, clock=clock,
+        return review.run(list(argv), run_context(git, env), gh=gh, clock=clock,
                           sleep=clock.sleep)
     except SystemExit as died:
         return died.code
@@ -1837,8 +1841,8 @@ def pause_of(main):
 
 
 def orch_spec_review(root, *argv, seed=None, env=None, clock=None, sleep=None):
-    """`orch.sh spec-review <argv>` in-process, in the checkout at <root>
-    (a FakeGit's toplevel), under <env> (empty when None), with the gh fake on
+    """`orch.sh spec-review <argv>` in-process, in a context made at the
+    checkout at <root> (a FakeGit's toplevel), under <env> (empty when None), with the gh fake on
     <seed>'s store when one is given, and the clock and sleep a wait reads
     when given: its exit code, a SystemExit's included."""
     env = {} if env is None else env
@@ -1846,8 +1850,8 @@ def orch_spec_review(root, *argv, seed=None, env=None, clock=None, sleep=None):
     timing = {name: value for name, value in (("clock", clock), ("sleep", sleep))
               if value is not None}
     try:
-        return spec_review.run(list(argv), str(root), gh=gh, git=FakeGit(toplevel=str(root)),
-                               env=env, **timing)
+        context = run_context(FakeGit(toplevel=str(root)), env, str(root))
+        return spec_review.run(list(argv), context, gh=gh, **timing)
     except SystemExit as died:
         return died.code
 

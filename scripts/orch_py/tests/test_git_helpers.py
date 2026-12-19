@@ -1,42 +1,11 @@
-"""orch.git_helpers' clean-tree refusal, on FakeGit's status answers, and its
-git exclude writer, on a real repository."""
+"""orch.git_helpers' git exclude writer, on a real repository."""
 from __future__ import annotations
 
 import pytest
 
-from conftest import committed, died_of, git_repo, worktree_add
-from orch.git import FakeGit, Git, GitFailure
-from orch.git_helpers import exclude_line, require_clean_tree
-
-WT = "/repo/.orchestrator/worktrees/t5"
-DIRTY = "ticket worktree %s is dirty - commit or discard its changes first" % WT
-
-
-def status(answer):
-    """A FakeGit whose status at WT is <answer>."""
-    git = FakeGit()
-    git.at(WT).seed("status", answer=answer)
-    return git
-
-
-def test_a_clean_tree_passes_the_clean_tree_check(capsys):
-    require_clean_tree(status(""), WT, DIRTY)
-
-    assert capsys.readouterr() == ("", "")
-
-
-def test_a_dirty_tree_dies_with_the_caller_s_message(capsys):
-    assert died_of(capsys, lambda: require_clean_tree(status("?? new.txt\n"), WT, DIRTY)) == (
-        1, "", "orch: %s\n" % DIRTY)
-
-
-def test_a_status_that_cannot_run_dies_naming_git_s_first_line_never_read_as_clean(capsys):
-    failed = GitFailure(128, "fatal: not a git repository\nsecond\n")
-
-    assert died_of(capsys, lambda: require_clean_tree(status(failed), WT, DIRTY)) == (
-        1, "", "orch: git status failed - cannot check the working tree:"
-        " fatal: not a git repository\n")
-
+from conftest import committed, git_repo, worktree_add
+from orch.git import Git
+from orch.git_helpers import exclude_line
 
 # --- the git exclude writer ----------------------------------------------------
 

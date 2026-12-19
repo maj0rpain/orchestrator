@@ -10,6 +10,7 @@ import pytest
 
 from orch import pr
 from orch.flow_state import STATE_UNREADABLE_MSG
+from orch.cli import run_context
 from orch.git import FakeGit, Git
 from orch.repo import REPO_REMEDY
 from conftest import (GH_502, GITHUB_ORIGIN, CLAUDE, fake, git_repo, hold_flow, orch_pr, outcome,
@@ -119,8 +120,8 @@ def test_draft_and_ready_from_another_directory_read_the_handed_checkout_s_branc
     if draft:
         seed.pr_draft(mine)
 
-    assert outcome(capsys, lambda: pr.run([op], str(root), gh=fake(seed), git=Git(),
-                                          env=CLAUDE)) == (0, said, "")
+    assert outcome(capsys, lambda: pr.run([op], run_context(Git(), CLAUDE, str(root)),
+                                          gh=fake(seed))) == (0, said, "")
     assert seed.draft_of(mine) is not draft
 
 
