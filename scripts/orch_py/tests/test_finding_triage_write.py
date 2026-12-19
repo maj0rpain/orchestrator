@@ -465,7 +465,10 @@ def issue_of(seed, n):
         seed.title_of(n), seed.body_of(n), seed.labels_of(n), seed.comments_of(n))
 
 
-def test_bundle_files_the_bundle_and_closes_each_member_into_it(seed, new_bundle):
+def test_bundle_files_the_bundle_and_closes_each_member_into_it(
+        seed, new_bundle, tmp_path, monkeypatch):
+    # No temporary directory: the filing must succeed without a temporary file.
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "missing"))
     triaged(seed, 11, "review:major", "ready-for-agent", "bug")
     triaged(seed, 13, "review:nit", "ready-for-human", "enhancement")
     seed.next_issue(20)
@@ -534,20 +537,6 @@ def test_a_body_file_that_cannot_be_read_dies_naming_it_before_any_gh_call(
                 "ready-for-agent", "--category", "bug", "11", "12") == (
         1, "", "orch: could not read %s\n" % bundle_body)
     assert snapshot(store) == before
-
-
-def test_a_bundle_closes_its_members_with_no_temporary_directory_to_make_a_file_in(
-        seed, new_bundle, tmp_path, monkeypatch):
-    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "missing"))
-    triaged(seed, 11, "review:major", "ready-for-agent", "bug")
-    triaged(seed, 13, "review:nit", "ready-for-agent", "bug")
-    seed.next_issue(21)
-
-    assert new_bundle("ready-for-agent", "bug", "11", "13") == (0, "21\n", "")
-    assert seed.body_of(21) == BUNDLE_BODY
-    for m in (11, 13):
-        assert seed.comments_of(m) == [bundled_into(21)]
-        assert closed_into(seed, m) == ("CLOSED", "duplicate", 21)
 
 
 MEMBER_11 = ("review:major", "ready-for-agent", "bug")
