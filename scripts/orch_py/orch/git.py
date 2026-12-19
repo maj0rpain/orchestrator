@@ -423,6 +423,14 @@ class Git:
         empty one binding nothing."""
         return Git(cwd=_bound_path(self.cwd, path), env=self.env)
 
+    def directory(self) -> str:
+        """The directory every operation runs in, absolute: the bound one,
+        joined onto the process's current directory when relative, or the
+        process's current directory when unbound. Starts no git."""
+        if self.cwd is None:
+            return os.getcwd()
+        return self.cwd if self.cwd.startswith("/") else os.path.join(os.getcwd(), self.cwd)
+
     def _run(
         self, args: List[str], cwd: Optional[str] = None, data: Optional[bytes] = None
     ) -> "subprocess.CompletedProcess[bytes]":
@@ -1404,6 +1412,10 @@ class FakeGit:
             answer = COULD_NOT[name]
         return list(answer) if isinstance(answer, list) else answer
 
+    def directory(self) -> Optional[str]:
+        """The directory the fake runs in: its toplevel, None for none."""
+        return self.root
+
     def origin_url(self) -> Optional[str]:
         return self.remotes.get("origin")
 
@@ -1761,6 +1773,10 @@ class _FakeGitView(FakeGit):
 
     def toplevel(self) -> Optional[str]:
         return self._toplevel
+
+    def directory(self) -> Optional[str]:
+        """The directory the view runs in: its root."""
+        return self._key_root
 
 
 # The view class of each fake class at() has bound a view of, made once.

@@ -74,29 +74,20 @@ def exclude_missing(lines: Sequence[str], git) -> List[str]:
 
 
 def tree_status(git, path: str) -> Tuple[Optional[str], str]:
-    """As bash's tree_status was, its bash copy gone: the working tree at
-    <path>'s `git status --porcelain --untracked-files=normal` text, read
-    through the git adapter <git> bound there - empty when it is clean,
-    untracked files counted whatever the user's git config - and "". A git status that cannot run must never
-    read as a clean tree, so instead (None, the line saying why, naming
-    git's first error line)."""
-    status = git.at(path).status()
-    if not isinstance(status, str):
-        return None, ("git status failed - cannot check the working tree: "
-                      + status.stderr.split("\n", 1)[0])
-    return status, ""
+    """The working tree at <path>'s status, through the git adapter <git>,
+    as orch.checkout's BoundCheckout answers its tree_status."""
+    from orch.checkout import BoundCheckout
+
+    return BoundCheckout.at(git, path).tree_status()
 
 
 def require_clean_tree(git, path: str, dirty: str) -> None:
-    """As bash's require_clean_tree was, its bash copy gone: returns when
-    the working tree at <path> is clean (tree_status). Dies with <dirty> when it is dirty, and with
-    tree_status's own line when git status cannot run: that must refuse,
-    never read as a clean tree."""
-    status, why = tree_status(git, path)
-    if status is None:
-        die(why)
-    if status:
-        die(dirty)
+    """The clean-tree refusal for the working tree at <path>, through the
+    git adapter <git>, as orch.checkout's BoundCheckout makes it in
+    require_clean."""
+    from orch.checkout import BoundCheckout
+
+    BoundCheckout.at(git, path).require_clean(dirty)
 
 
 def config_scope_read_or_die(git, scope: str, pattern: str) -> Dict[str, str]:
