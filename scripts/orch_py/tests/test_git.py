@@ -12,7 +12,7 @@ import subprocess
 import pytest
 
 from conftest import (GLOBAL_CONFIG, ReadCountingGit, committed, conflict_edits,
-                      copied_origin, died_of, git_argv, git_identity, git_repo,
+                      copied_origin, died_of, git_argv, git_bytes, git_identity, git_repo,
                       origin_clone, run_git, run_git_failing, ticket_t5, tip, worktree_add,
                       write_staged)
 from orch.git import (COULD_NOT, FakeGit, Git, GitFailure, Worktree, cannot_start_refusal,
@@ -600,8 +600,7 @@ def test_the_newest_commit_touching_lines_reads_the_same_from_a_real_repo_and_th
 def signed(root):
     """HEAD of the repository at <root> written again with a `gpgsig` header
     and moved to: the signed commit's SHA. No signing tool is needed."""
-    raw = subprocess.run(git_argv(root, "cat-file", "commit", "HEAD"), check=True,
-                         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE).stdout
+    raw = git_bytes(root, "cat-file", "commit", "HEAD")
     header, _, message = raw.partition(b"\n\n")
     signature = (b"gpgsig -----BEGIN PGP SIGNATURE-----\n \n planted\n"
                  b" -----END PGP SIGNATURE-----")
@@ -758,8 +757,7 @@ def test_the_tree_state_is_the_object_name_of_head_the_binary_diff_and_the_untra
     head = committed(root, {"a.txt": "a\n"}, "first")
     (root / "a.txt").write_text("a2\n")
     (root / "new.txt").write_text("new\n")
-    diff = subprocess.run(git_argv(root, "diff", "HEAD", "--binary"), check=True,
-                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE).stdout
+    diff = git_bytes(root, "diff", "HEAD", "--binary")
     untracked = run_git(root, "hash-object", "new.txt")
     text = b"head %s\n%suntracked new.txt %s\n" % (head.encode(), diff, untracked.encode())
 

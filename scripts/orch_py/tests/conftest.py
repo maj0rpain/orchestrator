@@ -907,14 +907,20 @@ def git_argv(root, *args):
             "-c", "commit.gpgsign=false", *args]
 
 
-def run_git(root, *args, env=None):
+def git_bytes(root, *args, env=None):
     """git <args> in the repository at <root>, as a test author t with
     signing off, in <env> when given, else this process's environment: its
-    stdout, stripped. A failure raises."""
+    stdout, as the bytes git wrote. A failure raises."""
     return subprocess.run(
         git_argv(root, *args),
         check=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, env=env,
-    ).stdout.decode().strip()
+    ).stdout
+
+
+def run_git(root, *args, env=None):
+    """git <args> in the repository at <root>, as git_bytes runs it: its
+    stdout, decoded and stripped. A failure raises."""
+    return git_bytes(root, *args, env=env).decode().strip()
 
 
 def run_git_failing(root, *args):
