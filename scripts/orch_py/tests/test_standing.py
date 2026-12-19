@@ -18,7 +18,7 @@ import socket
 import pytest
 
 from conftest import (PINNED_CLOCK, comments_answer, died_of, fake, hold_flow, marker_of,
-                      snapshot, unwritable_temp_file)
+                      snapshot)
 from orch.gh import ClaimRow, GhFailed
 from orch.gh_fake import FakeGh
 from orch.standing import (Chain, Standing, claim_of, claims_read, claims_read_or_die, host_id,
@@ -447,20 +447,6 @@ def test_a_stop_of_an_empty_phase_dies_writing_nothing(seed, store, capsys, chai
     assert snapshot(store) == before
 
 
-def test_a_stop_whose_body_cannot_be_written_posts_nothing_and_leaves_no_file(
-        seed, capsys, chain_of, tmp_path):
-    tr_seed(seed, 72, "orch:spec", "orch:running")
-    tmp = tmp_path / "tmp"
-    tmp.mkdir()
-    unwritable = unwritable_temp_file(tmp)
-
-    assert died_of(capsys, lambda: standing_stop(chain_of(72, mkstemp=unwritable), "failure",
-                                                 "spec", "boom"))[2] == (
-        "orch: could not write the temp file to post the failure comment - writes that landed:"
-        " added needs-human, removed orch:limited; the claim stays held\n")
-    assert (seed.claim_held(72), seed.comments_of(72), os.listdir(str(tmp))) == (True, [], [])
-
-
 def test_ask_failing_partway_names_the_writes_that_landed_the_claim_held(
         seed, capsys, chain_of):
     tr_seed(seed, 74, "orch:spec", "orch:running")
@@ -593,8 +579,8 @@ class LosingGh(FakeGh):
 
     lost = False
 
-    def issue_comment(self, n, body_file):
-        super().issue_comment(n, body_file)
+    def issue_comment(self, n, *given, **named):
+        super().issue_comment(n, *given, **named)
         if not LosingGh.lost:
             LosingGh.lost = True
             raise GhFailed("HTTP 502\n")

@@ -15,6 +15,7 @@ from conftest import (
     labels_doc,
     orch_issue,
     snapshot,
+    unreadable,
     write_labels_doc,
 )
 from orch.gh import label_listed
@@ -106,6 +107,19 @@ def test_a_body_file_that_does_not_exist_is_refused_naming_it(orch, seed, store,
     assert snapshot(store) == before
 
 
+@pytest.mark.parametrize("argv", [("update", "23"), ("comment", "23"), ("publish", "Title")],
+                         ids=["update", "comment", "publish"])
+def test_a_body_file_that_cannot_be_read_dies_naming_it_before_any_github_call(
+    orch, seed, store, body, monkeypatch, argv
+):
+    seed.issue(23, "open")
+    before = snapshot(store)
+    unreadable(monkeypatch, str(body))
+
+    assert orch(*argv, str(body)) == (1, "", "orch: could not read %s\n" % body)
+    assert snapshot(store) == before
+
+
 @pytest.mark.parametrize(
     "op, operation, what",
     [("update", "adapter_issue_body_edit", "replace the body of issue #23"),
@@ -128,6 +142,16 @@ def test_comment_posts_the_file_on_the_issue_exactly(orch, seed, body):
 
     assert orch("comment", "23", str(body)) == (0, "", "")
     assert seed.comments_of(23) == [body.read_text()]
+
+
+def test_comment_posts_the_files_bytes_unchanged(orch, seed, tmp_path):
+    seed.issue(23, "open")
+    path = tmp_path / "comment.md"
+    path.write_bytes(b"caf\xe9 line\r\nnext\n\n")
+
+    assert orch("comment", "23", str(path)) == (0, "", "")
+    assert [c.encode("utf-8", "surrogateescape") for c in seed.comments_of(23)] == [
+        b"caf\xe9 line\r\nnext\n\n"]
 
 
 # --- publish ----------------------------------------------------------------

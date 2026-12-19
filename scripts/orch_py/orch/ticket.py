@@ -58,8 +58,9 @@ from orch.breakdown_save_point import BreakdownSavePoint
 from orch.checkout import (branch_checkout, checkout_branch, discard_work_in, rebase_in_progress,
                            require_flow_branch, ticket_worktrees_under)
 from orch.common import (ORCH_DIR_NAME, canonical_number, die, file_write_atomic, lines_of,
-                         lines_print, mkdir_p_or_die, nonempty_file, plain_number, read_raw,
-                         rm_f_or_die, state_word, stdout_write, subshell, without_cr)
+                         lines_print, mkdir_p_or_die, nonempty_file, plain_number,
+                         read_existing_or_die, read_raw, rm_f_or_die, state_word, stdout_write,
+                         subshell, without_cr)
 from orch.flow_state import flow_state_file, require_state_read
 from orch.gh import (COMPLETED, GhFailed, SubIssue, adapter_of, gh_die, gh_or_die,
                      verify_twice)
@@ -68,7 +69,6 @@ from orch.git_helpers import require_clean_tree
 from orch.handoff import section_count
 from orch.markdown import fenced
 from orch.repo import REPO_REMEDY, RepoPin
-from orch.temp_file import temp_text_file
 from orch.ticket_worktree import (NONE, TICKET_TEARDOWN_BRANCH_FAILED, WORKTREE, TicketFacts,
                                   ticket_branch_merged,
                                   ticket_branch_merged_or_die, ticket_facts,
@@ -256,12 +256,10 @@ def issue_body_rewrite(gh, n: str, read_what: str, write_what: str,
     result = rewrite(printed)
     if result == printed:
         return
-    unmade = "could not create a temp file for issue #%s's rewritten body" % n
-    with temp_text_file(result, unmade, unmade) as path:
-        try:
-            gh.issue_body_edit(int(n), path)
-        except GhFailed as failed:
-            gh_die(write_what, failed.stderr)
+    try:
+        gh.issue_body_edit(int(n), body=result)
+    except GhFailed as failed:
+        gh_die(write_what, failed.stderr)
 
 
 def ticket_blocked_by_rewrite(gh, n: str, want: Sequence[int]) -> None:
@@ -296,12 +294,12 @@ def ticket_edges_verified(gh, n: str, want: Sequence[int]) -> bool:
     return sorted(set(gh.blockers(int(n)))) == sorted(set(want))
 
 
-def ticket_create(gh, labels: TriageLabels, title: str, body_file: str) -> int:
-    """The ticket's issue, created with <title> and the body in <body_file>
-    under this repo's ready-for-agent label, as <labels> maps the role: its
+def ticket_create(gh, labels: TriageLabels, title: str, body: str) -> int:
+    """The ticket's issue, created with <title> and the text <body> under
+    this repo's ready-for-agent label, as <labels> maps the role: its
     number. Dies when the create fails."""
     ready = labels.label("ready-for-agent")
-    return gh_or_die("create the ticket", gh.issue_create, title, body_file, [ready])
+    return gh_or_die("create the ticket", gh.issue_create, title, labels=[ready], body=body)
 
 
 def ticket_link(gh, parent: str, n: str, want: Sequence[int], *,
@@ -513,9 +511,8 @@ def ticket_retire(gh, parent: str, root: str, *,
         else:
             text = comments.rendered(gh, "read ticket #%s's comments" % n, n, "issue")
             if message not in text and old_message not in text:
-                unmade = "could not create a temp file for the comment on ticket #" + n
-                with temp_text_file(message + "\n", unmade, unmade) as path:
-                    gh_or_die("comment on ticket #" + n, gh.issue_comment, row.number, path)
+                gh_or_die("comment on ticket #" + n, gh.issue_comment, row.number,
+                          body=message + "\n")
         # Before the unlink: once unlinked, no rerun lists the ticket to clean it.
         ticket_report_remove(root, n)
         gh_or_die("unlink ticket #%s from #%s" % (n, parent), gh.sub_issue_unlink, int(parent),
@@ -566,13 +563,16 @@ def ticket_publish(args: List[str], gh_of, root: str) -> None:
         die("the title is empty")
     if not os.path.isfile(body_file):
         die("body file not found: " + body_file)
+    # Read whole where it is checked, before any GitHub call, so gh is given
+    # its bytes unchanged.
+    body = read_existing_or_die(body_file)
     # A wholly empty --blocked-by "" means no blockers. The list comes back
     # de-duplicated: GitHub stores a blocking edge once however often it is
     # requested, so a duplicate would leave the readback's set permanently
     # smaller than the one wanted and fail verification for a correct link.
     want = issue_number_list("--blocked-by", blocked_by) if blocked_by else []
     gh = gh_of()
-    child = str(ticket_create(gh, TriageLabels(lambda: root), title, body_file))
+    child = str(ticket_create(gh, TriageLabels(lambda: root), title, body))
     ticket_link(gh, parent, child, want, fresh=True)
     stdout_write(child + "\n")
 

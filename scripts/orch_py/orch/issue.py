@@ -9,7 +9,10 @@ checks its arguments in, its stdout, its exit codes and its `orch:` messages,
 and checks every argument before its first gh call, so no write lands before a
 usage error. One departure: close reads its issue and --duplicate-of numbers
 in canonical form (canonical_number), so `close 12 --duplicate-of 012` dies
-as a duplicate of itself, where bash went ahead.
+as a duplicate of itself, where bash went ahead. update, comment and publish
+read their body file whole where they check it, as bytes, and hand gh that
+text: one that cannot be read dies `could not read <path>` before any GitHub
+call, where gh used to fail on it at the write.
 
 `issue update` stays a dumb "replace the body with these exact bytes"
 primitive: fold-in choreography belongs in the calling skill's prose.
@@ -27,6 +30,7 @@ from orch.common import (
     file_write_atomic,
     list_join,
     plain_number,
+    read_existing_or_die,
     state_word,
     trim,
     warn,
@@ -46,7 +50,6 @@ from orch.git import Git
 from orch.host import finding_triage_cmd
 from orch.jq import jq_tostring
 from orch.repo import REPO_REMEDY
-from orch.temp_file import temp_text_file
 from orch.triage_labels import TRIAGE_ROLES, TriageLabels
 
 # The verbs, each an Issue method of its name: the dispatch table, in the
@@ -61,11 +64,14 @@ def require_issue_number(n: str, usage: str, code: int = 1) -> None:
         die("issue must be a plain issue number, got: %s (%s)" % (n, usage), code)
 
 
-def check_body_file(path: str) -> None:
-    """Dies unless <path> is a file: the check of the body file update,
-    comment and publish send."""
+def body_file_text(path: str) -> str:
+    """The whole text of the body file update, comment and publish send, read
+    as its bytes (read_existing_or_die), so gh is given them unchanged. Dies
+    `body file not found` unless <path> is a file, and `could not read <path>`
+    when it cannot be read."""
     if not os.path.isfile(path):
         die("body file not found: " + path)
+    return read_existing_or_die(path)
 
 
 class Issue:
@@ -217,20 +223,16 @@ class Issue:
 
     def update(self, args: List[str]) -> int:
         n = self.file_args_issue("update", "", args)
-        path = args[1]
-        check_body_file(path)
-        # --body-file, never --body: an issue body carries tables, fences and
-        # `#nn` references, which a shell mangles.
-        gh_or_die("replace the body of issue #" + n, self.gh.issue_body_edit, int(n), path)
+        body = body_file_text(args[1])
+        gh_or_die("replace the body of issue #" + n, self.gh.issue_body_edit, int(n), body=body)
         return 0
 
     def comment(self, args: List[str]) -> int:
         """The stateless counterpart to spec comment: a standalone spec review
         posts its summary on whatever issue it was pointed at."""
         n = self.file_args_issue("comment", "", args)
-        path = args[1]
-        check_body_file(path)
-        gh_or_die("comment on issue #" + n, self.gh.issue_comment, int(n), path)
+        body = body_file_text(args[1])
+        gh_or_die("comment on issue #" + n, self.gh.issue_comment, int(n), body=body)
         return 0
 
     def publish(self, args: List[str]) -> int:
@@ -246,9 +248,9 @@ class Issue:
         title, body_file = trim(args[0]), args[1]
         if not title:
             die("the title is empty")
-        check_body_file(body_file)
+        body = body_file_text(body_file)
         ready = self.triage_labels.label("ready-for-agent")
-        n = gh_or_die("create the issue", self.gh.issue_create, title, body_file, [ready])
+        n = gh_or_die("create the issue", self.gh.issue_create, title, labels=[ready], body=body)
 
         def verified() -> bool:
             got, labels = self.gh.issue_title_labels(n)
@@ -347,12 +349,9 @@ class Issue:
         """Posts the comment naming the label issue #<n> now carries; a
         failure only warns, the relabel already verified."""
         try:
-            with temp_text_file(
-                "An orchestrator planning session triaged this issue to `%s`.\n" % ready,
-                "could not create a temp file for the triage comment on issue #" + n,
-                "could not write the temp file for the triage comment on issue #" + n,
-            ) as path:
-                self.gh.issue_comment(int(n), path)
+            self.gh.issue_comment(
+                int(n), body="An orchestrator planning session triaged this issue to `%s`.\n"
+                % ready)
         except GhFailed as failed:
             warn(
                 "warning: issue #%s is labelled %s, but gh could not post the triage"

@@ -49,7 +49,6 @@ import hashlib
 import os
 import socket
 import sys
-import tempfile
 import time
 from typing import (Callable, List, Mapping, NamedTuple, NoReturn, Optional, Sequence, Tuple)
 
@@ -62,7 +61,6 @@ from orch.issue_timeline import (timeline_has_body, timeline_limit_count, timeli
                                  timeline_reentry_count)
 from orch.marked_comment import marked_comment_write
 from orch.phases import PHASES
-from orch.temp_file import temp_text_file
 
 # The label an autopilot flow's issue carries while a session holds its claim.
 STANDING_RUNNING_LABEL = "orch:running"
@@ -359,18 +357,15 @@ class Chain:
     """One chain transition's writes on issue <issue>, through the gh
     adapter <gh>: the writes that landed, seeded with <landed>, and the
     landed record at <state_file> ("" for none), whose landed writes the
-    chain takes up and skips. <mkstemp> makes a comment's temp body file.
-    Every failure dies naming the writes that landed and that the claim
+    chain takes up and skips. Every failure dies naming the writes that landed and that the claim
     stays held."""
 
-    def __init__(self, gh, issue: str, landed: Sequence[str] = (), state_file: str = "",
-                 mkstemp: Callable[[], Tuple[int, str]] = tempfile.mkstemp) -> None:
+    def __init__(self, gh, issue: str, landed: Sequence[str] = (), state_file: str = "") -> None:
         self.gh = gh
         self.issue = issue
         self.landed = list(landed)
         self.done: List[str] = []
         self.state_file = state_file
-        self.mkstemp = mkstemp
         for value in self.values("landed"):
             self.done.append(value)
             self.landed.append(value)
@@ -473,9 +468,8 @@ class Chain:
         attempt landed <name>. Where the record says an earlier attempt
         tried it, the comments are read first: a body that is <text>,
         trailing whitespace aside, counts as landed with no post, and a
-        failed read dies posting nothing. Otherwise the temp body file is
-        made and written, the try recorded, and the post made; the file is
-        removed, a death included."""
+        failed read dies posting nothing. Otherwise the try is recorded and
+        <text> posted."""
         if name in self.done:
             return
         if name in self.values("tried"):
@@ -483,12 +477,9 @@ class Chain:
             if timeline_has_body(entries, text):
                 self.add(name)
                 return
-        landed = self.landed_suffix()
-        with temp_text_file(text, "could not create a temp file to " + what + landed,
-                            "could not write the temp file to " + what + landed,
-                            self.mkstemp) as body:
-            self.put("tried", name)
-            self.step(name, what, lambda: self.gh.issue_comment(recorded_number(self.issue), body))
+        self.put("tried", name)
+        self.step(name, what, lambda: self.gh.issue_comment(recorded_number(self.issue),
+                                                            body=text))
 
     def release(self) -> None:
         """Removes orch:running, then deletes the claim ref, last."""
