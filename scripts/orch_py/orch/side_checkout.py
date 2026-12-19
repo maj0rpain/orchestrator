@@ -32,7 +32,8 @@ import time
 from contextlib import contextmanager, redirect_stdout
 from typing import Callable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
-from orch.archive import ArchiveRefused, archive_flow, archive_refuse_ticket_worktrees
+from orch.archive import (ArchiveRefused, archive_flow, archive_refusal_dies,
+                          archive_refuse_ticket_worktrees)
 from orch.base import LookupAdapters, base_in_effect, base_of_record, base_setting, default_branch
 from orch.branch_record import BranchRecords, branch_issue_of, branch_records
 from orch.checkout import (SIDE_CHECKOUT_MARKER, BoundCheckout, Checkout, checkout_has_flow,
@@ -731,11 +732,9 @@ def remove_verb(argv: Sequence[str], git, root: str, clock: Callable[[], float])
             " alone" % path)
     side.require_clean("side checkout %s has uncommitted changes or untracked files -"
                        " commit or discard them first; it is never removed with force" % path)
-    try:
+    with archive_refusal_dies():
         side_checkout_archive_and_remove(BoundCheckout.at(git, main_root), path, here, "die",
                                          root, clock)
-    except ArchiveRefused as refused:
-        die(refused.message)
     return 0
 
 

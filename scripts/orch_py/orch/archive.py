@@ -21,13 +21,14 @@ warned of, and the archive still counts as made, exit 0.
 
 archive_flow and archive_root never die: every case in which nothing, or
 only part, of a flow was archived raises ArchiveRefused, a reason and its
-detail lines, which each caller words itself.
+detail lines, which each caller words itself; a caller that dies of one
+does so inside archive_refusal_dies.
 
 run(argv, context) takes the arguments after `archive`, as orch.sh hands them
-on, and ignores them, as the bash noun did, and the run's context; it returns
-the exit code, and every error dies through orch.common.die, exit 1, a refused
-archive with its full message. It keeps the bash noun's stdout, exit codes and
-`orch:` messages.
+on, and ignores them, as the bash noun did, and the run's context, which it
+works in; it returns the exit code, and every error dies through
+orch.common.die, exit 1, a refused archive with its full message. It keeps the
+bash noun's stdout, exit codes and `orch:` messages.
 """
 from __future__ import annotations
 
@@ -35,7 +36,8 @@ import errno
 import os
 import shutil
 import time
-from typing import Callable, List, Optional, Sequence
+from contextlib import contextmanager
+from typing import Callable, Iterator, List, Sequence
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -83,6 +85,17 @@ class ArchiveRefused(Exception):
     def message(self) -> str:
         """The full message: the reason, and any detail lines under it."""
         return refusal_text(self.reason, self.details)
+
+
+@contextmanager
+def archive_refusal_dies() -> Iterator[None]:
+    """An ArchiveRefused raised inside the block dies through
+    orch.common.die with its full message - the one way a caller that dies
+    of a refused archive does so."""
+    try:
+        yield
+    except ArchiveRefused as refused:
+        die(refused.message)
 
 
 def archive_root(checkout: BoundCheckout) -> str:
@@ -155,28 +168,25 @@ def _make_archive_dir(base: str) -> str:
 
 
 def archive_flow(git, root: str, here_root: str, clock: Callable[[], float] = time.time,
-                 home: Optional[str] = None) -> str:
+                 *, home: str) -> str:
     """Moves the flow in the checkout at <root> into a directory of its own
     under <home>'s .orchestrator/archive/, named <stamp>-<slug> for
     <clock>'s stamp and the flow's slug - or, when that name is already
     taken, <stamp>-<slug>-2, then -3 and so on (see _make_archive_dir) - and
     gives the directory made, relative to <here_root>, the checkout the
-    command runs in, when inside it, else in full. <home> is the caller's
-    when it holds one; when None it is resolved first, by archive_root on
-    <root>'s handle through <git>.
+    command runs in, when inside it, else in full.
 
-    Every refusal raises ArchiveRefused, in this order: the home that cannot
-    be resolved, an unreadable worktree list, and ticket worktrees left
-    under <root> (archive_refuse_ticket_worktrees); a failed listing of
-    <root>'s .orchestrator/, naming it, before anything is made or moved - a
-    missing one too, since every caller archives only a flow whose
+    Every refusal raises ArchiveRefused, in this order: an unreadable
+    worktree list, and ticket worktrees left under <root>
+    (archive_refuse_ticket_worktrees); a failed listing of <root>'s
+    .orchestrator/, naming it, before anything is made or moved - a missing
+    one too, since every caller archives only a flow whose
     state.json it has seen; a failed archive-directory creation or move,
     naming the path. state.json moves last, so a move failing partway leaves
     the flow recognisable where it stands - the entries already moved stay in
     the new archive directory, the rest in place, the reason naming both -
     and a rerun archives what is left into a fresh directory. There is no
     rollback."""
-    home = archive_root(BoundCheckout.at(git, root)) if home is None else home
     orch = os.path.join(root, ORCH_DIR_NAME)
     state_file = flow_state_file(root)
     archive_refuse_ticket_worktrees(git, root)
@@ -212,10 +222,8 @@ def run(argv: List[str], context: RunContext, clock: Callable[[], float] = time.
     directory stamped by <clock>. A refused archive dies with its full
     message."""
     require_state_exists(flow_state_file(context.root), context.env)
-    try:
+    with archive_refusal_dies():
         _archive_checkout(context, clock)
-    except ArchiveRefused as refused:
-        die(refused.message)
     return 0
 
 

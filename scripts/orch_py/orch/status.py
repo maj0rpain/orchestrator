@@ -4,9 +4,10 @@ start command - then every other checkout holding a flow, and every side
 checkout without one, under a heading of their own.
 
 run(argv, context) takes the arguments after `status`, as orch.sh hands them
-on, and ignores them, as the bash noun did, and the run's context; it returns the exit code, and every
-error dies through orch.common.die, exit 1. It keeps the bash noun's stdout,
-exit codes and `orch:` messages.
+on, and ignores them, as the bash noun did, and the run's context, which it
+works in; it returns the exit code, and every error dies through
+orch.common.die, exit 1. It keeps the bash noun's stdout, exit codes and
+`orch:` messages.
 """
 from __future__ import annotations
 
