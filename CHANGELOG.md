@@ -1,5 +1,15 @@
 # Changelog
 
+## 7.4.28
+
+The finished sweep (`side-checkout prune`, which `/orchestrator:finish`,
+`side-checkout add` and the watcher run) now lists each ticket worktree left
+under a side checkout or the main checkout, with the command that removes it,
+when it leaves that checkout standing, where its warning used to stop short at
+`... moving them would break git's record of them: - left as it stands`. The
+archive now refuses with a value its callers word themselves; every other
+message and exit code is unchanged.
+
 ## 7.4.27
 
 The gh adapter's seven body-taking writes take the body as text and send it to gh on its standard input (`--body-file -`), so no filing, comment or PR body write makes a temporary file any more, apart from the autopilot tick's minimal plan comment. Bodies and comments reach GitHub byte for byte as before. `issue update`, `issue comment`, `issue publish`, `ticket publish`, `pr comment` (exit 2) and `finding-triage bundle` now die `could not read <path>` on an unreadable body file before any GitHub call, and the `could not create a temp file ...` messages of those writes are gone.
