@@ -1275,6 +1275,8 @@ def test_pr_diff_is_the_diff_as_gh_prints_it(fixture_gh):
     assert real_gh(fixture_gh).pr_diff(4) == "diff --git a/x b/x\r\n+y\n\n"
 
 
+# Each row also pins the bytes the write sends on gh's standard input, CRLF and
+# trailing blank lines unchanged.
 @pytest.mark.parametrize("call, write, sent", [
     (lambda gh: gh.pr_ready(4), ["pr", "ready", "4"], b""),
     (lambda gh: gh.pr_draft(4), ["pr", "ready", "4", "--undo"], b""),
