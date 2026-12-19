@@ -351,7 +351,7 @@ def test_a_batch_violation_is_refused_naming_its_line(root, capsys, changes, err
     assert_refused(root, capsys, d, refused(*err))
 
 
-@pytest.mark.parametrize("line, changes, err", [
+@pytest.mark.parametrize("body_edit, changes, err", [
     # Two places six characters apart in one table separator row.
     (("Alpha line.", "| --- | --- | --- |"),
      {10: ["| --- | --- |"], 12: ["| :-- | --: |"]},
@@ -362,10 +362,10 @@ def test_a_batch_violation_is_refused_naming_its_line(root, capsys, changes, err
      "batch.md line 18: item 2: its anchor no longer matches exactly once after the earlier"
      " items' edits"),
 ])
-def test_an_anchor_matching_at_two_overlapping_places_is_refused(root, capsys, line, changes,
-                                                                 err):
+def test_an_anchor_matching_at_two_overlapping_places_is_refused(root, capsys, body_edit,
+                                                                 changes, err):
     d = round_dir(root)
-    (d / "spec.md").write_text(SRC_BODY.replace(*line))
+    (d / "spec.md").write_text(SRC_BODY.replace(*body_edit))
     rewrite_lines(d / "batch.md", changes)
 
     assert_refused(root, capsys, d, refused(err))
