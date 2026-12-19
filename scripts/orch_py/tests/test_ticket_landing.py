@@ -27,17 +27,18 @@ from conftest import (AUTOPILOT, CLAUDE, GH_502, GITHUB_ORIGIN, RECLAIM_ACTIVE, 
                       has_branch, hold_flow, mid_rebase, move_elsewhere, orch_tw, rebasing,
                       run_git, tip, write, wt_path)
 from orch import ticket
+from orch.cli import run_context
 from orch.gh_fake import FakeGh
 from orch.git import Git, GitFailure
 from orch.git_helpers import exclude_orch_dirs
 
 
 def orch_ticket(seed, *argv, env=None, gh=None):
-    """`orch.sh ticket <argv>` in-process in the working directory's
-    checkout, on <seed>'s store unless <gh> is given, under <env> (Claude
-    Code's plain session when None): its exit code."""
-    return ticket.run(list(argv), Git().toplevel(), gh=fake(seed) if gh is None else gh,
-                      env=CLAUDE if env is None else env)
+    """`orch.sh ticket <argv>` in-process, in a context made at the working
+    directory's checkout, on <seed>'s store unless <gh> is given, under
+    <env> (Claude Code's plain session when None): its exit code."""
+    return ticket.run(list(argv), run_context(Git(), CLAUDE if env is None else env),
+                      gh=fake(seed) if gh is None else gh)
 
 
 class CloseReasonsRecorded(FakeGh):
@@ -745,9 +746,10 @@ def test_with_no_flow_an_owned_quick_branch_is_reclaimed(ticket_repo, seed, caps
 
 
 def orch_ticket_at(root, seed, *argv):
-    """`orch.sh ticket <argv>` in-process, handed the checkout root <root>
-    whatever the process's directory, on <seed>'s store: its exit code."""
-    return ticket.run(list(argv), str(root), gh=fake(seed), env=CLAUDE)
+    """`orch.sh ticket <argv>` in-process, in a context made at the checkout
+    root <root> through an unbound real adapter, whatever the process's
+    directory, on <seed>'s store: its exit code."""
+    return ticket.run(list(argv), run_context(Git(), CLAUDE, str(root)), gh=fake(seed))
 
 
 def test_merge_from_another_repository_s_directory_lands_the_handed_checkout_s_ticket(
@@ -796,8 +798,8 @@ def test_close_from_another_repository_s_directory_closes_the_issue_on_the_hande
     fixture_gh.reply(close)
     move_elsewhere(tmp_path, monkeypatch)
 
-    assert ticket.run(["close", "7"], str(ticket_repo),
-                      env=dict(CLAUDE, PATH=fixture_gh.path())) == 0
+    context = run_context(Git(), dict(CLAUDE, PATH=fixture_gh.path()), str(ticket_repo))
+    assert ticket.run(["close", "7"], context) == 0
 
     assert fixture_gh.argvs() == [close]
     assert [repo for repo, _, _ in fixture_gh.calls()] == ["acme/widgets"]

@@ -24,6 +24,7 @@ from conftest import (ARCHIVE_STAMP, AUTOPILOT, CLAUDE, GH_502, PINNED_CLOCK, co
                       declined_push, died_of, fake, files_under, hold_flow, origin_clone, record,
                       run_git, snapshot, state_json, write)
 from orch import redo
+from orch.cli import run_context
 from orch.git import FakeGit, Git, GitFailure, Worktree
 from orch.review_record import MALFORMED_SHAPE
 
@@ -55,11 +56,11 @@ def checkout(root, *branches, tracked=True, pushes=True):
 
 
 def orch_redo(root, seed, git, *argv, env=None):
-    """`orch.sh redo <argv>` in-process in the checkout at <root>, on
-    <seed>'s store, under <env> (Claude Code's plain session when None): its
-    exit code."""
-    return redo.run(list(argv), git.toplevel(), gh=fake(seed), git=git,
-                    env=CLAUDE if env is None else env, clock=lambda: PINNED_CLOCK)
+    """`orch.sh redo <argv>` in-process, in a context made at the checkout of
+    <git>, on <seed>'s store, under <env> (Claude Code's plain session when
+    None): its exit code."""
+    return redo.run(list(argv), run_context(git, CLAUDE if env is None else env), gh=fake(seed),
+                    clock=lambda: PINNED_CLOCK)
 
 
 def state_of(root):
@@ -153,7 +154,7 @@ def test_redo_review_from_another_directory_retires_the_handed_checkout_s_branch
     reviewing(root, seed)
     record(root, 5, *STOPPED)
 
-    assert redo.run(["review"], str(root), gh=fake(seed), git=Git(), env=CLAUDE,
+    assert redo.run(["review"], run_context(Git(), CLAUDE, str(root)), gh=fake(seed),
                     clock=lambda: PINNED_CLOCK) == 0
     assert run_git(root, "branch", "--format=%(refname:short)") == redone(1)
 
@@ -603,7 +604,7 @@ def test_redo_spec_from_another_directory_retires_the_handed_checkout_s_branch(
     committed(root, {"a.txt": "a\n"}, "one")
     implementing(root, seed, issue=ISSUE, branch=BRANCH)
 
-    assert redo.run(["spec"], str(root), gh=fake(seed), git=Git(), env=CLAUDE,
+    assert redo.run(["spec"], run_context(Git(), CLAUDE, str(root)), gh=fake(seed),
                     clock=lambda: PINNED_CLOCK) == 0
     assert run_git(root, "branch", "--format=%(refname:short)") == redone(1)
 
