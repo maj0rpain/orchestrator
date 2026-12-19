@@ -1,5 +1,11 @@
 # Changelog
 
+## 7.4.6
+
+The docs linter's gh calls rule judges each gh call on its own text. A call starts only where `gh` starts a word, so prose such as "through each issue <n>" draws no finding, and a call's text now also ends at `&&`, at the next gh call, and, inside a fenced code block, at its line's end (a trailing backslash joins the next line) or the fence's closing line. An unpinned call beside a pinned one, or beside another command's `-R`, is now reported.
+
+A verification run whose command writes into its own checkout - a coverage or junit report, a rewritten snapshot or lock file - is now delivered on the next call instead of being discarded and run again, and a run stopped at the ceiling after such writes is delivered as failed. A live run on a changed working tree is still stopped and replaced, now with an `orch:` line saying so; when the tree changes again under that replacement, the call stops it and exits 1 naming the remedy, instead of restarting the command on every call. A discarded finished result is announced too.
+
 ## 7.4.5
 
 A watcher's stop that could not land, and that a later tick's stale cleanup finishes, now lands as the stop that opened it: the stop record keeps its opening stop - the kind, phase and detail of the first attempt - and every resumed attempt runs with it. A refused issue whose claim release failed no longer gains a false "the session's process is gone" failure comment, a failed pickup step whose stop comment errored keeps the step's own reason, and a stop comment that landed is never posted twice. A stop record with no readable opening stop, such as one an older version left, is still finished as stale cleanup's own failure stop.
