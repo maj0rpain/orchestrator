@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.4.14
+
+`orch.sh autopilot start` now refuses a closed issue before any write, with
+`orch: issue #<n> is closed` as `autopilot resume`, `reply` and `sync` word
+it, instead of posting the plan comment and adding `orch:spec` to an issue no
+watcher will ever pick up. A closed issue is refused before the ready-label
+and phase-label refusals and before the plan is checked.
+
 ## 7.4.13
 
 The finished sweep no longer removes a side checkout that holds a done, merged flow while it is on another branch or a detached HEAD. Such a side checkout is finished only on its flow's recorded branch; on any other, `side-checkout prune`, the sweep inside `side-checkout add` and the watcher's housekeeping skip it as `on <branch>, not the flow's branch <flow branch>` (`on no branch, ...` when detached) and leave its worktree, its flow's state and every branch in place, and `doctor` stops calling it finished.
