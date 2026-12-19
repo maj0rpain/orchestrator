@@ -1387,10 +1387,14 @@ def tick_verb(ap: Autopilot) -> int:
     phase is claimed while the claim count - the claims read less those
     cleanup released - is below the cap, a sync request while it is below
     the cap plus the sync slots (half the cap, rounded down), and the first
-    phase issue the cap leaves no room for ends the loop. Each ranked issue
-    the cap leaves room for is read once, directly, just before its claim:
-    one no longer pickable, or at another phase than its row, is skipped
-    silently, and the pickup acts on that read's limited flag. A failed
+    phase issue the cap leaves no room for ends the loop. A ranked issue
+    the cap leaves room for whose run record still names a live process
+    (liveness.run_alive) - this clone's wrapper of an earlier session, which
+    may outlive its release - is skipped silently before the direct read,
+    costing no GitHub call, no claim and no place under the cap. Each other
+    ranked issue the cap leaves room for is read once, directly, just before
+    its claim: one no longer pickable, or at another phase than its row, is
+    skipped silently, and the pickup acts on that read's limited flag. A failed
     read, or a claim create that fails for a reason other than a lost race,
     stops the tick, naming it. The tick ends after stale cleanup, after
     housekeeping and after any pickup that leave a GitHub pause holding."""
@@ -1440,6 +1444,10 @@ def tick_verb(ap: Autopilot) -> int:
             if sync:
                 continue
             break
+        # The wrapper an earlier tick of this clone started for the issue
+        # may outlive its release: the issue waits for it, silently.
+        if liveness.run_alive(main, issue, ap.env):
+            continue
         # The listing may be served late: the issue itself is read, once,
         # before the claim. One no longer pickable, or at another phase, is
         # skipped.

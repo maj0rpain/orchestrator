@@ -20,8 +20,10 @@ import pytest
 
 from conftest import (SideCheckouts, fake, hold_flow, iso, main_checkout_lookups, marker_of,
                       orch_autopilot)
-from orch import autopilot
+from orch import autopilot, liveness
+from orch.gh_fake import FakeGh
 from orch.git import FakeGit
+from orch.repo import RepoPin
 from test_autopilot import ORIGIN, plan_comment
 
 LAUNCHER = "fake-claude"
@@ -764,6 +766,55 @@ def test_a_hit_file_naming_a_reset_is_a_github_limit_stop_extending_the_github_p
     assert w.seed.comments_of(7)[0].split("\n", 1)[0] == marker_of("limited", "spec", "github")
     assert (w.github_limit(), w.limit()) == (iso(NOW + 1800) + "\n", None)
     assert not os.path.exists(w.path("run", "7.hit"))
+
+
+class RelabelWatching(FakeGh):
+    """The gh fake, noting at each relabel of issue #7 - its stop, made
+    after the session end has read the hit file - what the run record
+    says (see run_state)."""
+
+    def __init__(self, *args, wrapper, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.wrapper = wrapper
+        self.seen = []
+
+    def issue_relabel(self, n, add=(), remove=()):
+        self.seen.append(run_state(self.wrapper))
+        return super().issue_relabel(n, add, remove)
+
+
+def run_state(w):
+    """Whether issue #7's run record is a live run, and the pid it names
+    (None with no record)."""
+    record = file_text(w.path("run", "7.pid"))
+    pid = None if record is None else int(record.split()[0])
+    return liveness.run_alive(w.main, "7", {}), pid
+
+
+def test_the_run_record_names_the_wrapper_through_its_session_and_session_end_then_goes(w):
+    seen = {}
+    write_hit = hit(w, iso(NOW + 1800) + "\n")
+
+    def session(env):
+        seen["session"] = run_state(w)
+        write_hit(env)
+    w.starter.effect = session
+    starter = w.starter
+
+    def starting(argv, **kwargs):
+        if argv[0] != LAUNCHER:
+            seen["verification stop"] = run_state(w)
+        return starter(argv, **kwargs)
+    gh = RelabelWatching(w.seed.store, w.env, pin=RepoPin(w.env, w.git), sleep=lambda _: None,
+                         wrapper=w)
+
+    assert orch_autopilot(w.seed, w.git, w.env, "run", "7", gh=gh, clock=w.clock,
+                          starter=starting) == 0
+    live = (True, os.getpid())
+    assert seen == {"session": live, "verification stop": live}
+    assert gh.seen and set(gh.seen) == {live}
+    assert w.seed.comments_of(7)[0].split("\n", 1)[0] == marker_of("limited", "spec", "github")
+    assert run_state(w) == (False, None)
 
 
 def test_a_hit_file_naming_a_reset_days_out_pauses_github_for_an_hour_only(w):
