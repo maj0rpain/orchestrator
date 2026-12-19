@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.35
+
+The side-checkout module's docstrings now name its second departure from the bash noun: a side checkout holding a finished flow is finished only while it is on that flow's branch, so prune and add's sweep leave a flow checkout on another branch, or on none, standing, and doctor does not warn about it. Behaviour is unchanged. The two side-checkout noun `run` tests from inside a side checkout move to the noun's test file, whose docstring now names them, and a test helper names an index before it assigns through it.
+
 ## 7.4.34
 
 Move the autopilot tick's opening stop onto the stop record's `Chain`, in the standing module: `Chain.opening_stop` reads or records the record's `opened` line beside the chain's other record keys, as the named `OpeningStop(kind, phase, detail)` in place of a bare triple, and `stop_contained` runs its contained stop attempt as a named function. A refactor with no behaviour change: every stop and stale-cleanup resume lands, resumes and fails with the same comments, labels and messages, and the `opened` line's on-disk format is unchanged.
