@@ -35,11 +35,11 @@ from orch.checkout import (SIDE_CHECKOUT_MARKER, BoundCheckout, Checkout, checko
                            main_checkout_or_die, side_checkout_marked,
                            side_checkout_marker, side_checkout_marker_issue_in)
 from orch.common import (ORCH_DIR_NAME, canonical_number, capture, die, file_write_atomic,
-                         first_line, plain_number, refusal_text, state_word, stdout_write,
-                         subshell, warn)
+                         plain_number, refusal_text, state_word, stdout_write, subshell,
+                         warn)
 from orch.flow_state import flow_state_file, flow_state_get_many, recorded_number
 from orch.gh import GhFailed, Unparsed, gh_reason
-from orch.git import Git, git_failed
+from orch.git import Git, git_failed, git_reason
 from orch.git_helpers import exclude_orch_dirs
 from orch.slug import normalize_slug
 from orch.trust import trust_filter_prs
@@ -301,18 +301,17 @@ def side_checkout_remove_worktree(main: BoundCheckout, path: str, here: str,
     <main>, never with force. Then notes the removal and, when <here>
     (the directory the command ran in, read before the removal) was inside
     <path>, tells the human to close the session. It words git's removal
-    refusal alone: the first line of git's stderr, with its remedy - commit
-    or discard the changes, then run orch.sh side-checkout remove <name> -
-    and dies with it under the `die` <policy>; under `warn` it warns and
-    gives False.
+    refusal alone: git's reason, as git_reason words it, with its remedy -
+    commit or discard the changes, then run orch.sh side-checkout remove
+    <name> - and dies with it under the `die` <policy>; under `warn` it
+    warns and gives False.
     The teardown's other refusals, raised as ArchiveRefused before this
     removal, are worded by side_checkout_archive_and_remove's callers."""
     refused = main.git.worktree_remove(path)
     if refused is not None:
-        reason = refused.stderr.split("\n", 1)[0]
         message = ("could not remove side checkout %s: %s - left as it stands. Commit or"
                    " discard its changes, then run orch.sh side-checkout remove %s."
-                   % (path, reason, os.path.basename(path)))
+                   % (path, git_reason(refused.stderr), os.path.basename(path)))
         if policy == "die":
             die(message)
         warn(message)
@@ -555,7 +554,7 @@ def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun,
                 continue
             refused = git.branch_delete(branch)
             if refused is not None:
-                warn("could not delete branch %s: %s" % (branch, first_line(refused.stderr)))
+                warn("could not delete branch %s: %s" % (branch, git_reason(refused.stderr)))
                 failed = True
                 continue
             stdout_write("deleted branch %s\n" % branch)

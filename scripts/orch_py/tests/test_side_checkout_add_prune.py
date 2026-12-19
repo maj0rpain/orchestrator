@@ -565,6 +565,32 @@ def test_a_refused_removal_keeps_its_archive_and_branch_and_the_sweep_moves_on(c
     assert list(clone.git.branches) == ["orch/lk-flow"]
 
 
+def test_a_removal_refused_with_no_stderr_says_git_gave_no_reason(capsys, clone):
+    lk = clone.flow("lk", 47)
+    clone.git.at(clone.main).seed("worktree_remove", lk, answer=GitFailure(128, ""))
+
+    code, _, err = prune(capsys, clone)
+    assert (code, err) == (1, (
+        "orch: could not remove side checkout %s: git gave no reason - left as it stands."
+        " Commit or discard its changes, then run orch.sh side-checkout remove lk.\n" % lk))
+
+
+class BranchDeleteSilentGit(FakeGit):
+    """The FakeGit, whose every branch delete fails with no stderr."""
+
+    def branch_delete(self, name):
+        return GitFailure(1, "")
+
+
+def test_a_branch_delete_failing_with_no_stderr_warns_git_gave_no_reason(
+        capsys, tmp_path, seed):
+    clone = Clone(tmp_path, seed, cls=BranchDeleteSilentGit)
+    clone.quick("db", 11, 58)
+
+    code, _, err = prune(capsys, clone)
+    assert (code, err) == (1, "orch: could not delete branch quick/11-db: git gave no reason\n")
+
+
 def test_a_branch_that_cannot_be_deleted_is_warned_of_and_the_sweep_moves_on(capsys, clone):
     db = clone.quick("db", 11, 58)
     del clone.git.branches["quick/11-db"]
