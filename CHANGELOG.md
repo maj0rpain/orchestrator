@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.41
+
+Correct where and when the autopilot tick's label check is said to run: the autopilot module docstring now lists it beside the hourly housekeeping, not after `orch.sh autopilot run <issue>`, and the `autopilot tick` help's housekeeping says it first checks the eight labels, then deletes the session logs, then runs the finished sweep, as the code does. The tick and pickup tests are tidied with no behaviour change: the counting gh fake is renamed `CountingGh`, the label-failure and paused rows are named, the lazy-site failure tests run on the label read failure alone, and one stderr assert is flipped to match the rest.
+
 ## 7.4.40
 
 Name the parts of the plugin's version checks honestly, with no change in what they report: the docs linter's changelog rule reads each manifest's versions by named field, through a private `_Versions` record bound to `plugin` and `antigravity`, rather than by tuple position, and the version-bump module holds `version_line`'s verdict in `judged` rather than `line`.
