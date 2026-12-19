@@ -11,9 +11,9 @@ take a stand-in for.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cached_property
-from typing import Any, Iterable, List, NamedTuple, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Sequence, Tuple
 
 
 # A range of lines, (first, last), both included.
@@ -127,18 +127,13 @@ def range_segments(start: int, end: int, ranges: Iterable[Range]) -> List[Range]
     return runs
 
 
-def deleted_ranges(git, old: str, new: str, path: str, start: int, end: int) -> List[Range]:
-    """The parts of lines <start>-<end> of <path> at <old> that the
-    zero-context diff to <new> deletes outright. A diff that cannot be made
-    deletes nothing."""
-    diff = git.file_diff(old, new, path)
-    return deleted_in(hunk_rows(diff.text) if diff is not None else [], start, end)
-
-
 @dataclass(frozen=True)
 class _FiledLines:
     """The history of a file's filed lines: the git adapter <git> reads
-    <path> at <old>, the commit that filed them, against <ref>. Each method
+    <path> at <old>, the commit that filed them, against <ref>. It lives for
+    one lines_fate call and keeps, for that call, each git answer more than
+    one read needs - a "could not" answer too - so no git question is asked
+    twice. Each method
     takes only what varies between its calls: the <ranges>, lines of <path>
     at <old>, and for held, the commit it asks about."""
 
@@ -146,6 +141,10 @@ class _FiledLines:
     old: str
     ref: str
     path: str
+    # The hunk rows of the diff from <old> to each commit held asked about,
+    # by commit.
+    _rows: Dict[str, List[Hunk]] = field(
+        default_factory=dict, init=False, repr=False, compare=False)
 
     @cached_property
     def off_ref(self) -> bool:
@@ -155,12 +154,38 @@ class _FiledLines:
         its file."""
         return not self.git.is_ancestor(self.old, self.ref)
 
+    @cached_property
+    def base(self) -> Optional[str]:
+        """The merge base of <old> and <ref>, looked up on first read and
+        kept; None when git names none."""
+        return self.git.merge_base(self.old, self.ref)
+
+    @cached_property
+    def commits(self) -> Optional[List[str]]:
+        """The commits of <ref> since <old> that touch <path>, newest first,
+        looked up on first read and kept; None when git cannot list them."""
+        return self.git.file_commits(self.ref, self.old, self.path)
+
+    def reaches_ref(self, commit: str) -> bool:
+        """Whether <commit> is an ancestor of <ref>: read from off_ref when
+        it is <old> as given, else asked of git."""
+        if commit == self.old:
+            return not self.off_ref
+        return self.git.is_ancestor(commit, self.ref)
+
+    def rows_to(self, commit: str) -> List[Hunk]:
+        """The hunk rows of the zero-context diff of <path> from <old> to
+        <commit>, made on first read and kept by commit. A diff that cannot
+        be made has none, so it deletes nothing."""
+        if commit not in self._rows:
+            diff = self.git.file_diff(self.old, commit, self.path)
+            self._rows[commit] = hunk_rows(diff.text) if diff is not None else []
+        return self._rows[commit]
+
     def held(self, commit: str, ranges: Sequence[Range]) -> bool:
         """Whether <commit> holds some line of the <ranges>: the diff from
         <old> to <commit> does not delete it outright."""
-        deleted = deleted_ranges(
-            self.git, self.old, commit, self.path, ranges[0][0], ranges[-1][1]
-        )
+        deleted = deleted_in(self.rows_to(commit), ranges[0][0], ranges[-1][1])
         return any(range_segments(lo, hi, deleted) for lo, hi in ranges)
 
     def ever_held(self, ranges: Sequence[Range]) -> bool:
@@ -169,15 +194,13 @@ class _FiledLines:
         False for lines that never reached <ref>. A lookup that fails proves
         nothing about the lines, so they count as held: the caller takes them
         as deleted."""
-        base = self.git.merge_base(self.old, self.ref)
-        if base is None:
+        if self.base is None:
             return True
-        if self.held(base, ranges):
+        if self.held(self.base, ranges):
             return True
-        commits = self.git.file_commits(self.ref, self.old, self.path)
-        if commits is None:
+        if self.commits is None:
             return True
-        return any(self.held(commit, ranges) for commit in commits)
+        return any(self.held(commit, ranges) for commit in self.commits)
 
     def squash_deleting_commit(self, ranges: Sequence[Range]) -> Optional[str]:
         """The commit on <ref>'s first-parent line that deleted the newest of
@@ -196,8 +219,7 @@ class _FiledLines:
             after = commit
         # No commit since the merge base holds any of them: the merge base
         # held them when the oldest commit touching the file deleted them.
-        base = self.git.merge_base(self.old, self.ref)
-        if base is not None and self.held(base, ranges):
+        if self.base is not None and self.held(self.base, ranges):
             return after
         return None
 
@@ -206,12 +228,14 @@ class _FiledLines:
         the newest such commit when several deleted them - or None when the
         exact lookup fails. A reverse blame names, for each line, the commit
         it last existed in, and its deleting commit is the oldest since that
-        one to touch the file."""
+        one to touch the file. A commit an earlier range already named is
+        skipped: it would set the same flag or add the same deleter."""
         ref_sha = self.git.resolve_commit(self.ref)
         if ref_sha is None:
             return None
         deleters = set()
         off_branch = False
+        handled = set()
         for lo, hi in ranges:
             last_seen = self.git.blame_last_seen(
                 self.old, self.ref, self.path, lo, hi
@@ -221,7 +245,10 @@ class _FiledLines:
             for last in last_seen:
                 if last == ref_sha:
                     return None
-                if not self.git.is_ancestor(last, self.ref):
+                if last in handled:
+                    continue
+                handled.add(last)
+                if not self.reaches_ref(last):
                     off_branch = True
                     continue
                 since_last = self.git.file_commits_oldest_first(
@@ -235,7 +262,7 @@ class _FiledLines:
             if deleter is None:
                 return None
             deleters.add(deleter)
-        for commit in self.git.file_commits(self.ref, self.old, self.path) or []:
+        for commit in self.commits or []:
             if commit in deleters:
                 return commit
         return None
