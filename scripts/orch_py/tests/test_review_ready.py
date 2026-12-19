@@ -9,13 +9,12 @@ autopilot session print what the plain one prints."""
 from __future__ import annotations
 
 import json
-import os
 
 import pytest
 
 from conftest import (AUTOPILOT, CLAUDE, GITHUB_ORIGIN, answered, archive_main, git_repo,
-                      hold_flow, mark_side, move_elsewhere, orch_review, run_git, side_checkout,
-                      snapshot, state_json, worktree_add)
+                      hold_flow, mark_side, move_elsewhere, orch_review, read_only, run_git,
+                      side_checkout, snapshot, state_json, worktree_add)
 from orch import review
 from orch.cli import run_context
 from orch.git import Git
@@ -94,19 +93,14 @@ def test_a_failed_mark_ready_exits_1_with_the_hint_writing_no_phase(flow, seed, 
     assert seed.claim_held(3) is True
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only directory")
 def test_a_failed_phase_write_leaves_the_pr_ready_and_the_phase_review_and_a_re_run_finishes(
         flow, seed, capsys):
     """#1931: the PR is marked ready first; a finish that then cannot write
     stops review ready with no PR number, and the re-run records done."""
-    directory = state_json(flow).parent
-    os.chmod(str(directory), 0o555)
-    try:
+    with read_only(state_json(flow).parent):
         assert answered(capsys, ready(seed, flow)) == (
             1, "", "orch: could not record phase in %s - the flow is unchanged\n"
                    % state_json(flow))
-    finally:
-        os.chmod(str(directory), 0o755)
     assert (phase_of(flow), seed.draft_of(7)) == ("review", False)
 
     assert answered(capsys, ready(seed, flow)) == (0, "7\n", "")

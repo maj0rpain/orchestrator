@@ -1228,7 +1228,7 @@ class _Scratch:
         if self.tmp is not None:
             git = Git().at(self.repo)
             git.worktree_force_remove(self.tmp + "/repo")
-            shutil.rmtree(self.tmp, ignore_errors=True)
+            rm_rf(self.tmp)
             git.worktree_prune()
         if self.partial is not None:
             rm_rf(self.partial)
