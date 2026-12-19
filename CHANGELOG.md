@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.34
+
+Move the autopilot tick's opening stop onto the stop record's `Chain`, in the standing module: `Chain.opening_stop` reads or records the record's `opened` line beside the chain's other record keys, as the named `OpeningStop(kind, phase, detail)` in place of a bare triple, and `stop_contained` runs its contained stop attempt as a named function. A refactor with no behaviour change: every stop and stale-cleanup resume lands, resumes and fails with the same comments, labels and messages, and the `opened` line's on-disk format is unchanged.
+
 ## 7.4.33
 
 `orch.sh issue fetch` on an audit-filed issue no longer reports a git that cannot start or cannot read the repository as `cited files changed since <sha>: unknown (no commit on HEAD)`: the drift line now names git's own reason, such as `unknown (fatal: not a git repository)`, and keeps `no commit on HEAD` for an unborn branch. The messages for a ticket merge's failed rebase, a side checkout's refused removal, the finished sweep's failed branch delete and the `git status failed - cannot check the working tree` line now name git's first non-empty error line, trimmed, or `git gave no reason`, so none of them shows a blank reason.
