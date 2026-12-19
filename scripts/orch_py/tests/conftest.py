@@ -692,8 +692,8 @@ def chmodded(directory, mode, root_does):
 
 
 def read_only(directory):
-    """<directory> - a hook's TMPDIR, or a checkout's state directory -
-    read-only (0o500) for the with block, so no file in it can be written or
+    """<directory>, any directory the test needs unwritable, read-only
+    (0o500) for the with block, so no file in it can be written or
     deleted."""
     return chmodded(directory, 0o500, "writes and deletes in any directory")
 
