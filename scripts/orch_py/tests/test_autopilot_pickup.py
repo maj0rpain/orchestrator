@@ -24,12 +24,11 @@ from pathlib import Path
 
 import pytest
 
-from conftest import PROC_START, hold_flow, stat_of
+from conftest import API_LIMIT, PROC_START, hold_flow, stat_of
 from orch.git import GitFailure
 from orch.side_checkout import short_slug
-from test_autopilot_tick import (API_LIMIT, CHILD_START, LABEL_FAILURES, LIVE_PID, NOW,
-                                 ClaimListingCountingGh, Ticker, assert_stopped_once,
-                                 stop_record_kept)
+from test_autopilot_tick import (CHILD_START, LABEL_FAILURES, LIVE_PID, NOW, ClaimListingCountingGh,
+                                 Ticker, assert_stopped_once, stop_record_kept)
 from test_standing import LosingGh
 
 READY_SPEC = ["orch:spec", "ready-for-agent"]

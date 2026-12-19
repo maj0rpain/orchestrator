@@ -52,6 +52,8 @@ from protocol_bound import (pytest_configure, pytest_exception_interact,  # noqa
 
 # A gh failure's stderr: its first line is the reason a message names.
 GH_502 = "HTTP 502: Bad Gateway\nsecond line"
+# gh's own primary-limit wording, which the adapter turns into its limit line.
+API_LIMIT = "API rate limit exceeded for user ID 1."
 # The ASCII whitespace GitHub trims from an issue title's ends, and a
 # non-ASCII space (U+00A0) it keeps: a title padded with each.
 ASCII_SPACE = " \t\n\r\v\f"

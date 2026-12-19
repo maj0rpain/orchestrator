@@ -319,6 +319,14 @@ def gh_issue_not_found(stderr: str) -> bool:
     return "Could not resolve to an issue or pull request with the number of" in stderr
 
 
+def gh_repo_not_found(stderr: str) -> bool:
+    """Whether a failed repo read's <stderr> says GitHub holds no such repo,
+    in its GraphQL wording or as an HTTP 404. Any other failure - no text, a
+    refused token, a 5xx, a dropped connection, a rate limit - is GitHub not
+    answering, never a "no"."""
+    return "Could not resolve to a Repository" in stderr or "HTTP 404" in stderr
+
+
 def gh_die(what: str, stderr: str, hint: str = "", code: int = 1) -> NoReturn:
     """Dies with "gh could not <what>: <reason>", then " - <hint>" when a
     hint is given; exit <code>, 2 where the bash verb died through die2."""
