@@ -5,12 +5,12 @@ finding triage: its filed severities and their label test, its categories with
 each one's label, the create that makes a missing label, and its issue body
 parsed back into its fields. It also holds the filing checks audit file and
 review file make: the flag parse, the input and location checks, the
-needs-triage label made ready, and the body temp file; and what review file
-alone needs - each severity's label, a filing's labels made ready from one
-read of the repo's labels, the severity's label upserted only when missing or
-drifted and the repo's own labels created only when missing, the category a
-review axis starts in, and the body rendered from its parts, and the
-untriaged finding check autopilot's candidates verdict and issue triage make.
+needs-triage label, a filing's labels made ready from one read of the repo's
+labels - the severity's label upserted only when missing or drifted, the
+repo's own labels created only when missing - and the body temp file; and
+what review file alone needs - each severity's label, the category a review
+axis starts in, and the body rendered from its parts, and the untriaged
+finding check autopilot's candidates verdict and issue triage make.
 It is the one copy: the bash filed-finding.sh went with the bash autopilot
 noun.
 """
@@ -174,15 +174,6 @@ def needs_triage_label(label: str) -> Tuple[str, str, str]:
     """The repo's needs-triage label <label>, as the triage-label mapping
     names it, with the colour and description a filing makes it with."""
     return label, "e4e669", "Not yet triaged"
-
-
-def needs_triage_label_ready(gh, triage: TriageLabels) -> str:
-    """The repo's needs-triage label, read through <triage>, made through
-    label_ensure where it is missing, with the triage label's colour and
-    description: the label is the repo's, so it is never rewritten."""
-    label = triage.label("needs-triage")
-    label_ensure(gh, *needs_triage_label(label))
-    return label
 
 
 # The most labels a filing reads, as the doctor's and the tick's label reads
