@@ -313,14 +313,15 @@ one through an unbound real adapter, run from another repository's directory
 (conftest's `move_elsewhere`), where git's `-C` and working-directory
 semantics, which `FakeGit` does not model, are the behaviour under test: the
 agent noun's set, clear, sync, definition, show and get, archive, audit begin
-and file, autopilot ask, base set, breakdown state, the branch noun's create,
-off, busy, sync, base-sha and retire, `doctor --flow`, handoff fetch, init,
-issue ready, parallel show, phase advance, the pr noun's open, publish,
-release, comment, comments, fetch, update, draft and ready, redo review and
-spec, the review noun's ci, ready, rerun and resume, review-pass begin and
-known-items, route show, spec comment, spec-review apply, status, the ticket
-noun's close, merge and reclaim, the ticket-worktree noun's add, list and
-remove, and the verification noun's run and stop.
+and file, autopilot ask, base set, show and clear, breakdown state, the branch
+noun's create, off, busy, sync, base-sha and retire, default-branch and its
+`--sha`, `doctor --flow`, handoff fetch, init, issue ready, parallel show,
+phase advance, the pr noun's open, publish, release, comment, comments, fetch,
+update, draft and ready, redo review and spec, repo show, the review noun's
+ci, ready, rerun and resume, review-pass begin and known-items, route show,
+side-checkout list, spec comment, spec-review apply, status, the ticket noun's
+close, merge and reclaim, the ticket-worktree noun's add, list and remove, and
+the verification noun's run and stop.
 
 - `orch.gh_fake.FakeGh`, the gh adapter's fake, and `FakeStore`, which seeds
   and reads the shared fake store, the file store whose layout `orch.gh_fake`'s

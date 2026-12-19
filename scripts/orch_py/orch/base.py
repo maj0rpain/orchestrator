@@ -29,15 +29,18 @@ run, so no answer outlives it.
 from __future__ import annotations
 
 import os
-from typing import Any, Callable, List, Mapping, NamedTuple, Optional
+from typing import TYPE_CHECKING, Any, Callable, List, Mapping, NamedTuple, Optional
 
 from orch.branch_record import BranchRecord, branch_record
 from orch.common import die, stdout_write
 from orch.gh import GhFailed, adapter_of
-from orch.git import Git, exit_on_failure
+from orch.git import exit_on_failure
 from orch.git_helpers import config_value_or_die
 from orch.host import flow_cmd
 from orch.repo import RepoPin
+
+if TYPE_CHECKING:
+    from orch.cli import RunContext
 
 # The sources the lookup answers from, named as the bash lookup named them.
 GITHUB = "github"
@@ -170,19 +173,17 @@ def recorded_base_into(adapters: LookupAdapters, branch: str) -> str:
                           lambda: base_branch_into(adapters))
 
 
-def run_default_branch(argv: List[str], root: str, gh=None, git=None,
-                       env: Optional[Mapping[str, str]] = None, pin=None) -> int:
-    """`orch.sh default-branch [--sha]`: the default branch's name, or with
-    --sha the default SHA - the full SHA of refs/remotes/origin/<default> as
-    it stands. --sha never fetches: finding triage reads it right after its
-    scan's fetch set that ref, so it names the remote tip the scan used. The
-    real adapters and the process's environment unless a test hands in
-    others. <root> is the checkout root cli.main resolved, unused here."""
-    env = os.environ if env is None else env
-    git = Git() if git is None else git
+def run_default_branch(argv: List[str], context: RunContext, gh=None, pin=None) -> int:
+    """`orch.sh default-branch [--sha]` in the run's context <context>: the
+    default branch's name, or with --sha the default SHA - the full SHA of
+    refs/remotes/origin/<default> as it stands. --sha never fetches: finding
+    triage reads it right after its scan's fetch set that ref, so it names
+    the remote tip the scan used. The real gh adapter unless a test hands in
+    another."""
+    git = context.git
     if argv and argv != ["--sha"]:
         die("usage: orch.sh default-branch [--sha]")
-    default = default_branch(LookupAdapters.of(gh, git, env, pin)).name
+    default = default_branch(LookupAdapters.of(gh, git, context.env, pin)).name
     if not argv:
         stdout_write(default + "\n")
         return 0
@@ -198,21 +199,18 @@ def run_default_branch(argv: List[str], root: str, gh=None, git=None,
 OPS = "set|show|clear"
 
 
-def run(argv: List[str], root: str, gh=None, git=None,
-        env: Optional[Mapping[str, str]] = None, pin=None) -> int:
-    """`orch.sh base <op>` in the checkout root <root> cli.main resolved:
-    the real adapters and the process's environment unless a test hands in
-    others. set, the one op reading the flow at <root>, reads every git fact
-    through the adapter bound there, wherever the process runs. show and
-    clear read the base setting once, clear after its unset, for the base
-    note; where git cannot read the config they die instead, so `base clear`
-    keeps its unset and then refuses."""
-    env = os.environ if env is None else env
-    git = Git() if git is None else git
+def run(argv: List[str], context: RunContext, gh=None, pin=None) -> int:
+    """`orch.sh base <op>` in the run's context <context>: the real gh
+    adapter unless a test hands in another. set is the one op reading the
+    flow at the context's root. show and clear read the base setting once,
+    clear after its unset, for the base note; where git cannot read the
+    config they die instead, so `base clear` keeps its unset and then
+    refuses."""
+    git, env = context.git, context.env
     op, rest = (argv[0], argv[1:]) if argv else ("", [])
-    if op == "set":
-        return set_verb(rest, LookupAdapters.of(gh, git.at(root), env, pin), root, env)
     adapters = LookupAdapters.of(gh, git, env, pin)
+    if op == "set":
+        return set_verb(rest, adapters, context.root, env)
     if op == "show":
         if rest:
             die("usage: orch.sh base show")

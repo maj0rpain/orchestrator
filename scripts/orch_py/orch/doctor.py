@@ -29,8 +29,9 @@ that needs none costs nothing; the host check reads both marks of the
 capabilities reference in one pass. A fill that raises keeps no answer, so
 each check reading it meets the failure and reports as it would alone.
 
-run(argv, root) takes the arguments after `doctor`, as orch.sh hands them on; it
-returns the exit code, and a usage error dies through orch.common.die, exit 1.
+run(argv, context) takes the arguments after `doctor`, as orch.sh hands them
+on, and the run's context; it returns the exit code, and a usage error dies
+through orch.common.die, exit 1.
 """
 from __future__ import annotations
 
@@ -40,8 +41,8 @@ import re
 import shutil
 import sys
 import time
-from typing import (Callable, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple, TypeVar,
-                    Union)
+from typing import (TYPE_CHECKING, Callable, Dict, List, Mapping, NamedTuple, Optional, Sequence,
+                    Tuple, TypeVar, Union)
 
 from orch import agent, comments, glossary
 from orch.autopilot_session import autopilot_active, iso_epoch
@@ -54,7 +55,7 @@ from orch.common import (ORCH_DIR_NAME, capture, die, err_line, file_lines, int_
 from orch.flow_state import (flow_state_file, flow_state_get_many, recorded_number,
                              require_state_exists)
 from orch.gh import GhFailed, adapter_of, claim_ref, gh_reason, gh_repo_not_found, label_listed
-from orch.git import Git, Worktree
+from orch.git import Worktree
 from orch.git_helpers import EXCLUDED_DIRS, exclude_missing
 from orch.handoff import (Fetch, Readiness, handoff_report, handoff_scratch_dir,
                           handoff_store)
@@ -71,6 +72,9 @@ from orch.standards import standards_resolution
 from orch.standing import (claims_read, host_id, label_verdict, live_phase, phase_label,
                            redo_phase, Standing, standing_read)
 from orch.triage_labels import LABELS_DOC, expected_labels
+
+if TYPE_CHECKING:
+    from orch.cli import RunContext
 
 T = TypeVar("T")
 
@@ -1557,30 +1561,23 @@ def run_flow(d: Doctor) -> None:
 
 def run(
     argv: List[str],
-    root: str,
+    context: RunContext,
     gh=None,
-    git=None,
-    env: Optional[Mapping[str, str]] = None,
     pin: Optional[RepoPin] = None,
     plugin: str = PLUGIN_ROOT,
 ) -> int:
-    """`orch.sh doctor [--env|--flow]` in the checkout root <root> cli.main
-    resolved: the real adapters, the process's environment and this
-    package's plugin root unless a test hands in others. Every git read
-    runs through the adapter bound at <root> once, here, wherever the
-    process runs: the repo pin's origin, the exclude and base checks, the
-    flow's branch and upstream, the worktree list and the dirty paths."""
-    env = os.environ if env is None else env
-    git = Git() if git is None else git
+    """`orch.sh doctor [--env|--flow]` in the run's context <context>: the
+    real gh adapter, a repo pin on the context's adapter and this package's
+    plugin root unless a test hands in others."""
     if len(argv) > 1:
         die(USAGE)
     flag = argv[0] if argv else ""
     scope = SCOPES.get(flag)
     if scope is None:
         die("unknown doctor flag: %s (want --env or --flow)" % flag)
-    root_git = git.at(root)
-    pin = RepoPin(env, root_git) if pin is None else pin
-    d = Doctor(env, root_git, root, pin, adapter_of(gh, env, pin), plugin)
+    env = context.env
+    pin = RepoPin(env, context.git) if pin is None else pin
+    d = Doctor(env, context.git, context.root, pin, adapter_of(gh, env, pin), plugin)
     d.probe(scope)
     if scope != "flow":
         d.run(ENV_CHECKS)

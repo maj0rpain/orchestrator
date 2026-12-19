@@ -25,8 +25,8 @@ import os
 import sys
 import time
 from contextlib import contextmanager, redirect_stdout
-from typing import (Callable, Iterator, List, Mapping, NamedTuple, Optional, Sequence,
-                    Tuple)
+from typing import (TYPE_CHECKING, Callable, Iterator, List, Mapping, NamedTuple, Optional,
+                    Sequence, Tuple)
 
 from orch.archive import archive_flow, archive_refuse_ticket_worktrees
 from orch.base import LookupAdapters, base_in_effect, base_of_record, base_setting, default_branch
@@ -44,6 +44,9 @@ from orch.git import Git, git_failed
 from orch.git_helpers import exclude_orch_dirs, require_clean_tree, tree_status
 from orch.slug import normalize_slug
 from orch.trust import trust_filter_prs
+
+if TYPE_CHECKING:
+    from orch.cli import RunContext
 
 # SIDE_CHECKOUT_MARKER, side_checkout_marked and side_checkout_marker are
 # defined in orch.checkout and re-exported here, so the checkout scan
@@ -519,12 +522,15 @@ def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun,
     once."""
     if argv:
         die(PRUNE_USAGE)
-    git, root, clock = side_run.git, side_run.root, side_run.clock
+    root, clock = side_run.root, side_run.clock
     here = _here() if side_run.here is None else side_run.here
-    walk = checkouts(git)
+    walk = checkouts(side_run.git)
     if not walk:
         die("could not read the checkouts - nothing was removed")
     main_root = walk[0].path
+    # Bound at the main checkout, which the sweep stands in, so its git still
+    # runs once it removes the checkout the command ran in.
+    git = side_run.git.at(main_root)
     if reads is None:
         reads = sweep_reads(side_run)
     with _in_main_checkout(main_root):
@@ -644,8 +650,10 @@ def side_checkout_add(argv: Sequence[str], side_run: SideCheckoutRun) -> str:
         path = "%s/%s" % (side_checkouts_dir(main_root), slug)
         if os.path.exists(path):
             die("side checkout %s already exists" % path)
-        exclude_orch_dirs(git)
+        # The sweep may have removed the checkout the command ran in, so add
+        # reads at the main checkout it stands in.
         main_git = git.at(main_root)
+        exclude_orch_dirs(main_git)
         if git_failed(main_git.fetch_branch(base)):
             die("could not fetch base branch %s from origin - no side checkout was made" % base)
         if git_failed(main_git.worktree_add_detached(path, "refs/remotes/origin/" + base)):
@@ -743,16 +751,12 @@ def remove_verb(argv: Sequence[str], git, root: str, clock: Callable[[], float])
                                                     clock)
 
 
-def run(argv: List[str], root: str, gh=None, git=None,
-        env: Optional[Mapping[str, str]] = None,
+def run(argv: List[str], context: RunContext, gh=None,
         clock: Callable[[], float] = time.time) -> int:
-    """`orch.sh side-checkout <op>` in the checkout root <root> cli.main
-    resolved: the real adapters and the process's environment unless a test
-    hands in others, an archive stamped by <clock>. Only add and prune reach
-    GitHub, through the gh adapter <gh>, else one made for this run's
-    repo."""
-    env = os.environ if env is None else env
-    git = Git() if git is None else git
+    """`orch.sh side-checkout <op>` in the run's context <context>, an
+    archive stamped by <clock>. Only add and prune reach GitHub, through the
+    gh adapter <gh>, else one made for this run's repo."""
+    root, git, env = context.root, context.git, context.env
     op, rest = (argv[0], argv[1:]) if argv else ("", [])
     if op == "add":
         side_checkout_add(rest, SideCheckoutRun.of(gh, git, env, root, clock))

@@ -2,8 +2,8 @@
 package, and the bash autopilot module is gone: each helper is named for its
 bash one without the `autopilot_` prefix, its bash name noted as `bash
 <name>`, and keeps its messages and its order of steps.
-run(argv, root) takes the arguments after `autopilot`, as orch.sh hands them on,
-and returns the exit code; every error dies through orch.common.die. It
+run(argv, context) takes the arguments after `autopilot`, as orch.sh hands them
+on, and the run's context, and returns the exit code; every error dies through orch.common.die. It
 dispatches every verb, refusing an unknown op and each verb's arguments with
 bash's messages, and runs them all - `settings`, `show`, `active`, `rounds`,
 `budget`, `start`, `candidates`, `watch`, the question, reply and re-entry verbs
@@ -35,8 +35,8 @@ import subprocess
 import sys
 import tempfile
 import time
-from typing import (Any, Callable, ContextManager, Dict, FrozenSet, List, Mapping, NamedTuple,
-                    Optional, Set, Tuple)
+from typing import (TYPE_CHECKING, Any, Callable, ContextManager, Dict, FrozenSet, List, Mapping,
+                    NamedTuple, Optional, Set, Tuple)
 
 from orch import liveness
 from orch.agent import autopilot_setting_check, default_plugin_root
@@ -54,7 +54,6 @@ from orch.flow_state import (flow_state_file, flow_state_get_many, require_state
 from orch.gh import (CandidateRow, GhFailed, OpenPr, Pool, Unparsed, adapter_of,
                      any_labels_phrase, claim_ref, gh_die, gh_issue_not_found, gh_or_die,
                      gh_reason, label_listed, pools_parse)
-from orch.git import Git
 from orch.git_helpers import config_scope_read_or_die
 from orch.handoff import (AUTOPILOT_HEADING, autopilot_block_values, handoff_check,
                           handoff_comment_missing, handoff_comment_post, handoff_required,
@@ -82,6 +81,9 @@ from orch.triage_labels import TriageLabels
 from orch.trust import (Untrusted, authorship_check, issue_check, trust_filter_prs,
                         writer_text)
 from orch.wakeup import STOP_SIGNALS, Wakeup, do_nothing, held_steps
+
+if TYPE_CHECKING:
+    from orch.cli import RunContext
 
 
 # --- the noun -------------------------------------------------------------------
@@ -1848,26 +1850,19 @@ VERBS: Mapping[str, Tuple[int, str, Callable[..., int]]] = {
 
 def run(
     argv: List[str],
-    root: str,
+    context: RunContext,
     gh=None,
-    git=None,
-    env: Optional[Mapping[str, str]] = None,
     clock: Callable[[], float] = time.time,
     starter: Callable[..., object] = subprocess.Popen,
     sleep: Callable[[float], None] = time.sleep,
     wakeup: Callable[[], Wakeup] = Wakeup,
 ) -> int:
-    """`orch.sh autopilot <op> [<arg>...]` in the checkout root <root>
-    cli.main resolved: the real adapters, the process's environment, the
-    system clock and its sleep, subprocess.Popen as the process starter and
-    orch.wakeup's Wakeup as the signal-safe wait the watch arms, unless a
-    test hands in others. Every git read runs through the adapter bound at
-    <root> once, here, wherever the process runs: the repo pin, the
-    settings and the checkouts."""
-    env = os.environ if env is None else env
-    git = Git() if git is None else git
-    root_git = git.at(root)
-    pin = RepoPin(env, root_git)
-    ap = Autopilot(root, root_git, env, pin, adapter_of(gh, env, pin), clock, starter, sleep,
-                   wakeup)
+    """`orch.sh autopilot <op> [<arg>...]` in the run's context <context>:
+    the real gh adapter, the system clock and its sleep, subprocess.Popen as
+    the process starter and orch.wakeup's Wakeup as the signal-safe wait the
+    watch arms, unless a test hands in others."""
+    env = context.env
+    pin = RepoPin(env, context.git)
+    ap = Autopilot(context.root, context.git, env, pin, adapter_of(gh, env, pin), clock, starter,
+                   sleep, wakeup)
     return dispatch(ap, argv[0] if argv else "", argv[1:])

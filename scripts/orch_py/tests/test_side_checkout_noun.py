@@ -16,9 +16,10 @@ import os
 import pytest
 
 from conftest import (ARCHIVE_STAMP, archive_clock, archive_main, archived, block_archive, done_flow,
-                      has_branch, hold_flow, mark_side, opens_tally, outcome, run_git, side_checkout,
-                      worktree_add)
+                      has_branch, hold_flow, mark_side, move_elsewhere, opens_tally, outcome,
+                      run_git, side_checkout, worktree_add)
 from orch import side_checkout as module
+from orch.cli import run_context
 from orch.git import FakeGit, Git
 
 
@@ -28,13 +29,13 @@ def main(tmp_path):
 
 
 def orch(capsys, monkeypatch, cwd, *argv, git=None):
-    """`orch.sh side-checkout <argv>` run from <cwd> through the real git
-    adapter there (or <git>), no gh adapter, at archive_clock's time: (exit
-    code, stdout, stderr)."""
+    """`orch.sh side-checkout <argv>` run from <cwd>, in a context made at
+    the checkout of the real git adapter there (or <git>), no gh adapter, at
+    archive_clock's time: (exit code, stdout, stderr)."""
     monkeypatch.chdir(str(cwd))
     git = Git(cwd=str(cwd)) if git is None else git
-    return outcome(capsys, lambda: module.run(
-        list(argv), git.toplevel(), git=git, env={}, clock=archive_clock))
+    return outcome(capsys, lambda: module.run(list(argv), run_context(git, {}),
+                                              clock=archive_clock))
 
 
 def listed_order(main):
@@ -72,6 +73,17 @@ def test_list_from_a_side_checkout_prints_the_same(capsys, monkeypatch, main):
 
     assert orch(capsys, monkeypatch, alpha, "list") == (
         0, "alpha %s branch alpha quick #5\n" % alpha, "")
+
+
+def test_list_from_another_directory_lists_the_handed_checkout_s_side_checkouts(
+        capsys, monkeypatch, main, tmp_path):
+    alpha = side_checkout(main, "alpha")
+    # The process's repository has no side checkout.
+    move_elsewhere(tmp_path, monkeypatch)
+
+    assert outcome(capsys, lambda: module.run(["list"], run_context(Git(), {}, str(main)),
+                                              clock=archive_clock)) == (
+        0, "alpha %s branch alpha\n" % alpha, "")
 
 
 def test_list_appends_no_issue_for_a_marker_recording_none(capsys, monkeypatch, main):

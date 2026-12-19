@@ -102,15 +102,16 @@ NOUNS: Dict[str, Noun] = {
     "ticket-worktree": Noun("orch.ticket_worktree", sigpipe=True, takes_context=True),
     "pr": Noun("orch.pr", sigpipe=True, takes_context=True),
     "review": Noun("orch.review", sigpipe=True, takes_context=True),
-    "doctor": Noun("orch.doctor", sigpipe=True),
+    "doctor": Noun("orch.doctor", sigpipe=True, takes_context=True),
     "help": Noun("orch.help", sigpipe=True, takes_context=True),
-    "autopilot": Noun("orch.autopilot", sigpipe=True),
-    "side-checkout": Noun("orch.side_checkout", sigpipe=True),
+    "autopilot": Noun("orch.autopilot", sigpipe=True, takes_context=True),
+    "side-checkout": Noun("orch.side_checkout", sigpipe=True, takes_context=True),
     "branch": Noun("orch.branch", sigpipe=True, takes_context=True),
-    "repo": Noun("orch.repo", sigpipe=True),
+    "repo": Noun("orch.repo", sigpipe=True, takes_context=True),
     # default-branch's entry lives in the base module, beside base's own.
-    "default-branch": Noun("orch.base", sigpipe=True, entry="run_default_branch"),
-    "base": Noun("orch.base", sigpipe=True),
+    "default-branch": Noun("orch.base", sigpipe=True, entry="run_default_branch",
+                           takes_context=True),
+    "base": Noun("orch.base", sigpipe=True, takes_context=True),
     "state": Noun("orch.state", sigpipe=True, takes_context=True),
 }
 

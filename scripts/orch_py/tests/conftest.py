@@ -1708,15 +1708,16 @@ def orch_pr(seed, git, *argv, env=None, gh=None):
 
 
 def orch_autopilot(seed, git, env, *argv, gh=None, **extra):
-    """`orch.sh autopilot <argv>` in-process, in the checkout of the git
-    adapter <git>, under <env>, with the gh adapter <gh> - the gh fake on
-    <seed>'s store pinned to <git>'s origin, its retries never sleeping,
-    when None - and autopilot.run's clock, starter and sleep in <extra>
-    where a case hands them in: its exit code, a SystemExit's included."""
+    """`orch.sh autopilot <argv>` in-process, in a context made at the
+    checkout of the git adapter <git>, under <env>, with the gh adapter <gh>
+    - the gh fake on <seed>'s store pinned to <git>'s origin, its retries
+    never sleeping, when None - and autopilot.run's clock, starter and sleep
+    in <extra> where a case hands them in: its exit code, a SystemExit's
+    included."""
     if gh is None:
         gh = FakeGh(seed.store, env, pin=RepoPin(env, git), sleep=lambda _: None)
     try:
-        return autopilot.run(list(argv), git.toplevel(), gh=gh, git=git, env=env, **extra)
+        return autopilot.run(list(argv), run_context(git, env), gh=gh, **extra)
     except SystemExit as died:
         return died.code
 
