@@ -1474,7 +1474,7 @@ def test_a_bare_not_found_fails_the_required_checks_read_with_gh_s_stderr(fixtur
 
 
 def rules_argv(branch):
-    return ["api", "repos/{owner}/{repo}/rules/branches/%s" % branch]
+    return ["api", "repos/{owner}/{repo}/rules/branches/%s?per_page=100" % branch, "--paginate"]
 
 
 def test_branch_rules_lists_the_type_of_each_rule_on_the_branch(fixture_gh):
@@ -1485,6 +1485,14 @@ def test_branch_rules_lists_the_type_of_each_rule_on_the_branch(fixture_gh):
 
     assert gh.branch_rules("main") == ["deletion", "required_status_checks"]
     assert gh.branch_rules("bare") == []
+
+
+def test_branch_rules_lists_a_required_check_rule_listed_after_the_thirtieth(fixture_gh):
+    rules = ",".join(['{"type":"deletion"}'] * 30 + ['{"type":"required_status_checks"}'])
+    fixture_gh.reply(rules_argv("main"), "[%s]\n" % rules)
+
+    assert real_gh(fixture_gh).branch_rules("main") == (
+        ["deletion"] * 30 + ["required_status_checks"])
 
 
 COMMITS_CHECKED_QUERY = (
@@ -1537,7 +1545,9 @@ def test_a_base_tip_with_a_check_is_yes_and_a_pr_with_no_base_ref_answers_empty(
     (lambda gh: gh.branch_required_checks("main"), protection_argv("main"),
      '{"contexts":[],"checks":["build"]}\n'),
     (lambda gh: gh.branch_rules("main"), rules_argv("main"), '"a string"\n'),
-], ids=["not-json", "field-off-string", "no-object-rules"])
+    (lambda gh: gh.branch_rules("main"), rules_argv("main"),
+     '[{"type":"deletion"}][{"type":"required_status_checks"}]\n'),
+], ids=["not-json", "field-off-string", "no-object-rules", "rules-one-array-per-page"])
 def test_a_ci_evidence_answer_that_does_not_parse_fails(fixture_gh, call, argv, answer):
     fixture_gh.reply(argv, answer)
 
