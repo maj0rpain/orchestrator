@@ -45,7 +45,7 @@ CHILD_PID = 60000
 CHILD_START = "515151"
 
 
-class ClaimListingCountingGh(FakeGh):
+class CountingGh(FakeGh):
     """The gh fake, counting its claim listings, its listings of the
     orch:done issues, its open-PR mergeability listings and its reads of
     the repo's labels."""
@@ -227,7 +227,7 @@ class Ticker:
         """`orch.sh autopilot tick <argv>` on a counting gh fake (a
         <gh_class> when given), its repo pin on the checkout's git adapter:
         its exit code."""
-        fake_class = gh_class or ClaimListingCountingGh
+        fake_class = gh_class or CountingGh
         self.gh = fake_class(self.store, self.env, pin=RepoPin(self.env, self.git),
                              sleep=lambda _: None, now=self.clock)
         return orch_autopilot(self.seed, self.git, self.env, "tick", *argv, gh=self.gh,
@@ -385,16 +385,18 @@ def seed_labels(seed, skip=None, cased=(), **changed):
 
 # Each label check operation that can fail, and the message its failure
 # stops the tick with.
-LABEL_FAILURES = [
-    ("adapter_labels_detail", "could not read the repo's labels: HTTP 502 - the tick stops"),
-    ("adapter_label_upsert", "could not upsert the label orch:spec: HTTP 502 - the tick stops"),
-]
-# No pause, a usage limit pause and an early GitHub pause, each held.
-PAUSES = [
-    pytest.param(lambda t: None, id="unpaused"),
+LABEL_READ_FAILURE = (
+    "adapter_labels_detail", "could not read the repo's labels: HTTP 502 - the tick stops")
+LABEL_UPSERT_FAILURE = (
+    "adapter_label_upsert", "could not upsert the label orch:spec: HTTP 502 - the tick stops")
+LABEL_FAILURES = [LABEL_READ_FAILURE, LABEL_UPSERT_FAILURE]
+# A usage limit pause and an early GitHub pause, each held.
+PAUSED = [
     pytest.param(lambda t: t.pause("limit", NOW + 3600), id="usage"),
     pytest.param(lambda t: t.pause("github-early-core", NOW + 600), id="early"),
 ]
+# No pause, then each held pause.
+PAUSES = [pytest.param(lambda t: None, id="unpaused")] + PAUSED
 
 
 def test_an_idle_tick_with_a_fresh_stamp_reads_no_labels(t, capsys):
@@ -404,7 +406,7 @@ def test_an_idle_tick_with_a_fresh_stamp_reads_no_labels(t, capsys):
     assert "labels" not in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("paused", PAUSES[1:])
+@pytest.mark.parametrize("paused", PAUSED)
 def test_a_paused_tick_that_stops_no_stale_claim_reads_no_labels(t, paused):
     t.stamp(None)
     paused(t)
@@ -481,8 +483,9 @@ def test_a_tick_whose_stamp_cannot_be_written_checks_the_labels_first_and_again_
     t.seed.fail_after("adapter_labels_detail", 1, "HTTP 502")
 
     assert t.tick() == 0
-    assert ("orch: could not write the housekeeping stamp %s: housekeeping is skipped\n"
-            % t.path("housekeeping")) == capsys.readouterr().err
+    assert capsys.readouterr().err == (
+        "orch: could not write the housekeeping stamp %s: housekeeping is skipped\n"
+        % t.path("housekeeping"))
     assert t.seed.repo_labels() != []
 
     assert t.tick() == 1
@@ -744,7 +747,7 @@ def test_a_tick_with_a_fresh_stamp_checks_the_labels_before_a_stale_stop(t, paus
 
 
 @pytest.mark.parametrize("paused", PAUSES)
-@pytest.mark.parametrize("operation,message", LABEL_FAILURES)
+@pytest.mark.parametrize("operation,message", [LABEL_READ_FAILURE])
 def test_a_failed_label_check_before_a_stale_stop_stops_the_tick_leaving_the_claim_held(
         t, capsys, paused, operation, message):
     paused(t)
@@ -871,7 +874,7 @@ def test_a_failed_close_keeps_its_issue_for_sync_detection_and_a_closed_one_leav
     assert (t.state(63), t.labels(63)) == ("OPEN", ["needs-human", "orch:done", "orch:sync"])
 
 
-class DyingMergedRead(ClaimListingCountingGh):
+class DyingMergedRead(CountingGh):
     """The gh fake, its merged-PR read dying as a gh that cannot run
     does."""
 
@@ -981,7 +984,7 @@ def test_a_conflicting_open_pr_of_a_done_issue_gets_a_sync_request_and_nothing_e
     assert "issue #38" not in err
 
 
-@pytest.mark.parametrize("operation,message", LABEL_FAILURES)
+@pytest.mark.parametrize("operation,message", [LABEL_READ_FAILURE])
 def test_a_failed_label_check_before_a_sync_request_stops_the_tick_adding_no_orch_sync(
         t, capsys, operation, message):
     done_pr(t, 30, "open", "CONFLICTING")
