@@ -15,7 +15,10 @@ Each operation is named for what its callers need, as the gh adapter's are
   width reader's per-file form without --root (orch.width);
 - worktree_force_remove and worktree_prune: the lens bench
   (orch.lens_bench);
-- changed_paths and has_head_commit: an audit body's drift line;
+- changed_paths: an audit body's drift line;
+- has_head_commit: an audit body's drift line;
+- head_commit_read, whether HEAD names a commit with git's failure kept:
+  the autopilot container's finished-clone check (orch.autopilot_container);
 - has_commit: an audit body's drift line, a side checkout's finished
   verdict (orch.side_checkout) and `review ci`'s no-CI-evidence check;
 - resolve_commit: audit begin's HEAD commit, finding triage's scan, Lines
@@ -127,10 +130,11 @@ raising, on a git failure. The one rule: every command - an operation run only
 for its effect - answers Optional[GitFailure], None when it is done, else git's
 status and stderr. A read answers its value; on a git failure, its "could not"
 value, or git's own failure where the read hands it on: toplevel_read,
-show and status answer a GitFailure with git's status and stderr, and
-dirty_paths git's first stderr line. config_value tells a config git
-cannot read, a GitFailure, from an unset key, None, so no caller takes one
-for the other; orch.git_helpers' config_value_or_die dies on the failure.
+show, status and head_commit_read answer a GitFailure with git's status
+and stderr, and dirty_paths git's first stderr line. config_value tells a
+config git cannot read, a GitFailure, from an unset key, None, so no caller
+takes one for the other; orch.git_helpers' config_value_or_die dies on the
+failure.
 Each operation's COULD_NOT entry holds its "could not" value, what FakeGit
 answers for a call nothing was seeded for: a command's "could not" value is
 GitFailure(1, ""), a read's is the value its entry holds. Two reads fall back
@@ -285,6 +289,18 @@ def git_push_reason(stderr: str) -> str:
             first = trimmed
     return "; ".join(bangs) or fatal or first or NO_GIT_REASON
 
+
+def git_reason(stderr: str) -> str:
+    """The reason a failed git run's <stderr> gives, on one line: its first
+    non-empty line, trimmed - for a git that cannot start, the adapter's
+    `git could not be started (<reason>)` line; else `NO_GIT_REASON`."""
+    for line in stderr.split("\n"):
+        reason = trim(line)
+        if reason:
+            return reason
+    return NO_GIT_REASON
+
+
 # Lowercase hex characters for SHA-1 matching without importing `re`.
 _HEX_LOWER = frozenset("0123456789abcdef")
 
@@ -303,6 +319,9 @@ _CONFIG_KEY_NOT_SET = 5
 # `git config --get`'s exit status when the key is not set, and
 # `--get-regexp`'s when no key matches.
 _CONFIG_GET_UNSET = 1
+# `rev-parse --verify -q`'s exit status when the name it is given names no
+# object of the type it asks for, as HEAD on an unborn branch.
+_VERIFY_NAMES_NONE = 1
 # `git -C <path>`'s exit status when it cannot change to <path>.
 _CANNOT_CHANGE_DIRECTORY = 128
 # The status a `git` that cannot start answers: the shell's "command not
@@ -571,8 +590,20 @@ class Git:
         return {name for name in names if name}
 
     def has_head_commit(self) -> bool:
-        """Whether HEAD names a commit: False on an unborn branch."""
-        return self._run(["rev-parse", "--verify", "-q", "HEAD^{commit}"]).returncode == 0
+        """Whether HEAD names a commit: False on an unborn branch, and where
+        git fails."""
+        return self.head_commit_read() is True
+
+    def head_commit_read(self) -> Union[bool, GitFailure]:
+        """Whether HEAD names a commit, with git's failure kept: True for a
+        commit; False where `rev-parse --verify -q` answers that it names
+        none, as on an unborn branch; else git's status and stderr - a git
+        that cannot start, or one that cannot read the repository."""
+        run = self._run(["rev-parse", "--verify", "-q", "HEAD^{commit}"])
+        if run.returncode == _VERIFY_NAMES_NONE:
+            return False
+        failure = _run_failure(run)
+        return True if failure is None else failure
 
     def has_commit(self, sha: str) -> bool:
         """Whether the clone holds commit <sha>."""
@@ -1433,6 +1464,9 @@ class FakeGit:
         return {path for path in paths if old.get(path) != new.get(path)}
 
     def has_head_commit(self) -> bool:
+        return self.head is not None
+
+    def head_commit_read(self) -> Union[bool, GitFailure]:
         return self.head is not None
 
     def has_commit(self, sha: str) -> bool:
