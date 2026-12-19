@@ -333,6 +333,6 @@ def set_flow(branch: str, git, state_file: str, env: Mapping[str, str]) -> int:
             die(held + "change again once %s retires it" % flow_cmd(env, "redo"))
         die(held + "no longer change; abort to start again on another base")
     require_on_origin(git, branch)
-    state_write_many(state_file, [("base", branch, True)])
+    state_write_many(state_file, {"base": branch})
     stdout_write("%s (flow)\n" % branch)
     return 0

@@ -181,20 +181,23 @@ def test_the_create_fails_making_nothing_when_the_state_directory_is_gone(tmp_pa
 MANY_STATE = '{"phase":"implement","branch":"orch/7-x","pr":12,"redo_count":0,"updated":"x"}'
 
 
-def test_a_multi_key_write_records_every_key_in_one_write(tmp_path):
-    """The write, on a state and pairs - a null, an integer, a word, and a
-    number marked a string - leaves the bytes the bash multi-key writer left
-    on the same state while it was the writer."""
-    python = tmp_path / "python.json"
-    python.write_text(MANY_STATE)
+def test_a_multi_key_write_records_every_key_in_one_write_each_value_as_given(tmp_path):
+    """The write, on a state and a mapping - a null, integers, a boolean, a
+    word, and the strings 123, null and true - leaves each value as given,
+    the keys already in the file in place and the new ones last, in the
+    mapping's order."""
+    state = tmp_path / "state.json"
+    state.write_text(MANY_STATE)
 
-    state_write_many(str(python), [("pr", "null"), ("redo_count", "2"), ("budget", "7"),
-                                   ("branch", "123", True), ("slug", "word")],
+    state_write_many(str(state), {"pr": None, "redo_count": 2, "budget": 7,
+                                  "flake_rerun_used": False, "branch": "123",
+                                  "slug": "word", "issue": "null", "base": "true"},
                      lambda: PINNED_CLOCK)
 
-    assert python.read_text() == (
+    assert state.read_text() == (
         '{\n  "phase": "implement",\n  "branch": "123",\n  "pr": null,\n  "redo_count": 2,\n'
-        '  "updated": "2026-01-02T03:04:05Z",\n  "budget": 7,\n  "slug": "word"\n}\n')
+        '  "updated": "2026-01-02T03:04:05Z",\n  "budget": 7,\n  "flake_rerun_used": false,\n'
+        '  "slug": "word",\n  "issue": "null",\n  "base": "true"\n}\n')
 
 
 @pytest.mark.parametrize("text", [None, "not json"])
@@ -205,8 +208,9 @@ def test_a_failed_multi_key_write_dies_naming_each_key_once_leaving_the_file(
         state.write_text(text)
 
     assert died_of(capsys, lambda: state_write_many(
-        str(state), [("branch", "b", True), ("redo_count", "1"), ("branch", "c", True)])) == (
-        1, "", "orch: could not record branch, redo_count in %s - the flow is unchanged\n" % state)
+        str(state), {"redo_count": 1, "branch": "b", "pr": None})) == (
+        1, "", "orch: could not record redo_count, branch, pr in %s - the flow is unchanged\n"
+        % state)
     assert (state.read_text() if text is not None else state.exists()) == (text or False)
 
 
@@ -215,7 +219,7 @@ def test_a_phase_write_records_its_keys_with_the_phase_in_one_write(tmp_path):
     state.write_text(MANY_STATE)
 
     phase_write(str(state), "spec", lambda: PINNED_CLOCK,
-                [("issue", "null"), ("branch", "null"), ("iteration", "0")])
+                values={"issue": None, "branch": None, "iteration": 0})
 
     assert state.read_text() == (
         '{\n  "phase": "spec",\n  "branch": null,\n  "pr": 12,\n  "redo_count": 0,\n'
@@ -227,16 +231,17 @@ def test_a_failed_phase_write_with_keys_records_neither_the_phase_nor_any_key(tm
     state.write_text("[1]")
 
     assert died_of(capsys, lambda: phase_write(
-        str(state), "spec", pairs=[("issue", "null"), ("branch", "null")])) == (
+        str(state), "spec", values={"issue": None, "branch": None})) == (
         1, "", "orch: could not record phase, issue, branch in %s - the flow is unchanged\n"
         % state)
-    assert phase_write_try(str(state), "spec", pairs=[("issue", "null")]) is False
+    assert phase_write_try(str(state), "spec", values={"issue": None}) is False
     assert state.read_text() == "[1]"
 
 
-def test_a_phase_write_outside_the_phase_table_writes_none_of_its_keys(tmp_path, capsys):
+@pytest.mark.parametrize("write", [phase_write, phase_write_try])
+def test_a_phase_write_outside_the_phase_table_writes_none_of_its_keys(tmp_path, capsys, write):
     state = tmp_path / "state.json"
     state.write_text(MANY_STATE)
 
-    assert died_of(capsys, lambda: phase_write(str(state), "plan", pairs=[("pr", "null")]))[0] == 1
+    assert died_of(capsys, lambda: write(str(state), "plan", values={"pr": None}))[0] == 1
     assert state.read_text() == MANY_STATE

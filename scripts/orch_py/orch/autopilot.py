@@ -1634,7 +1634,7 @@ def review_budget_record(ap: Autopilot, gh, side: str) -> None:
     budget = plan_number(ap, gh, side, "Budget")
     state_file = flow_state_file(side)
     require_state_exists(state_file, ap.env)
-    state_write_many(state_file, [("budget", str(budget))], ap.clock)
+    state_write_many(state_file, {"budget": budget}, ap.clock)
 
 
 def pools_read(gh) -> List[Pool]:
