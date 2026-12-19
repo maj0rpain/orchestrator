@@ -18,10 +18,10 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (GH_502, CountingGit, ReadCountingGit, SideCheckouts, comments_answer,
-                      died_of, exclude_orchestrator, git_repo, hold_flow, labels_doc,
-                      linked_worktree, opens_tally, record, run_git, sha_of, unreadable, write,
-                      write_files, write_labels_doc)
+from conftest import (API_LIMIT, GH_502, CountingGit, ReadCountingGit, SideCheckouts,
+                      comments_answer, died_of, exclude_orchestrator, git_repo, hold_flow,
+                      labels_doc, linked_worktree, opens_tally, record, run_git, sha_of,
+                      unreadable, write, write_files, write_labels_doc)
 from orch import doctor
 from orch.autopilot_session import epoch_iso
 from orch.gh_fake import FakeGh
@@ -349,17 +349,54 @@ def test_a_matching_gh_default_repo_on_another_host_says_nothing(capsys, seed, t
     assert "gh's default repo" not in orch_doctor(capsys, seed, tmp_path, env=env).out
 
 
-def test_a_repo_github_will_not_show_fails_with_gh_s_first_line(capsys, seed, tmp_path):
-    seed.fail("adapter_repo_default_branch", "HTTP 404: Not Found\nsecond line")
+GRAPHQL_NO_REPO = ("GraphQL: Could not resolve to a Repository with the name 'acme/widgets'."
+                   " (repository)")
+
+
+@pytest.mark.parametrize("stderr, reason", [
+    ("HTTP 404: Not Found\nsecond line", "HTTP 404: Not Found"),
+    (GRAPHQL_NO_REPO + "\nsecond line", GRAPHQL_NO_REPO),
+])
+def test_a_repo_github_will_not_show_fails_with_gh_s_first_line(
+        capsys, seed, tmp_path, stderr, reason):
+    seed.fail("adapter_repo_default_branch", stderr)
 
     run = orch_doctor(capsys, seed, tmp_path)
 
     assert run.group("auth & remotes").endswith(
         "ok    repo: acme/widgets (origin)\n"
         "FAIL  GitHub cannot see acme/widgets - origin may point somewhere you cannot see:"
-        " HTTP 404: Not Found\n"
-        "%sgit remote set-url origin https://github.com/<owner>/<repo>.git\n" % INDENT)
+        " %s\n"
+        "%sgit remote set-url origin https://github.com/<owner>/<repo>.git\n" % (reason, INDENT))
     assert run.code == 1
+
+
+CONNECTION_LOST = ("error connecting to api.github.com\n"
+                   "check your internet connection or https://githubstatus.com")
+
+
+@pytest.mark.parametrize("stderr, reason", [
+    (GH_502, re.escape("HTTP 502: Bad Gateway")),
+    ("HTTP 401: Bad credentials (https://api.github.com/graphql)\nsecond line",
+     re.escape("HTTP 401: Bad credentials (https://api.github.com/graphql)")),
+    ("HTTP 403: Forbidden\nsecond line", re.escape("HTTP 403: Forbidden")),
+    (API_LIMIT, re.escape("orch: GitHub API rate limit reached - it resets at ") + ".+"),
+    (CONNECTION_LOST, re.escape("error connecting to api.github.com")),
+    ("", re.escape("gh gave no reason")),
+])
+def test_a_default_branch_read_github_did_not_answer_warns_with_gh_s_first_line(
+        capsys, seed, tmp_path, stderr, reason):
+    healthy(seed)
+    seed.fail("adapter_repo_default_branch", stderr)
+
+    run = orch_doctor(capsys, seed, tmp_path, git=checkout_git(tmp_path, origin_head="develop"))
+
+    auth = run.group("auth & remotes").splitlines()
+    assert auth[-2] == "ok    repo: acme/widgets (origin)"
+    assert re.fullmatch("warn  the repo's default branch could not be read: " + reason, auth[-1])
+    assert "set-url" not in run.out
+    assert "ok    base branch: develop (default)\n" in repo_config(run)
+    assert run.code == 0
 
 
 @pytest.mark.parametrize("answer, origin_head, fallback", [
