@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.39
+
+The filing tests now record label writes through one shared gh fake, `LabelWritesGh` in the shared test fixtures, and each test asserts the writes it recorded: a "no label write" test fails on any label create or upsert, including `finding-triage bundle`'s, which could not see a create before. The probe helpers `seed_label_create_failure` and `label_create_failure_met` are gone, and the noun-level tests repeating the label helper's casing and past-the-page cases are dropped. Test-only: no command's behaviour changes.
+
 ## 7.4.38
 
 The branch noun's restart path names its missing-fields step on its own line, and the branch-record writer states that it writes nothing when given no fields. Its tests share one GitHub-default-branch setup helper, lift git's write refusals through their own helper, and build the restart setup on the unrecorded one. No behaviour changes.
