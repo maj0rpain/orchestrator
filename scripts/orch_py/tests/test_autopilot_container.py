@@ -23,7 +23,7 @@ from typing import Callable, List, NamedTuple, Optional
 
 import pytest
 
-from conftest import git_repo, plant_raising_modules, run_git, unreadable
+from conftest import committed, git_repo, plant_raising_modules, read_only, run_git, unreadable
 from orch import autopilot_container, cli, parallel
 from orch.agent import AGENT_ROLES
 from orch.autopilot import AUTOPILOT_SETTING_NAMES
@@ -278,18 +278,116 @@ def clones(container):
 
 
 def reused(container, origin=None):
-    """The clone directory as a reused clone: a repository with <origin> as
-    its origin when one is given."""
+    """The clone directory as a finished clone made before the finished
+    marker: a repository with a commit and an index, with <origin> as its
+    origin when one is given."""
     git_repo(container.clone, origin)
+    committed(container.clone, {"README": "readme\n"}, "first")
 
 
-def test_a_second_start_reuses_the_clone(container, capsys):
+def finished_marker(container):
+    return container.clone / ".git" / "orchestrator-clone-finished"
+
+
+def test_a_first_start_writes_the_finished_marker_and_a_second_reuses_the_clone(
+        container, capsys):
     start(container, capsys)
+    marked = finished_marker(container).is_file()
 
     second = start(container, capsys)
 
-    assert (second.code, len(clones(container))) == (0, 1)
+    assert (marked, second.code, len(clones(container))) == (True, 0, 1)
     assert "removed local" not in second.err
+
+
+def cut_during_fetch(container):
+    """The clone directory as a clone killed during its fetch: origin
+    written, no commit, a file left beside it."""
+    git_repo(container.clone, "https://github.com/%s.git" % REPO)
+    (container.clone / "leftover").write_text("partial\n")
+
+
+def cut_during_checkout(container):
+    """The clone directory as a clone killed during its checkout: a commit
+    and its origin, the index not yet written."""
+    reused(container, "https://github.com/%s.git" % REPO)
+    (container.clone / ".git" / "index").unlink()
+    (container.clone / "leftover").write_text("partial\n")
+
+
+def cut_before_origin(container):
+    """The clone directory as a clone killed before git wrote its origin."""
+    git_repo(container.clone)
+
+
+def unfinished_line(container):
+    return "orch: clone: %s holds an unfinished clone - cloning it again" % container.clone
+
+
+@pytest.mark.parametrize("cut", [cut_during_fetch, cut_during_checkout, cut_before_origin],
+                         ids=["during-fetch", "during-checkout", "before-origin"])
+def test_an_unfinished_clone_is_warned_about_emptied_and_cloned_again(container, capsys, cut):
+    cut(container)
+
+    started = start(container, capsys)
+
+    assert (started.code, orch_lines(started.err)[:1], len(clones(container)),
+            len(container.watched())) == (0, [unfinished_line(container)], 1, 1)
+    assert not (container.clone / "leftover").exists()
+
+
+def test_an_older_finished_clone_is_reused_with_its_files_kept_and_gains_the_marker(
+        container, capsys):
+    reused(container, "https://github.com/%s.git" % REPO)
+    host_id_file(container).parent.mkdir(parents=True)
+    host_id_file(container).write_text("autopilot-0123456789ab\n")
+
+    started = start(container, capsys)
+
+    assert (started.code, clones(container), container.watched()[0].host_id) == (
+        0, [], "autopilot-0123456789ab")
+    assert ((container.clone / "README").read_text(), finished_marker(container).is_file()) == (
+        "readme\n", True)
+
+
+def test_an_unfinished_clone_whose_clone_again_fails_is_left_empty(container, capsys):
+    cut_during_fetch(container)
+    container.seed.clone_fails("leftover")
+
+    started = start(container, capsys)
+
+    assert (started.code, orch_lines(started.err), container.watched()) == (
+        1, [unfinished_line(container), "orch: clone: gh repo clone %s failed" % REPO], [])
+    assert os.listdir(str(container.clone)) == []
+
+
+def test_an_unfinished_clone_that_cannot_be_emptied_is_refused_without_a_clone(
+        container, capsys):
+    cut_during_fetch(container)
+    stuck = container.clone / "stuck"
+    stuck.mkdir()
+    (stuck / "leftover").write_text("partial\n")
+
+    with read_only(stuck):
+        started = start(container, capsys)
+
+    assert (started.code, orch_lines(started.err)[1:], clones(container),
+            container.watched()) == (
+        1, ["orch: clone: cannot empty %s of its unfinished clone; remove the repo volume"
+            " (docker compose down -v)" % container.clone], [], [])
+
+
+def test_a_finished_marker_that_cannot_be_written_is_refused_before_the_settings(
+        container, capsys, tmp_path):
+    reused(container, "https://github.com/%s.git" % REPO)
+    finished_marker(container).symlink_to(tmp_path / "nowhere" / "marker")
+
+    started = start(container, capsys)
+
+    assert (started.code, orch_lines(started.err), container.argvs(), container.watched()) == (
+        1, ["orch: clone: cannot write %s" % finished_marker(container)],
+        ["repo show --name"], [])
+    assert not host_id_file(container).exists()
 
 
 def test_a_non_empty_directory_that_is_no_git_clone_is_refused_and_left_alone(container, capsys):
@@ -322,6 +420,7 @@ def test_a_clone_of_another_repo_is_refused_with_the_mismatch_line_and_kept_unto
     assert (clones(container), container.argvs(), container.watched()) == (
         [], ["repo show --name"], [])
     assert not (container.clone / ".orchestrator" / "autopilot" / "host-id").exists()
+    assert not finished_marker(container).exists()
     assert run_git(container.clone, "remote", "get-url", "origin") == \
         "https://github.com/owner/old-repo.git"
 

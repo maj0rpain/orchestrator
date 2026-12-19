@@ -1,11 +1,16 @@
 """The autopilot container's entrypoint, run by its entry script
 scripts/orch_py/autopilot_container.py (the image's ENTRYPOINT): it checks
 the environment, sets git and `orchestrator.autopilot.*` up from it, clones
-the repo (or reuses the clone) and execs `orch.sh autopilot watch` in the
-clone, so the watcher is the only child of the container's init (tini, PID
-1, which reaps the orphans reparented to it). A port of the bash
-autopilot-container.sh, step for step, with its `orch:` lines, warnings and
-exit codes. Its tests: tests/test_autopilot_container.py.
+the repo (or reuses a finished clone) and execs `orch.sh autopilot watch` in
+the clone, so the watcher is the only child of the container's init (tini,
+PID 1, which reaps the orphans reparented to it). A clone is finished once
+the clone step has recorded it with CLONE_FINISHED_MARKER; a clone without
+it is finished only when its HEAD names a commit and its git folder holds an
+index (a volume cloned before the marker). Any other clone is unfinished - a
+container stop cut it short, and the step's cleanup of a failed clone never
+ran - so a start warns, empties the clone directory and clones again. A
+port of the bash autopilot-container.sh, step for step, with its `orch:`
+lines, warnings and exit codes. Its tests: tests/test_autopilot_container.py.
 
 Environment: REPO (owner/name), GH_TOKEN, and CLAUDE_CODE_OAUTH_TOKEN or
 ANTHROPIC_API_KEY are required. ORCH_GIT_NAME, ORCH_GIT_EMAIL,
@@ -64,6 +69,10 @@ CLONE_DIR_DEFAULT = "/home/orch/repo"
 # What a refused clone's line ends with: the two ways out.
 CLONE_FIX = ("remove the repo volume (docker compose down -v) or run a separate compose project"
              " (-p <name>) for the new repo")
+# The finished-clone marker, in the clone's git folder, named as
+# orch.checkout's SIDE_CHECKOUT_MARKER is: its presence records that a clone
+# step ended with the clone in place, its content means nothing.
+CLONE_FINISHED_MARKER = "orchestrator-clone-finished"
 PERMISSION_MODE_DEFAULT = "bypassPermissions"
 # The env-file variable that sets the parallel cap, orch.parallel's key,
 # outside orchestrator.autopilot.*.
@@ -192,15 +201,49 @@ def _emptied(directory: str) -> None:
             rm_f(path)
 
 
+def _clone_finished(env: Mapping[str, str], clone_dir: str) -> bool:
+    """Whether the git clone at <clone_dir> is finished: it carries the
+    finished marker, or - a volume cloned before the marker - its git folder
+    holds an index and its HEAD names a commit. A clone killed during its
+    checkout has a HEAD commit but no index yet, as git writes the index
+    only once every file is checked out."""
+    git_dir = os.path.join(clone_dir, ".git")
+    if os.path.isfile(os.path.join(git_dir, CLONE_FINISHED_MARKER)):
+        return True
+    return (os.path.isfile(os.path.join(git_dir, "index"))
+            and Git(cwd=clone_dir, env=env).has_head_commit())
+
+
+def _repo_cloned(gh, repo: str, clone_dir: str) -> None:
+    """<repo> cloned into <clone_dir>; a failed clone empties the directory
+    and dies."""
+    try:
+        gh.repo_clone(repo, clone_dir)
+    except GhFailed:
+        if os.path.isdir(clone_dir):
+            _emptied(clone_dir)
+        die("clone: gh repo clone %s failed" % repo)
+
+
 def _clone(env: Mapping[str, str], gh, orch_sh: str, clone_dir: str) -> None:
-    """Step 5: clone, or reuse the clone. A reused clone must be a clone of
-    REPO: its origin, read by orch's one parser (`repo show --name`, GH_REPO
-    removed), is compared case-insensitively, and an origin that is missing
-    or unparseable is refused too."""
+    """Step 5: clone, or reuse a finished clone, then record it finished
+    with the finished marker. An unfinished clone - one a container stop cut
+    short - is warned about, emptied and cloned again. A reused clone must
+    be a clone of REPO: its origin, read by orch's one parser (`repo show
+    --name`, GH_REPO removed), is compared case-insensitively, and an origin
+    that is missing or unparseable is refused too."""
     if not orch_sh or not os.path.isfile(orch_sh):
         die("clone: ORCH_SH does not name an orch.sh")
     repo = env["REPO"]
-    if os.path.exists(os.path.join(clone_dir, ".git")):
+    has_git = os.path.exists(os.path.join(clone_dir, ".git"))
+    if has_git and not _clone_finished(env, clone_dir):
+        warn("clone: %s holds an unfinished clone - cloning it again" % clone_dir)
+        _emptied(clone_dir)
+        if _has_entries(clone_dir):
+            die("clone: cannot empty %s of its unfinished clone; remove the repo volume"
+                " (docker compose down -v)" % clone_dir)
+        _repo_cloned(gh, repo, clone_dir)
+    elif has_git:
         unpinned = {name: value for name, value in env.items() if name != "GH_REPO"}
         code, out = run_orch(["repo", "show", "--name"], clone_dir, unpinned,
                              stdout=Stdout.CAPTURE, quiet=True)
@@ -212,12 +255,7 @@ def _clone(env: Mapping[str, str], gh, orch_sh: str, clone_dir: str) -> None:
             die("clone: %s is a clone of %s, not REPO=%s; %s"
                 % (clone_dir, clone_repo, repo, CLONE_FIX))
     elif not os.path.isdir(clone_dir) or not _has_entries(clone_dir):
-        try:
-            gh.repo_clone(repo, clone_dir)
-        except GhFailed:
-            if os.path.isdir(clone_dir):
-                _emptied(clone_dir)
-            die("clone: gh repo clone %s failed" % repo)
+        _repo_cloned(gh, repo, clone_dir)
     else:
         die("clone: %s is not empty and is not a git clone" % clone_dir)
     here = os.getcwd()
@@ -226,6 +264,9 @@ def _clone(env: Mapping[str, str], gh, orch_sh: str, clone_dir: str) -> None:
     except OSError:
         die("clone: cannot enter " + clone_dir)
     os.chdir(here)
+    marker = os.path.join(clone_dir, ".git", CLONE_FINISHED_MARKER)
+    if not os.path.isfile(marker):
+        text_file_write(marker, "", "clone: cannot write " + marker)
 
 
 def _shadows_removed(clone: Git) -> None:

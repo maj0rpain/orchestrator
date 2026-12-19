@@ -405,7 +405,15 @@ The repo is cloned into a named volume on first start and reused after, so
 side checkouts, flow state and logs survive a restart. A reused clone whose
 origin is not `REPO` is refused, not repaired: remove the repo volume
 (`docker compose down -v`) or run a separate compose project (`-p <name>`) for
-the new repo. Session logs stay
+the new repo. A clone is reused only once it is known to be finished: the
+entrypoint records a finished clone with an `orchestrator-clone-finished` file
+in its `.git`, and a volume cloned before that file existed counts as finished
+when its HEAD names a commit and its `.git` holds an index. A start that finds
+an unfinished clone - one a container stop or restart cut short during the
+first clone - logs `clone: <dir> holds an unfinished clone - cloning it
+again`, empties the clone directory and clones the repo again; one whose
+directory cannot be emptied is refused with a line naming the volume removal.
+Session logs stay
 where the watcher writes them, under `.orchestrator/autopilot/logs/` in that
 volume, and the watcher deletes those last modified more than 14 days ago. At
 most once an hour it also sweeps finished side checkouts, as
