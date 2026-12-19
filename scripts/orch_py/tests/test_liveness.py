@@ -116,6 +116,49 @@ def test_the_run_record_outranks_the_tick_record(main):
     assert liveness.issue_alive(main, "8", ENV) == (True, str(os.getpid()))
 
 
+def test_a_run_record_naming_a_live_process_with_its_start_time_is_a_live_run(main):
+    liveness.run_begin(main, "16", os.getpid(), ENV)
+
+    assert liveness.run_alive(main, "16", ENV) is True
+
+
+@pytest.mark.parametrize("record", [
+    "{pid} 1\n",
+    "{pid}\n",
+    "{pid} 1 2\n",
+    "not a record\n",
+    "",
+], ids=["another-start-time", "bare-pid", "extra-words", "no-pid", "empty"])
+def test_a_run_record_of_another_start_time_or_malformed_empty_or_bare_pid_is_no_live_run(
+        main, record):
+    file_write(run_file(main, "17.pid"), record.format(pid=os.getpid()))
+
+    assert liveness.run_alive(main, "17", ENV) is False
+
+
+def test_a_run_record_naming_a_gone_process_is_no_live_run(main):
+    liveness.run_begin(main, "18", os.getpid(), ENV)
+    file_write(run_file(main, "18.pid"), read(run_file(main, "18.pid")).replace(
+        str(os.getpid()), str(dead_pid()), 1))
+
+    assert liveness.run_alive(main, "18", ENV) is False
+
+
+def test_an_unreadable_run_record_is_no_live_run(main, monkeypatch):
+    liveness.run_begin(main, "19", os.getpid(), ENV)
+    unreadable(monkeypatch, run_file(main, "19.pid"))
+
+    assert liveness.run_alive(main, "19", ENV) is False
+
+
+def test_no_run_record_is_no_live_run_even_beside_a_live_tick_record(main):
+    assert liveness.run_alive(main, "20", ENV) is False
+    liveness.tick_begin(main, "20", os.getpid(), ENV)
+
+    assert liveness.issue_alive(main, "20", ENV)[0] is True
+    assert liveness.run_alive(main, "20", ENV) is False
+
+
 def test_run_end_removes_the_record_only_while_it_names_the_caller(main):
     gone = dead_pid()
     liveness.run_begin(main, "14", os.getpid(), ENV)

@@ -73,8 +73,8 @@ from orch.standing import (STANDING_HUMAN_LABEL, STANDING_SYNC_LABEL, STANDING_S
                            Standing, claim_of, claims_read, claims_read_or_die, host_id,
                            label_entries, phase_label, phase_labels_in, redo_phase, redo_rule,
                            standing_ask, standing_begin, standing_claim, standing_claim_release,
-                           standing_human_guard, standing_limit_stop, standing_of, standing_read,
-                           standing_read_or_die, standing_reenter, standing_resume,
+                           standing_human_guard, standing_limit_stop, standing_of,
+                           standing_open_or_die, standing_read, standing_reenter, standing_resume,
                            standing_start, standing_stop, standing_sync_dropped,
                            standing_sync_finish, standing_sync_request)
 from orch.temp_file import temp_text_file
@@ -541,9 +541,7 @@ def sync_verb(ap: Autopilot, issue: str) -> int:
     if not is_positive_int(issue):
         die("not an issue number: " + issue)
     gh = ap.gh_of()
-    standing = standing_read_or_die(gh, issue)
-    if standing.state != "OPEN":
-        die("issue #%s is closed" % issue)
+    standing = standing_open_or_die(gh, issue)
     if not standing.is_done():
         die("issue #%s is not at %s - a sync request needs a done flow"
             % (issue, phase_label("done")))
@@ -1387,10 +1385,14 @@ def tick_verb(ap: Autopilot) -> int:
     phase is claimed while the claim count - the claims read less those
     cleanup released - is below the cap, a sync request while it is below
     the cap plus the sync slots (half the cap, rounded down), and the first
-    phase issue the cap leaves no room for ends the loop. Each ranked issue
-    the cap leaves room for is read once, directly, just before its claim:
-    one no longer pickable, or at another phase than its row, is skipped
-    silently, and the pickup acts on that read's limited flag. A failed
+    phase issue the cap leaves no room for ends the loop. A ranked issue
+    the cap leaves room for whose run record still names a live process
+    (liveness.run_alive) - this clone's wrapper of an earlier session, which
+    may outlive its release - is skipped silently before the direct read,
+    costing no GitHub call, no claim and no place under the cap. Each other
+    ranked issue the cap leaves room for is read once, directly, just before
+    its claim: one no longer pickable, or at another phase than its row, is
+    skipped silently, and the pickup acts on that read's limited flag. A failed
     read, or a claim create that fails for a reason other than a lost race,
     stops the tick, naming it. The tick ends after stale cleanup, after
     housekeeping and after any pickup that leave a GitHub pause holding."""
@@ -1440,6 +1442,10 @@ def tick_verb(ap: Autopilot) -> int:
             if sync:
                 continue
             break
+        # The wrapper an earlier tick of this clone started for the issue
+        # may outlive its release: the issue waits for it, silently.
+        if liveness.run_alive(main, issue, ap.env):
+            continue
         # The listing may be served late: the issue itself is read, once,
         # before the claim. One no longer pickable, or at another phase, is
         # skipped.

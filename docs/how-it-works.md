@@ -298,12 +298,12 @@ start` (ADR-0061). The watcher picks either up the same way.
 ### Lifecycle
 
 `orch.sh autopilot start <issue> <plan-file>`, run by the planning close's
-autopilot route, refuses an issue without `ready-for-agent` or with a **phase
-label** already on it. It posts the **plan comment** and adds `orch:spec`,
-then prints two lines: the plan comment's URL and the phase label it added; a
-failure prints nothing on stdout. The labels then advance `orch:spec` ->
-`orch:implement` -> `orch:review` -> `orch:done`. `orch:running` is set while a
-session works.
+autopilot route, refuses a closed issue, one without `ready-for-agent` or one
+with a **phase label** already on it. It posts the **plan comment** and adds
+`orch:spec`, then prints two lines: the plan comment's URL and the phase label
+it added; a failure prints nothing on stdout. The labels then advance
+`orch:spec` -> `orch:implement` -> `orch:review` -> `orch:done`.
+`orch:running` is set while a session works.
 
 Before starting a session, the **watcher** (`watch`, or a scheduled `tick`,
 which is the same watcher run once) takes a **claim** on the issue's next
@@ -311,7 +311,10 @@ phase: a ref under `refs/orch/claims` on origin, held until the session ends.
 At most **cap** sessions run at once per repo; the cap is soft. A tick takes
 sync requests first, then the phase furthest along (review, implement, spec),
 oldest issue first within each, and sync requests may also take the **sync
-slots** - half the cap rounded down - beyond the cap.
+slots** - half the cap rounded down - beyond the cap. An issue whose earlier
+session, started in the same clone, has not yet exited is left for a later
+tick, even with its claim released: the tick neither reads nor claims it, and
+it takes no place under the cap.
 
 ### Setup
 
