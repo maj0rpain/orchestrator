@@ -482,6 +482,32 @@ def pr_body_check(body_file: str, required: Sequence[str]) -> str:
     return text
 
 
+class PrRequest(NamedTuple):
+    """The PR pr open or pr publish is asked for, as its arguments give it:
+    the issue its issue line names, the title, the body file and the labels
+    it must carry. The branch, the base and the draft flag travel apart,
+    since the update path follows the PR's own base."""
+    issue: str
+    title: str
+    body_file: str
+    labels: Sequence[str]
+
+
+class PrNaming(NamedTuple):
+    """The wording the update path's messages use: pr_phrase for the PR it
+    updates, branch_phrase for the branch it must be on and base_phrase for
+    the base its issue line is checked against - pr open's (FLOW_NAMING)
+    from flow state, pr publish's (BRANCH_NAMING) from the branch alone,
+    since it has no flow state to speak of."""
+    pr_phrase: str
+    branch_phrase: str
+    base_phrase: str
+
+
+FLOW_NAMING = PrNaming("recorded in state", "the flow's branch", "the flow's base")
+BRANCH_NAMING = PrNaming("open on its branch", "the current branch", "the branch's recorded base")
+
+
 def pr_push_and_body(cmd: _Run, branch: str, base: str, request: PrRequest,
                      outcome: str) -> str:
     """The one place the push-then-issue-line rule lives, for open_pr and
@@ -543,32 +569,6 @@ def pr_adopt(cmd: _Run, state_file: str, branch: str, number: int) -> None:
     state_write_many(state_file, {"pr": number})
     warn("PR #%d is open on branch %s but was not recorded in state - it is updated rather than"
          " a second one opened, and is now recorded in state" % (number, branch))
-
-
-class PrRequest(NamedTuple):
-    """The PR pr open or pr publish is asked for, as its arguments give it:
-    the issue its issue line names, the title, the body file and the labels
-    it must carry. The branch, the base and the draft flag travel apart,
-    since the update path follows the PR's own base."""
-    issue: str
-    title: str
-    body_file: str
-    labels: Sequence[str]
-
-
-class PrNaming(NamedTuple):
-    """The wording the update path's messages use: pr_phrase for the PR it
-    updates, branch_phrase for the branch it must be on and base_phrase for
-    the base its issue line is checked against - pr open's (FLOW_NAMING)
-    from flow state, pr publish's (BRANCH_NAMING) from the branch alone,
-    since it has no flow state to speak of."""
-    pr_phrase: str
-    branch_phrase: str
-    base_phrase: str
-
-
-FLOW_NAMING = PrNaming("recorded in state", "the flow's branch", "the flow's base")
-BRANCH_NAMING = PrNaming("open on its branch", "the current branch", "the branch's recorded base")
 
 
 def pr_open_checked(gh, pr: Union[int, str], branch: str, base: str,
