@@ -27,12 +27,13 @@ from typing import List, Mapping, NamedTuple, Optional, Sequence, TypeVar
 
 from orch.autopilot_session import autopilot_active
 from orch.common import warn
-from orch.gh import (Authorship, GhFailed, ListedPr, MergedPr, MergedPrHead, OpenPr,
-                     OpenPrBody, gh_reason)
+from orch.gh import (Authorship, GhFailed, ListedPr, MergedPr, MergedPrCreated, MergedPrHead,
+                     OpenPr, OpenPrBody, gh_reason)
 
 ASSOCIATIONS = ("OWNER", "MEMBER", "COLLABORATOR")
 
-PrRecord = TypeVar("PrRecord", ListedPr, OpenPrBody, OpenPr, MergedPrHead, MergedPr)
+PrRecord = TypeVar("PrRecord", ListedPr, OpenPrBody, OpenPr, MergedPrHead, MergedPrCreated,
+                   MergedPr)
 
 
 def filter_comments(n: str, comments: List[dict]) -> List[dict]:
@@ -48,7 +49,7 @@ def filter_comments(n: str, comments: List[dict]) -> List[dict]:
 
 def trust_filter_prs(subject: str, prs: Sequence[PrRecord]) -> List[PrRecord]:
     """The gh adapter's PR records - ListedPr, OpenPrBody, OpenPr,
-    MergedPrHead or MergedPr - without the fork PRs (cross_repository
+    MergedPrHead, MergedPrCreated or MergedPr - without the fork PRs (cross_repository
     true), in order. <subject> is the branch or `#<issue>` the PRs were
     looked up for: when it dropped any, one `orch: ignored N PR(s) from
     forks for <subject>` line."""

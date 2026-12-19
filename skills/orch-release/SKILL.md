@@ -9,8 +9,10 @@ Opens a **release PR** (see `GLOSSARY.md`): the PR that carries a base branch
 other than the default back into the default branch. PRs into that base
 branch only refer to their issues (`Refs #N`), so this PR is the one that
 closes them. `orch.sh pr release` decides which issues those are, from the
-bodies of the PRs merged into the base branch. You write the title and the
-summary, and nothing else.
+bodies of the PRs merged into the base branch since the last release PR was
+opened - every PR merged into it, when there is no earlier release. An issue
+referred to only before the last release gets no line. You write the title
+and the summary, and nothing else.
 
 On a host with no plugin commands, the human reaches this skill by asking for
 a release rather than running `/orchestrator:release`.
@@ -80,8 +82,12 @@ a draft. It pushes nothing, because the base branch is already on `origin`.
   refuses when the base branch is the default branch, when a release PR from the
   base branch is already open (it prints that PR's number, so point the human at
   it), and when no PR merged into the base branch refers to a still-open issue.
-  In the last case, say that `--force` opens the release PR anyway, and use it
-  only if the human asks.
+  After an earlier release, that last refusal counts only the PRs merged since
+  the last release PR was opened, and names it: tell the human an older
+  reference did not count because that release PR bounded the list, and that
+  an issue left open by an earlier release is closed by hand. In the last
+  case, say that `--force` opens the release PR anyway, and use it only if the
+  human asks.
 
 Leave the base branch setting alone. Clearing it after the release PR merges
 is the human's call (`bash "$ORCH" base clear`).

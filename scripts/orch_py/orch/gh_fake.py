@@ -81,6 +81,10 @@ and 0 is kept:
   prs/<n>/body      the body, byte for byte; absent, an empty one
   prs/<n>/mergeable MERGEABLE, CONFLICTING or UNKNOWN; absent, UNKNOWN
   prs/<n>/merged_at the UTC timestamp the PR merged at; absent, the epoch
+  prs/<n>/created_at
+                    the UTC timestamp the PR was opened at; absent, the
+                    epoch. pr release's newest-opened merged release PR
+                    bounds its merged-bodies read at it
   prs/<n>/closing   the issue numbers the PR's closingIssuesReferences lists,
                     one per line; absent, none. The merged-PR listing skips
                     an empty line and raises Unparsed on one that is not a
@@ -216,7 +220,8 @@ from orch import gh as real
 from orch.common import (canonical_number, file_lines, file_write, plain_number, read_raw,
                          read_text, rm_f_or_raise, rm_rf_or_raise, stderr_write, trim)
 from orch.gh import (COMPLETED, Authorship, CandidateRow, Check, Checks, GhFailed, IssueRow,
-                     LabelledBody, Limits, ListedPr, MergedPr, MergedPrHead, OpenPr, OpenPrBody,
+                     LabelledBody, Limits, ListedPr, MergedPr, MergedPrCreated, MergedPrHead, OpenPr,
+                     OpenPrBody,
                      StateRow, Unparsed)
 from orch.git import Git
 
@@ -663,6 +668,18 @@ def _merged_at(store: str, n: int) -> str:
     absent."""
     merged_at = read_text(_pr_path(store, n, "merged_at"))
     return EPOCH if merged_at is None else merged_at
+
+
+def _pr_created_at_write(store: str, n: int, created_at: str) -> None:
+    """PR #n's creation time in the store at <store>, a UTC timestamp."""
+    file_write(_pr_path(store, n, "created_at"), created_at + "\n")
+
+
+def _pr_created_at(store: str, n: int) -> str:
+    """PR #n's creation time in the store at <store>; the epoch where it is
+    absent."""
+    created_at = read_text(_pr_path(store, n, "created_at"))
+    return EPOCH if created_at is None else created_at
 
 
 def _closing_write(store: str, n: int, lines: Sequence[str]) -> None:
@@ -1469,6 +1486,17 @@ class FakeGh:
                 if _pr_head(self.store, n) == head
                 and _pr_base(self.store, n) == base]
 
+    def prs_merged_created(self, head: str, base: str) -> List[MergedPrCreated]:
+        """The merged PRs from <head> into <base>, newest first, as
+        MergedPrCreated records - the stored created_at (the epoch where
+        unset), the flag as prs_open reads it."""
+        self._failing("adapter_prs_merged_created")
+        return [MergedPrCreated(n, _pr_created_at(self.store, n),
+                                _cross_repository_flag(self.store, n))
+                for n in self._prs("MERGED")
+                if _pr_head(self.store, n) == head
+                and _pr_base(self.store, n) == base]
+
     def prs_merged_closing(self, base: str, since: str) -> List[MergedPr]:
         """The merged PRs into <base> merged at or after <since>, newest
         first, as MergedPr records - the stored merged_at (the epoch where
@@ -1498,13 +1526,15 @@ class FakeGh:
         return [MergedPr(n, _pr_head(self.store, n) or "", _merged_at(self.store, n),
                          _closing(self.store, n), _cross_repository_flag(self.store, n))]
 
-    def prs_merged_bodies(self, base: str) -> str:
-        """The stored body of every merged PR into <base>, newest first,
-        each followed by a newline."""
+    def prs_merged_bodies(self, base: str, since: str) -> str:
+        """The stored body of every merged PR into <base> - merged at or
+        after <since>, the stored merged_at (the epoch where unset), where it
+        is not empty - newest first, each followed by a newline."""
         self._failing("adapter_prs_merged_bodies")
         return "".join((_pr_body(self.store, n) or "") + "\n"
                        for n in self._prs("MERGED")
-                       if _pr_base(self.store, n) == base)
+                       if _pr_base(self.store, n) == base
+                       and _merged_at(self.store, n) >= since)
 
     def pr_create(self, base: str, head: str, title: str, body_file: str,
                   draft: bool = False, labels: Sequence[str] = ()) -> int:
@@ -1904,6 +1934,10 @@ class FakeStore:
         closingIssuesReferences the issues given."""
         _merged_at_write(self.store, n, merged_at)
         _closing_write(self.store, n, ["%d" % issue for issue in closing])
+
+    def pr_created(self, n: int, created_at: str) -> None:
+        """PR #n opened at the UTC timestamp <created_at>."""
+        _pr_created_at_write(self.store, n, created_at)
 
     def pr_closing(self, n: int, *lines: str) -> None:
         """PR #n's closingIssuesReferences lines, stored as given, one per
