@@ -19,8 +19,8 @@ only then is the worktree removed, never with force (ADR-0037), through the
 side checkout's teardown in orch.side_checkout; a refused removal is kept and
 warned of, and the archive still counts as made, exit 0.
 
-run(argv, root) takes the arguments after `archive`, as orch.sh hands them on,
-and ignores them, as the bash noun did; it returns the exit code, and every
+run(argv, context) takes the arguments after `archive`, as orch.sh hands them
+on, and ignores them, as the bash noun did, and the run's context; it returns the exit code, and every
 error dies through orch.common.die, exit 1. It keeps the bash noun's stdout,
 exit codes and `orch:` messages.
 """
@@ -30,12 +30,15 @@ import errno
 import os
 import shutil
 import time
-from typing import Callable, List, Mapping, Optional
+from typing import Callable, List, Optional
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from orch.cli import RunContext
 
 from orch.checkout import checkout_kind, refuse_ticket_worktrees
 from orch.common import ORCH_DIR_NAME, die, dir_stamp, mkdir_p_or_die, stdout_write
 from orch.flow_state import flow_state_file, flow_state_get_many, require_state_exists
-from orch.git import Git
 
 # The top-level entries under .orchestrator/ that belong to no flow, which
 # archive_flow leaves in place: the archive itself, the side checkouts, the
@@ -166,27 +169,15 @@ def archive_flow(git, root: str, here_root: str, clock: Callable[[], float] = ti
     return dest[len(prefix):] if dest.startswith(prefix) else dest
 
 
-def run(
-    argv: List[str],
-    root: str,
-    git=None,
-    env: Optional[Mapping[str, str]] = None,
-    clock: Callable[[], float] = time.time,
-) -> int:
-    """`orch.sh archive` in the checkout root <root> cli.main resolved: the
-    real git adapter and the process's environment unless a test hands in
-    others, the archive directory stamped by <clock>. Every git read runs
-    through the adapter bound at <root> once, here, wherever the process
-    runs: the checkout's kind, the main checkout, the ticket-worktree
-    refusal and the removal."""
-    env = os.environ if env is None else env
-    git = Git() if git is None else git
-    root_git = git.at(root)
-    require_state_exists(flow_state_file(root), env)
-    home = archive_root(root_git, root)
+def run(argv: List[str], context: RunContext, clock: Callable[[], float] = time.time) -> int:
+    """`orch.sh archive` in the run's context <context>, the archive
+    directory stamped by <clock>."""
+    root, git = context.root, context.git
+    require_state_exists(flow_state_file(root), context.env)
+    home = archive_root(git, root)
     # Only a side checkout archives anywhere but in place.
     if home == root:
-        stdout_write(archive_flow(root_git, root, root, clock, home=home) + "\n")
+        stdout_write(archive_flow(git, root, root, clock, home=home) + "\n")
         return 0
     # Deferred: orch.side_checkout imports this module at its top for the
     # archive, so a top-level import here would be an import-time cycle.
@@ -195,6 +186,6 @@ def run(
     # note's test of whether the session's working directory is gone.
     here = os.path.realpath(os.getcwd())
     # A refused removal is kept and warned of: the archive has still succeeded.
-    side_checkout_archive_and_remove_or_exit(root_git, root, home, here, "warn", root,
+    side_checkout_archive_and_remove_or_exit(git, root, home, here, "warn", root,
                                               clock)
     return 0

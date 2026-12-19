@@ -9,8 +9,7 @@ real git state - every argument and usage refusal of `add`, `list` and
 `remove`, the unknown-op refusal and remove's refusal of a ticket with no
 worktree at all - run through fake_tw instead, on a FakeGit listing no
 worktrees. list's refusal of an unreadable checkout list runs through
-ticket_worktree.run on a FakeGit too, whose unseeded worktree list answers
-None."""
+tw_in on a FakeGit too, whose unseeded worktree list answers None."""
 from __future__ import annotations
 
 import os
@@ -23,14 +22,23 @@ from conftest import (TICKET7, TICKET_PARENT, added, committed, died_of, git_of,
                       lock_ref, mid_rebase, no_worktrees, orch_tw, rebasing, run_git,
                       run_git_failing, tip, worktree_add, wt_path)
 from orch import ticket_worktree
+from orch.cli import run_context
 from orch.git import FakeGit, Git, GitFailure
+
+
+def tw_in(root, *argv, git=None):
+    """`orch.sh ticket-worktree <argv>` in-process, in a context made at the
+    checkout at <root> through <git> (an unbound real adapter when None):
+    its exit code."""
+    return ticket_worktree.run(list(argv), run_context(Git() if git is None else git, {},
+                                                       str(root)))
 
 
 def fake_tw(root, *argv):
     """`orch.sh ticket-worktree <argv>` in-process in a FakeGit checkout at
     <root> on TICKET_PARENT, its worktree list holding no worktrees: its
     exit code."""
-    return ticket_worktree.run(list(argv), str(root), git=no_worktrees(root))
+    return tw_in(root, *argv, git=no_worktrees(root))
 
 
 def exclude_count(root, line):
@@ -190,7 +198,7 @@ def test_list_with_no_ticket_worktrees_prints_nothing(ticket_repo, capsys):
 def test_list_dies_when_the_checkouts_cannot_be_read(root, capsys):
     git = FakeGit(toplevel=str(root))
 
-    assert died_of(capsys, lambda: ticket_worktree.run(["list"], str(root), git=git)) == (
+    assert died_of(capsys, lambda: tw_in(root, "list", git=git)) == (
         1, "", "orch: could not read the checkouts - git worktree list failed\n")
 
 
@@ -653,7 +661,7 @@ def test_add_forks_from_root_s_branch_tip_and_records_it_as_the_forked_from_bran
                                                                                     capsys):
     root, git = beside
 
-    assert ticket_worktree.run(["add", "7"], str(root), git=git) == 0
+    assert tw_in(root, "add", "7", git=git) == 0
 
     assert capsys.readouterr().out == wt_path(root, 7) + "\n"
     assert tip(root, TICKET7) == tip(root, TICKET_PARENT)
@@ -665,7 +673,7 @@ def test_add_forks_from_root_s_branch_never_a_tag_named_like_it(beside, capsys):
     root, git = beside
     run_git(root, "tag", TICKET_PARENT, "HEAD~1")
 
-    assert ticket_worktree.run(["add", "7"], str(root), git=git) == 0
+    assert tw_in(root, "add", "7", git=git) == 0
 
     assert tip(root, TICKET7) == tip(root, TICKET_PARENT)
 
@@ -675,7 +683,7 @@ def test_add_forks_from_root_s_branch_never_a_tag_named_like_it(beside, capsys):
 
 def test_add_from_another_repository_s_directory_forks_in_the_handed_checkout(
         ticket_repo, elsewhere, capsys):
-    assert ticket_worktree.run(["add", "7"], str(ticket_repo)) == 0
+    assert tw_in(ticket_repo, "add", "7") == 0
 
     path = wt_path(ticket_repo, 7)
     assert capsys.readouterr().out == path + "\n"
@@ -689,19 +697,19 @@ def test_add_from_another_repository_s_directory_forks_in_the_handed_checkout(
 
 def test_list_from_another_repository_s_directory_prints_the_handed_checkout_s_tickets(
         ticket_repo, elsewhere, capsys):
-    assert ticket_worktree.run(["add", "7"], str(ticket_repo), git=Git(cwd=str(ticket_repo))) == 0
+    assert tw_in(ticket_repo, "add", "7", git=Git(cwd=str(ticket_repo))) == 0
     capsys.readouterr()
 
-    assert ticket_worktree.run(["list"], str(ticket_repo)) == 0
+    assert tw_in(ticket_repo, "list") == 0
 
     assert capsys.readouterr() == ("7 %s\n" % wt_path(ticket_repo, 7), "")
 
 
 def test_remove_from_another_repository_s_directory_tears_down_the_handed_checkout_s_ticket(
         ticket_repo, elsewhere, capsys):
-    assert ticket_worktree.run(["add", "7"], str(ticket_repo), git=Git(cwd=str(ticket_repo))) == 0
+    assert tw_in(ticket_repo, "add", "7", git=Git(cwd=str(ticket_repo))) == 0
     path = capsys.readouterr().out.rstrip("\n")
 
-    assert ticket_worktree.run(["remove", "7"], str(ticket_repo)) == 0
+    assert tw_in(ticket_repo, "remove", "7") == 0
 
     assert not os.path.exists(path) and not has_branch(ticket_repo, TICKET7)

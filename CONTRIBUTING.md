@@ -308,17 +308,18 @@ checkout's version, commit and porcelain status, on a real plugin checkout in
 `tmp_path`, and the autopilot container's git setup, where git's global and
 local config are the behaviour under test: real git with `HOME` at `tmp_path`,
 so the global config it writes is the test's own. So is each verb handed a
-checkout root apart from the process's directory, run from another
-repository's directory (conftest's `move_elsewhere`), where git's `-C` and
-working-directory semantics, which `FakeGit` does not model, are the behaviour
-under test: the agent noun's set, clear, sync, definition, show and get,
-archive, audit begin and file, autopilot ask, base set, breakdown state, the
-branch noun's create, off, busy and sync, `doctor --flow`, handoff fetch,
-init, issue ready, parallel show, phase advance, the pr noun's open, draft and
-ready, redo review and spec, the review noun's ci, ready, rerun and resume,
-review-pass begin, route show, spec comment, spec-review apply, status, the
-ticket noun's close, merge and reclaim, the ticket-worktree noun's add, list
-and remove, and the verification noun's run and stop.
+checkout root apart from the process's directory, or a run context made from
+one through an unbound real adapter, run from another repository's directory
+(conftest's `move_elsewhere`), where git's `-C` and working-directory
+semantics, which `FakeGit` does not model, are the behaviour under test: the
+agent noun's set, clear, sync, definition, show and get, archive, audit begin
+and file, autopilot ask, base set, breakdown state, the branch noun's create,
+off, busy and sync, `doctor --flow`, handoff fetch, init, issue ready, parallel
+show, phase advance, the pr noun's open, draft and ready, redo review and spec,
+the review noun's ci, ready, rerun and resume, review-pass begin, route show,
+spec comment, spec-review apply, status, the ticket noun's close, merge and
+reclaim, the ticket-worktree noun's add, list and remove, and the verification
+noun's run and stop.
 
 - `orch.gh_fake.FakeGh`, the gh adapter's fake, and `FakeStore`, which seeds
   and reads the shared fake store, the file store whose layout `orch.gh_fake`'s

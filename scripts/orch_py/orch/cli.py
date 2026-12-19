@@ -92,14 +92,14 @@ NOUNS: Dict[str, Noun] = {
     "route": Noun("orch.route", sigpipe=False, takes_context=True),
     "agent": Noun("orch.agent", sigpipe=False, takes_context=True),
     "slug": Noun("orch.slug", sigpipe=True, takes_context=True),
-    "status": Noun("orch.status", sigpipe=True),
-    "archive": Noun("orch.archive", sigpipe=True),
-    "init": Noun("orch.init", sigpipe=True),
-    "phase": Noun("orch.phase", sigpipe=True),
-    "handoff": Noun("orch.handoff", sigpipe=True),
-    "redo": Noun("orch.redo", sigpipe=True),
-    "ticket": Noun("orch.ticket", sigpipe=True),
-    "ticket-worktree": Noun("orch.ticket_worktree", sigpipe=True),
+    "status": Noun("orch.status", sigpipe=True, takes_context=True),
+    "archive": Noun("orch.archive", sigpipe=True, takes_context=True),
+    "init": Noun("orch.init", sigpipe=True, takes_context=True),
+    "phase": Noun("orch.phase", sigpipe=True, takes_context=True),
+    "handoff": Noun("orch.handoff", sigpipe=True, takes_context=True),
+    "redo": Noun("orch.redo", sigpipe=True, takes_context=True),
+    "ticket": Noun("orch.ticket", sigpipe=True, takes_context=True),
+    "ticket-worktree": Noun("orch.ticket_worktree", sigpipe=True, takes_context=True),
     "pr": Noun("orch.pr", sigpipe=True),
     "review": Noun("orch.review", sigpipe=True),
     "doctor": Noun("orch.doctor", sigpipe=True),
@@ -111,7 +111,7 @@ NOUNS: Dict[str, Noun] = {
     # default-branch's entry lives in the base module, beside base's own.
     "default-branch": Noun("orch.base", sigpipe=True, entry="run_default_branch"),
     "base": Noun("orch.base", sigpipe=True),
-    "state": Noun("orch.state", sigpipe=True),
+    "state": Noun("orch.state", sigpipe=True, takes_context=True),
 }
 
 # The other spellings main runs as a noun - help's option spellings and

@@ -18,6 +18,8 @@ import pytest
 
 from conftest import CLAUDE, PINNED_CLOCK, PINNED_STAMP, hold_flow, outcome, state_json, write
 from orch import state
+from orch.cli import run_context
+from orch.git import FakeGit
 
 NO_FLOW = ("orch: no active flow (.orchestrator/state.json not found). Run /orchestrator:start"
            " first.\n")
@@ -25,10 +27,10 @@ UNREADABLE = "orch: state.json cannot be read - run orch.sh doctor --flow\n"
 
 
 def orch_state(capsys, root, *argv):
-    """`orch.sh state <argv>` in-process in the checkout at <root>, in Claude
-    Code's plain session: (exit code, stdout, stderr)."""
-    return outcome(capsys, lambda: state.run(
-        list(argv), str(root), env=CLAUDE, clock=lambda: PINNED_CLOCK))
+    """`orch.sh state <argv>` in-process, in a context made at the checkout at
+    <root>, in Claude Code's plain session: (exit code, stdout, stderr)."""
+    context = run_context(FakeGit(toplevel=str(root)), CLAUDE, str(root))
+    return outcome(capsys, lambda: state.run(list(argv), context, clock=lambda: PINNED_CLOCK))
 
 
 def a_flow(root, **fields):

@@ -1050,9 +1050,9 @@ def mid_rebase(repo, wt):
 
 
 def orch_tw(*argv):
-    """`orch.sh ticket-worktree <argv>` in-process in the working directory's
-    checkout: its exit code."""
-    return ticket_worktree.run(list(argv), Git().toplevel())
+    """`orch.sh ticket-worktree <argv>` in-process, in a context made at the
+    working directory's checkout: its exit code."""
+    return ticket_worktree.run(list(argv), run_context(Git(), {}))
 
 
 def wt_path(root, n):

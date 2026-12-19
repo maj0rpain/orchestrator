@@ -19,8 +19,8 @@ them as written; parent, next, list, block, unblock, exists and publish
 keep it as written; and merge refuses a number with a leading zero
 (ticket_worktree_number).
 
-run(argv, root) takes the arguments after `ticket`, as orch.sh hands them on,
-and returns the exit code; every error dies through orch.common.die. Its verbs
+run(argv, context) takes the arguments after `ticket`, as orch.sh hands them
+on, and the run's context, and returns the exit code; every error dies through orch.common.die. Its verbs
 are `publish`, `next`, `list`, `parent`, `report` (`save`, `show`), the five
 above, and the three that land a ticket on the ticket worktree concept
 (orch.ticket_worktree): `close`, which refuses a ticket whose ticket branch is
@@ -63,7 +63,7 @@ from orch.common import (ORCH_DIR_NAME, canonical_number, die, file_write_atomic
 from orch.flow_state import flow_state_file, require_state_read
 from orch.gh import (COMPLETED, GhFailed, SubIssue, adapter_of, gh_die, gh_or_die,
                      verify_twice)
-from orch.git import NO_GIT_REASON, Git, git_failed
+from orch.git import NO_GIT_REASON, git_failed
 from orch.git_helpers import require_clean_tree
 from orch.handoff import section_count
 from orch.markdown import fenced
@@ -76,6 +76,10 @@ from orch.ticket_worktree import (NONE, TICKET_TEARDOWN_BRANCH_FAILED, WORKTREE,
                                   ticket_facts_require_wt_branch, ticket_unmerged_args,
                                   ticket_worktree_number, ticket_worktree_teardown)
 from orch.triage_labels import TriageLabels
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from orch.cli import RunContext
 
 # Every op of the ticket noun, as its unknown-op refusal names them.
 OPS = "publish|next|list|close|reset|parent|exists|retire|report|block|unblock|merge|reclaim"
@@ -718,8 +722,7 @@ def ticket_close(args: List[str], gh_of, git, root: str, _env: Mapping[str, str]
     on a ticket branch merged into its forked-from branch, so work that has
     not landed is never closed (#1146). With no ticket worktree, no check
     runs. Every refusal comes before any gh call, leaving the issue open.
-    Every git read runs through the adapter bound at <root>."""
-    root_git = git.at(root)
+    <git> is the adapter bound at <root>."""
     n, unmerged = ticket_unmerged_args(args, CLOSE_USAGE)
     if not n:
         die(CLOSE_USAGE)
@@ -727,10 +730,10 @@ def ticket_close(args: List[str], gh_of, git, root: str, _env: Mapping[str, str]
         die("not a plain issue number: " + n)
     n = canonical_number(n)
     if not unmerged:
-        facts = ticket_facts(root_git, root, n)
+        facts = ticket_facts(git, root, n)
         if facts.worktree == WORKTREE:
             ticket_facts_require_wt_branch(facts)
-            ticket_branch_merged_or_die(root_git, facts.wt_branch, "close it anyway")
+            ticket_branch_merged_or_die(git, facts.wt_branch, "close it anyway")
     gh_or_die("close ticket #" + n, gh_of().issue_close, int(n), reason=COMPLETED)
 
 
@@ -744,42 +747,41 @@ def ticket_merge(git, root: str, text: str) -> None:
     A rebase that fails any other way is aborted too and exits 1, naming
     git's first line. An abort that fails hands git's stderr on and exits
     1, leaving the ticket worktree mid-rebase. A failed fast-forward hands git's stderr on and
-    dies, the ticket branch left rebased. Every read runs through the adapter
-    bound at <root>, the rebase through one bound at the ticket worktree and
-    the fast-forward through one bound at the parent's checkout."""
-    root_git = git.at(root)
+    dies, the ticket branch left rebased. <git> is the adapter bound at
+    <root>; the rebase runs through one bound at the ticket worktree and the
+    fast-forward through one bound at the parent's checkout."""
     n = ticket_worktree_number(text)
-    facts = ticket_facts(root_git, root, n)
+    facts = ticket_facts(git, root, n)
     ticket_facts_require_worktree(facts, WORKTREE)
     ticket_facts_require_wt_branch(facts)
     path, wt_branch = facts.path, facts.wt_branch
-    parent = branch_record(root_git, wt_branch).ticket_parent
+    parent = branch_record(git, wt_branch).ticket_parent
     if parent is None:
         die("branch %s records no forked-from branch" % wt_branch)
-    require_clean_tree(root_git, path,
+    require_clean_tree(git, path,
                        "ticket worktree %s is dirty - commit or discard its changes first" % path)
-    parent_checkout = branch_checkout(root_git, parent)
+    parent_checkout = branch_checkout(git, parent)
     if parent_checkout is None:
         die("%s, the branch %s was forked from, is checked out nowhere - check it out first"
             % (parent, wt_branch))
-    require_clean_tree(root_git, parent_checkout,
+    require_clean_tree(git, parent_checkout,
                        "%s, the checkout of %s, is dirty - commit or discard its changes first"
                        % (parent_checkout, parent))
-    worktree_git = root_git.at(path)
+    worktree_git = git.at(path)
     failed = worktree_git.rebase("refs/heads/" + parent)
     if failed is not None:
         # A conflict is a rebase stopped with unmerged paths; anything else -
         # a refusing hook, say - is a plain failure, named by git's first
         # line.
         unmerged = worktree_git.unmerged_paths()
-        if rebase_in_progress(root_git, path) and git_failed(worktree_git.rebase_abort()):
+        if rebase_in_progress(git, path) and git_failed(worktree_git.rebase_abort()):
             die("could not abort the rebase in ticket worktree %s - it is left mid-rebase" % path)
         if unmerged:
             die("rebasing %s onto %s hit a conflict - aborted; both branches are as they were"
                 % (wt_branch, parent), 3)
         said = failed.stderr.split("\n", 1)[0]
         die("rebasing %s onto %s failed: %s" % (wt_branch, parent, said or NO_GIT_REASON))
-    if git_failed(root_git.at(parent_checkout).merge_ff_only("refs/heads/" + wt_branch)):
+    if git_failed(git.at(parent_checkout).merge_ff_only("refs/heads/" + wt_branch)):
         die("could not fast-forward %s to %s in %s" % (parent, wt_branch, parent_checkout))
 
 
@@ -858,14 +860,13 @@ def ticket_reclaim(args: List[str], gh_of, git, root: str, env: Mapping[str, str
     merge` it, close it and remove the worktree (a conflict prints `conflict
     <n>` and exits 3, both branches at their prior tips, later leftovers
     untouched); anything else, discard it so it is rebuilt. One line per
-    action; a failed write dies naming the ticket. Every git read and command
-    runs through the adapter bound at <root>."""
-    root_git = git.at(root)
+    action; a failed write dies naming the ticket. <git> is the adapter bound
+    at <root>."""
     parent = _one_arg(args, "usage: orch.sh ticket reclaim <parent>")
     if not plain_number(parent):
         die(PARENT_NOT_PLAIN + parent)
     parent = canonical_number(parent)
-    branch = checkout_branch(root_git, root)
+    branch = checkout_branch(git, root)
     if branch is None:
         die("the current checkout is on no branch - nothing to reclaim onto")
     recorded = flow_issue = ""
@@ -875,8 +876,8 @@ def ticket_reclaim(args: List[str], gh_of, git, root: str, env: Mapping[str, str
         state = require_state_read(state_file, env, ("branch", "issue", "phase"), 1)
         recorded, flow_issue = state["branch"], state["issue"]
         active = state["phase"] != "done"
-    ticket_reclaim_guard(root_git, parent, branch, active, recorded, flow_issue)
-    discard_own_branch_work(root_git, root, env, "ticket reclaim", branch, recorded, active)
+    ticket_reclaim_guard(git, parent, branch, active, recorded, flow_issue)
+    discard_own_branch_work(git, root, env, "ticket reclaim", branch, recorded, active)
     gh = gh_of()
     def reported(n: str) -> bool:
         return os.path.isfile(ticket_report_path(root, n))
@@ -889,25 +890,25 @@ def ticket_reclaim(args: List[str], gh_of, git, root: str, env: Mapping[str, str
     # is gone.
     if not subs and reported(parent):
         leftovers.append(parent)
-    leftovers += [n for n, _ in ticket_worktrees_under(root_git, root)]
+    leftovers += [n for n, _ in ticket_worktrees_under(git, root)]
     # Numerically, each once, as bash's sort -un keeps the first of a run.
     first: Dict[int, str] = {}
     for n in leftovers:
         first.setdefault(int(n), n)
     for number in sorted(first):
         n = first[number]
-        facts = ticket_facts(root_git, root, n)
+        facts = ticket_facts(git, root, n)
         is_reported = reported(n)
-        merged = ticket_branch_merged(root_git, facts.own_branch) if facts.own_exists \
+        merged = ticket_branch_merged(git, facts.own_branch) if facts.own_exists \
             else is_reported
         if is_reported and merged:
             if n == parent:
                 stdout_write("ticket #%s already landed\n" % n)
             ticket_reclaim_close(gh, n, parent)
-            ticket_reclaim_remove(root_git, facts)
+            ticket_reclaim_remove(git, facts)
         elif is_reported and facts.worktree == WORKTREE:
-            discard_work_in(root_git, facts.path, "ticket #" + n)
-            status = subshell(lambda: ticket_merge(root_git, root, n))
+            discard_work_in(git, facts.path, "ticket #" + n)
+            status = subshell(lambda: ticket_merge(git, root, n))
             if status == 3:
                 stdout_write("conflict %s\n" % n)
                 sys.exit(3)
@@ -915,9 +916,9 @@ def ticket_reclaim(args: List[str], gh_of, git, root: str, env: Mapping[str, str
                 die("ticket #%s: could not merge its branch" % n)
             stdout_write("merged ticket #%s\n" % n)
             ticket_reclaim_close(gh, n, parent)
-            ticket_reclaim_remove(root_git, facts)
+            ticket_reclaim_remove(git, facts)
         else:
-            ticket_reclaim_remove(root_git, facts)
+            ticket_reclaim_remove(git, facts)
             ticket_report_remove(root, n)
             stdout_write("discarded ticket #%s\n" % n)
 
@@ -950,22 +951,13 @@ VERBS: Dict[str, Callable[[List[str], Callable[[], object], str], Optional[int]]
 }
 
 
-def run(
-    argv: List[str],
-    root: str,
-    gh=None,
-    git=None,
-    env: Optional[Mapping[str, str]] = None,
-) -> int:
-    """`orch.sh ticket <op> ...` in the checkout root <root> cli.main
-    resolved: the real adapters and the process's environment unless a test
-    hands in others."""
-    env = os.environ if env is None else env
-    git = Git() if git is None else git
-    # The Repo of the checkout at root, resolved once and memoised, for every
-    # gh call the op makes; the adapter itself is made at the op's first
-    # GitHub call.
-    gh_of = adapter_of(gh, env, pin=RepoPin(env, git.at(root)))
+def run(argv: List[str], context: RunContext, gh=None) -> int:
+    """`orch.sh ticket <op> ...` in the run's context <context>: the real gh
+    adapter unless a test hands in another."""
+    root, git, env = context.root, context.git, context.env
+    # The checkout's Repo, resolved once and memoised, for every gh call the
+    # op makes; the adapter itself is made at the op's first GitHub call.
+    gh_of = adapter_of(gh, env, pin=RepoPin(env, git))
     op = argv[0] if argv else ""
     git_verb = GIT_VERBS.get(op)
     if git_verb is not None:

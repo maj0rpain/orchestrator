@@ -12,7 +12,7 @@ import pytest
 from conftest import (GENERIC_REMEDY, NOT_IN_A_REPOSITORY, PACKAGE_ROOT, died_of,
                       foreign_imports, fresh_loaded, git_repo, needs_stdlib_module_names,
                       outcome, plant_raising_modules)
-from orch import cli, review_pass, route, slug, state
+from orch import cli, repo, review_pass, route, slug
 from orch import help as help_noun
 from orch.git import FakeGit, Git, GitFailure
 from orch.help import HELP
@@ -232,7 +232,7 @@ def test_from_a_removed_directory_names_pwd_or_stand_in_and_oldpwd_checkout(
                                       % os.path.realpath(str(checkout))))
 
 
-@pytest.mark.parametrize("noun, module", [("state", state), ("review-pass", review_pass)],
+@pytest.mark.parametrize("noun, module", [("repo", repo), ("review-pass", review_pass)],
                          ids=["sigpipe-noun", "other-noun"])
 def test_a_noun_is_handed_its_arguments_and_the_checkout_root(monkeypatch, noun, module):
     """The root cli.main resolved reaches the noun it dispatches, through the

@@ -1,7 +1,7 @@
 """orch.sh's init noun (ADR-0067), which starts a flow.
 
-run(argv, root) takes the arguments after `init`, as orch.sh hands them on, and
-returns the exit code; every error dies through orch.common.die, exit 1, but the
+run(argv, context) takes the arguments after `init`, as orch.sh hands them on,
+and the run's context, and returns the exit code; every error dies through orch.common.die, exit 1, but the
 busy-checkout refusal's exit 3 and make_folders' failure, which prints mkdir's
 own bare message and exits 1 without die. It keeps the bash noun's usage line,
 stdout, exit codes and `orch:` messages.
@@ -10,7 +10,11 @@ from __future__ import annotations
 
 import os
 import time
-from typing import Callable, List, Mapping, Optional, Tuple
+from typing import Callable, List, Tuple
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from orch.cli import RunContext
 
 from orch.archive import archive_flow
 from orch.base import LookupAdapters, base_branch_into
@@ -18,7 +22,6 @@ from orch.checkout import refuse_busy_checkout
 from orch.common import ORCH_DIR_NAME, die, plain_number, stderr_write, stdout_write
 from orch.flow_state import flow_state_create, flow_state_file, flow_state_seed
 from orch.gh import label_listed, open_issue_read
-from orch.git import Git
 from orch.git_helpers import exclude_orch_dirs
 from orch.handoff import handoff_dir
 from orch.planning_allowlist import (PLANNING_RECORD_REDIRECT, dirty_outside_allowlist,
@@ -144,33 +147,25 @@ def make_folders(*folders: str) -> None:
 
 def run(
     argv: List[str],
-    root: str,
+    context: RunContext,
     gh=None,
-    git=None,
-    env: Optional[Mapping[str, str]] = None,
     pin=None,
     clock: Callable[[], float] = time.time,
 ) -> int:
-    """`orch.sh init <slug> [--issue N]` in the checkout root <root> cli.main
-    resolved: the real adapters, the process's environment and the real
-    clock unless a test hands in others. Every git read and write runs
-    through the adapter bound at <root> once, here, wherever the process
-    runs: the busy and dirty-tree refusals, the branch record, the base
-    lookup, the archive and the exclude write."""
-    env = os.environ if env is None else env
-    git = Git() if git is None else git
+    """`orch.sh init <slug> [--issue N]` in the run's context <context>: the
+    real gh adapter and the real clock unless a test hands in others."""
+    root, git, env = context.root, context.git, context.env
     raw_slug, issue = parse_args(argv)
     slug = normalize_slug(raw_slug)
-    root_git = git.at(root)
     # A busy checkout - a flow mid-pipeline, or a branch the plugin made with
     # no PR yet, as a quick implementation still running here leaves -
     # refuses with exit 3. Dirty paths are not a busy signal here: they get
     # the planning-allowlist check's own exit-1 refusal after it, so a stray
     # edit is not taken into a side checkout. A done flow does not hold the
     # checkout: init archives it below and proceeds.
-    refuse_busy_checkout(root_git, root, env, "flow", "branch")
-    require_clean_outside_allowlist(root_git, root)
-    adapters = LookupAdapters.of(gh, root_git, env, pin)
+    refuse_busy_checkout(git, root, env, "flow", "branch")
+    require_clean_outside_allowlist(git, root)
+    adapters = LookupAdapters.of(gh, git, env, pin)
     # Adoption is validated before anything is written, and before a done
     # flow is archived, so a bad --issue leaves it untouched and re-runnable.
     if issue:
@@ -190,9 +185,9 @@ def run(
     state_file = flow_state_file(root)
     archive_note = ""
     if os.path.isfile(state_file):
-        archive_note = archive_flow(root_git, root, root, clock)
+        archive_note = archive_flow(git, root, root, clock)
     make_folders(handoff_dir(root), os.path.join(root, ORCH_DIR_NAME, "review"))
-    exclude_orch_dirs(root_git)
+    exclude_orch_dirs(git)
     if not flow_state_create(state_file, seed):
         die("could not write %s/state.json" % ORCH_DIR_NAME)
     if archive_note:
