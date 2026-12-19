@@ -1939,6 +1939,19 @@ def write_junie_log(home, filename, text, mtime=None):
     return path
 
 
+def junie_doctor_records(records):
+    """The Junie doctor records among the settings report's <records>: those
+    after the last Claude Code settings row and before Junie's first."""
+    claude_auditor = next(
+        index for index, (_, message) in enumerate(records) if message.startswith("agent auditor: ")
+    )
+    junie_implementer = next(
+        index for index, (_, message) in enumerate(records)
+        if message.startswith("agent junie implementer: ")
+    )
+    return records[claude_auditor + 1:junie_implementer]
+
+
 def test_settings_report_junie_session_reports_dated_matches_mismatches_and_cannot_tell(
     root, tmp_path, home, capsys
 ):
@@ -2360,19 +2373,6 @@ def test_junie_doctor_skips_an_unreadable_newest_log(root, tmp_path, home, capsy
     assert ("warn", "junie orch-fixer ran model old-model, effort low (set model bad, effort inherit)") in records
     assert not any("did not recognise" in message for _, message in records)
     assert reads == {"log-newer.log": 1, "log-older.log": 1}
-
-
-def junie_doctor_records(records):
-    """The Junie doctor records among the settings report's <records>: those
-    after the last Claude Code settings row and before Junie's first."""
-    claude_auditor = next(
-        index for index, (_, message) in enumerate(records) if message.startswith("agent auditor: ")
-    )
-    junie_implementer = next(
-        index for index, (_, message) in enumerate(records)
-        if message.startswith("agent junie implementer: ")
-    )
-    return records[claude_auditor + 1:junie_implementer]
 
 
 def test_junie_doctor_with_no_set_model_reports_the_session_but_never_decodes_a_newest_log_not_its_own(
