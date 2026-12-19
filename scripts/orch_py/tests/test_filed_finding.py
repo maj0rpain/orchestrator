@@ -8,7 +8,7 @@ from __future__ import annotations
 import pytest
 
 from orch import filed_finding
-from orch.filed_finding import FindingBody, finding_body_parse
+from orch.filed_finding import FilingLabel, FindingBody, finding_body_parse
 from orch.gh import label_drifted
 from orch.gh_fake import FakeGh
 from orch.triage_labels import TriageLabels
@@ -34,8 +34,8 @@ def without(body, label):
 # --- a filing's labels made ready ---------------------------------------------
 
 MAJOR = ("review:major", "d93f0b", "Review finding filed at major severity")
-TRIAGE = ("needs-triage", "e4e669", "Not yet triaged")
-BUG = ("bug", "d73a4a", "Something isn't working")
+TRIAGE = FilingLabel("needs-triage", "e4e669", "Not yet triaged")
+BUG = FilingLabel("bug", "d73a4a", "Something isn't working")
 
 
 class LabelWritesGh(FakeGh):
