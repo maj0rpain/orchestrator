@@ -30,6 +30,7 @@ from conftest import (API_LIMIT, PROC_START as START, hold_flow, iso, main_check
                       orch_autopilot, proc_add, unreadable)
 from orch import autopilot, liveness, standing
 from orch.common import file_write, read_raw
+from orch.gh import LABEL_READ_LIMIT
 from orch.gh_fake import FakeGh
 from orch.repo import RepoPin
 from orch.standing import REDO_PAIRS, host_id, label_entries
@@ -45,7 +46,7 @@ CHILD_PID = 60000
 CHILD_START = "515151"
 
 
-class ClaimListingCountingGh(FakeGh):
+class CountingGh(FakeGh):
     """The gh fake, counting its claim listings, its listings of the
     orch:done issues, its open-PR mergeability listings and its reads of
     the repo's labels."""
@@ -227,7 +228,7 @@ class Ticker:
         """`orch.sh autopilot tick <argv>` on a counting gh fake (a
         <gh_class> when given), its repo pin on the checkout's git adapter:
         its exit code."""
-        fake_class = gh_class or ClaimListingCountingGh
+        fake_class = gh_class or CountingGh
         self.gh = fake_class(self.store, self.env, pin=RepoPin(self.env, self.git),
                              sleep=lambda _: None, now=self.clock)
         return orch_autopilot(self.seed, self.git, self.env, "tick", *argv, gh=self.gh,
@@ -385,16 +386,18 @@ def seed_labels(seed, skip=None, cased=(), **changed):
 
 # Each label check operation that can fail, and the message its failure
 # stops the tick with.
-LABEL_FAILURES = [
-    ("adapter_labels_detail", "could not read the repo's labels: HTTP 502 - the tick stops"),
-    ("adapter_label_upsert", "could not upsert the label orch:spec: HTTP 502 - the tick stops"),
-]
-# No pause, a usage limit pause and an early GitHub pause, each held.
-PAUSES = [
-    pytest.param(lambda t: None, id="unpaused"),
+LABEL_READ_FAILURE = (
+    "adapter_labels_detail", "could not read the repo's labels: HTTP 502 - the tick stops")
+LABEL_UPSERT_FAILURE = (
+    "adapter_label_upsert", "could not upsert the label orch:spec: HTTP 502 - the tick stops")
+LABEL_FAILURES = [LABEL_READ_FAILURE, LABEL_UPSERT_FAILURE]
+# A usage limit pause and an early GitHub pause, each held.
+PAUSED = [
     pytest.param(lambda t: t.pause("limit", NOW + 3600), id="usage"),
     pytest.param(lambda t: t.pause("github-early-core", NOW + 600), id="early"),
 ]
+# No pause, then each held pause.
+PAUSES = [pytest.param(lambda t: None, id="unpaused")] + PAUSED
 
 
 def test_an_idle_tick_with_a_fresh_stamp_reads_no_labels(t, capsys):
@@ -404,7 +407,7 @@ def test_an_idle_tick_with_a_fresh_stamp_reads_no_labels(t, capsys):
     assert "labels" not in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("paused", PAUSES[1:])
+@pytest.mark.parametrize("paused", PAUSED)
 def test_a_paused_tick_that_stops_no_stale_claim_reads_no_labels(t, paused):
     t.stamp(None)
     paused(t)
@@ -463,6 +466,30 @@ def test_a_drifted_colour_or_description_is_updated_and_a_missing_label_created(
         t.seed.repo_labels())
 
 
+class LabelUpsertsGh(ClaimListingCountingGh):
+    """The gh fake, keeping the name of each label it is asked to upsert,
+    in order, in upserts."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.upserts = []
+
+    def label_upsert(self, name, colour, description):
+        self.upserts.append(name)
+        return super().label_upsert(name, colour, description)
+
+
+def test_a_standing_label_past_the_read_s_page_reads_as_missing_and_is_upserted(t):
+    t.stamp(None)
+    seed_labels(t.seed, skip="orch:sync")
+    for i in range(LABEL_READ_LIMIT):
+        t.seed.label("filler-%d" % i, "ffffff", "")
+    t.seed.label("orch:sync", "0075ca", "Autopilot: base sync requested on a done flow")
+
+    assert t.tick(gh_class=LabelUpsertsGh) == 0
+    assert t.gh.upserts == ["orch:sync"]
+
+
 @pytest.mark.parametrize("operation,message", LABEL_FAILURES)
 def test_a_failed_label_check_at_due_housekeeping_stops_the_tick_leaving_the_stamp_unwritten(
         t, capsys, operation, message):
@@ -481,8 +508,9 @@ def test_a_tick_whose_stamp_cannot_be_written_checks_the_labels_first_and_again_
     t.seed.fail_after("adapter_labels_detail", 1, "HTTP 502")
 
     assert t.tick() == 0
-    assert ("orch: could not write the housekeeping stamp %s: housekeeping is skipped\n"
-            % t.path("housekeeping")) == capsys.readouterr().err
+    assert capsys.readouterr().err == (
+        "orch: could not write the housekeeping stamp %s: housekeeping is skipped\n"
+        % t.path("housekeeping"))
     assert t.seed.repo_labels() != []
 
     assert t.tick() == 1
@@ -679,8 +707,13 @@ def test_a_stale_stop_whose_opening_stop_cannot_be_recorded_ends_the_stop_not_th
     append = standing.text_file_append
     # The opened line is appended to a directory, which cannot be appended
     # to; every other record line is appended as usual.
-    monkeypatch.setattr(standing, "text_file_append", lambda path, text, unappended: append(
-        str(tmp_path) if text.startswith("opened\t") else path, text, unappended))
+    def append_failing_opened(path, text, unappended):
+        if text.startswith("opened\t"):
+            append(str(tmp_path), text, unappended)
+        else:
+            append(path, text, unappended)
+
+    monkeypatch.setattr(standing, "text_file_append", append_failing_opened)
 
     assert t.tick() == 0
     err = capsys.readouterr().err
@@ -744,7 +777,7 @@ def test_a_tick_with_a_fresh_stamp_checks_the_labels_before_a_stale_stop(t, paus
 
 
 @pytest.mark.parametrize("paused", PAUSES)
-@pytest.mark.parametrize("operation,message", LABEL_FAILURES)
+@pytest.mark.parametrize("operation,message", [LABEL_READ_FAILURE])
 def test_a_failed_label_check_before_a_stale_stop_stops_the_tick_leaving_the_claim_held(
         t, capsys, paused, operation, message):
     paused(t)
@@ -871,7 +904,7 @@ def test_a_failed_close_keeps_its_issue_for_sync_detection_and_a_closed_one_leav
     assert (t.state(63), t.labels(63)) == ("OPEN", ["needs-human", "orch:done", "orch:sync"])
 
 
-class DyingMergedRead(ClaimListingCountingGh):
+class DyingMergedRead(CountingGh):
     """The gh fake, its merged-PR read dying as a gh that cannot run
     does."""
 
@@ -981,7 +1014,7 @@ def test_a_conflicting_open_pr_of_a_done_issue_gets_a_sync_request_and_nothing_e
     assert "issue #38" not in err
 
 
-@pytest.mark.parametrize("operation,message", LABEL_FAILURES)
+@pytest.mark.parametrize("operation,message", [LABEL_READ_FAILURE])
 def test_a_failed_label_check_before_a_sync_request_stops_the_tick_adding_no_orch_sync(
         t, capsys, operation, message):
     done_pr(t, 30, "open", "CONFLICTING")

@@ -16,7 +16,7 @@ TYPE_CHECKING = False
 if TYPE_CHECKING:
     from orch.cli import RunContext
 
-from orch.archive import ArchiveRefused, archive_flow, archive_root
+from orch.archive import archive_flow, archive_refusal_dies, archive_root
 from orch.base import LookupAdapters, base_branch_into
 from orch.checkout import BoundCheckout, refuse_busy_checkout
 from orch.common import ORCH_DIR_NAME, die, plain_number, stderr_write, stdout_write
@@ -188,11 +188,9 @@ def run(
     state_file = flow_state_file(directory)
     archive_note = ""
     if os.path.isfile(state_file):
-        try:
+        with archive_refusal_dies():
             archive_note = archive_flow(git, root, directory, clock,
                                         home=archive_root(checkout), directory=directory)
-        except ArchiveRefused as refused:
-            die(refused.message)
     # Made at the directory, named under the root as given.
     make_folders((handoff_dir(directory), handoff_dir(root)),
                  (os.path.join(directory, ORCH_DIR_NAME, "review"),

@@ -97,7 +97,7 @@ from typing import (IO, Any, AnyStr, Callable, Dict, Iterator, List, NamedTuple,
                     Tuple)
 
 from orch.common import (SPACE, exit_status, file_write, lines_of, plain_positive_number,
-                         read_bytes, read_bytes_opt, read_raw, read_text, rm_f, stderr_write,
+                         read_bytes, read_bytes_opt, read_raw, read_text, rm_rf, stderr_write,
                          stdout_write, trim)
 from orch.git import CANNOT_START, Git, GitFailure, cannot_start_refusal, git_failed
 from orch.jq import JQ_WHITESPACE, JqUnreadable, jq_alternative, jq_field
@@ -1211,14 +1211,6 @@ def lens_transcript(session: str) -> Optional[str]:
     return found if count == 1 else None
 
 
-def _remove(path: str) -> None:
-    """rm -rf <path>, its failure ignored."""
-    if os.path.isdir(path) and not os.path.islink(path):
-        shutil.rmtree(path, ignore_errors=True)
-    else:
-        rm_f(path)
-
-
 class _Scratch:
     """What run's cleanup removes: the temporary directory holding the
     worktree of the checkout and the run directories, and the output run
@@ -1236,10 +1228,10 @@ class _Scratch:
         if self.tmp is not None:
             git = Git().at(self.repo)
             git.worktree_force_remove(self.tmp + "/repo")
-            shutil.rmtree(self.tmp, ignore_errors=True)
+            rm_rf(self.tmp)
             git.worktree_prune()
         if self.partial is not None:
-            _remove(self.partial)
+            rm_rf(self.partial)
 
 
 def _collect(plan: _Plan, scratch: _Scratch, runner: Runner) -> None:

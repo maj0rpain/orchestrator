@@ -1,16 +1,16 @@
 """orch.sh's pr noun (ADR-0067): `pr open` and `pr publish`, with the
-helpers they share - the push-then-issue-line step (pr_push_and_body),
-open_pr, the update path's check and writes (pr_open_checked, pr_rewrite),
-pr_record_on_branch, pr_label_value, pr_labels_check and
+helpers they share - the requested PR's issue, title, body file and labels
+as one record (PrRequest), the push-then-issue-line step
+(pr_push_and_body), open_pr, the update path's check and writes
+(pr_open_checked, pr_rewrite), pr_record_on_branch, pr_label_value,
+pr_labels_check and
 the PR-writing standard's body check (pr_body_check) - the verbs that need
 no flow state, `pr release`, `pr comment`, `pr comments`, `pr fetch`, `pr
 read` and `pr update`, the verbs that act on the branch's open PR's draft
 state, `pr draft` and `pr ready`, and the current branch's open PR,
 current_open_pr, which the review-pass noun uses too. orch.sh hands the noun
 to the package, and the bash pr module is gone: each helper ported from it
-keeps the name it had there, with its messages and its order of steps;
-pr_open_checked, pr_rewrite and pr_record_on_branch are new with #5883 and
-had no bash name.
+keeps the name it had there, with its messages and its order of steps.
 
 A branch's open PR has one rule, branch_open_pr: current_open_pr asks it of
 the current branch, pr open of the flow's branch before it creates and pr
@@ -22,15 +22,16 @@ publish_found), never opened a second time.
 run(argv, context) takes the arguments after `pr`, as orch.sh hands them on,
 and the run's context, and returns the exit code; every error dies through orch.common.die, with bash's
 messages and in bash's order of guards and side effects. An op it does not run
-dies with bash's "unknown pr op" refusal, naming every op. Three
+dies with bash's "unknown pr op" refusal, naming every op. Four
 departures: pr publish reads its issue in canonical form (canonical_number),
 so the messages naming it give it without leading zeros, where bash kept them
 as written; pr release's Closes lines give each referenced issue in
 canonical form, once each, so a merged PR body's `Closes #012` closes issue
-12, where bash kept the first spelling seen; and pr comment reads its body
+12, where bash kept the first spelling seen; pr comment reads its body
 file whole where it checks it, so one that cannot be read dies `could not
 read <path>`, exit 2, before any GitHub call, where bash had gh fail on it at
-the post.
+the post; and pr open names and prints a recorded PR in canonical form
+(recorded_number), so state's `007` reads `7`, where bash kept it as written.
 
 The merged-PR backstop (#2477, #2478) lives here alone: PR_CLOSE_GRACE,
 pr_close_missed, its two reads - the merged-PR listing
@@ -68,7 +69,7 @@ import os
 import re
 import time
 from typing import (Callable, List, Mapping, NamedTuple, Optional, Sequence, Set,
-                    Tuple, TypeVar)
+                    Tuple, TypeVar, Union)
 
 from orch import comments
 from orch.autopilot_session import iso_epoch
@@ -169,11 +170,6 @@ class _Run(NamedTuple):
         """The gh adapter the lookup's memoised maker answers, made at the
         first call."""
         return self.adapters.gh()
-
-    def default(self) -> str:
-        """The default branch, the name the default-branch lookup answers
-        from the carrier's memo."""
-        return default_branch(self.adapters).name
 
 
 # --- the merged-PR close (#2477, #2478) ---------------------------------------
@@ -487,42 +483,68 @@ def pr_body_check(body_file: str, required: Sequence[str]) -> str:
     return text
 
 
-def pr_push_and_body(cmd: _Run, branch: str, base: str, issue: str, body_file: str,
+class PrRequest(NamedTuple):
+    """The PR pr open or pr publish is asked for, as its arguments give it:
+    the issue its issue line names, the title, the body file and the labels
+    it must carry. The branch, the base and the draft flag travel apart,
+    since the update path follows the PR's own base."""
+    issue: str
+    title: str
+    body_file: str
+    labels: Sequence[str]
+
+
+class PrNaming(NamedTuple):
+    """The wording the update path's messages use: pr_phrase for the PR it
+    updates, branch_phrase for the branch it must be on and base_phrase for
+    the base its issue line is checked against - pr open's (FLOW_NAMING)
+    from flow state, pr publish's (BRANCH_NAMING) from the branch alone,
+    since it has no flow state to speak of."""
+    pr_phrase: str
+    branch_phrase: str
+    base_phrase: str
+
+
+FLOW_NAMING = PrNaming("recorded in state", "the flow's branch", "the flow's base")
+BRANCH_NAMING = PrNaming("open on its branch", "the current branch", "the branch's recorded base")
+
+
+def pr_push_and_body(cmd: _Run, branch: str, base: str, request: PrRequest,
                      outcome: str) -> str:
     """The one place the push-then-issue-line rule lives, for open_pr and
     pr_rewrite: pushes <branch> to origin, then answers the text of
-    <body_file>, read again, behind its issue line - Closes into the default
-    branch, so GitHub links the PR as a closer, Refs into any other base,
-    since GitHub acts on a closing keyword only there. A failed push, or a
-    body file that cannot be read after it, dies naming <outcome>, what the
-    failure leaves undone ("no PR was opened", "PR #7 was not updated")."""
+    <request>'s body file, read again, behind its issue line - Closes into
+    the default branch, so GitHub links the PR as a closer, Refs into any
+    other base, since GitHub acts on a closing keyword only there. A failed
+    push, or a body file that cannot be read after it, dies naming
+    <outcome>, what the failure leaves undone ("no PR was opened", "PR #7
+    was not updated")."""
     # Full refs: a tag named like the branch outranks a bare source (#2337).
     failure = cmd.git.push_set_upstream("origin",
                                         "refs/heads/%s:refs/heads/%s" % (branch, branch))
     if failure is not None:
         die("could not push branch %s to origin - %s: %s"
             % (branch, outcome, git_push_reason(failure.stderr)))
-    keyword = "Closes" if base == cmd.default() else "Refs"
-    text = read_raw(body_file)
+    keyword = "Closes" if base == default_branch(cmd.adapters).name else "Refs"
+    text = read_raw(request.body_file)
     if text is None:
-        die("could not write the PR body from %s - %s" % (body_file, outcome))
-    return "%s #%s\n\n%s" % (keyword, issue, text)
+        die("could not write the PR body from %s - %s" % (request.body_file, outcome))
+    return "%s #%s\n\n%s" % (keyword, request.issue, text)
 
 
-def open_pr(cmd: _Run, branch: str, base: str, issue: str, title: str, body_file: str,
-            draft: bool, labels: Sequence[str]) -> int:
-    """Pushes <branch> and opens its PR into <base> under <title>, the body
-    behind its issue line (pr_push_and_body) - a draft under <draft>,
-    carrying each of <labels> from creation (#1299) - and answers its
-    number. Once the PR exists it records the number on the branch
-    (pr_record_on_branch). A create that fails after the PR opened - gh's
-    label mutation failing, or no PR URL printed - dies before that record:
-    the next run of pr open or pr publish finds the PR on the branch
+def open_pr(cmd: _Run, branch: str, base: str, request: PrRequest, draft: bool) -> int:
+    """Pushes <branch> and opens its PR into <base> under <request>'s
+    title, the body behind its issue line (pr_push_and_body) - a draft under
+    <draft>, carrying each of the request's labels from creation (#1299) -
+    and answers its number. Once the PR exists it records the number on the
+    branch (pr_record_on_branch). A create that fails after the PR opened -
+    gh's label mutation failing, or no PR URL printed - dies before that
+    record: the next run of pr open or pr publish finds the PR on the branch
     (branch_open_pr)."""
-    body = pr_push_and_body(cmd, branch, base, issue, body_file, "no PR was opened")
-    number = gh_or_die("open the PR for branch %s (issue #%s)" % (branch, issue),
-                       cmd.gh().pr_create, base, branch, title,
-                       draft=draft, labels=labels, body=body)
+    body = pr_push_and_body(cmd, branch, base, request, "no PR was opened")
+    number = gh_or_die("open the PR for branch %s (issue #%s)" % (branch, request.issue),
+                       cmd.gh().pr_create, base, branch, request.title,
+                       draft=draft, labels=request.labels, body=body)
     pr_record_on_branch(cmd, branch, number)
     return number
 
@@ -537,101 +559,73 @@ def pr_record_on_branch(cmd: _Run, branch: str, number: int) -> None:
              % (number, branch))
 
 
-def pr_adopt(cmd: _Run, state_file: str, branch: str, number: int) -> str:
+def pr_adopt(cmd: _Run, state_file: str, branch: str, number: int) -> None:
     """pr open's record of PR <number>, found open on the flow's <branch>
     though flow state records no PR (#5883) - an earlier run that opened it
     and died before recording it: recorded on the branch
     (pr_record_on_branch), then as `pr` in flow state at <state_file>, a
     failed write dying with the branch record left in place, so the next
-    run finds the PR again - then one line saying so. Answers the number as
-    text, as a state read gives it, for the update path (update_pr) to
-    write to."""
+    run finds the PR again - then one line saying so."""
     pr_record_on_branch(cmd, branch, number)
     state_write_many(state_file, {"pr": number})
     warn("PR #%d is open on branch %s but was not recorded in state - it is updated rather than"
          " a second one opened, and is now recorded in state" % (number, branch))
-    return str(number)
 
 
-class PrNaming(NamedTuple):
-    """How the update path's messages name the PR it updates, the branch it
-    must be on and the base its issue line is checked against: pr open's
-    (FLOW_NAMING) from flow state, pr publish's (BRANCH_NAMING) from the
-    branch alone, since it has no flow state to speak of."""
-    pr: str
-    branch: str
-    base: str
-
-
-FLOW_NAMING = PrNaming("recorded in state", "the flow's branch", "the flow's base")
-BRANCH_NAMING = PrNaming("open on its branch", "the current branch", "the branch's recorded base")
-
-
-def update_pr(cmd: _Run, recorded: str, branch: str, base: str, issue: str, title: str,
-              body_file: str, labels: Sequence[str]) -> None:
-    """pr open's restart path (#1609), for a flow whose state already names
-    its PR, <recorded> - recorded by an earlier run, or just now by this
-    one (pr_adopt) for a PR found open on <branch>: the PR checked open on
-    <branch> (pr_open_checked), then rewritten (pr_rewrite)."""
-    line_base, _ = pr_open_checked(cmd.gh(), recorded, branch, base, FLOW_NAMING)
-    pr_rewrite(cmd, recorded, branch, line_base, issue, title, body_file, labels)
-
-
-def pr_open_checked(gh, recorded: str, branch: str, base: str,
+def pr_open_checked(gh, pr: Union[int, str], branch: str, base: str,
                     naming: PrNaming) -> Tuple[str, bool]:
-    """The update path's check of PR <recorded>, named in its messages as
-    <naming> says: it must be open on <branch>, else it dies naming it and
-    creates none. Answers the base its issue line follows - the PR's own,
-    warning when that is not <base> - and whether the PR is a draft."""
-    n = recorded_number(recorded)
-    state, is_draft = gh_or_die("read the state of PR #%s, %s" % (recorded, naming.pr),
-                                gh.pr_state_draft, n)
+    """The update path's check of PR <pr>, as a gh adapter call takes it
+    (recorded_number), named in its messages as <naming> says: it must be
+    open on <branch>, else it dies naming it and creates none. Answers the
+    base its issue line follows - the PR's own, warning when that is not
+    <base> - and whether the PR is a draft."""
+    state, is_draft = gh_or_die("read the state of PR #%s, %s" % (pr, naming.pr_phrase),
+                                gh.pr_state_draft, pr)
     if state != "OPEN":
         die("PR #%s, %s, is %s, not open - no PR was opened or updated"
-            % (recorded, naming.pr, state))
-    _, head, pr_base = gh_or_die("read the branch of PR #%s, %s" % (recorded, naming.pr),
-                                 gh.pr_refs, n)
+            % (pr, naming.pr_phrase, state))
+    _, head, pr_base = gh_or_die("read the branch of PR #%s, %s" % (pr, naming.pr_phrase),
+                                 gh.pr_refs, pr)
     if head != branch:
         die("PR #%s, %s, is on branch %s, not %s %s - no PR was opened or updated"
-            % (recorded, naming.pr, head, naming.branch, branch))
+            % (pr, naming.pr_phrase, head, naming.branch_phrase, branch))
     line_base = pr_base or base
     if line_base != base:
         warn("PR #%s targets %s, not %s %s - its issue line follows the PR's base"
-             % (recorded, line_base, naming.base, base))
+             % (pr, line_base, naming.base_phrase, base))
     return line_base, is_draft
 
 
-def pr_rewrite(cmd: _Run, recorded: str, branch: str, line_base: str, issue: str, title: str,
-               body_file: str, labels: Sequence[str]) -> None:
-    """The update path's writes to PR <recorded>, checked open on <branch>
-    (pr_open_checked): it pushes, then writes the title, the body (issue
-    line included, as on creation, from <line_base>) and each of <labels>
-    the PR lacks, removing none. A failed push dies before any PR write; a
-    failed write dies naming it and each write already landed. A rerun
-    repeats every write."""
+def pr_rewrite(cmd: _Run, pr: Union[int, str], branch: str, line_base: str,
+               request: PrRequest) -> None:
+    """The update path's writes to PR <pr>, as a gh adapter call takes it,
+    checked open on <branch> (pr_open_checked): it pushes, then writes
+    <request>'s title, its body (issue line included, as on creation, from
+    <line_base>) and each of its labels the PR lacks, removing none. A
+    failed push dies before any PR write; a failed write dies naming it and
+    each write already landed. A rerun repeats every write."""
     gh = cmd.gh()
-    n = recorded_number(recorded)
-    outcome = "PR #%s was not updated" % recorded
-    body = pr_push_and_body(cmd, branch, line_base, issue, body_file, outcome)
-    gh_or_die("write the title of PR #%s" % recorded, gh.pr_title_edit, n, title)
+    outcome = "PR #%s was not updated" % pr
+    body = pr_push_and_body(cmd, branch, line_base, request, outcome)
+    gh_or_die("write the title of PR #%s" % pr, gh.pr_title_edit, pr, request.title)
     landed = ["the title"]
-    gh_or_die("write the body of PR #%s" % recorded, gh.pr_body_edit, n, body=body,
+    gh_or_die("write the body of PR #%s" % pr, gh.pr_body_edit, pr, body=body,
               hint="already written: " + ", ".join(landed))
     landed.append("the body")
-    if not labels:
+    if not request.labels:
         return
-    have = gh_or_die("read the labels of PR #%s" % recorded, gh.pr_labels, n,
+    have = gh_or_die("read the labels of PR #%s" % pr, gh.pr_labels, pr,
                      hint="already written: " + ", ".join(landed))
-    for label in labels:
+    for label in request.labels:
         if label_listed(have, label):
             continue
-        gh_or_die("add the label '%s' to PR #%s" % (label, recorded), gh.pr_label_add, n, label,
+        gh_or_die("add the label '%s' to PR #%s" % (label, pr), gh.pr_label_add, pr, label,
                   hint="already written: " + ", ".join(landed))
         landed.append("the label '%s'" % label)
 
 
-def publish_found(cmd: _Run, number: int, branch: str, base: str, issue: str, title: str,
-                  body_file: str, draft: bool, labels: Sequence[str]) -> None:
+def publish_found(cmd: _Run, number: int, branch: str, base: str, request: PrRequest,
+                  draft: bool) -> None:
     """pr publish's update of PR <number>, found open on <branch> (#5883) -
     an earlier run that opened it and died partway: recorded on the branch
     (pr_record_on_branch), then one line saying so, then checked open there
@@ -639,21 +633,20 @@ def publish_found(cmd: _Run, number: int, branch: str, base: str, issue: str, ti
     ready PR is turned back into a draft before the push, so the hold lands
     before anything else can fail, a failed turn dying with nothing pushed
     or written; without it a draft stays one, with a warning naming pr
-    ready - pr publish never marks a PR ready. Then rewritten (pr_rewrite).
-    The branch record stays whatever fails after it, so a rerun finds the
-    PR again."""
+    ready - pr publish never marks a PR ready. Then rewritten to <request>
+    (pr_rewrite). The branch record stays whatever fails after it, so a
+    rerun finds the PR again."""
     pr_record_on_branch(cmd, branch, number)
     warn("PR #%d is open on branch %s - it is updated rather than a second one opened"
          % (number, branch))
-    recorded = str(number)
-    line_base, is_draft = pr_open_checked(cmd.gh(), recorded, branch, base, BRANCH_NAMING)
+    line_base, is_draft = pr_open_checked(cmd.gh(), number, branch, base, BRANCH_NAMING)
     if draft and not is_draft:
         gh_or_die("turn PR #%d into a draft" % number, cmd.gh().pr_draft, number,
                   hint="PR #%d was not updated" % number)
     if is_draft and not draft:
         warn("PR #%d is a draft and stays one - pr publish never marks a PR ready; mark it ready"
              " with orch.sh pr ready" % number)
-    pr_rewrite(cmd, recorded, branch, line_base, issue, title, body_file, labels)
+    pr_rewrite(cmd, number, branch, line_base, request)
 
 
 def pr_labels_check(gh, pr: int, labels: Sequence[str]) -> None:
@@ -682,12 +675,14 @@ def pr_open(args: List[str], cmd: _Run) -> None:
     opened from its branch into its base as a draft - the review loop has
     not run yet, so marking it ready is the loop's success condition - and
     recorded in state and on the branch; or, with a PR already recorded,
-    that PR updated (update_pr), with no listing made. With none recorded,
-    it first lists the flow's branch's open PRs (branch_open_pr), after the
-    body check and the open-tickets refusal and before the push: a PR found
-    there is recorded (pr_adopt) and updated as a recorded one is, its draft
-    state left alone, and a listing GitHub cannot answer dies with nothing
-    pushed, created or recorded. Prints the PR's number."""
+    that PR - as a gh adapter call takes it (recorded_number) - checked open
+    on the flow's branch (pr_open_checked) and rewritten (pr_rewrite), with
+    no listing made. With none recorded, it first lists the flow's branch's
+    open PRs (branch_open_pr), after the body check and the open-tickets
+    refusal and before the push: a PR found there is recorded (pr_adopt)
+    and updated as a recorded one is, its draft state left alone, and a
+    listing GitHub cannot answer dies with nothing pushed, created or
+    recorded. Prints the PR's number."""
     state_file = flow_state_file(cmd.checkout.directory)
     state = require_state_read(state_file, cmd.env, ("issue", "branch", "base", "pr"), 1)
     if len(args) < 2:
@@ -699,20 +694,26 @@ def pr_open(args: List[str], cmd: _Run) -> None:
     issue, branch, recorded = state["issue"], state["branch"], state["pr"]
     require_value("issue", issue)
     require_value("branch", branch)
+    request = PrRequest(issue, title, body_file, labels)
     base = flow_base_fallback_into(state["base"], cmd.adapters)
     pr_body_check(body_file, PR_BODY_HEADINGS)
     require_no_open_tickets(cmd.gh(), issue, "pr open")
-    if not recorded:
+    pr: Union[int, str]
+    if recorded:
+        pr = recorded_number(recorded)
+    else:
         found = branch_open_pr(cmd.gh(), branch)
         if found is None:
-            number = open_pr(cmd, branch, base, issue, title, body_file, True, labels)
+            number = open_pr(cmd, branch, base, request, True)
             state_write_many(state_file, {"pr": number})
             pr_labels_check(cmd.gh(), number, labels)
             stdout_write("%d\n" % number)
             return
-        recorded = pr_adopt(cmd, state_file, branch, found)
-    update_pr(cmd, recorded, branch, base, issue, title, body_file, labels)
-    stdout_write(recorded + "\n")
+        pr_adopt(cmd, state_file, branch, found)
+        pr = found
+    line_base, _ = pr_open_checked(cmd.gh(), pr, branch, base, FLOW_NAMING)
+    pr_rewrite(cmd, pr, branch, line_base, request)
+    stdout_write("%s\n" % pr)
 
 
 def pr_publish(args: List[str], cmd: _Run) -> None:
@@ -736,16 +737,17 @@ def pr_publish(args: List[str], cmd: _Run) -> None:
     if not plain_number(issue):
         die("issue must be a plain issue number, got: " + issue)
     issue = canonical_number(issue)
+    request = PrRequest(issue, title, body_file, labels)
     branch = cmd.checkout.branch_or_die()
     base = recorded_base_into(cmd.adapters, branch)
     pr_body_check(body_file, PR_BODY_HEADINGS)
     require_no_open_tickets(cmd.gh(), issue, "pr publish")
     found = branch_open_pr(cmd.gh(), branch)
     if found is not None:
-        publish_found(cmd, found, branch, base, issue, title, body_file, draft, labels)
+        publish_found(cmd, found, branch, base, request, draft)
         stdout_write("%d\n" % found)
         return
-    number = open_pr(cmd, branch, base, issue, title, body_file, draft, labels)
+    number = open_pr(cmd, branch, base, request, draft)
     pr_labels_check(cmd.gh(), number, labels)
     stdout_write("%d\n" % number)
 
@@ -761,12 +763,14 @@ def referenced_issues(bodies: str) -> List[str]:
     return [str(n) for n in sorted(found)]
 
 
-def last_release(cmd: _Run, base: str, default: str) -> Optional[MergedPrCreated]:
+def last_release(cmd: _Run, base: str, default: str,
+                 base_into_default: str) -> Optional[MergedPrCreated]:
     """The last release PR from <base> into <default>: of the merged PRs
     between them, fork PRs dropped (trust_filter_prs), the one with the
     greatest creation time, whatever order gh answers in; None when there is
-    none (ADR-0075). Dies on a failed read or one that does not parse."""
-    base_into_default = "%s into %s" % (base, default)
+    none (ADR-0075). <base_into_default> is the caller's "<base> into
+    <default>", which every message names. Dies on a failed read or one that
+    does not parse."""
     merged = gh_or_die("list the merged PRs from " + base_into_default,
                        cmd.gh().prs_merged_created, base, default,
                        unparsed="the merged PRs from %s could not be read" % base_into_default)
@@ -790,7 +794,7 @@ def pr_release(args: List[str], cmd: _Run) -> Optional[int]:
     if not os.path.isfile(body_file):
         die("body file not found: " + body_file)
     base = base_branch_into(cmd.adapters)
-    default = cmd.default()
+    default = default_branch(cmd.adapters).name
     if base == default:
         die("the base branch is the default branch (%s) - there is nothing to release;"
             " set another with base set" % default)
@@ -801,7 +805,7 @@ def pr_release(args: List[str], cmd: _Run) -> Optional[int]:
     kept = trust_filter_prs(base, open_prs)
     if kept:
         die("a release PR from %s is already open: #%d" % (base_into_default, kept[0].number))
-    last = last_release(cmd, base, default)
+    last = last_release(cmd, base, default, base_into_default)
     # Read from the merged PRs' bodies rather than GitHub's closing-issue
     # links: GitHub only links closing keywords on PRs into the default
     # branch, and a Refs line never links at all.

@@ -768,6 +768,12 @@ def test_the_tree_status_is_git_s_text_or_the_line_saying_it_cannot_run():
         ("?? new.txt\n", ""), (None, CANNOT_RUN)]
 
 
+def test_a_status_failure_with_a_blank_first_line_names_git_s_next_line():
+    failed = GitFailure(128, "\n  fatal: not a git repository  \nsecond\n")
+
+    assert status_at_wt(failed).tree_status() == (None, CANNOT_RUN)
+
+
 def test_a_clean_tree_passes_the_clean_tree_check(capsys):
     status_at_wt("").require_clean(DIRTY)
 

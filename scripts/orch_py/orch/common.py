@@ -27,9 +27,9 @@ every run:
   text_file_append, copy_or_die (bash's cp) and mkdir_p_or_die (bash's
   mkdir -p);
 - the removals bash's rm -f and rm -rf make: rm_f, rm_f_or_die,
-  rm_f_or_raise, rm_rf_or_die and rm_rf_or_raise; and move_files_aside, the
-  move of named files aside into a folder, every name checked before the
-  first move;
+  rm_f_or_raise, rm_rf, rm_rf_or_die and rm_rf_or_raise; and
+  move_files_aside, the move of named files aside into a folder, every name
+  checked before the first move;
 - the state word: state_word over STATE_WORDS, GitHub's state as a message
   prints it; and the dir stamp: dir_stamp, a directory name's UTC stamp, and
   DIR_STAMP_PATTERN, its shape;
@@ -539,6 +539,17 @@ def rm_f(path: str) -> None:
         os.remove(path)
     except OSError:
         pass
+
+
+def rm_rf(path: str) -> None:
+    """rm -rf <path>, its failure ignored: a link or a file removed, a
+    directory with all it holds."""
+    if os.path.isdir(path) and not os.path.islink(path):
+        import shutil
+
+        shutil.rmtree(path, ignore_errors=True)
+    else:
+        rm_f(path)
 
 
 def rm_f_or_raise(path: str) -> None:

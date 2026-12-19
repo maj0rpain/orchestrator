@@ -119,10 +119,11 @@ def branch_record_set(git, branch: str, **fields) -> Optional[GitFailure]:
     the git adapter <git>, in the record's field order - base before base
     SHA: None when every field wrote, else the first failed write's git
     status and stderr, the fields before it left written and those after it
-    unwritten. retired=True writes true; every other field takes a string.
-    An unknown field, retired given anything but True, or another field
-    given None or a non-string raises TypeError before any field is
-    written: the record has no unset."""
+    unwritten. With no fields given it writes nothing and returns None.
+    retired=True writes true; every other field takes a string. An unknown
+    field, retired given anything but True, or another field given None or
+    a non-string raises TypeError before any field is written: the record
+    has no unset."""
     unknown = sorted(set(fields) - set(_FIELDS))
     if unknown:
         raise TypeError("a branch record has no field %s" % ", ".join(unknown))

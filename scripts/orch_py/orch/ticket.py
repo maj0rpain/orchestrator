@@ -66,7 +66,7 @@ from orch.common import (ORCH_DIR_NAME, body_file_text, canonical_number, die,
 from orch.flow_state import flow_state_file, require_state_read
 from orch.gh import (COMPLETED, GhFailed, SubIssue, adapter_of, gh_die, gh_or_die,
                      verify_twice)
-from orch.git import NO_GIT_REASON, git_failed
+from orch.git import git_failed, git_reason
 from orch.handoff import section_count
 from orch.markdown import fenced
 from orch.repo import REPO_REMEDY, RepoPin
@@ -744,7 +744,7 @@ def ticket_merge(checkout: BoundCheckout, text: str) -> None:
     refusal (exit 1) comes before anything moves. Exit 3 means a rebase
     conflict only: it is aborted, leaving both branches at their prior tips.
     A rebase that fails any other way is aborted too and exits 1, naming
-    git's first line. An abort that fails hands git's stderr on and exits
+    git's reason (git_reason). An abort that fails hands git's stderr on and exits
     1, leaving the ticket worktree mid-rebase. A failed fast-forward hands git's stderr on and
     dies, the ticket branch left rebased. The rebase runs in the ticket
     worktree and the fast-forward in the parent's checkout, each through its
@@ -771,16 +771,15 @@ def ticket_merge(checkout: BoundCheckout, text: str) -> None:
     failed = worktree.git.rebase("refs/heads/" + parent)
     if failed is not None:
         # A conflict is a rebase stopped with unmerged paths; anything else -
-        # a refusing hook, say - is a plain failure, named by git's first
-        # line.
+        # a refusing hook, say - is a plain failure, named by git's reason
+        # (git_reason).
         unmerged = worktree.git.unmerged_paths()
         if worktree.rebasing() and git_failed(worktree.git.rebase_abort()):
             die("could not abort the rebase in ticket worktree %s - it is left mid-rebase" % path)
         if unmerged:
             die("rebasing %s onto %s hit a conflict - aborted; both branches are as they were"
                 % (wt_branch, parent), 3)
-        said = failed.stderr.split("\n", 1)[0]
-        die("rebasing %s onto %s failed: %s" % (wt_branch, parent, said or NO_GIT_REASON))
+        die("rebasing %s onto %s failed: %s" % (wt_branch, parent, git_reason(failed.stderr)))
     if git_failed(parent_checkout.git.merge_ff_only("refs/heads/" + wt_branch)):
         die("could not fast-forward %s to %s in %s" % (parent, wt_branch, parent_path))
 

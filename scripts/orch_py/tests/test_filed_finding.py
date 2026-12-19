@@ -8,10 +8,10 @@ from __future__ import annotations
 import pytest
 
 from orch import filed_finding
-from orch.filed_finding import FindingBody, finding_body_parse
-from orch.gh_fake import FakeGh
+from orch.filed_finding import FilingLabel, FindingBody, finding_body_parse
+from orch.gh import label_drifted
 from orch.triage_labels import TriageLabels
-from conftest import fake, lines
+from conftest import fake, lines, writes_gh
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
 URL = "https://github.com/acme/widgets/pull/42"
@@ -33,29 +33,8 @@ def without(body, label):
 # --- a filing's labels made ready ---------------------------------------------
 
 MAJOR = ("review:major", "d93f0b", "Review finding filed at major severity")
-TRIAGE = ("needs-triage", "e4e669", "Not yet triaged")
-BUG = ("bug", "d73a4a", "Something isn't working")
-
-
-class LabelWritesGh(FakeGh):
-    """The gh fake, keeping each label write it is asked for, in order, in
-    writes: (operation, name)."""
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.writes = []
-
-    def label_create(self, name, colour, description):
-        self.writes.append(("create", name))
-        return super().label_create(name, colour, description)
-
-    def label_upsert(self, name, colour, description):
-        self.writes.append(("upsert", name))
-        return super().label_upsert(name, colour, description)
-
-
-def writes_gh(seed):
-    return LabelWritesGh(seed.store, {}, sleep=lambda _: None)
+TRIAGE = FilingLabel("needs-triage", "e4e669", "Not yet triaged")
+BUG = FilingLabel("bug", "d73a4a", "Something isn't working")
 
 
 def test_a_repo_with_every_label_present_and_right_gets_no_label_write(seed):
@@ -139,6 +118,27 @@ def test_a_failed_severity_upsert_dies_leaving_the_repo_s_labels_as_they_were(se
     assert capsys.readouterr().err == (
         "orch: gh could not create label review:major: HTTP 502: Bad Gateway\n")
     assert seed.repo_labels() == []
+
+
+# --- a label drifted from the wanted one --------------------------------------
+
+BUG_LISTED = [BUG]
+
+
+@pytest.mark.parametrize("have,wanted,drifted", [
+    pytest.param([], BUG, True, id="missing"),
+    pytest.param(BUG_LISTED, BUG._replace(name="BUG", colour="D73A4A"), False,
+                 id="name-and-colour-in-another-casing"),
+    pytest.param(BUG_LISTED, BUG._replace(colour="000000"), True, id="colour-changed"),
+    pytest.param(BUG_LISTED, BUG._replace(description="Something is not working"), True,
+                 id="description-changed"),
+    pytest.param(BUG_LISTED, BUG, False, id="all-right"),
+    pytest.param([("Ärger", "d73a4a", "")], ("ärger", "d73a4a", ""), True,
+                 id="non-ascii-casing"),
+])
+def test_a_label_is_drifted_unless_one_listed_matches_in_ascii_casing_and_exact_words(
+        have, wanted, drifted):
+    assert label_drifted(have, *wanted) is drifted
 
 
 # --- severities and categories --------------------------------------------

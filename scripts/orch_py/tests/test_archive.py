@@ -3,7 +3,7 @@ refused while a ticket worktree is left; in a side checkout it is archived
 into the main checkout's archive and then the worktree is removed, a refused
 removal kept and warned of with exit 0 (ADR-0037). Then the archive concept
 the noun owns, archive_flow and archive_root called directly: the home
-resolved when none is given, the archive directory and the move. Run
+archive_root resolves, the archive directory and the move. Run
 in-process from the checkout - or, for a handed checkout, from another
 repository's directory - against real repositories under tmp_path, since
 git's worktree semantics are git's; only the failed checkout reads run
@@ -247,39 +247,21 @@ def archive_in_place(main):
     return refusal_of(lambda: archive_into_main(main, main))
 
 
-def test_archive_flow_with_no_home_archives_a_main_checkout_s_flow_in_place(main):
+def test_a_main_checkout_s_flow_archives_in_place_under_its_archive_root(main):
     done_flow(main, "first")
+    git = Git(cwd=str(main))
 
-    assert archive_flow(Git(cwd=str(main)), str(main), str(main), archive_clock) == (
+    assert archive_flow(git, str(main), str(main), archive_clock,
+                        home=archive_root(BoundCheckout.at(git, str(main)))) == (
         ".orchestrator/archive/%s-first" % ARCHIVE_STAMP)
     assert files_under(archived(main, "first")) == ["handoff/spec.md", "state.json"]
 
 
-def test_unreadable_checkouts_are_refused_before_the_ticket_worktrees_moving_nothing(main):
-    done_flow(main, "first")
-    worktree_add(main, main / ".orchestrator" / "worktrees" / "t4", "-b", "f--t4")
+def test_a_main_checkout_whose_checkouts_cannot_be_read_has_no_archive_root(main):
     # Bound at <main>, a fake with no toplevel of its own reads no top level
-    # there, so the checkout's kind cannot be read; its worktree list still
-    # holds the ticket worktree the refusal would name.
-    unread = FakeGit()
-    unread.seed("worktree_list", answer=Git(cwd=str(main)).worktree_list())
-
-    assert refusal_of(lambda: archive_flow(unread, str(main), str(main), archive_clock)) == (
+    # there, so the checkout's kind cannot be read.
+    assert refusal_of(lambda: archive_root(BoundCheckout.at(FakeGit(), str(main)))) == (
         "could not read the checkouts - nothing was archived", ())
-    assert sorted(p.name for p in (main / ".orchestrator").iterdir()) == [
-        "handoff", "state.json", "worktrees"]
-
-
-def test_ticket_worktrees_left_are_refused_naming_each_and_the_remedy_moving_nothing(main):
-    done_flow(main, "first")
-    t4 = worktree_add(main, main / ".orchestrator" / "worktrees" / "t4", "-b", "f--t4")
-
-    assert archive_in_place(main) == (
-        "ticket worktrees are left under %s - moving them would break git's record of them"
-        % main, ("       %s (orch.sh ticket-worktree remove 4)" % t4,
-                 "     Remove each with orch.sh ticket-worktree remove <n> first."))
-    assert sorted(p.name for p in (main / ".orchestrator").iterdir()) == [
-        "handoff", "state.json", "worktrees"]
 
 
 def test_an_unreadable_worktree_list_under_a_handed_home_archives_nothing(main):

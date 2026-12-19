@@ -108,14 +108,15 @@ orch.sh - deterministic operations for the orchestrator flow
                               cleans up this clone's stale claims and closes
                               the issues of merged PRs. Then, unless a usage
                               limit pause or an early GitHub pause holds the
-                              tick, it runs the hourly housekeeping (deletes
-                              session logs older than 14 days, then the
-                              finished sweep removes side checkouts and their
-                              branches; a GitHub rate limit hit there ends the
-                              tick before pickup; it checks the eight labels,
-                              as the tick does before its first label write -
-                              a stale stop, paused or not, a sync request or
-                              a claim - at most once a tick), detects
+                              tick, it runs the hourly housekeeping (first
+                              checks the eight labels, as the tick does
+                              before its first label write - a stale stop,
+                              paused or not, a sync request or a claim - at
+                              most once a tick; then deletes session logs
+                              older than 14 days, then the finished sweep
+                              removes side checkouts and their branches; a
+                              GitHub rate limit hit there ends the tick before
+                              pickup), detects
                               done issues whose PR needs a sync (when
                               auto-sync is on) and labels them orch:sync, then
                               claims each open
@@ -626,7 +627,7 @@ orch.sh - deterministic operations for the orchestrator flow
                               rebase conflict aborts the rebase and exits 3,
                               both branches at their prior tips. A rebase
                               that fails any other way is aborted and exits
-                              1, naming git's first line; an abort that fails
+                              1, naming git's reason; an abort that fails
                               exits 1, leaving the worktree mid-rebase
   ticket-worktree add <n>     fork <current-branch>--t<n> from the current
                               branch's tip, record the forked-from branch on
