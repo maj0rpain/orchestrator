@@ -13,7 +13,8 @@ import pytest
 
 from conftest import (AUTOPILOT, PINNED_CLOCK, CLAUDE, TICKET_PARENT, FakeClock, answered,
                       committed, fake, hold_flow, orch_review, outcome, rebasing, record,
-                      record_base, run_git, run_git_failing, state_json, worktree_add, write)
+                      record_base, refuse, run_git, run_git_failing, state_json, worktree_add,
+                      write)
 from orch import review
 from orch.cli import run_context
 from orch.git import Git
@@ -469,3 +470,14 @@ def test_resume_from_another_directory_reads_the_handed_checkout_s_branch_record
         ["resume"], run_context(Git(), AUTOPILOT, str(resuming)), gh=fake(seed))) == (
         0, "rerun 2\n", "")
     assert run_git(resuming, "status", "--porcelain") == ""
+
+
+def test_resume_handed_a_relative_root_names_a_report_it_cannot_clear_under_it(
+        resuming, capsys, seed, monkeypatch):
+    refuse(monkeypatch, "remove", review_dir(resuming) / "iteration-02-spec.md")
+    monkeypatch.chdir(resuming.parent)
+
+    assert outcome(capsys, lambda: review.run(
+        ["resume"], run_context(Git(), CLAUDE, resuming.name), gh=fake(seed))) == (
+        1, "", "orch: could not clear the dead iteration's reviewer report"
+               " repo/.orchestrator/review/iteration-02-spec.md\n")
