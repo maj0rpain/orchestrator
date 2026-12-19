@@ -101,7 +101,7 @@ def test_a_pr_create_under_a_failing_open_pr_list_still_opens_and_still_refuses_
         "https://github.com/o/r/pull/50\n")
 
 
-TEXT =b"## Body\r\n\ncaf\xe9 ends here".decode("utf-8", "surrogateescape")
+TEXT = b"## Body\r\n\ncaf\xe9 ends here".decode("utf-8", "surrogateescape")
 
 
 @pytest.mark.parametrize("write, stored", [
