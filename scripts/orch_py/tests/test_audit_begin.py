@@ -8,6 +8,7 @@ from __future__ import annotations
 import pytest
 
 from orch import audit
+from orch.cli import run_context
 from orch.git import FakeGit, Git
 from conftest import AUDIT_CLOCK, AUDIT_USAGE, committed, git_repo, orch_audit, outcome
 
@@ -63,7 +64,7 @@ def test_begin_from_another_directory_records_the_handed_checkout_s_head(
     git_repo(root)
     head = committed(root, {"a.txt": "a\n"}, "one")
 
-    assert outcome(capsys, lambda: audit.run(["begin", "code"], str(root), git=Git(), env={},
+    assert outcome(capsys, lambda: audit.run(["begin", "code"], run_context(Git(), {}, str(root)),
                                              clock=lambda: AUDIT_CLOCK)) == (
         0, "%s\n" % run_dir(root, "code"), "")
     assert (run_dir(root, "code") / "record").read_text() == "kind code\ncommit %s\n" % head

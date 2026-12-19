@@ -7,8 +7,9 @@ noun's contract, verbatim."""
 from __future__ import annotations
 
 from conftest import (GITHUB_ORIGIN, CountingGh, commit_of, committed, fake, outcome,
-                      origin_main_clone, run_git, tip)
+                      origin_main_clone, run_git, tip, uat_default_clone)
 from orch import base as module
+from orch.cli import run_context
 from orch.git import FakeGit, Git
 
 ROOT = "/nonexistent/checkout"
@@ -27,10 +28,11 @@ def checkout(head=None, *names, **config):
 
 
 def orch(capsys, git, gh, *argv, env=None):
-    """`orch.sh default-branch <argv>` in-process through <git> and the gh
-    adapter <gh>: (exit code, stdout, stderr)."""
+    """`orch.sh default-branch <argv>` in-process, in a context made at the
+    checkout of <git>, through the gh adapter <gh>: (exit code, stdout,
+    stderr)."""
     return outcome(capsys, lambda: module.run_default_branch(
-        list(argv), git.toplevel(), gh=gh, git=git, env={} if env is None else env))
+        list(argv), run_context(git, {} if env is None else env), gh=gh))
 
 
 # --- the sources -----------------------------------------------------------------------
@@ -77,6 +79,19 @@ def test_each_run_asks_github_afresh_and_sees_a_rename(capsys, seed):
 
 def test_any_argument_but_a_lone_sha_is_refused_with_the_usage(capsys, seed):
     assert orch(capsys, checkout("main", "main"), fake(seed), "--sha", "extra") == (1, "", USAGE)
+
+
+def test_from_another_directory_the_handed_checkout_s_default_branch_is_named(
+        capsys, seed, tmp_path, elsewhere):
+    """The handed checkout's origin is a local path, so GitHub is not asked:
+    its origin/HEAD names uat, where the process's repository has none."""
+    root = uat_default_clone(tmp_path)
+
+    assert outcome(capsys, lambda: module.run_default_branch(
+        [], run_context(Git(), {}, str(root)), gh=fake(seed))) == (0, "uat\n", "")
+    assert outcome(capsys, lambda: module.run_default_branch(
+        ["--sha"], run_context(Git(), {}, str(root)), gh=fake(seed))) == (
+        0, commit_of(root, "refs/remotes/origin/uat") + "\n", "")
 
 
 # --- --sha -----------------------------------------------------------------------------

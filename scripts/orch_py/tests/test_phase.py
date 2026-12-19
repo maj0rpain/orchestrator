@@ -19,8 +19,9 @@ from conftest import (AUTOPILOT, AUTOPILOT_ONLY, CLAUDE, GITHUB_ORIGIN, PINNED_C
                       fake, flow_state, git_repo, hold_flow, move_elsewhere, snapshot, state_json,
                       write)
 from orch import phase
+from orch.cli import run_context
 from orch.gh import SUB_ISSUES_JQ
-from orch.git import FakeGit
+from orch.git import FakeGit, Git
 from orch.phases import handoff_sections
 
 
@@ -100,11 +101,11 @@ def test_an_autopilot_session_with_no_issue_dies_before_any_write(
 
 
 def orch_phase(root, seed, *argv, env=None):
-    """`orch.sh phase <argv>` in-process in the checkout at <root>, on
-    <seed>'s store, under <env> (Claude Code's plain session when None): its
-    exit code."""
-    return phase.run(list(argv), str(root), gh=fake(seed), git=FakeGit(toplevel=str(root)),
-                     env=CLAUDE if env is None else env, clock=lambda: PINNED_CLOCK)
+    """`orch.sh phase <argv>` in-process, in a context made at the checkout
+    at <root>, on <seed>'s store, under <env> (Claude Code's plain session
+    when None): its exit code."""
+    context = run_context(FakeGit(toplevel=str(root)), CLAUDE if env is None else env, str(root))
+    return phase.run(list(argv), context, gh=fake(seed), clock=lambda: PINNED_CLOCK)
 
 
 def flow(root, phase_name, issue=7, **state):
@@ -314,8 +315,8 @@ def test_advance_from_another_directory_lists_the_tickets_on_the_handed_checkout
                       SUB_ISSUES_JQ], "701\tCLOSED\t\tcompleted\n")
     move_elsewhere(tmp_path, monkeypatch)
 
-    assert phase.run(["advance"], str(root), env=dict(CLAUDE, PATH=fixture_gh.path()),
-                     clock=lambda: PINNED_CLOCK) == 0
+    context = run_context(Git(), dict(CLAUDE, PATH=fixture_gh.path()), str(root))
+    assert phase.run(["advance"], context, clock=lambda: PINNED_CLOCK) == 0
     assert state_of(root) == "review"
     assert [repo for repo, _, _ in fixture_gh.calls()] == ["acme/widgets"]
 

@@ -45,7 +45,11 @@ from __future__ import annotations
 import os
 import sys
 import time
-from typing import Callable, List, Mapping, Optional, Sequence
+from typing import Callable, List, Mapping, Sequence
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from orch.cli import RunContext
 
 from orch import spec_review_apply
 from orch.common import (ORCH_DIR_NAME, canonical_number, capture, die, err_line, lines_of,
@@ -53,7 +57,6 @@ from orch.common import (ORCH_DIR_NAME, canonical_number, capture, die, err_line
                          require_poll_knobs, rm_f_or_die, stdout_write, text_file_write, warn)
 from orch.flow_state import STATE_UNREADABLE_MSG, flow_state_file, flow_state_get_many
 from orch.gh import adapter_of
-from orch.git import Git
 from orch.handoff import handoff_store
 from orch.host import flow_cmd
 from orch.repo import RepoPin
@@ -538,31 +541,26 @@ def check(argv: List[str], env: Mapping[str, str]) -> int:
 
 def run(
     argv: List[str],
-    root: str,
+    context: RunContext,
     gh=None,
-    git=None,
-    env: Optional[Mapping[str, str]] = None,
     pin=None,
     clock: Callable[[], float] = time.time,
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
-    """`orch.sh spec-review <op> ...` in the checkout root <root> cli.main
-    resolved: the real adapters, the process's environment, clock and sleep
-    unless a test hands in others."""
-    env = os.environ if env is None else env
-    git = Git() if git is None else git
+    """`orch.sh spec-review <op> ...` in the run's context <context>: the
+    real gh adapter, clock and sleep unless a test hands in others."""
+    root, env = context.root, context.env
     op = argv[0] if argv else ""
     if op not in OPS.split("|"):
         die("unknown spec-review op: %s (want %s)" % (op or "<none>", OPS))
-    # The git adapter bound at root once, wherever the process runs, and the
-    # gh adapter on the pin of its repo, made at the first GitHub call:
-    # apply's refusals before it make none, and prompt makes one only for the
-    # Fidelity lens, the one whose plan handoff may be read from a comment.
-    root_git = git.at(root)
-    pin = RepoPin(env, root_git) if pin is None else pin
+    # The gh adapter on the pin of the checkout's repo, made at the first
+    # GitHub call: apply's refusals before it make none, and prompt makes one
+    # only for the Fidelity lens, the one whose plan handoff may be read from
+    # a comment.
+    pin = RepoPin(env, context.git) if pin is None else pin
     gh_of = adapter_of(gh, env, pin=pin)
     if op == "apply":
-        return spec_review_apply.apply(argv[1:], gh_of, root_git, env, root)
+        return spec_review_apply.apply(argv[1:], gh_of, context.git, env, root)
     if op == "check":
         return check(argv[1:], env)
     if op == "wait":

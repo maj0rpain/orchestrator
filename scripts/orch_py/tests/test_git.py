@@ -15,9 +15,9 @@ from conftest import (GLOBAL_CONFIG, ReadCountingGit, committed, conflict_edits,
                       copied_origin, died_of, git_argv, git_bytes, git_identity, git_repo,
                       origin_clone, run_git, run_git_failing, ticket_t5, tip, worktree_add,
                       write_staged)
+from orch.checkout import BoundCheckout
 from orch.git import (COULD_NOT, FakeGit, Git, GitFailure, Worktree, cannot_start_refusal,
                       git_push_reason, git_reason)
-from orch.git_helpers import require_clean_tree
 
 ORIGIN = "https://github.com/fork/widgets.git"
 
@@ -1924,7 +1924,7 @@ def test_an_untracked_file_is_in_the_status_and_dirties_the_tree_under_show_untr
     dirty = "%s is dirty" % root
 
     assert Git().at(str(root)).status() == "?? new.txt\n"
-    assert died_of(capsys, lambda: require_clean_tree(Git(), str(root), dirty)) == (
+    assert died_of(capsys, lambda: BoundCheckout.at(Git(), str(root)).require_clean(dirty)) == (
         1, "", "orch: %s\n" % dirty)
 
 
@@ -2098,6 +2098,21 @@ def test_a_top_level_operation_bound_to_a_subdirectory_runs_at_its_checkout_s_to
     assert git.name_status("HEAD~1", "HEAD", "sub") == [("M", "sub/a.txt")]
 
 
+def test_an_adapter_s_directory_is_its_bound_one_made_absolute(bound):
+    checkout, other = bound
+
+    assert (Git(cwd=str(checkout)).directory(), Git().at("../checkout").directory(),
+            Git(cwd=str(checkout)).at("sub").directory()) == (
+        str(checkout), os.path.join(str(other.resolve()), "../checkout"),
+        str(checkout / "sub"))
+
+
+def test_an_unbound_adapter_s_directory_is_the_process_s(bound):
+    _, other = bound
+
+    assert (Git().directory(), Git().at("").directory()) == (str(other.resolve()),) * 2
+
+
 def test_a_bound_adapter_whose_git_is_not_on_path_answers_its_failure_values(tmp_path):
     nowhere = tmp_path / "no-git"
     nowhere.mkdir()
@@ -2201,6 +2216,14 @@ def test_a_view_s_toplevel_is_its_root_or_none_in_no_checkout():
 
     assert (fake.at("/other/sub").toplevel(), fake.at("/nowhere").toplevel(),
             fake.at("/top/sub").toplevel()) == ("/other", None, "/top")
+
+
+def test_a_fake_s_directory_is_its_toplevel_and_a_view_s_its_root():
+    fake = bound_fake()
+
+    assert (fake.directory(), fake.at("/top/sub").directory(), fake.at("/other/sub").directory(),
+            fake.at("/nowhere").directory(), FakeGit().directory()) == (
+        "/top", "/top", "/other", "/nowhere", None)
 
 
 def test_an_unseeded_root_read_answers_the_toplevel_else_the_could_not_failure():
