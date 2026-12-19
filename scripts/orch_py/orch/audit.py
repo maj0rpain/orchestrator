@@ -64,6 +64,7 @@ from orch.filed_finding import (
     needs_triage_label,
 )
 from orch.gh import adapter, gh_or_die
+from orch.git import GitFailure, git_reason
 from orch.git_helpers import exclude_orch_dirs
 from orch.markdown import (
     FENCE_DELIMITER,
@@ -195,7 +196,10 @@ def drift_line(body: str, git) -> Optional[str]:
     prefix = "cited files changed since %s:" % sha
     changed = git.changed_paths(sha, cited)
     if changed is None:
-        if not git.has_head_commit():
+        head = git.head_commit_read()
+        if isinstance(head, GitFailure):
+            reason = git_reason(head.stderr)
+        elif not head:
             reason = "no commit on HEAD"
         elif not git.has_commit(sha):
             reason = "commit not in this clone"

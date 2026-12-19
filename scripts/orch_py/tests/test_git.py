@@ -194,15 +194,11 @@ def test_changed_paths_fail_for_a_commit_the_clone_lacks_or_an_unborn_head(audit
     assert FakeGit(commits={missing: {}}).changed_paths(missing, ["a.md"]) is None
 
 
-def test_head_and_commit_presence_read_the_same_from_a_real_repo_and_the_fake(audited, tmp_path):
+def test_commit_presence_reads_the_same_from_a_real_repo_and_the_fake(audited):
     root, base, fake = audited
-    unborn = tmp_path / "unborn"
-    git_repo(unborn)
     missing = "deadbeef" * 5
     real = Git(cwd=str(root))
 
-    assert (real.has_head_commit(), Git(cwd=str(unborn)).has_head_commit()) == (True, False)
-    assert (fake.has_head_commit(), FakeGit().has_head_commit()) == (True, False)
     assert (real.has_commit(base), real.has_commit(missing)) == (True, False)
     assert (fake.has_commit(base), fake.has_commit(missing)) == (True, False)
 
@@ -222,7 +218,6 @@ def test_the_head_commit_read_tells_a_commit_none_and_a_git_failure_apart(audite
     assert (fake.head_commit_read(), FakeGit().head_commit_read()) == (True, False)
     assert (failed.code, git_reason(failed.stderr).startswith("fatal: bad config line")) == (
         128, True)
-    assert Git(cwd=str(broken)).has_head_commit() is False
 
 
 def test_the_git_reason_is_the_first_non_empty_stderr_line_trimmed():
@@ -2193,7 +2188,7 @@ def test_a_view_shares_the_fake_s_repository_state():
 
     assert (fake.branch_exists("made"), fake.config_regexp("local", "made")) == (
         True, {"orchestrator.made": "yes"})
-    assert (view.origin_url(), view.has_commit("c1"), view.has_head_commit(),
+    assert (view.origin_url(), view.has_commit("c1"), view.head_commit_read(),
             view.branch_exists("main")) == (ORIGIN, True, True, True)
     assert (view.config_regexp("global", "."),
             view.config_set("local", "orchestrator.x", "y").code) == (None, 255)
