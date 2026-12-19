@@ -880,7 +880,7 @@ def ticket_reclaim(args: List[str], gh_of, checkout: BoundCheckout,
         recorded, flow_issue = state["branch"], state["issue"]
         active = state["phase"] != "done"
     ticket_reclaim_guard(git, parent, branch, active, recorded, flow_issue)
-    discard_own_branch_work(git, root, env, "ticket reclaim", branch, recorded, active)
+    discard_own_branch_work(checkout, env, "ticket reclaim", branch, recorded, active)
     gh = gh_of()
     def reported(n: str) -> bool:
         return os.path.isfile(ticket_report_path(root, n))

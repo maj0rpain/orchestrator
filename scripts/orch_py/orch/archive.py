@@ -36,7 +36,7 @@ TYPE_CHECKING = False
 if TYPE_CHECKING:
     from orch.cli import RunContext
 
-from orch.checkout import checkout_kind, refuse_ticket_worktrees
+from orch.checkout import BoundCheckout, checkout_kind, refuse_ticket_worktrees
 from orch.common import ORCH_DIR_NAME, die, dir_stamp, mkdir_p_or_die, stdout_write
 from orch.flow_state import flow_state_file, flow_state_get_many, require_state_exists
 
@@ -186,6 +186,6 @@ def run(argv: List[str], context: RunContext, clock: Callable[[], float] = time.
     # note's test of whether the session's working directory is gone.
     here = os.path.realpath(os.getcwd())
     # A refused removal is kept and warned of: the archive has still succeeded.
-    side_checkout_archive_and_remove_or_exit(git, root, home, here, "warn", root,
-                                              clock)
+    side_checkout_archive_and_remove_or_exit(BoundCheckout.at(git, home), root, here, "warn",
+                                              root, clock)
     return 0

@@ -13,6 +13,7 @@ from conftest import (ARCHIVE_STAMP, archive_clock, archive_main, archived, bloc
                       committed, died_of, done_flow, fake, has_branch, origin_clone, run_git,
                       side_checkout, worktree_add)
 from orch import side_checkout as module
+from orch.checkout import BoundCheckout
 from orch.cli import run_context
 from orch.git import FakeGit, Git
 from orch.side_checkout import (
@@ -35,7 +36,8 @@ def tear_down(main, path, policy, here=None):
     <path>, run from <here> (the main checkout when None): its status."""
     here = str(main if here is None else here)
     return side_checkout_archive_and_remove_or_exit(
-        Git(cwd=str(main)), str(path), str(main), here, policy, str(main), archive_clock)
+        BoundCheckout.at(Git(cwd=str(main)), str(main)), str(path), here, policy, str(main),
+        archive_clock)
 
 
 def test_a_removal_from_inside_the_side_checkout_says_to_close_the_session(main, capsys):
@@ -78,7 +80,8 @@ def archive_and_remove(main, path, policy):
     """side_checkout_archive_and_remove on the side checkout at <path>, run
     from the main checkout: its (status, error)."""
     return side_checkout_archive_and_remove(
-        Git(cwd=str(main)), str(path), str(main), str(main), policy, str(main), archive_clock)
+        BoundCheckout.at(Git(cwd=str(main)), str(main)), str(path), str(main), policy, str(main),
+        archive_clock)
 
 
 def test_the_teardown_site_archives_the_flow_removes_the_checkout_and_gives_no_error(

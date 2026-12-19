@@ -13,9 +13,12 @@ prefix, any other an exact path.
 """
 from __future__ import annotations
 
-from typing import List, Sequence
+from typing import TYPE_CHECKING, List, Sequence
 
 from orch.common import die
+
+if TYPE_CHECKING:
+    from orch.checkout import BoundCheckout
 
 PLANNING_ALLOWLIST = ("docs/agents/", ".scratch/", ".orchestrator/")
 PLANNING_EXCLUSIONS = (".orchestrator/checkouts/", ".orchestrator/worktrees/")
@@ -68,13 +71,12 @@ def planning_record(path: str) -> bool:
     return planning_list_match(path, PLANNING_RECORDS)
 
 
-def dirty_outside_allowlist(git, root: str) -> List[str]:
-    """Every path the git adapter <git> finds dirty in the checkout at <root>
-    that falls outside the planning allowlist, in git status's order, both
-    sides of a rename or copy counted. Dies, exit 1, naming git's own error
-    line when git status cannot run: that must refuse, never read as a clean
-    tree."""
-    paths = git.at(root).dirty_paths()
+def dirty_outside_allowlist(checkout: BoundCheckout) -> List[str]:
+    """Every path dirty in the checkout <checkout> that falls outside the
+    planning allowlist, in git status's order, both sides of a rename or
+    copy counted. Dies, exit 1, naming git's own error line when git status
+    cannot run: that must refuse, never read as a clean tree."""
+    paths = checkout.git.dirty_paths()
     if isinstance(paths, str):
         die("git status failed - cannot check the working tree: " + paths)
     return [path for path in paths if not planning_allowlisted(path)]

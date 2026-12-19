@@ -47,7 +47,7 @@ from typing import (TYPE_CHECKING, Callable, Dict, List, Mapping, NamedTuple, Op
 from orch import agent, comments, glossary
 from orch.autopilot_session import autopilot_active, iso_epoch
 from orch.base import base_setting, default_branch_local
-from orch.checkout import (Checkout, checkouts_listed, checkouts_unreadable,
+from orch.checkout import (BoundCheckout, Checkout, checkouts_listed, checkouts_unreadable,
                            ticket_worktrees_among)
 from orch.ci import VERDICT_FAILING, VERDICT_GREEN, VERDICT_NONE, VERDICT_PENDING, ci_probe
 from orch.common import (ORCH_DIR_NAME, capture, die, err_line, file_lines, int_as_test_reads,
@@ -1481,7 +1481,8 @@ def check_flow_worktree_clean(d: Doctor) -> None:
     the phase that left it - caught here, at the top of /orchestrator:next.
     Silent on a clean tree; a git status that cannot run is this check's
     FAIL, never the end of the report."""
-    dirty = d.answer_or_fail(lambda: dirty_outside_allowlist(d.git, d.root))
+    # The handle of the checkout root, through the adapter already bound there.
+    dirty = d.answer_or_fail(lambda: dirty_outside_allowlist(BoundCheckout(d.root, d.git)))
     if not dirty:
         return
     d.fail("the working tree has changes outside the planning allowlist: " + list_join(dirty))

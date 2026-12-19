@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 
 from orch.archive import archive_flow
 from orch.base import LookupAdapters, base_branch_into
-from orch.checkout import refuse_busy_checkout
+from orch.checkout import BoundCheckout, refuse_busy_checkout
 from orch.common import ORCH_DIR_NAME, die, plain_number, stderr_write, stdout_write
 from orch.flow_state import flow_state_create, flow_state_file, flow_state_seed
 from orch.gh import label_listed, open_issue_read
@@ -76,15 +76,15 @@ def _indented(paths: List[str]) -> str:
     return "".join("       %s\n" % path for path in paths)
 
 
-def require_clean_outside_allowlist(git, root: str) -> None:
+def require_clean_outside_allowlist(checkout: BoundCheckout) -> None:
     """The git-based backstop from ADR-0013: where no host hook arms the
     edit guard, planning can edit source unhindered, so flow start is where
-    that gets caught, before any state exists. Judges the checkout at <root>,
-    so a flow started inside a worktree (ADR-0008) is judged by that
-    worktree's changes. Dies listing the dirty paths, the planning records -
+    that gets caught, before any state exists. Judges the checkout
+    <checkout>, so a flow started inside a worktree (ADR-0008) is judged by
+    that worktree's changes. Dies listing the dirty paths, the planning records -
     which planning never edits in place - under their own heading with the
     redirect the edit guard gives."""
-    dirty = dirty_outside_allowlist(git, root)
+    dirty = dirty_outside_allowlist(checkout)
     if not dirty:
         return
     records = [path for path in dirty if planning_record(path)]
@@ -163,8 +163,9 @@ def run(
     # the planning-allowlist check's own exit-1 refusal after it, so a stray
     # edit is not taken into a side checkout. A done flow does not hold the
     # checkout: init archives it below and proceeds.
-    refuse_busy_checkout(git, root, env, "flow", "branch")
-    require_clean_outside_allowlist(git, root)
+    checkout = BoundCheckout.of(context)
+    refuse_busy_checkout(checkout, env, "flow", "branch")
+    require_clean_outside_allowlist(checkout)
     adapters = LookupAdapters.of(gh, git, env, pin)
     # Adoption is validated before anything is written, and before a done
     # flow is archived, so a bad --issue leaves it untouched and re-runnable.

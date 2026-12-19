@@ -273,7 +273,7 @@ def test_the_ticket_worktree_refusal_dies_when_the_checkouts_cannot_be_read(tmp_
 
 def refused(capsys, main, *signals):
     return died_of(capsys, lambda: refuse_busy_checkout(
-        Git(cwd=str(main)), str(main), CLAUDE_DETECTED, *signals))
+        BoundCheckout.at(Git(cwd=str(main)), str(main)), CLAUDE_DETECTED, *signals))
 
 
 @pytest.mark.parametrize("phase", ["spec", "implement", "review"])
@@ -298,7 +298,7 @@ def test_a_done_flow_is_no_refusal(main):
     hold_flow(main, slug="foo", phase="done")
 
     assert refuse_busy_checkout(
-        Git(cwd=str(main)), str(main), CLAUDE_DETECTED, "flow", "branch") is None
+        BoundCheckout.at(Git(cwd=str(main)), str(main)), CLAUDE_DETECTED, "flow", "branch") is None
 
 
 def test_a_plugin_made_branch_with_no_pr_is_busy_exit_3(main, capsys):
@@ -319,7 +319,7 @@ def test_a_plugin_made_branch_with_a_pr_retired_or_a_ticket_s_is_no_refusal(main
     run_git(main, "config", "branch.orch/1-feature." + key, value)
 
     assert refuse_busy_checkout(
-        Git(cwd=str(main)), str(main), CLAUDE_DETECTED, "flow", "branch") is None
+        BoundCheckout.at(Git(cwd=str(main)), str(main)), CLAUDE_DETECTED, "flow", "branch") is None
 
 
 def test_a_branch_whose_config_cannot_be_read_dies_rather_than_read_as_free(tmp_path, capsys):
@@ -328,16 +328,16 @@ def test_a_branch_whose_config_cannot_be_read_dies_rather_than_read_as_free(tmp_
     git.at(str(tmp_path)).seed("current_branch", answer="orch/1-feature")
 
     assert died_of(capsys, lambda: checkout_busy(
-        git, str(tmp_path), CLAUDE_DETECTED, ("branch",))) == (
+        BoundCheckout.at(git, str(tmp_path)), CLAUDE_DETECTED, ("branch",))) == (
             1, "", "orch: cannot read local git config\n")
 
 
 def test_a_foreign_branch_or_detached_head_is_no_refusal(main):
-    git = Git(cwd=str(main))
-    foreign = refuse_busy_checkout(git, str(main), CLAUDE_DETECTED, "flow", "branch")
+    checkout = BoundCheckout.at(Git(cwd=str(main)), str(main))
+    foreign = refuse_busy_checkout(checkout, CLAUDE_DETECTED, "flow", "branch")
     run_git(main, "checkout", "-q", "--detach")
 
-    assert (foreign, refuse_busy_checkout(git, str(main), CLAUDE_DETECTED, "flow", "branch")) == \
+    assert (foreign, refuse_busy_checkout(checkout, CLAUDE_DETECTED, "flow", "branch")) == \
         (None, None)
 
 
@@ -345,7 +345,8 @@ def test_only_the_signals_named_are_checked(main):
     hold_flow(main, slug="foo", phase="implement")
     run_git(main, "config", "branch.orch/1-feature.orchestrator-base", "main")
 
-    assert refuse_busy_checkout(Git(cwd=str(main)), str(main), CLAUDE_DETECTED) is None
+    assert refuse_busy_checkout(BoundCheckout.at(Git(cwd=str(main)), str(main)),
+                                CLAUDE_DETECTED) is None
 
 
 def test_a_tree_dirty_outside_the_allowlist_is_busy_on_the_tree_signal_exit_3(main, capsys):
@@ -373,14 +374,14 @@ def test_busy_and_discard_reads_inspect_root_not_the_adapter_s_worktree(beside):
     record_base(main, "quick/2-beside", "main")
     (wt / "a.txt").write_text("edited\n")
     (wt / "stray.py").write_text("x\n")
-    assert checkout_busy(git, str(main), CLAUDE_DETECTED, ("branch", "tree")) is None
+    assert checkout_busy(checkout, CLAUDE_DETECTED, ("branch", "tree")) is None
     assert checkout.work_to_discard() == (False, False, [])
 
     record_base(main, "orch/1-feature", "main")
     (main / "a.txt").write_text("edited\n")
-    assert checkout_busy(git, str(main), CLAUDE_DETECTED, ("branch",)) == (
+    assert checkout_busy(checkout, CLAUDE_DETECTED, ("branch",)) == (
         "busy: branch orch/1-feature has no PR yet", "Open its PR, or switch off it.")
-    assert checkout_busy(git, str(main), CLAUDE_DETECTED, ("tree",)) == (
+    assert checkout_busy(checkout, CLAUDE_DETECTED, ("tree",)) == (
         "busy: the working tree has changes outside the planning allowlist: a.txt",
         "Commit, stash, or discard these changes.")
     assert checkout.work_to_discard() == (False, False, ["a.txt"])
@@ -393,7 +394,7 @@ def test_current_branch_and_detached_head_read_root_not_the_adapter_s_worktree(b
     assert checkout.branch_or_die() == "orch/1-feature"
 
     run_git(main, "checkout", "-q", "--detach")
-    assert checkout_busy(git, str(main), CLAUDE_DETECTED, ("branch",)) is None
+    assert checkout_busy(checkout, CLAUDE_DETECTED, ("branch",)) is None
     assert died_of(capsys, checkout.branch_or_die) == (
         1, "", "orch: not on a branch (detached HEAD)\n")
 
@@ -582,7 +583,7 @@ def test_the_flow_branch_discard_in_an_autopilot_main_checkout_discards(stuck):
     (main / "stray.py").write_text("x\n")
     git = Git(cwd=str(main))
 
-    discard_flow_branch_work(git, str(main), AUTOPILOT_ONLY)
+    discard_flow_branch_work(BoundCheckout.at(git, str(main)), AUTOPILOT_ONLY)
 
     assert (bound(main, main).merging(), git.status()) == (False, "")
 
@@ -593,7 +594,8 @@ def test_the_flow_branch_discard_in_an_interactive_main_checkout_names_the_comma
     start_merge(main)
     (main / "stray.py").write_text("x\n")
 
-    assert died_of(capsys, lambda: discard_flow_branch_work(Git(cwd=str(main)), str(main), {})) == (
+    assert died_of(capsys, lambda: discard_flow_branch_work(
+        BoundCheckout.at(Git(cwd=str(main)), str(main)), {})) == (
         1, "", "orch: uncommitted or in-progress work on the flow's branch in the main checkout"
         " - discard it yourself (a.txt, stray.py merge in progress): git -C \"%s\" merge --abort;"
         " git -C \"%s\" reset --hard && git -C \"%s\" clean -fd\n" % (main, main, main))
@@ -605,7 +607,7 @@ def test_the_flow_branch_discard_in_an_interactive_ticket_worktree_discards(stuc
     start_rebase(wt)
     git = Git(cwd=str(wt))
 
-    discard_flow_branch_work(git, str(wt), {})
+    discard_flow_branch_work(BoundCheckout.at(git, str(wt)), {})
 
     assert (bound(main, wt).rebasing(), git.status()) == (False, "")
 
@@ -617,7 +619,8 @@ def test_the_flow_branch_discard_names_a_rebase_s_abort_in_an_interactive_main_c
     committed(main, {"a.txt": "work\n"}, "work edit")
     run_git_failing(main, "rebase", "-q", "refs/heads/orch/1-feature")
 
-    assert died_of(capsys, lambda: discard_flow_branch_work(Git(cwd=str(main)), str(main), {})) == (
+    assert died_of(capsys, lambda: discard_flow_branch_work(
+        BoundCheckout.at(Git(cwd=str(main)), str(main)), {})) == (
         1, "", "orch: uncommitted or in-progress work on the flow's branch in the main checkout"
         " - discard it yourself (a.txt): git -C \"%s\" rebase --abort;"
         " git -C \"%s\" reset --hard && git -C \"%s\" clean -fd\n" % (main, main, main))
@@ -628,14 +631,15 @@ def test_the_flow_branch_discard_with_nothing_to_discard_reads_no_checkout(main)
     git = FakeGit(toplevel=str(main))
     git.at(str(main)).seed("dirty_paths", answer=[])
 
-    assert discard_flow_branch_work(git, str(main), {}) is None
+    assert discard_flow_branch_work(BoundCheckout.at(git, str(main)), {}) is None
 
 
 def test_the_flow_branch_discard_dies_when_it_cannot_tell_the_main_checkout(main, capsys):
     git = FakeGit(toplevel=str(main))
     git.at(str(main)).seed("dirty_paths", answer=["stray.py"])
 
-    assert died_of(capsys, lambda: discard_flow_branch_work(git, str(main), {})) == (
+    assert died_of(capsys, lambda: discard_flow_branch_work(
+        BoundCheckout.at(git, str(main)), {})) == (
         1, "", "orch: could not tell whether %s is the main checkout - nothing was discarded\n"
         % main)
 

@@ -31,7 +31,7 @@ from typing import (TYPE_CHECKING, Callable, Iterator, List, Mapping, NamedTuple
 from orch.archive import archive_flow, archive_refuse_ticket_worktrees
 from orch.base import LookupAdapters, base_in_effect, base_of_record, base_setting, default_branch
 from orch.branch_record import BranchRecords, branch_issue_of, branch_records
-from orch.checkout import (SIDE_CHECKOUT_MARKER, Checkout, checkout_branch, checkout_has_flow,
+from orch.checkout import (SIDE_CHECKOUT_MARKER, BoundCheckout, Checkout, checkout_has_flow,
                            checkout_holding, checkout_kind, checkouts, checkouts_or_die,
                            main_checkout_or_die, side_checkout_marked,
                            side_checkout_marker, side_checkout_marker_issue_in)
@@ -41,7 +41,7 @@ from orch.common import (ORCH_DIR_NAME, canonical_number, capture, die, err_line
 from orch.flow_state import flow_state_file, flow_state_get_many, recorded_number
 from orch.gh import GhFailed, Unparsed, gh_reason
 from orch.git import Git, git_failed
-from orch.git_helpers import exclude_orch_dirs, require_clean_tree, tree_status
+from orch.git_helpers import exclude_orch_dirs
 from orch.slug import normalize_slug
 from orch.trust import trust_filter_prs
 
@@ -55,13 +55,13 @@ if TYPE_CHECKING:
 # since the scan reads each side checkout's issue with it; this module imports
 # it to build side_checkout_marker_issue.
 
-def side_checkout_marker_issue(git, path: str) -> Optional[str]:
-    """The issue the ownership marker of the worktree at <path> records, as
+def side_checkout_marker_issue(checkout: BoundCheckout) -> Optional[str]:
+    """The issue the ownership marker of the worktree <checkout> records, as
     side_checkout_marker_issue_in reads it; None when it carries no marker.
-    For a single path, with no scan: a reader over the checkout scan takes
-    its Checkout's issue instead. For a readable git pointer it starts no
-    git process."""
-    return side_checkout_marker_issue_in(side_checkout_marker(git, path))
+    For a single checkout, with no scan: a reader over the checkout scan
+    takes its Checkout's issue instead. For a readable git pointer it starts
+    no git process."""
+    return side_checkout_marker_issue_in(side_checkout_marker(checkout))
 
 
 def side_checkouts_dir(main_root: str) -> str:
@@ -256,7 +256,7 @@ def side_checkout_verdict(gh, git, checkout: Checkout, reads: VerdictReads
     cannot run is unread, as an unreadable GitHub is, so nothing is removed
     on a tree that could not be read."""
     path = checkout.path
-    status, why = tree_status(git, path)
+    status, why = BoundCheckout.at(git, path).tree_status()
     if status is None:
         return Verdict(UNREAD, why), ""
     if status:
@@ -295,10 +295,10 @@ def side_checkout_close_note(path: str, here: str) -> None:
                      " - close this session.\n")
 
 
-def side_checkout_remove_worktree(git, path: str, main_root: str, here: str,
+def side_checkout_remove_worktree(main: BoundCheckout, path: str, here: str,
                                   policy: str) -> bool:
-    """Removes the side checkout at <path>, through the main checkout at
-    <main_root>, never with force. Then notes the removal and, when <here>
+    """Removes the side checkout at <path>, through the main checkout
+    <main>, never with force. Then notes the removal and, when <here>
     (the directory the command ran in, read before the removal) was inside
     <path>, tells the human to close the session. It words git's removal
     refusal alone: the first line of git's stderr, with its remedy - commit
@@ -310,7 +310,7 @@ def side_checkout_remove_worktree(git, path: str, main_root: str, here: str,
     `could not archive the flow in` and `could not remove side checkout ...
     - left as it stands`, and side_checkout_archive_and_remove_or_exit's
     relayed die."""
-    refused = git.at(main_root).worktree_remove(path)
+    refused = main.git.worktree_remove(path)
     if refused is not None:
         reason = refused.stderr.split("\n", 1)[0]
         message = ("could not remove side checkout %s: %s - left as it stands. Commit or"
@@ -325,12 +325,13 @@ def side_checkout_remove_worktree(git, path: str, main_root: str, here: str,
     return True
 
 
-def side_checkout_archive_and_remove(git, path: str, main_root: str, here: str, policy: str,
+def side_checkout_archive_and_remove(main: BoundCheckout, path: str, here: str, policy: str,
                                      here_root: str, clock: Callable[[], float] = time.time
                                      ) -> Tuple[int, str]:
     """The one site of ADR-0037's order: the flow in the side checkout at
-    <path>, if any, is archived into the main checkout at <main_root> first
-    (archive_flow, its directory shown from <here_root>), and only then is
+    <path>, if any, is archived into the main checkout <main> first
+    (archive_flow, through its adapter, its directory shown from
+    <here_root>), and only then is
     the worktree removed (see side_checkout_remove_worktree for <here> and
     <policy>). A side checkout with ticket worktrees left under it is never
     torn down: archive_flow refuses them when it holds a flow, and this site
@@ -346,19 +347,19 @@ def side_checkout_archive_and_remove(git, path: str, main_root: str, here: str, 
     returned."""
     if checkout_has_flow(path):
         archive_out, err, code = capture(
-            lambda: archive_flow(git, path, here_root, clock, home=main_root))
+            lambda: archive_flow(main.git, path, here_root, clock, home=main.root))
     else:
-        _, err, code = capture(lambda: archive_refuse_ticket_worktrees(git, path))
+        _, err, code = capture(lambda: archive_refuse_ticket_worktrees(main.git, path))
         archive_out = ""
     if code != 0:
         return 2, err.rstrip("\n")
     if archive_out:
         stdout_write(archive_out + "\n")
-    removed = side_checkout_remove_worktree(git, path, main_root, here, policy)
+    removed = side_checkout_remove_worktree(main, path, here, policy)
     return (0 if removed else 1), ""
 
 
-def side_checkout_archive_and_remove_or_exit(git, path: str, main_root: str, here: str,
+def side_checkout_archive_and_remove_or_exit(main: BoundCheckout, path: str, here: str,
                                              policy: str, here_root: str,
                                              clock: Callable[[], float] = time.time) -> int:
     """The CLI callers' shape of side_checkout_archive_and_remove - a
@@ -366,8 +367,7 @@ def side_checkout_archive_and_remove_or_exit(git, path: str, main_root: str, her
     die, everything through its first `orch: ` dropped so it carries one
     prefix; otherwise its status (0 removed, 1 removal refused under
     `warn`)."""
-    status, error = side_checkout_archive_and_remove(
-        git, path, main_root, here, policy, here_root, clock)
+    status, error = side_checkout_archive_and_remove(main, path, here, policy, here_root, clock)
     if status == 2:
         head, found, rest = error.partition("orch: ")
         die(rest if found else head)
@@ -530,7 +530,8 @@ def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun,
     main_root = walk[0].path
     # Bound at the main checkout, which the sweep stands in, so its git still
     # runs once it removes the checkout the command ran in.
-    git = side_run.git.at(main_root)
+    main = BoundCheckout.at(side_run.git, main_root)
+    git = main.git
     if reads is None:
         reads = sweep_reads(side_run)
     with _in_main_checkout(main_root):
@@ -564,10 +565,10 @@ def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun,
         for path, branch in finished:
             side_checkout_close_missed(side_run, path, branch)
             if path == main_root:
-                failed = not _archive_main_in_place(git, main_root, root, clock) or failed
+                failed = not _archive_main_in_place(main, root, clock) or failed
                 continue
-            status, error = side_checkout_archive_and_remove(
-                git, path, main_root, here, "warn", root, clock)
+            status, error = side_checkout_archive_and_remove(main, path, here, "warn", root,
+                                                             clock)
             if status == 2:
                 failure = ("could not archive the flow in" if checkout_has_flow(path)
                            else "could not remove")
@@ -585,18 +586,18 @@ def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun,
     return 1 if failed else 0
 
 
-def _archive_main_in_place(git, main_root: str, root: str, clock: Callable[[], float]) -> bool:
-    """The sweep's step for the main checkout's finished flow: archived in
-    place, its branch left checked out, each noted; a failed archive warned
-    of with one prefix. Whether it was archived."""
+def _archive_main_in_place(main: BoundCheckout, root: str, clock: Callable[[], float]) -> bool:
+    """The sweep's step for the main checkout <main>'s finished flow:
+    archived in place, its branch left checked out, each noted; a failed
+    archive warned of with one prefix. Whether it was archived."""
     shown, err, code = capture(
-        lambda: archive_flow(git, main_root, root, clock, home=main_root))
+        lambda: archive_flow(main.git, main.root, root, clock, home=main.root))
     if code != 0:
         warn("could not archive the main checkout's flow: " + err_line(err))
         return False
     stdout_write(shown + "\n")
     stdout_write("archived the main checkout's flow in place - %s is still checked out\n"
-                 % (checkout_branch(git, main_root) or ""))
+                 % (main.branch() or ""))
     return True
 
 
@@ -652,17 +653,17 @@ def side_checkout_add(argv: Sequence[str], side_run: SideCheckoutRun) -> str:
             die("side checkout %s already exists" % path)
         # The sweep may have removed the checkout the command ran in, so add
         # reads at the main checkout it stands in.
-        main_git = git.at(main_root)
-        exclude_orch_dirs(main_git)
-        if git_failed(main_git.fetch_branch(base)):
+        main = BoundCheckout.at(git, main_root)
+        exclude_orch_dirs(main.git)
+        if git_failed(main.git.fetch_branch(base)):
             die("could not fetch base branch %s from origin - no side checkout was made" % base)
-        if git_failed(main_git.worktree_add_detached(path, "refs/remotes/origin/" + base)):
+        if git_failed(main.git.worktree_add_detached(path, "refs/remotes/origin/" + base)):
             die("could not add side checkout " + path)
-        gitdir = git.at(path).absolute_git_dir()
+        gitdir = BoundCheckout.at(git, path).git_dir()
         if gitdir is None or not _marker_written(gitdir, issue):
             # A freshly added worktree holds nothing of anyone's, so no force
             # is needed.
-            main_git.worktree_remove(path)
+            main.git.worktree_remove(path)
             die("could not write the side-checkout marker - removed %s again" % path)
     stdout_write(path + "\n")
     return path
@@ -714,7 +715,7 @@ def issue_verb(argv: Sequence[str], git) -> int:
     here = _here()
     if checkout_kind(git, here) != "side":
         return 1
-    issue = side_checkout_marker_issue(git, here)
+    issue = side_checkout_marker_issue(BoundCheckout.at(git, here))
     if issue is None:
         return 1
     stdout_write(issue + "\n")
@@ -740,15 +741,16 @@ def remove_verb(argv: Sequence[str], git, root: str, clock: Callable[[], float])
     slug = normalize_slug(argv[0])
     main_root = main_checkout_or_die(git)
     path = "%s/%s" % (side_checkouts_dir(main_root), slug)
-    if git.at(path).toplevel() != path:
+    side = BoundCheckout.at(git, path)
+    if side.git.toplevel() != path:
         die("no side checkout %s at %s" % (slug, path))
-    if side_checkout_marker(git, path) is None:
+    if side_checkout_marker(side) is None:
         die("%s carries no side-checkout marker - it is not the plugin's to remove, so it is left"
             " alone" % path)
-    require_clean_tree(git, path, "side checkout %s has uncommitted changes or untracked files -"
+    side.require_clean("side checkout %s has uncommitted changes or untracked files -"
                        " commit or discard them first; it is never removed with force" % path)
-    return side_checkout_archive_and_remove_or_exit(git, path, main_root, here, "die", root,
-                                                    clock)
+    return side_checkout_archive_and_remove_or_exit(BoundCheckout.at(git, main_root), path, here,
+                                                    "die", root, clock)
 
 
 def run(argv: List[str], context: RunContext, gh=None,

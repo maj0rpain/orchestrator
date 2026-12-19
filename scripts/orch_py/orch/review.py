@@ -42,7 +42,7 @@ from typing import TYPE_CHECKING, Callable, Dict, List, Mapping, NamedTuple, Opt
 from orch.common import (canonical_number, die, int_as_test_reads, lines_print, list_join,
                          plain_number, read_existing_or_die, rm_f_or_die, stdout_write, warn)
 from orch.branch import discard_own_branch_work
-from orch.checkout import checkout_branch_or_rebasing, checkout_kind
+from orch.checkout import BoundCheckout, checkout_kind
 from orch.ci import FAILING_BUCKETS, CiCall, ci_counted, ci_once, ci_ready_gate, ci_wait
 from orch.filed_finding import (FILED_AXES, FILED_SEVERITIES, FindingBody, category_for_axis,
                                 category_label_ensure, finding_body_file_new,
@@ -189,10 +189,12 @@ def _resume(args: List[str], call: ReviewCall) -> None:
     word = review_terminal(call.root, i, review_budget_fallback(state["budget"]), state).word
     if word not in ("pending", "interrupted"):
         die("nothing to resume: review terminal says %s" % (word or "nothing"))
-    branch = checkout_branch_or_rebasing(call.git, call.root)
+    # The handle of the checkout root, through the adapter already bound there.
+    checkout = BoundCheckout(call.root, call.git)
+    branch = checkout.branch_or_rebasing()
     if branch is None:
         die("review resume: the current checkout is on no branch - nothing was discarded")
-    discard_own_branch_work(call.git, call.root, call.env, "review resume", branch,
+    discard_own_branch_work(checkout, call.env, "review resume", branch,
                             state["branch"], state["phase"] != "done")
     path = review_record_path(call.root, i)
     if not os.path.isfile(path):

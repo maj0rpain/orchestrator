@@ -47,12 +47,13 @@ def branch_name_ticket(parent: str, n: str) -> str:
     return "%s--t%s" % (parent, n)
 
 
-def discard_own_branch_work(git, root: str, env: Mapping[str, str], who: str, branch: str,
-                            recorded: str, active: bool) -> None:
+def discard_own_branch_work(checkout: BoundCheckout, env: Mapping[str, str], who: str,
+                            branch: str, recorded: str, active: bool) -> None:
     """The discard rule's prelude and the discard in one, as bash's
     discard_own_branch_work was, its bash copy gone: proves <branch> is the
-    caller's own, then runs the flow-branch discard in the checkout at
-    <root>, <env> telling an autopilot session.
+    caller's own, its record read through the handle's adapter, then runs
+    the flow-branch discard in the checkout <checkout>, <env> telling an
+    autopilot session.
     <recorded> is the flow's recorded branch (empty for none) and <active>
     whether a flow is active, both from the caller's one read of flow state;
     this reads none.
@@ -61,10 +62,10 @@ def discard_own_branch_work(git, root: str, env: Mapping[str, str], who: str, br
     if recorded != branch:
         if active:
             require_flow_branch(who, branch, recorded)
-        elif branch_record(git, branch).kind != "quick":
+        elif branch_record(checkout.git, branch).kind != "quick":
             die("%s: no active flow, and %s is not a quick implementation's branch - nothing"
                 " was discarded" % (who, branch))
-    discard_flow_branch_work(git, root, env)
+    discard_flow_branch_work(checkout, env)
 
 
 def branch_retire(git, old: str, new: str) -> None:
@@ -237,7 +238,7 @@ def discard_create_work(checkout: BoundCheckout, env: Mapping[str, str], name: s
     branch."""
     branch = checkout.branch_or_rebasing()
     if branch is None or branch == name:
-        discard_flow_branch_work(checkout.git, checkout.root, env)
+        discard_flow_branch_work(checkout, env)
         return
     merging, rebasing, dirty = checkout.work_to_discard()
     if merging or rebasing or dirty:
@@ -298,7 +299,7 @@ def create_verb(argv: List[str], cmd: _Run) -> int:
             git, name, **missing_record_fields(git, name, state, cmd.adapters)))
         stdout_write(name + "\n")
         return 0
-    refuse_busy_checkout(git, root, env, "branch")
+    refuse_busy_checkout(cmd.checkout, env, "branch")
     base = flow_base_fallback_into(state["base"], cmd.adapters)
     start = new_branch_start(git, name, base, FLOW_GONE_BASE_REMEDY)
     discard_create_work(cmd.checkout, env, name)
@@ -324,8 +325,8 @@ def off_verb(argv: List[str], cmd: _Run) -> int:
     if len(argv) != 1:
         die("usage: orch.sh branch off <name>")
     name = argv[0]
-    git, root, env = cmd.git, cmd.root, cmd.env
-    refuse_busy_checkout(git, root, env, *BUSY_SIGNALS)
+    git = cmd.git
+    refuse_busy_checkout(cmd.checkout, cmd.env, *BUSY_SIGNALS)
     base = base_branch_into(cmd.adapters)
     fork_new_branch(git, name, new_branch_start(git, name, base))
     exit_on_failure(branch_record_set(git, name, base=base,
@@ -343,8 +344,7 @@ def busy_verb(argv: List[str], cmd: _Run) -> int:
     is used by no other failure, so a skill can branch on it."""
     if argv:
         die("usage: orch.sh branch busy")
-    git, root, env = cmd.git, cmd.root, cmd.env
-    busy = checkout_busy(git, root, env, BUSY_SIGNALS)
+    busy = checkout_busy(cmd.checkout, cmd.env, BUSY_SIGNALS)
     if busy is None:
         return 0
     stdout_write(busy[0] + "\n")

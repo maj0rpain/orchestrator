@@ -1,10 +1,9 @@
 """The helpers that take the git adapter, beside it: the directories the
 plugin keeps out of git status (EXCLUDED_DIRS) and the git exclude writer that
-keeps them out (exclude_orch_dirs, exclude_line, exclude_missing), the
-working tree's status (tree_status) and the clean-tree refusal bash's
-require_clean_tree made (require_clean_tree), the keys a git config scope
-holds, dying where git cannot read it (config_scope_read_or_die), and one
-key's value, dying the same way (config_value_or_die). orch.git stays the
+keeps them out (exclude_orch_dirs, exclude_line, exclude_missing), the keys
+a git config scope holds, dying where git cannot read it
+(config_scope_read_or_die), and one key's value, dying the same way
+(config_value_or_die). orch.git stays the
 adapter alone, with its fake."""
 from __future__ import annotations
 
@@ -14,7 +13,7 @@ from orch.common import ORCH_DIR_NAME, die, list_join, read_raw
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from typing import Dict, List, Optional, Sequence, Tuple
+    from typing import Dict, List, Optional, Sequence
 
 # The directories the plugin writes to and keeps out of git status: its own,
 # and .scratch/, where planning drafts land.
@@ -71,23 +70,6 @@ def exclude_missing(lines: Sequence[str], git) -> List[str]:
     through the git adapter <git>, lacks as a whole line, in order: every one
     when the file cannot be read."""
     return _exclude_missing_at(lines, _exclude_file(git))
-
-
-def tree_status(git, path: str) -> Tuple[Optional[str], str]:
-    """The working tree at <path>'s status, through the git adapter <git>,
-    as orch.checkout's BoundCheckout answers its tree_status."""
-    from orch.checkout import BoundCheckout
-
-    return BoundCheckout.at(git, path).tree_status()
-
-
-def require_clean_tree(git, path: str, dirty: str) -> None:
-    """The clean-tree refusal for the working tree at <path>, through the
-    git adapter <git>, as orch.checkout's BoundCheckout makes it in
-    require_clean."""
-    from orch.checkout import BoundCheckout
-
-    BoundCheckout.at(git, path).require_clean(dirty)
 
 
 def config_scope_read_or_die(git, scope: str, pattern: str) -> Dict[str, str]:
