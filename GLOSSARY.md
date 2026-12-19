@@ -355,10 +355,11 @@ the issue, else by the driver loop's driver after the last ticket lands.
 **Release PR**:
 The PR that carries a base branch other than the default back into the
 default branch, closing every still-open issue whose work reached the base
-branch. Those issues stay open until it merges: a PR into a non-default base
-branch refers to its issue rather than closing it, because the work has not
-landed yet. Which issues it closes is read from what merged into the base
-branch, never remembered by a human.
+branch since the last release PR was opened. Those issues stay open until it
+merges: a PR into a non-default base branch refers to its issue rather than
+closing it, because the work has not landed yet. Which issues it closes is
+read from what merged into the base branch since then, never remembered by a
+human.
 
 **Doctor**:
 A diagnostic surface a maintainer or agent can run at any time, via the

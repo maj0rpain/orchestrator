@@ -485,8 +485,10 @@ orch.sh - deterministic operations for the orchestrator flow
                               open the release PR: a non-draft PR from the
                               base branch in effect into the default branch,
                               its body one Closes line per still-open issue
-                              any PR merged into the base branch refers to
-                              (Refs/Closes/Fixes/Resolves #N), then
+                              a PR merged into the base branch since the
+                              last release PR was opened refers to
+                              (Refs/Closes/Fixes/Resolves #N; with no
+                              earlier release, any PR merged into it), then
                               <body-file>. Refuses on the default branch,
                               while a release PR is already open (printing
                               it), and with nothing to close unless --force;
