@@ -102,6 +102,31 @@ def test_archive_handed_a_relative_root_names_it_as_given_when_it_refuses(
     assert (main / ".orchestrator" / "state.json").is_file()
 
 
+def test_archive_handed_a_relative_root_names_its_flow_s_files_under_it_when_a_move_fails(
+        main, monkeypatch, capsys):
+    done_flow(main, "my-feature")
+    refuse(monkeypatch, "rename", main / ".orchestrator" / "handoff")
+    monkeypatch.chdir(main.parent)
+
+    assert died_of(capsys, lambda: archive.run([], run_context(Git(), {}, "main"),
+                                               clock=archive_clock)) == (1, "", (
+        "orch: could not move main/.orchestrator/handoff into %s - moved there: nothing; left"
+        " in place: main/.orchestrator/handoff main/.orchestrator/state.json\n"
+        % archived(main, "my-feature")))
+
+
+def test_archive_handed_a_relative_root_through_an_adapter_bound_elsewhere_archives_its_flow(
+        main, monkeypatch, capsys, tmp_path):
+    # Relative to the process's directory, "main" names no checkout: only the
+    # adapter, bound at main's parent, resolves it.
+    done_flow(main, "my-feature")
+    move_elsewhere(tmp_path, monkeypatch)
+
+    assert archive.run([], run_context(Git(cwd=str(main.parent)), {}, "main"),
+                       clock=archive_clock) == 0
+    assert capsys.readouterr() == (".orchestrator/archive/%s-my-feature\n" % ARCHIVE_STAMP, "")
+
+
 def test_archive_in_a_side_checkout_archives_into_the_main_checkout_then_removes_it(
         main, monkeypatch, capsys):
     sc = side_checkout(main, "alpha")

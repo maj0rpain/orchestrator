@@ -167,7 +167,8 @@ def archive_flow(git, root: str, here_root: str, clock: Callable[[], float] = ti
     when it holds one; when None it is resolved first, by archive_root on
     <root>'s handle through <git>. The flow is read and moved at
     <directory>, the directory a handle resolved for <root>, or <root>
-    itself when None; a refusal naming the checkout names <root>.
+    itself when None; a refusal naming the checkout, or a flow file in it,
+    names it under <root>.
 
     Every refusal raises ArchiveRefused, in this order: the home that cannot
     be resolved, an unreadable worktree list, and ticket worktrees left
@@ -190,25 +191,29 @@ def archive_flow(git, root: str, here_root: str, clock: Callable[[], float] = ti
     # give.
     state = flow_state_get_many(state_file, ("slug",))
     slug = state["slug"] if state is not None else "unreadable"
+    # The checkout's .orchestrator/ as the caller gave it, which the refusals
+    # name; the reads and moves are at <orch>.
+    named_orch = os.path.join(root, ORCH_DIR_NAME)
     try:
         names = sorted(name for name in os.listdir(orch) if not name.startswith("."))
     except OSError:
-        raise ArchiveRefused("could not list %s - nothing was archived"
-                             % os.path.join(root, ORCH_DIR_NAME)) from None
+        raise ArchiveRefused("could not list %s - nothing was archived" % named_orch) from None
     dest = _make_archive_dir(
         os.path.join(home, ORCH_DIR_NAME, "archive", dir_stamp(clock) + "-" + slug))
+    state_name = os.path.basename(state_file)
     entries = [
-        os.path.join(orch, name) for name in names
-        if name not in FLOW_LESS_ENTRIES and os.path.exists(os.path.join(orch, name))
-        and os.path.join(orch, name) != state_file
+        name for name in names
+        if name not in FLOW_LESS_ENTRIES and name != state_name
+        and os.path.exists(os.path.join(orch, name))
     ]
     if os.path.exists(state_file):
-        entries.append(state_file)
-    for i, entry in enumerate(entries):
-        if not _move_into(entry, dest):
+        entries.append(state_name)
+    for i, name in enumerate(entries):
+        if not _move_into(os.path.join(orch, name), dest):
+            named = [os.path.join(named_orch, entry) for entry in entries]
             raise ArchiveRefused("could not move %s into %s - moved there: %s; left in place: %s"
-                                 % (entry, dest, " ".join(entries[:i]) or "nothing",
-                                    " ".join(entries[i:])))
+                                 % (named[i], dest, " ".join(named[:i]) or "nothing",
+                                    " ".join(named[i:])))
     prefix = here_root + "/"
     return dest[len(prefix):] if dest.startswith(prefix) else dest
 
@@ -217,19 +222,19 @@ def run(argv: List[str], context: RunContext, clock: Callable[[], float] = time.
     """`orch.sh archive` in the run's context <context>, the archive
     directory stamped by <clock>. A refused archive dies with its full
     message."""
-    require_state_exists(flow_state_file(context.root), context.env)
+    checkout = BoundCheckout.of(context)
+    require_state_exists(flow_state_file(checkout.directory), context.env)
     try:
-        _archive_checkout(context, clock)
+        _archive_checkout(checkout, clock)
     except ArchiveRefused as refused:
         die(refused.message)
     return 0
 
 
-def _archive_checkout(context: RunContext, clock: Callable[[], float]) -> None:
-    """The noun's archive of the flow in the checkout at <context>'s root,
-    through its adapter: in place, its directory printed, or - in a side
-    checkout - through the side checkout's teardown."""
-    checkout = BoundCheckout.of(context)
+def _archive_checkout(checkout: BoundCheckout, clock: Callable[[], float]) -> None:
+    """The noun's archive of the flow in the checkout of the handle
+    <checkout>: in place, its directory printed, or - in a side checkout -
+    through the side checkout's teardown."""
     root, directory, git = checkout.root, checkout.directory, checkout.git
     home = archive_root(checkout)
     # Only a side checkout archives anywhere but in place.

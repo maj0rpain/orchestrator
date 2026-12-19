@@ -567,7 +567,8 @@ def _archive_main_in_place(main: BoundCheckout, root: str, clock: Callable[[], f
     archived in place, its branch left checked out, each noted; a refused
     archive warned of with its full message. Whether it was archived."""
     try:
-        shown = archive_flow(main.git, main.directory, root, clock, home=main.directory)
+        shown = archive_flow(main.git, main.root, root, clock, home=main.directory,
+                             directory=main.directory)
     except ArchiveRefused as refused:
         warn("could not archive the main checkout's flow: " + refused.message)
         return False
