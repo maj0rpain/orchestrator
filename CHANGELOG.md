@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.4.11
+
+A watcher no longer starts the next phase of an issue, or its sync, while the
+session this clone started for it earlier has not yet exited. The tick now
+skips such an issue silently, before reading it, until that session's wrapper
+is gone, so an exiting session's wrapper no longer stops the next session's
+verification runs or takes its GitHub limit hit file, and two sessions never
+work in one side checkout. The glossary's Pickup rule states the wait.
+
 ## 7.4.10
 
 `spec-review check` and `spec-review apply` now refuse an anchor that matches
