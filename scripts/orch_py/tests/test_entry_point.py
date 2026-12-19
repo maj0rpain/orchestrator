@@ -12,7 +12,8 @@ import pytest
 from conftest import (GENERIC_REMEDY, NOT_IN_A_REPOSITORY, PACKAGE_ROOT, died_of,
                       foreign_imports, fresh_loaded, git_repo, needs_stdlib_module_names,
                       outcome, plant_raising_modules)
-from orch import cli, route, state
+from orch import cli, route, slug, state
+from orch import help as help_noun
 from orch.git import FakeGit, Git, GitFailure
 from orch.help import HELP
 from orch.__main__ import main
@@ -242,6 +243,81 @@ def test_a_noun_is_handed_its_arguments_and_the_checkout_root(monkeypatch, noun,
 
     assert cli.main([noun, "get", "x"], git=FakeGit(toplevel="/the/checkout"), env={}) == 0
     assert calls == [(["get", "x"], "/the/checkout")]
+
+
+def checkout_with_subdirectory(tmp_path):
+    """A real repository under <tmp_path> holding the directory sub/: its
+    top, as git names it, and that subdirectory."""
+    top = tmp_path / "checkout"
+    git_repo(top)
+    (top / "sub").mkdir()
+    return os.path.realpath(str(top)), str(top / "sub")
+
+
+def test_a_run_context_made_with_nothing_handed_is_the_real_adapter_bound_at_the_top(
+        monkeypatch, tmp_path):
+    top, sub = checkout_with_subdirectory(tmp_path)
+    monkeypatch.chdir(sub)
+
+    context = cli.run_context()
+    monkeypatch.chdir(tmp_path)
+
+    assert isinstance(context.git, Git)
+    assert context.env is os.environ
+    assert (context.root, context.git.toplevel()) == (top, top)
+
+
+def test_a_run_context_resolves_its_root_through_the_adapter_and_keeps_the_environment():
+    env = {"PWD": "/elsewhere"}
+
+    context = cli.run_context(FakeGit(toplevel="/the/checkout"), env)
+
+    assert (context.root, context.git.toplevel(), context.env) == (
+        "/the/checkout", "/the/checkout", env)
+
+
+def test_a_run_context_handed_a_root_binds_the_adapter_there(monkeypatch, tmp_path):
+    top, _ = checkout_with_subdirectory(tmp_path)
+    monkeypatch.chdir(tmp_path)
+
+    context = cli.run_context(Git(), {}, top)
+
+    assert (context.root, context.git.toplevel()) == (top, top)
+
+
+def captured_entry(monkeypatch, module):
+    """<module>'s entry replaced by one recording each (argv, context) it is
+    handed: the list it records into."""
+    calls = []
+    monkeypatch.setattr(module, "run", lambda argv, context: calls.append((argv, context)) or 0)
+    return calls
+
+
+@pytest.mark.parametrize("noun, module", [("slug", slug), ("help", help_noun)])
+@pytest.mark.parametrize("sigpipe", [True, False], ids=["sigpipe-row", "other-row"])
+def test_a_moved_noun_is_handed_its_arguments_and_a_context_bound_at_the_root(
+        monkeypatch, tmp_path, noun, module, sigpipe):
+    """Through the closed-pipe wrapper or without it, by the row's
+    <sigpipe>: the root the fake resolves, its adapter answering there."""
+    monkeypatch.setitem(cli.NOUNS, noun, cli.NOUNS[noun]._replace(sigpipe=sigpipe))
+    calls = captured_entry(monkeypatch, module)
+    env = {}
+
+    assert cli.main([noun, "a", "b"], git=FakeGit(toplevel="/the/checkout"), env=env) == 0
+    [(argv, context)] = calls
+    assert (argv, context.root, context.git.toplevel(), context.env) == (
+        ["a", "b"], "/the/checkout", "/the/checkout", env)
+
+
+def test_run_from_a_subdirectory_main_hands_a_context_at_the_checkout_top(monkeypatch, tmp_path):
+    top, sub = checkout_with_subdirectory(tmp_path)
+    monkeypatch.chdir(sub)
+    calls = captured_entry(monkeypatch, slug)
+
+    assert cli.main(["slug", "x"]) == 0
+    monkeypatch.chdir(tmp_path)
+    [(_, context)] = calls
+    assert (context.root, context.git.toplevel()) == (top, top)
 
 
 # Imports orch.cli, building its noun table.

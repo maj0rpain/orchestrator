@@ -9,6 +9,13 @@ import pytest
 
 from conftest import died_of
 from orch import slug
+from orch.cli import run_context
+from orch.git import FakeGit
+
+
+def run_slug(argv):
+    """slug's entry run on <argv>, in a context at a fake checkout."""
+    return slug.run(argv, run_context(FakeGit(toplevel="/the/checkout"), {}))
 
 
 @pytest.mark.parametrize("text, expected", [
@@ -17,14 +24,14 @@ from orch import slug
     ("Café Ünïcode", "caf-n-code"),
 ], ids=["punctuation", "underscores-and-digits", "non-ascii"])
 def test_slug_prints_the_normalized_slug(capsys, text, expected):
-    assert slug.run([text]) == 0
+    assert run_slug([text]) == 0
     assert capsys.readouterr() == (expected + "\n", "")
 
 
 def test_slug_refuses_a_text_with_nothing_left_after_normalisation(capsys):
-    assert died_of(capsys, lambda: slug.run(["!!!"])) == (
+    assert died_of(capsys, lambda: run_slug(["!!!"])) == (
         1, "", "orch: slug is empty after normalisation\n")
 
 
 def test_slug_with_no_text_dies_with_the_usage_line(capsys):
-    assert died_of(capsys, lambda: slug.run([])) == (1, "", "orch: usage: orch.sh slug <text>\n")
+    assert died_of(capsys, lambda: run_slug([])) == (1, "", "orch: usage: orch.sh slug <text>\n")
