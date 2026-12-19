@@ -131,9 +131,19 @@ def test_every_worktree_of_the_clone_shares_the_setting(tmp_path, seed, capsys):
     assert orch(capsys, seed, Git(str(wt)), "show") == (0, "uat (set)\n", "")
 
 
+def test_set_refuses_an_invalid_branch_name_before_origin_is_asked(tmp_path, seed, capsys):
+    git = on_origin_head(checkout(tmp_path, orchestrator__base="uat"))
+    git.seed("origin_has_branch", "release-*", answer=None)
+
+    assert orch(capsys, seed, git, "set", "release-*") == (
+        1, "", "orch: release-* is not a valid branch name - nothing was set\n")
+    assert setting(git) == "uat"
+
+
 def test_set_refuses_a_branch_missing_from_origin_leaving_the_config_untouched(tmp_path, seed,
                                                                               capsys):
     git = on_origin_head(checkout(tmp_path))
+    git.seed("is_branch_name", "nosuch", answer=True)
     git.seed("origin_has_branch", "nosuch", answer=False)
 
     assert orch(capsys, seed, git, "set", "nosuch") == (1, "", MISSING % "nosuch")
@@ -383,7 +393,7 @@ def test_set_flow_at_the_review_phase_names_redo_as_the_way_back(tmp_path, seed,
 def test_set_flow_refuses_an_invalid_branch_name_before_origin_is_asked(tmp_path, seed, capsys):
     state = flow_at(tmp_path)
     git = checkout(tmp_path)
-    git.seed("origin_has_branch", "bad..name", answer=True)
+    git.seed("origin_has_branch", "bad..name", answer=None)
     assert refused(capsys, seed, git, state, "bad..name",
                    "orch: bad..name is not a valid branch name - nothing was set\n")
 

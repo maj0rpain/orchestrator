@@ -32,10 +32,11 @@ orch.sh - deterministic operations for the orchestrator flow
                               origin/<default>'s tip as it stands, unfetched
   base set <branch>           set this checkout's base branch - the branch
                               flows and quick implementations fork from and
-                              open PRs against; refuses a branch origin does
-                              not have. Shared by every worktree, never
-                              committed; the default branch's name clears it,
-                              when GitHub or origin's HEAD named that default.
+                              open PRs against; refuses a name that is not
+                              a valid branch or that origin does not have.
+                              Shared by every worktree, never committed; the
+                              default branch's name clears it, when GitHub or
+                              origin's HEAD named that default.
                               A git config git cannot read fails it with
                               cannot read git config after the write, which
                               is kept. An active flow keeps the base it
