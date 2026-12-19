@@ -1,19 +1,20 @@
 """`orch.sh autopilot tick`, its second half - ranking and Pickup within
-the Cap and the Sync slots, the direct read before each claim, and
-Pickup's steps in order (the trust check, the side checkout, init, the plan
-comment, the recorded phase, redo) up to the detached start of `autopilot
-run` - run in-process through autopilot.run on the tick fixture of
-test_autopilot_tick: a FakeGit main checkout under tmp_path, the gh fake on
-a tmp_path store, a fixed clock, and the fake starter standing in for the
-init, redo and run children. Each case asserts what the tick leaves behind:
-its exit code and messages, the labels, comments and claims on the store,
-the side checkouts and flows under tmp_path, and the children it started.
-Ported from the bash autopilot sections that held them: autopilot tick and
-run, the flow-issue read at the issue-list limit, the direct read before
-each claim, the cap, lost claims and the order, side checkouts, refusals
-and failed steps, limited issues, the trust check, sync requests, pickup
-rank and sync slots, a pickup that meets a GitHub limit, and contained
-stops."""
+the Cap and the Sync slots, the direct read before each claim, the label
+check after that read and before the claim, a failed one creating no claim,
+and Pickup's steps in order (the trust check, the side checkout, init, the
+plan comment, the recorded phase, redo) up to the detached start of
+`autopilot run` - run in-process through autopilot.run on the tick fixture
+of test_autopilot_tick: a FakeGit main checkout under tmp_path, the gh fake
+on a tmp_path store, a fixed clock, and the fake starter standing in for
+the init, redo and run children. Each case asserts what the tick leaves
+behind: its exit code and messages, the labels, comments and claims on the
+store, the side checkouts and flows under tmp_path, and the children it
+started. Ported from the bash autopilot sections that held them: autopilot
+tick and run, the flow-issue read at the issue-list limit, the direct read
+before each claim, the cap, lost claims and the order, side checkouts,
+refusals and failed steps, limited issues, the trust check, sync requests,
+pickup rank and sync slots, a pickup that meets a GitHub limit, and
+contained stops."""
 from __future__ import annotations
 
 import json
@@ -26,8 +27,9 @@ import pytest
 from conftest import PROC_START, hold_flow, stat_of
 from orch.git import GitFailure
 from orch.side_checkout import short_slug
-from test_autopilot_tick import (API_LIMIT, CHILD_START, NOW, ClaimListingCountingGh, Ticker,
-                                 assert_stopped_once, stop_record_kept)
+from test_autopilot_tick import (API_LIMIT, CHILD_START, LABEL_FAILURES, NOW,
+                                 ClaimListingCountingGh, Ticker, assert_stopped_once,
+                                 stop_record_kept)
 from test_standing import LosingGh
 
 READY_SPEC = ["orch:spec", "ready-for-agent"]
@@ -189,6 +191,28 @@ def test_a_stop_record_left_for_an_issue_is_removed_when_a_tick_claims_it(p):
     assert p.tick() == 0
     assert p.runs() == ["7"]
     assert not stop_record_kept(p, 7)
+
+
+# --- the label check before a claim ------------------------------------------------
+
+
+def test_a_tick_with_a_fresh_stamp_checks_the_labels_before_it_claims_an_issue(p):
+    p.issue(7, "Issue 7")
+
+    assert p.tick() == 0
+    assert ("orch:running", "fbca04", "Autopilot session running") in p.seed.repo_labels()
+    assert p.runs() == ["7"]
+
+
+@pytest.mark.parametrize("operation,message", LABEL_FAILURES)
+def test_a_failed_label_check_before_a_claim_stops_the_tick_creating_no_claim(
+        p, capsys, operation, message):
+    p.issue(7, "Issue 7")
+    p.seed.fail(operation, "HTTP 502")
+
+    assert p.tick() == 1
+    assert capsys.readouterr().err == "orch: %s\n" % message
+    assert (p.seed.claim_held(7), p.labels(7), p.children.calls) == (False, READY_SPEC, [])
 
 
 # --- pickup rank and sync slots ---------------------------------------------------

@@ -99,9 +99,10 @@ def live_phase(labels: Sequence[str]) -> str:
 
 
 def label_entries() -> List[Tuple[str, str, str]]:
-    """The labels a tick ensures, each (name, colour, description): a label
-    per phase of the table, then the running, human, limited and sync
-    labels - bash standing_label_entries."""
+    """The standing labels a tick's label check makes exist, each (name,
+    colour, description): a label per phase of the table, then the
+    running, human, limited and sync labels - bash
+    standing_label_entries."""
     colours = {"spec": "1d76db", "implement": "0e8a16", "review": "5319e7"}
     entries = [(phase_label(p), colours.get(p, "c2e0c6"),
                 "Autopilot flow: " + (p + " phase next" if p in colours else p)) for p in PHASES]

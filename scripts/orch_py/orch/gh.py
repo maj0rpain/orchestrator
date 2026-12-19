@@ -1708,7 +1708,8 @@ class Gh:
         """The repo's labels, at most <limit> of them, in GitHub's order,
         each (name, colour, description) as gh's @tsv prints them - the
         colour without a leading #, the description possibly empty; none for
-        a repo with none. The tick's label check reads them once."""
+        a repo with none. The tick's label check reads them, at most once
+        a tick."""
         answer = self._gh(["label", "list", "--limit", str(limit),
                            "--json", "name,color,description",
                            "--jq", '.[] | [.name, .color, (.description // "")] | @tsv'])

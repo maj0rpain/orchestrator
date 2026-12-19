@@ -1,9 +1,11 @@
 """`orch.sh autopilot tick`, its first half (its second half, ranking and
 Pickup, is test_autopilot_pickup.py's) - the GitHub limit pause check,
-the early-pause quota read, the label check, the one read of the claims and
-the stale claims released from it, the one read of the done issues, the
-merged-PR close, the usage and early pauses, the hourly housekeeping and
-sync detection - run in-process through autopilot.run in a FakeGit main
+the early-pause quota read, the one read of the claims and the stale claims
+released from it, the one read of the done issues, the merged-PR close, the
+usage and early pauses, the hourly housekeeping and sync detection, and the
+label check at every site but the claim's: none on an idle or paused tick,
+with the hourly housekeeping before its stamp, before a stale stop and
+before a sync request, and once a tick - run in-process through autopilot.run in a FakeGit main
 checkout under tmp_path, against the gh fake on a tmp_path store, at a
 fixed clock. Each case asserts what the tick leaves behind: its exit code
 and messages, the labels, comments, claims and issue states on the store,
@@ -46,13 +48,19 @@ CHILD_START = "515151"
 
 class ClaimListingCountingGh(FakeGh):
     """The gh fake, counting its claim listings, its listings of the
-    orch:done issues and its open-PR mergeability listings."""
+    orch:done issues, its open-PR mergeability listings and its reads of
+    the repo's labels."""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.claim_reads = 0
         self.done_reads = 0
         self.open_pr_reads = 0
+        self.label_reads = 0
+
+    def labels_detail(self, limit):
+        self.label_reads += 1
+        return super().labels_detail(limit)
 
     def claim_list(self):
         self.claim_reads += 1
@@ -371,7 +379,40 @@ def seed_labels(seed, skip=None, cased=(), **changed):
                        *changed.get(name.replace(":", "_"), (colour, description)))
 
 
-def test_a_repo_with_no_labels_gets_every_standing_label_with_its_colour_and_description(t):
+# Each label check operation that can fail, and the message its failure
+# stops the tick with.
+LABEL_FAILURES = [
+    ("adapter_labels_detail", "could not read the repo's labels: HTTP 502 - the tick stops"),
+    ("adapter_label_upsert", "could not upsert the label orch:spec: HTTP 502 - the tick stops"),
+]
+# No pause, a usage limit pause and an early GitHub pause, each held.
+PAUSES = [
+    lambda t: None,
+    lambda t: t.pause("limit", NOW + 3600),
+    lambda t: t.pause("github-early-core", NOW + 600),
+]
+PAUSE_IDS = ["unpaused", "usage", "early"]
+
+
+def test_an_idle_tick_with_a_fresh_stamp_reads_no_labels(t, capsys):
+    t.seed.fail("adapter_labels_detail", "HTTP 502")
+
+    assert t.tick() == 0
+    assert "labels" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("paused", PAUSES[1:], ids=PAUSE_IDS[1:])
+def test_a_paused_tick_that_stops_no_stale_claim_reads_no_labels(t, paused):
+    t.stamp(None)
+    paused(t)
+    t.seed.fail("adapter_labels_detail", "HTTP 502")
+
+    assert t.tick() == 0
+
+
+def test_a_tick_with_no_stamp_gives_a_repo_with_no_labels_every_standing_label_and_the_stamp(t):
+    t.stamp(None)
+
     assert t.tick() == 0
     assert sorted(t.seed.repo_labels()) == [
         ("needs-human", "d93f0b", "Waiting on the human"),
@@ -384,9 +425,22 @@ def test_a_repo_with_no_labels_gets_every_standing_label_with_its_colour_and_des
         ("orch:spec", "1d76db", "Autopilot flow: spec phase next"),
         ("orch:sync", "0075ca", "Autopilot: base sync requested on a done flow"),
     ]
+    assert t.text("housekeeping") == "%d\n" % NOW
+
+
+@pytest.mark.parametrize("stamp", [NOW - 3601, "garbage", NOW + 7200],
+                         ids=["stale", "unparsable", "future"])
+def test_an_idle_tick_whose_stamp_is_due_restores_a_deleted_standing_label(t, stamp):
+    t.stamp(stamp)
+    seed_labels(t.seed, skip="orch:sync")
+
+    assert t.tick() == 0
+    assert ("orch:sync", "0075ca", "Autopilot: base sync requested on a done flow") in (
+        t.seed.repo_labels())
 
 
 def test_a_label_differing_only_in_name_or_colour_casing_is_left_alone(t):
+    t.stamp(None)
     seed_labels(t.seed, cased=["ORCH:SPEC"],
                 orch_review=("5319E7", "Autopilot flow: review phase next"))
     t.seed.fail("adapter_label_upsert", "HTTP 500 a label write")
@@ -395,6 +449,7 @@ def test_a_label_differing_only_in_name_or_colour_casing_is_left_alone(t):
 
 
 def test_a_drifted_colour_or_description_is_updated_and_a_missing_label_created(t):
+    t.stamp(None)
     seed_labels(t.seed, skip="orch:sync", orch_review=("000000", "Autopilot flow: review phase next"),
                 orch_running=("fbca04", "stale words"))
 
@@ -405,17 +460,31 @@ def test_a_drifted_colour_or_description_is_updated_and_a_missing_label_created(
         t.seed.repo_labels())
 
 
-@pytest.mark.parametrize("operation,message", [
-    ("adapter_labels_detail", "could not read the repo's labels: HTTP 502 - the tick stops"),
-    ("adapter_label_upsert", "could not upsert the label orch:spec: HTTP 502 - the tick stops"),
-])
-def test_a_failed_label_read_or_upsert_stops_the_tick_before_the_claims_read(
+@pytest.mark.parametrize("operation,message", LABEL_FAILURES)
+def test_a_failed_label_check_at_due_housekeeping_stops_the_tick_leaving_the_stamp_unwritten(
         t, capsys, operation, message):
+    t.stamp(None)
     t.seed.fail(operation, "HTTP 502")
 
     assert t.tick() == 1
     assert capsys.readouterr().err == "orch: %s\n" % message
-    assert t.gh.claim_reads == 0
+    assert t.text("housekeeping") is None
+
+
+def test_a_tick_whose_stamp_cannot_be_written_checks_the_labels_first_and_again_next_tick(
+        t, capsys):
+    t.stamp(None)
+    os.makedirs(t.path("housekeeping"))
+    t.seed.fail_after("adapter_labels_detail", 1, "HTTP 502")
+
+    assert t.tick() == 0
+    assert ("orch: could not write the housekeeping stamp %s: housekeeping is skipped\n"
+            % t.path("housekeeping")) == capsys.readouterr().err
+    assert t.seed.repo_labels() != []
+
+    assert t.tick() == 1
+    assert capsys.readouterr().err == (
+        "orch: could not read the repo's labels: HTTP 502 - the tick stops\n")
 
 
 # --- the claims and stale cleanup ---------------------------------------------------
@@ -660,6 +729,33 @@ def test_a_paused_tick_still_cleans_stale_claims(t):
     assert t.labels(9) == ["needs-human", "orch:spec"]
 
 
+@pytest.mark.parametrize("paused", PAUSES, ids=PAUSE_IDS)
+def test_a_tick_with_a_fresh_stamp_checks_the_labels_before_a_stale_stop(t, paused):
+    paused(t)
+    t.seed.issue(5, "open", "orch:spec", "orch:running")
+    t.claim(5)
+
+    assert t.tick() == 0
+    assert ("needs-human", "d93f0b", "Waiting on the human") in t.seed.repo_labels()
+    assert_stopped_once(t, 5)
+
+
+@pytest.mark.parametrize("paused", PAUSES, ids=PAUSE_IDS)
+@pytest.mark.parametrize("operation,message", LABEL_FAILURES)
+def test_a_failed_label_check_before_a_stale_stop_stops_the_tick_leaving_the_claim_held(
+        t, capsys, paused, operation, message):
+    paused(t)
+    t.seed.issue(5, "open", "orch:spec", "orch:running")
+    t.claim(5)
+    t.seed.fail(operation, "HTTP 502")
+
+    assert t.tick() == 1
+    assert capsys.readouterr().err == "orch: %s\n" % message
+    assert (t.seed.claim_held(5), t.labels(5), t.seed.comments_of(5)) == (
+        True, ["orch:running", "orch:spec"], [])
+    assert not stop_record_kept(t, 5)
+
+
 # --- the early GitHub pause --------------------------------------------------------
 
 
@@ -882,6 +978,17 @@ def test_a_conflicting_open_pr_of_a_done_issue_gets_a_sync_request_and_nothing_e
     assert "issue #38" not in err
 
 
+@pytest.mark.parametrize("operation,message", LABEL_FAILURES)
+def test_a_failed_label_check_before_a_sync_request_stops_the_tick_adding_no_orch_sync(
+        t, capsys, operation, message):
+    done_pr(t, 30, "open", "CONFLICTING")
+    t.seed.fail(operation, "HTTP 502")
+
+    assert t.tick() == 1
+    assert capsys.readouterr().err == "orch: %s\n" % message
+    assert t.labels(30) == ["orch:done"]
+
+
 def test_open_prs_are_listed_only_when_a_done_issue_can_take_a_sync_request(t, capsys):
     done_prs_unsyncable(t)
     t.seed.pr(199, "open", "orch/99-widget", "main")
@@ -947,6 +1054,23 @@ def test_with_auto_sync_false_no_sync_request_is_filed_and_no_pr_read(t):
 
     assert t.tick() == 0
     assert t.labels(30) == ["orch:done"]
+
+
+# --- one label check a tick ------------------------------------------------------
+
+
+def test_a_tick_reaching_every_label_check_site_reads_the_labels_once(t):
+    t.stamp(None)
+    t.seed.issue(5, "open", "orch:spec", "orch:running")
+    t.claim(5)
+    done_pr(t, 30, "open", "CONFLICTING")
+
+    assert t.tick() == 0
+    assert_stopped_once(t, 5)
+    # The sync request filed is claimed the same tick and refused, as no
+    # side checkout holds it.
+    assert t.labels(30) == ["needs-human", "orch:done", "orch:sync"]
+    assert t.gh.label_reads == 1
 
 
 # --- housekeeping: the stamp and the log prune -----------------------------------
