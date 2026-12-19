@@ -75,8 +75,9 @@ def planning_record(path: str) -> bool:
 def dirty_outside_allowlist(checkout: BoundCheckout) -> List[str]:
     """Every path dirty in the checkout <checkout> that falls outside the
     planning allowlist, in git status's order, both sides of a rename or
-    copy counted. Dies, exit 1, naming git's own error line when git status
-    cannot run: that must refuse, never read as a clean tree."""
+    copy counted. Dies, exit 1, naming git's reason, as git_reason words it,
+    when git status cannot run: that must refuse, never read as a clean
+    tree."""
     paths = checkout.git.dirty_paths()
     if isinstance(paths, str):
         die("git status failed - cannot check the working tree: " + paths)
