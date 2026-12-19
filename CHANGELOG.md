@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.30
+
+The autopilot container's clone step no longer reads a test it could not make as absence: a `.git` it cannot test, a clone directory it cannot list and a `.git` gitfile now stop the start with `clone: cannot read <path>` instead of a misleading "not a git clone" refusal or a clone over the volume. Emptying an unfinished clone now deletes `.git/index` first and `.git` last, so a container stopped partway through leaves a clone the next start reads as unfinished and clones again, with no manual volume removal. The clone step's helpers that can exit carry the `_or_die` suffix, the HEAD read's failure is tested by `GitFailure`, the module docstring no longer calls it a step-for-step port, and the tests share one `chmodded` helper and fold the two cannot-empty refusal tests into one.
+
 ## 7.4.29
 
 Retire `orch.sh audit file`'s one-finding form (`audit file <title> --category <c> --finding-file <f> --location <loc>...`), which stamped HEAD at filing time as the audited commit: `audit file --run <dir> <numbers>` is now the one form that files, unchanged, and every audit-filed body names the commit `audit begin` recorded. Any other `audit file` call, a bare one included, is refused with the audit usage text, now three forms, before any GitHub call; issues the retired form filed still print their drift line.
