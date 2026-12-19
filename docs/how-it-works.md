@@ -416,11 +416,16 @@ an unfinished clone - one a container stop or restart cut short during the
 first clone - logs `clone: <dir> holds an unfinished clone - cloning it
 again`, empties the clone directory and clones the repo again; one whose
 directory cannot be emptied is refused with a line naming the volume removal.
+The emptying deletes the `.git`'s index first and the `.git` last, so an
+emptying cut short after its first deletion leaves a `.git` with no marker and
+no index, which the next start reads as unfinished and clones again.
 A start that cannot tell whether a clone is finished empties nothing and is
-refused: a marker, or an older volume's index, it cannot test for any reason
-but its absence with `clone: cannot read <path>`, and a git failure reading an
-older volume's HEAD with `clone: cannot read the git state of <dir>; <git's
-reason>`.
+refused: the clone directory's `.git`, a marker, or an older volume's index
+that it cannot test for any reason but its absence with `clone: cannot read
+<path>`, and a git failure reading an older volume's HEAD with `clone: cannot
+read the git state of <dir>; <git's reason>`. A clone directory with no `.git`
+that cannot be listed is refused with `clone: cannot read <dir>`, never cloned
+into.
 Session logs stay
 where the watcher writes them, under `.orchestrator/autopilot/logs/` in that
 volume, and the watcher deletes those last modified more than 14 days ago. At
