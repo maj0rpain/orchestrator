@@ -22,16 +22,28 @@ from conftest import (TICKET7, TICKET_PARENT, added, committed, died_of, git_of,
                       lock_ref, mid_rebase, no_worktrees, orch_tw, rebasing, run_git,
                       run_git_failing, tip, worktree_add, wt_path)
 from orch import ticket_worktree
+from orch.checkout import BoundCheckout
 from orch.cli import run_context
 from orch.git import FakeGit, Git, GitFailure
+
+
+def context_at(root, git=None):
+    """A run context made at the checkout at <root> through <git> (an
+    unbound real adapter when None)."""
+    return run_context(Git() if git is None else git, {}, str(root))
 
 
 def tw_in(root, *argv, git=None):
     """`orch.sh ticket-worktree <argv>` in-process, in a context made at the
     checkout at <root> through <git> (an unbound real adapter when None):
     its exit code."""
-    return ticket_worktree.run(list(argv), run_context(Git() if git is None else git, {},
-                                                       str(root)))
+    return ticket_worktree.run(list(argv), context_at(root, git))
+
+
+def handle_at(root, git=None):
+    """The handle of the checkout at <root>, made from context_at's
+    context."""
+    return BoundCheckout.of(context_at(root, git))
 
 
 def fake_tw(root, *argv):
@@ -211,7 +223,7 @@ def test_list_takes_no_arguments(root, capsys):
 
 
 def facts_of(repo, n="7"):
-    return ticket_worktree.ticket_facts(Git(), str(repo), n)
+    return ticket_worktree.ticket_facts(handle_at(repo), n)
 
 
 def test_the_facts_of_nothing_are_none_with_the_own_branch_built_from_the_parent(ticket_repo):
@@ -298,9 +310,9 @@ def test_a_detached_head_reads_no_parent_and_no_own_branch_without_dying(ticket_
 def teardown_of(repo, n="7", unmerged=False, discard=False):
     """ticket_worktree_teardown on ticket <n>'s facts, read first: its
     result."""
-    git = Git()
+    checkout = handle_at(repo)
     return ticket_worktree.ticket_worktree_teardown(
-        git, ticket_worktree.ticket_facts(git, str(repo), n), unmerged=unmerged, discard=discard)
+        checkout, ticket_worktree.ticket_facts(checkout, n), unmerged=unmerged, discard=discard)
 
 
 def listed(capsys):
@@ -643,7 +655,7 @@ def beside(ticket_repo, tmp_path):
 def test_the_parent_is_the_branch_at_root_not_the_adapter_s(beside):
     root, git = beside
 
-    facts = ticket_worktree.ticket_facts(git, str(root), "7")
+    facts = ticket_worktree.ticket_facts(handle_at(root, git), "7")
 
     assert (facts.parent, facts.own_branch) == (TICKET_PARENT, TICKET7)
 
@@ -651,9 +663,11 @@ def test_the_parent_is_the_branch_at_root_not_the_adapter_s(beside):
 def test_a_detached_root_dies_while_the_adapter_s_checkout_is_on_a_branch(beside, capsys):
     root, git = beside
     run_git(root, "checkout", "-q", "--detach")
-    facts = ticket_worktree.ticket_facts(git, str(root), "7")
+    checkout = handle_at(root, git)
+    facts = ticket_worktree.ticket_facts(checkout, "7")
 
-    assert died_of(capsys, lambda: ticket_worktree.ticket_facts_require_parent(git, facts)) == (
+    assert died_of(capsys, lambda: ticket_worktree.ticket_facts_require_parent(
+        checkout, facts)) == (
         1, "", "orch: not on a branch (detached HEAD)\n")
 
 
