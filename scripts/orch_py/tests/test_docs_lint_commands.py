@@ -8,7 +8,7 @@ test asserts only what a rule returns, or what a run of their registry checks
 prints and exits with."""
 from __future__ import annotations
 
-from conftest import write
+from conftest import unreadable, write
 from orch import base, cli, redo, side_checkout, ticket_worktree
 from orch.docs_lint.commands import (scan_cli_nouns, scan_command_routes, scan_command_runs_orch,
                                      scan_offered_commands, scan_subissue_endpoints,
@@ -227,6 +227,17 @@ def test_a_call_in_a_fence_opened_right_after_another_closes_is_flagged(tmp_path
 
     assert scan_unpinned_gh(str(tmp_path)) == [
         "agents/orch-a.md: gh call without -R: gh pr view <n> --json body "]
+
+
+def test_an_unreadable_file_is_reported_and_the_files_after_it_are_still_checked(
+        tmp_path, monkeypatch):
+    write(tmp_path, "skills/a/SKILL.md", "Read it: `gh issue view <n> --json body`.")
+    write(tmp_path, "skills/b/SKILL.md", "Read it: `gh pr view <n> --json body`.")
+    unreadable(monkeypatch, str(tmp_path / "skills/a/SKILL.md"))
+
+    assert scan_unpinned_gh(str(tmp_path)) == [
+        "skills/a/SKILL.md: could not be read, so its gh calls is unchecked",
+        "skills/b/SKILL.md: gh call without -R: gh pr view <n> --json body"]
 
 
 # --- routed nouns and their verbs are in the CLI conventions ------------------
