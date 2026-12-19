@@ -300,6 +300,12 @@ def _stored_lines(path: str) -> List[str]:
     return real.lines_of(read_text(path) or "")
 
 
+def _timestamp_read(path: str) -> str:
+    """The UTC timestamp the file holds; the epoch where it is absent."""
+    timestamp = read_text(path)
+    return EPOCH if timestamp is None else timestamp
+
+
 def _countdown(path: str) -> bool:
     """True while the count the file holds is above zero, counting it down
     by one; False where it is absent or at zero."""
@@ -476,8 +482,7 @@ def _created_at_write(store: str, n: int, created_at: str) -> None:
 def _created_at(store: str, n: int) -> str:
     """Issue #n's creation time in the store at <store>; the epoch where it
     is absent."""
-    created = read_text(_issue_path(store, n, "created_at"))
-    return EPOCH if created is None else created
+    return _timestamp_read(_issue_path(store, n, "created_at"))
 
 
 def _authorship_write(store: str, n: int, field: str, value: str) -> None:
@@ -665,8 +670,7 @@ def _merged_at_write(store: str, n: int, merged_at: str) -> None:
 def _merged_at(store: str, n: int) -> str:
     """PR #n's merge time in the store at <store>; the epoch where it is
     absent."""
-    merged_at = read_text(_pr_path(store, n, "merged_at"))
-    return EPOCH if merged_at is None else merged_at
+    return _timestamp_read(_pr_path(store, n, "merged_at"))
 
 
 def _pr_created_at_write(store: str, n: int, created_at: str) -> None:
@@ -677,8 +681,7 @@ def _pr_created_at_write(store: str, n: int, created_at: str) -> None:
 def _pr_created_at(store: str, n: int) -> str:
     """PR #n's creation time in the store at <store>; the epoch where it is
     absent."""
-    created_at = read_text(_pr_path(store, n, "created_at"))
-    return EPOCH if created_at is None else created_at
+    return _timestamp_read(_pr_path(store, n, "created_at"))
 
 
 def _closing_write(store: str, n: int, lines: Sequence[str]) -> None:
