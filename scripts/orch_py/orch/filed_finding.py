@@ -6,10 +6,13 @@ each one's label, the create that makes a missing label, and its issue body
 parsed back into its fields. It also holds the filing checks audit file and
 review file make: the flag parse, the input and location checks, the
 needs-triage label made ready, and the body temp file; and what review file
-alone needs - each severity's label and its upsert, the category a review axis
-starts in, and the body rendered from its parts, and the untriaged finding
-check autopilot's candidates verdict and issue triage make. It is the one
-copy: the bash filed-finding.sh went with the bash autopilot noun.
+alone needs - each severity's label, a filing's labels made ready from one
+read of the repo's labels, the severity's label upserted only when missing or
+drifted and the repo's own labels created only when missing, the category a
+review axis starts in, and the body rendered from its parts, and the
+untriaged finding check autopilot's candidates verdict and issue triage make.
+It is the one copy: the bash filed-finding.sh went with the bash autopilot
+noun.
 """
 from __future__ import annotations
 
@@ -155,21 +158,22 @@ def category_label_ensure(gh, category: str) -> bool:
     """Creates <category>'s label where the repo has none, with its colour
     and description, through label_ensure. False, creating nothing, for a
     category not in the table."""
-    for name, colour, description in FILED_CATEGORIES:
-        if name == category:
-            label_ensure(gh, name, colour, description)
-            return True
-    return False
+    if category not in FILED_CATEGORY_NAMES:
+        return False
+    label_ensure(gh, *category_label(category))
+    return True
 
 
-def severity_label_ensure(gh, severity: str) -> None:
-    """Makes the filed severity <severity>'s review:<severity> label, with
-    its colour and description, creating it or rewriting the one that
-    exists: the label is this plugin's own, so overwriting it is safe, and
-    filing needs no listing step. A failed write dies."""
-    colour, description = filed_severity_label(severity) or ("", "")
-    name = "review:" + severity
-    gh_or_die("create label " + name, gh.label_upsert, name, colour, description)
+def category_label(category: str) -> Tuple[str, str, str]:
+    """The table category <category>'s label: its name, colour and
+    description."""
+    return next(entry for entry in FILED_CATEGORIES if entry[0] == category)
+
+
+def needs_triage_label(label: str) -> Tuple[str, str, str]:
+    """The repo's needs-triage label <label>, as the triage-label mapping
+    names it, with the colour and description a filing makes it with."""
+    return label, "e4e669", "Not yet triaged"
 
 
 def needs_triage_label_ready(gh, triage: TriageLabels) -> str:
@@ -177,8 +181,37 @@ def needs_triage_label_ready(gh, triage: TriageLabels) -> str:
     label_ensure where it is missing, with the triage label's colour and
     description: the label is the repo's, so it is never rewritten."""
     label = triage.label("needs-triage")
-    label_ensure(gh, label, "e4e669", "Not yet triaged")
+    label_ensure(gh, *needs_triage_label(label))
     return label
+
+
+# The most labels a filing reads, as the doctor's and the tick's label reads
+# take: a label past them reads as missing.
+LABEL_READ_LIMIT = 1000
+
+
+def filing_labels_ready(gh, own: Sequence[Tuple[str, str, str]], severity: str = "") -> None:
+    """Makes a filing's labels ready, writing only what one read of the
+    repo's labels, at most LABEL_READ_LIMIT of them, shows is needed. First
+    the filed severity <severity>'s review:<severity> label, the plugin's
+    own: upserted when none of its name is listed, or the listed one's
+    colour or description has drifted - name and colour compared in any
+    casing, the description exactly; none for no severity. Then each of
+    <own>, a (name, colour, description) label of the repo's: created
+    through label_ensure only when no label of its name in any casing is
+    listed, never rewritten. A failed read dies before any label write; a
+    failed upsert dies, leaving the repo's own labels as they were."""
+    have = gh_or_die("read the repo's labels", gh.labels_detail, LABEL_READ_LIMIT)
+    if severity:
+        colour, description = filed_severity_label(severity) or ("", "")
+        name = "review:" + severity
+        right = {(got.lower(), hue.lower(), text) for got, hue, text in have}
+        if (name.lower(), colour.lower(), description) not in right:
+            gh_or_die("create label " + name, gh.label_upsert, name, colour, description)
+    names = [got for got, _, _ in have]
+    for label in own:
+        if not label_listed(names, label[0]):
+            label_ensure(gh, *label)
 
 
 # --- the filing checks ------------------------------------------------------

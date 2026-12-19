@@ -45,10 +45,9 @@ from orch.branch import discard_own_branch_work
 from orch.checkout import checkout_branch_or_rebasing, checkout_kind
 from orch.ci import FAILING_BUCKETS, CiCall, ci_counted, ci_once, ci_ready_gate, ci_wait
 from orch.filed_finding import (FILED_AXES, FILED_SEVERITIES, FindingBody, category_for_axis,
-                                category_label_ensure, finding_body_file_new,
+                                category_label, filing_labels_ready, finding_body_file_new,
                                 finding_body_parse, finding_body_render, finding_flags_parse,
-                                finding_input_read, finding_location_check,
-                                needs_triage_label_ready, severity_label_ensure)
+                                finding_input_read, finding_location_check, needs_triage_label)
 from orch.flow_state import (Pair, flow_state_file, recorded_number, require_state,
                              require_state_read, require_value, state_write_many)
 from orch.gh import GhFailed, adapter_of, gh_or_die, gh_reason
@@ -299,8 +298,12 @@ def _file(args: List[str], call: ReviewCall) -> None:
     prints its number alone. Every check - the flags, the severity, the
     axis, the title, the finding file, the location, the flow's recorded PR
     and its head SHA read from GitHub, and the rendered body's round trip
-    through the parser - comes before any label or issue write, so a
-    malformed finding never reaches GitHub."""
+    through the parser - comes before the repo's labels are read and any
+    label or issue write, so a malformed finding never reaches GitHub. The
+    labels are made ready once, writing only what that read shows is
+    needed: the review:<severity> label upserted when missing or drifted,
+    the repo's needs-triage and category labels created when missing - with
+    every label present and right, the issue create is the one write."""
     pr = require_state_read(flow_state_file(call.root), call.env, ["pr"], 1)["pr"]
     if len(args) < 2:
         die(FILE_USAGE)
@@ -347,9 +350,9 @@ def _file(args: List[str], call: ReviewCall) -> None:
             if parsed != value:
                 die("the rendered body does not parse back: %s (given '%s', parsed '%s')"
                     % (field, value, parsed))
-        severity_label_ensure(gh, severity)
-        triage = needs_triage_label_ready(gh, TriageLabels(lambda: call.root))
-        category_label_ensure(gh, category)
+        triage = TriageLabels(lambda: call.root).label("needs-triage")
+        filing_labels_ready(gh, [needs_triage_label(triage), category_label(category)],
+                            severity)
         # The title carries no severity prefix: the label holds it, where
         # triage can change it, and the title reads as an issue.
         n = gh_or_die("create the issue", gh.issue_create, title, body_file,
