@@ -1,5 +1,11 @@
 # Changelog
 
+## 7.4.33
+
+`orch.sh issue fetch` on an audit-filed issue no longer reports a git that cannot start or cannot read the repository as `cited files changed since <sha>: unknown (no commit on HEAD)`: the drift line now names git's own reason, such as `unknown (fatal: not a git repository)`, and keeps `no commit on HEAD` for an unborn branch. The messages for a ticket merge's failed rebase, a side checkout's refused removal, the finished sweep's failed branch delete and the `git status failed - cannot check the working tree` line now name git's first non-empty error line, trimmed, or `git gave no reason`, so none of them shows a blank reason.
+
+Keep each of the Filed finding module's label decisions in one place, with no change in behaviour: `audit file` splits its picks once into filed or open, and the one label read covers that split's filed side; the label-read page size is one constant, `LABEL_READ_LIMIT`, in the gh adapter, read by the filing, the doctor's labels-exist check and the autopilot tick; the filing's severity-label check and the tick's standing-label check share one drift predicate, `label_drifted`, which folds case as the label-name match does (ASCII only); a filing's label travels as a named `FilingLabel` (formerly finding triage's `BundleLabel`); `filing_labels_ready`'s `own` parameter is renamed `create_only`; and CONTRIBUTING.md and the module docstring now say review file uses only the location test, the needs-triage label and the category label.
+
 ## 7.4.32
 
 The verification module's opening docstring no longer says `run` keeps every one of the bash noun's `orch:` messages and exit codes: it names the three lines `run` adds on a stale run - a replacement, a second replacement's death and a discarded result - and that death's exit 1. The verification noun's judgement of a finished result is renamed from `finished` to `attach_or_discard`, as it returns a verdict. Its tests are tidied: the could-not-be-stopped replacement test and the runner-died test are renamed for what they assert; a run replaced by its own write is set up by one helper, `replaced_by_its_own_write`, and the run, wait for its start and read stderr step by another, `run_until_started`; and each marked still-starting test is a row of its unmarked twin's parametrized test. No change in behaviour.
