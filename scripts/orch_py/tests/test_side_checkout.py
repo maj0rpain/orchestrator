@@ -10,8 +10,11 @@ import os
 import pytest
 
 from conftest import (ARCHIVE_STAMP, archive_clock, archive_main, archived, block_archive,
-                      committed, died_of, done_flow, fake, origin_clone, run_git, side_checkout,
-                      worktree_add)
+                      committed, died_of, done_flow, fake, has_branch, origin_clone, run_git,
+                      side_checkout, worktree_add)
+from orch import side_checkout as module
+from orch.checkout import BoundCheckout
+from orch.cli import run_context
 from orch.git import FakeGit, Git
 from orch.side_checkout import (
     SideCheckoutRun,
@@ -33,7 +36,8 @@ def tear_down(main, path, policy, here=None):
     <path>, run from <here> (the main checkout when None): its status."""
     here = str(main if here is None else here)
     return side_checkout_archive_and_remove_or_exit(
-        Git(cwd=str(main)), str(path), str(main), here, policy, str(main), archive_clock)
+        BoundCheckout.at(Git(cwd=str(main)), str(main)), str(path), here, policy, str(main),
+        archive_clock)
 
 
 def test_a_removal_from_inside_the_side_checkout_says_to_close_the_session(main, capsys):
@@ -76,7 +80,8 @@ def archive_and_remove(main, path, policy):
     """side_checkout_archive_and_remove on the side checkout at <path>, run
     from the main checkout: its (status, error)."""
     return side_checkout_archive_and_remove(
-        Git(cwd=str(main)), str(path), str(main), str(main), policy, str(main), archive_clock)
+        BoundCheckout.at(Git(cwd=str(main)), str(main)), str(path), str(main), policy, str(main),
+        archive_clock)
 
 
 def test_the_teardown_site_archives_the_flow_removes_the_checkout_and_gives_no_error(
@@ -168,6 +173,47 @@ def test_a_side_checkout_added_for_an_issue_is_found_for_it_then_swept_once_merg
         "removed side checkout %s\ndeleted branch quick/5-alpha\n" % path, "")
     assert side_checkout_for_issue(git, "5") is None
     assert not os.path.exists(path)
+
+
+def finished_in(cloned, seed, capsys, monkeypatch):
+    """A side checkout alpha of <cloned>, its quick/5-alpha branch merged by
+    PR #9 and issue #5 closed, the process moved into it: its path."""
+    path = side_checkout_add(["alpha"], run_on(seed, Git(cwd=str(cloned)), str(cloned)))
+    run_git(path, "checkout", "-qb", "quick/5-alpha")
+    run_git(path, "commit", "-q", "--allow-empty", "-m", "work")
+    seed.pr(9, "merged", "quick/5-alpha", "main")
+    seed.pr_head(9, run_git(path, "rev-parse", "HEAD"))
+    seed.issue(5, "closed")
+    capsys.readouterr()
+    monkeypatch.chdir(path)
+    return path
+
+
+def swept_away(path):
+    """The finished sweep's report of removing the side checkout at <path>,
+    the one the command ran in, and deleting its quick/5-alpha branch."""
+    return ("removed side checkout %s\nThis session's working directory was that side checkout,"
+            " and it is gone - close this session.\ndeleted branch quick/5-alpha\n" % path)
+
+
+def test_the_noun_s_prune_run_inside_the_side_checkout_it_removes_still_deletes_its_branch(
+        cloned, seed, capsys, monkeypatch):
+    path = finished_in(cloned, seed, capsys, monkeypatch)
+
+    assert module.run(["prune"], run_context(Git(), {}), gh=fake(seed), clock=archive_clock) == 0
+    assert capsys.readouterr() == (swept_away(path), "")
+    assert not has_branch(cloned, "quick/5-alpha")
+
+
+def test_the_noun_s_add_run_inside_a_side_checkout_its_sweep_removes_still_adds(
+        cloned, seed, capsys, monkeypatch):
+    path = finished_in(cloned, seed, capsys, monkeypatch)
+    beta = str(cloned / ".orchestrator/checkouts/beta")
+
+    assert module.run(["add", "beta"], run_context(Git(), {}), gh=fake(seed),
+                      clock=archive_clock) == 0
+    assert capsys.readouterr() == (beta + "\n", swept_away(path))
+    assert run_git(beta, "rev-parse", "HEAD") == run_git(cloned, "rev-parse", "main")
 
 
 @pytest.fixture

@@ -20,7 +20,11 @@ from __future__ import annotations
 import os
 import sys
 import time
-from typing import Any, Callable, List, Mapping, Optional, Sequence
+from typing import Any, Callable, List, Mapping, Sequence
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from orch.cli import RunContext
 
 from orch.common import die, plain_number, stderr_write, stdout_write
 from orch.flow_state import (STATE_KEYS, STATE_UNREADABLE_MSG, flow_state_file, flow_state_get,
@@ -98,13 +102,13 @@ def set_key(argv: Sequence[str], state_file: str, env: Mapping[str, str],
     state_write_many(state_file, {key: flow_state_json(value)}, clock)
 
 
-def run(argv: List[str], root: str, env: Optional[Mapping[str, str]] = None,
+def run(argv: List[str], context: RunContext,
         clock: Callable[[], float] = time.time) -> int:
-    """`orch.sh state <op>` on the flow state of the checkout root <root>
-    cli.main resolved: the process's environment and the system clock unless
-    a test hands in others; a missing or empty op is get."""
-    env = os.environ if env is None else env
-    state_file = flow_state_file(root)
+    """`orch.sh state <op>` on the flow state of the root of the run's context
+    <context>: the system clock unless a test hands in another; a missing or
+    empty op is get."""
+    env = context.env
+    state_file = flow_state_file(context.root)
     op, rest = (argv[0] or "get", argv[1:]) if argv else ("get", [])
     if op == "get":
         get(rest, state_file, env)

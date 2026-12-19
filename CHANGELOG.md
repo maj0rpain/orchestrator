@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.19
+
+Every `orch.sh` noun now runs its git at the top of the checkout it was handed. The dispatch builds one run context (the checkout root, the git adapter bound there and the environment) and hands it to every noun, so the agent noun's `show` and `get`, `parallel`, `route`, `issue` and the other verbs that used the process's directory now answer for the checkout's root wherever they run. The Checkout module's new `BoundCheckout` handle replaces the eight helpers that rebound a git adapter at a path, and the read of a checkout's git folder now resolves a relative path one way for its pointer read and its fallback.
+
 ## 7.4.18
 
 Doctor no longer reports every failed read of the repo's default branch as `GitHub cannot see <repo>` with a `git remote set-url origin` remedy and exit 1. That FAIL is now kept for a read whose gh text says the repo is not there (`Could not resolve to a Repository` or `HTTP 404`). Any other failed read - a rate limit, a 5xx, a dropped connection, an HTTP 401 or 403, or no text at all - is the warn `the repo's default branch could not be read: <reason>`, with no remedy, and doctor's exit stays 0 for it.

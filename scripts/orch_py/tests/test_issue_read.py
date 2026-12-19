@@ -5,11 +5,13 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import ABSENT, CHECKOUT, GH_502, checkout, comments_answer, labels_doc, orch_issue
-from orch import audit
+from conftest import (ABSENT, CHECKOUT, GH_502, checkout, comments_answer, git_repo, labels_doc,
+                      move_elsewhere, orch_issue, write_labels_doc)
+from orch import audit, issue
+from orch.cli import run_context
 from orch.gh import Unparsed
 from orch.gh_fake import FakeGh
-from orch.git import FakeGit
+from orch.git import FakeGit, Git
 from orch.repo import REPO_REMEDY, RepoPin
 
 
@@ -91,6 +93,20 @@ def test_ready_honours_the_repo_s_mapped_ready_label(seed, tmp_path):
 
     assert orch_issue(seed, "ready", "73", git=git) == 0
     assert orch_issue(seed, "ready", "74", git=git) == 1
+
+
+def test_ready_from_another_directory_honours_the_handed_checkout_s_mapped_label(
+        seed, tmp_path, monkeypatch):
+    # The process's repository has no triage-labels doc, so only the handed
+    # checkout's makes "agent go" the ready label.
+    root = tmp_path / "repo"
+    git_repo(root)
+    write_labels_doc(root, MAPPED_DOC)
+    seed.issue(73, "open", "agent go")
+    move_elsewhere(tmp_path, monkeypatch)
+
+    assert issue.run(["ready", "73"], run_context(Git(), {}, str(root)),
+                     gh=FakeGh(seed.store, {}, sleep=lambda _: None)) == 0
 
 
 def test_a_failed_ready_read_exits_2_naming_the_issue(seed, capsys):

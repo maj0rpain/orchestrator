@@ -35,13 +35,16 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Callable, Dict, List, Mapping, NamedTuple, NoReturn, Optional, Tuple, TypeVar
+from typing import Callable, Dict, List, NamedTuple, NoReturn, Tuple, TypeVar
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from orch.cli import RunContext
 
 from orch.breakdown_save_point import BreakdownSavePoint
 from orch.common import (AT_LINE_ESCAPE_HINT, canonical_number, die, is_at_line, lines_of,
                          lines_print, plain_number, read_existing_or_die, without_cr)
 from orch.gh import adapter_of
-from orch.git import Git
 from orch.repo import REPO_REMEDY, RepoPin
 from orch.temp_file import temp_text_file
 from orch.ticket import (PARENT_NOT_PLAIN, blockers_set, issue_number_list, ticket_create,
@@ -263,22 +266,13 @@ def state(args: List[str], gh_of, root: str) -> int:
     return 0
 
 
-def run(
-    argv: List[str],
-    root: str,
-    gh=None,
-    git=None,
-    env: Optional[Mapping[str, str]] = None,
-    pin=None,
-) -> int:
-    """`orch.sh breakdown <op> ...` in the checkout root <root> cli.main
-    resolved: the real adapters and the process's environment unless a test
-    hands in others."""
-    env = os.environ if env is None else env
-    git = Git() if git is None else git
-    # The Repo of the checkout at root, resolved once and memoised, for every
-    # gh call the op makes.
-    pin = RepoPin(env, git.at(root)) if pin is None else pin
+def run(argv: List[str], context: RunContext, gh=None, pin=None) -> int:
+    """`orch.sh breakdown <op> ...` in the run's context <context>: the real
+    gh adapter and repo pin unless a test hands in others."""
+    root, env = context.root, context.env
+    # The Repo of the checkout, resolved once and memoised, for every gh call
+    # the op makes.
+    pin = RepoPin(env, context.git) if pin is None else pin
     op = argv[0] if argv else ""
     if op not in OPS.split("|"):
         die("unknown breakdown op: %s (want %s)" % (op or "<none>", OPS))

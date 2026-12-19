@@ -9,8 +9,8 @@ verbs it used to run - branch retire, ticket reset, review retire and ticket
 retire - through their Python copies in their concept modules, never through
 a bridge back into bash.
 
-run(argv, root) takes the arguments after `redo`, as orch.sh hands them on, and
-returns the exit code; every error dies through orch.common.die. It keeps the
+run(argv, context) takes the arguments after `redo`, as orch.sh hands them on,
+and the run's context, and returns the exit code; every error dies through orch.common.die. It keeps the
 bash noun's guard order, its order of side effects, its stdout, exit codes,
 comment texts and `orch:` messages, in a plain and an autopilot
 (ORCH_AUTOPILOT=1) session.
@@ -19,9 +19,12 @@ from __future__ import annotations
 
 import contextlib
 import io
-import os
 import time
-from typing import Any, Callable, List, Mapping, Optional, Tuple
+from typing import Any, Callable, List, Mapping, Tuple
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from orch.cli import RunContext
 
 from orch.branch import branch_name_redo, branch_retire
 from orch.checkout import refuse_ticket_worktrees
@@ -29,7 +32,6 @@ from orch.common import die, dir_stamp, int_as_test_reads, stdout_write
 from orch.flow_state import (flow_state_file, phase_write, recorded_number, require_state_read,
                              require_value, state_write_many)
 from orch.gh import adapter_of, gh_or_die
-from orch.git import Git
 from orch.handoff import handoff_file_retire, handoff_store
 from orch.host import flow_cmd
 from orch.phases import handoffs_written_from
@@ -247,30 +249,19 @@ def spec(args: List[str], root: str, git, gh_of, env: Mapping[str, str],
     redo_step_back(state_file, "spec", {"issue": None} if new_issue else {}, clock)
 
 
-def run(
-    argv: List[str],
-    root: str,
-    gh=None,
-    git=None,
-    env: Optional[Mapping[str, str]] = None,
-    clock: Callable[[], float] = time.time,
-) -> int:
-    """`orch.sh redo <op>` in the checkout root <root> cli.main resolved:
-    the real adapters, the process's environment and the system clock unless
-    a test hands in others. Every git read and command runs through the
-    adapter bound at <root> once, here, wherever the process runs: the repo
-    pin, the ticket-worktree refusal and the branch retire."""
-    env = os.environ if env is None else env
-    git = Git() if git is None else git
+def run(argv: List[str], context: RunContext, gh=None,
+        clock: Callable[[], float] = time.time) -> int:
+    """`orch.sh redo <op>` in the run's context <context>: the real gh
+    adapter and the system clock unless a test hands in others."""
+    root, git, env = context.root, context.git, context.env
     op = argv[0] if argv else ""
-    root_git = git.at(root)
     # The gh adapter, made at the first GitHub call, on a repo pin resolved
     # once.
-    gh_of = adapter_of(gh, env, RepoPin(env, root_git))
+    gh_of = adapter_of(gh, env, RepoPin(env, git))
     if op == "review":
-        review(argv[1:], root, root_git, gh_of, env, clock)
+        review(argv[1:], root, git, gh_of, env, clock)
     elif op == "spec":
-        spec(argv[1:], root, root_git, gh_of, env, clock)
+        spec(argv[1:], root, git, gh_of, env, clock)
     else:
         die("unknown redo op: %s (want %s)" % (op or "<none>", OPS))
     return 0

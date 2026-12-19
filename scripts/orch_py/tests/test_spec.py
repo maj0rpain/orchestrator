@@ -17,20 +17,22 @@ import pytest
 from conftest import (AUTOPILOT, GH_502, GITHUB_ORIGIN, fake, flow_state, git_repo,
                       move_elsewhere, snapshot, write, write_files)
 from orch import audit, spec
+from orch.cli import run_context
 from orch.gh_fake import FakeGh
-from orch.git import FakeGit
+from orch.git import FakeGit, Git
 
 
 def orch_spec(root, seed, *argv, env=None, git=None):
-    """`orch.sh spec <argv>` in-process, in the checkout at <root> (a
-    FakeGit's toplevel unless <git> is given), under <env> (empty when None),
+    """`orch.sh spec <argv>` in-process, in a context made at the checkout at
+    <root> (a FakeGit's toplevel unless <git> is given), under <env> (empty
+    when None),
     with the gh fake on <seed>'s store: its exit code, a SystemExit's
     included."""
     env = {} if env is None else env
     gh = FakeGh(seed.store, env, sleep=lambda _: None)
     try:
-        return spec.run(list(argv), str(root), gh=gh, git=git or FakeGit(toplevel=str(root)),
-                        env=env)
+        context = run_context(git or FakeGit(toplevel=str(root)), env, str(root))
+        return spec.run(list(argv), context, gh=gh)
     except SystemExit as died:
         return died.code
 
@@ -238,8 +240,8 @@ def test_comment_from_another_directory_posts_on_the_handed_checkout_s_repo(
     fixture_gh.reply(post)
     move_elsewhere(tmp_path, monkeypatch)
 
-    assert spec.run(["comment", str(body)], str(root),
-                    env={"PATH": fixture_gh.path()}) == 0
+    assert spec.run(["comment", str(body)],
+                    run_context(Git(), {"PATH": fixture_gh.path()}, str(root))) == 0
     assert capsys.readouterr() == ("", "")
     assert fixture_gh.calls() == [("acme/widgets", "github.com", post)]
 
