@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.53
+
+Deduplicate and tidy the gh adapter's stdin tests, with no behaviour change: the duplicated reply-file refusal, PR-write stdin and no-temporary-directory tests fold into the older tests at the same seams, the stdin body argv is spelled one way, `FixtureGh.inputs` reads each call's standard input in its own step, and `_run_status` names its stdin keyword arguments `stdin_args`.
+
 ## 7.4.52
 
 Give the plugin one "the file must be there, then read it whole or die" helper, `file_or_die(what, path, code=1)` in the common module, in place of `body_file_text` and three copies of the same read: the body-file reads of `issue`, `pr`, `ticket` and `finding-triage bundle`, autopilot's question, re-entry and dropped-intents reads, `breakdown publish`'s draft read and `review file`'s finding read now share it. Finding triage's `bundle_new_body` is renamed `bundle_new_args_body`, so its name says it checks the new bundle's arguments too. Every refusal message, exit code and refusal order is unchanged.
