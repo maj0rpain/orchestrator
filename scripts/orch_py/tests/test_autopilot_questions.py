@@ -543,47 +543,29 @@ def refusal_seeds(seed):
     ("43", "r", None, "orch: issue #43 does not carry needs-human\n"),
     ("44", "r", None, "orch: a reply already follows the newest question on issue #44\n"),
     ("45", "r", None, "orch: issue #45 has no question comment to reply to\n"),
-    ("46", "missing", None, "orch: reply file not found: {file}\n"),
-    ("46", "blank", None, "orch: reply file is empty: {file}\n"),
+    ("46", "missing", lambda seed: seed.offline(), "orch: reply file not found: {file}\n"),
+    ("46", "blank", lambda seed: seed.offline(), "orch: reply file is empty: {file}\n"),
+    ("46", "undecodable", lambda seed: seed.offline(),
+     "orch: could not read reply file: {file}\n"),
     ("47", "r", lambda seed: seed.fail("adapter_issue_comments", "HTTP 500 comments"),
      "orch: gh could not read the comments of issue #47: HTTP 500 comments\n"),
     ("x", "r", None, "orch: not an issue number: x\n"),
 ], ids=["no needs-human", "already replied", "no question", "a missing file",
-        "a whitespace-only file", "a failed comments read", "not a number"])
+        "a whitespace-only file", "an undecodable file", "a failed comments read", "not a number"])
 def test_reply_refusals_post_nothing_and_keep_the_label(
         root, seed, capsys, tmp_path, issue, file, setup, message):
     refusal_seeds(seed)
+    (tmp_path / "u.md").write_bytes(b"caf\xe9\n")
     path = {"r": text_file(tmp_path, "r.md", REPLY), "missing": str(tmp_path / "none.md"),
-            "blank": text_file(tmp_path, "b.md", " \t\n\n")}[file]
-    before = seed.settled()
+            "blank": text_file(tmp_path, "b.md", " \t\n\n"),
+            "undecodable": str(tmp_path / "u.md")}[file]
     if setup:
         setup(seed)
+    before = seed.settled()
 
     assert (run_ap(seed, root, CLAUDE, "reply", issue, path), capsys.readouterr()) == (
         1, ("", message.format(file=path)))
     assert seed.settled() == before
-
-
-def bytes_file(path, data):
-    """<path>, a Path, holding the bytes <data>: its path as a string."""
-    path.write_bytes(data)
-    return str(path)
-
-
-@pytest.mark.parametrize("file, message", [
-    ("missing", "reply file not found"),
-    ("blank", "reply file is empty"),
-    ("undecodable", "could not read reply file"),
-])
-def test_a_reply_file_refusal_dies_before_any_github_call(root, seed, capsys, tmp_path, file,
-                                                          message):
-    seed.offline()
-    path = {"missing": str(tmp_path / "none.md"),
-            "blank": text_file(tmp_path, "b.md", " \t\n\n"),
-            "undecodable": bytes_file(tmp_path / "u.md", b"caf\xe9\n")}[file]
-
-    assert (run_ap(seed, root, CLAUDE, "reply", "46", path), capsys.readouterr()) == (
-        1, ("", "orch: %s: %s\n" % (message, path)))
 
 
 def test_reply_posts_leading_spaces_and_trailing_newlines_as_written(root, seed, tmp_path):
