@@ -79,7 +79,7 @@ from orch.branch import branch_name_flow
 from orch.branch_record import branch_record_set
 from orch.checkout import BoundCheckout
 from orch.ci import ci_ready_gate
-from orch.common import (body_file_text, canonical_number, die, file_write_atomic, first_line,
+from orch.common import (canonical_number, die, file_or_die, file_write_atomic, first_line,
                          is_positive_int, lines_of, plain_number, read_raw, stdout_write, warn)
 from orch.flow_state import (STATE_UNREADABLE_MSG, StateUnreadable, flow_base_fallback_into,
                              flow_holding_phase, flow_state_file, recorded_number,
@@ -819,7 +819,7 @@ def pr_comment(args: List[str], cmd: CheckoutRun) -> Optional[int]:
     if len(args) != 1:
         die("usage: orch.sh pr comment <file>", 2)
     path = args[0]
-    body = body_file_text(path, 2)
+    body = file_or_die("body", path, 2)
     number = current_open_pr(cmd.adapters.gh(), cmd.checkout, 2)
     if number is None:
         return 1
@@ -883,7 +883,7 @@ def pr_update(args: List[str], cmd: CheckoutRun) -> Optional[int]:
     if len(args) != 1:
         die("usage: orch.sh pr update <file>")
     path = args[0]
-    text = body_file_text(path)
+    text = file_or_die("body", path)
     number = required_open_pr(cmd)
     current = gh_or_die("read the body of PR #%d" % number, cmd.adapters.gh().pr_body, number)
     line = first_line(current)

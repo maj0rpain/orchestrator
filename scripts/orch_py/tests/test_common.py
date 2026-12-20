@@ -12,7 +12,7 @@ import sys
 import pytest
 
 from conftest import died_of, files_under, unreadable
-from orch.common import (capture, file_write, int_as_test_reads, move_files_aside,
+from orch.common import (capture, file_or_die, file_write, int_as_test_reads, move_files_aside,
                          read_existing_or_die, read_or_die, read_raw, read_text_or_die,
                          rm_rf_or_raise, subshell)
 
@@ -170,6 +170,24 @@ def test_read_existing_or_die_reads_text_and_dies_on_missing_or_unreadable(
     unreadable(monkeypatch, str(path))
     assert died_of(capsys, lambda: read_existing_or_die(str(path))) == (
         1, "", "orch: could not read %s\n" % path)
+
+
+def test_file_or_die_reads_the_bytes_of_a_file_and_dies_naming_the_missing_file(
+        tmp_path, capsys, monkeypatch):
+    path = tmp_path / "draft.md"
+    path.write_bytes(b"caf\xe9\n\0end\n")
+    assert file_or_die("draft", str(path)).encode("utf-8", "surrogateescape") == (
+        b"caf\xe9\n\0end\n")
+
+    missing = tmp_path / "nowhere"
+    assert died_of(capsys, lambda: file_or_die("body", str(missing))) == (
+        1, "", "orch: body file not found: %s\n" % missing)
+    assert died_of(capsys, lambda: file_or_die("draft", str(tmp_path), code=2)) == (
+        2, "", "orch: draft file not found: %s\n" % tmp_path)
+
+    unreadable(monkeypatch, str(path))
+    assert died_of(capsys, lambda: file_or_die("body", str(path), code=2)) == (
+        2, "", "orch: could not read %s\n" % path)
 
 
 def test_read_text_or_die_strips_trailing_newlines_returns_none_when_missing_and_dies_when_unreadable(

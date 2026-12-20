@@ -32,7 +32,7 @@ import re
 from typing import Callable, Dict, List, Mapping, Optional, Set, Tuple
 
 from orch.base import LookupAdapters, default_branch
-from orch.common import body_file_text, canonical_number, die, plain_number, read_raw
+from orch.common import canonical_number, die, file_or_die, plain_number, read_raw
 from orch import comments
 from orch.filed_finding import (
     FILED_SEVERITIES,
@@ -280,7 +280,7 @@ class FindingTriage:
         list its name in any casing - the finding-bundle label is the
         plugin's, but never rewritten, as the repo's own are; a failed read
         dies touching no member."""
-        body = self.bundle_new_body(title, path, state, category, members)
+        body = self.bundle_new_args_body(title, path, state, category, members)
         pending = self.bundle_members_read(members)
         self.bundle_stricter_check(state, category, pending)
         filing_labels_ready(self.gh, [BUNDLE_LABEL, category_label(category)], hint=UNTOUCHED)
@@ -292,8 +292,8 @@ class FindingTriage:
         return 0
 
     @staticmethod
-    def bundle_new_body(title: Optional[str], path: str, state: str, category: str,
-                        members: List[str]) -> str:
+    def bundle_new_args_body(title: Optional[str], path: str, state: str, category: str,
+                             members: List[str]) -> str:
         """The new bundle's body, the body file read whole; dies unless a new
         bundle's arguments are whole: a title, a body file, a ready state and
         a category given, the category known, the body file there and
@@ -304,7 +304,7 @@ class FindingTriage:
             die(BUNDLE_USAGE)
         if category_other(category) is None:
             die("unknown --category '%s' - expected bug or enhancement" % category)
-        body = body_file_text(path)
+        body = file_or_die("body", path)
         if len(members) < 2:
             die("a new bundle needs at least 2 members - got #%s alone" % members[0])
         return body
