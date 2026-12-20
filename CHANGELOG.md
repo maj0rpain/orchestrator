@@ -1,5 +1,11 @@
 # Changelog
 
+## 7.4.52
+
+Give the plugin one "the file must be there, then read it whole or die" helper, `file_or_die(what, path, code=1)` in the common module, in place of `body_file_text` and three copies of the same read: the body-file reads of `issue`, `pr`, `ticket` and `finding-triage bundle`, autopilot's question, re-entry and dropped-intents reads, `breakdown publish`'s draft read and `review file`'s finding read now share it. Finding triage's `bundle_new_body` is renamed `bundle_new_args_body`, so its name says it checks the new bundle's arguments too. Every refusal message, exit code and refusal order is unchanged.
+
+The Junie session module's private names drop the `junie` prefix that only repeated the module's name, keeping it on `_junie_path`, where it names the `.junie` directory. Its session-log search takes no mode flag: it returns the session log's lines, whether its 5-log limit left any log untried, and the newest log's undecoded bytes when that log is not the session's own, so the search alone works out what its limit means and `doctor_records` decodes the newest log only when some role has a set Junie model. The "some role has a set Junie model" predicate is `_any_model_set`, and the agent module's default plugin root says which directories it climbs. The Junie doctor tests use the slice helper, fold the two no-session cases into one parametrized test, and pin a set model with the session's own log the newest, decoded once. Nothing `orch.sh doctor` prints changes.
+
 ## 7.4.51
 
 The Lines fate module's filed-lines history class names its kept list of the ref's commits that touch the file `file_commits`, for the git adapter operation it keeps, so it no longer reads like the first-parent commit list of the squash-deleting-commit lookup. The class docstring now says that `held` takes the commit it asks about and the ranges while `rows_to` and `reaches_ref` take only the commit, in one unbroken paragraph, and the kept hunk rows' comment names `rows_to` as the method that keeps them. No behaviour changes.
