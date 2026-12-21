@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.57
+
+Rename the audit module's internal `_Outcome.files` property to `filed`, matching `_Pick.filed`, so the filed-or-open fact carries one name. `orch.sh audit file` behaves as before.
+
 ## 7.4.56
 
 Correct the `PrRequest` docstring in the PR module: it now says that pr open takes the requested PR's issue from flow state and pr publish from its arguments, and keeps "as its arguments give them" for the title, the body file and the labels alone. No behaviour changes.
