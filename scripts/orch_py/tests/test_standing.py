@@ -21,8 +21,9 @@ from conftest import (PINNED_CLOCK, comments_answer, died_of, fake, hold_flow, m
                       read_only, snapshot)
 from orch.gh import ClaimRow, GhFailed
 from orch.gh_fake import FakeGh
-from orch.standing import (Chain, Standing, claim_of, claims_read, claims_read_or_die, host_id,
-                           phase_labels_in, redo_phase, standing_ask, standing_begin,
+from orch.standing import (Chain, NotedStop, Standing, claim_of, claims_read,
+                           claims_read_or_die, host_id, phase_labels_in, redo_phase,
+                           standing_ask, standing_begin,
                            standing_claim, standing_claim_release, standing_finish,
                            standing_human_guard, standing_limit_stop, standing_of, standing_read,
                            standing_reenter, standing_resume, standing_stop,
@@ -655,6 +656,38 @@ def test_a_claim_release_removes_running_then_deletes_the_claim_noting_its_stop(
 
     assert (seed.labels_of(90), seed.claim_held(90)) == (["orch:spec"], False)
     assert record.read_text().splitlines()[0] == "stop\tclaim release\tcould not release the claim"
+
+
+def test_a_noted_stop_reads_back_the_kind_and_first_line_the_stop_note_recorded(
+        chain_of, tmp_path):
+    record = str(tmp_path / "record")
+
+    chain_of(94, state_file=record).stop_note("failure", "<!-- orch:failure -->\n\nboom\nmore")
+
+    assert chain_of(94, state_file=record).noted_stop() == NotedStop("failure", "boom")
+
+
+@pytest.mark.parametrize("lines", [
+    "landed\tremoved orch:running\n",
+    "stop\tno tab here\n",
+    "stop\tfailure\tolder\nstop\tno tab here\n",
+], ids=["no stop line", "a tab-less line", "a tab-less newest line above a readable one"])
+def test_a_record_with_no_readable_newest_stop_line_notes_no_stop(chain_of, tmp_path, lines):
+    record = tmp_path / "record"
+    record.write_text(lines)
+
+    assert chain_of(95, state_file=str(record)).noted_stop() is None
+
+
+def test_a_chain_with_no_record_notes_no_stop(chain_of):
+    assert chain_of(96).noted_stop() is None
+
+
+def test_the_newest_of_two_stop_lines_is_the_noted_stop(chain_of, tmp_path):
+    record = tmp_path / "record"
+    record.write_text("stop\tlimit stop\tolder\nlanded\tx\nstop\tfailure\tnewer\n")
+
+    assert chain_of(98, state_file=str(record)).noted_stop() == NotedStop("failure", "newer")
 
 
 @pytest.fixture
