@@ -24,6 +24,7 @@ from orch import autopilot, liveness
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
 from orch.repo import RepoPin
+from orch.standing import standing_sync_finish
 from test_autopilot import ORIGIN, plan_comment
 
 LAUNCHER = "fake-claude"
@@ -896,3 +897,19 @@ def test_a_stop_whose_every_attempt_fails_keeps_the_claim_and_writes_one_backsto
         "autopilot run: the stop chain failed after 3 attempts - limit stop: The session stopped"
         " on a usage limit")
     assert w.log().splitlines()[-1].endswith("; the session exited with code 1")
+
+
+def test_a_stop_chain_that_fails_before_noting_its_stop_writes_the_fallback_backstop(
+        w, tmp_path):
+    w.seed.fail("adapter_issue_relabel", "HTTP 500 relabel")
+    ap = autopilot.Autopilot(w.main, w.git, w.env, None, None, w.clock, w.starter,
+                             lambda _: None)
+    log = str(tmp_path / "session.log")
+
+    code = autopilot.stop_attempts(autopilot.TickRun(ap, w.main, fake(w.seed)), "7", log,
+                                   "the session exited with code 1", standing_sync_finish)
+
+    assert code == 1
+    assert Path(log).read_text() == (
+        "autopilot run: the stop chain failed after 3 attempts - stop: no stop text was built;"
+        " the session exited with code 1\n")
