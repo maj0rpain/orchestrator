@@ -1,5 +1,11 @@
 # Changelog
 
+## 7.4.55
+
+Rename the autopilot tick tests' counting gh fake from `CountingGh` to `TickCountingGh`, so that `CountingGh` names only the shared conftest fake that counts default-branch lookups and an import from conftest can never swap the fake under the tick and pickup tests' counters. No test or behaviour changes.
+
+Fold the duplicate same-title `audit file` test into the older one, with no behaviour change: `test_two_picks_with_one_title_file_one_issue` now also asserts that a pick printed `open` against an earlier pick's new issue makes no label for its category, and the newer test that repeated its run is gone.
+
 ## 7.4.54
 
 The landed record's `stop` line is now read back only by the standing module, through `Chain.noted_stop`; the autopilot stop chain's backstop line reads it there instead of parsing the line itself. Its wording is unchanged.
