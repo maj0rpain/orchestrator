@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.56
+
+Correct the `PrRequest` docstring in the PR module: it now says that pr open takes the requested PR's issue from flow state and pr publish from its arguments, and keeps "as its arguments give them" for the title, the body file and the labels alone. No behaviour changes.
+
 ## 7.4.55
 
 Rename the autopilot tick tests' counting gh fake from `CountingGh` to `TickCountingGh`, so that `CountingGh` names only the shared conftest fake that counts default-branch lookups and an import from conftest can never swap the fake under the tick and pickup tests' counters. No test or behaviour changes.
