@@ -671,10 +671,10 @@ class Git:
 
     def file_diff(self, old: str, new: str, path: str) -> Optional[FileDiff]:
         """The zero-context diff of the one file <path>, from the top level,
-        between revisions <old> and <new>, whatever the user's diff config:
-        no hunks fused (`--inter-hunk-context=0`), no external tool, and the
-        file's own lines, never a textconv driver's (`--no-textconv`); None
-        when the diff cannot be made."""
+        between revisions <old> and <new>: no hunks fused
+        (`--inter-hunk-context=0`), no external tool, and the file's own
+        lines, never a textconv driver's (`--no-textconv`); None when the
+        diff cannot be made."""
         run = self._run_at_top(
             ["diff", "--exit-code", "-U0", "--inter-hunk-context=0", "--no-ext-diff",
              "--no-textconv", "--no-color", old, new, "--", ":(top,literal)" + path]
