@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.58
+
+Rename the autopilot container clone step's local `emptied` to `left_empty`, so the test of whether the fresh listing found the clone directory empty no longer reads as a test of the `_emptied` helper's result. No behaviour change.
+
 ## 7.4.57
 
 Rename the audit module's internal `_Outcome.files` property to `filed`, matching `_Pick.filed`, so the filed-or-open fact carries one name. `orch.sh audit file` behaves as before.
