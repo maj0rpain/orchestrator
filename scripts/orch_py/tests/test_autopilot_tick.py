@@ -46,7 +46,7 @@ CHILD_PID = 60000
 CHILD_START = "515151"
 
 
-class CountingGh(FakeGh):
+class TickCountingGh(FakeGh):
     """The gh fake, counting its claim listings, its listings of the
     orch:done issues, its open-PR mergeability listings and its reads of
     the repo's labels."""
@@ -228,7 +228,7 @@ class Ticker:
         """`orch.sh autopilot tick <argv>` on a counting gh fake (a
         <gh_class> when given), its repo pin on the checkout's git adapter:
         its exit code."""
-        fake_class = gh_class or CountingGh
+        fake_class = gh_class or TickCountingGh
         self.gh = fake_class(self.store, self.env, pin=RepoPin(self.env, self.git),
                              sleep=lambda _: None, now=self.clock)
         return orch_autopilot(self.seed, self.git, self.env, "tick", *argv, gh=self.gh,
@@ -466,7 +466,7 @@ def test_a_drifted_colour_or_description_is_updated_and_a_missing_label_created(
         t.seed.repo_labels())
 
 
-class LabelUpsertsGh(CountingGh):
+class LabelUpsertsGh(TickCountingGh):
     """The gh fake, keeping the name of each label it is asked to upsert,
     in order, in upserts."""
 
@@ -904,7 +904,7 @@ def test_a_failed_close_keeps_its_issue_for_sync_detection_and_a_closed_one_leav
     assert (t.state(63), t.labels(63)) == ("OPEN", ["needs-human", "orch:done", "orch:sync"])
 
 
-class DyingMergedRead(CountingGh):
+class DyingMergedRead(TickCountingGh):
     """The gh fake, its merged-PR read dying as a gh that cannot run
     does."""
 

@@ -30,7 +30,7 @@ from conftest import API_LIMIT, PROC_START, hold_flow, stat_of
 from orch.gh_fake import FakeStore
 from orch.git import GitFailure
 from orch.side_checkout import short_slug
-from test_autopilot_tick import (CHILD_START, LABEL_READ_FAILURE, LIVE_PID, NOW, CountingGh, Ticker,
+from test_autopilot_tick import (CHILD_START, LABEL_READ_FAILURE, LIVE_PID, NOW, TickCountingGh, Ticker,
                                  assert_stopped_once, stop_record_kept)
 from test_standing import LosingGh
 
@@ -298,7 +298,7 @@ def test_a_sync_request_another_watcher_holds_is_passed_over_unread_and_the_next
 # --- the flow listing and the direct read before each claim -----------------------
 
 
-class ReadCounting(CountingGh):
+class ReadCounting(TickCountingGh):
     """The counting gh fake, keeping each issue it reads directly and
     counting its listings of the flow issues."""
 
