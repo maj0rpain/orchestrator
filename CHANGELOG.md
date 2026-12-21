@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.54
+
+The landed record's `stop` line is now read back only by the standing module, through `Chain.noted_stop`; the autopilot stop chain's backstop line reads it there instead of parsing the line itself. Its wording is unchanged.
+
 ## 7.4.53
 
 Deduplicate and tidy the gh adapter's stdin tests, with no behaviour change: the duplicated reply-file refusal, PR-write stdin and no-temporary-directory tests fold into the older tests at the same seams, the stdin body argv is spelled one way, `FixtureGh.inputs` reads each call's standard input in its own step, and `_run_status` names its stdin keyword arguments `stdin_args`.
