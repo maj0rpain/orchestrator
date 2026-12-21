@@ -380,22 +380,13 @@ SAME_TITLE = ("Title: Whole finding with no source", "Title: Latent bug in a.sh"
 
 
 def test_two_picks_with_one_title_file_one_issue(seed, root, batch, capsys):
-    edit(batch / "ranked.md", *SAME_TITLE)
-
-    code = file_run(seed, root, batch, "1,3")
-
-    assert (code, capsys.readouterr().out) == (0, "1\t40\tfiled\n3\t40\topen\n")
-    assert seed.title_of(41) is None
-
-
-def test_a_pick_open_against_an_earlier_pick_s_new_issue_makes_no_label_for_its_category(
-        seed, root, batch, capsys):
     # Finding 3 is an enhancement; finding 1, the one filed, a bug.
     edit(batch / "ranked.md", *SAME_TITLE)
 
     code = file_run(seed, root, batch, "1,3")
 
     assert (code, capsys.readouterr().out) == (0, "1\t40\tfiled\n3\t40\topen\n")
+    assert seed.title_of(41) is None
     assert [name for name, _, _ in seed.repo_labels()] == ["needs-triage", "bug"]
 
 
