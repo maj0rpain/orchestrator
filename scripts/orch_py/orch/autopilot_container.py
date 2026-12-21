@@ -275,11 +275,11 @@ def _clone(env: Mapping[str, str], gh, orch_sh: str, clone_dir: str) -> None:
         warn("clone: %s holds an unfinished clone - cloning it again" % clone_dir)
         _emptied(clone_dir)
         try:
-            emptied = not os.listdir(clone_dir)
+            left_empty = not os.listdir(clone_dir)
         except OSError:
-            # A directory that cannot be listed cannot be shown emptied.
-            emptied = False
-        if not emptied:
+            # A directory that cannot be listed cannot be shown left empty.
+            left_empty = False
+        if not left_empty:
             die("clone: cannot empty %s of its unfinished clone; %s" % (clone_dir, VOLUME_FIX))
         _repo_cloned(gh, repo, clone_dir)
     elif has_git:
