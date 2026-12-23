@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.66
+
+The archive noun's duplicated relative-root archive test is removed, its archived-entries assertion folded into the stricter relative-root test.
+
 ## 7.4.65
 
 `Git.file_diff`'s docstring no longer says its zero-context diff is made "whatever the user's diff config": it names only the behaviour the call pins, since `diff.algorithm` and the diff prefix settings still follow the user's config. No behaviour change.
