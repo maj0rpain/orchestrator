@@ -172,7 +172,7 @@ def test_read_existing_or_die_reads_text_and_dies_on_missing_or_unreadable(
         1, "", "orch: could not read %s\n" % path)
 
 
-def test_file_or_die_reads_the_bytes_of_a_file_and_dies_naming_the_missing_file(
+def test_file_or_die_reads_the_bytes_of_a_file_and_dies_on_a_missing_or_unreadable_one(
         tmp_path, capsys, monkeypatch):
     path = tmp_path / "draft.md"
     path.write_bytes(b"caf\xe9\n\0end\n")
