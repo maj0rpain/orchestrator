@@ -25,6 +25,7 @@ from conftest import (API_LIMIT, GH_502, CountingGit, ReadCountingGit, SideCheck
 from orch import doctor
 from orch.autopilot_session import epoch_iso
 from orch.cli import run_context
+from orch.gh import LABEL_READ_LIMIT
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit, Git, Worktree
 from orch.phases import handoff_sections
@@ -746,10 +747,10 @@ def test_a_labels_doc_that_lists_no_labels_fails_once_and_asks_github_nothing(
 
 
 @pytest.mark.parametrize("names, line", [
-    ([str(n) for n in range(1, 1001)],
+    ([str(n) for n in range(1, LABEL_READ_LIMIT + 1)],
      "warn  the repo has more than 1000 labels - cannot confirm: needs-triage, needs-info,"
      " ready-for-agent, ready-for-human, wontfix"),
-    (list(TRIAGE_ROLES) + [str(n) for n in range(1, 1001)],
+    (list(TRIAGE_ROLES) + [str(n) for n in range(1, LABEL_READ_LIMIT + 1)],
      "ok    every triage label exists on the repo"),
 ])
 def test_a_label_page_that_filled_up_only_vouches_for_the_labels_it_holds(

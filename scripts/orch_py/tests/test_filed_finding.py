@@ -11,7 +11,7 @@ from orch import filed_finding
 from orch.filed_finding import FilingLabel, FindingBody, finding_body_parse
 from orch.gh import label_drifted
 from orch.triage_labels import TriageLabels
-from conftest import fake, lines, writes_gh
+from conftest import fake, lines, seed_full_label_page, writes_gh
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
 URL = "https://github.com/acme/widgets/pull/42"
@@ -54,8 +54,10 @@ def test_a_repo_with_none_of_the_labels_gets_each_severity_first(seed):
 def test_a_drifted_severity_label_is_rewritten_and_the_repo_s_own_left_as_it_is(seed):
     seed.label("review:major", "d93f0b", "An older description")
     seed.label("bug", "123456", "The repo's own bug")
+    gh = writes_gh(seed)
 
-    filed_finding.filing_labels_ready(fake(seed), [BUG], "major")
+    filed_finding.filing_labels_ready(gh, [BUG], "major")
+    assert gh.writes == [("upsert", "review:major")]
     assert seed.repo_labels() == [("bug", "123456", "The repo's own bug"), MAJOR]
 
 
@@ -76,8 +78,7 @@ def test_a_severity_label_whose_description_differs_in_casing_is_rewritten(seed)
 
 
 def test_labels_past_the_read_s_page_read_as_missing_and_get_today_s_write(seed):
-    for i in range(1000):
-        seed.label("filler-%d" % i, "ffffff", "")
+    seed_full_label_page(seed)
     for label in (MAJOR, TRIAGE):
         seed.label(*label)
     gh = writes_gh(seed)
@@ -133,7 +134,7 @@ BUG_LISTED = [BUG]
     pytest.param(BUG_LISTED, BUG._replace(description="Something is not working"), True,
                  id="description-changed"),
     pytest.param(BUG_LISTED, BUG, False, id="all-right"),
-    pytest.param([("Ärger", "d73a4a", "")], ("ärger", "d73a4a", ""), True,
+    pytest.param([FilingLabel("Ärger", "d73a4a", "")], FilingLabel("ärger", "d73a4a", ""), True,
                  id="non-ascii-casing"),
 ])
 def test_a_label_is_drifted_unless_one_listed_matches_in_ascii_casing_and_exact_words(

@@ -42,6 +42,7 @@ from orch.archive import ArchiveRefused
 from orch.branch_record import branch_record_key
 from orch.cli import run_context
 from orch.common import read_bytes_opt, read_raw
+from orch.gh import LABEL_READ_LIMIT
 from orch.gh_fake import FakeGh, FakeStore
 # gh's primary-limit wording, named in the fake, for the tests that import it from here.
 from orch.gh_fake import API_LIMIT  # noqa: F401
@@ -1534,6 +1535,14 @@ def writes_gh(seed):
     """The label-write recording gh fake on <seed>'s store, its retries
     never sleeping."""
     return LabelWritesGh(seed.store, {}, sleep=lambda _: None)
+
+
+def seed_full_label_page(seed):
+    """Seeds a full page of the repo's labels on <seed>: LABEL_READ_LIMIT
+    labels named filler-<i>, colour ffffff, with no description, so a label
+    seeded after them falls past the label read's page."""
+    for i in range(LABEL_READ_LIMIT):
+        seed.label("filler-%d" % i, "ffffff", "")
 
 
 class CountingGit:

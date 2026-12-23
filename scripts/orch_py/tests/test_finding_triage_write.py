@@ -52,6 +52,15 @@ def orch(seed, tmp_path, capsys):
 
 
 @pytest.fixture
+def label_writes(orch):
+    """The label writes <orch>'s gh fake is asked for, in order: its
+    gh_class set to a LabelWritesGh keeping them in this fresh list."""
+    writes = []
+    orch.gh_class = functools.partial(LabelWritesGh, writes=writes)
+    return writes
+
+
+@pytest.fixture
 def comment(tmp_path):
     path = tmp_path / "comment.md"
     path.write_text(COMMENT)
@@ -159,17 +168,15 @@ def test_an_outcome_adding_no_category_reads_and_writes_no_label(
     assert seed.repo_labels() == []
 
 
-def test_a_flipped_category_the_repo_has_makes_no_label_write(orch, seed, comment):
+def test_a_flipped_category_the_repo_has_makes_no_label_write(orch, seed, comment, label_writes):
     triaged(seed, 2, "review:major", "needs-triage", "bug")
     seed.label("enhancement", "123456", "The repo's own")
     labels = seed.repo_labels()
-    writes = []
-    orch.gh_class = functools.partial(LabelWritesGh, writes=writes)
 
     assert orch("apply", "2", "ready-for-agent", "--category", "enhancement",
                 "--comment-file", str(comment)) == (0, "", "")
     assert seed.repo_labels() == labels
-    assert writes == []
+    assert label_writes == []
 
 
 def test_a_failed_label_read_dies_before_the_comment_leaving_the_finding(orch, seed, comment):
@@ -635,7 +642,7 @@ def test_members_in_the_repos_own_labels_are_checked_and_applied(orch, seed, new
                  id="in-another-casing"),
 ])
 def test_a_repo_with_both_labels_makes_no_label_write(
-    orch, seed, new_bundle, bundle_label, category_label, carried
+    seed, new_bundle, label_writes, bundle_label, category_label, carried
 ):
     triaged(seed, 15, "review:major", "ready-for-agent", "bug")
     triaged(seed, 16, "review:nit", "ready-for-agent", "bug")
@@ -643,27 +650,23 @@ def test_a_repo_with_both_labels_makes_no_label_write(
     seed.label(category_label, "654321", "The repo's own bug")
     labels = seed.repo_labels()
     seed.next_issue(21)
-    writes = []
-    orch.gh_class = functools.partial(LabelWritesGh, writes=writes)
 
     assert new_bundle("ready-for-agent", "bug", "15", "16") == (0, "21\n", "")
-    assert writes == []
+    assert label_writes == []
     assert seed.repo_labels() == labels
     assert sorted(seed.labels_of(21)) == carried
     assert [closed_into(seed, m)[2] for m in (15, 16)] == [21, 21]
 
 
-def test_a_failed_label_create_is_forgiven(orch, seed, new_bundle):
+def test_a_failed_label_create_is_forgiven(seed, new_bundle, label_writes):
     triaged(seed, 15, "review:major", "ready-for-agent", "bug")
     triaged(seed, 16, "review:nit", "ready-for-agent", "bug")
     seed.label("bug", "654321", "The repo's own bug")
     seed.fail("adapter_label_create", GH_502)
     seed.next_issue(21)
-    writes = []
-    orch.gh_class = functools.partial(LabelWritesGh, writes=writes)
 
     assert new_bundle("ready-for-agent", "bug", "15", "16") == (0, "21\n", "")
-    assert writes == [("create", "finding-bundle")]
+    assert label_writes == [("create", "finding-bundle")]
     assert sorted(seed.labels_of(21)) == ["bug", "finding-bundle", "ready-for-agent"]
     assert [closed_into(seed, m)[2] for m in (15, 16)] == [21, 21]
     assert seed.repo_labels() == [("bug", "654321", "The repo's own bug")]
