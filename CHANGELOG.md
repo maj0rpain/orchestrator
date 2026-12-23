@@ -1,5 +1,27 @@
 # Changelog
 
+## 7.4.58
+
+Rename the autopilot container clone step's local `emptied` to `left_empty`, so the test of whether the fresh listing found the clone directory empty no longer reads as a test of the `_emptied` helper's result. No behaviour change.
+
+## 7.4.57
+
+Rename the audit module's internal `_Outcome.files` property to `filed`, matching `_Pick.filed`, so the filed-or-open fact carries one name. `orch.sh audit file` behaves as before.
+
+## 7.4.56
+
+Correct the `PrRequest` docstring in the PR module: it now says that pr open takes the requested PR's issue from flow state and pr publish from its arguments, and keeps "as its arguments give them" for the title, the body file and the labels alone. No behaviour changes.
+
+## 7.4.55
+
+Rename the autopilot tick tests' counting gh fake from `CountingGh` to `TickCountingGh`, so that `CountingGh` names only the shared conftest fake that counts default-branch lookups and an import from conftest can never swap the fake under the tick and pickup tests' counters. No test or behaviour changes.
+
+Fold the duplicate same-title `audit file` test into the older one, with no behaviour change: `test_two_picks_with_one_title_file_one_issue` now also asserts that a pick printed `open` against an earlier pick's new issue makes no label for its category, and the newer test that repeated its run is gone.
+
+## 7.4.54
+
+The landed record's `stop` line is now read back only by the standing module, through `Chain.noted_stop`; the autopilot stop chain's backstop line reads it there instead of parsing the line itself. Its wording is unchanged.
+
 ## 7.4.53
 
 Deduplicate and tidy the gh adapter's stdin tests, with no behaviour change: the duplicated reply-file refusal, PR-write stdin and no-temporary-directory tests fold into the older tests at the same seams, the stdin body argv is spelled one way, `FixtureGh.inputs` reads each call's standard input in its own step, and `_run_status` names its stdin keyword arguments `stdin_args`.

@@ -33,7 +33,8 @@ record run/<issue>.stop), a state file of one TSV line per event -
 `landed <write>` for a write whose call succeeded, `tried <write>` before a
 comment's call (it may have landed though the call failed), `plan <value>`
 for what a limit stop's first successful comments read fixed, `stop
-<kind> <first line>` for the wrapper's backstop line, and `opened <JSON array
+<kind> <first line>` for the wrapper's backstop line, read back only
+through Chain.noted_stop, and `opened <JSON array
 of kind, phase, detail>`, the record's opening stop, which the tick's stop
 reads or records through Chain.opening_stop. A chain started on it
 skips the writes earlier attempts landed, and a comment tried before is
@@ -363,6 +364,13 @@ class OpeningStop(NamedTuple):
     detail: str
 
 
+class NotedStop(NamedTuple):
+    """The stop a landed record's `stop` line notes for the wrapper's
+    backstop line: the stop's kind and the first line stop_note recorded."""
+    kind: str
+    first: str
+
+
 def opened_read(value: str) -> Optional[OpeningStop]:
     """The opening stop an `opened` line's <value> holds - its kind, phase
     and detail, a JSON array of three strings - or None when it holds no
@@ -450,6 +458,16 @@ class Chain:
         first = next((line for line in text.split("\n")
                       if line and not line.startswith("<!--")), "")
         self.put("stop", "%s\t%s" % (kind, first))
+
+    def noted_stop(self) -> Optional[NotedStop]:
+        """The stop the record's newest `stop` line notes, as stop_note
+        wrote it; None without a record, without a `stop` line, or when
+        that newest line holds no tab - an older line is never read."""
+        line = self.get("stop")
+        if line is None or "\t" not in line:
+            return None
+        kind, _, first = line.partition("\t")
+        return NotedStop(kind, first)
 
     def opening_stop(self, kind: str, phase: str, detail: str) -> OpeningStop:
         """The opening stop the chain's stop runs with: its record's

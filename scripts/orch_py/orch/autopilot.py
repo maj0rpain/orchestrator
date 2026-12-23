@@ -1572,8 +1572,10 @@ def stop_attempts(tick_run: TickRun, issue: str, log: str, closing: str,
     Before the second and third it waits for a GitHub pause when one holds,
     else 60, then 300 seconds (github_pause_wait). 0 when an attempt landed;
     when the last fails, 1, one backstop line written to <log> - the stop's
-    kind, its first line and <closing>, the clause that ends it - for stale
-    cleanup to quote. Every Chain is built on the run's one gh adapter. That
+    kind and first line, the chain's noted stop read through
+    Chain.noted_stop before the record is removed (kind "stop" and "no stop
+    text was built" when it notes none), and <closing>, the clause that
+    ends it - for stale cleanup to quote. Every Chain is built on the run's one gh adapter. That
     wait runs outside the attempts, so a GitHub pause file that exists but
     cannot be read dies `could not read <path>` there, ending the run with
     the claim held and no backstop line written."""
@@ -1589,10 +1591,10 @@ def stop_attempts(tick_run: TickRun, issue: str, log: str, closing: str,
             chain = Chain(tick_run.gh, issue, state_file=record)
             if subshell(lambda: transition(chain)) == 0:
                 return 0
-        line = Chain(tick_run.gh, issue, state_file=record).get("stop")
+        noted = Chain(tick_run.gh, issue, state_file=record).noted_stop()
     finally:
         rm_f(record)
-    kind, _, first = (line or "stop\tno stop text was built").partition("\t")
+    kind, first = noted or ("stop", "no stop text was built")
     log_append(log, "%s%s: %s; %s\n" % (AUTOPILOT_BACKSTOP_PREFIX, kind, first, closing))
     return 1
 

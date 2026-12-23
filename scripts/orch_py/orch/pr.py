@@ -458,10 +458,11 @@ def pr_body_check(body_file: str, required: Sequence[str]) -> str:
 
 
 class PrRequest(NamedTuple):
-    """The PR pr open or pr publish is asked for, as its arguments give it:
-    the issue its issue line names, the title, the body file and the labels
-    it must carry. The branch, the base and the draft flag travel apart,
-    since the update path follows the PR's own base."""
+    """The PR pr open or pr publish is asked for: the issue its issue line
+    names - from flow state for pr open, from its arguments for pr publish -
+    and the title, the body file and the labels it must carry, as its
+    arguments give them. The branch, the base and the draft flag travel
+    apart, since the update path follows the PR's own base."""
     issue: str
     title: str
     body_file: str

@@ -865,7 +865,7 @@ class _Outcome(NamedTuple):
     pick: Optional[int]
 
     @property
-    def files(self) -> bool:
+    def filed(self) -> bool:
         """Whether the run files the finding: neither matched."""
         return self.issue is None and self.pick is None
 
@@ -912,14 +912,14 @@ def audit_file(argv: List[str], gh, git) -> int:
 
     existing = list(gh_or_die("list the open issues", gh.issues_open_titles))
     split = _picks_split(audit_run, picked, existing)
-    filed_categories = [audit_run.findings[n - 1].category for n in picked if split[n].files]
+    filed_categories = [audit_run.findings[n - 1].category for n in picked if split[n].filed]
     categories = list(dict.fromkeys(filed_categories))
     picks: Dict[int, _Pick] = {}
     triage: Optional[str] = None
     for n in picked:
         finding = audit_run.findings[n - 1]
         outcome = split[n]
-        if not outcome.files:
+        if not outcome.filed:
             found = outcome.issue if outcome.pick is None else picks[outcome.pick].issue
             picks[n] = _Pick(found, False, bodies[n])
             print("%d\t%d\topen" % (n, found), flush=True)
@@ -947,7 +947,7 @@ def _picks_split(audit_run: Run, picked: Sequence[int],
     for n in picked:
         title = audit_run.findings[n - 1].title
         split[n] = _Outcome(audit_open_find(existing, title), audit_open_find(filed, title))
-        if split[n].files:
+        if split[n].filed:
             filed.append((n, title))
     return split
 
