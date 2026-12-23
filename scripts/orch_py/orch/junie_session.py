@@ -335,18 +335,18 @@ def doctor_records(cache: ConfigCache, root: str, home: str) -> List[Tuple[str, 
     its logs and reading each log at most once. It reads no environment."""
     records: List[Tuple[str, str]] = []
     logs = _logs(home)
-    any_model_set = _any_model_set(cache)
     sid = _check_session(root, home, records)
-    if sid is None:
-        newest_lines = _read_log_lines(logs[0]) if logs and any_model_set else []
-    else:
+    if sid is not None:
         session_lines, logs_untried, newest_data = _session_log(logs, sid)
         _report_session_runs(cache, sid, session_lines, logs_untried, records)
-        newest_lines = []
-        if any_model_set:
+    if _any_model_set(cache):
+        if sid is None:
+            newest_lines = _read_log_lines(logs[0]) if logs else []
+        elif newest_data is None:
             # The newest log's lines are the session's only when the newest
             # log is the session's own; b"" (none, or unreadable) gives none.
-            newest_lines = session_lines if newest_data is None else _log_lines(newest_data)
-    if any_model_set:
+            newest_lines = session_lines
+        else:
+            newest_lines = _log_lines(newest_data)
         _check_unrecognized(cache, newest_lines, records)
     return records
