@@ -63,16 +63,6 @@ def test_archive_from_another_directory_moves_the_handed_checkout_s_flow_in_plac
         "handoff", "state.json"]
 
 
-def test_archive_handed_a_relative_root_moves_its_flow_in_place(main, monkeypatch, capsys):
-    done_flow(main, "my-feature")
-    monkeypatch.chdir(main.parent)
-
-    assert archive.run([], run_context(Git(), {}, "main"), clock=archive_clock) == 0
-    assert capsys.readouterr() == (".orchestrator/archive/%s-my-feature\n" % ARCHIVE_STAMP, "")
-    assert sorted(p.name for p in archived(main, "my-feature").iterdir()) == [
-        "handoff", "state.json"]
-
-
 def test_archive_refuses_while_a_ticket_worktree_is_left(main, monkeypatch, capsys):
     done_flow(main, "my-feature")
     t4 = worktree_add(main, main / ".orchestrator" / "worktrees" / "t4", "-b", "f--t4")
@@ -137,6 +127,8 @@ def test_archive_handed_a_relative_root_through_an_adapter_bound_elsewhere_archi
     assert archive.run([], run_context(Git(cwd=str(main.parent)), {}, "main"),
                        clock=archive_clock) == 0
     assert capsys.readouterr() == (".orchestrator/archive/%s-my-feature\n" % ARCHIVE_STAMP, "")
+    assert sorted(p.name for p in archived(main, "my-feature").iterdir()) == [
+        "handoff", "state.json"]
 
 
 def test_archive_in_a_side_checkout_archives_into_the_main_checkout_then_removes_it(
