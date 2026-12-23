@@ -363,7 +363,8 @@ run and stop.
   `config_value`, which falls back to the fake's stored local, then global,
   config before giving None, so what `config_set` writes reads back, and
   `toplevel_read`, which answers the fake's toplevel, or a view's checkout
-  root, and its `GitFailure(1, "")` only when that is None. While
+  root, as `toplevel()` answers it, and its `GitFailure(1, "")` only when
+  that is None; a seeded answer is returned exactly as seeded. While
   the fake's `config_read_fails` names any scope, `config_value` answers
   git's read refusal, a `GitFailure`, over any seeded answer. A bound
   operation is seeded through `at(path)`, `fake.at(path).seed(<operation>,
@@ -372,10 +373,13 @@ run and stop.
   maps to it read it;
   `at` of the fake's own toplevel, or a directory it maps there, answers the
   fake itself. A view shares the fake's every other piece of state. The
-  fake's `directory()` answers its toplevel, and a view's its checkout root,
-  each made absolute as the real adapter's bound directory is, joined onto
-  the process's directory when relative; the fake's answers None when it has
-  no toplevel, where the real adapter's answers the process's directory.
+  fake's `toplevel()`, unseeded `toplevel_read()` and `directory()` all
+  answer its toplevel, and a view's its checkout root, absolute as real git
+  and the real adapter's bound directory are, joined onto the process's
+  directory when relative, while `at` binds and keys seeded answers by the
+  root as given; the fake's `directory()` and `toplevel()` answer None when
+  it has no toplevel, where the real adapter's `directory()` answers the
+  process's directory.
 - `orch.docker_fake.FakeDocker`, the docker adapter's fake: the real adapter
   with its one process boundary, the `docker` run, answered from the on-disk
   store `ORCH_DOCKER_FAKE_STORE` names, each run recorded in the store's

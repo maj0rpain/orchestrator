@@ -2224,6 +2224,47 @@ def test_a_fake_s_directory_is_its_toplevel_and_a_view_s_its_root(tmp_path, monk
         "/top", "/top", "/other", "/nowhere", here + "/wt", here + "/top", None)
 
 
+def test_a_fake_s_relative_toplevel_reads_absolute_from_every_root_read(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    fake = FakeGit(toplevel="top")
+
+    assert (fake.toplevel(), fake.toplevel_read(), fake.directory()) == (
+        str(tmp_path.resolve() / "top"),) * 3
+
+
+def test_a_view_s_relative_root_reads_absolute_from_every_root_read(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    view = FakeGit(toplevel="/top", checkouts={"/other/sub": "other"}).at("/other/sub")
+
+    assert (view.toplevel(), view.toplevel_read(), view.directory()) == (
+        str(tmp_path.resolve() / "other"),) * 3
+
+
+def test_relative_roots_bind_and_find_seeded_answers_by_the_root_as_given(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    fake = FakeGit(toplevel="top")
+    mapped = FakeGit(toplevel="/top", checkouts={"/other/sub": "other"})
+    mapped.at("/other/sub").seed("current_branch", answer="side")
+
+    assert fake.at("") is fake
+    assert mapped.at("/other/sub").current_branch() == "side"
+
+
+class TopElsewhere(FakeGit):
+    """FakeGit whose toplevel answers /elsewhere, whatever its root."""
+
+    def toplevel(self):
+        return "/elsewhere"
+
+
+def test_a_subclass_s_toplevel_override_moves_no_directory(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    fake = TopElsewhere(toplevel="top", checkouts={"/other/sub": "other"})
+
+    assert (fake.directory(), fake.at("/other/sub").directory()) == (
+        str(tmp_path.resolve() / "top"), str(tmp_path.resolve() / "other"))
+
+
 def test_an_unseeded_root_read_answers_the_toplevel_else_the_could_not_failure():
     fake = bound_fake()
 

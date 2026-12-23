@@ -1456,7 +1456,10 @@ class FakeGit:
         return self.remotes.get("origin")
 
     def toplevel(self) -> Optional[str]:
-        return self.root
+        """The fake's toplevel, absolute as `git rev-parse --show-toplevel`
+        answers it: joined onto the process's current directory when
+        relative; None for none."""
+        return None if self.root is None else _absolute(self.root)
 
     def changed_paths(self, base: str, paths: Sequence[str]) -> Optional[Set[str]]:
         if self.diff_fails or self.head is None or base not in self.commits:
@@ -1591,8 +1594,9 @@ class FakeGit:
         return self._answer("worktree_add_detached", path, ref)
 
     def toplevel_read(self) -> Union[str, GitFailure]:
-        """What seed() set; unseeded, the toplevel when there is one, else
-        the "could not" value."""
+        """What seed() set, exactly as seeded; unseeded, the toplevel when
+        there is one - absolute, as toplevel() answers it - else the "could
+        not" value."""
         seeded = self._seeded("toplevel_read")
         if seeded is not _UNSEEDED:
             return seeded
@@ -1809,7 +1813,10 @@ class _FakeGitView(FakeGit):
         return self._fake.at(bound)
 
     def toplevel(self) -> Optional[str]:
-        return self._toplevel
+        """The root <checkouts> maps the view's path to, absolute as `git
+        rev-parse --show-toplevel` answers it: joined onto the process's
+        current directory when relative; None for a path it does not map."""
+        return None if self._toplevel is None else _absolute(self._toplevel)
 
     def directory(self) -> Optional[str]:
         """The directory the view runs in, absolute as Git.directory answers
