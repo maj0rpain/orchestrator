@@ -12,9 +12,9 @@ import shutil
 import pytest
 
 from conftest import (AUTOPILOT, PINNED_CLOCK, CLAUDE, TICKET_PARENT, FakeClock, answered,
-                      committed, fake, hold_flow, orch_review, outcome, rebasing, record,
-                      record_base, refuse, run_git, run_git_failing, state_json, worktree_add,
-                      write)
+                      committed, fake, hold_flow, move_elsewhere, orch_review, outcome,
+                      rebasing, record, record_base, refuse, run_git, run_git_failing,
+                      state_json, worktree_add, write)
 from orch import review
 from orch.cli import run_context
 from orch.git import Git
@@ -481,6 +481,16 @@ def test_resume_handed_a_relative_root_names_a_report_it_cannot_clear_under_it(
         ["resume"], run_context(Git(), CLAUDE, resuming.name), gh=fake(seed))) == (
         1, "", "orch: could not clear the dead iteration's reviewer report"
                " repo/.orchestrator/review/iteration-02-spec.md\n")
+
+
+def test_resume_handed_a_relative_root_only_its_adapter_resolves_clears_at_the_directory(
+        resuming, capsys, seed, tmp_path, monkeypatch):
+    move_elsewhere(tmp_path, monkeypatch)
+
+    assert outcome(capsys, lambda: review.run(
+        ["resume"], run_context(Git(cwd=str(resuming.parent)), CLAUDE, resuming.name),
+        gh=fake(seed))) == (0, "rerun 2\n", "")
+    assert review_files(resuming) == ["iteration-01.md"]
 
 
 # --- a relative root ----------------------------------------------------------
