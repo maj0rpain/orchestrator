@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.4.63
+
+Give the verification tests' two replacement helpers one shape: the own-write helper now takes its command as a parameter, as the edit-driven helper does, so each caller passes the line it built, and both end in one shared `rerun_as_replacement` tail, built on `run_until_started`, that holds the replacement check. Test-only cleanup; no behaviour change.
+
+The branch noun tests' `default_branch_trunk`, `unrecorded` and `restarting` helpers now have docstrings that say what each helper sets itself and what it hands on from its caller.
+
+Tidy the autopilot question tests, with no behaviour change: a one-line comment says why the reply-file refusal rows run offline (a reply-file refusal must die before any GitHub call), and a `bytes_file` helper beside `text_file` builds the undecodable reply file inside the dict of paths and the NUL-dropping ask test's question file.
+
 ## 7.4.62
 
 Tidy the autopilot container tests' helpers: the deletion wrapper takes and forwards only the path, one `refused` helper states the shared refusal check, one `non_git_files` helper builds the non-git clone directory, and the container stop's exit status reads `128 + signal.SIGTERM`. No behaviour change.
