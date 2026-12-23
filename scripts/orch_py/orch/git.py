@@ -382,8 +382,9 @@ def _run_failure(run: "subprocess.CompletedProcess[bytes]") -> Optional[GitFailu
 
 def _absolute(path: str) -> str:
     """<path> as an absolute directory: itself when absolute, else joined
-    onto the process's current directory, where git resolves it."""
-    return path if path.startswith("/") else os.path.join(os.getcwd(), path)
+    onto the process's current directory, where git resolves it - its . and
+    .. parts resolved, so a path given as . names its directory by name."""
+    return os.path.normpath(os.path.join(os.getcwd(), path))
 
 
 def _bound_path(base: Optional[str], path: str) -> Optional[str]:

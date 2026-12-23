@@ -1332,10 +1332,12 @@ class SideCheckouts:
 
     def add(self, name, branch, sha=None, marker="7\n"):
         """Side checkout <name> on <branch>, its tip <sha> (a SHA made from
-        the name when None): its path."""
+        the name when None), listing every worktree as the clone does, as
+        git lists them from any of its checkouts: its path."""
         path = linked_worktree(self.tmp_path, self.tmp_path / ".orchestrator" / "checkouts" / name,
                                marker)
         self.worktrees.append(Worktree(path, branch))
+        self.git.at(path).seed("worktree_list", answer=self.worktrees)
         self.git.at(path).seed("status", answer="")
         self.git.at(path).seed("current_branch", answer=branch)
         self.tip(branch, sha or sha_of(name))
