@@ -28,7 +28,8 @@ from orch.space_class import SPACE_CLASS
 from orch.triage_labels import TriageLabels
 
 # A review label: review: in any casing, followed by at least one character.
-REVIEW_LABEL = re.compile(r"^review:.", re.IGNORECASE)
+# It folds A-Z alone, as gh's label_listed does.
+REVIEW_LABEL = re.compile(r"^review:.", re.IGNORECASE | re.ASCII)
 
 # The roles finding triage itself applies, so their labels show it ran.
 FINDING_TRIAGE_ROLES = ("ready-for-agent", "ready-for-human", "wontfix")
@@ -114,9 +115,9 @@ def finding_untriaged(labels: Sequence[str], triage: TriageLabels) -> bool:
 
 
 def has_filed_severity_label(labels: Sequence[str]) -> bool:
-    """Whether some review label carries a filed severity, in any casing."""
-    return any(label.lower()[len("review:"):] in FILED_SEVERITIES
-               for label in review_labels(labels))
+    """Whether some filed severity's review label is among <labels>, in any
+    casing."""
+    return any(label_listed(labels, "review:" + severity) for severity in FILED_SEVERITIES)
 
 
 def filed_severity_label_or_die(n: str, labels: Sequence[str]) -> None:

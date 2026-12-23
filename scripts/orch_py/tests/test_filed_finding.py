@@ -152,6 +152,8 @@ def test_a_label_is_drifted_unless_one_listed_matches_in_ascii_casing_and_exact_
     (["nit"], False, False, False),
     (["review:major", "Ready-For-Human"], True, True, False),
     (["review:major", "wontfix"], True, True, False),
+    (["REVİEW:major"], False, False, False),
+    (["revıew:major"], False, False, False),
 ])
 def test_review_labels_and_untriaged_status_match_in_any_casing(labels, filed, review, untriaged):
     assert (filed_finding.has_filed_severity_label(labels),
