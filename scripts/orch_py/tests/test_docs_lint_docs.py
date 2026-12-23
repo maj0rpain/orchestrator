@@ -7,7 +7,7 @@ returns, or what a run of their registry checks prints and exits with."""
 from __future__ import annotations
 
 import pytest
-from conftest import write
+from conftest import unreadable, write
 from orch.docs_lint.docs import (scan_docs_paths, scan_driver_loop, scan_layout_map,
                                  scan_repo_verification)
 
@@ -46,6 +46,17 @@ def test_a_root_with_no_skills_or_agents_is_spared(tmp_path):
     assert scan_docs_paths(str(tmp_path)) == []
 
 
+def test_an_unreadable_file_is_reported_and_the_files_after_it_are_still_checked(
+        tmp_path, monkeypatch):
+    write(tmp_path, "skills/orch-a/SKILL.md", "See `docs/gone-a.md`.")
+    write(tmp_path, "skills/orch-b/SKILL.md", "See `docs/gone-b.md`.")
+    unreadable(monkeypatch, str(tmp_path / "skills/orch-a/SKILL.md"))
+
+    assert scan_docs_paths(str(tmp_path)) == [
+        "skills/orch-a/SKILL.md: could not be read, so its docs/ paths is unchecked",
+        "skills/orch-b/SKILL.md:1: names missing docs/gone-b.md"]
+
+
 # --- one driver loop (#901) ---------------------------------------------------
 
 def test_a_loop_step_label_outside_the_doc_and_one_missing_from_it_are_flagged(tmp_path):
@@ -71,6 +82,20 @@ def test_a_root_whose_doc_holds_every_label_and_whose_skills_point_at_it_is_spar
     write(tmp_path, "agents/orch-b.md", "Run the driver loop in `docs/driver-loop.md`.")
 
     assert scan_driver_loop(str(tmp_path)) == []
+
+
+def test_an_unreadable_file_is_reported_before_the_label_groups(tmp_path, monkeypatch):
+    write(tmp_path, "docs/driver-loop.md", "# Doc", "", "- **a. Entry check.**",
+          "- **b. Pick the path.**", "- **d. As each report returns**",
+          "- **e. On a merge conflict**", "- **f. Verify the combined branch**")
+    write(tmp_path, "skills/orch-a/SKILL.md", "# A", "", "- **c. Fill the free slots.** Keep.")
+    write(tmp_path, "skills/orch-b/SKILL.md", "# B", "", "- **a. Entry check.** List.")
+    unreadable(monkeypatch, str(tmp_path / "skills/orch-b/SKILL.md"))
+
+    assert scan_driver_loop(str(tmp_path)) == [
+        "skills/orch-b/SKILL.md: could not be read, so its driver loop step labels is unchecked",
+        "docs/driver-loop.md: missing loop step label **c. Fill the free slots.**",
+        "skills/orch-a/SKILL.md:3: driver loop step label outside docs/driver-loop.md"]
 
 
 # --- docs/ in the Layout map (#1008) ------------------------------------------

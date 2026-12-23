@@ -8,7 +8,21 @@ import pytest
 
 from conftest import hold_flow, record
 from orch import review_record
+from orch.checkout import BoundCheckout
+from orch.git import FakeGit
 from orch.review_record import redo_midway, review_terminal
+
+def handle(root):
+    """The handle of the checkout at <root>, a Path, through a FakeGit."""
+    return BoundCheckout.at(FakeGit(), str(root))
+
+
+def relative(root):
+    """The handle of the checkout at <root>, a Path, handed as the relative
+    root <root>'s name, which only its FakeGit, made at <root>'s parent,
+    resolves."""
+    return BoundCheckout.at(FakeGit(toplevel=str(root.parent)), root.name)
+
 
 MALFORMED = [
     "malformed",
@@ -44,7 +58,7 @@ def test_review_terminal_classifies_each_record_state(tmp_path, i, budget, text,
     if text is not None:
         flat.write_text(text)
 
-    terminal = review_terminal(str(root), i, budget)
+    terminal = review_terminal(handle(root), i, budget)
 
     assert (terminal.lines, terminal.status) == expected
     assert terminal.record == ("" if i == "0" else str(flat))
@@ -57,7 +71,7 @@ def test_review_terminal_answers_unreadable_for_a_review_directory_it_cannot_mak
     (root / ".orchestrator" / "review").write_text("not a directory\n")
     message = "cannot create the review directory %s/.orchestrator/review" % root
 
-    terminal = review_terminal(str(root), "2", "5")
+    terminal = review_terminal(handle(root), "2", "5")
 
     assert (terminal.lines, terminal.status) == (["unreadable", message, ""], 1)
     assert (terminal.word, terminal.detail, terminal.record) == ("unreadable", message, "")
@@ -83,11 +97,11 @@ def test_the_terminal_record_is_the_flat_one_else_falls_back_mid_redo(tmp_path,
     hold_flow(root, slug="x", phase="review", issue=7, branch="orch/7-x-redo-1", redo_count=1)
     retired = record(root, 2, raw="## Terminal state\nstop - CI is red\n", under="pre-redo-1")
 
-    assert review_terminal(str(root), "2", "5") == ("stop", "CI is red", str(retired))
+    assert review_terminal(handle(root), "2", "5") == ("stop", "CI is red", str(retired))
     assert len(state_reads) == 1
 
     flat = record(root, 2, raw="## Terminal state\nready\n")
-    assert review_terminal(str(root), "2", "5") == ("ready", "", str(flat))
+    assert review_terminal(handle(root), "2", "5") == ("ready", "", str(flat))
     assert len(state_reads) == 1
 
 
@@ -97,7 +111,7 @@ def test_a_state_handed_over_is_used_without_reading_flow_state(tmp_path, state_
     retired = record(root, 2, raw="## Terminal state\nready\n", under="pre-redo-1")
     state = {"issue": "7", "slug": "x", "branch": "orch/7-x-redo-1", "redo_count": "1"}
 
-    assert review_terminal(str(root), "2", "5", state) == ("ready", "", str(retired))
+    assert review_terminal(handle(root), "2", "5", state) == ("ready", "", str(retired))
     assert state_reads == []
 
 
@@ -108,7 +122,7 @@ def test_a_failed_state_read_counts_as_no_redo_in_progress(tmp_path, state_reads
     record(root, 2, raw="## Terminal state\nready\n", under="pre-redo-1")
     flat = root / ".orchestrator" / "review" / "iteration-02.md"
 
-    assert review_terminal(str(root), "2", "5") == ("pending", "", str(flat))
+    assert review_terminal(handle(root), "2", "5") == ("pending", "", str(flat))
     assert len(state_reads) == 1
 
 
@@ -118,8 +132,22 @@ def test_an_empty_state_handed_over_counts_as_no_redo_in_progress(tmp_path, stat
     record(root, 2, raw="## Terminal state\nready\n", under="pre-redo-1")
     flat = root / ".orchestrator" / "review" / "iteration-02.md"
 
-    assert review_terminal(str(root), "2", "5", {}) == ("pending", "", str(flat))
+    assert review_terminal(handle(root), "2", "5", {}) == ("pending", "", str(flat))
     assert state_reads == []
+
+
+@pytest.mark.parametrize("redo, under, named", [
+    ({}, "", "repo/.orchestrator/review/iteration-02.md"),
+    ({"branch": "orch/7-x-redo-1", "redo_count": 1}, "pre-redo-1",
+     "repo/.orchestrator/review/pre-redo-1/iteration-02.md"),
+], ids=["flat", "retired"])
+def test_a_relative_root_s_record_is_read_at_the_directory_and_named_under_the_root(
+        tmp_path, redo, under, named):
+    root = tmp_path / "repo"
+    hold_flow(root, slug="x", phase="review", issue=7, **redo)
+    record(root, 2, raw="## Terminal state\nstop - CI is red\n", under=under)
+
+    assert review_terminal(relative(root), "2", "5") == ("stop", "CI is red", named)
 
 
 def test_a_redo_is_midway_while_the_branch_is_its_count_s_redo_name():

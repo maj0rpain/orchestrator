@@ -428,7 +428,7 @@ def phase_arg(phase: str, code: int = 1) -> None:
         die("a done flow asks no question", code)
 
 
-def file_text(what: str, path: str) -> str:
+def file_text_or_die(what: str, path: str) -> str:
     """The <what> file's text (file_or_die) with its NUL bytes dropped -
     bash autopilot_file_text."""
     return file_or_die(what, path).replace("\0", "")
@@ -451,7 +451,7 @@ def ask_verb(ap: Autopilot, phase: str, path: str) -> int:
     comment on the flow's issue, the handle @mentioned, needs-human added,
     the claim released."""
     phase_arg(phase)
-    text = file_text("question", path)
+    text = file_text_or_die("question", path)
     issue = flow_issue(ap)
     handle = handle_of(ap)
     standing_ask(Chain(ap.gh_of(), issue), phase, text, handle)
@@ -465,7 +465,7 @@ def reenter_verb(ap: Autopilot, phase: str, path: str) -> int:
     review phase re-enters, refused before any write."""
     if phase != "review":
         die("only the review phase re-enters automatically, got: " + phase)
-    text = file_text("re-entry", path)
+    text = file_text_or_die("re-entry", path)
     issue = flow_issue(ap)
     standing_reenter(Chain(ap.gh_of(), issue), phase, text, lambda: handle_of(ap))
     return 0
@@ -570,7 +570,7 @@ def sync_dropped_verb(ap: Autopilot, path: str) -> int:
     the comment's what-happens-next wording; the merge is pushed, so a bad
     value, or a config scope git cannot read, never kills the stop: its
     refusal is the warning, and the stop takes false."""
-    text = file_text("dropped-intents", path)
+    text = file_text_or_die("dropped-intents", path)
     issue = flow_issue(ap)
     try:
         auto_sync = ap.setting("auto-sync")[0] == "true"

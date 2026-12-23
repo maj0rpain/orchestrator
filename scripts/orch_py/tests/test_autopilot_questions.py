@@ -31,6 +31,13 @@ def text_file(tmp_path, name, text):
     return str(path)
 
 
+def bytes_file(tmp_path, name, data):
+    """<data> written to tmp_path/<name> as raw bytes: its path, a str."""
+    path = tmp_path / name
+    path.write_bytes(data)
+    return str(path)
+
+
 def held(seed, n, *labels):
     """Issue #n open, carrying <labels>, its claim held."""
     seed.issue(n, "open", *labels)
@@ -126,10 +133,9 @@ def test_reenter_with_a_missing_re_entry_file_is_refused(root, seed, capsys, tmp
 
 
 def test_ask_posts_the_question_file_with_its_nul_bytes_dropped(root, seed, tmp_path, asking):
-    q = tmp_path / "q.md"
-    q.write_bytes(b"Keep\0 it?\0\n")
+    q = bytes_file(tmp_path, "q.md", b"Keep\0 it?\0\n")
 
-    assert run_ap(seed, root, AUTOPILOT, "ask", "spec", str(q)) == 0
+    assert run_ap(seed, root, AUTOPILOT, "ask", "spec", q) == 0
     assert seed.comments_of(7) == [
         "<!-- orch:question spec -->\n@o\n\nKeep it?\n\n" + REPLY_FORMAT]
 
@@ -543,6 +549,7 @@ def refusal_seeds(seed):
     ("43", "r", None, "orch: issue #43 does not carry needs-human\n"),
     ("44", "r", None, "orch: a reply already follows the newest question on issue #44\n"),
     ("45", "r", None, "orch: issue #45 has no question comment to reply to\n"),
+    # Offline: a reply-file refusal must die before any GitHub call, which would fail with another message.
     ("46", "missing", lambda seed: seed.offline(), "orch: reply file not found: {file}\n"),
     ("46", "blank", lambda seed: seed.offline(), "orch: reply file is empty: {file}\n"),
     ("46", "undecodable", lambda seed: seed.offline(),
@@ -555,10 +562,9 @@ def refusal_seeds(seed):
 def test_reply_refusals_post_nothing_and_keep_the_label(
         root, seed, capsys, tmp_path, issue, file, setup, message):
     refusal_seeds(seed)
-    (tmp_path / "u.md").write_bytes(b"caf\xe9\n")
     path = {"r": text_file(tmp_path, "r.md", REPLY), "missing": str(tmp_path / "none.md"),
             "blank": text_file(tmp_path, "b.md", " \t\n\n"),
-            "undecodable": str(tmp_path / "u.md")}[file]
+            "undecodable": bytes_file(tmp_path, "u.md", b"caf\xe9\n")}[file]
     if setup:
         setup(seed)
     before = seed.settled()

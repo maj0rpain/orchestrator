@@ -381,9 +381,12 @@ def _run_failure(run: "subprocess.CompletedProcess[bytes]") -> Optional[GitFailu
 
 
 def _absolute(path: str) -> str:
-    """<path> as an absolute directory: itself when absolute, else joined
-    onto the process's current directory, where git resolves it."""
-    return path if path.startswith("/") else os.path.join(os.getcwd(), path)
+    """<path> as an absolute, normalised directory: joined onto the
+    process's current directory, where git resolves it, when relative, and
+    normalised whether or not it is absolute - its . and .. parts resolved
+    and any trailing slash dropped, so a path given as . names its directory
+    by name."""
+    return os.path.normpath(os.path.join(os.getcwd(), path))
 
 
 def _bound_path(base: Optional[str], path: str) -> Optional[str]:
@@ -453,8 +456,9 @@ class Git:
         return Git(cwd=_bound_path(self.cwd, path), env=self.env)
 
     def directory(self) -> str:
-        """The directory every operation runs in, absolute: the bound one,
-        joined onto the process's current directory when relative, or the
+        """The directory every operation runs in, absolute and normalised:
+        the bound one, joined onto the process's current directory when
+        relative and normalised whether or not it is absolute, or the
         process's current directory when unbound. Starts no git."""
         return os.getcwd() if self.cwd is None else _absolute(self.cwd)
 
@@ -671,10 +675,10 @@ class Git:
 
     def file_diff(self, old: str, new: str, path: str) -> Optional[FileDiff]:
         """The zero-context diff of the one file <path>, from the top level,
-        between revisions <old> and <new>, whatever the user's diff config:
-        no hunks fused (`--inter-hunk-context=0`), no external tool, and the
-        file's own lines, never a textconv driver's (`--no-textconv`); None
-        when the diff cannot be made."""
+        between revisions <old> and <new>: no hunks fused
+        (`--inter-hunk-context=0`), no external tool, and the file's own
+        lines, never a textconv driver's (`--no-textconv`); None when the
+        diff cannot be made."""
         run = self._run_at_top(
             ["diff", "--exit-code", "-U0", "--inter-hunk-context=0", "--no-ext-diff",
              "--no-textconv", "--no-color", old, new, "--", ":(top,literal)" + path]
@@ -1447,9 +1451,10 @@ class FakeGit:
         return list(answer) if isinstance(answer, list) else answer
 
     def directory(self) -> Optional[str]:
-        """The directory the fake runs in, absolute as Git.directory answers
-        it: its toplevel, joined onto the process's current directory when
-        relative; None for none."""
+        """The directory the fake runs in, absolute and normalised as
+        Git.directory answers it: its toplevel, joined onto the process's
+        current directory when relative and normalised whether or not it is
+        absolute; None for none."""
         return None if self.root is None else _absolute(self.root)
 
     def origin_url(self) -> Optional[str]:
@@ -1812,9 +1817,10 @@ class _FakeGitView(FakeGit):
         return self._toplevel
 
     def directory(self) -> Optional[str]:
-        """The directory the view runs in, absolute as Git.directory answers
-        it: its root, joined onto the process's current directory when
-        relative."""
+        """The directory the view runs in, absolute and normalised as
+        Git.directory answers it: its root, joined onto the process's current
+        directory when relative and normalised whether or not it is
+        absolute."""
         return _absolute(self._key_root)
 
 

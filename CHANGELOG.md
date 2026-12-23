@@ -1,5 +1,33 @@
 # Changelog
 
+## 7.4.64
+
+Restructure the Junie doctor records entry so it tests "some role has a Junie model set" once, as its final block, and works out the newest Junie log's lines in one place inside it. No behaviour change: the doctor's output and every log read and decode count stay the same.
+
+## 7.4.63
+
+Give the verification tests' two replacement helpers one shape: the own-write helper now takes its command as a parameter, as the edit-driven helper does, so each caller passes the line it built, and both end in one shared `rerun_as_replacement` tail, built on `run_until_started`, that holds the replacement check. Test-only cleanup; no behaviour change.
+
+The branch noun tests' `default_branch_trunk`, `unrecorded` and `restarting` helpers now have docstrings that say what each helper sets itself and what it hands on from its caller.
+
+Tidy the autopilot question tests, with no behaviour change: a one-line comment says why the reply-file refusal rows run offline (a reply-file refusal must die before any GitHub call), and a `bytes_file` helper beside `text_file` builds the undecodable reply file inside the dict of paths and the NUL-dropping ask test's question file.
+
+## 7.4.62
+
+Tidy the autopilot container tests' helpers: the deletion wrapper takes and forwards only the path, one `refused` helper states the shared refusal check, one `non_git_files` helper builds the non-git clone directory, and the container stop's exit status reads `128 + signal.SIGTERM`. No behaviour change.
+
+## 7.4.61
+
+Finding triage folds a review label's name A-Z alone, as the gh adapter does: a label differing from `review:` only by a non-ASCII letter, such as `REVİEW:major` or `revıew:major`, is no longer read as a review label or a filed severity. The filed-severity label test matches each `review:<severity>` label through the adapter's `label_listed`, and the review-label pattern folds ASCII letters alone. The label-write tests around it record writes through the one shared `LabelWritesGh` (the tick's own `LabelUpsertsGh` is gone), finding triage's write tests share a `label_writes` fixture, a full page of filler labels is seeded by one shared `seed_full_label_page` helper, the doctor's page test takes its size from `LABEL_READ_LIMIT`, and the drifted-severity filing test now asserts its exact label writes.
+
+## 7.4.60
+
+The docs linter now reports a skill, agent, command or doc file that exists but cannot be read, in ten more rules: offered commands, command runs orch.sh, sub-issue endpoints, Claude-scoped names, ask-tool names, docs paths, driver loop, old skill or command names, old glossary names and orch- names. Each rule gives the existing `<file>: could not be read, so <part> is unchecked` line at that file's place in its output, where before it passed the file silently. The shared line helpers `text_lines` and `matching_lines` now tell an unreadable file apart from one with no lines, in and out of the lint run's cache. A binary file, an empty file, a tracked path missing from the working tree and a dangling symbolic link still give no finding.
+
+## 7.4.59
+
+The archive, review and ticket nouns now take a checkout through its bound-checkout handle, so each reads every flow file from one base, the checkout's resolved directory, and names the root as given in its refusals. Given a relative root, `review resume` and `review terminal` read the same records, a ticket report saved by one `ticket` verb is the one `ticket reclaim`, `reset` and `retire` find, the archive noun in a side checkout still archives and removes that side checkout, and "cannot create the review directory", the in-place archive's "could not create the archive directory" and "could not move ... into", and `ticket report save`'s "could not create" refusals name paths under the root as given. `review path` and `review retire` print the path they acted at.
+
 ## 7.4.58
 
 Rename the autopilot container clone step's local `emptied` to `left_empty`, so the test of whether the fresh listing found the clone directory empty no longer reads as a test of the `_emptied` helper's result. No behaviour change.

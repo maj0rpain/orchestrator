@@ -110,9 +110,21 @@ def test_archive_handed_a_relative_root_names_its_flow_s_files_under_it_when_a_m
 
     assert died_of(capsys, lambda: archive.run([], run_context(Git(), {}, "main"),
                                                clock=archive_clock)) == (1, "", (
-        "orch: could not move main/.orchestrator/handoff into %s - moved there: nothing; left"
-        " in place: main/.orchestrator/handoff main/.orchestrator/state.json\n"
-        % archived(main, "my-feature")))
+        "orch: could not move main/.orchestrator/handoff into main/.orchestrator/archive/%s-"
+        "my-feature - moved there: nothing; left in place: main/.orchestrator/handoff"
+        " main/.orchestrator/state.json\n" % ARCHIVE_STAMP))
+
+
+def test_archive_handed_a_relative_root_names_the_archive_directory_it_cannot_make_under_it(
+        main, monkeypatch, capsys):
+    done_flow(main, "my-feature")
+    block_archive(main)
+    monkeypatch.chdir(main.parent)
+
+    assert died_of(capsys, lambda: archive.run([], run_context(Git(), {}, "main"),
+                                               clock=archive_clock)) == (1, "", (
+        "orch: could not create the archive directory main/.orchestrator/archive/%s-my-feature"
+        " - nothing was archived\n" % ARCHIVE_STAMP))
 
 
 def test_archive_handed_a_relative_root_through_an_adapter_bound_elsewhere_archives_its_flow(
@@ -141,6 +153,50 @@ def test_archive_in_a_side_checkout_archives_into_the_main_checkout_then_removes
         "handoff", "state.json"]
     assert not sc.exists()
     assert str(sc) not in run_git(main, "worktree", "list")
+
+
+def test_archive_in_a_side_checkout_handed_a_relative_root_archives_it_then_removes_it(
+        main, monkeypatch, capsys):
+    sc = side_checkout(main, "alpha")
+    done_flow(sc, "second")
+    monkeypatch.chdir(sc.parent)
+
+    assert archive.run([], run_context(Git(), {}, "alpha"), clock=archive_clock) == 0
+    assert capsys.readouterr() == (
+        "%s\nremoved side checkout alpha\n" % archived(main, "second"), "")
+    assert sorted(p.name for p in archived(main, "second").iterdir()) == [
+        "handoff", "state.json"]
+    assert str(sc) not in run_git(main, "worktree", "list")
+
+
+def test_archive_in_a_side_checkout_handed_a_relative_root_from_inside_it_says_to_close_it(
+        main, monkeypatch, capsys):
+    sc = side_checkout(main, "alpha")
+    done_flow(sc, "second")
+    monkeypatch.chdir(sc)
+
+    assert archive.run([], run_context(Git(), {}, "."), clock=archive_clock) == 0
+    assert capsys.readouterr() == (
+        "%s\nremoved side checkout .\nThis session's working directory was that side"
+        " checkout, and it is gone - close this session.\n" % archived(main, "second"), "")
+    assert not sc.exists()
+
+
+def test_a_side_checkout_handed_a_relative_root_names_its_flow_s_files_under_it_when_a_move_fails(
+        main, monkeypatch, capsys, tmp_path):
+    # Relative to the process's directory, "alpha" names no checkout: only the
+    # adapter, bound at the side checkouts' directory, resolves it.
+    sc = side_checkout(main, "alpha")
+    done_flow(sc, "second")
+    refuse(monkeypatch, "rename", sc / ".orchestrator" / "handoff")
+    move_elsewhere(tmp_path, monkeypatch)
+    context = run_context(Git(cwd=str(sc.parent)), {}, "alpha")
+
+    assert died_of(capsys, lambda: archive.run([], context, clock=archive_clock)) == (1, "", (
+        "orch: could not move alpha/.orchestrator/handoff into %s - moved there: nothing; left"
+        " in place: alpha/.orchestrator/handoff alpha/.orchestrator/state.json\n"
+        % archived(main, "second")))
+    assert str(sc) in run_git(main, "worktree", "list")
 
 
 def test_a_refused_removal_keeps_the_side_checkout_warns_and_exits_0(
@@ -237,8 +293,8 @@ def test_archive_on_a_truncated_state_json_still_archives_it(main, monkeypatch, 
 def archive_into_main(main, root):
     """archive_flow on the flow in the checkout at <root>, into the main
     checkout <main>'s archive, shown from <main>: the directory it gives."""
-    return archive_flow(Git(cwd=str(main)), str(root), str(main), archive_clock,
-                        home=str(main))
+    return archive_flow(BoundCheckout.at(Git(cwd=str(main)), str(root)), str(main),
+                        archive_clock, home=str(main))
 
 
 def archive_in_place(main):
@@ -249,10 +305,9 @@ def archive_in_place(main):
 
 def test_a_main_checkout_s_flow_archives_in_place_under_its_archive_root(main):
     done_flow(main, "first")
-    git = Git(cwd=str(main))
+    checkout = BoundCheckout.at(Git(cwd=str(main)), str(main))
 
-    assert archive_flow(git, str(main), str(main), archive_clock,
-                        home=archive_root(BoundCheckout.at(git, str(main)))) == (
+    assert archive_flow(checkout, str(main), archive_clock, home=archive_root(checkout)) == (
         ".orchestrator/archive/%s-first" % ARCHIVE_STAMP)
     assert files_under(archived(main, "first")) == ["handoff/spec.md", "state.json"]
 
@@ -270,8 +325,8 @@ def test_an_unreadable_worktree_list_under_a_handed_home_archives_nothing(main):
     # worktree list, never seeded, cannot be read.
     unread = FakeGit(toplevel=str(main))
 
-    assert refusal_of(lambda: archive_flow(unread, str(main), str(main), archive_clock,
-                                           home=str(main))) == (
+    assert refusal_of(lambda: archive_flow(BoundCheckout.at(unread, str(main)), str(main),
+                                           archive_clock, home=str(main))) == (
         "could not read the checkouts - git worktree list failed", ())
     assert sorted(p.name for p in (main / ".orchestrator").iterdir()) == [
         "handoff", "state.json"]

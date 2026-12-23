@@ -25,6 +25,7 @@ from conftest import (API_LIMIT, GH_502, CountingGit, ReadCountingGit, SideCheck
 from orch import doctor
 from orch.autopilot_session import epoch_iso
 from orch.cli import run_context
+from orch.gh import LABEL_READ_LIMIT
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit, Git, Worktree
 from orch.phases import handoff_sections
@@ -119,12 +120,13 @@ class Run:
 
 
 def orch_doctor(capsys, seed, tmp_path, *argv, git=None, env=None, gh_class=FakeGh,
-                ssh_lookup=no_ssh_lookup, plugin=None, pin=None, err=""):
+                ssh_lookup=no_ssh_lookup, plugin=None, pin=None, err="", root=None):
     """`orch.sh doctor <argv>` in-process, in a context made at the checkout
-    of <git> (checkout_git's when None), under <env> (doctor_env's when
-    None), the gh fake of <gh_class> on <seed>'s store pinned by <pin> (a pin
-    on the checkout's repo when None), run from the plugin root <plugin>
-    (tmp_path/PLUGIN when None), printing <err> on stderr."""
+    of <git> (checkout_git's when None) - handed as the root <root>, when
+    given, in place of the one <git> resolves - under <env> (doctor_env's
+    when None), the gh fake of <gh_class> on <seed>'s store pinned by <pin>
+    (a pin on the checkout's repo when None), run from the plugin root
+    <plugin> (tmp_path/PLUGIN when None), printing <err> on stderr."""
     git = checkout_git(tmp_path) if git is None else git
     env = doctor_env(tmp_path) if env is None else env
     if plugin is None:
@@ -132,7 +134,7 @@ def orch_doctor(capsys, seed, tmp_path, *argv, git=None, env=None, gh_class=Fake
         os.makedirs(plugin, exist_ok=True)
     pin = RepoPin(env, git, ssh_lookup=ssh_lookup) if pin is None else pin
     gh = gh_class(seed.store, env, pin=pin, sleep=lambda _: None)
-    code = doctor.run(list(argv), run_context(git, env), gh=gh, pin=pin, plugin=plugin)
+    code = doctor.run(list(argv), run_context(git, env, root), gh=gh, pin=pin, plugin=plugin)
     out, printed = capsys.readouterr()
     assert printed == err
     return Run(code, out, gh)
@@ -746,10 +748,10 @@ def test_a_labels_doc_that_lists_no_labels_fails_once_and_asks_github_nothing(
 
 
 @pytest.mark.parametrize("names, line", [
-    ([str(n) for n in range(1, 1001)],
+    ([str(n) for n in range(1, LABEL_READ_LIMIT + 1)],
      "warn  the repo has more than 1000 labels - cannot confirm: needs-triage, needs-info,"
      " ready-for-agent, ready-for-human, wontfix"),
-    (list(TRIAGE_ROLES) + [str(n) for n in range(1, 1001)],
+    (list(TRIAGE_ROLES) + [str(n) for n in range(1, LABEL_READ_LIMIT + 1)],
      "ok    every triage label exists on the repo"),
 ])
 def test_a_label_page_that_filled_up_only_vouches_for_the_labels_it_holds(
@@ -1309,12 +1311,13 @@ def flow(tmp_path, phase="spec", handoffs=None, **state):
         complete_handoff(tmp_path / ".orchestrator" / "handoff" / name, name)
 
 
-def flow_doctor(capsys, seed, tmp_path, *argv, git=None, env=None, gh_class=FakeGh, err=""):
+def flow_doctor(capsys, seed, tmp_path, *argv, git=None, env=None, gh_class=FakeGh, err="",
+                root=None):
     """`orch.sh doctor --flow` (or <argv>) on Claude Code: orch_doctor's
     run."""
     return orch_doctor(capsys, seed, tmp_path, *(argv or ("--flow",)), git=git,
                        env=flow_env(tmp_path) if env is None else env, gh_class=gh_class,
-                       err=err)
+                       err=err, root=root)
 
 
 def flow_lines(run):
@@ -1655,6 +1658,18 @@ def test_a_malformed_record_fails_naming_its_shape_and_the_record_to_rewrite(
             "%srewrite the first line of %s in the expected shape above\n"
             % (MALFORMED_SHAPE, INDENT, path)) in run.out
     assert run.code == 1
+
+
+def test_a_relative_root_s_malformed_record_is_named_under_it_in_the_remedy(
+        capsys, seed, tmp_path, monkeypatch):
+    flow(tmp_path, phase="review", iteration=5, budget=5)
+    record(tmp_path, 5, "## Terminal state", "**stop**", "CI failed twice.")
+    monkeypatch.chdir(tmp_path)
+
+    run = flow_doctor(capsys, seed, tmp_path, root=".")
+
+    assert ("%srewrite the first line of ./.orchestrator/review/iteration-05.md in the"
+            " expected shape above\n" % INDENT) in run.out
 
 
 def test_a_review_directory_that_cannot_be_made_is_the_terminal_check_s_one_fail(

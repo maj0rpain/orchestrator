@@ -59,9 +59,8 @@ class BoundCheckout:
     two binding nothing again. Its path is resolved once, when it is made,
     to <directory>, the directory its adapter runs in, as `git -C` resolves
     it - <root> itself when the adapter names no directory. Its holders
-    read the checkout's files at <directory>, save the archive noun's
-    side-checkout teardown, which is handed <root> and reads there; every
-    message naming the checkout names <root>."""
+    read the checkout's files at <directory>; every message naming the
+    checkout names <root>."""
 
     __slots__ = ("root", "git", "directory", "_directory")
 

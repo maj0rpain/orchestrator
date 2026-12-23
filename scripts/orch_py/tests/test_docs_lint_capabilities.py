@@ -12,12 +12,14 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import write
+from conftest import unreadable, write
+from orch.common import read_cache
 from orch.docs_lint import capabilities
 from orch.docs_lint.capabilities import (scan_agent_settings_section, scan_ask_tool_names,
                                          scan_capability_fallback, scan_capability_pointer,
                                          scan_capability_table, scan_claude_scoped_names,
                                          scan_row_unverified, scan_subagent_pool)
+from orch.docs_lint.markdown import lint_cache
 
 REFERENCE = "docs/host-capabilities.md"
 
@@ -57,6 +59,21 @@ def test_the_scoped_names_check_flags_a_skill_named_by_its_claude_scope_in_a_ski
         " 2:Start `orchestrator:orch-fixer`."]
 
 
+def test_the_scoped_names_check_reports_an_unreadable_file_in_its_place_in_a_lint_run(
+        tmp_path, monkeypatch):
+    write(tmp_path, "skills/a/SKILL.md", "Invoke `orchestrator:orch-handoff`.")
+    write(tmp_path, "skills/b/SKILL.md", "Invoke `orchestrator:orch-sync`.")
+    unreadable(monkeypatch, str(tmp_path / "skills/a/SKILL.md"))
+
+    with read_cache(), lint_cache():
+        found = scan_claude_scoped_names(str(tmp_path))
+
+    assert found == [
+        "skills/a/SKILL.md: could not be read, so its Claude-scoped skill names is unchecked",
+        "skills/b/SKILL.md: names a skill by its Claude-scoped name:"
+        " 1:Invoke `orchestrator:orch-sync`."]
+
+
 def test_the_ask_tool_check_flags_each_host_ask_tool_name_in_a_skill_an_agent_and_a_reference(
         tmp_path):
     write(tmp_path, "skills/orch-a/SKILL.md", "Ask the human with the `AskUserQuestion` tool.")
@@ -73,6 +90,16 @@ def test_the_ask_tool_check_flags_each_host_ask_tool_name_in_a_skill_an_agent_an
         "skills/orch-a/SKILL.md:1" + hardcodes, "skills/orch-b/SKILL.md:1" + hardcodes,
         "skills/orch-c/SKILL.md:1" + hardcodes, "skills/orch-d/ref.md:2" + hardcodes,
         "agents/orch-z.md:1" + hardcodes]
+
+
+def test_the_ask_tool_check_reports_an_unreadable_file_in_its_place(tmp_path, monkeypatch):
+    write(tmp_path, "skills/a/SKILL.md", "Ask the human with the `AskUserQuestion` tool.")
+    write(tmp_path, "skills/b/SKILL.md", "Ask with `ask_user` on Junie.")
+    unreadable(monkeypatch, str(tmp_path / "skills/a/SKILL.md"))
+
+    assert scan_ask_tool_names(str(tmp_path)) == [
+        "skills/a/SKILL.md: could not be read, so its ask-tool names is unchecked",
+        "skills/b/SKILL.md:1: hardcodes host ask-tool name (use docs/host-capabilities.md)"]
 
 
 # --- start sites read the agent setting (#1359) -------------------------------
