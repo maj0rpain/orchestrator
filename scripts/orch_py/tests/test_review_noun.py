@@ -538,6 +538,19 @@ def test_retire_handed_a_relative_root_moves_and_prints_under_the_directory(root
     assert review_files(root) == ["pre-redo-1/iteration-01.md"]
 
 
+def test_retire_handed_a_relative_root_refuses_an_overwrite_naming_the_directory(
+        root, capsys, seed, elsewhere):
+    """move_files_aside, a cross-noun helper, names the pre-redo folder under
+    the directory it is handed, never under the root as given."""
+    flow(root)
+    records(root, "pre-redo-1/iteration-01.md", "iteration-01.md")
+
+    assert answered(capsys, orch_review(seed, root, "retire", "1", relative=True)) == (
+        1, "", "orch: %s/pre-redo-1 already holds a review record - redo_count should only"
+        " increase - refusing to overwrite it\n" % review_dir(root))
+    assert review_files(root) == ["iteration-01.md", "pre-redo-1/iteration-01.md"]
+
+
 @pytest.mark.parametrize("argv, code, out, err", [
     (("path",), 1, "", "orch: cannot create the review directory %s\n" % GIVEN_REVIEW),
     (("terminal",), 1, "unreadable\ncannot create the review directory %s\n\n" % GIVEN_REVIEW,

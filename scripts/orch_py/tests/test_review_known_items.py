@@ -78,6 +78,19 @@ def test_a_relative_root_s_handoffs_and_records_are_read_at_the_directory(root, 
     assert known.read_text() == KNOWN_AT_2
 
 
+def test_a_relative_root_s_unreadable_record_is_named_under_the_directory(
+        root, seed, known, capsys, monkeypatch, elsewhere):
+    """read_existing_or_die, a cross-noun helper, names the record under the
+    directory it is handed, never under the root as given."""
+    path = "%s/.orchestrator/review/iteration-01.md" % root
+    unreadable(monkeypatch, path)
+
+    assert answered(capsys, orch_review(seed, root, "known-items", str(known), "2",
+                                        relative=True)) == (
+        1, "", "orch: could not read %s\n" % path)
+    assert known.read_text() == "stale content\n"
+
+
 def test_a_boundary_with_no_record_above_it_reads_every_record_as_filed(root, seed, known):
     assert orch_review(seed, root, "known-items", str(known), "3") == 0
     text = known.read_text()
