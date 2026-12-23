@@ -1,5 +1,11 @@
 # Changelog
 
+## 7.4.68
+
+The git adapter's in-memory fake now answers every checkout root it reports absolute, as real git does: `FakeGit.toplevel()`, a view's `toplevel()` and an unseeded `toplevel_read()` join a relative root onto the process's directory, as `directory()` already did.
+
+Move the test suite's four hand-written failure-ignoring directory removals onto `orch.common.rm_rf`: the xdist prewarm plugin's exit hook and unconfigure removal of its private pycache directory, and the exit hooks for the test conftest's git-template root and the autopilot-up tests' plugin-template directory. No behaviour change.
+
 ## 7.4.67
 
 The branch noun's dispatcher reaches its git adapter one way: `orch.sh branch retire` now reads the checkout run's adapter, as every other branch verb does, with no change in behaviour.
