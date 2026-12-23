@@ -542,10 +542,10 @@ STATE_SHA = "c" * 40
 
 
 def unrecorded(tmp_path, on="main", base_sha=STATE_SHA, **forked):
-    """flowing's flow with FLOW made and recorded in flow state, its state
-    base SHA <base_sha>, with <forked> handed on to flowing, and FLOW
-    recording nothing in its git config unless <forked> gives it a
-    record."""
+    """flowing's flow with FLOW recorded in flow state and made, unless
+    <forked> gives other branches and <on> is not FLOW, its state base SHA
+    <base_sha>, with <forked> handed on to flowing, and FLOW recording
+    nothing in its git config unless <forked> gives it a record."""
     forked.setdefault("branches", (FLOW,))
     return flowing(tmp_path, on=on, recorded_branch=FLOW, base_sha=base_sha, **forked)
 
