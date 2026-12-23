@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.59
+
+The archive, review and ticket nouns now take a checkout through its bound-checkout handle, so each reads every flow file from one base, the checkout's resolved directory, and names the root as given in its refusals. Given a relative root, `review resume` and `review terminal` read the same records, a ticket report saved by one `ticket` verb is the one `ticket reclaim`, `reset` and `retire` find, the archive noun in a side checkout still archives and removes that side checkout, and "cannot create the review directory", the in-place archive's "could not create the archive directory" and "could not move ... into", and `ticket report save`'s "could not create" refusals name paths under the root as given. `review path` and `review retire` print the path they acted at.
+
 ## 7.4.58
 
 Rename the autopilot container clone step's local `emptied` to `left_empty`, so the test of whether the fresh listing found the clone directory empty no longer reads as a test of the `_emptied` helper's result. No behaviour change.
