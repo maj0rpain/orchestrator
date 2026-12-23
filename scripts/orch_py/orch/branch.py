@@ -179,7 +179,6 @@ OPS = "create|off|busy|base-sha|sync|retire"
 def run(argv: List[str], context: RunContext, gh=None, pin=None) -> int:
     """`orch.sh branch <op>` in <context>: the real gh adapter and a repo pin
     on the context's adapter unless a test hands in others."""
-    git = context.git
     op, rest = (argv[0], argv[1:]) if argv else ("", [])
     cmd = CheckoutRun.of(context, gh, pin)
     if op == "busy":
@@ -189,7 +188,7 @@ def run(argv: List[str], context: RunContext, gh=None, pin=None) -> int:
     if op == "retire":
         if len(rest) != 2:
             die("usage: orch.sh branch retire <old> <new>")
-        branch_retire(git, rest[0], rest[1])
+        branch_retire(cmd.git, rest[0], rest[1])
         return 0
     if op == "off":
         return off_verb(rest, cmd)
