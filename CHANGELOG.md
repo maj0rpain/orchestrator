@@ -1,5 +1,11 @@
 # Changelog
 
+## 7.4.65
+
+`Git.file_diff`'s docstring no longer says its zero-context diff is made "whatever the user's diff config": it names only the behaviour the call pins, since `diff.algorithm` and the diff prefix settings still follow the user's config. No behaviour change.
+
+Rename two names left behind by the `file_or_die` change so they say what their code does: the autopilot module's dying file read is now `file_text_or_die`, and the `file_or_die` unit test's name mentions its unreadable-file death. No behaviour changes.
+
 ## 7.4.64
 
 Restructure the Junie doctor records entry so it tests "some role has a Junie model set" once, as its final block, and works out the newest Junie log's lines in one place inside it. No behaviour change: the doctor's output and every log read and decode count stay the same.
