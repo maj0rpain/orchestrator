@@ -49,7 +49,8 @@ def skill_and_agent_lines(root: str, pattern: Pattern[str],
                           ) -> Iterator[Tuple[str, int, Optional[str]]]:
     """(file under <root>, line number, line) for each line of a skill or
     agent file that <pattern> matches, as grep -n reads them; (file, 0, None)
-    for a file that cannot be read, at its place (matching_lines)."""
+    for a file that cannot be read, at its place (matching_lines), passed on
+    for each rule to word its own unread finding."""
     return matching_lines(root, [relative(root, path) for path in skill_and_agent_top_files(root)],
                           pattern, needles=needles)
 
@@ -64,11 +65,11 @@ CLAUDE_SCOPED = re.compile("|".join(map(re.escape, CLAUDE_SCOPED_PREFIXES)))
 def scan_claude_scoped_names(root: str) -> List[str]:
     """Each line of a skill or agent file that names a skill by its
     Claude-scoped name, with its number and text. A file that cannot be read
-    is skipped."""
-    return ["%s: names a skill by its Claude-scoped name: %d:%s" % (path, number, line)
+    gets one unread finding in place of its names."""
+    return [unread_finding(path, "its Claude-scoped skill names") if line is None
+            else "%s: names a skill by its Claude-scoped name: %d:%s" % (path, number, line)
             for path, number, line
-            in skill_and_agent_lines(root, CLAUDE_SCOPED, CLAUDE_SCOPED_PREFIXES)
-            if line is not None]
+            in skill_and_agent_lines(root, CLAUDE_SCOPED, CLAUDE_SCOPED_PREFIXES)]
 
 
 # Skills and agents describe the ask capability and point at the reference,
@@ -81,10 +82,10 @@ ASK_TOOL = re.compile(r"\b(%s)\b" % "|".join(map(re.escape, ASK_TOOL_NAMES)))
 def scan_ask_tool_names(root: str) -> List[str]:
     """Each line of a skill or agent file that hardcodes a host ask-tool name
     (AskUserQuestion, ask_user, ask_question), with its number. A file that
-    cannot be read is skipped."""
-    return ["%s:%d: hardcodes host ask-tool name (use %s)" % (path, number, REFERENCE)
-            for path, number, line in skill_and_agent_lines(root, ASK_TOOL, ASK_TOOL_NAMES)
-            if line is not None]
+    cannot be read gets one unread finding in place of its names."""
+    return [unread_finding(path, "its ask-tool names") if line is None
+            else "%s:%d: hardcodes host ask-tool name (use %s)" % (path, number, REFERENCE)
+            for path, number, line in skill_and_agent_lines(root, ASK_TOOL, ASK_TOOL_NAMES)]
 
 
 def reference_lines(root: str) -> Optional[List[str]]:

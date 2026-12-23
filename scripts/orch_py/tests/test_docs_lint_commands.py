@@ -33,6 +33,16 @@ def test_a_skill_an_agent_and_a_reference_file_offering_a_command_with_no_file_a
         "agents/orch-z.md: offers /orchestrator:nope, which has no commands/nope.md"]
 
 
+def test_an_unreadable_file_is_reported_in_place_of_its_offered_commands(tmp_path, monkeypatch):
+    write(tmp_path, "skills/a/SKILL.md", "Offer `/orchestrator:abort`.")
+    write(tmp_path, "skills/b/SKILL.md", "Offer `/orchestrator:gone`.")
+    unreadable(monkeypatch, str(tmp_path / "skills/a/SKILL.md"))
+
+    assert scan_offered_commands(str(tmp_path)) == [
+        "skills/a/SKILL.md: could not be read, so its offered commands is unchecked",
+        "skills/b/SKILL.md: offers /orchestrator:gone, which has no commands/gone.md"]
+
+
 # --- no command runs orch.sh itself (#127) ------------------------------------
 
 def test_a_command_running_orch_sh_itself_is_flagged_and_a_routing_one_is_spared(tmp_path):
@@ -43,6 +53,16 @@ def test_a_command_running_orch_sh_itself_is_flagged_and_a_routing_one_is_spared
 
     assert scan_command_runs_orch(str(tmp_path)) == [
         "commands/flow.md: runs orch.sh itself", "commands/status.md: runs orch.sh itself"]
+
+
+def test_an_unreadable_command_is_reported_in_place_of_its_orch_sh_runs(tmp_path, monkeypatch):
+    write(tmp_path, "commands/a.md", ORCH_LINE)
+    write(tmp_path, "commands/b.md", ORCH_LINE)
+    unreadable(monkeypatch, str(tmp_path / "commands/a.md"))
+
+    assert scan_command_runs_orch(str(tmp_path)) == [
+        "commands/a.md: could not be read, so its orch.sh runs is unchecked",
+        "commands/b.md: runs orch.sh itself"]
 
 
 # --- every command is a thin route (#127) -------------------------------------
@@ -108,6 +128,17 @@ def test_an_agent_or_skill_calling_a_sub_issue_endpoint_is_flagged_and_ticket_pa
         "agents/orch-a.md:1: calls a sub-issue endpoint",
         "skills/orch-x/SKILL.md:2: calls a sub-issue endpoint",
         "skills/orch-x/nested/ref.md:1: calls a sub-issue endpoint"]
+
+
+def test_an_unreadable_file_is_reported_in_place_of_its_sub_issue_endpoint_calls(
+        tmp_path, monkeypatch):
+    write(tmp_path, "agents/a.md", "Run `gh api repos/o/r/issues/7/parent`.")
+    write(tmp_path, "agents/b.md", "Run `gh api repos/o/r/issues/7/sub_issues`.")
+    unreadable(monkeypatch, str(tmp_path / "agents/a.md"))
+
+    assert scan_subissue_endpoints(str(tmp_path)) == [
+        "agents/a.md: could not be read, so its sub-issue endpoint calls is unchecked",
+        "agents/b.md:1: calls a sub-issue endpoint"]
 
 
 def test_a_root_with_no_agents_or_skills_calls_no_sub_issue_endpoint(tmp_path):
