@@ -17,6 +17,7 @@ import pytest
 
 from conftest import git_repo, run_git, stop
 from orch import autopilot_up
+from orch.common import rm_rf
 from orch.docker_fake import DockerStore
 
 VERSION = "9.8.7"
@@ -29,7 +30,7 @@ def _plugin_template(env_files: tuple[str, ...]) -> tuple[Path, str]:
     if cached is not None and cached[0].is_dir():
         return cached
     base = Path(tempfile.mkdtemp(prefix="orch-plugin-tpl-"))
-    atexit.register(shutil.rmtree, str(base), True)
+    atexit.register(rm_rf, str(base))
     (base / "docker").mkdir(parents=True)
     (base / ".claude-plugin").mkdir()
     (base / ".claude-plugin" / "plugin.json").write_text(

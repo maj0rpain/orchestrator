@@ -41,7 +41,7 @@ from orch import (audit, autopilot, branch, finding_triage, handoff, issue, pr, 
 from orch.archive import ArchiveRefused
 from orch.branch_record import branch_record_key
 from orch.cli import run_context
-from orch.common import read_bytes_opt, read_raw
+from orch.common import read_bytes_opt, read_raw, rm_rf
 from orch.gh_fake import FakeGh, FakeStore
 # gh's primary-limit wording, named in the fake, for the tests that import it from here.
 from orch.gh_fake import API_LIMIT  # noqa: F401
@@ -544,7 +544,7 @@ def _git_template(bare: bool = False, object_format=None, branch=None) -> str:
         return cached
     if _GIT_TEMPLATE_ROOT is None:
         _GIT_TEMPLATE_ROOT = tempfile.mkdtemp(prefix="orch-git-tpl-")
-        atexit.register(shutil.rmtree, _GIT_TEMPLATE_ROOT, True)
+        atexit.register(rm_rf, _GIT_TEMPLATE_ROOT)
     dest = os.path.join(_GIT_TEMPLATE_ROOT, "t%d" % len(_GIT_TEMPLATES))
     args = ["git", "init", "-q", "--template="]
     if bare:
