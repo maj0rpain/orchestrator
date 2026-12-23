@@ -134,6 +134,7 @@ def test_an_unreadable_file_is_reported_and_the_old_names_after_it_are_still_che
         "commands/a.md: could not be read, so its old skill or command names is unchecked",
         "commands/b.md:1: %s: Run `/orchestrator:doctor`." % OLD]
 
+
 def test_every_old_name_branch_holds_one_of_its_needles():
     assert uncovered(names.OLD_NAMES, names._OLD_NAME_NEEDLES) == []
 
@@ -179,6 +180,7 @@ def test_an_unreadable_file_is_reported_and_the_old_glossary_names_after_it_are_
     assert scan_old_glossary_names(root) == [
         "agents/a.md: could not be read, so its old glossary names is unchecked",
         "agents/b.md:1: old glossary name: Read `CONTEXT-MAP.md` first."]
+
 
 # --- skill directory names ---------------------------------------------------
 
