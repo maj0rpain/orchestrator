@@ -553,11 +553,11 @@ def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun,
             if path == main_root:
                 failed = not _archive_main_in_place(main, root, clock) or failed
                 continue
+            side = BoundCheckout.at(git, path)
             try:
-                removed = side_checkout_archive_and_remove(main, BoundCheckout.at(git, path),
-                                                           here, "warn", root, clock)
+                removed = side_checkout_archive_and_remove(main, side, here, "warn", root, clock)
             except ArchiveRefused as archive_refusal:
-                failure = ("could not archive the flow in" if checkout_has_flow(path)
+                failure = ("could not archive the flow in" if checkout_has_flow(side.directory)
                            else "could not remove")
                 warn(refusal_text("%s side checkout %s: %s - left as it stands"
                                   % (failure, path, archive_refusal.reason),
