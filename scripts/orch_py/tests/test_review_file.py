@@ -162,6 +162,16 @@ def test_the_triage_label_is_the_repo_s_renamed_one(root, seed, filing, parts, c
     assert "needs-triage" not in [label[0] for label in seed.repo_labels()]
 
 
+def test_a_relative_root_s_renamed_triage_label_is_read_at_the_directory(
+        root, seed, filing, parts, capsys, elsewhere):
+    write_labels_doc(root, labels_doc(("needs-triage", "triage me"),
+                                      ("ready-for-agent", "ready-for-agent")))
+
+    assert orch_review(seed, root, "file", "nit", "Rename it", *parts, relative=True) == 0
+    n = capsys.readouterr().out.strip()
+    assert issue_labels(seed, n) == ["enhancement", "review:nit", "triage me"]
+
+
 def test_a_repo_with_every_label_present_and_right_files_making_no_label_write(
         root, seed, filing, parts, capsys):
     for label in (("review:major", "d93f0b", "Review finding filed at major severity"),

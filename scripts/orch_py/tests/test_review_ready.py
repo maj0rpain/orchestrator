@@ -43,6 +43,13 @@ def flow(root, seed):
     return root
 
 
+def test_a_relative_root_s_flow_is_read_and_finished_at_the_directory(flow, seed, capsys,
+                                                                      elsewhere):
+    assert answered(capsys, orch_review(seed, flow, "ready", env=CLAUDE, relative=True)) == (
+        0, "7\n", "")
+    assert (phase_of(flow), seed.draft_of(7)) == ("done", False)
+
+
 # --- the CI gate ------------------------------------------------------------------
 
 

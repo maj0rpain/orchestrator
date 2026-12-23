@@ -481,3 +481,62 @@ def test_resume_handed_a_relative_root_names_a_report_it_cannot_clear_under_it(
         ["resume"], run_context(Git(), CLAUDE, resuming.name), gh=fake(seed))) == (
         1, "", "orch: could not clear the dead iteration's reviewer report"
                " repo/.orchestrator/review/iteration-02-spec.md\n")
+
+
+# --- a relative root ----------------------------------------------------------
+#
+# The checkout handed as the relative root "repo", which only the adapter
+# resolves: the process's directory, elsewhere, holds no such name.
+
+# The review directory under the root as given.
+GIVEN_REVIEW = "repo/.orchestrator/review"
+
+
+def test_begin_handed_a_relative_root_reads_its_flow_and_record_at_the_directory(
+        root, capsys, seed, elsewhere):
+    flow(root, iteration=2, budget=5, flake_rerun_used=True)
+    record(root, 2, raw="## Terminal state\nstop - CI failing.\n")
+
+    assert answered(capsys, orch_review(seed, root, "begin", relative=True)) == (0, "3\n", "")
+    assert (state_of(root)["iteration"], state_of(root)["flake_rerun_used"]) == (3, False)
+
+
+def test_path_handed_a_relative_root_prints_the_record_under_the_directory(root, capsys, seed,
+                                                                           elsewhere):
+    flow(root, iteration=2)
+
+    assert answered(capsys, orch_review(seed, root, "path", relative=True)) == (
+        0, "%s/iteration-02.md\n" % review_dir(root), "")
+
+
+def test_terminal_handed_a_relative_root_reads_the_record_at_the_directory(root, capsys, seed,
+                                                                           elsewhere):
+    flow(root, iteration=2, budget=5)
+    record(root, 2, raw="## Terminal state\nstop - CI failing.\n")
+
+    assert answered(capsys, orch_review(seed, root, "terminal", relative=True)) == (
+        0, "stop\nCI failing.\n", "")
+
+
+def test_retire_handed_a_relative_root_moves_and_prints_under_the_directory(root, capsys, seed,
+                                                                            elsewhere):
+    flow(root)
+    records(root, "iteration-01.md")
+
+    assert answered(capsys, orch_review(seed, root, "retire", "1", relative=True)) == (
+        0, "%s/pre-redo-1\n" % review_dir(root), "")
+    assert review_files(root) == ["pre-redo-1/iteration-01.md"]
+
+
+@pytest.mark.parametrize("argv, code, out, err", [
+    (("path",), 1, "", "orch: cannot create the review directory %s\n" % GIVEN_REVIEW),
+    (("terminal",), 1, "unreadable\ncannot create the review directory %s\n\n" % GIVEN_REVIEW,
+     ""),
+    (("retire", "1"), 1, "", "orch: cannot create the review directory %s\n" % GIVEN_REVIEW),
+], ids=["path", "terminal", "retire"])
+def test_a_review_directory_a_relative_root_cannot_make_is_named_under_the_root_as_given(
+        root, capsys, seed, elsewhere, argv, code, out, err):
+    flow(root, iteration=2, budget=5)
+    review_dir(root).write_text("not a directory\n")
+
+    assert answered(capsys, orch_review(seed, root, *argv, relative=True)) == (code, out, err)

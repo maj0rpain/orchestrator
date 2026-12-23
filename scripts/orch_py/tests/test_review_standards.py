@@ -39,6 +39,14 @@ def test_a_repo_with_no_standards_document_prints_none(root, capsys, seed):
     assert printed(seed, root, capsys) == "Standards: none\n"
 
 
+def test_a_relative_root_s_standards_documents_are_read_at_the_directory(root, capsys, seed,
+                                                                         elsewhere):
+    write(root, "CLAUDE.md", "# claude", "Nothing to follow.")
+
+    assert answered(capsys, orch_review(seed, root, "standards", relative=True)) == (
+        0, "Standards: CLAUDE.md\n", "")
+
+
 # --- the crawl ----------------------------------------------------------------
 
 

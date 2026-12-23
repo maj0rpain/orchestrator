@@ -220,6 +220,20 @@ def test_redo_review_refuses_a_malformed_record_quoting_the_rewrite_to_make(
     assert untouched(root, store) == before
 
 
+def test_redo_review_handed_a_relative_root_names_a_malformed_record_under_it(
+        root, seed, capsys, monkeypatch):
+    reviewing(root, seed)
+    record(root, 5, "## Terminal state", "Stop", "CI failed twice.")
+    monkeypatch.chdir(root)
+
+    assert died_of(capsys, lambda: redo.run(
+        ["review"], run_context(checkout(root, BRANCH), CLAUDE, "."), gh=fake(seed),
+        clock=lambda: PINNED_CLOCK)) == (
+        1, "", "orch: the review loop's last iteration (5) has a malformed terminal state -"
+               " rewrite the first line of ./.orchestrator/review/iteration-05.md in the shape"
+               " below; redo only runs once a loop actually ends.\n%s\n" % MALFORMED_SHAPE)
+
+
 def test_redo_review_names_a_review_directory_it_cannot_make(root, seed, store, capsys):
     """#1334: never read as interrupted."""
     reviewing(root, seed)

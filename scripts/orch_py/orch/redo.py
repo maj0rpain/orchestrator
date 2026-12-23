@@ -23,7 +23,7 @@ import time
 from typing import Any, Callable, List, Mapping, Tuple
 
 from orch.branch import branch_name_redo, branch_retire
-from orch.checkout import refuse_ticket_worktrees
+from orch.checkout import BoundCheckout, refuse_ticket_worktrees
 from orch.common import die, dir_stamp, int_as_test_reads, stdout_write
 from orch.flow_state import (flow_state_file, phase_write, recorded_number, require_state_read,
                              require_value, state_write_many)
@@ -170,7 +170,10 @@ def review(args: List[str], root: str, git, gh_of, env: Mapping[str, str],
         die("flow is not at the review phase - nothing to redo back from")
     i, issue, branch, pr = state["iteration"], state["issue"], state["branch"], state["pr"]
     budget = review_budget_fallback(state["budget"])
-    _refuse_unstopped(review_terminal(root, i, budget, state), i, budget, env)
+    # The review records' handle: the checkout at <root>, through <git>,
+    # already bound there.
+    checkout = BoundCheckout(root, git)
+    _refuse_unstopped(review_terminal(checkout, i, budget, state), i, budget, env)
     refuse_ticket_worktrees(git, root, STRANDED)
     for key in ("issue", "branch", "pr"):
         require_value(key, state[key])
@@ -190,7 +193,7 @@ def review(args: List[str], root: str, git, gh_of, env: Mapping[str, str],
     # find nothing and open an empty PR - reopen exactly what ticket close
     # closed.
     ticket_reset(gh_of(), issue, root)
-    review_retire(root, n)
+    review_retire(checkout, n)
     # The one closing write: a death before it leaves phase review with the
     # branch, PR and iteration its guards need, and a rerun finds the stopped
     # loop's last record under pre-redo-<n>/.

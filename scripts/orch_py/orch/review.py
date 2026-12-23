@@ -19,7 +19,9 @@ review_budget_fallback, both from the review-record module
 run(argv, context) takes the arguments after `review`, as orch.sh would hand
 them on, and the run's context, and returns the exit code; every error dies through orch.common.die, with
 bash's messages and in bash's order of guards and side effects, in a plain and
-an autopilot session. Each verb reads its flow state once. orch.sh hands every
+an autopilot session. Each verb reads its flow state once, and every verb that
+reads the checkout's files reads them at the directory of the one handle
+(BoundCheckout) its ReviewCall holds, naming its root. orch.sh hands every
 `review` verb here; the bash noun is gone, and nothing here calls back into
 bash. One departure: `review retire <n>` and `review ci <pr>` read their
 number in canonical form (canonical_number), so the messages and paths naming
@@ -51,7 +53,6 @@ from orch.filed_finding import (FILED_AXES, FILED_SEVERITIES, FindingBody, categ
 from orch.flow_state import (flow_state_file, recorded_number, require_state,
                              require_state_read, require_value, state_write_many)
 from orch.gh import GhFailed, adapter_of, gh_or_die, gh_reason
-from orch.git import Git
 from orch.handoff import handoff_file_for, handoff_store
 from orch.host import flow_cmd
 from orch.known_items import (entries_append_from, known_items_write, section_entries,
@@ -73,13 +74,13 @@ if TYPE_CHECKING:
 
 class ReviewCall(NamedTuple):
     """One review command's context, built once by run from the run's
-    context and handed to every verb beside its arguments: the checkout
-    root, the git adapter bound at it, the environment, the clock, gh_of -
-    the maker of the gh adapter, so a verb that makes no GitHub call never
-    makes one - and sleep."""
+    context and handed to every verb beside its arguments: the checkout's
+    handle, at whose directory every verb reads the checkout's files and
+    whose root every message naming the checkout names, the environment,
+    the clock, gh_of - the maker of the gh adapter, so a verb that makes no
+    GitHub call never makes one - and sleep."""
 
-    root: str
-    git: Git
+    checkout: BoundCheckout
     env: Mapping[str, str]
     clock: Callable[[], float]
     gh_of: Callable[[], object]
@@ -101,7 +102,7 @@ def run(argv: List[str], context: RunContext, clock: Callable[[], float] = time.
     if verb is None:
         die("unknown review op: %s (want %s)" % (op or "<none>", OPS))
     gh_of = adapter_of(gh, context.env, pin=RepoPin(context.env, context.git))
-    return verb(args, ReviewCall(context.root, context.git, context.env, clock, gh_of,
+    return verb(args, ReviewCall(BoundCheckout.of(context), context.env, clock, gh_of,
                                  sleep)) or 0
 
 
@@ -111,7 +112,7 @@ def _begin(args: List[str], call: ReviewCall) -> None:
     whose record has a Terminal state - renews the loop's flake rerun in the
     write that records it; resume never gets here. Its arguments are
     ignored."""
-    state_file = flow_state_file(call.root)
+    state_file = flow_state_file(call.checkout.directory)
     state = require_state_read(state_file, call.env, ["iteration", "budget"], 1)
     prior = state["iteration"]
     n = _iteration_as_arithmetic_reads(prior) + 1
@@ -121,7 +122,7 @@ def _begin(args: List[str], call: ReviewCall) -> None:
             % budget)
     values: Dict[str, Any] = {"iteration": n}
     # test's reading, not arithmetic's: an empty iteration is no loop's first.
-    if int_as_test_reads(prior) == 0 or _terminal_recorded(call.root, prior):
+    if int_as_test_reads(prior) == 0 or _terminal_recorded(call.checkout, prior):
         values["flake_rerun_used"] = False
     state_write_many(state_file, values, call.clock)
     stdout_write("%d\n" % n)
@@ -155,12 +156,13 @@ def _iteration_as_arithmetic_reads(prior: str) -> int:
     return -value if sign == "-" else value
 
 
-def _terminal_recorded(root: str, i: str) -> bool:
-    """Whether iteration <i>'s record has a Terminal state. A record path
-    that cannot be had - its death's message let through to stderr, as
-    bash's command substitution lets it through - counts as none."""
+def _terminal_recorded(checkout: BoundCheckout, i: str) -> bool:
+    """Whether iteration <i>'s record at <checkout>'s directory has a
+    Terminal state. A record path that cannot be had - its death's message
+    let through to stderr, as bash's command substitution lets it through -
+    counts as none."""
     try:
-        path = review_record_path(root, i)
+        path = review_record_path(checkout, i)
     except SystemExit:
         return False
     return review_record_terminal(path) is not None
@@ -184,12 +186,10 @@ def _resume(args: List[str], call: ReviewCall) -> None:
     `budget` are never written. A failed clear dies naming the report."""
     if args:
         die("usage: orch.sh review resume")
-    # The handle of the checkout root, through the adapter already bound there.
-    checkout = BoundCheckout(call.root, call.git)
+    checkout = call.checkout
     state = require_state_read(flow_state_file(checkout.directory), call.env, RESUME_KEYS, 1)
     i = state["iteration"]
-    word = review_terminal(checkout.directory, i, review_budget_fallback(state["budget"]),
-                           state).word
+    word = review_terminal(checkout, i, review_budget_fallback(state["budget"]), state).word
     if word not in ("pending", "interrupted"):
         die("nothing to resume: review terminal says %s" % (word or "nothing"))
     branch = checkout.branch_or_rebasing()
@@ -197,7 +197,7 @@ def _resume(args: List[str], call: ReviewCall) -> None:
         die("review resume: the current checkout is on no branch - nothing was discarded")
     discard_own_branch_work(checkout, call.env, "review resume", branch,
                             state["branch"], state["phase"] != "done")
-    path = review_record_path(checkout.directory, i)
+    path = review_record_path(checkout, i)
     if not os.path.isfile(path):
         stem = path[:-len(".md")]
         for report in sorted(glob.glob(glob.escape(stem) + "-*.md")):
@@ -213,8 +213,9 @@ def _resume(args: List[str], call: ReviewCall) -> None:
 
 def _path(args: List[str], call: ReviewCall) -> None:
     """`review path [iteration]`: the record path of <iteration>, or of the
-    recorded iteration when none is given or it is empty."""
-    state_file = flow_state_file(call.root)
+    recorded iteration when none is given or it is empty, at the checkout's
+    directory."""
+    state_file = flow_state_file(call.checkout.directory)
     if not args or args == [""]:
         n = require_state_read(state_file, call.env, ["iteration"], 1)["iteration"]
     else:
@@ -222,16 +223,17 @@ def _path(args: List[str], call: ReviewCall) -> None:
         if len(args) > 1:
             die("usage: orch.sh review path [iteration]")
         n = args[0]
-    stdout_write(review_record_path(call.root, n) + "\n")
+    stdout_write(review_record_path(call.checkout, n) + "\n")
 
 
 def _terminal(args: List[str], call: ReviewCall) -> int:
     """`review terminal`: review_terminal's lines, and its status as the
     exit code."""
-    state = require_state_read(flow_state_file(call.root), call.env, TERMINAL_KEYS, 1)
+    state = require_state_read(flow_state_file(call.checkout.directory), call.env,
+                               TERMINAL_KEYS, 1)
     if args:
         die("usage: orch.sh review terminal")
-    terminal = review_terminal(call.root, state["iteration"],
+    terminal = review_terminal(call.checkout, state["iteration"],
                                review_budget_fallback(state["budget"]), state)
     lines_print(terminal.lines)
     return terminal.status
@@ -239,10 +241,10 @@ def _terminal(args: List[str], call: ReviewCall) -> int:
 
 def _retire(args: List[str], call: ReviewCall) -> None:
     """`review retire <n>`: review_retire's move, its folder printed."""
-    require_state(flow_state_file(call.root), call.env)
+    require_state(flow_state_file(call.checkout.directory), call.env)
     if len(args) != 1:
         die("usage: orch.sh review retire <n>")
-    stdout_write(review_retire(call.root, args[0]) + "\n")
+    stdout_write(review_retire(call.checkout, args[0]) + "\n")
 
 
 CI_USAGE = "usage: orch.sh review ci [--no-wait] [<pr>]"
@@ -268,15 +270,16 @@ def _ci(args: List[str], call: ReviewCall) -> int:
     if pr_arg is not None:
         pr = canonical_number(pr_arg)
     else:
-        pr = require_state_read(flow_state_file(call.root), call.env, ["pr"], 2)["pr"]
+        pr = require_state_read(flow_state_file(call.checkout.directory), call.env, ["pr"],
+                                2)["pr"]
         require_value("pr", pr, 2)
     gh = call.gh_of()
     if not gh.pin():
         die(REPO_REMEDY, 2)
-    ci_call = CiCall(gh, call.git, pr, pr_arg is not None, call.env)
+    ci_call = CiCall(gh, call.checkout.git, pr, pr_arg is not None, call.env)
     if nowait:
         return ci_once(ci_call, call.clock)
-    return ci_wait(ci_call, call.root, call.clock, call.sleep)
+    return ci_wait(ci_call, call.checkout.directory, call.clock, call.sleep)
 
 
 # --- review file ----------------------------------------------------------------
@@ -305,7 +308,8 @@ def _file(args: List[str], call: ReviewCall) -> None:
     needed: the review:<severity> label upserted when missing or drifted,
     the repo's needs-triage and category labels created when missing - with
     every label present and right, the issue create is the one write."""
-    pr = require_state_read(flow_state_file(call.root), call.env, ["pr"], 1)["pr"]
+    pr = require_state_read(flow_state_file(call.checkout.directory), call.env, ["pr"],
+                            1)["pr"]
     if len(args) < 2:
         die(FILE_USAGE)
     severity, title = args[0], args[1]
@@ -350,7 +354,7 @@ def _file(args: List[str], call: ReviewCall) -> None:
         if parsed != value:
             die("the rendered body does not parse back: %s (given '%s', parsed '%s')"
                 % (field, value, parsed))
-    triage = TriageLabels(lambda: call.root).label("needs-triage")
+    triage = TriageLabels(lambda: call.checkout.directory).label("needs-triage")
     filing_labels_ready(gh, [needs_triage_label(triage), category_label(category)], severity)
     # The title carries no severity prefix: the label holds it, where
     # triage can change it, and the title reads as an issue.
@@ -383,14 +387,14 @@ def _known_items(args: List[str], call: ReviewCall) -> None:
     the write, and the file is built aside and moved into place, so a
     refused run leaves <path> as it was. The handoffs are read through this
     session's adapter: comments in an autopilot flow."""
-    require_state(flow_state_file(call.root), call.env)
+    require_state(flow_state_file(call.checkout.directory), call.env)
     if len(args) != 2:
         die("usage: orch.sh review known-items <path> <loop boundary>")
     path, boundary = args
     if not plain_number(boundary):
         die("not a loop boundary: %s (want the iteration read before the loop's first)"
             % boundary)
-    store = handoff_store(call.env, call.root, call.gh_of)
+    store = handoff_store(call.env, call.checkout.directory, call.gh_of)
     implement_path, plan_path = store.read_many(
         [handoff_file_for("review"), handoff_file_for("spec")], "")
     implement = read_existing_or_die(implement_path)
@@ -398,7 +402,7 @@ def _known_items(args: List[str], call: ReviewCall) -> None:
 
     deviations = section_entries_append(implement, "## Deviations")
     waiting = filed = ""
-    directory = review_dir(call.root)
+    directory = review_dir(call.checkout.directory)
     names = os.listdir(directory) if os.path.isdir(directory) else []
     for name in sorted(names):
         match = RECORD_NAME.fullmatch(name)
@@ -428,7 +432,7 @@ def _standards(args: List[str], call: ReviewCall) -> None:
     reason and prints nothing on stdout."""
     if args:
         die("usage: orch.sh review standards")
-    resolution = standards_resolution(call.root)
+    resolution = standards_resolution(call.checkout.directory)
     if resolution.rejected is not None:
         die(resolution.rejected.reason)
     stdout_write("Standards: %s\n" % (list_join(resolution.paths) or "none"))
@@ -559,8 +563,7 @@ def _ready(args: List[str], call: ReviewCall) -> None:
     so a re-run finishes the flow. stdout is the PR number alone; in a side
     checkout, which outlives its PR, stderr points at the finish command
     that clears it once the PR merges. Its arguments are ignored."""
-    # The handle of the checkout root, through the adapter already bound there.
-    checkout = BoundCheckout(call.root, call.git)
+    checkout = call.checkout
     state_file = flow_state_file(checkout.directory)
     state = require_state_read(state_file, call.env, ["pr", "issue"], 1)
     pr = state["pr"]

@@ -48,23 +48,34 @@ def known(root):
     return write(root, "known.md", raw="stale content\n")
 
 
+# The known-items file the known fixture's flow gives at loop boundary 2.
+KNOWN_AT_2 = lines(
+    "## Deviations",
+    "- Built the key from the slug, not from the member",
+    "- None of the cache was kept",
+    "## Known items",
+    "- Spec/major: `b.sh:10` the parser is duplicated - needs a decision"
+    " - waiting to be filed, iteration 03",
+    "- Standards/nit: - the name reads oddly - not mechanical"
+    " - waiting to be filed, iteration 03",
+    "- #41 nit: a.sh:3 old loop nit - filed #41",
+    "- Driver-side matching made cheaper - the waste is the reviewers' output"
+    " - rejected alternative",
+    "- A bare line of its own - rejected alternative")
+
+
 def test_every_source_lands_under_its_heading_with_its_tag_overwriting_the_file(root, seed,
                                                                                 known, capsys):
     assert orch_review(seed, root, "known-items", str(known), "2") == 0
     assert capsys.readouterr() == ("", "")
-    assert known.read_text() == lines(
-        "## Deviations",
-        "- Built the key from the slug, not from the member",
-        "- None of the cache was kept",
-        "## Known items",
-        "- Spec/major: `b.sh:10` the parser is duplicated - needs a decision"
-        " - waiting to be filed, iteration 03",
-        "- Standards/nit: - the name reads oddly - not mechanical"
-        " - waiting to be filed, iteration 03",
-        "- #41 nit: a.sh:3 old loop nit - filed #41",
-        "- Driver-side matching made cheaper - the waste is the reviewers' output"
-        " - rejected alternative",
-        "- A bare line of its own - rejected alternative")
+    assert known.read_text() == KNOWN_AT_2
+
+
+def test_a_relative_root_s_handoffs_and_records_are_read_at_the_directory(root, seed, known,
+                                                                          capsys, elsewhere):
+    assert answered(capsys, orch_review(seed, root, "known-items", str(known), "2",
+                                        relative=True)) == (0, "", "")
+    assert known.read_text() == KNOWN_AT_2
 
 
 def test_a_boundary_with_no_record_above_it_reads_every_record_as_filed(root, seed, known):

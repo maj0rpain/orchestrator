@@ -119,12 +119,13 @@ class Run:
 
 
 def orch_doctor(capsys, seed, tmp_path, *argv, git=None, env=None, gh_class=FakeGh,
-                ssh_lookup=no_ssh_lookup, plugin=None, pin=None, err=""):
+                ssh_lookup=no_ssh_lookup, plugin=None, pin=None, err="", root=None):
     """`orch.sh doctor <argv>` in-process, in a context made at the checkout
-    of <git> (checkout_git's when None), under <env> (doctor_env's when
-    None), the gh fake of <gh_class> on <seed>'s store pinned by <pin> (a pin
-    on the checkout's repo when None), run from the plugin root <plugin>
-    (tmp_path/PLUGIN when None), printing <err> on stderr."""
+    of <git> (checkout_git's when None) - handed as the root <root>, when
+    given, in place of the one <git> resolves - under <env> (doctor_env's
+    when None), the gh fake of <gh_class> on <seed>'s store pinned by <pin>
+    (a pin on the checkout's repo when None), run from the plugin root
+    <plugin> (tmp_path/PLUGIN when None), printing <err> on stderr."""
     git = checkout_git(tmp_path) if git is None else git
     env = doctor_env(tmp_path) if env is None else env
     if plugin is None:
@@ -132,7 +133,7 @@ def orch_doctor(capsys, seed, tmp_path, *argv, git=None, env=None, gh_class=Fake
         os.makedirs(plugin, exist_ok=True)
     pin = RepoPin(env, git, ssh_lookup=ssh_lookup) if pin is None else pin
     gh = gh_class(seed.store, env, pin=pin, sleep=lambda _: None)
-    code = doctor.run(list(argv), run_context(git, env), gh=gh, pin=pin, plugin=plugin)
+    code = doctor.run(list(argv), run_context(git, env, root), gh=gh, pin=pin, plugin=plugin)
     out, printed = capsys.readouterr()
     assert printed == err
     return Run(code, out, gh)
@@ -1309,12 +1310,13 @@ def flow(tmp_path, phase="spec", handoffs=None, **state):
         complete_handoff(tmp_path / ".orchestrator" / "handoff" / name, name)
 
 
-def flow_doctor(capsys, seed, tmp_path, *argv, git=None, env=None, gh_class=FakeGh, err=""):
+def flow_doctor(capsys, seed, tmp_path, *argv, git=None, env=None, gh_class=FakeGh, err="",
+                root=None):
     """`orch.sh doctor --flow` (or <argv>) on Claude Code: orch_doctor's
     run."""
     return orch_doctor(capsys, seed, tmp_path, *(argv or ("--flow",)), git=git,
                        env=flow_env(tmp_path) if env is None else env, gh_class=gh_class,
-                       err=err)
+                       err=err, root=root)
 
 
 def flow_lines(run):
@@ -1655,6 +1657,18 @@ def test_a_malformed_record_fails_naming_its_shape_and_the_record_to_rewrite(
             "%srewrite the first line of %s in the expected shape above\n"
             % (MALFORMED_SHAPE, INDENT, path)) in run.out
     assert run.code == 1
+
+
+def test_a_relative_root_s_malformed_record_is_named_under_it_in_the_remedy(
+        capsys, seed, tmp_path, monkeypatch):
+    flow(tmp_path, phase="review", iteration=5, budget=5)
+    record(tmp_path, 5, "## Terminal state", "**stop**", "CI failed twice.")
+    monkeypatch.chdir(tmp_path)
+
+    run = flow_doctor(capsys, seed, tmp_path, root=".")
+
+    assert ("%srewrite the first line of ./.orchestrator/review/iteration-05.md in the"
+            " expected shape above\n" % INDENT) in run.out
 
 
 def test_a_review_directory_that_cannot_be_made_is_the_terminal_check_s_one_fail(

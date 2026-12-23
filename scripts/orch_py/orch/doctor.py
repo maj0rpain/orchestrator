@@ -1276,9 +1276,9 @@ def check_flow_review_terminal(d: Doctor) -> None:
     (orch.review_record), handed the iteration and budget the probe read and
     no state, so it reads the redo keys itself only when the flat record is
     gone: a Terminal, read by field - the word, its detail and, for
-    malformed, the record it read."""
+    malformed, the record it read, named under the root as given."""
     i, budget = d.flow["iteration"], d.flow["budget"]
-    terminal = d.answer_or_fail(lambda: review_terminal(d.root, i, budget))
+    terminal = d.answer_or_fail(lambda: review_terminal(BoundCheckout(d.root, d.git), i, budget))
     if terminal is None:
         return
     word, detail = terminal.word, terminal.detail

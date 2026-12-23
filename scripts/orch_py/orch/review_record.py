@@ -16,7 +16,11 @@ bash kept it as written. tests/test_review_record.py pins this
 classification, and tests/test_review_noun.py reads it through `review
 terminal`. The review and redo nouns hand over the flow state they read;
 doctor's terminal-state check hands over none, and the classification reads
-the redo keys itself, only when the flat record is gone.
+the redo keys itself, only when the flat record is gone. The record path,
+the classification and the retire take the checkout as a BoundCheckout:
+they make and read the review directory at its directory, and name the
+review directory under its root as given in their refusals, as the
+classification's record names the record it read.
 
 Beside it: redo_midway, the predicate that says a redo is half-finished,
 which the terminal-state read and orch.redo's retire plan share; and the
@@ -30,6 +34,7 @@ import os
 from typing import List, Mapping, NamedTuple, Optional
 
 from orch.branch import branch_name_redo
+from orch.checkout import BoundCheckout
 from orch.common import (ORCH_DIR_NAME, canonical_number, capture, die, int_as_test_reads,
                          mkdir_p_or_die, move_files_aside, plain_number, read_raw, trim)
 from orch.flow_state import flow_state_file, flow_state_get_many
@@ -49,18 +54,30 @@ def review_dir(root: str) -> str:
     return "%s/%s/review" % (root, ORCH_DIR_NAME)
 
 
-def review_record_path(root: str, i: str) -> str:
-    """The path of iteration <i>'s review record in the checkout at <root>,
+def _review_dir_made(checkout: BoundCheckout) -> str:
+    """The review directory at <checkout>'s directory, made; dies naming it
+    under <checkout>'s root when it cannot be made."""
+    directory = review_dir(checkout.directory)
+    mkdir_p_or_die(directory, "cannot create the review directory %s" % review_dir(checkout.root))
+    return directory
+
+
+def _record_name(i: str) -> str:
+    """Iteration <i>'s review record's name in the review directory, <i> a
+    plain number read in base 10."""
+    return "iteration-%02d.md" % int(i, 10)
+
+
+def review_record_path(checkout: BoundCheckout, i: str) -> str:
+    """The path of iteration <i>'s review record at <checkout>'s directory,
     as `review path` gives it - numeric check, base 10, the review directory
     made - reading no state. Dies when <i> is not a plain number or the
-    directory cannot be made."""
+    directory cannot be made, naming it under <checkout>'s root."""
     if not plain_number(i):
         die("not an iteration number: %s" % i)
     # Flat, and numbered on across every loop the flow runs: one flow, one
     # trail, and nothing is ever moved aside for a loop that comes later.
-    directory = review_dir(root)
-    mkdir_p_or_die(directory, "cannot create the review directory %s" % directory)
-    return "%s/iteration-%02d.md" % (directory, int(i, 10))
+    return "%s/%s" % (_review_dir_made(checkout), _record_name(i))
 
 
 def review_record_terminal(path: str) -> Optional[str]:
@@ -96,25 +113,27 @@ def redo_midway(issue: str, slug: str, branch: str, redo_count: str) -> Optional
     return redo_count
 
 
-def _terminal_record(root: str, i: str, state: Optional[Mapping[str, str]]) -> str:
-    """The path of the record iteration <i>'s terminal state is read from:
-    the flat iteration-NN.md, or, when that is gone while a redo review is
-    half-finished (redo_midway), the same record under
-    review/pre-redo-<redo_count>/ if it is there. <state> holds the
-    FALLBACK_KEYS a caller already read; when None, state is read only on
-    that fallback, those keys in one read, a failed one counting as no redo
-    in progress. Dies as review_record_path does."""
-    flat = review_record_path(root, i)
+def _terminal_record(checkout: BoundCheckout, i: str,
+                     state: Optional[Mapping[str, str]]) -> str:
+    """The record iteration <i>'s terminal state is read from, by its path
+    in the review directory: the flat iteration-NN.md, or, when that is gone
+    at <checkout>'s directory while a redo review is half-finished
+    (redo_midway), the same record under pre-redo-<redo_count>/ if it is
+    there. <state> holds the FALLBACK_KEYS a caller already read; when None,
+    state is read only on that fallback, those keys in one read, a failed
+    one counting as no redo in progress. Dies as review_record_path does."""
+    flat = review_record_path(checkout, i)
+    name = _record_name(i)
     if not os.path.exists(flat):
         redo_state = state if state is not None else flow_state_get_many(
-            flow_state_file(root), FALLBACK_KEYS)
+            flow_state_file(checkout.directory), FALLBACK_KEYS)
         n = redo_midway(redo_state["issue"], redo_state["slug"], redo_state["branch"],
                         redo_state["redo_count"]) if redo_state else None
         if n:
-            retired = "%s/pre-redo-%s/%s" % (review_dir(root), n, os.path.basename(flat))
-            if os.path.exists(retired):
+            retired = "pre-redo-%s/%s" % (n, name)
+            if os.path.exists("%s/%s" % (review_dir(checkout.directory), retired)):
                 return retired
-    return flat
+    return name
 
 
 class Terminal(NamedTuple):
@@ -125,7 +144,8 @@ class Terminal(NamedTuple):
     malformed, review_record_path's own message for unreadable, "" otherwise.
     <record> is the path of the record the classification looked at, the
     flat one or a half-finished redo's retired copy, whether or not a file
-    is there; "" for none and unreadable, which look at no path."""
+    is there, named under the checkout's root as given, for a message to
+    name; "" for none and unreadable, which look at no path."""
 
     word: str
     detail: str
@@ -145,11 +165,12 @@ class Terminal(NamedTuple):
         return 0 if self.word in ("ready", "stop") else 1
 
 
-def review_terminal(root: str, i: str, budget: str,
+def review_terminal(checkout: BoundCheckout, i: str, budget: str,
                     state: Optional[Mapping[str, str]] = None) -> Terminal:
     """The review loop's last iteration, <i>, classified against <budget>
     as the bash classifier did, its bash copy gone: a Terminal of its word,
-    detail and the record it read.
+    detail and the record it read at <checkout>'s directory, named under
+    its root.
 
     The section is read as markdown is written: blank lines under the heading
     are skipped, the first line is trimmed, and `stop` may carry its reason
@@ -162,24 +183,25 @@ def review_terminal(root: str, i: str, budget: str,
     flat record is gone."""
     if int_as_test_reads(i) == 0:
         return Terminal("none", "", "")
-    path, err, died = capture(lambda: _terminal_record(root, i, state))
+    name, err, died = capture(lambda: _terminal_record(checkout, i, state))
     if died:
         # review_record_path's own last orch: line.
         return Terminal("unreadable", err.rpartition("orch: ")[2].rstrip("\n"), "")
+    record = "%s/%s" % (review_dir(checkout.root), name)
     # A loop can stop short of its budget, so a recorded terminal state is
     # read whatever the iteration; only its absence depends on the budget.
-    sec = review_record_terminal(path)
+    sec = review_record_terminal("%s/%s" % (review_dir(checkout.directory), name))
     if sec is None:
         n, budget_n = int_as_test_reads(i), int_as_test_reads(budget)
         pending = n is not None and budget_n is not None and n < budget_n
-        return Terminal("pending" if pending else "interrupted", "", path)
+        return Terminal("pending" if pending else "interrupted", "", record)
     # The section from its first line holding more than spaces and tabs on.
     lines = sec.split("\n")
     start = next(k for k, line in enumerate(lines) if line.strip(" \t"))
     first_raw, _, rest = "\n".join(lines[start:]).rstrip("\n").partition("\n")
     first = trim(first_raw)
     if first == "ready":
-        return Terminal("ready", "", path)
+        return Terminal("ready", "", record)
     if first.startswith("stop"):
         after = trim(first[len("stop"):])
         sep = next((s for s in STOP_SEPARATORS if after.startswith(s)), "")
@@ -187,24 +209,24 @@ def review_terminal(root: str, i: str, budget: str,
         # (`stopped`, `stop CI failed`) falls through to malformed.
         if not after or sep:
             reason = trim(after[len(sep):])
-            return Terminal("stop", "\n".join(part for part in (reason, rest) if part), path)
-    return Terminal("malformed", MALFORMED_SHAPE, path)
+            return Terminal("stop", "\n".join(part for part in (reason, rest) if part),
+                            record)
+    return Terminal("malformed", MALFORMED_SHAPE, record)
 
 
-def review_retire(root: str, n: str) -> str:
-    """`review retire <n>`'s move: every iteration record of the
-    checkout at <root> moved into review/pre-redo-<n>/, the review directory
-    made first; the folder's path, which the verb prints. A folder that
+def review_retire(checkout: BoundCheckout, n: str) -> str:
+    """`review retire <n>`'s move: every iteration record at <checkout>'s
+    directory moved into review/pre-redo-<n>/, the review directory made
+    first, dying naming it under <checkout>'s root when it cannot be; the
+    folder's path at the directory, which the verb prints. A folder that
     exists is the one a run of this same redo made before dying, so it is
     resumed into, but one already holding a record being moved is refused
     before any move (move_files_aside). Dies first when <n> is not a plain
     number. It reads no state: the caller requires the flow."""
     if not plain_number(n):
         die("not a redo number: %s" % n)
-    n = canonical_number(n)
-    directory = review_dir(root)
-    dest = "%s/pre-redo-%s" % (directory, n)
-    mkdir_p_or_die(directory, "cannot create the review directory %s" % directory)
+    directory = _review_dir_made(checkout)
+    dest = "%s/pre-redo-%s" % (directory, canonical_number(n))
     names = sorted(name for name in os.listdir(directory)
                    if fnmatch.fnmatchcase(name, "iteration-*.md")
                    and os.path.exists(os.path.join(directory, name)))
