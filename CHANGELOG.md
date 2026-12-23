@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.64
+
+Restructure the Junie doctor records entry so it tests "some role has a Junie model set" once, as its final block, and works out the newest Junie log's lines in one place inside it. No behaviour change: the doctor's output and every log read and decode count stay the same.
+
 ## 7.4.63
 
 Give the verification tests' two replacement helpers one shape: the own-write helper now takes its command as a parameter, as the edit-driven helper does, so each caller passes the line it built, and both end in one shared `rerun_as_replacement` tail, built on `run_until_started`, that holds the replacement check. Test-only cleanup; no behaviour change.
