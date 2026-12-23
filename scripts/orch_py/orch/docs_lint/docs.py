@@ -29,12 +29,13 @@ DOCS_PATH = re.compile("(^|[^A-Za-z0-9_./-]|[}>]/)docs/[A-Za-z0-9_./<>*-]*\\.md"
 def scan_docs_paths(root: str) -> List[str]:
     """Each docs/<path>.md a file under skills/ or agents/ names that does
     not exist, as "<file>:<line>: names missing <path>", one line per
-    naming."""
+    naming. A file that cannot be read is skipped."""
     found: List[str] = []
     for path in skill_and_agent_tree_files(root):
-        if "docs/" not in file_text(path):
+        lines = text_lines(path)
+        if lines is None or "docs/" not in file_text(path):
             continue
-        for number, line in enumerate(text_lines(path), 1):
+        for number, line in enumerate(lines, 1):
             if "docs/" not in line:
                 continue
             for match in DOCS_PATH.finditer(line):
@@ -59,17 +60,20 @@ LOOP_LABELS = ("**a. Entry check.**", "**b. Pick the path.**", "**c. Fill the fr
 def scan_driver_loop(root: str) -> List[str]:
     """For each loop step label in turn: a line when docs/driver-loop.md
     lacks it, then one per line of a file under skills/ or agents/ that
-    carries it."""
+    carries it. A file under skills/ or agents/ that cannot be read is
+    skipped."""
     found: List[str] = []
     doc = file_text(root + "/" + DRIVER_LOOP)
     paths = skill_and_agent_tree_files(root)
     hits_by_label = {label: [] for label in LOOP_LABELS}
     for full in paths:
+        lines = text_lines(full)
+        if lines is None:
+            continue
         raw = file_text(full)
         if not any(label in raw for label in LOOP_LABELS):
             continue
         rel = relative(root, full)
-        lines = text_lines(full)
         for label in LOOP_LABELS:
             if label in raw:
                 hits_by_label[label].extend(

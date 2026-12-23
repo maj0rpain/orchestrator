@@ -1,15 +1,17 @@
 """The docs linter's shared readers, orch.docs_lint.markdown, in process on
 tmp_path files: the Markdown section reader and its first-block form, the
 numbered-step reader, the skill listers, the files-present reader and the whitespace-flattening
-helper, each reading a file as awk, grep, sed and tr read one. The markdown
-section reader's self-tests live here."""
+helper, each reading a file as awk, grep, sed and tr read one, and the grep
+line reader and grep -n matcher telling a file that exists but cannot be read
+apart from one grep prints no line of. The markdown section reader's
+self-tests live here."""
 from __future__ import annotations
 
 import re
 
 import pytest
 
-from conftest import write
+from conftest import unreadable, write
 from orch.common import file_lines, read_cache
 from orch.docs_lint.markdown import (file_text, files_present, flat_text, lint_cache,
                                      matching_lines, md_section, md_section_first_block,
@@ -189,3 +191,53 @@ def test_a_lint_run_s_caches_hold_a_file_s_first_read_and_end_with_the_run(tmp_p
 
     assert (first[1], again, file_lines(str(path)), text_lines(str(path))) == (
         ["one"], (["one"], ["one"]), ["two"], ["two"])
+
+
+@pytest.fixture
+def grep_files(tmp_path, monkeypatch):
+    """A root holding, in path order, a file holding a NUL byte, an empty
+    file, a file that exists but cannot be read, a path missing from disk, a
+    dangling symbolic link and a readable file, each but the empty file
+    holding the line "hit" where it has text: the root and the paths."""
+    write(tmp_path, "binary.md", raw="hit\0\n")
+    write(tmp_path, "empty.md", raw="")
+    write(tmp_path, "unread.md", "hit")
+    (tmp_path / "dangling.md").symlink_to(tmp_path / "nowhere.md")
+    write(tmp_path, "readable.md", "hit")
+    unreadable(monkeypatch, str(tmp_path / "unread.md"))
+    return str(tmp_path), ["binary.md", "empty.md", "unread.md", "missing.md", "dangling.md",
+                           "readable.md"]
+
+
+def test_text_lines_gives_none_for_an_unreadable_file_and_no_lines_for_one_grep_prints_none_of(
+        grep_files):
+    root, paths = grep_files
+
+    assert [text_lines(root + "/" + path) for path in paths] == [
+        [], [], None, [], [], ["hit"]]
+
+
+@pytest.mark.parametrize("pattern, needles", [
+    (re.compile("hit"), ("hit",)),
+    (re.compile("hit"), ()),
+    (re.compile(r"\Ahit"), ()),
+], ids=["needles", "whole-file-precheck", "no-precheck"])
+def test_matching_lines_yields_the_unreadable_item_at_its_place_and_nothing_for_unprinted_files(
+        grep_files, pattern, needles):
+    root, paths = grep_files
+
+    assert list(matching_lines(root, paths, pattern, needles=needles)) == [
+        ("unread.md", 0, None), ("readable.md", 1, "hit")]
+
+
+def test_a_lint_run_s_caches_give_an_unreadable_file_and_a_binary_or_empty_one_the_same_answer_twice(
+        grep_files):
+    root, _ = grep_files
+    paths = ["unread.md", "binary.md", "empty.md"]
+
+    with read_cache(), lint_cache():
+        reads = [([text_lines(root + "/" + path) for path in paths],
+                  list(matching_lines(root, paths, re.compile("hit"), needles=("hit",))))
+                 for _ in range(2)]
+
+    assert reads == [([None, [], []], [("unread.md", 0, None)])] * 2

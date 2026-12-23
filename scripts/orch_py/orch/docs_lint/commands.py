@@ -36,10 +36,14 @@ ROUTE_SECTION = re.compile(r".*follow its \*\*([^*]*)\*\* section")
 def scan_offered_commands(root: str) -> List[str]:
     """Each plugin command a skill or agent offers that has no
     commands/<cmd>.md, once per file, in byte order. That file is the route
-    scan_command_routes checks reaches a skill section."""
+    scan_command_routes checks reaches a skill section. A file that cannot
+    be read is skipped."""
     found: List[str] = []
     for path in skill_and_agent_top_files(root):
-        offered = {name for line in text_lines(path) for name in OFFERED.findall(line)}
+        lines = text_lines(path)
+        if lines is None:
+            continue
+        offered = {name for line in lines for name in OFFERED.findall(line)}
         for name in sorted(offered, key=lambda name: name.encode("utf-8", "surrogateescape")):
             if not os.path.isfile("%s/commands/%s.md" % (root, name)):
                 found.append("%s: offers /orchestrator:%s, which has no commands/%s.md"
@@ -49,9 +53,9 @@ def scan_offered_commands(root: str) -> List[str]:
 
 def scan_command_runs_orch(root: str) -> List[str]:
     """Each command that runs orch.sh itself rather than leaving the work to
-    the skill it routes to."""
+    the skill it routes to. A command that cannot be read is skipped."""
     return [relative(root, path) + ": runs orch.sh itself" for path in command_files(root)
-            if any(USES_ORCH.search(line) for line in text_lines(path))]
+            if any(USES_ORCH.search(line) for line in text_lines(path) or [])]
 
 
 def scan_command_routes(root: str) -> List[str]:
@@ -94,10 +98,12 @@ SUBISSUE_CALL = re.compile("gh api[^`]*(/parent|sub_issues)|issues/[^ ]*/(parent
 
 def scan_subissue_endpoints(root: str) -> List[str]:
     """Each line of a file under agents/ or skills/, at any depth, that calls
-    a sub-issue endpoint, as "<file>:<line>: calls a sub-issue endpoint"."""
+    a sub-issue endpoint, as "<file>:<line>: calls a sub-issue endpoint". A
+    file that cannot be read is skipped."""
     files = walked_files(root, "agents") + walked_files(root, "skills")
     return ["%s:%d: calls a sub-issue endpoint" % (path, number)
-            for path, number, _ in matching_lines(root, files, SUBISSUE_CALL)]
+            for path, number, line in matching_lines(root, files, SUBISSUE_CALL)
+            if line is not None]
 
 
 # --- gh calls pinned to the repo (#520) ---------------------------------------

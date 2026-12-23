@@ -19,7 +19,7 @@ import os
 import re
 from typing import Dict, Iterable, Iterator, List, Optional, Pattern, Sequence, Tuple
 
-from orch.common import SPACE, file_lines, lines_of, read_bytes, read_raw
+from orch.common import SPACE, file_lines, lines_of, read_raw
 from orch.markdown import FENCE_DELIMITER, fenced, frontmatter_end, unfenced_lines
 from orch.space_class import SPACE_CLASS
 
@@ -81,19 +81,21 @@ def _multiline_precheck(pattern_str: str, flags: int) -> Optional[Pattern[str]]:
     return re.compile(pattern_str, flags | re.MULTILINE)
 
 
-def _text_content(path: str) -> Optional[str]:
-    """The decoded text of <path> if it is a readable non-binary file, else
-    None (unreadable or holds a NUL byte)."""
+def _grep_text(path: str) -> Optional[str]:
+    """The decoded text of <path> as grep reads it: "" for a file holding a
+    NUL byte, an empty file, and a path that is no file on disk - one
+    missing, or a dangling symbolic link - none of which grep prints a line
+    of; None for a file on disk whose read fails."""
     cache = _LINT_CACHE
     if cache is not None:
         text_cache = cache["text_str"]
         if path in text_cache:
             return text_cache[path]
-    data = read_bytes(path)
-    if not data or b"\0" in data:
-        text: Optional[str] = None
+    raw = read_raw(path)
+    if raw is None:
+        text = None if os.path.isfile(path) else ""
     else:
-        text = data.decode("utf-8", "surrogateescape")
+        text = "" if "\0" in raw else raw
     if cache is not None:
         cache["text_str"][path] = text
     return text
@@ -120,47 +122,52 @@ def unread_finding(name: str, what: str) -> str:
     return "%s: could not be read, so %s is unchecked" % (name, what)
 
 
-def text_lines(path: str) -> List[str]:
-    """The lines of the file at <path>, as grep reads a text file; none when
-    it cannot be read or holds a NUL byte, a binary file grep prints no line
-    of."""
+def text_lines(path: str) -> Optional[List[str]]:
+    """The lines of the file at <path>, as grep reads a text file; None when
+    it is a file on disk that cannot be read, so a caller tells it apart from
+    a file grep prints no line of - one holding a NUL byte, an empty file, a
+    path missing from disk or a dangling symbolic link - which gives none."""
     cache = _LINT_CACHE
     if cache is not None:
         lines_cache = cache["text_lines"]
-        cached = lines_cache.get(path)
-        if cached is not None:
-            return list(cached)
-        text = _text_content(path)
-        lines = [] if text is None else lines_of(text)
+        if path in lines_cache:
+            cached = lines_cache[path]
+            return None if cached is None else list(cached)
+    text = _grep_text(path)
+    lines = None if text is None else lines_of(text)
+    if cache is not None:
         lines_cache[path] = lines
-        return list(lines)
-    data = read_bytes(path)
-    if b"\0" in data:
-        return []
-    return lines_of(data.decode("utf-8", "surrogateescape"))
+        if lines is not None:
+            return list(lines)
+    return lines
 
 
 def matching_lines(root: str, paths: Iterable[str],
                    pattern: Pattern[str],
-                   needles: Sequence[str] = ()) -> Iterator[Tuple[str, int, str]]:
+                   needles: Sequence[str] = ()) -> Iterator[Tuple[str, int, Optional[str]]]:
     """(file, line number, line) for each line of each of <paths>, files
     under <root> given relative to it, that <pattern> searches, as grep -n
     reads them, in the order of <paths>. When <needles> is given, any file
-    whose text contains none of those literal substrings is skipped."""
+    whose text contains none of those literal substrings is skipped. A file
+    on disk that cannot be read yields the one item (file, 0, None) at its
+    place, needles or no; a file grep prints no line of yields nothing."""
     precheck = _multiline_precheck(pattern.pattern, pattern.flags)
     for path in paths:
         full = os.path.join(root, path)
-        if needles:
-            text = _text_content(full)
-            if text is None or not any(needle in text for needle in needles):
+        if needles or precheck is not None:
+            text = _grep_text(full)
+            if text is None:
+                yield path, 0, None
+                continue
+            if needles and not any(needle in text for needle in needles):
                 continue
             if precheck is not None and not precheck.search(text):
                 continue
-        elif precheck is not None:
-            text = _text_content(full)
-            if text is None or not precheck.search(text):
-                continue
-        for number, line in enumerate(text_lines(full), 1):
+        lines = text_lines(full)
+        if lines is None:
+            yield path, 0, None
+            continue
+        for number, line in enumerate(lines, 1):
             if needles and not any(needle in line for needle in needles):
                 continue
             if pattern.search(line):

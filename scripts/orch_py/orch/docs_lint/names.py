@@ -80,14 +80,15 @@ def tracked_pattern_lines(root: str, label: str, pattern: Pattern[str],
     When git cannot list the tracked files - a failing git, or <root> in no
     repository - one "<scope>: git could not list its tracked files, so the
     <label> scan is unchecked" finding, scanning nothing: <scope> is the
-    pathspecs not ':(exclude)' ones, each with a trailing slash, or "./"."""
+    pathspecs not ':(exclude)' ones, each with a trailing slash, or "./". A
+    file that cannot be read is skipped."""
     paths = Git(cwd=root).tracked_paths(pathspecs)
     if paths is None:
         scope = " ".join(spec + "/" for spec in pathspecs if not spec.startswith(":(exclude)"))
         return ["%s: git could not list its tracked files, so the %s scan is unchecked"
                 % (scope or "./", label)]
     return ["%s:%d: %s: %s" % (path, number, label, line) for path, number, line
-            in matching_lines(root, paths, pattern, needles=needles)]
+            in matching_lines(root, paths, pattern, needles=needles) if line is not None]
 
 
 def scan_old_names(root: str) -> List[str]:
@@ -185,13 +186,17 @@ ORCH_NAME_PLACES = ("skills", "agents", "commands", "docs", "README.md", "CONTRI
 def scan_orch_names(root: str) -> List[str]:
     """Each backticked orch- name, every one on a line, in skills/, agents/,
     commands/, docs/ outside docs/adr/, README.md or CONTRIBUTING.md that
-    resolves to neither a skill nor an agent, with its file and line."""
+    resolves to neither a skill nor an agent, with its file and line. A file
+    that cannot be read is skipped."""
     found: List[str] = []
     for place in ORCH_NAME_PLACES:
         for path in walked_files(root, place):
             if path.startswith("docs/adr/"):
                 continue
-            for number, line in enumerate(text_lines(os.path.join(root, path)), 1):
+            lines = text_lines(os.path.join(root, path))
+            if lines is None:
+                continue
+            for number, line in enumerate(lines, 1):
                 for name in ORCH_NAME.findall(line):
                     if not (os.path.isdir(os.path.join(root, "skills", name))
                             or os.path.isfile(os.path.join(root, "agents", name + ".md"))):
