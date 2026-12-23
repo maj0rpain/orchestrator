@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.60
+
+The docs linter now reports a skill, agent, command or doc file that exists but cannot be read, in ten more rules: offered commands, command runs orch.sh, sub-issue endpoints, Claude-scoped names, ask-tool names, docs paths, driver loop, old skill or command names, old glossary names and orch- names. Each rule gives the existing `<file>: could not be read, so <part> is unchecked` line at that file's place in its output, where before it passed the file silently. The shared line helpers `text_lines` and `matching_lines` now tell an unreadable file apart from one with no lines, in and out of the lint run's cache. A binary file, an empty file, a tracked path missing from the working tree and a dangling symbolic link still give no finding.
+
 ## 7.4.59
 
 The archive, review and ticket nouns now take a checkout through its bound-checkout handle, so each reads every flow file from one base, the checkout's resolved directory, and names the root as given in its refusals. Given a relative root, `review resume` and `review terminal` read the same records, a ticket report saved by one `ticket` verb is the one `ticket reclaim`, `reset` and `retire` find, the archive noun in a side checkout still archives and removes that side checkout, and "cannot create the review directory", the in-place archive's "could not create the archive directory" and "could not move ... into", and `ticket report save`'s "could not create" refusals name paths under the root as given. `review path` and `review retire` print the path they acted at.
