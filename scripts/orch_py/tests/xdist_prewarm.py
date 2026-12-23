@@ -19,13 +19,14 @@ from __future__ import annotations
 
 import atexit
 import os
-import shutil
 import sys
 import tempfile
 import threading
 from pathlib import Path
 
 import pytest
+
+from orch.common import rm_rf
 
 _PYCACHE_KEY = pytest.StashKey[str]()
 
@@ -191,7 +192,7 @@ def pytest_configure(config):
             and threading.active_count() == 1):
         pycache = tempfile.mkdtemp(prefix="orch-pycache-")
         config.stash[_PYCACHE_KEY] = pycache
-        atexit.register(shutil.rmtree, pycache, True)
+        atexit.register(rm_rf, pycache)
         _prewarm_pycache(config, pycache)
         os.environ["PYTHONPYCACHEPREFIX"] = pycache
 
@@ -201,5 +202,5 @@ def pytest_unconfigure(config):
     if pycache is not None:
         if os.environ.get("PYTHONPYCACHEPREFIX") == pycache:
             os.environ.pop("PYTHONPYCACHEPREFIX", None)
-        shutil.rmtree(pycache, ignore_errors=True)
+        rm_rf(pycache)
         del config.stash[_PYCACHE_KEY]
