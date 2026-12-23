@@ -21,7 +21,10 @@ them on, and the run's context, and returns the exit code; every error dies thro
 bash's messages and in bash's order of guards and side effects, in a plain and
 an autopilot session. Each verb reads its flow state once, and every verb that
 reads the checkout's files reads them at the directory of the one handle
-(BoundCheckout) its ReviewCall holds, naming its root. orch.sh hands every
+(BoundCheckout) its ReviewCall holds, naming its root - save the refusals a
+cross-noun helper raises (move_files_aside's in `review retire`,
+read_existing_or_die's in `review known-items`), which name the directory
+they are handed. orch.sh hands every
 `review` verb here; the bash noun is gone, and nothing here calls back into
 bash. One departure: `review retire <n>` and `review ci <pr>` read their
 number in canonical form (canonical_number), so the messages and paths naming
@@ -76,7 +79,9 @@ class ReviewCall(NamedTuple):
     """One review command's context, built once by run from the run's
     context and handed to every verb beside its arguments: the checkout's
     handle, at whose directory every verb reads the checkout's files and
-    whose root every message naming the checkout names, the environment,
+    whose root every message naming the checkout names (a cross-noun
+    helper's refusal, move_files_aside's or read_existing_or_die's, names
+    the directory it is handed instead), the environment,
     the clock, gh_of - the maker of the gh adapter, so a verb that makes no
     GitHub call never makes one - and sleep."""
 

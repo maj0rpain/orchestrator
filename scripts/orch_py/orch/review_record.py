@@ -20,7 +20,9 @@ the redo keys itself, only when the flat record is gone. The record path,
 the classification and the retire take the checkout as a BoundCheckout:
 they make and read the review directory at its directory, and name the
 review directory under its root as given in their refusals, as the
-classification's record names the record it read.
+classification's record names the record it read - save the retire's
+refusals raised by move_files_aside, which name the pre-redo folder under
+the directory it is handed.
 
 Beside it: redo_midway, the predicate that says a redo is half-finished,
 which the terminal-state read and orch.redo's retire plan share; and the
