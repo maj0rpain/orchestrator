@@ -1377,7 +1377,8 @@ class FakeGit:
     entries, and toplevel_read answers the toplevel, the fake's or the
     view's, each giving its "could not" value only when there is none.
 
-    at(path) answers the fake itself where <path> resolves to its toplevel,
+    at(path) binds by the fake's root as given, never toplevel()'s absolute
+    answer: it answers the fake itself where <path> resolves to that root,
     else a view of the fake bound to the checkout root <path> resolves to:
     one git fact is seeded once per checkout, `fake.at(path).seed(...)`, and
     reads the same through the root and any directory <checkouts> maps to
@@ -1419,10 +1420,11 @@ class FakeGit:
         self._key_root: Optional[str] = None
 
     def at(self, path: str) -> FakeGit:
-        """This fake bound to <path>, joined onto its toplevel when relative,
-        as Git.at joins it: the fake itself where <path> resolves, through
-        <checkouts>, to its own toplevel, else a view of it that runs this
-        fake's own class's operations - a subclass's overrides included."""
+        """This fake bound to <path>, joined onto its root as given when
+        relative, as Git.at joins it: the fake itself where <path> resolves,
+        through <checkouts>, to that root - never toplevel()'s absolute
+        answer - else a view of it that runs this fake's own class's
+        operations, a subclass's overrides included."""
         bound = _bound_path(self.root, path)
         root = self.checkouts.get(bound, bound)
         if root == self.root:
