@@ -2220,8 +2220,8 @@ def test_a_fake_s_directory_is_its_toplevel_and_a_view_s_its_root(tmp_path, monk
 
     assert (fake.directory(), fake.at("/top/sub").directory(), fake.at("/other/sub").directory(),
             fake.at("/nowhere").directory(), FakeGit().at("wt").directory(),
-            FakeGit(toplevel="top").directory(), FakeGit().directory()) == (
-        "/top", "/top", "/other", "/nowhere", here + "/wt", here + "/top", None)
+            FakeGit().directory()) == (
+        "/top", "/top", "/other", "/nowhere", here + "/wt", None)
 
 
 def test_a_fake_s_relative_toplevel_reads_absolute_from_every_root_read(tmp_path, monkeypatch):
