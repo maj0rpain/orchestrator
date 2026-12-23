@@ -939,10 +939,11 @@ GIT_VERBS: Dict[str, Callable[[List[str], Callable[[], object], BoundCheckout,
 }
 
 
-# The ops this noun runs that read no git, each taking the arguments after
-# the op, the gh adapter's maker and the checkout's handle (BoundCheckout),
-# reading the checkout's files at its directory, and returning its exit code
-# (None for 0).
+# The ops this noun runs that read none of the checkout's git themselves -
+# those that reach GitHub read only its origin, through the Repo pin run
+# hands the gh adapter's maker - each taking the arguments after the op, the
+# gh adapter's maker and the checkout's handle (BoundCheckout), reading the
+# checkout's files at its directory, and returning its exit code (None for 0).
 VERBS: Dict[str, Callable[[List[str], Callable[[], object], BoundCheckout],
                           Optional[int]]] = {
     "publish": ticket_publish,

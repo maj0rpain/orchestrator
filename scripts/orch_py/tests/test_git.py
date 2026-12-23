@@ -2224,6 +2224,17 @@ def test_a_fake_s_directory_is_its_toplevel_and_a_view_s_its_root(tmp_path, monk
         "/top", "/top", "/other", "/nowhere", here + "/wt", here + "/top", None)
 
 
+def test_a_fake_s_directory_is_normalised_as_the_adapter_s(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    here = str(tmp_path.resolve())
+    fake = bound_fake()
+
+    assert (FakeGit(toplevel="top/.").directory(), FakeGit(toplevel="/top/").directory(),
+            FakeGit().at("wt/.").directory(), fake.at("/nowhere/").directory(),
+            fake.at("/nowhere/sub/..").directory()) == (
+        here + "/top", "/top", here + "/wt", "/nowhere", "/nowhere")
+
+
 def test_an_unseeded_root_read_answers_the_toplevel_else_the_could_not_failure():
     fake = bound_fake()
 
