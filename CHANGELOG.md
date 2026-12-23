@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.61
+
+Finding triage folds a review label's name A-Z alone, as the gh adapter does: a label differing from `review:` only by a non-ASCII letter, such as `REVİEW:major` or `revıew:major`, is no longer read as a review label or a filed severity. The filed-severity label test matches each `review:<severity>` label through the adapter's `label_listed`, and the review-label pattern folds ASCII letters alone. The label-write tests around it record writes through the one shared `LabelWritesGh` (the tick's own `LabelUpsertsGh` is gone), finding triage's write tests share a `label_writes` fixture, a full page of filler labels is seeded by one shared `seed_full_label_page` helper, the doctor's page test takes its size from `LABEL_READ_LIMIT`, and the drifted-severity filing test now asserts its exact label writes.
+
 ## 7.4.60
 
 The docs linter now reports a skill, agent, command or doc file that exists but cannot be read, in ten more rules: offered commands, command runs orch.sh, sub-issue endpoints, Claude-scoped names, ask-tool names, docs paths, driver loop, old skill or command names, old glossary names and orch- names. Each rule gives the existing `<file>: could not be read, so <part> is unchecked` line at that file's place in its output, where before it passed the file silently. The shared line helpers `text_lines` and `matching_lines` now tell an unreadable file apart from one with no lines, in and out of the lint run's cache. A binary file, an empty file, a tracked path missing from the working tree and a dangling symbolic link still give no finding.
