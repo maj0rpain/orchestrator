@@ -10,7 +10,7 @@ import re
 from typing import List, Pattern, Sequence
 
 from orch.docs_lint.markdown import (command_files, matching_lines, name_line, sorted_glob,
-                                     text_lines, walked_files)
+                                     text_lines, unread_finding, walked_files)
 from orch.git import Git
 
 # Every orchestrator skill carries the orch- prefix. An old unprefixed name
@@ -81,22 +81,30 @@ def tracked_pattern_lines(root: str, label: str, pattern: Pattern[str],
     repository - one "<scope>: git could not list its tracked files, so the
     <label> scan is unchecked" finding, scanning nothing: <scope> is the
     pathspecs not ':(exclude)' ones, each with a trailing slash, or "./". A
-    file that cannot be read is skipped."""
+    file that cannot be read gives "<file>: could not be read, so its
+    <label>s is unchecked" instead, at its place in that order."""
     paths = Git(cwd=root).tracked_paths(pathspecs)
     if paths is None:
         scope = " ".join(spec + "/" for spec in pathspecs if not spec.startswith(":(exclude)"))
         return ["%s: git could not list its tracked files, so the %s scan is unchecked"
                 % (scope or "./", label)]
-    return ["%s:%d: %s: %s" % (path, number, label, line) for path, number, line
-            in matching_lines(root, paths, pattern, needles=needles) if line is not None]
+    found: List[str] = []
+    for path, number, line in matching_lines(root, paths, pattern, needles=needles):
+        if line is None:
+            found.append(unread_finding(path, "its %ss" % label))
+        else:
+            found.append("%s:%d: %s: %s" % (path, number, label, line))
+    return found
 
 
 def scan_old_names(root: str) -> List[str]:
     """Each old skill or command name in a tracked file outside history, and
-    each old command file or skill directory. When git cannot list the
-    tracked files, a "./: git could not list its tracked files, so the old
-    skill or command name scan is unchecked" finding stands for the names,
-    and the old command file and skill directory checks still run."""
+    each old command file or skill directory. A tracked file that cannot be
+    read gives its unread finding, "its old skill or command names" unchecked,
+    at its place among the names. When git cannot list the tracked files, a
+    "./: git could not list its tracked files, so the old skill or command
+    name scan is unchecked" finding stands for the names, and the old command
+    file and skill directory checks still run."""
     found = tracked_pattern_lines(root, "old skill or command name", OLD_NAMES, HISTORY,
                                   needles=_OLD_NAME_NEEDLES)
     found += [path + ": old command file" for path in OLD_COMMAND_FILES
@@ -155,9 +163,11 @@ OLD_GLOSSARY_NAMES = re.compile(r"CONTEXT(-MAP)?\.md")
 
 def scan_old_glossary_names(root: str) -> List[str]:
     """Each CONTEXT.md or CONTEXT-MAP.md in a tracked file under skills/ or
-    agents/; when git cannot list the tracked files, the one finding
-    "skills/ agents/: git could not list its tracked files, so the old
-    glossary name scan is unchecked"."""
+    agents/, and a tracked file there that cannot be read as its unread
+    finding, "its old glossary names" unchecked, at its place among them;
+    when git cannot list the tracked files, the one finding "skills/
+    agents/: git could not list its tracked files, so the old glossary name
+    scan is unchecked"."""
     return tracked_pattern_lines(root, "old glossary name", OLD_GLOSSARY_NAMES,
                                  ("skills", "agents"))
 
@@ -187,7 +197,8 @@ def scan_orch_names(root: str) -> List[str]:
     """Each backticked orch- name, every one on a line, in skills/, agents/,
     commands/, docs/ outside docs/adr/, README.md or CONTRIBUTING.md that
     resolves to neither a skill nor an agent, with its file and line. A file
-    that cannot be read is skipped."""
+    that cannot be read gives its unread finding instead, at its place among
+    the files."""
     found: List[str] = []
     for place in ORCH_NAME_PLACES:
         for path in walked_files(root, place):
@@ -195,6 +206,7 @@ def scan_orch_names(root: str) -> List[str]:
                 continue
             lines = text_lines(os.path.join(root, path))
             if lines is None:
+                found.append(unread_finding(path, "its orch- names"))
                 continue
             for number, line in enumerate(lines, 1):
                 for name in ORCH_NAME.findall(line):

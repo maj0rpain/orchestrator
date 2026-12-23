@@ -6,7 +6,7 @@ resolve. Each test asserts only what a rule returns, or what a run of their
 registry checks prints and exits with."""
 from __future__ import annotations
 
-from conftest import git_repo, write, write_files, write_staged
+from conftest import git_repo, unreadable, write, write_files, write_staged
 from literal_runs import uncovered
 from orch.docs_lint import names
 from orch.docs_lint.names import (scan_builtin_command_names, scan_old_glossary_names,
@@ -124,6 +124,16 @@ def test_a_root_in_no_repository_is_flagged_unchecked_and_the_file_checks_still_
         " is unchecked"]
 
 
+def test_an_unreadable_file_is_reported_and_the_old_names_after_it_are_still_checked(
+        tmp_path, monkeypatch):
+    root = tracked(tmp_path / "root", {"commands/a.md": "Run `/orchestrator:status`.\n",
+                                       "commands/b.md": "Run `/orchestrator:doctor`.\n"})
+    unreadable(monkeypatch, root + "/commands/a.md")
+
+    assert scan_old_names(root) == [
+        "commands/a.md: could not be read, so its old skill or command names is unchecked",
+        "commands/b.md:1: %s: Run `/orchestrator:doctor`." % OLD]
+
 def test_every_old_name_branch_holds_one_of_its_needles():
     assert uncovered(names.OLD_NAMES, names._OLD_NAME_NEEDLES) == []
 
@@ -159,6 +169,16 @@ def test_an_old_glossary_name_in_a_skill_or_agent_is_flagged_and_the_rest_spared
         "agents/orch-a.md:1: old glossary name: With a `CONTEXT-MAP.md` at the root.",
         "skills/orch-x/SKILL.md:1: old glossary name: Read `CONTEXT.md` first."]
 
+
+def test_an_unreadable_file_is_reported_and_the_old_glossary_names_after_it_are_still_checked(
+        tmp_path, monkeypatch):
+    root = tracked(tmp_path / "root", {"agents/a.md": "Read `CONTEXT.md` first.\n",
+                                       "agents/b.md": "Read `CONTEXT-MAP.md` first.\n"})
+    unreadable(monkeypatch, root + "/agents/a.md")
+
+    assert scan_old_glossary_names(root) == [
+        "agents/a.md: could not be read, so its old glossary names is unchecked",
+        "agents/b.md:1: old glossary name: Read `CONTEXT-MAP.md` first."]
 
 # --- skill directory names ---------------------------------------------------
 
@@ -211,3 +231,14 @@ def test_every_match_on_a_line_is_judged_in_the_order_it_is_read(tmp_path):
         "skills/orch-s/SKILL.md:1: names no skill or agent: orch-two",
         "skills/orch-s/SKILL.md:3: names no skill or agent: orch-three",
         "skills/orch-s/ref.md:1: names no skill or agent: orch-four"]
+
+
+def test_an_unreadable_file_is_reported_and_the_orch_names_after_it_are_still_checked(
+        tmp_path, monkeypatch):
+    write(tmp_path, "skills/orch-a/SKILL.md", "Start `orch-ghost`.")
+    write(tmp_path, "skills/orch-b/SKILL.md", "Start `orch-phantom`.")
+    unreadable(monkeypatch, str(tmp_path / "skills/orch-a/SKILL.md"))
+
+    assert scan_orch_names(str(tmp_path)) == [
+        "skills/orch-a/SKILL.md: could not be read, so its orch- names is unchecked",
+        "skills/orch-b/SKILL.md:1: names no skill or agent: orch-phantom"]

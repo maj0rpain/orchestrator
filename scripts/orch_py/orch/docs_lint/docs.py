@@ -12,7 +12,7 @@ from typing import List, Pattern
 from orch.common import SPACE, file_lines
 from orch.docs_lint.markdown import (file_text, md_section, md_section_first_block, relative,
                                      skill_and_agent_tree_files, sorted_glob, text_lines,
-                                     tree_files)
+                                     tree_files, unread_finding)
 from orch.space_class import SPACE_CLASS
 
 # --- docs/ paths resolve (#901) -----------------------------------------------
@@ -29,11 +29,13 @@ DOCS_PATH = re.compile("(^|[^A-Za-z0-9_./-]|[}>]/)docs/[A-Za-z0-9_./<>*-]*\\.md"
 def scan_docs_paths(root: str) -> List[str]:
     """Each docs/<path>.md a file under skills/ or agents/ names that does
     not exist, as "<file>:<line>: names missing <path>", one line per
-    naming. A file that cannot be read is skipped."""
+    naming. A file that cannot be read gives its unread finding instead, at
+    its place among the files."""
     found: List[str] = []
     for path in skill_and_agent_tree_files(root):
         lines = text_lines(path)
-        if lines is None or "docs/" not in file_text(path):
+        if lines is None:
+            found.append(unread_finding(relative(root, path), "its docs/ paths"))
             continue
         for number, line in enumerate(lines, 1):
             if "docs/" not in line:
@@ -60,27 +62,23 @@ LOOP_LABELS = ("**a. Entry check.**", "**b. Pick the path.**", "**c. Fill the fr
 def scan_driver_loop(root: str) -> List[str]:
     """For each loop step label in turn: a line when docs/driver-loop.md
     lacks it, then one per line of a file under skills/ or agents/ that
-    carries it. A file under skills/ or agents/ that cannot be read is
-    skipped."""
+    carries it. A file under skills/ or agents/ that cannot be read gives
+    its unread finding instead, all of them first, in file order."""
     found: List[str] = []
     doc = file_text(root + "/" + DRIVER_LOOP)
-    paths = skill_and_agent_tree_files(root)
     hits_by_label = {label: [] for label in LOOP_LABELS}
-    for full in paths:
+    for full in skill_and_agent_tree_files(root):
+        rel = relative(root, full)
         lines = text_lines(full)
         if lines is None:
+            found.append(unread_finding(rel, "its driver loop step labels"))
             continue
-        raw = file_text(full)
-        if not any(label in raw for label in LOOP_LABELS):
-            continue
-        rel = relative(root, full)
         for label in LOOP_LABELS:
-            if label in raw:
-                hits_by_label[label].extend(
-                    "%s:%d: driver loop step label outside %s" % (rel, number, DRIVER_LOOP)
-                    for number, line in enumerate(lines, 1)
-                    if label in line
-                )
+            hits_by_label[label].extend(
+                "%s:%d: driver loop step label outside %s" % (rel, number, DRIVER_LOOP)
+                for number, line in enumerate(lines, 1)
+                if label in line
+            )
     for label in LOOP_LABELS:
         if label not in doc:
             found.append("%s: missing loop step label %s" % (DRIVER_LOOP, label))
