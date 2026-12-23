@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.62
+
+Tidy the autopilot container tests' helpers: the deletion wrapper takes and forwards only the path, one `refused` helper states the shared refusal check, one `non_git_files` helper builds the non-git clone directory, and the container stop's exit status reads `128 + signal.SIGTERM`. No behaviour change.
+
 ## 7.4.61
 
 Finding triage folds a review label's name A-Z alone, as the gh adapter does: a label differing from `review:` only by a non-ASCII letter, such as `REVİEW:major` or `revıew:major`, is no longer read as a review label or a filed severity. The filed-severity label test matches each `review:<severity>` label through the adapter's `label_listed`, and the review-label pattern folds ASCII letters alone. The label-write tests around it record writes through the one shared `LabelWritesGh` (the tick's own `LabelUpsertsGh` is gone), finding triage's write tests share a `label_writes` fixture, a full page of filler labels is seeded by one shared `seed_full_label_page` helper, the doctor's page test takes its size from `LABEL_READ_LIMIT`, and the drifted-severity filing test now asserts its exact label writes.
