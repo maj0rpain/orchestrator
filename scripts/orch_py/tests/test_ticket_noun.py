@@ -13,7 +13,10 @@ argument and usage refusals of `close` (leaving the issue open), `merge` and
 `reclaim`, merge's no-worktree refusal, on a FakeGit listing no worktrees,
 and reclaim's guard (ADR-0054) and unreadable-state refusal on a FakeGit
 answering the current branch, and its detached-checkout refusal on one
-answering none. The landing verbs' other cases, and two of reclaim's guard
+answering none. Under a root given relative to the directory the FakeGit
+runs in, `report`, `reset`, `retire` and `publish` read the checkout's files
+at its resolved directory, and report save's refusal names the root as
+given. The landing verbs' other cases, and two of reclaim's guard
 cases proving a refusal discards nothing, run in a real repository, in
 test_ticket_landing.py."""
 from __future__ import annotations
@@ -21,7 +24,8 @@ from __future__ import annotations
 import pytest
 
 from conftest import (AUTOPILOT, CLAUDE, GH_502, RECLAIM_ACTIVE, RECLAIM_DONE, TICKET_PARENT,
-                      died_of, fake, hold_flow, no_worktrees, snapshot, unreadable, wt_path)
+                      died_of, fake, hold_flow, labels_doc, no_worktrees, snapshot, unreadable,
+                      write_labels_doc, wt_path)
 from orch import ticket
 from orch.cli import run_context
 from orch.git import FakeGit
@@ -35,6 +39,16 @@ def orch_ticket(root, seed, *argv, env=None, gh=None, git=None):
     context = run_context(FakeGit(toplevel=str(root)) if git is None else git,
                           CLAUDE if env is None else env, str(root))
     return ticket.run(list(argv), context, gh=fake(seed) if gh is None else gh)
+
+
+def orch_ticket_relative(root, seed, *argv):
+    """`orch.sh ticket <argv>` in-process, its root given relative to the
+    directory a FakeGit runs in - <root>'s name, its adapter at <root>'s
+    parent - so the root as given names no checkout from the process's
+    directory, and only the handle's resolved directory, <root>, does: its
+    exit code."""
+    context = run_context(FakeGit(toplevel=str(root.parent)), CLAUDE, root.name)
+    return ticket.run(list(argv), context, gh=fake(seed))
 
 
 # --- ticket next and ticket list -----------------------------------------------------
@@ -164,6 +178,32 @@ def test_a_missing_or_empty_report_file_is_refused_writing_nothing(root, seed, c
     assert not saved_report(root, 701).exists()
 
 
+def test_under_a_relative_root_a_report_saves_and_shows_at_the_checkout_s_directory(
+        root, seed, capsys, tmp_path, elsewhere):
+    seed.offline()
+    report = tmp_path / "report.md"
+    report.write_text("Ticket: #700\n")
+
+    assert orch_ticket_relative(root, seed, "report", "save", "700", str(report)) == 0
+    assert orch_ticket_relative(root, seed, "report", "show", "700") == 0
+
+    assert capsys.readouterr() == ("Ticket: #700\n", "")
+    assert saved_report(root, 700).read_text() == "Ticket: #700\n"
+    assert list(elsewhere.iterdir()) == [elsewhere / ".git"]
+
+
+def test_under_a_relative_root_a_reports_directory_it_cannot_make_is_named_under_the_root(
+        root, seed, capsys, tmp_path, elsewhere):
+    seed.offline()
+    (root / ".orchestrator").write_text("not a directory\n")
+    report = tmp_path / "report.md"
+    report.write_text("Ticket: #700\n")
+
+    assert died_of(capsys, lambda: orch_ticket_relative(root, seed, "report", "save", "700",
+                                                        str(report))) == (
+        1, "", "orch: could not create repo/.orchestrator/reports\n")
+
+
 @pytest.mark.parametrize("argv", [("save", "x1", "f"), ("show", "x1")])
 def test_report_refuses_a_ticket_that_is_no_plain_number(root, seed, capsys, argv):
     seed.offline()
@@ -205,6 +245,16 @@ def test_publish_creates_labels_links_and_prints_the_new_ticket(root, seed, caps
     assert seed.labels_of(100) == ["ready-for-agent"]
     assert seed.sub_issues_of(50) == [100]
     assert not (root / ".orchestrator").exists()
+
+
+def test_under_a_relative_root_publish_labels_by_the_doc_at_the_checkout_s_directory(
+        root, seed, capsys, body, parent, elsewhere):
+    write_labels_doc(root, labels_doc(("ready-for-agent", "agent ready")))
+
+    assert orch_ticket_relative(root, seed, "publish", "50", "First ticket", body) == 0
+
+    assert capsys.readouterr() == ("100\n", "")
+    assert seed.labels_of(100) == ["agent ready"]
 
 
 def test_publish_adds_each_blocking_edge_once_and_lists_them_ascending(root, seed, capsys,
@@ -526,6 +576,33 @@ def test_reset_through_the_noun_reopens_the_completed_and_drops_their_reports(ro
     assert [seed.state_of(n) for n in (600, 601, 602, 603)] == ["OPEN"] * 3 + ["CLOSED"]
     assert sorted(p.name for p in saved_report(root, 90).parent.iterdir()) == [
         "602.md", "603.md"]
+
+
+def completed_breakdown(seed):
+    """#90's breakdown of #600, closed as completed."""
+    seed.issue(90, "open")
+    seed.issue(600, "closed", reason="completed")
+    seed.sub_issue(90, 600)
+
+
+def saved_relative(root, seed, tmp_path, n):
+    """Ticket <n>'s report saved through `ticket report save` under a
+    relative root, its output left unread."""
+    report = tmp_path / "report.md"
+    report.write_text("Ticket: #%s\n" % n)
+    assert orch_ticket_relative(root, seed, "report", "save", str(n), str(report)) == 0
+
+
+@pytest.mark.parametrize("verb", ["reset", "retire"])
+def test_under_a_relative_root_reset_and_retire_drop_the_report_the_report_verb_saved(
+        root, seed, capsys, tmp_path, elsewhere, verb):
+    completed_breakdown(seed)
+    for n in (90, 600):
+        saved_relative(root, seed, tmp_path, n)
+
+    assert orch_ticket_relative(root, seed, verb, "90") == 0
+
+    assert list(saved_report(root, 90).parent.iterdir()) == []
 
 
 # --- usage lines ------------------------------------------------------------------------

@@ -8,7 +8,8 @@ no-worktree case; merge's refusals of a worktree that is there before
 anything moves, a clean merge, a conflict's exit 3 with both branches at
 their prior tips, an abort failing after that conflict, a rebase failing any
 other way and a fast-forward failing after a clean rebase; and reclaim's guard (ADR-0054) in two cases, one per
-arm, proving a refusal discards nothing, and each leftover's case. Their
+arm, proving a refusal discards nothing, each leftover's case, and, under a
+relative root, the report `report save` keeps found by reclaim. Their
 argument and usage refusals, merge's no-worktree refusal, and reclaim's
 other guard cases, detached-checkout refusal and unreadable-state refusal
 run on FakeGit in test_ticket_noun.py. One case per verb - close of a
@@ -788,6 +789,27 @@ def test_reclaim_from_another_repository_s_directory_reclaims_the_handed_checkou
 
     assert capsys.readouterr() == ("closed ticket #7\n" + removed(7), "")
     assert not has_worktree(ticket_repo, 7) and not has_branch(ticket_repo, TICKET7)
+
+
+def test_under_a_relative_root_reclaim_finds_the_report_the_report_verb_saved(
+        ticket_repo, seed, capsys, tmp_path, monkeypatch):
+    reclaim_setup(ticket_repo, seed, capsys, 1)
+    merged(seed, capsys, 7)
+    saved = tmp_path / "report.md"
+    saved.write_text("Ticket: #7\n")
+    move_elsewhere(tmp_path, monkeypatch)
+
+    def relative(*argv):
+        # The root is given relative to the adapter's directory, ticket_repo's
+        # parent, so it names no checkout from the process's directory.
+        context = run_context(Git(cwd=str(ticket_repo.parent)), CLAUDE, ticket_repo.name)
+        return ticket.run(list(argv), context, gh=fake(seed))
+
+    assert relative("report", "save", "7", str(saved)) == 0
+    assert relative("reclaim", str(SPEC)) == 0
+
+    assert capsys.readouterr() == ("closed ticket #7\n" + removed(7), "")
+    assert seed.state_of(7) == "CLOSED"
 
 
 def test_close_from_another_repository_s_directory_closes_the_issue_on_the_handed_checkout_s_repo(

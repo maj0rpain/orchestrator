@@ -544,12 +544,13 @@ PUBLISH_USAGE = ("usage: orch.sh ticket publish <parent> <title> <body-file>"
                  " [--blocked-by N,N,...]")
 
 
-def ticket_publish(args: List[str], gh_of, root: str) -> None:
+def ticket_publish(args: List[str], gh_of, checkout: BoundCheckout) -> None:
     """`ticket publish <parent> <title> <body-file> [--blocked-by N,N,...]`:
     a child issue published - ticket_create then ticket_link: a native
     sub-issue of <parent>, a native blocking edge for every --blocked-by
     number, this repo's ready-for-agent label, every link read back and its
-    `## Blocked by` section rewritten - its number printed. Every argument
+    `## Blocked by` section rewritten - its number printed, the label read
+    from the triage-labels doc at <checkout>'s directory. Every argument
     check runs before the first GitHub write, and a second --blocked-by is
     refused, never allowed to replace the first."""
     if len(args) < 3:
@@ -575,7 +576,7 @@ def ticket_publish(args: List[str], gh_of, root: str) -> None:
     # smaller than the one wanted and fail verification for a correct link.
     want = issue_number_list("--blocked-by", blocked_by) if blocked_by else []
     gh = gh_of()
-    child = str(ticket_create(gh, TriageLabels(lambda: root), title, body))
+    child = str(ticket_create(gh, TriageLabels(lambda: checkout.directory), title, body))
     ticket_link(gh, parent, child, want, fresh=True)
     stdout_write(child + "\n")
 
@@ -588,7 +589,7 @@ def _one_arg(args: List[str], usage: str, code: int = 1) -> str:
     return args[0]
 
 
-def ticket_next(args: List[str], gh_of, _root: str) -> None:
+def ticket_next(args: List[str], gh_of, _checkout: BoundCheckout) -> None:
     """`ticket next <parent>`: the parent's open sub-issues with no open
     blocker, one number a line, in the order GitHub published them. A
     sub-issue GitHub gave no dependency summary for is never read as
@@ -598,7 +599,7 @@ def ticket_next(args: List[str], gh_of, _root: str) -> None:
                  if row.state == "OPEN" and row.open_blockers == 0])
 
 
-def ticket_list(args: List[str], gh_of, _root: str) -> None:
+def ticket_list(args: List[str], gh_of, _checkout: BoundCheckout) -> None:
     """`ticket list <parent>`: every sub-issue of <parent>, open or closed,
     one `<n> open|closed` line each, in the order GitHub published them - how
     a spec review finds the tickets its accepted edits touch without calling
@@ -608,7 +609,7 @@ def ticket_list(args: List[str], gh_of, _root: str) -> None:
                  for row in ticket_sub_issues(gh_of(), parent)])
 
 
-def ticket_parent(args: List[str], gh_of, _root: str) -> None:
+def ticket_parent(args: List[str], gh_of, _checkout: BoundCheckout) -> None:
     """`ticket parent <n>`: <n>'s parent issue number, or nothing (still exit
     0) when <n> is not a sub-issue. Every gh failure is a real one."""
     n = _one_arg(args, "usage: orch.sh ticket parent <n>")
@@ -622,21 +623,23 @@ def ticket_parent(args: List[str], gh_of, _root: str) -> None:
 REPORT_USAGE = "usage: orch.sh ticket report save <n> <file> | show <n>"
 
 
-def ticket_report(args: List[str], _gh_of, root: str) -> None:
+def ticket_report(args: List[str], _gh_of, checkout: BoundCheckout) -> None:
     """`ticket report save <n> <file> | show <n>`: a returned ticket report
-    outlives the driver session as .orchestrator/reports/<n>.md. A save
-    replaces an earlier one, through a temporary file beside it; a missing or
-    empty file is refused with nothing written, and `show` prints the saved
-    bytes as they are, dying when no report is saved."""
+    outlives the driver session as .orchestrator/reports/<n>.md, at
+    <checkout>'s directory. A save replaces an earlier one, through a
+    temporary file beside it; a missing or empty file is refused with
+    nothing written, a reports directory it cannot make is named under
+    <checkout>'s root, and `show` prints the saved bytes as they are, dying
+    when no report is saved."""
     op, rest = (args[0], args[1:]) if args else ("", [])
-    directory = ticket_reports_dir(root)
+    directory = ticket_reports_dir(checkout.directory)
     if op not in ("save", "show") or len(rest) != (2 if op == "save" else 1):
         die(REPORT_USAGE)
     n = rest[0]
     if not plain_number(n):
         die("not a plain issue number: " + n)
     n = canonical_number(n)
-    saved = ticket_report_path(root, n)
+    saved = ticket_report_path(checkout.directory, n)
     if op == "show":
         if not os.path.isfile(saved):
             die("no saved report for ticket #" + n)
@@ -648,14 +651,14 @@ def ticket_report(args: List[str], _gh_of, root: str) -> None:
     report = rest[1]
     if not nonempty_file(report):
         die("report file %s is missing or empty - nothing saved" % report)
-    mkdir_p_or_die(directory, "could not create " + directory)
+    mkdir_p_or_die(directory, "could not create " + ticket_reports_dir(checkout.root))
     unsaved = "could not save ticket #%s's report" % n
     text = read_raw(report)
     if text is None or not file_write_atomic(saved, text, make_directory=False):
         die(unsaved)
 
 
-def _exists(args: List[str], gh_of, _root: str) -> int:
+def _exists(args: List[str], gh_of, _checkout: BoundCheckout) -> int:
     """`ticket exists <parent>`: exit 0 printing ticket_exists's verdict,
     `sub-issues` or `collapsed`, or exit 1 printing nothing for no
     breakdown. A usage error, a GitHub it cannot read, a repo it cannot pin
@@ -690,24 +693,24 @@ def _edge_args(verb: str, args: List[str]):
     return n, by
 
 
-def _block(args: List[str], gh_of, _root: str) -> None:
+def _block(args: List[str], gh_of, _checkout: BoundCheckout) -> None:
     n, by = _edge_args("block", args)
     ticket_block(gh_of(), n, by)
 
 
-def _unblock(args: List[str], gh_of, _root: str) -> None:
+def _unblock(args: List[str], gh_of, _checkout: BoundCheckout) -> None:
     n, by = _edge_args("unblock", args)
     ticket_unblock(gh_of(), n, by)
 
 
-def _retire(args: List[str], gh_of, root: str) -> None:
+def _retire(args: List[str], gh_of, checkout: BoundCheckout) -> None:
     parent = _one_arg(args, "usage: orch.sh ticket retire <parent>")
-    ticket_retire(gh_of(), parent, root)
+    ticket_retire(gh_of(), parent, checkout.directory)
 
 
-def _reset(args: List[str], gh_of, root: str) -> None:
+def _reset(args: List[str], gh_of, checkout: BoundCheckout) -> None:
     parent = _one_arg(args, "usage: orch.sh ticket reset <parent>")
-    ticket_reset(gh_of(), parent, root)
+    ticket_reset(gh_of(), parent, checkout.directory)
 
 
 CLOSE_USAGE = "usage: orch.sh ticket close <n> [--unmerged]"
@@ -936,10 +939,12 @@ GIT_VERBS: Dict[str, Callable[[List[str], Callable[[], object], BoundCheckout,
 }
 
 
-# The ops this noun runs, each taking the arguments after the op, the gh
-# adapter's maker and the checkout's root, and returning its exit code (None
-# for 0).
-VERBS: Dict[str, Callable[[List[str], Callable[[], object], str], Optional[int]]] = {
+# The ops this noun runs that read no git, each taking the arguments after
+# the op, the gh adapter's maker and the checkout's handle (BoundCheckout),
+# reading the checkout's files at its directory, and returning its exit code
+# (None for 0).
+VERBS: Dict[str, Callable[[List[str], Callable[[], object], BoundCheckout],
+                          Optional[int]]] = {
     "publish": ticket_publish,
     "next": ticket_next,
     "list": ticket_list,
@@ -956,17 +961,18 @@ VERBS: Dict[str, Callable[[List[str], Callable[[], object], str], Optional[int]]
 def run(argv: List[str], context: RunContext, gh=None) -> int:
     """`orch.sh ticket <op> ...` in the run's context <context>: the real gh
     adapter unless a test hands in another."""
-    root, git, env = context.root, context.git, context.env
+    git, env = context.git, context.env
+    checkout = BoundCheckout.of(context)
     # The checkout's Repo, resolved once and memoised, for every gh call the
     # op makes; the adapter itself is made at the op's first GitHub call.
     gh_of = adapter_of(gh, env, pin=RepoPin(env, git))
     op = argv[0] if argv else ""
     git_verb = GIT_VERBS.get(op)
     if git_verb is not None:
-        git_verb(argv[1:], gh_of, BoundCheckout.of(context), env)
+        git_verb(argv[1:], gh_of, checkout, env)
         return 0
     verb = VERBS.get(op)
     if verb is None:
         die("unknown ticket op: %s (want %s)" % (op or "<none>", OPS))
-    code = verb(argv[1:], gh_of, root)
+    code = verb(argv[1:], gh_of, checkout)
     return 0 if code is None else code
