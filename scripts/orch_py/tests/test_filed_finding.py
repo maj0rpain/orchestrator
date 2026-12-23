@@ -156,7 +156,7 @@ def test_a_label_is_drifted_unless_one_listed_matches_in_ascii_casing_and_exact_
     (["REVİEW:major"], False, False, False),
     (["revıew:major"], False, False, False),
 ])
-def test_review_labels_and_untriaged_status_match_in_any_casing(labels, filed, review, untriaged):
+def test_review_labels_and_untriaged_status_match_in_any_a_to_z_casing(labels, filed, review, untriaged):
     assert (filed_finding.has_filed_severity_label(labels),
             bool(filed_finding.review_labels(labels)),
             filed_finding.finding_untriaged(labels, TriageLabels(lambda: None))) == (

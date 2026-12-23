@@ -20,7 +20,7 @@ standing_move_label had no bash copy left before standing.sh went.
 A phase label, `orch:<phase>`, records an autopilot flow's phase on its
 issue. PHASES is the flow's phases in order, read from the phases module
 (orch/phases.py's PHASES, its phase table's first column). Labels are
-matched as GitHub matches them, in any casing (label_listed), so a label
+matched as GitHub matches them, in any A-Z casing (label_listed), so a label
 the repo holds in its own casing is found and removed.
 
 Begin, sync request and resume are single writes; every other transition

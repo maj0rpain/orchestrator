@@ -699,7 +699,7 @@ def check_labels_doc(d: Doctor) -> None:
 def check_labels_exist(d: Doctor) -> None:
     """The spec phase applies a label at `gh issue create`, so a label the
     repo does not have kills the phase after the whole exchange has been
-    spent. A label is matched in any casing, as GitHub attaches one."""
+    spent. A label is matched in any A-Z casing, as GitHub attaches one."""
     if not d.gh_gate():
         return
     want = d.labels()
