@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.67
+
+The branch noun's dispatcher reaches its git adapter one way: `orch.sh branch retire` now reads the checkout run's adapter, as every other branch verb does, with no change in behaviour.
+
 ## 7.4.66
 
 The archive noun's duplicated relative-root archive test is removed, its archived-entries assertion folded into the stricter relative-root test.
