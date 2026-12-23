@@ -189,8 +189,7 @@ def run(
     archive_note = ""
     if os.path.isfile(state_file):
         with archive_refusal_dies():
-            archive_note = archive_flow(git, root, directory, clock,
-                                        home=archive_root(checkout), directory=directory)
+            archive_note = archive_flow(checkout, directory, clock, home=archive_root(checkout))
     # Made at the directory, named under the root as given.
     make_folders((handoff_dir(directory), handoff_dir(root)),
                  (os.path.join(directory, ORCH_DIR_NAME, "review"),
