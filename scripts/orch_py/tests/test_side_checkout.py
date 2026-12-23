@@ -28,14 +28,17 @@ def main(tmp_path):
     return archive_main(tmp_path)
 
 
-def archive_and_remove(main, path, policy, here=None, git=None):
-    """side_checkout_archive_and_remove on the side checkout at <path>, run
-    from <here> (the main checkout when None) on <git> (a real adapter in
-    the main checkout when None): whether the worktree was removed."""
+def archive_and_remove(main, path, policy, here=None, git=None, root=None):
+    """side_checkout_archive_and_remove on the side checkout at <path>,
+    handed as <root>, a path relative to <path> (<path> itself when None),
+    run from <here> (the main checkout when None) on <git> (a real adapter
+    in the main checkout when None): whether the worktree was removed."""
     git = Git(cwd=str(main)) if git is None else git
     here = str(main if here is None else here)
+    side = (BoundCheckout.at(git, str(path)) if root is None
+            else BoundCheckout.at(git.at(str(path)), root))
     return side_checkout_archive_and_remove(
-        BoundCheckout.at(git, str(main)), str(path), here, policy, str(main), archive_clock)
+        BoundCheckout.at(git, str(main)), side, here, policy, str(main), archive_clock)
 
 
 def test_a_removal_from_inside_the_side_checkout_says_to_close_the_session(main, capsys):
@@ -47,10 +50,41 @@ def test_a_removal_from_inside_the_side_checkout_says_to_close_the_session(main,
         " checkout, and it is gone - close this session.\n" % sc)
 
 
-def refusal(sc):
+def test_a_removal_handed_a_relative_root_from_inside_it_says_to_close_the_session(
+        main, capsys):
+    sc = side_checkout(main, "alpha")
+
+    assert archive_and_remove(main, sc, "die", here=sc / "sub", root=".") is True
+    assert capsys.readouterr().out == (
+        "removed side checkout .\nThis session's working directory was that side"
+        " checkout, and it is gone - close this session.\n")
+
+
+def refusal(sc, root=None):
+    """git's refusal to remove the side checkout at <sc>, dirty, handed as
+    <root> (<sc> itself when None): the teardown's message."""
     return ("orch: could not remove side checkout %s: fatal: '%s' contains modified or"
             " untracked files, use --force to delete it - left as it stands. Commit or"
-            " discard its changes, then run orch.sh side-checkout remove alpha.\n" % (sc, sc))
+            " discard its changes, then run orch.sh side-checkout remove alpha.\n"
+            % (sc if root is None else root, sc))
+
+
+def test_a_refused_removal_handed_a_relative_root_under_die_names_it_as_given(main, capsys):
+    sc = side_checkout(main, "alpha")
+    (sc / "wip.txt").write_text("wip\n")
+
+    code, _, err = died_of(capsys, lambda: archive_and_remove(main, sc, "die", root="."))
+    assert (code, err) == (1, refusal(sc, "."))
+    assert (sc / "wip.txt").is_file()
+
+
+def test_a_refused_removal_handed_a_relative_root_under_warn_names_it_as_given(main, capsys):
+    sc = side_checkout(main, "alpha")
+    (sc / "wip.txt").write_text("wip\n")
+
+    assert (archive_and_remove(main, sc, "warn", root="."), capsys.readouterr()) == (
+        False, ("", refusal(sc, ".")))
+    assert (sc / "wip.txt").is_file()
 
 
 def test_a_refused_removal_under_die_dies_with_the_same_message(main, capsys):
@@ -91,6 +125,28 @@ def test_the_teardown_site_raises_the_ticket_worktree_refusal_for_a_checkout_wit
         % sc, ("       %s (orch.sh ticket-worktree remove 7)" % ticket,
                "     Remove each with orch.sh ticket-worktree remove <n> first."))
     assert (capsys.readouterr(), sc.exists()) == (("", ""), True)
+
+
+def test_the_teardown_site_handed_a_relative_root_names_it_as_given_refusing_a_flow_less_one(
+        main, capsys):
+    sc = side_checkout(main, "alpha")
+    ticket = worktree_add(sc, sc / ".orchestrator" / "worktrees" / "t7", "-b", "alpha--t7")
+
+    assert refusal_of(lambda: archive_and_remove(main, sc, "warn", root=".")) == (
+        "ticket worktrees are left under . - moving them would break git's record of them",
+        ("       %s (orch.sh ticket-worktree remove 7)" % ticket,
+         "     Remove each with orch.sh ticket-worktree remove <n> first."))
+    assert (capsys.readouterr(), sc.exists()) == (("", ""), True)
+
+
+def test_the_teardown_site_handed_a_relative_root_archives_its_flow_and_removes_it(
+        main, capsys):
+    sc = side_checkout(main, "alpha")
+    done_flow(sc, "alpha-flow")
+
+    assert (archive_and_remove(main, sc, "warn", root="."), capsys.readouterr()) == (True, (
+        ".orchestrator/archive/%s-alpha-flow\nremoved side checkout .\n" % ARCHIVE_STAMP, ""))
+    assert not sc.exists()
 
 
 def test_the_teardown_site_refuses_a_flow_less_checkout_whose_worktree_list_is_unreadable(

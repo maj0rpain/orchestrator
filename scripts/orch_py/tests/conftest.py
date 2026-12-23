@@ -42,6 +42,7 @@ from orch.archive import ArchiveRefused
 from orch.branch_record import branch_record_key
 from orch.cli import run_context
 from orch.common import read_bytes_opt, read_raw
+from orch.gh import LABEL_READ_LIMIT
 from orch.gh_fake import FakeGh, FakeStore
 # gh's primary-limit wording, named in the fake, for the tests that import it from here.
 from orch.gh_fake import API_LIMIT  # noqa: F401
@@ -1332,10 +1333,12 @@ class SideCheckouts:
 
     def add(self, name, branch, sha=None, marker="7\n"):
         """Side checkout <name> on <branch>, its tip <sha> (a SHA made from
-        the name when None): its path."""
+        the name when None), listing every worktree as the clone does, as
+        git lists them from any of its checkouts: its path."""
         path = linked_worktree(self.tmp_path, self.tmp_path / ".orchestrator" / "checkouts" / name,
                                marker)
         self.worktrees.append(Worktree(path, branch))
+        self.git.at(path).seed("worktree_list", answer=self.worktrees)
         self.git.at(path).seed("status", answer="")
         self.git.at(path).seed("current_branch", answer=branch)
         self.tip(branch, sha or sha_of(name))
@@ -1534,6 +1537,14 @@ def writes_gh(seed):
     """The label-write recording gh fake on <seed>'s store, its retries
     never sleeping."""
     return LabelWritesGh(seed.store, {}, sleep=lambda _: None)
+
+
+def seed_full_label_page(seed):
+    """Seeds a full page of the repo's labels on <seed>: LABEL_READ_LIMIT
+    labels named filler-<i>, colour ffffff, with no description, so a label
+    seeded after them falls past the label read's page."""
+    for i in range(LABEL_READ_LIMIT):
+        seed.label("filler-%d" % i, "ffffff", "")
 
 
 class CountingGit:
@@ -1836,21 +1847,26 @@ class FakeClock:
 GITHUB_ORIGIN = {"origin": "https://github.com/acme/widgets.git"}
 
 
-def orch_review(seed, root, *argv, env=None, git=None, clock=None, gh=None):
+def orch_review(seed, root, *argv, env=None, git=None, clock=None, gh=None, relative=False):
     """`orch.sh review <argv>` in-process, in a context made at the checkout
     at <root>, under <env> (Claude Code's plain session when None), from the
     git adapter <git> - a FakeGit at <root> with its origin on GitHub when
     None - and the gh adapter <gh> - the gh fake on <seed>'s store pinned
     through <git> when None - <clock> (a FakeClock when None) the time and
-    sleep of both: its exit code, a SystemExit's included."""
+    sleep of both: its exit code, a SystemExit's included. With <relative>,
+    the checkout is handed as the relative root <root>'s name, the default
+    FakeGit made at <root>'s parent, so only the adapter resolves it: a
+    test moves the process elsewhere to tell the root as given from the
+    directory it resolves to."""
     env = CLAUDE if env is None else env
-    git = FakeGit(GITHUB_ORIGIN, toplevel=str(root)) if git is None else git
+    if git is None:
+        git = FakeGit(GITHUB_ORIGIN, toplevel=str(root.parent if relative else root))
     clock = FakeClock() if clock is None else clock
     if gh is None:
         gh = FakeGh(seed.store, env, pin=RepoPin(env, git), sleep=clock.sleep, now=clock)
+    context = run_context(git, env, root.name) if relative else run_context(git, env)
     try:
-        return review.run(list(argv), run_context(git, env), gh=gh, clock=clock,
-                          sleep=clock.sleep)
+        return review.run(list(argv), context, gh=gh, clock=clock, sleep=clock.sleep)
     except SystemExit as died:
         return died.code
 

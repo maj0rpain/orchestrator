@@ -26,11 +26,11 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (API_LIMIT, PROC_START as START, hold_flow, iso, main_checkout_lookups,
-                      orch_autopilot, proc_add, unreadable)
+from conftest import (API_LIMIT, PROC_START as START, LabelWritesGh, hold_flow, iso,
+                      main_checkout_lookups, orch_autopilot, proc_add, seed_full_label_page,
+                      unreadable)
 from orch import autopilot, liveness, standing
 from orch.common import file_write, read_raw
-from orch.gh import LABEL_READ_LIMIT
 from orch.gh_fake import FakeGh
 from orch.repo import RepoPin
 from orch.standing import REDO_PAIRS, host_id, label_entries
@@ -466,28 +466,14 @@ def test_a_drifted_colour_or_description_is_updated_and_a_missing_label_created(
         t.seed.repo_labels())
 
 
-class LabelUpsertsGh(TickCountingGh):
-    """The gh fake, keeping the name of each label it is asked to upsert,
-    in order, in upserts."""
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.upserts = []
-
-    def label_upsert(self, name, colour, description):
-        self.upserts.append(name)
-        return super().label_upsert(name, colour, description)
-
-
 def test_a_standing_label_past_the_read_s_page_reads_as_missing_and_is_upserted(t):
     t.stamp(None)
     seed_labels(t.seed, skip="orch:sync")
-    for i in range(LABEL_READ_LIMIT):
-        t.seed.label("filler-%d" % i, "ffffff", "")
+    seed_full_label_page(t.seed)
     t.seed.label("orch:sync", "0075ca", "Autopilot: base sync requested on a done flow")
 
-    assert t.tick(gh_class=LabelUpsertsGh) == 0
-    assert t.gh.upserts == ["orch:sync"]
+    assert t.tick(gh_class=LabelWritesGh) == 0
+    assert t.gh.writes == [("upsert", "orch:sync")]
 
 
 @pytest.mark.parametrize("operation,message", LABEL_FAILURES)

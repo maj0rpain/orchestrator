@@ -967,7 +967,7 @@ def test_a_live_run_on_a_changed_tree_is_replaced_once_saying_so(repo, tmp_path,
 
 def test_a_tree_changed_under_a_replacement_stops_it_and_dies(repo, tmp_path, capsys):
     command = writing(tmp_path, repo)
-    replacement = group_of(replaced_by_its_own_write(repo, tmp_path, capsys))
+    replacement = group_of(replaced_by_its_own_write(repo, tmp_path, capsys, command))
 
     code = verify(repo, "run", command, ORCH_WAIT_BLOCK="0.05")
 
@@ -981,21 +981,24 @@ def replaced_by_an_edit(repo, tmp_path, capsys, command):
     again, replacing it: the replacement's record, once it has started."""
     started(capsys, repo, tmp_path, command)
     (repo / "README.md").write_text("edited\n")
-    assert verify(repo, "run", command, ORCH_WAIT_BLOCK="0.05") == 75
-    assert until(lambda: starts(tmp_path) == 2)
-    assert capsys.readouterr().err == REPLACED + STILL
-    return the_record(repo)
+    return rerun_as_replacement(repo, tmp_path, capsys, command)
 
 
-def replaced_by_its_own_write(repo, tmp_path, capsys):
-    """Starts writing(tmp_path, repo) as a live run and runs the same line
+def replaced_by_its_own_write(repo, tmp_path, capsys, command):
+    """Starts <command>, a line whose run writes into the tree as
+    writing(tmp_path, repo) builds, as a live run and runs the same line
     again, replacing it, as its write changed the tree: the replacement's
     record, once it has started."""
-    command = writing(tmp_path, repo)
     started(capsys, repo, tmp_path, command)
-    assert verify(repo, "run", command, ORCH_WAIT_BLOCK="0.05") == 75
-    assert until(lambda: starts(tmp_path) == 2)
-    assert capsys.readouterr().err == REPLACED + STILL
+    return rerun_as_replacement(repo, tmp_path, capsys, command)
+
+
+def rerun_as_replacement(repo, tmp_path, capsys, command):
+    """Runs <command> again over its live run, on a tree changed since that
+    run began, and checks it was replaced and still runs: the replacement's
+    record, once it has started."""
+    replaced = run_until_started(repo, tmp_path, capsys, command, 2)
+    assert replaced == (75, REPLACED + STILL)
     return the_record(repo)
 
 
@@ -1016,7 +1019,7 @@ def run_until_started(repo, tmp_path, capsys, command, count):
 
 def test_after_a_death_the_same_line_starts_a_fresh_unmarked_run(repo, tmp_path, capsys):
     command = writing(tmp_path, repo)
-    replaced_by_its_own_write(repo, tmp_path, capsys)
+    replaced_by_its_own_write(repo, tmp_path, capsys, command)
     assert verify(repo, "run", command, ORCH_WAIT_BLOCK="0.05") == 1
     capsys.readouterr()
 

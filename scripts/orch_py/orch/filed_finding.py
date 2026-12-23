@@ -28,7 +28,8 @@ from orch.space_class import SPACE_CLASS
 from orch.triage_labels import TriageLabels
 
 # A review label: review: in any casing, followed by at least one character.
-REVIEW_LABEL = re.compile(r"^review:.", re.IGNORECASE)
+# It folds A-Z alone, as gh's label_listed does.
+REVIEW_LABEL = re.compile(r"^review:.", re.IGNORECASE | re.ASCII)
 
 # The roles finding triage itself applies, so their labels show it ran.
 FINDING_TRIAGE_ROLES = ("ready-for-agent", "ready-for-human", "wontfix")
@@ -114,9 +115,9 @@ def finding_untriaged(labels: Sequence[str], triage: TriageLabels) -> bool:
 
 
 def has_filed_severity_label(labels: Sequence[str]) -> bool:
-    """Whether some review label carries a filed severity, in any casing."""
-    return any(label.lower()[len("review:"):] in FILED_SEVERITIES
-               for label in review_labels(labels))
+    """Whether some filed severity's review label is among <labels>, in any
+    A-Z casing."""
+    return any(label_listed(labels, "review:" + severity) for severity in FILED_SEVERITIES)
 
 
 def filed_severity_label_or_die(n: str, labels: Sequence[str]) -> None:
@@ -171,9 +172,9 @@ def filing_labels_ready(gh, create_only: Sequence[FilingLabel], severity: str = 
     the filed severity <severity>'s review:<severity> label, the plugin's
     own: upserted when none of its name is listed, or the listed one's
     colour or description has drifted - name and colour compared in any
-    casing, the description exactly; none for no severity. Then each label
+    A-Z casing, the description exactly; none for no severity. Then each label
     of <create_only>, whoever's it is: created only when no label of its
-    name in any casing is listed, never rewritten, a failed create - most
+    name in any A-Z casing is listed, never rewritten, a failed create - most
     often a label another filing just made - forgiven; a label truly missing
     then fails the write that applies it. A failed read dies, with <hint>,
     before any label write; a failed upsert dies, leaving every label of

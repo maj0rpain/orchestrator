@@ -40,11 +40,13 @@ def checkout(root):
     return FakeGit(GITHUB_ORIGIN, toplevel=str(root))
 
 
-def ci(root, seed, *argv, env=None, clock=None, git=None, gh=None):
+def ci(root, seed, *argv, env=None, clock=None, git=None, gh=None, relative=False):
     """`orch.sh review ci <argv>` through orch_review, under Claude Code's
-    plain session with KNOBS and <env> over them: its exit code."""
+    plain session with KNOBS and <env> over them, the checkout handed as a
+    relative root with <relative>: its exit code."""
     env = dict(dict(CLAUDE, **KNOBS), **(env or {}))
-    return orch_review(seed, root, "ci", *argv, env=env, clock=clock, git=git, gh=gh)
+    return orch_review(seed, root, "ci", *argv, env=env, clock=clock, git=git, gh=gh,
+                       relative=relative)
 
 
 @pytest.fixture
@@ -473,6 +475,17 @@ def test_a_wait_not_over_within_its_block_exits_75_storing_its_total(flow, seed,
     total = wait_dir(flow) / key_of("review ci 7 " + HEAD)
     assert waits(flow) == [total.name]
     assert total.read_text() == "%d\n0.500\n" % NOW
+
+
+def test_a_relative_root_s_wait_reads_its_pr_and_stores_its_total_at_the_directory(
+        flow, seed, capsys, elsewhere):
+    seed.checks(7, "all", "pending")
+    seed.pr_head(7, HEAD)
+
+    code = ci(flow, seed, env=dict(CLAUDE, **SPEND), relative=True)
+
+    assert answered(capsys, code) == (75, "", still("0.5"))
+    assert waits(flow) == [key_of("review ci 7 " + HEAD)]
 
 
 def test_the_calls_go_on_to_the_total_s_timeout_and_forget_it(flow, seed, capsys):

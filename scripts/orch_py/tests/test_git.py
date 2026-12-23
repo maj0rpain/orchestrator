@@ -2093,13 +2093,13 @@ def test_a_top_level_operation_bound_to_a_subdirectory_runs_at_its_checkout_s_to
     assert git.name_status("HEAD~1", "HEAD", "sub") == [("M", "sub/a.txt")]
 
 
-def test_an_adapter_s_directory_is_its_bound_one_made_absolute(bound):
+def test_an_adapter_s_directory_is_its_bound_one_made_absolute_its_dot_parts_resolved(bound):
     checkout, other = bound
 
     assert (Git(cwd=str(checkout)).directory(), Git().at("../checkout").directory(),
-            Git(cwd=str(checkout)).at("sub").directory()) == (
-        str(checkout), os.path.join(str(other.resolve()), "../checkout"),
-        str(checkout / "sub"))
+            Git(cwd=str(checkout)).at("sub").directory(),
+            Git(cwd=str(checkout)).at(".").directory()) == (
+        str(checkout), str(checkout), str(checkout / "sub"), str(checkout))
 
 
 def test_an_unbound_adapter_s_directory_is_the_process_s(bound):
@@ -2263,6 +2263,17 @@ def test_a_subclass_s_toplevel_override_moves_no_directory(tmp_path, monkeypatch
 
     assert (fake.directory(), fake.at("/other/sub").directory()) == (
         str(tmp_path.resolve() / "top"), str(tmp_path.resolve() / "other"))
+
+
+def test_a_fake_s_directory_is_normalised_as_the_adapter_s(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    here = str(tmp_path.resolve())
+    fake = bound_fake()
+
+    assert (FakeGit(toplevel="top/.").directory(), FakeGit(toplevel="/top/").directory(),
+            FakeGit().at("wt/.").directory(), fake.at("/nowhere/").directory(),
+            fake.at("/nowhere/sub/..").directory()) == (
+        here + "/top", "/top", here + "/wt", "/nowhere", "/nowhere")
 
 
 def test_an_unseeded_root_read_answers_the_toplevel_else_the_could_not_failure():

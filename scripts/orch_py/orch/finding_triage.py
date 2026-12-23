@@ -277,7 +277,7 @@ class FindingTriage:
         category may be stricter than the members', never looser. Then one
         read of the repo's labels, before the create, and each of the
         finding-bundle and category labels created when the read does not
-        list its name in any casing - the finding-bundle label is the
+        list its name in any A-Z casing - the finding-bundle label is the
         plugin's, but never rewritten, as the repo's own are; a failed read
         dies touching no member."""
         body = self.bundle_new_args_body(title, path, state, category, members)

@@ -972,7 +972,7 @@ class FakeGh:
 
     def _label_canon(self, name: str) -> str:
         """GitHub's casing rule: the name as the repo's labels hold it in any
-        casing, else as given."""
+        A-Z casing, else as given."""
         for line in _lines(_repo_labels_path(self.store)):
             known = line.split("\t", 1)[0]
             if real.label_listed([known], name):
@@ -1245,7 +1245,7 @@ class FakeGh:
 
     def label_create(self, name: str, colour: str, description: str) -> None:
         """The label added to the store where it has none of that name in
-        any casing; one it has fails the call, as gh does, left as it is."""
+        any A-Z casing; one it has fails the call, as gh does, left as it is."""
         self._failing("adapter_label_create")
         labels = _repo_labels_path(self.store)
         if any(real.label_listed([line.split("\t", 1)[0]], name) for line in _lines(labels)):
@@ -1257,7 +1257,7 @@ class FakeGh:
 
     def label_upsert(self, name: str, colour: str, description: str) -> None:
         """The label, created or rewritten, in the store: named as the
-        store holds it in any casing, moved to the end."""
+        store holds it in any A-Z casing, moved to the end."""
         self._failing("adapter_label_upsert")
         labels = _repo_labels_path(self.store)
         name = self._label_canon(name)
@@ -1636,7 +1636,7 @@ class FakeGh:
 
     def pr_label_add(self, n: int, label: str) -> None:
         """The label appended to the stored ones in the repo's casing,
-        unless the PR carries it in any casing."""
+        unless the PR carries it in any A-Z casing."""
         self._failing("adapter_pr_label_add")
         self._pr_known(n)
         labels = _pr_labels(self.store, n)

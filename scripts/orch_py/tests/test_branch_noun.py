@@ -387,8 +387,9 @@ def test_create_forks_from_the_base_the_flow_records_over_the_base_setting(
 def default_branch_trunk(seed, git):
     """Seeds GitHub's default branch as trunk, <git>'s remotes as the
     GitHub origin, trunk, main and uat as branch names, and origin/HEAD's
-    branch as main, so the flow base fallback has a default branch unlike
-    both the base setting and origin/HEAD's."""
+    branch as main. uat is seeded for a caller that sets a base setting of
+    uat itself, so the flow base fallback has a default branch unlike both
+    origin/HEAD's and that base setting."""
     seed.default_branch("trunk")
     git.remotes = dict(GITHUB_ORIGIN)
     for name in ("trunk", "main", "uat"):
@@ -541,15 +542,18 @@ STATE_SHA = "c" * 40
 
 
 def unrecorded(tmp_path, on="main", base_sha=STATE_SHA, **forked):
-    """flowing's flow with FLOW made and recorded in flow state, its state
-    base SHA <base_sha>, and FLOW recording nothing in its git config."""
+    """flowing's flow with FLOW recorded in flow state and made, unless
+    <forked> gives other branches and <on> is not FLOW, its state base SHA
+    <base_sha>, with <forked> handed on to flowing, and FLOW recording
+    nothing in its git config unless <forked> gives it a record."""
     forked.setdefault("branches", (FLOW,))
     return flowing(tmp_path, on=on, recorded_branch=FLOW, base_sha=base_sha, **forked)
 
 
 def restarting(tmp_path, on="main", base_sha=None, **forked):
     """unrecorded's flow, its state base SHA <base_sha>, with FLOW's git
-    config holding a base and a base SHA unlike any create would write."""
+    config holding a base and a base SHA unlike any create would write, and
+    <forked> handed on to unrecorded."""
     return unrecorded(tmp_path, on=on, base_sha=base_sha, **{
         "branch__%s__orchestrator_base" % FLOW: "main",
         "branch__%s__orchestrator_base_sha" % FLOW: "moved-marker"}, **forked)
