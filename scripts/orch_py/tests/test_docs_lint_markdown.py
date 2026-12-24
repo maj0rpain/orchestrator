@@ -154,9 +154,9 @@ def test_flat_text_collapses_each_space_tab_and_newline_run_to_one_space_keeping
 
 
 # matching_lines skips a file its pattern does not search as a whole text,
-# before it reads the file a line at a time. Each of these patterns matches a
+# before it reads the file a line at a time. The first two patterns match a
 # line read alone and would miss it in the whole text, so the skip must stand
-# aside for it.
+# aside for them; the third matches only across lines, so it finds none.
 @pytest.mark.parametrize("pattern, numbers", [
     (re.compile(r"\Asecond"), [2]),
     (re.compile(r"first(?![^a-z])"), [1]),

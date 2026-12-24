@@ -36,8 +36,7 @@ from orch.triage_labels import LABELS_DOC, TRIAGE_ROLES
 ORIGIN = "https://github.com/acme/widgets.git"
 INDENT = "      "
 TOOLS = ("git", "gh")
-# The plugin root a run reports from, under the HOME it runs with, and the
-# setup doc its remedies name.
+# The plugin root a run reports from, under the HOME it runs with.
 HOME = "home"
 PLUGIN = "home/plugin"
 EXCLUDED = ".orchestrator/\n.scratch/\n"

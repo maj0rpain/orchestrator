@@ -127,8 +127,8 @@ def test_publish_opens_a_ready_pr_from_the_current_branch_into_the_default_branc
 
 # --- the body check (#1387) ---------------------------------------------------------
 
-# Each line COMPLETE_BODY holds that pr open and pr publish require, and the
-# pieces the refusal names without it.
+# Two of the lines COMPLETE_BODY holds that pr open and pr publish require,
+# each with the pieces the refusal names without it.
 BODY_PIECES = [
     ("## Summary", "no ## Summary heading"),
     # Its Door and Blast Radius lines then sit under ## Evidence.

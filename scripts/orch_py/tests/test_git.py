@@ -399,9 +399,7 @@ def command_fails_alike(git, name, *args):
     """Command <name>(*args) on the real adapter <git>, a run git refuses,
     asserted a GitFailure with a non-zero status and git's stderr, and a
     FakeGit seeded with it answering the same: the real answer. <name> is
-    asserted one of MOVED_COMMANDS, whose unseeded answer
-    test_every_moved_command_fails_with_no_stderr_on_an_unseeded_fake
-    asserts."""
+    asserted one of MOVED_COMMANDS."""
     assert name in MOVED_COMMANDS
     failure = alike(git, name, *args)
     assert isinstance(failure, GitFailure)
@@ -416,24 +414,23 @@ def push_reason_alike(git, name, *args):
     return git_push_reason(command_fails_alike(git, name, *args).stderr)
 
 
-# The commands the one failure shape moved from a bool or a reason string,
-# each with arguments a call nothing was seeded for can take.
-MOVED_COMMANDS = {
-    "merge_abort": (),
-    "reset_hard": (),
-    "clean": (),
-    "rebase_abort": (),
-    "fetch_branch": ("main",),
-    "worktree_force_remove": ("/main/wt",),
-    "worktree_prune": (),
-    "worktree_add_detached": ("/main/wt", "HEAD"),
-    "fetch_pr_head": ("7",),
-    "push": ("origin", "HEAD:refs/heads/main"),
-    "push_new_ref": ("origin", "abc123", "refs/claims/7"),
-    "fetch_prune": ("origin", "+refs/claims/*:refs/claims/*"),
-    "push_set_upstream": ("origin", "HEAD:refs/heads/main"),
-    "remote_delete": ("origin", "refs/heads/main"),
-}
+# The commands the one failure shape moved from a bool or a reason string.
+MOVED_COMMANDS = (
+    "merge_abort",
+    "reset_hard",
+    "clean",
+    "rebase_abort",
+    "fetch_branch",
+    "worktree_force_remove",
+    "worktree_prune",
+    "worktree_add_detached",
+    "fetch_pr_head",
+    "push",
+    "push_new_ref",
+    "fetch_prune",
+    "push_set_upstream",
+    "remote_delete",
+)
 
 
 MAIN = "refs/remotes/origin/main"

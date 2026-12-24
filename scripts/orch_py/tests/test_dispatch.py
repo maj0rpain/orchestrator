@@ -49,8 +49,10 @@ def repo(tmp_path):
 def no_python3_path(tmp_path_factory, real_gh_guard):
     """The test PATH with no python3 on it, built once for the module: its
     commands depend only on the process PATH, and no test writes into its
-    link directories. It is built before clean_env runs, so the real-gh
-    guard's bin is put first here, as clean_env puts it on every test's."""
+    link directories. _base_clean_env has already put the real-gh guard's
+    bin first on PATH; it is put first again here only for when an earlier
+    test left PATH changed, since clean_env restores PATH in each test's own
+    setup, after the module's fixtures are built."""
     return "%s%s%s" % (real_gh_guard / "bin", os.pathsep,
                        path_without(tmp_path_factory.mktemp("no-python3"), "python3"))
 
