@@ -25,9 +25,11 @@ from orch.space_class import SPACE_CLASS
 
 # Some headings are load-bearing: a step or section that a model is sent to by
 # name. Each must stay present exactly as written, in the listed order. The
-# list holds skill and agent headings only, never glossary or ADR entries, and
-# nothing below heading level. One (file, heading) pair each, the file under
-# the plugin root, in the order the headings must appear within their file.
+# list holds headings of skills, agents and the shared docs/ procedures they
+# point at (docs/pr-writing.md, docs/turn-final-reply.md), never glossary or
+# ADR entries, and nothing below heading level. One (file, heading) pair each,
+# the file under the plugin root, in the order the headings must appear within
+# their file.
 REQUIRED_HEADINGS: Tuple[Tuple[str, str], ...] = (
     ('agents/orch-fixer.md', '## Checking the PR body'),
     ('agents/orch-fixer.md', '## The record'),

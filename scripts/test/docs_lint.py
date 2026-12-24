@@ -18,9 +18,9 @@ where the `orch` package lives, so it puts scripts/orch_py/ first on sys.path.
 It clears git's repo-local and identity variables from its environment and
 sets GIT_TERMINAL_PROMPT=0 (orch.docs_lint's git_env), so every git and gh
 read it makes acts on its own checkout, then hands main the plugin root, two
-directories above this file. It collates the paths of the shell code and width
-rules' scans by the environment's locale, as the bash rules' sort did; a locale
-the host lacks leaves code-point order.
+directories above this file. It collates the paths of the width rule's scan
+by the environment's locale, as the bash rule's sort did; a locale the host
+lacks leaves code-point order.
 """
 import sys
 

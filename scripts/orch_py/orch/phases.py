@@ -7,8 +7,8 @@ makes stale (handoffs_written_from), which the redo noun retires; and a
 handoff's required sections by its file name (handoff_sections).
 
 A leaf module: it imports nothing from the orch package, so any module -
-flow state, the handoff module, Standing, the autopilot noun - imports it at
-the top without risking a cycle. Standard library only, Python 3.9+.
+the handoff module, Standing, the autopilot noun - imports it at the top
+without risking a cycle. Standard library only, Python 3.9+.
 """
 from __future__ import annotations
 
