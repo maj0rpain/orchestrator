@@ -19,7 +19,8 @@ a year, with the label check, at most once a tick, run first there and
 otherwise before the tick's first label write, sync detection, that file's one
 fill from the session logs, and ranking and Pickup within the Cap and the Sync
 slots, each run started detached as `orch.sh autopilot run <issue>`, and the status file
-(orch.status_file) it writes at its start and end - with the bash noun's
+(orch.status_file) it writes at its start and end, the needs-human issues
+read for it alone - with the bash noun's
 stdout, exit codes and `orch:` messages, in a plain and an autopilot
 (ORCH_AUTOPILOT=1) session. Two departures. `autopilot run <issue>` reads
 its issue in canonical form
@@ -51,10 +52,10 @@ from orch.autopilot_session import (LimitPause, autopilot_active, autopilot_dir,
 from orch.blockers import open_references
 from orch.branch import branch_name_flow
 from orch.checkout import checkout_has_flow, main_checkout_or_die
-from orch.common import (canonical_number, capture, comment_file_or_die, die, exit_status,
-                         file_or_die, file_write_atomic, is_positive_int, lines_of, lines_print,
-                         plain_number, read_raw, read_text, rm_f, stderr_write, stdout_write,
-                         subshell, warn)
+from orch.common import (canonical_number, capture, comment_file_or_die, die, err_line,
+                         exit_status, file_or_die, file_write_atomic, is_positive_int, lines_of,
+                         lines_print, plain_number, read_raw, read_text, rm_f, stderr_write,
+                         stdout_write, subshell, warn)
 from orch.filed_finding import finding_untriaged
 from orch.flow_state import (flow_state_file, flow_state_get_many, require_state_exists,
                              state_write_many)
@@ -67,10 +68,11 @@ from orch.handoff import (AUTOPILOT_HEADING, autopilot_block_values, handoff_che
                           handoff_comment_missing, handoff_comment_post, handoff_required,
                           recorded_issue)
 from orch.host import CLAUDE, host_detect, plugin_cmd
-from orch.issue_timeline import (timeline_answers, timeline_body, timeline_handoff,
-                                 timeline_question, timeline_read_or_die, timeline_reentered,
-                                 timeline_replied, timeline_stop, timeline_url)
+from orch.issue_timeline import (Entry, timeline_answers, timeline_body, timeline_handoff,
+                                 timeline_question, timeline_read_or_die,
+                                 timeline_read_or_raise, timeline_reentered, timeline_replied)
 from orch.merged_close import close_missed_issues, prs_by_prefix
+from orch.needs_human import may_need_human, pending_of
 from orch.phases import PHASES
 from orch.plugin_manifest import plugin_version
 from orch.repo import REPO_REMEDY, RepoPin, owner_name
@@ -617,35 +619,20 @@ def questions_verb(ap: Autopilot) -> int:
     issue carrying a phase label other than orch:done, or sitting at
     orch:done stopped by a sync (phase sync) - the issue, its kind
     (question, replied or stop), the phase, and the URL of the comment the
-    kind is about. The newer of the issue's newest question comment and its
-    latest stop decides the kind. One line saying so when nothing is listed;
-    every read comes first, so a failed one dies printing nothing."""
+    kind is about, as orch.needs_human tells them. One line saying so when
+    nothing is listed; every read comes first, so a failed one dies printing
+    nothing."""
     gh = ap.gh_of()
     rows = gh_or_die("list the %s issues" % STANDING_HUMAN_LABEL, gh.issues_labelled_rows,
                      STANDING_HUMAN_LABEL)
     lines = []
     for row in sorted(rows, key=lambda row: row.number):
         standing = standing_of(row.state, row.labels)
-        if not standing.phase and not standing.is_done():
+        if not may_need_human(standing):
             continue
-        entries = timeline_read_or_die(gh, str(row.number))
-        question, stop = timeline_question(entries), timeline_stop(entries)
-        q_phase = entries[question].info.arg if question is not None else ""
-        stop_phase = entries[stop].info.arg if stop is not None else ""
-        phase = standing.phase
-        if not phase:
-            # A done issue is listed only when a sync stopped it: orch:sync
-            # still on it (a failure stop), or its newest stop a sync stop.
-            if not standing.is_sync() and stop_phase != STANDING_SYNC_PHASE:
-                continue
-            phase = q_phase = stop_phase = STANDING_SYNC_PHASE
-        if question is not None and (stop is None or question > stop):
-            kind = "replied" if timeline_replied(entries) else "question"
-            lines.append((row.number, kind, q_phase, timeline_url(entries, question)))
-        elif stop is not None:
-            lines.append((row.number, "stop", stop_phase, timeline_url(entries, stop)))
-        else:
-            lines.append((row.number, "stop", phase, ""))
+        pending = pending_of(standing, timeline_read_or_die(gh, str(row.number)))
+        if pending is not None:
+            lines.append((row.number, pending.kind, pending.phase, pending.url))
     if not lines:
         stdout_write("nothing pending: no open %s issue of an autopilot flow\n"
                      % STANDING_HUMAN_LABEL)
@@ -1079,6 +1066,39 @@ def done_table(rows: List[StateRow]) -> List[Tuple[str, Standing]]:
     return table
 
 
+def needs_human_read(tick_run: TickRun, status: StatusFile) -> None:
+    """The one listing of the needs-human issues, and the comments of those
+    that <status> asks for: the only GitHub reads the tick makes for its
+    status file alone, none of them while a GitHub or an early pause holds,
+    one that such a read recorded included. A failed one is warned about and
+    stops nothing."""
+    gh = tick_run.gh
+    held, err, code = capture(lambda: pauses_held(tick_run.ap, tick_run.main))
+    if code:
+        warn("the status file keeps its last needs-human issues: " + err_line(err))
+        return
+    if any(kind != "usage" for kind, _ in held):
+        return
+
+    def entries_of(issue: int) -> Optional[List[Entry]]:
+        if github_paused(tick_run):
+            return None
+        try:
+            return timeline_read_or_raise(gh, str(issue))
+        except GhFailed as failed:
+            warn("could not read the comments of issue #%d for the status file: %s - it keeps"
+                 " what it last had" % (issue, gh_reason(failed.stderr)))
+            return None
+
+    try:
+        rows = gh.issues_labelled_rows(STANDING_HUMAN_LABEL)
+    except GhFailed as failed:
+        warn("could not list the issues labelled %s for the status file: %s - it keeps the last"
+             " ones" % (STANDING_HUMAN_LABEL, gh_reason(failed.stderr)))
+        return
+    status.needs_human_listed(rows, entries_of)
+
+
 def close_missed(tick_run: TickRun,
                  table: List[Tuple[str, Standing]]) -> List[Tuple[str, Standing]]:
     """The merged-PR backstop (#2478), run every tick whatever the
@@ -1510,9 +1530,11 @@ def tick_verb(ap: Autopilot) -> int:
     the early-pause quota read, the one read of the claims on origin and the
     stale claims released from it, one read of the done issues, the
     merged-PR close (which needs no session, so the usage and early pauses
-    never hold it), the three limit-pause checks (usage, core, graphql), the
-    hourly housekeeping, sync detection when auto-sync is true, from the
-    done table less the issues the close closed, then Pickup. The label
+    never hold it), the reads of the needs-human issues for the status file
+    (which the usage pause does not hold), the three limit-pause checks
+    (usage, core, graphql), the hourly housekeeping, sync detection when
+    auto-sync is true, from the done table less the issues the close closed,
+    then Pickup. The label
     check is no step of its own: one labels_check_once, made here, runs with
     the hourly housekeeping and just before the tick's first label write -
     its first stale stop, its first sync request filed, or its first claim -
@@ -1544,10 +1566,11 @@ def tick_verb(ap: Autopilot) -> int:
     already held - now only a claim another watcher took since the claims
     read, a lost race - skips its issue silently; one that fails for
     another reason stops the tick, naming it. The tick ends after stale
-    cleanup, after housekeeping and after any pickup that leave a GitHub
-    pause holding. The status file (orch.status_file) is written before all
-    that and once it is over, a tick a pause ended early included, but not
-    by one that dies; nothing about it stops the tick."""
+    cleanup, after the reads for the status file, after housekeeping and
+    after any pickup that leave a GitHub pause holding. The status file
+    (orch.status_file) is written before all that and once it is over, a
+    tick a pause ended early included, but not by one that dies; nothing
+    about it stops the tick."""
     gate(ap)
     # Exported to every child; the gh adapter's limit handling
     # reads it to record a GitHub limit the tick meets.
@@ -1595,6 +1618,9 @@ def tick_pass(tick_run: TickRun, cap: int, slots: int, auto_sync: bool,
     done_rows = done_read(gh)
     status.titles_read(done_rows)
     table = close_missed(tick_run, done_table(done_rows))
+    needs_human_read(tick_run, status)
+    if pause_until(tick_run, github_pause(main)):
+        return True
     if pause_until(tick_run, usage_pause(main)):
         return True
     # A reserve of 0 turns the early pause off, a recorded one included.

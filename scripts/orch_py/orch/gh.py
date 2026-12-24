@@ -249,12 +249,15 @@ class IssueRow(NamedTuple):
 class StateRow(NamedTuple):
     """One issue of a state listing: its number, its state as GitHub
     answered it (never assumed from the listing's open-only filter), its
-    title and its labels."""
+    title, its labels, its page's URL and the UTC timestamp of its last
+    change, a new comment or label included."""
 
     number: int
     state: str
     title: str
     labels: List[str]
+    url: str
+    updated_at: str
 
 
 STATE_ROW_LISTING = Listing(
@@ -263,6 +266,8 @@ STATE_ROW_LISTING = Listing(
     state=string_column("state"),
     title=string_column("title"),
     labels=label_names_column("labels"),
+    url=string_column("url"),
+    updated_at=string_column("updatedAt"),
 )
 
 
@@ -1819,8 +1824,8 @@ class Gh:
 
     def issues_labelled_rows(self, *labels: str) -> List[StateRow]:
         """The open issues carrying every label named, oldest first and cut
-        at the issue-list limit (the newest dropped), with their state, title
-        and labels, warning, naming the labels, when the cut is reached."""
+        at the issue-list limit (the newest dropped), as StateRow records,
+        warning, naming the labels, when the cut is reached."""
         args = ["issue", "list", "--state", "open"]
         for label in labels:
             args += ["--label", label]

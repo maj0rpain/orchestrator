@@ -8,14 +8,23 @@ The file is <autopilot dir>/status.json, one JSON object:
   repo        the Repo, [HOST/]OWNER/REPO, or null where none resolves
   version     the version of the plugin the tick runs, or null
   cap, sync_slots  the settings the tick ran with
-and the parts running, up_next and pauses, each {"read_at": when its data was
-read, "items": [...]}, and left out until it has been read once:
+and the parts running, needs_human, up_next and pauses, each {"read_at": when
+its data was read, "items": [...]}, and left out until it has been read once:
   running  each issue with a claim, by number: issue, title, phase,
            started_at (when the claim was taken), and, for a claim of this
            clone, log (its session log's file name), alive (whether its
            process is) and tickets (the numbers of the ticket worktrees in
            its side checkout). log is null until the session has one; log and
            alive are null, and tickets empty, for another clone's claim
+  needs_human  each open needs-human issue `autopilot questions` lists, by
+           number: issue, title, phase, kind (question, replied or stop, as
+           orch.needs_human tells them, or unknown until a read of its
+           comments works), and the url and commented_at (its time) of the
+           comment the kind is about, or the issue's own url and null where
+           there is none. Beside its items the part holds seen: by issue
+           number, the time of the issue's last change when its comments were
+           last read, for the issues left out too, so a tick reads again only
+           those of an issue that has changed since
   up_next  the issues the tick ranked, in its order, then those only an open
            blocker holds back, oldest first: issue, title, phase, reason (one
            of the reason words below) and blockers, the open ones named as
@@ -27,7 +36,8 @@ yet is null.
 
 Nothing here stops a tick or changes its exit status: a file that cannot be
 written, and a local read that fails, are warned about, the part concerned
-keeping its last data. It makes no GitHub read and opens no session log.
+keeping its last data. It makes no GitHub read itself - the needs-human
+issues' are the tick's, handed to it - and opens no session log.
 """
 from __future__ import annotations
 
@@ -42,11 +52,13 @@ from orch.checkout import Checkout, checkouts, ticket_worktrees_among
 from orch.common import capture, err_line, file_write_atomic, plain_number, read_raw, warn
 from orch.flow_state import now
 from orch.gh import ClaimRow, FlowRow, StateRow
-from orch.standing import host_id
+from orch.issue_timeline import Entry
+from orch.needs_human import Pending, may_need_human, pending_of, pending_unknown
+from orch.standing import host_id, standing_of
 
 FORMAT = 1
-RUNNING, UP_NEXT, PAUSES = "running", "up_next", "pauses"
-PARTS = (RUNNING, UP_NEXT, PAUSES)
+RUNNING, NEEDS_HUMAN, UP_NEXT, PAUSES = "running", "needs_human", "up_next", "pauses"
+PARTS = (RUNNING, NEEDS_HUMAN, UP_NEXT, PAUSES)
 
 # Why an issue of up_next was not started: no free place under the cap (or, for
 # a sync request, the sync slots), its open blockers, a Limit pause, or an
@@ -64,8 +76,10 @@ def status_path(main: str) -> str:
 
 def _is_part(value: object) -> bool:
     """Whether <value> has a part's shape, as far as a tick relies on it: a
-    list of items, any issue they name a number."""
+    list of items, any issue they name a number, and any seen an object."""
     if not isinstance(value, dict) or not isinstance(value.get("items"), list):
+        return False
+    if not isinstance(value.get("seen", {}), dict):
         return False
     return all(isinstance(item, dict) and isinstance(item.get("issue", 0), int)
                for item in value["items"])
@@ -82,6 +96,16 @@ def parts_read(main: str) -> Dict[str, Part]:
     if not isinstance(last, dict) or last.get("format") != FORMAT:
         return {}
     return {name: last[name] for name in PARTS if _is_part(last.get(name))}
+
+
+def _human_item(row: StateRow, pending: Optional[Pending]) -> Optional[Item]:
+    """The needs_human item of the issue <row>, which waits for <pending>;
+    None where that is nothing."""
+    if pending is None:
+        return None
+    return {"issue": row.number, "title": row.title, "phase": pending.phase,
+            "kind": pending.kind, "url": pending.url or row.url,
+            "commented_at": pending.commented_at or None}
 
 
 class StatusFile:
@@ -141,6 +165,39 @@ class StatusFile:
     def titles_read(self, rows: Iterable[Union[StateRow, FlowRow]]) -> None:
         """A listing answered <rows>."""
         self.titles.update((row.number, row.title) for row in rows)
+
+    def needs_human_listed(self, rows: Sequence[StateRow],
+                           entries_of: Callable[[int], Optional[List[Entry]]]) -> None:
+        """The listing of the needs-human issues answered <rows>.
+        <entries_of> reads an issue's trusted comments, None where it cannot,
+        and is asked only for an issue that has changed since its last read
+        that worked. Where that fails, the issue keeps its last data, being
+        left out included; one with none, or that its labels alone now list,
+        is of unknown kind."""
+        read_at = now(self.clock)
+        self.titles_read(rows)
+        last_items = {item.get("issue"): item for item in self._items(NEEDS_HUMAN)}
+        last_seen = self.parts.get(NEEDS_HUMAN, {}).get("seen", {})
+        items: List[Item] = []
+        seen: Dict[str, str] = {}
+        for row in sorted(rows, key=lambda row: row.number):
+            standing = standing_of(row.state, row.labels)
+            if not may_need_human(standing):
+                continue
+            item = last_items.get(row.number)
+            seen_at = last_seen.get(str(row.number))
+            if seen_at != row.updated_at:
+                entries = entries_of(row.number)
+                if entries is not None:
+                    item = _human_item(row, pending_of(standing, entries))
+                    seen_at = row.updated_at
+                elif item is None and (seen_at is None or standing.session_phase()):
+                    item = _human_item(row, pending_unknown(standing))
+            if seen_at is not None:
+                seen[str(row.number)] = seen_at
+            if item is not None:
+                items.append(dict(item, title=row.title))
+        self.parts[NEEDS_HUMAN] = {"read_at": read_at, "items": items, "seen": seen}
 
     def flow_listed(self, ranked: Sequence[Tuple[str, str]],
                     blocked: Sequence[Tuple[FlowRow, str]]) -> None:

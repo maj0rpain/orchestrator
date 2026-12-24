@@ -373,7 +373,8 @@ def test_a_titled_listing_is_cut_at_github_s_search_cap(fixture_gh, capsys):
         1000, 1000, TITLED_LIMIT_WARNING % 1000)
 
 
-STATE_ROWS_JQ = ".[] | [.number, .state, .title, [.labels[].name]] | tojson"
+STATE_ROWS_JQ = (".[] | [.number, .state, .title, [.labels[].name], .url, .updatedAt]"
+                 " | tojson")
 
 CANDIDATE_ROWS = [
     "api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
@@ -583,15 +584,17 @@ def labelled_rows_argv(*labels, limit="1000"):
     for label in labels:
         argv += ["--label", label]
     return argv + ["--search", "sort:created-asc", "--limit", limit,
-                   "--json", "number,state,title,labels", "--jq", STATE_ROWS_JQ]
+                   "--json", "number,state,title,labels,url,updatedAt", "--jq", STATE_ROWS_JQ]
 
 
 def test_issues_labelled_rows_lists_the_issues_carrying_every_label_named(fixture_gh, capsys):
     fixture_gh.reply(labelled_rows_argv("needs-human", "orch:spec"),
-                     '[7,"OPEN","Seven",["needs-human","orch:spec"]]\n')
+                     '[7,"OPEN","Seven",["needs-human","orch:spec"],'
+                     '"https://github.com/o/r/issues/7","2026-01-02T03:04:05Z"]\n')
 
     assert real_gh(fixture_gh).issues_labelled_rows("needs-human", "orch:spec") == [
-        StateRow(7, "OPEN", "Seven", ["needs-human", "orch:spec"])]
+        StateRow(7, "OPEN", "Seven", ["needs-human", "orch:spec"],
+                 "https://github.com/o/r/issues/7", "2026-01-02T03:04:05Z")]
     assert capsys.readouterr().err == ""
 
 
@@ -621,7 +624,9 @@ def any_labelled_rows_argv(*labels):
 
 
 def test_a_state_listing_whose_labels_are_not_a_list_fails(fixture_gh):
-    fixture_gh.reply(labelled_rows_argv("needs-human"), '[7,"OPEN","Seven","orch:spec"]\n')
+    fixture_gh.reply(labelled_rows_argv("needs-human"),
+                     '[7,"OPEN","Seven","orch:spec","https://github.com/o/r/issues/7",'
+                     '"2026-01-02T03:04:05Z"]\n')
 
     with pytest.raises(Unparsed) as failed:
         real_gh(fixture_gh).issues_labelled_rows("needs-human")
