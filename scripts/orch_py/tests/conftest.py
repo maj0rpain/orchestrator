@@ -18,6 +18,7 @@ import builtins
 import calendar
 import contextlib
 import errno
+import functools
 import hashlib
 import io
 import json
@@ -901,33 +902,80 @@ def origin_clone(origin, root, branch=None):
     return git_repo(root, str(origin_path))
 
 
+@functools.lru_cache(maxsize=None)
+def _helper_templates():
+    """The process's one directory of the plain helpers' templates -
+    archive_main's, origin_main_clone's and uat_default_clone's - made on the
+    first call and removed at exit: its path."""
+    path = tempfile.mkdtemp(prefix="orch-repo-tpl-")
+    atexit.register(rm_rf, path)
+    return path
+
+
+def _new_template():
+    """A new empty directory in _helper_templates, for one build of one
+    template. Each builder calls it under functools.lru_cache, which keeps
+    only a build that returned, so the call after a failed one starts
+    afresh."""
+    return Path(tempfile.mkdtemp(dir=_helper_templates()))
+
+
+def _push_and_fetch(clone, branch):
+    """<clone>'s HEAD pushed to its origin as <branch>, and origin fetched
+    with no FETCH_HEAD written, which would name the template's origin in
+    every copy."""
+    run_git(clone, "push", "-q", "origin", "HEAD:refs/heads/" + branch)
+    run_git(clone, "fetch", "-q", "--no-write-fetch-head", "origin")
+
+
+@functools.lru_cache(maxsize=None)
+def _origin_main_template(files):
+    """origin_main_clone's template for <files>, a sorted tuple of (name,
+    text) pairs, built once per process and never changed after: (the
+    directory holding origin.git/ and repo/, repo/'s one commit)."""
+    template = _new_template()
+    clone = template / "repo"
+    origin_clone(template / "origin.git", clone, "main")
+    run_git(clone, "checkout", "-qb", "main")
+    first = committed(clone, dict(files), "one")
+    _push_and_fetch(clone, "main")
+    run_git(clone, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+    return template, first
+
+
 def origin_main_clone(tmp_path, files):
     """A clone at <tmp_path>/repo of a bare origin at <tmp_path>/origin.git,
     on main with one commit writing <files>, pushed as origin's main and
-    fetched, origin/HEAD naming it: (the clone's root, that commit)."""
-    clone = tmp_path / "repo"
-    origin_clone(tmp_path / "origin.git", clone, "main")
-    run_git(clone, "checkout", "-qb", "main")
-    first = committed(clone, files, "one")
-    run_git(clone, "push", "-q", "origin", "HEAD:refs/heads/main")
-    run_git(clone, "fetch", "-q", "origin")
-    run_git(clone, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
-    return clone, first
+    fetched, origin/HEAD naming it - a private copy (copied_origin) of a
+    template built once per process for each distinct <files>: (the clone's
+    root, that commit)."""
+    template, first = _origin_main_template(tuple(sorted(files.items())))
+    copied_origin(template, tmp_path, "repo")
+    return tmp_path / "repo", first
+
+
+@functools.lru_cache(maxsize=None)
+def _uat_default_template():
+    """uat_default_clone's template, built once per process and never changed
+    after: the directory holding origin.git/ and repo/."""
+    template = _new_template()
+    clone = template / "repo"
+    origin_clone(template / "origin.git", clone)
+    run_git(clone, "checkout", "-qb", "uat")
+    committed(clone, {"uat.txt": "uat\n"}, "uat")
+    _push_and_fetch(clone, "uat")
+    run_git(clone, "remote", "set-head", "origin", "uat")
+    return template
 
 
 def uat_default_clone(tmp_path):
     """A clone at <tmp_path>/repo of a bare origin at <tmp_path>/origin.git,
     on uat with one commit, pushed as origin's uat and fetched, origin/HEAD
     naming uat - a default branch other than the main a repository with no
-    origin falls back to: the clone's root, resolved."""
-    clone = tmp_path.resolve() / "repo"
-    origin_clone(tmp_path / "origin.git", clone)
-    run_git(clone, "checkout", "-qb", "uat")
-    committed(clone, {"uat.txt": "uat\n"}, "uat")
-    run_git(clone, "push", "-q", "origin", "HEAD:refs/heads/uat")
-    run_git(clone, "fetch", "-q", "origin")
-    run_git(clone, "remote", "set-head", "origin", "uat")
-    return clone
+    origin falls back to - a private copy (copied_origin) of a template built
+    once per process: the clone's root, resolved."""
+    copied_origin(_uat_default_template(), tmp_path, "repo")
+    return tmp_path.resolve() / "repo"
 
 
 def copied_origin(template, tmp_path, *clones):
@@ -1250,13 +1298,23 @@ def side_checkout(main, name):
     return path
 
 
-def archive_main(tmp_path):
-    """A repository at tmp_path/main with one commit, whose .orchestrator/
-    git ignores, as init's exclude makes it: its root, resolved."""
-    repo = tmp_path.resolve() / "main"
+@functools.lru_cache(maxsize=None)
+def _archive_template():
+    """archive_main's template, built once per process and never changed
+    after: its root."""
+    repo = _new_template() / "main"
     git_repo(repo)
     committed(repo, {"a.txt": "a\n"}, "first")
     exclude_orchestrator(repo)
+    return repo
+
+
+def archive_main(tmp_path):
+    """A repository at tmp_path/main with one commit, whose .orchestrator/
+    git ignores, as init's exclude makes it - a private copy of a template
+    built once per process: its root, resolved."""
+    repo = tmp_path.resolve() / "main"
+    shutil.copytree(str(_archive_template()), str(repo), symlinks=True)
     return repo
 
 
