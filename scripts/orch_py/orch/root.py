@@ -1,15 +1,17 @@
 """The checkout root every noun needs: every command runs inside a checkout,
-and cli.main resolves the root before it dispatches any noun. Outside one it
-dies before doing anything, exit 1, with the message orch.sh's bash ROOT block
-gave there: the working directory, and a remedy naming the checkout
-OLDPWD is in when it is in one - an agent whose working directory drifted
-into a mktemp directory still has OLDPWD (#1523).
+and cli.main resolves the root before it dispatches any noun. Where git
+refuses to name it - outside a checkout, or for a reason of git's own, such as
+dubious ownership - it dies before doing anything, exit 1, printing git's
+stderr whole and then, last, the message orch.sh's bash ROOT block gave there:
+the working directory, and a remedy naming the checkout OLDPWD is in when it
+is in one - an agent whose working directory drifted into a mktemp directory
+still has OLDPWD (#1523).
 """
 from __future__ import annotations
 
 import os
 
-from orch.common import die
+from orch.common import die, stderr_write
 from orch.git import CANNOT_START, GitFailure, cannot_start_refusal
 
 TYPE_CHECKING = False
@@ -44,13 +46,18 @@ def working_directory(env: Mapping[str, str]) -> str:
 def checkout_root(git, env: Mapping[str, str]) -> str:
     """The root of the checkout the git adapter <git> runs in. Where git
     cannot start (status 127), dies with the adapter's cannot_start_refusal,
-    naming no doctor, which resolves the root through git too; outside a
-    checkout, dies as orch.sh does."""
+    naming no doctor, which resolves the root through git too. On any other
+    refusal, whatever git's reason, prints git's stderr whole, ended with a
+    newline when it has text and lacks one, then dies with the "not inside a
+    git repository" line."""
     read = git.toplevel_read()
     if not isinstance(read, GitFailure):
         return read
     if read.code == CANNOT_START:
         die(cannot_start_refusal(read))
+    stderr_write(read.stderr)
+    if read.stderr and not read.stderr.endswith("\n"):
+        stderr_write("\n")
     target = GENERIC_TARGET
     came = env.get("OLDPWD", "")
     if came:
