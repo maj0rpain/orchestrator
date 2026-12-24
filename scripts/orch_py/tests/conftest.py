@@ -1510,10 +1510,10 @@ def sub_issue_line(parent, n, state, blockers="", reason=""):
     return "\t".join((str(n), state, blockers, reason, repo, "%s/issues/%d" % (repo, parent)))
 
 
-def blocker_line(n, state):
-    """The line gh prints for blocker #n of acme/widgets, in BLOCKERS_JQ's
+def blocker_line(n, state, repo="acme/widgets"):
+    """The line gh prints for blocker #n of <repo>, in BLOCKERS_JQ's
     fields."""
-    return "%d\t%s\thttps://api.github.com/repos/acme/widgets" % (n, state)
+    return "%d\t%s\thttps://api.github.com/repos/%s" % (n, state, repo)
 
 
 def fake(seed):

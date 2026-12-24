@@ -267,6 +267,8 @@ API_LIMIT = "API rate limit exceeded for user ID 1."
 # What the auth status says under noauth, where every other operation answers
 # NOAUTH.
 NOAUTH_STATUS = "You are not logged into any GitHub hosts. To log in, run: gh auth login\n"
+# The repo a fake made with no pin judges a link's other end against.
+UNPINNED_REPO = "acme/widgets"
 # What the token owner read answers where the store holds no user answer.
 DEFAULT_USER = '{"login":"octo","id":4242}\n'
 # What the store answers for an issue's creation or a PR's merge time it does
@@ -941,7 +943,8 @@ def _comments(n: int, directory: str) -> List[dict]:
 class FakeGh:
     """The fake operations on the store at <store>. <env> holds the knobs
     the rate-limit handling and the listing read; <pin>, when given, answers
-    pin() as the real adapter's does, else the repo is taken as resolved.
+    pin() as the real adapter's does, else the repo is taken as resolved,
+    to UNPINNED_REPO.
     The limit record's main checkout defaults to the pin's git adapter's
     answer, or with no pin to unreadable; a tick or a run replaces that
     default with its own resolved main checkout through
@@ -1493,11 +1496,28 @@ class FakeGh:
             raise real.foreign_blocker_refusal(n, foreign[0])
         return _blockers(self.store, n)
 
+    def _repo_name(self) -> str:
+        """The owner/name of the repo the fake answers for, its pin's taken
+        as the one GitHub uses."""
+        if self.repo_pin is None:
+            return UNPINNED_REPO
+        return owner_name(self.repo_pin.resolve().name)
+
+    def _stale_blockers(self, n: int, stale: str) -> List[int]:
+        """#n's blockers as the lagged answer <stale> lists them; one of
+        another repository is refused, as the real adapter refuses it."""
+        rows = real.parse_blockers(stale)
+        for row in rows:
+            foreign = real.foreign_end(self._repo_name(), row.repository, row.number)
+            if foreign is not None:
+                raise real.foreign_blocker_refusal(n, foreign)
+        return [row.number for row in rows]
+
     def blockers(self, n: int) -> List[int]:
         self._failing("adapter_blockers")
         stale = self._lagging("adapter_blockers")
         if stale is not None:
-            return [row.number for row in real.parse_blockers(stale)]
+            return self._stale_blockers(n, stale)
         self._known(n)
         return self._local_blockers(n)
 

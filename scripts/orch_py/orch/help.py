@@ -258,8 +258,8 @@ orch.sh - deterministic operations for the orchestrator flow
                               needs (issue; branch, base_sha, pr), then record
                               the next phase and print the boundary. Leaving
                               implement is refused while the spec issue has
-                              an open sub-issue, or when GitHub cannot be
-                              read. On a
+                              an open sub-issue in this repo, or when GitHub
+                              cannot be read. On a
                               FAIL the phase stays. Refuses at review (use
                               review ready) and done
   phase boundary              print the block that ends a phase - the
@@ -467,8 +467,8 @@ orch.sh - deterministic operations for the orchestrator flow
                               back once the PR is recorded: one missing, or a
                               failed read, fails naming the PR; an update
                               adds each label the PR lacks. Refused
-                              while the spec issue has an open sub-issue, or
-                              when GitHub cannot be read
+                              while the spec issue has an open sub-issue in
+                              this repo, or when GitHub cannot be read
   pr publish <issue> <title> <body-file> [--draft] [--label <name>]...
                               push the current branch and open a non-draft PR
                               against the base branch branch off recorded for
@@ -487,7 +487,8 @@ orch.sh - deterministic operations for the orchestrator flow
                               warning naming pr ready: it never marks a PR
                               ready. A listing GitHub cannot answer fails,
                               changing nothing. Refused while <issue> has an
-                              open sub-issue, or when GitHub cannot be read
+                              open sub-issue in this repo, or when GitHub
+                              cannot be read
   pr release [--force] <title> <body-file>
                               open the release PR: a non-draft PR from the
                               base branch in effect into the default branch,
@@ -543,11 +544,12 @@ orch.sh - deterministic operations for the orchestrator flow
                               back, then rewrite its `## Blocked by` section
                               from those edges - recording no state; prints
                               the number
-  ticket next <parent>       print <parent>'s open sub-issues with zero open
-                              blockers, in the order they were published
-  ticket list <parent>       print every sub-issue of <parent>, open or
-                              closed, as <n> open|closed, in the order they
-                              were published
+  ticket next <parent>       print <parent>'s open sub-issues in this repo with
+                              zero open blockers, in the order they were
+                              published
+  ticket list <parent>       print every sub-issue of <parent> in this repo,
+                              open or closed, as <n> open|closed, in the
+                              order they were published
   ticket close <n> [--unmerged]
                               close ticket <n>; refuses while ticket <n>'s
                               ticket worktree exists under this checkout and
@@ -561,29 +563,30 @@ orch.sh - deterministic operations for the orchestrator flow
                               refused (exit 1) and nothing is written
   ticket report show <n>     print ticket <n>'s saved report; exits 1 when
                               none is saved
-  ticket reset <parent>      reopen every sub-issue of <parent> closed as
-                              completed, and only those - one closed as not
-                              planned, as a duplicate or with no reason stays
-                              closed; also drops the saved reports of the
-                              tickets it reopens and <parent>'s own saved
+  ticket reset <parent>      reopen every sub-issue of <parent> in this repo
+                              closed as completed, and only those - one closed
+                              as not planned, as a duplicate or with no reason
+                              stays closed; also drops the saved reports of
+                              the tickets it reopens and <parent>'s own saved
                               report
   ticket parent <n>          print <n>'s parent issue number, or nothing
                               when <n> has none; a parent in another
                               repository is none, with a warning
   ticket exists <parent>      whether <parent> already has a ticket
-                              breakdown: prints sub-issues (it has any, open
-                              or closed) or collapsed (none, but its body has
-                              a line that is exactly `## Ticket` outside a
-                              code fence); exits 1 printing nothing when
-                              neither, 2 when GitHub cannot be read, on a
-                              usage error, or when <parent> is not a plain
-                              number
+                              breakdown: prints sub-issues (it has any in this
+                              repo, open or closed) or collapsed (none, but
+                              its body has a line that is exactly `## Ticket`
+                              outside a code fence); exits 1 printing
+                              nothing when neither, 2 when GitHub cannot be
+                              read, on a usage error, or when <parent> is not
+                              a plain number
   ticket retire <parent>      retire <parent>'s ticket breakdown: close each
-                              open sub-issue as not planned, comment on every
-                              one, unlink it, and cut every `## Ticket`
-                              section from the body; afterwards ticket exists
-                              exits 1, and the parent's breakdown save point is
-                              removed. A repeat changes nothing
+                              open sub-issue in this repo as not planned,
+                              comment on every one in this repo, unlink it, and
+                              cut every `## Ticket` section from the body;
+                              afterwards ticket exists exits 1, and the
+                              parent's breakdown save point is removed. A
+                              repeat changes nothing
   breakdown publish <parent> <draft-file>
                               save the approved ticket draft (the first run
                               only; a saved draft wins), then publish every
