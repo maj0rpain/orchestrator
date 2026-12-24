@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.5.31
+
+Every `orch.sh` noun now ends the same way when the reader of its output goes away early, as in `orch.sh glossary show Flow Ticket | head -1`: it dies silently of SIGPIPE, as a bash command does. Twelve nouns (`issue`, `finding-triage`, `verification`, `audit`, `review-pass`, `spec-review`, `spec`, `breakdown`, `glossary`, `parallel`, `route` and `agent`) printed a Python traceback ending in `BrokenPipeError` and exited with a failure code instead.
+
 ## 7.5.30
 
 A review pass no longer forgets what an earlier pass on the same PR declined when that pass's comment quotes the output of a comments read. `orch.sh review-pass known-items` took a quoted `<!-- comment @<author> <time> -->` line for the start of another comment, so that pass's declines, and sometimes its spec rulings, dropped out of the known-items file and the reviewers raised them again. It now reads each PR comment as one comment, whatever it quotes.
