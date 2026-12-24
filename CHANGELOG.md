@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.86
+
+A restarted phase no longer passes over an untracked folder holding its own git repository, such as a test fixture made with `git init`, which `git clean -fd` leaves while still exiting 0. In a ticket worktree or a side checkout, both made by the plugin, the discard now removes it, so `ticket reclaim`, `branch create`'s restart and `review resume` recover unattended. In any other checkout it is left in place, and the discard dies, exit 1, with `git clean left <paths> in <root> - remove them yourself, then run the command again`; it dies the same way over anything else that outlives it, such as a dirty submodule. In an interactive flow's main checkout, where nothing is discarded, the refusal now also names the folders its printed commands leave, to be removed by hand.
+
 ## 7.4.85
 
 The finished sweep (`/orchestrator:finish`, `side-checkout prune`, the sweep at the start of `side-checkout add`, and the watcher's) no longer leaves an issue open for good after it removes the side checkout it was started in. In a repo whose default branch is not `main`, its next default-branch lookup ran git in the removed directory and answered `main`, so a later finished checkout's issue was not closed although its PR had merged, and that checkout was then removed. The sweep now makes those reads at the main checkout. A GitHub API rate limit an autopilot session meets later in such a sweep is now recorded as a limit pause too. The flow skill, the `side-checkout prune` help text and how-it-works now state every condition a finished side checkout meets, including that a checkout holding a flow is on that flow's branch, and the glossary's **Finished** entry gains that flow-branch condition.

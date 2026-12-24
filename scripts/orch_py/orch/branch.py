@@ -257,7 +257,9 @@ def create_verb(argv: List[str], cmd: CheckoutRun) -> int:
     the discard rule's decision; the fork; state's branch and
     base_sha in one write; the base and base SHA in the branch's git config,
     where branch sync and branch base-sha find them once the flow is gone;
-    the name printed. A refusal before the fork writes and discards nothing.
+    the name printed. A refusal before the fork writes and discards nothing,
+    except the discard's own over paths git clean left: it writes nothing,
+    but comes after the rest is discarded.
     The state refusals come before the usage check, as bash's did."""
     git, env = cmd.git, cmd.env
     state_file = flow_state_file(cmd.checkout.directory)

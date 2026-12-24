@@ -1051,6 +1051,26 @@ def test_outside_a_repository_the_dirty_paths_are_git_s_error_line(tmp_path):
     assert answer.startswith("fatal: not a git repository")
 
 
+def test_the_untracked_nested_repositories_read_the_same_from_a_real_repo_and_the_fake(
+        worked, where, tmp_path):
+    write_staged(worked, {".gitignore": "ignored/\n"})
+    for name in ("fixture", "stray/deep/fixture", "ignored"):
+        git_repo(worked / name)
+    (worked / "stray" / "plain.txt").write_text("plain\n")
+    path = worked if where == "top" else worked / "sub"
+
+    assert alike(Git(cwd=str(tmp_path)).at(str(path)), "untracked_repositories") == [
+        "fixture/", "stray/deep/fixture/"]
+
+
+def test_a_tree_with_no_untracked_nested_repository_lists_none(read_only_worked):
+    assert alike(Git(cwd=str(read_only_worked)), "untracked_repositories") == []
+
+
+def test_outside_a_repository_there_is_no_untracked_repository_list(tmp_path):
+    assert fails_alike(Git(cwd=str(tmp_path)), "untracked_repositories") is None
+
+
 # --- the dev width hook's operation -------------------------------------------
 
 
@@ -2065,6 +2085,25 @@ def test_a_hard_reset_and_a_clean_discard_tracked_then_untracked_work_the_same_f
     assert git.status() == "?? sub/\n"
     assert alike(git, "clean") is None
     assert git.status() == ""
+
+
+def test_a_nested_repository_outlives_a_plain_clean_but_not_a_nested_one_the_same_from_both(
+        landing):
+    _, wt = landing
+    fixture = wt / "fixture"
+    git_repo(fixture)
+    git = Git().at(str(wt))
+
+    assert (alike(git, "clean"), fixture.is_dir()) == (None, True)
+    assert (alike(git, "clean", True), fixture.exists()) == (None, False)
+
+
+def test_the_fake_answers_each_form_of_the_clean_as_it_was_seeded():
+    fake = FakeGit()
+    fake.seed("clean", answer=None)
+
+    assert (fake.clean(), fake.clean(nested=False), fake.clean(nested=True)) == (
+        None, None, GitFailure(1, ""))
 
 
 # --- branch sync's operations ----------------------------------------------------------

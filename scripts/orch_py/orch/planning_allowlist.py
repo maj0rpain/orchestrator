@@ -15,8 +15,6 @@ from __future__ import annotations
 
 from typing import List, Sequence
 
-from orch.common import die
-
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from orch.checkout import BoundCheckout
@@ -78,7 +76,4 @@ def dirty_outside_allowlist(checkout: BoundCheckout) -> List[str]:
     copy counted. Dies, exit 1, naming git's reason, as git_reason words it,
     when git status cannot run: that must refuse, never read as a clean
     tree."""
-    paths = checkout.git.dirty_paths()
-    if isinstance(paths, str):
-        die("git status failed - cannot check the working tree: " + paths)
-    return [path for path in paths if not planning_allowlisted(path)]
+    return [path for path in checkout.dirty_paths_or_die() if not planning_allowlisted(path)]
