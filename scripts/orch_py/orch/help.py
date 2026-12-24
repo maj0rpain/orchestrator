@@ -447,6 +447,9 @@ orch.sh - deterministic operations for the orchestrator flow
                               by ", " (no labels: only number and state); a
                               failed read dies naming the issue after the lines already
                               printed; 1 on a usage error - recording no state
+  issue titles                print every open issue as <number><TAB><title>,
+                              newest first; nothing when none is open; 1 on a
+                              usage error or a gh failure - recording no state
   issue close <n> (--completed | --duplicate-of <m>) --comment-file <file>
                               close issue <n> as completed, or as a duplicate
                               of <m> (gh 2.102 or newer), with <file> as its

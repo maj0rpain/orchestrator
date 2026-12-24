@@ -28,5 +28,9 @@ cause of a bug - with these differences only:
   moves no label and writes nothing.
 - **It never resolves "next issue".** Its planner is always given an issue
   number, so `orch.sh issue next` is never run.
+- **It asks about no order between issues.** The interview skill's **Order
+  against other issues** section and its `blockers.md` do not run here: `orch.sh
+  issue titles` is never run, and no question about a blocker is put or
+  answered.
 - **There is no planning close.** The interview is done when the frontier is
   empty; there is no confirmation of a shared understanding to wait for.

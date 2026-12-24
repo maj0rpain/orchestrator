@@ -759,8 +759,23 @@ the same section, the question recommends the default route when one is set
 names the test seams in one line, which picking a route accepts, and, for an
 interviewed issue that can be moved, says that picking a route moves it to
 `ready-for-agent`. A free-text answer can change the seams, leave the label,
-name another issue or decline every route. The autopilot flow runs
-`orch-to-spec`, writes the `orch-handoff` skill's `01-plan.md` with its
+name another issue or decline every route.
+
+The interview also looks once through the open issues (`orch.sh issue titles`)
+for one that should land before the plan, or wait for it, because the waiting
+side cannot be built correctly otherwise. It asks about each, and about any
+order settled another way, and adds no blocker without a yes. The issue that
+waits is never a ticket: its parent waits instead. The close writes the agreed
+blockers with `orch.sh issue block` once a route is picked: after the label move
+for an interviewed issue, else right after the route publishes the issue. In a
+flow that is the spec phase, which reads them from the plan handoff, so the
+close says that an issue meant to wait for this one is not held back until then.
+A failed `issue block` stops the autopilot route before `autopilot start`; the
+other routes warn and go on. Declining every route writes no blocker, and the
+unattended interview does not ask.
+
+The autopilot flow runs `orch-to-spec`, writes the agreed blockers of an issue
+it published, writes the `orch-handoff` skill's `01-plan.md` with its
 `## Autopilot` block to a scratch file, and ends in
 `autopilot start <issue> <plan-file>`; the planning session writes no flow
 state and makes no side checkout.

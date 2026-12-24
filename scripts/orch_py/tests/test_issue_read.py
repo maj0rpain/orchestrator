@@ -1,6 +1,7 @@
-"""The issue noun's read verbs - fetch, comments, labels, ready and next - run
-in-process against the gh adapter's fake on a tmp_path store, each checked by
-its stdout, its exit code, its `orch:` message and the file it writes."""
+"""The issue noun's read verbs - fetch, comments, labels, titles, ready, next and
+blockers - run in-process against the gh adapter's fake on a tmp_path store,
+each checked by its stdout, its exit code, its `orch:` message and the file it
+writes."""
 from __future__ import annotations
 
 import pytest
@@ -359,6 +360,41 @@ def test_blockers_refuses_anything_but_one_plain_number_before_any_read(
 
     assert orch_issue(seed, "blockers", *argv) == 1
     assert capsys.readouterr() == ("", "orch: %s\n" % message)
+
+
+# --- issue titles ------------------------------------------------------------
+
+
+def test_titles_prints_every_open_issue_s_number_and_title(seed, capsys):
+    titled(seed, 5, "Oldest", "open")
+    titled(seed, 6, "Landed", "closed")
+    titled(seed, 7, "Newest", "open", "orch:spec")
+
+    assert orch_issue(seed, "titles") == 0
+    assert capsys.readouterr() == ("7\tNewest\n5\tOldest\n", "")
+
+
+def test_titles_with_no_open_issue_prints_nothing(seed, capsys):
+    titled(seed, 6, "Landed", "closed")
+
+    assert orch_issue(seed, "titles") == 0
+    assert capsys.readouterr() == ("", "")
+
+
+def test_a_failed_titles_read_dies_naming_it(seed, capsys):
+    titled(seed, 5, "Oldest", "open")
+    seed.fail("adapter_issues_open_titles", GH_502)
+
+    assert orch_issue(seed, "titles") == 1
+    assert capsys.readouterr() == (
+        "", "orch: gh could not list the open issues: HTTP 502: Bad Gateway\n")
+
+
+def test_titles_refuses_an_argument_before_any_read(seed, capsys):
+    seed.fail("adapter_issues_open_titles")
+
+    assert orch_issue(seed, "titles", "5") == 1
+    assert capsys.readouterr() == ("", "orch: usage: orch.sh issue titles\n")
 
 
 # --- issue comments ----------------------------------------------------------

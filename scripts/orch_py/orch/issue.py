@@ -1,13 +1,14 @@
 """orch.sh's issue noun (ADR-0067): the stateless issue ops on an issue
-given its number: the reads (fetch, comments, labels, ready, next and blockers)
-and the writes (update, comment, publish, triage, block, unblock and close).
+given its number: the reads (fetch, comments, labels, titles, ready, next and
+blockers) and the writes (update, comment, publish, triage, block, unblock and
+close).
 
 run(argv, context) takes the arguments after `issue`, as orch.sh hands them on,
 and the run's context, and returns the exit code; a usage error or a failed gh
-call dies through orch.common.die. Every verb but blockers, block and unblock,
-which the bash noun never had, keeps the bash noun's usage lines, the order it
-checks its arguments in, its stdout, its exit codes and its `orch:` messages,
-and every verb checks every argument before its first gh call, so no write
+call dies through orch.common.die. Every verb but blockers, block, unblock and
+titles, which the bash noun never had, keeps the bash noun's usage lines, the
+order it checks its arguments in, its stdout, its exit codes and its `orch:`
+messages, and every verb checks every argument before its first gh call, so no write
 lands before a usage error. Two departures: close reads its issue and
 --duplicate-of numbers in canonical form (canonical_number), so `close 12
 --duplicate-of 012` dies as a duplicate of itself, where bash went ahead; and
@@ -61,7 +62,7 @@ if TYPE_CHECKING:
 
 # The verbs, each an Issue method of its name: the dispatch table, in the
 # unknown-op message's order.
-OPS = "fetch|update|comment|comments|publish|triage|ready|next|blockers|block|unblock|labels|close"
+OPS = "fetch|update|comment|comments|publish|triage|ready|next|blockers|block|unblock|labels|titles|close"
 
 
 def closing_prs_field(prs: List[ClosingPr]) -> str:
@@ -174,6 +175,17 @@ class Issue:
             state, labels = gh_or_die("read issue #%s" % n, self.gh.issue_state_labels, int(n))
             joined = list_join(labels)
             print("%s %s%s" % (n, state_word(state), " " + joined if joined else ""))
+        return 0
+
+    # --- issue titles ---
+
+    def titles(self, args: List[str]) -> int:
+        """Prints every open issue as <number><TAB><title>, newest first,
+        never cut at the issue-list limit; nothing when none is open."""
+        if args:
+            die("usage: orch.sh issue titles")
+        for n, title in gh_or_die("list the open issues", self.gh.issues_open_titles):
+            print("%d\t%s" % (n, title))
         return 0
 
     # --- issue ready ---

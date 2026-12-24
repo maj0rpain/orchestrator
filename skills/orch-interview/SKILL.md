@@ -183,6 +183,12 @@ habits on every round:
   **the result of a real trade-off** (there were genuine alternatives, and one
   was picked for specific reasons). Missing any one, skip the ADR.
 
+## Order against other issues
+
+Once the issue or change is understood, and again whenever an order between
+issues is settled, read `blockers.md` in this skill's directory and follow its
+**Order against other issues** section.
+
 ## Glossary and ADR wording goes into the plan
 
 A term the interview resolves, or an ADR it decides to record, is written into
@@ -307,7 +313,9 @@ The seams line. Sketch the test seams by `orch-to-spec`'s rule (existing seams
 before new ones, the highest seam possible) and state them in one line in the
 question's text, never in a printout beside the tool call; a plan with nothing
 to test says so in that line. For a movable interviewed issue the question's
-text also carries the move sentence from the interviewed-issue step.
+text also carries the move sentence from the interviewed-issue step. When
+another issue is to wait for this plan's unpublished one, it also carries
+`blockers.md`'s **Not held until then** sentence.
 
 On a route pick, the seams line is the agreed seams: carry it into the route,
 and ask no test-seams question after the route question. For a movable
@@ -316,12 +324,13 @@ skill. If it exits 2, the issue carries `wontfix` or `ready-for-human` and it
 printed which: ask the user whether to override that label; on a yes, rerun it
 with `--override`; on a no, skip the relabel. On any other failure, warn the
 user that `init --issue` will refuse #<n> until it carries `ready-for-agent`.
-In each case the picked route then runs.
+In each case, next follow `blockers.md`'s **Writing the agreed blockers**; the
+picked route then runs, unless that section stops it.
 
 Free-text answers. The question takes a free-text answer, which stands in for
 the old label question's answers and for a change of seams:
 
-- It declines every route: run no route and move no label.
+- It declines every route: run no route, move no label and write no blocker.
 - It picks a route and says to leave the label: that route runs with no move.
 - It says to leave the label and picks no route: ask the route question again
   without the move sentence.
@@ -356,8 +365,8 @@ moved, already ready, left alone, or the check failed - write the spec in
 rewrite mode on that issue, replacing #<n>'s body instead of publishing a new
 issue (orch-to-spec, handed #<n>). Only with no interviewed issue, publish the
 spec as a new issue (orch-to-spec). Either way, write any glossary or ADR
-wording the planning decided into the issue body verbatim.
-
+wording the planning decided into the issue body verbatim. Right after
+publishing a new issue, write the agreed blockers that needed its number.
 
 The route's steps run in this order, and one rule covers every step: when a
 step stops or fails, stop there - run no later step, and report why it stopped.
@@ -394,7 +403,8 @@ writes no flow state and makes no side checkout, so run neither `init` nor
 First write the spec: run the orch-to-spec skill - in
 rewrite mode, args set to the interviewed issue's number, when there is one,
 else in publish mode - with the seams the route question's line agreed,
-asking no test-seams question. Then write the plan from
+asking no test-seams question. Right after publishing a new issue, write the
+agreed blockers that needed its number. Then write the plan from
 `skills/orch-handoff/SKILL.md` under the plugin root, reading only its `## In an
 autopilot flow`, `## What belongs in one` and `01-plan.md` template (the `###`
 heading under `## Templates`) sections, without loading the skill or listing its
