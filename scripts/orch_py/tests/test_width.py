@@ -187,7 +187,9 @@ def test_the_root_readme_commands_and_adrs_are_covered_changelog_and_out_of_scop
 
 
 def every_fixture_case(root):
-    """Every fixture case above, in one tree under <root>."""
+    """A tree under <root> holding a sample of the fixture cases above: a wide
+    prose line, a shell comment, a heredoc, frontmatter, fences and the
+    coverage tree."""
     write(root, "skills/orch-a/SKILL.md", "# A", "", wide_line("Some prose ", 81))
     write(root, "scripts/orch/a.sh", wide_line("  # a whole-line comment ", 81),
           wide_line('echo "a code line" ', 81))

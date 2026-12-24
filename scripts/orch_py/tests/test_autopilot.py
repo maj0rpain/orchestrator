@@ -1,20 +1,21 @@
 """The autopilot noun's core, run in-process through autopilot.run in a
 FakeGit checkout under tmp_path, its git config the FakeGit's, against the
-gh fake on a tmp_path store: the verb dispatch, each verb's usage refusal
-and the unknown-op refusal; the settings verbs (`settings`, `show`) with
-their defaults, sources and refusals, the model and effort among them
-checked by the agent module in process; `active`; the plan reads (`rounds`,
-`budget`); `start`; and `candidates`. Ported from the bash autopilot
-sections that held them - autopilot, autopilot rounds, budget and start, and
-autopilot candidates - most session-independent cases run in a plain and an
-autopilot (ORCH_AUTOPILOT=1) session."""
+gh fake on a tmp_path store: the verb dispatch, the usage refusals of
+`settings`, `start`, `watch` and `candidates`, and the unknown-op refusal; the
+settings verbs (`settings`, `show`) with their defaults, sources and refusals,
+the model and effort among them checked by the agent module in process;
+`active`; the plan reads (`rounds`, `budget`); `start`; and `candidates`.
+Ported from the bash autopilot sections that held them - autopilot, autopilot
+rounds, budget and start, and autopilot candidates. Every case but `active`'s
+runs in Claude Code's plain session; `active` alone is run with ORCH_AUTOPILOT
+set, as well as unset."""
 from __future__ import annotations
 
 
 import pytest
 
 from conftest import (CLAUDE, FOREIGN_PARENT_NONE, GH_502, died_of, flow_state, labels_doc,
-                      orch_autopilot, snapshot, write_labels_doc)
+                      orch_autopilot, readable_once, snapshot, unreadable, write_labels_doc)
 from orch import autopilot
 from orch.cli import run_context
 from orch.gh_fake import FakeGh
@@ -26,13 +27,13 @@ VERBS = ("show|settings|active|rounds|budget|start|candidates|tick|watch|run|ask
          "|questions|reply|resume|sync|sync-finish|sync-dropped|sync-fail")
 
 
-def checkout(root, local=None, global_=None, origin=ORIGIN, unreadable=()):
+def checkout(root, local=None, global_=None, origin=ORIGIN, config_read_fails=()):
     """A FakeGit checkout at <root>, origin <origin> (none when None), its
     local and global git config <local> and <global_>, git unable to read
-    the config of each scope in <unreadable>."""
+    the config of each scope in <config_read_fails>."""
     remotes = {} if origin is None else {"origin": origin}
     return FakeGit(remotes, toplevel=str(root), local_config=local, global_config=global_,
-                   config_read_fails=unreadable)
+                   config_read_fails=config_read_fails)
 
 
 # --- dispatch -------------------------------------------------------------------
@@ -176,7 +177,7 @@ def test_show_dies_on_a_value_out_of_range_naming_the_key_and_the_value(
 
 
 def test_show_dies_where_git_cannot_read_the_local_config(root, seed, capsys):
-    git = checkout(root, {key("cap"): "5"}, unreadable={"local"})
+    git = checkout(root, {key("cap"): "5"}, config_read_fails={"local"})
 
     assert (orch_autopilot(seed, git, CLAUDE, "show"), capsys.readouterr()) == (
         1, ("", "orch: cannot read local git config\n"))
@@ -185,7 +186,7 @@ def test_show_dies_where_git_cannot_read_the_local_config(root, seed, capsys):
 def test_show_dies_where_git_cannot_read_the_global_config_at_a_key_local_lacks(
         root, seed, capsys):
     git = checkout(root, {key("permission-mode"): "plan"}, {key("cap"): "5"},
-                   unreadable={"global"})
+                   config_read_fails={"global"})
 
     assert (orch_autopilot(seed, git, CLAUDE, "show"), capsys.readouterr()) == (
         1, (shown("permission-mode", "plan", "local"), "orch: cannot read global git config\n"))
@@ -196,7 +197,7 @@ def test_show_reads_every_key_local_holds_while_git_cannot_read_the_global_confi
     local = {key("permission-mode"): "plan", key("cap"): "4", key("handle"): "octo",
              key("rounds"): "2", key("budget"): "6", key("model"): "opus",
              key("effort"): "high", key("auto-sync"): "false", key("github-reserve"): "10"}
-    git = checkout(root, local, unreadable={"global"})
+    git = checkout(root, local, config_read_fails={"global"})
 
     assert (orch_autopilot(seed, git, CLAUDE, "show"), capsys.readouterr()) == (
         0, ("".join([
@@ -324,6 +325,17 @@ def test_start_posts_the_plan_comment_then_adds_the_first_phase_label(
     assert seed.labels_of(7) == ["ready-for-agent", "orch:spec"]
 
 
+def test_start_posts_the_plan_it_checked_though_its_file_is_unreadable_after(
+        root, seed, plan, monkeypatch):
+    seed.issue(7, "open", "ready-for-agent")
+    checked = plan.read_text()
+    readable_once(monkeypatch, str(plan))
+
+    assert orch_autopilot(seed, checkout(root), CLAUDE, "start", "7", str(plan)) == 0
+    assert seed.comments_of(7) == [PLAN_MARKER + checked]
+    assert seed.labels_of(7) == ["ready-for-agent", "orch:spec"]
+
+
 def test_start_with_no_url_from_gh_ends_its_first_line_at_the_issue(
         root, seed, capsys, plan):
     seed.issue(13, "open", "ready-for-agent")
@@ -407,6 +419,44 @@ def test_start_refuses_a_missing_plan_file(root, seed, capsys, tmp_path):
         1, ("", "orch: plan file not found: %s\n" % missing))
 
 
+def test_start_of_an_unreadable_plan_file_prints_its_fail_line_writing_nothing(
+        root, seed, store, capsys, plan, monkeypatch):
+    seed.issue(7, "open", "ready-for-agent")
+    unreadable(monkeypatch, str(plan))
+    before = snapshot(store)
+
+    assert (orch_autopilot(seed, checkout(root), CLAUDE, "start", "7", str(plan)),
+            capsys.readouterr()) == (
+        1, ("", "FAIL  could not read %s\norch: plan %s is not valid - nothing posted\n"
+                % (plan, plan)))
+    assert snapshot(store) == before
+
+
+@pytest.mark.parametrize("issue,state,labels,file,message", [
+    ("7x", "open", ("ready-for-agent",), "missing",
+     "issue must be a plain issue number, got: 7x"),
+    ("7", "closed", ("ready-for-agent",), "missing", "plan file not found: {path}"),
+    ("7", "open", ("orch:review",), "valid",
+     "issue #7 does not carry the 'ready-for-agent' label - an autopilot flow starts from a"
+     " ready issue"),
+    ("7", "open", ("ready-for-agent", "orch:review"), "invalid",
+     "issue #7 already carries the phase label orch:review - it is already an autopilot flow"),
+], ids=["number before file", "file before closed", "not ready before already started",
+        "already started before invalid plan"])
+def test_start_failing_two_checks_dies_on_the_earlier_one_writing_nothing(
+        root, seed, store, capsys, tmp_path, plan, issue, state, labels, file, message):
+    seed.issue(7, state, *labels)
+    invalid = tmp_path / "invalid.md"
+    invalid.write_text(plan_text())
+    path = {"valid": plan, "invalid": invalid, "missing": tmp_path / "nope.md"}[file]
+    before = snapshot(store)
+
+    assert (orch_autopilot(seed, checkout(root), CLAUDE, "start", issue, str(path)),
+            capsys.readouterr()) == (
+        1, ("", "orch: %s\n" % message.format(path=path)))
+    assert snapshot(store) == before
+
+
 def test_a_failed_plan_post_dies_with_the_reason_adding_no_label(root, seed, capsys, plan):
     seed.issue(7, "open", "ready-for-agent")
     seed.fail("adapter_issue_comment_url", "HTTP 502 post")
@@ -486,8 +536,9 @@ def candidates(seed, root, env, *args, gh=None):
 
 @pytest.fixture
 def pool(seed):
-    """Fifteen issues, one per verdict: #7 a ticket of #1, #12 written by a
-    stranger, #15 written by a stranger and edited by a maintainer, #11 closed."""
+    """Fifteen issues covering every verdict but missing: #7 a ticket of #1,
+    #12 written by a stranger, #15 written by a stranger and edited by a
+    maintainer, #11 closed."""
     seed.issue(1, "open", "ready-for-agent")
     seed.issue(2, "open", "needs-triage")
     seed.issue(3, "open", "ready-for-human")

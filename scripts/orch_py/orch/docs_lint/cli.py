@@ -5,9 +5,8 @@ from __future__ import annotations
 import os
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
-from orch.common import read_cache, stderr_write, stdout_write
+from orch.common import run_cache, stderr_write, stdout_write
 from orch.docs_lint.checks import Check, Chosen, Header, Run, Title
-from orch.docs_lint.markdown import lint_cache
 from orch.git import Git
 
 USAGE = "docs_lint.py: usage: docs_lint.py [--base-rules]\n"
@@ -44,7 +43,7 @@ def _walk(checks: Sequence[Any], base: bool, run: Run) -> int:
     summary: the exit status."""
     quiet = bool(run.env.get("ORCH_TEST_QUIET", ""))
     passed = failed = 0
-    with read_cache(), lint_cache():
+    with run_cache():
         for item in checks:
             if isinstance(item, Title):
                 if not base:
