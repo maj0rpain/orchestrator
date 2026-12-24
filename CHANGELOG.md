@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.5.26
+
+`orch.sh finding-triage scan` fetches the default branch only when it has a finding to print a line for. With no filed finding to triage, or with `--pr <n>` and no listed finding from that PR, it now prints nothing and exits 0 right after its listing, where it first looked up and fetched the default branch and died `could not fetch origin/<branch>` when git could not reach the remote. A scan that prints a line still fetches first, and what it prints is unchanged.
+
 ## 7.5.25
 
 Some tests of the edit guard, the paste guard and the doctor's Junie checks no longer reach a private function, so a refactor of those functions that changes no behaviour breaks fewer tests. The edit guard's spelling tests make one call of the guard per payload, with two payloads added to the allowed ones, the paste guard's needle search is tested through the guard's decision, and the doctor's Junie log reads are counted as opens of the log files. Only tests change: the hooks and `orch.sh doctor` behave as before.
