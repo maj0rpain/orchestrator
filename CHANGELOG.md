@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.69
+
+Eight docs-linter rules now report a skill, agent, command or start-site file they cannot read, with the linter's `could not be read, so ... is unchecked` finding, instead of passing it silently: dispatch copies, agent settings, lens briefs, orch.sh resolution, plugin-root placeholder, skill description length, SKILL.md body size and capability pointer. The misleading "never points at" and "uses orch.sh without ..." lines for an unreadable file are gone, and a skill file whose SKILL.md cannot be read is no longer judged without it by the agent settings and orch.sh resolution rules.
+
 ## 7.4.68
 
 The git adapter's in-memory fake now answers every checkout root it reports absolute, as real git does: `FakeGit.toplevel()`, a view's `toplevel()` and an unseeded `toplevel_read()` join a relative root onto the process's directory, as `directory()` already did.
