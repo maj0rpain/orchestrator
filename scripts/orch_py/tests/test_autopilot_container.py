@@ -254,6 +254,8 @@ def test_a_failing_credential_helper_setup_refuses_before_orch_runs(container, c
 
 
 def test_both_identity_variables_override_and_skip_the_token_owner_read(container, capsys):
+    container.seed.clone_fails("leftover")
+
     start(container, capsys, ORCH_GIT_NAME="Bot", ORCH_GIT_EMAIL="bot@example.com")
 
     assert (container.cfg("user.name"), container.cfg("user.email")) == ("Bot", "bot@example.com")
@@ -265,6 +267,8 @@ def test_both_identity_variables_override_and_skip_the_token_owner_read(containe
     ({"ORCH_GIT_EMAIL": "bot@example.com"}, ("octo", "bot@example.com")),
 ], ids=["name-alone", "email-alone"])
 def test_each_identity_variable_falls_back_on_its_own(container, capsys, changes, identity):
+    container.seed.clone_fails("leftover")
+
     start(container, capsys, **changes)
 
     assert (container.cfg("user.name"), container.cfg("user.email")) == identity
@@ -293,14 +297,12 @@ def test_a_token_owner_with_no_login_or_id_refuses(container, capsys, answer):
 # --- 4. the permission mode ------------------------------------------------------
 
 
-@pytest.mark.parametrize("given, mode", [
-    ("acceptEdits", "acceptEdits"), (None, "bypassPermissions"), ("", "bypassPermissions"),
-], ids=["given", "unset-defaults", "empty-defaults"])
-def test_the_permission_mode_is_written_defaulting_to_bypass_permissions(
-        container, capsys, given, mode):
-    start(container, capsys, ORCH_PERMISSION_MODE=given)
+def test_an_empty_permission_mode_defaults_to_bypass_permissions(container, capsys):
+    container.seed.clone_fails("leftover")
 
-    assert container.cfg("orchestrator.autopilot.permission-mode") == mode
+    start(container, capsys, ORCH_PERMISSION_MODE="")
+
+    assert container.cfg("orchestrator.autopilot.permission-mode") == "bypassPermissions"
 
 
 # --- 5. the clone ----------------------------------------------------------------
@@ -331,15 +333,14 @@ def finished_marker(container):
     return container.clone / ".git" / "orchestrator-clone-finished"
 
 
-def test_a_first_start_writes_the_finished_marker_and_a_second_reuses_the_clone(
-        container, capsys):
-    start(container, capsys)
-    marked = finished_marker(container).is_file()
+def test_a_marked_clone_with_no_commit_and_no_index_is_reused(container, capsys):
+    git_repo(container.clone, REPO_ORIGIN)
+    finished_marker(container).write_text("")
 
-    second = start(container, capsys)
+    started = start(container, capsys)
 
-    assert (marked, second.code, len(clones(container))) == (True, 0, 1)
-    assert "removed local" not in second.err
+    assert (started.code, clones(container)) == (0, [])
+    assert "removed local" not in started.err
 
 
 def non_git_files(container):
@@ -706,22 +707,7 @@ def test_a_marked_clone_is_refused_for_another_repo_with_its_marker_kept(contain
     assert finished_marker(container).is_file()
 
 
-def test_a_clone_of_another_repo_is_refused_with_the_mismatch_line_and_kept_untouched(
-        container, capsys):
-    reused(container, "https://github.com/owner/old-repo.git")
-
-    started = start(container, capsys, REPO="owner/new-repo")
-
-    assert (started.code, started.err) == (
-        1, mismatch_line(container, "owner/old-repo", "owner/new-repo") + "\n")
-    assert (clones(container), container.argvs(), container.watched()) == (
-        [], ["repo show --name"], [])
-    assert not (container.clone / ".orchestrator" / "autopilot" / "host-id").exists()
-    assert not finished_marker(container).exists()
-    assert origin_of(container) == "https://github.com/owner/old-repo.git"
-
-
-def test_the_origin_is_read_with_gh_repo_removed_so_a_mismatch_is_refused_despite_it(
+def test_a_clone_of_another_repo_is_refused_untouched_its_origin_read_with_gh_repo_removed(
         container, capsys):
     reused(container, "https://github.com/owner/old-repo.git")
 
@@ -729,8 +715,13 @@ def test_the_origin_is_read_with_gh_repo_removed_so_a_mismatch_is_refused_despit
 
     assert (started.code, started.err) == (
         1, mismatch_line(container, "owner/old-repo", "owner/new-repo") + "\n")
+    assert (clones(container), container.argvs(), container.watched()) == (
+        [], ["repo show --name"], [])
     assert ("GH_REPO" in container.calls()[0].env, container.calls()[0].cwd) == (
         False, str(container.clone))
+    assert not host_id_file(container).exists()
+    assert not finished_marker(container).exists()
+    assert origin_of(container) == "https://github.com/owner/old-repo.git"
 
 
 def test_an_origin_differing_only_in_case_is_accepted(container, capsys):
@@ -789,28 +780,51 @@ def variable_of(setting):
     return "ORCH_" + setting.upper().replace("-", "_")
 
 
+def global_config(container):
+    """The container's global git config file, which one start leaves to the
+    next."""
+    return container.home / ".gitconfig"
+
+
+def parallel_show(container, capsys):
+    """`parallel show` run in process in the clone, HOME the container's, on
+    the real git config: its stdout."""
+    env = {"PATH": os.environ["PATH"], "HOME": str(container.home)}
+    capsys.readouterr()
+    parallel.run(["show"], cli.run_context(Git(cwd=str(container.clone), env=env), env,
+                                           str(container.clone)))
+    return capsys.readouterr().out
+
+
 def test_each_setting_variable_given_is_written(container, capsys):
     start(container, capsys, ORCH_PERMISSION_MODE="acceptEdits", ORCH_CAP="3",
           ORCH_HANDLE="maj0rpain", ORCH_ROUNDS="5", ORCH_BUDGET="12", ORCH_MODEL="opus",
-          ORCH_EFFORT="high", ORCH_AUTO_SYNC="false", ORCH_GITHUB_RESERVE="0")
+          ORCH_EFFORT="high", ORCH_AUTO_SYNC="false", ORCH_GITHUB_RESERVE="0",
+          ORCH_PARALLEL="1")
 
     assert {name: container.cfg("orchestrator.autopilot." + name)
             for name in AUTOPILOT_SETTING_NAMES} == {
         "permission-mode": "acceptEdits", "cap": "3", "handle": "maj0rpain", "rounds": "5",
         "budget": "12", "model": "opus", "effort": "high", "auto-sync": "false",
         "github-reserve": "0"}
+    assert (container.cfg("orchestrator.parallel"), parallel_show(container, capsys)) == ("1", "1\n")
 
 
 @pytest.mark.parametrize("cleared", ["", None], ids=["empty", "unset"])
-def test_a_variable_emptied_or_unset_on_a_later_start_clears_its_setting(
+def test_a_variable_emptied_or_unset_clears_its_setting_or_the_parallel_cap(
         container, capsys, cleared):
-    start(container, capsys, **{variable_of(name): "1" for name in SETTINGS})
-    written = [container.cfg("orchestrator.autopilot." + name) for name in SETTINGS]
+    keys = ["orchestrator.autopilot." + name for name in SETTINGS] + ["orchestrator.parallel"]
+    settings = "".join("\t%s = 1\n" % name for name in SETTINGS)
+    global_config(container).write_text(
+        '[orchestrator "autopilot"]\n' + settings + "[orchestrator]\n\tparallel = 2\n")
+    seeded = [container.cfg(key) for key in keys]
 
-    start(container, capsys, **{variable_of(name): cleared for name in SETTINGS})
+    start(container, capsys, ORCH_PARALLEL=cleared,
+          **{variable_of(name): cleared for name in SETTINGS})
 
-    assert (written, [container.cfg("orchestrator.autopilot." + name) for name in SETTINGS]) \
-        == (["1"] * len(SETTINGS), [None] * len(SETTINGS))
+    assert (seeded, [container.cfg(key) for key in keys]) == (
+        ["1"] * len(SETTINGS) + ["2"], [None] * len(keys))
+    assert parallel_show(container, capsys) == "3\n"
 
 
 def test_a_refused_autopilot_settings_keeps_the_mode_and_never_starts_the_watcher(
@@ -844,43 +858,14 @@ def test_a_setting_clear_failing_inside_the_loop_stops_the_start(container, caps
         if argv == "autopilot settings":
             (container.home / ".gitconfig.lock").mkdir()
 
-    start(container, capsys, ORCH_CAP="2")
+    global_config(container).write_text('[orchestrator "autopilot"]\n\tcap = 2\n')
     container.orch.before = lock_global
 
     started = start(container, capsys, ORCH_CAP="")
 
-    assert (started.code, orch_lines(started.err)[-1:], container.watched()[1:]) == (
+    assert (started.code, orch_lines(started.err)[-1:], container.watched()) == (
         1, ["orch: autopilot settings: cannot clear orchestrator.autopilot.cap"], [])
     assert container.cfg("orchestrator.autopilot.cap") == "2"
-
-
-def parallel_show(container, capsys):
-    """`parallel show` run in process in the clone, HOME the container's, on
-    the real git config: its stdout."""
-    env = {"PATH": os.environ["PATH"], "HOME": str(container.home)}
-    capsys.readouterr()
-    parallel.run(["show"], cli.run_context(Git(cwd=str(container.clone), env=env), env,
-                                           str(container.clone)))
-    return capsys.readouterr().out
-
-
-def test_orch_parallel_is_written_to_the_global_parallel_cap_that_parallel_show_reads(
-        container, capsys):
-    start(container, capsys, ORCH_PARALLEL="1")
-
-    assert (container.cfg("orchestrator.parallel"), parallel_show(container, capsys)) == ("1", "1\n")
-
-
-@pytest.mark.parametrize("cleared", ["", None], ids=["empty", "unset"])
-def test_orch_parallel_emptied_or_unset_on_a_later_start_clears_the_parallel_cap(
-        container, capsys, cleared):
-    start(container, capsys, ORCH_PARALLEL="2")
-    written = container.cfg("orchestrator.parallel")
-
-    start(container, capsys, ORCH_PARALLEL=cleared)
-
-    assert (written, container.cfg("orchestrator.parallel"), parallel_show(container, capsys)) == (
-        "2", None, "3\n")
 
 
 ROLE_CALLS = 2 * len(AGENT_ROLES)
@@ -998,18 +983,9 @@ def host_id_file(container):
     return container.clone / ".orchestrator" / "autopilot" / "host-id"
 
 
-def test_a_later_start_reuses_the_host_id(container, capsys):
-    start(container, capsys)
-    first = host_id_file(container).read_text()
-
-    start(container, capsys)
-
-    assert (host_id_file(container).read_text(), container.watched()[-1].host_id) == (
-        first, first.rstrip("\n"))
-
-
 def test_an_empty_host_id_file_is_written_again(container, capsys):
-    start(container, capsys)
+    reused(container, REPO_ORIGIN)
+    host_id_file(container).parent.mkdir(parents=True)
     host_id_file(container).write_text("")
 
     start(container, capsys)
@@ -1079,6 +1055,9 @@ def test_one_default_start_sets_up_git_clones_writes_the_host_id_and_execs_the_w
     # a first start clones the repo into the clone directory
     assert clones(container) == ["repo clone %s %s" % (REPO, container.clone)]
     assert (container.clone / ".git").is_dir()
+
+    # a first start leaves the finished marker
+    assert finished_marker(container).is_file()
 
     # the setting names come from autopilot settings
     assert "autopilot settings" in container.argvs()
