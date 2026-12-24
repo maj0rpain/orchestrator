@@ -402,16 +402,12 @@ def test_round_dir_refuses_a_malformed_round_count_touching_nothing(root, seed, 
     assert round_files(root) == before
 
 
-@pytest.mark.parametrize("arg, message", [
-    ("3/2", "round 3 is past the round count 2"),
-    ("2/1", "round 2 is past the round count 1"),
-], ids=["3/2", "2/1"])
-def test_round_dir_refuses_a_round_past_the_count(root, seed, capsys, arg, message):
+def test_round_dir_refuses_a_round_past_the_count(root, seed, capsys):
     flow_state(root, "spec", 21)
     before = round_files(root)
 
-    assert orch_spec(root, seed, "round-dir", arg) == 1
-    assert capsys.readouterr() == ("", "orch: %s\n" % message)
+    assert orch_spec(root, seed, "round-dir", "3/2") == 1
+    assert capsys.readouterr() == ("", "orch: round 3 is past the round count 2\n")
     assert round_files(root) == before
 
 

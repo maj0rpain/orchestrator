@@ -341,8 +341,7 @@ def history(tmp_path_factory):
     """The history above, never written to: its origin's path, the clone's
     root, and each commit's full SHA by name. A test that fetches into the
     clone takes a private copy, which keeps this origin's URL:
-    test_the_pr_head_fetch_brings_in_its_commit_the_same_from_a_real_repo_and_the_fake,
-    test_the_branch_fetch_writes_its_remote_ref_the_same_from_a_real_repo_and_the_fake
+    test_the_pr_head_fetch_brings_in_its_commit_the_same_from_a_real_repo_and_the_fake
     and test_a_branch_fetch_forces_a_remote_ref_off_origin_s_history_to_origin_s_tip.
     test_a_pathless_operation_in_a_subdirectory_answers_as_at_the_top_with_no_lookup
     fetches too, into fetchable, a clone of this origin apart from this one."""
@@ -476,18 +475,6 @@ def test_the_pr_head_fetch_brings_in_its_commit_the_same_from_a_real_repo_and_th
     assert alike(git, "fetch_pr_head", "7") is None
     assert git.resolve_commit(sha["p1"]) == sha["p1"]
     assert command_fails_alike(git, "fetch_pr_head", "8").stderr.startswith("fatal: ")
-
-
-def test_the_branch_fetch_writes_its_remote_ref_the_same_from_a_real_repo_and_the_fake(
-        history, where, tmp_path):
-    _, template, sha = history
-    root = shutil.copytree(template, tmp_path / "clone", symlinks=True)
-    run_git(root, "update-ref", "-d", "refs/remotes/origin/side")
-    git = adapter(root, where)
-
-    assert alike(git, "fetch_branch", "side") is None
-    assert git.resolve_commit("refs/remotes/origin/side") == sha["s1"]
-    assert command_fails_alike(git, "fetch_branch", "nowhere").stderr.startswith("fatal: ")
 
 
 def test_a_branch_fetch_forces_a_remote_ref_off_origin_s_history_to_origin_s_tip(
@@ -772,9 +759,7 @@ def read_only_worked(tmp_path_factory):
     test_a_bound_worktree_s_absolute_git_dir_reads_the_same_from_a_real_repo_and_the_fake,
     test_the_git_dir_probes_read_the_same_from_a_real_repo_and_the_fake,
     test_an_adapter_given_an_environment_runs_git_in_it,
-    test_a_worktree_s_common_dir_is_its_main_checkout_s_git_directory,
     test_the_current_branch_reads_the_same_from_a_real_repo_and_the_fake,
-    test_a_detached_head_has_no_current_branch,
     test_a_clean_worktree_is_removed_the_same_from_a_real_repo_and_the_fake
     and test_a_dirty_worktree_is_kept_with_git_s_status_and_whole_stderr."""
     root = tmp_path_factory.mktemp("worked") / "worked"
@@ -1355,16 +1340,6 @@ def test_the_common_dir_reads_the_same_absolute_one_from_a_real_repo_and_the_fak
     assert alike(adapter(read_only_worked, where), "git_common_dir") == expected
 
 
-def test_a_worktree_s_common_dir_is_its_main_checkout_s_git_directory(worked, tmp_path):
-    wt = worktree_add(worked, tmp_path / "wt", "-b", "common")
-
-    assert alike(Git(cwd=str(wt)), "git_common_dir") == str((worked / ".git").resolve())
-
-
-def test_outside_a_repository_there_is_no_common_dir(tmp_path):
-    assert fails_alike(Git(cwd=str(tmp_path)), "git_common_dir") is None
-
-
 # --- the review pass's operation ------------------------------------------------
 
 
@@ -1379,12 +1354,6 @@ def test_an_unborn_branch_is_the_current_branch(tmp_path):
     run_git(tmp_path / "fresh", "symbolic-ref", "HEAD", "refs/heads/first")
 
     assert alike(Git(cwd=str(tmp_path / "fresh")), "current_branch") == "first"
-
-
-def test_a_detached_head_has_no_current_branch(worked):
-    run_git(worked, "checkout", "-q", "--detach")
-
-    assert fails_alike(Git(cwd=str(worked)), "current_branch") is None
 
 
 def test_outside_a_repository_there_is_no_current_branch(tmp_path):

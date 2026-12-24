@@ -335,14 +335,16 @@ def archived_slug(archive):
 
 def test_a_done_flow_is_archived_in_place_its_note_printed_before_the_slug(
         main, seed, capsys):
-    assert real_init(seed, main, "second") == 0
+    seed.issue(42, "open", "ready-for-agent")
+
+    assert real_init(seed, main, "second", "--issue", "42") == 0
 
     archive = ".orchestrator/archive/%s-first" % ARCHIVE_STAMP
     assert capsys.readouterr() == ("%s\nsecond\n" % archive, "")
     assert sorted(p.name for p in (main / archive).iterdir()) == ["handoff", "state.json"]
     assert archived_slug(main / archive) == "first"
-    assert (slug_of(main), json.loads(state_json(main).read_text())["phase"]) == \
-        ("second", "spec")
+    state = json.loads(state_json(main).read_text())
+    assert (state["slug"], state["phase"], state["issue"]) == ("second", "spec", 42)
     assert sorted(p.name for p in (main / ".orchestrator").iterdir()) == \
         ["archive", "handoff", "review", "state.json"]
 
@@ -390,17 +392,6 @@ def test_a_done_flow_with_a_rejected_issue_is_left_in_place(main, seed, capsys):
     assert capsys.readouterr()[1].startswith("orch: gh could not read issue #99: ")
     assert state_json(main).read_bytes() == before
     assert not (main / ".orchestrator" / "archive").exists()
-
-
-def test_a_done_flow_with_a_valid_issue_is_archived_and_the_new_flow_records_it(
-        main, seed, capsys):
-    seed.issue(42, "open", "ready-for-agent")
-
-    assert real_init(seed, main, "second", "--issue", "42") == 0
-
-    assert capsys.readouterr() == (
-        ".orchestrator/archive/%s-first\nsecond\n" % ARCHIVE_STAMP, "")
-    assert json.loads(state_json(main).read_text())["issue"] == 42
 
 
 # --- the git exclude, against real repositories --------------------------------
