@@ -9,7 +9,8 @@ A turn reads the base branch's own CI first: every check on the newest commit
 whose checks have all finished, among the last BASE_COMMITS on the base's
 first-parent chain. A failed one holds the whole queue, so no PR is blamed for
 it. Then it reads the PR's counted checks, by `review ci`'s rule, on a head that
-contains the base's tip. A PR about to be set aside is read once more under the
+contains the base's tip. A wait on such a PR has a limit, after which it is set
+aside: the caller times it (orch/merge_wait.py). A PR about to be set aside is read once more under the
 claim (still_queued), since it may have changed since it was judged. A git read
 that fails raises GhFailed with git's reason, as the gh adapter's claim reads
 do, so a failed read is one thing to the caller.
@@ -19,7 +20,8 @@ from __future__ import annotations
 import enum
 from typing import Dict, List, NamedTuple, Sequence
 
-from orch.ci import (FAILING_BUCKETS, VERDICT_FAILING, VERDICT_GREEN, ci_classify, ci_counted)
+from orch.ci import (FAILING_BUCKETS, VERDICT_FAILING, VERDICT_NONE, VERDICT_PENDING,
+                     ci_classify, ci_counted)
 from orch.gh import GhFailed, label_listed
 from orch.git import git_reason
 from orch.merge_approval import MERGE_LABEL, QueuedPr
@@ -29,21 +31,31 @@ from orch.standing import standing_read_or_raise
 # whose checks have all finished.
 BASE_COMMITS = 20
 
+# The longest a PR up to date with its base is waited for, in seconds, but for
+# one with no checks.
+WAIT_MAX = 3600
+WAITED_OUT = "an hour after it was up to date with its base, "
+NO_CHECKS = ("it has no checks, and the merge queue needs CI: it merges only what CI has"
+             " tested")
+
 
 class Move(enum.Enum):
-    """What a PR's turn comes to: it waits for a later tick, it is merged, or
-    it is set aside."""
+    """What a PR's turn comes to: it waits for a later tick, it waits for a
+    limited time and is then set aside, it is merged, or it is set aside."""
     WAIT = enum.auto()
+    WAIT_LIMITED = enum.auto()
     MERGE = enum.auto()
     SET_ASIDE = enum.auto()
 
 
 class Turn(NamedTuple):
     """One PR's turn: its <move>, and why - for a wait the line to log, ""
-    where it needs none."""
+    where it needs none, and for a limited one why the PR is set aside once
+    it has lasted <limit> seconds."""
 
     move: Move
     why: str = ""
+    limit: float = 0
 
 
 class BaseCi(NamedTuple):
@@ -94,9 +106,10 @@ def base_ci_read(gh, git, base: str) -> BaseCi:
     return BaseCi(chain[0], "", [], still_runs)
 
 
-def turn_of(gh, git, pr: QueuedPr) -> Turn:
+def turn_of(gh, git, pr: QueuedPr, grace: float) -> Turn:
     """What the turn of <pr>, the front of its base's queue, comes to on this
-    tick. Writes nothing; raises GhFailed on a failed read."""
+    tick, <grace> the seconds a PR with no checks is waited for. Writes
+    nothing; raises GhFailed on a failed read."""
     base = base_ci_read(gh, git, pr.base)
     if base.failed:
         return Turn(Move.WAIT, "the merge queue of %s waits: its CI fails at %s: %s"
@@ -104,11 +117,22 @@ def turn_of(gh, git, pr: QueuedPr) -> Turn:
     compared = gh.commits_compared(base.tip, pr.head)
     if compared is None or not compared.contains:
         return Turn(Move.WAIT)
-    verdict = ci_classify(ci_counted(gh, pr.number), "")
-    if verdict.word == VERDICT_FAILING and not base.still_runs:
-        return Turn(Move.SET_ASIDE, "its checks failed: " + ", ".join(verdict.details))
-    if verdict.word != VERDICT_GREEN or gh.pr_mergeability(pr.number) == "UNKNOWN":
-        return Turn(Move.WAIT)
+    checks = ci_counted(gh, pr.number)
+    verdict = ci_classify(checks, "")
+    if verdict.word == VERDICT_NONE:
+        return Turn(Move.WAIT_LIMITED, NO_CHECKS, grace)
+    if verdict.word == VERDICT_PENDING:
+        pending = ", ".join(check.name for check in checks if check.bucket == "pending")
+        return Turn(Move.WAIT_LIMITED, WAITED_OUT + "checks are still pending: " + pending,
+                    WAIT_MAX)
+    if verdict.word == VERDICT_FAILING:
+        why = "its checks failed: " + ", ".join(verdict.details)
+        if base.still_runs:
+            return Turn(Move.WAIT_LIMITED, why, WAIT_MAX)
+        return Turn(Move.SET_ASIDE, why)
+    if gh.pr_mergeability(pr.number) == "UNKNOWN":
+        return Turn(Move.WAIT_LIMITED,
+                    WAITED_OUT + "GitHub has still not computed whether it can be merged", WAIT_MAX)
     if base_chain(git, pr.base, 1)[0] != base.tip:
         return Turn(Move.WAIT)
     return Turn(Move.MERGE)

@@ -1,12 +1,14 @@
 """`orch.sh autopilot tick` working through the merge queue: which approved
 PR it takes per base branch, the base's own CI, the merge at the tested
-commit, the merge stop, the claim a step takes and the reads that fail - run
-in-process through autopilot.run on the tick fixture of
-test_autopilot_tick.py, against the gh fake on a tmp_path store and the git
+commit, the merge stop, the longest waits and their files, the claim a step
+takes and the reads that fail - run in-process through autopilot.run on the
+tick fixture of test_autopilot_tick.py, against the gh fake on a tmp_path store and the git
 fake, whose seeds are each base branch's tip and first-parent chain. Each case
 asserts the PRs' states, the labels, comments and claims left, and the
 tick's messages."""
 from __future__ import annotations
+
+import os
 
 import pytest
 
@@ -47,6 +49,16 @@ class Queue(Ticker):
         """The tick that took the claim on issue #<issue> gone: its tick
         record names no live process."""
         self.put("run/%d.tick" % issue, "999999 1\n")
+
+    def after(self, seconds):
+        """The clock <seconds> past NOW, no hourly housekeeping due."""
+        self.clock = lambda: NOW + seconds
+        self.stamp(NOW + seconds)
+
+    def waits(self):
+        """The names of the wait files kept."""
+        folder = self.path("merge-wait")
+        return sorted(os.listdir(folder)) if os.path.isdir(folder) else []
 
     def merged(self, *prs):
         """Whether each of PRs <prs> is merged."""
@@ -344,6 +356,227 @@ def test_a_set_aside_pr_is_listed_by_questions_and_tried_again_after_resume(t, c
     assert orch_autopilot(t.seed, t.git, t.env, "resume", "7") == 0
     assert t.tick() == 0
     assert t.merged(12) == [True]
+
+
+# --- the longest waits ------------------------------------------------------------
+
+HOUR = 3600
+# review ci's grace, where ORCH_CI_GRACE sets no other.
+GRACE = 60
+# PR #12's wait file.
+WAIT_FILE = "12-" + head_of(12)
+PENDING_TOO_LONG = "an hour after it was up to date with its base, checks are still pending: build"
+
+
+def waiting(t, checks="pending"):
+    """PR #12 of issue #7 approved, its checks answering <checks>, and one
+    tick gone by, at NOW."""
+    t.approved(7, 12)
+    t.seed.checks(12, "all", checks)
+    assert t.tick() == 0
+
+
+def test_checks_pending_after_an_hour_set_the_pr_aside_naming_them(t):
+    waiting(t)
+
+    t.after(HOUR - 1)
+    assert t.tick() == 0
+    assert (t.labels(7), t.seed.comments_of(7)) == (["orch:done"], [])
+
+    t.after(HOUR)
+    assert t.tick() == 0
+    assert_set_aside(t, PENDING_TOO_LONG)
+
+
+def test_a_failing_pr_waits_an_hour_at_most_for_the_base_s_running_checks(t):
+    t.seed.commit_checks(TIP, RUNNING)
+    waiting(t, "tworuns")
+
+    t.after(HOUR - 1)
+    assert t.tick() == 0
+    assert t.seed.comments_of(7) == []
+
+    t.after(HOUR)
+    assert t.tick() == 0
+    assert_set_aside(t, CHECKS_FAILED)
+
+
+def test_a_mergeability_not_computed_after_an_hour_sets_the_pr_aside(t):
+    t.approved(7, 12)
+    t.seed.pr_mergeable(12, "UNKNOWN")
+    assert t.tick() == 0
+
+    t.after(HOUR - 1)
+    assert t.tick() == 0
+    assert t.seed.comments_of(7) == []
+
+    t.after(HOUR)
+    assert t.tick() == 0
+    assert_set_aside(t, "an hour after it was up to date with its base, GitHub has still not"
+                        " computed whether it can be merged")
+
+
+@pytest.mark.parametrize("env, grace", [({}, GRACE), ({"ORCH_CI_GRACE": "600"}, 600)],
+                         ids=["the default grace", "a grace set"])
+def test_a_pr_with_no_checks_is_set_aside_once_review_ci_s_grace_has_passed(t, env, grace):
+    # Nothing in the repo shows a sign of CI, and the grace is not skipped.
+    t.env.update(env)
+    waiting(t, "none")
+
+    t.after(grace - 1)
+    assert t.tick() == 0
+    assert t.seed.comments_of(7) == []
+
+    t.after(grace)
+    assert t.tick() == 0
+    assert_set_aside(t, "it has no checks, and the merge queue needs CI: it merges only what CI"
+                        " has tested")
+
+
+def test_removing_needs_human_starts_a_fresh_wait(t):
+    waiting(t)
+    t.after(HOUR)
+    assert t.tick() == 0
+    assert (t.labels(7), t.waits()) == (["needs-human", "orch:done"], [])
+
+    # Lifted before any tick has seen it.
+    t.seed.labels(7, "orch:done")
+    assert t.tick() == 0
+    t.after(2 * HOUR - 1)
+    assert t.tick() == 0
+    assert (t.labels(7), len(t.seed.comments_of(7))) == (["orch:done"], 1)
+
+    t.after(2 * HOUR)
+    assert t.tick() == 0
+    assert (t.labels(7), len(t.seed.comments_of(7))) == (["needs-human", "orch:done"], 2)
+
+
+def test_a_merge_ends_the_wait(t):
+    waiting(t)
+    assert t.waits() == [WAIT_FILE]
+
+    t.seed.checks(12, "all", "green")
+    assert t.tick() == 0
+    assert (t.merged(12), t.waits()) == ([True], [])
+
+
+@pytest.mark.parametrize("change", [
+    lambda t: t.seed.pr(12, "closed", "orch/7-widget", "main"),
+    lambda t: t.seed.pr_labels(12),
+    lambda t: t.seed.labels(7, "orch:done", "needs-human"),
+    lambda t: t.seed.pr_head(12, OLDEST),
+    lambda t: t.seed.issue(7, "closed", "orch:done"),
+], ids=["closed", "its approval taken off", "its issue waiting on the human", "pushed to",
+        "its issue closed"])
+def test_a_tick_that_finds_the_pr_out_of_the_queue_ends_its_wait(t, change):
+    waiting(t)
+    t.approved(8, 13)
+    t.seed.checks(13, "all", "pending")
+    change(t)
+
+    assert t.tick() == 0
+    assert [name for name in t.waits() if name.startswith("12-")] == []
+
+
+def test_a_label_removed_and_added_back_between_two_ticks_starts_a_fresh_wait(t):
+    waiting(t)
+    t.seed.pr_labels(12)
+    t.seed.pr_labelled(12, LABEL, "ann", iso(NOW + 60))
+
+    t.after(HOUR)
+    assert t.tick() == 0
+    assert (t.labels(7), t.seed.comments_of(7)) == (["orch:done"], [])
+    assert t.text("merge-wait/" + WAIT_FILE) == "%d\n" % (NOW + HOUR)
+
+
+@pytest.mark.parametrize("text", [None, "", "soon\n", "%d\n" % (NOW + 9 * HOUR)],
+                         ids=["lost", "empty", "no epoch", "dated in the future"])
+def test_a_lost_wait_file_only_starts_the_wait_again(t, capsys, text):
+    waiting(t)
+    os.remove(t.path("merge-wait", WAIT_FILE))
+    if text is not None:
+        t.put("merge-wait/" + WAIT_FILE, text)
+
+    t.after(HOUR)
+    assert t.tick() == 0
+    assert (t.labels(7), t.text("merge-wait/" + WAIT_FILE)) == (
+        ["orch:done"], "%d\n" % (NOW + HOUR))
+    assert capsys.readouterr().err == ""
+
+    t.after(2 * HOUR)
+    assert t.tick() == 0
+    assert_set_aside(t, PENDING_TOO_LONG)
+
+
+def test_a_wait_file_that_cannot_be_written_is_warned_of_and_the_queue_waits(t, capsys):
+    # A directory in its place, which no file can be renamed over.
+    os.makedirs(t.path("merge-wait", WAIT_FILE))
+    waiting(t, "none")
+
+    t.after(HOUR)
+    assert t.tick() == 0
+    assert (t.labels(7), t.seed.comments_of(7)) == (["orch:done"], [])
+    assert capsys.readouterr().err == 2 * (
+        "orch: could not write the wait file %s: PR #12 waits with no limit until it can be\n"
+        % t.path("merge-wait", WAIT_FILE))
+
+
+def test_a_wait_file_that_cannot_be_removed_is_warned_of_and_tried_again(t, capsys):
+    # A directory in its place, which no removal of a file takes away.
+    blocked = t.path("merge-wait", WAIT_FILE)
+    os.makedirs(blocked)
+    failing(t)
+    unremoved = "orch: could not remove the wait file %s: " % blocked
+
+    for _ in range(2):
+        assert t.tick() == 0
+        assert_set_aside(t, CHECKS_FAILED)
+        err = capsys.readouterr().err
+        assert err.startswith(unremoved) and err.endswith(" - the next tick tries again\n")
+        assert err.count("\n") == 1
+
+    os.rmdir(blocked)
+    t.put("merge-wait/" + WAIT_FILE, "%d\n" % NOW)
+    assert t.tick() == 0
+    assert (t.waits(), capsys.readouterr().err) == ([], "")
+
+
+def test_wait_files_that_cannot_be_listed_are_warned_of_and_the_queue_goes_on(t, capsys):
+    t.approved(7, 12)
+    t.put("merge-wait", "")
+
+    assert t.tick() == 0
+    assert "orch: could not list the wait files in %s: " % t.path("merge-wait") in (
+        capsys.readouterr().err)
+    assert t.merged(12) == [True]
+
+
+@pytest.mark.parametrize("operation", [
+    "adapter_prs_open_labelled", "adapter_pr_for_approval", "adapter_commit_checks",
+    "adapter_commits_compared", "adapter_pr_checks"])
+def test_a_failed_read_neither_starts_nor_ends_a_wait(t, operation):
+    t.approved(7, 12)
+    t.seed.checks(12, "all", "pending")
+    t.seed.fail_times(operation, 1, "HTTP 502")
+    assert t.tick() == 0
+    assert t.waits() == []
+
+    t.after(60)
+    assert t.tick() == 0
+    assert t.text("merge-wait/" + WAIT_FILE) == "%d\n" % (NOW + 60)
+
+    t.after(120)
+    t.seed.fail_times(operation, 1, "HTTP 502")
+    assert t.tick() == 0
+    assert t.text("merge-wait/" + WAIT_FILE) == "%d\n" % (NOW + 60)
+
+
+def test_a_grace_that_is_no_number_stops_the_tick_before_any_github_call(t, capsys):
+    t.env["ORCH_CI_GRACE"] = "oops"
+
+    assert t.tick() == 1
+    assert capsys.readouterr().err == "orch: ORCH_CI_GRACE is not a number: oops\n"
+    assert t.gh.claim_reads == 0
 
 
 # --- the merge's other answers ----------------------------------------------------

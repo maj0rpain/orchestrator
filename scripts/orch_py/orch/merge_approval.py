@@ -93,11 +93,13 @@ class QueuedPr(NamedTuple):
 
 class Upkeep(NamedTuple):
     """What the upkeep of one approval came to: what did not land,
-    <undone>, "" for nothing, and the PR as <queued>, None where it is not in
-    the merge queue."""
+    <undone>, "" for nothing; the PR as <queued>, None where it is not in
+    the merge queue; and whether its approval is <new>, recorded just now, so
+    that no earlier wait on the PR is this approval's."""
 
     undone: str = ""
     queued: Optional[QueuedPr] = None
+    new: bool = False
 
 
 class OpenPrs:
@@ -422,7 +424,7 @@ class Approver:
                           busy=session or standing.sync)
         if mark is None:
             unposted = self.comment(number, "its approval record", record_text(pr.head_oid))
-            return Upkeep(unposted) if unposted else Upkeep(queued=queued)
+            return Upkeep(unposted) if unposted else Upkeep(queued=queued, new=True)
         if mark.arg == pr.head_oid or session:
             return Upkeep(queued=queued)
         compared = self.gh.commits_compared(mark.arg, pr.head_oid)

@@ -132,9 +132,10 @@ orch.sh - deterministic operations for the orchestrator flow
                               or others have pushed commits since; and per base
                               branch it merges the oldest approved PR once that
                               PR holds the base's tip and its CI is green, or
-                              sets it aside with needs-human when its CI failed
-                              or GitHub refused, holding the queue while the
-                              base's own CI fails. Then, unless
+                              sets it aside with needs-human when its CI failed,
+                              a wait on it ran too long or GitHub refused,
+                              holding the queue while the base's own CI fails.
+                              Then, unless
                               a usage limit pause or an early GitHub pause holds
                               the tick, it runs the hourly housekeeping (first
                               checks the nine labels, as the tick does

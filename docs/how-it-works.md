@@ -374,7 +374,8 @@ earlier session has not yet exited is waited for. The step then reads, in order:
 3. **The PR's checks**: the required ones where there are any, else all of them.
    Pending or missing checks are waited for, and so is a mergeability GitHub has
    not computed yet. Failed checks set the PR aside, but not while a newer
-   commit on the base still runs its own.
+   commit on the base still runs its own. Each of these waits has a limit; see
+   below.
 4. **The base's tip once more.** When it has moved, nothing is merged on this
    tick.
 
@@ -383,6 +384,27 @@ tested; the repo's own setting decides whether its branch is deleted. The step
 takes the issue's claim just before it writes and releases it at once. A read
 that fails, or a merge GitHub did not answer, changes nothing: the next tick
 looks again.
+
+No wait on a PR's checks or mergeability holds the queue forever. Once a wait
+has lasted too long, the PR is set aside (see **When it needs you**) and the
+queue goes on:
+
+| Waiting for | Longest wait |
+| --- | --- |
+| pending checks | one hour |
+| the base's running checks, when the PR's own failed | one hour |
+| a mergeability GitHub has not computed | one hour |
+| a first check on a PR that has none | `review ci`'s grace, 60 seconds |
+
+The grace is never skipped here, even in a repo that shows no sign of CI, and
+`ORCH_CI_GRACE` in the watcher's environment changes it. The waits share one
+clock per PR and head commit, started by the first tick that has to wait on that
+head once it is up to date with its base. The clock is a file under
+`.orchestrator/autopilot/merge-wait/` in the main checkout. It is removed when
+the PR is merged, set aside or no longer approved, so removing `needs-human`
+starts a fresh wait. Losing the file only starts the wait again. One that
+cannot be written or removed is named in the watcher's log; while it cannot be
+written, the queue waits.
 
 ### Setup
 
@@ -702,12 +724,13 @@ or accept it, then remove `needs-human`):
   `orch.sh autopilot sync <issue>` syncs now; with it off, run that command
   to sync again;
 - a **merge stop**: the merge queue set an approved PR aside, because its checks
-  failed or GitHub refused the merge, for example because the repo allows no
-  merge commits. The comment on the issue names the failed checks or gives
-  GitHub's reason. `orch:merge` stays on the PR, and the queue goes on with the
-  others. Removing the label tries the PR again. When the fix is a new commit on
-  the PR, approve it again with `orch.sh autopilot merge <issue>`, which also
-  removes the label.
+  failed, a wait on it ran too long (see **Lifecycle**), it has no checks at
+  all, or GitHub refused the merge, for example because the repo allows no merge
+  commits. The comment on the issue names the failed or pending checks, says
+  that the queue needs CI, or gives GitHub's reason. `orch:merge` stays on the
+  PR, and the queue goes on with the others. Removing the label tries the PR
+  again. When the fix is a new commit on the PR, approve it again with
+  `orch.sh autopilot merge <issue>`, which also removes the label.
 
 A merge approval can also come back to you. The watcher then posts one comment
 on the PR and removes `orch:merge`; the issue's labels stay as they are, and
