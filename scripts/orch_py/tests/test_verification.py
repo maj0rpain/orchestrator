@@ -42,7 +42,8 @@ from conftest import (
 )
 from orch import verification
 from orch.cli import run_context
-from orch.git import FakeGit, Git, GitFailure
+from orch.git import Git, GitFailure
+from orch.git_fake import FakeGit
 
 # The knobs every call runs under unless a test sets its own: a block long
 # enough to deliver a quick run, over the shared short grace and fast poll.

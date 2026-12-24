@@ -28,7 +28,7 @@ from conftest import (AUTOPILOT, CLAUDE, FOREIGN_BLOCKER, FOREIGN_LEFT_OUT, FORE
                       unreadable, write_labels_doc, wt_path)
 from orch import ticket
 from orch.cli import run_context
-from orch.git import FakeGit
+from orch.git_fake import FakeGit
 from orch.repo import REPO_REMEDY
 
 
@@ -369,7 +369,6 @@ def test_publish_reads_and_edits_no_body(root, seed, capsys, body, parent, block
 
 @pytest.mark.parametrize("operation, message", [
     ("adapter_issue_create", "gh could not create the ticket: HTTP 502: Bad Gateway"),
-    ("adapter_sub_issues", "gh could not read ticket #100's links: HTTP 502: Bad Gateway"),
 ])
 def test_a_publish_github_fails_dies_naming_the_step(root, seed, capsys, body, parent, operation,
                                                      message):

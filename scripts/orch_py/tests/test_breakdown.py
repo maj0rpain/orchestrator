@@ -18,7 +18,8 @@ from conftest import (FOREIGN_BLOCKER, GH_502, git_repo, labels_doc, move_elsewh
 from orch import breakdown
 from orch.cli import run_context
 from orch.gh_fake import FakeGh
-from orch.git import FakeGit, Git
+from orch.git import Git
+from orch.git_fake import FakeGit
 from orch.repo import REPO_REMEDY, RepoPin
 
 # The checkout's origin: a GitHub repo, so the Repo resolves.

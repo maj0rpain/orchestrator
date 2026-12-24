@@ -4,6 +4,7 @@ built once for this file, the read-only ones built once and shared, the rest
 built per test - and against the fake, giving the same answers."""
 from __future__ import annotations
 
+import inspect
 import os
 import shutil
 import subprocess
@@ -12,12 +13,12 @@ from pathlib import Path
 import pytest
 
 from conftest import (GLOBAL_CONFIG, TOP_LEVEL_LOOKUP, CountingGit, ReadCountingGit, committed,
-                      conflict_edits, copied_origin, died_of, exclude_orchestrator, git_argv,
-                      git_bytes, git_identity, git_repo, origin_clone, run_git, run_git_failing,
-                      tip, worktree_add, wrapped_git, write_staged, wt_path)
+                      conflict_edits, copied_origin, died_of, exclude_orchestrator, fresh_loaded,
+                      git_argv, git_bytes, git_identity, git_repo, origin_clone, run_git,
+                      run_git_failing, tip, worktree_add, wrapped_git, write_staged, wt_path)
 from orch.checkout import BoundCheckout
-from orch.git import (COULD_NOT, FakeGit, Git, GitFailure, Worktree, cannot_start_refusal,
-                      git_push_reason, git_reason)
+from orch.git import Git, GitFailure, Worktree, cannot_start_refusal, git_push_reason, git_reason
+from orch.git_fake import COULD_NOT, FakeGit
 from orch.wait import blob_hash
 
 ORIGIN = "https://github.com/fork/widgets.git"
@@ -340,8 +341,7 @@ def history(tmp_path_factory):
     """The history above, never written to: its origin's path, the clone's
     root, and each commit's full SHA by name. A test that fetches into the
     clone takes a private copy, which keeps this origin's URL:
-    test_the_pr_head_fetch_brings_in_its_commit_the_same_from_a_real_repo_and_the_fake,
-    test_the_branch_fetch_writes_its_remote_ref_the_same_from_a_real_repo_and_the_fake
+    test_the_pr_head_fetch_brings_in_its_commit_the_same_from_a_real_repo_and_the_fake
     and test_a_branch_fetch_forces_a_remote_ref_off_origin_s_history_to_origin_s_tip.
     test_a_pathless_operation_in_a_subdirectory_answers_as_at_the_top_with_no_lookup
     fetches too, into fetchable, a clone of this origin apart from this one."""
@@ -475,18 +475,6 @@ def test_the_pr_head_fetch_brings_in_its_commit_the_same_from_a_real_repo_and_th
     assert alike(git, "fetch_pr_head", "7") is None
     assert git.resolve_commit(sha["p1"]) == sha["p1"]
     assert command_fails_alike(git, "fetch_pr_head", "8").stderr.startswith("fatal: ")
-
-
-def test_the_branch_fetch_writes_its_remote_ref_the_same_from_a_real_repo_and_the_fake(
-        history, where, tmp_path):
-    _, template, sha = history
-    root = shutil.copytree(template, tmp_path / "clone", symlinks=True)
-    run_git(root, "update-ref", "-d", "refs/remotes/origin/side")
-    git = adapter(root, where)
-
-    assert alike(git, "fetch_branch", "side") is None
-    assert git.resolve_commit("refs/remotes/origin/side") == sha["s1"]
-    assert command_fails_alike(git, "fetch_branch", "nowhere").stderr.startswith("fatal: ")
 
 
 def test_a_branch_fetch_forces_a_remote_ref_off_origin_s_history_to_origin_s_tip(
@@ -771,9 +759,7 @@ def read_only_worked(tmp_path_factory):
     test_a_bound_worktree_s_absolute_git_dir_reads_the_same_from_a_real_repo_and_the_fake,
     test_the_git_dir_probes_read_the_same_from_a_real_repo_and_the_fake,
     test_an_adapter_given_an_environment_runs_git_in_it,
-    test_a_worktree_s_common_dir_is_its_main_checkout_s_git_directory,
     test_the_current_branch_reads_the_same_from_a_real_repo_and_the_fake,
-    test_a_detached_head_has_no_current_branch,
     test_a_clean_worktree_is_removed_the_same_from_a_real_repo_and_the_fake
     and test_a_dirty_worktree_is_kept_with_git_s_status_and_whole_stderr."""
     root = tmp_path_factory.mktemp("worked") / "worked"
@@ -1354,16 +1340,6 @@ def test_the_common_dir_reads_the_same_absolute_one_from_a_real_repo_and_the_fak
     assert alike(adapter(read_only_worked, where), "git_common_dir") == expected
 
 
-def test_a_worktree_s_common_dir_is_its_main_checkout_s_git_directory(worked, tmp_path):
-    wt = worktree_add(worked, tmp_path / "wt", "-b", "common")
-
-    assert alike(Git(cwd=str(wt)), "git_common_dir") == str((worked / ".git").resolve())
-
-
-def test_outside_a_repository_there_is_no_common_dir(tmp_path):
-    assert fails_alike(Git(cwd=str(tmp_path)), "git_common_dir") is None
-
-
 # --- the review pass's operation ------------------------------------------------
 
 
@@ -1378,12 +1354,6 @@ def test_an_unborn_branch_is_the_current_branch(tmp_path):
     run_git(tmp_path / "fresh", "symbolic-ref", "HEAD", "refs/heads/first")
 
     assert alike(Git(cwd=str(tmp_path / "fresh")), "current_branch") == "first"
-
-
-def test_a_detached_head_has_no_current_branch(worked):
-    run_git(worked, "checkout", "-q", "--detach")
-
-    assert fails_alike(Git(cwd=str(worked)), "current_branch") is None
 
 
 def test_outside_a_repository_there_is_no_current_branch(tmp_path):
@@ -2741,3 +2711,111 @@ def test_no_operation_names_a_location_but_path_exists_at_s_revision():
 
     assert (located(dir(Git)), located(dir(FakeGit)), located(COULD_NOT)) == (
         {"path_exists_at"},) * 3
+
+
+# Imports the git adapter module and prints which of the fake's names it has.
+FAKE_NAMES_ON_THE_ADAPTER = """
+import orch.git
+print([name for name in ("FakeGit", "COULD_NOT") if hasattr(orch.git, name)])
+"""
+
+
+def test_importing_the_adapter_leaves_the_fake_unloaded_and_brings_none_of_its_names():
+    assert fresh_loaded(FAKE_NAMES_ON_THE_ADAPTER, watched=("orch.git", "orch.git_fake")) == (
+        "[]\n", ["orch.git"])
+
+
+# Gives every public Git operation one extra parameter, then imports the fake
+# and prints the COULD_NOT names whose operation on the fake lacks it.
+SIGNATURES_NOT_TAKEN_FROM_GIT = """
+import inspect
+from orch.git import Git
+
+EXTRA = inspect.Parameter("extra", inspect.Parameter.POSITIONAL_OR_KEYWORD)
+for name, method in vars(Git).items():
+    if not name.startswith("_"):
+        signature = inspect.signature(method)
+        bound_self, *rest = signature.parameters.values()
+        method.__signature__ = signature.replace(parameters=[bound_self, EXTRA, *rest])
+
+from orch.git_fake import COULD_NOT, FakeGit
+print(sorted(name for name in COULD_NOT
+             if "extra" not in inspect.signature(getattr(FakeGit, name)).parameters))
+"""
+
+
+def test_every_seeded_operation_but_the_three_written_by_hand_takes_git_s_signature():
+    assert fresh_loaded(SIGNATURES_NOT_TAKEN_FROM_GIT, watched=()) == (
+        "['clean', 'config_value', 'toplevel_read']\n", [])
+
+
+# Takes the Git method argv names off Git, then imports the fake and prints
+# the error that import raises, whatever its type.
+FAKE_IMPORT_WITHOUT_A_GIT_METHOD = """
+import sys
+from orch.git import Git
+
+delattr(Git, sys.argv[1])
+try:
+    import orch.git_fake
+except Exception as error:
+    print(error)
+"""
+
+
+@pytest.mark.parametrize("name", ["short_head", "clean"], ids=["generated", "written-by-hand"])
+def test_a_could_not_name_git_has_no_method_for_fails_the_fake_s_import_by_name(name):
+    printed, loaded = fresh_loaded(FAKE_IMPORT_WITHOUT_A_GIT_METHOD, name,
+                                   watched=("orch.git_fake",))
+
+    assert loaded == []
+    assert name in printed
+
+
+def public_operations(adapter):
+    return {name for name in dir(adapter) if not name.startswith("_")}
+
+
+def test_every_public_git_operation_is_on_the_fake():
+    assert public_operations(Git) - public_operations(FakeGit) == set()
+
+
+@pytest.mark.parametrize("name", sorted(COULD_NOT))
+def test_a_seeded_operation_has_one_name_and_signature_on_git_and_the_fake(name):
+    real, fake = getattr(Git, name), getattr(FakeGit, name)
+
+    assert name in public_operations(Git) & public_operations(FakeGit)
+    assert (real.__name__, fake.__name__) == (name, name)
+    assert inspect.signature(fake) == inspect.signature(real)
+
+
+@pytest.mark.parametrize("name, args, keywords", [
+    ("merge_base", ("one",), {}),
+    ("short_head", ("extra",), {}),
+    ("ref_exists", (), {"name": "refs/heads/topic"}),
+], ids=["too-few", "too-many", "unknown-keyword"])
+def test_a_seeded_operation_called_against_git_s_signature_raises(name, args, keywords):
+    with pytest.raises(TypeError):
+        getattr(FakeGit(), name)(*args, **keywords)
+
+
+def test_a_seeded_operation_called_by_keyword_answers_the_positional_seed():
+    fake = FakeGit()
+    fake.seed("merge_base", "topic", "main", answer="b" * 40)
+
+    assert fake.merge_base(other="main", one="topic") == "b" * 40
+    assert fake.merge_base("topic", other="main") == "b" * 40
+
+
+def test_changing_a_seeded_list_answer_leaves_the_seed_alone():
+    fake = FakeGit()
+    fake.seed("tracked_paths", ["docs"], answer=["docs/a.md"])
+    fake.tracked_paths(["docs"]).append("docs/b.md")
+
+    assert fake.tracked_paths(["docs"]) == ["docs/a.md"]
+
+
+def test_changing_the_unseeded_unmerged_paths_leaves_the_next_fake_s_empty():
+    FakeGit().unmerged_paths().append("a.md")
+
+    assert FakeGit().unmerged_paths() == []

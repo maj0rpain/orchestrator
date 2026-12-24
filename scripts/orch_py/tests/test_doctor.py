@@ -27,7 +27,8 @@ from orch.autopilot_session import epoch_iso
 from orch.cli import run_context
 from orch.gh import LABEL_READ_LIMIT
 from orch.gh_fake import FakeGh
-from orch.git import FakeGit, Git, Worktree
+from orch.git import Git, Worktree
+from orch.git_fake import FakeGit
 from orch.phases import handoff_sections
 from orch.repo import REPO_CAUSE, REPO_MISSING, RepoPin
 from orch.review_record import MALFORMED_SHAPE
