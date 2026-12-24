@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.73
+
+Correct four comments and docstrings that said a label matches in any casing, or case-insensitively, over code that folds the letters A-Z alone: the review-label pattern's comment and the docstrings of `label_listed`, `label_drifted` and `labels_ensure` now say "any A-Z casing". No command's behaviour changes.
+
 ## 7.4.72
 
 The test suite's shared conftest now defines `CountingGit` once: the earlier of its two identical definitions, which the later one silently replaced, is removed. No test or behaviour changes.
