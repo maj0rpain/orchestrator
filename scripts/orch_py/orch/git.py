@@ -1123,8 +1123,11 @@ class Git:
     def branch_upstream(self, name: str) -> Optional[str]:
         """The full ref branch <name> tracks; None when it tracks none, or
         there is no such branch."""
-        return self._line(
-            ["rev-parse", "--symbolic-full-name", "--verify", "--quiet", name + "@{upstream}"])
+        # Not _line: its strip would drop the non-ASCII whitespace a ref's name
+        # may end in.
+        return self._output(
+            ["rev-parse", "--symbolic-full-name", "--verify", "--quiet", name + "@{upstream}"]
+        ) or None
 
     # Branch retire's operations (orch.branch).
 

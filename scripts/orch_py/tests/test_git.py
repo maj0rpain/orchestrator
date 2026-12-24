@@ -1559,6 +1559,12 @@ def test_a_branch_s_upstream_reads_the_same_from_a_real_repo_and_the_fake(retiri
         assert (git.branch_upstream(name), fake.branch_upstream(name)) == (upstream, upstream)
 
 
+def test_an_upstream_whose_name_ends_in_a_no_break_space_keeps_it(retiring):
+    run_git(retiring, "push", "-q", "-u", "origin", "gone:refs/heads/foo\u00a0")
+
+    assert Git(cwd=str(retiring)).branch_upstream("gone") == "refs/remotes/origin/foo\u00a0"
+
+
 # --- scoped git config -------------------------------------------------------
 
 
@@ -2275,8 +2281,9 @@ def test_an_empty_known_top_on_an_unbound_adapter_knows_nothing_as_an_empty_bind
     assert log.read_text().splitlines() == [TOP_LEVEL_LOOKUP, "diff --exit-code"]
 
 
-# Each operation that takes no path and runs in the adapter's own directory,
-# with arguments it answers in history's clone.
+# The operations that take no path and once ran at the top level, now in the
+# adapter's own directory, with arguments each answers in history's clone. Not
+# a list of every operation that takes no path.
 PATHLESS = {
     "config_value": ("remote.origin.fetch",),
     "is_branch_name": ("feature/x",),
