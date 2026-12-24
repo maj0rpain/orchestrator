@@ -37,6 +37,7 @@ from orch import comments
 from orch.filed_finding import (
     FILED_SEVERITIES,
     FilingLabel,
+    FindingBody,
     category_label,
     category_other,
     filed_severity_label_or_die,
@@ -132,7 +133,9 @@ class FindingTriage:
         """Read-only. Sorts each open filed finding still in needs-triage -
         or, with --all, whatever its triage label - against
         origin/<default>, one tab-separated line apiece, in issue order:
-        <issue> <pr> <file>:<line> <result> <detail> <triage state>."""
+        <issue> <pr> <file>:<line> <result> <detail> <triage state>. The
+        default branch is resolved and fetched only when there is a finding
+        to print a line for."""
         every, issue, pr_filter = scan_args(args)
         triage = self.triage_labels.label("needs-triage")
         # A listed finding is read by its listing, labels and body together;
@@ -153,27 +156,29 @@ class FindingTriage:
                                    self.gh.issues_labelled_bodies, "review:" + sev, *others)
                 for row in listed:
                     found[str(row.number)] = (row.labels, row.body)
+        to_print: List[Tuple[str, List[str], FindingBody]] = []
+        for n in sorted(found, key=int):
+            labels, body = found[n]
+            finding = finding_body_parse(body)
+            if not pr_filter or finding.pr_number == pr_filter:
+                to_print.append((n, labels, finding))
+        if not to_print:
+            return 0
         branch = default_branch(self.adapters).name
         if git_failed(self.git.fetch_branch(branch)):
             die("could not fetch origin/" + branch)
         ref = "refs/remotes/origin/" + branch
         fetched: Set[str] = set()
-        for n in sorted(found, key=int):
-            labels, body = found[n]
-            line = self.scan_one(n, body, ref, self.triage_state(labels), pr_filter, fetched)
-            if line is not None:
-                print(line)
+        for n, labels, finding in to_print:
+            print(self.scan_one(n, finding, ref, self.triage_state(labels), fetched))
         return 0
 
-    def scan_one(self, n: str, body: str, ref: str, roles: str,
-                 pr_filter: str, fetched: Set[str]) -> Optional[str]:
-        """The scan's line for one finding; None when <pr_filter> is given
-        and the body names another PR. <fetched> holds the source PRs whose
-        head ref this scan already fetched; a PR is added on its fetch."""
-        finding = finding_body_parse(body)
+    def scan_one(self, n: str, finding: FindingBody, ref: str, roles: str,
+                 fetched: Set[str]) -> str:
+        """The scan's line for one finding. <fetched> holds the source PRs
+        whose head ref this scan already fetched; a PR is added on its
+        fetch."""
         pr, path, lines, sha = finding.pr_number, finding.file, finding.line, finding.sha
-        if pr_filter and pr != pr_filter:
-            return None
         location, detail = "%s:%s" % (path, lines), ""
         if not path:
             location, result, detail = "-", "unknown", NO_LOCATION
