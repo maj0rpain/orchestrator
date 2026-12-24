@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.70
+
+Restructure the archive's helper that makes a flow's archive directory: it takes only the parent it acts at and the name wanted, and gives back the name it tried and whether the directory was made, so `archive_flow` works out the path its refusals name in one place. No behaviour change.
+
 ## 7.4.69
 
 Eight docs-linter rules now report a skill, agent, command or start-site file they cannot read, with the linter's `could not be read, so ... is unchecked` finding, instead of passing it silently: dispatch copies, agent settings, lens briefs, orch.sh resolution, plugin-root placeholder, skill description length, SKILL.md body size and capability pointer. The misleading "never points at" and "uses orch.sh without ..." lines for an unreadable file are gone, and a skill file whose SKILL.md cannot be read is no longer judged without it by the agent settings and orch.sh resolution rules.
