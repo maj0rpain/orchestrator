@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.88
+
+The PR listings now follow the rule the issue listings follow: each asks gh for every row up to the issue-list limit (1000), and warns when it reaches it. Three of them passed gh no limit, so gh's default of 30 cut them before fork PRs were dropped: behind 30 newer fork PRs from a branch of the same name, `orch.sh pr release` missed the last release PR, and listed `Closes` lines for issues from before it, or missed the release PR already open; every `pr` verb that looks up the current branch's open PR, and the finished check of a side checkout with no flow, could miss the PR the same way. A PR listing that reaches the limit now prints `orch: <listing> reached the issue-list limit of <limit> - the oldest past it are missing from this list`, and the command goes on with its exit status unchanged. `pr release` now says `the PRs merged into <base> could not be read` when gh's answer for them does not parse.
+
 ## 7.4.87
 
 A side checkout whose folder was deleted by hand no longer makes every later autopilot pickup of its issue fail. git keeps its record of such a worktree and refuses to add another at its path, so each pickup chose the same name again and failed with `could not add side checkout <path>`. A pickup now takes the next free name (`<slug>-<issue>`, then `<slug>-<issue>-2` and so on), and a worktree list git cannot read there is a failed side-checkout add step. `orch.sh side-checkout add <slug>` at such a path now says that the folder is gone, that git still records a worktree there, and that `git worktree remove <path>` or `git worktree prune` clears the record. The plugin never clears one itself.
