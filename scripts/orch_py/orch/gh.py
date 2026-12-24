@@ -1269,7 +1269,7 @@ class Gh:
         which gh issue view answers for too."""
         return self._gh(
             ["issue", "view", str(n), "--json", "state,url",
-             "--jq", 'if (.url | test("/pull/")) then "PULL" else .state end']
+             "--jq", 'if (.url | test("/pull/[0-9]+$")) then "PULL" else .state end']
         ).rstrip("\n")
 
     def issue_created_at(self, n: int) -> str:

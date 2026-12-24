@@ -492,7 +492,7 @@ def test_an_any_labelled_listing_at_the_issue_list_limit_warns_naming_its_labels
 
 def state_argv(number):
     return ["issue", "view", str(number), "--json", "state,url",
-            "--jq", 'if (.url | test("/pull/")) then "PULL" else .state end']
+            "--jq", 'if (.url | test("/pull/[0-9]+$")) then "PULL" else .state end']
 
 
 def test_issue_state_is_open_closed_or_pull_for_a_pull_request(fixture_gh):
