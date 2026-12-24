@@ -15,16 +15,20 @@ function boundary. A fourth pair did, `parent`/`named_parent`, handed to
 removed it: the helper gives back the name it tried, and `archive_flow` words
 the refusal.
 
-`archive_flow` is the one function where the handle's directory and its root
-as given part: it reads and moves at the directory, and its refusals name the
-root. The type that carries that pair already exists. It is the handle, and
-the locals are worked out from it.
+Acting at the handle's directory while naming its root as given is common:
+`archive_refuse_ticket_worktrees` and functions of several other nouns do it
+too. The type that carries that pair already exists. It is the handle. What is
+`archive_flow`'s alone is these three pairs of locals, worked out from the
+handle and the archive's home: no other function holds `home`/`named_home` or
+`dest`/`named_dest`.
 
 Widening the fix to the three pairs would reach into `orch.checkout`, which
 many nouns share, and no refusal text would change for it.
 
 Reconsider if an act/name pair is again passed between functions of the
-archive module, or if a second function comes to need the same pair.
+archive module, or if a second function comes to need `home`/`named_home` or
+`dest`/`named_dest`. Another function that acts at the handle's directory and
+names its root does not meet this condition.
 
 ## Prior requests
 
