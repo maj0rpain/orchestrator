@@ -3,13 +3,14 @@ directories under tmp_path, checked by the files they leave, their `orch:`
 messages and their exits."""
 from __future__ import annotations
 
+import errno
 import os
 
 import pytest
 
 from orch import spec_round
 from orch.spec_round import Round, RoundState
-from conftest import died_of, snapshot, write_files
+from conftest import died_of, reset_round_files, snapshot, write_files
 
 FILE_OPTIONS = ("--reasons", "--ticket-reasons", "--host-fallbacks")
 FUNDAMENTAL = "@@ item 2 fidelity decision A fundamental\n@@ finding fidelity 1\n"
@@ -308,12 +309,12 @@ def seeded(directory):
     (directory / "settled.md").write_text("settled\n")
 
 
-def test_dir_reset_wipes_the_directory_whole(tmp_path):
+def test_dir_reset_leaves_only_a_round_token(tmp_path):
     seeded(tmp_path / "14")
 
     spec_round.dir_reset(str(tmp_path / "14"))
 
-    assert os.listdir(str(tmp_path / "14")) == []
+    assert reset_round_files(tmp_path / "14") == {}
 
 
 def test_dir_reset_with_carry_keeps_only_the_map_and_the_settled_file(tmp_path):
@@ -321,8 +322,8 @@ def test_dir_reset_with_carry_keeps_only_the_map_and_the_settled_file(tmp_path):
 
     spec_round.dir_reset(str(tmp_path / "14"), carry=True)
 
-    assert snapshot(tmp_path / "14") == {"map-implementability.md": b"map\n",
-                                         "settled.md": b"settled\n"}
+    assert reset_round_files(tmp_path / "14") == {"map-implementability.md": b"map\n",
+                                                  "settled.md": b"settled\n"}
 
 
 @pytest.mark.parametrize("removed, kept", [
@@ -337,14 +338,35 @@ def test_dir_reset_with_carry_keeps_each_carried_file_only_when_it_exists(
 
     spec_round.dir_reset(str(tmp_path / "14"), carry=True)
 
-    assert sorted(os.listdir(str(tmp_path / "14"))) == kept
+    assert sorted(reset_round_files(tmp_path / "14")) == kept
 
 
 @pytest.mark.parametrize("carry", [False, True])
 def test_dir_reset_creates_a_directory_never_there(tmp_path, carry):
     spec_round.dir_reset(str(tmp_path / "a" / "14"), carry=carry)
 
-    assert os.listdir(str(tmp_path / "a" / "14")) == []
+    assert reset_round_files(tmp_path / "a" / "14") == {}
+
+
+@pytest.mark.parametrize("carry", [False, True])
+def test_each_dir_reset_writes_a_round_token_of_its_own(tmp_path, carry):
+    spec_round.dir_reset(str(tmp_path / "14"))
+    first = (tmp_path / "14" / "round-token").read_text()
+
+    spec_round.dir_reset(str(tmp_path / "14"), carry=carry)
+
+    assert (tmp_path / "14" / "round-token").read_text() != first
+
+
+def test_dir_reset_that_cannot_write_the_round_token_dies_naming_the_directory(
+        tmp_path, capsys, monkeypatch):
+    def full(path, mode):
+        raise OSError(errno.ENOSPC, "No space left on device", path)
+    monkeypatch.setattr("orch.common.open", full, raising=False)
+
+    code, _, err = died_of(capsys, lambda: spec_round.dir_reset(str(tmp_path / "14")))
+
+    assert (code, err) == (1, "orch: could not reset the round directory %s/14\n" % tmp_path)
 
 
 def test_dir_reset_that_cannot_make_the_directory_dies_naming_it(tmp_path, capsys):
