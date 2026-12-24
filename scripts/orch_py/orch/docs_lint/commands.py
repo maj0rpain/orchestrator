@@ -17,7 +17,7 @@ from typing import Iterator, List
 from orch import cli
 from orch.common import file_lines
 from orch.docs_lint.markdown import (command_files, file_text, flat_lines, flat_text,
-                                     matching_lines, md_section, readable_lines, relative,
+                                     matched_findings, md_section, readable_lines, relative,
                                      skill_and_agent_top_files, skill_and_agent_tree_files,
                                      text_lines, unread_finding, walked_files)
 from orch.docs_lint.orch_sh import USES_ORCH
@@ -109,9 +109,9 @@ def scan_subissue_endpoints(root: str) -> List[str]:
     a sub-issue endpoint, as "<file>:<line>: calls a sub-issue endpoint". A
     file that cannot be read gets one unread finding in place of its calls."""
     files = walked_files(root, "agents") + walked_files(root, "skills")
-    return [unread_finding(path, "its sub-issue endpoint calls") if line is None
-            else "%s:%d: calls a sub-issue endpoint" % (path, number)
-            for path, number, line in matching_lines(root, files, SUBISSUE_CALL)]
+    return matched_findings(
+        root, files, SUBISSUE_CALL, (), "its sub-issue endpoint calls",
+        lambda path, number, _: "%s:%d: calls a sub-issue endpoint" % (path, number))
 
 
 # --- gh calls pinned to the repo (#520) ---------------------------------------

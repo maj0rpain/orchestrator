@@ -13,10 +13,10 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Iterator, List, Optional, Pattern, Tuple
+from typing import Callable, List, Optional, Pattern, Sequence
 
 from orch.common import file_lines
-from orch.docs_lint.markdown import (agent_files, file_text, flat_lines, matching_lines,
+from orch.docs_lint.markdown import (agent_files, file_text, flat_lines, matched_findings,
                                      md_section, readable_lines, relative,
                                      skill_and_agent_top_files, skill_entry_files,
                                      step_section_of, unread_finding)
@@ -50,15 +50,14 @@ def scan_capability_pointer(root: str) -> List[str]:
     return found
 
 
-def skill_and_agent_lines(root: str, pattern: Pattern[str],
-                          needles: Tuple[str, ...] = ()
-                          ) -> Iterator[Tuple[str, int, Optional[str]]]:
-    """(file under <root>, line number, line) for each line of a skill or
-    agent file that <pattern> matches, as grep -n reads them; (file, 0, None)
-    for a file that cannot be read, at its place (matching_lines), passed on
-    for each rule to word its own unread finding."""
-    return matching_lines(root, [relative(root, path) for path in skill_and_agent_top_files(root)],
-                          pattern, needles=needles)
+def skill_and_agent_lines(root: str, pattern: Pattern[str], needles: Sequence[str], what: str,
+                          word: Callable[[str, int, str], str]) -> List[str]:
+    """The finding lines of a rule that greps the skill and agent files, the
+    one place that lists them: matched_findings over those files, which words
+    each match through <word> and gives a file that cannot be read its unread
+    finding, <what> unchecked, at its place."""
+    paths = [relative(root, path) for path in skill_and_agent_top_files(root)]
+    return matched_findings(root, paths, pattern, needles, what, word)
 
 
 # Junie has no plugin scope, so a skill names its siblings bare (orch-flow); the
@@ -72,10 +71,10 @@ def scan_claude_scoped_names(root: str) -> List[str]:
     """Each line of a skill or agent file that names a skill by its
     Claude-scoped name, with its number and text. A file that cannot be read
     gets one unread finding in place of its names."""
-    return [unread_finding(path, "its Claude-scoped skill names") if line is None
-            else "%s: names a skill by its Claude-scoped name: %d:%s" % (path, number, line)
-            for path, number, line
-            in skill_and_agent_lines(root, CLAUDE_SCOPED, CLAUDE_SCOPED_PREFIXES)]
+    return skill_and_agent_lines(
+        root, CLAUDE_SCOPED, CLAUDE_SCOPED_PREFIXES, "its Claude-scoped skill names",
+        lambda path, number, line:
+            "%s: names a skill by its Claude-scoped name: %d:%s" % (path, number, line))
 
 
 # Skills and agents describe the ask capability and point at the reference,
@@ -89,9 +88,10 @@ def scan_ask_tool_names(root: str) -> List[str]:
     """Each line of a skill or agent file that hardcodes a host ask-tool name
     (AskUserQuestion, ask_user, ask_question), with its number. A file that
     cannot be read gets one unread finding in place of its names."""
-    return [unread_finding(path, "its ask-tool names") if line is None
-            else "%s:%d: hardcodes host ask-tool name (use %s)" % (path, number, REFERENCE)
-            for path, number, line in skill_and_agent_lines(root, ASK_TOOL, ASK_TOOL_NAMES)]
+    return skill_and_agent_lines(
+        root, ASK_TOOL, ASK_TOOL_NAMES, "its ask-tool names",
+        lambda path, number, _:
+            "%s:%d: hardcodes host ask-tool name (use %s)" % (path, number, REFERENCE))
 
 
 def reference_lines(root: str) -> Optional[List[str]]:

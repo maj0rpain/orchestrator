@@ -1,6 +1,8 @@
 """The docs linter's readers and listers of Markdown and text files, the ones
 most rules share: the file-text and text-file line readers, the grep -n walk
-that keeps a file list's lines a pattern matches, the Markdown section
+that keeps a file list's lines a pattern matches and the matched-line
+function, matched_findings, that gives a rule its finding lines from it, the
+Markdown section
 reader and its first-block form, the sorted glob, the listers - each skill directory's top-level files
 and its SKILL.md alone, the agent files, the skill-and-agent top-level and
 whole-tree files and the command files - the
@@ -17,7 +19,8 @@ import glob
 import functools
 import os
 import re
-from typing import Dict, Iterable, Iterator, List, Optional, Pattern, Sequence, Tuple
+from typing import (Callable, Dict, Iterable, Iterator, List, Optional, Pattern, Sequence,
+                    Tuple)
 
 from orch.common import SPACE, file_lines, lines_of, read_raw
 from orch.markdown import FENCE_DELIMITER, fenced, frontmatter_end, unfenced_lines
@@ -172,6 +175,17 @@ def matching_lines(root: str, paths: Iterable[str],
                 continue
             if pattern.search(line):
                 yield path, number, line
+
+
+def matched_findings(root: str, paths: Iterable[str], pattern: Pattern[str],
+                     needles: Sequence[str], what: str,
+                     word: Callable[[str, int, str], str]) -> List[str]:
+    """The finding lines of a rule that greps <paths>, in their order:
+    word(file, line number, line) for each line matching_lines finds, and
+    unread_finding(file, <what>) at the place of a file on disk that cannot
+    be read. A path that is no file on disk draws no line."""
+    return [unread_finding(path, what) if line is None else word(path, number, line)
+            for path, number, line in matching_lines(root, paths, pattern, needles=needles)]
 
 
 def relative(root: str, path: str) -> str:

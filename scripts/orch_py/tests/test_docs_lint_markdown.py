@@ -1,9 +1,10 @@
 """The docs linter's shared readers, orch.docs_lint.markdown, in process on
 tmp_path files: the Markdown section reader and its first-block form, the
 numbered-step reader, the skill listers, the files-present reader and the whitespace-flattening
-helper, each reading a file as awk, grep, sed and tr read one, and the grep
+helper, each reading a file as awk, grep, sed and tr read one, the grep
 line reader and grep -n matcher telling a file that exists but cannot be read
-apart from one grep prints no line of. The markdown section reader's
+apart from one grep prints no line of, and the matched-line function giving a
+rule its finding lines. The markdown section reader's
 self-tests live here."""
 from __future__ import annotations
 
@@ -14,7 +15,8 @@ import pytest
 from conftest import unreadable, write
 from orch.common import file_lines, read_cache
 from orch.docs_lint.markdown import (file_text, files_present, flat_text, lint_cache,
-                                     matching_lines, md_section, md_section_first_block,
+                                     matched_findings, matching_lines, md_section,
+                                     md_section_first_block,
                                      skill_entry_files, skill_top_files, step_section,
                                      text_lines)
 
@@ -242,3 +244,44 @@ def test_a_lint_run_s_caches_give_an_unreadable_file_and_a_binary_or_empty_one_t
                  list(matching_lines(root, paths, re.compile("hit"), needles=("hit",))))
 
     assert first == again == ([None, [], []], [("unread.md", 0, None)])
+
+
+def numbered_hit(path, number, line):
+    """A rule's wording of one matched line."""
+    return "%s:%d: hit: %s" % (path, number, line)
+
+
+def test_matched_findings_words_each_match_by_the_rule_s_callable(tmp_path):
+    write(tmp_path, "a.md", "one", "a hit")
+    write(tmp_path, "b.md", "hit two")
+
+    assert matched_findings(str(tmp_path), ["b.md", "a.md"], re.compile("hit"), (),
+                            "its hits", numbered_hit) == [
+        "b.md:1: hit: hit two", "a.md:2: hit: a hit"]
+
+
+def test_matched_findings_gives_an_unreadable_file_s_unread_line_at_its_place(
+        tmp_path, monkeypatch):
+    for name in ("a.md", "b.md", "c.md"):
+        write(tmp_path, name, "hit")
+    unreadable(monkeypatch, str(tmp_path / "b.md"))
+
+    assert matched_findings(str(tmp_path), ["a.md", "b.md", "c.md"], re.compile("hit"),
+                            ("hit",), "its hits", numbered_hit) == [
+        "a.md:1: hit: hit",
+        "b.md: could not be read, so its hits is unchecked",
+        "c.md:1: hit: hit"]
+
+
+def test_matched_findings_gives_nothing_for_a_matched_line_holding_none_of_the_needles(tmp_path):
+    write(tmp_path, "a.md", "orch-hit", "hit")
+
+    assert matched_findings(str(tmp_path), ["a.md"], re.compile("hit"), ("orch-hit",),
+                            "its hits", numbered_hit) == ["a.md:1: hit: orch-hit"]
+
+
+def test_matched_findings_gives_nothing_for_a_path_that_is_no_file_on_disk(tmp_path):
+    write(tmp_path, "a.md", "hit")
+
+    assert matched_findings(str(tmp_path), ["missing.md", "a.md"], re.compile("hit"), (),
+                            "its hits", numbered_hit) == ["a.md:1: hit: hit"]

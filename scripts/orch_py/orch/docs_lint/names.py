@@ -9,7 +9,7 @@ import os
 import re
 from typing import List, Pattern, Sequence
 
-from orch.docs_lint.markdown import (command_files, matching_lines, name_line, sorted_glob,
+from orch.docs_lint.markdown import (command_files, matched_findings, name_line, sorted_glob,
                                      text_lines, unread_finding, walked_files)
 from orch.git import Git
 
@@ -88,13 +88,9 @@ def tracked_pattern_lines(root: str, label: str, pattern: Pattern[str],
         scope = " ".join(spec + "/" for spec in pathspecs if not spec.startswith(":(exclude)"))
         return ["%s: git could not list its tracked files, so the %s scan is unchecked"
                 % (scope or "./", label)]
-    found: List[str] = []
-    for path, number, line in matching_lines(root, paths, pattern, needles=needles):
-        if line is None:
-            found.append(unread_finding(path, "its %ss" % label))
-        else:
-            found.append("%s:%d: %s: %s" % (path, number, label, line))
-    return found
+    return matched_findings(
+        root, paths, pattern, needles, "its %ss" % label,
+        lambda path, number, line: "%s:%d: %s: %s" % (path, number, label, line))
 
 
 def scan_old_names(root: str) -> List[str]:
