@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.83
+
+When git refuses to name the checkout's root, every `orch.sh` command, `doctor` and `help` included, now prints git's own stderr whole above the "not inside a git repository" line. A checkout owned by another user shows git's `safe.directory` remedy, and a malformed git config or a removed working directory shows its real cause. The line itself is unchanged and still last.
+
 ## 7.4.82
 
 An autopilot session that fails for its own reason is no longer taken for a
