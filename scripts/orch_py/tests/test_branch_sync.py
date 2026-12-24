@@ -115,11 +115,16 @@ def moved_on(moved_on_template, tmp_path):
     return copied_repo(template, tmp_path), new_tip
 
 
+def on_remote_tip(clone, branch, remote="origin"):
+    """<clone> put on <branch>, at <remote>'s current tip of it."""
+    run_git(clone, "fetch", "-q", remote)
+    run_git(clone, "checkout", "-q", "-B", branch, "refs/remotes/%s/%s" % (remote, branch))
+
+
 def advance(repo, name, text, branch="main", remote="origin"):
     """Commits <text> to <name> on <remote>'s <branch>, from the pusher clone:
     its new tip there."""
-    run_git(repo.pusher, "fetch", "-q", remote)
-    run_git(repo.pusher, "checkout", "-q", "-B", branch, "refs/remotes/%s/%s" % (remote, branch))
+    on_remote_tip(repo.pusher, branch, remote)
     sha = committed(repo.pusher, {name: text}, "%s: %s" % (branch, name))
     run_git(repo.pusher, "push", "-q", remote, "HEAD:refs/heads/" + branch)
     return sha
@@ -337,8 +342,7 @@ def test_two_merges_of_the_same_base_tip_end_in_an_unchanged_tree_and_a_landed_p
     repo, main_tip = moved_on
     tracking(repo)
     for clone, side in ((repo.root, "ours"), (repo.pusher, "theirs")):
-        run_git(clone, "fetch", "-q", "origin")
-        run_git(clone, "checkout", "-q", "-B", FLOW, "refs/remotes/origin/" + FLOW)
+        on_remote_tip(clone, FLOW)
         run_git(clone, "merge", "-q", "-m", side, "refs/remotes/origin/main")
     run_git(repo.pusher, "push", "-q", "origin", FLOW)
     ours, theirs = commit_of(repo.root), commit_of(repo.pusher)
@@ -693,8 +697,7 @@ def never_a_tip(repo):
     """origin's FLOW moved on by two commits in one push, fetched into the
     checkout: (the first, which edits clash.txt and was never origin's tip,
     the second)."""
-    run_git(repo.pusher, "fetch", "-q", "origin")
-    run_git(repo.pusher, "checkout", "-q", "-B", FLOW, "refs/remotes/origin/" + FLOW)
+    on_remote_tip(repo.pusher, FLOW)
     never_tip = committed(repo.pusher, {"clash.txt": "theirs\n"}, "clash: theirs")
     theirs = committed(repo.pusher, {"later.txt": "later\n"}, "later")
     run_git(repo.pusher, "push", "-q", "origin", FLOW)
@@ -750,6 +753,32 @@ def test_a_base_merge_git_could_not_start_keeps_the_commits_taken_in_and_pushes_
     assert not merging(repo.root)
     assert (commit_of(repo.root), base_sha_of(repo.root, FLOW)) == (theirs, sha_before)
     assert copy_tip(repo, "fork") == theirs
+
+
+@pytest.mark.parametrize("moved", ["main", FLOW], ids=["base", "copy"])
+def test_a_rerun_s_merge_git_could_not_start_names_what_an_earlier_call_left_unpushed(
+        moved_on, seed, capsys, monkeypatch, moved):
+    repo, main_tip = moved_on
+    tracking(repo)
+    advance(repo, "theirs.txt", "theirs\n", FLOW)
+    committed(repo.root, {"ours.txt": "ours\n"}, "ours")
+    hook = rejecting(repo)
+    unpushed = sync(capsys, repo, seed)
+    hook.unlink()
+    merged = commit_of(repo.root)
+    advance(repo, "later.txt", "later\n", moved)
+    pushed = copy_tip(repo)
+    only_fast_forwards(monkeypatch)
+
+    code, out, err = sync(capsys, repo, seed)
+
+    assert unpushed[:2] == (code, out) == (1, took_in("1 commit"))
+    assert err.endswith("\norch: git could not merge origin/%s into %s - what was taken in from"
+                        " origin/%s and origin/main stands, not pushed; rerun orch.sh branch"
+                        " sync\n" % (moved, FLOW, FLOW))
+    assert not merging(repo.root)
+    assert (commit_of(repo.root), base_sha_of(repo.root, FLOW)) == (merged, main_tip)
+    assert copy_tip(repo) == pushed
 
 
 # --- --finish --------------------------------------------------------------------------
@@ -1224,8 +1253,7 @@ def test_a_push_landing_after_the_sync_s_own_has_begun_is_taken_in_too(repo, see
     # refuses the sync's push: a [remote rejected], no (fetch first).
     tracking(repo)
     committed(repo.root, {"ours.txt": "ours\n"}, "ours")
-    run_git(repo.pusher, "fetch", "-q", "origin")
-    run_git(repo.pusher, "checkout", "-q", "-B", FLOW, "refs/remotes/origin/" + FLOW)
+    on_remote_tip(repo.pusher, FLOW)
     theirs = committed(repo.pusher, {"theirs.txt": "theirs\n"}, "theirs")
     hook = repo.root / ".git" / "hooks" / "pre-push"
     hook.parent.mkdir(exist_ok=True)

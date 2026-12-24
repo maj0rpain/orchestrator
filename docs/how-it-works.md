@@ -321,7 +321,7 @@ it takes no place under the cap.
 Each key is `orchestrator.autopilot.<name>`, read from local git config, then
 global git config. A scope git cannot read stops the command with
 `cannot read <scope> git config`, never taking a default in its place -
-save `autopilot sync-dropped`, whose merge is already pushed: it warns
+save `autopilot sync-dropped`, whose sync is already pushed: it warns
 with that line, takes `auto-sync` as false, and still posts its stop.
 `orch.sh autopilot` has no `set` verb, so set one with
 `git config orchestrator.autopilot.<name> <value>`, or
