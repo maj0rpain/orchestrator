@@ -185,9 +185,8 @@ habits on every round:
 
 ## Order against other issues
 
-Once the issue or change is understood, and again whenever an order between
-issues is settled, read `blockers.md` in this skill's directory and follow its
-**Order against other issues** section.
+Once the issue or change is understood, and whenever an order between issues is
+settled, follow this section of `blockers.md`, in this skill's directory.
 
 ## Glossary and ADR wording goes into the plan
 
@@ -314,8 +313,8 @@ before new ones, the highest seam possible) and state them in one line in the
 question's text, never in a printout beside the tool call; a plan with nothing
 to test says so in that line. For a movable interviewed issue the question's
 text also carries the move sentence from the interviewed-issue step. When
-another issue is to wait for this plan's unpublished one, it also carries
-`blockers.md`'s **Not held until then** sentence.
+another issue is to wait for this plan's unpublished one, add `blockers.md`'s
+**Not held until then** sentence.
 
 On a route pick, the seams line is the agreed seams: carry it into the route,
 and ask no test-seams question after the route question. For a movable
