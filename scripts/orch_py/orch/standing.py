@@ -58,7 +58,7 @@ from orch import comments
 from orch.common import die, plain_number, read_raw, stdout_write, text_file_append
 from orch.flow_state import now, phase_write_try, recorded_number
 from orch.gh import ClaimRow, GhFailed, gh_or_die, gh_reason, label_listed
-from orch.handoff import handoff_check, handoff_comment_post_url
+from orch.handoff import handoff_comment_post_url, handoff_read_checked
 from orch.issue_timeline import (timeline_has_body, timeline_limit_count, timeline_read,
                                  timeline_reentry_count)
 from orch.marked_comment import marked_comment_write
@@ -741,10 +741,10 @@ def standing_start(gh, issue: str, plan_file: str, ready: str, state_file: str,
     without the repo's <ready> label (its ready-for-agent) and one already
     carrying a phase label; then checks the plan as the 01-plan handoff with its `##
     Autopilot` block required, its FAIL lines on stderr, refusing an invalid
-    one. Past them it posts the plan comment, then adds the first phase's
-    label - last, so an issue a failed post leaves unlabelled is never
-    picked up - and prints the two lines saying so. <state_file> is the
-    flow state the plan's check reads."""
+    one. Past them it posts the text it checked as the plan comment, then
+    adds the first phase's label - last, so an issue a failed post leaves
+    unlabelled is never picked up - and prints the two lines saying so.
+    <state_file> is the flow state the plan's check reads."""
     if not plain_number(issue):
         die("issue must be a plain issue number, got: " + issue)
     if not os.path.isfile(plan_file):
@@ -757,10 +757,11 @@ def standing_start(gh, issue: str, plan_file: str, ready: str, state_file: str,
         die("issue #%s already carries the phase label %s - it is already an autopilot flow"
             % (issue, standing.phase_labels.split(" ", 1)[0]))
     with contextlib.redirect_stdout(sys.stderr):
-        status = handoff_check(plan_file, state_file, env, "", "01-plan.md", "autopilot")
+        status, text = handoff_read_checked(plan_file, state_file, env, "", "01-plan.md",
+                                            "autopilot")
     if status != 0:
         die("plan %s is not valid - nothing posted" % plan_file)
-    url = handoff_comment_post_url(gh, issue, "01-plan", plan_file)
+    url = handoff_comment_post_url(gh, issue, "01-plan", text)
     if url is None:
         raise SystemExit(1)
     first = phase_label(PHASES[0])
