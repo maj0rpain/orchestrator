@@ -1,5 +1,15 @@
 # Changelog
 
+## 7.5.39
+
+Eight comments and docstrings in the `orch` package and the docs linter's
+entry script now say what the code beside them does. They named a variable
+`orch.sh` never sets, a hold in the wrong module, an import that is not at the
+top of its module, a linter rule that does not exist and too narrow a caller
+of GitHub's sub-issue endpoints, left a refusal out of `phase advance`'s
+order, and said the required-headings list holds skill and agent headings
+only. No behaviour changes.
+
 ## 7.5.38
 
 The end-to-end tests of the docs linter's, `autopilot-up`'s and the lens bench's entry scripts reach the `orch` package through a link to this tree instead of copying it, and the docs linter's test commits three files instead of the whole checkout. Test-only; no behaviour change.
