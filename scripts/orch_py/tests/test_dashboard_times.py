@@ -233,14 +233,14 @@ def test_a_stage_that_no_flow_had_a_session_of_has_no_typical_time(machine):
 # --- a history that cannot be used as it is --------------------------------------
 
 
-@pytest.mark.parametrize("text", [
+@pytest.mark.parametrize("skipped", [
     pytest.param('{"issue": 8, "title": "Cut sh\n', id="cut short"),
     pytest.param("[" * 100_000 + "\n", id="nested too deep"),
     pytest.param('{"issue": 8, "phase": "spec", "start": "soon", "end": "later"}\n', id="no time"),
     pytest.param(ended(8, "spec", NOW - MINUTE, NOW - HOUR), id="ends before it starts")])
-def test_a_line_that_is_no_session_is_skipped(machine, text):
+def test_a_line_that_is_no_session_is_skipped(machine, skipped):
     machine.status("shop")
-    history_put(machine, "shop", flow_done(7, NOW - HOUR), text,
+    history_put(machine, "shop", flow_done(7, NOW - HOUR), skipped,
                 ended(9, "spec", NOW - 2 * MINUTE, NOW - MINUTE))
 
     data = machine.data()
