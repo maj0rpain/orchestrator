@@ -12,10 +12,10 @@ import shutil
 
 import pytest
 
-from conftest import (AUTOPILOT, PINNED_CLOCK, CLAUDE, TICKET_PARENT, FakeClock, answered,
-                      committed, fake, hold_flow, move_elsewhere, orch_review, outcome,
+from conftest import (AUTOPILOT, PINNED_CLOCK, CLAUDE, TICKET_PARENT, FakeClock, am_stopped,
+                      answered, committed, fake, hold_flow, move_elsewhere, orch_review, outcome,
                       rebasing, record, record_base, refuse, run_git, run_git_failing,
-                      state_json, worktree_add, write)
+                      state_json, stopped_am, tip, worktree_add, write)
 from orch import review
 from orch.cli import run_context
 from orch.git import Git
@@ -410,6 +410,15 @@ def test_a_rebase_in_progress_on_the_flow_s_branch_is_its_branch_and_discarded(r
     assert capsys.readouterr() == ("rerun 2\n", "")
     assert not rebasing(str(resuming))
     assert run_git(resuming, "branch", "--show-current") == TICKET_PARENT
+
+
+def test_a_clean_tree_am_on_the_flow_s_branch_under_autopilot_is_discarded_then_reruns(
+        resuming, capsys, seed):
+    before = stopped_am(resuming, "feature.txt")
+
+    assert orch_resume(seed, resuming, AUTOPILOT) == 0
+    assert capsys.readouterr() == ("rerun 2\n", "")
+    assert (am_stopped(resuming), tip(resuming, TICKET_PARENT)) == (False, before)
 
 
 @pytest.mark.parametrize("how, recorded, message", [

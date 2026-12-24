@@ -1015,8 +1015,8 @@ class Git:
                 or self._failure(["-C", path, "remote", "add", "origin", url]))
 
     # The ticket merge's operations, a branch named in full (refs/heads/<b>)
-    # so a tag of its name is never taken for it (#2337); the discard
-    # sequence's rebase abort too.
+    # so a tag of its name is never taken for it (#2337); the rebase abort
+    # the discard sequence's and the ticket worktree teardown's too.
 
     def rebase(self, onto: str) -> Optional[GitFailure]:
         """`rebase -q <onto>`: rebases the branch checked out where the
@@ -1113,7 +1113,8 @@ class Git:
 
     # The clean-tree check's operation (orch.checkout's
     # BoundCheckout.tree_status), autopilot-up's short commit read (short_head,
-    # orch.autopilot_up) and the discard sequence's (orch.checkout). The
+    # orch.autopilot_up) and the discard sequence's (orch.checkout), the am
+    # abort the ticket worktree teardown's too (orch.ticket_worktree). The
     # sequence's steps answer None when done, else git's status and stderr; what
     # they print on stdout is dropped.
 
@@ -1141,6 +1142,21 @@ class Git:
         """`git merge --abort`: None when it aborted, else git's status and
         stderr."""
         return self._failure(["merge", "--abort"])
+
+    def am_abort(self) -> Optional[GitFailure]:
+        """`git am --abort`: None when the am in progress where the adapter
+        is bound was aborted, its branch back at the tip it had before the am
+        - or, when HEAD moved after the am stopped, left where it is - else
+        git's status and stderr, a failure too when no am is in progress. git
+        refuses while an unstaged edit or an untracked file stands where the
+        abort would rewind a file, the am left in progress."""
+        return self._failure(["am", "--abort"])
+
+    def checkout_force(self) -> Optional[GitFailure]:
+        """`git checkout -f -q`: None when the tracked files are back at
+        HEAD, else git's status and stderr. Unlike reset_hard it leaves
+        ORIG_HEAD alone, which `am --abort` rewinds the branch to."""
+        return self._failure(["checkout", "-f", "-q"])
 
     def reset_hard(self) -> Optional[GitFailure]:
         """`git reset --hard -q`: None when the tracked files are back at

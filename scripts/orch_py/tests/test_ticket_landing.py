@@ -22,9 +22,9 @@ from pathlib import Path
 import pytest
 
 from conftest import (AUTOPILOT, CLAUDE, FOREIGN_LEFT_OUT, GH_502, GITHUB_ORIGIN, RECLAIM_ACTIVE,
-                      RECLAIM_DONE, TICKET7, TICKET_PARENT, added, committed, conflicting, died_of, fake,
-                      git_repo, has_branch, hold_flow, mid_rebase, move_elsewhere, orch_tw, rebasing,
-                      run_git, tip, write, wt_path)
+                      RECLAIM_DONE, TICKET7, TICKET_PARENT, added, am_stopped, committed,
+                      conflicting, died_of, fake, git_repo, has_branch, hold_flow, mid_rebase,
+                      move_elsewhere, orch_tw, rebasing, run_git, stopped_am, tip, write, wt_path)
 from orch import ticket
 from orch.cli import run_context
 from orch.gh_fake import FakeGh
@@ -288,6 +288,22 @@ def test_a_rebase_failing_without_a_conflict_exits_1_naming_git_s_first_line(tic
         1, "", "orch: rebasing %s onto %s failed: no rebasing today\n" % (TICKET7, TICKET_PARENT))
     assert tips(ticket7_repo) == before
     assert not rebasing(wt)
+
+
+def test_a_rebase_git_refuses_over_a_clean_tree_am_exits_1_naming_git_s_reason(ticket7_repo, seed,
+                                                                                capsys):
+    wt = wt_path(ticket7_repo, 7)
+    work(wt, "ticket.txt", "one")
+    work(ticket7_repo, "other.txt", "landed-first")
+    stopped_am(wt, "feature.txt")
+    before = tips(ticket7_repo)
+
+    code, out, err = died_of(capsys, lambda: orch_ticket(seed, "merge", "7"))
+
+    assert (code, out) == (1, "")
+    assert err.startswith("orch: rebasing %s onto %s failed: " % (TICKET7, TICKET_PARENT))
+    assert "'git am' is in progress" in err and err.count("\n") == 1
+    assert (tips(ticket7_repo), am_stopped(wt)) == (before, True)
 
 
 def test_a_fast_forward_failing_after_a_clean_rebase_leaves_the_ticket_branch_rebased(ticket7_repo,
@@ -562,6 +578,25 @@ def test_a_ticket_worktree_holding_a_nested_repository_is_reclaimed(ticket7_repo
     assert (ticket7_repo / "t7.txt").exists() is is_reported
 
 
+@pytest.mark.parametrize("is_reported, printed, state", [
+    (False, removed(7) + "discarded ticket #7\n", "OPEN"),
+    (True, "merged ticket #7\nclosed ticket #7\n" + removed(7), "CLOSED"),
+], ids=["unreported", "reported-unmerged"])
+def test_a_ticket_worktree_holding_a_stopped_am_is_reclaimed_landing_none_of_its_patches(
+        ticket7_repo, seed, capsys, is_reported, printed, state):
+    reclaim_setup(ticket7_repo, seed, capsys, 1)
+    if is_reported:
+        report(ticket7_repo, 7)
+    stopped_am(wt_path(ticket7_repo, 7), "feature.txt")
+
+    assert reclaim(seed) == 0
+
+    assert capsys.readouterr() == (printed, "")
+    assert (has_worktree(ticket7_repo, 7), seed.state_of(7)) == (False, state)
+    assert subjects(ticket7_repo, TICKET_PARENT, 1) == [
+        "t7.txt: work 7" if is_reported else "feature"]
+
+
 def test_a_reported_ticket_whose_leftover_outlives_the_discard_is_kept_naming_it(ticket7_repo, seed,
                                                                                  capsys):
     reclaim_setup(ticket7_repo, seed, capsys, 1)
@@ -774,6 +809,17 @@ def test_a_dirty_flow_branch_is_refused_in_a_plain_main_checkout_and_discarded_b
     assert reclaim(seed, env=AUTOPILOT) == 0
     assert run_git(ticket7_repo, "status", "--porcelain") == ""
     assert (has_worktree(ticket7_repo, 7), seed.state_of(7)) == (False, "CLOSED")
+
+
+def test_a_clean_tree_am_on_the_flow_s_branch_is_discarded_by_autopilot_and_reclaim_goes_on(
+        ticket7_repo, seed, capsys):
+    reclaim_setup(ticket7_repo, seed, capsys, 1)
+    before = stopped_am(ticket7_repo, "feature.txt")
+
+    assert reclaim(seed, env=AUTOPILOT) == 0
+
+    assert capsys.readouterr() == (removed(7) + "discarded ticket #7\n", "")
+    assert (am_stopped(ticket7_repo), tip(ticket7_repo, TICKET_PARENT)) == (False, before)
 
 
 def on_branch(repo, name, base=True):

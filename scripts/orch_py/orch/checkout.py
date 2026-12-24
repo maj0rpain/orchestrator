@@ -160,25 +160,39 @@ class BoundCheckout:
 
     def rebasing(self) -> bool:
         """Whether a rebase is in progress: the git folder (git_dir) holds
-        git's rebase-merge or rebase-apply record. False where the path is
-        no checkout."""
+        git's rebase-merge record, or its rebase-apply record without the
+        marker that makes that one a `git am`'s (am_in_progress). So an am
+        reads as no rebase, unless it is stopped inside a stopped rebase.
+        False where the path is no checkout."""
         gitdir = self.git_dir()
         return gitdir is not None and (os.path.isdir(gitdir + "/rebase-merge")
-                                       or os.path.isdir(gitdir + "/rebase-apply"))
+                                       or (os.path.isdir(gitdir + "/rebase-apply")
+                                           and not _holds_am(gitdir)))
 
-    def work_to_discard(self) -> Tuple[bool, bool, List[str]]:
+    def am_in_progress(self) -> bool:
+        """Whether a `git am` is in progress: the git folder (git_dir) holds
+        git's own marker of one, rebase-apply/applying. False where the path
+        is no checkout."""
+        gitdir = self.git_dir()
+        return gitdir is not None and _holds_am(gitdir)
+
+    def work_to_discard(self) -> Tuple[bool, bool, bool, List[str]]:
         """The one definition of work to discard: (a merge in progress, a
-        rebase in progress, the paths dirty outside the planning allowlist).
-        A tree that cannot be read dies, never read as no work to
+        rebase in progress, an am in progress, the paths dirty outside the
+        planning allowlist). A stopped am is work even when it left the tree
+        clean. A tree that cannot be read dies, never read as no work to
         discard."""
         from orch.planning_allowlist import dirty_outside_allowlist
 
-        return self.merging(), self.rebasing(), dirty_outside_allowlist(self)
+        return (self.merging(), self.rebasing(), self.am_in_progress(),
+                dirty_outside_allowlist(self))
 
     def discard(self, who: str) -> None:
         """The discard sequence every site of the discard rule (ADR-0054)
-        runs: a merge or rebase in progress is aborted, then the tree is
-        reset and cleaned. Nothing to discard changes nothing. A failed step
+        runs: a merge in progress is aborted, an am in progress ended, a
+        rebase in progress aborted, then the tree is reset and cleaned. The
+        am goes before the rebase, whose abort git refuses while an am is
+        stopped inside it. Nothing to discard changes nothing. A failed step
         prints git's stderr, then dies "<who>: <git command> failed in
         <root>". An untracked folder holding its own git repository is
         removed only in a checkout the plugin made (PLUGIN_MADE_KINDS); in
@@ -190,15 +204,35 @@ class BoundCheckout:
         never read as clean."""
         if self.merging() and git_failed(self.git.merge_abort()):
             die("%s: git merge --abort failed in %s" % (who, self.root))
+        if self.am_in_progress():
+            self._end_am(who)
         if self.rebasing() and git_failed(self.git.rebase_abort()):
             die("%s: git rebase --abort failed in %s" % (who, self.root))
         if git_failed(self.git.reset_hard()):
             die("%s: git reset --hard failed in %s" % (who, self.root))
-        if git_failed(self.git.clean(nested=self.kind() in PLUGIN_MADE_KINDS)):
-            die("%s: git clean failed in %s" % (who, self.root))
+        self._clean(who)
         if self.tree_status_or_die():
             die("%s: git clean left %s in %s - remove them yourself, then run the command again"
                 % (who, list_join(self.dirty_paths_or_die()), self.root))
+
+    def _end_am(self, who: str) -> None:
+        """discard's ending of an am in progress, a failed step dying as
+        discard says. The tracked edits and untracked files go first: git
+        refuses the abort while one stands where it would rewind a file. A
+        hard reset cannot clear them: it moves ORIG_HEAD, and the abort would
+        then keep the patches already applied. A branch moved since the am
+        stopped keeps its commits."""
+        if git_failed(self.git.checkout_force()):
+            die("%s: git checkout -f failed in %s" % (who, self.root))
+        self._clean(who)
+        if git_failed(self.git.am_abort()):
+            die("%s: git am --abort failed in %s" % (who, self.root))
+
+    def _clean(self, who: str) -> None:
+        """discard's clean, in the form the checkout's kind allows; a failed
+        one dies as discard says."""
+        if git_failed(self.git.clean(nested=self.kind() in PLUGIN_MADE_KINDS)):
+            die("%s: git clean failed in %s" % (who, self.root))
 
     def dirty_paths_or_die(self) -> List[str]:
         """Every path dirty in the checkout, as the adapter's dirty_paths
@@ -237,6 +271,13 @@ class BoundCheckout:
         never read as a clean tree."""
         if self.tree_status_or_die():
             die(dirty)
+
+
+def _holds_am(gitdir: str) -> bool:
+    """Whether the git folder <gitdir> holds the marker git's own status and
+    `rebase --abort` tell a stopped `git am` by. An apply-backend rebase
+    keeps its record in the same rebase-apply folder, without it."""
+    return os.path.isfile(gitdir + "/rebase-apply/applying")
 
 
 def checkouts_unreadable() -> None:
@@ -504,7 +545,7 @@ def require_flow_branch(who: str, branch: str, recorded: str) -> None:
 
 
 def _refuse_main_checkout_discard(checkout: BoundCheckout, merging: bool, rebasing: bool,
-                                  dirty: List[str]) -> None:
+                                  am_stopped: bool, dirty: List[str]) -> None:
     """Dies with the flow-branch discard's refusal in an interactive flow's
     main checkout, <checkout>, for the work work_to_discard found there: the
     exact discard commands, then the untracked folders holding their own git
@@ -514,8 +555,14 @@ def _refuse_main_checkout_discard(checkout: BoundCheckout, merging: bool, rebasi
     nested = checkout.git.untracked_repositories()
     if nested is None:
         die("could not list the untracked files in %s - nothing was discarded" % root)
-    commands = ('git -C "%s" merge --abort; ' % root if merging else "") + (
-        'git -C "%s" rebase --abort; ' % root if rebasing else "")
+    commands = ""
+    if merging:
+        commands += 'git -C "%s" merge --abort; ' % root
+    if am_stopped:
+        commands += ('git -C "%s" checkout -f; git -C "%s" clean -fd; git -C "%s" am --abort; '
+                     % (root, root, root))
+    if rebasing:
+        commands += 'git -C "%s" rebase --abort; ' % root
     left = (" - git clean leaves %s, each holding its own git repository: remove them by hand"
             % list_join(nested) if nested else "")
     die("uncommitted or in-progress work on the flow's branch in the main checkout -"
@@ -526,7 +573,7 @@ def _refuse_main_checkout_discard(checkout: BoundCheckout, merging: bool, rebasi
 
 def discard_flow_branch_work(checkout: BoundCheckout, env: Mapping[str, str]) -> None:
     """The flow-branch case of the discard rule (ADR-0054), in the checkout
-    <checkout>: a merge or rebase in progress is aborted, and a tree dirty
+    <checkout>: a merge, am or rebase in progress is aborted, and a tree dirty
     outside the planning allowlist is reset and cleaned. Each caller first
     settles that the branch is the one to discard on; this checks no
     ownership. Nothing to discard changes nothing. In an interactive flow's
@@ -535,8 +582,8 @@ def discard_flow_branch_work(checkout: BoundCheckout, env: Mapping[str, str]) ->
     they leave, and writing nothing, as it does when it cannot tell whether
     the checkout is the main one. A failed step dies naming it, and a tree
     the discard could not clear dies naming what is left."""
-    merging, rebasing, dirty = checkout.work_to_discard()
-    if not (merging or rebasing or dirty):
+    merging, rebasing, am_stopped, dirty = checkout.work_to_discard()
+    if not (merging or rebasing or am_stopped or dirty):
         return
     from orch.autopilot_session import autopilot_active
 
@@ -546,7 +593,7 @@ def discard_flow_branch_work(checkout: BoundCheckout, env: Mapping[str, str]) ->
         if kind is None:
             die("could not tell whether %s is the main checkout - nothing was discarded" % root)
         if kind == "main":
-            _refuse_main_checkout_discard(checkout, merging, rebasing, dirty)
+            _refuse_main_checkout_discard(checkout, merging, rebasing, am_stopped, dirty)
     checkout.discard("could not discard")
 
 

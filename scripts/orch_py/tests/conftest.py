@@ -1309,21 +1309,51 @@ def lock_ref(repo, branch):
     return write(repo, Path(".git", "refs", "heads", branch + ".lock"), raw="")
 
 
+def git_dir_of(path):
+    """The git folder of the checkout at <path>, git asked for it only when
+    its own pointer does not name it: a Path."""
+    gitdir = _resolve_git_dir(Path(path))
+    if gitdir is None:
+        gitdir = Path(run_git(path, "rev-parse", "--absolute-git-dir"))
+    return gitdir
+
+
 def rebasing(path):
     """Whether a rebase is in progress in the checkout at <path>."""
-    gitdir = _resolve_git_dir(Path(path))
-    if gitdir is not None:
-        return (gitdir / "rebase-merge").is_dir()
-    return os.path.isdir(run_git(path, "rev-parse", "--absolute-git-dir") + "/rebase-merge")
+    return (git_dir_of(path) / "rebase-merge").is_dir()
+
+
+def am_stopped(path):
+    """Whether a `git am` is in progress in the checkout at <path>, by git's
+    own marker."""
+    return (git_dir_of(path) / "rebase-apply" / "applying").is_file()
+
+
+def stopped_am(root, clash, *how, applied=None):
+    """A `git am` <how> left stopped in the clean checkout at <root>, on its
+    branch or a detached HEAD: of a series of two patches, the first applied
+    and committed - <applied>, files as committed takes them, by default
+    am.txt added - and the second, an edit of <clash> made on a text <root>
+    does not hold, refused. It leaves the tree clean, but under -3 <clash>
+    conflicted. The commit HEAD named before the am."""
+    before = commit_of(root)
+    start = run_git(root, "branch", "--show-current") or before
+    run_git(root, "checkout", "-q", "--detach")
+    committed(Path(root), {clash: "elsewhere\n"}, "elsewhere")
+    committed(Path(root), {"am.txt": "applied\n"} if applied is None else applied, "am applies")
+    committed(Path(root), {clash: "elsewhere too\n"}, "am clashes")
+    series = git_dir_of(root) / "am-series"
+    series.write_bytes(git_bytes(root, "format-patch", "--stdout", "-2"))
+    run_git(root, "checkout", "-q", start)
+    run_git_failing(root, "am", "-q", *how, str(series))
+    assert am_stopped(root) and run_git(root, "rev-parse", "HEAD~1") == before
+    return before
 
 
 def mark_side(path, content=""):
     """Writes <content> (empty by default) as the side-checkout ownership
     marker in the git folder of the checkout at <path>: the marker's path."""
-    gitdir = _resolve_git_dir(Path(path))
-    if gitdir is None:
-        gitdir = Path(run_git(path, "rev-parse", "--absolute-git-dir"))
-    marker = gitdir / "orchestrator-side-checkout"
+    marker = git_dir_of(path) / "orchestrator-side-checkout"
     marker.write_bytes(content.encode())
     return marker
 

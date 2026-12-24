@@ -18,6 +18,8 @@ import pytest
 from conftest import (
     AUTOPILOT_ONLY,
     CLAUDE_DETECTED,
+    am_stopped,
+    commit_of,
     committed,
     conflict_edits,
     died_of,
@@ -28,9 +30,11 @@ from conftest import (
     run_git,
     run_git_failing,
     side_checkout,
+    stopped_am,
     ticket_t5,
     tip,
     worktree_add,
+    write,
     wt_path,
 )
 from orch.archive import archive_root
@@ -485,7 +489,7 @@ def test_busy_and_discard_reads_inspect_root_not_the_adapter_s_worktree(beside):
     (wt / "a.txt").write_text("edited\n")
     (wt / "stray.py").write_text("x\n")
     assert checkout_busy(checkout, CLAUDE_DETECTED, ("branch", "tree")) is None
-    assert checkout.work_to_discard() == (False, False, [])
+    assert checkout.work_to_discard() == (False, False, False, [])
 
     record_base(main, "orch/1-feature", "main")
     (main / "a.txt").write_text("edited\n")
@@ -494,7 +498,7 @@ def test_busy_and_discard_reads_inspect_root_not_the_adapter_s_worktree(beside):
     assert checkout_busy(checkout, CLAUDE_DETECTED, ("tree",)) == (
         "busy: the working tree has changes outside the planning allowlist: a.txt",
         "Commit, stash, or discard these changes.")
-    assert checkout.work_to_discard() == (False, False, ["a.txt"])
+    assert checkout.work_to_discard() == (False, False, False, ["a.txt"])
 
 
 def test_current_branch_and_detached_head_read_root_not_the_adapter_s_worktree(beside, capsys):
@@ -615,6 +619,102 @@ def test_a_merge_in_progress_is_seen_in_its_own_checkout_only(stuck):
     assert (bound(main, main).merging(), bound(main, wt).merging()) == (True, False)
 
 
+def in_progress(checkout):
+    """Whether a rebase, and whether an am, is in progress in <checkout>."""
+    return checkout.rebasing(), checkout.am_in_progress()
+
+
+def am_in_a_rebase(root, onto):
+    """A `git am` left stopped in the checkout at <root> inside a rebase of
+    its branch onto <onto>, itself stopped on a conflict since cleared."""
+    run_git_failing(root, "rebase", "-q", "refs/heads/" + onto)
+    run_git(root, "reset", "-q", "--hard")
+    stopped_am(root, "a.txt")
+
+
+def test_a_stopped_am_is_an_am_in_progress_and_no_rebase_in_its_own_checkout_only(
+        stuck, tmp_path):
+    main, wt = stuck
+    stopped_am(wt, "a.txt")
+
+    assert [in_progress(bound(main, path)) for path in (wt, main, tmp_path)] == [
+        (False, True), (False, False), (False, False)]
+
+
+def test_an_am_that_left_the_tree_clean_is_work_to_discard(stuck):
+    main, wt = stuck
+    stopped_am(wt, "a.txt")
+
+    assert bound(main, wt).work_to_discard() == (False, False, True, [])
+
+
+def test_an_apply_backend_rebase_is_a_rebase_and_no_am_and_is_discarded_as_one(stuck):
+    main, wt = stuck
+    checkout = bound(main, wt)
+    before = tip(main, TICKET)
+    run_git_failing(wt, "rebase", "-q", "--apply", "refs/heads/orch/1-feature")
+    assert in_progress(checkout) == (True, False)
+
+    checkout.discard("ticket #5")
+
+    assert (in_progress(checkout), checkout.tree_status()) == ((False, False), ("", ""))
+    assert (checkout.branch(), tip(main, TICKET)) == (TICKET, before)
+
+
+@pytest.mark.parametrize("how", [(), ("-3",)], ids=["clean-tree", "conflicted-paths"])
+def test_the_discard_sequence_ends_an_am_with_the_branch_back_at_its_tip(stuck, how):
+    main, wt = stuck
+    checkout = bound(main, wt)
+    before = stopped_am(wt, "a.txt", *how)
+    assert (checkout.tree_status() == ("", "")) is (how == ())
+
+    checkout.discard("ticket #5")
+
+    assert (in_progress(checkout), checkout.tree_status()) == ((False, False), ("", ""))
+    assert (checkout.branch(), tip(main, TICKET)) == (TICKET, before)
+
+
+def test_the_discard_sequence_ends_an_am_whose_abort_uncommitted_edits_stand_in_the_way_of(
+        stuck):
+    main, wt = stuck
+    checkout = bound(main, wt)
+    committed(wt, {"gone.txt": "kept\n"}, "a file the am deletes")
+    before = stopped_am(wt, "clash.txt", applied={"a.txt": "patched\n", "gone.txt": None})
+    (wt / "a.txt").write_text("edited since\n")
+    (wt / "gone.txt").write_text("made again\n")
+
+    checkout.discard("ticket #5")
+
+    assert (in_progress(checkout), checkout.tree_status()) == ((False, False), ("", ""))
+    assert tip(main, TICKET) == before
+    assert (wt / "gone.txt").read_text() == "kept\n"
+
+
+def test_the_discard_sequence_ends_an_am_then_the_rebase_it_is_stopped_in(stuck):
+    main, wt = stuck
+    checkout = bound(main, wt)
+    before = tip(main, TICKET)
+    am_in_a_rebase(wt, "orch/1-feature")
+    assert in_progress(checkout) == (True, True)
+
+    checkout.discard("ticket #5")
+
+    assert (in_progress(checkout), checkout.tree_status()) == ((False, False), ("", ""))
+    assert (checkout.branch(), tip(main, TICKET)) == (TICKET, before)
+
+
+def test_the_discard_sequence_keeps_a_commit_made_since_the_am_stopped(stuck):
+    main, wt = stuck
+    checkout = bound(main, wt)
+    stopped_am(wt, "a.txt")
+    since = committed(wt, {"since.txt": "since\n"}, "since the am")
+
+    checkout.discard("ticket #5")
+
+    assert (in_progress(checkout), checkout.tree_status()) == ((False, False), ("", ""))
+    assert tip(main, TICKET) == since
+
+
 def test_the_discard_sequence_aborts_a_rebase_then_resets_and_cleans(stuck):
     main, wt = stuck
     checkout = bound(main, wt)
@@ -728,18 +828,27 @@ def test_the_discard_sequence_leaves_nested_repositories_where_the_kind_cannot_b
 REFUSED = GitFailure(128, "fatal: the step's own reason\n")
 
 
-@pytest.mark.parametrize("seeds, rebasing, step", [
-    ({"merge_in_progress": True, "merge_abort": REFUSED}, False, "git merge --abort"),
-    ({"rebase_abort": REFUSED}, True, "git rebase --abort"),
-    ({"reset_hard": REFUSED}, False, "git reset --hard"),
-    ({"reset_hard": None, "clean": REFUSED}, False, "git clean"),
-], ids=["merge-abort", "rebase-abort", "reset", "clean"])
+# git's record of a stopped am and of a stopped rebase, in the git folder.
+AM_RECORD = "rebase-apply/applying"
+REBASE_RECORD = "rebase-merge/head-name"
+
+
+@pytest.mark.parametrize("seeds, record, step", [
+    ({"merge_in_progress": True, "merge_abort": REFUSED}, None, "git merge --abort"),
+    ({"checkout_force": REFUSED}, AM_RECORD, "git checkout -f"),
+    ({"checkout_force": None, "clean": REFUSED}, AM_RECORD, "git clean"),
+    ({"checkout_force": None, "clean": None, "am_abort": REFUSED}, AM_RECORD, "git am --abort"),
+    ({"rebase_abort": REFUSED}, REBASE_RECORD, "git rebase --abort"),
+    ({"reset_hard": REFUSED}, None, "git reset --hard"),
+    ({"reset_hard": None, "clean": REFUSED}, None, "git clean"),
+], ids=["merge-abort", "checkout-force", "clean-before-am-abort", "am-abort", "rebase-abort",
+        "reset", "clean"])
 def test_a_failed_discard_step_prints_git_s_stderr_then_dies_naming_it_and_the_checkout(
-        tmp_path, capsys, seeds, rebasing, step):
-    if rebasing:
-        # A git folder holding a rebase's record, read from the file system.
-        (tmp_path / ".git" / "rebase-merge").mkdir(parents=True)
-        (tmp_path / ".git" / "HEAD").write_text("ref: refs/heads/x\n")
+        tmp_path, capsys, seeds, record, step):
+    if record is not None:
+        # A git folder holding the operation's record, read from the file system.
+        write(tmp_path / ".git", record, raw="")
+        write(tmp_path / ".git", "HEAD", raw="ref: refs/heads/x\n")
     git = FakeGit()
     for name, answer in seeds.items():
         git.at(str(tmp_path)).seed(name, answer=answer)
@@ -850,6 +959,48 @@ def test_the_flow_branch_discard_names_a_rebase_s_abort_in_an_interactive_main_c
         1, "", "orch: uncommitted or in-progress work on the flow's branch in the main checkout"
         " - discard it yourself (a.txt): git -C \"%s\" rebase --abort;"
         " git -C \"%s\" reset --hard && git -C \"%s\" clean -fd\n" % (main, main, main))
+
+
+def test_the_flow_branch_discard_in_an_autopilot_main_checkout_discards_a_clean_tree_am(stuck):
+    main, _ = stuck
+    before = stopped_am(main, "a.txt")
+
+    discard_flow_branch_work(bound(main, main), AUTOPILOT_ONLY)
+
+    assert (am_stopped(main), tip(main, "orch/1-feature")) == (False, before)
+    assert Git(cwd=str(main)).status() == ""
+
+
+# The commands the interactive refusal names for a stopped am, for a checkout
+# given three times.
+AM_COMMANDS = 'git -C "%s" checkout -f; git -C "%s" clean -fd; git -C "%s" am --abort;'
+
+
+def test_the_flow_branch_discard_names_an_am_s_abort_in_an_interactive_main_checkout(
+        stuck, capsys):
+    main, _ = stuck
+    stopped_am(main, "a.txt")
+    before = commit_of(main)
+
+    assert died_of(capsys, lambda: discard_flow_branch_work(bound(main, main), {})) == (
+        1, "", "orch: uncommitted or in-progress work on the flow's branch in the main checkout"
+        " - discard it yourself (): " + AM_COMMANDS % ((main,) * 3)
+        + " git -C \"%s\" reset --hard && git -C \"%s\" clean -fd\n" % (main, main))
+    assert (am_stopped(main), commit_of(main)) == (True, before)
+
+
+def test_the_flow_branch_discard_names_an_am_s_abort_before_the_rebase_s_it_is_stopped_in(
+        stuck, capsys):
+    main, _ = stuck
+    am_in_a_rebase(main, TICKET)
+    before = commit_of(main)
+
+    assert died_of(capsys, lambda: discard_flow_branch_work(bound(main, main), {})) == (
+        1, "", "orch: uncommitted or in-progress work on the flow's branch in the main checkout"
+        " - discard it yourself (): " + AM_COMMANDS % ((main,) * 3)
+        + " git -C \"%s\" rebase --abort; git -C \"%s\" reset --hard && git -C \"%s\""
+        " clean -fd\n" % (main, main, main))
+    assert (in_progress(bound(main, main)), commit_of(main)) == ((True, True), before)
 
 
 @pytest.mark.parametrize("env", [{}, AUTOPILOT_ONLY], ids=["interactive", "autopilot"])

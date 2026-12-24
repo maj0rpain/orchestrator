@@ -101,6 +101,8 @@ COULD_NOT: Dict[str, Any] = {
     "short_head": None,
     "merge_in_progress": False,
     "merge_abort": GitFailure(1, ""),
+    "am_abort": GitFailure(1, ""),
+    "checkout_force": GitFailure(1, ""),
     "reset_hard": GitFailure(1, ""),
     "clean": GitFailure(1, ""),
 }

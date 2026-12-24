@@ -15,9 +15,9 @@ import json
 import pytest
 
 from conftest import (AUTOPILOT_ONLY, GITHUB_ORIGIN, CountingGh, CountingGit, ReadCountingGit,
-                      commit_of, committed, copied_origin, exclude_orchestrator, fake, git_of,
-                      hold_flow, orch_branch_from_elsewhere, origin_main_clone, outcome,
-                      read_only, record_base, run_git, state_json, tip)
+                      am_stopped, commit_of, committed, copied_origin, exclude_orchestrator, fake,
+                      git_of, hold_flow, orch_branch_from_elsewhere, origin_main_clone, outcome,
+                      read_only, record_base, run_git, state_json, stopped_am, tip)
 from orch import branch as module
 from orch.branch_record import branch_record_key
 from orch.cli import run_context
@@ -913,6 +913,40 @@ def test_a_restart_whose_checkout_git_refuses_dies_with_git_s_message_after_it(
     assert err.endswith("orch: could not check out %s\n" % FLOW)
     assert (run_git(root, "branch", "--show-current"),
             (root / "docs" / "agents" / "plan.md").read_text()) == ("main", "mine\n")
+
+
+def restarting_with_an_am(root, on):
+    """The repository at <root> with flow feat's branch FLOW made and
+    recorded, and a `git am` stopped with a clean tree on branch <on>, made
+    when it is not FLOW: the commit <on> named before the am."""
+    run_git(root, "branch", FLOW)
+    record_base(root, FLOW, base="main", sha=tip(root, FLOW))
+    hold_flow(root, slug="feat", phase="implement", issue=11, branch=FLOW, base="main")
+    exclude_orchestrator(root)
+    run_git(root, "checkout", "-q", *([on] if on == FLOW else ["-b", on]))
+    return stopped_am(root, "a.txt")
+
+
+def test_create_on_a_branch_not_the_flow_s_with_a_clean_tree_am_dies_discarding_nothing(
+        off_repo, seed, capsys):
+    root, _, _ = off_repo
+    restarting_with_an_am(root, "human-scratch")
+    before = commit_of(root)
+
+    assert orch(capsys, "create", git=Git(cwd=str(root)), gh=fake(seed), env=AUTOPILOT_ONLY) == (
+        1, "", foreign_refusal("human-scratch"))
+    assert (am_stopped(root), tip(root, "human-scratch")) == (True, before)
+
+
+def test_a_restart_on_the_flow_s_branch_under_autopilot_discards_a_clean_tree_am(
+        off_repo, seed, capsys):
+    root, _, _ = off_repo
+    before = restarting_with_an_am(root, FLOW)
+
+    assert orch(capsys, "create", git=Git(cwd=str(root)), gh=fake(seed), env=AUTOPILOT_ONLY) == (
+        0, FLOW + "\n", "")
+    assert (am_stopped(root), tip(root, FLOW), run_git(root, "branch", "--show-current")) == (
+        False, before, FLOW)
 
 
 # --- busy ------------------------------------------------------------------------------

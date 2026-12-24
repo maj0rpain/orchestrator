@@ -317,7 +317,7 @@ orch.sh - deterministic operations for the orchestrator flow
                               it lacks the base or base SHA, and prints it,
                               base_sha untouched; when git refuses that write
                               it exits with git's status, printing no name. A
-                              dirty tree or merge/rebase in progress is
+                              dirty tree or merge/am/rebase in progress is
                               discarded, or refused with exit 1 in an
                               interactive main checkout; exits 1 too, after
                               discarding the rest, naming any path git clean
@@ -677,14 +677,14 @@ orch.sh - deterministic operations for the orchestrator flow
                               dirty worktree and, without
                               --unmerged, a branch not merged into its
                               forked-from branch, before removing anything;
-                              --unmerged first aborts a rebase in progress
-                              there, then deletes a clean worktree's
-                              unmerged branch. A worktree whose directory
-                              was deleted outside git is cleared the same
-                              way: git's record of it is removed (never a
-                              prune) and the branch deleted under the same
-                              merged rule; something else at its path is
-                              refused, naming the path
+                              --unmerged first aborts a git am, then a
+                              rebase, in progress there, then deletes a
+                              clean worktree's unmerged branch. A worktree
+                              whose directory was deleted outside git is
+                              cleared the same way: git's record of it is
+                              removed (never a prune) and the branch deleted
+                              under the same merged rule; something else at
+                              its path is refused, naming the path
   side-checkout add <slug> [--issue N]
                               run side-checkout prune first (its report on
                               stderr; a failed sweep is reported and add
