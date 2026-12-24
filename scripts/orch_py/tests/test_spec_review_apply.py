@@ -9,7 +9,8 @@ code, its `orch:` lines, the files it leaves in the round directory and what
 reached the store; the cases, messages and changelogs are the ones the bash
 spec-review apply sections pinned, save the messages of the complete and
 stranded refusals, new since the bash cutover (#4751) - bash refused both
-already, through its non-empty applied.log guard. The ticket step is
+already, through its non-empty applied.log guard - and the missing directory
+named without its trailing slash. The ticket step is
 test_spec_review_apply_tickets.py's."""
 from __future__ import annotations
 

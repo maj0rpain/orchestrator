@@ -1,6 +1,7 @@
 """The docs linter's CLI, orch.docs_lint's main: in process on stub
 registries over a tmp_path root, asserting only what a run prints and exits
-with; its git-environment function on a mapping; and end to end through
+with, and that a file read after the run sees the disk anew; its
+git-environment function on a mapping; and end to end through
 scripts/test/docs_lint.py, copied into a tmp_path git repo beside a link to
 this tree's scripts/orch_py, the repo's one commit holding the checkout's two
 plugin manifests and CHANGELOG.md."""
@@ -14,9 +15,10 @@ from pathlib import Path
 
 import pytest
 
-from conftest import answered, committed, git_repo, run_git
+from conftest import answered, committed, git_repo, run_git, write
 from orch import docs_lint
 from orch.docs_lint.checks import Check, Chosen, Header, Title
+from orch.docs_lint.markdown import text_lines
 
 
 def finding(*lines):
@@ -107,6 +109,24 @@ def test_a_rule_that_raises_is_uncaught_and_no_tally_prints(tmp_path, lint_env, 
     with pytest.raises(RuntimeError, match="the stub broke"):
         docs_lint.main([], str(tmp_path), [Check("ok first", finding()), Check("raises", raising)])
     assert "passed" not in capsys.readouterr().out
+
+
+def test_the_checks_of_one_run_share_a_file_s_first_read_which_ends_with_the_run(
+        tmp_path, lint_env, capsys):
+    path = write(tmp_path, "a.md", "one")
+
+    def read_then_rewrite(root):
+        found = text_lines(root + "/a.md")
+        path.write_text("two\n")
+        return found
+
+    checks = [Check("the first reader", read_then_rewrite),
+              Check("the second reader", lambda root: text_lines(root + "/a.md"))]
+
+    assert answered(capsys, docs_lint.main([], str(tmp_path), checks)) == (
+        1, "  FAIL the first reader\n     one\n  FAIL the second reader\n     one\n"
+           "\n0 passed, 2 failed\n", "")
+    assert text_lines(str(path)) == ["two"]
 
 
 IDENTITY = ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_AUTHOR_DATE",

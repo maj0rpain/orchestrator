@@ -115,12 +115,12 @@ def test_a_record_that_cannot_be_written_dies_naming_it(root, capsys):
 # --- the published marker -------------------------------------------------------
 
 
-def test_a_published_save_point_says_complete(root):
+def test_a_published_save_point_says_published(root):
     save_point = planted(root, {"draft.md": "text\n"})
 
     save_point.mark_published()
 
-    assert save_point.state() == "complete"
+    assert save_point.state() == "published"
 
 
 def test_a_published_marker_that_cannot_be_written_dies_naming_it(root, capsys):

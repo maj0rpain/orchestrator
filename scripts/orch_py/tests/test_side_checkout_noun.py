@@ -1,16 +1,13 @@
-"""`orch.sh side-checkout list|issue|remove` and the noun's dispatch, called
-in-process through the side-checkout module's run against real repositories
-under tmp_path: a side checkout is a git worktree and its marker lives in its
-git folder, git's own semantics, which a fake would only restate. Four of
-the refusals that read no real git state - list's and remove's on an
-unreadable checkout list, remove's usage before that read, and the unknown-op
-refusal - run on a FakeGit at tmp_path instead, building no repository;
-list's and issue's usage refusals and remove's exactly-one-slug refusal stay
-on real repositories. Each
-expected message, exit code and order of checks is the noun's contract,
-verbatim. add and prune through run are test_side_checkout_add_prune.py's,
-except for each run from another repository's directory and each run from
-inside a side checkout its sweep removes, which are here."""
+"""`orch.sh side-checkout list|issue|remove`, called in-process through the
+side-checkout module's run against real repositories under tmp_path: a side
+checkout is a git worktree and its marker lives in its git folder, git's own
+semantics, which a fake would only restate. Two refusals read no real git state
+- list's and remove's on an unreadable checkout list - and run on a FakeGit at
+tmp_path instead, building no repository. Each expected message, exit code and
+order of checks is the noun's contract, verbatim. add and prune through run are
+test_side_checkout_add_prune.py's, except for each run from another
+repository's directory and each run from inside a side checkout its sweep
+removes, which are here."""
 from __future__ import annotations
 
 import os
@@ -18,10 +15,10 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (ARCHIVE_STAMP, GITHUB_ORIGIN, archive_clock, archive_main, archived,
-                      block_archive, done_flow, exclude_orchestrator, fake, has_branch, hold_flow,
-                      mark_side, move_elsewhere, opens_tally, origin_main_clone, outcome, pause_of,
-                      run_git, side_checkout, uat_default_clone, worktree_add)
+from conftest import (ARCHIVE_STAMP, GITHUB_ORIGIN, add_origin, archive_clock, archive_main,
+                      archived, block_archive, done_flow, exclude_orchestrator, fake, has_branch,
+                      hold_flow, mark_side, move_elsewhere, opens_tally, origin_main_clone, outcome,
+                      pause_of, run_git, side_checkout, uat_default_clone, worktree_add, wt_path)
 from orch import side_checkout as module
 from orch.cli import run_context
 from orch.gh_fake import API_LIMIT
@@ -73,13 +70,14 @@ def test_list_prints_each_side_checkout_in_git_s_order_with_what_it_holds(
     hold_flow(gamma, slug="gamma-flow", phase="spec", issue=7)
     hand = worktree_add(main, tmp_path.resolve() / "hand", "-b", "hand")
     hold_flow(hand, slug="hand-flow", phase="spec")
-    ticket = worktree_add(main, main / ".orchestrator" / "worktrees" / "t4", "-b", "main--t4")
+    ticket = worktree_add(main, Path(wt_path(main, 4)), "-b", "main--t4")
     mark_side(ticket, "4\n")
     rows = {str(alpha): "alpha %s branch alpha\n" % alpha,
             str(beta): "beta %s branch beta quick #12\n" % beta,
             str(gamma): "gamma %s flow gamma-flow spec #7\n" % gamma}
 
-    assert orch(capsys, monkeypatch, main, "list") == (
+    # The process's repository has no side checkout.
+    assert from_elsewhere(capsys, monkeypatch, tmp_path, main, "list") == (
         0, "".join(rows[path] for path in listed_order(main) if path in rows), "")
 
 
@@ -89,15 +87,6 @@ def test_list_from_a_side_checkout_prints_the_same(capsys, monkeypatch, main):
 
     assert orch(capsys, monkeypatch, alpha, "list") == (
         0, "alpha %s branch alpha quick #5\n" % alpha, "")
-
-
-def test_list_from_another_directory_lists_the_handed_checkout_s_side_checkouts(
-        capsys, monkeypatch, main, tmp_path):
-    alpha = side_checkout(main, "alpha")
-
-    # The process's repository has no side checkout.
-    assert from_elsewhere(capsys, monkeypatch, tmp_path, main, "list") == (
-        0, "alpha %s branch alpha\n" % alpha, "")
 
 
 def test_list_appends_no_issue_for_a_marker_recording_none(capsys, monkeypatch, main):
@@ -168,7 +157,7 @@ def test_issue_exits_1_printing_nothing_in_the_main_checkout(capsys, monkeypatch
 
 
 def test_issue_exits_1_in_a_ticket_worktree_carrying_a_copied_marker(capsys, monkeypatch, main):
-    ticket = worktree_add(main, main / ".orchestrator" / "worktrees" / "t41", "-b", "main--t41")
+    ticket = worktree_add(main, Path(wt_path(main, 41)), "-b", "main--t41")
     mark_side(ticket, "123\n")
 
     assert orch(capsys, monkeypatch, ticket, "issue") == (1, "", "")
@@ -191,7 +180,7 @@ def test_add_from_another_directory_adds_the_side_checkout_under_the_handed_chec
 
 def test_prune_from_another_directory_sweeps_the_handed_checkout_s_side_checkouts(
         capsys, monkeypatch, main, tmp_path, seed):
-    run_git(main, "remote", "add", "origin", GITHUB_ORIGIN["origin"])
+    add_origin(main, GITHUB_ORIGIN["origin"])
     qk = worktree_add(main, main / ".orchestrator" / "checkouts" / "qk", "-b", "quick/7-qk")
     mark_side(qk)
     seed.default_branch("main\n")
@@ -344,20 +333,6 @@ def test_add_run_inside_the_first_checkout_its_sweep_removes_closes_the_second_s
 
 
 def test_remove_archives_the_flow_into_the_main_checkout_removes_the_worktree_and_keeps_the_branch(
-        capsys, monkeypatch, main):
-    alpha = side_checkout(main, "alpha")
-    done_flow(alpha, "alpha-flow")
-
-    assert orch(capsys, monkeypatch, main, "remove", "alpha") == (0, (
-        ".orchestrator/archive/%s-alpha-flow\nremoved side checkout %s\n" % (ARCHIVE_STAMP, alpha)),
-        "")
-    assert sorted(os.listdir(archived(main, "alpha-flow"))) == ["handoff", "state.json"]
-    assert not alpha.exists()
-    assert str(alpha) not in run_git(main, "worktree", "list")
-    assert has_branch(main, "alpha")
-
-
-def test_remove_from_another_directory_removes_the_handed_checkout_s_side_checkout(
         capsys, monkeypatch, main, tmp_path):
     alpha = side_checkout(main, "alpha")
     done_flow(alpha, "alpha-flow")
@@ -366,7 +341,10 @@ def test_remove_from_another_directory_removes_the_handed_checkout_s_side_checko
     assert from_elsewhere(capsys, monkeypatch, tmp_path, main, "remove", "alpha") == (0, (
         ".orchestrator/archive/%s-alpha-flow\nremoved side checkout %s\n" % (ARCHIVE_STAMP, alpha)),
         "")
+    assert sorted(os.listdir(archived(main, "alpha-flow"))) == ["handoff", "state.json"]
     assert not alpha.exists()
+    assert str(alpha) not in run_git(main, "worktree", "list")
+    assert has_branch(main, "alpha")
 
 
 def test_remove_normalises_the_slug_as_add_does(capsys, monkeypatch, main):
@@ -437,8 +415,7 @@ def test_remove_refuses_a_dirty_side_checkout_moving_nothing(capsys, monkeypatch
 
 
 def ticket_left(side, n):
-    return worktree_add(side, side / ".orchestrator" / "worktrees" / ("t%d" % n),
-                        "-b", "alpha--t%d" % n)
+    return worktree_add(side, Path(wt_path(side, n)), "-b", "alpha--t%d" % n)
 
 
 def ticket_refusal(side, n, ticket):
