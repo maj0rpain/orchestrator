@@ -1,12 +1,10 @@
 """The pr noun's entry, run in-process in a FakeGit checkout under tmp_path
 against the gh fake on a tmp_path store - the cases of the bash pr sections
-for the verbs that need no flow state: the verb dispatch and its unknown-op
-refusal, `pr release`, `pr comment`, `pr comments`, `pr fetch`, `pr update`
-and `pr read`, each usage line, fork PRs (#1977) and no repo (#3050) across
-the verbs that list the branch's PRs, and one case of each verb run once
-more under ORCH_AUTOPILOT=1 (release's cases in full). release, comment,
-comments, fetch and update for a handed checkout read from another
-repository's directory run on a real repository."""
+for the verbs that need no flow state: `pr release`, `pr comment`, `pr
+comments`, `pr fetch`, `pr update` and `pr read`, each usage line, and fork PRs
+(#1977) and no repo (#3050) across the verbs that list the branch's PRs.
+release, comment, comments, fetch and update for a handed checkout read from
+another repository's directory run on a real repository."""
 from __future__ import annotations
 
 import os
@@ -18,9 +16,10 @@ from conftest import (CLAUDE, GH_502, GITHUB_ORIGIN, CountingGh, comments_answer
 from orch import pr
 from orch.cli import run_context
 from orch.common import read_raw
-from orch.gh import Unparsed, json_rows, open_pr_body
+from orch.gh import OPEN_PR_BODY_LISTING, Unparsed
 from orch.gh_fake import FakeGh
-from orch.git import FakeGit, Git
+from orch.git import Git
+from orch.git_fake import FakeGit
 from orch.repo import REPO_REMEDY, RepoPin
 
 BRANCH = "orch/12-foo"
@@ -1013,18 +1012,12 @@ def widget(seed):
 WIDGET = "Refs #12\n\nAdds the widget.\n\n---\ndiff --git a/w b/w\n+widget\n"
 
 
-def test_read_writes_the_body_a_rule_and_the_diff_of_the_pr_naming_the_issue(
-        root, seed, capsys, widget, pr_md):
-    assert orch_pr(seed, checkout_git(root), "read", "12", str(pr_md), env=CLAUDE) == 0
-    assert capsys.readouterr() == ("", "")
-    assert pr_md.read_text() == WIDGET
-
-
 def test_read_takes_every_body_from_one_listing(root, seed, capsys, widget, pr_md):
     seed.fail("adapter_pr_body", "HTTP 500")
     seed.fail_after("adapter_prs_open_bodies", 1)
 
     assert orch_pr(seed, checkout_git(root), "read", "12", str(pr_md)) == 0
+    assert capsys.readouterr() == ("", "")
     assert pr_md.read_text() == WIDGET
 
 
@@ -1052,7 +1045,7 @@ def listing(seed, *lines):
 
     class Listed(FakeGh):
         def prs_open_bodies(self):
-            return json_rows("".join(line + "\n" for line in lines), open_pr_body)
+            return OPEN_PR_BODY_LISTING.rows("".join(line + "\n" for line in lines))
 
     return Listed(seed.store, CLAUDE, sleep=lambda _: None)
 

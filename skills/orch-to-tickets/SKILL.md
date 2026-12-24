@@ -158,19 +158,25 @@ bash "$ORCH" breakdown publish <parent> <draft-file>
 `breakdown publish` saves the draft as the breakdown's save point, then
 publishes every ticket in dependency order - blockers first, so each ticket's
 blocking edges name real issue numbers. Each ticket is created with the
-`ready-for-agent` triage role's label, then linked as a sub-issue of the parent
-(unless already linked) with each blocking edge it lacks, all of it is read
-back, and the ticket's `## Blocked by` section is rewritten from its edges,
-before it reports success. Blockers are declared only on the draft's
+`ready-for-agent` triage role's label and with its `## Blocked by` section
+already written from its blockers' issue numbers. It is then linked as a
+sub-issue of the parent (unless already linked) with each blocking edge it
+lacks, and the sub-issue link and the blocking edges are read back before it
+reports success. Blockers are declared only on the draft's
 `@@ blocked-by` line: publishing replaces whatever stands under that heading
 with one `- #<n>` line per blocking edge, or `None (can start immediately)`.
 It prints the published numbers in
-publishing order. If it fails it names the ticket's draft position and the
-failed read or write, and a rerun on the same parent finishes from the saved
+publishing order. If it fails partway it names the ticket's draft position and
+the failed read or write, and a rerun on the same parent finishes from the saved
 draft, linking a ticket created but never linked rather than creating another,
 adding only the blocking edges it lacks, and rewriting its `## Blocked by`
 section. Never
 publish with an ad hoc `gh` call.
+
+One refusal no rerun finishes: when the save point records a published
+breakdown the parent no longer has whole, `breakdown publish` publishes nothing
+and names `ticket retire`. Stop and relay its message, and never run the retire
+yourself: it closes every ticket still linked, which the human may mean to keep.
 
 When a published ticket's blocking edges are wrong - any number missing or
 extra - repair them in place rather than retiring the breakdown:

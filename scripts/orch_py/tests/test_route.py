@@ -1,12 +1,11 @@
 """The route noun run in-process against a FakeGit whose config_value answers
 are seeded: `route show` prints the default route, orchestrator.route, or
-none when it is unset or empty, and refuses an unknown route, an argument, and
-an op it does not have - each checked by its stdout, its exit code and its
-`orch:` message, as the bash route noun answered - and its refusal of a git
-config git cannot read, on an unseeded FakeGit whose config_read_fails names
-the global scope. Run from another repository's directory, it reads the
-handed checkout's route, on real repositories. docs/how-it-works.md keeps the
-Default route heading the README links to."""
+none when it is unset or empty, and refuses an unknown route - each checked by
+its stdout, its exit code and its `orch:` message, as the bash route noun
+answered - and its refusal of a git config git cannot read, on an unseeded
+FakeGit whose config_read_fails names the global scope. Run from another
+repository's directory, it reads the handed checkout's route, on real
+repositories."""
 from __future__ import annotations
 
 import pytest
@@ -14,7 +13,8 @@ import pytest
 from conftest import died_of, git_repo
 from orch import route
 from orch.cli import run_context
-from orch.git import FakeGit, Git
+from orch.git import Git
+from orch.git_fake import FakeGit
 
 KEY = "orchestrator.route"
 

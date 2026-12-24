@@ -2,16 +2,14 @@
 under tmp_path holding fixture standards documents: the `Standards: none`
 line, a crawl of one root file, the fallback root files, a path holding a
 comma, links in angle brackets and against the file's directory, backticks
-pairing per paragraph, fences and headings, CRLF line ends, the first root
-file declaring winning, a `Standards:` line in a fence or under no heading,
-heading entries, symlinks in and out of the repo, this repo's own
-declaration, an autopilot session resolving as a plain one, one rejected
-declaration dying with its `orch:` line and nothing on stdout, and an
-unreadable root file or hop-1 document dying the same way - each checked
-by what the noun prints. The declared-entry refusals, the no-entries
-rejection, the two-hop crawl and the declaration replacing the crawl are the
-Standards module's, checked by their Resolution records in
-test_standards.py. Its usage line is test_review_noun.py's."""
+pairing per paragraph, fences and headings, the first root file declaring
+winning, a `Standards:` line in a fence or under no heading, heading entries,
+symlinks in and out of the repo, and one rejected declaration dying with its
+`orch:` line and nothing on stdout - each checked by what the noun prints. Most
+declared-entry refusals, the no-entries rejection, an unreadable root file,
+hop-1 or hop-2 document, the two-hop crawl and the declaration replacing the
+crawl are the Standards module's, checked by their Resolution records in
+test_standards.py."""
 from __future__ import annotations
 
 import os

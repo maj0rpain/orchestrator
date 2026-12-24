@@ -159,4 +159,4 @@ and the next round runs in a fresh one. The last round never pauses.
 
 When a round retired the breakdown, breaking the
 issue down again is left to `orch-flow`'s spec phase step 5, which then sees
-`breakdown state` print `none`, not `ticket exists` exit 1.
+`breakdown state` print `none`, not `stale`.

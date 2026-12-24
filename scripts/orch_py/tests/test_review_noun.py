@@ -1,9 +1,10 @@
 """The review noun's entry, review.run, in-process in a FakeGit checkout
 under tmp_path with tmp_path flow state and review records - or, for resume,
 in a real repository - the cases of the bash review begin, path, terminal,
-resume and retire sections, the unknown-op refusal and every usage line, the
-no-repo exit, and the one state read each verb makes. Each verb has a case
-run again in an autopilot session, printing what the plain one prints."""
+resume and retire sections, the usage lines of `path`, `retire`, `ci` and
+`rerun`, and the one state read `terminal` and `resume` make. Most of resume's
+discard cases, and its refusals off the flow's branch, run in an autopilot
+session."""
 from __future__ import annotations
 
 import json
@@ -86,14 +87,8 @@ def test_a_loop_s_first_iteration_renews_its_flake_rerun_in_the_same_write(root,
 
     assert orch_review(seed, root, "begin") == 0
     assert capsys.readouterr() == ("1\n", "")
-    assert (state_of(root)["iteration"], state_of(root)["flake_rerun_used"]) == (1, False)
-
-
-def test_a_loop_s_first_iteration_records_its_flake_rerun_as_json_false(root, capsys, seed):
-    """JSON false, never the number 0, which compares equal to False."""
-    flow(root, iteration=0, budget=5, flake_rerun_used=True)
-
-    assert orch_review(seed, root, "begin") == 0
+    assert state_of(root)["iteration"] == 1
+    # JSON false, never the number 0, which compares equal to False.
     assert state_of(root)["flake_rerun_used"] is False
 
 

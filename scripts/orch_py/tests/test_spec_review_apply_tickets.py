@@ -1,16 +1,19 @@
 """The spec-review noun's apply --tickets, run in-process against FakeGit and
 the gh fake's store: the pause before any GitHub write when an applied edit
 meets a ticket breakdown, then the --tickets rerun - ticket text edits, then
-edges, then the body, then any retire, then the changelog comment - every
-ticket-step refusal before any write, a failure at each GitHub write naming
-what landed, and --resume across the ticket writes. One case calls
+edges, one transaction per ticket and kind with the removals first, then the
+body, then any retire, then the changelog comment - every ticket-step refusal
+before any write, a failure at each GitHub write naming what landed, and
+--resume across the ticket writes. One case calls
 tickets_follow directly, with no listing handed in, the seam no apply run
 reaches: it lists the breakdown once itself and refuses an item naming no
 sub-issue of it. The cases and messages
-are the ones the bash spec-review apply section's ticket step pinned; the
-fixture batch is test_spec_review_apply.py's."""
+are the ones the bash spec-review apply section's ticket step pinned, save
+those of the edges grouped per ticket and kind, which bash wrote one at a
+time; the fixture batch is test_spec_review_apply.py's."""
 from __future__ import annotations
 
+import contextlib
 import os
 
 import pytest
@@ -602,6 +605,259 @@ def test_an_edge_on_a_ticket_with_a_blocker_of_another_repository_stops_apply_ti
     assert seed.blockers_of(20) == [22]
     assert seed.body_of(14) == CLEAN
     assert seed.comments_of(14) == [read_raw(str(d / "changelog.md"))]
+
+
+# --- one transaction per ticket and kind of edge change --------------------------------------
+
+
+THREE_BLOCKS = ("@@ recommend apply\n@@ item 1 block 20 by 23 apply\n"
+                "@@ item 2 block 20 by 21 apply\n@@ item 3 block 20 by 22 apply\n")
+BODY_WRITES = "the body of issue #14\nthe changelog comment on issue #14\n"
+
+
+def edges_dir(root, seed, tickets, blocked=()):
+    """tickets_dir on <tickets>, with open #23 and #24 in #14's breakdown too
+    and the tickets fetched. Each (ticket, blockers) of <blocked> gives that
+    ticket those blockers, on GitHub and in its ## Blocked by section, in
+    place of the fixture's."""
+    d = tickets_dir(root, seed, tickets=tickets)
+    fetch(d)
+    for n in (23, 24):
+        seed.issue(n, "open")
+        seed.sub_issue(14, n)
+    for n, blockers in blocked:
+        body = "Build it.\n\n" + blocked_by(*blockers)
+        seed.blocked_by(n, *blockers)
+        seed.body(n, body)
+        (d / ("ticket-%d.md" % n)).write_text(body)
+    return d
+
+
+def blocked_by(*blockers):
+    """The ## Blocked by section listing <blockers>, as a ticket body ends."""
+    return "## Blocked by\n\n" + "".join("- #%d\n" % b for b in blockers)
+
+
+def test_several_blockers_on_one_ticket_land_in_one_transaction(root, seed):
+    d = edges_dir(root, seed, THREE_BLOCKS)
+    # The read before the edges and the one that verifies them; the ticket's
+    # body, then the issue's.
+    seed.fail_after("adapter_blockers", 2)
+    seed.fail_after("adapter_issue_body_edit", 2)
+
+    assert apply(root, seed, d, "recommended", "--tickets", "recommended") == 0
+    assert sorted(seed.blockers_of(20)) == [21, 22, 23]
+    assert seed.body_of(20).endswith(blocked_by(21, 22, 23))
+    assert read_raw(str(d / "applied.log")) == (
+        "block #20 by #23\nblock #20 by #21\nblock #20 by #22\n" + BODY_WRITES)
+
+
+def test_a_swapped_edge_is_removed_before_it_is_added_the_other_way(root, seed):
+    d = edges_dir(root, seed, "@@ recommend apply\n@@ item 1 block 20 by 21 apply\n"
+                              "@@ item 2 unblock 21 by 20 apply\n")
+
+    assert apply(root, seed, d, "recommended", "--tickets", "recommended") == 0
+    assert (seed.blockers_of(20), seed.blockers_of(21)) == ([21], [])
+    assert read_raw(str(d / "applied.log")) == (
+        "unblock #21 by #20\nblock #20 by #21\n" + BODY_WRITES)
+
+
+def test_interleaved_edge_items_land_one_transaction_per_ticket_and_kind_removals_first(
+        root, seed):
+    d = edges_dir(root, seed, "@@ recommend apply\n"
+                              "@@ item 1 block 21 by 23 apply\n"
+                              "@@ item 2 unblock 20 by 22 apply\n"
+                              "@@ item 3 unblock 21 by 20 apply\n"
+                              "@@ item 4 block 20 by 24 apply\n"
+                              "@@ item 5 block 21 by 24 apply\n"
+                              "@@ item 6 unblock 20 by 23 apply\n"
+                              "@@ item 7 unblock 21 by 22 apply\n",
+                  blocked=[(20, (22, 23)), (21, (20, 22))])
+    # Four groups: two blockers reads and one body each, then the issue's body.
+    seed.fail_after("adapter_blockers", 8)
+    seed.fail_after("adapter_issue_body_edit", 5)
+
+    assert apply(root, seed, d, "recommended", "--tickets", "recommended") == 0
+    assert (sorted(seed.blockers_of(20)), sorted(seed.blockers_of(21))) == ([24], [23, 24])
+    assert read_raw(str(d / "applied.log")) == (
+        "unblock #20 by #22\nunblock #20 by #23\nunblock #21 by #20\nunblock #21 by #22\n"
+        "block #21 by #23\nblock #21 by #24\nblock #20 by #24\n" + BODY_WRITES)
+
+
+def test_an_edge_two_items_name_is_recorded_once_at_its_first_place(root, seed):
+    d = edges_dir(root, seed, "@@ recommend apply\n@@ item 1 block 20 by 22 apply\n"
+                              "@@ item 2 block 20 by 21 apply\n@@ item 3 block 20 by 22 apply\n")
+
+    assert apply(root, seed, d, "recommended", "--tickets", "recommended") == 0
+    assert sorted(seed.blockers_of(20)) == [21, 22]
+    assert read_raw(str(d / "applied.log")) == (
+        "block #20 by #22\nblock #20 by #21\n" + BODY_WRITES)
+
+
+# --- a group of edges that dies, and its resume ----------------------------------------------
+
+
+TWO_BLOCKS = ("@@ recommend apply\n@@ item 1 block 20 by 21 apply\n"
+              "@@ item 2 block 20 by 22 apply\n")
+TWO_BLOCKS_LABELS = "block #20 by #21\nblock #20 by #22\n"
+
+
+def died_applying(capsys, root, seed, d):
+    """The apply of <d> with every recommended edit dies: its stderr."""
+    assert apply(root, seed, d, "recommended", "--tickets", "recommended") == 1
+    return capsys.readouterr().err
+
+
+def fail_edge_writes(seed):
+    """Every later edge write fails, an addition or a removal."""
+    seed.fail("adapter_blocker_add")
+    seed.fail("adapter_blocker_remove")
+
+
+@pytest.fixture
+def unrecorded(monkeypatch):
+    """A context in which no write to applied.log lands."""
+    def append(path, text, unappended):
+        if os.path.basename(path) == "applied.log":
+            die(unappended)
+        text_file_append(path, text, unappended)
+
+    @contextlib.contextmanager
+    def patched():
+        with monkeypatch.context() as patch:
+            patch.setattr(spec_round, "text_file_append", append)
+            yield
+
+    return patched
+
+
+def test_a_group_that_dies_names_every_edge_and_its_resume_finishes_it(root, seed, capsys):
+    d = edges_dir(root, seed, TWO_BLOCKS)
+    seed.fail_after("adapter_blocker_add", 1)
+
+    assert died_applying(capsys, root, seed, d) == (
+        "orch: could not write block #20 by #21; block #20 by #22: gh could not add a blocking"
+        " edge from ticket #20 on #22: fake gh: adapter_blocker_add failed - already landed:"
+        " nothing; %s/changelog.md is kept, and the review stops here\n" % d)
+    assert seed.blockers_of(20) == [21]
+    assert on_disk(d / "applied.log") == "absent"
+    seed.unfail()
+
+    assert resume(root, seed, d) == 0
+    assert seed.blockers_of(20) == [21, 22]
+    assert read_raw(str(d / "applied.log")) == TWO_BLOCKS_LABELS + BODY_WRITES
+
+
+def test_a_resume_never_writes_an_edge_an_older_run_recorded(root, seed, capsys):
+    d = edges_dir(root, seed, TWO_BLOCKS)
+    seed.fail("adapter_blocker_add")
+    died_applying(capsys, root, seed, d)
+    seed.unfail()
+    # As a run that recorded each edge alone left it, #21's edge since removed
+    # by hand.
+    (d / "applied.log").write_text("block #20 by #21\n")
+
+    assert resume(root, seed, d) == 0
+    assert seed.blockers_of(20) == [22]
+    assert read_raw(str(d / "applied.log")) == TWO_BLOCKS_LABELS + BODY_WRITES
+
+
+def test_a_group_that_dies_after_its_edges_landed_is_resumed_with_no_edge_write(
+        root, seed, capsys):
+    d = edges_dir(root, seed, TWO_BLOCKS)
+    seed.fail("adapter_issue_body_edit")
+
+    assert "could not write block #20 by #21; block #20 by #22: " in died_applying(
+        capsys, root, seed, d)
+    assert seed.blockers_of(20) == [21, 22]
+    assert on_disk(d / "applied.log") == "absent"
+    seed.unfail()
+    fail_edge_writes(seed)
+
+    assert resume(root, seed, d) == 0
+    assert seed.body_of(20).endswith(blocked_by(21, 22))
+    assert read_raw(str(d / "applied.log")) == TWO_BLOCKS_LABELS + BODY_WRITES
+
+
+def test_a_landed_group_applied_log_missed_is_named_whole_and_recorded_by_the_resume(
+        root, seed, capsys, unrecorded):
+    d = edges_dir(root, seed, TWO_BLOCKS)
+
+    with unrecorded():
+        assert died_applying(capsys, root, seed, d) == (
+            "orch: block #20 by #21; block #20 by #22 landed, but %s/applied.log could not"
+            " record it\n" % d)
+    assert seed.blockers_of(20) == [21, 22]
+    fail_edge_writes(seed)
+
+    assert resume(root, seed, d) == 0
+    assert read_raw(str(d / "applied.log")) == TWO_BLOCKS_LABELS + BODY_WRITES
+
+
+def test_one_landed_edge_applied_log_missed_is_named_alone(root, seed, capsys, unrecorded):
+    d = edges_dir(root, seed, "@@ recommend apply\n@@ item 1 block 20 by 21 apply\n")
+
+    with unrecorded():
+        assert died_applying(capsys, root, seed, d) == (
+            "orch: block #20 by #21 landed, but %s/applied.log could not record it\n" % d)
+
+
+@pytest.fixture
+def partly_recorded(root, seed, capsys):
+    """A dead round of THREE_BLOCKS whose applied.log records the edge by
+    #21 alone, which landed: its directory."""
+    d = edges_dir(root, seed, THREE_BLOCKS)
+    seed.fail("adapter_blocker_add")
+    died_applying(capsys, root, seed, d)
+    seed.unfail()
+    fake(seed).blocker_add(20, 21)
+    (d / "applied.log").write_text("block #20 by #21\n")
+    return d
+
+
+def test_a_partly_recorded_group_that_dies_names_only_the_edges_still_to_write(
+        root, seed, capsys, partly_recorded):
+    d = partly_recorded
+    fail_edge_writes(seed)
+
+    assert resume(root, seed, d) == 1
+    assert capsys.readouterr().err == (
+        "orch: could not write block #20 by #23; block #20 by #22: gh could not add a blocking"
+        " edge from ticket #20 on #22: fake gh: adapter_blocker_add failed - already landed:"
+        " block #20 by #21; %s/changelog.md is kept, and the review stops here\n" % d)
+    assert read_raw(str(d / "applied.log")) == "block #20 by #21\n"
+
+
+def test_a_partly_recorded_group_applied_log_misses_names_only_the_edges_it_wrote(
+        root, seed, capsys, unrecorded, partly_recorded):
+    d = partly_recorded
+
+    with unrecorded():
+        assert resume(root, seed, d) == 1
+    assert capsys.readouterr().err == (
+        "orch: block #20 by #23; block #20 by #22 landed, but %s/applied.log could not record"
+        " it\n" % d)
+
+
+def test_an_unblock_group_that_dies_stops_before_any_block_and_its_resume_removes_the_rest(
+        root, seed, capsys):
+    d = edges_dir(root, seed, "@@ recommend apply\n@@ item 1 block 20 by 23 apply\n"
+                              "@@ item 2 unblock 21 by 20 apply\n"
+                              "@@ item 3 unblock 21 by 22 apply\n",
+                  blocked=[(21, (20, 22))])
+    seed.fail_after("adapter_blocker_remove", 1)
+
+    assert "could not write unblock #21 by #20; unblock #21 by #22: " in died_applying(
+        capsys, root, seed, d)
+    assert (seed.blockers_of(20), seed.blockers_of(21)) == ([], [22])
+    assert on_disk(d / "applied.log") == "absent"
+    seed.unfail()
+    seed.fail_after("adapter_blocker_remove", 1)
+
+    assert resume(root, seed, d) == 0
+    assert (seed.blockers_of(20), seed.blockers_of(21)) == ([23], [])
+    assert read_raw(str(d / "applied.log")) == (
+        "unblock #21 by #20\nunblock #21 by #22\nblock #20 by #23\n" + BODY_WRITES)
 
 
 # --- one sub-issue listing per run ----------------------------------------------------------

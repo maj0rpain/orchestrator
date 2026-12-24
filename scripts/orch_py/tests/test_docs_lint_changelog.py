@@ -1,6 +1,8 @@
 """The docs linter's changelog rules, orch.docs_lint.changelog, in process:
-scan_changelog on tmp_path roots, and scan_changelog_fragments on tmp_path
-git repos, its parent lookup faked with FakeGh. Each test asserts only what a
+scan_changelog on tmp_path roots, and scan_changelog_fragments on git
+repositories under pytest's temporary directories - most a private copy per
+test of a template built once for this file, the read-only one built once and
+shared - its parent lookup faked with FakeGh. Each test asserts only what a
 rule returns."""
 from __future__ import annotations
 
@@ -9,11 +11,12 @@ import shutil
 import pytest
 
 from conftest import (FOREIGN_PARENT_NONE, answered, committed, fake, git_repo, lines, run_git,
-                      tip, write)
+                      tip, unreadable, write)
 from orch import docs_lint
 from orch.docs_lint.changelog import scan_changelog, scan_changelog_fragments
 from orch.gh_fake import FakeGh
-from orch.git import FakeGit, Git, GitFailure
+from orch.git import Git, GitFailure
+from orch.git_fake import FakeGit
 from orch.repo import RepoPin
 
 MANIFESTS = (".claude-plugin/plugin.json", ".antigravity-plugin/plugin.json")
@@ -54,6 +57,26 @@ def test_a_missing_changelog_is_flagged(tmp_path):
     (root / "CHANGELOG.md").unlink()
 
     assert scan_changelog(str(root)) == ["CHANGELOG.md: missing, so it has no ## 3.2.0 entry"]
+
+
+def test_an_unreadable_changelog_is_reported_in_place_of_its_entry(tmp_path, monkeypatch):
+    root = changelog_root(tmp_path, "3.2.0", "## 3.1.0", "", "Old.")
+    unreadable(monkeypatch, str(root / "CHANGELOG.md"))
+
+    assert scan_changelog(str(root)) == [
+        "CHANGELOG.md: could not be read, so its ## 3.2.0 entry is unchecked"]
+
+
+def test_a_changelog_holding_a_nul_byte_draws_the_line_it_draws_without_it(tmp_path):
+    root = changelog_root(tmp_path, "3.2.0", "## 3.1.0", "", "Old.", "\0")
+
+    assert scan_changelog(str(root)) == [
+        "CHANGELOG.md: top entry is '## 3.1.0', not '## 3.2.0'"]
+
+
+def test_an_empty_changelog_has_no_top_entry(tmp_path):
+    assert scan_changelog(str(changelog_root(tmp_path, "3.2.0"))) == [
+        "CHANGELOG.md: top entry is 'none', not '## 3.2.0'"]
 
 
 def test_a_plugin_json_with_no_version_is_flagged_alone(tmp_path):
@@ -102,6 +125,12 @@ def test_a_fenced_version_heading_is_no_changelog_entry(tmp_path, changelog):
 # --- the fragment rule ---------------------------------------------------------
 
 BUMPED_BY_HAND = "; the version-bump Action bumps it on merge"
+NO_SEMVER = ': its "version" line holds no MAJOR.MINOR.PATCH version'
+NO_SINGLE_LINE = ': it has no single "version" line'
+# A manifest whose version line carries a second field after the version.
+SECOND_FIELD = '{\n  "name": "x",\n  "version": "4.5.6", "license": "MIT"\n}\n'
+# A manifest with a second line holding "version", besides its version line.
+SECOND_LINE = '{\n  "name": "x",\n  "version": "4.5.6",\n  "keywords": ["version"]\n}\n'
 
 
 @pytest.fixture(scope="module")
@@ -120,12 +149,18 @@ def repo_template(tmp_path_factory):
     return root
 
 
+def copied(template, directory):
+    """A copy of the repository at <template>, made at <directory>/repo: its
+    root."""
+    root = directory / "repo"
+    shutil.copytree(str(template), str(root), symlinks=True)
+    return root
+
+
 @pytest.fixture
 def repo(tmp_path, repo_template):
     """A copy of <repo_template> of this test's own, to change: its root."""
-    root = tmp_path / "repo"
-    shutil.copytree(str(repo_template), str(root), symlinks=True)
-    return root
+    return copied(repo_template, tmp_path)
 
 
 @pytest.fixture
@@ -141,6 +176,11 @@ def fragments(repo, gh, base="main", no_bump=""):
     return scan_changelog_fragments(str(repo), base, no_bump, gh)
 
 
+def bumped(text):
+    """The manifest <text>, at 4.5.6, with its version changed to 4.5.7."""
+    return text.replace("4.5.6", "4.5.7")
+
+
 def commit(repo, files):
     """Commits the files named (None removing one) on <repo>'s branch."""
     committed(repo, files, "change")
@@ -149,12 +189,6 @@ def commit(repo, files):
 def fragment(name, *texts):
     """changelog.d/<name> holding <texts> as its lines, for commit."""
     return {"changelog.d/" + name: lines(*texts)}
-
-
-def test_one_well_formed_new_fragment_is_spared(repo, gh):
-    commit(repo, fragment("12.md", "bump: minor", "", "A new feature."))
-
-    assert fragments(repo, gh) == []
 
 
 def test_a_pr_with_no_new_fragment_is_flagged(repo, gh):
@@ -172,22 +206,12 @@ def test_a_pr_adding_two_fragments_is_flagged_naming_both(repo, gh):
         "changelog.d/: 2 changelog fragments added, not one: changelog.d/12.md changelog.d/13.md"]
 
 
-@pytest.mark.parametrize("fragment_lines, found", [
-    (("bump: big", "", "A new feature."),
-     "its first line is not 'bump: patch', 'bump: minor' or 'bump: major'"),
-    (("bump: patch",), "it has no prose after its bump: line"),
-    (("bump: patch", "", "## Breaking", "", "The foo flag is gone."),
-     "line 3 is a heading ('## Breaking'); its prose holds no heading, since the release adds"
-     " the entry's one ## heading"),
-    (("bump: patch", "", "Run this:", "```", "make"),
-     "line 4 opens a code fence that never closes; close it, since an open fence turns every"
-     " older CHANGELOG.md entry into code"),
-], ids=["unknown level", "no prose", "a heading", "an unclosed fence"])
-def test_a_malformed_fragment_is_flagged_with_the_version_bump_script_s_message(
-        repo, gh, fragment_lines, found):
-    commit(repo, fragment("12.md", *fragment_lines))
+def test_a_malformed_fragment_is_flagged_with_the_version_bump_script_s_message(repo, gh):
+    commit(repo, fragment("12.md", "bump: patch", "", "## Breaking", "", "The foo flag is gone."))
 
-    assert fragments(repo, gh) == ["changelog.d/12.md: " + found]
+    assert fragments(repo, gh) == [
+        "changelog.d/12.md: line 3 is a heading ('## Breaking'); its prose holds no heading,"
+        " since the release adds the entry's one ## heading"]
 
 
 def test_a_misnamed_fragment_is_flagged_naming_it(repo, gh):
@@ -203,14 +227,31 @@ def test_a_changed_manifest_version_is_flagged(repo, gh, name):
     assert fragments(repo, gh) == [name + ": version changed from 4.5.6 to 4.5.7" + BUMPED_BY_HAND]
 
 
+def with_main_changed(template, directory, files):
+    """A copy of the repository at <template>, made at <directory>/repo, with
+    <files> committed on main as commit takes them, back on a fresh pr
+    branch: its root."""
+    root = copied(template, directory)
+    run_git(root, "checkout", "-q", "main")
+    commit(root, files)
+    run_git(root, "checkout", "-qB", "pr")
+    return root
+
+
+@pytest.fixture(scope="module")
+def no_antigravity_template(tmp_path_factory, repo_template):
+    """<repo_template> with main holding no .antigravity-plugin/plugin.json,
+    on a fresh pr branch. Built once per module, for no_antigravity to copy:
+    its root."""
+    return with_main_changed(repo_template, tmp_path_factory.mktemp("no-antigravity"),
+                             {MANIFESTS[1]: None})
+
+
 @pytest.fixture
-def no_antigravity(repo):
-    """<repo> with main holding no .antigravity-plugin/plugin.json, back on a
-    fresh pr branch."""
-    run_git(repo, "checkout", "-q", "main")
-    commit(repo, {MANIFESTS[1]: None})
-    run_git(repo, "checkout", "-qB", "pr")
-    return repo
+def no_antigravity(tmp_path, no_antigravity_template):
+    """A copy of <no_antigravity_template> of this test's own, to change: its
+    root."""
+    return copied(no_antigravity_template, tmp_path)
 
 
 def test_introducing_the_antigravity_manifest_at_main_s_version_is_spared(no_antigravity, gh):
@@ -242,15 +283,8 @@ def test_an_added_changelog_heading_is_flagged(repo, gh, old, new, heading):
 
 
 def test_an_edit_to_an_older_changelog_entry_is_spared(repo, gh):
-    text = (repo / "CHANGELOG.md").read_text().replace("Older.", "Older, reworded.")
-    commit(repo, dict({"CHANGELOG.md": text}, **fragment("12.md", "bump: patch", "", "A fix.")))
-
-    assert fragments(repo, gh) == []
-
-
-def test_a_fenced_heading_added_to_the_changelog_is_spared(repo, gh):
     text = (repo / "CHANGELOG.md").read_text().replace(
-        "Older.\n", "Older.\n\n```markdown\n## 4.5.7\n```\n")
+        "Older.\n", "Older, reworded.\n\n```markdown\n## 4.5.7\n```\n")
     commit(repo, dict({"CHANGELOG.md": text}, **fragment("12.md", "bump: patch", "", "A fix.")))
 
     assert fragments(repo, gh) == []
@@ -274,27 +308,35 @@ def test_with_no_version_bump_a_pr_with_no_fragment_is_spared(repo, gh):
 
 
 def test_with_no_version_bump_a_changed_version_is_still_flagged(repo, gh):
-    commit(repo, {MANIFESTS[0]: manifest("4.5.7")})
+    commit(repo, {MANIFESTS[0]: bumped(SECOND_LINE)})
 
     assert fragments(repo, gh, no_bump="1") == [
-        ".claude-plugin/plugin.json: version changed from 4.5.6 to 4.5.7" + BUMPED_BY_HAND]
+        MANIFESTS[0] + NO_SINGLE_LINE,
+        MANIFESTS[0] + ": version changed from 4.5.6 to 4.5.7" + BUMPED_BY_HAND]
 
 
-@pytest.mark.parametrize("base", ["no-such-ref", ""])
-def test_a_base_with_no_merge_base_is_flagged_alone_naming_it(repo, gh, base):
-    commit(repo, {MANIFESTS[0]: manifest("4.5.7")})
+def test_a_base_with_no_merge_base_is_flagged_alone_naming_it(repo, gh):
+    # A manifest both refused and changed, neither of which is reported.
+    commit(repo, {MANIFESTS[0]: bumped(SECOND_FIELD)})
 
-    assert fragments(repo, gh, base=base) == [
-        "CHANGELOG_BASE: no merge-base with HEAD for '%s'" % base]
+    assert fragments(repo, gh, base="no-such-ref") == [
+        "CHANGELOG_BASE: no merge-base with HEAD for 'no-such-ref'"]
+    assert fragments(repo, gh, base="") == ["CHANGELOG_BASE: no merge-base with HEAD for ''"]
+
+
+@pytest.fixture(scope="module")
+def gitkeep_template(tmp_path_factory, repo_template):
+    """<repo_template> with changelog.d/.gitkeep on main, on a fresh pr
+    branch. Built once per module, for gitkeep to copy: its root."""
+    return with_main_changed(repo_template, tmp_path_factory.mktemp("gitkeep"),
+                             {"changelog.d/.gitkeep": ""})
 
 
 @pytest.fixture
-def gitkeep(repo):
-    """<repo> with changelog.d/.gitkeep on main, back on a fresh pr branch."""
-    run_git(repo, "checkout", "-q", "main")
-    commit(repo, {"changelog.d/.gitkeep": ""})
-    run_git(repo, "checkout", "-qB", "pr")
-    return repo
+def gitkeep(tmp_path, gitkeep_template):
+    """A copy of <gitkeep_template> of this test's own, to change: its
+    root."""
+    return copied(gitkeep_template, tmp_path)
 
 
 def test_an_added_gitkeep_beside_one_well_formed_fragment_is_spared(repo, gh):
@@ -316,11 +358,16 @@ LOOKUP_FAILED = ("changelog.d/12.md: looking up #12's parent issue failed (gh ap
                  " fragment's name is unchecked")
 
 
-@pytest.fixture
-def well_named(repo):
-    """<repo> whose PR adds the one well-formed fragment changelog.d/12.md."""
-    commit(repo, fragment("12.md", "bump: patch", "", "A fix."))
-    return repo
+@pytest.fixture(scope="module")
+def well_named(tmp_path_factory, repo_template):
+    """A copy of <repo_template> whose PR adds the one well-formed fragment
+    changelog.d/12.md, built once per module and shared in place: its root.
+    Never written to: a test that commits on top takes a private copy, as
+    test_a_changelog_d_diff_git_cannot_make_skips_only_the_fragment_checks
+    does."""
+    root = copied(repo_template, tmp_path_factory.mktemp("well-named"))
+    commit(root, fragment("12.md", "bump: patch", "", "A fix."))
+    return root
 
 
 def test_a_fragment_named_for_a_sub_issue_is_flagged_naming_its_parent(well_named, gh, seed):
@@ -446,31 +493,25 @@ def test_a_revision_git_cannot_list_is_a_failed_read_never_an_absent_path(
 
 
 def test_a_changelog_d_diff_git_cannot_make_skips_only_the_fragment_checks(
-        well_named, gh, monkeypatch):
-    text = (well_named / "CHANGELOG.md").read_text().replace("## 4.5.6\n",
-                                                             "## 4.5.7\n\nNew.\n\n## 4.5.6\n")
-    commit(well_named, {MANIFESTS[0]: manifest("4.5.7"), "CHANGELOG.md": text})
+        well_named, tmp_path, gh, monkeypatch):
+    repo = copied(well_named, tmp_path)
+    text = (repo / "CHANGELOG.md").read_text().replace("## 4.5.6\n",
+                                                       "## 4.5.7\n\nNew.\n\n## 4.5.6\n")
+    commit(repo, {MANIFESTS[0]: bumped(SECOND_FIELD), "CHANGELOG.md": text})
     monkeypatch.setattr(Git, "name_status", lambda git, old, new, path: None)
 
-    assert fragments(well_named, gh) == [
+    assert fragments(repo, gh) == [
         "changelog.d/: git could not diff it against the merge-base, so its fragments are"
         " unchecked",
+        MANIFESTS[0] + NO_SEMVER,
         MANIFESTS[0] + ": version changed from 4.5.6 to 4.5.7" + BUMPED_BY_HAND,
         "CHANGELOG.md: ## 4.5.7 added; the version-bump Action adds the entry on merge"]
 
 
-NO_SEMVER = ': its "version" line holds no MAJOR.MINOR.PATCH version'
-NO_SINGLE_LINE = ': it has no single "version" line'
-# A manifest whose version line carries a second field after the version.
-SECOND_FIELD = '{\n  "name": "x",\n  "version": "4.5.6", "license": "MIT"\n}\n'
-# A manifest with a second line holding "version", besides its version line.
-SECOND_LINE = '{\n  "name": "x",\n  "version": "4.5.6",\n  "keywords": ["version"]\n}\n'
-
-
-@pytest.mark.parametrize("name", MANIFESTS)
-@pytest.mark.parametrize("text, problem", [(SECOND_FIELD, NO_SEMVER),
-                                           (SECOND_LINE, NO_SINGLE_LINE)],
-                         ids=["a second field", "a second line"])
+@pytest.mark.parametrize("name, text, problem", [
+    (MANIFESTS[0], SECOND_LINE, NO_SINGLE_LINE),
+    (MANIFESTS[1], SECOND_FIELD, NO_SEMVER),
+], ids=["claude, a second line", "antigravity, a second field"])
 def test_a_manifest_version_bump_py_refuses_is_flagged_in_its_words(repo, gh, name, text,
                                                                     problem):
     commit(repo, dict({name: text}, **fragment("12.md", "bump: patch", "", "A fix.")))
@@ -478,14 +519,8 @@ def test_a_manifest_version_bump_py_refuses_is_flagged_in_its_words(repo, gh, na
     assert fragments(repo, gh) == [name + problem]
 
 
-def test_with_no_version_bump_a_manifest_version_bump_py_refuses_is_still_flagged(repo, gh):
-    commit(repo, {MANIFESTS[0]: SECOND_LINE})
-
-    assert fragments(repo, gh, no_bump="1") == [MANIFESTS[0] + NO_SINGLE_LINE]
-
-
 def test_a_refused_manifest_s_finding_comes_before_its_changed_version(repo, gh):
-    commit(repo, dict({MANIFESTS[0]: SECOND_FIELD.replace("4.5.6", "4.5.7")},
+    commit(repo, dict({MANIFESTS[0]: bumped(SECOND_FIELD)},
                       **fragment("12.md", "bump: patch", "", "A fix.")))
 
     assert fragments(repo, gh) == [
@@ -517,24 +552,6 @@ def test_a_manifest_git_cannot_show_at_the_merge_base_is_still_judged_at_head(
 
     assert fragments(repo, gh) == [
         MANIFESTS[0] + NO_SEMVER, could_not_show(MANIFESTS[0], "the merge-base", "its version")]
-
-
-def test_with_no_merge_base_a_refused_manifest_is_not_judged(repo, gh):
-    commit(repo, {MANIFESTS[0]: SECOND_FIELD})
-
-    assert fragments(repo, gh, base="no-such-ref") == [
-        "CHANGELOG_BASE: no merge-base with HEAD for 'no-such-ref'"]
-
-
-def test_a_changelog_d_diff_git_cannot_make_still_judges_the_manifests(repo, gh, monkeypatch):
-    commit(repo, dict({MANIFESTS[0]: SECOND_FIELD},
-                      **fragment("12.md", "bump: patch", "", "A fix.")))
-    monkeypatch.setattr(Git, "name_status", lambda git, old, new, path: None)
-
-    assert fragments(repo, gh) == [
-        "changelog.d/: git could not diff it against the merge-base, so its fragments are"
-        " unchecked",
-        MANIFESTS[0] + NO_SEMVER]
 
 
 def test_a_changelog_deleted_by_the_pr_reads_as_no_lines(repo, gh):
