@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.5.21
+
+The test suite waits less. In the `verification` tests, a run that no test lets finish now sleeps until it is stopped instead of polling for a gate file every 5 ms. The test that stops a live run through `orch.sh` blocks for 0.05 s instead of 0.3 s, and the test of a ticket branch that cannot be deleted no longer waits out git's retry of a held ref lock. Nothing the tests check is dropped, and no command changes.
+
 ## 7.5.20
 
 Test-only: the autopilot container entrypoint's tests read a whole git config scope in one git process where they read it one key per process, and seed a reused clone's local keys with one append to its config file. Every assertion keeps its expected values. No command's behaviour changes.
