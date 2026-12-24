@@ -32,23 +32,20 @@ from orch.git import FakeGit
 from orch.repo import REPO_REMEDY
 
 
-def orch_ticket(root, seed, *argv, env=None, gh=None, git=None):
+def orch_ticket(root, seed, *argv, env=None, gh=None, git=None, relative=False):
     """`orch.sh ticket <argv>` in-process, in a context made at the checkout
     at <root>, on <seed>'s store unless <gh> is given, under <env> (Claude
-    Code's plain session when None): its exit code."""
-    context = run_context(FakeGit(toplevel=str(root)) if git is None else git,
-                          CLAUDE if env is None else env, str(root))
+    Code's plain session when None), from the git adapter <git> - a FakeGit
+    at <root> when None: its exit code. With <relative>, the checkout is
+    handed as the relative root <root>'s name, the default FakeGit made at
+    <root>'s parent, so the root as given names no checkout from the
+    process's directory, and only the handle's resolved directory, <root>,
+    does."""
+    if git is None:
+        git = FakeGit(toplevel=str(root.parent if relative else root))
+    context = run_context(git, CLAUDE if env is None else env,
+                          root.name if relative else str(root))
     return ticket.run(list(argv), context, gh=fake(seed) if gh is None else gh)
-
-
-def orch_ticket_relative(root, seed, *argv):
-    """`orch.sh ticket <argv>` in-process, its root given relative to the
-    directory a FakeGit runs in - <root>'s name, its adapter at <root>'s
-    parent - so the root as given names no checkout from the process's
-    directory, and only the handle's resolved directory, <root>, does: its
-    exit code."""
-    context = run_context(FakeGit(toplevel=str(root.parent)), CLAUDE, root.name)
-    return ticket.run(list(argv), context, gh=fake(seed))
 
 
 # --- ticket next and ticket list -----------------------------------------------------
@@ -184,8 +181,8 @@ def test_under_a_relative_root_a_report_saves_and_shows_at_the_checkout_s_direct
     report = tmp_path / "report.md"
     report.write_text("Ticket: #700\n")
 
-    assert orch_ticket_relative(root, seed, "report", "save", "700", str(report)) == 0
-    assert orch_ticket_relative(root, seed, "report", "show", "700") == 0
+    assert orch_ticket(root, seed, "report", "save", "700", str(report), relative=True) == 0
+    assert orch_ticket(root, seed, "report", "show", "700", relative=True) == 0
 
     assert capsys.readouterr() == ("Ticket: #700\n", "")
     assert saved_report(root, 700).read_text() == "Ticket: #700\n"
@@ -199,8 +196,8 @@ def test_under_a_relative_root_a_reports_directory_it_cannot_make_is_named_under
     report = tmp_path / "report.md"
     report.write_text("Ticket: #700\n")
 
-    assert died_of(capsys, lambda: orch_ticket_relative(root, seed, "report", "save", "700",
-                                                        str(report))) == (
+    assert died_of(capsys, lambda: orch_ticket(root, seed, "report", "save", "700",
+                                               str(report), relative=True)) == (
         1, "", "orch: could not create repo/.orchestrator/reports\n")
 
 
@@ -251,7 +248,7 @@ def test_under_a_relative_root_publish_labels_by_the_doc_at_the_checkout_s_direc
         root, seed, capsys, body, parent, elsewhere):
     write_labels_doc(root, labels_doc(("ready-for-agent", "agent ready")))
 
-    assert orch_ticket_relative(root, seed, "publish", "50", "First ticket", body) == 0
+    assert orch_ticket(root, seed, "publish", "50", "First ticket", body, relative=True) == 0
 
     assert capsys.readouterr() == ("100\n", "")
     assert seed.labels_of(100) == ["agent ready"]
@@ -590,7 +587,7 @@ def saved_relative(root, seed, tmp_path, n):
     relative root, its output left unread."""
     report = tmp_path / "report.md"
     report.write_text("Ticket: #%s\n" % n)
-    assert orch_ticket_relative(root, seed, "report", "save", str(n), str(report)) == 0
+    assert orch_ticket(root, seed, "report", "save", str(n), str(report), relative=True) == 0
 
 
 @pytest.mark.parametrize("verb", ["reset", "retire"])
@@ -600,7 +597,7 @@ def test_under_a_relative_root_reset_and_retire_drop_the_report_the_report_verb_
     for n in (90, 600):
         saved_relative(root, seed, tmp_path, n)
 
-    assert orch_ticket_relative(root, seed, verb, "90") == 0
+    assert orch_ticket(root, seed, verb, "90", relative=True) == 0
 
     assert list(saved_report(root, 90).parent.iterdir()) == []
 
