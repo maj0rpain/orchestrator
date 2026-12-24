@@ -376,16 +376,6 @@ def files_under(path):
     return sorted(p.relative_to(path).as_posix() for p in path.rglob("*") if p.is_file())
 
 
-def unwritable_temp_file(tmp):
-    """A temporary-file maker whose file, made under <tmp>, cannot be
-    written: its descriptor is opened read-only."""
-    def mkstemp():
-        fd, path = tempfile.mkstemp(dir=str(tmp))
-        os.close(fd)
-        return os.open(path, os.O_RDONLY), path
-    return mkstemp
-
-
 def orch_files(root, folder, *names):
     """Writes each of <names> into <root>'s .orchestrator/<folder>, holding
     its own name: the folder, a Path."""
@@ -1797,6 +1787,21 @@ def unreadable(monkeypatch, *paths):
         monkeypatch.setattr(module + ".read_bytes_opt",
                             lambda path: None if path in blocked else read_bytes_opt(path))
     return blocked
+
+
+def readable_once(monkeypatch, path):
+    """The file at <path> made to answer its text on its first raw read and
+    to be unreadable after it, as for one that changes between two reads."""
+    blocked = unreadable(monkeypatch)
+
+    def read_then_block(asked):
+        text = None if asked in blocked else read_raw(asked)
+        if asked == path:
+            blocked.add(path)
+        return text
+
+    for module in RAW_READERS:
+        monkeypatch.setattr(module + ".read_raw", read_then_block)
 
 
 def outcome(capsys, call):

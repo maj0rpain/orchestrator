@@ -58,7 +58,7 @@ from orch.gh import (LABEL_READ_LIMIT, CandidateRow, GhFailed, OpenPr, Pool, Unp
                      any_labels_phrase, claim_ref, gh_die, gh_issue_not_found, gh_or_die,
                      gh_reason, label_drifted, label_listed, pools_parse)
 from orch.git_helpers import config_scope_read_or_die
-from orch.handoff import (AUTOPILOT_HEADING, autopilot_block_values, handoff_check,
+from orch.handoff import (AUTOPILOT_HEADING, autopilot_block_values, handoff_check_text,
                           handoff_comment_missing, handoff_comment_post, handoff_required,
                           recorded_issue)
 from orch.host import CLAUDE, host_detect, plugin_cmd
@@ -79,7 +79,6 @@ from orch.standing import (STANDING_HUMAN_LABEL, STANDING_SYNC_LABEL, STANDING_S
                            standing_open_or_die, standing_read, standing_reenter, standing_resume,
                            standing_start, standing_stop, standing_sync_dropped,
                            standing_sync_finish, standing_sync_request)
-from orch.temp_file import temp_text_file
 from orch.triage_labels import TriageLabels
 from orch.trust import (Untrusted, authorship_check, issue_check, trust_filter_prs,
                         writer_text)
@@ -1232,16 +1231,15 @@ def post_minimal_plan(tick_run: TickRun, issue: str) -> None:
     entries = timeline_read_or_die(gh, issue)
     if timeline_handoff(entries, "01-plan") is not None:
         return
-    unmade = "could not create a temp file"
-    with temp_text_file(minimal_plan(ap), unmade, unmade) as path:
-        with contextlib.redirect_stdout(sys.stderr):
-            status = handoff_check(path, flow_state_file(ap.root), ap.env, "", "01-plan.md",
-                                   "autopilot")
-        if status != 0:
-            stderr_write("the minimal plan does not validate\n")
-            raise SystemExit(1)
-        if not handoff_comment_post(gh, issue, "01-plan", path):
-            raise SystemExit(1)
+    plan = minimal_plan(ap)
+    with contextlib.redirect_stdout(sys.stderr):
+        status = handoff_check_text(plan, flow_state_file(ap.root), ap.env, "01-plan.md",
+                                    autopilot="autopilot")
+    if status != 0:
+        stderr_write("the minimal plan does not validate\n")
+        raise SystemExit(1)
+    if not handoff_comment_post(gh, issue, "01-plan", plan):
+        raise SystemExit(1)
 
 
 def pickup_trust(gh, issue: str) -> None:
