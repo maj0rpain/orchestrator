@@ -68,7 +68,7 @@ from orch.gh import (COMPLETED, GhFailed, SubIssue, adapter_of, gh_die, gh_or_di
                      verify_twice)
 from orch.git import git_failed, git_reason
 from orch.handoff import section_count
-from orch.markdown import fenced
+from orch.markdown import fenced, unclosed_fence
 from orch.repo import REPO_REMEDY, RepoPin
 from orch.ticket_worktree import (NONE, TICKET_TEARDOWN_BRANCH_FAILED, WORKTREE, TicketFacts,
                                   ticket_branch_merged,
@@ -207,8 +207,11 @@ def rewrite_blocked_by_section(body: str, blockers: Sequence[int]) -> str:
     (can start immediately)` when there is none), then a blank line if
     another heading follows. The section's lines end the way its heading's
     line did, CRLF included. With no such section, one is appended after one
-    blank line. Every other line is kept byte for byte, each ending in a
-    newline, as awk prints it."""
+    blank line, its lines ending the way the body's last line did; a code
+    fence still open at the end of the body is first closed, by a line of its
+    opener's indent, character and run length, so the section is outside it.
+    Every other line is kept byte for byte, each ending in a newline, as awk
+    prints it."""
     def section(eol: str) -> str:
         if not blockers:
             return "%s%s%sNone (can start immediately)%s" % (BLOCKED_BY_HEADING, eol, eol, eol)
@@ -234,9 +237,13 @@ def rewrite_blocked_by_section(body: str, blockers: Sequence[int]) -> str:
             continue
         out.append(original + "\n")
     if not done:
-        if raw and last != "":
-            out.append(last_cr + "\n")
-        out.append(section(last_cr + "\n"))
+        eol = last_cr + "\n"
+        opener = unclosed_fence(lines)
+        if opener:
+            out.append(" " * opener.indent + opener.char * opener.run + eol)
+        if opener or (raw and last != ""):
+            out.append(eol)
+        out.append(section(eol))
     return "".join(out)
 
 

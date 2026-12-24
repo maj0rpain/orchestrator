@@ -13,8 +13,8 @@ import os
 import pytest
 
 from orch.gh import (Authorship, CandidateRow, Check, ClaimRow, Gh, GhFailed, IssueRow,
-                     LabelledBody, ListedPr, MergedPr, MergedPrCreated, MergedPrHead, OpenPr, OpenPrBody, Pool,
-                     StateRow, SubIssue, Unparsed, candidate_row, gh_die, gh_or_die, gh_or_reason,
+                     LabelledBody, ListedPr, MergedPr, MergedPrCreated, MergedPrHead, OpenPr,
+                     OpenPrBody, Pool, PrStateRefs, StateRow, SubIssue, Unparsed, candidate_row, gh_die, gh_or_die, gh_or_reason,
                      json_record, pools_parse)
 from orch.git import FakeGit, Git
 from orch.repo import REPO_REMEDY, RepoPin
@@ -1276,25 +1276,30 @@ def test_a_sub_issue_probe_failing_any_other_way_passes_gh_s_stderr_through(fixt
 
 def prs_open_argv(head, *base, limit="1000"):
     return ["pr", "list", "--head", head, *base, "--state", "open", "--limit", limit,
-            "--json", "number,isCrossRepository",
-            "--jq", ".[] | [.number, .isCrossRepository] | tojson"]
+            "--json", "number,isDraft,isCrossRepository",
+            "--jq", ".[] | [.number, .isDraft, .isCrossRepository] | tojson"]
 
 
-def test_prs_open_lists_each_open_pr_from_the_head_with_its_fork_flag_unfiltered(fixture_gh):
-    fixture_gh.reply(prs_open_argv("topic"), "[12,true]\n\n[4,false]\n")
-    fixture_gh.reply(prs_open_argv("topic", "--base", "main"), "[4,false]\n")
+def test_prs_open_lists_each_open_pr_from_the_head_with_its_draft_and_fork_flags_unfiltered(
+        fixture_gh):
+    fixture_gh.reply(prs_open_argv("topic"), "[12,false,true]\n\n[4,true,false]\n")
+    fixture_gh.reply(prs_open_argv("topic", "--base", "main"), "[4,true,false]\n")
     fixture_gh.reply(prs_open_argv("none"), "")
     gh = real_gh(fixture_gh)
 
-    assert gh.prs_open("topic") == [ListedPr(12, True), ListedPr(4, False)]
-    assert gh.prs_open("topic", "main") == [ListedPr(4, False)]
+    draft = ListedPr(number=4, draft=True, cross_repository=False)
+    assert gh.prs_open("topic") == [
+        ListedPr(number=12, draft=False, cross_repository=True), draft]
+    assert gh.prs_open("topic", "main") == [draft]
     assert gh.prs_open("none") == []
 
 
-@pytest.mark.parametrize("line", ["12\ttrue", "[12]", "[12,\"true\"]"],
-                         ids=["not json", "short", "flag a string"])
+@pytest.mark.parametrize("line", ["12\tfalse\ttrue", "[12,true]", "[12,\"true\",false]",
+                                  "[12,null,false]", "[12,false,\"true\"]"],
+                         ids=["not json", "short", "draft flag a string", "draft flag null",
+                              "fork flag a string"])
 def test_an_open_prs_line_that_does_not_parse_is_unparsed(fixture_gh, line):
-    fixture_gh.reply(prs_open_argv("topic"), "[4,false]\n%s\n" % line)
+    fixture_gh.reply(prs_open_argv("topic"), "[4,false,false]\n%s\n" % line)
 
     with pytest.raises(Unparsed) as failed:
         real_gh(fixture_gh).prs_open("topic")
@@ -1476,6 +1481,28 @@ def test_pr_state_draft_reads_the_state_and_whether_it_is_a_draft(fixture_gh):
     assert gh.pr_state_draft(4) == ("OPEN", True)
     assert gh.pr_state_draft(5) == ("MERGED", False)
     assert gh.pr_state_draft(6) == ("CLOSED", False)
+
+
+def state_refs_argv(number):
+    return ["pr", "view", str(number),
+            "--json", "state,isDraft,headRefOid,headRefName,baseRefName",
+            "--jq", '.state, .isDraft, (.headRefOid // ""), (.headRefName // ""),'
+                    ' (.baseRefName // "")']
+
+
+@pytest.mark.parametrize("answer, record", [
+    ("OPEN\ntrue\nabc123\ntopic\nmain\n",
+     PrStateRefs(state="OPEN", draft=True, head_oid="abc123", head="topic", base="main")),
+    ("MERGED\nfalse\nabc123\ntopic\nuat\n",
+     PrStateRefs(state="MERGED", draft=False, head_oid="abc123", head="topic", base="uat")),
+    ("CLOSED\nnull\n\ntopic\n\n",
+     PrStateRefs(state="CLOSED", draft=False, head_oid="", head="topic", base="")),
+], ids=["open draft", "merged", "closed, draft null, head SHA and base unset"])
+def test_pr_state_refs_reads_the_state_the_draft_flag_and_the_refs_in_one_call(
+        fixture_gh, answer, record):
+    fixture_gh.reply(state_refs_argv(4), answer)
+
+    assert real_gh(fixture_gh).pr_state_refs(4) == record
 
 
 def test_pr_diff_is_the_diff_as_gh_prints_it(fixture_gh):
@@ -1696,10 +1723,11 @@ PR_LIMIT_WARNING = ("orch: %s reached the issue-list limit of %d - the oldest pa
 PLAIN_PR_LISTINGS = [
     pytest.param(lambda gh: gh.prs_open("topic"),
                  lambda limit: prs_open_argv("topic", limit=limit),
-                 "[4,false]\n", "the open PRs from topic", id="open"),
+                 "[4,false,false]\n", "the open PRs from topic", id="open"),
     pytest.param(lambda gh: gh.prs_open("topic", "main"),
                  lambda limit: prs_open_argv("topic", "--base", "main", limit=limit),
-                 "[4,true]\n", "the open PRs from topic into main", id="open into a base"),
+                 "[4,false,true]\n", "the open PRs from topic into main",
+                 id="open into a base"),
     pytest.param(lambda gh: gh.prs_open_bodies(), open_bodies_argv,
                  '[4,"",false]\n', "the open PRs", id="open bodies"),
     pytest.param(lambda gh: gh.prs_open_mergeability(), open_mergeability_argv,
@@ -1883,6 +1911,31 @@ def test_branch_rules_lists_a_required_check_rule_listed_after_the_thirtieth(fix
 
     assert real_gh(fixture_gh).branch_rules("main") == (
         ["deletion"] * 30 + ["required_status_checks"])
+
+
+# Each branch name beside its literal form in the REST path.
+BRANCHES_IN_PATHS = pytest.mark.parametrize("branch, in_path", [
+    ("release#2", "release%232"),
+    ("rel%65ase", "rel%2565ase"),
+    ("100%", "100%25"),
+    ("x{owner}", "x%7Bowner%7D"),
+    ("{repo}-{branch}", "%7Brepo%7D-%7Bbranch%7D"),
+    ("orch/6248-x", "orch/6248-x"),
+])
+
+
+@BRANCHES_IN_PATHS
+def test_branch_required_checks_reads_the_branch_named(fixture_gh, branch, in_path):
+    fixture_gh.reply(protection_argv(in_path), '{"contexts":["build"]}\n')
+
+    assert real_gh(fixture_gh).branch_required_checks(branch) == ["build"]
+
+
+@BRANCHES_IN_PATHS
+def test_branch_rules_reads_the_branch_named(fixture_gh, branch, in_path):
+    fixture_gh.reply(rules_argv(in_path), '[{"type":"required_status_checks"}]\n')
+
+    assert real_gh(fixture_gh).branch_rules(branch) == ["required_status_checks"]
 
 
 COMMITS_CHECKED_QUERY = (

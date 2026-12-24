@@ -122,7 +122,11 @@ physical path - a removed checkout's included; a <checkout> that cannot be
 made absolute, a relative one under an unreadable working directory, dies
 stopping nothing. A finished run's record and another checkout's runs are
 left, and a group surviving the KILL keeps its record and makes the call exit
-1 after the other runs.
+1 after the other runs. A run that finishes by itself while the call is under
+way, before the call signals it, the wait for the pids of runs still starting
+included, is a finished run and keeps its record. The record of a run the call
+signalled is removed even when it holds a status, which its runner writes once
+the TERM ends its command, unless its group survives the KILL.
 """
 from __future__ import annotations
 
@@ -686,7 +690,9 @@ class Verification:
                 warn("the run in %s (process group %d) could not be stopped - stop it by hand"
                      % (root, groups[record]))
                 code = 1
-            else:
+            elif record in groups or not record.has("status"):
+                # A status on a run not signalled here is its own: it finished
+                # since the listing, and its record is left.
                 record.remove()
         return code
 

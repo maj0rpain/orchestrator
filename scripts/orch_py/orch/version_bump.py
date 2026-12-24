@@ -44,7 +44,7 @@ import re
 from typing import Iterator, List, NamedTuple, Optional, Tuple, Union
 
 from orch.common import SPACE, byte_lines, join_lines, rm_f_or_raise, stderr_write, stdout_write
-from orch.markdown import open_fence
+from orch.markdown import unclosed_fence
 
 PLUGIN_JSON = ".claude-plugin/plugin.json"
 ANTIGRAVITY_JSON = ".antigravity-plugin/plugin.json"
@@ -132,10 +132,10 @@ def fragment_problem(data: bytes) -> Optional[bytes]:
     if heading is not None:
         return (b"line %d is a heading ('%s'); its prose holds no heading,"
                 b" since the release adds the entry's one ## heading" % heading)
-    fence = open_fence([line.decode("utf-8", "surrogateescape") for line in byte_lines(data)])
-    if fence is not None:
+    opener = unclosed_fence([line.decode("utf-8", "surrogateescape") for line in byte_lines(data)])
+    if opener is not None:
         return (b"line %d opens a code fence that never closes; close it, since an open"
-                b" fence turns every older CHANGELOG.md entry into code" % (fence.index + 1))
+                b" fence turns every older CHANGELOG.md entry into code" % opener.number)
     return None
 
 

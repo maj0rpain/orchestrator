@@ -317,7 +317,7 @@ no `pr fetch` or `pr update`.
    every statement the diff no longer supports - a helper added or removed,
    a claimed reason, a file list, a version - by rewording or removing it,
    and leave alone any statement the diff cannot settle either way. Keep
-   the first line, the `Closes #<issue>` or `Refs #<issue>` line, as it is.
+   every leading `Closes #<issue>` or `Refs #<issue>` line as it is.
    This covers the human layer `docs/pr-writing.md` (under the plugin root)
    lays out, by that doc's rules: **Summary**'s visual, each test
    **Evidence** names, and **Merge Danger**'s **Door** and **Blast Radius**

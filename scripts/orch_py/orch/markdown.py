@@ -1,9 +1,9 @@
 """The one markdown code-fence rule and what is built on it: the fence state
 of each line (fenced), with its two states IN_FENCE and FENCE_DELIMITER, the
-lines outside every fence (unfenced_lines), a fence opener's info string
-(fence_info), the fence still open at the end of some lines (open_fence), and
-where a markdown file's frontmatter ends (frontmatter_end).
-The docs linter's own orch.docs_lint.markdown reads its files on this rule."""
+lines outside every fence (unfenced_lines), the opener of a fence still open
+at the end (unclosed_fence), a fence opener's info string (fence_info), and
+where a markdown file's frontmatter ends (frontmatter_end). The docs linter's
+own orch.docs_lint.markdown reads its files on this rule."""
 from __future__ import annotations
 
 from collections import namedtuple
@@ -99,6 +99,26 @@ def unfenced_lines(lines: List[str]) -> Iterator[Tuple[int, str]]:
             yield number, line
 
 
+# A fence's opening line: its number counted from 1, its indent in spaces
+# (0 to 3), its fence character and how many times that repeats. A
+# collections.namedtuple, since this module keeps typing unloaded at run time.
+FenceOpener = namedtuple("FenceOpener", ("number", "indent", "char", "run"))
+
+
+def unclosed_fence(lines: Sequence[str]) -> Optional[FenceOpener]:
+    """The opener of the fence still open at the end of <lines>, by the
+    fenced rule, or None when no fence is open there."""
+    delimiters = [index for index, state in enumerate(fenced(lines))
+                  if state == FENCE_DELIMITER]
+    # Delimiter lines alternate opener and closer, so an even count leaves
+    # every fence closed, and an odd one ends on the open fence's opener.
+    if len(delimiters) % 2 == 0:
+        return None
+    index = delimiters[-1]
+    _, char, run = _fence_measure(lines[index])
+    return FenceOpener(index + 1, _run_of(lines[index], " "), char, run)
+
+
 def fence_info(line: str) -> str:
     """The info string of the fence opener <line>, by the fence rule:
     the text after its run of backticks or tildes, trimmed, so "" for a bare
@@ -106,26 +126,6 @@ def fence_info(line: str) -> str:
     pass it only a line fenced marks FENCE_DELIMITER while no fence is open."""
     text, char, run = _fence_measure(line)
     return trim(text[run:]) if _opener_shaped(text, char, run) else ""
-
-
-# A collections.namedtuple, since this module keeps typing unloaded at run time.
-OpenFence = namedtuple("OpenFence", ("index", "char", "run"))
-OpenFence.__doc__ = (
-    """A fence no line closes: its opener's 0-based index among the lines, its
-    fence character and how long its run of that character is."""
-)
-
-
-def open_fence(lines: Sequence[str]) -> Optional[OpenFence]:
-    """The fence still open at the end of <lines>, by the fenced rule; None
-    when every fence closes or there is none. Delimiter lines alternate opener
-    and closer, so an odd count of them leaves the last one's fence open."""
-    delimiters = [i for i, state in enumerate(fenced(lines)) if state == FENCE_DELIMITER]
-    if len(delimiters) % 2 == 0:
-        return None
-    index = delimiters[-1]
-    _, char, run = _fence_measure(lines[index])
-    return OpenFence(index, char, run)
 
 
 def frontmatter_end(lines: Sequence[str]) -> int:
