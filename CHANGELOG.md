@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.96
+
+`scripts/autopilot-up.py` now removes the images a build replaced in the run that built, whether it then recreated the container, skipped the project as busy, or failed at the up. Before, only a run that recreated the container removed them, so on Docker's classic image store a project found busy on two updates in a row, or a failed up followed by another build, left a full image on disk that no later run could find. A busy project's container keeps the image it runs until a later run recreates it, a failed build removes nothing, and a removal Docker refuses is still only a warning. Images lost by earlier runs are not reclaimed: `docker image prune` removes them.
+
 ## 7.4.95
 
 `orch.sh branch create` records the flow's branch and its base SHA in flow state just before it forks the branch, no longer just after. A run stopped right after the fork, by a kill or a full disk, used to leave a branch flow state did not record, and every rerun then died with `branch ... already exists` until the branch was deleted by hand. The rerun now recognises the branch as the flow's own and completes it, and a run stopped between the record and the fork is completed by a rerun that forks the branch. When git refuses the fork, flow state's branch and base SHA are put back as the run found them. When the fork fails with the branch already made, as with a failing `post-checkout` hook, the record stays and a rerun completes it. A branch of the flow's name that the flow never recorded is still refused.
