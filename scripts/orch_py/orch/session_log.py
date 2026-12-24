@@ -185,8 +185,11 @@ def session_log_read(path: str, now: float) -> SessionLog:
     that do not parse as JSON in log order, then the last result event's
     text, never an assistant message or a tool result - and the last
     usage-limit message in it decides the reset, a `resets <time>` one read
-    from <now>. A missing or unreadable log is not limited, the rest
-    empty."""
+    from <now>. The result event's text is left out of that search when its
+    is_error is exactly false: it is then the session's last assistant
+    message, not an error message. Any other is_error, or none, has it
+    searched, and the reply is taken from it in every case. A missing or
+    unreadable log is not limited, the rest empty."""
     text = read_raw(path)
     if text is None:
         return NOT_LIMITED
@@ -209,8 +212,10 @@ def session_log_read(path: str, now: float) -> SessionLog:
     rejecting, reset = _rejecting_reset(last_rate_limit)
     if rejecting:
         return SessionLog(True, reset, early, reply)
-    hits = [found.group(0) for line in plain + result.split("\n")
-            for found in LIMIT_PATTERN.finditer(line)]
+    # `is`, not `==`: 0 == False in Python, and only a JSON false counts.
+    not_an_error = last_result is not None and last_result.get("is_error") is False
+    searched = plain if not_an_error else plain + result.split("\n")
+    hits = [found.group(0) for line in searched for found in LIMIT_PATTERN.finditer(line)]
     if not hits:
         return SessionLog(False, None, early, reply)
     hit = hits[-1]

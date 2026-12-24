@@ -64,10 +64,11 @@ def ndjson_with(line):
                       ]) + "\n"
 
 
-def result_log(text):
-    """A log ending in a result event whose text is <text>."""
+def result_log(text, **fields):
+    """A log ending in a result event whose text is <text>, with <fields>
+    added to the event."""
     return '{"type":"system","subtype":"init"}\n' + json.dumps(
-        {"type": "result", "subtype": "success", "result": text}) + "\n"
+        {"type": "result", "subtype": "success", "result": text, **fields}) + "\n"
 
 
 class Started:
@@ -684,6 +685,45 @@ def test_a_limit_message_in_the_last_result_event_is_a_limit_stop(w):
     ended(w, '{"type":"assistant","message":{"content":[{"type":"text","text":"hi"}]}}\n'
              + json.dumps({"type": "result", "is_error": True,
                            "result": "Claude AI usage limit reached|%d" % R2}) + "\n")
+
+    assert (kind(w), w.limit()) == ("limited", iso(R2) + "\n")
+
+
+@pytest.mark.parametrize("reply", [
+    "Added the retry for the 'usage limit reached' message; tests still fail.",
+    "The log said `usage limit reached|%d`; tests still fail." % R2,
+], ids=["no-reset", "quoted-epoch"])
+def test_limit_wording_only_in_a_result_marked_not_an_error_is_a_failure_quoting_it(w, reply):
+    ended(w, result_log(reply, is_error=False))
+
+    assert (kind(w), w.limit()) == ("failure", None)
+    assert "it ended on: *%s*" % reply in w.last_comment()
+
+
+def test_a_plain_limit_line_after_a_result_marked_not_an_error_is_a_limit_stop(w):
+    ended(w, result_log("all done", is_error=False)
+          + "Claude AI usage limit reached|%d\n" % R2)
+
+    assert (kind(w), w.limit()) == ("limited", iso(R2) + "\n")
+
+
+def test_a_rejecting_event_decides_the_stop_over_a_result_marked_not_an_error(w):
+    ended(w, rl_event("rejected", 1, R1, "allowed", 0.2, R3) + "\n"
+          + result_log("quoting usage limit reached|%d" % R2, is_error=False))
+
+    assert (kind(w), w.limit()) == ("limited", iso(R1) + "\n")
+
+
+def test_a_result_marked_not_an_error_leaves_the_early_pause_at_its_window_s_reset(w):
+    ended(w, rl_event("allowed", 0.9, R1, "allowed", 0.2, R3) + "\n"
+          + result_log("quoting usage limit reached|%d" % R2, is_error=False))
+
+    assert (kind(w), w.limit()) == ("failure", iso(R1) + "\n")
+
+
+@pytest.mark.parametrize("is_error", [None, 0], ids=["null", "zero"])
+def test_a_limit_message_in_a_result_whose_is_error_is_not_false_is_a_limit_stop(w, is_error):
+    ended(w, result_log("Claude AI usage limit reached|%d" % R2, is_error=is_error))
 
     assert (kind(w), w.limit()) == ("limited", iso(R2) + "\n")
 
