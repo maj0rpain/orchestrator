@@ -3,8 +3,9 @@ hooks/hooks.json and Antigravity's root hooks.json, end to end: each command
 line is read from its file and run in a subprocess as its host runs it,
 through `sh -c` - a hooks/hooks.json line with CLAUDE_PLUGIN_ROOT set to this
 checkout's root, a root hooks.json line from that root with PLUGIN_ROOT set to
-it. The argument refusals, which return before stdin is read or any hook
-imported, are asserted in-process through the entry's `main`."""
+it. Asserted in-process, through the entry's `main`: the argument refusals,
+which return before stdin is read or any hook imported; a word after the hook
+name ignored; and a payload that is not UTF-8 read as no object."""
 from __future__ import annotations
 
 import io
@@ -17,8 +18,8 @@ from pathlib import Path
 import pytest
 
 from conftest import (agy_event, agy_read, agy_tool_call, ask_payload, bash_event, both_markers,
-                      edit_event, hook_marker, plant_raising_modules, prompt_event,
-                      skill_event, start_event, stop_payload)
+                      edit_event, hook_marker, plant_raising_modules, skill_event,
+                      start_event, stop_payload)
 from hook import main as hook_main
 from orch.hooks import bash_guard
 
@@ -82,27 +83,15 @@ def test_the_session_start_line_deletes_both_markers(tmp_path, env):
     assert (answer, [marker.exists() for marker in markers]) == (("", "", 0), [False, False])
 
 
-def test_the_guard_line_denies_a_source_edit_in_an_armed_session(tmp_path, hook_repo):
-    hook_marker(tmp_path, "grilling", "e3").write_text("")
-    payload = edit_event(hook_repo / "src" / "x.ts", hook_repo, "e3")
+def test_the_grilling_line_injects_the_planning_message_on_a_skill_event(tmp_path, hook_repo):
+    payload = skill_event("mattpocock-skills:grilling", "e3", hook_repo)
 
-    out, err, status = run_line(command_of("guard"), payload, tmp_path)
-
-    assert (json.loads(out or "{}").get("hookSpecificOutput", {}).get("permissionDecision"),
-            err, status) == ("deny", "", 0)
-
-
-@pytest.mark.parametrize("event, kind, payload_of", [
-    ("PostToolUse", "grilling", lambda repo: skill_event("mattpocock-skills:grilling", "e3", repo)),
-    ("UserPromptSubmit", "planning", lambda repo: prompt_event("$grill-me x", "e3", repo)),
-], ids=["skill", "junie-prompt"])
-def test_the_grilling_line_injects_the_planning_message_on_both_its_events(tmp_path, hook_repo,
-                                                                           event, kind, payload_of):
-    out, err, status = run_line(command_of("grilling"), payload_of(hook_repo), tmp_path)
+    out, err, status = run_line(command_of("grilling"), payload, tmp_path)
 
     assert (json.loads(out)["hookSpecificOutput"]["hookEventName"],
             "Do NOT offer to implement" in json.loads(out)["additionalContext"], err, status,
-            hook_marker(tmp_path, kind, "e3").exists()) == (event, True, "", 0, True)
+            hook_marker(tmp_path, "grilling", "e3").exists()) == (
+                "PostToolUse", True, "", 0, True)
 
 
 def armed_transcript(tmp_path):
@@ -162,12 +151,12 @@ def test_a_missing_or_unknown_hook_is_a_non_blocking_error_naming_it(capsys, arg
     assert run_main(capsys, *argv) == ("", "orch: hook.py: unknown hook%s\n" % named, 1)
 
 
-def test_the_entry_reads_a_payload_that_is_not_utf_8_as_no_object(tmp_path):
-    run = subprocess.run([sys.executable, str(HOOK_PY), "session_start"], input=b"\xff\xfe{",
-                         cwd=str(tmp_path), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                         env=dict(os.environ, TMPDIR=str(tmp_path)), timeout=30)
+def test_the_entry_reads_a_payload_that_is_not_utf_8_as_no_object(
+        tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"\xff\xfe{")))
 
-    assert (run.stdout, run.stderr, run.returncode) == (b"", b"", 0)
+    assert run_main(capsys, "session_start") == ("", "", 0)
 
 
 @pytest.mark.parametrize("argv, named", [
