@@ -635,9 +635,9 @@ def test_a_state_listing_whose_labels_are_not_a_list_fails(fixture_gh):
 
 @pytest.mark.parametrize("answer", [
     '[7,"OPEN"]\n',
-    '[true,"OPEN","T",[]]\n',
-    '[-1,"OPEN","T",[]]\n',
-    '[7,"OPEN",null,[]]\n',
+    '[true,"OPEN","T",[],"https://github.com/o/r/issues/7","2026-01-02T03:04:05Z"]\n',
+    '[-1,"OPEN","T",[],"https://github.com/o/r/issues/7","2026-01-02T03:04:05Z"]\n',
+    '[7,"OPEN",null,[],"https://github.com/o/r/issues/7","2026-01-02T03:04:05Z"]\n',
 ], ids=["short", "number a boolean", "number negative", "no title"])
 def test_an_answer_that_is_no_state_listing_is_unparsed(answer):
     assert_listing_unparsed(answer, STATE_ROW_LISTING.row)

@@ -18,6 +18,7 @@ every run:
   verb reads its knobs with;
 - the line helpers: without_cr, first_line, lines_of, byte_lines and
   join_lines (awk's records read and printed), and list_join;
+- the tolerant JSON read: json_object, a text's object or an empty one;
 - the file reads: read_text (as bash's $(<file) gives it), read_raw,
   read_bytes, read_bytes_opt, file_lines and nonempty_file, the dying reads
   read_or_die, read_existing_or_die, read_text_or_die, file_or_die,
@@ -388,6 +389,21 @@ def lines_of(text: str) -> List[str]:
     if lines[-1] == "":
         lines.pop()
     return lines
+
+
+def json_object(text: str) -> Dict[str, Any]:
+    """The JSON object <text> holds; an empty one where it holds none, a text
+    cut short or nested too deep among them."""
+    # Deferred: the hooks load this module on every call, most of which read
+    # no JSON.
+    import json
+
+    try:
+        value = json.loads(text)
+    except (ValueError, RecursionError):
+        # A text nested too deep is a RecursionError.
+        return {}
+    return value if isinstance(value, dict) else {}
 
 
 def byte_lines(data: bytes) -> List[bytes]:

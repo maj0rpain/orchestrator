@@ -139,7 +139,12 @@ push to `main`. A PR also runs `all.sh` in the autopilot container as one
 passes only when both did. The container job also checks the image's `base`
 stage (it holds the shared tools, and an image built with a package list starts
 with its layers unchanged) and the image's `EXTRA_APT_PACKAGES` and
-`EXTRA_BUILD_COMMAND` build args. It restores the `base` stage's layers (the
+`EXTRA_BUILD_COMMAND` build args. It then has the up script build and start the
+dashboard over a volume with one status file, and checks that it answers, on the
+loopback address only, that it runs as uid 1000 with the volume mounted
+read-only, that its image holds no `claude`, `gh` or `node` and no image its
+settings file, and that removing it leaves the autopilot's volume. Before
+its builds, the job restores the `base` stage's layers (the
 base apt packages, `gh`, Claude Code and the Python dev venv) from the repo's
 GitHub Actions cache, still builds the image from the PR's commit and writes
 the cache; every build shares those layers because that stage takes no build

@@ -513,11 +513,11 @@ def test_the_fill_keeps_the_whole_lines_already_there(t, before):
 
 def test_the_fill_leaves_out_the_log_of_a_session_that_has_a_line(t):
     logged(t, 3, "spec", STARTED)
-    held = line("continues", issue=3, start=STARTED, end=LAST_CHANGE)
-    put(t, held)
+    kept = line("continues", issue=3, start=STARTED, end=LAST_CHANGE)
+    put(t, kept)
 
     assert t.tick() == 0
-    assert history(t) == FORMAT + held
+    assert history(t) == FORMAT + kept
 
 
 def test_the_fill_keeps_the_failed_line_stale_cleanup_added_in_the_same_tick(dead):
@@ -615,11 +615,11 @@ def test_a_done_flow_s_last_review_still_running_makes_no_earlier_one_the_last(t
 
 def test_a_done_flow_s_last_review_that_has_a_line_makes_no_earlier_one_the_last(t):
     every_stage(t)
-    held = filled_line("asked", 5, "review", STARTED + 1800)
-    put(t, held)
+    kept = filled_line("asked", 5, "review", STARTED + 1800)
+    put(t, kept)
 
     assert t.tick() == 0
-    assert history(t) == FORMAT + held + EARLIER_STAGES
+    assert history(t) == FORMAT + kept + EARLIER_STAGES
 
 
 # --- the yearly removal ---------------------------------------------------------------------
@@ -733,8 +733,8 @@ def test_a_lock_never_let_go_fails_the_fill_and_the_rewrite_and_the_tick_ends_th
     assert tick_sleeping(t, lambda seconds: None) == 0
     assert history(t) == TOO_OLD
     err = capsys.readouterr().err
-    held = "another writer has held its lock for 10 seconds"
+    reason = "another writer has held its lock for 10 seconds"
     assert "could not fill the history file %s from the session logs: %s" % (
-        t.path("history.jsonl"), held) in err
+        t.path("history.jsonl"), reason) in err
     assert "could not drop the old lines of the history file %s: %s" % (
-        t.path("history.jsonl"), held) in err
+        t.path("history.jsonl"), reason) in err

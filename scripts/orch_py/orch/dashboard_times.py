@@ -15,11 +15,8 @@ import statistics
 from typing import Dict, List, NamedTuple, Optional, Sequence, Set
 
 from orch.history import FINISHED, HistoryLine
-from orch.phases import PHASES
+from orch.phases import STAGES
 from orch.standing import STANDING_SYNC_PHASE
-
-# The phases autopilot runs sessions for.
-STAGES = tuple(phase for phase in PHASES if phase != "done")
 
 # The longest waiting time that is not worth showing.
 WAITING_IGNORED_SECONDS = 5 * 60

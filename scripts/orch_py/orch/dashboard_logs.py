@@ -15,12 +15,12 @@ logs have one among their first lines, and a long session has newer ones.
 """
 from __future__ import annotations
 
-import json
 import os
 import re
 from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Tuple
 
 from orch.autopilot_session import epoch_iso, iso_epoch
+from orch.common import json_object
 from orch.liveness import log_start, logs_dir
 
 # The most steps told of a session, and the most characters of each text.
@@ -90,10 +90,10 @@ def _log_file(entry: os.DirEntry) -> Optional[LogFile]:
     if started is None or not entry.is_file(follow_symlinks=False):
         return None
     try:
-        now = entry.stat(follow_symlinks=False)
+        found = entry.stat(follow_symlinks=False)
     except OSError:
         return None
-    return LogFile(entry.path, started, now.st_size, now.st_mtime_ns)
+    return LogFile(entry.path, started, found.st_size, found.st_mtime_ns)
 
 
 def log_files(volume: str) -> Dict[str, LogFile]:
@@ -114,11 +114,7 @@ def log_files(volume: str) -> Dict[str, LogFile]:
 
 def _event(line: bytes) -> Dict[str, Any]:
     """The event <line> holds, an empty one where it holds none."""
-    try:
-        event = json.loads(line.decode("utf-8", "replace"))
-    except (ValueError, RecursionError):
-        return {}
-    return event if isinstance(event, dict) else {}
+    return json_object(line.decode("utf-8", "replace"))
 
 
 def _cut(value: object) -> Optional[str]:

@@ -167,8 +167,9 @@ function pausesText(repo) {
     const word = PAUSES[kind] ?? "pause";
     return Number.isNaN(end.getTime()) ? word : `${word} until ${clockTime(end)}`;
   });
-  if (held.length && repo.parts.pauses.old) held.push(`as of ${ago(repo.parts.pauses.age)}`);
-  return held.join(", ");
+  if (!repo.parts.pauses.old) return held.join(", ");
+  // Old data shows its age even where it names no pause: one may hold by now.
+  return [held.join(", ") || "no pause", `as of ${ago(repo.parts.pauses.age)}`].join(", ");
 }
 
 function hasStatus(repo) {

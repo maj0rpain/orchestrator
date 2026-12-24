@@ -20,6 +20,7 @@ from __future__ import annotations
 import os
 from collections import namedtuple
 
+from orch.common import json_object
 from orch.host import ANTIGRAVITY, CLAUDE, JUNIE, hook_host
 from orch.jq import jq_alternative, jq_tostring
 
@@ -86,14 +87,7 @@ def _fields(stdin_text: str) -> dict:
     reader's one jq filter failed on as a whole."""
     if not stdin_text:
         return {}
-    import json
-
-    try:
-        data = json.loads(stdin_text)
-    except ValueError:
-        return {}
-    if not isinstance(data, dict):
-        return {}
+    data = json_object(stdin_text)
     if data.get("tool_input") is not None and not isinstance(data["tool_input"], dict):
         return {}
     return data

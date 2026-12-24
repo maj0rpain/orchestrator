@@ -686,7 +686,9 @@ def test_a_tick_that_dies_midway_leaves_the_last_parts_and_a_renewed_time(p):
     None, '{"format": 1, "written_at": "2026-0', "[]", '{"format": 2, "running": {}}',
     '{"format": 1, "running": [], "up_next": {"items": [{"issue": []}]},'
     ' "needs_human": {"items": [], "seen": []}}',
-], ids=["missing", "cut-short", "not-an-object", "another-format", "malformed-parts"])
+    "[" * 100_000,
+], ids=["missing", "cut-short", "not-an-object", "another-format", "malformed-parts",
+        "nested-too-deep"])
 def test_a_tick_that_dies_over_no_usable_last_file_leaves_the_parts_out(p, last):
     if last is not None:
         p.put("status.json", last)

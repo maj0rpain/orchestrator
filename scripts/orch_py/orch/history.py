@@ -28,8 +28,8 @@ from typing import (Any, Callable, Dict, Iterable, Iterator, List, Mapping, Name
 
 from orch import liveness
 from orch.autopilot_session import autopilot_dir, epoch_iso, iso_epoch
-from orch.common import file_write_atomic, lines_of
-from orch.phases import PHASES
+from orch.common import file_write_atomic, json_object, lines_of
+from orch.phases import STAGES
 
 # The format this version writes and knows.
 HISTORY_FORMAT = 1
@@ -129,21 +129,10 @@ def _history_text(path: str) -> str:
         return ""
 
 
-def _json_object(text: str) -> dict:
-    """The JSON object the line <text> holds; an empty one where it holds
-    none, a line cut short among them."""
-    try:
-        value = json.loads(text)
-    except (ValueError, RecursionError):
-        # A line nested too deep is a RecursionError.
-        return {}
-    return value if isinstance(value, dict) else {}
-
-
 def _format_of(text: str) -> Any:
     """The format number the first line of the history file's <text> names;
     None where that is no format line."""
-    return _json_object(text.split("\n", 1)[0]).get("format")
+    return json_object(text.split("\n", 1)[0]).get("format")
 
 
 def _held_lines(text: str) -> List[HeldLine]:
@@ -151,7 +140,7 @@ def _held_lines(text: str) -> List[HeldLine]:
     that does not parse as a session's."""
     held = []
     for line in lines_of(text):
-        fields = _json_object(line)
+        fields = json_object(line)
         issue, phase, start, end = (fields.get(name) for name in ("issue", "phase", "start", "end"))
         if isinstance(issue, int) and all(isinstance(value, str) for value in (phase, start, end)):
             held.append(HeldLine(line, Session(issue, phase, start), end))
@@ -170,7 +159,7 @@ def history_lines(text: str) -> Optional[Tuple[HistoryLine, ...]]:
         start, end = iso_epoch(held.session.start), iso_epoch(held.end)
         if start is None or end is None or end < start:
             continue
-        fields = _json_object(held.text)
+        fields = json_object(held.text)
         title, result = fields.get("title"), fields.get("result")
         lines.append(HistoryLine(held.session.issue, title if isinstance(title, str) else None,
                                  held.session.phase, start, end,
@@ -298,11 +287,10 @@ def _done_reviews(sessions: Iterable[Session], live: Set[int]) -> Set[Session]:
     flows: Dict[int, List[Session]] = {}
     for session in sessions:
         flows.setdefault(session.issue, []).append(session)
-    stages = set(PHASES) - {"done"}
     return {max((session for session in flow if session.phase == "review"),
                 key=lambda session: session.start)
             for issue, flow in flows.items()
-            if issue not in live and stages <= {session.phase for session in flow}}
+            if issue not in live and set(STAGES) <= {session.phase for session in flow}}
 
 
 def history_prune(main: str, now: float, sleep: Callable[[float], None]) -> str:

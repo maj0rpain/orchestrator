@@ -57,11 +57,11 @@ class Machine:
             raise OSError("no connection")
         return self.changelog
 
-    def status_put(self, project, text):
-        """<text> as the status file of the autopilot <project>."""
+    def status_put(self, project, content):
+        """<content> as the status file of the autopilot <project>."""
         path = self.directory / project / ".orchestrator" / "autopilot" / "status.json"
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text)
+        path.write_text(content)
         return path
 
     def status(self, project, repo="acme/shop", written=NOW, version="3.1.0", **parts):
@@ -76,8 +76,8 @@ class Machine:
         log <name> of the autopilot <project>, last changed at <changed>."""
         path = self.directory / project / ".orchestrator" / "autopilot" / "logs" / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        texts = [line if isinstance(line, bytes) else json.dumps(line).encode() for line in lines]
-        path.write_bytes(b"".join(text + b"\n" for text in texts))
+        written = [line if isinstance(line, bytes) else json.dumps(line).encode() for line in lines]
+        path.write_bytes(b"".join(line + b"\n" for line in written))
         os.utime(path, (changed, changed))
         return path
 
@@ -94,13 +94,13 @@ class Machine:
 
 @pytest.fixture
 def machine(tmp_path):
-    machine = Machine(tmp_path / "volumes")
-    thread = threading.Thread(target=machine.server.serve_forever, args=(0.01,))
+    made = Machine(tmp_path / "volumes")
+    thread = threading.Thread(target=made.server.serve_forever, args=(0.01,))
     thread.start()
-    yield machine
-    machine.server.shutdown()
+    yield made
+    made.server.shutdown()
     thread.join()
-    machine.server.server_close()
+    made.server.server_close()
 
 
 def test_a_reporting_autopilot_is_listed_with_its_repo_and_version(machine):
@@ -132,15 +132,15 @@ def test_a_missing_or_unknown_status_file_needs_an_update_under_its_projects_nam
         ("bare", None, "needs-update"), ("later", None, "needs-update")]
 
 
-@pytest.mark.parametrize("text", [
+@pytest.mark.parametrize("content", [
     pytest.param('{"format": 1, "written_at": "2027-', id="cut short"),
     pytest.param("", id="empty"),
     pytest.param("[]", id="no object"),
     pytest.param("[" * 100_000, id="nested too deep"),
     pytest.param('{"format": 1, "repo": "acme/shop"}', id="no time written"),
     pytest.param('{"format": 1, "written_at": 5}', id="no time")])
-def test_a_broken_status_file_affects_only_its_own_entry(machine, text):
-    machine.status_put("broken", text)
+def test_a_broken_status_file_affects_only_its_own_entry(machine, content):
+    machine.status_put("broken", content)
     machine.status("shop", running=[running(7)])
 
     data = machine.data()

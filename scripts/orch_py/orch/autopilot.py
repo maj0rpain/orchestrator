@@ -73,7 +73,7 @@ from orch.issue_timeline import (Entry, timeline_answers, timeline_body, timelin
                                  timeline_read_or_raise, timeline_reentered, timeline_replied)
 from orch.merged_close import close_missed_issues, prs_by_prefix
 from orch.needs_human import may_need_human, pending_of
-from orch.phases import PHASES
+from orch.phases import PHASES, STAGES
 from orch.plugin_manifest import plugin_version
 from orch.repo import REPO_REMEDY, RepoPin, owner_name
 from orch.session_log import log_append, log_warn, session_log_read
@@ -961,15 +961,16 @@ def backstop_line(log: str) -> str:
     return lines[-1] if lines else ""
 
 
-def dead_session(claim: ClaimRow, log: str, backstop: str) -> Optional[history.HistoryLine]:
+def dead_session(main: str, claim: ClaimRow, backstop: str) -> Optional[history.HistoryLine]:
     """The history line of the session whose wrapper died holding <claim>,
-    <log> the newest session log of the claim's issue and phase ("" for
-    none) and <backstop> its backstop line: failed, from the start the log's
-    name gives to its last change, with no title, as the tick has none.
-    None when the claim's run started no session: there is no log, it is an
-    earlier claim's, or the backstop line says that no session ran."""
-    started, claimed = liveness.log_start(log), iso_epoch(claim.started)
-    if started is None or claimed is None or started < claimed:
+    <backstop> the backstop line of the newest session log of the claim's
+    issue and phase: failed, from the start the name of the claim's log
+    (liveness.claim_log) gives to its last change, with no title, as the tick
+    has none. None when the claim's run started no session: the claim has no
+    log, or the backstop line says that no session ran."""
+    log = liveness.claim_log(main, claim.issue, claim.phase, claim.started)
+    started_at = liveness.log_start(log)
+    if started_at is None:
         return None
     if "; " + NO_SESSION_RAN in backstop:
         return None
@@ -979,7 +980,7 @@ def dead_session(claim: ClaimRow, log: str, backstop: str) -> Optional[history.H
         warn("could not read the last change of %s: %s - its session gets no line in the history"
              " file" % (log, error.strerror))
         return None
-    return history.HistoryLine(int(claim.issue), None, claim.phase, started, ended,
+    return history.HistoryLine(int(claim.issue), None, claim.phase, started_at, ended,
                                history.FAILED)
 
 
@@ -1027,7 +1028,7 @@ def cleanup_stale(tick_run: TickRun, claims, labels_check: Callable[[], None]) -
         tail = ("the next tick tries again; if the issue is gone for good, delete the claim ref"
                 " by hand: git push origin :" + claim_ref(int(claim.issue)))
         labels_check()
-        dead = dead_session(claim, log, backstop)
+        dead = dead_session(main, claim, backstop)
         if dead is not None:
             unrecorded = history.history_add(main, dead, ap.sleep)
             if unrecorded:
@@ -1225,15 +1226,14 @@ def rank(phase: str) -> int:
     along first. done is not picked up and has no rank of its own."""
     if phase == STANDING_SYNC_PHASE:
         return 0
-    live = [p for p in PHASES if p != "done"]
-    return len(live) - live.index(phase) if phase in live else len(live) + 1
+    return len(STAGES) - STAGES.index(phase) if phase in STAGES else len(STAGES) + 1
 
 
 def flow_read(gh) -> List[FlowRow]:
     """The tick's one listing of its flow issues: the open issues carrying
     any live phase label (every phase but done) or orch:sync. Dies when the
     listing fails."""
-    labels = [phase_label(p) for p in PHASES if p != "done"] + [STANDING_SYNC_LABEL]
+    labels = [phase_label(p) for p in STAGES] + [STANDING_SYNC_LABEL]
     try:
         return gh.issues_any_labelled_rows(*labels)
     except GhFailed as failed:

@@ -49,7 +49,8 @@ from orch import liveness
 from orch.autopilot_session import autopilot_dir
 from orch.blockers import open_blockers, reference
 from orch.checkout import Checkout, checkouts, ticket_worktrees_among
-from orch.common import capture, err_line, file_write_atomic, plain_number, read_raw, warn
+from orch.common import (capture, err_line, file_write_atomic, json_object, plain_number, read_raw,
+                         warn)
 from orch.flow_state import now
 from orch.gh import ClaimRow, FlowRow, StateRow
 from orch.issue_timeline import Entry
@@ -94,13 +95,8 @@ def parts_of(status: Mapping[str, object]) -> Dict[str, Part]:
 def parts_read(main: str) -> Dict[str, Part]:
     """The parts of the last status file under <main>; none when it is
     missing, cannot be read, does not parse or has another format."""
-    try:
-        last = json.loads(read_raw(status_path(main)) or "")
-    except ValueError:
-        return {}
-    if not isinstance(last, dict) or last.get("format") != FORMAT:
-        return {}
-    return parts_of(last)
+    last = json_object(read_raw(status_path(main)) or "")
+    return parts_of(last) if last.get("format") == FORMAT else {}
 
 
 def _human_item(row: StateRow, pending: Optional[Pending]) -> Optional[Item]:

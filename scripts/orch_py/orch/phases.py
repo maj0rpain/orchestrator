@@ -35,6 +35,8 @@ PHASE_TABLE = (
 )
 # The flow's phases in order, the table's first column.
 PHASES = tuple(row.phase for row in PHASE_TABLE)
+# The phases a session runs for: every one but done.
+STAGES = tuple(phase for phase in PHASES if phase != "done")
 
 
 def phase_row(phase: str) -> Optional[PhaseRow]:
