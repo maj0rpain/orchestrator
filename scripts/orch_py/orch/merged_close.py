@@ -12,8 +12,10 @@ orch/autopilot.py's tick calls it at most once a tick, never once per issue,
 with the issues it may close, and it answers the ones it closed.
 close_missed_finish is the finished sweep's: orch/side_checkout.py calls it
 once per finished checkout whose issue is open, with that one issue and the
-PR its flow recorded, if any. Each ends whatever its reads and closes did,
-after their warnings, and neither dies.
+PR its flow recorded, if any. A failed read or close warns and ends neither
+caller. The module raises no death of its own, but one from the gh adapter -
+no repo resolves to pin gh to - comes up through both entries, so each caller
+runs its entry in a subshell (orch.common), which contains it.
 """
 from __future__ import annotations
 
