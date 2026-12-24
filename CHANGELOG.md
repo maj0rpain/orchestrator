@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.5.2
+
+The docs linter's rules no longer each write out what to do with a missing or unreadable file. One reader, `judge_files`, gives a rule each file's missing line, its unread line or the lines the rule finds in it. The rules it does not fit read through the per-file reader under it, `read_file`, and five rules that grep a list of files share `matched_findings`. `files_present` is gone. A rule written on these readers cannot pass an unreadable file in silence. No finding line changes for a file that stays on disk while the linter runs.
+
 ## 7.5.1
 
 Seven tests no longer start a process to check what an in-process test, or another end-to-end test, asserts as well. The autopilot watch stopped in its sleep, the finding-triage scan's short SHA and `changed` row, and the hook entry's undecodable payload are now asserted in-process; the repeated `orch.sh` and `hooks.json` runs are gone. No behaviour changes (#6275).
