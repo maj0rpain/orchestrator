@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.79
+
+`spec-review apply --resume` now finishes a ticket retire that died after it had already hidden the breakdown. The resume takes its retire decision from the saved answer instead of the live breakdown, so it reruns the retire unless `applied.log` records it, removes the breakdown save point, and posts a changelog that says the breakdown was retired. Before, it exited 0 with `None - no ticket breakdown` and left the save point behind.
+
 ## 7.4.78
 
 The autopilot container refuses a `REPO` it cannot keep using on its first start, not on every later one. A clone URL, a bare repo name or any other value that is not `owner/name` or `host/owner/name` is refused before anything is cloned, with a line naming the value or the form to set and never echoing a URL. The clone's origin is now confirmed as `REPO` on every start, before the clone is recorded as finished, so a renamed repo's old name or an explicit `github.com/` host is refused at once, and the line names the `REPO` value that keeps the clone.
