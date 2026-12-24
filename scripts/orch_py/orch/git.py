@@ -42,7 +42,10 @@ Each operation is named for what its callers need, as the gh adapter's are
 - is_branch_name: the default-branch lookup, the name check both base set
   forms make (orch.base's require_on_origin) and doctor's default-branch
   check;
-- dirty_paths: the planning allowlist's flow-start scan;
+- dirty_paths: the planning allowlist's flow-start scan and the discard
+  sequence's check after its clean (orch.checkout);
+- untracked_repositories: the flow-branch discard's refusal in an interactive
+  flow's main checkout (orch.checkout);
 - tree_state and text_hash: the verification noun;
 - config_value: orch.git_helpers' config_value_or_die, which the
   verification noun's ceiling, the base setting, branch sync's upstream and
@@ -255,6 +258,7 @@ COULD_NOT: Dict[str, Any] = {
     "worktree_force_remove": GitFailure(1, ""),
     "worktree_prune": GitFailure(1, ""),
     "dirty_paths": NO_GIT_REASON,
+    "untracked_repositories": None,
     "worktree_add": GitFailure(1, ""),
     "init_with_origin": GitFailure(1, ""),
     "rebase": GitFailure(1, ""),
@@ -817,6 +821,20 @@ class Git:
                 paths.append(source)
         return paths
 
+    # The flow-branch discard's refusal's operation (orch.checkout).
+
+    def untracked_repositories(self) -> Optional[List[str]]:
+        """The untracked folders of the checkout, at any depth, that hold
+        their own git repository and that git does not ignore, relative to
+        its top level, in git's order, each named with its trailing `/`: what
+        a plain clean leaves. Without --directory every other untracked path
+        `ls-files --others` lists is a file, so the `/` alone marks one. None
+        when git cannot list them."""
+        listed = self._text_at_top(["ls-files", "--others", "--exclude-standard", "-z"])
+        if listed is None:
+            return None
+        return [name for name in listed.split("\0") if name.endswith("/")]
+
     # The verification noun's operations, each run at the top level. On a git
     # failure tree_state answers git's status and stderr, text_hash None.
 
@@ -1314,10 +1332,14 @@ class Git:
         HEAD, else git's status and stderr."""
         return self._failure(["reset", "--hard", "-q"])
 
-    def clean(self) -> Optional[GitFailure]:
-        """`git clean -fdq`: None when the untracked files and folders git
-        does not ignore are gone, else git's status and stderr."""
-        return self._failure(["clean", "-fdq"])
+    def clean(self, nested: bool = False) -> Optional[GitFailure]:
+        """`git clean -fdq`, or `git clean -ffdq` when <nested>: None when
+        git removed what that form removes, else git's status and stderr.
+        Both remove the untracked files and folders git does not ignore, but
+        only the <nested> form removes an untracked folder holding its own
+        git repository: the plain one leaves it in place and still succeeds,
+        so None does not say the tree is clean."""
+        return self._failure(["clean", "-ffdq" if nested else "-fdq"])
 
     # Scoped git config operations for the agent and autopilot nouns.
 
@@ -1573,6 +1595,9 @@ class FakeGit:
     def dirty_paths(self) -> Union[List[str], str]:
         return self._answer("dirty_paths")
 
+    def untracked_repositories(self) -> Optional[List[str]]:
+        return self._answer("untracked_repositories")
+
     def tree_state(self) -> Union[str, GitFailure]:
         return self._answer("tree_state")
 
@@ -1684,8 +1709,10 @@ class FakeGit:
     def reset_hard(self) -> Optional[GitFailure]:
         return self._answer("reset_hard")
 
-    def clean(self) -> Optional[GitFailure]:
-        return self._answer("clean")
+    def clean(self, nested: bool = False) -> Optional[GitFailure]:
+        """The plain form's seeded answer, or the <nested> form's, seeded
+        apart as `seed("clean", True, ...)`."""
+        return self._answer("clean", True) if nested else self._answer("clean")
 
     def git_common_dir(self) -> Optional[str]:
         return self._answer("git_common_dir")

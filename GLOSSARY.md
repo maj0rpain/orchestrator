@@ -207,7 +207,10 @@ left: discarded in a ticket worktree always, and - on the flow's own branch, a
 quick implementation's own branch, or a side checkout's detached HEAD - in every
 checkout except an interactive flow's main checkout, where it is refused with
 the discard command named. Work on a foreign branch is never discarded: the
-phase refuses while it is there.
+phase refuses while it is there. An untracked folder holding its own git
+repository is discarded only in a ticket worktree or a side checkout, both made
+by the plugin; in any other checkout it is left in place and the phase refuses,
+naming it.
 
 **Hand-labelled issue**:
 An issue a human gave a phase label by hand, without the planning close's

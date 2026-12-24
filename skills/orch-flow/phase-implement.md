@@ -15,7 +15,10 @@ prints `implement`.
    flow's main checkout, where it refuses instead, exit 1, naming the exact
    discard command and touching nothing. Relay that line and tell the human to
    run the command if the changes are not wanted, or commit them, then run
-   `/orchestrator:next` again. When it exits 3, the checkout is a busy
+   `/orchestrator:next` again. When the line goes on to name folders that
+   `git clean` leaves, each holding its own git repository, the command does not
+   remove those: tell the human to remove them by hand before running
+   `/orchestrator:next`. When it exits 3, the checkout is a busy
    checkout - a branch the plugin made that has no PR yet. Stop the
    phase with the state left where it is, relay the busy line it printed, and
    tell the human to switch off the named branch, then run

@@ -312,7 +312,8 @@ def flowing(tmp_path, on="main", recorded_branch=None, base="main", issue=11, ph
     <base_sha> (None for no such key), and a FakeGit there as forking makes
     it on <on> (None for a detached HEAD), with <forked> handed on: the
     worktree list naming tmp_path the main checkout when <main>, else a
-    hand-made worktree, and every step of the discard sequence working."""
+    hand-made worktree, every step of the discard sequence working and
+    leaving a clean tree, and no untracked nested repository."""
     state = {"slug": "feat", "phase": phase, "issue": issue, "branch": recorded_branch}
     if base is not None:
         state["base"] = base
@@ -326,6 +327,8 @@ def flowing(tmp_path, on="main", recorded_branch=None, base="main", issue=11, ph
         Worktree("/elsewhere/main", "main"), Worktree(root, on)])
     for step in ("merge_abort", "rebase_abort", "reset_hard", "clean"):
         git.at(root).seed(step, answer=None)
+    git.at(root).seed("status", answer="")
+    git.at(root).seed("untracked_repositories", answer=[])
     return git
 
 

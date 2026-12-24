@@ -45,8 +45,17 @@ Checkout.__doc__ = (
 )
 
 
+# The kinds of checkout the plugin makes itself: the only ones where the
+# discard removes an untracked folder holding its own git repository, which
+# in any other a human may have put there.
+PLUGIN_MADE_KINDS = ("ticket", "side")
+
 # The failed checkout read's message - the one place it is spelled.
 CHECKOUTS_UNREADABLE = "could not read the checkouts - git worktree list failed"
+
+# What the line refusing a working tree git status cannot read opens with,
+# git's reason after it - the one place it is spelled.
+TREE_UNREADABLE = "git status failed - cannot check the working tree: "
 
 
 class BoundCheckout:
@@ -171,15 +180,37 @@ class BoundCheckout:
         runs: a merge or rebase in progress is aborted, then the tree is
         reset and cleaned. Nothing to discard changes nothing. A failed step
         prints git's stderr, then dies "<who>: <git command> failed in
-        <root>"."""
+        <root>". An untracked folder holding its own git repository is
+        removed only in a checkout the plugin made (PLUGIN_MADE_KINDS); in
+        any other, or one whose kind cannot be read, the clean leaves it.
+        Whatever the clean left, the planning allowlist not applied, is
+        refused by name: "<who>: git clean left <paths> in <root> - remove
+        them yourself, then run the command again". A tree that cannot be
+        read after the clean dies with the clean-tree check's own line,
+        never read as clean."""
         if self.merging() and git_failed(self.git.merge_abort()):
             die("%s: git merge --abort failed in %s" % (who, self.root))
         if self.rebasing() and git_failed(self.git.rebase_abort()):
             die("%s: git rebase --abort failed in %s" % (who, self.root))
         if git_failed(self.git.reset_hard()):
             die("%s: git reset --hard failed in %s" % (who, self.root))
-        if git_failed(self.git.clean()):
+        if git_failed(self.git.clean(nested=self.kind() in PLUGIN_MADE_KINDS)):
             die("%s: git clean failed in %s" % (who, self.root))
+        status, why = self.tree_status()
+        if status is None:
+            die(why)
+        if status:
+            die("%s: git clean left %s in %s - remove them yourself, then run the command again"
+                % (who, list_join(self.dirty_paths_or_die()), self.root))
+
+    def dirty_paths_or_die(self) -> List[str]:
+        """Every path dirty in the checkout, as the adapter's dirty_paths
+        lists them; dies with the clean-tree check's own line when git status
+        cannot run, never reading that as a clean tree."""
+        paths = self.git.dirty_paths()
+        if isinstance(paths, str):
+            die(TREE_UNREADABLE + paths)
+        return paths
 
     def tree_status(self) -> Tuple[Optional[str], str]:
         """As bash's tree_status was: the working tree's `git status
@@ -190,8 +221,7 @@ class BoundCheckout:
         git_reason words it)."""
         status = self.git.status()
         if not isinstance(status, str):
-            return None, ("git status failed - cannot check the working tree: "
-                          + git_reason(status.stderr))
+            return None, TREE_UNREADABLE + git_reason(status.stderr)
         return status, ""
 
     def require_clean(self, dirty: str) -> None:
@@ -470,6 +500,27 @@ def require_flow_branch(who: str, branch: str, recorded: str) -> None:
             % (who, branch, recorded))
 
 
+def _refuse_main_checkout_discard(checkout: BoundCheckout, merging: bool, rebasing: bool,
+                                  dirty: List[str]) -> None:
+    """Dies with the flow-branch discard's refusal in an interactive flow's
+    main checkout, <checkout>, for the work work_to_discard found there: the
+    exact discard commands, then the untracked folders holding their own git
+    repository, which those commands leave, to be removed by hand. Dies
+    saying so when those cannot be listed. Writes nothing."""
+    root = checkout.root
+    nested = checkout.git.untracked_repositories()
+    if nested is None:
+        die("could not list the untracked files in %s - nothing was discarded" % root)
+    commands = ('git -C "%s" merge --abort; ' % root if merging else "") + (
+        'git -C "%s" rebase --abort; ' % root if rebasing else "")
+    left = (" - git clean leaves %s, each holding its own git repository: remove them by hand"
+            % list_join(nested) if nested else "")
+    die("uncommitted or in-progress work on the flow's branch in the main checkout -"
+        " discard it yourself (%s%s): %sgit -C \"%s\" reset --hard && git -C \"%s\""
+        " clean -fd%s" % (list_join(dirty), " merge in progress" if merging else "",
+                          commands, root, root, left))
+
+
 def discard_flow_branch_work(checkout: BoundCheckout, env: Mapping[str, str]) -> None:
     """The flow-branch case of the discard rule (ADR-0054), in the checkout
     <checkout>: a merge or rebase in progress is aborted, and a tree dirty
@@ -477,9 +528,10 @@ def discard_flow_branch_work(checkout: BoundCheckout, env: Mapping[str, str]) ->
     settles that the branch is the one to discard on; this checks no
     ownership. Nothing to discard changes nothing. In an interactive flow's
     main checkout - not an autopilot session by <env>, and the handle's
-    kind main - it dies instead, naming the exact discard commands and
-    writing nothing, as it does when it cannot tell whether the checkout is
-    the main one. A failed step dies naming it."""
+    kind main - it dies instead, naming the exact discard commands and what
+    they leave, and writing nothing, as it does when it cannot tell whether
+    the checkout is the main one. A failed step dies naming it, and a tree
+    the discard could not clear dies naming what is left."""
     merging, rebasing, dirty = checkout.work_to_discard()
     if not (merging or rebasing or dirty):
         return
@@ -491,12 +543,7 @@ def discard_flow_branch_work(checkout: BoundCheckout, env: Mapping[str, str]) ->
         if kind is None:
             die("could not tell whether %s is the main checkout - nothing was discarded" % root)
         if kind == "main":
-            commands = ('git -C "%s" merge --abort; ' % root if merging else "") + (
-                'git -C "%s" rebase --abort; ' % root if rebasing else "")
-            die("uncommitted or in-progress work on the flow's branch in the main checkout -"
-                " discard it yourself (%s%s): %sgit -C \"%s\" reset --hard && git -C \"%s\""
-                " clean -fd" % (list_join(dirty), " merge in progress" if merging else "",
-                                commands, root, root))
+            _refuse_main_checkout_discard(checkout, merging, rebasing, dirty)
     checkout.discard("could not discard")
 
 
