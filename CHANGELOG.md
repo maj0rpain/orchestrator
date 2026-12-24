@@ -1,5 +1,11 @@
 # Changelog
 
+## 7.5.32
+
+Docstrings and comments of the Python package and its tests that cited deleted golden files, tests and options now describe the tests as they are: the round, Flow state, audit, wait and handoff modules, the Flow state and lens benchmark test modules, and the shared conftest. No behaviour change.
+
+The docstrings and comments of the docs-lint, version bump, width hook and grilling hook tests now claim only what those tests check. Some described registry runs, failure cases, counted calls, a hook registration and a size matrix that no test held, and one left out the `--base-rules` runs its module makes. Two unused pieces of test support go with them: the width hook fake's call counters and the read mode of the version bump tests' failing-open helper. No test is added or removed, and no command or hook changes.
+
 ## 7.5.31
 
 Every `orch.sh` noun now ends the same way when the reader of its output goes away early, as in `orch.sh glossary show Flow Ticket | head -1`: it dies silently of SIGPIPE, as a bash command does. Twelve nouns (`issue`, `finding-triage`, `verification`, `audit`, `review-pass`, `spec-review`, `spec`, `breakdown`, `glossary`, `parallel`, `route` and `agent`) printed a Python traceback ending in `BrokenPipeError` and exited with a failure code instead.
