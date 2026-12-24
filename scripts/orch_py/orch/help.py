@@ -374,16 +374,29 @@ orch.sh - deterministic operations for the orchestrator flow
                               or a branch the plugin did not make, nothing
                               moved but commits already taken in before a
                               base merge that could not start.
-                              --finish finishes a resolved conflict without
-                              fetching: the newest merge on HEAD's
+                              --finish goes on from a resolved and committed
+                              conflict, by the newest merge on HEAD's
                               first-parent chain, searched only among commits
                               not on origin's base, with only single-parent
-                              fix commits above it, must have its second
-                              parent on origin's base, no merge in
-                              progress and origin's base resolving locally,
-                              else exit 1; it records that parent
-                              as the base SHA and pushes under the same
-                              condition. Exit 1 on a failed push, the merge
+                              fix commits above it. Its second parent is on
+                              origin's base: the base is not fetched; that
+                              parent is recorded as the base SHA, and what
+                              the remote's copy has new is fetched first and
+                              taken in after. Or it is a tip this clone has
+                              seen the remote's copy at: the sync is run as
+                              above, both fetched. Then it pushes under the
+                              same condition, printing the same lines. Exit 3
+                              on a new conflict, with the remote's copy or,
+                              in the second case, the base, the merge left in
+                              progress: resolve it and run --finish again.
+                              Exit 1 on any other newest merge or none, a
+                              merge in progress, origin's base not resolving
+                              locally, a dirty tree when there is something
+                              to merge, a failed fetch or a branch rewritten
+                              on its remote, nothing recorded or pushed, and
+                              on a merge git could not start, what was merged
+                              and recorded before it standing, not pushed.
+                              Either form exits 1 on a failed push, the merge
                               recorded - rerun to push
   branch retire <old> <new>   rename <old> aside to <new>, republishing it on
                               origin and deleting the old remote ref, without
