@@ -422,7 +422,7 @@ LABEL_READ_LIMIT = 1000
 
 def label_listed(labels: Sequence[str], label: str) -> bool:
     """Whether <label> is one of <labels>, matched whole, literally and
-    case-insensitively: GitHub's label names are case-insensitive, and it
+    in any A-Z casing: GitHub's label names are case-insensitive, and it
     attaches a label in the repo's existing casing. A label holding a
     newline is never listed, as the bash side's list_has refused one."""
     if "\n" in label:
@@ -434,9 +434,10 @@ def label_listed(labels: Sequence[str], label: str) -> bool:
 def label_drifted(have: Sequence[Tuple[str, str, str]], name: str, colour: str,
                   description: str) -> bool:
     """Whether no label of <have>, the (name, colour, description) labels
-    labels_detail answers, is the wanted one: name and colour matched in any
-    casing, folded as label_listed folds a name, the description exactly. A
-    missing label is drifted too, so its caller upserts either alike."""
+    labels_detail answers, is the wanted one: name and colour matched in
+    any A-Z casing, folded as label_listed folds a name, the description
+    exactly. A missing label is drifted too, so its caller upserts either
+    alike."""
     want = (name.translate(_ASCII_LOWER), colour.translate(_ASCII_LOWER), description)
     return not any((got.translate(_ASCII_LOWER), hue.translate(_ASCII_LOWER), text) == want
                    for got, hue, text in have)
