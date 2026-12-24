@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.84
+
+`orch.sh verification run` refuses a working tree git cannot diff or list, exit 1, with `orch: could not read the working tree state: <git's reason>`, starting no run and making no record. Before, a failed diff or untracked-file listing was hashed as an empty one, so with a tracked file the user cannot read, a finished result or live run could be handed back for tracked changes it never ran. The state of a readable tree is unchanged, so existing records still match, except on a branch with a commit, holding staged edits and a top-level file named `HEAD`: its state is now read against the commit, not the index. The `verification run` help entry now says when a finished result and a live run are stale, that a tree changed under two runs in a row starts no third, and that an unreadable tree is refused.
+
 ## 7.4.83
 
 When git refuses to name the checkout's root, every `orch.sh` command, `doctor` and `help` included, now prints git's own stderr whole above the "not inside a git repository" line. A checkout owned by another user shows git's `safe.directory` remedy, and a malformed git config or a removed working directory shows its real cause. The line itself is unchanged and still last.
