@@ -49,9 +49,10 @@ def scan_capability_pointer(root: str) -> List[str]:
 
 def skill_and_agent_lines(root: str, pattern: Pattern[str], needles: Sequence[str], what: str,
                           word: Callable[[str, int, str], str]) -> List[str]:
-    """The finding lines of a rule that greps the skill and agent files, the
-    one place that lists them: matched_findings over those files, which words
-    each match through <word> and gives a file that cannot be read its unread
+    """The finding lines of one of this module's two rules that grep the skill
+    and agent files, scan_claude_scoped_names and scan_ask_tool_names, listing
+    the files for both: matched_findings over those files, which words each
+    match through <word> and gives a file that cannot be read its unread
     finding, <what> unchecked, at its place."""
     paths = [relative(root, path) for path in skill_and_agent_top_files(root)]
     return matched_findings(root, paths, pattern, needles, what, word)
