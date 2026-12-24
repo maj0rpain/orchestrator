@@ -602,7 +602,7 @@ def _resolve_common_dir(gitdir: Path) -> Path:
     return gitdir
 
 
-def _append_git_config(repository: Path, block: str) -> None:
+def append_git_config(repository: Path, block: str) -> None:
     """Appends a raw git-config snippet to <repository>'s common config."""
     gitdir = _resolve_git_dir(repository)
     assert gitdir is not None, "no git dir in %s" % repository
@@ -639,7 +639,7 @@ def git_repo(path, origin=None, object_format=None):
     tpl = _git_template(bare=False, object_format=object_format)
     shutil.copytree(tpl, str(target), symlinks=True, dirs_exist_ok=True)
     if origin is not None:
-        _append_git_config(
+        append_git_config(
             target,
             '\n[remote "origin"]\n\turl = %s\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n'
             % origin,
@@ -887,7 +887,7 @@ def maintenance_off(repository):
     --auto - turned off in the repository at <repository>'s own config, so
     none is still writing in it after a push, commit or fetch returns, while
     a test copies it file by file. A failed set raises."""
-    _append_git_config(Path(repository), "\n[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n")
+    append_git_config(Path(repository), "\n[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n")
 
 
 def origin_clone(origin, root, branch=None):
@@ -994,7 +994,7 @@ def git_identity(root):
     """The test author t with signing off, set in the repository at <root>'s
     own config, for the commits git makes there outside run_git - a rebase
     the code under test runs."""
-    _append_git_config(
+    append_git_config(
         Path(root), "\n[user]\n\tname = t\n\temail = t@t\n[commit]\n\tgpgsign = false\n"
     )
 

@@ -21,12 +21,12 @@ import signal
 import subprocess
 import sys
 from pathlib import Path
-from typing import Callable, List, NamedTuple, Optional
+from typing import Callable, Dict, List, NamedTuple, Optional
 
 import pytest
 
-from conftest import (chmodded, committed, fixture_ssh, git_repo, plant_raising_modules, read_only,
-                      run_git, unreadable, write_staged)
+from conftest import (append_git_config, chmodded, committed, fixture_ssh, git_repo,
+                      plant_raising_modules, read_only, run_git, unreadable, write_staged)
 from orch import autopilot_container, cli, parallel
 from orch.agent import AGENT_ROLES
 from orch.autopilot import AUTOPILOT_SETTING_NAMES
@@ -126,6 +126,19 @@ class Container:
     def cfg(self, key) -> Optional[str]:
         """The key's global git config value; None where it is unset."""
         return self.git_value("config", "--global", "--get", key)
+
+    def scope_config(self, scope: str) -> Dict[str, str]:
+        """Every key of one git config <scope>, read in one process: `local`
+        is the clone's, `global` the container's. An unset key is absent; a
+        list git refuses fails the test."""
+        directory = ["-C", str(self.clone)] if scope == "local" else []
+        listed = self.git_value(*directory, "config", "--" + scope, "--list", "-z")
+        assert listed is not None, "git could not list the %s config" % scope
+        config = {}
+        for entry in listed.split("\0")[:-1]:
+            key, _, value = entry.partition("\n")
+            config[key] = value
+        return config
 
 
 @pytest.fixture
@@ -256,7 +269,8 @@ def test_a_failing_credential_helper_setup_refuses_before_orch_runs(container, c
 def test_both_identity_variables_override_and_skip_the_token_owner_read(container, capsys):
     start(container, capsys, ORCH_GIT_NAME="Bot", ORCH_GIT_EMAIL="bot@example.com")
 
-    assert (container.cfg("user.name"), container.cfg("user.email")) == ("Bot", "bot@example.com")
+    config = container.scope_config("global")
+    assert (config.get("user.name"), config.get("user.email")) == ("Bot", "bot@example.com")
     assert "api user" not in container.seed.gh_calls()
 
 
@@ -267,7 +281,8 @@ def test_both_identity_variables_override_and_skip_the_token_owner_read(containe
 def test_each_identity_variable_falls_back_on_its_own(container, capsys, changes, identity):
     start(container, capsys, **changes)
 
-    assert (container.cfg("user.name"), container.cfg("user.email")) == identity
+    config = container.scope_config("global")
+    assert (config.get("user.name"), config.get("user.email")) == identity
 
 
 def test_a_failing_token_owner_read_refuses_before_orch_runs(container, capsys):
@@ -794,7 +809,8 @@ def test_each_setting_variable_given_is_written(container, capsys):
           ORCH_HANDLE="maj0rpain", ORCH_ROUNDS="5", ORCH_BUDGET="12", ORCH_MODEL="opus",
           ORCH_EFFORT="high", ORCH_AUTO_SYNC="false", ORCH_GITHUB_RESERVE="0")
 
-    assert {name: container.cfg("orchestrator.autopilot." + name)
+    config = container.scope_config("global")
+    assert {name: config.get("orchestrator.autopilot." + name)
             for name in AUTOPILOT_SETTING_NAMES} == {
         "permission-mode": "acceptEdits", "cap": "3", "handle": "maj0rpain", "rounds": "5",
         "budget": "12", "model": "opus", "effort": "high", "auto-sync": "false",
@@ -805,11 +821,13 @@ def test_each_setting_variable_given_is_written(container, capsys):
 def test_a_variable_emptied_or_unset_on_a_later_start_clears_its_setting(
         container, capsys, cleared):
     start(container, capsys, **{variable_of(name): "1" for name in SETTINGS})
-    written = [container.cfg("orchestrator.autopilot." + name) for name in SETTINGS]
+    written = container.scope_config("global")
 
     start(container, capsys, **{variable_of(name): cleared for name in SETTINGS})
 
-    assert (written, [container.cfg("orchestrator.autopilot." + name) for name in SETTINGS]) \
+    left = container.scope_config("global")
+    assert ([written.get("orchestrator.autopilot." + name) for name in SETTINGS],
+            [left.get("orchestrator.autopilot." + name) for name in SETTINGS]) \
         == (["1"] * len(SETTINGS), [None] * len(SETTINGS))
 
 
@@ -925,22 +943,27 @@ KEPT_KEYS = [("orchestrator.junie.model.implementer", "keepme"),
              ("orchestrator.parallelism", "keepme")]
 
 
+def config_entry(key, value):
+    """<key> set to <value> as config file lines, under a section header of
+    its own."""
+    section, *subsection, name = key.split(".")
+    header = '%s "%s"' % (section, ".".join(subsection)) if subsection else section
+    return "[%s]\n\t%s = %s\n" % (header, name, value)
+
+
 def shadowed(container):
     """The clone as a reused clone of REPO holding every SHADOWS key and
-    non-shadowing keys locally."""
+    non-shadowing keys locally, in list order: a start warns of its removals
+    in the config file's order."""
     reused(container, REPO_ORIGIN)
-    for key, value in SHADOWS + KEPT_KEYS:
-        run_git(container.clone, "config", key, value)
+    append_git_config(container.clone, "\n" + "".join(
+        config_entry(key, value) for key, value in SHADOWS + KEPT_KEYS))
 
 
 def clone_config(container, *args):
     """git config <args> read in the clone, HOME the container's; None where
     the key is unset."""
     return container.git_value("-C", str(container.clone), "config", *args)
-
-
-def local(container, key):
-    return clone_config(container, "--local", key)
 
 
 def start_shadowed(container, capsys):
@@ -952,19 +975,26 @@ def start_shadowed(container, capsys):
 def test_a_shadowed_start_removes_stale_local_keys_warns_and_writes_the_globals_before_show(
         container, capsys):
     left = []
-    container.orch.before = lambda argv: (
-        left.append(sum(local(container, key) is not None for key, _ in SHADOWS))
-        if argv.startswith(("agent set ", "agent clear ")) else None)
+
+    def count_shadows(argv):
+        if argv.startswith(("agent set ", "agent clear ")):
+            config = container.scope_config("local")
+            left.append(sum(key in config for key, _ in SHADOWS))
+
+    container.orch.before = count_shadows
 
     started = start_shadowed(container, capsys)
 
     assert started.code == 0
-    assert ([local(container, key) for key, _ in SHADOWS],
-            [local(container, key) for key, _ in KEPT_KEYS]) == (
+    local_config = container.scope_config("local")
+    assert ([local_config.get(key) for key, _ in SHADOWS],
+            [local_config.get(key) for key, _ in KEPT_KEYS]) == (
         [None] * len(SHADOWS), [value for _, value in KEPT_KEYS])
     assert left == [0] * ROLE_CALLS
-    assert (container.cfg("orchestrator.autopilot.cap"),
-            container.cfg("orchestrator.autopilot.permission-mode")) == ("2", "bypassPermissions")
+    global_config = container.scope_config("global")
+    assert (global_config.get("orchestrator.autopilot.cap"),
+            global_config.get("orchestrator.autopilot.permission-mode")) == (
+        "2", "bypassPermissions")
     assert [clone_config(container, key) for key in ("user.name", "user.email")] == [
         "Bot", "bot@example.com"]
     assert [line for line in orch_lines(started.err) if line.startswith("orch: removed local ")] \
@@ -1073,7 +1103,8 @@ def test_one_default_start_sets_up_git_clones_writes_the_host_id_and_execs_the_w
     assert container.seed.gh_calls()[0] == "auth setup-git"
 
     # the identity falls back on the token owner
-    assert (container.cfg("user.name"), container.cfg("user.email")) == (
+    config = container.scope_config("global")
+    assert (config.get("user.name"), config.get("user.email")) == (
         "octo", "4242+octo@users.noreply.github.com")
 
     # a first start clones the repo into the clone directory
@@ -1084,7 +1115,7 @@ def test_one_default_start_sets_up_git_clones_writes_the_host_id_and_execs_the_w
     assert "autopilot settings" in container.argvs()
 
     # an unset variable leaves its setting unset on a first start
-    assert [container.cfg("orchestrator.autopilot." + name) for name in SETTINGS] == \
+    assert [config.get("orchestrator.autopilot." + name) for name in SETTINGS] == \
         [None] * len(SETTINGS)
 
     # the role list comes from agent roles
