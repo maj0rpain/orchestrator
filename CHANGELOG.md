@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.5.14
+
+Internal cleanup of how the plugin reads `## ` sections out of markdown text, with no change in what any command prints, writes or refuses. The section parser moves from the handoff module to the markdown module, beside the code-fence rule it is built on, and the known-items, review-record, review-pass and ticket modules no longer import the handoff module. A new `section_spans` answers where each section under a heading starts and ends, and the reads and rewrites of a ticket body's `## Ticket` and `## Blocked by` sections find them through it instead of through a loop each. The check for a review pass's earlier pass parses each comment once.
+
 ## 7.5.13
 
 Test-only, with no behaviour change. For 16 of the gh adapter's operations, the contract tests now start a fixture gh only for the 19 malformed answers that prove the operation itself refuses them, and hand the rest straight to the adapter's public parsers; the titled and candidate listings also keep their malformed-parent answers on the fixture gh, as before. The fixture gh no longer starts `cat` to record the input of a call whose standard input is the null device.
