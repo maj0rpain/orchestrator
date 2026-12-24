@@ -49,6 +49,7 @@ import sys
 import time
 from typing import (
     Callable,
+    Dict,
     List,
     Mapping,
     NamedTuple,
@@ -1342,6 +1343,7 @@ class Gh:
         self.repo_pin = pin
         self.env = env
         self.limits = Limits(env, self._rate_limit, sleep, now, pin.git.main_checkout)
+        self._api_ids: Dict[int, str] = {}
 
     def pin(self) -> bool:
         """Whether a repo resolves to pin gh to, calling no gh - for a command
@@ -2220,8 +2222,12 @@ class Gh:
 
     def _issue_api_id(self, n: int) -> str:
         """The issue's REST id, which the sub-issue and dependency writes name
-        the other issue by."""
-        return self._gh(["api", "repos/{owner}/{repo}/issues/%d" % n, "--jq", ".id"]).rstrip("\n")
+        the other issue by. It never changes, so a successful read is kept and
+        #n is read once; a failed read keeps nothing and is asked again."""
+        if n not in self._api_ids:
+            answer = self._gh(["api", "repos/{owner}/{repo}/issues/%d" % n, "--jq", ".id"])
+            self._api_ids[n] = answer.rstrip("\n")
+        return self._api_ids[n]
 
     def sub_issue_link(self, parent: int, child: int) -> None:
         """Links the child as a sub-issue of the parent."""
