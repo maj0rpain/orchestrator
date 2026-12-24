@@ -38,8 +38,9 @@ saved still reads back here.
 
 The body reads take the body as awk reads it, one line per newline, a last
 line with no newline included, and each line's trailing CR ignored, so a
-body edited on the web reads as its LF twin. A heading inside a code fence
-(orch.markdown's fenced) is text, never a heading.
+body edited on the web reads as its LF twin. Where a section starts and ends
+is orch.markdown's section_spans' rule, a heading inside a code fence being
+text, never a heading.
 
 `ticket exists` keeps its exit 2 for a GitHub it cannot read, a repo it
 cannot pin and a usage error, so a caller never reads a failure as "no
@@ -67,8 +68,7 @@ from orch.flow_state import flow_state_file, require_state_read
 from orch.gh import (COMPLETED, GhFailed, SubIssue, adapter_of, gh_die, gh_or_die,
                      verify_twice)
 from orch.git import git_failed, git_reason
-from orch.handoff import section_count
-from orch.markdown import fenced, unclosed_fence
+from orch.markdown import section_spans, unclosed_fence
 from orch.repo import REPO_REMEDY, RepoPin
 from orch.ticket_worktree import (NONE, TICKET_TEARDOWN_BRANCH_FAILED, WORKTREE, TicketFacts,
                                   ticket_branch_merged,
@@ -93,9 +93,6 @@ BLOCKED_BY_HEADING = "## Blocked by"
 
 # The refusal of a parent that is no plain issue number, the parent appended.
 PARENT_NOT_PLAIN = "parent must be a plain issue number, got: "
-
-# A line that is a `#` or `##` heading: what ends a section.
-_SECTION_END = re.compile(r"##?([ \t]|$)")
 
 
 def ticket_sub_issues(gh, parent: str, code: int = 1) -> List[SubIssue]:
@@ -133,117 +130,92 @@ def ticket_listing_state(listing: Sequence[SubIssue], n: str) -> str:
     return ""
 
 
-def _read(body: str):
-    """<body>'s lines with their trailing CR dropped, and the fence state of
-    each."""
-    lines = [without_cr(line) for line in lines_of(body)]
-    return lines, fenced(lines)
+def _joined(lines: Sequence[str]) -> str:
+    """<lines> as text, each ending in a newline, as awk prints them."""
+    return "".join(line + "\n" for line in lines)
+
+
+def _line_end(line: str) -> str:
+    """How <line>, split at its newline, ends: CRLF when it holds a trailing
+    CR, else LF."""
+    return "\r\n" if line.endswith("\r") else "\n"
 
 
 def has_ticket_heading(body: str) -> bool:
     """Whether <body> has a line that is exactly TICKET_HEADING outside a
-    code fence - the test `ticket exists` uses, and the line
-    strip_ticket_sections cuts from."""
-    return section_count(body, TICKET_HEADING) > 0
+    code fence, by section_spans - the test `ticket exists` uses, and the
+    line strip_ticket_sections cuts from."""
+    return bool(section_spans(lines_of(body), TICKET_HEADING))
 
 
 def strip_ticket_sections(body: str) -> str:
-    """<body> with every `## Ticket` section removed - the heading line
-    outside a code fence, through the line before the next `#` or `##`
-    heading outside a code fence, or the end of the body - and the blank
-    lines a section at the end leaves behind trimmed. Every other line is
-    kept byte for byte, CRLF ends and trailing blank lines included, each
-    ending in a newline, as awk prints it."""
-    out = []
-    held = ""
-    skip = False
-    raw = lines_of(body)
-    lines, fences = _read(body)
-    for original, line, f in zip(raw, lines, fences):
-        if skip and not f and _SECTION_END.match(line) and line != TICKET_HEADING:
-            skip = False
-        if not f and line == TICKET_HEADING:
-            skip = True
-            continue
-        if skip:
-            continue
-        if line == "":
-            held += original + "\n"
-            continue
-        out.append(held + original + "\n")
-        held = ""
-    if not skip:
-        out.append(held)
-    return "".join(out)
+    """<body> with every `## Ticket` section removed, section_spans deciding
+    where each starts and ends, and the blank lines a section at the end
+    leaves behind trimmed. Every other line is kept byte for byte, CRLF ends
+    and trailing blank lines included, each ending in a newline, as awk
+    prints it."""
+    lines = lines_of(body)
+    kept: List[str] = []
+    after = 0
+    for start, end in section_spans(lines, TICKET_HEADING):
+        kept += lines[after:start]
+        after = end
+    if after < len(lines):
+        return _joined(kept + lines[after:])
+    # The last section ran to the end of the body.
+    while kept and without_cr(kept[-1]) == "":
+        kept.pop()
+    return _joined(kept)
 
 
 def blocked_by_section_numbers(body: str) -> List[str]:
     """The blocker numbers the first `## Blocked by` section outside a code
-    fence lists in <body>, as written: its `- #<n>` lines, the section
-    running to the next `#` or `##` heading outside a code fence, or the end
-    of the body. A body with no section, or one reading `None (can start
-    immediately)`, lists none."""
-    numbers = []
-    in_section = done = False
-    lines, fences = _read(body)
-    for line, f in zip(lines, fences):
-        if in_section and not f and _SECTION_END.match(line):
-            in_section = False
-        if not done and not f and line == BLOCKED_BY_HEADING:
-            in_section = done = True
-            continue
-        match = re.match(r"- #([0-9]+)", line) if in_section else None
-        if match:
-            numbers.append(match.group(1))
-    return numbers
-
+    fence lists in <body>, as written: its `- #<n>` lines, one inside a code
+    fence included, section_spans deciding where the section ends. A body
+    with no section, or one reading `None (can start immediately)`, lists
+    none."""
+    lines = lines_of(body)
+    spans = section_spans(lines, BLOCKED_BY_HEADING)
+    if not spans:
+        return []
+    start, end = spans[0]
+    matches = (re.match(r"- #([0-9]+)", line) for line in lines[start:end])
+    return [match.group(1) for match in matches if match]
 
 
 def rewrite_blocked_by_section(body: str, blockers: Sequence[int]) -> str:
-    """<body> with its first `## Blocked by` section outside a code fence -
-    the heading through the line before the next `#` or `##` heading outside
-    a code fence, or the end of the body; `###` does not end it - rewritten
-    as: the heading, a blank line, one `- #<n>` line per blocker (or `None
-    (can start immediately)` when there is none), then a blank line if
-    another heading follows. The section's lines end the way its heading's
-    line did, CRLF included. With no such section, one is appended after one
-    blank line, its lines ending the way the body's last line did; a code
-    fence still open at the end of the body is first closed, by a line of its
-    opener's indent, character and run length, so the section is outside it.
-    Every other line is kept byte for byte, each ending in a newline, as awk
-    prints it."""
+    """<body> with its first `## Blocked by` section outside a code fence,
+    section_spans deciding where it ends, rewritten as: the heading, a blank
+    line, one `- #<n>` line per blocker (or `None (can start immediately)`
+    when there is none), then a blank line if another heading follows. The
+    section's lines end the way its heading's line did, CRLF included. With
+    no such section, one is appended after one blank line, its lines ending
+    the way the body's last line did; a code fence still open at the end of
+    the body is first closed, by a line of its opener's indent, character and
+    run length, so the section is outside it. Every other line is kept byte
+    for byte, each ending in a newline, as awk prints it."""
     def section(eol: str) -> str:
         if not blockers:
             return "%s%s%sNone (can start immediately)%s" % (BLOCKED_BY_HEADING, eol, eol, eol)
         return BLOCKED_BY_HEADING + eol + eol + "".join("- #%d%s" % (b, eol) for b in blockers)
 
-    out = []
-    skip = done = False
-    section_cr = last = last_cr = ""
-    raw = lines_of(body)
-    lines, fences = _read(body)
-    for original, line, f in zip(raw, lines, fences):
-        cr = "\r" if original.endswith("\r") else ""
-        last, last_cr = line, cr
-        if skip and not f and _SECTION_END.match(line):
-            skip = False
-            out.append(section_cr + "\n")
-        if not done and not f and line == BLOCKED_BY_HEADING:
-            section_cr = cr
-            out.append(section(cr + "\n"))
-            skip = done = True
-            continue
-        if skip:
-            continue
-        out.append(original + "\n")
-    if not done:
-        eol = last_cr + "\n"
-        opener = unclosed_fence(lines)
-        if opener:
-            out.append(" " * opener.indent + opener.char * opener.run + eol)
-        if opener or (raw and last != ""):
-            out.append(eol)
-        out.append(section(eol))
+    lines = lines_of(body)
+    spans = section_spans(lines, BLOCKED_BY_HEADING)
+    if spans:
+        start, end = spans[0]
+        eol = _line_end(lines[start])
+        gap = eol if end < len(lines) else ""
+        return _joined(lines[:start]) + section(eol) + gap + _joined(lines[end:])
+
+    out = [_joined(lines)]
+    last = lines[-1] if lines else ""
+    eol = _line_end(last)
+    opener = unclosed_fence(lines)
+    if opener:
+        out.append(" " * opener.indent + opener.char * opener.run + eol)
+    if opener or without_cr(last) != "":
+        out.append(eol)
+    out.append(section(eol))
     return "".join(out)
 
 
