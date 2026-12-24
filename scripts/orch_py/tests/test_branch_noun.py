@@ -21,7 +21,8 @@ from conftest import (AUTOPILOT_ONLY, GITHUB_ORIGIN, CountingGh, CountingGit, Re
 from orch import branch as module
 from orch.branch_record import branch_record_key
 from orch.cli import run_context
-from orch.git import FakeGit, Git, GitFailure, Worktree
+from orch.git import Git, GitFailure, Worktree
+from orch.git_fake import FakeGit
 from orch.repo import RepoPin
 
 ROOT = "/nonexistent/checkout"

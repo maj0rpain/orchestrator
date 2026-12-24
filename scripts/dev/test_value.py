@@ -146,6 +146,7 @@ PROD_SCRIPTS = {
 FAKE_PROD_FILES = {
     os.path.normpath(os.path.join(ORCH_DIR, "gh_fake.py")),
     os.path.normpath(os.path.join(ORCH_DIR, "docker_fake.py")),
+    os.path.normpath(os.path.join(ORCH_DIR, "git_fake.py")),
 }
 
 # The dynamic signals that say only "another test runs the same production
@@ -225,7 +226,6 @@ PY_SUBPROCESS_CALLS = {
     "orch_sh",
     "bash_run",
     "into_a_closed_pipe",
-    "run_hook",
     "run_entry",
     "fresh_loaded",
 }

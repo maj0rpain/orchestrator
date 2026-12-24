@@ -9,7 +9,8 @@ import pytest
 
 from orch import audit
 from orch.cli import run_context
-from orch.git import FakeGit, Git
+from orch.git import Git
+from orch.git_fake import FakeGit
 from conftest import AUDIT_CLOCK, AUDIT_USAGE, committed, git_repo, orch_audit, outcome
 
 HEAD = "0123456789abcdef0123456789abcdef01234567"

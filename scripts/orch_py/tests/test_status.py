@@ -27,7 +27,8 @@ from conftest import (
 from orch import status
 from orch.cli import run_context
 from orch.gh_fake import FakeGh
-from orch.git import FakeGit, Git, Worktree
+from orch.git import Git, Worktree
+from orch.git_fake import FakeGit
 from orch.repo import RepoPin
 
 

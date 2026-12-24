@@ -47,7 +47,8 @@ from orch.gh import LABEL_READ_LIMIT
 from orch.gh_fake import FakeGh, FakeStore
 # gh's primary-limit wording, named in the fake, for the tests that import it from here.
 from orch.gh_fake import API_LIMIT  # noqa: F401
-from orch.git import FakeGit, Git, GitFailure, Worktree
+from orch.git import Git, GitFailure, Worktree
+from orch.git_fake import FakeGit
 from orch.lines_fate import lines_fate
 from orch.marked_comment import marked_comment_write
 from orch.repo import RepoPin
@@ -522,6 +523,31 @@ def fresh_loaded(code, *argv, watched):
     report = run.stderr.rpartition("\n")[2]
     assert report.startswith(FRESH_MARKER), run.stderr
     return run.stdout, report[len(FRESH_MARKER):].split()
+
+
+# The start of a script that checks several steps in one fresh interpreter,
+# printing one row per step. report_step runs <step> and prints <name> with
+# what it returned, or with the type and message of what it raised, so a step
+# that raises leaves the later ones to run. import_step is the step that
+# imports <module> and returns which of <watched> are loaded then. It imports
+# only sys, so what a row says is loaded is the steps' doing.
+STEP_ROWS = """
+import sys
+
+def loaded_of(watched):
+    return [module for module in watched if module in sys.modules]
+
+def import_step(module, watched):
+    __import__(module)
+    return "loaded %r" % loaded_of(watched)
+
+def report_step(name, step, *args):
+    try:
+        outcome = step(*args)
+    except (Exception, SystemExit) as error:
+        outcome = "raised %s: %r" % (type(error).__name__, str(error))
+    print("%s: %s" % (name, outcome))
+"""
 
 
 @functools.lru_cache(maxsize=None)

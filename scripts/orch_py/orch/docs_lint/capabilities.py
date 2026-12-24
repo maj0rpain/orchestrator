@@ -193,11 +193,11 @@ def scan_row_unverified(root: str, row: str) -> List[str]:
 
 
 def scan_capability_fallback(root: str, capability: str,
-                             *phrases: Tuple[str, str]) -> List[str]:
+                             *tokens: Tuple[str, str]) -> List[str]:
     """One line when the reference has no row for <capability>, one when its
-    Fallbacks have no ### subsection of that name, and, for each (phrase,
-    complaint) pair of <phrases> in order, one when that subsection, read
-    flattened, lacks the phrase in any case, ending in the complaint words."""
+    Fallbacks have no ### subsection of that name, and, for each (token,
+    complaint) pair of <tokens> in order, one when that subsection, read
+    flattened, lacks the token in any case, ending in the complaint words."""
     path = os.path.join(root, REFERENCE)
     found: List[str] = []
     if "| %s |" % capability not in file_text(path):
@@ -208,13 +208,12 @@ def scan_capability_fallback(root: str, capability: str,
         return found
     text = flat_lines(fallback).lower()
     found += ["%s: the fallback for %s %s" % (REFERENCE, capability, complaint)
-              for phrase, complaint in phrases if phrase.lower() not in text]
+              for token, complaint in tokens if token.lower() not in text]
     return found
 
 
 # Opening the test audit's report is a host capability: a row in the
-# reference, with a fallback subsection that gives the Markdown summary in its
-# place.
+# reference, with a fallback subsection.
 OPEN_REPORT = "Open a report in the browser"
 
 
@@ -237,14 +236,13 @@ def _scan_pool_site(root: str, skill: str, step: str) -> List[str]:
 
 
 def scan_subagent_pool(root: str) -> List[str]:
-    """scan_capability_fallback for running a subagent pool, its fallback
-    naming foreground batches, then one line per pool site (orch-quick-
-    autopilot's step 3, the Hunt step of each audit skill) whose skill is
-    missing or whose step does not name the capability. A site's skill that
-    exists but cannot be read gets its failed-read finding alone. Structure
-    only, never a site's wording (ADR-0027)."""
-    found = scan_capability_fallback(root, POOL, ("foreground batches",
-                                                  "names no foreground batches"))
+    """scan_capability_fallback for running a subagent pool, then one line per
+    pool site (orch-quick-autopilot's step 3, the Hunt step of each audit
+    skill) whose skill is missing or whose step does not name the capability.
+    A site's skill that exists but cannot be read gets its failed-read finding
+    alone. Structure only, never a site's wording (ADR-0027): the capability's
+    name is a token (ADR-0077)."""
+    found = scan_capability_fallback(root, POOL)
     for skill, step in POOL_SITES:
         found += _scan_pool_site(root, skill, step)
     return found
@@ -254,5 +252,5 @@ FRESH_SUBAGENT = "Start a fresh subagent"
 # On Antigravity an agent the session has no current copy of runs as a defined
 # agent, the first tier of the Start a fresh subagent fallback, from the four
 # values agent definition prints (ADR-0073).
-DEFINED_AGENT_PHRASES = (("a defined agent", "names no defined agent"),
-                         ("orch.sh agent definition", "names no orch.sh agent definition"))
+DEFINED_AGENT_TOKENS = (("defined agent", "names no defined agent"),
+                        ("orch.sh agent definition", "names no orch.sh agent definition"))

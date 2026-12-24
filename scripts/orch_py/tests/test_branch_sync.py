@@ -22,7 +22,8 @@ from orch.branch_record import branch_record
 from orch.cli import run_context
 from orch.common import subshell
 from orch.gh_fake import FakeStore
-from orch.git import FakeGit, Git
+from orch.git import Git
+from orch.git_fake import FakeGit
 
 FLOW = "orch/11-bsync"
 QUICK = "quick/12-qsync"

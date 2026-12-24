@@ -16,7 +16,8 @@ from conftest import (GH_502, GITHUB_ORIGIN, CountingGh, ReadCountingGit, fake, 
 
 from orch import base as module
 from orch.cli import run_context
-from orch.git import FakeGit, Git
+from orch.git import Git
+from orch.git_fake import FakeGit
 
 
 def checkout(tmp_path, fake_class=FakeGit, **config):

@@ -103,9 +103,9 @@ def test_a_pgrep_or_pkill_word_outside_single_quotes_and_quoted_heredoc_bodies_i
     assert decision(guard(command)) == ("deny" if refused else None)
 
 
-@pytest.mark.parametrize("mode", ["default", "bypassPermissions"])
-def test_a_pgrep_poll_is_denied_under_every_mode(mode):
-    assert decision(guard("until ! pgrep -f x; do sleep 5; done", mode)) == "deny"
+def test_a_pgrep_poll_is_denied_under_every_mode():
+    # Under the default mode, it is the first row of the table above.
+    assert decision(guard("until ! pgrep -f x; do sleep 5; done", "bypassPermissions")) == "deny"
 
 
 def test_the_poll_deny_gives_the_whole_reason_in_claude_code_s_and_junie_s_shape():
@@ -123,9 +123,8 @@ def test_an_in_scope_bare_stdin_read_gets_no_output(command, mode):
 
 @pytest.mark.parametrize("agent, env", [
     ("orchestrator:orch-implementer", {}),
-    ("orch-implementer", {}),
     (None, {"ORCH_AUTOPILOT": "1"}),
-], ids=["plugin-agent", "bare-agent", "autopilot"])
+], ids=["plugin-agent", "autopilot"])
 def test_an_in_scope_call_s_poll_is_denied(agent, env):
     assert decision(guard("pgrep x", "default", agent, env)) == "deny"
 

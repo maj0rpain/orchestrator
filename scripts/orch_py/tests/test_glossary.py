@@ -11,7 +11,7 @@ import pytest
 
 from orch import glossary
 from orch.cli import run_context
-from orch.git import FakeGit
+from orch.git_fake import FakeGit
 
 # The bash suite's fixture glossary. Flow ends at the next term line and holds
 # an inner blank line; Round ends at a heading followed by prose and has a
