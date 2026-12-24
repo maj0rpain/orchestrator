@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.5.28
+
+The docs now match the code in five places: the hook command is shown with its `-S` flag, How it works says what the planning message itself sends and credits the closing rules to `orch-interview`'s `## Closing` section, and the report fallback names all three audit skills. Both command tables show `/orchestrator:release`'s `--force`, and CONTRIBUTING states the capability-pointer lint rule as covering only agents that invoke a `mattpocock-skills` skill.
+
 ## 7.5.27
 
 Tests: the lines-fate tests write their history with one `git fast-import` run in place of about 168 git processes, and only the history a case reads. The case "lines deleted whole", which repeated "deleted, then the file edited", is gone. No behaviour changes.
