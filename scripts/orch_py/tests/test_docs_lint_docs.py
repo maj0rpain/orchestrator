@@ -7,7 +7,7 @@ returns, or what a run of their registry checks prints and exits with."""
 from __future__ import annotations
 
 import pytest
-from conftest import lines, unreadable, write
+from conftest import unreadable, write
 from orch.docs_lint.docs import (scan_docs_paths, scan_driver_loop, scan_layout_map,
                                  scan_repo_verification)
 
@@ -115,7 +115,7 @@ def test_an_unreadable_file_is_reported_before_the_label_groups(tmp_path, monkey
 
 
 @pytest.mark.parametrize("lineless", [
-    lines("- **a. Entry check.** List.", "\0"), "",
+    "- **a. Entry check.** List.\n\0\n", "",
 ], ids=["a NUL byte beside a label", "empty"])
 def test_a_file_grep_prints_no_line_of_draws_no_driver_loop_line(tmp_path, lineless):
     write(tmp_path, "docs/driver-loop.md", "- **a. Entry check.**", "- **b. Pick the path.**",
