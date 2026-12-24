@@ -965,22 +965,15 @@ def relink_worktrees(copied, template):
     def moved(path):
         return new_root / Path(path).relative_to(old_root)
 
-    for record in (new_root / ".git" / "worktrees").glob("*"):
-        dotgit = moved(_read_path_line(record / "gitdir"))
-        pointer = _read_path_line(dotgit)
+    for worktree_record in (new_root / ".git" / "worktrees").glob("*"):
+        gitdir_file = worktree_record / "gitdir"
+        old_dotgit = gitdir_file.read_text(encoding="utf-8", errors="surrogateescape").rstrip("\n")
+        dotgit = moved(old_dotgit)
+        pointer = dotgit.read_text(encoding="utf-8", errors="surrogateescape").rstrip("\n")
         assert pointer.startswith(key), "no gitdir: line in %s" % dotgit
-        _write_path_line(record / "gitdir", str(dotgit))
-        _write_path_line(dotgit, key + str(moved(pointer[len(key):])))
-
-
-def _read_path_line(path):
-    """The one line of the git pointer file at <path>, without its newline."""
-    return path.read_text(encoding="utf-8", errors="surrogateescape").rstrip("\n")
-
-
-def _write_path_line(path, line):
-    """<line> written, newline ended, as the git pointer file at <path>."""
-    path.write_text(line + "\n", encoding="utf-8", errors="surrogateescape")
+        gitdir_file.write_text("%s\n" % dotgit, encoding="utf-8", errors="surrogateescape")
+        dotgit.write_text("%s%s\n" % (key, moved(pointer[len(key):])),
+                          encoding="utf-8", errors="surrogateescape")
 
 
 def git_argv(root, *args):

@@ -62,12 +62,6 @@ def work(path, name, text):
     committed(Path(path), {name: text + "\n"}, "%s: %s" % (name, text))
 
 
-def fast_forwarded(repo, n):
-    """Ticket <n> landed as setup, with no `ticket merge`: TICKET_PARENT,
-    checked out at <repo>, fast-forwarded to its ticket branch."""
-    run_git(repo, "merge", "-q", "--ff-only", "%s--t%s" % (TICKET_PARENT, n))
-
-
 def switched(repo, capsys, n):
     """Ticket <n>'s worktree, switched to other-<n> with its forked-from
     record set to TICKET_PARENT and one commit: its path."""
@@ -128,7 +122,7 @@ def test_close_closes_a_ticket_merge_landed(ticket_repo, seed, capsys):
 def test_close_from_a_detached_head_closes_a_merged_ticket(ticket_repo, seed, capsys):
     seed.issue(20, "open")
     work(added(capsys, 20), "ticket20.txt", "one")
-    fast_forwarded(ticket_repo, 20)
+    run_git(ticket_repo, "merge", "-q", "--ff-only", TICKET_PARENT + "--t20")
     run_git(ticket_repo, "checkout", "-q", "--detach")
 
     assert orch_ticket(seed, "close", "20") == 0
@@ -583,7 +577,7 @@ def test_a_collapsed_breakdown_s_merged_ticket_is_removed_never_closing_the_spec
     reclaim_setup(ticket_repo, seed, capsys, 0)
     work(added(capsys, SPEC), "t90.txt", "work")
     report(ticket_repo, SPEC)
-    fast_forwarded(ticket_repo, SPEC)
+    run_git(ticket_repo, "merge", "-q", "--ff-only", "%s--t%s" % (TICKET_PARENT, SPEC))
 
     assert reclaim(seed) == 0
 
@@ -630,7 +624,7 @@ def test_a_failed_close_dies_naming_the_ticket_touching_no_later_leftover(ticket
     reclaim_setup(ticket7_repo, seed, capsys, 2)
     report(ticket7_repo, 7)
     report(ticket7_repo, 8)
-    fast_forwarded(ticket7_repo, 7)
+    run_git(ticket7_repo, "merge", "-q", "--ff-only", TICKET7)
     seed.fail("adapter_issue_close", GH_502)
 
     assert died_of(capsys, lambda: reclaim(seed)) == (
@@ -642,7 +636,7 @@ def test_a_branch_left_with_no_worktree_is_deleted_and_only_the_branch_noted(tic
                                                                              capsys):
     reclaim_setup(ticket7_repo, seed, capsys, 1)
     report(ticket7_repo, 7)
-    fast_forwarded(ticket7_repo, 7)
+    run_git(ticket7_repo, "merge", "-q", "--ff-only", TICKET7)
     run_git(ticket7_repo, "worktree", "remove", "--force", wt_path(ticket7_repo, 7))
 
     assert reclaim(seed) == 0
@@ -736,7 +730,7 @@ def test_a_leftover_whose_directory_is_gone_has_its_record_cleared(ticket7_repo,
         run_git(ticket7_repo, "worktree", "add", "-q", "-b", "rc-stale", stale)
         shutil.rmtree(stale)
         report(ticket7_repo, 7)
-        fast_forwarded(ticket7_repo, 7)
+        run_git(ticket7_repo, "merge", "-q", "--ff-only", TICKET7)
     if not branch:
         run_git(wt, "checkout", "-q", "--detach")
         run_git(ticket7_repo, "branch", "-q", "-D", TICKET7)
@@ -840,7 +834,7 @@ def test_close_from_another_repository_s_directory_closes_the_handed_checkout_s_
         ticket7_repo, seed, tmp_path, monkeypatch):
     seed.issue(7, "open")
     work(wt_path(ticket7_repo, 7), "ticket.txt", "one")
-    fast_forwarded(ticket7_repo, 7)
+    run_git(ticket7_repo, "merge", "-q", "--ff-only", TICKET7)
     move_elsewhere(tmp_path, monkeypatch)
 
     assert orch_ticket_at(ticket7_repo, seed, "close", "7") == 0
@@ -852,7 +846,7 @@ def test_reclaim_from_another_repository_s_directory_reclaims_the_handed_checkou
         ticket7_repo, seed, capsys, tmp_path, monkeypatch):
     reclaim_setup(ticket7_repo, seed, capsys, 1)
     report(ticket7_repo, 7)
-    fast_forwarded(ticket7_repo, 7)
+    run_git(ticket7_repo, "merge", "-q", "--ff-only", TICKET7)
     move_elsewhere(tmp_path, monkeypatch)
 
     assert orch_ticket_at(ticket7_repo, seed, "reclaim", str(SPEC)) == 0
@@ -864,7 +858,7 @@ def test_reclaim_from_another_repository_s_directory_reclaims_the_handed_checkou
 def test_under_a_relative_root_reclaim_finds_the_report_the_report_verb_saved(
         ticket7_repo, seed, capsys, tmp_path, monkeypatch):
     reclaim_setup(ticket7_repo, seed, capsys, 1)
-    fast_forwarded(ticket7_repo, 7)
+    run_git(ticket7_repo, "merge", "-q", "--ff-only", TICKET7)
     saved = tmp_path / "report.md"
     saved.write_text("Ticket: #7\n")
     move_elsewhere(tmp_path, monkeypatch)
