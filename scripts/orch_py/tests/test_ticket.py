@@ -407,6 +407,33 @@ def test_the_blocked_by_rewrite_replaces_the_first_unfenced_section_or_appends_o
     assert rewrite_blocked_by_section(body, [1, 2]) == rewritten
 
 
+# Each body whose last fence never closes, and the text before the section the
+# rewrite appends: the body, the closing fence line and one blank line.
+@pytest.mark.parametrize("body, before_section, eol", [
+    pytest.param("Intro\n\n```\ncode\n", "Intro\n\n```\ncode\n```\n\n", "\n", id="backticks"),
+    pytest.param("Intro\n\n~~~~~ md\ncode\n~~~\n", "Intro\n\n~~~~~ md\ncode\n~~~\n~~~~~\n\n",
+                 "\n", id="long-tilde-run"),
+    pytest.param("Intro\r\n\r\n```\r\ncode\r\n", "Intro\r\n\r\n```\r\ncode\r\n```\r\n\r\n",
+                 "\r\n", id="crlf"),
+    pytest.param("- item\n\n  ```sh\n  code\n", "- item\n\n  ```sh\n  code\n  ```\n\n", "\n",
+                 id="indented-in-a-list-item"),
+    pytest.param("Intro\n\n```\n", "Intro\n\n```\n```\n\n", "\n", id="opener-is-the-last-line"),
+    pytest.param("Intro\n\n```\ncode\n\n## Blocked by\n\n- #9\n",
+                 "Intro\n\n```\ncode\n\n## Blocked by\n\n- #9\n```\n\n", "\n",
+                 id="section-inside-the-fence"),
+    pytest.param("Intro\n\n```\ncode\n\n", "Intro\n\n```\ncode\n\n```\n\n", "\n",
+                 id="blank-last-line"),
+])
+def test_the_blocked_by_rewrite_closes_an_unclosed_fence_before_the_section_it_appends(
+        body, before_section, eol):
+    rewritten = rewrite_blocked_by_section(body, [21, 22])
+
+    assert rewritten == before_section + eol.join(
+        ["## Blocked by", "", "- #21", "- #22", ""])
+    assert rewrite_blocked_by_section(rewritten, [21, 22]) == rewritten
+    assert blocked_by_section_numbers(rewritten) == ["21", "22"]
+
+
 def test_the_blocked_by_rewrite_of_no_blockers_reads_none():
     assert rewrite_blocked_by_section("A\n## Blocked by\n- #1\n", []) == (
         "A\n## Blocked by\n\nNone (can start immediately)\n")

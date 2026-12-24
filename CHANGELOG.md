@@ -1,5 +1,29 @@
 # Changelog
 
+## 7.4.100
+
+Several commands make fewer GitHub reads of one PR. `orch.sh pr open` and `orch.sh pr publish` check a PR that already exists with one read instead of two, and so does the check of whether a flow is finished, which `/orchestrator:finish`, the side-checkout prune and the watcher's cleanup run. `orch.sh pr draft` and `orch.sh pr ready` take the draft flag from the listing that finds the branch's open PR and no longer read the PR on its own. When GitHub cannot be read, `pr open` and `pr publish` now give one message, `gh could not read PR #<n>, recorded in state: <reason>` or `gh could not read PR #<n>, open on its branch: <reason>`, where they named the PR's state or its branch. What each command prints on success and its exit status are unchanged.
+
+## 7.4.99
+
+`orch.sh verification stop <checkout>` no longer deletes the result of a run that finished by itself while the call was under way, for example during its wait for the pid of another run still starting. Such a run now keeps its record, so the next `verification run` of the same command on the same tree is delivered its output and status instead of running the command again. A run the call stopped still has its record removed, and a run whose process group survives the KILL still keeps its record and makes the call exit 1.
+
+`orch.sh review ci` reads the required checks and the rules of the base branch it is given, whatever characters its name holds. Both reads wrote the name into the REST path as it was, so for a base branch `release#2` they read the branch `release`, for `rel%65ase` the branch `release` too, a name with any other `%` failed the read, and `gh api` filled in a name holding `{owner}`, `{repo}` or `{branch}`. A base branch that requires checks could then read as requiring none, and a PR could be marked ready as having no CI. The name is now percent-encoded in both paths; one made only of ASCII letters, digits, `.`, `_`, `-`, `~` and `/` is sent as before.
+
+## 7.4.98
+
+`orch.sh pr update` keeps every `Closes #<issue>` or `Refs #<issue>` line a PR's body opens with, not only the first. Before, a correction to a release PR's body could drop any `Closes` line after the first without a word, and GitHub left those issues open when the PR merged. Now a file that drops, changes, reorders or adds one of those lines is refused, the body stays as it was, and the message names every line the file must open with.
+
+## 7.4.97
+
+`ticket block`, `ticket unblock` and ticket publishing close a code fence the ticket's body never closed before they append its `## Blocked by` section. Before, the section landed inside the open fence: GitHub showed it as code, every later run added another, and a spec review's accepted `unblock` item was refused although the blocking edge existed. The closing line repeats the opener's indent, character and length. A body already damaged this way gets one visible section on its next block, unblock or publish, and later runs rewrite that one in place; the old copies stay in the body as code.
+
+An `orch.sh` run now reads its checkout root once, the working-tree state's own read aside, where it started a second `git rev-parse --show-toplevel` for the same answer. The config read, the branch-name check, the commit, merge-base (with its ancestry check) and origin HEAD reads and the two fetches start no top-level lookup at all, in the run's own checkout or in another. So a command that started one of these extra lookups now starts fewer git processes, and no command's behaviour changes.
+
+## 7.4.96
+
+`scripts/autopilot-up.py` now removes the images a build replaced in the run that built, whether it then recreated the container, skipped the project as busy, or failed at the up. Before, only a run that recreated the container removed them, so on Docker's classic image store a project found busy on two updates in a row, or a failed up followed by another build, left a full image on disk that no later run could find. A busy project's container keeps the image it runs until a later run recreates it, a failed build removes nothing, and a removal Docker refuses is still only a warning. Images lost by earlier runs are not reclaimed: `docker image prune` removes them.
+
 ## 7.4.95
 
 `orch.sh branch create` records the flow's branch and its base SHA in flow state just before it forks the branch, no longer just after. A run stopped right after the fork, by a kill or a full disk, used to leave a branch flow state did not record, and every rerun then died with `branch ... already exists` until the branch was deleted by hand. The rerun now recognises the branch as the flow's own and completes it, and a run stopped between the record and the fork is completed by a rerun that forks the branch. When git refuses the fork, flow state's branch and base SHA are put back as the run found them. When the fork fails with the branch already made, as with a failing `post-checkout` hook, the record stays and a rerun completes it. A branch of the flow's name that the flow never recorded is still refused.

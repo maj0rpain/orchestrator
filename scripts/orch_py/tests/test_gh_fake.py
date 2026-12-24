@@ -6,7 +6,7 @@ from __future__ import annotations
 import pytest
 
 from conftest import FOREIGN_BLOCKER, blocker_line, fake
-from orch.gh import GhFailed, Unparsed
+from orch.gh import GhFailed, ListedPr, PrStateRefs, Unparsed
 from orch.gh_fake import FakeGh
 
 
@@ -155,6 +155,31 @@ def test_a_newer_pr_a_listing_filters_out_takes_no_place_in_its_cut(
 
     listed = call(FakeGh(seed.store, {"ORCH_ISSUE_LIST_LIMIT": "2"}))
     assert (listed, capsys.readouterr().err) == ([51], "")
+
+
+def test_the_open_pr_listing_answers_each_pr_s_stored_draft_and_fork_flags(seed):
+    listed_prs(seed, "open", 50, 51, 52)
+    seed.pr_draft(51)
+    seed.pr_cross(52)
+
+    assert fake(seed).prs_open("topic") == [
+        ListedPr(number=52, draft=False, cross_repository=True),
+        ListedPr(number=51, draft=True, cross_repository=False),
+        ListedPr(number=50, draft=False, cross_repository=False)]
+
+
+def test_the_state_and_refs_read_answers_the_stored_pr_and_fails_under_its_own_name(seed):
+    seed.pr(50, "merged", "topic", "uat")
+    seed.pr_draft(50)
+    seed.pr_head(50, "abc123")
+    seed.fail_after("adapter_pr_state_refs", 1, "gh: down")
+    gh = fake(seed)
+
+    assert gh.pr_state_refs(50) == PrStateRefs(state="MERGED", draft=True, head_oid="abc123",
+                                               head="topic", base="uat")
+    with pytest.raises(GhFailed) as failed:
+        gh.pr_state_refs(50)
+    assert failed.value.stderr == "gh: down\n"
 
 
 STALE_PR_COMMENTS = '{"comments": [{"body": "Stale."}]}'
