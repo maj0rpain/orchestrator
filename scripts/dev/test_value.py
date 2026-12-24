@@ -225,7 +225,6 @@ PY_SUBPROCESS_CALLS = {
     "orch_sh",
     "bash_run",
     "into_a_closed_pipe",
-    "run_hook",
     "run_entry",
     "fresh_loaded",
 }
