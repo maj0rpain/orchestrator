@@ -1,5 +1,15 @@
 # Changelog
 
+## 7.4.82
+
+An autopilot session that fails for its own reason is no longer taken for a
+usage-limit stop because its final reply mentions the usage-limit wording. When
+Claude Code marks the session's result as not an error (`"is_error": false`),
+the reply is left out of the usage-limit search: the issue is labelled
+`needs-human` with a comment quoting the reply, and the reply sets no limit
+pause. A rejecting `rate_limit_event`, a usage-limit message on a plain log
+line and the pause at 90% five-hour usage act as before.
+
 ## 7.4.81
 
 `autopilot tick` and `autopilot watch` refuse to start on an `orchestrator.autopilot.rounds` or `orchestrator.autopilot.budget` that is not a positive integer, naming the key and the value, before any GitHub call. Before, the tick claimed each hand-labelled issue with no plan comment first, then stopped it with the needs-human label, so one typo stopped every such issue.
