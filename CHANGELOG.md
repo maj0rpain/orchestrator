@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.5.35
+
+The test of `SPACE_CLASS`, the regex character class for ASCII whitespace, checks the 128 ASCII characters in one set comparison, in place of 128 parametrized cases. The change is test-only, with no behaviour change.
+
 ## 7.5.34
 
 The paste guard's tests write their transcript padding in one append. The helper that pads a transcript with 200 text entries dumped and appended the same line 200 times a call; it now appends one constant built when the test module is imported. The transcript on disk is byte for byte the same, no test or assertion's value changes, and the plugin's behaviour is unchanged.
