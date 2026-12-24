@@ -432,13 +432,11 @@ def test_a_plugin_made_branch_with_a_pr_retired_or_a_ticket_s_is_no_refusal(
 
 
 def test_a_branch_whose_config_cannot_be_read_dies_rather_than_read_as_free(tmp_path, capsys):
-    git = FakeGit(local_config={"branch.orch/1-feature.orchestrator-base": "main"},
-                  config_read_fails=["local"])
-    git.at(str(tmp_path)).seed("current_branch", answer="orch/1-feature")
+    checkout = on_feature(tmp_path, orchestrator_base="main")
+    checkout.git.config_read_fails.add("local")
 
-    assert died_of(capsys, lambda: checkout_busy(
-        BoundCheckout.at(git, str(tmp_path)), CLAUDE_DETECTED, ("branch",))) == (
-            1, "", "orch: cannot read local git config\n")
+    assert died_of(capsys, lambda: checkout_busy(checkout, CLAUDE_DETECTED, ("branch",))) == (
+        1, "", "orch: cannot read local git config\n")
 
 
 def test_a_foreign_branch_or_detached_head_is_no_refusal(tmp_path):

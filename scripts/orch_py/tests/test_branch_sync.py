@@ -464,8 +464,7 @@ def over_a_base_merge(repo):
     run_git(repo.root, "push", "-q", "-u", "origin", FLOW)
     committed(repo.root, {"work.txt": "work\n"}, "work on the branch")
     record_base(repo.root, FLOW, sha=base_tip)
-    hold_flow(repo.root, slug="bsync", issue=11, phase="implement", base="main", branch=FLOW,
-              base_sha=base_tip)
+    hold_bsync(repo.root, base_tip)
     return base_tip
 
 
