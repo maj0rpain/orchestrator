@@ -22,6 +22,9 @@ from orch.docs_lint.capabilities import (scan_agent_settings_section, scan_ask_t
 from orch.docs_lint.markdown import lint_cache
 
 REFERENCE = "docs/host-capabilities.md"
+NO_POINTER = ": never points at docs/host-capabilities.md"
+UNREAD_POINTER = (": could not be read, so its pointer at docs/host-capabilities.md is"
+                  " unchecked")
 
 
 # --- host capabilities (#127) -------------------------------------------------
@@ -40,6 +43,34 @@ def test_the_pointer_check_flags_a_skill_and_an_invoking_agent_that_never_point_
     assert scan_capability_pointer(str(tmp_path)) == [
         "skills/orch-x/SKILL.md: never points at docs/host-capabilities.md",
         "agents/orch-z.md: never points at docs/host-capabilities.md"]
+
+
+def test_the_pointer_check_reports_an_unreadable_agent_in_its_place(tmp_path, monkeypatch):
+    invoking = "Fix it through the `mattpocock-skills:tdd` skill."
+    write(tmp_path, "agents/a.md", invoking)
+    write(tmp_path, "agents/b.md", invoking)
+    write(tmp_path, "agents/c.md", invoking, "\0")
+    write(tmp_path, "agents/d.md", raw="")
+    unreadable(monkeypatch, str(tmp_path / "agents/b.md"))
+
+    assert scan_capability_pointer(str(tmp_path)) == [
+        "agents/a.md" + NO_POINTER, "agents/b.md" + UNREAD_POINTER, "agents/c.md" + NO_POINTER]
+
+
+def test_the_pointer_check_gives_an_unreadable_skill_and_agent_an_unread_finding_alone(
+        tmp_path, monkeypatch):
+    skill = write(tmp_path, "skills/a/SKILL.md", "Invoke the skill `x`.")
+    agent = write(tmp_path, "agents/a.md", "Read the diff.")
+    unreadable(monkeypatch, str(skill), str(agent))
+
+    assert scan_capability_pointer(str(tmp_path)) == [
+        "skills/a/SKILL.md" + UNREAD_POINTER, "agents/a.md" + UNREAD_POINTER]
+
+
+def test_the_pointer_check_still_flags_an_empty_skill(tmp_path):
+    write(tmp_path, "skills/a/SKILL.md", raw="")
+
+    assert scan_capability_pointer(str(tmp_path)) == ["skills/a/SKILL.md" + NO_POINTER]
 
 
 def test_the_scoped_names_check_flags_a_skill_named_by_its_claude_scope_in_a_skill_and_a_reference(

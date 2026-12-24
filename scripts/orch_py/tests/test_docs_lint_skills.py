@@ -10,7 +10,9 @@ glossary (#874), and orch-interview's Closing holds four route options
 registry checks prints and exits with."""
 from __future__ import annotations
 
-from conftest import write
+from conftest import unreadable, write
+from orch.common import read_cache
+from orch.docs_lint.markdown import lint_cache
 from orch.docs_lint.skills import (AUDIT_TESTS_SKILL, AUDIT_TESTS_STEPS, scan_interview_closing,
                                    scan_required_headings, scan_side_checkout_issue,
                                    scan_skill_body_size, scan_skill_description_length,
@@ -178,6 +180,20 @@ def test_a_description_over_1024_characters_is_flagged_with_its_length(tmp_path)
         "skills/long/SKILL.md: description is 2000 characters, over 1024"]
 
 
+def test_an_unreadable_skill_md_is_reported_in_place_of_its_description(tmp_path, monkeypatch):
+    long_description = ("---", "description: " + A1000 * 2, "---")
+    write(tmp_path, "skills/a/SKILL.md", *long_description)
+    write(tmp_path, "skills/b/SKILL.md", *long_description)
+    write(tmp_path, "skills/c/SKILL.md", *long_description, "\0")
+    write(tmp_path, "skills/d/SKILL.md", raw="")
+    unreadable(monkeypatch, str(tmp_path / "skills/b/SKILL.md"))
+
+    assert scan_skill_description_length(str(tmp_path)) == [
+        "skills/a/SKILL.md: description is 2000 characters, over 1024",
+        "skills/b/SKILL.md: could not be read, so its description is unchecked",
+        "skills/c/SKILL.md: description is 2000 characters, over 1024"]
+
+
 def test_a_skill_md_body_over_24000_bytes_is_flagged_with_its_byte_count(tmp_path):
     write(tmp_path, "skills/exact/SKILL.md", raw="---\nname: exact\n---\n%s\n" % B24000[:23999])
     write(tmp_path, "skills/nonl/SKILL.md", raw="---\nname: nonl\n---\n" + B24000)
@@ -197,6 +213,23 @@ def test_a_skill_md_body_over_24000_bytes_is_flagged_with_its_byte_count(tmp_pat
         "skills/over/SKILL.md: body is 24001 bytes, over 24000",
         "skills/unclosed/SKILL.md: body is 24020 bytes, over 24000",
         "skills/utf8/SKILL.md: body is 24002 bytes, over 24000"]
+
+
+def test_an_unreadable_skill_md_is_reported_in_place_of_its_body_size_in_a_lint_run(
+        tmp_path, monkeypatch):
+    write(tmp_path, "skills/a/SKILL.md", B24000)
+    write(tmp_path, "skills/b/SKILL.md", B24000)
+    write(tmp_path, "skills/c/SKILL.md", B24000)
+    write(tmp_path, "skills/d/SKILL.md", raw="")
+    unreadable(monkeypatch, str(tmp_path / "skills/b/SKILL.md"))
+
+    with read_cache(), lint_cache():
+        found = scan_skill_body_size(str(tmp_path))
+
+    assert found == [
+        "skills/a/SKILL.md: body is 24001 bytes, over 24000",
+        "skills/b/SKILL.md: could not be read, so its body is unchecked",
+        "skills/c/SKILL.md: body is 24001 bytes, over 24000"]
 
 
 def test_a_skill_md_that_is_no_file_sorting_first_still_lets_every_body_be_sized(tmp_path):

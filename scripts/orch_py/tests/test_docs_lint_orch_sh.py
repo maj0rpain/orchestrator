@@ -9,7 +9,7 @@ import textwrap
 
 import pytest
 
-from conftest import write
+from conftest import unreadable, write
 from orch.docs_lint.orch_sh import (scan_orch_bash, scan_orch_resolution,
                                     scan_plugin_root_placeholder, scan_stop_text, uses_orch)
 
@@ -36,6 +36,11 @@ ROOT_RELATIVE = "two directories above this skill's own directory"
 ROOT_JUNIE = "two directories above the `orch.sh` that `ls` printed"
 PLUGIN_ROOT_FENCE = ("```", 'sed -n 1p "${CLAUDE_PLUGIN_ROOT}/agents/orch-fixer.md"', "```")
 RUN = 'Run `bash "$ORCH" status`.'
+# A CLAUDE_PLUGIN_ROOT outside every documented sentence, and its finding.
+STRAY_ROOT = "Read `${CLAUDE_PLUGIN_ROOT}/docs`."
+STRAY = ": CLAUDE_PLUGIN_ROOT outside the ORCH= line and its fallback"
+UNREAD_RESOLUTION = ": could not be read, so its orch.sh resolution is unchecked"
+UNREAD_PLACEHOLDERS = ": could not be read, so its <plugin root>/ placeholders is unchecked"
 
 
 def documented_form(*without):
@@ -171,6 +176,72 @@ def test_a_command_whose_description_ends_in_the_marker_is_held_to_the_cross_hos
         scan_orch_resolution(str(tmp_path)))
 
 
+def test_an_unreadable_skill_file_or_command_is_reported_in_place_of_its_resolution(
+        tmp_path, monkeypatch):
+    write(tmp_path, "skills/a/SKILL.md", STRAY_ROOT)
+    skill = write(tmp_path, "skills/b/SKILL.md", STRAY_ROOT)
+    command = write(tmp_path, "commands/b.md", STRAY_ROOT)
+    write(tmp_path, "commands/c.md", STRAY_ROOT, "\0")
+    write(tmp_path, "commands/d.md", raw="")
+    unreadable(monkeypatch, str(skill), str(command))
+
+    assert scan_orch_resolution(str(tmp_path)) == [
+        "skills/a/SKILL.md" + STRAY,
+        "skills/b/SKILL.md" + UNREAD_RESOLUTION,
+        "commands/b.md" + UNREAD_RESOLUTION,
+        "commands/c.md" + STRAY]
+
+
+def test_an_unreadable_skill_md_is_reported_alone_and_its_sibling_is_not_judged(
+        tmp_path, monkeypatch):
+    skill = write(tmp_path, "skills/a/SKILL.md", "Read ref.md.")
+    write(tmp_path, "skills/a/ref.md", RUN, STRAY_ROOT)
+    unreadable(monkeypatch, str(skill))
+
+    assert scan_orch_resolution(str(tmp_path)) == ["skills/a/SKILL.md" + UNREAD_RESOLUTION]
+
+
+def test_an_unreadable_sibling_counts_as_not_naming_orch_sh(tmp_path, monkeypatch):
+    write(tmp_path, "skills/a/SKILL.md", "Read ref.md.")
+    sibling = write(tmp_path, "skills/a/ref.md", RUN)
+    unreadable(monkeypatch, str(sibling))
+
+    assert scan_orch_resolution(str(tmp_path)) == ["skills/a/ref.md" + UNREAD_RESOLUTION]
+
+
+def test_a_skill_md_with_an_unreadable_sibling_is_judged_on_its_readable_ones(
+        tmp_path, monkeypatch):
+    write(tmp_path, "skills/a/SKILL.md", "Read ref.md and run.md.")
+    sibling = write(tmp_path, "skills/a/ref.md", "Unread.")
+    write(tmp_path, "skills/a/run.md", RUN)
+    unreadable(monkeypatch, str(sibling))
+
+    assert scan_orch_resolution(str(tmp_path)) == [
+        "skills/a/SKILL.md: uses orch.sh without the ORCH= line",
+        "skills/a/SKILL.md: uses orch.sh without the relative step",
+        "skills/a/SKILL.md: uses orch.sh without the Junie step",
+        "skills/a/SKILL.md: uses orch.sh without the one-install step",
+        "skills/a/SKILL.md: uses orch.sh without the stop on several Junie installs",
+        "skills/a/SKILL.md: resolves orch.sh out of the documented order",
+        "skills/a/ref.md" + UNREAD_RESOLUTION]
+
+
+def test_a_skill_md_and_its_sibling_that_are_both_unreadable_are_each_reported(
+        tmp_path, monkeypatch):
+    skill = write(tmp_path, "skills/a/SKILL.md", RUN)
+    sibling = write(tmp_path, "skills/a/ref.md", RUN)
+    unreadable(monkeypatch, str(skill), str(sibling))
+
+    assert scan_orch_resolution(str(tmp_path)) == [
+        "skills/a/SKILL.md" + UNREAD_RESOLUTION, "skills/a/ref.md" + UNREAD_RESOLUTION]
+
+
+def test_a_reference_file_with_no_skill_md_beside_it_is_held_to_the_cross_host_form(tmp_path):
+    write(tmp_path, "skills/a/ref.md", STRAY_ROOT)
+
+    assert scan_orch_resolution(str(tmp_path)) == ["skills/a/ref.md" + STRAY]
+
+
 @pytest.mark.parametrize("text, uses", [("orch.sh", True), ("$ORCH", True),
                                         ("orch dot sh, or ORCH", False)])
 def test_a_file_uses_orch_when_it_holds_either_spelling_alone(tmp_path, text, uses):
@@ -223,6 +294,23 @@ def test_a_plugin_root_placeholder_in_a_skill_a_command_or_a_reference_file_is_f
         "skills/orch-x/ref.md:2: <plugin root>/ placeholder",
         "commands/x.md:1: <plugin root>/ placeholder",
     ]
+
+
+def test_an_unreadable_skill_file_or_command_is_reported_in_place_of_its_placeholders(
+        tmp_path, monkeypatch):
+    placeholder = "Read `<plugin root>/agents/orch-fixer.md`."
+    write(tmp_path, "skills/a/SKILL.md", placeholder)
+    skill = write(tmp_path, "skills/b/SKILL.md", placeholder)
+    command = write(tmp_path, "commands/b.md", placeholder)
+    write(tmp_path, "commands/c.md", placeholder, "\0")
+    write(tmp_path, "commands/d.md", raw="")
+    unreadable(monkeypatch, str(skill), str(command))
+
+    assert scan_plugin_root_placeholder(str(tmp_path)) == [
+        "skills/a/SKILL.md:1: <plugin root>/ placeholder",
+        "skills/b/SKILL.md" + UNREAD_PLACEHOLDERS,
+        "commands/b.md" + UNREAD_PLACEHOLDERS,
+        "commands/c.md:1: <plugin root>/ placeholder"]
 
 
 def test_a_root_naming_the_plugin_root_through_its_variable_is_spared(tmp_path):

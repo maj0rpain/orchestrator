@@ -15,9 +15,9 @@ import re
 from typing import List, Sequence, Tuple
 
 from orch import glossary
-from orch.common import byte_lines, file_lines, read_bytes
+from orch.common import byte_lines, file_lines, read_bytes_opt
 from orch.docs_lint.markdown import (file_text, flat_lines, flat_text, md_section,
-                                     readable_lines, relative, skill_description,
+                                     readable_lines, relative, skill_description_of,
                                      skill_entry_files, skill_top_files, unread_finding)
 from orch.docs_lint.phrases import Site, scan_names_phrase
 from orch.markdown import unfenced_lines
@@ -228,10 +228,14 @@ def scan_unattended_modes(root: str) -> List[str]:
 # characters - characters, not bytes.
 def scan_skill_description_length(root: str) -> List[str]:
     """One line per skill whose frontmatter description is over 1024
-    characters."""
+    characters, and one unread finding per SKILL.md that cannot be read."""
     found: List[str] = []
     for path in skill_entry_files(root):
-        line = skill_description(path)
+        lines = readable_lines(path)
+        if lines is None:
+            found.append(unread_finding(relative(root, path), "its description"))
+            continue
+        line = skill_description_of(lines)
         text = line[len("description: "):] if line.startswith("description: ") else line
         if len(text) > 1024:
             found.append("%s: description is %d characters, over 1024"
@@ -258,10 +262,14 @@ def frontmatter_bytes(data: bytes) -> int:
 # is at most 24000 bytes; the reference files beside it are loaded on demand
 # and are not capped.
 def scan_skill_body_size(root: str) -> List[str]:
-    """One line per SKILL.md whose body is over 24000 bytes."""
+    """One line per SKILL.md whose body is over 24000 bytes, and one unread
+    finding per SKILL.md that cannot be read."""
     found: List[str] = []
     for path in skill_entry_files(root):
-        data = read_bytes(path)
+        data = read_bytes_opt(path)
+        if data is None:
+            found.append(unread_finding(relative(root, path), "its body"))
+            continue
         size = max(len(data) - frontmatter_bytes(data), 0)
         if size > 24000:
             found.append("%s: body is %d bytes, over 24000" % (relative(root, path), size))

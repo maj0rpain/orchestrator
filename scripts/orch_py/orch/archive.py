@@ -40,7 +40,7 @@ import os
 import shutil
 import time
 from contextlib import contextmanager
-from typing import Callable, Iterator, List, Sequence
+from typing import Callable, Iterator, List, Sequence, Tuple
 
 from orch.checkout import (CHECKOUTS_UNREADABLE, BoundCheckout,
                            ticket_worktrees_among, ticket_worktrees_refusal)
@@ -147,29 +147,28 @@ def _move_into(entry: str, dest: str) -> bool:
     return True
 
 
-def _make_archive_dir(parent: str, name: str, named_parent: str) -> str:
+def _make_archive_dir(parent: str, name: str) -> Tuple[str, bool]:
     """Makes <parent>/<name>, a flow's archive directory, <parent> made if
     missing, or - when the name is already taken - <name>-2, then -3 and so
     on: the first name nothing else holds, each taken by an exclusive mkdir,
-    so no two archives ever share a directory. Gives the directory made. A
-    failure other than a taken name raises ArchiveRefused naming the
-    directory tried under <named_parent>, the path the refusal names
-    <parent> by; one making <parent> names <name> there."""
-    unmade = "could not create the archive directory %s - nothing was archived"
+    so no two archives ever share a directory. Gives the name last tried,
+    a bare name and never a path, and whether that directory was made. It was
+    not when <parent> cannot be made, which gives <name>, or when a mkdir
+    fails for any reason but a taken name."""
     try:
         os.makedirs(parent, exist_ok=True)
     except OSError:
-        raise ArchiveRefused(unmade % os.path.join(named_parent, name)) from None
+        return name, False
     tried, suffix = name, 1
     while True:
         try:
             os.mkdir(os.path.join(parent, tried))
-            return os.path.join(parent, tried)
+            return tried, True
         except FileExistsError:
             suffix += 1
             tried = "%s-%d" % (name, suffix)
         except OSError:
-            raise ArchiveRefused(unmade % os.path.join(named_parent, tried)) from None
+            return tried, False
 
 
 def archive_flow(checkout: BoundCheckout, here_root: str,
@@ -214,9 +213,13 @@ def archive_flow(checkout: BoundCheckout, here_root: str,
         raise ArchiveRefused("could not list %s - nothing was archived" % named_orch) from None
     archive = os.path.join(ORCH_DIR_NAME, "archive")
     named_home = checkout.root if home == checkout.directory else home
-    dest = _make_archive_dir(os.path.join(home, archive), dir_stamp(clock) + "-" + slug,
-                             os.path.join(named_home, archive))
-    named_dest = os.path.join(named_home, archive, os.path.basename(dest))
+    dest_name, made = _make_archive_dir(os.path.join(home, archive),
+                                        dir_stamp(clock) + "-" + slug)
+    named_dest = os.path.join(named_home, archive, dest_name)
+    if not made:
+        raise ArchiveRefused("could not create the archive directory %s - nothing was archived"
+                             % named_dest)
+    dest = os.path.join(home, archive, dest_name)
     state_name = os.path.basename(state_file)
     entries = [
         name for name in names

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import write
+from conftest import unreadable, write
 from literal_runs import uncovered
 from orch import agent
 from orch.docs_lint import agents
@@ -21,6 +21,9 @@ from orch.docs_lint.agents import (scan_agent_frontmatter, scan_agent_settings,
 FIVE = "Returns `Ticket`, `Commits`, `Verification`, `Criteria`, `Deviation`."
 POINTER = "Start the implementer as its agent file says."
 NO_POINTER = ": starts a plugin agent but does not point at **Agent settings**"
+# A start of the implementer that points at the settings but reads none.
+START_NO_ROLE_READ = "Follow **Dispatching a subagent** per **Agent settings**."
+UNREAD_STARTS = ": could not be read, so its agent starts is unchecked"
 
 LENSES = ("fidelity", "consistency", "testability", "implementability")
 
@@ -90,6 +93,20 @@ def test_the_dispatch_scan_reads_the_tier_per_paragraph(tmp_path):
         "skills/a/SKILL.md: restates the general-purpose-agent tier"]
 
 
+def test_the_dispatch_scan_reports_an_unreadable_file_in_its_place(tmp_path, monkeypatch):
+    write(tmp_path, "skills/a/SKILL.md", FIVE)
+    write(tmp_path, "skills/b/SKILL.md", FIVE)
+    write(tmp_path, "skills/c/SKILL.md", FIVE, "\0")
+    write(tmp_path, "skills/d/SKILL.md", raw="")
+    unreadable(monkeypatch, str(tmp_path / "skills/b/SKILL.md"))
+
+    assert scan_dispatch_copies(str(tmp_path)) == [
+        "skills/a/SKILL.md: restates the implementer's six report lines",
+        "skills/b/SKILL.md: could not be read, so its copies of the implementer's report lines"
+        " and the general-purpose-agent tier is unchecked",
+        "skills/c/SKILL.md: restates the implementer's six report lines"]
+
+
 # --- start sites read the agent setting (#1359) ------------------------------
 
 def test_the_settings_scan_flags_start_sites_with_no_read_and_spares_those_with_one(tmp_path):
@@ -143,6 +160,37 @@ def test_a_sibling_file_reads_its_setting_from_its_own_skill_md_alone(tmp_path):
         "skills/sib-iso/phase-implement.md" + NO_POINTER,
         "skills/sib-iso/phase-implement.md" + no_read("implementer"),
         "skills/sib/termination.md" + no_read("closer")]
+
+
+def test_the_settings_scan_reports_an_unreadable_file_in_its_place(tmp_path, monkeypatch):
+    write(tmp_path, "skills/a/SKILL.md", START_NO_ROLE_READ)
+    write(tmp_path, "skills/b/SKILL.md", START_NO_ROLE_READ)
+    write(tmp_path, "skills/c/SKILL.md", START_NO_ROLE_READ, "\0")
+    write(tmp_path, "skills/d/SKILL.md", raw="")
+    unreadable(monkeypatch, str(tmp_path / "skills/b/SKILL.md"))
+
+    assert scan_agent_settings(str(tmp_path)) == [
+        "skills/a/SKILL.md" + no_read("implementer"),
+        "skills/b/SKILL.md" + UNREAD_STARTS,
+        "skills/c/SKILL.md" + no_read("implementer")]
+
+
+def test_a_sibling_file_whose_skill_md_cannot_be_read_is_not_judged(tmp_path, monkeypatch):
+    write(tmp_path, "skills/a/SKILL.md", "Read `agent get implementer` per **Agent settings**.")
+    write(tmp_path, "skills/a/ref.md", "Follow **Dispatching a subagent**.")
+    unreadable(monkeypatch, str(tmp_path / "skills/a/SKILL.md"))
+
+    assert scan_agent_settings(str(tmp_path)) == ["skills/a/SKILL.md" + UNREAD_STARTS]
+
+
+def test_the_settings_scan_reports_a_skill_md_and_its_sibling_that_are_both_unreadable(
+        tmp_path, monkeypatch):
+    skill = write(tmp_path, "skills/a/SKILL.md", START_NO_ROLE_READ)
+    sibling = write(tmp_path, "skills/a/ref.md", START_NO_ROLE_READ)
+    unreadable(monkeypatch, str(skill), str(sibling))
+
+    assert scan_agent_settings(str(tmp_path)) == [
+        "skills/a/SKILL.md" + UNREAD_STARTS, "skills/a/ref.md" + UNREAD_STARTS]
 
 
 def test_the_settings_scan_flags_a_start_of_every_agent_name_shape(tmp_path):
@@ -227,6 +275,38 @@ def test_the_brief_scan_reads_write_from_a_tools_list_written_without_spaces(tmp
           "## Brief", "", "Report.", "", "## The findings file", "", "Write it.")
 
     assert scan_lens_briefs(str(tmp_path)) == []
+
+
+def test_the_brief_scan_reports_an_unreadable_spec_review_file_before_the_lens_groups(
+        tmp_path, monkeypatch):
+    write(tmp_path, "skills/orch-spec-review/a.md", "**Fidelity brief.** Placeholder.")
+    write(tmp_path, "skills/orch-spec-review/b.md", "**Fidelity brief.** Placeholder.")
+    write(tmp_path, "skills/orch-spec-review/c.md", "**Fidelity brief.** Placeholder.", "\0")
+    write(tmp_path, "skills/orch-spec-review/d.md", raw="")
+    unreadable(monkeypatch, str(tmp_path / "skills/orch-spec-review/b.md"))
+
+    assert scan_lens_briefs(str(tmp_path)) == [
+        "skills/orch-spec-review/b.md: could not be read, so its lens brief headings is unchecked",
+        "skills/orch-spec-review/a.md: carries the **Fidelity brief.** heading",
+        "skills/orch-spec-review/c.md: carries the **Fidelity brief.** heading"]
+
+
+def test_the_brief_scan_keeps_an_unreadable_lens_agent_file_in_its_own_lens_group(
+        tmp_path, monkeypatch):
+    write(tmp_path, "agents/orch-lens-fidelity.md", "---", "tools: [Read]", "---", "",
+          "## Brief", "", "Report.", "", "## The findings file", "", "Write it.")
+    lens_agent = write(tmp_path, "agents/orch-lens-implementability.md", "Unread.")
+    skill = write(tmp_path, "skills/orch-spec-review/SKILL.md", "Run the lenses.")
+    write(tmp_path, "skills/orch-spec-review/ref.md", "**Testability brief.** Placeholder.")
+    unreadable(monkeypatch, str(lens_agent), str(skill))
+
+    assert scan_lens_briefs(str(tmp_path)) == [
+        "skills/orch-spec-review/SKILL.md: could not be read, so its lens brief headings is"
+        " unchecked",
+        "agents/orch-lens-fidelity.md: has no Write in its tools: list",
+        "skills/orch-spec-review/ref.md: carries the **Testability brief.** heading",
+        "agents/orch-lens-implementability.md: could not be read, so each of its ## Brief"
+        " section, tools: list and ## The findings file section is unchecked"]
 
 
 def test_the_description_scan_flags_a_missing_lens_file(tmp_path):
