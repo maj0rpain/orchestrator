@@ -637,7 +637,7 @@ def nested_left(root):
 
 
 @pytest.fixture
-def side(stuck):
+def side_root(stuck):
     """A side checkout of <stuck>'s repository, on a branch of its own: its
     root."""
     main, _ = stuck
@@ -654,14 +654,14 @@ def test_the_discard_sequence_removes_nested_repositories_in_a_ticket_worktree(s
 
 
 def test_the_discard_sequence_removes_nested_repositories_in_a_side_checkout_not_its_worktrees(
-        main, side):
-    ticket = worktree_add(main, side / ".orchestrator" / "worktrees" / "t3", "-b", "alpha--t3")
+        main, side_root):
+    ticket = worktree_add(main, side_root / ".orchestrator" / "worktrees" / "t3", "-b", "alpha--t3")
     (ticket / "a.txt").write_text("in progress\n")
-    leave_nested(side)
+    leave_nested(side_root)
 
-    bound(main, side).discard("could not discard")
+    bound(main, side_root).discard("could not discard")
 
-    assert (nested_left(side), bound(main, side).tree_status()) == ((), ("", ""))
+    assert (nested_left(side_root), bound(main, side_root).tree_status()) == ((), ("", ""))
     assert (ticket / "a.txt").read_text() == "in progress\n"
 
 
@@ -825,12 +825,12 @@ def test_the_flow_branch_discard_names_a_rebase_s_abort_in_an_interactive_main_c
 
 @pytest.mark.parametrize("env", [{}, AUTOPILOT_ONLY], ids=["interactive", "autopilot"])
 def test_the_flow_branch_discard_removes_nested_repositories_in_a_side_checkout(
-        main, side, env):
-    leave_nested(side)
+        main, side_root, env):
+    leave_nested(side_root)
 
-    discard_flow_branch_work(bound(main, side), env)
+    discard_flow_branch_work(bound(main, side_root), env)
 
-    assert (nested_left(side), bound(main, side).tree_status()) == ((), ("", ""))
+    assert (nested_left(side_root), bound(main, side_root).tree_status()) == ((), ("", ""))
 
 
 def test_the_flow_branch_discard_in_an_autopilot_main_checkout_dies_naming_what_is_left(
