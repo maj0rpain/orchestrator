@@ -4,8 +4,9 @@ arguments; the version-bump Action runs it on every push to main.
 
 A fragment is changelog.d/<issue>.md, <issue> all digits: its first line is
 exactly "bump: patch", "bump: minor" or "bump: major", and the rest, after any
-blank lines, is the CHANGELOG prose, non-empty and holding no heading line (a
-line of # marks at column 0 followed by whitespace or nothing).
+blank lines, is the CHANGELOG prose, non-empty, holding no heading line (a
+line of # marks at column 0 followed by whitespace or nothing) and leaving no
+code fence open at its end, by the fence rule of orch.markdown.
 changelog.d/.gitkeep, tracked so the directory survives a release, is not a
 fragment: it is never refused, read or deleted, and the directory is never
 removed. Any other entry under changelog.d/, dotfiles included, is refused.
@@ -27,10 +28,12 @@ and a blank line is one holding nothing outside awk's POSIX [[:space:]]. Its
 departures are a write or delete that fails after the checks, which stops the
 run at once with exit 1 where that script carried on and exited 0; the
 refusal of a changelog.d/ that cannot be listed, where that script's glob
-matched nothing and it exited 0; and a fragment, plugin manifest or
-CHANGELOG.md that cannot be read after its check, which stops the run before
-any write naming the file and the operating system's reason, where that
-script read it as empty and refused it as malformed.
+matched nothing and it exited 0; the refusal of a fragment with an unclosed
+code fence, where that script wrote its prose, turning every older CHANGELOG
+entry into code; and a fragment, plugin manifest or CHANGELOG.md that cannot
+be read after its check, which stops the run before any write naming the file
+and the operating system's reason, where that script read it as empty and
+refused it as malformed.
 """
 from __future__ import annotations
 
@@ -41,6 +44,7 @@ import re
 from typing import Iterator, List, NamedTuple, Optional, Tuple, Union
 
 from orch.common import SPACE, byte_lines, join_lines, rm_f_or_raise, stderr_write, stdout_write
+from orch.markdown import unclosed_fence
 
 PLUGIN_JSON = ".claude-plugin/plugin.json"
 ANTIGRAVITY_JSON = ".antigravity-plugin/plugin.json"
@@ -117,8 +121,9 @@ def heading_of(data: bytes) -> Optional[Tuple[int, bytes]]:
 
 def fragment_problem(data: bytes) -> Optional[bytes]:
     """What is wrong with the fragment <data>, a changelog fragment's bytes:
-    its first line no bump: line, its prose empty, or a heading line in it,
-    checked in that order. None when it is well formed."""
+    its first line no bump: line, its prose empty, a heading line in it, or a
+    code fence still open at its end, checked in that order. None when it is
+    well formed."""
     if data.split(b"\n", 1)[0] not in LEVELS:
         return BAD_FIRST_LINE
     if not prose_of(data):
@@ -127,6 +132,10 @@ def fragment_problem(data: bytes) -> Optional[bytes]:
     if heading is not None:
         return (b"line %d is a heading ('%s'); its prose holds no heading,"
                 b" since the release adds the entry's one ## heading" % heading)
+    opener = unclosed_fence([line.decode("utf-8", "surrogateescape") for line in byte_lines(data)])
+    if opener is not None:
+        return (b"line %d opens a code fence that never closes; close it, since an open"
+                b" fence turns every older CHANGELOG.md entry into code" % opener.number)
     return None
 
 

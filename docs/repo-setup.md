@@ -114,13 +114,15 @@ it has none.
 - **Format**: the five canonical names - `needs-triage`, `needs-info`,
   `ready-for-agent`, `ready-for-human`, `wontfix` - each of which must exist as
   a label on the GitHub repo. A repo with other names maps them in the table of
-  `docs/agents/triage-labels.md`.
+  `docs/agents/triage-labels.md`. A role the table does not name keeps its
+  canonical name, and that name must exist on the repo.
 - **Missing**: with no mapping doc, the canonical names apply. A label the repo
   lacks stops the spec phase after its exchange is spent.
 - **Unreadable**: a mapping doc that lists no triage labels is a `FAIL`.
 - **Doctor line**: "N triage labels documented in ..." or "no
-  docs/agents/triage-labels.md" (`ok`), and "every triage label exists on the
-  repo" or a `FAIL` naming the missing ones.
+  docs/agents/triage-labels.md" (`ok`), where N counts the roles the table
+  gives a label, and "every triage label exists on the repo" or a `FAIL` naming
+  the missing ones.
 
 ## What needs no setup
 

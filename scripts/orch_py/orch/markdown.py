@@ -100,7 +100,8 @@ def unfenced_lines(lines: List[str]) -> Iterator[Tuple[int, str]]:
 
 
 # A fence's opening line: its number counted from 1, its indent in spaces
-# (0 to 3), its fence character and how many times that repeats.
+# (0 to 3), its fence character and how many times that repeats. A
+# collections.namedtuple, since this module keeps typing unloaded at run time.
 FenceOpener = namedtuple("FenceOpener", ("number", "indent", "char", "run"))
 
 

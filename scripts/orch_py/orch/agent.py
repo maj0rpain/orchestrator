@@ -190,7 +190,7 @@ HOST_SPECS: Mapping[str, HostSpec] = MappingProxyType({
         flag_host=True,
         rules=MappingProxyType({
             "model": KindRule(
-                pattern=r"[A-Za-z0-9._:/-]+",
+                pattern=r"[A-Za-z0-9._:/][A-Za-z0-9._:/-]*",
                 note=(
                     "inherit or a name matching %s - use the names Junie's"
                     " /model picker and --model flag take; aliases resolve"

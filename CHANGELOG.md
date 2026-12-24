@@ -1,5 +1,29 @@
 # Changelog
 
+## 7.4.93
+
+An issue in a repo named `pull`, or under an owner whose login is `pull`, no longer reads as a pull request. The read of an issue's state looked for `/pull/` anywhere in its URL, which every issue's URL holds there; it now looks for `/pull/<number>` at the URL's end. In such a repo `orch.sh ticket reclaim` now closes a ticket that is still open, where it silently left it open, and closing a bundle's member as a duplicate no longer reports `member #<n> did not read back as closed` for a member it did close. A pull request's number still reads as a pull request in every repo.
+
+## 7.4.92
+
+A changelog fragment with a code fence it never closes is refused, on the PR by the docs linter's fragment rule and on `main` by `scripts/version-bump.py` before it writes anything, both naming the line that opens the fence. Before, such a fragment passed every check, and the release turned every older `CHANGELOG.md` entry into one code block. Every fragment refused before keeps its message.
+
+## 7.4.91
+
+The repo-development test-value report (`scripts/dev/test_value.py`) no longer lists a test whose production code ran in a child python as a deletion candidate. Its tracer runs only in the pytest process, and the report read "not seen" as "covers nothing of its own", so it listed the one test of the entry point's SIGPIPE path. Such a function is now marked `"unseen_coverage"` in the JSON, counted on an `Unseen coverage:` line, never given `slow_without_unique_cov` and never a candidate; its static smells are still listed and scored. The signals `redundant_sessions` and `file_open_count` and four helper names, which could no longer match any test, are removed.
+
+## 7.4.90
+
+On Junie, `orch.sh agent set <role> --host junie --model --global`, with the model value forgotten, no longer stores `--global` as the role's model at local scope and writes it into the role's agent copies. A Junie model name may no longer start with a dash, so the call exits 1 with `model --global is not allowed` and changes nothing. A flag already stored as a Junie model is now reported like any other disallowed value: `agent get` refuses it and doctor fails on it, each naming the `orch.sh agent clear` command that removes it, `agent show` marks it invalid, and sync treats the model as `inherit`.
+
+## 7.4.89
+
+`orch.sh doctor` now checks the triage labels the commands really use. When `docs/agents/triage-labels.md` maps only some of the five triage roles, doctor checks each role it leaves out under its canonical name, so a label the repo lacks is reported before a phase dies on it. It ignores a second row for a role, as the commands do, and names a label two roles share once. The "N triage labels documented" line counts the roles the doc gives a label. `docs/agents/triage-labels.md` also now names the right column to edit: the middle one, **Label in our tracker**.
+
+## 7.4.88
+
+The PR listings now follow the rule the issue listings follow: each asks gh for every row up to the issue-list limit (1000), and warns when it reaches it. Three of them passed gh no limit, so gh's default of 30 cut them before fork PRs were dropped: behind 30 newer fork PRs from a branch of the same name, `orch.sh pr release` missed the last release PR, and listed `Closes` lines for issues from before it, or missed the release PR already open; every `pr` verb that looks up the current branch's open PR, and the finished check of a side checkout with no flow, could miss the PR the same way. A PR listing that reaches the limit now prints `orch: <listing> reached the issue-list limit of <limit> - the oldest past it are missing from this list`, and the command goes on with its exit status unchanged. `pr release` now says `the PRs merged into <base> could not be read` when gh's answer for them does not parse.
+
 ## 7.4.87
 
 A side checkout whose folder was deleted by hand no longer makes every later autopilot pickup of its issue fail. git keeps its record of such a worktree and refuses to add another at its path, so each pickup chose the same name again and failed with `could not add side checkout <path>`. A pickup now takes the next free name (`<slug>-<issue>`, then `<slug>-<issue>-2` and so on), and a worktree list git cannot read there is a failed side-checkout add step. `orch.sh side-checkout add <slug>` at such a path now says that the folder is gone, that git still records a worktree there, and that `git worktree remove <path>` or `git worktree prune` clears the record. The plugin never clears one itself.
