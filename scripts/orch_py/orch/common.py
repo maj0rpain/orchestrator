@@ -355,15 +355,15 @@ def read_raw(path: str) -> Optional[str]:
         return None
 
 
-def read_or_die(path: str) -> str:
+def read_or_die(path: str, code: int = 1) -> str:
     """The text of the file at <path> (read_raw); "" when it does not exist.
-    Dies `could not read <path>` when it exists but cannot be read, so a
-    caller never takes an unreadable record for none."""
+    Dies `could not read <path>`, with exit <code>, when it exists but cannot
+    be read, so a caller never takes an unreadable record for none."""
     text = read_raw(path)
     if text is not None:
         return text
     if os.path.exists(path):
-        die("could not read " + path)
+        die("could not read " + path, code)
     return ""
 
 

@@ -4,8 +4,8 @@ read from another repository's directory, a real one, against a fixture gh - the
 bash handoff sections, each verb's contract as the bash cmd_handoff had it:
 `path` through each Handoff store, `validate` (state readable, a missing
 state file passing), `section`'s trim and refusals, `post` and `fetch` in an
-autopilot session and their refusals in bash's order, every usage line and
-the unknown-op refusal. The orch-handoff skill's templates validate."""
+autopilot session and their refusals in bash's order, and the usage lines of
+`path`, `post` and `section`. The orch-handoff skill's templates validate."""
 from __future__ import annotations
 
 import json
