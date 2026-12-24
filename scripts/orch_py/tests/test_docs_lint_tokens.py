@@ -45,13 +45,13 @@ def test_a_whole_file_site_that_does_not_name_the_phrase_is_flagged(tmp_path):
     write(tmp_path, "skills/orch-interview/SKILL.md", "# I", "", "Read each issue first.")
 
     assert scan_names_token(str(tmp_path), (Site("skills/orch-interview/SKILL.md"),),
-                             "issue labels") == [
+                            "issue labels") == [
         "skills/orch-interview/SKILL.md: does not name issue labels"]
 
 
 def test_a_missing_file_is_flagged_as_not_naming_the_phrase_or_lacking_its_section(tmp_path):
     assert scan_names_token(str(tmp_path), (Site("GLOSSARY.md"), Site("docs/a.md", "## A")),
-                             "x") == [
+                            "x") == [
         "GLOSSARY.md: does not name x", "docs/a.md: no ## A section"]
 
 
@@ -61,8 +61,8 @@ def test_sites_naming_the_phrase_wrapped_across_lines_or_not_are_spared(tmp_path
           "junie` sync.")
 
     assert scan_names_token(str(tmp_path), (Site("skills/orch-interview/SKILL.md"),
-                                             Site("docs/a.md", "## Padded")),
-                             "issue labels") == [
+                                            Site("docs/a.md", "## Padded")),
+                            "issue labels") == [
         "docs/a.md: ## Padded does not name issue labels"]
     assert scan_names_token(str(tmp_path), (Site("docs/a.md", "## Padded"),),
-                             "--host junie") == []
+                            "--host junie") == []
