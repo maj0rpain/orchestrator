@@ -201,6 +201,29 @@ def test_a_failed_check_that_is_not_required_does_not_stop_the_merge(t):
     assert t.merged(12) == [True]
 
 
+def gains_a_commit(t):
+    """PR #12's branch pushed to OLDEST, one commit past its approved head and
+    still up to date with its base."""
+    t.seed.pr_head(12, OLDEST)
+    t.seed.compared(head_of(12), OLDEST, "ahead", (OLDEST, "More widgets"))
+    t.seed.compared(TIP, OLDEST, "ahead")
+
+
+@pytest.mark.parametrize("change", [gains_a_commit, lambda t: t.seed.pr_draft(12)],
+                         ids=["withdrawn over a new commit", "returned as a draft"])
+def test_a_green_pr_whose_withdrawal_or_return_cannot_be_posted_is_not_merged(t, change):
+    t.approved(7, 12)
+    change(t)
+    t.seed.fail_times("adapter_pr_comment", 1, "HTTP 502")
+
+    assert t.tick(gh_class=Claimless) == 0
+    assert (t.merged(12), t.seed.pr_labels_of(12)) == ([False], [LABEL])
+    assert t.seed.pr_comments_of(12) == [record_text(head_of(12))]
+
+    assert t.tick(gh_class=Claimless) == 0
+    assert (t.merged(12), t.seed.pr_labels_of(12)) == ([False], [])
+
+
 # --- whose turn it is -------------------------------------------------------------
 
 
