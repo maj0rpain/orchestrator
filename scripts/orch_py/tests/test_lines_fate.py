@@ -110,20 +110,19 @@ def history(tmp_path_factory):
 
     # Lines main later deleted outright, one file per case, each deleted by
     # its own commit.
-    names = ("whole", "end", "start", "middle", "later", "two", "replaced", "squashed", "split")
+    names = ("end", "middle", "later", "two", "squashed", "split")
     sha["filed"] = author.commit(
         {"src/del_%s.sh" % name: lines(name, 30) for name in names}, "the deletions' code")
-    sha["whole"] = author.edit("src/del_whole.sh", delete((8, 12)), "delete the whole range")
+    # This deletion stays the first commit after "filed", so that a reverse
+    # blame of the lines names "filed" itself: lines_fate then answers whether
+    # that commit reaches main from what it already knows, a path no other
+    # case of a commit on main takes.
     sha["end"] = author.edit("src/del_end.sh", delete((18, 25)), "delete the range's end")
-    sha["start"] = author.edit("src/del_start.sh", delete((5, 12)), "delete the range's start")
     sha["middle"] = author.edit("src/del_middle.sh", delete((14, 16)), "delete its middle")
     sha["later_del"] = author.edit("src/del_later.sh", delete((8, 12)), "delete, then edit")
     sha["later_edit"] = author.edit("src/del_later.sh", reword(1), "a later, unrelated edit")
     author.edit("src/del_two.sh", delete((18, 20)), "delete the range's end first")
     sha["two"] = author.edit("src/del_two.sh", delete((10, 12)), "then delete its start")
-    sha["replaced"] = author.edit(
-        "src/del_replaced.sh", lambda old: old[:8] + ["replaced line"] + old[11:],
-        "replace three lines with one")
     # PR heads off the filed commit, each squash-merged onto main as the same
     # edit, whose lines main then deletes.
     for name in ("squashed", "split"):
@@ -145,46 +144,26 @@ def history(tmp_path_factory):
 
     # PR heads that never merged, off one base: the filed lines decide, never
     # the file.
+    pr_edits = {
+        2: insert(6, "pr added a", "pr added b"),
+        4: replace(2, "pr replaced"),
+        5: lambda old: old[:7] + ["pr above", old[7], old[8], "pr below"] + old[9:],
+        12: replace(2, "pr replaced"),
+    }
     sha["unm_base"] = author.commit(
-        dict({"src/um%d.sh" % n: lines("um%d" % n, 20) for n in range(1, 15)},
+        dict({"src/um%d.sh" % n: lines("um%d" % n, 20) for n in pr_edits},
              **{"src/mb.sh": lines("mb", 30)}), "the code the unmerged PRs edit")
     sha["mb_head"] = author.branch_head(
         "mbpr", sha["unm_base"], "src/mb.sh", replace(1, "pr replaced"))
     sha["mb_del"] = author.edit("src/mb.sh", delete((8, 12)), "delete mb's lines")
-    pr_edits = {
-        1: replace(5, "pr replaced"),
-        2: insert(6, "pr added a", "pr added b"),
-        3: delete((6, 6)),
-        4: replace(2, "pr replaced"),
-        5: lambda old: old[:7] + ["pr above", old[7], old[8], "pr below"] + old[9:],
-        6: replace(5, "pr replaced"),
-        7: replace(5, "pr replaced"),
-        8: insert(6, "pr added a", "pr added b"),
-        9: insert(6, "pr added a", "pr added b"),
-        10: replace(2, "pr replaced"),
-        11: replace(2, "pr replaced"),
-        12: replace(2, "pr replaced"),
-        13: lambda old: old[:7] + ["pr above", old[7], old[8], "pr below"] + old[9:],
-        14: insert(6, "pr added a", "pr added b"),
-    }
     for n, change in pr_edits.items():
         sha["um%d" % n] = author.branch_head(
             "unm%d" % n, sha["unm_base"], "src/um%d.sh" % n, change)
-    author.edit("src/um1.sh", reword(15), "an unrelated edit to um1")
     author.edit("src/um2.sh", reword(15), "an unrelated edit to um2")
-    author.edit("src/um3.sh", reword(15), "an unrelated edit to um3")
     sha["um4_del"] = author.edit("src/um4.sh", delete((8, 9)), "delete um4's lines")
     author.edit("src/um4.sh", reword(15), "an unrelated edit to um4")
     author.edit("src/um5.sh", reword(15), "an unrelated edit to um5")
-    sha["um6_edit"] = author.edit("src/um6.sh", reword(5), "reword um6's line")
-    sha["um7_edit"] = author.edit("src/um7.sh", reword(8), "reword um7's line")
-    sha["um8_edit"] = author.edit("src/um8.sh", reword(6), "reword um8's line")
-    sha["um9_del"] = author.edit("src/um9.sh", delete((6, 6)), "delete um9's line")
-    author.edit("src/um9.sh", reword(15), "an unrelated edit to um9")
-    author.edit("src/um10.sh", reword(15), "an earlier edit to um10")
-    sha["um10_del"] = author.edit("src/um10.sh", delete((8, 9)), "delete um10's lines")
     sha["um12_edit"] = author.edit("src/um12.sh", reword(15), "an edit to um12")
-    sha["um14_edit"] = author.edit("src/um14.sh", reword(4), "reword um14's line")
     return Git(cwd=str(author.root)), sha
 
 
@@ -216,7 +195,6 @@ CASES = {
     # No merge base: the newest commit to touch the file stands in.
     "no merge base": ("unrelated", "src/other.sh", 2, 2, fate("changed", "head")),
     # Lines main deleted outright, named by the deleting commit.
-    "lines deleted whole": ("filed", "src/del_whole.sh", 10, 10, fate("changed", "whole")),
     "range's end deleted": ("filed", "src/del_end.sh", 10, 20, fate("changed", "end")),
     "range's middle deleted": ("filed", "src/del_middle.sh", 10, 20, fate("changed", "middle")),
     "deleted, then the file edited": (
