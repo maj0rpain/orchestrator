@@ -6,31 +6,26 @@ those of the bash suite it replaces, the deleted autopilot_up_test.sh,
 carried over."""
 from __future__ import annotations
 
-import atexit
+import functools
 import os
 import shutil
 import subprocess
-import tempfile
 from pathlib import Path
 
 import pytest
 
-from conftest import git_repo, run_git, stop
+from conftest import git_repo, new_template, run_git, stop
 from orch import autopilot_up
-from orch.common import rm_rf
 from orch.docker_fake import DockerStore
 
 VERSION = "9.8.7"
 
-_PLUGIN_TEMPLATES: dict[tuple[str, ...], tuple[Path, str]] = {}
 
-
+@functools.lru_cache(maxsize=None)
 def _plugin_template(env_files: tuple[str, ...]) -> tuple[Path, str]:
-    cached = _PLUGIN_TEMPLATES.get(env_files)
-    if cached is not None and cached[0].is_dir():
-        return cached
-    base = Path(tempfile.mkdtemp(prefix="orch-plugin-tpl-"))
-    atexit.register(rm_rf, str(base))
+    """plugin_tree's template for <env_files>, built once per process for each
+    and never changed after: (its root, its short commit)."""
+    base = new_template()
     (base / "docker").mkdir(parents=True)
     (base / ".claude-plugin").mkdir()
     (base / ".claude-plugin" / "plugin.json").write_text(
@@ -40,10 +35,7 @@ def _plugin_template(env_files: tuple[str, ...]) -> tuple[Path, str]:
     git_repo(base)
     run_git(base, "add", "-A")
     run_git(base, "commit", "-qm", "init")
-    commit = run_git(base, "rev-parse", "--short", "HEAD")
-    cached = (base, commit)
-    _PLUGIN_TEMPLATES[env_files] = cached
-    return cached
+    return base, run_git(base, "rev-parse", "--short", "HEAD")
 
 
 def plugin_tree(path, *env_files):
@@ -281,8 +273,8 @@ def test_a_config_with_no_name_line_names_the_project_by_its_flag_or_docker(tmp_
 
 @pytest.fixture
 def probe_sent(tmp_path, up, docker):
-    """The probe autopilot-up runs in a running container, read from the
-    call that ran it: the argv's `sh -c` script."""
+    """The docker call that ran autopilot-up's probe in a running container,
+    its argv ending in the `sh -c` script."""
     plugin_tree(tmp_path / "plugin", ".env.side")
     docker.containers("side", "cid")
     docker.running("side", "cid")

@@ -4,7 +4,8 @@ settled.md - and applied.log, the record of the round's GitHub writes that
 landed. Round(directory) is the lifecycle of the round its directory holds (a
 standalone review's one directory holds each of its rounds in turn): its
 state, the hold, the saved answer, the local tail, and the applied.log reads
-and the one GitHub write that records itself. Round.given makes it from a
+and the one GitHub write that records itself, under one label or a group of
+them. Round.given makes it from a
 verb's <dir> argument, its trailing slash dropped and the directory checked.
 It names the round's files too: each fixed round file is a constant here,
 the lens and ticket files have accessors, Round.require checks a round file
@@ -40,7 +41,9 @@ refusal, or one that refuses nothing, such as a poll waiting for the file -
 tests Round.path itself; apply's --tickets check, whose refusal goes on to
 say what --tickets answers, is one.
 
-Every function keeps bash's messages and the order of its local steps.
+Every function keeps bash's messages and the order of its local steps, but
+for Round.write_group's two failure messages, which name every label the
+write carried, joined by `; `, where bash wrote one at a time.
 tests/test_spec_round.py builds each state's files itself. The saved-answer
 format is bash's, so a round that died under bash still resumes by it; no
 test reads a line bash wrote.
@@ -85,7 +88,7 @@ ROUND_APPLY_ANSWER = "apply-answer"
 # lenses.
 ROUND_SETTLED = "settled.md"
 # The round's GitHub writes that landed, one label a line, each appended by
-# Round.write once its write lands: a resume skips the writes it records.
+# Round.write_group once its write lands: a resume skips the writes it records.
 ROUND_APPLIED_LOG = "applied.log"
 # The files a round's sessions write and read besides, each named once here
 # and reached through Round.path: the body as fetched (a session file), the
@@ -418,18 +421,28 @@ class Round:
         return "; ".join(labels) or "nothing"
 
     def write(self, label: str, call: Callable[[], object]) -> None:
-        """One GitHub write, <call>, appended to applied.log as <label> once
-        it lands; skipped when the log already records it. A failure dies
-        naming <label> and every write already landed; nothing is rolled
-        back and changelog.md stays."""
-        if self.logged(label):
+        """One GitHub write, <call>, recorded in applied.log as <label>:
+        write_group's one-label case."""
+        self.write_group([label], lambda _: call())
+
+    def write_group(self, labels: Sequence[str], call: Callable[[List[str]], object]) -> None:
+        """One GitHub write that lands every one of <labels>, a label given
+        twice kept at its first place. <call> is handed those applied.log
+        does not record yet, and they are appended to it together once the
+        call lands; with none left nothing runs. A failure dies naming them
+        and every write already landed; nothing is rolled back and
+        changelog.md stays."""
+        unwritten = [label for label in dict.fromkeys(labels) if not self.logged(label)]
+        if not unwritten:
             return
-        _, err, code = capture(call)
+        named = "; ".join(unwritten)
+        _, err, code = capture(lambda: call(unwritten))
         if code != 0:
             die("could not write %s: %s - already landed: %s; %s is kept, and the review stops"
-                " here" % (label, err_line(err), self.landed(), self.path(ROUND_CHANGELOG)))
+                " here" % (named, err_line(err), self.landed(), self.path(ROUND_CHANGELOG)))
         log = self.path(ROUND_APPLIED_LOG)
-        text_file_append(log, label, "%s landed, but %s could not record it" % (label, log))
+        text_file_append(log, "\n".join(unwritten),
+                         "%s landed, but %s could not record it" % (named, log))
 
 
 def rounds_dir(root: str) -> str:

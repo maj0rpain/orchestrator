@@ -22,7 +22,7 @@ from typing import List, NamedTuple, Optional, Tuple, Union
 
 from orch.common import SPACE, file_lines, lines_of
 from orch.docs_lint.checks import Check, Run, nothing
-from orch.docs_lint.markdown import md_section, readable_lines, unread_finding
+from orch.docs_lint.markdown import NotRead, md_section, read_file, unread_finding
 from orch.gh import GhFailed, adapter
 from orch.git import Git, GitFailure
 from orch.markdown import unfenced_lines
@@ -61,12 +61,11 @@ def scan_changelog(root: str) -> List[str]:
     elif other != version:
         found.append("%s: version is '%s', not '%s' (%s)" % (ANTIGRAVITY_JSON, other, version,
                                                                PLUGIN_JSON))
-    path = os.path.join(root, CHANGELOG)
     heading = "## " + version
-    if not os.path.isfile(path):
+    log = read_file(root, CHANGELOG)
+    if log is NotRead.MISSING:
         return found + ["%s: missing, so it has no %s entry" % (CHANGELOG, heading)]
-    log = readable_lines(path)
-    if log is None:
+    if log is NotRead.UNREAD:
         return found + [unread_finding(CHANGELOG, "its %s entry" % heading)]
     headings = [line.rstrip(SPACE) for _, line in unfenced_lines(log) if line.startswith("## ")]
     top = headings[0] if headings else ""

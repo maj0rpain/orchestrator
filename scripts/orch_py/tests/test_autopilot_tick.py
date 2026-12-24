@@ -10,14 +10,12 @@ checkout under tmp_path, against the gh fake on a tmp_path store, at a
 fixed clock. Each case asserts what the tick leaves behind: its exit code
 and messages, the labels, comments, claims and issue states on the store,
 and the pause, stamp and log files under the main checkout. The
-github_paused and github_pause_wait cases call those helpers directly on a
-TickRun, with no tick, and assert what they return or sleep, print and
-leave in the GitHub pause file. Ported from the
-bash autopilot sections that held them: autopilot tick and run, the usage
-limit, limited issues, the pause store, the label check, sync detection,
-the merged-PR close backstop, one read of the done issues, the GitHub limit
-pause, contained stops, one read of the claims, the early GitHub pause,
-housekeeping's log prune and its sweep."""
+github_pause_wait case calls that helper directly on a TickRun, with no tick,
+and asserts what it sleeps and prints. Ported from the bash autopilot sections
+that held them: autopilot tick and run, the usage limit, limited issues, the
+pause store, the label check, sync detection, the merged-PR close backstop, one
+read of the done issues, the GitHub limit pause, contained stops, one read of
+the claims, the early GitHub pause, housekeeping's log prune and its sweep."""
 from __future__ import annotations
 
 import json
@@ -193,12 +191,14 @@ class Ticker:
         file_write(self.path(name), text)
 
     def text(self, name):
-        """The file's text, read through the read_raw this module imports by
-        name: conftest's unreadable patches orch.common.read_raw, not this
-        binding, so a test that blocks the tick's reads of a file still
-        reads the real file here. Keep it by name, and keep this module out
-        of conftest's RAW_READERS."""
-        return read_raw(self.path(name))
+        """The file's text, None when it is missing. Opens the file itself,
+        so a test that blocks the tick's reads of a file with conftest's
+        unreadable still reads the real file here."""
+        try:
+            with open(self.path(name), "rb") as f:
+                return f.read().decode("utf-8", "surrogateescape")
+        except FileNotFoundError:
+            return None
 
     def stamp(self, text):
         """The housekeeping stamp holding <text>; None removes it."""
