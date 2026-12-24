@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.76
+
+Rename `review_terminal`'s local `name` to `in_review_dir`, so it reads as what it holds: the record's path inside the review directory, which may sit under `pre-redo-<n>/`, not a bare file name. No behaviour change.
+
 ## 7.4.75
 
 The docstrings of the git adapter's `directory()` and of the bound-checkout handle, and the two `CONTRIBUTING.md` passages that repeat them, no longer say the directory named is the one git runs in: it is normalised by name, following no symlink, so across a `..` after a symlink the two can differ. No behaviour change.
