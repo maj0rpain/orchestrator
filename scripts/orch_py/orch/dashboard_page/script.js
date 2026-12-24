@@ -51,9 +51,8 @@ let data = null; // the server's last answer
 let answeredAt = null; // when it came
 let chosen = null; // the project the page is narrowed to
 let releases = []; // the changelog entries last asked for, the newest first
-// The running issues whose last steps are shown, and the projects whose
-// changelog entries are.
-const opened = new Set();
+const shownSteps = new Set(); // the running issues whose last steps are shown
+const shownReleases = new Set(); // the projects whose changelog entries are shown
 let asking = false;
 let timer = null;
 
@@ -122,6 +121,18 @@ function control(name, className, children, act) {
     act();
     show();
   });
+  return button;
+}
+
+// A control that shows and hides what belongs to <key>, which is in the set
+// <shown> while it is shown.
+function expander(name, className, children, shown, key) {
+  const isOpen = shown.has(key);
+  const button = control(name, className, children, () => {
+    if (isOpen) shown.delete(key);
+    else shown.add(key);
+  });
+  button.setAttribute("aria-expanded", String(isOpen));
   return button;
 }
 
@@ -198,13 +209,9 @@ function versionText(repo) {
 // hides the changelog entries since its version.
 function versionLine(repo) {
   if (!isBehind(repo)) return versionText(repo);
-  const isOpen = opened.has(repo.project);
-  const button = control(`version ${repo.project}`, "version", [versionText(repo)], () => {
-    if (isOpen) opened.delete(repo.project);
-    else opened.add(repo.project);
-    refreshReleases();
-  });
-  button.setAttribute("aria-expanded", String(isOpen));
+  const button = expander(`version ${repo.project}`, "version", [versionText(repo)],
+    shownReleases, repo.project);
+  button.addEventListener("click", refreshReleases);
   return button;
 }
 
@@ -236,7 +243,7 @@ function repoEntry(repo) {
     const version = versionLine(repo);
     const pauses = pausesText(repo);
     entry.append(quietLine(pauses ? [[version], [pauses]] : [[version]]));
-    if (isBehind(repo) && opened.has(repo.project)) entry.append(...releaseEntries(repo));
+    if (isBehind(repo) && shownReleases.has(repo.project)) entry.append(...releaseEntries(repo));
   }
   return entry;
 }
@@ -289,14 +296,9 @@ function stepText({ tool, text }) {
 function runningSteps(item) {
   if (!item.steps.length) return [];
   const name = `${item.project} #${item.issue}`;
-  const isOpen = opened.has(name);
   const current = element("span", "current", stepText(item.steps[item.steps.length - 1]));
-  const button = control(`steps ${name}`, "", [current], () => {
-    if (isOpen) opened.delete(name);
-    else opened.add(name);
-  });
-  button.setAttribute("aria-expanded", String(isOpen));
-  if (!isOpen) return [button];
+  const button = expander(`steps ${name}`, "", [current], shownSteps, name);
+  if (!shownSteps.has(name)) return [button];
   const steps = item.steps.map((step) => element("li", "", stepText(step)));
   return [button, element("ol", "steps", ...steps)];
 }
@@ -445,7 +447,7 @@ async function answer(path) {
 // Asks for the changelog entries where a repo's are to be shown and are not at
 // hand.
 async function refreshReleases() {
-  const isMissing = data.repos.some((repo) => isBehind(repo) && opened.has(repo.project)
+  const isMissing = data.repos.some((repo) => isBehind(repo) && shownReleases.has(repo.project)
     && !hasReleases(repo));
   if (!isMissing) return;
   const answered = await answer("changelog.json");

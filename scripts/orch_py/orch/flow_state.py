@@ -220,7 +220,8 @@ def _state_object(path: str) -> Optional[Dict[str, Any]]:
     try:
         with open(path, "rb") as f:
             state = json.loads(f.read().decode("utf-8", "replace"), parse_constant=_refuse_constant)
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
+        # A text nested too deep is a RecursionError.
         return None
     return state if isinstance(state, dict) else None
 

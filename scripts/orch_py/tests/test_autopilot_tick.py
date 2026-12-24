@@ -664,7 +664,8 @@ def test_a_stale_stop_whose_comment_lands_but_errors_looks_it_up_and_posts_no_se
 
 @pytest.mark.parametrize("opened", [
     "not json", '["failure", "spec"]', '[1, 2, 3]', '{"kind": "refusal"}',
-], ids=["not-json", "two-strings", "not-strings", "not-an-array"])
+    "[" * 100_000,
+], ids=["not-json", "two-strings", "not-strings", "not-an-array", "nested-too-deep"])
 def test_a_stale_stop_whose_opening_stop_is_unreadable_lands_as_its_own_failure(t, opened):
     t.seed.issue(10, "open", "orch:spec", "orch:running")
     t.claim(10)

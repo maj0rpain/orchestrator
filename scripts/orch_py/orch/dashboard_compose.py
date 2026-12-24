@@ -11,7 +11,12 @@ from __future__ import annotations
 import json
 from typing import Sequence
 
-from orch.dashboard import DIRECTORY_DEFAULT, PORT_DEFAULT
+# Where the server looks for the volumes, and its port, unless its environment
+# says otherwise. Here and not in orch.dashboard, which takes them from here:
+# the server's modules need fcntl, which the up script must run without on
+# Windows.
+DIRECTORY_DEFAULT = "/autopilots"
+PORT_DEFAULT = "8787"
 
 PROJECT = "orch-dashboard"
 # The settings file under docker/ whose presence turns the dashboard on. Not

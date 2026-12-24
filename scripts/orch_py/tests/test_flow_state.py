@@ -38,6 +38,13 @@ def test_a_refused_golden_state_file_is_a_failed_read(name):
     assert flow_state_get_many(str(GOLDEN / "refused" / (name + ".json")), KEYS) is None
 
 
+def test_a_state_file_nested_too_deep_is_a_failed_read(tmp_path):
+    state = tmp_path / "state.json"
+    state.write_text("[" * 100_000)
+
+    assert flow_state_get_many(str(state), ["slug"]) is None
+
+
 def test_a_missing_state_file_is_a_failed_read(tmp_path):
     assert flow_state_get_many(str(tmp_path / "state.json"), ["slug"]) is None
 

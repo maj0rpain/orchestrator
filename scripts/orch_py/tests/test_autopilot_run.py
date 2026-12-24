@@ -700,6 +700,12 @@ def test_limit_wording_only_in_a_result_marked_not_an_error_is_a_failure_quoting
     assert "it ended on: *%s*" % reply in w.last_comment()
 
 
+def test_a_log_line_of_json_nested_too_deep_does_not_keep_a_limit_stop_from_landing(w):
+    ended(w, "[" * 100_000 + "\n" + ndjson_with("Claude AI usage limit reached|%d" % R2))
+
+    assert (kind(w), w.limit()) == ("limited", iso(R2) + "\n")
+
+
 def test_a_plain_limit_line_after_a_result_marked_not_an_error_is_a_limit_stop(w):
     ended(w, result_log("all done", is_error=False)
           + "Claude AI usage limit reached|%d\n" % R2)

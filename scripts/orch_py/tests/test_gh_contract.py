@@ -227,7 +227,8 @@ def test_issue_state_labels_body_drops_the_body_s_trailing_newlines(fixture_gh):
 @pytest.mark.parametrize("answer", [
     '["OPEN",[],""]\n["OPEN",[],""]\n',
     '["OPEN",[],7]\n',
-], ids=["two lines", "body not a string"])
+    "[" * 100_000 + "\n",
+], ids=["two lines", "body not a string", "nested too deep"])
 def test_an_issue_state_labels_body_read_that_does_not_parse_fails(fixture_gh, answer):
     fixture_gh.reply(state_labels_body_argv(5), answer)
 
@@ -1464,8 +1465,10 @@ def test_the_token_owner_is_read_unpinned_as_its_login_and_id(fixture_gh, answer
     assert fixture_gh.calls() == [(None, None, API_USER)]
 
 
-def test_a_token_owner_answer_that_is_not_json_is_unparsed(fixture_gh):
-    fixture_gh.reply(API_USER, "<html>\n")
+@pytest.mark.parametrize("answer", ["<html>\n", "[" * 100_000 + "\n"],
+                         ids=["not-json", "nested-too-deep"])
+def test_a_token_owner_answer_that_is_not_json_is_unparsed(fixture_gh, answer):
+    fixture_gh.reply(API_USER, answer)
 
     with pytest.raises(Unparsed):
         real_gh(fixture_gh, origin=None).api_user()

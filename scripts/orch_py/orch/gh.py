@@ -834,7 +834,8 @@ def _json_lines(text: str) -> List[object]:
     not JSON."""
     try:
         return [json.loads(line) for line in _captured_lines(text) if line]
-    except ValueError:
+    except (ValueError, RecursionError):
+        # A line nested too deep is a RecursionError.
         raise Unparsed(LISTING_UNPARSED) from None
 
 
@@ -1423,7 +1424,8 @@ def _commits_checked_lines(answer) -> List[str]:
 def _json(text: str):
     try:
         return json.loads(text)
-    except ValueError:
+    except (ValueError, RecursionError):
+        # An answer nested too deep is a RecursionError.
         raise Unparsed("not JSON") from None
 
 

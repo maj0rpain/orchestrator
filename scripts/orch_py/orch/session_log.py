@@ -207,7 +207,8 @@ def session_log_read(path: str, now: float) -> SessionLog:
     for line in lines_of(text):
         try:
             event = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
+            # A line nested too deep is a RecursionError.
             plain.append(line)
             continue
         if isinstance(event, dict) and event.get("type") == "rate_limit_event":

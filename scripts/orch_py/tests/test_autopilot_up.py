@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import git_repo, new_template, run_git, stop
+from conftest import fresh_loaded, git_repo, new_template, run_git, stop
 from orch import autopilot_up
 from orch.docker_fake import DockerStore
 
@@ -942,6 +942,17 @@ def test_a_running_dashboard_is_rebuilt_never_busy_and_its_old_image_removed(
     assert [argv for argv in argvs(calls) if step(argv) == "build"] == [
         "compose --env-file dashboard.env -p orch-dashboard -f - " + build]
     assert (ups(calls), execs(calls), removed(calls)) == ([DASHBOARD_UP], [], ["old1"])
+
+
+# --- on Windows' own Python -------------------------------------------------------
+
+def test_the_up_script_s_module_loads_where_python_has_no_fcntl():
+    # None in sys.modules makes an import of the module fail, as on Windows.
+    printed, _ = fresh_loaded("sys.modules['fcntl'] = None\n"
+                              "from orch import autopilot_up\n"
+                              "print(callable(autopilot_up.main))", watched=())
+
+    assert printed == "True\n"
 
 
 # --- the entry script, end to end -------------------------------------------------

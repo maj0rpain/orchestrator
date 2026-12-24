@@ -36,13 +36,12 @@ from typing import Callable, Dict, Mapping, NamedTuple, Tuple
 
 from orch.agent import default_plugin_root
 from orch.common import die, plain_number, stdout_write
+from orch.dashboard_compose import DIRECTORY_DEFAULT, PORT_DEFAULT
 from orch.dashboard_data import changelog_data, dashboard_data
 from orch.dashboard_logs import LogReader
 from orch.dashboard_versions import ChangelogReader, changelog_read
 from orch.plugin_manifest import plugin_version
 
-DIRECTORY_DEFAULT = "/autopilots"
-PORT_DEFAULT = "8787"
 ADDRESS_DEFAULT = "127.0.0.1"
 
 PAGE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dashboard_page")
