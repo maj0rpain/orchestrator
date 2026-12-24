@@ -3,17 +3,12 @@ on fixture checkouts under tmp_path, each case checked by the Resolution
 record it returns - the declaration (replacing the crawl, in its order,
 wrapped whole, first declaring paragraph only), an entry declared twice, the
 two-hop crawl (each document once, no third hop, refused mentions left off),
-a checkout with nothing to crawl, every declared-entry refusal and the
-no-entries rejection, a root file or hop-1 document that cannot be read
-rejected naming it, an unreadable root file after the declaring one never
-read, checked by the paths standards_resolution reads too, an unreadable
-hop-2 document listed and rejecting nothing, and a rejection coming back as a
-value rather than a death.
-Last, the import graph, checked by what a fresh interpreter prints and the
-modules it leaves loaded: the Standards module and doctor's loading without
-the review noun, and doctor's Standards check running without it. The other
-resolution cases are pinned through `review standards`, in
-test_review_standards.py, beside the line it prints and its death; doctor's
+a checkout with nothing to crawl, the declared-entry refusals but the
+unreadable heading file's, the no-entries rejection, a root file or hop-1
+document that cannot be read rejected naming it, an unreadable hop-2 document
+listed and rejecting nothing, and a rejection coming back as a value rather
+than a death. The other resolution cases are pinned through `review standards`,
+in test_review_standards.py, beside the line it prints and its death; doctor's
 report lines built from the record are test_doctor.py's."""
 from __future__ import annotations
 

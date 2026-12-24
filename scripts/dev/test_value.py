@@ -146,6 +146,7 @@ PROD_SCRIPTS = {
 FAKE_PROD_FILES = {
     os.path.normpath(os.path.join(ORCH_DIR, "gh_fake.py")),
     os.path.normpath(os.path.join(ORCH_DIR, "docker_fake.py")),
+    os.path.normpath(os.path.join(ORCH_DIR, "git_fake.py")),
 }
 
 # The dynamic signals that say only "another test runs the same production
@@ -220,12 +221,11 @@ IMPORT_GRAPH_RE = re.compile(r"\bsys\.modules\b")
 EXEC_BIT_ASSERT_RE = re.compile(
     r"assert[^\n]*(?:os\.access\([^)]*X_OK|S_IMODE|st_mode|0o(?:644|755))|\b(?:is_executable|mode_644)\b"
 )
-TOCTOU_UNREADABLE_CALLS = {"unwritable_temp_file", "unreadable"}
+TOCTOU_UNREADABLE_CALLS = {"unreadable"}
 PY_SUBPROCESS_CALLS = {
     "orch_sh",
     "bash_run",
     "into_a_closed_pipe",
-    "run_hook",
     "run_entry",
     "fresh_loaded",
 }

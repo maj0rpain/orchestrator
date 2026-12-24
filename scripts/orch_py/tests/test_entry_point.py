@@ -13,9 +13,11 @@ import pytest
 
 from conftest import (GENERIC_REMEDY, NOT_IN_A_REPOSITORY, PACKAGE_ROOT, TOP_LEVEL_LOOKUP,
                       committed, died_of, foreign_imports, fresh_loaded, git_repo,
-                      needs_stdlib_module_names, outcome, plant_raising_modules, wrapped_git)
+                      needs_stdlib_module_names, outcome, plant_raising_modules, wrapped_git,
+                      write)
 from orch import cli, slug
-from orch.git import FakeGit, Git, GitFailure
+from orch.git import Git, GitFailure
+from orch.git_fake import FakeGit
 from orch.help import HELP
 from orch.__main__ import main
 
@@ -318,14 +320,10 @@ def captured_entry(monkeypatch, module, entry="run"):
 
 
 @pytest.mark.parametrize("noun", sorted(cli.NOUNS))
-@pytest.mark.parametrize("sigpipe", [True, False], ids=["sigpipe-row", "other-row"])
-def test_every_noun_is_handed_its_arguments_and_a_context_bound_at_the_root(
-        monkeypatch, noun, sigpipe):
-    """Every row, slug and help included, through the closed-pipe wrapper or
-    without it, by the row's <sigpipe>: the root the fake resolves, its
+def test_every_noun_is_handed_its_arguments_and_a_context_bound_at_the_root(monkeypatch, noun):
+    """Every row, slug and help included: the root the fake resolves, its
     adapter answering there."""
     row = cli.NOUNS[noun]
-    monkeypatch.setitem(cli.NOUNS, noun, row._replace(sigpipe=sigpipe))
     calls = captured_entry(monkeypatch, importlib.import_module(row.module), row.entry)
     env = {}
 
@@ -420,8 +418,8 @@ def test_with_pythonsafepath_set_help_runs_as_without_it_shadowed_by_nothing(tmp
 
 
 def into_a_closed_pipe(cwd, *call):
-    """The entry script run with <call> in <cwd>, as orch.sh runs it, its
-    stdout a pipe whose reader is already gone: the completed process."""
+    """The entry script run with <call> in <cwd>, its stdout a pipe whose
+    reader is already gone: the completed process."""
     reader, writer = os.pipe()
     os.close(reader)
     try:
@@ -435,12 +433,18 @@ def into_a_closed_pipe(cwd, *call):
         os.close(writer)
 
 
-@pytest.mark.parametrize("call", [("slug", "Some Text"), ("help",)],
-                         ids=["exit-flush", "mid-write"])
-def test_a_sigpipe_noun_writing_into_a_closed_pipe_dies_of_sigpipe_silently(tmp_path, call):
-    """Nouns wrapped by _sigpipe_as_bash die silently of SIGPIPE on a closed
-    stdout pipe, both on exit flush (short output) and mid-write (long output)."""
+@pytest.mark.parametrize("call", [
+    ("slug", "Some Text"),
+    ("help",),
+    ("glossary", "show", "Alpha", "Beta", "Gamma"),
+], ids=["exit-flush", "mid-write", "write-per-entry"])
+def test_a_noun_writing_into_a_closed_pipe_dies_of_sigpipe_silently(tmp_path, call):
+    """A noun dies silently of SIGPIPE on a closed stdout pipe: on exit flush
+    (short output), mid-write (long output) and when it writes each of its
+    entries on its own."""
     git_repo(tmp_path)
+    write(tmp_path, "GLOSSARY.md",
+          "**Alpha**:", "One.", "", "**Beta**:", "Two.", "", "**Gamma**:", "Three.")
 
     run = into_a_closed_pipe(tmp_path, *call)
 
