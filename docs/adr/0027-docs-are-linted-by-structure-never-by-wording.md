@@ -1,5 +1,8 @@
 # Docs are linted by structure, never by wording
 
+Amended by ADR-0077: a check that a file or section names a token is a
+structural rule, and no such check requires any other string.
+
 Skill, agent, command, README and glossary text is checked only by named
 structural rules in `orch.docs_lint`: names resolve, routes reach
 sections that exist, required headings are present and in order, and copies

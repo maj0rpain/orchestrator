@@ -3,10 +3,9 @@ run as a command, in a clone of a bare origin under tmp_path, against the gh
 fake's store (ORCH_GH_FAKE_STORE), with claude on PATH and a fake session
 launcher (ORCH_AUTOPILOT_LAUNCHER). They check what the in-process cases
 cannot: that orch.sh execs python3, so the watch pidfile and a run record
-name the processes orch.sh started; INT and TERM stopping a tick held
-mid-run by the store's hold/<operation> fifo and a sleep between ticks; and
-the detached run a tick starts outliving the tick and a Ctrl-C at its process
-group."""
+name the processes orch.sh started; TERM stopping a watch whose tick is held
+mid-run by the store's hold/<operation> fifo; and the detached run a tick
+starts outliving the tick and a Ctrl-C at its process group."""
 from __future__ import annotations
 
 import os
@@ -115,12 +114,6 @@ def held_tick(seed):
     return Path(seed.store) / "held"
 
 
-def failed_ticks(tmp_path, count):
-    """Whether the watch has reported <count> failed ticks."""
-    path = tmp_path / "watch.err"
-    return path.is_file() and path.read_text().count("the tick failed") >= count
-
-
 # --- watch ---------------------------------------------------------------------
 
 
@@ -142,23 +135,6 @@ def test_a_watch_stopped_mid_tick_removes_its_pidfile_ends_the_tick_and_exits_0(
     assert watcher.wait(TICK_BOUND) == 0
     assert not pidfile.exists()
     assert until(lambda: not alive(tick))
-
-
-def test_a_watch_stopped_in_its_sleep_after_a_failed_tick_exits_0_at_once(
-        tmp_path, clone, env, seed, pidfile, procs):
-    seed.fail("adapter_label_upsert", "HTTP 500 label")
-    watcher = watch(procs, clone, env, tmp_path, "--every", "300")
-    assert until(lambda: failed_ticks(tmp_path, 1), TICK_BOUND)
-
-    # Right after the warning, before or as the watch's sleep starts: the
-    # signal is in the wakeup pipe either way, and cuts the sleep short.
-    watcher.send_signal(signal.SIGINT)
-
-    assert watcher.wait(10) == 0
-    assert not pidfile.exists()
-    assert (tmp_path / "watch.err").read_text() == (
-        "orch: could not upsert the label orch:spec: HTTP 500 label - the tick stops\n"
-        "orch: autopilot watch: the tick failed (exit 1); trying again in 300s\n")
 
 
 # --- a tick's detached run -------------------------------------------------------

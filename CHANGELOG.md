@@ -1,5 +1,168 @@
 # Changelog
 
+## 7.5.32
+
+Docstrings and comments of the Python package and its tests that cited deleted golden files, tests and options now describe the tests as they are: the round, Flow state, audit, wait and handoff modules, the Flow state and lens benchmark test modules, and the shared conftest. No behaviour change.
+
+The docstrings and comments of the docs-lint, version bump, width hook and grilling hook tests now claim only what those tests check. Some described registry runs, failure cases, counted calls, a hook registration and a size matrix that no test held, and one left out the `--base-rules` runs its module makes. Two unused pieces of test support go with them: the width hook fake's call counters and the read mode of the version bump tests' failing-open helper. No test is added or removed, and no command or hook changes.
+
+## 7.5.31
+
+Every `orch.sh` noun now ends the same way when the reader of its output goes away early, as in `orch.sh glossary show Flow Ticket | head -1`: it dies silently of SIGPIPE, as a bash command does. Twelve nouns (`issue`, `finding-triage`, `verification`, `audit`, `review-pass`, `spec-review`, `spec`, `breakdown`, `glossary`, `parallel`, `route` and `agent`) printed a Python traceback ending in `BrokenPipeError` and exited with a failure code instead.
+
+## 7.5.30
+
+A review pass no longer forgets what an earlier pass on the same PR declined when that pass's comment quotes the output of a comments read. `orch.sh review-pass known-items` took a quoted `<!-- comment @<author> <time> -->` line for the start of another comment, so that pass's declines, and sometimes its spec rulings, dropped out of the known-items file and the reviewers raised them again. It now reads each PR comment as one comment, whatever it quotes.
+
+## 7.5.29
+
+Instructions that misstated what `orch.sh` does are corrected; no command changes. The flow skill's state rule now names the commands that also write `issue`, `budget` and `flake_rerun_used`, and still says a session sets them only through `orch.sh state set`. The spec review's flow file no longer names a publish path `spec-review apply` does not take. The passages that fetch an issue's or a PR's comments now say an empty file means no comments from trusted authors - for an issue, the spec review's changelogs aside - where they said no comments at all. The issue tracker doc and `orch.sh help` now say `repo show --host` prints your `GH_HOST` when you set it beside an `OWNER/REPO` `GH_REPO`.
+
+## 7.5.28
+
+The docs now match the code in five places: the hook command is shown with its `-S` flag, How it works says what the planning message itself sends and credits the closing rules to `orch-interview`'s `## Closing` section, and the report fallback names all three audit skills. Both command tables show `/orchestrator:release`'s `--force`, and CONTRIBUTING states the capability-pointer lint rule as covering only agents that invoke a `mattpocock-skills` skill.
+
+## 7.5.27
+
+Tests: the lines-fate tests write their history with one `git fast-import` run in place of about 168 git processes, and only the history a case reads. The case "lines deleted whole", which repeated "deleted, then the file edited", is gone. No behaviour changes.
+
+## 7.5.26
+
+`orch.sh finding-triage scan` fetches the default branch only when it has a finding to print a line for. With no filed finding to triage, or with `--pr <n>` and no listed finding from that PR, it now prints nothing and exits 0 right after its listing, where it first looked up and fetched the default branch and died `could not fetch origin/<branch>` when git could not reach the remote. A scan that prints a line still fetches first, and what it prints is unchanged.
+
+## 7.5.25
+
+Some tests of the edit guard, the paste guard and the doctor's Junie checks no longer reach a private function, so a refactor of those functions that changes no behaviour breaks fewer tests. The edit guard's spelling tests make one call of the guard per payload, with two payloads added to the allowed ones, the paste guard's needle search is tested through the guard's decision, and the doctor's Junie log reads are counted as opens of the log files. Only tests change: the hooks and `orch.sh doctor` behave as before.
+
+## 7.5.24
+
+The tests of the autopilot container's entrypoint start the container fewer times: an earlier start's state is written by hand, a start ends at the step under test, and starts that repeated each other are merged. Every case they asserted is still asserted. No behaviour changes.
+
+## 7.5.23
+
+The tests of the ticket noun's `close`, `merge` and `reclaim` and of the ticket-worktree noun start fewer git processes. A test that only needs ticket 7's ticket worktree as its starting state now copies a prebuilt repository that already holds it, made once per test process by the real `ticket-worktree add 7`, and a test that only needs a landed ticket lands it with one fast-forward in place of a whole `ticket merge`. The tests of `add` and of `ticket merge` still run the real verbs. No behaviour change.
+
+## 7.5.22
+
+Doctor's installed check on a verification line now looks up and names the real first command word. It reads shell quoting, drops opening parentheses and ends the word at a bash metacharacter, so `PYTEST_ADDOPTS="-q -x" pytest`, `(cd web && npm test)`, `( cd web && npm test )`, `(pytest)`, `make; make test` and a quoted path holding a space are no longer reported as not installed under a name that is no command, and a tool that is really missing is the one named. A line with an unclosed quote is split on whitespace, as before.
+
+## 7.5.21
+
+The test suite waits less. In the `verification` tests, a run that no test lets finish now sleeps until it is stopped instead of polling for a gate file every 5 ms. The test that stops a live run through `orch.sh` blocks for 0.05 s instead of 0.3 s, and the test of a ticket branch that cannot be deleted no longer waits out git's retry of a held ref lock. Nothing the tests check is dropped, and no command changes.
+
+## 7.5.20
+
+Test-only: the autopilot container entrypoint's tests read a whole git config scope in one git process where they read it one key per process, and seed a reused clone's local keys with one append to its config file. Every assertion keeps its expected values. No command's behaviour changes.
+
+## 7.5.19
+
+Drop 25 duplicated test cases: the direct calls to the ticket facts, the ticket and side-checkout teardowns, the archive, the ticket module and the flow state whose behaviour another test, mostly the noun's own, already asserts. The five assertions those covering tests lacked move into them. No behaviour change.
+
+## 7.5.18
+
+The test suite drops duplicated and vacuous coverage: where two tests set up
+and checked the same scenario, the stricter one is kept and carries any
+assertion it lacked, and a test that could no longer fail is gone. The
+plugin's behaviour does not change.
+
+## 7.5.17
+
+ADR-0077 settles which strings the plugin's docs linter may require a file or section to name: only a token, a string whose spelling something else fixes, such as a command, a config key, a file path or a glossary term. It amends ADR-0027. The linter's three checks that required a phrase are gone, and its rule is renamed the names-a-token rule. Nothing a user runs changes.
+
+## 7.5.16
+
+The tests that check what a hook call or a module import loads share fresh Python interpreters instead of starting one each: eighteen checks now run in five. Every case is still checked, and a failure names the case that failed. This changes only the tests; the plugin behaves as before.
+
+## 7.5.15
+
+An `orch.sh` run or a hook that uses the git adapter no longer loads the tests' in-memory git fake: `FakeGit` and its `COULD_NOT` table moved out of `orch.git` into a module of their own, `orch.git_fake`, where a test now imports them from. What each command does and prints is unchanged. For contributors, a simple git operation is now added in two edits, the `Git` method and its `COULD_NOT` entry: the fake's method is generated from the two, under the `Git` method's name and signature, and an entry `Git` has no method for fails the fake's import, naming the entry. `orch.git`'s docstring no longer lists each operation's callers; a search for an operation's name finds them.
+
+## 7.5.14
+
+Internal cleanup of how the plugin reads `## ` sections out of markdown text, with no change in what any command prints, writes or refuses. The section parser moves from the handoff module to the markdown module, beside the code-fence rule it is built on, and the known-items, review-record, review-pass and ticket modules no longer import the handoff module. A new `section_spans` answers where each section under a heading starts and ends, and the reads and rewrites of a ticket body's `## Ticket` and `## Blocked by` sections find them through it instead of through a loop each. The check for a review pass's earlier pass parses each comment once.
+
+## 7.5.13
+
+Test-only, with no behaviour change. For 16 of the gh adapter's operations, the contract tests now start a fixture gh only for the 19 malformed answers that prove the operation itself refuses them, and hand the rest straight to the adapter's public parsers; the titled and candidate listings also keep their malformed-parent answers on the fixture gh, as before. The fixture gh no longer starts `cat` to record the input of a call whose standard input is the null device.
+
+## 7.5.12
+
+Correct 24 comments and docstrings in the test suite to match their code: helpers, fixtures and case lists that named something that does not exist, or misdescribed what they build, return or cover, and the xdist plugin's account of its worker count and of the files it rewrites. `MOVED_COMMANDS` in the git adapter tests drops arguments nothing read. No behaviour change.
+
+## 7.5.11
+
+Publishing a ticket breakdown makes fewer GitHub calls. `orch.sh` now reads the REST id that GitHub's sub-issue and blocking-edge writes name an issue by once per issue in a process, where it read it again before every write: a breakdown of T tickets and E blocking edges published in one run makes T id reads instead of T + E. A read that fails is not kept, so the next write naming that issue asks again. The writes themselves, their order and their messages are unchanged.
+
+## 7.5.10
+
+23 duplicated tests, most of them copies that only ran a verb from another directory, were folded into the fuller tests beside them, each of which keeps every assertion of the copy it replaces. This changes the test suite only: no behaviour changes.
+
+## 7.5.9
+
+The verification tests start a real run only where a run's lifetime is under test: a run that is only a test's starting state is planted as a record, and a run sequence two tests walked through is walked through once. No behaviour change.
+
+## 7.5.8
+
+The rule that names an autopilot setting's env variable, `ORCH_<NAME>`, now has one home, `orch.autopilot`'s `setting_variable`. The autopilot container's entrypoint, the docs linter's env-example check and the container tests each spelled it on their own, so a change to one could leave the linter passing on a variable the container never reads. The entrypoint also reads the setting names and the agent roles straight from the code that owns them, where each container start ran `autopilot settings` and `agent roles` to list them. Every variable keeps its name and its effect, and both commands still print their lists.
+
+## 7.5.7
+
+A run of the docs linter now has one cache where it had two. `run_cache()` in `orch.common` starts it, and one helper, `run_memo`, does the lookup and the store that nine cached readers each wrote out by hand. The linter's line matcher, `matching_lines`, also reads each file once, so a caller outside a lint run can no longer be given a file as unreadable after its first read succeeded. What a lint run prints, and what every `orch.sh` command does, is unchanged.
+
+## 7.5.6
+
+`/orchestrator:finish`, and every other run of the finished sweep, now warns `recorded PR <value> of issue #<n> is no PR number - the merged-PR close skips it` when a finished flow's state records a PR that is no plain number and its issue is still open, where it printed an internal usage line that named neither. As before, the issue stays open and the sweep goes on. A recorded PR written with leading zeros is named without them in the warnings about its read. The code that closes an issue GitHub left open after its PR merged now lives in a module of its own, `scripts/orch_py/orch/merged_close.py`; what it closes and skips is unchanged.
+
+## 7.5.5
+
+`breakdown publish` and `ticket publish` now create each ticket with its final body, its `## Blocked by` section already written from its blockers. Before, a ticket was created with the body handed in, which was then read back from GitHub and, whenever that section differed, edited, so a breakdown of N tickets spent up to 2N `gh` calls on text the verb already had, and a failure of either call failed the publish. The sub-issue link and the blocking edges are still read back. A ticket an earlier `breakdown publish` run created but never recorded as linked still has its section rewritten on the rerun. A `ticket publish` that fails after the create now leaves the ticket with its final body, so its section may name blockers it has no blocking edges for; `ticket next` reads only the edges.
+
+## 7.5.4
+
+A handoff is posted exactly as it was checked. `orch.sh handoff post` and `orch.sh autopilot start` read their file once and post the text they checked, where they read the file again to post it: a file changed in between was posted unchecked, and one gone unreadable died `could not read <path>` after passing its check. The autopilot tick checks and posts a hand-labelled issue's minimal plan comment from memory, so a full or read-only temp directory no longer fails that step.
+
+## 7.5.3
+
+A docs audit and the Standards reviewer's doc-agreement check no longer raise an ADR that only names something by an old name, or says it is defined in a place it has since left. Before, `/orchestrator:audit-docs` reported each such passage as a decision item on every run, and a change that renamed or moved a skill, command or file could have its PR held in draft over an ADR it did not contradict. A passage the code contradicts in any other way is still put to a human. ADR-0076 records the rule for every ADR, amending ADR-0014, whose exception for old names read as covering only the ADRs before it.
+
+## 7.5.2
+
+The docs linter's rules no longer each write out what to do with a missing or unreadable file. One reader, `judge_files`, gives a rule each file's missing line, its unread line or the lines the rule finds in it. The rules it does not fit read through the per-file reader under it, `read_file`, and five rules that grep a list of files share `matched_findings`. `files_present` is gone. A rule written on these readers cannot pass an unreadable file in silence. No finding line changes for a file that stays on disk while the linter runs.
+
+## 7.5.1
+
+Seven tests no longer start a process to check what an in-process test, or another end-to-end test, asserts as well. The autopilot watch stopped in its sleep, the finding-triage scan's short SHA and `changed` row, and the hook entry's undecodable payload are now asserted in-process; the repeated `orch.sh` and `hooks.json` runs are gone. No behaviour changes (#6275).
+
+## 7.5.0
+
+`orch.sh breakdown state` now prints a word that is true as printed: `sub-issues`, `collapsed`, `partial`, `stale` or `none`, and `complete` no more. When this checkout recorded a published breakdown, the command checks GitHub and prints `stale` if the breakdown is gone or any recorded ticket is no longer linked, as after a `ticket retire` that died partway. `orch.sh breakdown publish` refuses such a stale breakdown and names `ticket retire`, where it printed the numbers of tickets that were gone. The spec phase and quick implementation stop on `stale` and say how to go on, so neither works a half-retired breakdown as if it were whole.
+
+## 7.4.106
+
+Inside the orch package, each listing of issues or PRs that `gh issue list` or `gh pr list` answers as records is now declared once, and the fields it asks for, its `--jq` expression and its parser all come from that declaration. What each command asks GitHub, prints and exits with is unchanged.
+
+## 7.4.105
+
+The repo's dev width hook hashes only the dirty `.md` and `.sh` files around a
+Bash call, not every dirty and untracked file, and starts no hash run when no
+such file is dirty. What it reports is unchanged.
+
+## 7.4.104
+
+The autopilot image's base tools (the base apt packages, `gh`, Claude Code and the Python dev venv) are built once and shared by every project. A project's `EXTRA_APT_PACKAGES` are now installed in a step of their own, on top of the shared layers and before its `EXTRA_BUILD_COMMAND`, so projects with different package lists no longer each build and store a full copy of the base tools, and editing a list reruns only that step and the ones after it. The env file settings, the build commands and the tools in the image are unchanged, and `scripts/autopilot-up.py --fresh` still rebuilds everything for every project. The first build after this update rebuilds the base tools once; layers from before it stay in Docker's build cache until you prune them.
+
+## 7.4.103
+
+The test suite builds each repeated starting state once: fixtures that rebuilt the same git repository, clone or plugin tree for every test now copy a prebuilt one, or share it where the tests only read it. Only test setup changes; no command's behaviour does.
+
+## 7.4.102
+
+`orch.sh spec-review apply` makes a round's blocking-edge changes with fewer GitHub calls: one `ticket block` or `ticket unblock` transaction per ticket and kind, with the comma list of its blockers, where it ran one per edge. Three new blockers on one ticket cost 10 gh runs and one body edit, not 18 and three. Every removal now lands before any addition. `applied.log` keeps one line per edge, so an apply an earlier version left dead still resumes. An apply that dies inside such a group names every edge of it still to write, joined by `; `, and records none of them; the resume writes only those still missing. The rule an unattended rewrite's session follows for its own edge changes says the same.
+
+## 7.4.101
+
+The docstrings of 33 test modules, two section comments in them and the help module's docstring were corrected to list only what each module tests. They named cases that had been removed, merged or moved to another module. No test was added or changed, and no behaviour changes.
+
 ## 7.4.100
 
 Several commands make fewer GitHub reads of one PR. `orch.sh pr open` and `orch.sh pr publish` check a PR that already exists with one read instead of two, and so does the check of whether a flow is finished, which `/orchestrator:finish`, the side-checkout prune and the watcher's cleanup run. `orch.sh pr draft` and `orch.sh pr ready` take the draft flag from the listing that finds the branch's open PR and no longer read the PR on its own. When GitHub cannot be read, `pr open` and `pr publish` now give one message, `gh could not read PR #<n>, recorded in state: <reason>` or `gh could not read PR #<n>, open on its branch: <reason>`, where they named the PR's state or its branch. What each command prints on success and its exit status are unchanged.

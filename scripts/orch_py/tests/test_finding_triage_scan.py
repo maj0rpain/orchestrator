@@ -7,11 +7,13 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import (CHECKOUT, GH_502, GITHUB_ORIGIN, checkout, fake, labels_doc, move_elsewhere,
-                      orch_finding_triage, origin_main_clone, outcome, write_labels_doc)
+from conftest import (CHECKOUT, GH_502, GITHUB_ORIGIN, checkout, committed, fake, labels_doc,
+                      move_elsewhere, orch_finding_triage, origin_main_clone, outcome, run_git,
+                      write_labels_doc)
 from orch import finding_triage
 from orch.cli import run_context
-from orch.git import FakeGit, Git, GitFailure
+from orch.git import Git, GitFailure
+from orch.git_fake import FakeGit
 from orch.lines_fate import Fate
 
 HEAD = "a" * 40
@@ -49,6 +51,14 @@ def repo(toplevel=CHECKOUT, git=None):
     git.seed("origin_head_branch", answer="main")
     git.seed("fetch_branch", "main", answer=None)
     git.seed("resolve_commit", HEAD, answer=HEAD)
+    return git
+
+
+def unfetchable_repo():
+    """repo() where git cannot fetch the default branch."""
+    git = repo()
+    git.seed("fetch_branch", "main",
+             answer=GitFailure(128, "fatal: Could not read from remote repository.\n"))
     return git
 
 
@@ -243,8 +253,9 @@ def test_a_finding_with_two_filed_severities_is_scanned_once(seed, capsys):
     assert capsys.readouterr().out == "44\t7\tsrc/other.sh:2\tunchanged\t-\tneeds-triage\n"
 
 
-def test_an_empty_listing_prints_nothing(seed, capsys):
-    assert scan(seed) == 0
+@pytest.mark.parametrize("argv", [[], ["--all"]], ids=["plain", "all"])
+def test_an_empty_listing_prints_nothing_without_a_fetch(seed, capsys, argv):
+    assert scan(seed, *argv, git=unfetchable_repo()) == 0
     assert capsys.readouterr() == ("", "")
 
 
@@ -256,6 +267,14 @@ def test_pr_keeps_only_the_findings_filed_from_that_pr(seed, capsys):
 
     assert scan(seed, "--pr", "8") == 0
     assert capsys.readouterr().out == "7\t8\tsrc/other.sh:2\tunchanged\t-\tneeds-triage\n"
+
+
+def test_a_pr_no_listed_finding_names_prints_nothing_without_a_fetch(seed, capsys):
+    finding(seed, 1, ["review:nit", "needs-triage"], "`src/other.sh:2` at " + HEAD)
+    finding(seed, 2, ["review:nit", "needs-triage"], "`src/other.sh:2` at " + HEAD, pr=None)
+
+    assert scan(seed, "--pr", "8", git=unfetchable_repo()) == 0
+    assert capsys.readouterr() == ("", "")
 
 
 def test_all_lists_every_open_filed_finding_with_its_triage_state(seed, capsys):
@@ -285,14 +304,18 @@ def test_the_triage_state_names_the_repo_s_own_labels(seed, tmp_path, capsys):
 def test_a_scan_from_another_directory_reads_the_handed_checkout_s_labels_origin_and_commits(
         seed, tmp_path, monkeypatch, capsys):
     clone, filed = origin_main_clone(tmp_path, {"src/other.sh": "one\ntwo\n"})
+    fix = committed(clone, {"src/other.sh": "one, fixed\ntwo\n"}, "fix line 1")
+    run_git(clone, "push", "-q", "origin", "HEAD:refs/heads/main")
     write_labels_doc(clone, labels_doc(("needs-triage", "triage")))
-    finding(seed, 1, ["review:nit", "triage"], "`src/other.sh:2` at " + filed)
+    finding(seed, 1, ["review:nit", "triage"], "`src/other.sh:2` at " + filed[:10])
+    finding(seed, 2, ["review:nit", "triage"], "`src/other.sh:1` at " + filed[:10])
     # The process's repository has no origin, no filing commit and no labels doc.
     move_elsewhere(tmp_path, monkeypatch)
 
     assert outcome(capsys, lambda: finding_triage.run(
         ["scan"], run_context(Git(), {}, str(clone)), gh=fake(seed))) == (
-        0, "1\t7\tsrc/other.sh:2\tunchanged\t-\ttriage\n", "")
+        0, "1\t7\tsrc/other.sh:2\tunchanged\t-\ttriage\n"
+           "2\t7\tsrc/other.sh:1\tchanged\t%s\ttriage\n" % fix, "")
 
 
 def test_an_explicit_finding_is_scanned_alone(seed, capsys):
@@ -369,10 +392,16 @@ def test_a_bad_call_is_a_usage_error_before_any_read(seed, capsys, argv):
 def test_a_failed_fetch_of_the_default_branch_dies_with_git_s_stderr_before_any_line(
         seed, capsys):
     finding(seed, 1, ["review:nit", "needs-triage"], "`src/other.sh:2` at " + HEAD)
-    git = repo()
-    git.seed("fetch_branch", "main",
-             answer=GitFailure(128, "fatal: Could not read from remote repository.\n"))
 
-    assert scan(seed, git=git) == 1
+    assert scan(seed, git=unfetchable_repo()) == 1
+    assert capsys.readouterr() == (
+        "", "fatal: Could not read from remote repository.\norch: could not fetch origin/main\n")
+
+
+def test_a_scan_whose_only_line_is_unknown_still_dies_on_a_failed_fetch(seed, capsys):
+    seed.issue(6, "open", "review:nit", "needs-triage")
+    seed.body(6, "A finding written by hand, with no labelled lines.\n")
+
+    assert scan(seed, git=unfetchable_repo()) == 1
     assert capsys.readouterr() == (
         "", "fatal: Could not read from remote repository.\norch: could not fetch origin/main\n")

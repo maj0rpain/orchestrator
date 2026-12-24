@@ -22,7 +22,7 @@ from conftest import (API_LIMIT, SideCheckouts, fake, hold_flow, iso, main_check
                       marker_of, orch_autopilot)
 from orch import autopilot, liveness
 from orch.gh_fake import FakeGh
-from orch.git import FakeGit
+from orch.git_fake import FakeGit
 from orch.repo import RepoPin
 from orch.standing import standing_sync_finish
 from test_autopilot import ORIGIN, plan_comment

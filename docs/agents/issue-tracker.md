@@ -17,10 +17,12 @@ file assumes `$repo` is set this way.
   comments <number> <file>` its comments, each into its own temporary file
   outside the repo (`mktemp`), read pinned to the repo `orch.sh` resolves. Open
   both files with the Read tool, never `cat`; an empty comments file means no
-  comments. `issue fetch <number> <file> --json`, one JSON object `{number,
-  title, body, labels: ["<name>", …], comments: [{author: "<login>", createdAt,
-  body}, …]}`, is the machine form, for scripts: it puts the whole issue on one
-  line, which `cat` overflows and Read cuts off, so agents never read it.
+  comments from trusted authors, the spec review's changelogs aside
+  (`--with-spec-review` keeps those changelogs). `issue fetch <number> <file>
+  --json`, one JSON object `{number, title, body, labels: ["<name>", …],
+  comments: [{author: "<login>", createdAt, body}, …]}`, is the machine form,
+  for scripts: it puts the whole issue on one line, which `cat` overflows and
+  Read cuts off, so agents never read it.
   For an audit-filed body (one `**Audited at:** <sha>` line and a
   `**Location:**` line), the plain form also prints one line after writing
   the file: `cited files changed since <sha>: none`, or the changed cited
@@ -97,7 +99,8 @@ tickets.
   `GH_REPO="$repo"`, which fills its `{owner}`/`{repo}` placeholders, and
   `--hostname "$host"`, which `GH_REPO` does not set, where `host` is the repo's
   host: `host="$(bash "<orch.sh>" repo show --host)"`, which prints `github.com`
-  for an `OWNER/REPO` repo. When it fails, stop, as for `repo show --name`. Add
+  for an `OWNER/REPO` repo, or your `GH_HOST` when you set both it and an
+  `OWNER/REPO` `GH_REPO`. When it fails, stop, as for `repo show --name`. Add
   an edge with `GH_REPO="$repo" gh api --hostname "$host" --method POST
   'repos/{owner}/{repo}/issues/<child>/dependencies/blocked_by' -F
   issue_id=<blocker-db-id>`, where `<blocker-db-id>` is the blocker's numeric

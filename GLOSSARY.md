@@ -889,8 +889,9 @@ something the code no longer does. It covers prose docs, comments and
 docstrings, and agent and skill instruction files, and it reads the comments and
 docstrings in the changed files and, elsewhere, only the passages that mention a
 name the change alters or removes. A contradicted ADR is never edited: it is a
-decision for a human, to amend it with a new ADR or change the code. _Avoid_:
-doc lint, docs drift check.
+decision for a human, to amend it with a new ADR or change the code. A name or
+place an ADR was written with, and that has since changed, does not contradict
+it. _Avoid_: doc lint, docs drift check.
 
 **Docs audit**:
 An on-demand, read-only read of a whole repo, or a named area of it, for
