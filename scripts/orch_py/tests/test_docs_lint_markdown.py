@@ -1,11 +1,12 @@
 """The docs linter's shared readers, orch.docs_lint.markdown, in process on
 tmp_path files: the Markdown section reader and its first-block form, the
-numbered-step reader, the skill listers, the files-present reader and the whitespace-flattening
-helper, each reading a file as awk, grep, sed and tr read one, the grep
-line reader and grep -n matcher telling a file that exists but cannot be read
-apart from one grep prints no line of, and the matched-line function giving a
-rule its finding lines. The markdown section reader's
-self-tests live here."""
+numbered-step reader, the skill listers, the files-present reader and the
+whitespace-flattening helper, each reading a file as awk, grep, sed and tr
+read one, the grep line reader and grep -n matcher telling a file that exists
+but cannot be read apart from one grep prints no line of, the matched-line
+function giving a rule its finding lines, and the per-file reader and
+judge_files giving a missing, an unreadable and a read file each its own
+answer. The markdown section reader's self-tests live here."""
 from __future__ import annotations
 
 import re
@@ -13,12 +14,12 @@ import re
 import pytest
 
 from conftest import unreadable, write
+from orch import common
 from orch.common import file_lines, read_cache
-from orch.docs_lint.markdown import (file_text, files_present, flat_text, lint_cache,
-                                     matched_findings, matching_lines, md_section,
-                                     md_section_first_block,
-                                     skill_entry_files, skill_top_files, step_section,
-                                     text_lines)
+from orch.docs_lint.markdown import (NotRead, file_text, files_present, flat_text, judge_files,
+                                     lint_cache, matched_findings, matching_lines, md_section,
+                                     md_section_first_block, read_file, skill_entry_files,
+                                     skill_top_files, step_section, text_lines)
 
 DOC = ("# Doc", "", "## Brief  ", "", "Body.", "", "### Detail", "", "Deeper.", "",
        "## Next", "", "Other.", "", "## Empty", "# Top")
@@ -195,6 +196,11 @@ def test_a_lint_run_s_caches_hold_a_file_s_first_read_and_end_with_the_run(tmp_p
         ["one"], (["one"], ["one"]), ["two"], ["two"])
 
 
+def shown(path, value):
+    """One finding line showing what judge_files handed its judge."""
+    return ["%s: %r" % (path, value)]
+
+
 @pytest.fixture
 def grep_files(tmp_path, monkeypatch):
     """A root holding, in path order, a file holding a NUL byte, an empty
@@ -285,3 +291,60 @@ def test_matched_findings_gives_nothing_for_a_path_that_is_no_file_on_disk(tmp_p
 
     assert matched_findings(str(tmp_path), ["missing.md", "a.md"], re.compile("hit"), (),
                             "its hits", numbered_hit) == ["a.md:1: hit: hit"]
+
+
+@pytest.mark.parametrize("path, answer", [
+    ("readable.md", ["hit"]),
+    ("missing.md", NotRead.MISSING),
+    ("unread.md", NotRead.UNREAD),
+    ("empty.md", []),
+])
+def test_read_file_answers_what_was_read_or_which_of_missing_and_unread_the_file_is(
+        grep_files, path, answer):
+    root, _ = grep_files
+
+    assert read_file(root, path) == answer
+
+
+HIT_UNREAD = "unread.md: could not be read, so its hit is unchecked"
+
+
+@pytest.mark.parametrize("options, found", [
+    ({}, ["a.md: ['a']", "missing.md: missing", HIT_UNREAD, "readable.md: ['hit']"]),
+    ({"missing_first": True},
+     ["missing.md: missing", "a.md: ['a']", HIT_UNREAD, "readable.md: ['hit']"]),
+    ({"required": False}, ["a.md: ['a']", HIT_UNREAD, "readable.md: ['hit']"]),
+], ids=["each-at-its-place", "missing-first", "not-required"])
+def test_judge_files_gives_each_file_s_judged_missing_or_unread_line_in_order(
+        grep_files, tmp_path, options, found):
+    root, _ = grep_files
+    write(tmp_path, "a.md", "a")
+
+    assert judge_files(root, ["a.md", "missing.md", "unread.md", "readable.md"], "its hit",
+                       shown, **options) == found
+
+
+@pytest.mark.parametrize("options, found", [
+    ({}, ["binary.md: ['hit\\x00']"]),
+    ({"reader": text_lines}, ["binary.md: []"]),
+], ids=["default-reader", "text_lines"])
+def test_judge_files_hands_judge_what_its_reader_reads_of_a_file_holding_a_nul_byte(
+        grep_files, options, found):
+    root, _ = grep_files
+
+    assert judge_files(root, ["binary.md"], "its hit", shown, **options) == found
+
+
+def test_judge_files_judges_an_empty_file_as_holding_no_lines(grep_files):
+    root, _ = grep_files
+
+    assert judge_files(root, ["empty.md"], "its hit", shown) == ["empty.md: []"]
+
+
+def test_judge_files_given_a_bytes_reader_judges_bytes_and_still_gives_the_unread_line(
+        grep_files):
+    root, _ = grep_files
+
+    # Looked up on orch.common at the call, where unreadable blocks it.
+    assert judge_files(root, ["readable.md", "unread.md"], "its hit", shown,
+                       reader=common.read_bytes_opt) == ["readable.md: b'hit\\n'", HIT_UNREAD]

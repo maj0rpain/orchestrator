@@ -9,18 +9,21 @@ whole-tree files and the command files - the
 file-tree walk, the grep -r walk, the root-relative path, a skill file's
 frontmatter description, its name: line and its body, the numbered-step
 reader, the files-present reader, the checked-file line reader and its
-failed-read finding, and the whitespace-flattening helpers. Each
-reads a file as awk, find, grep, sed and tr read one: lines split on newlines
-alone, and whitespace POSIX [[:space:]] (orch.common's SPACE) unless a reader
-names its own."""
+failed-read finding, the per-file reader read_file, which tells a missing
+file, an unread one and what was read apart, judge_files, which gives a rule
+each file's missing line, unread line or judged lines, and the
+whitespace-flattening helpers. Each reads a file as awk, find, grep, sed and
+tr read one: lines split on newlines alone, and whitespace POSIX [[:space:]]
+(orch.common's SPACE) unless a reader names its own."""
 from __future__ import annotations
 
+import enum
 import glob
 import functools
 import os
 import re
 from typing import (Callable, Dict, Iterable, Iterator, List, Optional, Pattern, Sequence,
-                    Tuple)
+                    Tuple, TypeVar, Union)
 
 from orch.common import SPACE, file_lines, lines_of, read_raw
 from orch.markdown import FENCE_DELIMITER, fenced, frontmatter_end, unfenced_lines
@@ -145,6 +148,56 @@ def text_lines(path: str) -> Optional[List[str]]:
     return lines
 
 
+class NotRead(enum.Enum):
+    """Why read_file read nothing: MISSING, the path is no file on disk;
+    UNREAD, it is one and could not be read."""
+    MISSING = "missing"
+    UNREAD = "unread"
+
+
+# What a reader reads a file as: its lines, or its bytes.
+_Read = TypeVar("_Read")
+
+
+def read_file(root: str, path: str,
+              reader: Callable[[str], Optional[_Read]] = readable_lines) -> Union[_Read, NotRead]:
+    """What <reader> reads of the file <path>, relative to <root>, an empty
+    file's no lines included; or the NotRead saying which of missing and
+    unread the file is. <reader> is any per-file reader that answers None
+    for a failed read. A rule judge_files fits calls that instead."""
+    full = root + "/" + path
+    if not os.path.isfile(full):
+        return NotRead.MISSING
+    value = reader(full)
+    return NotRead.UNREAD if value is None else value
+
+
+def judge_files(root: str, paths: Iterable[str], what: str,
+                judge: Callable[[str, _Read], List[str]],
+                required: bool = True, missing_first: bool = False,
+                reader: Callable[[str], Optional[_Read]] = readable_lines) -> List[str]:
+    """The finding lines of each of <paths>, files relative to <root>, each
+    file's at its place: "<path>: missing" for one no file on disk, or
+    nothing unless <required>; its unread_finding, <what> being the part the
+    rule judges, for one <reader> cannot read; else the lines
+    <judge>(path, value) returns, value being what <reader> read (read_file).
+    With <missing_first> every missing line comes before the other files'
+    lines."""
+    first: List[str] = []
+    found: List[str] = []
+    missing = first if missing_first else found
+    for path in paths:
+        value = read_file(root, path, reader)
+        if value is NotRead.MISSING:
+            if required:
+                missing.append(path + ": missing")
+        elif value is NotRead.UNREAD:
+            found.append(unread_finding(path, what))
+        else:
+            found += judge(path, value)
+    return first + found
+
+
 def matching_lines(root: str, paths: Iterable[str],
                    pattern: Pattern[str],
                    needles: Sequence[str] = ()) -> Iterator[Tuple[str, int, Optional[str]]]:
@@ -258,7 +311,8 @@ def step_section(path: str, step: str) -> str:
     """step_section_of the lines of the file at <path>, read as orch.common's
     file_lines reads them: "" when the file cannot be read, as for one with
     no such heading. A rule that must tell the two apart reads the file
-    through readable_lines and calls step_section_of."""
+    through judge_files and calls step_section_of on the lines it is
+    given."""
     return step_section_of(file_lines(path), step)
 
 
@@ -400,7 +454,8 @@ def skill_description(path: str) -> str:
     """skill_description_of the lines of the file at <path>, read as
     orch.common's file_lines reads them: "" when the file cannot be read, as
     for one with no description. A rule that must tell the two apart reads
-    the file through readable_lines and calls skill_description_of."""
+    the file through judge_files and calls skill_description_of on the lines
+    it is given."""
     return skill_description_of(file_lines(path))
 
 
