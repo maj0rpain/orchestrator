@@ -1,7 +1,9 @@
 """The docs linter's CLI, orch.docs_lint's main: in process on stub
 registries over a tmp_path root, asserting only what a run prints and exits
-with; its git-environment function on a mapping; and end to end through scripts/test/docs_lint.py from a tmp_path git
-copy of the checkout's tracked files."""
+with, and that a file read after the run sees the disk anew; its
+git-environment function on a mapping; and end to end through
+scripts/test/docs_lint.py from a tmp_path git copy of the checkout's tracked
+files."""
 from __future__ import annotations
 
 import os
