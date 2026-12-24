@@ -1,7 +1,7 @@
 """The git adapter's operations, each run against a real repository under
-pytest's temporary directories - most built per test, the read-only ones and
-the templates built once for this file - and against the fake, giving the
-same answers."""
+pytest's temporary directories - most a private copy per test of a template
+built once for this file, the read-only ones built once and shared, the rest
+built per test - and against the fake, giving the same answers."""
 from __future__ import annotations
 
 import os
