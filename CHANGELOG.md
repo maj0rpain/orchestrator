@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.5.25
+
+Some tests of the edit guard, the paste guard and the doctor's Junie checks no longer reach a private function, so a refactor of those functions that changes no behaviour breaks fewer tests. The edit guard's spelling tests make one call of the guard per payload, with two payloads added to the allowed ones, the paste guard's needle search is tested through the guard's decision, and the doctor's Junie log reads are counted as opens of the log files. Only tests change: the hooks and `orch.sh doctor` behave as before.
+
 ## 7.5.24
 
 The tests of the autopilot container's entrypoint start the container fewer times: an earlier start's state is written by hand, a start ends at the step under test, and starts that repeated each other are merged. Every case they asserted is still asserted. No behaviour changes.
