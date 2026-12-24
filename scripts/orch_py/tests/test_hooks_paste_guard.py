@@ -38,8 +38,22 @@ def pass_line(kind, view):
             " cleanly" % kind) + NUDGE % view
 
 
+def json_line(entry) -> bytes:
+    return json.dumps(entry).encode() + b"\n"
+
+
+def message_line(kind, content, **more) -> bytes:
+    role = "assistant" if kind == "assistant" else "user"
+    return json_line(dict({"type": kind, "message": {"role": role, "content": content}}, **more))
+
+
+def text_line(text) -> bytes:
+    return message_line("assistant", [{"type": "text", "text": text}])
+
+
 class Transcript:
-    """A transcript file being written, one entry per call."""
+    """A transcript file being written, one entry per call, but for raw, which
+    appends the bytes it is given, and check, which adds a call and its result."""
 
     def __init__(self, path, copy_of=None):
         self.path = path
@@ -54,14 +68,13 @@ class Transcript:
         return self
 
     def add(self, entry):
-        return self.raw(json.dumps(entry).encode() + b"\n")
+        return self.raw(json_line(entry))
 
     def entry(self, kind, content, **more):
-        role = "assistant" if kind == "assistant" else "user"
-        return self.add(dict({"type": kind, "message": {"role": role, "content": content}}, **more))
+        return self.raw(message_line(kind, content, **more))
 
     def text(self, text):
-        return self.entry("assistant", [{"type": "text", "text": text}])
+        return self.raw(text_line(text))
 
     def bash(self, use_id, command):
         return self.entry("assistant", [{"type": "tool_use", "id": use_id, "name": "Bash",
@@ -217,8 +230,8 @@ def test_a_request_blob_s_copies_and_a_line_that_is_not_json_do_not_count(tmp_pa
     t.add({"type": "api-request-blob", "message": {"role": "assistant", "content": [
         {"type": "text", "text": BATCH_VIEW},
         {"type": "tool_use", "id": "toolu_b", "name": "Bash", "input": {"command": APPLY_COMMAND}}]}})
-    t.raw(json.dumps({"type": "assistant", "message": {"content": [
-        {"type": "text", "text": BATCH_VIEW}]}}).encode()[1:] + b"\n")
+    t.raw(json_line({"type": "assistant", "message": {"content": [
+        {"type": "text", "text": BATCH_VIEW}]}})[1:])
 
     assert ask_decision(t) == "deny"
     t.text(BATCH_VIEW)
@@ -585,13 +598,13 @@ def test_a_transcript_gone_after_the_first_read_allows(armed):
 # --- the bounded scan (#3065), measured in the bytes the scan decodes as JSON
 
 PAD = "a" * 20000
+PADDING_ENTRIES = 200
+PADDING = text_line(PAD) * PADDING_ENTRIES
 
 
-def padding(t, entries=200):
-    """Appends <entries> entries holding neither searched literal."""
-    for _ in range(entries):
-        t.text(PAD)
-    return t
+def padding(t):
+    """Appends PADDING_ENTRIES text entries holding neither searched literal."""
+    return t.raw(PADDING)
 
 
 class Decoded:
@@ -675,7 +688,7 @@ def test_entries_after_a_human_message_that_disarms_are_not_decoded(tmp_path, vi
 
     bare_bytes = decoded(ask_decision, bare)
     assert bare_bytes > 0
-    assert decoded(ask_decision, padded) - bare_bytes < len(PAD) * 200
+    assert decoded(ask_decision, padded) - bare_bytes < len(PAD) * PADDING_ENTRIES
 
 
 def test_an_unchanged_transcript_over_the_full_window_is_decoded_once(armed, decoded):
@@ -720,8 +733,8 @@ class AgyTranscript:
     def step(self, kind, source, content="", **more):
         fields = dict({"step_index": self.steps, "source": source, "type": kind,
                        "content": content}, **more)
-        with open(self.path, "a") as f:
-            f.write(json.dumps(fields) + "\n")
+        with open(self.path, "ab") as f:
+            f.write(json_line(fields))
         self.steps += 1
         return self
 
