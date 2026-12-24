@@ -636,13 +636,14 @@ def gate(ap: Autopilot) -> None:
     """The host and settings gate tick and watch start with, bash
     autopilot_gate: dies on any detected host other than Claude Code, or no
     claude on PATH, then with no permission mode set, naming the key, then
-    on a model or effort outside its list - before any issue is claimed."""
+    on a model or effort outside its list, then on a rounds or budget that is
+    not a positive integer - before any issue is claimed."""
     host = host_detect(ap.env)
     if (host and host != CLAUDE) or shutil.which("claude", path=ap.env.get("PATH")) is None:
         die("autopilot is Claude Code only (no headless-session fallback on this host;"
             " see docs/host-capabilities.md)")
     mode_require(ap)
-    for name in ("model", "effort"):
+    for name in ("model", "effort", "rounds", "budget"):
         ap.setting(name)
 
 

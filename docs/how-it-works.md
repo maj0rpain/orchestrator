@@ -341,11 +341,12 @@ with that line, takes `auto-sync` as false, and still posts its stop.
 | `effort` | unset: the session's own default; else one of Claude Code's allowed efforts, `low`, `medium`, `high`, `xhigh` or `max`, or `inherit` | The `--effort` the headless phase session runs on. |
 
 `rounds` and `budget` are only the defaults a hand-labelled issue's minimal
-plan comment gets. A flow started at the planning close runs the `Rounds` and
-`Budget` its plan's `## Autopilot` block sizes from the planned scope. Its
-first review loop runs that budget; a loop after a bounded stop runs one the
-driver sizes from what the last loop left, never more than it unless the
-human's reply names one.
+plan comment gets. `autopilot tick` and `autopilot watch` refuse to start on a
+`rounds` or `budget` that is not a positive integer. A flow started at the
+planning close runs the `Rounds` and `Budget` its plan's `## Autopilot` block
+sizes from the planned scope. Its first review loop runs that budget; a loop
+after a bounded stop runs one the driver sizes from what the last loop left,
+never more than it unless the human's reply names one.
 
 `model` and `effort` are validated against the agent setting's Claude Code
 allowed lists; unset or `inherit` passes no flag. The cascade: an agent role

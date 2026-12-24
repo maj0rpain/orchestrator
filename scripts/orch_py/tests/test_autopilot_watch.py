@@ -25,6 +25,7 @@ from conftest import (OTHER_STOP, PROC_START as START, SIGNALS, STOPS, Interrupt
                       stop_raised_once_set)
 from orch import autopilot
 from orch.git import FakeGit
+from test_autopilot_pickup import BAD_INTEGER
 
 ORIGIN = "https://github.com/o/r.git"
 MODE_KEY = "orchestrator.autopilot.permission-mode"
@@ -209,6 +210,19 @@ def test_with_no_permission_mode_the_watch_dies_naming_the_key(
     assert (code, capsys.readouterr()) == (1, (
         "", "orch: %s is not set - choose how headless sessions run (git config %s "
         "<default|acceptEdits|plan|dontAsk|bypassPermissions>)\n" % (MODE_KEY, MODE_KEY)))
+    assert (starter.starts, pidfile.exists()) == ([], False)
+
+
+@pytest.mark.parametrize("name,value", [("rounds", "two"), ("budget", "0")])
+def test_with_a_bad_rounds_or_budget_the_watch_dies_naming_the_key(
+        root, seed, common, env, pidfile, capsys, name, value):
+    git = checkout(root, common)
+    git.config_set("local", "orchestrator.autopilot." + name, value)
+    starter = Starter()
+
+    code = watch(seed, git, env, starter, Wakeup())
+
+    assert (code, capsys.readouterr()) == (1, ("", BAD_INTEGER % (name, value, name)))
     assert (starter.starts, pidfile.exists()) == ([], False)
 
 
