@@ -1,5 +1,11 @@
 # Changelog
 
+## 7.4.72
+
+The test suite's shared conftest now defines `CountingGit` once: the earlier of its two identical definitions, which the later one silently replaced, is removed. No test or behaviour changes.
+
+The ticket noun's test driver, `orch_ticket`, takes a relative root as a `relative` keyword, as the review noun's `orch_review` does. No behaviour change.
+
 ## 7.4.71
 
 CONTRIBUTING's Develop section now says what the test fakes do: which paths
