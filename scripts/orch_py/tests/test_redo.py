@@ -2,15 +2,14 @@
 for a handed checkout read from another repository's directory, a real one -
 against the gh fake on a tmp_path store, with tmp_path flow state, handoffs and review
 records - the cases of the deleted bash redo sections. `redo review`: each
-refusal in its guard order, a clean redo and a second one numbering on, the
-retry after a failed PR close, a loop stopped short of its budget, the
-taken-destination refusal, the rerun after `review retire` (#2569) and the
-ticket reopen. `redo spec`: each refusal in its guard order, a clean redo and
---new-issue, the markers moved aside, the breakdown retire (#334) and the
-implement-attempt retire (#1910). Both redos per handoff mode (#1820), the
-single closing write and its failure, the single state read, a resumed
-rerun after a death at one of four steps, and a recorded issue or PR that
-is no number reaching gh as it is."""
+refusal after the usage line's, in its guard order, a clean redo and a second
+one numbering on, the retry after a failed PR close, a loop stopped short of
+its budget, the taken-destination refusal, the rerun after `review retire`
+(#2569) and the ticket reopen. `redo spec`: each refusal in its guard order, a
+clean redo and --new-issue, the markers moved aside, the breakdown retire
+(#334) and the implement-attempt retire (#1910). Both redos per handoff mode
+(#1820), the single closing write and its failure, the single state read, and a
+resumed rerun after a death at one of four steps."""
 from __future__ import annotations
 
 import json

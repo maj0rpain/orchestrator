@@ -1,10 +1,8 @@
 """orch.sh's help noun (ADR-0067), a bare global command, also run as
 `orch.sh -h`, `orch.sh --help` and a bare `orch.sh`: the command list, which
 began as bash cmd_help's here-document and is now edited in place here. The
-whole-text HELP comparisons in tests/test_dispatch.py and
-tests/test_entry_point.py pin the printed output to the HELP constant; per-entry
-checks, such as the `branch retire` one in tests/test_branch.py, pin an entry's
-wording.
+whole-text HELP comparisons in tests/test_entry_point.py pin the printed output
+to the HELP constant; per-entry checks pin an entry's wording.
 
 run(argv, context) takes the arguments after `help` and ignores them, as
 cmd_help did, and the run's context, which it ignores too, printing the text and returning 0. A pipe closed before the text is all read
