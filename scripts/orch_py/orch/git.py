@@ -1170,14 +1170,17 @@ class Git:
         """`git checkout -q --no-track -b <name> <start>`: a new local branch
         at <start>, checked out, tracking nothing whatever
         branch.autoSetupMerge says - branch off's and branch create's fork.
-        None when it was made, else git's status and stderr, nothing moved."""
+        None when it was made, else git's status and stderr: nothing moved,
+        unless git failed after it, as a failed post-checkout hook does,
+        leaving the branch made and checked out."""
         return self._failure(["checkout", "-q", "--no-track", "-b", name, start])
 
     def checkout_existing_branch(self, name: str) -> Optional[GitFailure]:
         """`git checkout -q <name>`: checks out existing local branch <name>,
         a tag of its name never taken for it - branch create's restart. None
-        when it is checked out, else git's status and stderr, nothing
-        moved."""
+        when it is checked out, else git's status and stderr: nothing moved,
+        unless git failed after it, as a failed post-checkout hook does,
+        leaving the branch checked out."""
         return self._failure(["checkout", "-q", name])
 
     # The ticket nouns' operations: a ticket branch made and deleted.
