@@ -346,7 +346,8 @@ plan comment gets. `autopilot tick` and `autopilot watch` refuse to start on a
 planning close runs the `Rounds` and `Budget` its plan's `## Autopilot` block
 sizes from the planned scope. Its first review loop runs that budget; a loop
 after a bounded stop runs one the driver sizes from what the last loop left,
-never more than it unless the human's reply names one.
+never more than it, except that a loop with something to fix runs at least 2,
+unless the human's reply names one.
 
 `model` and `effort` are validated against the agent setting's Claude Code
 allowed lists; unset or `inherit` passes no flag. The cascade: an agent role
