@@ -241,6 +241,22 @@ def test_a_reference_file_with_no_skill_md_beside_it_is_held_to_the_cross_host_f
     assert scan_orch_resolution(str(tmp_path)) == ["skills/a/ref.md" + STRAY]
 
 
+def test_a_reference_file_beside_an_empty_skill_md_is_held_to_the_cross_host_form(tmp_path):
+    write(tmp_path, "skills/a/SKILL.md", raw="")
+    write(tmp_path, "skills/a/ref.md", STRAY_ROOT)
+
+    assert scan_orch_resolution(str(tmp_path)) == ["skills/a/ref.md" + STRAY]
+
+
+def test_a_reference_file_whose_marked_skill_md_holds_a_nul_byte_keeps_the_claude_code_only_form(
+        tmp_path):
+    cc_skill(tmp_path, CC_DESC, "```", ORCH_LINE, "```", "\0")
+    write(tmp_path, "skills/orch-cc/ref.md", JUNIE)
+
+    assert scan_orch_resolution(str(tmp_path)) == [
+        "skills/orch-cc/ref.md: Claude Code only skill carries the Junie lookup"]
+
+
 @pytest.mark.parametrize("text, uses", [("orch.sh", True), ("$ORCH", True),
                                         ("orch dot sh, or ORCH", False)])
 def test_a_file_uses_orch_when_it_holds_either_spelling_alone(tmp_path, text, uses):
@@ -278,6 +294,38 @@ def test_bash_runs_of_orch_other_names_and_unscanned_docs_are_spared(tmp_path):
     write(tmp_path, "docs/other.md", 'Run `"$ORCH" doctor`.')
 
     assert scan_orch_bash(str(tmp_path)) == []
+
+
+# A file of each kind the bash rule judges, in the order it judges them.
+BASH_JUDGED = ("skills/orch-x/SKILL.md", "commands/x.md", "README.md")
+BASHLESS = ":1: runs orch.sh without bash: Run `$ORCH status`."
+
+
+@pytest.mark.parametrize("unread", BASH_JUDGED)
+def test_an_unreadable_file_draws_its_orch_sh_runs_unread_line_alone_at_its_place(
+        tmp_path, monkeypatch, unread):
+    for name in BASH_JUDGED:
+        write(tmp_path, name, "Run `$ORCH status`.")
+    unreadable(monkeypatch, str(tmp_path / unread))
+
+    assert scan_orch_bash(str(tmp_path)) == [
+        name + (": could not be read, so its orch.sh runs is unchecked" if name == unread
+                else BASHLESS) for name in BASH_JUDGED]
+
+
+@pytest.mark.parametrize("binary", BASH_JUDGED)
+def test_a_file_holding_a_nul_byte_is_flagged_for_its_orch_sh_run_as_it_is_without_it(
+        tmp_path, binary):
+    write(tmp_path, binary, "Run `$ORCH status`.", "\0")
+
+    assert scan_orch_bash(str(tmp_path)) == [binary + BASHLESS]
+
+
+def test_an_empty_file_runs_no_orch_sh(tmp_path):
+    write(tmp_path, "skills/orch-x/SKILL.md", raw="")
+    write(tmp_path, "README.md", "Run `$ORCH status`.")
+
+    assert scan_orch_bash(str(tmp_path)) == ["README.md" + BASHLESS]
 
 
 # --- <plugin root>/ placeholders (#155) ---------------------------------------

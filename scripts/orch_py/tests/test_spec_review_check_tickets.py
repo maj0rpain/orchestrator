@@ -280,7 +280,7 @@ HINT = " - a body line starting with @@ is written \\@@"
     (TICKETS.replace("@@ item 2 unblock 21 by 20 apply", "@@ item 2 unblock 20 by 21 apply"),
      ["tickets.md line 10: ticket item 2: #20 is not blocked by #21"]),
     # check --tickets collects too (#3456): content violations first, then the
-    # anchor problems; an incomplete item's anchor is not checked.
+    # anchor problems; an item with no anchor block has no anchor to check.
     (lines_rewritten(TICKETS, {3: [], 14: [], 15: [], 16: [], 17: [], 18: []})
      + "@@ item 5 ticket 20 apply\n@@ summary #20 again\n@@ anchor\nNowhere.\n@@ replace\n"
        "Somewhere.\n@@ end\n",

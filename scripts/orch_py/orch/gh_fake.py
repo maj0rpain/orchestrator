@@ -1197,7 +1197,7 @@ class FakeGh:
         self._failing(operation)
         stale = self._lagging(operation)
         if stale is not None:
-            return real.json_rows(stale, real.state_row)
+            return real.STATE_ROW_LISTING.rows(stale)
         return [StateRow(n, _state(self.store, n), _labels(self.store, n))
                 for n in self._labelled_open(*labels, match=match)]
 

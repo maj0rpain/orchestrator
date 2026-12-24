@@ -21,7 +21,7 @@ import pytest
 from conftest import (API_LIMIT, GH_502, CountingGit, ReadCountingGit, SideCheckouts,
                       comments_answer, died_of, exclude_orchestrator, git_repo, hold_flow,
                       labels_doc, linked_worktree, opens_tally, read_only, record, run_git, sha_of,
-                      unreadable, write, write_files, write_labels_doc)
+                      unreadable, write, write_files, write_labels_doc, wt_path)
 from orch import doctor
 from orch.autopilot_session import epoch_iso
 from orch.cli import run_context
@@ -36,8 +36,7 @@ from orch.triage_labels import LABELS_DOC, TRIAGE_ROLES
 ORIGIN = "https://github.com/acme/widgets.git"
 INDENT = "      "
 TOOLS = ("git", "gh")
-# The plugin root a run reports from, under the HOME it runs with, and the
-# setup doc its remedies name.
+# The plugin root a run reports from, under the HOME it runs with.
 HOME = "home"
 PLUGIN = "home/plugin"
 EXCLUDED = ".orchestrator/\n.scratch/\n"
@@ -2110,7 +2109,7 @@ def worktrees_git(tmp_path, *others):
     git = checkout_git(tmp_path)
     git.seed("worktree_list", answer=[
         Worktree(str(tmp_path), "main"),
-        Worktree(str(tmp_path / ".orchestrator" / "worktrees" / "t12"), "main--t12"),
+        Worktree(wt_path(tmp_path, 12), "main--t12"),
     ] + [Worktree(path, None) for path in others])
     return git
 
@@ -2772,7 +2771,7 @@ def every_kind_of_worktree(tmp_path):
     pointers = [os.path.join(sides.add("dside", "quick/20-dside", marker="20\n"), ".git"),
                 os.path.join(sides.add("eside", "eside", marker=""), ".git")]
     sides.worktrees.append(
-        Worktree(str(tmp_path / ".orchestrator" / "worktrees" / "t12"), "main--t12"))
+        Worktree(wt_path(tmp_path, 12), "main--t12"))
     for name in ("w0", "w1"):
         path = linked_worktree(tmp_path, tmp_path / "plain" / name)
         sides.worktrees.append(Worktree(path, "pw-" + name))

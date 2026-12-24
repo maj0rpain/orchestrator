@@ -12,13 +12,12 @@ from __future__ import annotations
 import pytest
 
 from conftest import unreadable, write
-from orch.common import read_cache
+from orch.common import run_cache
 from orch.docs_lint import capabilities
 from orch.docs_lint.capabilities import (scan_agent_settings_section, scan_ask_tool_names,
                                          scan_capability_fallback, scan_capability_pointer,
                                          scan_capability_table, scan_claude_scoped_names,
                                          scan_row_unverified, scan_subagent_pool)
-from orch.docs_lint.markdown import lint_cache
 
 REFERENCE = "docs/host-capabilities.md"
 NO_POINTER = ": never points at docs/host-capabilities.md"
@@ -95,7 +94,7 @@ def test_the_scoped_names_check_reports_an_unreadable_file_in_its_place_in_a_lin
     write(tmp_path, "skills/b/SKILL.md", "Invoke `orchestrator:orch-sync`.")
     unreadable(monkeypatch, str(tmp_path / "skills/a/SKILL.md"))
 
-    with read_cache(), lint_cache():
+    with run_cache():
         found = scan_claude_scoped_names(str(tmp_path))
 
     assert found == [
@@ -324,6 +323,45 @@ def test_the_pool_check_flags_a_missing_pool_site_skill(tmp_path):
     (tmp_path / TESTS).unlink()
 
     assert scan_subagent_pool(str(tmp_path)) == ["skills/orch-audit-tests/SKILL.md: missing"]
+
+
+# Each pool site's skill and the step the rule reads it for.
+POOL_STEPS = ((QUICK, "Run one agent per issue"), (CODE, "Hunt"), (DOCS, "Hunt"),
+              (TESTS, "Hunt"))
+POOL_SKILLS = tuple(skill for skill, _ in POOL_STEPS)
+
+
+@pytest.mark.parametrize("unread", POOL_SKILLS)
+def test_the_pool_check_reports_an_unreadable_pool_site_skill_alone_in_its_place(
+        tmp_path, monkeypatch, unread):
+    conforming_pool(tmp_path)
+    pool_sites(tmp_path, "Start them.", ("Start them.",), "Start them.", "Start them.")
+    unreadable(monkeypatch, str(tmp_path / unread))
+
+    assert scan_subagent_pool(str(tmp_path)) == [
+        skill + (": could not be read, so its %s step is unchecked" if skill == unread
+                 else ": the %s step does not name Run a subagent pool") % step
+        for skill, step in POOL_STEPS]
+
+
+@pytest.mark.parametrize("binary", POOL_SKILLS)
+def test_the_pool_check_accepts_a_pool_site_skill_holding_a_nul_byte_as_it_does_without_it(
+        tmp_path, binary):
+    conforming_pool(tmp_path)
+    with open(tmp_path / binary, "a") as f:
+        f.write("\0\n")
+
+    assert scan_subagent_pool(str(tmp_path)) == []
+
+
+@pytest.mark.parametrize("empty, step", POOL_STEPS)
+def test_the_pool_check_judges_an_empty_pool_site_skill_as_not_naming_the_pool(
+        tmp_path, empty, step):
+    conforming_pool(tmp_path)
+    write(tmp_path, empty)
+
+    assert scan_subagent_pool(str(tmp_path)) == [
+        "%s: the %s step does not name Run a subagent pool" % (empty, step)]
 
 
 # --- defined agent (#4647) ----------------------------------------------------
