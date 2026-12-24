@@ -58,6 +58,7 @@ from typing import (
     Tuple,
     TypeVar,
 )
+from urllib.parse import quote
 
 from orch.autopilot_session import epoch_iso, github_limit_record
 from orch.common import die, lines_of, message_line, plain_number, warn
@@ -1806,7 +1807,8 @@ class Gh:
 
         return self._api_read(
             "Branch not protected",
-            "repos/{owner}/{repo}/branches/%s/protection/required_status_checks" % branch,
+            "repos/{owner}/{repo}/branches/%s/protection/required_status_checks"
+            % quote(branch, safe="/"),
             contexts)
 
     def pr_commits_checked(self, n: int) -> CommitsChecked:
@@ -1826,7 +1828,7 @@ class Gh:
         array nor an object, or a rule that is neither an object nor null,
         raises Unparsed."""
         return self._api_read(
-            "", "repos/{owner}/{repo}/rules/branches/%s?per_page=100" % branch,
+            "", "repos/{owner}/{repo}/rules/branches/%s?per_page=100" % quote(branch, safe="/"),
             lambda answer: _jq_raw_lines([jq_field(rule, "type") for rule in _jq_each(answer)]),
             "--paginate")
 
