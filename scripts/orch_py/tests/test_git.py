@@ -336,9 +336,14 @@ def dated(root, when, *args):
 
 @pytest.fixture(scope="module")
 def history(tmp_path_factory):
-    """The history above, never written to - a test that fetches into the
-    clone copies it, the copy keeping this origin's URL: its origin's path,
-    the clone's root, and each commit's full SHA by name."""
+    """The history above, never written to: its origin's path, the clone's
+    root, and each commit's full SHA by name. A test that fetches into the
+    clone takes a private copy, which keeps this origin's URL:
+    test_the_pr_head_fetch_brings_in_its_commit_the_same_from_a_real_repo_and_the_fake,
+    test_the_branch_fetch_writes_its_remote_ref_the_same_from_a_real_repo_and_the_fake
+    and test_a_branch_fetch_forces_a_remote_ref_off_origin_s_history_to_origin_s_tip.
+    test_a_pathless_operation_in_a_subdirectory_answers_as_at_the_top_with_no_lookup
+    fetches too, into fetchable, a clone of this origin apart from this one."""
     base = tmp_path_factory.mktemp("history")
     origin, author = base / "origin.git", base / "author"
     subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True,
@@ -755,9 +760,24 @@ def test_the_branch_name_check_reads_the_same_from_a_real_repo_and_the_fake(
 def read_only_worked(tmp_path_factory):
     """A repository with one commit, then a staged edit, an unstaged edit, a
     binary file, an untracked file in a sub directory, an ignored file and a
-    file under .orchestrator, built once for the module and never written to:
-    shared by the tests that only read it, and the template the worked
-    fixture copies for each test that may change it: its root."""
+    file under .orchestrator, built once for the module, shared by the tests
+    that only read it and never written to: its root. The tests that keep a
+    private copy take it from worked:
+    test_the_tree_state_follows_tracked_and_untracked_content_but_no_ignored_file,
+    test_the_main_checkout_reads_the_same_from_a_worktree_and_the_fake,
+    test_the_untracked_nested_repositories_read_the_same_from_a_real_repo_and_the_fake,
+    test_the_worktree_list_reads_the_same_from_a_worktree_and_the_fake,
+    test_a_worktree_whose_folder_was_deleted_stays_listed_until_it_is_removed,
+    test_the_branch_of_another_bound_checkout_reads_the_same_from_a_real_repo_and_the_fake,
+    test_a_bound_detached_or_missing_checkout_has_no_current_branch,
+    test_a_bound_worktree_s_absolute_git_dir_reads_the_same_from_a_real_repo_and_the_fake,
+    test_the_git_dir_probes_read_the_same_from_a_real_repo_and_the_fake,
+    test_an_adapter_given_an_environment_runs_git_in_it,
+    test_a_worktree_s_common_dir_is_its_main_checkout_s_git_directory,
+    test_the_current_branch_reads_the_same_from_a_real_repo_and_the_fake,
+    test_a_detached_head_has_no_current_branch,
+    test_a_clean_worktree_is_removed_the_same_from_a_real_repo_and_the_fake
+    and test_a_dirty_worktree_is_kept_with_git_s_status_and_whole_stderr."""
     root = tmp_path_factory.mktemp("worked") / "worked"
     git_repo(root)
     committed(root, {".gitignore": "ig.log\n", "a.txt": "a\n", "b.txt": "b\n",
