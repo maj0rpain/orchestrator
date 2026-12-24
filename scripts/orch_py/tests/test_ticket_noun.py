@@ -558,8 +558,8 @@ def test_exists_with_no_repo_exits_2_and_a_refusal_wins_over_the_remedy(root, se
 
 @pytest.fixture
 def siblings(seed):
-    """#96's open tickets #801 and #802, #802 blocked by #801, each body
-    reading UNBLOCKED's text."""
+    """#96's open tickets #801, #802 and #803, #802 blocked by #801, each
+    body reading UNBLOCKED's text."""
     seed.issue(96, "open")
     for n in (801, 802, 803):
         seed.issue(n, "open")

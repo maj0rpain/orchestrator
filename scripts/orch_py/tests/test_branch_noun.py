@@ -248,13 +248,12 @@ def repo_facts(root, name):
 
 
 def test_off_beside_tags_named_like_the_branch_and_origin_s_base_forks_from_origin_s_tip(
-        off_repo, seed, capsys):
+        off_repo, seed, capsys, elsewhere):
     root, origin_tip, local_tip = off_repo
     for tag in (NAME, "origin/main"):
         run_git(root, "tag", tag, local_tip)
 
-    assert orch(capsys, "off", NAME, git=Git(cwd=str(root)), gh=fake(seed)) == (
-        0, NAME + "\n", "")
+    assert orch_branch_from_elsewhere(capsys, seed, root, "off", NAME) == (0, NAME + "\n", "")
     assert (tip(root, NAME), repo_facts(root, NAME)) == (
         origin_tip, ("made", origin_tip, NAME, ""))
 
@@ -290,14 +289,6 @@ def test_off_whose_checkout_clashes_with_an_edit_dies_with_git_s_message_writing
     assert "would be overwritten" in err and "docs/agents/notes.md" in err
     assert repo_facts(root, "quick/7-x") == ("none", "<unset>", "main", "")
     assert (root / "docs" / "agents" / "notes.md").read_text() == "one\nmine\n"
-
-
-def test_off_from_another_directory_forks_in_the_handed_checkout(
-        off_repo, seed, capsys, elsewhere):
-    root, origin_tip, _ = off_repo
-
-    assert orch_branch_from_elsewhere(capsys, seed, root, "off", NAME) == (0, NAME + "\n", "")
-    assert repo_facts(root, NAME) == ("made", origin_tip, NAME, "")
 
 
 # --- create ----------------------------------------------------------------------------
@@ -873,14 +864,14 @@ def test_create_with_no_issue_recorded_is_refused_writing_nothing(tmp_path, seed
 
 @pytest.mark.parametrize("kind", ["tag", "branch"])
 def test_create_beside_refs_named_like_the_branch_and_origin_s_base_forks_from_origin_s_tip(
-        off_repo, seed, capsys, kind):
+        off_repo, seed, capsys, elsewhere, kind):
     # Tags named like both, or a stray local branch named origin/main.
     root, origin_tip, local_tip = off_repo
     hold_flow(root, slug="feat", phase="implement", issue=11, branch=None, base="main")
     for name in ((FLOW, "origin/main") if kind == "tag" else ("origin/main",)):
         run_git(root, kind, name, local_tip)
 
-    assert orch(capsys, "create", git=Git(cwd=str(root)), gh=fake(seed)) == (0, FLOW + "\n", "")
+    assert orch_branch_from_elsewhere(capsys, seed, root, "create") == (0, FLOW + "\n", "")
     assert (tip(root, FLOW), repo_facts(root, FLOW),
             json.loads(state_json(root).read_text())["base_sha"]) == (
         origin_tip, ("made", origin_tip, FLOW, ""), origin_tip)
@@ -925,16 +916,6 @@ def test_a_restart_whose_checkout_git_refuses_dies_with_git_s_message_after_it(
     assert err.endswith("orch: could not check out %s\n" % FLOW)
     assert (run_git(root, "branch", "--show-current"),
             (root / "docs" / "agents" / "plan.md").read_text()) == ("main", "mine\n")
-
-
-def test_create_from_another_directory_forks_the_flow_s_branch_in_the_handed_checkout(
-        off_repo, seed, capsys, elsewhere):
-    root, origin_tip, _ = off_repo
-    hold_flow(root, slug="feat", phase="implement", issue=11, branch=None, base="main")
-    exclude_orchestrator(root)
-
-    assert orch_branch_from_elsewhere(capsys, seed, root, "create") == (0, FLOW + "\n", "")
-    assert repo_facts(root, FLOW) == ("made", origin_tip, FLOW, "")
 
 
 # --- busy ------------------------------------------------------------------------------
@@ -1056,11 +1037,12 @@ def moved_sha_repo(moved_sha_repo_template, tmp_path):
 
 
 def test_base_sha_prints_the_recorded_base_sha_however_the_base_moved(
-        moved_sha_repo, seed, capsys):
+        moved_sha_repo, seed, capsys, elsewhere):
     sha_repo, branched, _ = moved_sha_repo
     record_base(sha_repo, QUICK, sha=branched)
 
-    assert base_sha(capsys, seed, sha_repo) == (0, branched + "\n", "")
+    assert orch_branch_from_elsewhere(capsys, seed, sha_repo, "base-sha") == (
+        0, branched + "\n", "")
 
 
 def test_with_no_recorded_sha_it_prints_the_merge_base_with_origin_s_base_over_the_local(
@@ -1107,16 +1089,6 @@ def test_with_no_recorded_sha_the_fallback_reads_the_branch_s_record_once(capsys
 
     assert (orch(capsys, "base-sha", git=git), git.record_reads) == (
         (0, merge_base + "\n", ""), 1)
-
-
-def test_base_sha_from_another_directory_reads_the_handed_checkout_s_branch(
-        sha_repo, seed, capsys, elsewhere):
-    # The process's repository is on an unborn branch recording no base.
-    branched = commit_of(sha_repo, "refs/remotes/origin/main")
-    record_base(sha_repo, QUICK, sha=branched)
-
-    assert orch_branch_from_elsewhere(capsys, seed, sha_repo, "base-sha") == (
-        0, branched + "\n", "")
 
 
 def test_a_detached_head_is_refused(capsys):
@@ -1175,26 +1147,17 @@ def tagged(tagged_template, tmp_path):
     return tmp_path / "repo", origin
 
 
-def test_retire_beside_tags_named_like_both_branches_moves_the_branch_itself(tagged, capsys):
-    root, origin = tagged
-    old_tip = tip(root, OLD)
-
-    assert orch(capsys, "retire", OLD, NEW, git=Git(cwd=str(root))) == (0, NEW + "\n", "")
-    assert (tip(root, NEW), tip(origin, NEW),
-            run_git(origin, "for-each-ref", "refs/heads/" + OLD),
-            run_git(root, "config", "--get", "branch.%s.merge" % NEW)) == (
-        old_tip, old_tip, "", "refs/heads/" + NEW)
-
-
-def test_retire_from_another_directory_moves_the_handed_checkout_s_branch(
+def test_retire_beside_tags_named_like_both_branches_moves_the_branch_itself(
         tagged, seed, capsys, elsewhere):
-    # The process's repository has no branch named OLD.
     root, origin = tagged
     old_tip = tip(root, OLD)
 
     assert orch_branch_from_elsewhere(capsys, seed, root, "retire", OLD, NEW) == (
         0, NEW + "\n", "")
-    assert (tip(root, NEW), tip(origin, NEW)) == (old_tip, old_tip)
+    assert (tip(root, NEW), tip(origin, NEW),
+            run_git(origin, "for-each-ref", "refs/heads/" + OLD),
+            run_git(root, "config", "--get", "branch.%s.merge" % NEW)) == (
+        old_tip, old_tip, "", "refs/heads/" + NEW)
 
 
 def test_retire_of_a_name_only_a_tag_has_says_the_branch_does_not_exist(tagged, capsys):

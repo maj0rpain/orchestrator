@@ -24,7 +24,8 @@ from orch.cli import run_context
 from orch.git import FakeGit, Git
 from orch.repo import REPO_REMEDY
 
-# review_ci_flow's short knobs.
+# The short knobs `ci` runs a call under, which the call's own env may
+# replace.
 KNOBS = {"ORCH_CI_GRACE": "0.3", "ORCH_CI_TIMEOUT": "1", "ORCH_CI_INTERVAL": "0.05"}
 # A wait spent over several calls: no grace, a short timeout and wait block.
 SPEND = {"ORCH_CI_GRACE": "0", "ORCH_CI_TIMEOUT": "2", "ORCH_WAIT_BLOCK": "0.5"}
@@ -60,8 +61,8 @@ def bare_flow(root, seed):
 
 @pytest.fixture
 def flow(bare_flow, seed):
-    """review_ci_flow: bare_flow, the base tip's one check run as the CI
-    evidence that keeps the grace."""
+    """bare_flow, the base tip's one check run as the CI evidence that keeps
+    the grace."""
     seed.check_run("main")
     return bare_flow
 
