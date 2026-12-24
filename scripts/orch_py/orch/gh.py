@@ -475,6 +475,42 @@ def issue_list_limit_warn(env: Mapping[str, str], count: int, what: str) -> None
              " list" % (what, limit))
 
 
+def pr_list_limit(env: Mapping[str, str], search: bool) -> int:
+    """The limit a PR listing is really cut at: the effective issue-list
+    limit for a <search>, else the issue-list limit itself - `gh pr list`
+    reads GitHub's search, and its cap, only when given --search."""
+    return effective_issue_list_limit(env) if search else issue_list_limit(env)
+
+
+def pr_list_limit_warn(env: Mapping[str, str], count: int, what: str, search: bool) -> None:
+    """Warns when a PR listing of <what> returned <count> rows, fork PRs
+    included, reaching the limit it is cut at (pr_list_limit), naming that
+    limit. A PR listing is newest first, so it drops the oldest, where an
+    issue listing drops the newest."""
+    limit = pr_list_limit(env, search)
+    if count >= limit:
+        warn("%s reached the issue-list limit of %d - the oldest past it are missing from this"
+             " list" % (what, limit))
+
+
+def open_prs_phrase(head: str, base: str) -> str:
+    """The open PRs from <head>, into <base> where it is not empty, for a
+    message about a listing of them."""
+    return "the open PRs from " + head + (" into " + base if base else "")
+
+
+def merged_prs_from_phrase(head: str, base: str) -> str:
+    """The merged PRs from <head> into <base>, for a message about a listing
+    of them."""
+    return "the merged PRs from %s into %s" % (head, base)
+
+
+def merged_prs_phrase(base: str, since: str) -> str:
+    """The PRs merged into <base>, since <since> where it is not empty, for
+    a message about a listing of them."""
+    return "the PRs merged into " + base + (" since " + since if since else "")
+
+
 def labelled_limit_warn(env: Mapping[str, str], count: int, *labels: str) -> None:
     """issue_list_limit_warn for a listing of the open issues carrying every
     one of <labels>, joined by " and "."""
@@ -745,6 +781,15 @@ def merged_pr(value: object) -> MergedPr:
     number, head, merged_at, closing, cross = _json_fields(
         value, _json_number, _json_string, _json_string, _json_numbers, _json_flag)
     return MergedPr(number, head, merged_at, tuple(closing), cross)
+
+
+def merged_body(value: object) -> str:
+    """One decoded prs_merged_bodies string, a PR's body, as it is. Raises
+    Unparsed "gh answered a listing that does not parse" on a value that is
+    not a string."""
+    if not _json_string(value):
+        raise Unparsed(LISTING_UNPARSED)
+    return value
 
 
 def _merged_pr_into(value: object) -> Tuple[str, MergedPr]:
@@ -1224,7 +1269,7 @@ class Gh:
         which gh issue view answers for too."""
         return self._gh(
             ["issue", "view", str(n), "--json", "state,url",
-             "--jq", 'if (.url | test("/pull/")) then "PULL" else .state end']
+             "--jq", 'if (.url | test("/pull/[0-9]+$")) then "PULL" else .state end']
         ).rstrip("\n")
 
     def issue_created_at(self, n: int) -> str:
@@ -1491,72 +1536,93 @@ class Gh:
         """The open PRs from the head branch - into the base branch, where one
         is named - newest first, as ListedPr records (listed_pr, Unparsed on
         a line that does not parse), unfiltered: the Trust module's
-        trust_filter_prs drops the fork PRs."""
+        trust_filter_prs drops the fork PRs. Cut at the issue-list limit, the
+        oldest dropped, with a warning when the cut is reached."""
         args = ["pr", "list", "--head", head]
         if base:
             args += ["--base", base]
-        return json_rows(self._gh(
-            args + ["--state", "open", "--json", "number,isCrossRepository",
+        rows = json_rows(self._gh(
+            args + ["--state", "open", "--limit", str(issue_list_limit(self.env)),
+                    "--json", "number,isCrossRepository",
                     "--jq", ".[] | [.number, .isCrossRepository] | tojson"]
         ), listed_pr)
+        pr_list_limit_warn(self.env, len(rows), open_prs_phrase(head, base), search=False)
+        return rows
 
     def prs_open_bodies(self) -> List[OpenPrBody]:
-        """Every open PR, newest first and cut at the issue-list limit, as
-        OpenPrBody records, a body GitHub sends as null read as "" (open_pr_body,
-        Unparsed on a line that does not parse) - unfiltered:
-        trust_filter_prs drops the fork PRs. pr read's one listing."""
-        return json_rows(self._gh(
+        """Every open PR, newest first, as OpenPrBody records, a body GitHub
+        sends as null read as "" (open_pr_body, Unparsed on a line that does
+        not parse) - unfiltered: trust_filter_prs drops the fork PRs. Cut at
+        the issue-list limit, the oldest dropped, with a warning when the cut
+        is reached. pr read's one listing."""
+        rows = json_rows(self._gh(
             ["pr", "list", "--state", "open", "--limit", str(issue_list_limit(self.env)),
              "--json", "number,body,isCrossRepository",
              "--jq", '.[] | [.number, (.body // ""), .isCrossRepository] | tojson']
         ), open_pr_body)
+        pr_list_limit_warn(self.env, len(rows), "the open PRs", search=False)
+        return rows
 
     def prs_open_mergeability(self) -> List[OpenPr]:
-        """Every open PR, newest first and cut at the issue-list limit, as
-        OpenPr records - mergeable gh's MERGEABLE, CONFLICTING or UNKNOWN
-        (open_pr, Unparsed on a line that does not parse) - unfiltered:
-        trust_filter_prs drops the fork PRs. Sync detection's one read a tick
-        (#2325)."""
-        return json_rows(self._gh(
+        """Every open PR, newest first, as OpenPr records - mergeable gh's
+        MERGEABLE, CONFLICTING or UNKNOWN (open_pr, Unparsed on a line that
+        does not parse) - unfiltered: trust_filter_prs drops the fork PRs.
+        Cut at the issue-list limit, the oldest dropped, with a warning when
+        the cut is reached. Sync detection's one read a tick (#2325)."""
+        rows = json_rows(self._gh(
             ["pr", "list", "--state", "open", "--limit", str(issue_list_limit(self.env)),
              "--json", "number,headRefName,mergeable,isCrossRepository",
              "--jq", ".[] | [.number, .headRefName, .mergeable, .isCrossRepository] | tojson"]
         ), open_pr)
+        pr_list_limit_warn(self.env, len(rows), "the open PRs", search=False)
+        return rows
 
     def prs_merged(self, head: str, base: str) -> List[MergedPrHead]:
         """The PRs from <head> merged into <base>, newest first, as
         MergedPrHead records, a head SHA GitHub sends as null read as ""
         (merged_pr_head, Unparsed on a line that does not parse) - unfiltered:
-        trust_filter_prs drops the fork PRs. The finished check's read for a
-        side checkout with no flow, which records no PR of its own; GitHub
-        reports a squash or rebase merge as merged too, which git ancestry
-        never would."""
-        return json_rows(self._gh(
+        trust_filter_prs drops the fork PRs. Cut at the issue-list limit, the
+        oldest dropped, with a warning when the cut is reached. The finished
+        check's read for a side checkout with no flow, which records no PR of
+        its own; GitHub reports a squash or rebase merge as merged too, which
+        git ancestry never would."""
+        rows = json_rows(self._gh(
             ["pr", "list", "--head", head, "--base", base, "--state", "merged",
+             "--limit", str(issue_list_limit(self.env)),
              "--json", "number,headRefOid,isCrossRepository",
              "--jq", '.[] | [.number, (.headRefOid // ""), .isCrossRepository] | tojson']
         ), merged_pr_head)
+        pr_list_limit_warn(self.env, len(rows), merged_prs_from_phrase(head, base),
+                           search=False)
+        return rows
 
     def prs_merged_created(self, head: str, base: str) -> List[MergedPrCreated]:
         """The PRs from <head> merged into <base>, newest opened first, as
         MergedPrCreated records (merged_pr_created, Unparsed on a line that
         does not parse) - unfiltered: trust_filter_prs drops the fork PRs.
-        pr release's read of the earlier release PRs, whose newest opening
-        bounds its list (ADR-0075)."""
-        return json_rows(self._gh(
+        Cut at the issue-list limit, the oldest dropped, with a warning when
+        the cut is reached. pr release's read of the earlier release PRs,
+        whose newest opening bounds its list (ADR-0075)."""
+        rows = json_rows(self._gh(
             ["pr", "list", "--head", head, "--base", base, "--state", "merged",
+             "--limit", str(issue_list_limit(self.env)),
              "--json", "number,createdAt,isCrossRepository",
              "--jq", ".[] | [.number, .createdAt, .isCrossRepository] | tojson"]
         ), merged_pr_created)
+        pr_list_limit_warn(self.env, len(rows), merged_prs_from_phrase(head, base),
+                           search=False)
+        return rows
 
     def prs_merged_closing(self, base: str, since: str) -> List[MergedPr]:
         """Every PR merged into <base> at or after the UTC timestamp
-        <since>, newest created first and cut at the issue-list limit, as
-        MergedPr records, a merge time GitHub sends as null read as ""
-        (merged_pr, Unparsed on a line that does not parse) - unfiltered: trust_filter_prs drops the fork PRs. The
-        merged-PR backstop's listing read (#2478), for a finished checkout
-        with no recorded PR and for the tick, bounded by <since> (#3061)."""
-        return json_rows(self._gh(
+        <since>, newest created first, as MergedPr records, a merge time
+        GitHub sends as null read as "" (merged_pr, Unparsed on a line that
+        does not parse) - unfiltered: trust_filter_prs drops the fork PRs. A
+        search, cut at the effective issue-list limit, the oldest dropped,
+        with a warning when the cut is reached. The merged-PR backstop's
+        listing read (#2478), for a finished checkout with no recorded PR and
+        for the tick, bounded by <since> (#3061)."""
+        rows = json_rows(self._gh(
             ["pr", "list", "--base", base, "--state", "merged",
              "--search", "merged:>=%s sort:created-desc" % since,
              "--limit", str(issue_list_limit(self.env)),
@@ -1564,6 +1630,8 @@ class Gh:
              "--jq", '.[] | [.number, .headRefName, (.mergedAt // ""),'
                      ' [.closingIssuesReferences[].number], .isCrossRepository] | tojson']
         ), merged_pr)
+        pr_list_limit_warn(self.env, len(rows), merged_prs_phrase(base, since), search=True)
+        return rows
 
     def pr_merged_closing(self, n: int, base: str) -> List[MergedPr]:
         """PR #n as a list of zero or one MergedPr record, read from gh's one
@@ -1582,15 +1650,23 @@ class Gh:
 
     def prs_merged_bodies(self, base: str, since: str) -> str:
         """The body of every PR merged into <base> - at or after the UTC
-        timestamp <since>, newest created first, where it is not empty - cut
-        at the issue-list limit, each followed by a newline, as gh prints
-        them: pr release reads its issue references out of the whole text
-        (#139), since the last release PR was opened (ADR-0075)."""
+        timestamp <since>, newest created first, where it is not empty - each
+        followed by a newline, a body GitHub sends as null read as ""
+        (merged_body, Unparsed on a line that does not parse): pr release
+        reads its issue references out of the whole text (#139), since the
+        last release PR was opened (ADR-0075). Cut at the issue-list limit -
+        the effective one given a <since>, which makes it a search - the
+        oldest dropped, with a warning when the cut is reached."""
         args = ["pr", "list", "--base", base, "--state", "merged"]
         if since:
             args += ["--search", "merged:>=%s sort:created-desc" % since]
-        return self._gh(args + ["--limit", str(issue_list_limit(self.env)),
-                                "--json", "body", "--jq", ".[].body"])
+        bodies = json_rows(self._gh(
+            args + ["--limit", str(issue_list_limit(self.env)),
+                    "--json", "body", "--jq", '.[] | (.body // "") | tojson']
+        ), merged_body)
+        pr_list_limit_warn(self.env, len(bodies), merged_prs_phrase(base, since),
+                           search=bool(since))
+        return "".join(body + "\n" for body in bodies)
 
     def pr_body(self, n: int) -> str:
         """The PR's body as GitHub holds it."""

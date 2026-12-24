@@ -51,7 +51,7 @@ from orch.common import (ORCH_DIR_NAME, canonical_number, capture, die, file_wri
                          plain_number, refusal_text, state_word, stdout_write, subshell,
                          warn)
 from orch.flow_state import flow_state_file, flow_state_get_many, recorded_number
-from orch.gh import GhFailed, Unparsed, gh_reason
+from orch.gh import GhFailed, Unparsed, gh_reason, merged_prs_from_phrase
 from orch.git import Git, git_failed, git_reason
 from orch.git_helpers import exclude_orch_dirs
 from orch.slug import normalize_slug
@@ -300,8 +300,8 @@ def side_checkout_verdict(gh, git, checkout: Checkout, reads: VerdictReads
     try:
         listed = gh.prs_merged(branch, base)
     except Unparsed:
-        return Verdict(UNREAD, "could not read GitHub: the merged PRs from %s into %s"
-                       % (branch, base)), branch
+        return Verdict(UNREAD, "could not read GitHub: "
+                       + merged_prs_from_phrase(branch, base)), branch
     except GhFailed as failed:
         return Verdict(UNREAD, "could not read GitHub: " + gh_reason(failed.stderr)), branch
     prs = trust_filter_prs(branch, listed)
