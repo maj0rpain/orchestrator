@@ -6,9 +6,9 @@ tree state are the behaviour under test, so neither is faked: the cases of a
 run's own writes (#5884) run commands that write inside the repository
 itself, across two calls. A group surviving the KILL, which no
 real process can show, is made with os.killpg monkeypatched to signal
-nothing. The refusal of a git config git cannot read runs on FakeGit
-instead: a real broken config fails an earlier read before the ceiling
-read."""
+nothing. Two refusals run on FakeGit instead: a git config git cannot read,
+since a real broken config fails an earlier read before the ceiling read, and
+a working tree git cannot read, since a file's mode denies root nothing."""
 from __future__ import annotations
 
 import os
@@ -37,7 +37,7 @@ from conftest import (
 )
 from orch import verification
 from orch.cli import run_context
-from orch.git import FakeGit, Git
+from orch.git import FakeGit, Git, GitFailure
 
 # The knobs every call runs under unless a test sets its own: a block long
 # enough to deliver a quick run, over the shared short grace and fast poll.
@@ -231,6 +231,26 @@ def test_a_git_config_git_cannot_read_refuses_the_ceiling_read(refusing_repo, ca
         ["run", "true"], run_context(git, dict(os.environ, **KNOBS)))) == (
         1, "", "orch: cannot read git config\n")
     assert records(refusing_repo) == []
+
+
+@pytest.mark.parametrize("stderr, reason", [
+    ('error: open("b.py"): Permission denied\nfatal: cannot hash b.py\n',
+     'error: open("b.py"): Permission denied'),
+    ("", "git gave no reason"),
+], ids=["git-s-reason", "no-reason"])
+def test_a_working_tree_git_cannot_read_is_refused_leaving_the_records_as_they_were(
+        repo, capsys, stderr, reason):
+    record = bash_record(repo, "true", pid="99999999 x\n", out="old\n", err="", status="0\n")
+    before = {path.name: path.read_text() for path in record.iterdir()}
+    git = FakeGit(toplevel=str(repo))
+    git.seed("main_checkout", answer=str(repo))
+    git.seed("tree_state", answer=GitFailure(128, stderr))
+
+    assert died_of(capsys, lambda: verification.run(
+        ["run", "true"], run_context(git, dict(os.environ, **KNOBS)))) == (
+        1, "", "orch: could not read the working tree state: %s\n" % reason)
+    assert records(repo) == [record.name]
+    assert {path.name: path.read_text() for path in record.iterdir()} == before
 
 
 @pytest.mark.parametrize("argv, usage", [
@@ -930,6 +950,28 @@ def test_a_finished_run_whose_command_wrote_into_its_checkout_is_delivered_once(
 
     assert (code, capsys.readouterr(), starts(tmp_path), records(repo)) == (
         0, ("done\n", ""), 1, [])
+
+
+# The bytes of an index file git cannot read, which fail its diff under root
+# too.
+GARBAGE_INDEX = "garbage"
+
+
+def test_the_end_state_of_a_tree_git_cannot_read_is_not_written(repo, capsys):
+    record = bash_record(repo, "true")
+    write(repo, ".git/index", raw=GARBAGE_INDEX)
+
+    verification.write_end_state(verification.RunRecord(str(record)), str(repo))
+
+    assert (record / "state-end").exists() is False
+    assert capsys.readouterr() == ("", "")
+
+
+def test_a_run_whose_command_left_the_tree_unreadable_is_delivered_with_its_status(
+        repo, capsys):
+    code = verify(repo, "run", "printf %s >.git/index; echo done; exit 3" % GARBAGE_INDEX)
+
+    assert (code, capsys.readouterr()) == (3, ("done\n", ""))
 
 
 def test_a_run_stopped_at_its_ceiling_after_writing_into_its_checkout_is_failed_once(

@@ -132,11 +132,11 @@ raising, on a git failure. The one rule: every command - an operation run only
 for its effect - answers Optional[GitFailure], None when it is done, else git's
 status and stderr. A read answers its value; on a git failure, its "could not"
 value, or git's own failure where the read hands it on: toplevel_read,
-show, status and head_commit_read answer a GitFailure with git's status
-and stderr, and dirty_paths git's reason (git_reason). config_value tells a
-config git cannot read, a GitFailure, from an unset key, None, so no caller
-takes one for the other; orch.git_helpers' config_value_or_die dies on the
-failure.
+show, status, tree_state and head_commit_read answer a GitFailure with git's
+status and stderr, and dirty_paths git's reason (git_reason). config_value
+tells a config git cannot read, a GitFailure, from an unset key, None, so no
+caller takes one for the other; orch.git_helpers' config_value_or_die dies on
+the failure.
 Each operation's COULD_NOT entry holds its "could not" value, what FakeGit
 answers for a call nothing was seeded for: a command's "could not" value is
 GitFailure(1, ""), a read's is the value its entry holds. Two reads fall back
@@ -199,9 +199,9 @@ NO_GIT_REASON = "git gave no reason"
 # Each seeded operation's "could not" value: what FakeGit answers for a call
 # nothing was seeded for, save config_value and toplevel_read, which answer
 # theirs only when the fake's stored config, or its toplevel, has none. A
-# read's is what it answers on a git failure, save
-# the reads that hand git's own failure on - toplevel_read, show and
-# status, whose real failure carries git's status and stderr,
+# read's is what it answers on a git failure, save the reads that hand git's
+# own failure on - toplevel_read, show, status and tree_state, whose real
+# failure carries git's status and stderr,
 # dirty_paths, whose carries git's reason (git_reason),
 # and config_value, whose real failure carries git's status and stderr and
 # whose None is the unset-key answer, never its failure answer. A
@@ -230,7 +230,7 @@ COULD_NOT: Dict[str, Any] = {
     "blame_last_seen": None,
     "origin_head_branch": None,
     "is_branch_name": False,
-    "tree_state": None,
+    "tree_state": GitFailure(1, ""),
     "text_hash": None,
     "config_value": None,
     "main_checkout": None,
@@ -817,39 +817,47 @@ class Git:
                 paths.append(source)
         return paths
 
-    # The verification noun's operations, each run at the top level, each None
-    # on a git failure.
+    # The verification noun's operations, each run at the top level. On a git
+    # failure tree_state answers git's status and stderr, text_hash None.
 
-    def tree_state(self) -> Optional[str]:
+    def tree_state(self) -> Union[str, GitFailure]:
         """The working-tree state, as the bash verification noun hashed it, so
         a record a bash runner left still matches: the object name of a text
         holding what `rev-parse HEAD` prints, `none` after it when it fails (an
         unborn branch, where it prints HEAD), the tracked files' changes
-        against HEAD, staged or not - on an unborn branch, against the index -
+        against HEAD, staged or not - against the index only when `rev-parse
+        HEAD` failed, never in place of a diff against HEAD that failed -
         as git's own binary diff of the files' bytes, never an external tool's
         or a textconv driver's output (`--no-ext-diff --no-textconv`), and a
-        line per untracked file git does not ignore, by its object name,
-        .orchestrator left out.
-        Ignored files never count. None outside a checkout."""
-        top = self._top()
-        if top is None:
-            return None
+        line per untracked file git does not ignore, by its object name, empty
+        for one git cannot hash, .orchestrator left out.
+        Ignored files never count. A tree git cannot read is never hashed: the
+        answer is the status and stderr of the git run that failed - the diff,
+        the untracked files' listing or the text's own hash, which fails too
+        when it prints nothing - and outside a checkout those of the top
+        level's read, with no diff run."""
+        top = self.toplevel_read()
+        if isinstance(top, GitFailure):
+            return top
         named_head = self._run_at_top(["rev-parse", "HEAD"])
         head = named_head.stdout + (b"" if named_head.returncode == 0 else b"none\n")
         text = b"head " + head.rstrip(b"\n") + b"\n"
         patch_flags = ["--binary", "--no-ext-diff", "--no-textconv"]
-        diff = self._run_at_top(["diff", "HEAD", *patch_flags])
-        if diff.returncode != 0:
-            diff = self._run_at_top(["diff", *patch_flags])
-        if diff.returncode == 0:
-            text += diff.stdout
+        against = ["HEAD"] if named_head.returncode == 0 else []
+        diff = self._run_at_top(["diff", *against, *patch_flags])
+        diff_failure = _run_failure(diff)
+        if diff_failure is not None:
+            return diff_failure
+        text += diff.stdout
         listed = self._run_at_top(
             ["ls-files", "--others", "--exclude-standard", "-z", "--", ":!" + ORCH_DIR_NAME]
         )
-        if listed.returncode == 0:
-            names = [name for name in listed.stdout.split(b"\0") if name]
-            for name, sha in zip(names, self._untracked_hashes(top, names)):
-                text += b"untracked " + name + b" " + sha + b"\n"
+        listing_failure = _run_failure(listed)
+        if listing_failure is not None:
+            return listing_failure
+        names = [name for name in listed.stdout.split(b"\0") if name]
+        for name, sha in zip(names, self._untracked_hashes(top, names)):
+            text += b"untracked " + name + b" " + sha + b"\n"
         return self._hash(text)
 
     def _untracked_hashes(self, top: str, names: List[bytes]) -> List[bytes]:
@@ -869,15 +877,20 @@ class Git:
                 hashes.append(b"")
         return hashes
 
-    def _hash(self, data: bytes) -> Optional[str]:
+    def _hash(self, data: bytes) -> Union[str, GitFailure]:
+        """The object name `git hash-object --stdin` gives <data>; the run's
+        status and stderr when it fails, or exits 0 printing no name."""
         run = self._run(["hash-object", "--stdin"], cwd=self._top(), data=data)
-        if run.returncode != 0:
-            return None
-        return run.stdout.decode("utf-8", "surrogateescape").strip() or None
+        name = run.stdout.decode("utf-8", "surrogateescape").strip()
+        if run.returncode != 0 or not name:
+            return GitFailure(run.returncode, run.stderr.decode("utf-8", "surrogateescape"))
+        return name
 
     def text_hash(self, text: str) -> Optional[str]:
-        """The object name `git hash-object --stdin` gives <text>, as UTF-8."""
-        return self._hash(text.encode("utf-8", "surrogateescape"))
+        """The object name `git hash-object --stdin` gives <text>, as UTF-8;
+        None when git gives none."""
+        name = self._hash(text.encode("utf-8", "surrogateescape"))
+        return None if isinstance(name, GitFailure) else name
 
     def config_value(self, key: str) -> Union[str, None, GitFailure]:
         """The value `git config --get` reads for <key> across every scope,
@@ -1557,7 +1570,7 @@ class FakeGit:
     def dirty_paths(self) -> Union[List[str], str]:
         return self._answer("dirty_paths")
 
-    def tree_state(self) -> Optional[str]:
+    def tree_state(self) -> Union[str, GitFailure]:
         return self._answer("tree_state")
 
     def text_hash(self, text: str) -> Optional[str]:

@@ -121,9 +121,13 @@ def test_in_a_deleted_directory_the_top_level_reads_fail_without_raising(side, m
     git.config_value("orchestrator.unset")
     shutil.rmtree(s)
 
-    # config_value hands git's failure on, never taking it for an unset key.
-    assert [isinstance(git.config_value("orchestrator.only"), GitFailure), git.tree_state(),
-            git.text_hash("root /r\n")] == [True, None, None]
+    # config_value hands git's failure on, never taking it for an unset key,
+    # and tree_state hands on the top-level read's.
+    assert [isinstance(git.config_value("orchestrator.only"), GitFailure),
+            git.text_hash("root /r\n")] == [True, None]
+    unread = git.tree_state()
+    assert isinstance(unread, GitFailure)
+    assert (unread.code, unread.stderr.startswith("fatal:")) == (128, True)
 
 
 def test_a_pinned_adapter_keeps_reading_its_own_repository_s_config(two_repos, monkeypatch):
@@ -788,6 +792,16 @@ def test_the_tree_state_is_the_object_name_of_head_the_binary_diff_and_the_untra
         blob_hash(text.decode("utf-8", "surrogateescape"))
 
 
+def test_an_unborn_branch_s_tree_state_is_the_object_name_of_no_head_and_the_index_diff(
+        tmp_path):
+    root = a_tracked_file(tmp_path, "unborn")
+    (root / "f.txt").write_text("edited\n")
+    text = b"head HEAD\nnone\n" + git_bytes(root, "diff", "--binary")
+
+    assert Git(cwd=str(root)).tree_state() == \
+        blob_hash(text.decode("utf-8", "surrogateescape"))
+
+
 def a_tracked_file(tmp_path, head):
     """A repository holding f.txt, committed when <head> is "born", or only
     added to the index of an unborn branch when it is "unborn": its root."""
@@ -860,6 +874,16 @@ def test_an_unhashable_or_newline_named_untracked_file_does_not_break_tree_state
     assert git.tree_state() != first
 
 
+def test_the_tree_state_names_an_unhashable_untracked_file_with_an_empty_hash(tmp_path):
+    root = untracked_tree(tmp_path, ["a-dangling"])
+    git_repo(root / "nested")
+    committed(root / "nested", {"n.txt": "n\n"}, "nested")
+    head = run_git(root, "rev-parse", "HEAD")
+
+    assert Git(cwd=str(root)).tree_state() == \
+        blob_hash("head %s\nuntracked a-dangling \nuntracked nested/ \n" % head)
+
+
 def test_the_tree_state_hashes_its_untracked_files_in_one_run_plus_one_per_unhashable_file(
         tmp_path):
     root = untracked_tree(tmp_path, ["a.txt", "b-dangling", "c.txt"])
@@ -870,8 +894,54 @@ def test_the_tree_state_hashes_its_untracked_files_in_one_run_plus_one_per_unhas
     assert log.read_text().splitlines().count("hash-object --stdin-paths") == 2
 
 
-def test_outside_a_repository_there_is_no_tree_state(tmp_path):
-    assert fails_alike(Git(cwd=str(tmp_path)), "tree_state") is None
+def git_failing(tmp_path, root, run, failure):
+    """wrapped_git's adapter in <root> and its log, where the run logged as
+    <run> prints nothing on stdout and ends as <failure> says, and every other
+    is the real git's."""
+    return wrapped_git(
+        tmp_path,
+        'if [ "$run" = "%s" ]; then printf %%s \'%s\' >&2; exit %d; fi\nexec "$REAL" "$@"'
+        % (run, failure.stderr, failure.code), cwd=root)
+
+
+UNREADABLE = GitFailure(128, 'error: open("f.txt"): Permission denied\n'
+                             "fatal: cannot hash f.txt\n")
+
+
+def test_a_failed_diff_against_head_fails_the_tree_state_with_no_index_diff(tmp_path):
+    root = a_tracked_file(tmp_path, "born")
+    git, log = git_failing(tmp_path, root, "diff HEAD", UNREADABLE)
+
+    assert alike(git, "tree_state") == UNREADABLE
+    assert "diff --binary" not in log.read_text().splitlines()
+
+
+def test_a_failed_index_diff_fails_an_unborn_branch_s_tree_state(tmp_path):
+    root = a_tracked_file(tmp_path, "unborn")
+    git, _ = git_failing(tmp_path, root, "diff --binary", UNREADABLE)
+
+    assert alike(git, "tree_state") == UNREADABLE
+
+
+@pytest.mark.parametrize("run, failure", [
+    ("ls-files --others", GitFailure(129, "fatal: planted listing failure\n")),
+    ("hash-object --stdin", GitFailure(3, "fatal: planted hash failure\n")),
+    ("hash-object --stdin", GitFailure(0, "warning: planted empty hash\n")),
+], ids=["untracked-listing", "final-hash", "final-hash-printing-nothing"])
+def test_a_failed_listing_or_final_hash_fails_the_tree_state(tmp_path, run, failure):
+    git, _ = git_failing(tmp_path, a_tracked_file(tmp_path, "born"), run, failure)
+
+    assert alike(git, "tree_state") == failure
+
+
+def test_outside_a_repository_the_tree_state_is_the_top_level_read_s_failure(tmp_path):
+    git, log = wrapped_git(tmp_path, 'exec "$REAL" "$@"', cwd=tmp_path)
+    failure = alike(git, "tree_state")
+
+    assert isinstance(failure, GitFailure)
+    assert (failure.code, failure.stderr.startswith("fatal: not a git repository")) == (128, True)
+    assert "diff" not in log.read_text()
+    assert FakeGit().tree_state() == GitFailure(1, "")
 
 
 def test_a_text_s_hash_reads_as_git_s_object_name_and_the_same_from_the_fake(tmp_path):
