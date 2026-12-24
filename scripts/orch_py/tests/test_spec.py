@@ -18,7 +18,8 @@ from conftest import (AUTOPILOT, GH_502, GITHUB_ORIGIN, fake, flow_state, git_re
                       move_elsewhere, orch_spec, reset_round_files, snapshot, write, write_files)
 from orch import audit, spec
 from orch.cli import run_context
-from orch.git import FakeGit, Git
+from orch.git import Git
+from orch.git_fake import FakeGit
 
 
 # --- the noun's top-level refusal ---------------------------------------------

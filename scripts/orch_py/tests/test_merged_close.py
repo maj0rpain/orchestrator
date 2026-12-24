@@ -12,7 +12,7 @@ from conftest import GH_502, GITHUB_ORIGIN, CloseRaising, fake
 from orch import merged_close
 from orch.base import LookupAdapters
 from orch.gh import GhFailed, MergedPr
-from orch.git import FakeGit
+from orch.git_fake import FakeGit
 from orch.merged_close import Close
 
 

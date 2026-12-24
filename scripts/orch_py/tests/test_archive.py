@@ -24,7 +24,8 @@ from orch import archive
 from orch.archive import archive_flow, archive_root
 from orch.checkout import BoundCheckout
 from orch.cli import run_context
-from orch.git import FakeGit, Git
+from orch.git import Git
+from orch.git_fake import FakeGit
 
 
 @pytest.fixture

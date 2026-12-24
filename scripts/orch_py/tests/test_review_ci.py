@@ -21,7 +21,8 @@ from orch import review, wait
 from orch.ci import CiCall, Verdict, ci_classify, ci_ready_gate, ci_unreachable
 from orch.gh import Check
 from orch.cli import run_context
-from orch.git import FakeGit, Git
+from orch.git import Git
+from orch.git_fake import FakeGit
 from orch.repo import REPO_REMEDY
 
 # The short knobs `ci` runs a call under, which the call's own env may

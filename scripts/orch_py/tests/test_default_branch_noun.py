@@ -10,7 +10,8 @@ from conftest import (GITHUB_ORIGIN, CountingGh, commit_of, committed, fake, out
                       origin_main_clone, run_git, tip, uat_default_clone)
 from orch import base as module
 from orch.cli import run_context
-from orch.git import FakeGit, Git
+from orch.git import Git
+from orch.git_fake import FakeGit
 
 ROOT = "/nonexistent/checkout"
 USAGE = "orch: usage: orch.sh default-branch [--sha]\n"

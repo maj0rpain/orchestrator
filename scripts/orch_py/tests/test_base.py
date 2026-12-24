@@ -9,7 +9,7 @@ import pytest
 
 from orch.base import LookupAdapters, base_branch_into, default_branch, recorded_base_into
 from orch.flow_state import flow_base_fallback_into
-from orch.git import FakeGit
+from orch.git_fake import FakeGit
 from orch.repo import RepoPin
 
 from conftest import GH_502, GITHUB_ORIGIN, CountingGh, CountingGit, died_of

@@ -11,7 +11,8 @@ import pytest
 
 from orch import review_pass
 from orch.cli import run_context
-from orch.git import FakeGit, Git
+from orch.git import Git
+from orch.git_fake import FakeGit
 from conftest import (CLAUDE_DETECTED, GITHUB_ORIGIN, fake, flow_state, git_repo,
                       orch_review_pass, outcome, record_base, run_git, state_json)
 

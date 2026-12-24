@@ -47,7 +47,8 @@ from orch.gh import LABEL_READ_LIMIT
 from orch.gh_fake import FakeGh, FakeStore
 # gh's primary-limit wording, named in the fake, for the tests that import it from here.
 from orch.gh_fake import API_LIMIT  # noqa: F401
-from orch.git import FakeGit, Git, GitFailure, Worktree
+from orch.git import Git, GitFailure, Worktree
+from orch.git_fake import FakeGit
 from orch.lines_fate import lines_fate
 from orch.marked_comment import marked_comment_write
 from orch.repo import RepoPin

@@ -21,7 +21,8 @@ from conftest import (ARCHIVE_STAMP, CLAUDE_DETECTED, GH_502, GITHUB_ORIGIN, PIN
 from orch import init
 from orch.cli import run_context
 from orch.gh_fake import FakeGh
-from orch.git import FakeGit, Git
+from orch.git import Git
+from orch.git_fake import FakeGit
 from orch.repo import RepoPin
 
 USAGE = "orch: usage: orch.sh init <slug> [--issue N]\n"

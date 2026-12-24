@@ -18,7 +18,8 @@ from orch.cli import run_context
 from orch.common import read_raw
 from orch.gh import OPEN_PR_BODY_LISTING, Unparsed
 from orch.gh_fake import FakeGh
-from orch.git import FakeGit, Git
+from orch.git import Git
+from orch.git_fake import FakeGit
 from orch.repo import REPO_REMEDY, RepoPin
 
 BRANCH = "orch/12-foo"

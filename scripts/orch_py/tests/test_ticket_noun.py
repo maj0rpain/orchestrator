@@ -28,7 +28,7 @@ from conftest import (AUTOPILOT, CLAUDE, FOREIGN_BLOCKER, FOREIGN_LEFT_OUT, FORE
                       unreadable, write_labels_doc, wt_path)
 from orch import ticket
 from orch.cli import run_context
-from orch.git import FakeGit
+from orch.git_fake import FakeGit
 from orch.repo import REPO_REMEDY
 
 

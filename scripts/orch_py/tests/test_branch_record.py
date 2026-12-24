@@ -9,7 +9,7 @@ import pytest
 
 from orch.branch_record import (BranchRecord, branch_issue_of, branch_record, branch_record_set,
                                 branch_records)
-from orch.git import FakeGit
+from orch.git_fake import FakeGit
 
 from conftest import ReadCountingGit, died_of
 
