@@ -41,7 +41,9 @@ refusal, or one that refuses nothing, such as a poll waiting for the file -
 tests Round.path itself; apply's --tickets check, whose refusal goes on to
 say what --tickets answers, is one.
 
-Every function keeps bash's messages and the order of its local steps. The
+Every function keeps bash's messages and the order of its local steps, but
+for Round.write_group's two failure messages, which name every label the
+write carried, joined by `; `, where bash wrote one at a time. The
 golden round directories of tests/spec_round/ hold each state's files, read
 by pytest alone since no bash reader of the round directory is left. The
 golden line bash wrote before its saved-answer writer went,

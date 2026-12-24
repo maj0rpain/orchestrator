@@ -8,8 +8,9 @@ before any write, a failure at each GitHub write naming what landed, and
 tickets_follow directly, with no listing handed in, the seam no apply run
 reaches: it lists the breakdown once itself and refuses an item naming no
 sub-issue of it. The cases and messages
-are the ones the bash spec-review apply section's ticket step pinned; the
-fixture batch is test_spec_review_apply.py's."""
+are the ones the bash spec-review apply section's ticket step pinned, save
+those of the edges grouped per ticket and kind, which bash wrote one at a
+time; the fixture batch is test_spec_review_apply.py's."""
 from __future__ import annotations
 
 import contextlib
