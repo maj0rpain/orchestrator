@@ -27,8 +27,7 @@ from orch.gh import LABEL_READ_LIMIT, GhFailed, gh_or_die, label_drifted, label_
 from orch.space_class import SPACE_CLASS
 from orch.triage_labels import TriageLabels
 
-# A review label: review: in any casing, followed by at least one character.
-# It folds A-Z alone, as gh's label_listed does.
+# A review label: review: in any A-Z casing, followed by at least one character.
 REVIEW_LABEL = re.compile(r"^review:.", re.IGNORECASE | re.ASCII)
 
 # The roles finding triage itself applies, so their labels show it ran.
