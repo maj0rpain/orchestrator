@@ -15,9 +15,9 @@ import re
 from typing import List
 
 from orch.common import file_lines
-from orch.docs_lint.markdown import (command_files, flat_lines, readable_lines, relative,
-                                     skill_description_of, skill_top_files, sorted_glob,
-                                     unread_finding)
+from orch.docs_lint.markdown import (NotRead, command_files, flat_lines, judge_files, read_file,
+                                     readable_lines, relative, skill_description_of,
+                                     skill_top_files, sorted_glob)
 
 
 def skill_and_command_files(root: str) -> List[str]:
@@ -168,27 +168,22 @@ def scan_orch_resolution(root: str) -> List[str]:
     columns still counts. A file that cannot be read gets one unread finding
     in place of its resolution, and a readable skill file whose SKILL.md, the
     file that picks its form, cannot be read is not judged."""
-    found: List[str] = []
     skills = set(skill_top_files(root))
-    for path in skill_and_command_files(root):
-        name = relative(root, path)
-        lines = readable_lines(path)
-        if lines is None:
-            found.append(unread_finding(name, "its orch.sh resolution"))
-            continue
+
+    def judge(name: str, lines: List[str]) -> List[str]:
+        path = root + "/" + name
         if path not in skills:
-            found += cross_host_orch_resolution(name, path, lines, command=True)
-            continue
-        skill = os.path.dirname(path) + "/SKILL.md"
-        skill_lines = readable_lines(skill) if os.path.isfile(skill) else []
-        if skill_lines is None:
+            return cross_host_orch_resolution(name, path, lines, command=True)
+        skill_lines = read_file(root, os.path.dirname(name) + "/SKILL.md")
+        if skill_lines is NotRead.UNREAD:
             # The SKILL.md's own unread finding stands for both files.
-            continue
-        if claude_code_only(skill_lines):
-            found += cc_orch_resolution(name, path, lines)
-        else:
-            found += cross_host_orch_resolution(name, path, lines, command=False)
-    return found
+            return []
+        if skill_lines is not NotRead.MISSING and claude_code_only(skill_lines):
+            return cc_orch_resolution(name, path, lines)
+        return cross_host_orch_resolution(name, path, lines, command=False)
+
+    paths = [relative(root, path) for path in skill_and_command_files(root)]
+    return judge_files(root, paths, "its orch.sh resolution", judge)
 
 
 # Some hosts drop the execute bit on install or update, so orch.sh is always
@@ -205,21 +200,17 @@ def scan_orch_bash(root: str) -> List[str]:
     ${ORCH} other than as bash "$ORCH", with its file and line and the line
     with its bash runs taken out; for a file that cannot be read, one unread
     finding in place of its lines."""
-    paths = skill_and_command_files(root) + [path for path in
-                                             (root + "/" + doc for doc in BASH_DOCS)
-                                             if os.path.isfile(path)]
-    found: List[str] = []
-    for path in paths:
-        lines = readable_lines(path)
-        if lines is None:
-            found.append(unread_finding(relative(root, path), "its orch.sh runs"))
-            continue
+    def judge(path: str, lines: List[str]) -> List[str]:
+        found: List[str] = []
         for number, line in enumerate(lines, 1):
             rest = line.replace(BASH_RUN, "")
             if ORCH_RUN.search(rest):
-                found.append("%s:%d: runs orch.sh without bash: %s"
-                             % (relative(root, path), number, rest))
-    return found
+                found.append("%s:%d: runs orch.sh without bash: %s" % (path, number, rest))
+        return found
+
+    paths = [relative(root, path) for path in skill_and_command_files(root)]
+    paths += [doc for doc in BASH_DOCS if os.path.isfile(root + "/" + doc)]
+    return judge_files(root, paths, "its orch.sh runs", judge)
 
 
 # A skill's commands name the plugin root through CLAUDE_PLUGIN_ROOT, never a
@@ -231,16 +222,12 @@ def scan_plugin_root_placeholder(root: str) -> List[str]:
     """Each line of a skill file or command holding a <plugin root>/
     placeholder, with its file and line; for a file that cannot be read, one
     unread finding in place of its lines."""
-    found: List[str] = []
-    for path in skill_and_command_files(root):
-        name = relative(root, path)
-        lines = readable_lines(path)
-        if lines is None:
-            found.append(unread_finding(name, "its %s placeholders" % PLACEHOLDER))
-            continue
-        found += ["%s:%d: %s placeholder" % (name, number, PLACEHOLDER)
-                  for number, line in enumerate(lines, 1) if PLACEHOLDER in line]
-    return found
+    def judge(path: str, lines: List[str]) -> List[str]:
+        return ["%s:%d: %s placeholder" % (path, number, PLACEHOLDER)
+                for number, line in enumerate(lines, 1) if PLACEHOLDER in line]
+
+    paths = [relative(root, path) for path in skill_and_command_files(root)]
+    return judge_files(root, paths, "its %s placeholders" % PLACEHOLDER, judge)
 
 
 # With no full install at all, doctor has no orch.sh to run from, so the skill

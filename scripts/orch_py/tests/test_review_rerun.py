@@ -16,7 +16,8 @@ from conftest import (AUTOPILOT, CLAUDE, GITHUB_LIMIT_LINE, GITHUB_ORIGIN, NOW, 
                       git_repo, move_elsewhere, orch_review, outcome, pause_of)
 from orch import review
 from orch.cli import run_context
-from orch.git import FakeGit, Git
+from orch.git import Git
+from orch.git_fake import FakeGit
 from orch.repo import REPO_REMEDY
 
 

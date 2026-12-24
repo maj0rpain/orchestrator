@@ -1,8 +1,7 @@
 """The Filed finding module's additions for finding triage: the filed
-severities and their label test, the category table,
-a filing's labels made ready from one read of the repo's labels, the other
-category, and the body parse of a filed finding's issue body,
-rendered or written by hand in the closer's format."""
+severities and their label test, a filing's labels made ready from one read of
+the repo's labels, and the body parse of a filed finding's issue body, rendered
+or written by hand in the closer's format."""
 from __future__ import annotations
 
 import pytest
@@ -142,7 +141,7 @@ def test_a_label_is_drifted_unless_one_listed_matches_in_ascii_casing_and_exact_
     assert label_drifted(have, *wanted) is drifted
 
 
-# --- severities and categories --------------------------------------------
+# --- severities -----------------------------------------------------------
 
 
 @pytest.mark.parametrize("labels, filed, review, untriaged", [

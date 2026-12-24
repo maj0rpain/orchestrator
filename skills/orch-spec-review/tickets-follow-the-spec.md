@@ -144,9 +144,11 @@ directly:
 
 - Each accepted sub-issue edit replaces that ticket's body, through
   `bash "$ORCH" issue update <n> <dir>/ticket-<n>.md`.
-- Each accepted edge change runs `bash "$ORCH" ticket block <n> --by <blocker>`
-  to add the edge, or `bash "$ORCH" ticket unblock <n> --by <blocker>` to
-  remove it; the command rewrites `<n>`'s `## Blocked by` section itself.
+- The accepted edge changes run as one command per ticket and kind, with the
+  comma list of that ticket's blockers, every removal before any addition:
+  first each `bash "$ORCH" ticket unblock <n> --by N,N,...`, then each
+  `bash "$ORCH" ticket block <n> --by N,N,...`. The command rewrites `<n>`'s
+  `## Blocked by` section itself.
   When one ticket gets both a text edit and an edge change, the text edit
   lands first, its `## Blocked by` section left as fetched.
 - An accepted edit to a collapsed `## Ticket` section goes into the body,

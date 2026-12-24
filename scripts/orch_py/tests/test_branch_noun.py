@@ -1,15 +1,12 @@
-"""`orch.sh branch create|off|busy|base-sha|retire` and the noun's dispatch,
-called in-process through the branch module's run: create, off, busy and
-retire against FakeGit and the gh fake, base-sha against real repositories
-with a real origin under tmp_path, since its fallback is git's merge-base,
-which a fake would only restate - as are create's and off's full-ref naming
-beside same-named tags, git's own refusal of a clashing checkout, and
-create, off, busy, base-sha and retire for a handed checkout read from another
-repository's directory. base-sha's
-argument case reads no git state, so it runs on the FakeGit at ROOT instead,
-its unseeded current branch presenting a detached HEAD. Each
-expected message, exit code and order of checks is the noun's contract,
-verbatim."""
+"""`orch.sh branch create|off|busy|base-sha|retire`, called in-process through
+the branch module's run: create, off and busy against FakeGit and the gh fake,
+base-sha against real repositories with a real origin under tmp_path, since its
+fallback is git's merge-base, which a fake would only restate - as are
+create's, off's and retire's full-ref naming beside same-named tags, git's own
+refusal of a clashing checkout, and create, off, busy, base-sha and retire for
+a handed checkout read from another repository's directory. base-sha's count of
+its record reads runs on a FakeGit instead. Each expected message, exit code
+and order of checks is the noun's contract, verbatim."""
 from __future__ import annotations
 
 import contextlib
@@ -24,7 +21,8 @@ from conftest import (AUTOPILOT_ONLY, GITHUB_ORIGIN, CountingGh, CountingGit, Re
 from orch import branch as module
 from orch.branch_record import branch_record_key
 from orch.cli import run_context
-from orch.git import FakeGit, Git, GitFailure, Worktree
+from orch.git import Git, GitFailure, Worktree
+from orch.git_fake import FakeGit
 from orch.repo import RepoPin
 
 ROOT = "/nonexistent/checkout"
@@ -247,13 +245,12 @@ def repo_facts(root, name):
 
 
 def test_off_beside_tags_named_like_the_branch_and_origin_s_base_forks_from_origin_s_tip(
-        off_repo, seed, capsys):
+        off_repo, seed, capsys, elsewhere):
     root, origin_tip, local_tip = off_repo
     for tag in (NAME, "origin/main"):
         run_git(root, "tag", tag, local_tip)
 
-    assert orch(capsys, "off", NAME, git=Git(cwd=str(root)), gh=fake(seed)) == (
-        0, NAME + "\n", "")
+    assert orch_branch_from_elsewhere(capsys, seed, root, "off", NAME) == (0, NAME + "\n", "")
     assert (tip(root, NAME), repo_facts(root, NAME)) == (
         origin_tip, ("made", origin_tip, NAME, ""))
 
@@ -289,14 +286,6 @@ def test_off_whose_checkout_clashes_with_an_edit_dies_with_git_s_message_writing
     assert "would be overwritten" in err and "docs/agents/notes.md" in err
     assert repo_facts(root, "quick/7-x") == ("none", "<unset>", "main", "")
     assert (root / "docs" / "agents" / "notes.md").read_text() == "one\nmine\n"
-
-
-def test_off_from_another_directory_forks_in_the_handed_checkout(
-        off_repo, seed, capsys, elsewhere):
-    root, origin_tip, _ = off_repo
-
-    assert orch_branch_from_elsewhere(capsys, seed, root, "off", NAME) == (0, NAME + "\n", "")
-    assert repo_facts(root, NAME) == ("made", origin_tip, NAME, "")
 
 
 # --- create ----------------------------------------------------------------------------
@@ -872,14 +861,14 @@ def test_create_with_no_issue_recorded_is_refused_writing_nothing(tmp_path, seed
 
 @pytest.mark.parametrize("kind", ["tag", "branch"])
 def test_create_beside_refs_named_like_the_branch_and_origin_s_base_forks_from_origin_s_tip(
-        off_repo, seed, capsys, kind):
+        off_repo, seed, capsys, elsewhere, kind):
     # Tags named like both, or a stray local branch named origin/main.
     root, origin_tip, local_tip = off_repo
     hold_flow(root, slug="feat", phase="implement", issue=11, branch=None, base="main")
     for name in ((FLOW, "origin/main") if kind == "tag" else ("origin/main",)):
         run_git(root, kind, name, local_tip)
 
-    assert orch(capsys, "create", git=Git(cwd=str(root)), gh=fake(seed)) == (0, FLOW + "\n", "")
+    assert orch_branch_from_elsewhere(capsys, seed, root, "create") == (0, FLOW + "\n", "")
     assert (tip(root, FLOW), repo_facts(root, FLOW),
             json.loads(state_json(root).read_text())["base_sha"]) == (
         origin_tip, ("made", origin_tip, FLOW, ""), origin_tip)
@@ -924,16 +913,6 @@ def test_a_restart_whose_checkout_git_refuses_dies_with_git_s_message_after_it(
     assert err.endswith("orch: could not check out %s\n" % FLOW)
     assert (run_git(root, "branch", "--show-current"),
             (root / "docs" / "agents" / "plan.md").read_text()) == ("main", "mine\n")
-
-
-def test_create_from_another_directory_forks_the_flow_s_branch_in_the_handed_checkout(
-        off_repo, seed, capsys, elsewhere):
-    root, origin_tip, _ = off_repo
-    hold_flow(root, slug="feat", phase="implement", issue=11, branch=None, base="main")
-    exclude_orchestrator(root)
-
-    assert orch_branch_from_elsewhere(capsys, seed, root, "create") == (0, FLOW + "\n", "")
-    assert repo_facts(root, FLOW) == ("made", origin_tip, FLOW, "")
 
 
 # --- busy ------------------------------------------------------------------------------
@@ -1031,27 +1010,49 @@ def advance_origin_main(root):
     return commit_of(root, "refs/remotes/origin/main")
 
 
-def test_base_sha_prints_the_recorded_base_sha_however_the_base_moved(
-        sha_repo, seed, capsys):
-    branched = commit_of(sha_repo, "refs/remotes/origin/main")
-    record_base(sha_repo, QUICK, sha=branched)
-    advance_origin_main(sha_repo)
+@pytest.fixture(scope="module")
+def moved_sha_repo_template(sha_repo_template, tmp_path_factory):
+    """The moved_sha_repo fixture's repositories, built once for the module -
+    a copy of sha_repo_template on which advance_origin_main has run once:
+    (their directory, origin's main tip before the move, its tip after)."""
+    base = tmp_path_factory.mktemp("moved_sha_repo")
+    copied_origin(sha_repo_template, base, "repo")
+    root = base / "repo"
+    branched = commit_of(root, "refs/remotes/origin/main")
+    return base, branched, advance_origin_main(root)
 
-    assert base_sha(capsys, seed, sha_repo) == (0, branched + "\n", "")
+
+@pytest.fixture
+def moved_sha_repo(moved_sha_repo_template, tmp_path):
+    """The sha_repo fixture's clone, copied from moved_sha_repo_template,
+    where origin's main has moved on by one commit, fetched and merged into
+    QUICK: (the clone's root, origin's main tip before the move, its tip
+    after)."""
+    template, branched, moved = moved_sha_repo_template
+    copied_origin(template, tmp_path, "repo")
+    return tmp_path / "repo", branched, moved
+
+
+def test_base_sha_prints_the_recorded_base_sha_however_the_base_moved(
+        moved_sha_repo, seed, capsys, elsewhere):
+    sha_repo, branched, _ = moved_sha_repo
+    record_base(sha_repo, QUICK, sha=branched)
+
+    assert orch_branch_from_elsewhere(capsys, seed, sha_repo, "base-sha") == (
+        0, branched + "\n", "")
 
 
 def test_with_no_recorded_sha_it_prints_the_merge_base_with_origin_s_base_over_the_local(
-        sha_repo, seed, capsys):
+        moved_sha_repo, seed, capsys):
+    sha_repo, _, moved = moved_sha_repo
     record_base(sha_repo, QUICK, "main")
-    moved = advance_origin_main(sha_repo)
 
     # Local main still sits at the branched tip; origin's copy answers.
     assert base_sha(capsys, seed, sha_repo) == (0, moved + "\n", "")
 
 
-def test_with_no_remote_tracking_ref_it_uses_the_local_base(sha_repo, seed, capsys):
-    branched = commit_of(sha_repo, "refs/remotes/origin/main")
-    advance_origin_main(sha_repo)
+def test_with_no_remote_tracking_ref_it_uses_the_local_base(moved_sha_repo, seed, capsys):
+    sha_repo, branched, _ = moved_sha_repo
     run_git(sha_repo, "branch", "-q", "localbase", branched)
     record_base(sha_repo, QUICK, "localbase")
 
@@ -1085,16 +1086,6 @@ def test_with_no_recorded_sha_the_fallback_reads_the_branch_s_record_once(capsys
 
     assert (orch(capsys, "base-sha", git=git), git.record_reads) == (
         (0, merge_base + "\n", ""), 1)
-
-
-def test_base_sha_from_another_directory_reads_the_handed_checkout_s_branch(
-        sha_repo, seed, capsys, elsewhere):
-    # The process's repository is on an unborn branch recording no base.
-    branched = commit_of(sha_repo, "refs/remotes/origin/main")
-    record_base(sha_repo, QUICK, sha=branched)
-
-    assert orch_branch_from_elsewhere(capsys, seed, sha_repo, "base-sha") == (
-        0, branched + "\n", "")
 
 
 def test_a_detached_head_is_refused(sha_repo, seed, capsys):
@@ -1150,26 +1141,17 @@ def tagged(tagged_template, tmp_path):
     return tmp_path / "repo", origin
 
 
-def test_retire_beside_tags_named_like_both_branches_moves_the_branch_itself(tagged, capsys):
-    root, origin = tagged
-    old_tip = tip(root, OLD)
-
-    assert orch(capsys, "retire", OLD, NEW, git=Git(cwd=str(root))) == (0, NEW + "\n", "")
-    assert (tip(root, NEW), tip(origin, NEW),
-            run_git(origin, "for-each-ref", "refs/heads/" + OLD),
-            run_git(root, "config", "--get", "branch.%s.merge" % NEW)) == (
-        old_tip, old_tip, "", "refs/heads/" + NEW)
-
-
-def test_retire_from_another_directory_moves_the_handed_checkout_s_branch(
+def test_retire_beside_tags_named_like_both_branches_moves_the_branch_itself(
         tagged, seed, capsys, elsewhere):
-    # The process's repository has no branch named OLD.
     root, origin = tagged
     old_tip = tip(root, OLD)
 
     assert orch_branch_from_elsewhere(capsys, seed, root, "retire", OLD, NEW) == (
         0, NEW + "\n", "")
-    assert (tip(root, NEW), tip(origin, NEW)) == (old_tip, old_tip)
+    assert (tip(root, NEW), tip(origin, NEW),
+            run_git(origin, "for-each-ref", "refs/heads/" + OLD),
+            run_git(root, "config", "--get", "branch.%s.merge" % NEW)) == (
+        old_tip, old_tip, "", "refs/heads/" + NEW)
 
 
 def test_retire_of_a_name_only_a_tag_has_says_the_branch_does_not_exist(tagged, capsys):
