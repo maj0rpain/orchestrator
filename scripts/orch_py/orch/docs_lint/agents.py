@@ -368,9 +368,9 @@ def scan_agent_frontmatter(root: str) -> List[str]:
 # section names each one as the line `review file` renders from its flag, so a
 # label dropped there is a field that skill's reader cannot find described.
 # Every label stays pinned, not only the ones orch.sh's scan parses. Under
-# ADR-0027 this is a structural rule, not a phrase pin: the labels are the
-# field names of a body format, and checking that a section names them is like
-# checking for a required heading.
+# ADR-0027 and ADR-0077 this is a structural rule, not a phrase pin: the
+# labels are the field names of a body format, so each is a token, and checking
+# that a section names them is like checking for a required heading.
 CLOSER = "agents/orch-closer.md"
 FILING = "## Filing"
 FILING_LINES = ("**Axis:**", "**Severity:**", "**Location:**", "**PR:**",
