@@ -614,14 +614,16 @@ or accept it, then remove `needs-human`):
   again;
 - a sync session's own failure, which keeps `orch:sync`; removing the label
   retries the sync. Commits pushed to the PR branch by someone else are taken
-  in and are no failure by themselves. What can still fail is a dirty tree, a
-  failed fetch, a push git rejects for another reason (permissions, branch
-  protection, a hook), a conflict the resolver could not settle or a fourth
+  in and are no failure by themselves. What can still fail is a merge in
+  progress of some other branch, a dirty tree, a failed fetch, a merge git
+  could not start, a push git rejects for another reason (permissions, branch
+  protection, a hook), a conflict a resolver could not settle or a fourth
   one in the same sync, a branch that kept moving on `origin` through every
   retry, and a branch rewritten on `origin`. For a rewritten branch, first run
   one of the two commands the comment gives, in the side checkout, to keep
-  either version: until then every retry stops the same way. A merge left in
-  progress is resumed by the retry;
+  either version: until then every retry stops the same way. A merge of the
+  base or of `origin`'s copy left in progress is resumed by the retry; commit
+  or abort any other one first;
 - a dropped intent after a pushed sync: a resolver of the sync dropped an
   intent. Removing the label accepts the drops (restore a rejected one on the
   branch first) and runs nothing; with `auto-sync` on, the watcher then files

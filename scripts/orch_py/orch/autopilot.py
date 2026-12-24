@@ -574,8 +574,8 @@ def sync_finish_verb(ap: Autopilot) -> int:
 
 def sync_dropped_verb(ap: Autopilot, path: str) -> int:
     """`autopilot sync-dropped <file>`: the dropped-intent stop, <file>
-    listing the intents the resolver dropped. The auto-sync setting picks
-    the comment's what-happens-next wording; the merge is pushed, so a bad
+    listing the intents the sync's resolvers dropped. The auto-sync setting
+    picks the comment's what-happens-next wording; the sync is pushed, so a bad
     value, or a config scope git cannot read, never kills the stop: its
     refusal is the warning, and the stop takes false."""
     text = file_text_or_die("dropped-intents", path)

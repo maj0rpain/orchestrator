@@ -71,7 +71,7 @@ def dropped(tmp_path):
 def dropped_comment(intents, following):
     """The dropped-intent stop's comment on issue #145 listing <intents>,
     ending <following>."""
-    return ("%s\nThe sync pushed its merge, but its resolver dropped these intents:\n\n%s\n\n"
+    return ("%s\nThe sync was pushed, but its resolvers dropped these intents:\n\n%s\n\n"
             "No reply is needed. Review the dropped intents; if you accept them, remove"
             " needs-human. To reject one, restore it on the branch first, then remove the"
             " label. The issue no longer carries orch:sync. %s\n"

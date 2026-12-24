@@ -296,35 +296,6 @@ def test_a_branch_still_tracking_its_base_is_never_pushed(moved_on, seed, capsys
     assert (origin_tip(repo, "main"), origin_tip(repo, FLOW)) == (origin_main, "")
 
 
-def test_the_push_goes_to_the_branch_s_own_remote(moved_on, seed, capsys, tmp_path):
-    repo, _ = moved_on
-    fork = tmp_path / "fork.git"
-    run_git(tmp_path, "init", "-q", "--bare", str(fork))
-    run_git(repo.root, "remote", "add", "fork", str(fork))
-    run_git(repo.root, "push", "-q", "-u", "fork", FLOW)
-
-    assert sync(capsys, repo, seed)[0] == 0
-    assert git_of(repo.root, "ls-remote", str(fork), "refs/heads/" + FLOW).split("\t")[0] == (
-        commit_of(repo.root))
-    assert origin_tip(repo, FLOW) == ""
-
-
-def test_a_failed_push_exits_1_with_the_merge_and_base_sha_standing(moved_on, seed, capsys):
-    repo, new_tip = moved_on
-    run_git(repo.root, "push", "-q", "-u", "origin", FLOW)
-    pushed = origin_tip(repo, FLOW)
-    rejecting(repo)
-
-    code, out, err = sync(capsys, repo, seed)
-
-    assert (code, out) == (1, "")
-    assert err.startswith("orch: could not push %s - the merge and base SHA are recorded; rerun"
-                          " orch.sh branch sync to push: " % FLOW)
-    assert (commit_of(repo.root, "HEAD^2"), base_sha_of(repo.root, FLOW), state_sha(repo.root)) == (
-        new_tip, new_tip, new_tip)
-    assert origin_tip(repo, FLOW) == pushed
-
-
 # --- taking in the remote's copy of the branch -----------------------------------------
 
 
@@ -1293,8 +1264,9 @@ def test_a_branch_moving_on_every_try_stops_after_3_retries_and_a_rerun_starts_a
     assert landed(repo, theirs) and landed(repo, commit_of(repo.pusher))
 
 
-def test_a_push_rejected_for_another_reason_uses_no_retry(moved_on, seed, capsys):
-    repo, _ = moved_on
+def test_a_push_rejected_for_another_reason_uses_no_retry_the_merge_and_base_sha_standing(
+        moved_on, seed, capsys):
+    repo, new_tip = moved_on
     tracking(repo)
     pushed = copy_tip(repo)
     # The hook would be gone by a second push.
@@ -1307,6 +1279,8 @@ def test_a_push_rejected_for_another_reason_uses_no_retry(moved_on, seed, capsys
     assert err == ("orch: could not push %s - the merge and base SHA are recorded; rerun orch.sh"
                    " branch sync to push: ! [remote rejected] %s -> %s (pre-receive hook"
                    " declined)\n" % (FLOW, FLOW, FLOW))
+    assert (commit_of(repo.root, "HEAD^2"), base_sha_of(repo.root, FLOW), state_sha(repo.root)) == (
+        new_tip, new_tip, new_tip)
     assert copy_tip(repo) == pushed
 
 

@@ -93,10 +93,12 @@ orch.sh - deterministic operations for the orchestrator flow
                               override` or `<n> skip <reason>`: whether a
                               quick autopilot may send it; writes nothing
   autopilot sync <issue>      add orch:sync to an orch:done issue, asking the
-                              next tick to merge the base branch into its PR
+                              next tick to take in what origin's copy of its
+                              PR branch has new, then merge the base branch
+                              into it
   autopilot sync-finish       close a sync: remove orch:sync, release the claim
   autopilot sync-dropped <file>
-                              stop a sync whose resolver dropped the intents
+                              stop a sync whose resolvers dropped the intents
                               in <file>: needs-human, not orch:sync
   autopilot sync-fail <reason>
                               stop a failed sync, keeping orch:sync

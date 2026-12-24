@@ -665,11 +665,10 @@ def standing_sync_finish(chain: Chain) -> None:
 
 
 def standing_sync_dropped(chain: Chain, intents: str, auto_sync: bool) -> None:
-    """The dropped-intent stop of a sync whose merge was pushed: orch:sync
-    removed and needs-human added in one edit, a failure-kind stop comment
-    marked with the phase word sync listing <intents>, then the claim
-    released. It asks nothing; <auto_sync> picks what the comment says
-    follows."""
+    """The dropped-intent stop of a sync that was pushed: orch:sync removed
+    and needs-human added in one edit, a failure-kind stop comment marked
+    with the phase word sync listing <intents>, then the claim released. It
+    asks nothing; <auto_sync> picks what the comment says follows."""
     marker = marked_comment_write("failure", STANDING_SYNC_PHASE)
     sync_now = "orch.sh autopilot sync %s" % chain.issue
     if auto_sync:
@@ -678,7 +677,7 @@ def standing_sync_dropped(chain: Chain, intents: str, auto_sync: bool) -> None:
                      % sync_now)
     else:
         following = "To sync again, run `%s`." % sync_now
-    text = ("%sThe sync pushed its merge, but its resolver dropped these intents:\n\n%s\n\nNo"
+    text = ("%sThe sync was pushed, but its resolvers dropped these intents:\n\n%s\n\nNo"
             " reply is needed. Review the dropped intents; if you accept them, remove %s. To"
             " reject one, restore it on the branch first, then remove the label. The issue no"
             " longer carries %s. %s\n" % (marker, intents, STANDING_HUMAN_LABEL,
