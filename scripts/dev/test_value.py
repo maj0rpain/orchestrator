@@ -220,7 +220,7 @@ IMPORT_GRAPH_RE = re.compile(r"\bsys\.modules\b")
 EXEC_BIT_ASSERT_RE = re.compile(
     r"assert[^\n]*(?:os\.access\([^)]*X_OK|S_IMODE|st_mode|0o(?:644|755))|\b(?:is_executable|mode_644)\b"
 )
-TOCTOU_UNREADABLE_CALLS = {"unwritable_temp_file", "unreadable"}
+TOCTOU_UNREADABLE_CALLS = {"unreadable"}
 PY_SUBPROCESS_CALLS = {
     "orch_sh",
     "bash_run",

@@ -4,8 +4,8 @@ refusal and its handoff of every argument to the orch package, run as
 the exit status passed through, the PATH python3 with site-packages disabled, a
 caller's directory shadowing nothing, PYTHONPATH and a plugin root holding a
 colon, a symlinked install. Each noun's own behaviour is asserted in-process in
-its own test module, and test_entry_point.py routes every noun; the few checks
-here that need a real process ride on a noun: a real git history and a live
+its own test module, and test_entry_point.py routes every noun; the one check
+here that needs a real process for its noun's own behaviour is a live
 verification run stopped. Each orch.sh run is against a fake store seeded in
 the layout orch.gh_fake's module docstring states, with ORCH_GH_FAKE_STORE set,
 in a checkout under tmp_path."""
@@ -25,7 +25,6 @@ from conftest import (
     committed,
     git_repo,
     gone,
-    origin_clone,
     path_without,
     plant_raising_modules,
     run_git,
@@ -49,8 +48,10 @@ def repo(tmp_path):
 def no_python3_path(tmp_path_factory, real_gh_guard):
     """The test PATH with no python3 on it, built once for the module: its
     commands depend only on the process PATH, and no test writes into its
-    link directories. It is built before clean_env runs, so the real-gh
-    guard's bin is put first here, as clean_env puts it on every test's."""
+    link directories. _base_clean_env has already put the real-gh guard's
+    bin first on PATH; it is put first again here only for when an earlier
+    test left PATH changed, since clean_env restores PATH in each test's own
+    setup, after the module's fixtures are built."""
     return "%s%s%s" % (real_gh_guard / "bin", os.pathsep,
                        path_without(tmp_path_factory.mktemp("no-python3"), "python3"))
 
@@ -80,14 +81,6 @@ def orch_sh(tmp_path, cwd, seed, *args, path=None, knobs=None, unset=(), script=
         tmp_path, cwd, [str(SCRIPTS / "orch.sh" if script is None else script), *args],
         path=path, knobs={"ORCH_GH_FAKE_STORE": seed.store, **(knobs or {})}, unset=unset,
     )
-
-
-def test_issue_ready_exits_2_when_github_cannot_answer(tmp_path, repo, seed):
-    seed.issue(12, "open", "ready-for-agent")
-    seed.fail("adapter_issue_state_labels", "HTTP 502: Bad Gateway")
-
-    assert orch_sh(tmp_path, repo, seed, "issue", "ready", "12") == (
-        "", "orch: gh could not read issue #12: HTTP 502: Bad Gateway\n", 2)
 
 
 def test_a_converted_verb_dies_before_doing_anything_without_python3(
@@ -122,47 +115,11 @@ def python3_shim(tmp_path):
                            % (tmp_path / "shim.log", sys.executable))
 
 
-def test_a_converted_verb_runs_with_site_packages_disabled(tmp_path, repo, seed):
-    path = python3_shim(tmp_path)
-    seed.issue(12, "open", "ready-for-agent")
-
-    answer = orch_sh(tmp_path, repo, seed, "issue", "ready", "12", path=path)
-
-    assert answer == ("", "", 0)
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
 def test_a_module_file_in_the_callers_directory_shadows_nothing(tmp_path, repo, seed):
     plant_raising_modules(repo)
 
     assert orch_sh(tmp_path, repo, seed, "issue", "labels") == (
         "", "orch: usage: orch.sh issue labels <n>...\n", 1)
-
-
-# --- finding-triage ----------------------------------------------------------
-
-
-def test_finding_triage_scan_reads_a_real_history_fetched_from_a_bare_origin(tmp_path, seed):
-    origin, clone = tmp_path / "origin.git", tmp_path / "repo"
-    origin_clone(origin, clone)
-
-    def commit(text, message):
-        sha = committed(clone, {"src/app.sh": text}, message)
-        run_git(clone, "push", "-q", "origin", "HEAD:refs/heads/main")
-        return sha
-
-    run_git(clone, "checkout", "-q", "-B", "main")
-    filed = commit("one\ntwo\nthree\nfour\n", "reviewed")
-    fix = commit("one\ntwo, fixed\nthree\nfour\n", "fix line 2")
-    for n, line in ((3, 2), (4, 4)):
-        seed.issue(n, "open", "review:nit", "needs-triage")
-        seed.body(n, "**Location:** `src/app.sh:%d` at %s\n\n"
-                     "**PR:** https://github.com/acme/widgets/pull/7\n" % (line, filed[:10]))
-
-    assert orch_sh(tmp_path, clone, seed, "finding-triage", "scan") == ("".join([
-        "3\t7\tsrc/app.sh:2\tchanged\t%s\tneeds-triage\n" % fix,
-        "4\t7\tsrc/app.sh:4\tunchanged\t-\tneeds-triage\n",
-    ]), "", 0)
 
 
 # --- verification ------------------------------------------------------------

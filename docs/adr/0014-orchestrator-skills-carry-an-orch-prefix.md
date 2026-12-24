@@ -1,5 +1,8 @@
 # Orchestrator skills carry an `orch-` prefix
 
+Amended by ADR-0076: the exception for ADRs covers every ADR, whenever it was
+written, and the place an ADR says a thing is defined in as well as its name.
+
 Claude Code namespaces plugin skills (`orchestrator:flow`), but Junie lists
 them by bare name (`/flow`). Junie also loads skills from `~/.agents/skills/`,
 where the `skills` CLI installs mattpocock's skills with no namespace either.
