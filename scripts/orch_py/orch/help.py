@@ -535,7 +535,9 @@ orch.sh - deterministic operations for the orchestrator flow
   pr update <file>            replace the current branch's open PR body with
                               <file>, recording no state. Refuses, leaving
                               the body unchanged, unless <file> opens with
-                              the PR's existing Closes/Refs #<issue> line
+                              the PR's existing leading run of
+                              Closes #<issue> and Refs #<issue> lines,
+                              unchanged
   ticket publish <parent> <title> <body-file> [--blocked-by N,N,...]
                               create a ticket, link it as a sub-issue of
                               <parent>, add a blocking edge for every

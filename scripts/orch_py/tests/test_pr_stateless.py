@@ -784,6 +784,66 @@ def test_update_refuses_a_file_not_opening_with_the_pr_s_issue_line(root, seed, 
     assert seed.pr_body_of(57) == before
 
 
+def test_update_refuses_a_second_issue_line_under_the_pr_s_only_one(root, seed, capsys,
+                                                                    mine, new_body):
+    new_body.write_text("Closes #12\nCloses #13\n\nCorrected body.\n")
+    before = seed.pr_body_of(57)
+
+    assert orch_pr(seed, checkout_git(root), "update", str(new_body)) == 1
+    assert capsys.readouterr() == (
+        "", "orch: %s must open with PR #57's issue line, 'Closes #12' - refusing to replace the"
+            " body\n" % new_body)
+    assert seed.pr_body_of(57) == before
+
+
+@pytest.fixture
+def closing_three(seed, mine):
+    """#57's body as pr release writes one: a Closes line for each of three
+    issues."""
+    seed.pr_body(57, "Closes #1\nCloses #2\nCloses #3\n\n## Summary\n\nShips uat.\n")
+
+
+def test_update_replaces_a_release_body_keeping_every_issue_line(root, seed, capsys,
+                                                                 closing_three, new_body):
+    corrected = "Closes #1\nCloses #2\nCloses #3\n\n## Summary\n\nShips uat, corrected.\n"
+    new_body.write_text(corrected)
+
+    assert orch_pr(seed, checkout_git(root), "update", str(new_body)) == 0
+    assert capsys.readouterr() == ("", "")
+    assert seed.pr_body_of(57) == corrected
+
+
+@pytest.mark.parametrize("opening", [
+    pytest.param("Closes #1\n", id="dropped"),
+    pytest.param("Closes #1\nCloses #4\nCloses #3\n", id="number changed"),
+    pytest.param("Closes #1\nRefs #2\nCloses #3\n", id="keyword changed"),
+    pytest.param("Closes #1\nCloses #3\nCloses #2\n", id="reordered"),
+    pytest.param("Closes #1\nCloses #2\nCloses #3\nCloses #4\n", id="added"),
+    pytest.param("Closes #1\n\nCloses #2\nCloses #3\n", id="split by a blank line"),
+])
+def test_update_refuses_a_file_not_keeping_every_issue_line_of_a_release_body(
+        root, seed, capsys, closing_three, new_body, opening):
+    new_body.write_text(opening + "\n## Summary\n\nShips uat, corrected.\n")
+    before = seed.pr_body_of(57)
+
+    assert orch_pr(seed, checkout_git(root), "update", str(new_body)) == 1
+    assert capsys.readouterr() == (
+        "", "orch: %s must open with PR #57's issue lines, 'Closes #1', 'Closes #2', 'Closes #3'"
+            " - refusing to replace the body\n" % new_body)
+    assert seed.pr_body_of(57) == before
+
+
+@pytest.mark.parametrize("pr_end, file_end", [("\r\n", "\n"), ("\n", "\r\n")])
+def test_update_takes_crlf_and_lf_issue_lines_as_equal(root, seed, mine, new_body,
+                                                       pr_end, file_end):
+    seed.pr_body(57, pr_end.join(["Closes #1", "Closes #2", "", "Ships uat.", ""]))
+    corrected = file_end.join(["Closes #1", "Closes #2", "", "Ships uat, corrected.", ""])
+    new_body.write_bytes(corrected.encode())
+
+    assert orch_pr(seed, checkout_git(root), "update", str(new_body)) == 0
+    assert seed.pr_body_of(57) == corrected
+
+
 @pytest.mark.parametrize("body", ["Hand-edited, no issue line.\n", "", "Closes #12 and more\n"])
 def test_update_refuses_a_pr_body_with_no_issue_line_to_keep(root, seed, capsys, mine,
                                                              new_body, body):

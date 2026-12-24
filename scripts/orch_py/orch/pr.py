@@ -80,7 +80,8 @@ from orch.branch_record import branch_record_set
 from orch.checkout import BoundCheckout
 from orch.ci import ci_ready_gate
 from orch.common import (canonical_number, die, file_or_die, file_write_atomic, first_line,
-                         is_positive_int, lines_of, plain_number, read_raw, stdout_write, warn)
+                         is_positive_int, lines_of, plain_number, read_raw, stdout_write, warn,
+                         without_cr)
 from orch.flow_state import (STATE_UNREADABLE_MSG, StateUnreadable, flow_base_fallback_into,
                              flow_holding_phase, flow_state_file, recorded_number,
                              require_state_read, require_value, state_write_many)
@@ -880,24 +881,39 @@ def pr_fetch(args: List[str], cmd: CheckoutRun) -> Optional[int]:
     return None
 
 
+def leading_issue_lines(text: str) -> List[str]:
+    """The Closes/Refs #<issue> lines <text> opens with, each without its
+    trailing CR, up to the first line that is not one."""
+    lines: List[str] = []
+    for raw in lines_of(text):
+        line = without_cr(raw)
+        if not re.fullmatch(r"(Closes|Refs) #[0-9]+", line):
+            break
+        lines.append(line)
+    return lines
+
+
 def pr_update(args: List[str], cmd: CheckoutRun) -> Optional[int]:
     """The PR counterpart of issue update, with one guard issue update has
-    no need for: the body's first line is the Closes/Refs line pr open wrote,
-    and a correction must never drop or change it, so a file that does not
-    open with exactly that line is refused and the body left as it was."""
+    no need for: the body opens with the Closes/Refs lines pr open, pr
+    publish or pr release wrote, one or several, and a correction must never
+    drop, change, reorder or add one, so a file that does not open with
+    exactly that run of lines is refused and the body left as it was."""
     if len(args) != 1:
         die("usage: orch.sh pr update <file>")
     path = args[0]
     text = file_or_die("body", path)
     number = required_open_pr(cmd)
     current = gh_or_die("read the body of PR #%d" % number, cmd.adapters.gh().pr_body, number)
-    line = first_line(current)
-    if not re.fullmatch(r"(Closes|Refs) #[0-9]+", line):
+    kept = leading_issue_lines(current)
+    if not kept:
         die("PR #%d's body does not open with a Closes/Refs #<issue> line, so there is no issue"
             " line to keep - refusing to replace it" % number)
-    if first_line(text) != line:
-        die("%s must open with PR #%d's issue line, '%s' - refusing to replace the body"
-            % (path, number, line))
+    if leading_issue_lines(text) != kept:
+        noun = "issue line" if len(kept) == 1 else "issue lines"
+        quoted = ", ".join("'%s'" % line for line in kept)
+        die("%s must open with PR #%d's %s, %s - refusing to replace the body"
+            % (path, number, noun, quoted))
     gh_or_die("replace the body of PR #%d" % number, cmd.adapters.gh().pr_body_edit, number,
               body=text)
     return None
