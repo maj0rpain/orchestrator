@@ -43,11 +43,6 @@ LIMITED = ["orch:limited", "orch:spec", "ready-for-agent"]
 RUNNING = ["orch:running", "orch:spec", "ready-for-agent"]
 
 
-def epoch_of(text):
-    import calendar
-    return calendar.timegm(time.strptime(text.strip(), "%Y-%m-%dT%H:%M:%SZ"))
-
-
 def rl_event(five_status, five_use, five_reset, seven_status, seven_use, seven_reset):
     """A rate_limit_event line: the seven-day window at the top level and
     both windows under unifiedWindows, a reset of None written as null."""
@@ -527,6 +522,18 @@ def ended(w, log, code=1):
     return w.run()
 
 
+def local(text):
+    """The epoch seconds of <text>, a local `YYYY-mm-dd HH:MM:SS` time."""
+    return int(time.mktime(time.strptime(text, "%Y-%m-%d %H:%M:%S")))
+
+
+def ended_at(w, read, message):
+    """A run whose held session writes the limit <message>, its log read at
+    the local time <read>."""
+    w.clock = lambda: local(read)
+    ended(w, ndjson_with(message))
+
+
 def kind(w):
     """What the issue was left with: limited, failure or released."""
     labels = w.labels()
@@ -585,23 +592,84 @@ def test_an_empty_final_reply_keeps_the_plain_failure_comment(w):
     assert "the session exited with code 0; log: %s" % w.log_path() in w.last_comment()
 
 
-def test_resets_3pm_is_a_limit_stop_at_15_00_local_within_the_next_day(w):
-    ended(w, ndjson_with("5-hour limit reached ∙ resets 3pm"))
+# The pinned dates are in July, away from a clock change, but for the clock-change
+# cases, which pin the zone too; 2027-07-12 is a Monday.
 
-    reset = epoch_of(w.limit())
-    assert kind(w) == "limited"
-    assert time.localtime(reset).tm_hour == 15
-    assert NOW < reset <= NOW + 86400 + 3600
-    assert "which resets %s" % w.limit().strip() in w.last_comment()
+
+def test_resets_3pm_is_a_limit_stop_at_15_00_local_within_the_next_day(w):
+    ended_at(w, "2027-07-12 10:00:00", "5-hour limit reached ∙ resets 3pm")
+
+    reset = iso(local("2027-07-12 15:00:00"))
+    assert (kind(w), w.limit()) == ("limited", reset + "\n")
+    assert "which resets %s" % reset in w.last_comment()
 
 
 def test_resets_mon_9am_is_a_monday_at_09_00_local_within_the_next_week(w):
-    ended(w, ndjson_with("Weekly limit reached ∙ resets Mon 9am"))
+    ended_at(w, "2027-07-10 10:00:00", "Weekly limit reached ∙ resets Mon 9am")
 
-    reset = epoch_of(w.limit())
-    assert kind(w) == "limited"
-    assert (time.localtime(reset).tm_wday, time.localtime(reset).tm_hour) == (0, 9)
-    assert NOW < reset <= NOW + 7 * 86400 + 3600
+    assert (kind(w), w.limit()) == ("limited", iso(local("2027-07-12 09:00:00")) + "\n")
+
+
+def test_a_reset_that_passed_seconds_before_the_read_is_a_limit_stop_naming_the_passed_time(w):
+    ended_at(w, "2027-07-12 15:00:20", "5-hour limit reached ∙ resets 3pm")
+
+    reset = iso(local("2027-07-12 15:00:00"))
+    assert (kind(w), w.limit()) == ("limited", reset + "\n")
+    assert "which resets %s" % reset in w.last_comment()
+
+
+@pytest.mark.parametrize("resets,read,reset", [
+    ("3pm", "2027-07-12 17:59:59", "2027-07-12 15:00:00"),
+    ("3pm", "2027-07-12 15:00:00", "2027-07-12 15:00:00"),
+    ("3pm", "2027-07-12 18:00:00", "2027-07-13 15:00:00"),
+    ("3pm", "2027-07-12 23:00:00", "2027-07-13 15:00:00"),
+    ("11:30pm", "2027-07-13 00:10:00", "2027-07-12 23:30:00"),
+], ids=["just-under-three-hours-ago", "at-the-read", "three-hours-ago", "many-hours-ago",
+        "late-yesterday"])
+def test_a_bare_reset_under_three_hours_past_is_passed_and_an_older_one_is_tomorrow_s(
+        w, resets, read, reset):
+    ended_at(w, read, "5-hour limit reached ∙ resets " + resets)
+
+    assert (kind(w), w.limit()) == ("limited", iso(local(reset)) + "\n")
+
+
+@pytest.mark.parametrize("resets,read,reset", [
+    ("Mon 9am", "2027-07-12 09:00:20", "2027-07-12 09:00:00"),
+    ("Mon 9am", "2027-07-12 11:59:59", "2027-07-12 09:00:00"),
+    ("Mon 9am", "2027-07-12 09:00:00", "2027-07-12 09:00:00"),
+    ("Mon 9am", "2027-07-12 12:00:00", "2027-07-19 09:00:00"),
+    ("Mon 9am", "2027-07-12 23:00:00", "2027-07-19 09:00:00"),
+    ("Mon 9am", "2027-07-14 10:00:00", "2027-07-19 09:00:00"),
+    ("Sun 11:30pm", "2027-07-12 00:10:00", "2027-07-11 23:30:00"),
+], ids=["seconds-ago", "just-under-three-hours-ago", "at-the-read", "three-hours-ago",
+        "long-ago-on-its-day", "on-an-earlier-day", "late-yesterday"])
+def test_a_weekday_reset_under_three_hours_past_is_passed_and_an_older_one_is_next_week_s(
+        w, resets, read, reset):
+    ended_at(w, read, "Weekly limit reached ∙ resets " + resets)
+
+    assert (kind(w), w.limit()) == ("limited", iso(local(reset)) + "\n")
+
+
+@pytest.fixture
+def us_eastern():
+    """The process in US Eastern time, as a rule string that needs no zone
+    database: the clocks go forward at 02:00 on 2027-03-14."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("TZ", "EST5EDT,M3.2.0,M11.1.0")
+        time.tzset()
+        yield
+    time.tzset()
+
+
+@pytest.mark.parametrize("resets,read,reset", [
+    ("11:30pm", "2027-03-14 03:15:00", "2027-03-13 23:30:00"),
+    ("3pm", "2027-03-13 20:00:00", "2027-03-14 15:00:00"),
+], ids=["passed-before-the-change", "next-after-the-change"])
+def test_a_reset_across_a_clock_change_keeps_its_local_time_and_its_elapsed_window(
+        w, us_eastern, resets, read, reset):
+    ended_at(w, read, "5-hour limit reached ∙ resets " + resets)
+
+    assert (kind(w), w.limit()) == ("limited", iso(local(reset)) + "\n")
 
 
 def test_limit_wording_only_in_assistant_text_or_tool_results_is_a_failure(w):
@@ -627,12 +695,11 @@ def test_a_plain_text_line_is_read_with_the_result_text(w):
 
 
 def test_a_result_text_is_read_after_the_plain_lines_so_its_resets_time_wins(w):
+    w.clock = lambda: local("2027-07-12 10:00:00")
     ended(w, '{"type":"result","result":"5-hour limit reached \\u2219 resets 3pm"}\n'
              'Claude AI usage limit reached|%d\n' % R1)
 
-    reset = epoch_of(w.limit())
-    assert reset != R1
-    assert time.localtime(reset).tm_hour == 15
+    assert w.limit() == iso(local("2027-07-12 15:00:00")) + "\n"
 
 
 @pytest.mark.parametrize("log,outcome,limit", [

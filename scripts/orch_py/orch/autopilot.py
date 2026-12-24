@@ -1517,7 +1517,8 @@ AUTOPILOT_SETTINGS = '{"disableBundledSkills":true,"enabledPlugins":{"plugin-aut
 # last turn: a ticket subagent outlives its 10-minute default, and a finite
 # ceiling (2 hours) still ends a hung session, which then goes through the
 # existing failure handling. Not 0: nothing else limits a session, so a hung
-# subagent would hold its claim forever.
+# subagent would hold its claim forever. The Session log module's
+# JUST_PASSED_WINDOW must stay longer than this wait.
 AUTOPILOT_BG_WAIT_MS = 7200000
 # The prompts of a phase session and of a sync request's session.
 PHASE_PROMPT = ("Run the orchestrator:orch-flow skill's Next phase in this checkout: do the phase"
