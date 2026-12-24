@@ -49,9 +49,9 @@ from orch.flow_state import (
 )
 from orch.gh import gh_or_die
 from orch.git_helpers import exclude_orch_dirs
-from orch.handoff import section_count
 from orch.host import flow_cmd
 from orch.known_items import known_items_write, section_entries_append, text_entries_append
+from orch.markdown import heading_section, sections_of
 from orch.marked_comment import marked_comment_texts
 from orch.pr import current_open_pr
 
@@ -73,8 +73,9 @@ _BLANK_ENDS = re.compile(r"^\s+|\s+$")
 
 def has_headings(text: str, *headings: str) -> bool:
     """Whether <text> has every <heading> as a line of its own outside any
-    code fence."""
-    return all(section_count(text, heading) > 0 for heading in headings)
+    code fence, <text> parsed once for them all."""
+    sections = sections_of(text)
+    return all(heading_section(sections, heading).count > 0 for heading in headings)
 
 
 def spec_ruling_entries(texts: List[str]) -> List[str]:
@@ -170,14 +171,14 @@ def known_items(argv: List[str], gh, checkout: BoundCheckout) -> int:
     pr = current_open_pr(gh, checkout, code=1)
     if pr is not None:
         body = gh_or_die("read the body of PR #%d" % pr, gh.pr_body, pr)
-        text = comments.rendered(gh, "read the comments of PR #%d" % pr, str(pr), kind="pr")
+        pr_comments = comments.trusted(gh, "read the comments of PR #%d" % pr, str(pr), kind="pr")
         if not devfile:
             deviations += section_entries_append(body, "## Deviations")
         declined += section_entries_append(body, "## Review", "declined")
-        for comment in comments.split(text):
-            if has_headings(comment, *REVIEW_PASS_HEADINGS):
-                declined += section_entries_append(comment, "## Review", "declined")
-            rulings += section_entries_append(comment, "## Spec rulings", "spec ruling")
+        for comment in pr_comments:
+            if has_headings(comment["body"], *REVIEW_PASS_HEADINGS):
+                declined += section_entries_append(comment["body"], "## Review", "declined")
+            rulings += section_entries_append(comment["body"], "## Spec rulings", "spec ruling")
     if devfile:
         deviations += text_entries_append(devtext)
     issue_comments = comments.trusted(gh, "read the comments of issue #" + issue, issue)

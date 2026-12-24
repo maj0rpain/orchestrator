@@ -92,8 +92,9 @@ Never run a command that reads stdin without supplying it: give it a heredoc,
    <file>` writes its body as plain multi-line text, read pinned to the
    repo `orch.sh` resolves. Then `bash "<orch.sh>" issue comments <ticket>
    <file>` writes its comments, into a second `mktemp` file; an empty file
-   means no comments. Open both files with the Read tool, never `cat`. The
-   body is the ticket; where a comment disagrees with it, the body wins.
+   means no comments from trusted authors, the spec review's changelogs
+   aside. Open both files with the Read tool, never `cat`. The body is the
+   ticket; where a comment disagrees with it, the body wins.
    When either fetch fails, stop and return the report with the failure as
    a deviation. Then find its spec issue: `bash "<orch.sh>" ticket parent
    <ticket>` prints the parent of a sub-issue ticket, and empty output

@@ -20,8 +20,7 @@ import re
 from typing import Iterable, List
 
 from orch.common import SPACE, die, file_write_atomic, lines_of
-from orch.handoff import section_body
-from orch.markdown import fenced
+from orch.markdown import fenced, section_body
 
 _NOTHING = re.compile(r"None( declined)?\.?")
 

@@ -10,9 +10,9 @@ run from the repo root when shellcheck is on PATH.
 A Bash call is checked the same way on every .md or .sh file it changed in the
 checkout holding its cwd, each judged with that checkout's root as its root,
 so no file costs a root lookup of its own. PreToolUse snapshots that
-checkout's dirty and untracked files with their content hashes
+checkout's dirty and untracked .md and .sh files with their content hashes
 (Git.dirty_file_hashes: one status listing and at most one hash run, whatever
-the number of dirty files) into
+the number of dirty files, and none when no such file is dirty) into
 $TMPDIR/orch-width-hook-<session>-<tool use> (/tmp when TMPDIR is unset or
 empty; every byte of "<session>-<tool use>" outside [A-Za-z0-9_-] mapped to _).
 Its first line is "root<TAB><checkout root>", then one "<hash><TAB><path>"
@@ -45,6 +45,9 @@ from orch.common import read_bytes, rm_f
 from orch.git import Git
 from orch.hooks.core import Result, jq_text_or_empty
 
+# The suffixes of the files the hook checks, and so of those it hashes.
+_CHECKED_SUFFIXES = (".md", ".sh")
+
 # The bytes a snapshot's key keeps; every other byte becomes "_".
 _KEY_BYTES = frozenset(b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")
 
@@ -72,7 +75,7 @@ def shellcheck_runner(env: Mapping[str, str]) -> Shellcheck:
 def _checkable(file: str) -> bool:
     """Whether <file> is a regular .md or .sh file, the one kind the hook
     checks."""
-    return bool(file) and os.path.isfile(file) and file.endswith((".md", ".sh"))
+    return bool(file) and os.path.isfile(file) and file.endswith(_CHECKED_SUFFIXES)
 
 
 def check_file_in(root: str, file: str, shellcheck: Shellcheck) -> str:
@@ -125,13 +128,13 @@ def _entry(hash_: str, path: str) -> bytes:
 
 
 def _snapshot(snap: str, cwd: str, git: Git) -> None:
-    """PreToolUse: the dirty files of the checkout holding <cwd>, recorded at
-    <snap>. A listing that fails, or a snapshot that cannot be written,
-    leaves none."""
+    """PreToolUse: the dirty .md and .sh files of the checkout holding <cwd>,
+    recorded at <snap>. A listing that fails, or a snapshot that cannot be
+    written, leaves none."""
     root = git.at(cwd).toplevel() if cwd else None
     if not root:
         return
-    listing = git.at(root).dirty_file_hashes()
+    listing = git.at(root).dirty_file_hashes(_CHECKED_SUFFIXES)
     if listing is None:
         return
     try:
@@ -155,7 +158,7 @@ def _changed(snap: str, cwd: str, git: Git, shellcheck: Shellcheck) -> str:
     root = os.fsdecode(head[len(b"root\t"):])
     if not os.path.isdir(root) or git.at(cwd).toplevel() != root:
         return ""
-    listing = git.at(root).dirty_file_hashes()
+    listing = git.at(root).dirty_file_hashes(_CHECKED_SUFFIXES)
     if listing is None:
         return ""
     before = set(recorded.split(b"\n"))

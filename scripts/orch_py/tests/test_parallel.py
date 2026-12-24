@@ -1,12 +1,11 @@
 """The parallel noun run in-process against a FakeGit whose config_value
 answers are seeded: `parallel show` prints the clone's parallel cap,
-orchestrator.parallel in base 10, or 3 when it is unset, and refuses a value
-that is not a positive integer, an argument, and an op it does not have - each
-checked by its stdout, its exit code and its `orch:` message, as the bash
-parallel noun answered. So is its refusal of a git config git cannot read, on
-an unseeded FakeGit whose config_read_fails names the global scope. Run
-from another repository's directory, it reads the handed checkout's cap, on
-real repositories."""
+orchestrator.parallel, or 3 when it is unset, and refuses a value that is not a
+positive integer - each checked by its stdout, its exit code and its `orch:`
+message, as the bash parallel noun answered. So is its refusal of a git config
+git cannot read, on an unseeded FakeGit whose config_read_fails names the
+global scope. Run from another repository's directory, it reads the handed
+checkout's cap, on real repositories."""
 from __future__ import annotations
 
 import pytest
@@ -14,7 +13,8 @@ import pytest
 from conftest import died_of, git_repo
 from orch import parallel
 from orch.cli import run_context
-from orch.git import FakeGit, Git
+from orch.git import Git
+from orch.git_fake import FakeGit
 
 KEY = "orchestrator.parallel"
 

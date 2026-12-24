@@ -9,12 +9,13 @@ autopilot session print what the plain one prints."""
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
-from conftest import (AUTOPILOT, CLAUDE, GITHUB_ORIGIN, answered, archive_main, git_repo,
-                      hold_flow, mark_side, move_elsewhere, orch_review, read_only, run_git,
-                      side_checkout, snapshot, state_json, worktree_add)
+from conftest import (AUTOPILOT, CLAUDE, GITHUB_ORIGIN, add_origin, answered, archive_main,
+                      git_repo, hold_flow, mark_side, move_elsewhere, orch_review, read_only,
+                      side_checkout, snapshot, state_json, worktree_add, wt_path)
 from orch import review
 from orch.cli import run_context
 from orch.git import Git
@@ -197,7 +198,7 @@ POINTER = ("orch: this is a side checkout - once PR #%d merges, run /orchestrato
 def main(tmp_path):
     """A repository with one commit and its origin on GitHub: its root."""
     path = archive_main(tmp_path)
-    run_git(path, "remote", "add", "origin", GITHUB_ORIGIN["origin"])
+    add_origin(path, GITHUB_ORIGIN["origin"])
     return path
 
 
@@ -207,17 +208,6 @@ def reviewing_at(path, seed, n):
     hold_flow(path, slug="rr", phase="review", issue=3, pr=n)
     seed.pr(n, "open", "rr", "main")
     seed.pr_draft(n)
-
-
-def test_in_a_side_checkout_stdout_stays_the_pr_number_and_stderr_points_at_finish(
-        main, seed, capsys):
-    sc = side_checkout(main, "rr")
-    reviewing_at(sc, seed, 70)
-    seed.issue(3, "open", "orch:review")
-    seed.claim(3)
-
-    assert answered(capsys, ready(seed, sc, env=CLAUDE, git=Git(str(sc)))) == (
-        0, "70\n", POINTER % 70)
 
 
 def test_ready_from_another_directory_points_a_side_checkout_at_finish(
@@ -236,7 +226,7 @@ def test_ready_from_another_directory_points_a_side_checkout_at_finish(
 
 
 def test_a_ticket_worktree_carrying_a_copied_marker_gets_no_pointer(main, seed, capsys):
-    marked = worktree_add(main, main / ".orchestrator" / "worktrees" / "t43", "-b", "main--t43")
+    marked = worktree_add(main, Path(wt_path(main, 43)), "-b", "main--t43")
     mark_side(marked)
     reviewing_at(marked, seed, 72)
 

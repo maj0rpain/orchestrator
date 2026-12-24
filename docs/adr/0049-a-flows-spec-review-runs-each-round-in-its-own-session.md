@@ -1,5 +1,9 @@
 # A flow's spec review runs each round in its own session
 
+Amended by ADR-0076: a flow's round hands the next a third file too, the lens
+setting as round 1 read it (`agent-lens`), beside the code map and the settled
+file.
+
 Supersedes ADR-0041 in part: its rejected option of storing the count in
 `state.json` is now answered by storing it in the round marker, a file in the
 handoff folder that is not a handoff, instead of `state.json`; and its

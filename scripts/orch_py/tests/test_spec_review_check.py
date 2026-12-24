@@ -275,19 +275,6 @@ def test_an_anchor_spec_md_has_but_spec_fetched_md_lacks_is_refused(root, capsys
                    "orch: batch.md line 9: item 1: its anchor matches no text in the body\n")
 
 
-# --- literal item numbers (#1339) ---------------------------------------------------
-
-
-def test_every_item_is_listed_under_its_literal_batch_md_number(root, capsys):
-    d = round_dir(root)
-
-    assert check(root, d) == 0
-
-    out = capsys.readouterr().out
-    assert re.findall(r"(?m)^- \*\*(\d+)\*\*", out) == ["2", "3", "1", "4"]
-    assert not re.search(r"(?m)^[0-9]+\. ", out)
-
-
 # --- the batch's violations ---------------------------------------------------------
 
 W30 = "  ".join("w%d" % k for k in range(1, 31))

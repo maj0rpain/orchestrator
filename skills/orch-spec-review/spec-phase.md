@@ -87,8 +87,9 @@ phase exactly as a failed body fetch does.
    body to review is never claimed as done.
 2. Fetch the comments: `bash "$ORCH" spec comments <dir>/comments.md`, in the
    same directory. It reads the issue number from state, and writes an empty
-   file when the issue has no comments. A failure stops the phase exactly as
-   a failed body fetch does: the lenses would otherwise review half the spec.
+   file when the issue has no comments from trusted authors, the spec review's
+   changelogs aside. A failure stops the phase exactly as a failed body fetch
+   does: the lenses would otherwise review half the spec.
 3. The glossary, as `standalone.md` step 4 writes it. A failed `glossary match`
    stops the phase exactly as a failed body fetch does. The plan handoff is not
    resolved here: the Fidelity prompt's `spec-review prompt` runs `handoff path
@@ -138,8 +139,7 @@ fallbacks**, never through `apply --host-fallbacks`.
 
 ## Applying in a flow
 
-`apply` takes no `--issue`: it reads the issue from state and publishes
-through the `spec` commands.
+`apply` takes no `--issue`: it reads the issue from state.
 
 After `apply` exits 0: a declined `contradicts the plan` item, recorded in
 the changelog as **spec departs from the plan: <reason>**, has its matching
@@ -159,4 +159,4 @@ and the next round runs in a fresh one. The last round never pauses.
 
 When a round retired the breakdown, breaking the
 issue down again is left to `orch-flow`'s spec phase step 5, which then sees
-`breakdown state` print `none`, not `ticket exists` exit 1.
+`breakdown state` print `none`, not `stale`.
