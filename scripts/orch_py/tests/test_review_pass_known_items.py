@@ -1,8 +1,10 @@
 """The review-pass noun's known-items verb, run in-process against FakeGit and
 the gh fake, with the checkout and the known-items file under tmp_path, each
 checked by the file it writes, its exit code and its `orch:` message - as the
-bash review-pass known-items it replaced answered. Its read of a handed
-checkout from another repository's directory runs on a real repository."""
+bash review-pass known-items it replaced answered, but for a PR comment
+quoting a comment marker line, which the bash verb split there and this one
+reads whole. Its read of a handed checkout from another repository's directory
+runs on a real repository."""
 from __future__ import annotations
 
 import os
