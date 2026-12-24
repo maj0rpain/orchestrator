@@ -68,14 +68,15 @@ Never run a command that reads stdin without supplying it: give it a heredoc,
    file outside the working tree (`mktemp`), read pinned to the repo
    `orch.sh` resolves. Open both files with the Read tool, never `cat`, so a
    large spec is read once, in full. When either fetch fails, write a report
-   saying so, and return; an empty comments file means no comments. The
-   issue body is the spec; its comments are context, and where one disagrees
-   with the body, the body wins. Where it lists sub-issues, read those too,
-   the same way, each into its own `mktemp` files: their acceptance criteria
-   are part of what was asked. Done when you can list every
-   requirement the spec states. Then read the known-items file's `##
-   Deviations` heading, and that heading alone (see **Known items**). Done
-   when you can also list every deviation it records.
+   saying so, and return; an empty comments file means no comments from
+   trusted authors, the spec review's changelogs aside. The issue body is the
+   spec; its comments are context, and where one disagrees with the body, the
+   body wins. Where it lists sub-issues, read those too, the same way, each
+   into its own `mktemp` files: their acceptance criteria are part of what
+   was asked. Done when you can list every requirement the spec states.
+   Then read the known-items file's `## Deviations` heading, and that heading
+   alone (see **Known items**). Done when you can also list every deviation it
+   records.
 3. **Review the diff** against that list. Read the surrounding file wherever a
    hunk alone cannot tell you whether a requirement is met. Look for three
    kinds of finding:
