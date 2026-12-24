@@ -885,7 +885,7 @@ def leading_issue_lines(text: str) -> List[str]:
     """The Closes/Refs #<issue> lines <text> opens with, each without its
     trailing CR, up to the first line that is not one."""
     lines: List[str] = []
-    for raw in text.split("\n"):
+    for raw in lines_of(text):
         line = without_cr(raw)
         if not re.fullmatch(r"(Closes|Refs) #[0-9]+", line):
             break
