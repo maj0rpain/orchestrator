@@ -1,9 +1,10 @@
 """`orch.sh default-branch [--sha]`, called in-process through the base
-module's run_default_branch: the lookup's three sources against FakeGit and
-the gh fake, and --sha against a real clone of a real bare origin under
-tmp_path, since its no-fetch promise is about the remote-tracking ref a fake
-would only restate. Each expected output, message and exit code is the
-noun's contract, verbatim."""
+module's run_default_branch, against FakeGit and the gh fake, but for three
+cases on a real clone of a real bare origin under tmp_path, which a fake
+would only restate: --sha's no-fetch promise, about the remote-tracking ref,
+origin/HEAD looked up beside a local branch named origin/main, and a handed
+checkout read from another repository's directory. Each expected output,
+message and exit code is the noun's contract, verbatim."""
 from __future__ import annotations
 
 from conftest import (GITHUB_ORIGIN, CountingGh, commit_of, committed, fake, outcome,

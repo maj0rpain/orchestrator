@@ -1,13 +1,16 @@
 """`orch.sh branch create|off|busy|base-sha|retire`, called in-process through
 the branch module's run: create, off and busy against FakeGit and the gh fake,
-base-sha against real repositories with a real origin under tmp_path, since its
-fallback is git's merge-base, which a fake would only restate - as are
-create's, off's and retire's full-ref naming beside same-named tags, git's own
-refusal of a clashing checkout, create over a stopped `git am`, and create,
-off, busy, base-sha and retire for a handed checkout read from another
-repository's directory. base-sha's count of its record reads runs on a FakeGit
-instead. Each expected message, exit code and order of checks is the noun's
-contract, verbatim."""
+base-sha and retire against real repositories with a real origin under
+tmp_path, since base-sha's fallback is git's merge-base and retire's moves are
+git's own ref naming beside same-named tags, which a fake would only restate -
+as are create's and off's full-ref naming beside same-named tags, git's own
+refusal of a clashing checkout, create over a stopped `git am`, and create, off
+and busy for a handed checkout read from another repository's directory. Three
+base-sha cases rest on no git semantics, so they run on a fake at ROOT instead:
+its fallback with no recorded SHA, on ReadCountingGit to count its reads of the
+branch's record, and its refusals of a detached HEAD and of a base neither on
+origin nor local, on FakeGit. Each expected message, exit code and order of
+checks is the noun's contract, verbatim."""
 from __future__ import annotations
 
 import contextlib
@@ -1130,16 +1133,19 @@ def test_with_no_recorded_sha_the_fallback_reads_the_branch_s_record_once(capsys
         (0, merge_base + "\n", ""), 1)
 
 
-def test_a_detached_head_is_refused(sha_repo, seed, capsys):
-    run_git(sha_repo, "checkout", "-q", "--detach")
+def test_a_detached_head_is_refused(capsys):
+    # An unseeded current_branch answers None, which is a detached HEAD.
+    assert orch(capsys, "base-sha", git=FakeGit(toplevel=ROOT)) == (
+        1, "", "orch: not on a branch (detached HEAD)\n")
 
-    assert base_sha(capsys, seed, sha_repo) == (1, "", "orch: not on a branch (detached HEAD)\n")
 
+def test_a_base_neither_on_origin_nor_local_is_refused(capsys):
+    git = FakeGit(toplevel=ROOT,
+                  local_config=[("branch.%s.orchestrator-base" % QUICK, "gone")])
+    git.seed("current_branch", answer=QUICK)
 
-def test_a_base_neither_on_origin_nor_local_is_refused(sha_repo, seed, capsys):
-    record_base(sha_repo, QUICK, "gone")
-
-    assert base_sha(capsys, seed, sha_repo) == (1, "", (
+    # An unseeded ref_exists answers that there is no such ref.
+    assert orch(capsys, "base-sha", git=git) == (1, "", (
         "orch: base branch gone of %s is neither on origin nor local - no base SHA to fall"
         " back to\n" % QUICK))
 

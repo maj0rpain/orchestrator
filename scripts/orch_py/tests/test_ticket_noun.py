@@ -8,10 +8,11 @@ section), `next` and `list` ordering, `report save` and `report show` in bash's
 layout, `parent`, the verbs already in Python - `exists` (the no-repo exit 2,
 #3050), `block`, `unblock`, `retire` (the save point and the untrusted
 comments, #334) and `reset` - through the entry, where test_ticket.py's
-function-level cases do not already reach them, and the landing verbs' refusals
+function-level cases do not already reach them, and the landing verbs' cases
 that read no real git state: close's flag and number refusals (leaving the
-issue open), reclaim's non-number parent and merge's no-worktree refusal, on a
-FakeGit listing no worktrees, and reclaim's guard (ADR-0054) on a FakeGit
+issue open), reclaim's non-number parent, close of a ticket with no worktree,
+close's GitHub refusal and merge's no-worktree refusal, on a FakeGit listing no
+worktrees, and reclaim's guard (ADR-0054) on a FakeGit
 answering the current branch, and its detached-checkout refusal on one
 answering none. Under a root given relative to the directory the FakeGit runs
 in, `report`, `reset`, `retire` and `publish` read the checkout's files at its
@@ -23,9 +24,9 @@ from __future__ import annotations
 import pytest
 
 from conftest import (AUTOPILOT, CLAUDE, FOREIGN_BLOCKER, FOREIGN_LEFT_OUT, FOREIGN_PARENT_NONE,
-                      GH_502, RECLAIM_ACTIVE, RECLAIM_DONE, TICKET_PARENT, died_of, fake, hold_flow,
-                      labels_doc, no_worktrees, snapshot, sub_issue_line,
-                      unreadable, write_labels_doc, wt_path)
+                      GH_502, RECLAIM_ACTIVE, RECLAIM_DONE, TICKET_PARENT,
+                      CloseReasonsRecorded, died_of, fake, hold_flow, labels_doc, no_worktrees,
+                      snapshot, sub_issue_line, unreadable, write_labels_doc, wt_path)
 from orch import ticket
 from orch.cli import run_context
 from orch.git_fake import FakeGit
@@ -764,6 +765,26 @@ def test_landing_verbs_refuse_bad_arguments_or_missing_worktree(root, seed, caps
     assert died_of(capsys, lambda: orch_ticket(root, seed, *argv,
                                                git=no_worktrees(root))) == (1, "", err)
     assert seed.state_of(7) == "OPEN"
+
+
+def test_close_of_a_ticket_with_no_worktree_closes_it(root, seed, capsys):
+    seed.issue(7, "open")
+    gh = CloseReasonsRecorded(seed)
+
+    assert orch_ticket(root, seed, "close", "7", gh=gh, git=no_worktrees(root)) == 0
+
+    assert capsys.readouterr() == ("", "")
+    assert seed.state_of(7) == "CLOSED"
+    assert gh.closes == [(7, "completed")]
+
+
+def test_a_close_github_refuses_dies_with_gh_s_first_line(root, seed, capsys):
+    seed.issue(7, "open")
+    seed.fail("adapter_issue_close", GH_502)
+
+    assert died_of(capsys, lambda: orch_ticket(root, seed, "close", "7",
+                                               git=no_worktrees(root))) == (
+        1, "", "orch: gh could not close ticket #7: HTTP 502: Bad Gateway\n")
 
 
 def fake_on_branch(root, branch, base=False):

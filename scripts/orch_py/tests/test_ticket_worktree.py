@@ -7,11 +7,12 @@ ticket facts read with no ticket worktree, on a detached HEAD and through an
 adapter in another checkout, the back-out after a failed add, the teardown's
 refusals, its failed worktree step through `remove` and its failed branch
 step called directly. The cases that read no real git state - the argument
-and usage refusals of `add` and `list`, remove's refusals of an unknown flag
-and of a ticket with no worktree at all - run through fake_tw instead, on a
-FakeGit listing no worktrees. list's refusal of an unreadable checkout list
-runs through tw_in on a FakeGit too, whose unseeded worktree list answers
-None."""
+and usage refusals of `add` and `list`, list with no ticket worktrees,
+remove's refusals of an unknown flag and of a ticket with no worktree at all -
+run through fake_tw instead, on a FakeGit listing no worktrees. Three more run
+through tw_in on a fake: add's refusals of an existing ticket branch, on
+AddRecordingGit, and of a detached HEAD, and list's refusal of an unreadable
+checkout list, on a FakeGit whose unseeded worktree list answers None."""
 from __future__ import annotations
 
 import os
@@ -55,6 +56,24 @@ def fake_tw(root, *argv):
     <root> on TICKET_PARENT, its worktree list holding no worktrees: its
     exit code."""
     return tw_in(root, *argv, git=no_worktrees(root))
+
+
+class AddRecordingGit(FakeGit):
+    """FakeGit keeping in <asked>, in order, the name of each branch_create
+    and worktree_add asked of it: the two steps by which an add makes
+    anything."""
+
+    def __init__(self, **config):
+        super().__init__(**config)
+        self.asked = []
+
+    def branch_create(self, name, start):
+        self.asked.append("branch_create")
+        return super().branch_create(name, start)
+
+    def worktree_add(self, path, branch):
+        self.asked.append("worktree_add")
+        return super().worktree_add(path, branch)
 
 
 def exclude_count(root, line):
@@ -119,12 +138,16 @@ def test_add_refuses_an_existing_worktree(ticket_repo, capsys):
         1, "", "orch: ticket worktree %s already exists\n" % path)
 
 
-def test_add_refuses_an_existing_ticket_branch_adding_no_worktree(ticket_repo, capsys):
-    run_git(ticket_repo, "branch", TICKET7)
+def test_add_refuses_an_existing_ticket_branch_adding_no_worktree(root, tmp_path, capsys):
+    git = no_worktrees(root, AddRecordingGit)
+    git.branches[TICKET7] = None
+    # Where an add that went on would write its exclude entries, on its way
+    # to the steps recorded.
+    git.seed("git_common_dir", answer=str(tmp_path / "common"))
 
-    assert died_of(capsys, lambda: orch_tw("add", "7")) == (
+    assert died_of(capsys, lambda: tw_in(root, "add", "7", git=git)) == (
         1, "", "orch: branch %s already exists\n" % TICKET7)
-    assert not os.path.exists(wt_path(ticket_repo, 7))
+    assert git.asked == []
 
 
 @pytest.mark.parametrize("argv, err", [
@@ -135,10 +158,12 @@ def test_add_refuses_a_missing_or_bad_ticket_number(root, capsys, argv, err):
     assert died_of(capsys, lambda: fake_tw(root, *argv)) == (1, "", err)
 
 
-def test_add_refuses_a_detached_head(ticket_repo, capsys):
-    run_git(ticket_repo, "checkout", "-q", "--detach")
+def test_add_refuses_a_detached_head(root, capsys):
+    # An unseeded current_branch answers None, which is a detached HEAD.
+    git = FakeGit(toplevel=str(root))
+    git.seed("worktree_list", answer=[])
 
-    assert died_of(capsys, lambda: orch_tw("add", "9")) == (
+    assert died_of(capsys, lambda: tw_in(root, "add", "9", git=git)) == (
         1, "", "orch: not on a branch (detached HEAD)\n")
 
 
@@ -229,8 +254,8 @@ def test_list_prints_each_ticket_worktree_under_this_checkout(ticket7_repo, caps
         "12 %s\n7 %s\n" % (wt_path(ticket7_repo, 12), wt_path(ticket7_repo, 7)), "")
 
 
-def test_list_with_no_ticket_worktrees_prints_nothing(ticket_repo, capsys):
-    assert orch_tw("list") == 0
+def test_list_with_no_ticket_worktrees_prints_nothing(root, capsys):
+    assert fake_tw(root, "list") == 0
 
     assert capsys.readouterr() == ("", "")
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.5.43
+
+Thirty-one test cases that check an outcome git's own semantics play no part in now run on `FakeGit`, the git adapter's in-memory fake, instead of building or copying a real repository: five of `branch sync`'s refusals and two of `branch base-sha`'s, each decided before any fetch or merge, the busy-checkout refusal's flow and branch signals, `review resume`'s refusals of a loop that is not pending or interrupted with its mid-redo rerun, `next` and `terminate`, and five `ticket` and `ticket-worktree` cases. Each asserts the same exit code and output as before. Nine test modules' docstrings and two passages of CONTRIBUTING.md now name only cases that exist, each on the side of the split it runs on. No behaviour of `orch.sh` changes.
+
 ## 7.5.42
 
 `orch.sh help`, one usage line and the docs beside them now say what five verbs do (#6293); no verb behaves differently. `spec-review check`'s usage line, in the help text and in its usage refusals, names `--unattended`, alone or with `--tickets`. `finding-triage apply` is called finding triage's write on one finding, with `bundle` its other write. `autopilot tick`'s entry gives the real pickup order (sync requests first, then the phase furthest along, oldest first within each) and says a sync request may be claimed beyond the cap, into the sync slots. `branch sync`, with or without `--finish`, is said to push only when the branch tracks its own name, in the help text, the how-it-works doc, the resolver's brief and the sync skill. `review terminal`'s entry lists `unreadable` and says the verb exits non-zero on every word but `ready` and `stop`.
