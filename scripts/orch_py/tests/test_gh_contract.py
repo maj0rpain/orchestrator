@@ -20,11 +20,12 @@ import pytest
 
 from orch.gh import (Authorship, CandidateRow, Check, ClaimRow, Gh, GhFailed, IssueRow,
                      LabelledBody, ListedPr, MergedPr, MergedPrCreated, MergedPrHead, OpenPr,
-                     OpenPrBody, Pool, PrStateRefs, StateRow, SubIssue, Unparsed, candidate_row,
-                     gh_die, gh_or_die, gh_or_reason, issue_row, json_record, json_rows,
-                     labelled_body, listed_pr, merged_pr, merged_pr_created, merged_pr_head,
-                     open_pr, open_pr_body, parse_comments, parse_sub_issues, pools_parse,
-                     state_row)
+                     OpenPrBody, Pool, PrStateRefs, StateRow, SubIssue, Unparsed,
+                     LABELLED_BODY_LISTING, LISTED_PR_LISTING, MERGED_PR_CREATED_LISTING,
+                     MERGED_PR_HEAD_LISTING, MERGED_PR_LISTING, OPEN_PR_BODY_LISTING,
+                     OPEN_PR_LISTING, STATE_ROW_LISTING, candidate_row, gh_die, gh_or_die,
+                     gh_or_reason, issue_row, json_record, json_rows, parse_comments,
+                     parse_sub_issues, pools_parse)
 from orch.git import FakeGit, Git
 from orch.repo import REPO_REMEDY, RepoPin
 
@@ -433,7 +434,7 @@ def test_json_record_refuses_an_answer_that_is_not_one_record(answer):
 # Stated once for every listing whose other parser cases call json_rows: the
 # line is refused before any builder runs, so the builder makes no difference.
 def test_json_rows_refuses_a_line_that_is_not_json():
-    assert_listing_unparsed("[4,false,false]\n12\tfalse\ttrue\n", listed_pr)
+    assert_listing_unparsed("[4,false,false]\n12\tfalse\ttrue\n", LISTED_PR_LISTING.row)
 
 
 LIMIT_WARNING = ("orch: the open issues reached the issue-list limit of %d"
@@ -569,14 +570,14 @@ def test_a_state_listing_whose_labels_are_not_a_list_fails(fixture_gh, argv, lis
     assert failed.value.stderr == LISTING_UNPARSED
 
 
-# Both state listings read their rows through state_row.
+# Both state listings read their rows through STATE_ROW_LISTING.
 @pytest.mark.parametrize("answer", [
     '[7,"OPEN"]\n',
     '[true,"OPEN",[]]\n',
     '[-1,"OPEN",[]]\n',
 ], ids=["short", "number a boolean", "number negative"])
 def test_an_answer_that_is_no_state_listing_is_unparsed(answer):
-    assert_listing_unparsed(answer, state_row)
+    assert_listing_unparsed(answer, STATE_ROW_LISTING.row)
 
 
 def test_issues_any_labelled_rows_lists_the_issues_carrying_any_label_named(fixture_gh, capsys):
@@ -660,7 +661,7 @@ def test_a_bodies_listing_whose_labels_are_not_a_list_fails(fixture_gh):
     '[-1,[],""]\n',
 ], ids=["short", "number a boolean", "number negative"])
 def test_an_answer_that_is_no_bodies_listing_is_unparsed(answer):
-    assert_listing_unparsed(answer, labelled_body)
+    assert_listing_unparsed(answer, LABELLED_BODY_LISTING.row)
 
 
 def test_a_bodies_listing_at_the_issue_list_limit_warns_naming_every_label(fixture_gh, capsys):
@@ -1380,7 +1381,7 @@ def test_an_open_prs_line_whose_draft_flag_is_a_string_is_unparsed(fixture_gh):
     "[12,true]", "[12,null,false]", '[12,false,"true"]',
 ], ids=["short", "draft flag null", "fork flag a string"])
 def test_a_line_that_is_no_open_pr_of_a_branch_is_unparsed(line):
-    assert_listing_unparsed('[4,false,false]\n%s\n' % line, listed_pr)
+    assert_listing_unparsed('[4,false,false]\n%s\n' % line, LISTED_PR_LISTING.row)
 
 
 def prs_merged_argv(head, base, limit="1000"):
@@ -1413,7 +1414,7 @@ def test_a_merged_prs_line_whose_head_is_null_is_unparsed(fixture_gh):
     '[61,"abc123"]', '[-1,"abc123",false]',
 ], ids=["short", "number negative"])
 def test_a_line_that_is_no_merged_pr_of_a_branch_is_unparsed(line):
-    assert_listing_unparsed('[62,"def456",false]\n%s\n' % line, merged_pr_head)
+    assert_listing_unparsed('[62,"def456",false]\n%s\n' % line, MERGED_PR_HEAD_LISTING.row)
 
 
 def prs_merged_created_argv(head, base, limit="1000"):
@@ -1448,7 +1449,7 @@ def test_a_merged_created_line_whose_flag_is_a_string_is_unparsed(fixture_gh):
     '[61,"2026-03-02T00:00:00Z"]', '[61,null,false]',
 ], ids=["short", "creation time null"])
 def test_a_line_that_is_no_merged_pr_with_its_creation_time_is_unparsed(line):
-    assert_listing_unparsed('[62,"2026-03-01T00:00:00Z",false]\n%s\n' % line, merged_pr_created)
+    assert_listing_unparsed('[62,"2026-03-01T00:00:00Z",false]\n%s\n' % line, MERGED_PR_CREATED_LISTING.row)
 
 
 PR_BODY = ["pr", "view", "4", "--json", "body", "--jq", ".body"]
@@ -1655,7 +1656,7 @@ def test_an_open_bodies_line_whose_body_is_a_list_is_unparsed(fixture_gh):
     '[12,"x"]', '[true,"x",false]',
 ], ids=["short", "number a boolean"])
 def test_a_line_that_is_no_open_pr_with_its_body_is_unparsed(line):
-    assert_listing_unparsed('[4,"",false]\n%s\n' % line, open_pr_body)
+    assert_listing_unparsed('[4,"",false]\n%s\n' % line, OPEN_PR_BODY_LISTING.row)
 
 
 def open_mergeability_argv(limit="1000"):
@@ -1685,7 +1686,7 @@ def test_an_open_mergeability_line_whose_flag_is_a_string_is_unparsed(fixture_gh
 
 
 def test_a_short_line_is_no_open_pr_with_its_mergeability():
-    assert_listing_unparsed('[4,"orch/5-y","UNKNOWN",false]\n[12,"orch/3-x",false]\n', open_pr)
+    assert_listing_unparsed('[4,"orch/5-y","UNKNOWN",false]\n[12,"orch/3-x",false]\n', OPEN_PR_LISTING.row)
 
 
 MERGED_CLOSING_JQ = ('.[] | [.number, .headRefName, (.mergedAt // ""),'
@@ -1735,7 +1736,7 @@ def test_a_merged_closing_line_whose_closing_issues_are_not_a_list_is_unparsed(f
     '[9,"orch/5-x","2026-03-02T00:00:00Z",[5,"7"],false]',
 ], ids=["short", "closing issue a string"])
 def test_a_line_that_is_no_merged_pr_with_its_closing_issues_is_unparsed(line):
-    assert_listing_unparsed('[8,"quick/6-y","2026-03-01T00:00:00Z",[],false]\n%s\n' % line, merged_pr)
+    assert_listing_unparsed('[8,"quick/6-y","2026-03-01T00:00:00Z",[],false]\n%s\n' % line, MERGED_PR_LISTING.row)
 
 
 MERGED_ONE_ARGV = ["pr", "view", "9",
