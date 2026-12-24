@@ -446,9 +446,10 @@ class BaseSync(NamedTuple):
     @property
     def unmoved(self) -> str:
         """What a failure before this run moved anything leaves, and what to
-        run next when a resolved merge is part of it."""
+        run next when a resolved merge is part of it. Whether that merge is
+        pushed is left out: it may have been, by hand."""
         if self.finish:
-            return "the resolved merge stands, not pushed; rerun " + self.command
+            return "the resolved merge stands; rerun " + self.command
         return NOTHING_SYNCED
 
 
@@ -617,8 +618,7 @@ def _finish_base_merge(sync: BaseSync, tip: str) -> None:
         _require_clean(sync, NOTHING_SYNCED)
     _record_base_sha(sync, tip)
     if new:
-        _take_in(sync, copy, new, "the resolved merge and base SHA stand, not pushed; rerun "
-                 + sync.command)
+        _take_in(sync, copy, new, "the resolved merge and base SHA stand; rerun " + sync.command)
 
 
 def _sync_both(sync: BaseSync) -> str:
@@ -637,7 +637,7 @@ def _sync_both(sync: BaseSync) -> str:
         die("could not fetch %s from origin - %s" % (base, sync.unmoved))
     new = _new_on_copy(git, copy, base, seen) if copy_fetched else []
     if new:
-        _take_in(sync, copy, new, _standing(sync, seen, sync.finish) or NOTHING_SYNCED)
+        _take_in(sync, copy, new, _standing(sync, seen, False) or NOTHING_SYNCED)
     tip = git.resolve_commit("refs/remotes/origin/" + base) or ""
     failure = git.merge_no_edit("refs/remotes/origin/" + base)
     # A conflict's line names its cause; any other failure is git's.
@@ -646,8 +646,7 @@ def _sync_both(sync: BaseSync) -> str:
             " resolve and commit it, then run orch.sh branch sync --finish"
             % (base, branch), 3)
     if git_failed(failure):
-        # --finish is here only over a resolved merge of the copy.
-        stands = _standing(sync, seen, bool(new) or sync.finish)
+        stands = _standing(sync, seen, bool(new))
         die("git could not merge origin/%s into %s%s"
             % (base, branch, " - " + stands if stands else ""))
     _record_base_sha(sync, tip)
