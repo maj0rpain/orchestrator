@@ -370,7 +370,7 @@ def test_any_other_failed_gh_call_dies_with_ghs_first_line(orch, seed, comment):
     triaged(seed, 2, "review:major", "needs-triage", "bug")
     seed.fail("adapter_issue_state_labels", GH_502)
 
-    assert orch("apply", "2", "ready-for-agent", *outcome_args("ready-for-agent"),
+    assert orch("apply", "2", "ready-for-agent", "--category", "bug",
                 "--comment-file", str(comment)) == (
         1, "", "orch: gh could not read issue #2: HTTP 502: Bad Gateway\n")
 
