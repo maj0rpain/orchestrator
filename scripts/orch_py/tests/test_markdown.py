@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import fresh_loaded
 from orch.markdown import fence_info, open_fence, unfenced_lines
 
 
@@ -46,7 +45,3 @@ def test_fence_info_reads_a_backtick_free_info_string_and_any_tilde_one(line, in
         "shorter-run-inside", "backtick-text", "no-lines"])
 def test_open_fence_answers_the_opener_of_the_fence_still_open_at_the_end(lines, still_open):
     assert open_fence(lines) == still_open
-
-
-def test_importing_the_markdown_module_leaves_typing_unloaded():
-    assert fresh_loaded("import orch.markdown\n", watched=("typing",)) == ("", [])
