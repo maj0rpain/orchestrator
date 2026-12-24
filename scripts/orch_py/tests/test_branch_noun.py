@@ -1028,27 +1028,48 @@ def advance_origin_main(root):
     return commit_of(root, "refs/remotes/origin/main")
 
 
+@pytest.fixture(scope="module")
+def moved_sha_repo_template(sha_repo_template, tmp_path_factory):
+    """The moved_sha_repo fixture's repositories, built once for the module -
+    a copy of sha_repo_template on which advance_origin_main has run once:
+    (their directory, origin's main tip before the move, its tip after)."""
+    base = tmp_path_factory.mktemp("moved_sha_repo")
+    copied_origin(sha_repo_template, base, "repo")
+    root = base / "repo"
+    branched = commit_of(root, "refs/remotes/origin/main")
+    return base, branched, advance_origin_main(root)
+
+
+@pytest.fixture
+def moved_sha_repo(moved_sha_repo_template, tmp_path):
+    """The sha_repo fixture's clone, copied from moved_sha_repo_template,
+    where origin's main has moved on by one commit, fetched and merged into
+    QUICK: (the clone's root, origin's main tip before the move, its tip
+    after)."""
+    template, branched, moved = moved_sha_repo_template
+    copied_origin(template, tmp_path, "repo")
+    return tmp_path / "repo", branched, moved
+
+
 def test_base_sha_prints_the_recorded_base_sha_however_the_base_moved(
-        sha_repo, seed, capsys):
-    branched = commit_of(sha_repo, "refs/remotes/origin/main")
+        moved_sha_repo, seed, capsys):
+    sha_repo, branched, _ = moved_sha_repo
     record_base(sha_repo, QUICK, sha=branched)
-    advance_origin_main(sha_repo)
 
     assert base_sha(capsys, seed, sha_repo) == (0, branched + "\n", "")
 
 
 def test_with_no_recorded_sha_it_prints_the_merge_base_with_origin_s_base_over_the_local(
-        sha_repo, seed, capsys):
+        moved_sha_repo, seed, capsys):
+    sha_repo, _, moved = moved_sha_repo
     record_base(sha_repo, QUICK, "main")
-    moved = advance_origin_main(sha_repo)
 
     # Local main still sits at the branched tip; origin's copy answers.
     assert base_sha(capsys, seed, sha_repo) == (0, moved + "\n", "")
 
 
-def test_with_no_remote_tracking_ref_it_uses_the_local_base(sha_repo, seed, capsys):
-    branched = commit_of(sha_repo, "refs/remotes/origin/main")
-    advance_origin_main(sha_repo)
+def test_with_no_remote_tracking_ref_it_uses_the_local_base(moved_sha_repo, seed, capsys):
+    sha_repo, branched, _ = moved_sha_repo
     run_git(sha_repo, "branch", "-q", "localbase", branched)
     record_base(sha_repo, QUICK, "localbase")
 
