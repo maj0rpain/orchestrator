@@ -10,12 +10,15 @@ from __future__ import annotations
 
 import os
 import shutil
+from pathlib import Path
+from typing import NamedTuple
 
 import pytest
 
-from conftest import (base_sha_of, commit_of, committed, exclude_orchestrator, git_identity,
-                      git_of, hold_flow, iso, maintenance_off, mark_side, orch_autopilot,
-                      origin_main_clone, record_base, run_git, worktree_add)
+from conftest import (advance_remote, base_sha_of, commit_of, committed, copied_origin,
+                      exclude_orchestrator, git_identity, git_of, hold_flow, iso,
+                      maintenance_off, mark_side, orch_autopilot, origin_main_clone,
+                      record_base, relink_worktrees, run_git, worktree_add)
 from orch import branch
 from orch.branch_record import branch_record
 from orch.cli import run_context
@@ -30,6 +33,8 @@ from test_autopilot_tick import NOW, Children, TickCountingGh, Ticker
 NOON = iso(NOW - 6 * 3600)
 FLOW = "orch/7-widget"
 CUT_OFF = "fatal: the remote end hung up unexpectedly"
+# The issue's side checkout, from the main checkout's root.
+SIDE = Path(".orchestrator", "checkouts", "widget")
 
 
 class OriginGh(TickCountingGh):
@@ -87,29 +92,51 @@ class SyncGit(Git):
         return super().config_set(scope, key, value)
 
 
-class SyncQueue(Ticker):
-    """A main checkout at <base>/repo with issue #7's side checkout, its flow
-    done on FLOW with PR #12 approved and green, all on a bare origin whose
-    main has one more commit than the PR; <pusher> is somebody else's
-    clone."""
+class Template(NamedTuple):
+    """SyncQueue's repositories as every case starts from them: the <base>
+    directory holding them, the head PR #12 is approved at, and the tip of
+    origin's main."""
 
-    def __init__(self, base, seed, proc, claude_bin):
-        self.root, first = origin_main_clone(base, {"a.txt": "a\n"})
-        self.origin, self.pusher = base / "origin.git", base / "pusher"
-        git_identity(self.root)
-        exclude_orchestrator(self.root)
-        run_git(self.root, "config", "orchestrator.autopilot.permission-mode", "acceptEdits")
-        run_git(self.root, "config", "orchestrator.autopilot.handle", "ann")
-        self.side = worktree_add(self.root, self.root / ".orchestrator" / "checkouts" / "widget",
-                                 "-b", FLOW)
-        mark_side(self.side, "7\n")
-        record_base(self.root, FLOW, "main", first)
-        self.flow("main")
-        self.approved_tip = committed(self.side, {"work.txt": "work\n"}, "work")
-        run_git(self.side, "push", "-q", "-u", "origin", FLOW)
-        run_git(base, "clone", "-q", str(self.origin), str(self.pusher))
-        maintenance_off(self.pusher)
-        git_identity(self.pusher)
+    base: Path
+    approved_tip: str
+    main_tip: str
+
+
+@pytest.fixture(scope="module")
+def template(tmp_path_factory):
+    """The Template, built once for the module and never changed after: a main
+    checkout at <base>/repo with issue #7's side checkout, its flow done on
+    FLOW, and the clone <base>/pusher, all on the bare <base>/origin.git, whose
+    main has one more commit than FLOW."""
+    base = tmp_path_factory.mktemp("merge-sync")
+    root, first = origin_main_clone(base, {"a.txt": "a\n"})
+    origin, pusher = base / "origin.git", base / "pusher"
+    git_identity(root)
+    exclude_orchestrator(root)
+    run_git(root, "config", "orchestrator.autopilot.permission-mode", "acceptEdits")
+    run_git(root, "config", "orchestrator.autopilot.handle", "ann")
+    side = worktree_add(root, root / SIDE, "-b", FLOW)
+    mark_side(side, "7\n")
+    record_base(root, FLOW, "main", first)
+    hold_flow(side, slug="widget", issue=7, phase="done", base="main", branch=FLOW, base_sha="")
+    approved_tip = committed(side, {"work.txt": "work\n"}, "work")
+    run_git(side, "push", "-q", "-u", "origin", FLOW)
+    run_git(base, "clone", "-q", str(origin), str(pusher))
+    maintenance_off(pusher)
+    git_identity(pusher)
+    return Template(base, approved_tip, advance_remote(pusher, "moved.txt", "moved\n"))
+
+
+class SyncQueue(Ticker):
+    """A private copy at <base> of the repositories of <template>, PR #12
+    approved and green at FLOW's tip; <pusher> is somebody else's clone."""
+
+    def __init__(self, template, base, seed, proc, claude_bin):
+        self.origin = copied_origin(template.base, base, "repo", "pusher")
+        self.root, self.pusher = base / "repo", base / "pusher"
+        relink_worktrees(self.root, template.base / "repo")
+        self.side = self.root / SIDE
+        self.approved_tip, self.main_tip = template.approved_tip, template.main_tip
 
         self.git, self.main, self.seed, self.store = (
             Git(cwd=str(self.root)), str(self.root), seed, seed.store)
@@ -122,12 +149,6 @@ class SyncQueue(Ticker):
         seed.default_branch("main\n")
         seed.issue(7, "open", "orch:done")
         self.approved("main")
-        self.main_tip = self.advance("moved.txt", "moved\n")
-
-    def flow(self, base):
-        """The side checkout's flow, done, recording the base <base>."""
-        hold_flow(self.side, slug="widget", issue=7, phase="done", base=base, branch=FLOW,
-                  base_sha="")
 
     def approved(self, base):
         """PR #12 from FLOW into <base>, green and mergeable, approved at the
@@ -141,11 +162,7 @@ class SyncQueue(Ticker):
     def advance(self, name, text, branch="main"):
         """Commits <text> to <name> on origin's <branch>, from the pusher
         clone: its new tip there."""
-        run_git(self.pusher, "fetch", "-q", "origin")
-        run_git(self.pusher, "checkout", "-q", "-B", branch, "refs/remotes/origin/" + branch)
-        sha = committed(self.pusher, {name: text}, "%s: %s" % (branch, name))
-        run_git(self.pusher, "push", "-q", "origin", "HEAD:refs/heads/" + branch)
-        return sha
+        return advance_remote(self.pusher, name, text, branch)
 
     def tick(self, gh_class=OriginGh, **git_through):
         """`orch.sh autopilot tick`, its git adapter a SyncGit with
@@ -203,13 +220,11 @@ class SyncQueue(Ticker):
 
 
 @pytest.fixture
-def t(tmp_path, seed, proc, claude_bin, monkeypatch):
+def t(template, tmp_path, seed, proc, claude_bin, monkeypatch):
     # The tick enters the main checkout: the case's directory is restored
     # after it.
     monkeypatch.chdir(tmp_path)
-    base = tmp_path / "repos"
-    base.mkdir()
-    return SyncQueue(base, seed, proc, claude_bin)
+    return SyncQueue(template, tmp_path / "repos", seed, proc, claude_bin)
 
 
 def assert_approval_stands(t, tip):
@@ -378,8 +393,8 @@ def test_a_fix_pushed_and_approved_again_is_taken_in_keeps_its_approval_and_is_m
 def test_a_record_that_cannot_be_edited_is_warned_of_and_ends_in_a_withdrawal(
         t, capsys, operation):
     if operation == "adapter_pr_label_added":
-        # The upkeep's own read goes through first.
-        t.seed.fail_times_after(operation, 1, 1, "HTTP 502")
+        # The upkeep's own read and the one before the sync go through first.
+        t.seed.fail_times_after(operation, 2, 1, "HTTP 502")
     else:
         t.seed.fail_times(operation, 1, "HTTP 502")
 

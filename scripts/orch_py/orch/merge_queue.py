@@ -26,7 +26,7 @@ from orch.ci import (FAILING_BUCKETS, VERDICT_FAILING, VERDICT_NONE, VERDICT_PEN
                      ci_classify, ci_counted)
 from orch.gh import GhFailed, label_listed
 from orch.git import git_reason
-from orch.merge_approval import MERGE_LABEL, QueuedPr
+from orch.merge_approval import MERGE_LABEL, Approver, QueuedPr, state_refusal
 from orch.standing import standing_read_or_raise
 
 # How many commits of a base branch's first-parent chain are searched for one
@@ -143,11 +143,20 @@ def turn_of(gh, git, pr: QueuedPr, grace: float) -> Turn:
     return Turn(Move.MERGE)
 
 
-def still_queued(gh, pr: QueuedPr) -> bool:
-    """Whether <pr> is still as it was judged: open, approved, at that head and
-    into that base, its issue not waiting on the human. Raises GhFailed on a
-    failed read."""
+def still_queued(gh, approver: Approver, pr: QueuedPr) -> bool:
+    """Whether <pr>, the front of its base's queue, is still as it was judged:
+    at that head and into that base, its approval, as <approver> finds it,
+    still counting there, and its issue neither waiting on the human nor
+    running nor asked for a sync. The caller holds the issue's claim, so no
+    other watcher does. Raises GhFailed on a failed read."""
     now = gh.pr_for_approval(pr.number)
-    return (now.state == "OPEN" and now.head_oid == pr.head and now.base == pr.base
-            and label_listed(now.labels, MERGE_LABEL)
-            and not standing_read_or_raise(gh, pr.issue).human)
+    if (now.head_oid != pr.head or now.base != pr.base
+            or not label_listed(now.labels, MERGE_LABEL)):
+        return False
+    # The record is read last, as Approver.tend does: a sync session that
+    # ended before the issue was read is done with it.
+    standing = standing_read_or_raise(gh, pr.issue)
+    if state_refusal(standing, now) or standing.human or standing.running or standing.sync:
+        return False
+    approved, _ = approver.label_judged(pr.number, pr.head)
+    return approved

@@ -15,6 +15,7 @@ import pytest
 from conftest import API_LIMIT, iso, marker_of, orch_autopilot
 from orch.gh import GhFailed
 from orch.git import GitFailure
+from orch.merge_approval import withdrawal_text
 from test_autopilot_merge import LABEL, record_text
 from test_autopilot_tick import NOW, TickCountingGh, Ticker
 
@@ -113,9 +114,23 @@ def changing(change):
     lambda t: t.seed.pr_labels(12),
     lambda t: t.seed.labels(7, "orch:done", "needs-human"),
     lambda t: t.approved(7, 12, base="uat"),
-], ids=["its approval withdrawn", "its issue set to wait on the human", "retargeted"])
+    lambda t: t.seed.labels(7, "orch:done", "orch:sync"),
+    lambda t: t.seed.labels(7, "orch:done", "orch:running"),
+    lambda t: t.seed.labels(7, "orch:implement"),
+    lambda t: t.seed.issue(7, "closed", "orch:done"),
+    lambda t: t.seed.pr_draft(12),
+    lambda t: t.seed.pr_labelled(12, LABEL, "eve", NOON),
+    lambda t: t.seed.pr_comment(12, "ann", iso(NOW), withdrawal_text(head_of(12), "why", "again")),
+], ids=["its approval withdrawn", "its issue set to wait on the human", "retargeted",
+        "its issue asked for a sync", "its issue running", "its issue no longer done",
+        "its issue closed", "turned into a draft", "its label added without write access",
+        "its withdrawal posted, the label still on"])
 def test_a_green_pr_that_changed_since_it_was_judged_is_not_merged(t, capsys, change):
     t.approved(7, 12)
+    t.seed.permission("eve", "read")
+    # No room for a session, so no pickup of the issue clouds the case.
+    t.set("cap", "1")
+    t.claim(99, host="other-host")
 
     assert t.tick(gh_class=changing(lambda: change(t))) == 0
     assert (t.merged(12), t.seed.comments_of(7), t.seed.claim_held(7)) == ([False], [], False)

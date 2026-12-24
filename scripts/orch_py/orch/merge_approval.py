@@ -405,14 +405,18 @@ class Approver:
             drops = timeline_body(entries, stop).startswith(SYNC_DROPPED_OPENING)
         approved = label_void = False
         if label_listed(pr.labels, MERGE_LABEL):
-            added = self.gh.pr_label_added(target.pr, MERGE_LABEL)
-            if added is None or not self.writer(added.login):
-                label_void = True
-            else:
-                mark = self.latest_mark(target.pr, added)
-                approved = (mark is not None and mark.kind == "approval"
-                            and mark.sha == pr.head_oid)
+            approved, label_void = self.label_judged(target.pr, pr.head_oid)
         return Judgement("", pr.head_oid, approved, label_void, standing.human, drops)
+
+    def label_judged(self, pr: int, head: str) -> Tuple[bool, bool]:
+        """Of the label PR #<pr> carries: whether it approves the PR at <head>,
+        and whether it is void, added by someone whose adding cannot count.
+        Raises GhFailed on a failed read."""
+        added = self.gh.pr_label_added(pr, MERGE_LABEL)
+        if added is None or not self.writer(added.login):
+            return False, True
+        mark = self.latest_mark(pr, added)
+        return mark is not None and mark.kind == "approval" and mark.sha == head, False
 
     def candidate_row(self, prs: OpenPrs, number: int, every: bool) -> str:
         """What <number> names among the open PRs <prs>, as one tab-separated

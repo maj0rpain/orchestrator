@@ -16,10 +16,11 @@ from typing import NamedTuple
 
 import pytest
 
-from conftest import (base_sha_of, commit_of, committed, copied_origin,
+from conftest import (advance_remote, base_sha_of, commit_of, committed, copied_origin,
                       exclude_orchestrator, fake, git_identity, git_of, hold_flow,
-                      maintenance_off, orch_branch_from_elsewhere, origin_main_clone,
-                      outcome, record_base, run_git, run_git_failing, state_json, tip, write)
+                      maintenance_off, on_remote_tip, orch_branch_from_elsewhere,
+                      origin_main_clone, outcome, record_base, run_git, run_git_failing,
+                      state_json, tip, write)
 from orch import branch as module
 from orch.branch_record import branch_record
 from orch.cli import run_context
@@ -115,19 +116,10 @@ def moved_on(moved_on_template, tmp_path):
     return copied_repo(template, tmp_path), new_tip
 
 
-def on_remote_tip(clone, branch, remote="origin"):
-    """<clone> put on <branch>, at <remote>'s current tip of it."""
-    run_git(clone, "fetch", "-q", remote)
-    run_git(clone, "checkout", "-q", "-B", branch, "refs/remotes/%s/%s" % (remote, branch))
-
-
 def advance(repo, name, text, branch="main", remote="origin"):
     """Commits <text> to <name> on <remote>'s <branch>, from the pusher clone:
     its new tip there."""
-    on_remote_tip(repo.pusher, branch, remote)
-    sha = committed(repo.pusher, {name: text}, "%s: %s" % (branch, name))
-    run_git(repo.pusher, "push", "-q", remote, "HEAD:refs/heads/" + branch)
-    return sha
+    return advance_remote(repo.pusher, name, text, branch, remote)
 
 
 def run_sync(repo, seed, *argv):
