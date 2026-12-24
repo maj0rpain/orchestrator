@@ -521,8 +521,9 @@ def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun,
     merged-PR closes ask GitHub for it at most once. The checkouts are listed
     through <side_run>'s git adapter; every later read of the clone the sweep
     makes itself, the merged-PR closes' included, goes through its twin at
-    the main checkout (at_main), and the repo pin, which reads origin through
-    the adapter it was made on, resolves before the first removal: no read
+    the main checkout (at_main). Before the first removal the repo pin, which
+    reads origin through the adapter it was made on, resolves, and the gh
+    adapter's GitHub limit record is answered the main checkout: no read
     runs in a checkout the sweep removed."""
     if argv:
         die(PRUNE_USAGE)
@@ -566,9 +567,11 @@ def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun,
         if not finished:
             stdout_write("no finished side checkouts\n")
             return 0
-        # The pin may be bound at a checkout about to be removed, and keeps
-        # what it resolves.
+        # The pin may be bound at a checkout about to be removed: it keeps
+        # what it resolves, and the gh adapter's GitHub limit record, which
+        # would find the main checkout through it, is answered here.
         main_run.adapters.pin.resolve()
+        main_run.gh.limits.main_checkout = lambda: main_root
         failed = False
         for path, branch in finished:
             side_checkout_close_missed(main_run, path, branch)

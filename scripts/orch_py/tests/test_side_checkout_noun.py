@@ -20,10 +20,11 @@ import pytest
 
 from conftest import (ARCHIVE_STAMP, GITHUB_ORIGIN, archive_clock, archive_main, archived,
                       block_archive, done_flow, exclude_orchestrator, fake, has_branch, hold_flow,
-                      mark_side, move_elsewhere, opens_tally, origin_main_clone, outcome, run_git,
-                      side_checkout, uat_default_clone, worktree_add)
+                      mark_side, move_elsewhere, opens_tally, origin_main_clone, outcome, pause_of,
+                      run_git, side_checkout, uat_default_clone, worktree_add)
 from orch import side_checkout as module
 from orch.cli import run_context
+from orch.gh_fake import API_LIMIT
 from orch.git import FakeGit, Git
 
 
@@ -308,6 +309,20 @@ def test_prune_run_inside_the_first_checkout_it_removes_closes_the_second_s_miss
 
     assert (code, err) == (0, "")
     assert_both_swept(seed, first, second)
+
+
+def test_a_github_limit_met_after_prune_removes_its_own_checkout_is_paused_under_the_main_one(
+        capsys, monkeypatch, tmp_path, seed):
+    clone, _, _ = two_finished(tmp_path, seed, monkeypatch)
+    # The first checkout's issue is read, then the second's meets the limit.
+    seed.fail_after("adapter_issue_state_labels", 1, API_LIMIT)
+    # A past reset, which the pause records as read, its hour cap being ahead.
+    seed.quota("core", 0, 5000, 1700000000)
+    env = {"ORCH_GH_FAKE_STORE": seed.store, "ORCH_AUTOPILOT": "1"}
+
+    outcome(capsys, lambda: module.run(["prune"], run_context(Git(), env), clock=archive_clock))
+
+    assert pause_of(clone).read_text() == "2023-11-14T22:13:20Z\n"
 
 
 def test_add_run_inside_the_first_checkout_its_sweep_removes_closes_the_second_s_missed_issue(
