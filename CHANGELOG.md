@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.102
+
+`orch.sh spec-review apply` makes a round's blocking-edge changes with fewer GitHub calls: one `ticket block` or `ticket unblock` transaction per ticket and kind, with the comma list of its blockers, where it ran one per edge. Three new blockers on one ticket cost 10 gh runs and one body edit, not 18 and three. Every removal now lands before any addition. `applied.log` keeps one line per edge, so an apply an earlier version left dead still resumes. An apply that dies inside such a group names every edge of it still to write, joined by `; `, and records none of them; the resume writes only those still missing. The rule an unattended rewrite's session follows for its own edge changes says the same.
+
 ## 7.4.101
 
 The docstrings of 33 test modules, two section comments in them and the help module's docstring were corrected to list only what each module tests. They named cases that had been removed, merged or moved to another module. No test was added or changed, and no behaviour changes.
