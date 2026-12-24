@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.5.19
+
+Drop 25 duplicated test cases: the direct calls to the ticket facts, the ticket and side-checkout teardowns, the archive, the ticket module and the flow state whose behaviour another test, mostly the noun's own, already asserts. The five assertions those covering tests lacked move into them. No behaviour change.
+
 ## 7.5.18
 
 The test suite drops duplicated and vacuous coverage: where two tests set up
