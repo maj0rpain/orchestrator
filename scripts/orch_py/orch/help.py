@@ -537,13 +537,13 @@ orch.sh - deterministic operations for the orchestrator flow
                               the body unchanged, unless <file> opens with
                               the PR's existing Closes/Refs #<issue> line
   ticket publish <parent> <title> <body-file> [--blocked-by N,N,...]
-                              create a ticket, link it as a sub-issue of
+                              create a ticket labelled ready-for-agent, its
+                              `## Blocked by` section already written from the
+                              --blocked-by issues, link it as a sub-issue of
                               <parent>, add a blocking edge for every
-                              --blocked-by issue, apply ready-for-agent, and
-                              verify the links it just wrote by reading them
-                              back, then rewrite its `## Blocked by` section
-                              from those edges - recording no state; prints
-                              the number
+                              --blocked-by issue, and verify the links it just
+                              wrote by reading them back - recording no state;
+                              prints the number
   ticket next <parent>       print <parent>'s open sub-issues in this repo with
                               zero open blockers, in the order they were
                               published
@@ -591,11 +591,14 @@ orch.sh - deterministic operations for the orchestrator flow
                               save the approved ticket draft (the first run
                               only; a saved draft wins), then publish every
                               ticket not yet recorded, in dependency order,
-                              linking a created-but-unlinked one and
-                              rewriting each ticket's `## Blocked by`
-                              section from its blocking edges; the
-                              published marker is written last. Prints the
-                              numbers in publishing order
+                              each created with its `## Blocked by` section
+                              written from its blockers. A ticket an earlier
+                              run recorded as created but not linked is given
+                              the link and edges it lacks, and it alone has
+                              that section rewritten, even when its sub-issue
+                              link had already landed. The published marker is
+                              written last. Prints the numbers in publishing
+                              order
   breakdown state <parent>    print complete, partial or none; with no draft
                               saved, ticket exists decides; exits 2 on a
                               failed read

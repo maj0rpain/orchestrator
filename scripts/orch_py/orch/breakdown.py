@@ -222,7 +222,7 @@ def publish(args: List[str], gh_of, root: str) -> int:
             ticket = tickets[k]
             n = str(_or_die_naming(
                 "ticket %s of the draft: the create failed" % k,
-                lambda: ticket_create(gh, labels, ticket.title, ticket.body)))
+                lambda: ticket_create(gh, labels, ticket.title, ticket.body, want)))
             # Recorded before the link, so a rerun can tell "created,
             # unlinked" from "not created". A failed write dies here.
             save_point.record(k, n, "created")
