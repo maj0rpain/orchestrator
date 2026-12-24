@@ -17,19 +17,23 @@ text, in their canonical form (canonical_number) from the moment they are
 read, so 01 and 1 are one position in `@@ ticket` and `@@ blocked-by` alike,
 as they are in the save point's numbers file.
 
-Every verb keeps the bash noun's arguments, usage lines, stdout, exit codes
-and `orch:` messages: publish dies with 1, state with 2, an unknown op with
-1. One departure is those canonical positions, and the parent number read
-the same way: where bash kept them as written, a draft with `@@ blocked-by 01`
-against `@@ ticket 1` now publishes, one with `@@ ticket 1` and
+Every verb keeps the bash noun's arguments, usage lines, stdout, `orch:`
+messages and exit codes: publish dies with 1, state with 2, an unknown op with
+1. Three departures stand. One is those canonical positions, and the parent
+number read the same way: where bash kept them as written, a draft
+with `@@ blocked-by 01` against `@@ ticket 1` now publishes, one with `@@ ticket 1` and
 `@@ ticket 01` dies as a position that appears twice, and a resume finds a
-numbers record `01 <n> created` for position 1 and prints <n> once. The other
+numbers record `01 <n> created` for position 1 and prints <n> once. Another
 is a save point file or draft file that exists but cannot be read: where bash
 read it as empty, publish dies `could not read <path>` before the GitHub write
-the read would have decided, and before the published marker. Publish reads
+the read would have decided, and before the published marker, and state,
+which reads the numbers file behind a published marker, dies with the same
+message, exit 2, before it prints a word. Publish reads
 the given draft file with file_or_die, which dies `could not read <path>` when
 it cannot be read, so a draft gone after its existence check is named, never
-parsed as empty.
+parsed as empty. The third is the published marker, which bash trusted with no
+GitHub read: published_breakdown checks it for both verbs, so state prints
+sub-issues, collapsed or stale, and publish refuses a stale save point.
 """
 from __future__ import annotations
 
@@ -41,8 +45,8 @@ from orch.common import (AT_LINE_ESCAPE_HINT, canonical_number, die, file_or_die
                          lines_of, lines_print, plain_number, without_cr)
 from orch.gh import adapter_of
 from orch.repo import REPO_REMEDY, RepoPin
-from orch.ticket import (PARENT_NOT_PLAIN, blockers_set, issue_number_list, ticket_create,
-                         ticket_exists, ticket_link)
+from orch.ticket import (PARENT_NOT_PLAIN, blockers_set, issue_number_list, ticket_breakdown,
+                         ticket_create, ticket_exists, ticket_link)
 from orch.triage_labels import TriageLabels
 
 TYPE_CHECKING = False
@@ -51,6 +55,12 @@ if TYPE_CHECKING:
 
 # The verbs, in the unknown-op message's order.
 OPS = "publish|state"
+
+# The word for a published breakdown the issue no longer has whole.
+STALE = "stale"
+STALE_REFUSAL = ("#%s's breakdown save point records a published breakdown the issue no longer"
+                 " has - run orch.sh ticket retire %s to finish its retire, then break the"
+                 " issue down again")
 
 MALFORMED = "the breakdown draft is malformed: "
 
@@ -186,8 +196,10 @@ def publish(args: List[str], gh_of, root: str) -> int:
     numbers printed in the order the numbers file first records them
     (BreakdownSavePoint.first_numbers). A saved draft wins over the one
     given; with none, the given draft is parsed and ordered before it is
-    saved, so a malformed or cyclic draft saves nothing. Every failure dies
-    with 1."""
+    saved, so a malformed or cyclic draft saves nothing. A save point already
+    published when the run starts reads neither draft and writes nothing: its
+    numbers are printed, or it is refused when published_breakdown finds it
+    stale. Every failure dies with 1."""
     if len(args) != 2:
         die("usage: orch.sh breakdown publish <parent> <draft-file>")
     parent, draft = args
@@ -195,6 +207,12 @@ def publish(args: List[str], gh_of, root: str) -> int:
         die(PARENT_NOT_PLAIN + parent)
     parent = canonical_number(parent)
     save_point = BreakdownSavePoint(root, parent)
+    if save_point.state() == "published":
+        word, numbers = published_breakdown(gh_of(), save_point, 1)
+        if word == STALE:
+            die(STALE_REFUSAL % (parent, parent))
+        lines_print(numbers)
+        return 0
     text = save_point.draft()
     unsaved = text is None
     if unsaved:
@@ -222,7 +240,7 @@ def publish(args: List[str], gh_of, root: str) -> int:
             ticket = tickets[k]
             n = str(_or_die_naming(
                 "ticket %s of the draft: the create failed" % k,
-                lambda: ticket_create(gh, labels, ticket.title, ticket.body)))
+                lambda: ticket_create(gh, labels, ticket.title, ticket.body, want)))
             # Recorded before the link, so a rerun can tell "created,
             # unlinked" from "not created". A failed write dies here.
             save_point.record(k, n, "created")
@@ -233,30 +251,52 @@ def publish(args: List[str], gh_of, root: str) -> int:
         _or_die_naming("ticket %s of the draft (#%s): the link failed" % (k, n),
                        lambda: ticket_link(gh, parent, n, want, fresh=fresh))
         save_point.record(k, n, "linked")
-    # Read before the marker, so a read that dies leaves no marker to answer
-    # complete for a run that failed.
+    # Read before the marker, so a read that dies leaves no marker for a run
+    # that failed.
     first_numbers = save_point.first_numbers()
     save_point.mark_published()
     lines_print(first_numbers)
     return 0
 
 
+def published_breakdown(gh, save_point: BreakdownSavePoint,
+                        code: int) -> Tuple[str, List[str]]:
+    """What the published breakdown <save_point> records is on GitHub now, and
+    the numbers it records (BreakdownSavePoint.first_numbers). STALE when the
+    issue has no breakdown, or when a recorded number is not in its sub-issue
+    listing; else the breakdown's kind, "sub-issues" or "collapsed". One read
+    of the breakdown (ticket_breakdown) answers both. A numbers file or a
+    GitHub it cannot read, or a Repo that does not resolve, dies with <code>."""
+    numbers = save_point.first_numbers(code)
+    kind, listing = ticket_breakdown(gh, save_point.parent, code)
+    linked = {str(row.number) for row in listing}
+    if kind is None or not linked.issuperset(numbers):
+        return STALE, numbers
+    return kind, numbers
+
+
 def state(args: List[str], gh_of, root: str) -> int:
-    """`breakdown state <parent>`: complete, partial or none. The save point
-    answers first (BreakdownSavePoint.state), reading nothing from GitHub;
-    when it says nothing, `ticket exists` decides. Misuse, a failed read and a Repo
-    that does not resolve exit 2, never read as none."""
+    """`breakdown state <parent>`: sub-issues, collapsed, partial, stale or
+    none. A saved draft with no published marker is partial from the save
+    point alone, reading nothing from GitHub. Behind a marker
+    published_breakdown answers; with no save point, `ticket exists`'s kind,
+    or none. Misuse, a failed read and a Repo that does not resolve exit 2,
+    never read as a word."""
     if len(args) != 1:
         die("usage: orch.sh breakdown state <parent>", 2)
     parent = args[0]
     if not plain_number(parent):
         die(PARENT_NOT_PLAIN + parent, 2)
     parent = canonical_number(parent)
-    said = BreakdownSavePoint(root, parent).state()
-    if said is not None:
-        print(said)
-        return 0
-    print("none" if ticket_exists(gh_of(), parent) is None else "complete")
+    save_point = BreakdownSavePoint(root, parent)
+    said = save_point.state()
+    if said == "published":
+        word, _ = published_breakdown(gh_of(), save_point, 2)
+    elif said == "partial":
+        word = said
+    else:
+        word = ticket_exists(gh_of(), parent) or "none"
+    print(word)
     return 0
 
 
@@ -271,8 +311,8 @@ def run(argv: List[str], context: RunContext, gh=None, pin=None) -> int:
     if op not in OPS.split("|"):
         die("unknown breakdown op: %s (want %s)" % (op or "<none>", OPS))
 
-    # The gh adapter, made at the first GitHub call: a state the save point
-    # answers makes none.
+    # The gh adapter, made at the first GitHub call: a partial state makes
+    # none.
     gh_of = adapter_of(gh, env, pin=pin)
     if op == "publish":
         return publish(argv[1:], gh_of, root)

@@ -15,10 +15,9 @@ from typing import List, Optional, Pattern, Sequence, Tuple
 
 from orch import agent
 from orch.common import SPACE, file_lines
-from orch.docs_lint.markdown import (agent_files, files_present, flat_lines, md_section,
-                                     name_line, readable_lines, relative,
-                                     skill_description_of, skill_top_files, sorted_glob,
-                                     tree_files, unread_finding)
+from orch.docs_lint.markdown import (NotRead, agent_files, flat_lines, judge_files, md_section,
+                                     name_line, read_file, relative, skill_description_of,
+                                     skill_top_files, sorted_glob, tree_files, unread_finding)
 
 # The implementer's report lines. Its contract's one copy is
 # agents/orch-implementer.md, so a skill naming five or more of them is a
@@ -42,22 +41,20 @@ def scan_dispatch_copies(root: str) -> List[str]:
     general-purpose agent briefed with a plugin agent's file. A
     general-purpose agent named with no agent file is not the tier. A file
     that cannot be read gets one unread finding in place of its copies."""
-    found: List[str] = []
-    for path in skill_top_files(root):
-        name = relative(root, path)
-        lines = readable_lines(path)
-        if lines is None:
-            found.append(unread_finding(name, "its copies of the implementer's report lines and"
-                                              " the general-purpose-agent tier"))
-            continue
+    def judge(path: str, lines: List[str]) -> List[str]:
+        found: List[str] = []
         text = "".join(line + "\n" for line in lines)
         if sum("`%s`" % label in text for label in REPORT_LINES) >= 5:
-            found.append(name + ": restates the implementer's six report lines")
+            found.append(path + ": restates the implementer's six report lines")
         for paragraph in paragraphs(text):
             if "general-purpose" in paragraph and ("agents/" in paragraph
                                                    or "agent's file" in paragraph):
-                found.append(name + ": restates the general-purpose-agent tier")
-    return found
+                found.append(path + ": restates the general-purpose-agent tier")
+        return found
+
+    paths = [relative(root, path) for path in skill_top_files(root)]
+    return judge_files(root, paths, "its copies of the implementer's report lines and"
+                                    " the general-purpose-agent tier", judge)
 
 
 # A file starts a plugin agent when, read flattened (with its SKILL.md for a
@@ -182,32 +179,31 @@ def scan_agent_settings(root: str) -> List[str]:
     shapes = name_shapes()
     if not shapes:
         return [SHAPES_MODULE + ": no AGENT_NAME_SHAPES read"]
-    found: List[str] = []
-    for path in agent_start_files(root):
-        name = relative(root, path)
-        lines = readable_lines(path)
-        if lines is None:
-            found.append(unread_finding(name, "its agent starts"))
-            continue
-        skill = os.path.dirname(path) + "/SKILL.md"
-        is_sibling = (path.startswith(root + "/skills/") and os.path.basename(path) != "SKILL.md"
-                      and os.path.isfile(skill))
-        skill_lines = readable_lines(skill) if is_sibling else []
-        if skill_lines is None:
-            # The SKILL.md's own unread finding stands for both files.
-            continue
-        context_lines = skill_lines + lines
+
+    def judge(path: str, lines: List[str]) -> List[str]:
+        context_lines = lines
+        if path.startswith("skills/") and os.path.basename(path) != "SKILL.md":
+            skill_lines = read_file(root, os.path.dirname(path) + "/SKILL.md")
+            if skill_lines is NotRead.UNREAD:
+                # The SKILL.md's own unread finding stands for both files.
+                return []
+            if skill_lines is not NotRead.MISSING:
+                context_lines = skill_lines + lines
         if not _hold_start_marker(context_lines):
-            continue
+            return []
         context = flat_lines(context_lines)
         roles = started_roles(flat_lines(lines), context, shapes)
         if not roles:
-            continue
+            return []
+        found: List[str] = []
         if not SETTINGS_POINTER.search(context):
-            found.append(name + ": starts a plugin agent but does not point at **Agent settings**")
-        found += [name + ": starts an agent of the %s role but does not name agent get %s"
+            found.append(path + ": starts a plugin agent but does not point at **Agent settings**")
+        found += [path + ": starts an agent of the %s role but does not name agent get %s"
                   % (role, role) for role in roles if "agent get " + role not in context]
-    return found
+        return found
+
+    paths = [relative(root, path) for path in agent_start_files(root)]
+    return judge_files(root, paths, "its agent starts", judge)
 
 
 # Each lens owns its brief as a plugin agent, the way the review loop's
@@ -250,26 +246,26 @@ def scan_lens_briefs(root: str) -> List[str]:
     and a ## The findings file section saying which file. A lens agent file
     that exists but cannot be read gets its failed-read finding alone, in its
     lens's group; an orch-spec-review file that cannot be read gets one
-    unread finding in place of its headings, ahead of every lens's group."""
+    unread finding in place of its headings, or its missing line when it is
+    gone by the time it is read, ahead of every lens's group."""
     found: List[str] = []
     spec_review: List[Tuple[str, List[str]]] = []
-    for skill in sorted_glob(root, "skills/orch-spec-review/*.md"):
-        if not os.path.isfile(skill):
-            continue
-        skill_lines = readable_lines(skill)
-        if skill_lines is None:
-            found.append(unread_finding(relative(root, skill), "its lens brief headings"))
+    skill_files = [relative(root, path)
+                   for path in sorted_glob(root, "skills/orch-spec-review/*.md")
+                   if os.path.isfile(path)]
+    for name in skill_files:
+        lines = read_file(root, name)
+        if lines is NotRead.MISSING:
+            found.append(name + ": missing")
+        elif lines is NotRead.UNREAD:
+            found.append(unread_finding(name, "its lens brief headings"))
         else:
-            spec_review.append((relative(root, skill), skill_lines))
+            spec_review.append((name, lines))
     for lens in LENSES:
-        path = "agents/orch-lens-%s.md" % lens
-        if os.path.isfile(root + "/" + path):
-            lines = readable_lines(root + "/" + path)
-            if lines is None:
-                found.append(unread_finding(path, "each of its ## Brief section, tools: list and "
-                                                  "## The findings file section"))
-            else:
-                found += _lens_brief_faults(path, lines)
+        found += judge_files(root, ("agents/orch-lens-%s.md" % lens,),
+                             "each of its ## Brief section, tools: list and "
+                             "## The findings file section",
+                             _lens_brief_faults, required=False)
         heading = "**%s brief.**" % lens.capitalize()
         found += [name + ": carries the %s heading" % heading
                   for name, skill_lines in spec_review
@@ -284,19 +280,16 @@ def scan_lens_description_starters(root: str) -> List[str]:
     description, so it must name the skill that runs the spec review. A lens
     agent file that exists but cannot be read gets its failed-read finding
     alone."""
-    found, present = files_present(root, ["agents/orch-lens-%s.md" % lens for lens in LENSES])
-    for path in present:
-        lines = readable_lines(root + "/" + path)
-        if lines is None:
-            found.append(unread_finding(path, "its description"))
-            continue
+    def judge(path: str, lines: List[str]) -> List[str]:
         description = skill_description_of(lines)
-        for skill in ("orch-flow", "orch-quick-implement"):
-            if skill == "orch-quick-implement" and path == "agents/orch-lens-fidelity.md":
-                continue
-            if skill not in description:
-                found.append(path + ": description does not name " + skill)
-    return found
+        starters = ["orch-flow"]
+        if path != "agents/orch-lens-fidelity.md":
+            starters.append("orch-quick-implement")
+        return [path + ": description does not name " + skill
+                for skill in starters if skill not in description]
+
+    return judge_files(root, ["agents/orch-lens-%s.md" % lens for lens in LENSES],
+                       "its description", judge, missing_first=True)
 
 
 # Every agent declares its name and its allowlist. Claude Code and Junie CLI

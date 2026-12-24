@@ -49,6 +49,8 @@ import sys
 import time
 from typing import (
     Callable,
+    Dict,
+    Generic,
     List,
     Mapping,
     NamedTuple,
@@ -56,6 +58,7 @@ from typing import (
     Optional,
     Sequence,
     Tuple,
+    Type,
     TypeVar,
 )
 from urllib.parse import quote
@@ -116,6 +119,119 @@ ISSUE_AUTHORSHIP_QUERY = (
 ISSUE_AUTHORSHIP_JQ = ".data.repository.issue | " + AUTHORSHIP_JQ_FIELDS
 
 
+# --- a listing, declared once ------------------------------------------------
+
+
+def _json_number(value: object) -> bool:
+    """Whether a decoded JSON value is a number as a builder takes one: an
+    integer, never a boolean, at least 0."""
+    return type(value) is int and value >= 0
+
+
+def _json_strings(value: object) -> bool:
+    """Whether a decoded JSON value is a list of strings."""
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
+def _json_string(value: object) -> bool:
+    """Whether a decoded JSON value is a string."""
+    return isinstance(value, str)
+
+
+def _json_flag(value: object) -> bool:
+    """Whether a decoded JSON value is a boolean."""
+    return type(value) is bool
+
+
+def _json_numbers(value: object) -> bool:
+    """Whether a decoded JSON value is a list of numbers, each as a builder
+    takes one (_json_number)."""
+    return isinstance(value, list) and all(_json_number(item) for item in value)
+
+
+class Column(NamedTuple):
+    """One column of a Listing: its GitHub field, as --json names it, its --jq
+    projection, the check its decoded value passes, and the conversion of that
+    value to its record's field, None where the value stands as it is."""
+
+    field: str
+    projection: str
+    check: Callable[[object], bool]
+    convert: Optional[Callable] = None
+
+
+def number_column(field: str) -> Column:
+    """A number."""
+    return Column(field, "." + field, _json_number)
+
+
+def string_column(field: str) -> Column:
+    """A string GitHub never leaves null."""
+    return Column(field, "." + field, _json_string)
+
+
+def nullable_string_column(field: str) -> Column:
+    """A string, a null read as ""."""
+    return Column(field, '(.%s // "")' % field, _json_string)
+
+
+def body_column(field: str) -> Column:
+    """A body, a null read as "", its trailing newlines dropped."""
+    return nullable_string_column(field)._replace(convert=lambda body: body.rstrip("\n"))
+
+
+def flag_column(field: str) -> Column:
+    """A boolean."""
+    return Column(field, "." + field, _json_flag)
+
+
+def label_names_column(field: str) -> Column:
+    """A list of labels, as their names."""
+    return Column(field, "[.%s[].name]" % field, _json_strings)
+
+
+def issue_numbers_column(field: str) -> Column:
+    """A list of issues, as a tuple of their numbers."""
+    return Column(field, "[.%s[].number]" % field, _json_numbers, tuple)
+
+
+class Listing(Generic[T]):
+    """A `gh issue list` or `gh pr list` listing that answers records,
+    declared once, under its record class: a NamedTuple <record> and a Column
+    for each of its fields, passed by the field's name and in the fields'
+    order. <args> is the listing's --json and --jq arguments, the four argv
+    tokens its operation passes gh. Any other columns raise TypeError, so a
+    wrong declaration fails at import."""
+
+    def __init__(self, record: Type[T], /, **columns: Column) -> None:
+        if tuple(columns) != record._fields:
+            raise TypeError(
+                "a Listing's columns must be its record's fields, in order: %s has %s; given %s"
+                % (record.__name__, ", ".join(record._fields), ", ".join(columns)))
+        self._record = record
+        self._columns = tuple(columns.values())
+        fields = ",".join(column.field for column in self._columns)
+        projections = ", ".join(column.projection for column in self._columns)
+        self.args = ("--json", fields, "--jq", ".[] | [" + projections + "] | tojson")
+
+    def row(self, value: object) -> T:
+        """One decoded array of the listing as its record. Raises Unparsed "gh
+        answered a listing that does not parse" on a value that is not one."""
+        values = _json_fields(value, *(column.check for column in self._columns))
+        return self._record(*(
+            column.convert(item) if column.convert else item
+            for column, item in zip(self._columns, values)))
+
+    def rows(self, text: str) -> List[T]:
+        """The listing's JSON-lines answer as its records, in order. Raises
+        Unparsed "gh answered a listing that does not parse" on a line that is
+        not one."""
+        return json_rows(text, self.row)
+
+
+# --- the records --------------------------------------------------------------
+
+
 class IssueRow(NamedTuple):
     """One issue of a titled listing: its number, its state as GitHub
     answered it (never assumed from the listing's open-only filter), its
@@ -137,6 +253,14 @@ class StateRow(NamedTuple):
     number: int
     state: str
     labels: List[str]
+
+
+STATE_ROW_LISTING = Listing(
+    StateRow,
+    number=number_column("number"),
+    state=string_column("state"),
+    labels=label_names_column("labels"),
+)
 
 
 class Authorship(NamedTuple):
@@ -176,6 +300,14 @@ class LabelledBody(NamedTuple):
     number: int
     labels: List[str]
     body: str
+
+
+LABELLED_BODY_LISTING = Listing(
+    LabelledBody,
+    number=number_column("number"),
+    labels=label_names_column("labels"),
+    body=body_column("body"),
+)
 
 
 # The completed close reason, spelt alike in gh's --reason and GitHub's
@@ -226,6 +358,14 @@ class ListedPr(NamedTuple):
     cross_repository: bool
 
 
+LISTED_PR_LISTING = Listing(
+    ListedPr,
+    number=number_column("number"),
+    draft=flag_column("isDraft"),
+    cross_repository=flag_column("isCrossRepository"),
+)
+
+
 class PrStateRefs(NamedTuple):
     """One PR's state and refs: its state - OPEN, CLOSED or MERGED - whether
     it is a draft, its head SHA, its head branch and its base branch, each of
@@ -248,6 +388,14 @@ class OpenPrBody(NamedTuple):
     cross_repository: bool
 
 
+OPEN_PR_BODY_LISTING = Listing(
+    OpenPrBody,
+    number=number_column("number"),
+    body=body_column("body"),
+    cross_repository=flag_column("isCrossRepository"),
+)
+
+
 class MergedPrHead(NamedTuple):
     """One PR of the merged PRs from a branch: its number, its head SHA - ""
     where GitHub gave none - and whether it comes from a fork
@@ -258,6 +406,14 @@ class MergedPrHead(NamedTuple):
     cross_repository: bool
 
 
+MERGED_PR_HEAD_LISTING = Listing(
+    MergedPrHead,
+    number=number_column("number"),
+    head_oid=nullable_string_column("headRefOid"),
+    cross_repository=flag_column("isCrossRepository"),
+)
+
+
 class MergedPrCreated(NamedTuple):
     """One PR of the merged PRs from a head branch into a base branch: its
     number, its creation time (a UTC timestamp) and whether it comes from a
@@ -266,6 +422,14 @@ class MergedPrCreated(NamedTuple):
     number: int
     created_at: str
     cross_repository: bool
+
+
+MERGED_PR_CREATED_LISTING = Listing(
+    MergedPrCreated,
+    number=number_column("number"),
+    created_at=string_column("createdAt"),
+    cross_repository=flag_column("isCrossRepository"),
+)
 
 
 class OpenPr(NamedTuple):
@@ -279,6 +443,15 @@ class OpenPr(NamedTuple):
     cross_repository: bool
 
 
+OPEN_PR_LISTING = Listing(
+    OpenPr,
+    number=number_column("number"),
+    head=string_column("headRefName"),
+    mergeable=string_column("mergeable"),
+    cross_repository=flag_column("isCrossRepository"),
+)
+
+
 class MergedPr(NamedTuple):
     """One PR of the merged PRs with their closing issues: its number, its
     head branch, its merge time (a UTC timestamp, "" where GitHub gave
@@ -290,6 +463,16 @@ class MergedPr(NamedTuple):
     merged_at: str
     closing: Tuple[int, ...]
     cross_repository: bool
+
+
+MERGED_PR_LISTING = Listing(
+    MergedPr,
+    number=number_column("number"),
+    head=string_column("headRefName"),
+    merged_at=nullable_string_column("mergedAt"),
+    closing=issue_numbers_column("closingIssuesReferences"),
+    cross_repository=flag_column("isCrossRepository"),
+)
 
 
 # The GraphQL query behind pr_commits_checked, as the bash adapter had it: one
@@ -616,33 +799,6 @@ def json_record(text: str, build: Callable[[object], T]) -> T:
     return build(values[0])
 
 
-def _json_number(value: object) -> bool:
-    """Whether a decoded JSON value is a number as a builder takes one: an
-    integer, never a boolean, at least 0."""
-    return type(value) is int and value >= 0
-
-
-def _json_strings(value: object) -> bool:
-    """Whether a decoded JSON value is a list of strings."""
-    return isinstance(value, list) and all(isinstance(item, str) for item in value)
-
-
-def _json_string(value: object) -> bool:
-    """Whether a decoded JSON value is a string."""
-    return isinstance(value, str)
-
-
-def _json_flag(value: object) -> bool:
-    """Whether a decoded JSON value is a boolean."""
-    return type(value) is bool
-
-
-def _json_numbers(value: object) -> bool:
-    """Whether a decoded JSON value is a list of numbers, each as a builder
-    takes one (_json_number)."""
-    return isinstance(value, list) and all(_json_number(item) for item in value)
-
-
 def _json_number_or_null(value: object) -> bool:
     """Whether a decoded JSON value is null or a number as a builder takes
     one (_json_number)."""
@@ -678,21 +834,6 @@ def state_labels_body(value: object) -> Tuple[str, List[str], str]:
     listing that does not parse" on a value that is not one."""
     state, labels, body = _json_fields(value, _json_string, _json_strings, _json_string)
     return state, labels, body.rstrip("\n")
-
-
-def state_row(value: object) -> StateRow:
-    """One decoded [number, state, [labels]] array as its StateRow. Raises
-    Unparsed "gh answered a listing that does not parse" on a value that is
-    not one."""
-    return StateRow(*_json_fields(value, _json_number, _json_string, _json_strings))
-
-
-def labelled_body(value: object) -> LabelledBody:
-    """One decoded [number, [labels], body] array as its LabelledBody, the
-    body's trailing newlines dropped. Raises Unparsed "gh answered a listing
-    that does not parse" on a value that is not one."""
-    number, labels, body = _json_fields(value, _json_number, _json_strings, _json_string)
-    return LabelledBody(number, labels, body.rstrip("\n"))
 
 
 def parse_label_details(text: str) -> List[Tuple[str, str, str]]:
@@ -880,53 +1021,6 @@ def foreign_blocker_refusal(n: int, blocker: str) -> GhFailed:
                     " - remove that dependency on GitHub" % (n, blocker))
 
 
-def listed_pr(value: object) -> ListedPr:
-    """One decoded prs_open array, [number, isDraft, isCrossRepository], as
-    its ListedPr. Raises Unparsed "gh answered a listing that does not parse"
-    on a value that is not one."""
-    return ListedPr(*_json_fields(value, _json_number, _json_flag, _json_flag))
-
-
-def open_pr_body(value: object) -> OpenPrBody:
-    """One decoded prs_open_bodies array, [number, body, isCrossRepository],
-    as its OpenPrBody, the body's trailing newlines dropped. Raises Unparsed
-    "gh answered a listing that does not parse" on a value that is not
-    one."""
-    number, body, cross = _json_fields(value, _json_number, _json_string, _json_flag)
-    return OpenPrBody(number, body.rstrip("\n"), cross)
-
-
-def merged_pr_head(value: object) -> MergedPrHead:
-    """One decoded prs_merged array, [number, headRefOid,
-    isCrossRepository], as its MergedPrHead. Raises Unparsed "gh answered a
-    listing that does not parse" on a value that is not one."""
-    return MergedPrHead(*_json_fields(value, _json_number, _json_string, _json_flag))
-
-
-def merged_pr_created(value: object) -> MergedPrCreated:
-    """One decoded prs_merged_created array, [number, createdAt,
-    isCrossRepository], as its MergedPrCreated. Raises Unparsed "gh answered
-    a listing that does not parse" on a value that is not one."""
-    return MergedPrCreated(*_json_fields(value, _json_number, _json_string, _json_flag))
-
-
-def open_pr(value: object) -> OpenPr:
-    """One decoded prs_open_mergeability array, [number, headRefName,
-    mergeable, isCrossRepository], as its OpenPr. Raises Unparsed "gh
-    answered a listing that does not parse" on a value that is not one."""
-    return OpenPr(*_json_fields(value, _json_number, _json_string, _json_string, _json_flag))
-
-
-def merged_pr(value: object) -> MergedPr:
-    """One decoded prs_merged_closing array, [number, headRefName, mergedAt,
-    [closing issue numbers], isCrossRepository], as its MergedPr. Raises
-    Unparsed "gh answered a listing that does not parse" on a value that is
-    not one."""
-    number, head, merged_at, closing, cross = _json_fields(
-        value, _json_number, _json_string, _json_string, _json_numbers, _json_flag)
-    return MergedPr(number, head, merged_at, tuple(closing), cross)
-
-
 def merged_body(value: object) -> str:
     """One decoded prs_merged_bodies string, a PR's body, as it is. Raises
     Unparsed "gh answered a listing that does not parse" on a value that is
@@ -939,15 +1033,15 @@ def merged_body(value: object) -> str:
 def _merged_pr_into(value: object) -> Tuple[str, MergedPr]:
     """The decoded pr_merged_closing array, [number, headRefName,
     baseRefName, mergedAt, [closing issue numbers], isCrossRepository], as
-    its base branch, a string, and the MergedPr merged_pr builds from the
-    other five fields. Raises Unparsed "gh answered a listing that does not
-    parse" on a value that is not one."""
+    its base branch, a string, and the MergedPr that MERGED_PR_LISTING builds
+    from the other five fields. Raises Unparsed "gh answered a listing that
+    does not parse" on a value that is not one."""
     if not (isinstance(value, list) and len(value) == len(MergedPr._fields) + 1):
         raise Unparsed(LISTING_UNPARSED)
     number, head, base, *rest = value
     if not _json_string(base):
         raise Unparsed(LISTING_UNPARSED)
-    return base, merged_pr([number, head, *rest])
+    return base, MERGED_PR_LISTING.row([number, head, *rest])
 
 
 def urlnumber_of(out: str, kind: str = "issues") -> Optional[int]:
@@ -1342,6 +1436,7 @@ class Gh:
         self.repo_pin = pin
         self.env = env
         self.limits = Limits(env, self._rate_limit, sleep, now, pin.git.main_checkout)
+        self._api_ids: Dict[int, str] = {}
 
     def pin(self) -> bool:
         """Whether a repo resolves to pin gh to, calling no gh - for a command
@@ -1508,11 +1603,10 @@ class Gh:
         for label in labels:
             args += ["--label", label]
         query = (search + " " if search else "") + "sort:created-asc"
-        return json_rows(self._gh(
+        return STATE_ROW_LISTING.rows(self._gh(
             args + ["--search", query, "--limit", str(issue_list_limit(self.env)),
-                    "--json", "number,state,labels",
-                    "--jq", ".[] | [.number, .state, [.labels[].name]] | tojson"]
-        ), state_row)
+                    *STATE_ROW_LISTING.args]
+        ))
 
     def issues_open_candidate_rows(self) -> List[CandidateRow]:
         """Every open issue, oldest first and cut at the issue-list limit -
@@ -1559,11 +1653,10 @@ class Gh:
         args = ["issue", "list", "--state", "open"]
         for label in labels:
             args += ["--label", label]
-        rows = json_rows(self._gh(
+        rows = LABELLED_BODY_LISTING.rows(self._gh(
             args + ["--search", "sort:created-asc", "--limit", str(issue_list_limit(self.env)),
-                    "--json", "number,labels,body",
-                    "--jq", '.[] | [.number, [.labels[].name], (.body // "")] | tojson']
-        ), labelled_body)
+                    *LABELLED_BODY_LISTING.args]
+        ))
         labelled_limit_warn(self.env, len(rows), *labels)
         return rows
 
@@ -1707,81 +1800,76 @@ class Gh:
 
     def prs_open(self, head: str, base: str = "") -> List[ListedPr]:
         """The open PRs from the head branch - into the base branch, where one
-        is named - newest first, as ListedPr records (listed_pr, Unparsed on
-        a line that does not parse), unfiltered: the Trust module's
-        trust_filter_prs drops the fork PRs. Cut at the issue-list limit, the
+        is named - newest first, as ListedPr records (Unparsed on a line
+        that does not parse), unfiltered: the Trust module's trust_filter_prs
+        drops the fork PRs. Cut at the issue-list limit, the
         oldest dropped, with a warning when the cut is reached."""
         args = ["pr", "list", "--head", head]
         if base:
             args += ["--base", base]
-        rows = json_rows(self._gh(
+        rows = LISTED_PR_LISTING.rows(self._gh(
             args + ["--state", "open", "--limit", str(issue_list_limit(self.env)),
-                    "--json", "number,isDraft,isCrossRepository",
-                    "--jq", ".[] | [.number, .isDraft, .isCrossRepository] | tojson"]
-        ), listed_pr)
+                    *LISTED_PR_LISTING.args]
+        ))
         pr_list_limit_warn(self.env, len(rows), open_prs_phrase(head, base), search=False)
         return rows
 
     def prs_open_bodies(self) -> List[OpenPrBody]:
         """Every open PR, newest first, as OpenPrBody records, a body GitHub
-        sends as null read as "" (open_pr_body, Unparsed on a line that does
-        not parse) - unfiltered: trust_filter_prs drops the fork PRs. Cut at
+        sends as null read as "" (Unparsed on a line that does not
+        parse) - unfiltered: trust_filter_prs drops the fork PRs. Cut at
         the issue-list limit, the oldest dropped, with a warning when the cut
         is reached. pr read's one listing."""
-        rows = json_rows(self._gh(
+        rows = OPEN_PR_BODY_LISTING.rows(self._gh(
             ["pr", "list", "--state", "open", "--limit", str(issue_list_limit(self.env)),
-             "--json", "number,body,isCrossRepository",
-             "--jq", '.[] | [.number, (.body // ""), .isCrossRepository] | tojson']
-        ), open_pr_body)
+             *OPEN_PR_BODY_LISTING.args]
+        ))
         pr_list_limit_warn(self.env, len(rows), "the open PRs", search=False)
         return rows
 
     def prs_open_mergeability(self) -> List[OpenPr]:
         """Every open PR, newest first, as OpenPr records - mergeable gh's
-        MERGEABLE, CONFLICTING or UNKNOWN (open_pr, Unparsed on a line that
-        does not parse) - unfiltered: trust_filter_prs drops the fork PRs.
+        MERGEABLE, CONFLICTING or UNKNOWN (Unparsed on a line that does not
+        parse) - unfiltered: trust_filter_prs drops the fork PRs.
         Cut at the issue-list limit, the oldest dropped, with a warning when
         the cut is reached. Sync detection's one read a tick (#2325)."""
-        rows = json_rows(self._gh(
+        rows = OPEN_PR_LISTING.rows(self._gh(
             ["pr", "list", "--state", "open", "--limit", str(issue_list_limit(self.env)),
-             "--json", "number,headRefName,mergeable,isCrossRepository",
-             "--jq", ".[] | [.number, .headRefName, .mergeable, .isCrossRepository] | tojson"]
-        ), open_pr)
+             *OPEN_PR_LISTING.args]
+        ))
         pr_list_limit_warn(self.env, len(rows), "the open PRs", search=False)
         return rows
 
     def prs_merged(self, head: str, base: str) -> List[MergedPrHead]:
         """The PRs from <head> merged into <base>, newest first, as
         MergedPrHead records, a head SHA GitHub sends as null read as ""
-        (merged_pr_head, Unparsed on a line that does not parse) - unfiltered:
+        (Unparsed on a line that does not parse) - unfiltered:
         trust_filter_prs drops the fork PRs. Cut at the issue-list limit, the
         oldest dropped, with a warning when the cut is reached. The finished
         check's read for a side checkout with no flow, which records no PR of
         its own; GitHub reports a squash or rebase merge as merged too, which
         git ancestry never would."""
-        rows = json_rows(self._gh(
+        rows = MERGED_PR_HEAD_LISTING.rows(self._gh(
             ["pr", "list", "--head", head, "--base", base, "--state", "merged",
              "--limit", str(issue_list_limit(self.env)),
-             "--json", "number,headRefOid,isCrossRepository",
-             "--jq", '.[] | [.number, (.headRefOid // ""), .isCrossRepository] | tojson']
-        ), merged_pr_head)
+             *MERGED_PR_HEAD_LISTING.args]
+        ))
         pr_list_limit_warn(self.env, len(rows), merged_prs_from_phrase(head, base),
                            search=False)
         return rows
 
     def prs_merged_created(self, head: str, base: str) -> List[MergedPrCreated]:
         """The PRs from <head> merged into <base>, newest opened first, as
-        MergedPrCreated records (merged_pr_created, Unparsed on a line that
-        does not parse) - unfiltered: trust_filter_prs drops the fork PRs.
+        MergedPrCreated records (Unparsed on a line that does not
+        parse) - unfiltered: trust_filter_prs drops the fork PRs.
         Cut at the issue-list limit, the oldest dropped, with a warning when
         the cut is reached. pr release's read of the earlier release PRs,
         whose newest opening bounds its list (ADR-0075)."""
-        rows = json_rows(self._gh(
+        rows = MERGED_PR_CREATED_LISTING.rows(self._gh(
             ["pr", "list", "--head", head, "--base", base, "--state", "merged",
              "--limit", str(issue_list_limit(self.env)),
-             "--json", "number,createdAt,isCrossRepository",
-             "--jq", ".[] | [.number, .createdAt, .isCrossRepository] | tojson"]
-        ), merged_pr_created)
+             *MERGED_PR_CREATED_LISTING.args]
+        ))
         pr_list_limit_warn(self.env, len(rows), merged_prs_from_phrase(head, base),
                            search=False)
         return rows
@@ -1789,20 +1877,18 @@ class Gh:
     def prs_merged_closing(self, base: str, since: str) -> List[MergedPr]:
         """Every PR merged into <base> at or after the UTC timestamp
         <since>, newest created first, as MergedPr records, a merge time
-        GitHub sends as null read as "" (merged_pr, Unparsed on a line that
-        does not parse) - unfiltered: trust_filter_prs drops the fork PRs. A
+        GitHub sends as null read as "" (Unparsed on a line that does not
+        parse) - unfiltered: trust_filter_prs drops the fork PRs. A
         search, cut at the effective issue-list limit, the oldest dropped,
         with a warning when the cut is reached. The merged-PR backstop's
         listing read (#2478), for a finished checkout with no recorded PR and
         for the tick, bounded by <since> (#3061)."""
-        rows = json_rows(self._gh(
+        rows = MERGED_PR_LISTING.rows(self._gh(
             ["pr", "list", "--base", base, "--state", "merged",
              "--search", "merged:>=%s sort:created-desc" % since,
              "--limit", str(issue_list_limit(self.env)),
-             "--json", "number,headRefName,mergedAt,closingIssuesReferences,isCrossRepository",
-             "--jq", '.[] | [.number, .headRefName, (.mergedAt // ""),'
-                     ' [.closingIssuesReferences[].number], .isCrossRepository] | tojson']
-        ), merged_pr)
+             *MERGED_PR_LISTING.args]
+        ))
         pr_list_limit_warn(self.env, len(rows), merged_prs_phrase(base, since), search=True)
         return rows
 
@@ -2220,8 +2306,12 @@ class Gh:
 
     def _issue_api_id(self, n: int) -> str:
         """The issue's REST id, which the sub-issue and dependency writes name
-        the other issue by."""
-        return self._gh(["api", "repos/{owner}/{repo}/issues/%d" % n, "--jq", ".id"]).rstrip("\n")
+        the other issue by. It never changes, so a successful read is kept and
+        #n is read once; a failed read keeps nothing and is asked again."""
+        if n not in self._api_ids:
+            answer = self._gh(["api", "repos/{owner}/{repo}/issues/%d" % n, "--jq", ".id"])
+            self._api_ids[n] = answer.rstrip("\n")
+        return self._api_ids[n]
 
     def sub_issue_link(self, parent: int, child: int) -> None:
         """Links the child as a sub-issue of the parent."""

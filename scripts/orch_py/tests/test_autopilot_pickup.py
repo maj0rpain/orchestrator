@@ -24,6 +24,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -628,6 +629,18 @@ def test_of_several_bad_settings_the_tick_names_the_first_it_checks(p, capsys, b
     assert err.count("\n") == 1
 
 
+def test_the_minimal_plan_is_posted_with_no_usable_temp_directory(p, tmp_path, monkeypatch):
+    p.side("held-7", 7)
+    p.seed.issue(7, "open", *READY_SPEC)
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "no-such-directory"))
+
+    assert p.tick() == 0
+    [plan] = p.seed.comments_of(7)
+    assert plan.startswith("<!-- orch:handoff 01-plan -->\n## Decisions\n")
+    assert "## Autopilot\n\nRounds: 2\nBudget: 3\n" in plan
+    assert p.runs() == ["7"]
+
+
 def test_the_minimal_plan_gives_the_repo_s_own_rounds_and_budget(p):
     p.issue(7, "Add the widget")
     p.set("rounds", "4")
@@ -717,13 +730,7 @@ def test_a_worktree_list_that_cannot_be_read_is_a_failed_side_checkout_add(p):
     assert (p.labels(8), p.seed.claim_held(8), p.runs()) == (HUMAN_SPEC, False, [])
 
 
-def test_a_failed_plan_comment_post_is_a_failure_leaving_no_temp_file(
-        p, tmp_path, monkeypatch):
-    import tempfile
-
-    scratch = tmp_path / "tmp"
-    scratch.mkdir()
-    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+def test_a_failed_plan_comment_post_is_a_failure(p):
     p.issue(9, "No plan")
     p.seed.fail_times("adapter_issue_comment", 1, "HTTP 500 comment")
 
@@ -731,7 +738,6 @@ def test_a_failed_plan_comment_post_is_a_failure_leaving_no_temp_file(
     assert ("step minimal plan comment failed: orch: gh could not post the 01-plan handoff on"
             " issue #9: HTTP 500 comment") in p.seed.comments_of(9)[-1]
     assert (p.labels(9), p.seed.claim_held(9), p.runs()) == (HUMAN_SPEC, False, [])
-    assert list(scratch.iterdir()) == []
 
 
 def test_a_failed_orch_running_write_keeps_begin_s_own_wording(p):
