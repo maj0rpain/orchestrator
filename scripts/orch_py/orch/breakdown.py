@@ -29,10 +29,9 @@ read it as empty, publish dies `could not read <path>` before the GitHub write
 the read would have decided, and before the published marker. Publish reads
 the given draft file with file_or_die, which dies `could not read <path>` when
 it cannot be read, so a draft gone after its existence check is named, never
-parsed as empty. The third is the published marker, which bash trusted
-unread: published_breakdown checks it against GitHub for both verbs, so state
-prints sub-issues, collapsed or stale where bash printed complete, and
-publish refuses a stale save point.
+parsed as empty. The third is the published marker, which bash trusted with no
+GitHub read: published_breakdown checks it for both verbs, so state prints
+sub-issues, collapsed or stale, and publish refuses a stale save point.
 """
 from __future__ import annotations
 
