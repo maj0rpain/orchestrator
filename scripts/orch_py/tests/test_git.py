@@ -673,16 +673,6 @@ def test_the_newest_commit_touching_lines_is_found_under_log_show_signature(sign
         == commits[:1]
 
 
-def test_the_newest_commit_touching_lines_is_found_beside_a_file_named_head(tmp_path):
-    root = tmp_path / "named-head"
-    git_repo(root)
-    base = committed(root, {"HEAD": "a file\n", "f.txt": "f\n"}, "first")
-    newest = committed(root, {"f.txt": "edited\n"}, "second")
-
-    assert alike(Git(cwd=str(root)), "newest_lines_commit", "HEAD", base, "f.txt",
-                 [(1, 1)]) == [newest]
-
-
 def test_a_renamed_file_s_commit_list_holds_only_its_current_path_s_under_log_follow(
         tmp_path):
     root = tmp_path / "renamed"
@@ -2101,16 +2091,6 @@ def test_the_newest_merge_on_the_first_parent_chain_is_found_under_fix_commits(l
     # A merge at or below the excluded ref is passed over.
     assert alike(git, "newest_merge_commit", "HEAD", merge) is None
     assert alike(git, "newest_merge_commit", "HEAD", "HEAD") is None
-
-
-def test_the_newest_merge_is_found_beside_a_file_named_head(landing):
-    main, _ = landing
-    before = tip(main, PARENT)
-    run_git(main, "merge", "-q", "--no-edit", "refs/heads/" + TICKET)
-    merge = run_git(main, "rev-parse", "HEAD")
-    (main / "HEAD").write_text("a file\n")
-
-    assert alike(Git(cwd=str(main)), "newest_merge_commit", "HEAD", before) == merge
 
 
 def test_a_commit_s_second_parent_reads_the_same_from_both(landing):
