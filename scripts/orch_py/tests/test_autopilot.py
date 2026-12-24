@@ -26,13 +26,13 @@ VERBS = ("show|settings|active|rounds|budget|start|candidates|tick|watch|run|ask
          "|questions|reply|resume|sync|sync-finish|sync-dropped|sync-fail")
 
 
-def checkout(root, local=None, global_=None, origin=ORIGIN, unreadable=()):
+def checkout(root, local=None, global_=None, origin=ORIGIN, config_read_fails=()):
     """A FakeGit checkout at <root>, origin <origin> (none when None), its
     local and global git config <local> and <global_>, git unable to read
-    the config of each scope in <unreadable>."""
+    the config of each scope in <config_read_fails>."""
     remotes = {} if origin is None else {"origin": origin}
     return FakeGit(remotes, toplevel=str(root), local_config=local, global_config=global_,
-                   config_read_fails=unreadable)
+                   config_read_fails=config_read_fails)
 
 
 # --- dispatch -------------------------------------------------------------------
@@ -176,7 +176,7 @@ def test_show_dies_on_a_value_out_of_range_naming_the_key_and_the_value(
 
 
 def test_show_dies_where_git_cannot_read_the_local_config(root, seed, capsys):
-    git = checkout(root, {key("cap"): "5"}, unreadable={"local"})
+    git = checkout(root, {key("cap"): "5"}, config_read_fails={"local"})
 
     assert (orch_autopilot(seed, git, CLAUDE, "show"), capsys.readouterr()) == (
         1, ("", "orch: cannot read local git config\n"))
@@ -185,7 +185,7 @@ def test_show_dies_where_git_cannot_read_the_local_config(root, seed, capsys):
 def test_show_dies_where_git_cannot_read_the_global_config_at_a_key_local_lacks(
         root, seed, capsys):
     git = checkout(root, {key("permission-mode"): "plan"}, {key("cap"): "5"},
-                   unreadable={"global"})
+                   config_read_fails={"global"})
 
     assert (orch_autopilot(seed, git, CLAUDE, "show"), capsys.readouterr()) == (
         1, (shown("permission-mode", "plan", "local"), "orch: cannot read global git config\n"))
@@ -196,7 +196,7 @@ def test_show_reads_every_key_local_holds_while_git_cannot_read_the_global_confi
     local = {key("permission-mode"): "plan", key("cap"): "4", key("handle"): "octo",
              key("rounds"): "2", key("budget"): "6", key("model"): "opus",
              key("effort"): "high", key("auto-sync"): "false", key("github-reserve"): "10"}
-    git = checkout(root, local, unreadable={"global"})
+    git = checkout(root, local, config_read_fails={"global"})
 
     assert (orch_autopilot(seed, git, CLAUDE, "show"), capsys.readouterr()) == (
         0, ("".join([
