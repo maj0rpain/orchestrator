@@ -16,8 +16,8 @@ from typing import Iterator, List
 
 from orch import cli
 from orch.common import file_lines
-from orch.docs_lint.markdown import (command_files, file_text, flat_lines, flat_text,
-                                     judge_files, matched_findings, md_section, readable_lines,
+from orch.docs_lint.markdown import (NotRead, command_files, file_text, flat_lines, flat_text,
+                                     judge_files, matched_findings, md_section, read_file,
                                      relative, skill_and_agent_top_files,
                                      skill_and_agent_tree_files, text_lines, unread_finding,
                                      walked_files)
@@ -78,15 +78,15 @@ def scan_command_routes(root: str) -> List[str]:
         route = match.group(0)
         skill = route[len("`orchestrator:"):].split("`")[0]
         section = ROUTE_SECTION.fullmatch(route)
-        skill_file = "%s/skills/%s/SKILL.md" % (root, skill)
-        if not os.path.isfile(skill_file):
+        skill_file = "skills/%s/SKILL.md" % skill
+        lines = read_file(root, skill_file)
+        if lines is NotRead.MISSING:
             found.append("%s: routes to a missing skill: %s" % (name, skill))
             continue
         if not section:
             continue
-        lines = readable_lines(skill_file)
-        if lines is None:
-            found.append(unread_finding(relative(root, skill_file), name + "'s routed section"))
+        if lines is NotRead.UNREAD:
+            found.append(unread_finding(skill_file, name + "'s routed section"))
         elif md_section(lines, "## " + section.group(1)) is None:
             found.append("%s: routes to a missing %s section: %s"
                          % (name, skill, section.group(1)))

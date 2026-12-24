@@ -10,9 +10,10 @@ import re
 from typing import List, Pattern
 
 from orch.common import SPACE, file_lines
-from orch.docs_lint.markdown import (file_text, judge_files, md_section, md_section_first_block,
-                                     relative, skill_and_agent_tree_files, sorted_glob,
-                                     text_lines, tree_files, unread_finding)
+from orch.docs_lint.markdown import (NotRead, file_text, judge_files, md_section,
+                                     md_section_first_block, read_file, relative,
+                                     skill_and_agent_tree_files, sorted_glob, text_lines,
+                                     tree_files, unread_finding)
 from orch.space_class import SPACE_CLASS
 
 # --- docs/ paths resolve (#901) -----------------------------------------------
@@ -62,14 +63,18 @@ def scan_driver_loop(root: str) -> List[str]:
     """For each loop step label in turn: a line when docs/driver-loop.md
     lacks it, then one per line of a file under skills/ or agents/ that
     carries it. A file under skills/ or agents/ that cannot be read gives
-    its unread finding instead, all of them first, in file order."""
+    its unread finding instead, or its missing line when it is gone by the
+    time it is read, all of them first, in file order."""
     found: List[str] = []
     doc = file_text(root + "/" + DRIVER_LOOP)
     hits_by_label = {label: [] for label in LOOP_LABELS}
     for full in skill_and_agent_tree_files(root):
         rel = relative(root, full)
-        lines = text_lines(full)
-        if lines is None:
+        lines = read_file(root, rel, text_lines)
+        if lines is NotRead.MISSING:
+            found.append(rel + ": missing")
+            continue
+        if lines is NotRead.UNREAD:
             found.append(unread_finding(rel, "its driver loop step labels"))
             continue
         for label in LOOP_LABELS:

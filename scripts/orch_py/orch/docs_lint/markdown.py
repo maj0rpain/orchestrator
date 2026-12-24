@@ -8,13 +8,13 @@ and its SKILL.md alone, the agent files, the skill-and-agent top-level and
 whole-tree files and the command files - the
 file-tree walk, the grep -r walk, the root-relative path, a skill file's
 frontmatter description, its name: line and its body, the numbered-step
-reader, the files-present reader, the checked-file line reader and its
-failed-read finding, the per-file reader read_file, which tells a missing
-file, an unread one and what was read apart, judge_files, which gives a rule
-each file's missing line, unread line or judged lines, and the
-whitespace-flattening helpers. Each reads a file as awk, find, grep, sed and
-tr read one: lines split on newlines alone, and whitespace POSIX [[:space:]]
-(orch.common's SPACE) unless a reader names its own."""
+reader, the checked-file line reader and its failed-read finding, the
+per-file reader read_file, which tells a missing file, an unread one and what
+was read apart, judge_files, which gives a rule each file's missing line,
+unread line or judged lines, and the whitespace-flattening helpers. Each
+reads a file as awk, find, grep, sed and tr read one: lines split on newlines
+alone, and whitespace POSIX [[:space:]] (orch.common's SPACE) unless a reader
+names its own."""
 from __future__ import annotations
 
 import enum
@@ -488,16 +488,3 @@ def skill_body(path: str) -> List[str]:
     closes = 0 < end < len(lines)
     head = end + 1 if closes else end
     return lines[head:]
-
-
-def files_present(root: str, paths: Iterable[str]) -> Tuple[List[str], List[str]]:
-    """One "<path>: missing" finding line per path with no file under
-    <root>, and the paths that are files there, both in <paths>' order."""
-    missing: List[str] = []
-    present: List[str] = []
-    for path in paths:
-        if os.path.isfile(root + "/" + path):
-            present.append(path)
-        else:
-            missing.append(path + ": missing")
-    return missing, present

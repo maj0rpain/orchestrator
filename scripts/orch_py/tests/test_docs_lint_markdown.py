@@ -1,9 +1,9 @@
 """The docs linter's shared readers, orch.docs_lint.markdown, in process on
 tmp_path files: the Markdown section reader and its first-block form, the
-numbered-step reader, the skill listers, the files-present reader and the
-whitespace-flattening helper, each reading a file as awk, grep, sed and tr
-read one, the grep line reader and grep -n matcher telling a file that exists
-but cannot be read apart from one grep prints no line of, the matched-line
+numbered-step reader, the skill listers and the whitespace-flattening
+helper, each reading a file as awk, grep, sed and tr read one, the grep line
+reader and grep -n matcher telling a file that exists but cannot be read
+apart from one grep prints no line of, the matched-line
 function giving a rule its finding lines, and the per-file reader and
 judge_files giving a missing, an unreadable and a read file each its own
 answer. The markdown section reader's self-tests live here."""
@@ -16,8 +16,8 @@ import pytest
 from conftest import unreadable, write
 from orch import common
 from orch.common import file_lines, read_cache
-from orch.docs_lint.markdown import (NotRead, file_text, files_present, flat_text, judge_files,
-                                     lint_cache, matched_findings, matching_lines, md_section,
+from orch.docs_lint.markdown import (NotRead, file_text, flat_text, judge_files, lint_cache,
+                                     matched_findings, matching_lines, md_section,
                                      md_section_first_block, read_file, skill_entry_files,
                                      skill_top_files, step_section, text_lines)
 
@@ -136,17 +136,6 @@ def test_skill_entry_files_lists_only_each_skill_directory_s_skill_md_file_in_by
     assert [path[len(str(tmp_path)) + 1:] for path in skill_entry_files(str(tmp_path))] == [
         "skills/orch-flow/SKILL.md", "skills/orch-review-pass/SKILL.md",
         "skills/orch-review/SKILL.md"]
-
-
-def test_files_present_names_each_missing_path_and_keeps_the_present_ones_in_order(tmp_path):
-    write(tmp_path, "skills/b/SKILL.md", "x")
-    write(tmp_path, "skills/a/SKILL.md", "x")
-    (tmp_path / "skills/c/SKILL.md").mkdir(parents=True)
-
-    assert files_present(str(tmp_path), ["skills/b/SKILL.md", "skills/c/SKILL.md",
-                                         "skills/a/SKILL.md", "skills/d/SKILL.md"]) == (
-        ["skills/c/SKILL.md: missing", "skills/d/SKILL.md: missing"],
-        ["skills/b/SKILL.md", "skills/a/SKILL.md"])
 
 
 def test_flat_text_collapses_each_space_tab_and_newline_run_to_one_space_keeping_other_whitespace(
