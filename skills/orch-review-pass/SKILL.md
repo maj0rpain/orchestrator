@@ -286,6 +286,21 @@ is one look, and the only Standards look the change gets before its PR
    the spec issue, and a rerun finds them there (step 2) and does not ask
    them again.
 
+   **A moved branch** is the one failed push that stops nothing. Git's own
+   output tells it, with no fetch: a `[rejected]` line ending in `(fetch
+   first)` or `(non-fast-forward)`. Any other failed push, `[remote
+   rejected]` included, is handled as above. Keep the commit, run no fetch,
+   merge, rebase or force-push, and carry on: the PR body check still runs,
+   and step 5's report says the commit is not pushed and how to land it. That
+   depends on whether the branch's git config records a base, which `git
+   config --get "branch.$(git branch --show-current).orchestrator-base"`
+   prints:
+   - **a base**: run `/orchestrator:sync`, which takes in origin's commits
+     and pushes the fix;
+   - **nothing** (exit 1), a branch the plugin did not make, which
+     `/orchestrator:sync` refuses: merge origin's copy of the branch in and
+     push, by hand (`git pull --no-rebase`, then `git push`).
+
    After the commit and push, when the branch has an open PR (step 2's
    `pr comments` exited 0), run **Checking the PR body** in
    `agents/orch-fixer.md` (under the plugin root), against the base SHA
@@ -296,6 +311,8 @@ is one look, and the only Standards look the change gets before its PR
    `docs/pr-writing.md` (under the plugin root), which owns its skeleton
    and style; this step adds only the comment's own parts.
    - **Lead**: the pass's outcome - what it fixed, declined and left open.
+     After **A moved branch** (step 4) it also says that the fix commit,
+     named by its SHA, is not pushed, and what the human runs to land it.
    - **Summary and Evidence**: the commit is step 4's fix commit.
      **Summary** says what the fix changed. **Evidence** comes from that
      fix's test runs only, never invented: each test it wrote or ran that
@@ -316,7 +333,8 @@ is one look, and the only Standards look the change gets before its PR
        count, 0 included;
      - `## PR body` - step 4's check's outcome value, `Not checked - no
        commit` when the pass made no commit, or `Not checked - no open PR`
-       when it committed on a branch with no open PR.
+       when it committed on a branch with no open PR. After **A moved
+       branch**, the check's **An unpushed commit** line follows the outcome.
 
    **Smells** is its own heading, never a line under **Review**, so a
    later pass's step 2 reads no smell as a decline.
@@ -332,18 +350,20 @@ is one look, and the only Standards look the change gets before its PR
      is ruled - in this pass, or as step 2 found - and none of this pass's
      own is left unruled, run `bash "$ORCH" pr ready`. A draft held for any
      other reason, with no spec question in its body or comments, is never
-     marked ready. On failure, relay its reason (a failed or unreadable check
-     included) and say the PR stays a
-     draft.
+     marked ready, and neither is one whose fix commit **A moved branch**
+     left unpushed, since the PR lacks the fix: say that a review pass run
+     after the commit lands can mark it ready. On failure, relay its reason
+     (a failed or unreadable check included) and say the PR stays a draft.
 
    Either way, then post the report: run
    `bash "$ORCH" pr comment <prefix>-comment.md`:
    - exit 0: the comment is posted; tell the human, with the PR number it
-     printed;
+     printed, and repeat the **Lead**'s unpushed commit and what to run, if
+     any;
    - exit 1: the branch has no open PR; report the declines, the previously
      declined findings, the spec rulings, the unruled spec questions, host
-     fallbacks, the **Smells** line and the **PR body** outcome in the
-     session instead. The questions
+     fallbacks, the **Smells** line, the **PR body** outcome and any
+     unpushed commit with what to run in the session instead. The questions
      were still asked, and the rulings are on the spec issue;
    - exit 2: GitHub could not be read, or the post failed; stop and say so,
      relaying its reason. Never report this as nothing declined.

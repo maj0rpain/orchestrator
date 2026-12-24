@@ -9,11 +9,11 @@ A reference file of the `orch-review` skill, read once the loop reaches
 
 Waited on **once per loop**, at **Termination**, and never inside an
 iteration: that would block a single session for most of an hour, and the fix
-commits are pushed as they land anyway. Each iteration's triage only looks at
-it, once, with `review ci --no-wait`, which never waits and writes no state,
-wait file or guard, so
-the flake rerun and the stored wait total are as they were (see **The
-iteration**, step 4).
+commits are pushed as they land anyway, short of one rejected because the
+branch moved on origin (see **An unpushed fix commit**). Each iteration's
+triage only looks at it, once, with `review ci --no-wait`, which never waits
+and writes no state, wait file or guard, so the flake rerun and the stored
+wait total are as they were (see **The iteration**, step 4).
 
 `review ci` is a **re-callable command**. Run `bash "$ORCH" review ci` in the
 foreground and wait for it (host capability *Run a long command*), and run the
@@ -61,6 +61,20 @@ exiting non-zero on the last two:
 A `review ci` the host stops at its timeout is run again, as one that exited
 75 is: the total is kept.
 
+### An unpushed fix commit
+
+The final record's **Fixed this iteration** carries a `Not pushed:` line when
+a fix commit is still only in this checkout, because the branch moved on
+origin and no later base sync pushed it. `review ci` still reads the PR's
+head on GitHub, which lacks that commit, so:
+
+- the `## CI` section says so, in a line after the detail lines: `The PR's
+  head on GitHub lacks <sha>, which is not pushed.`;
+- no flake rerun is spent on that head: `failing` is a **bounded stop** as it
+  stands, whether or not it looks flaky.
+
+Push nothing yourself: the next base sync does.
+
 ### CI failure judgement
 
 - **failing**, at **Termination** in an autopilot flow (and in step 4 of **The
@@ -85,7 +99,8 @@ The same close-out runs whichever terminal state follows, in this order:
    review path` still names it, because the refusal spent nothing), in the
    shape `agents/orch-fixer.md`'s **The record** shows: first line the word
    `review ci` printed, then its detail lines, then a line saying so if the
-   flake rerun was spent.
+   flake rerun was spent, or the line **An unpushed fix commit** gives when
+   there is one.
 2. **Decide the terminal state** - **Ready** or **Bounded stop**, below.
 3. **Start the closer** with that decision - see **The closer** - and wait
    for its issue numbers. A stop for spec questions has no issue numbers
@@ -123,9 +138,16 @@ behaviour decision the spec left open: the reason names each, so a human
 rules on it before the PR goes ready. Or a base sync that failed, the reason
 naming the unresolved merge or the refusal. Or known items that could not be
 built, the reason reading `stop - known items could not be built.` Or CI:
-`failing` with the flake rerun spent or the failure not looking flaky, or
-`unreachable`. The terminal action is to stop: **leave `phase` at `review` and
-the PR in draft**, and tell the human the reason and the closer's issue numbers.
+`failing` with the flake rerun spent or barred by **An unpushed fix commit**,
+or the failure not looking flaky, or `unreachable`.
+
+When the final record has a `Not pushed:` line, the recorded reason also names
+that commit, after the reasons above: `fix commit <sha> is not pushed: the
+branch moved on origin; the next base sync pushes it`. It is never the stop's
+only reason, as the final iteration was not clean or its base sync failed.
+
+The terminal action is to stop: **leave `phase` at `review` and the PR in
+draft**, and tell the human the reason and the closer's issue numbers.
 `done` means "this succeeded", never "this stopped". A human may re-enter the
 review phase from here; that is a fresh loop with its own budget, and **Before
 the first iteration** describes it.
