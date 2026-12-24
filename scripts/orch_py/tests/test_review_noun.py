@@ -4,9 +4,10 @@ bash review begin, path, terminal, resume and retire sections, the usage lines
 of `path`, `retire`, `ci` and `rerun`, and the one state read `terminal` and
 `resume` make. Resume's cases that rest on git's worktree and discard semantics
 run in a real repository instead: its first rerun, its dirty tree refused and
-discarded, its rebase, its side checkout, its off-branch refusals and its
-runs from another directory. Its refusals of a loop that is not pending or
-interrupted, and its mid-redo rerun, next and terminate, stay on FakeGit.
+discarded, its rebase, its stopped git am, its side checkout, its off-branch
+refusals and its runs from another directory. Its refusals of a loop that is
+not pending or interrupted, and its mid-redo rerun, next and terminate, stay on
+FakeGit.
 Most of resume's discard cases, and its refusals off the flow's branch, run in
 an autopilot session."""
 from __future__ import annotations
