@@ -17,6 +17,7 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -35,6 +36,7 @@ from conftest import (
     verification_store,
     worktree_add,
     write,
+    wt_path,
 )
 from orch import verification
 from orch.cli import run_context
@@ -339,7 +341,7 @@ def side(repo, tmp_path):
     """A side checkout of <repo> at tmp_path/side, and its ticket worktree
     t5: their roots."""
     path = worktree_add(repo, (tmp_path / "side").resolve(), "-b", "side")
-    ticket = worktree_add(repo, path / ".orchestrator" / "worktrees" / "t5", "-b", "t5")
+    ticket = worktree_add(repo, Path(wt_path(path, 5)), "-b", "t5")
     return path, ticket
 
 

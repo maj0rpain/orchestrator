@@ -1,24 +1,23 @@
 """The ticket noun's entry, run in-process in a FakeGit checkout under
 tmp_path against the gh fake on a tmp_path store - the cases of the bash
-ticket sections for the verbs the noun takes: the verb dispatch and
-its unknown-op refusal, every usage line, `publish` (its argument checks
-before any write, the second --blocked-by refusal, the verify-then-die arms
-and the `## Blocked by` section), `next` and `list` ordering, `report save`
-and `report show` in bash's layout, `parent`, the verbs already in
-Python - `exists` (the no-repo exit 2, #3050), `block`, `unblock`, `retire`
-(the save point and the untrusted comments, #334) and `reset` - through the
-entry, where test_ticket.py's function-level cases do not already reach
-them, and the landing verbs' refusals that read no real git state: the
-argument and usage refusals of `close` (leaving the issue open), `merge` and
-`reclaim`, merge's no-worktree refusal, on a FakeGit listing no worktrees,
-and reclaim's guard (ADR-0054) and unreadable-state refusal on a FakeGit
+ticket sections for the verbs the noun takes: the usage lines of `next`,
+`parent`, `retire`, `report`, `publish`, `exists`, `block`, `unblock` and
+`close`, `publish` (its argument checks before any write, the second
+--blocked-by refusal, the verify-then-die arms and the `## Blocked by`
+section), `next` and `list` ordering, `report save` and `report show` in bash's
+layout, `parent`, the verbs already in Python - `exists` (the no-repo exit 2,
+#3050), `block`, `unblock`, `retire` (the save point and the untrusted
+comments, #334) and `reset` - through the entry, where test_ticket.py's
+function-level cases do not already reach them, and the landing verbs' refusals
+that read no real git state: close's flag and number refusals (leaving the
+issue open), reclaim's non-number parent and merge's no-worktree refusal, on a
+FakeGit listing no worktrees, and reclaim's guard (ADR-0054) on a FakeGit
 answering the current branch, and its detached-checkout refusal on one
-answering none. Under a root given relative to the directory the FakeGit
-runs in, `report`, `reset`, `retire` and `publish` read the checkout's files
-at its resolved directory, and report save's refusal names the root as
-given. The landing verbs' other cases, and two of reclaim's guard
-cases proving a refusal discards nothing, run in a real repository, in
-test_ticket_landing.py."""
+answering none. Under a root given relative to the directory the FakeGit runs
+in, `report`, `reset`, `retire` and `publish` read the checkout's files at its
+resolved directory, and report save's refusal names the root as given. The
+landing verbs' other cases, and two of reclaim's guard cases proving a refusal
+discards nothing, run in a real repository, in test_ticket_landing.py."""
 from __future__ import annotations
 
 import pytest
