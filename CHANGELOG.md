@@ -1,5 +1,11 @@
 # Changelog
 
+## 7.4.97
+
+`ticket block`, `ticket unblock` and ticket publishing close a code fence the ticket's body never closed before they append its `## Blocked by` section. Before, the section landed inside the open fence: GitHub showed it as code, every later run added another, and a spec review's accepted `unblock` item was refused although the blocking edge existed. The closing line repeats the opener's indent, character and length. A body already damaged this way gets one visible section on its next block, unblock or publish, and later runs rewrite that one in place; the old copies stay in the body as code.
+
+An `orch.sh` run now reads its checkout root once, the working-tree state's own read aside, where it started a second `git rev-parse --show-toplevel` for the same answer. The config read, the branch-name check, the commit, merge-base (with its ancestry check) and origin HEAD reads and the two fetches start no top-level lookup at all, in the run's own checkout or in another. So a command that started one of these extra lookups now starts fewer git processes, and no command's behaviour changes.
+
 ## 7.4.96
 
 `scripts/autopilot-up.py` now removes the images a build replaced in the run that built, whether it then recreated the container, skipped the project as busy, or failed at the up. Before, only a run that recreated the container removed them, so on Docker's classic image store a project found busy on two updates in a row, or a failed up followed by another build, left a full image on disk that no later run could find. A busy project's container keeps the image it runs until a later run recreates it, a failed build removes nothing, and a removal Docker refuses is still only a warning. Images lost by earlier runs are not reclaimed: `docker image prune` removes them.
