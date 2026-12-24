@@ -10,14 +10,12 @@ checkout under tmp_path, against the gh fake on a tmp_path store, at a
 fixed clock. Each case asserts what the tick leaves behind: its exit code
 and messages, the labels, comments, claims and issue states on the store,
 and the pause, stamp and log files under the main checkout. The
-github_paused and github_pause_wait cases call those helpers directly on a
-TickRun, with no tick, and assert what they return or sleep, print and
-leave in the GitHub pause file. Ported from the
-bash autopilot sections that held them: autopilot tick and run, the usage
-limit, limited issues, the pause store, the label check, sync detection,
-the merged-PR close backstop, one read of the done issues, the GitHub limit
-pause, contained stops, one read of the claims, the early GitHub pause,
-housekeeping's log prune and its sweep."""
+github_pause_wait case calls that helper directly on a TickRun, with no tick,
+and asserts what it sleeps and prints. Ported from the bash autopilot sections
+that held them: autopilot tick and run, the usage limit, limited issues, the
+pause store, the label check, sync detection, the merged-PR close backstop, one
+read of the done issues, the GitHub limit pause, contained stops, one read of
+the claims, the early GitHub pause, housekeeping's log prune and its sweep."""
 from __future__ import annotations
 
 import json

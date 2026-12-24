@@ -1,13 +1,16 @@
 """The docs linter's shared readers, orch.docs_lint.markdown, in process on
 tmp_path files: the Markdown section reader and its first-block form, the
-numbered-step reader, the skill listers, the files-present reader and the
-whitespace-flattening helper, each reading a file as awk, grep, sed and tr read
-one, and the grep line reader and grep -n matcher telling a file that exists but
-cannot be read apart from one grep prints no line of. Then the run cache they
-share with the readable-lines reader and the glob, tree and walk listers: a
-first read or listing, an unreadable file's None included, held as each
-caller's own copy until the run ends, and a nested run starting empty. The
-markdown section reader's self-tests live here."""
+numbered-step reader, the skill listers and the whitespace-flattening
+helper, each reading a file as awk, grep, sed and tr read one, the grep line
+reader and grep -n matcher telling a file that exists but cannot be read
+apart from one grep prints no line of, the matched-line
+function giving a rule its finding lines, and the per-file reader and
+judge_files giving a missing, an unreadable and a read file each its own
+answer. Then the run cache they share with the readable-lines reader and the
+glob, tree and walk listers: a first read or listing, an unreadable file's
+None included, held as each caller's own copy until the run ends, and a
+nested run starting empty. The markdown section reader's self-tests live
+here."""
 from __future__ import annotations
 
 import contextlib
@@ -17,9 +20,11 @@ import re
 import pytest
 
 from conftest import unreadable, write
+from orch import common
 from orch.common import file_lines, run_cache
-from orch.docs_lint.markdown import (file_text, files_present, flat_text, matching_lines,
-                                     md_section, md_section_first_block, readable_lines,
+from orch.docs_lint.markdown import (NotRead, file_text, flat_text, judge_files,
+                                     matched_findings, matching_lines, md_section,
+                                     md_section_first_block, read_file, readable_lines,
                                      skill_entry_files, skill_top_files, sorted_glob, step_section,
                                      text_lines, tree_files, walked_files)
 
@@ -140,17 +145,6 @@ def test_skill_entry_files_lists_only_each_skill_directory_s_skill_md_file_in_by
         "skills/orch-review/SKILL.md"]
 
 
-def test_files_present_names_each_missing_path_and_keeps_the_present_ones_in_order(tmp_path):
-    write(tmp_path, "skills/b/SKILL.md", "x")
-    write(tmp_path, "skills/a/SKILL.md", "x")
-    (tmp_path / "skills/c/SKILL.md").mkdir(parents=True)
-
-    assert files_present(str(tmp_path), ["skills/b/SKILL.md", "skills/c/SKILL.md",
-                                         "skills/a/SKILL.md", "skills/d/SKILL.md"]) == (
-        ["skills/c/SKILL.md: missing", "skills/d/SKILL.md: missing"],
-        ["skills/b/SKILL.md", "skills/a/SKILL.md"])
-
-
 def test_flat_text_collapses_each_space_tab_and_newline_run_to_one_space_keeping_other_whitespace(
         tmp_path):
     path = write(tmp_path, "doc.md", raw="  Run `audit\n\t begin`\r\n\nthen\fstop.\n")
@@ -196,6 +190,11 @@ def test_a_lint_run_s_caches_hold_a_file_s_first_read_and_end_with_the_run(tmp_p
 
     assert (first[1], again, file_lines(str(path)), text_lines(str(path))) == (
         ["one"], (["one"], ["one"]), ["two"], ["two"])
+
+
+def shown(path, value):
+    """One finding line showing what judge_files handed its judge."""
+    return ["%s: %r" % (path, value)]
 
 
 @pytest.fixture
@@ -382,3 +381,101 @@ def test_two_calls_of_a_lister_in_a_run_that_differ_in_one_argument_each_get_the
         found = [base_names(lister(str(two_trees / root), *args)) for root, *args in calls]
 
     assert found == listed
+
+
+def numbered_hit(path, number, line):
+    """A rule's wording of one matched line."""
+    return "%s:%d: hit: %s" % (path, number, line)
+
+
+def test_matched_findings_words_each_match_by_the_rule_s_callable(tmp_path):
+    write(tmp_path, "a.md", "one", "a hit")
+    write(tmp_path, "b.md", "hit two")
+
+    assert matched_findings(str(tmp_path), ["b.md", "a.md"], re.compile("hit"), (),
+                            "its hits", numbered_hit) == [
+        "b.md:1: hit: hit two", "a.md:2: hit: a hit"]
+
+
+def test_matched_findings_gives_an_unreadable_file_s_unread_line_at_its_place(
+        tmp_path, monkeypatch):
+    for name in ("a.md", "b.md", "c.md"):
+        write(tmp_path, name, "hit")
+    unreadable(monkeypatch, str(tmp_path / "b.md"))
+
+    assert matched_findings(str(tmp_path), ["a.md", "b.md", "c.md"], re.compile("hit"),
+                            ("hit",), "its hits", numbered_hit) == [
+        "a.md:1: hit: hit",
+        "b.md: could not be read, so its hits is unchecked",
+        "c.md:1: hit: hit"]
+
+
+def test_matched_findings_gives_nothing_for_a_matched_line_holding_none_of_the_needles(tmp_path):
+    write(tmp_path, "a.md", "orch-hit", "hit")
+
+    assert matched_findings(str(tmp_path), ["a.md"], re.compile("hit"), ("orch-hit",),
+                            "its hits", numbered_hit) == ["a.md:1: hit: orch-hit"]
+
+
+def test_matched_findings_gives_nothing_for_a_path_that_is_no_file_on_disk(tmp_path):
+    write(tmp_path, "a.md", "hit")
+
+    assert matched_findings(str(tmp_path), ["missing.md", "a.md"], re.compile("hit"), (),
+                            "its hits", numbered_hit) == ["a.md:1: hit: hit"]
+
+
+@pytest.mark.parametrize("path, answer", [
+    ("readable.md", ["hit"]),
+    ("missing.md", NotRead.MISSING),
+    ("unread.md", NotRead.UNREAD),
+    ("empty.md", []),
+])
+def test_read_file_answers_what_was_read_or_which_of_missing_and_unread_the_file_is(
+        grep_files, path, answer):
+    root, _ = grep_files
+
+    assert read_file(root, path) == answer
+
+
+HIT_UNREAD = "unread.md: could not be read, so its hit is unchecked"
+
+
+@pytest.mark.parametrize("options, found", [
+    ({}, ["a.md: ['a']", "missing.md: missing", HIT_UNREAD, "readable.md: ['hit']"]),
+    ({"missing_first": True},
+     ["missing.md: missing", "a.md: ['a']", HIT_UNREAD, "readable.md: ['hit']"]),
+    ({"required": False}, ["a.md: ['a']", HIT_UNREAD, "readable.md: ['hit']"]),
+], ids=["each-at-its-place", "missing-first", "not-required"])
+def test_judge_files_gives_each_file_s_judged_missing_or_unread_line_in_order(
+        grep_files, tmp_path, options, found):
+    root, _ = grep_files
+    write(tmp_path, "a.md", "a")
+
+    assert judge_files(root, ["a.md", "missing.md", "unread.md", "readable.md"], "its hit",
+                       shown, **options) == found
+
+
+@pytest.mark.parametrize("options, found", [
+    ({}, ["binary.md: ['hit\\x00']"]),
+    ({"reader": text_lines}, ["binary.md: []"]),
+], ids=["default-reader", "text_lines"])
+def test_judge_files_hands_judge_what_its_reader_reads_of_a_file_holding_a_nul_byte(
+        grep_files, options, found):
+    root, _ = grep_files
+
+    assert judge_files(root, ["binary.md"], "its hit", shown, **options) == found
+
+
+def test_judge_files_judges_an_empty_file_as_holding_no_lines(grep_files):
+    root, _ = grep_files
+
+    assert judge_files(root, ["empty.md"], "its hit", shown) == ["empty.md: []"]
+
+
+def test_judge_files_given_a_bytes_reader_judges_bytes_and_still_gives_the_unread_line(
+        grep_files):
+    root, _ = grep_files
+
+    # Looked up on orch.common at the call, where unreadable blocks it.
+    assert judge_files(root, ["readable.md", "unread.md"], "its hit", shown,
+                       reader=common.read_bytes_opt) == ["readable.md: b'hit\\n'", HIT_UNREAD]

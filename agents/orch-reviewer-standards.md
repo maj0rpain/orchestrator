@@ -206,7 +206,11 @@ longer does. It is a judgement call, never a lint (ADR-0027).
   with a new ADR or change the code is a decision about what the change does.
   Say so in the finding. Raise no finding when the spec already carries the
   amending ADR's wording (ADR-0022): the Spec reviewer checks that wording
-  landed.
+  landed. Raise none either for an ADR that names something - a skill, command,
+  file, step, function, flag or config key, say - by a name the change takes
+  from it, or says it is defined in a place the change moves it from: an ADR
+  keeps the names and places it was written with (ADR-0076). A passage the
+  change contradicts in any other way is still a spec question.
 
 ## Glossary parse check
 
