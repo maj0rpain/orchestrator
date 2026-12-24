@@ -1,5 +1,12 @@
 # Changelog
 
+## 7.5.18
+
+The test suite drops duplicated and vacuous coverage: where two tests set up
+and checked the same scenario, the stricter one is kept and carries any
+assertion it lacked, and a test that could no longer fail is gone. The
+plugin's behaviour does not change.
+
 ## 7.5.17
 
 ADR-0077 settles which strings the plugin's docs linter may require a file or section to name: only a token, a string whose spelling something else fixes, such as a command, a config key, a file path or a glossary term. It amends ADR-0027. The linter's three checks that required a phrase are gone, and its rule is renamed the names-a-token rule. Nothing a user runs changes.
