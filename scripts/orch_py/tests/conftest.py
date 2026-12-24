@@ -647,6 +647,32 @@ def git_repo(path, origin=None, object_format=None):
     return Git(cwd=str(target))
 
 
+# How wrapped_git's log names a top-level lookup.
+TOP_LEVEL_LOOKUP = "rev-parse --show-toplevel"
+
+
+def wrapped_git(tmp_path, hash_run='exec "$REAL" "$@"', cwd=None):
+    """An adapter in <cwd> whose environment puts a `git` wrapper first on
+    PATH: it logs each run's subcommand and first argument after any
+    leading `-C <dir>` to <tmp_path>/git.log, passes `status` through to the
+    real git, and runs the sh line <hash_run> for any other, "$REAL" naming
+    the real git, which it hands the run on to by default: the adapter and the
+    log's path."""
+    wrapper = tmp_path / "wrap" / "git"
+    wrapper.parent.mkdir()
+    log = tmp_path / "git.log"
+    wrapper.write_text(
+        "#!/bin/sh\n"
+        "REAL='%s'\n"
+        'run="$1 $2"; if [ "$1" = -C ]; then run="$3 $4"; fi\n'
+        'printf "%%s\\n" "$run" >>"%s"\n'
+        'if [ "${run%% *}" = status ]; then exec "$REAL" "$@"; fi\n'
+        "%s\n" % (shutil.which("git"), log, hash_run))
+    wrapper.chmod(0o755)
+    env = dict(os.environ, PATH=str(wrapper.parent) + os.pathsep + os.environ["PATH"])
+    return Git(cwd=None if cwd is None else str(cwd), env=env), log
+
+
 def fixture_ssh(tmp_path, monkeypatch, script):
     """A stand-in `ssh`, the shell <script>, planted in tmp_path/bin and put
     first on the process's PATH."""
@@ -1023,6 +1049,18 @@ TICKET7 = TICKET_PARENT + "--t7"
 RECLAIM_ACTIVE = {"phase": "implement", "branch": TICKET_PARENT, "issue": 90}
 # The same flow at done, no longer active.
 RECLAIM_DONE = dict(RECLAIM_ACTIVE, phase="done")
+# The warning a sub-issue listing of #%d gives for its foreign sub-issue
+# other-owner/other-repo#12.
+FOREIGN_LEFT_OUT = ("orch: #%d's sub-issue other-owner/other-repo#12 is an issue of another"
+                    " repository - left out\n")
+# The reason a read of #%d's blockers gives for its foreign blocker
+# other-owner/other-repo#12.
+FOREIGN_BLOCKER = ("#%d's blocker other-owner/other-repo#12 is an issue of another repository"
+                   " - remove that dependency on GitHub")
+# The warning a read of #%d gives for its foreign parent
+# other-owner/other-repo#12.
+FOREIGN_PARENT_NONE = ("orch: #%d's parent other-owner/other-repo#12 is an issue of another"
+                       " repository - read as no parent\n")
 
 
 @pytest.fixture(scope="session")
@@ -1495,6 +1533,20 @@ def main_checkout_lookups(monkeypatch, git):
     return lookups
 
 
+def sub_issue_line(parent, n, state, blockers="", reason=""):
+    """The line gh prints for #parent's sub-issue #n, both of acme/widgets,
+    in SUB_ISSUES_JQ's fields: its state, its open-blocker count and its
+    close reason."""
+    repo = "https://api.github.com/repos/acme/widgets"
+    return "\t".join((str(n), state, blockers, reason, repo, "%s/issues/%d" % (repo, parent)))
+
+
+def blocker_line(n, state, repo="acme/widgets"):
+    """The line gh prints for blocker #n of <repo>, in BLOCKERS_JQ's
+    fields."""
+    return "%d\t%s\thttps://api.github.com/repos/%s" % (n, state, repo)
+
+
 def fake(seed):
     """The gh fake on <seed>'s store, its retries never sleeping."""
     return FakeGh(seed.store, {}, sleep=lambda _: None)
@@ -1550,6 +1602,10 @@ class CountingGit:
     def at(self, path):
         self.by_method["at"] += 1
         return CountingGit(self._git.at(path), self.by_method)
+
+    def at_top(self, path):
+        self.by_method["at_top"] += 1
+        return CountingGit(self._git.at_top(path), self.by_method)
 
     def __getattr__(self, name):
         attr = getattr(self._git, name)

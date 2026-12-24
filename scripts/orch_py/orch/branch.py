@@ -4,7 +4,8 @@ name and its redo form, a ticket branch's name, the discard rule's
 own-branch proof and discard (as bash's discard_own_branch_work was),
 branch_retire, every arm of `branch retire <old> <new>`, the start-point
 decision and the fork branch off and branch create share, branch create's
-own discard-rule decision and the record fields its restart completes, and
+own discard-rule decision, its death on a fork that made no branch and the
+record fields its restart completes, and
 the noun's run: its dispatch over the six verbs and its create, off, busy,
 base-sha, sync and retire verbs, each with the bash noun's usage line,
 output, exit codes and `orch: ` messages, its bash body gone. A branch's record - its base, base SHA, PR, retirement and
@@ -14,7 +15,7 @@ module's, which alone spells those keys; the verbs read and write it there.
 from __future__ import annotations
 
 import os
-from typing import Dict, List, Mapping, Optional
+from typing import Dict, List, Mapping, NoReturn, Optional
 
 from orch.base import CheckoutRun, LookupAdapters, base_branch_into, base_of_record
 from orch.branch_record import branch_record, branch_record_key, branch_record_set
@@ -22,7 +23,7 @@ from orch.checkout import (BUSY_SIGNALS, BoundCheckout, checkout_busy, discard_f
                            refuse_busy_checkout, require_flow_branch)
 from orch.common import die, stdout_write
 from orch.flow_state import (flow_base_fallback_into, flow_state_file, require_state_read,
-                             require_value, state_write_many)
+                             require_value, state_write_many, state_write_many_try)
 from orch.git import exit_on_failure, git_failed, git_push_reason
 from orch.git_helpers import config_value_or_die
 
@@ -162,14 +163,16 @@ def new_branch_start(git, name: str, base: str, remedy: str = GONE_BASE_REMEDY) 
     return tracking if git.ref_exists(tracking) else "refs/heads/" + base
 
 
-def fork_new_branch(git, name: str, start: str) -> None:
+def fork_new_branch(git, name: str, start: str) -> Optional[str]:
     """Checks out new branch <name> at exactly <start>, the start point
     new_branch_start decided, with no fallback of its own and no upstream
     (#1152): the base is recorded in the branch's own config, and pr publish
-    sets the real upstream on the first push. Dies with git's refusal."""
+    sets the real upstream on the first push. None when it did, else the
+    message to die with, holding git's refusal."""
     failed = git.checkout_new_branch(name, start)
-    if failed is not None:
-        die("could not create %s from %s: %s" % (name, start, failed.stderr))
+    if failed is None:
+        return None
+    return "could not create %s from %s: %s" % (name, start, failed.stderr)
 
 
 # The six verbs, as the unknown-op refusal lists them.
@@ -240,6 +243,20 @@ def missing_record_fields(git, name: str, state: Mapping[str, str],
     return fields
 
 
+def die_unforked(state_file: str, found: Mapping[str, str], name: str,
+                 refusal: str) -> NoReturn:
+    """Dies with <refusal>, the message of a fork of <name> that made no
+    branch, once the state file at <state_file> records the branch and base
+    SHA of <found>, the run's entry read, again - an empty one as null, as
+    init and a redo store it. A write that fails is named after <refusal>,
+    in the one message."""
+    put_back = {key: found[key] or None for key in ("branch", "base_sha")}
+    if not state_write_many_try(state_file, put_back):
+        die("%s\ncould not put %s back in %s - it records %s, which was not made; rerun orch.sh"
+            " branch create" % (refusal.rstrip("\n"), ", ".join(put_back), state_file, name))
+    die(refusal)
+
+
 def create_verb(argv: List[str], cmd: CheckoutRun) -> int:
     """`branch create`: the flow's branch orch/<issue>-<slug>, named from
     the flow state of the checkout at cmd.checkout.directory. A restarted implement phase
@@ -254,12 +271,17 @@ def create_verb(argv: List[str], cmd: CheckoutRun) -> int:
     order: the busy refusal, exit 3, on the branch signal only - the flow
     mid-pipeline is its own; the start point off the flow's base (through
     the flow base fallback, read through cmd.adapters);
-    the discard rule's decision; the fork; state's branch and
-    base_sha in one write; the base and base SHA in the branch's git config,
-    where branch sync and branch base-sha find them once the flow is gone;
-    the name printed. A refusal before the fork writes and discards nothing,
-    except the discard's own over paths git clean left: it writes nothing,
-    but comes after the rest is discarded.
+    the discard rule's decision; state's branch and base_sha, the commit the
+    start point resolves to (empty for none), in one write; the fork; the
+    base and base SHA in the branch's git config, where branch sync and
+    branch base-sha find them once the flow is gone; the name printed. State
+    is written before the fork, so a run stopped between any two steps is
+    completed by its rerun: a branch already made is known as the flow's own.
+    A fork that fails with no branch made puts state's two values back as
+    the run found them (die_unforked); one that fails with the branch made
+    keeps the new ones. A refusal before the state write writes and discards
+    nothing, except the discard's own over paths git clean left: it writes
+    nothing, but comes after the rest is discarded.
     The state refusals come before the usage check, as bash's did."""
     git, env = cmd.git, cmd.env
     state_file = flow_state_file(cmd.checkout.directory)
@@ -282,9 +304,15 @@ def create_verb(argv: List[str], cmd: CheckoutRun) -> int:
     base = flow_base_fallback_into(state["base"], cmd.adapters)
     start = new_branch_start(git, name, base, FLOW_GONE_BASE_REMEDY)
     discard_create_work(cmd.checkout, env, name)
-    fork_new_branch(git, name, start)
-    sha = git.resolve_commit("HEAD") or ""
+    sha = git.resolve_commit(start) or ""
     state_write_many(state_file, {"branch": name, "base_sha": sha})
+    refusal = fork_new_branch(git, name, start)
+    if refusal is not None:
+        # git can fail with the branch already made, as when a post-checkout
+        # hook fails: it is this run's, and stays recorded for the rerun.
+        if git.branch_exists(name):
+            die(refusal)
+        die_unforked(state_file, state, name, refusal)
     exit_on_failure(branch_record_set(git, name, base=base, base_sha=sha))
     stdout_write(name + "\n")
     return 0
@@ -307,7 +335,9 @@ def off_verb(argv: List[str], cmd: CheckoutRun) -> int:
     git = cmd.git
     refuse_busy_checkout(cmd.checkout, cmd.env, *BUSY_SIGNALS)
     base = base_branch_into(cmd.adapters)
-    fork_new_branch(git, name, new_branch_start(git, name, base))
+    refusal = fork_new_branch(git, name, new_branch_start(git, name, base))
+    if refusal is not None:
+        die(refusal)
     exit_on_failure(branch_record_set(git, name, base=base,
                                       base_sha=git.resolve_commit("HEAD") or ""))
     stdout_write(name + "\n")

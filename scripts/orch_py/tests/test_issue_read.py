@@ -5,8 +5,9 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import (ABSENT, CHECKOUT, GH_502, checkout, comments_answer, git_repo, labels_doc,
-                      move_elsewhere, orch_issue, write_labels_doc)
+from conftest import (ABSENT, CHECKOUT, FOREIGN_BLOCKER, FOREIGN_PARENT_NONE, GH_502, checkout,
+                      comments_answer, git_repo, labels_doc, move_elsewhere, orch_issue,
+                      write_labels_doc)
 from orch import audit, issue
 from orch.cli import run_context
 from orch.gh import Unparsed
@@ -160,6 +161,15 @@ def test_next_is_the_oldest_open_ready_issue_with_no_phase_label_parent_or_open_
     assert capsys.readouterr() == ("106\tThe parent\n", "")
 
 
+def test_an_issue_whose_parent_is_in_another_repository_is_next_with_a_warning(seed, capsys):
+    titled(seed, 12, "Unrelated", "open", "needs-triage")
+    titled(seed, 109, "Tracked elsewhere", "open", "ready-for-agent")
+    seed.foreign_parent(109, "other-owner/other-repo", 12)
+
+    assert orch_issue(seed, "next") == 0
+    assert capsys.readouterr() == ("109\tTracked elsewhere\n", FOREIGN_PARENT_NONE % 109)
+
+
 def test_an_issue_whose_only_blocker_is_closed_is_next(seed, capsys):
     titled(seed, 110, "Closed blocker", "open", "ready-for-agent")
     titled(seed, 111, "Blocker", "closed", "needs-triage")
@@ -214,8 +224,8 @@ def test_a_closed_issue_a_late_listing_still_carries_is_never_next(seed, capsys)
     titled(seed, 160, "Closed a moment ago", "closed", "ready-for-agent")
     titled(seed, 161, "Still open", "open", "ready-for-agent")
     seed.lag("adapter_issues_titled_rows", 1, (
-        '[160,"CLOSED","Closed a moment ago",["ready-for-agent"],null]\n'
-        '[161,"OPEN","Still open",["ready-for-agent"],null]'
+        '[160,"CLOSED","Closed a moment ago",["ready-for-agent"],"o/r",null,null]\n'
+        '[161,"OPEN","Still open",["ready-for-agent"],"o/r",null,null]'
     ))
 
     assert orch_issue(seed, "next") == 0
@@ -256,6 +266,18 @@ def test_a_failed_blocked_by_listing_exits_2(seed, capsys):
     assert capsys.readouterr() == (
         "", "orch: gh could not read the blockers of issue #120: HTTP 502: Bad Gateway\n"
     )
+
+
+def test_with_no_dependency_summary_a_blocker_of_another_repository_exits_2_naming_it(
+        seed, capsys):
+    titled(seed, 120, "No summary", "open", "ready-for-agent")
+    seed.no_dependency_summary(120)
+    seed.issue(12, "closed")
+    seed.foreign_blocker(120, "other-owner/other-repo", 12)
+
+    assert orch_issue(seed, "next") == 2
+    assert capsys.readouterr() == (
+        "", "orch: gh could not read the blockers of issue #120: %s\n" % (FOREIGN_BLOCKER % 120))
 
 
 def test_next_with_no_repo_exits_2_with_the_remedy(seed, capsys):

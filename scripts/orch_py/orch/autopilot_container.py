@@ -74,7 +74,7 @@ from orch.autopilot import SETTING_PREFIX
 from orch.gh import GhFailed, Unparsed, adapter
 from orch.git import Git, GitFailure, git_failed, git_reason
 from orch.parallel import PARALLEL_KEY
-from orch.repo import repo_from_url
+from orch.repo import repo_from_url, same_repo
 
 # The clone's directory when ORCH_CLONE_DIR is unset: the repo volume's mount
 # target.
@@ -309,7 +309,7 @@ def _clone_of_repo_or_die(env: Mapping[str, str], clone_dir: str) -> None:
     if code != 0 or not clone_repo:
         die("clone: %s has an unreadable origin, so it cannot be confirmed as REPO=%s; %s"
             % (clone_dir, repo, CLONE_FIX))
-    if clone_repo.lower() != repo.lower():
+    if not same_repo(clone_repo, repo):
         die("clone: %s is a clone of %s, not REPO=%s; to use this clone set REPO=%s, else %s"
             % (clone_dir, clone_repo, repo, clone_repo, CLONE_FIX))
 

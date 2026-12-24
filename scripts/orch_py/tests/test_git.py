@@ -10,10 +10,10 @@ import subprocess
 
 import pytest
 
-from conftest import (GLOBAL_CONFIG, ReadCountingGit, committed, conflict_edits,
-                      copied_origin, died_of, git_argv, git_bytes, git_identity, git_repo,
-                      origin_clone, run_git, run_git_failing, ticket_t5, tip, worktree_add,
-                      write_staged)
+from conftest import (GLOBAL_CONFIG, TOP_LEVEL_LOOKUP, CountingGit, ReadCountingGit, committed,
+                      conflict_edits, copied_origin, died_of, git_argv, git_bytes, git_identity,
+                      git_repo, origin_clone, run_git, run_git_failing, ticket_t5, tip,
+                      worktree_add, wrapped_git, write_staged)
 from orch.checkout import BoundCheckout
 from orch.git import (COULD_NOT, FakeGit, Git, GitFailure, Worktree, cannot_start_refusal,
                       git_push_reason, git_reason)
@@ -66,8 +66,12 @@ def test_a_missing_directory_bound_to_has_no_toplevel(tmp_path):
     assert FakeGit().at(str(path)).toplevel() is None
 
 
-# --- the top level follows the process's directory ---------------------------
-# Only the real adapter caches its top level, so these run against it alone.
+# --- the adapter follows the process's directory -----------------------------
+# Only the real adapter runs in a directory and caches its top level, so these
+# run against it alone. The path_exists_at test reads the cached top level
+# across a change of directory, and the deleted-directory test asks for a top
+# level where there is none; the others call config_value and is_branch_name,
+# which run in the adapter's own directory and never look the top level up.
 
 
 @pytest.fixture
@@ -137,6 +141,19 @@ def test_a_pinned_adapter_keeps_reading_its_own_repository_s_config(two_repos, m
     monkeypatch.chdir(first)
 
     assert git.config_value("orchestrator.only") == "second"
+
+
+def test_an_unpinned_adapter_s_top_level_operation_runs_in_the_repository_it_moved_to(
+        two_repos, monkeypatch):
+    first, second = two_repos
+    committed(first, {"a.txt": "a\n"}, "first")
+    committed(second, {"only.txt": "b\n"}, "second")
+    monkeypatch.chdir(first)
+    git = Git()
+    assert git.path_exists_at("HEAD", "only.txt") is False
+    monkeypatch.chdir(second)
+
+    assert git.path_exists_at("HEAD", "only.txt") is True
 
 
 # --- the drift line's operations ---------------------------------------------
@@ -918,7 +935,7 @@ def test_the_tree_state_names_an_unhashable_untracked_file_with_an_empty_hash(tm
 def test_the_tree_state_hashes_its_untracked_files_in_one_run_plus_one_per_unhashable_file(
         tmp_path):
     root = untracked_tree(tmp_path, ["a.txt", "b-dangling", "c.txt"])
-    git, log = wrapped_git(tmp_path, 'exec "$REAL" "$@"', cwd=root)
+    git, log = wrapped_git(tmp_path, cwd=root)
 
     git.tree_state()
 
@@ -966,7 +983,7 @@ def test_a_failed_listing_or_final_hash_fails_the_tree_state(tmp_path, run, fail
 
 
 def test_outside_a_repository_the_tree_state_is_the_top_level_read_s_failure(tmp_path):
-    git, log = wrapped_git(tmp_path, 'exec "$REAL" "$@"', cwd=tmp_path)
+    git, log = wrapped_git(tmp_path, cwd=tmp_path)
     failure = alike(git, "tree_state")
 
     assert isinstance(failure, GitFailure)
@@ -1145,29 +1162,8 @@ def test_a_name_holding_a_newline_or_an_unreadable_file_is_left_out(tmp_path):
     assert answer == [(blob(root, name), name) for name in kept]
 
 
-def wrapped_git(tmp_path, hash_run, cwd=None):
-    """An adapter in <cwd> whose environment puts a `git` wrapper first on
-    PATH: it logs each run's subcommand and first argument after any
-    leading `-C <dir>` to <tmp_path>/git.log, passes `status` through to the
-    real git, and runs the sh line <hash_run> for any other, "$REAL" naming
-    the real git: the adapter and the log's path."""
-    wrapper = tmp_path / "wrap" / "git"
-    wrapper.parent.mkdir()
-    log = tmp_path / "git.log"
-    wrapper.write_text(
-        "#!/bin/sh\n"
-        "REAL='%s'\n"
-        'run="$1 $2"; if [ "$1" = -C ]; then run="$3 $4"; fi\n'
-        'printf "%%s\\n" "$run" >>"%s"\n'
-        'if [ "${run%% *}" = status ]; then exec "$REAL" "$@"; fi\n'
-        "%s\n" % (shutil.which("git"), log, hash_run))
-    wrapper.chmod(0o755)
-    env = dict(os.environ, PATH=str(wrapper.parent) + os.pathsep + os.environ["PATH"])
-    return Git(cwd=None if cwd is None else str(cwd), env=env), log
-
-
 def test_one_status_and_one_hash_run_list_any_number_of_dirty_files(edited, tmp_path):
-    git, log = wrapped_git(tmp_path, 'exec "$REAL" "$@"')
+    git, log = wrapped_git(tmp_path)
 
     assert len(git.at(str(edited)).dirty_file_hashes()) == 3
     assert log.read_text() == "status --porcelain\nhash-object --stdin-paths\n"
@@ -1177,7 +1173,7 @@ def test_a_clean_tree_lists_nothing_with_no_hash_run(tmp_path):
     root = tmp_path / "clean"
     git_repo(root)
     committed(root, {"a.md": "a\n"}, "first")
-    git, log = wrapped_git(tmp_path, 'exec "$REAL" "$@"')
+    git, log = wrapped_git(tmp_path)
 
     assert git.at(str(root)).dirty_file_hashes() == []
     assert log.read_text() == "status --porcelain\n"
@@ -1561,6 +1557,12 @@ def test_a_branch_s_upstream_reads_the_same_from_a_real_repo_and_the_fake(retiri
     for name, upstream in (("main", "refs/remotes/origin/main"), ("gone", None),
                            ("nope", None)):
         assert (git.branch_upstream(name), fake.branch_upstream(name)) == (upstream, upstream)
+
+
+def test_an_upstream_whose_name_ends_in_a_no_break_space_keeps_it(retiring):
+    run_git(retiring, "push", "-q", "-u", "origin", "gone:refs/heads/foo\u00a0")
+
+    assert Git(cwd=str(retiring)).branch_upstream("gone") == "refs/remotes/origin/foo\u00a0"
 
 
 # --- scoped git config -------------------------------------------------------
@@ -2249,6 +2251,106 @@ def test_a_top_level_operation_bound_to_a_subdirectory_runs_at_its_checkout_s_to
     assert git.name_status("HEAD~1", "HEAD", "sub") == [("M", "sub/a.txt")]
 
 
+def test_a_top_level_operation_of_an_adapter_bound_at_a_known_top_starts_no_lookup(
+        history, tmp_path):
+    _, root, sha = history
+    git, log = wrapped_git(tmp_path)
+
+    assert git.at_top(str(root)).file_diff(sha["c1"], MAIN, "f.txt").differs is True
+    assert log.read_text().splitlines() == ["diff --exit-code"]
+
+
+def test_a_top_level_operation_of_an_adapter_bound_with_at_looks_its_top_up_first(
+        history, tmp_path):
+    _, root, sha = history
+    git, log = wrapped_git(tmp_path)
+
+    assert git.at(str(root)).file_diff(sha["c1"], MAIN, "f.txt").differs is True
+    assert log.read_text().splitlines() == [TOP_LEVEL_LOOKUP, "diff --exit-code"]
+
+
+def test_an_empty_known_top_on_an_unbound_adapter_knows_nothing_as_an_empty_bind(
+        history, tmp_path, monkeypatch):
+    _, root, sha = history
+    monkeypatch.chdir(root / "sub")
+    git, log = wrapped_git(tmp_path)
+    unbound = git.at_top("")
+
+    assert unbound.directory() == git.at("").directory()
+    assert unbound.file_diff(sha["c1"], MAIN, "f.txt").differs is True
+    assert log.read_text().splitlines() == [TOP_LEVEL_LOOKUP, "diff --exit-code"]
+
+
+# The operations that take no path and once ran at the top level, now in the
+# adapter's own directory, with arguments each answers in history's clone. Not
+# a list of every operation that takes no path.
+PATHLESS = {
+    "config_value": ("remote.origin.fetch",),
+    "is_branch_name": ("feature/x",),
+    "resolve_commit": (MAIN,),
+    "merge_base": ("refs/remotes/origin/side", MAIN),
+    "ancestry": ("refs/remotes/origin/topic", MAIN),
+    "origin_head_branch": (),
+    "fetch_pr_head": ("7",),
+    "fetch_branch": ("side",),
+}
+
+
+@pytest.fixture(scope="module")
+def fetchable(history, tmp_path_factory):
+    """A clone of history's origin of its own, since a fetch writes to it:
+    its root."""
+    return clone(history[0], tmp_path_factory.mktemp("fetchable") / "clone")
+
+
+@pytest.mark.parametrize("name", PATHLESS)
+@pytest.mark.parametrize("binding", ["bound", "unbound"])
+def test_a_pathless_operation_in_a_subdirectory_answers_as_at_the_top_with_no_lookup(
+        fetchable, tmp_path, monkeypatch, binding, name):
+    sub = fetchable / "sub"
+    git, log = wrapped_git(tmp_path)
+    if binding == "bound":
+        git = git.at(str(sub))
+    else:
+        monkeypatch.chdir(sub)
+    from_the_top = getattr(Git(cwd=str(fetchable)), name)(*PATHLESS[name])
+
+    assert getattr(git, name)(*PATHLESS[name]) == from_the_top
+    assert TOP_LEVEL_LOOKUP not in log.read_text().splitlines()
+
+
+def pathless_answers(git):
+    """Each PATHLESS operation's answer on <git>, by name, a GitFailure as its
+    status."""
+    answers = {name: getattr(git, name)(*args) for name, args in PATHLESS.items()}
+    return {name: answer.code if isinstance(answer, GitFailure) else answer
+            for name, answer in answers.items()}
+
+
+def test_outside_a_checkout_the_pathless_operations_answer_what_needs_none(config_env, tmp_path):
+    root, _, _ = config_env
+    run_git(root, "config", "--global", "remote.origin.fetch", "from-global")
+
+    assert pathless_answers(Git().at(str(tmp_path))) == {
+        "config_value": "from-global", "is_branch_name": True, "resolve_commit": None,
+        "merge_base": None, "ancestry": None, "origin_head_branch": None,
+        "fetch_pr_head": 128, "fetch_branch": 128}
+
+
+def test_bound_at_a_removed_directory_the_pathless_operations_fail(tmp_path):
+    assert pathless_answers(Git().at(str(tmp_path / "removed"))) == {
+        "config_value": 128, "is_branch_name": False, "resolve_commit": None,
+        "merge_base": None, "ancestry": None, "origin_head_branch": None,
+        "fetch_pr_head": 128, "fetch_branch": 128}
+
+
+@pytest.mark.parametrize("name", ["resolve_commit", "merge_base", "origin_head_branch"])
+def test_a_one_line_read_whose_git_prints_nothing_answers_none(tmp_path, name):
+    git, _ = wrapped_git(tmp_path, "exit 0", cwd=tmp_path)
+
+    assert getattr(git, name)(*PATHLESS[name]) is None
+
+
 def test_an_adapter_s_directory_is_its_bound_one_made_absolute_its_dot_parts_resolved(bound):
     checkout, other = bound
 
@@ -2529,6 +2631,30 @@ def test_a_subclass_wrapping_the_parent_s_at_sees_its_wrapping_apply_through_a_v
     fake.at("/other").current_branch()
 
     assert fake.branch_reads == 2
+
+
+def test_a_fake_bound_at_a_known_top_is_what_at_answers():
+    fake = bound_fake()
+    view = fake.at("/other")
+    view.seed("current_branch", answer="side")
+
+    assert (fake.at_top("/top"), view.at_top("/other"), view.at_top("/top")) == (fake, view, fake)
+    assert fake.at_top("/other/sub").current_branch() == "side"
+
+
+def test_a_subclass_s_override_of_at_applies_to_a_known_top_s_bind():
+    fake = bound_fake(cls=ReadCountingGit)
+    fake.at_top("/top").current_branch()
+    fake.at_top("/other").current_branch()
+
+    assert fake.branch_reads == 2
+
+
+def test_a_counting_adapter_counts_a_known_top_s_bind_and_the_calls_made_through_it():
+    git = CountingGit(bound_fake())
+    git.at_top("/other").current_branch()
+
+    assert git.by_method == {"at_top": 1, "current_branch": 1}
 
 
 def test_no_operation_names_a_location_but_path_exists_at_s_revision():
