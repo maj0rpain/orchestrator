@@ -674,9 +674,11 @@ orch.sh - deterministic operations for the orchestrator flow
                               path. --issue N records N, a quick
                               implementation's issue, in the marker; without
                               it the marker is empty. Refuses a missing or
-                              non-numeric --issue before the sweep, and a path
-                              that already exists; a failed fetch or marker
-                              write leaves no worktree
+                              non-numeric --issue before the sweep, a path
+                              that already exists, and one whose folder is
+                              gone while git still records a worktree there,
+                              naming the commands that clear the record; a
+                              failed fetch or marker write leaves no worktree
   side-checkout list          print <slug> <path> and then its flow
                               (flow <slug> <phase> #<issue>), its branch
                               (branch <name>), or (no branch), for each side

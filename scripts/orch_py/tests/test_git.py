@@ -1210,6 +1210,22 @@ def test_the_worktree_list_reads_the_same_from_a_worktree_and_the_fake(worked, t
     ]
 
 
+def test_a_worktree_whose_folder_was_deleted_stays_listed_until_it_is_removed(worked, tmp_path):
+    main = worked.resolve()
+    run_git(main, "checkout", "-qb", "trunk")
+    first = worktree_add(main, tmp_path.resolve() / "first", "-b", "one")
+    second = worktree_add(main, tmp_path.resolve() / "second", "-b", "two")
+    shutil.rmtree(first)
+    shutil.rmtree(second)
+    git = Git(cwd=str(main))
+
+    assert alike(git, "worktree_list") == [
+        Worktree(str(main), "trunk"), Worktree(str(first), "one"), Worktree(str(second), "two")]
+    assert alike(git, "worktree_remove", str(first)) is None
+    assert alike(git, "worktree_list") == [
+        Worktree(str(main), "trunk"), Worktree(str(second), "two")]
+
+
 def test_outside_a_repository_there_is_no_worktree_list(tmp_path):
     assert fails_alike(Git(cwd=str(tmp_path)), "worktree_list") is None
 

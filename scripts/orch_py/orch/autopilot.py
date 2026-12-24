@@ -1261,18 +1261,23 @@ def pickup_trust(gh, issue: str) -> None:
 def pickup_side_add(tick_run: TickRun, issue: str) -> str:
     """The side checkout added for issue #<issue>, which has none: its
     title read, then side-checkout add under the first free name of its
-    short slug (side_checkout_free_slug), add's report passed on to stderr.
-    Its path."""
+    short slug (side_checkout_free_slug) - one neither on disk nor at a path
+    git's worktree list still records - add's report passed on to stderr.
+    The name is chosen inside the step too, so a worktree list that cannot
+    be read fails the step, never the tick. Its path."""
     detail = "step side-checkout add failed"
     try:
         title, _ = tick_run.gh.issue_title_labels(int(issue))
     except GhFailed as failed:
         raise PickupStop("failure", "%s: could not read the issue's title: %s"
                          % (detail, gh_reason(failed.stderr)))
-    slug = side_checkout_free_slug(tick_run.main, title, issue)
     side_run = side_run_of(tick_run)
-    return str(contained("failure", detail, lambda: side_checkout_add(
-        [slug, "--issue", issue], side_run)))
+
+    def add_under_free_name() -> str:
+        slug = side_checkout_free_slug(side_run.git, tick_run.main, title, issue)
+        return side_checkout_add([slug, "--issue", issue], side_run)
+
+    return str(contained("failure", detail, add_under_free_name))
 
 
 def pickup_steps(tick_run: TickRun, issue: str, phase: str, limited: bool) -> None:

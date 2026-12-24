@@ -50,7 +50,10 @@ Each operation is named for what its callers need, as the gh adapter's are
 - config_value: orch.git_helpers' config_value_or_die, which the
   verification noun's ceiling, the base setting, branch sync's upstream and
   the parallel and route nouns read;
-- worktree_list: the checkout scan (orch.checkout) and doctor;
+- worktree_list: the checkout scan (orch.checkout), doctor, side-checkout add,
+  the name choice for a picked-up issue's side checkout (orch.side_checkout),
+  the ticket worktree's facts and the archive's ticket-worktree refusal
+  (orch.archive);
 - main_checkout: the checkout scan's main checkout, which the autopilot and
   side-checkout nouns read, side-checkout archive's and the gh adapter's
   rate-limit pause;
