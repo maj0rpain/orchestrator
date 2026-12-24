@@ -26,12 +26,14 @@ loose. The carrier keeps the lookup's answer: the first lookup on it works
 the default branch out, and every later one on it answers what that one
 found, GitHub never asked again and no name checked or origin/HEAD read
 again, a failed or unusable GitHub answer included. A carrier lives for one
-run, so no answer outlives it.
+run, so no answer outlives it. A run that removes the checkout it started in
+goes on through the carrier's twin (LookupAdapters.twin), bound at a checkout
+that outlives the removal and sharing the kept answer.
 """
 from __future__ import annotations
 
 import os
-from typing import Any, Callable, List, Mapping, NamedTuple, Optional
+from typing import Any, Callable, List, Mapping, NamedTuple
 
 from orch.branch_record import BranchRecord, branch_record
 from orch.common import die, stdout_write
@@ -64,16 +66,20 @@ class LookupAdapters:
     """The default-branch lookup's adapters, carried whole through it and
     every reader on it: the gh adapter's maker <gh_of>, memoised, so it makes
     the adapter at the first gh() call and answers that one from then on, the
-    git adapter <git> and the repo pin <pin>. The carrier is the lookup's
+    git adapter <git> and the repo pin <pin>. The lookup's own git reads, the
+    name checks and origin/HEAD, go through <git>, where it is bound; origin's
+    URL goes through the pin's own adapter. The carrier is the lookup's
     memo too: through kept_default it keeps the DefaultBranch its first
     default_branch call answered, empty when made, and every later call on
-    it answers that."""
+    it, or on a twin of it, answers that."""
 
     def __init__(self, gh_of: Callable[[], Any], git, pin) -> None:
         self._gh_of = gh_of
         self.git = git
         self.pin = pin
-        self._default: Optional[DefaultBranch] = None
+        # The kept default branch, empty until one is kept: a list, so a twin
+        # holds the same one.
+        self._kept: List[DefaultBranch] = []
 
     @classmethod
     def of(cls, gh, git, env: Mapping[str, str], pin=None) -> "LookupAdapters":
@@ -84,6 +90,17 @@ class LookupAdapters:
         made_pin = RepoPin(env, git) if pin is None else pin
         return cls(adapter_of(gh, env, made_pin), git, made_pin)
 
+    def twin(self, git) -> "LookupAdapters":
+        """This carrier with its git reads through the git adapter <git>
+        instead: it shares the gh adapter's maker, the repo pin, never remade,
+        and the kept default branch, so a default either one keeps is the one
+        both answer. The pin still reads origin's URL through the adapter it
+        was made on, so a caller about to remove that adapter's directory
+        resolves the pin first."""
+        twin = LookupAdapters(self._gh_of, git, self.pin)
+        twin._kept = self._kept
+        return twin
+
     def gh(self) -> Any:
         """The gh adapter, as the memoised maker answers it: made at the
         first call, the same one at every later call."""
@@ -92,9 +109,9 @@ class LookupAdapters:
     def kept_default(self, work: Callable[[], DefaultBranch]) -> DefaultBranch:
         """The kept default branch: <work>'s answer, <work> called only
         while none is kept, and kept from then on."""
-        if self._default is None:
-            self._default = work()
-        return self._default
+        if not self._kept:
+            self._kept.append(work())
+        return self._kept[0]
 
 
 class CheckoutRun(NamedTuple):
