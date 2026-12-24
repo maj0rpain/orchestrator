@@ -242,6 +242,22 @@ def test_a_reference_file_with_no_skill_md_beside_it_is_held_to_the_cross_host_f
     assert scan_orch_resolution(str(tmp_path)) == ["skills/a/ref.md" + STRAY]
 
 
+def test_a_reference_file_beside_an_empty_skill_md_is_held_to_the_cross_host_form(tmp_path):
+    write(tmp_path, "skills/a/SKILL.md", raw="")
+    write(tmp_path, "skills/a/ref.md", STRAY_ROOT)
+
+    assert scan_orch_resolution(str(tmp_path)) == ["skills/a/ref.md" + STRAY]
+
+
+def test_a_reference_file_whose_marked_skill_md_holds_a_nul_byte_keeps_the_claude_code_only_form(
+        tmp_path):
+    cc_skill(tmp_path, CC_DESC, "```", ORCH_LINE, "```", "\0")
+    write(tmp_path, "skills/orch-cc/ref.md", JUNIE)
+
+    assert scan_orch_resolution(str(tmp_path)) == [
+        "skills/orch-cc/ref.md: Claude Code only skill carries the Junie lookup"]
+
+
 @pytest.mark.parametrize("text, uses", [("orch.sh", True), ("$ORCH", True),
                                         ("orch dot sh, or ORCH", False)])
 def test_a_file_uses_orch_when_it_holds_either_spelling_alone(tmp_path, text, uses):
