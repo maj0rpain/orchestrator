@@ -12,6 +12,7 @@ user-set OWNER/REPO GH_REPO keeps the user's own GH_HOST, set or unset.
 from __future__ import annotations
 
 import functools
+import re
 import subprocess
 from typing import Callable, Dict, List, Mapping, NamedTuple, Optional
 
@@ -82,6 +83,20 @@ def owner_name(name: str) -> str:
     """The OWNER/REPO of a [HOST/]OWNER/REPO name, any host dropped -
     repo_host's twin."""
     return name.split("/", 1)[1] if name.count("/") >= 2 else name
+
+
+def same_repo(one: str, other: str) -> bool:
+    """Whether two GitHub repo names name one repo: GitHub's names ignore
+    letter case."""
+    return one.lower() == other.lower()
+
+
+def api_url_repo(url: str) -> Optional[str]:
+    """The OWNER/REPO of a GitHub REST URL - a repo's, or an issue's under it:
+    what follows its first /repos/, so the API's host and path prefix play no
+    part; None for a URL that names none."""
+    match = re.search(r"/repos/([^/]+/[^/]+)(?:/|$)", url)
+    return match.group(1) if match else None
 
 
 def repo_from_url(url: str, lookup: Callable[[str], str] = ssh_host) -> Optional[str]:

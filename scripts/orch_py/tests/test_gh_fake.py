@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import fake
+from conftest import FOREIGN_BLOCKER, blocker_line, fake
 from orch.gh import GhFailed, ListedPr, PrStateRefs, Unparsed
 from orch.gh_fake import FakeGh
 
@@ -204,6 +204,16 @@ def test_a_failed_pr_comments_read_spends_no_lag(seed):
     with pytest.raises(GhFailed):
         gh.pr_comments(57)
     assert gh.pr_comments(57) == [{"body": "Stale."}]
+
+
+def test_a_lagged_blockers_read_refuses_a_stale_blocker_of_another_repository(seed):
+    seed.issue(162, "open")
+    seed.lag("adapter_blockers", 1, "\n".join((
+        blocker_line(11, "OPEN"), blocker_line(12, "OPEN", "other-owner/other-repo"))))
+
+    with pytest.raises(GhFailed) as failed:
+        fake(seed).blockers(162)
+    assert failed.value.stderr == FOREIGN_BLOCKER % 162
 
 
 def test_a_pr_create_whose_head_already_has_an_open_pr_into_the_base_fails_as_gh_does(seed):

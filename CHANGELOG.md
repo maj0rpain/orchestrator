@@ -1,5 +1,23 @@
 # Changelog
 
+## 7.4.97
+
+`ticket block`, `ticket unblock` and ticket publishing close a code fence the ticket's body never closed before they append its `## Blocked by` section. Before, the section landed inside the open fence: GitHub showed it as code, every later run added another, and a spec review's accepted `unblock` item was refused although the blocking edge existed. The closing line repeats the opener's indent, character and length. A body already damaged this way gets one visible section on its next block, unblock or publish, and later runs rewrite that one in place; the old copies stay in the body as code.
+
+An `orch.sh` run now reads its checkout root once, the working-tree state's own read aside, where it started a second `git rev-parse --show-toplevel` for the same answer. The config read, the branch-name check, the commit, merge-base (with its ancestry check) and origin HEAD reads and the two fetches start no top-level lookup at all, in the run's own checkout or in another. So a command that started one of these extra lookups now starts fewer git processes, and no command's behaviour changes.
+
+## 7.4.96
+
+`scripts/autopilot-up.py` now removes the images a build replaced in the run that built, whether it then recreated the container, skipped the project as busy, or failed at the up. Before, only a run that recreated the container removed them, so on Docker's classic image store a project found busy on two updates in a row, or a failed up followed by another build, left a full image on disk that no later run could find. A busy project's container keeps the image it runs until a later run recreates it, a failed build removes nothing, and a removal Docker refuses is still only a warning. Images lost by earlier runs are not reclaimed: `docker image prune` removes them.
+
+## 7.4.95
+
+`orch.sh branch create` records the flow's branch and its base SHA in flow state just before it forks the branch, no longer just after. A run stopped right after the fork, by a kill or a full disk, used to leave a branch flow state did not record, and every rerun then died with `branch ... already exists` until the branch was deleted by hand. The rerun now recognises the branch as the flow's own and completes it, and a run stopped between the record and the fork is completed by a rerun that forks the branch. When git refuses the fork, flow state's branch and base SHA are put back as the run found them. When the fork fails with the branch already made, as with a failing `post-checkout` hook, the record stays and a rerun completes it. A branch of the flow's name that the flow never recorded is still refused.
+
+## 7.4.94
+
+A sub-issue, parent or blocker that lives in another repository is no longer read as this repo's issue of the same number. Before, retiring or resetting a ticket breakdown could close, comment on or reopen an unrelated local issue, and the quick autopilot could skip an issue as a ticket of a local issue that is not its parent. Now a sub-issue in another repository is left out of the ticket commands, and a parent in another repository reads as no parent, so such an issue can be the Next issue and can carry its own changelog fragment; each prints one warning naming both ends of the link. A blocker in another repository is refused: a command that lists an issue's blockers dies naming it, until you remove that dependency on GitHub. Links are compared by GitHub's own repository names, ignoring letter case, so a checkout whose `origin` uses another letter case or the repo's old name loses no ticket. The glossary gains **Foreign link**.
+
 ## 7.4.93
 
 An issue in a repo named `pull`, or under an owner whose login is `pull`, no longer reads as a pull request. The read of an issue's state looked for `/pull/` anywhere in its URL, which every issue's URL holds there; it now looks for `/pull/<number>` at the URL's end. In such a repo `orch.sh ticket reclaim` now closes a ticket that is still open, where it silently left it open, and closing a bundle's member as a duplicate no longer reports `member #<n> did not read back as closed` for a member it did close. A pull request's number still reads as a pull request in every repo.

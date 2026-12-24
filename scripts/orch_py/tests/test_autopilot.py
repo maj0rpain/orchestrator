@@ -13,8 +13,8 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import (CLAUDE, GH_502, died_of, flow_state, labels_doc, orch_autopilot,
-                      snapshot, write_labels_doc)
+from conftest import (CLAUDE, FOREIGN_PARENT_NONE, GH_502, died_of, flow_state, labels_doc,
+                      orch_autopilot, snapshot, write_labels_doc)
 from orch import autopilot
 from orch.cli import run_context
 from orch.gh_fake import FakeGh
@@ -573,6 +573,19 @@ def test_named_issues_each_keep_their_own_reads(root, seed, capsys, pool):
     assert (candidates(seed, root, CLAUDE, "1", "99", gh=gh), capsys.readouterr()) == (0, (
         "1 eligible none\n99 skip missing\n", ""))
     assert gh.reads() == (0, 2, 1, 1)
+
+
+@pytest.mark.parametrize("args", [["16", "17"], ["--all"]], ids=["named", "listed"])
+def test_an_issue_whose_parent_is_in_another_repository_is_judged_as_no_ticket(
+        root, seed, capsys, args):
+    seed.issue(16, "open", "ready-for-agent")
+    seed.issue(17, "open", "ready-for-human")
+    for n in (16, 17):
+        seed.foreign_parent(n, "other-owner/other-repo", 12)
+
+    assert (candidates(seed, root, CLAUDE, *args), capsys.readouterr()) == (0, (
+        "16 eligible none\n17 eligible override\n",
+        FOREIGN_PARENT_NONE % 16 + FOREIGN_PARENT_NONE % 17))
 
 
 @pytest.mark.parametrize("args,message", [

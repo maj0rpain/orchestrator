@@ -483,7 +483,8 @@ def test_a_failed_up_reports_failed_and_the_later_project_still_runs(tmp_path, u
 
 
 @pytest.mark.parametrize("options", [(), ("--fresh",)], ids=["plain", "fresh"])
-def test_a_failed_build_reports_failed_and_runs_no_probe_and_no_up(tmp_path, up, docker, options):
+def test_a_failed_build_reports_failed_and_runs_no_probe_no_up_and_no_image_lookup(
+        tmp_path, up, docker, options):
     commit = plugin_tree(tmp_path / "plugin", ".env")
     docker.containers("default", "cid")
     docker.running("default", "cid")
@@ -495,6 +496,7 @@ def test_a_failed_build_reports_failed_and_runs_no_probe_and_no_up(tmp_path, up,
         [".env          (default)  failed   orchestrator %s @ %s" % (VERSION, commit), ""], 1)
     assert execs(calls) == []
     assert ups(calls) == []
+    assert step(argvs(calls)[-1]) == "build"
 
 
 # --- the checkout ---------------------------------------------------------------
@@ -620,11 +622,25 @@ def test_an_old_id_still_the_container_s_image_is_kept(up, rebuilt):
     assert removed(up()[3]) == []
 
 
-@pytest.mark.parametrize("what", ["up", "build"])
-def test_a_failed_up_or_build_removes_nothing(up, rebuilt, what):
-    rebuilt.fail(what, "default")
+def test_a_failed_build_removes_nothing(up, rebuilt):
+    rebuilt.fail("build", "default")
 
     assert removed(up()[3]) == []
+
+
+@pytest.mark.parametrize("container_image, gone", [("cold", ["old1"]), ("old1", [])],
+                         ids=["unused", "in-use"])
+def test_a_failed_up_removes_the_image_its_build_replaced_unless_a_container_uses_it(
+        up, rebuilt, container_image, gone):
+    rebuilt.container_images("default", container_image)
+    rebuilt.image("cold", "cold")
+    rebuilt.fail("up", "default")
+
+    out, _, status, calls = up()
+
+    assert removed(calls) == gone
+    assert "(default)  failed" in out
+    assert status == 1
 
 
 @pytest.mark.parametrize("options, probed, build, up_argv, killed", [
@@ -652,7 +668,7 @@ def test_the_images_are_looked_up_then_built_then_probed_then_upped_then_removed
     assert removed(calls) == ["old1"]
 
 
-def test_a_project_skipped_busy_has_its_container_s_image_removed_by_the_next_idle_run(
+def test_a_busy_skip_removes_its_name_s_old_image_and_the_next_idle_run_its_container_s(
         up, rebuilt):
     rebuilt.running("default", "abc123")
     rebuilt.container_images("default", "cold")
@@ -665,9 +681,43 @@ def test_a_project_skipped_busy_has_its_container_s_image_removed_by_the_next_id
     _, _, _, calls = up()
 
     assert "skipped  busy: #1590 implement\n" in skipped
-    assert (ups(skipped_calls), removed(skipped_calls)) == ([], [])
+    assert (ups(skipped_calls), removed(skipped_calls)) == ([], ["old1"])
     assert ups(calls) == ["compose --env-file .env up -d"]
     assert removed(calls) == ["cold"]
+
+
+@pytest.mark.parametrize("what", ["ps", "probe"])
+def test_a_skip_as_busy_unknown_removes_its_name_s_old_image_and_keeps_its_container_s(
+        up, rebuilt, what):
+    rebuilt.running("default", "abc123")
+    rebuilt.container_images("default", "cold")
+    rebuilt.image("cold", "cold")
+    rebuilt.fail(what, "default")
+
+    out, _, _, calls = up()
+
+    assert "skipped  busy: unknown (%s failed)\n" % what in out
+    assert removed(calls) == ["old1"]
+
+
+def test_each_busy_run_removes_the_image_its_build_replaced_but_not_the_container_s(
+        up, rebuilt):
+    rebuilt.running("default", "abc123")
+    rebuilt.container_images("default", "old1")
+    rebuilt.image("new1", "new1")
+    rebuilt.probe("default", "1590 implement")
+
+    first_calls = up()[3]
+    rebuilt.image_after("repo/img:tag", "new2")
+    second_calls = up()[3]
+    rebuilt.probe("default")
+    rebuilt.container_images_after("default", "new2")
+    idle_calls = up()[3]
+
+    assert ups(first_calls + second_calls) == []
+    assert removed(first_calls) == []
+    assert removed(second_calls) == ["new1"]
+    assert removed(idle_calls) == ["old1"]
 
 
 def test_no_id_after_the_up_removes_nothing(up, rebuilt):
@@ -695,6 +745,29 @@ def test_a_refused_removal_warns_and_the_next_project_s_still_goes(tmp_path, up,
     assert "orch: warning: could not remove image old-default\n" in err
     assert "(default)  rebuilt" in out
     assert removed(calls) == ["old-default", "old-work"]
+
+
+def test_a_refused_removal_on_a_skipped_run_warns_and_the_run_still_exits_0(up, rebuilt):
+    rebuilt.running("default", "abc123")
+    rebuilt.probe("default", "1590 implement")
+    rebuilt.rm_refuses("old1")
+
+    out, err, status, _ = up()
+
+    assert "orch: warning: could not remove image old1\n" in err
+    assert out.endswith("(default)  skipped  busy: #1590 implement\n")
+    assert status == 0
+
+
+def test_a_refused_removal_after_a_failed_up_warns_and_the_run_still_fails(up, rebuilt):
+    rebuilt.fail("up", "default")
+    rebuilt.rm_refuses("old1")
+
+    out, err, status, _ = up()
+
+    assert "orch: warning: could not remove image old1\n" in err
+    assert "(default)  failed" in out
+    assert status == 1
 
 
 # --- the entry script, end to end -------------------------------------------------
