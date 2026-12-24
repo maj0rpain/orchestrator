@@ -1,9 +1,10 @@
 """The review noun's entry, review.run, in-process in a FakeGit checkout
 under tmp_path with tmp_path flow state and review records - or, for resume,
 in a real repository - the cases of the bash review begin, path, terminal,
-resume and retire sections, the unknown-op refusal and every usage line, the
-no-repo exit, and the one state read each verb makes. Each verb has a case
-run again in an autopilot session, printing what the plain one prints."""
+resume and retire sections, the usage lines of `path`, `retire`, `ci` and
+`rerun`, and the one state read `terminal` and `resume` make. Most of resume's
+discard cases, and its refusals off the flow's branch, run in an autopilot
+session."""
 from __future__ import annotations
 
 import json

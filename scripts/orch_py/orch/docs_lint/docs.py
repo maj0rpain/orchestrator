@@ -10,7 +10,8 @@ import re
 from typing import List, Pattern
 
 from orch.common import SPACE, file_lines
-from orch.docs_lint.markdown import (file_text, md_section, md_section_first_block, relative,
+from orch.docs_lint.markdown import (NotRead, file_text, judge_files, md_section,
+                                     md_section_first_block, read_file, relative,
                                      skill_and_agent_tree_files, sorted_glob, text_lines,
                                      tree_files, unread_finding)
 from orch.space_class import SPACE_CLASS
@@ -31,12 +32,8 @@ def scan_docs_paths(root: str) -> List[str]:
     not exist, as "<file>:<line>: names missing <path>", one line per
     naming. A file that cannot be read gives its unread finding instead, at
     its place among the files."""
-    found: List[str] = []
-    for path in skill_and_agent_tree_files(root):
-        lines = text_lines(path)
-        if lines is None:
-            found.append(unread_finding(relative(root, path), "its docs/ paths"))
-            continue
+    def judge(path: str, lines: List[str]) -> List[str]:
+        found: List[str] = []
         for number, line in enumerate(lines, 1):
             if "docs/" not in line:
                 continue
@@ -44,8 +41,11 @@ def scan_docs_paths(root: str) -> List[str]:
                 named = "docs/" + match.group(0).split("docs/", 1)[1]
                 if "<" in named or "*" in named or os.path.exists(root + "/" + named):
                     continue
-                found.append("%s:%d: names missing %s" % (relative(root, path), number, named))
-    return found
+                found.append("%s:%d: names missing %s" % (path, number, named))
+        return found
+
+    paths = [relative(root, path) for path in skill_and_agent_tree_files(root)]
+    return judge_files(root, paths, "its docs/ paths", judge, reader=text_lines)
 
 
 # --- one driver loop (#901) ---------------------------------------------------
@@ -63,14 +63,18 @@ def scan_driver_loop(root: str) -> List[str]:
     """For each loop step label in turn: a line when docs/driver-loop.md
     lacks it, then one per line of a file under skills/ or agents/ that
     carries it. A file under skills/ or agents/ that cannot be read gives
-    its unread finding instead, all of them first, in file order."""
+    its unread finding instead, or its missing line when it is gone by the
+    time it is read, all of them first, in file order."""
     found: List[str] = []
     doc = file_text(root + "/" + DRIVER_LOOP)
     hits_by_label = {label: [] for label in LOOP_LABELS}
     for full in skill_and_agent_tree_files(root):
         rel = relative(root, full)
-        lines = text_lines(full)
-        if lines is None:
+        lines = read_file(root, rel, text_lines)
+        if lines is NotRead.MISSING:
+            found.append(rel + ": missing")
+            continue
+        if lines is NotRead.UNREAD:
             found.append(unread_finding(rel, "its driver loop step labels"))
             continue
         for label in LOOP_LABELS:
