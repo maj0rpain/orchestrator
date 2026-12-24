@@ -4,7 +4,9 @@ tmp_path and real tiny subprocesses, with the block, grace, ceiling and poll
 knobs turned down to fractions of a second. Process lifetime and git's real
 tree state are the behaviour under test, so neither is faked: the cases of a
 run's own writes (#5884) run commands that write inside the repository
-itself, across two calls. A group surviving the KILL, which no
+itself, across two calls. A run that is only a test's starting state is
+planted as a record (bash_record); real processes stay wherever process
+lifetime is what is tested. A group surviving the KILL, which no
 real process can show, is made with os.killpg monkeypatched to signal
 nothing. Two refusals run on FakeGit instead: a git config git cannot read,
 since a real broken config fails an earlier read before the ceiling read, and
@@ -168,25 +170,6 @@ def test_a_command_s_own_75_is_delivered_as_1(repo, capsys):
         1, "orch: the command exited 75 - delivered as exit 1, its real status\n")
 
 
-def test_a_run_nobody_waits_on_is_stopped_at_its_ceiling_and_the_next_call_fails_it(
-        repo, tmp_path, capsys):
-    git(repo, "config", "orchestrator.verification.timeout", "0.3")
-    # The group redirect drops bash's racy "Terminated" report of the sleep it was in.
-    command = ("trap 'echo TERM >\"%s\"; exit 0' TERM; echo partial;"
-               " while :; do { sleep 0.005; } 2>/dev/null; done") % (tmp_path / "termed")
-
-    running = verify(repo, "run", command, ORCH_WAIT_BLOCK="0.05")
-    record = the_record(repo)
-    assert until(lambda: (record / "status").exists())
-    capsys.readouterr()
-    code = verify(repo, "run", command)
-
-    out, err = capsys.readouterr()
-    assert (running, code, out, (tmp_path / "termed").read_text()) == (75, 1, "partial\n", "TERM\n")
-    assert err == ("orch: the run was still going after the ceiling of 0.3s"
-                   " (orchestrator.verification.timeout) and was stopped\n")
-
-
 @pytest.mark.parametrize("verb, knob, value, message", [
     ("run", "ORCH_WAIT_BLOCK", "0", "ORCH_WAIT_BLOCK must be greater than zero: 0"),
     ("stop", "ORCH_VERIFICATION_GRACE", "-1", "ORCH_VERIFICATION_GRACE is not a number: -1"),
@@ -325,24 +308,52 @@ def test_a_call_waiting_on_a_run_whose_runner_died_dies_saying_so(repo, capsys):
 
 
 def test_a_run_whose_runner_died_is_met_by_a_fresh_run(repo, tmp_path, capsys):
-    command = gated(tmp_path, '[ -f "%s" ] || { : >"%s"; kill -KILL 0; }; echo done'
-                    % (tmp_path / "killed", tmp_path / "killed"))
-    group = group_of(started(capsys, repo, tmp_path, command))
+    command = gated(tmp_path)
     (tmp_path / "gate").write_text("")
-    assert until(lambda: gone(group))
+    bash_record(repo, command, pid="99999999 x\n")
 
     code = verify(repo, "run", command)
 
-    assert (code, capsys.readouterr().out, starts(tmp_path)) == (0, "done\n", 2)
+    assert (code, capsys.readouterr().out, starts(tmp_path)) == (0, "done\n", 1)
+
+
+def side_checkout(repo, path):
+    """A side checkout of <repo> made at <path>, a resolved Path, and its
+    ticket worktree t5: their roots."""
+    worktree_add(repo, path, "-b", "side")
+    ticket = worktree_add(repo, Path(wt_path(path, 5)), "-b", "t5")
+    return path, ticket
 
 
 @pytest.fixture
 def side(repo, tmp_path):
     """A side checkout of <repo> at tmp_path/side, and its ticket worktree
     t5: their roots."""
-    path = worktree_add(repo, (tmp_path / "side").resolve(), "-b", "side")
-    ticket = worktree_add(repo, Path(wt_path(path, 5)), "-b", "t5")
-    return path, ticket
+    return side_checkout(repo, (tmp_path / "side").resolve())
+
+
+@pytest.fixture(scope="module")
+def shared_side(tmp_path_factory):
+    """A directory shared by the cases of `stop`'s path forms, which start no
+    run: a repository at repo, its side checkout at side, holding a folder
+    docs, and a symlink to it at link. The directory, resolved, the
+    repository's root and side_checkout's roots."""
+    base = tmp_path_factory.mktemp("shared-side").resolve()
+    repo = one_commit_repo(base / "repo")
+    side = side_checkout(repo, base / "side")
+    (side[0] / "docs").mkdir()
+    (base / "link").symlink_to(side[0])
+    return base, repo, side
+
+
+@pytest.fixture
+def emptied_side(shared_side):
+    """<shared_side>, its store emptied of the records an earlier case
+    left."""
+    repo = shared_side[1]
+    for name in records(repo):
+        shutil.rmtree(str(verification_store(repo) / name))
+    return shared_side
 
 
 @pytest.fixture
@@ -352,17 +363,9 @@ def wt(repo, tmp_path):
     return worktree_add(repo, (tmp_path / "wt").resolve(), "-b", "wt")
 
 
-# A watch interval no test outlasts, so the orphan sweep or a stop, never the
-# runner's own checkout watch, is what stops a run in a removed checkout.
+# A watch interval no test outlasts, so the orphan sweep, never the runner's
+# own checkout watch, is what stops a run in a removed checkout.
 UNWATCHED = {"ORCH_VERIFICATION_WATCH": "600"}
-
-
-def side_runs(capsys, repo, side, tmp_path, **knobs):
-    """Live runs, under <knobs>, in the side checkout, in its ticket worktree
-    and in the main checkout <repo>: their records, in that order."""
-    side_root, ticket = side
-    return [started(capsys, root, tmp_path, gated(tmp_path, "echo %s" % name), at=repo, **knobs)
-            for name, root in (("side", side_root), ("ticket", ticket), ("main", repo))]
 
 
 def stop_outcome(repo, runs, checkout):
@@ -374,75 +377,68 @@ def stop_outcome(repo, runs, checkout):
     return code, [gone(group) for group in groups], records(repo)
 
 
-def side_stopped(runs):
-    """What stop_outcome gives when the side checkout's run and its ticket
-    worktree's run of side_runs' <runs> are stopped and the main checkout's
-    is left."""
-    return 0, [True, True, False], [runs[2].name]
+def side_records(repo, side):
+    """Planted records with a dead runner and no status, which a stop of their
+    checkout removes: in the side checkout, in its ticket worktree and in the
+    main checkout <repo>. The main checkout's, which a stop of the side
+    checkout leaves."""
+    for root in side:
+        bash_record(root, "true", main=repo, state="stale\n", pid="99999999 x\n")
+    return bash_record(repo, "true", state="stale\n", pid="99999999 x\n")
 
 
 def test_stop_stops_the_live_runs_of_a_checkout_and_its_ticket_worktrees(
         repo, side, tmp_path, capsys):
-    runs = side_runs(capsys, repo, side, tmp_path)
-    finished = started(capsys, side[0], tmp_path, gated(tmp_path, "true", "finish"), at=repo)
+    side_root, ticket = side
+    runs = [started(capsys, root, tmp_path, gated(tmp_path, "echo %s" % name), at=repo)
+            for name, root in (("side", side_root), ("ticket", ticket), ("main", repo))]
+    finished = started(capsys, side_root, tmp_path, gated(tmp_path, "true", "finish"), at=repo)
     (tmp_path / "finish").write_text("")
     assert until(lambda: (finished / "status").exists())
 
-    assert stop_outcome(repo, runs, str(side[0]) + "/") == (
+    assert stop_outcome(repo, runs, str(side_root) + "/") == (
         0, [True, True, False], sorted([runs[2].name, finished.name]))
 
 
-def test_stop_of_a_relative_dot_stops_the_checkout_the_call_runs_in(
-        repo, side, tmp_path, capsys, monkeypatch):
-    runs = side_runs(capsys, repo, side, tmp_path)
-    monkeypatch.chdir(side[0])
+@pytest.mark.parametrize("cwd, form", [
+    ("side", "."),
+    (".", "{base}/side/docs"),
+    (".", "{base}/link"),
+    (".", "{base}/side//"),
+], ids=["relative-dot", "folder-inside", "symlink", "doubled-trailing-slash"])
+def test_stop_of_any_path_form_of_a_checkout_stops_its_runs_and_its_ticket_worktrees_runs(
+        emptied_side, monkeypatch, cwd, form):
+    base, repo, side = emptied_side
+    kept = side_records(repo, side)
+    monkeypatch.chdir(base / cwd)
 
-    assert stop_outcome(repo, runs, ".") == side_stopped(runs)
+    code = verify(repo, "stop", form.format(base=base))
 
-
-def test_stop_of_a_folder_inside_a_checkout_stops_that_checkout(repo, side, tmp_path, capsys):
-    runs = side_runs(capsys, repo, side, tmp_path)
-    folder = side[0] / "docs"
-    folder.mkdir()
-
-    assert stop_outcome(repo, runs, str(folder)) == side_stopped(runs)
-
-
-def test_stop_through_a_symlinked_directory_stops_the_checkout_it_leads_to(
-        repo, side, tmp_path, capsys):
-    runs = side_runs(capsys, repo, side, tmp_path)
-    link = tmp_path / "link"
-    link.symlink_to(side[0])
-
-    assert stop_outcome(repo, runs, str(link)) == side_stopped(runs)
+    assert (code, records(repo)) == (0, [kept.name])
 
 
-def test_stop_of_a_path_with_a_doubled_trailing_slash_stops_that_checkout(
-        repo, side, tmp_path, capsys):
-    runs = side_runs(capsys, repo, side, tmp_path)
-
-    assert stop_outcome(repo, runs, str(side[0]) + "//") == side_stopped(runs)
-
-
-def test_stop_of_a_removed_checkout_stops_the_runs_recorded_for_it(repo, side, tmp_path, capsys):
-    runs = side_runs(capsys, repo, side, tmp_path, **UNWATCHED)
+def test_stop_of_a_removed_checkout_removes_the_records_of_it_and_its_ticket_worktree(
+        repo, side):
+    kept = side_records(repo, side)
     shutil.rmtree(str(side[0]))
 
-    assert stop_outcome(repo, runs, str(side[0])) == side_stopped(runs)
+    code = verify(repo, "stop", str(side[0]))
+
+    assert (code, records(repo)) == (0, [kept.name])
 
 
 def test_stop_of_a_relative_path_in_a_removed_working_directory_dies_stopping_nothing(
-        repo, side, tmp_path, capsys, monkeypatch):
-    runs = side_runs(capsys, repo, side, tmp_path)
+        repo, tmp_path, capsys, monkeypatch):
+    run = started(capsys, repo, tmp_path, gated(tmp_path))
     removed = tmp_path / "removed"
     removed.mkdir()
     monkeypatch.chdir(removed)
     removed.rmdir()
 
-    outcome = stop_outcome(repo, runs, ".")
+    outcome = stop_outcome(repo, [run], ".")
 
     assert (outcome, capsys.readouterr().err) == (
-        (1, [False, False, False], sorted(record.name for record in runs)),
+        (1, [False], [run.name]),
         "orch: cannot make . an absolute path: the working directory cannot be read"
         " (No such file or directory) - usage: orch.sh verification stop <checkout>\n")
 
@@ -574,26 +570,27 @@ def test_the_orphan_sweep_drops_a_record_whose_group_survives_the_kill_warning_o
 
 def test_a_checkout_made_again_at_its_path_is_never_handed_the_old_result(
         repo, wt, tmp_path, capsys):
-    command = gated(tmp_path, "echo done $(cat %s)" % (tmp_path / "round"))
-    (tmp_path / "round").write_text("old\n")
-    record = started(capsys, wt, tmp_path, command, at=repo)
+    command = gated(tmp_path, "echo done new")
     (tmp_path / "gate").write_text("")
-    assert until(lambda: (record / "status").exists())
+    # The noun makes the token bash_record takes: with bash_record's own fixed
+    # one, the case would pass even if both checkouts were given the same token.
+    identity(wt)
+    bash_record(wt, command, main=repo, out="done old\n", err="", status="0\n")
     git(repo, "worktree", "remove", "--force", str(wt))
     git(repo, "worktree", "add", "-q", str(wt), "wt")
-    (tmp_path / "round").write_text("new\n")
 
     code = verify(wt, "run", command)
 
-    assert (code, capsys.readouterr().out, starts(tmp_path)) == (0, "done new\n", 2)
+    assert (code, capsys.readouterr().out, starts(tmp_path)) == (0, "done new\n", 1)
 
 
 def bash_record(root, command, main=None, **files):
     """A record of <command> in the checkout <root>, in the store of the main
     checkout <main> (<root> when None), as a call names and writes it: its
     root, its checkout's identity token (made when the checkout has none),
-    the checkout's state now, and <files>, each file name
-    mapped to its text, or to None for a file left out. Its directory."""
+    and <files>, each file name mapped to its text, or to None for a file
+    left out; the checkout's state now, read only when <files> names no
+    state. Its directory."""
     token_file = verification_store(root) / "id"
     if not token_file.exists():
         write(token_file.parent, token_file.name, raw="a-bash-token\n")
@@ -604,9 +601,10 @@ def bash_record(root, command, main=None, **files):
     ).stdout.decode().strip()
     record = verification_store(root if main is None else main) / key
     record.mkdir(parents=True)
-    texts = {"root": "%s\n" % root, "id": token + "\n",
-             "state": Git(cwd=str(root)).tree_state() + "\n"}
+    texts = {"root": "%s\n" % root, "id": token + "\n"}
     texts.update(files)
+    if "state" not in texts:
+        texts["state"] = Git(cwd=str(root)).tree_state() + "\n"
     for name, text in texts.items():
         if text is not None:
             (record / name).write_text(text)
@@ -683,6 +681,11 @@ def test_a_call_losing_the_rename_attaches_to_the_winner(repo, tmp_path, capsys,
     assert [path.name for path in verification_store(repo).iterdir() if path.is_dir()] == []
 
 
+# On a test that plants a proc_record.
+needs_proc = pytest.mark.skipif(not os.path.isdir("/proc/self"),
+                                reason="the pid is a /proc start time")
+
+
 def proc_record(pid):
     """The liveness record of <pid> as orch/liveness.py's record_of builds
     it and record_write writes it: the pid and field 22 of its /proc stat."""
@@ -739,7 +742,7 @@ def pid_written_late(record, pid):
     return timer
 
 
-@pytest.mark.skipif(not os.path.isdir("/proc/self"), reason="the pid is a /proc start time")
+@needs_proc
 @pytest.mark.parametrize("verb, replaced, exit_code, err", [
     ("run", None, 0, REPLACED),
     ("stop", None, 0, ""),
@@ -1035,9 +1038,11 @@ def test_a_run_whose_command_left_the_tree_unreadable_is_delivered_with_its_stat
 def test_a_run_stopped_at_its_ceiling_after_writing_into_its_checkout_is_failed_once(
         repo, tmp_path, capsys):
     git(repo, "config", "orchestrator.verification.timeout", "0.3")
-    command = ('echo start >>"%s"; %s >report.xml; echo partial;'
+    # The group redirect drops bash's racy "Terminated" report of the sleep it was in.
+    command = ("trap 'echo TERM >\"%s\"; exit 0' TERM;"
+               ' echo start >>"%s"; %s >report.xml; echo partial;'
                ' while :; do { sleep 0.005; } 2>/dev/null; done') % (
-                   tmp_path / "starts", FRESH_BYTES)
+                   tmp_path / "termed", tmp_path / "starts", FRESH_BYTES)
     record = started(capsys, repo, tmp_path, command)
     assert until(lambda: (record / "status").exists())
 
@@ -1046,6 +1051,7 @@ def test_a_run_stopped_at_its_ceiling_after_writing_into_its_checkout_is_failed_
     assert (code, capsys.readouterr(), starts(tmp_path)) == (
         1, ("partial\n", "orch: the run was still going after the ceiling of 0.3s"
                          " (orchestrator.verification.timeout) and was stopped\n"), 1)
+    assert (tmp_path / "termed").read_text() == "TERM\n"
 
 
 def writing(tmp_path, repo):
@@ -1053,55 +1059,6 @@ def writing(tmp_path, repo):
     report.xml, then logs one start and waits for tmp_path/gate: each run
     changes the tree under the one before it."""
     return '%s >"%s"; %s' % (FRESH_BYTES, repo / "report.xml", gated(tmp_path))
-
-
-def test_a_live_run_on_a_changed_tree_is_replaced_once_saying_so(repo, tmp_path, capsys):
-    command = writing(tmp_path, repo)
-    old = group_of(started(capsys, repo, tmp_path, command))
-
-    code = verify(repo, "run", command, ORCH_WAIT_BLOCK="0.05")
-
-    assert (code, capsys.readouterr(), gone(old)) == (75, ("", REPLACED + STILL), True)
-    assert until(lambda: starts(tmp_path) == 2)
-
-
-def test_a_tree_changed_under_a_replacement_stops_it_and_dies(repo, tmp_path, capsys):
-    command = writing(tmp_path, repo)
-    replacement = group_of(replaced_by_its_own_write(repo, tmp_path, capsys, command))
-
-    code = verify(repo, "run", command, ORCH_WAIT_BLOCK="0.05")
-
-    assert (code, capsys.readouterr(), gone(replacement), records(repo)) == (
-        1, ("", REPLACED_TWICE), True, [])
-    assert starts(tmp_path) == 2
-
-
-def replaced_by_an_edit(repo, tmp_path, capsys, command):
-    """Starts <command> as a live run, edits README.md and runs the same line
-    again, replacing it: the replacement's record, once it has started."""
-    started(capsys, repo, tmp_path, command)
-    (repo / "README.md").write_text("edited\n")
-    return rerun_as_replacement(repo, tmp_path, capsys, command)
-
-
-def replaced_by_its_own_write(repo, tmp_path, capsys, command):
-    """Starts <command> as a live run and runs the same line again, replacing
-    it because its own write changed the tree: the replacement's record, once
-    it has started. <command> writes into the tree, as a line
-    writing(tmp_path, repo) built does."""
-    started(capsys, repo, tmp_path, command)
-    return rerun_as_replacement(repo, tmp_path, capsys, command)
-
-
-def rerun_as_replacement(repo, tmp_path, capsys, command):
-    """Runs <command> again over its live run, on a tree changed since that
-    run began, and checks it was replaced and still runs: the replacement's
-    record, once it has started. The live run's start must be the only one
-    logged in tmp_path/starts, because the replacement's start is waited for
-    as the second."""
-    replaced = run_until_started(repo, tmp_path, capsys, command, 2)
-    assert replaced == (75, REPLACED + STILL)
-    return the_record(repo)
 
 
 def edited_and_run_again(repo, capsys, command):
@@ -1121,9 +1078,16 @@ def run_until_started(repo, tmp_path, capsys, command, count):
 
 def test_after_a_death_the_same_line_starts_a_fresh_unmarked_run(repo, tmp_path, capsys):
     command = writing(tmp_path, repo)
-    replaced_by_its_own_write(repo, tmp_path, capsys, command)
-    assert verify(repo, "run", command, ORCH_WAIT_BLOCK="0.05") == 1
-    capsys.readouterr()
+    first = group_of(started(capsys, repo, tmp_path, command))
+
+    replacing = verify(repo, "run", command, ORCH_WAIT_BLOCK="0.05")
+    assert (replacing, capsys.readouterr(), gone(first)) == (75, ("", REPLACED + STILL), True)
+    assert until(lambda: starts(tmp_path) == 2)
+    replacement = group_of(the_record(repo))
+
+    dying = verify(repo, "run", command, ORCH_WAIT_BLOCK="0.05")
+    assert (dying, capsys.readouterr(), gone(replacement)) == (1, ("", REPLACED_TWICE), True)
+    assert (records(repo), starts(tmp_path)) == ([], 2)
 
     fresh = run_until_started(repo, tmp_path, capsys, command, 3)
     replaced = verify(repo, "run", command, ORCH_WAIT_BLOCK="0.05")
@@ -1133,19 +1097,19 @@ def test_after_a_death_the_same_line_starts_a_fresh_unmarked_run(repo, tmp_path,
 
 def test_a_delivered_replacement_ends_the_row(repo, tmp_path, capsys):
     command = gated(tmp_path)
-    replaced_by_an_edit(repo, tmp_path, capsys, command)
-    (tmp_path / "gate").write_text("")
-    assert (verify(repo, "run", command), capsys.readouterr()) == (0, ("done\n", ""))
-    (tmp_path / "gate").unlink()
+    bash_record(repo, command, replaced="\n", out="recorded\n", err="", status="0\n")
+    assert (verify(repo, "run", command), capsys.readouterr()) == (0, ("recorded\n", ""))
     started(capsys, repo, tmp_path, command)
 
     assert edited_and_run_again(repo, capsys, command) == (75, REPLACED + STILL)
 
 
-def test_a_stopped_replacement_ends_the_row(repo, tmp_path, capsys):
+@needs_proc
+def test_a_stopped_replacement_ends_the_row(repo, tmp_path, capsys, planted):
     command = gated(tmp_path)
-    replaced_by_an_edit(repo, tmp_path, capsys, command)
-    assert verify(repo, "stop", str(repo)) == 0
+    leader = planted("exec sleep 30")
+    bash_record(repo, command, state="stale\n", replaced="\n", pid=proc_record(leader))
+    assert (verify(repo, "stop", str(repo)), gone(leader)) == (0, True)
     started(capsys, repo, tmp_path, command)
 
     assert edited_and_run_again(repo, capsys, command) == (75, REPLACED + STILL)
@@ -1153,27 +1117,23 @@ def test_a_stopped_replacement_ends_the_row(repo, tmp_path, capsys):
 
 def test_a_discarded_finished_replacement_says_so_and_ends_the_row(repo, tmp_path, capsys):
     command = gated(tmp_path)
-    record = replaced_by_an_edit(repo, tmp_path, capsys, command)
-    (tmp_path / "gate").write_text("")
-    assert until(lambda: (record / "status").exists())
-    (tmp_path / "gate").unlink()
-    (repo / "README.md").write_text("edited once more\n")
+    bash_record(repo, command, state="stale\n", replaced="\n", out="recorded\n", err="",
+                status="0\n", **{"state-end": "another stale\n"})
 
-    discarded = run_until_started(repo, tmp_path, capsys, command, 3)
+    discarded = run_until_started(repo, tmp_path, capsys, command, 1)
 
     assert discarded == (75, DISCARDED + STILL)
     assert edited_and_run_again(repo, capsys, command) == (75, REPLACED + STILL)
 
 
+@needs_proc
 def test_a_replacement_whose_group_survives_the_kill_keeps_its_record_and_dies_as_unstoppable_not_replaced_twice(
-        repo, tmp_path, capsys, monkeypatch):
-    command = gated(tmp_path)
-    record = replaced_by_an_edit(repo, tmp_path, capsys, command)
-    group = group_of(record)
+        repo, capsys, monkeypatch, planted):
+    group = planted("exec sleep 30")
+    record = bash_record(repo, "true", state="stale\n", replaced="\n", pid=proc_record(group))
     signalling_nothing_to(monkeypatch, group)
-    (repo / "README.md").write_text("edited again\n")
 
-    code = verify(repo, "run", command, ORCH_VERIFICATION_GRACE="0.1")
+    code = verify(repo, "run", "true", ORCH_VERIFICATION_GRACE="0.1")
 
     assert (code, capsys.readouterr().err, records(repo)) == (
         1, "orch: the stale run of this command (process group %d) could not be stopped"
