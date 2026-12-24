@@ -1,5 +1,21 @@
 # Changelog
 
+## 7.5.14
+
+Internal cleanup of how the plugin reads `## ` sections out of markdown text, with no change in what any command prints, writes or refuses. The section parser moves from the handoff module to the markdown module, beside the code-fence rule it is built on, and the known-items, review-record, review-pass and ticket modules no longer import the handoff module. A new `section_spans` answers where each section under a heading starts and ends, and the reads and rewrites of a ticket body's `## Ticket` and `## Blocked by` sections find them through it instead of through a loop each. The check for a review pass's earlier pass parses each comment once.
+
+## 7.5.13
+
+Test-only, with no behaviour change. For 16 of the gh adapter's operations, the contract tests now start a fixture gh only for the 19 malformed answers that prove the operation itself refuses them, and hand the rest straight to the adapter's public parsers; the titled and candidate listings also keep their malformed-parent answers on the fixture gh, as before. The fixture gh no longer starts `cat` to record the input of a call whose standard input is the null device.
+
+## 7.5.12
+
+Correct 24 comments and docstrings in the test suite to match their code: helpers, fixtures and case lists that named something that does not exist, or misdescribed what they build, return or cover, and the xdist plugin's account of its worker count and of the files it rewrites. `MOVED_COMMANDS` in the git adapter tests drops arguments nothing read. No behaviour change.
+
+## 7.5.11
+
+Publishing a ticket breakdown makes fewer GitHub calls. `orch.sh` now reads the REST id that GitHub's sub-issue and blocking-edge writes name an issue by once per issue in a process, where it read it again before every write: a breakdown of T tickets and E blocking edges published in one run makes T id reads instead of T + E. A read that fails is not kept, so the next write naming that issue asks again. The writes themselves, their order and their messages are unchanged.
+
 ## 7.5.10
 
 23 duplicated tests, most of them copies that only ran a verb from another directory, were folded into the fuller tests beside them, each of which keeps every assertion of the copy it replaces. This changes the test suite only: no behaviour changes.
