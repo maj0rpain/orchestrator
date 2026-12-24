@@ -5,8 +5,8 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import fake
-from orch.gh import GhFailed, Unparsed
+from conftest import FOREIGN_BLOCKER, blocker_line, fake
+from orch.gh import GhFailed, ListedPr, PrStateRefs, Unparsed
 from orch.gh_fake import FakeGh
 
 
@@ -40,6 +40,148 @@ def test_a_labelled_listing_is_cut_at_the_lower_of_the_search_cap_and_the_list_l
     assert [row.number for row in rows] == [162, 163]
 
 
+SINCE = "2026-02-01T00:00:00Z"
+BEFORE_SINCE = "2026-01-01T00:00:00Z"
+
+PR_LIMIT_WARNING = ("orch: %s reached the issue-list limit of %d - the oldest past it are"
+                    " missing from this list\n")
+
+
+def numbers(rows):
+    return [row.number for row in rows]
+
+
+def body_numbers(bodies):
+    """The number each body of <bodies> holds, as listed_prs stores it."""
+    return [int(line) for line in bodies.splitlines()]
+
+
+# Each PR listing: its call, answering the numbers it lists, and the state of
+# the PRs it lists.
+PR_LISTINGS = {
+    "open": (lambda gh: numbers(gh.prs_open("topic")), "open"),
+    "open into a base": (lambda gh: numbers(gh.prs_open("topic", "main")), "open"),
+    "open bodies": (lambda gh: numbers(gh.prs_open_bodies()), "open"),
+    "open mergeability": (lambda gh: numbers(gh.prs_open_mergeability()), "open"),
+    "merged": (lambda gh: numbers(gh.prs_merged("topic", "main")), "merged"),
+    "merged created": (lambda gh: numbers(gh.prs_merged_created("topic", "main")), "merged"),
+    "merged bodies": (lambda gh: body_numbers(gh.prs_merged_bodies("main", "")), "merged"),
+    "merged closing": (lambda gh: numbers(gh.prs_merged_closing("main", SINCE)), "merged"),
+    "merged bodies since": (lambda gh: body_numbers(gh.prs_merged_bodies("main", SINCE)),
+                            "merged"),
+}
+# The name each listing's limit warning gives it.
+PLAIN_NAMES = {
+    "open": "the open PRs from topic",
+    "open into a base": "the open PRs from topic into main",
+    "open bodies": "the open PRs",
+    "open mergeability": "the open PRs",
+    "merged": "the merged PRs from topic into main",
+    "merged created": "the merged PRs from topic into main",
+    "merged bodies": "the PRs merged into main",
+}
+SEARCH_NAMES = {
+    "merged closing": "the PRs merged into main since 2026-02-01T00:00:00Z",
+    "merged bodies since": "the PRs merged into main since 2026-02-01T00:00:00Z",
+}
+
+
+def listed_prs(seed, state, *listed, head="topic", base="main", at=SINCE):
+    """PRs <listed> in <state> from <head> into <base>, each merged at <at>
+    with its own number as its body."""
+    for n in listed:
+        seed.pr(n, state, head, base)
+        seed.pr_body(n, str(n))
+        seed.pr_merged(n, at)
+
+
+@pytest.mark.parametrize("listing, name", [*PLAIN_NAMES.items(), *SEARCH_NAMES.items()])
+def test_a_pr_listing_is_cut_at_the_issue_list_limit_the_oldest_dropped_with_a_warning(
+        seed, capsys, listing, name):
+    call, state = PR_LISTINGS[listing]
+    listed_prs(seed, state, 51)
+    gh = FakeGh(seed.store, {"ORCH_ISSUE_LIST_LIMIT": "2"})
+    assert (call(gh), capsys.readouterr().err) == ([51], "")
+
+    listed_prs(seed, state, 52, 53)
+    assert (call(gh), capsys.readouterr().err) == ([53, 52], PR_LIMIT_WARNING % (name, 2))
+
+
+@pytest.mark.parametrize("listing, name", SEARCH_NAMES.items())
+def test_a_pr_search_is_cut_at_a_search_cap_below_the_list_limit(
+        seed, monkeypatch, capsys, listing, name):
+    call, state = PR_LISTINGS[listing]
+    monkeypatch.setattr("orch.gh.ISSUE_SEARCH_CAP", 2)
+    listed_prs(seed, state, 51, 52, 53)
+
+    listed = call(FakeGh(seed.store, {"ORCH_ISSUE_LIST_LIMIT": "5"}))
+    assert (listed, capsys.readouterr().err) == ([53, 52], PR_LIMIT_WARNING % (name, 2))
+
+
+@pytest.mark.parametrize("listing", PLAIN_NAMES)
+def test_a_pr_listing_that_is_no_search_is_not_cut_at_the_search_cap(
+        seed, monkeypatch, capsys, listing):
+    call, state = PR_LISTINGS[listing]
+    monkeypatch.setattr("orch.gh.ISSUE_SEARCH_CAP", 2)
+    listed_prs(seed, state, 51, 52, 53)
+
+    listed = call(FakeGh(seed.store, {"ORCH_ISSUE_LIST_LIMIT": "5"}))
+    assert (listed, capsys.readouterr().err) == ([53, 52, 51], "")
+
+
+OTHER_HEAD = {"head": "other"}
+OTHER_BASE = {"base": "uat"}
+OTHER_TIME = {"at": BEFORE_SINCE}
+
+
+@pytest.mark.parametrize("listing, dropped", [
+    ("open", [OTHER_HEAD]),
+    ("open into a base", [OTHER_HEAD, OTHER_BASE]),
+    ("open bodies", []),
+    ("open mergeability", []),
+    ("merged", [OTHER_HEAD, OTHER_BASE]),
+    ("merged created", [OTHER_HEAD, OTHER_BASE]),
+    ("merged bodies", [OTHER_BASE]),
+    ("merged closing", [OTHER_BASE, OTHER_TIME]),
+    ("merged bodies since", [OTHER_BASE, OTHER_TIME]),
+])
+def test_a_newer_pr_a_listing_filters_out_takes_no_place_in_its_cut(
+        seed, capsys, listing, dropped):
+    call, state = PR_LISTINGS[listing]
+    listed_prs(seed, state, 51)
+    listed_prs(seed, "closed", 60, 61)
+    for first, differing in zip((70, 80), dropped):
+        listed_prs(seed, state, first, first + 1, **differing)
+
+    listed = call(FakeGh(seed.store, {"ORCH_ISSUE_LIST_LIMIT": "2"}))
+    assert (listed, capsys.readouterr().err) == ([51], "")
+
+
+def test_the_open_pr_listing_answers_each_pr_s_stored_draft_and_fork_flags(seed):
+    listed_prs(seed, "open", 50, 51, 52)
+    seed.pr_draft(51)
+    seed.pr_cross(52)
+
+    assert fake(seed).prs_open("topic") == [
+        ListedPr(number=52, draft=False, cross_repository=True),
+        ListedPr(number=51, draft=True, cross_repository=False),
+        ListedPr(number=50, draft=False, cross_repository=False)]
+
+
+def test_the_state_and_refs_read_answers_the_stored_pr_and_fails_under_its_own_name(seed):
+    seed.pr(50, "merged", "topic", "uat")
+    seed.pr_draft(50)
+    seed.pr_head(50, "abc123")
+    seed.fail_after("adapter_pr_state_refs", 1, "gh: down")
+    gh = fake(seed)
+
+    assert gh.pr_state_refs(50) == PrStateRefs(state="MERGED", draft=True, head_oid="abc123",
+                                               head="topic", base="uat")
+    with pytest.raises(GhFailed) as failed:
+        gh.pr_state_refs(50)
+    assert failed.value.stderr == "gh: down\n"
+
+
 STALE_PR_COMMENTS = '{"comments": [{"body": "Stale."}]}'
 
 
@@ -62,6 +204,16 @@ def test_a_failed_pr_comments_read_spends_no_lag(seed):
     with pytest.raises(GhFailed):
         gh.pr_comments(57)
     assert gh.pr_comments(57) == [{"body": "Stale."}]
+
+
+def test_a_lagged_blockers_read_refuses_a_stale_blocker_of_another_repository(seed):
+    seed.issue(162, "open")
+    seed.lag("adapter_blockers", 1, "\n".join((
+        blocker_line(11, "OPEN"), blocker_line(12, "OPEN", "other-owner/other-repo"))))
+
+    with pytest.raises(GhFailed) as failed:
+        fake(seed).blockers(162)
+    assert failed.value.stderr == FOREIGN_BLOCKER % 162
 
 
 def test_a_pr_create_whose_head_already_has_an_open_pr_into_the_base_fails_as_gh_does(seed):
@@ -99,6 +251,19 @@ def test_a_pr_create_under_a_failing_open_pr_list_still_opens_and_still_refuses_
     assert (opened, failed.value.stderr) == (
         51, 'a pull request for branch "feature" into branch "main" already exists:\n'
         "https://github.com/o/r/pull/50\n")
+
+
+def test_a_pr_create_refuses_a_duplicate_behind_as_many_fork_prs_as_the_list_limit(seed):
+    listed_prs(seed, "open", 50, 51, 52, head="feature")
+    seed.pr_cross(51)
+    seed.pr_cross(52)
+
+    with pytest.raises(GhFailed) as failed:
+        FakeGh(seed.store, {"ORCH_ISSUE_LIST_LIMIT": "2"}).pr_create(
+            "main", "feature", "T", "Body.\n")
+    assert (failed.value.stderr, seed.pr_numbers()) == (
+        'a pull request for branch "feature" into branch "main" already exists:\n'
+        "https://github.com/o/r/pull/50\n", [50, 51, 52])
 
 
 TEXT = b"## Body\r\n\ncaf\xe9 ends here".decode("utf-8", "surrogateescape")

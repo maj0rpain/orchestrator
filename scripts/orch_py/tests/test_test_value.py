@@ -23,10 +23,12 @@ def _load_analyzer():
 analyzer = _load_analyzer()
 
 
-def record(func, smells=(), file="tests/test_a.py", param_est=1):
+def record(func, smells=(), file="tests/test_a.py", param_est=1,
+           py_subprocess=False):
     """A static record for the test function <func> of <file>, as
     analyze_file_static gives one, with the static <smells> and <param_est>
-    parametrize rows."""
+    parametrize rows; <py_subprocess> says it calls a helper that starts a
+    child python."""
     return {
         "file": file,
         "basename": file.rsplit("/", 1)[-1],
@@ -36,27 +38,27 @@ def record(func, smells=(), file="tests/test_a.py", param_est=1):
         "end_line": 3,
         "loc": 3,
         "param_est": param_est,
-        "has_py_subprocess": False,
-        "has_subprocess": False,
-        "has_sessions_dec": False,
+        "has_py_subprocess": py_subprocess,
+        "has_subprocess": py_subprocess,
         "uses_mod_fixture": False,
         "private_calls": [],
         "smells": sorted(smells),
     }
 
 
-def item(lines=(), arcs=()):
+def item(lines=(), arcs=(), py_subprocess=False, duration_ms=1.0):
     """A measured dynamic item that ran the production <lines> and <arcs> of
-    orch/m.py, and no fake or test-helper line."""
+    orch/m.py, and no fake or test-helper line, in <duration_ms>;
+    <py_subprocess> says it started a child python."""
     return {
         "prod_lines": {("orch/m.py", n) for n in lines},
         "prod_arcs": {("orch/m.py", a, b) for a, b in arcs},
         "call_prod_lines": len(lines),
         "fake_lines": set(),
         "helper_lines": set(),
-        "used_subprocess": False,
-        "used_py_subprocess": False,
-        "duration_ms": 1.0,
+        "used_subprocess": py_subprocess,
+        "used_py_subprocess": py_subprocess,
+        "duration_ms": duration_ms,
     }
 
 
@@ -112,6 +114,53 @@ def test_a_strict_subset_of_a_function_in_another_file_is_cross_file_subsumed():
     assert "cross_file_subsumed" in by_func["test_small"]["reasons"]
 
 
+def test_a_function_whose_code_ran_in_a_child_python_keeps_its_smells_but_is_no_candidate():
+    by_func = scored_by_func(
+        [record("test_child", smells=("sigpipe_duplicate",))],
+        {"tests/test_a.py::test_child": item(py_subprocess=True)})
+    child = by_func["test_child"]
+    assert (child["unseen_coverage"], child["not_measured"], child["reasons"],
+            child["score"], child["candidate"]) == (
+        True, False, ["sigpipe_duplicate"], 45, False)
+
+
+def test_a_function_with_a_child_python_and_no_traced_run_is_unmeasured_alone():
+    by_func = scored_by_func(
+        [record("test_ran"), record("test_skipped", py_subprocess=True)],
+        {"tests/test_a.py::test_ran": item(lines=(1,))})
+    skipped = by_func["test_skipped"]
+    assert (skipped["not_measured"], skipped["unseen_coverage"]) == (True,
+                                                                     False)
+
+
+def test_only_a_function_whose_code_ran_in_process_is_slow_without_unique_coverage():
+    by_func = scored_by_func(
+        [record("test_in_process"), record("test_child", py_subprocess=True)],
+        {"tests/test_a.py::test_in_process": item(lines=(1,),
+                                                  duration_ms=200.0),
+         "tests/test_a.py::test_child": item(lines=(1,), duration_ms=200.0)})
+    slow = {func for func, scored in by_func.items()
+            if "slow_without_unique_cov" in scored["reasons"]}
+    assert slow == {"test_in_process"}
+
+
+def test_without_a_dynamic_pass_no_coverage_is_unseen_and_static_smells_still_make_a_candidate():
+    by_func = scored_by_func(
+        [record("test_child", smells=("sigpipe_duplicate",),
+                py_subprocess=True)], {})
+    child = by_func["test_child"]
+    assert (child["unseen_coverage"], child["candidate"]) == (False, True)
+
+
+def test_a_function_with_unseen_coverage_is_still_protected_by_a_unique_line_it_ran_in_process():
+    by_func = scored_by_func(
+        [record("test_child", smells=("sigpipe_duplicate",))],
+        {"tests/test_a.py::test_child": item(lines=(1,), py_subprocess=True)})
+    child = by_func["test_child"]
+    assert (child["unseen_coverage"], child["protected"], child["score"],
+            child["candidate"]) == (True, True, 27, False)
+
+
 def report_lines(static_records, dynamic_items, capsys, min_score=40):
     scored, meta = analyzer.score_tests(static_records, dynamic_items,
                                         min_score)
@@ -135,6 +184,28 @@ def test_a_report_without_a_dynamic_pass_has_no_not_measured_line(capsys):
     lines = report_lines([record("test_smelly", smells=("bash_fossil",))], {},
                          capsys)
     assert [line for line in lines if line.startswith("Not measured:")] == []
+
+
+def test_the_report_counts_every_function_with_unseen_coverage_whatever_its_score(capsys):
+    lines = report_lines(
+        [record("test_ran"),
+         record("test_child_smelly", smells=("sigpipe_duplicate",)),
+         record("test_child_clean", py_subprocess=True)],
+        {"tests/test_a.py::test_ran": item(lines=(1,)),
+         "tests/test_a.py::test_child_smelly": item(py_subprocess=True),
+         "tests/test_a.py::test_child_clean": item()}, capsys)
+    not_measured_at = next(n for n, line in enumerate(lines)
+                           if line.startswith("Not measured:"))
+    assert lines[not_measured_at + 1] == (
+        "Unseen coverage: 2 test functions ran production code in a child"
+        " python the tracer does not follow, so they get no coverage signal"
+        " and are not candidates")
+
+
+def test_a_report_without_a_dynamic_pass_has_no_unseen_coverage_line(capsys):
+    lines = report_lines([record("test_child", py_subprocess=True)], {},
+                         capsys)
+    assert [line for line in lines if line.startswith("Unseen coverage:")] == []
 
 
 SAMPLE_TESTS = '''

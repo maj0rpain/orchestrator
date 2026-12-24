@@ -21,7 +21,7 @@ import pytest
 from conftest import (API_LIMIT, GH_502, CountingGit, ReadCountingGit, SideCheckouts,
                       comments_answer, died_of, exclude_orchestrator, git_repo, hold_flow,
                       labels_doc, linked_worktree, opens_tally, read_only, record, run_git, sha_of,
-                      unreadable, write, write_files, write_labels_doc)
+                      unreadable, write, write_files, write_labels_doc, wt_path)
 from orch import doctor
 from orch.autopilot_session import epoch_iso
 from orch.cli import run_context
@@ -36,8 +36,7 @@ from orch.triage_labels import LABELS_DOC, TRIAGE_ROLES
 ORIGIN = "https://github.com/acme/widgets.git"
 INDENT = "      "
 TOOLS = ("git", "gh")
-# The plugin root a run reports from, under the HOME it runs with, and the
-# setup doc its remedies name.
+# The plugin root a run reports from, under the HOME it runs with.
 HOME = "home"
 PLUGIN = "home/plugin"
 EXCLUDED = ".orchestrator/\n.scratch/\n"
@@ -342,6 +341,16 @@ def test_a_differing_gh_default_repo_warns_and_a_matching_one_says_nothing(
             ) in differing.group("auth & remotes")
     assert differing.code == 0
     assert "gh's default repo" not in matching.out
+
+
+def test_a_gh_default_repo_in_another_letter_case_warns(capsys, seed, tmp_path):
+    healthy(seed)
+    seed.local_default("Acme/Widgets")
+
+    run = orch_doctor(capsys, seed, tmp_path)
+
+    assert ("warn  gh's default repo is Acme/Widgets; the orchestrator uses acme/widgets\n"
+            ) in run.group("auth & remotes")
 
 
 def test_a_matching_gh_default_repo_on_another_host_says_nothing(capsys, seed, tmp_path):
@@ -697,9 +706,12 @@ def test_a_documented_label_missing_from_the_repo_fails_with_its_create_command(
     assert repo_config(run).startswith("\n".join([
         "repo config",
         "ok    3 triage labels documented in docs/agents/triage-labels.md",
-        "FAIL  triage labels missing from the repo: needs info, agent go",
+        "FAIL  triage labels missing from the repo: needs info, agent go, ready-for-human,"
+        " wontfix",
         INDENT + 'gh label create "needs info"',
         INDENT + 'gh label create "agent go"',
+        INDENT + 'gh label create "ready-for-human"',
+        INDENT + 'gh label create "wontfix"',
     ]) + "\n")
     assert run.code == 1
 
@@ -716,9 +728,46 @@ def test_with_no_labels_doc_the_canonical_names_are_checked(capsys, seed, tmp_pa
     assert run.out.count("gh label create") == 4
 
 
+def test_a_role_the_labels_doc_leaves_out_is_checked_under_its_canonical_name(
+        capsys, seed, tmp_path):
+    healthy(seed)
+    seed.label_names("bug")
+    write_labels_doc(tmp_path, labels_doc(("needs-triage", "bug")))
+
+    run = orch_doctor(capsys, seed, tmp_path)
+
+    assert repo_config(run).startswith("\n".join([
+        "repo config",
+        "ok    1 triage labels documented in docs/agents/triage-labels.md",
+        "FAIL  triage labels missing from the repo: needs-info, ready-for-agent,"
+        " ready-for-human, wontfix",
+        INDENT + 'gh label create "needs-info"',
+        INDENT + 'gh label create "ready-for-agent"',
+        INDENT + 'gh label create "ready-for-human"',
+        INDENT + 'gh label create "wontfix"',
+        "ok    ",
+    ]))
+    assert run.code == 1
+
+
+def test_a_second_row_for_a_role_is_neither_reported_missing_nor_counted(capsys, seed, tmp_path):
+    healthy(seed)
+    seed.label_names("bug", *TRIAGE_ROLES[1:])
+    write_labels_doc(tmp_path, labels_doc(("needs-triage", "bug"), ("needs-triage", "triage me")))
+
+    run = orch_doctor(capsys, seed, tmp_path)
+
+    assert repo_config(run).startswith("\n".join([
+        "repo config",
+        "ok    1 triage labels documented in docs/agents/triage-labels.md",
+        "ok    every triage label exists on the repo",
+    ]) + "\n")
+
+
 def test_a_triage_label_the_repo_holds_in_another_casing_exists(capsys, seed, tmp_path):
     healthy(seed)
-    seed.label_names("Needs-Triage", "READY-for-agent")
+    seed.label_names("Needs-Triage", "READY-for-agent", "needs-info", "ready-for-human",
+                     "wontfix")
     write_labels_doc(tmp_path, labels_doc(("needs-triage", "needs-triage"),
                                           ("ready-for-agent", "ready-for-agent")))
 
@@ -728,10 +777,15 @@ def test_a_triage_label_the_repo_holds_in_another_casing_exists(capsys, seed, tm
     assert run.code == 0
 
 
+@pytest.mark.parametrize("doc, blocked", [
+    ("# Triage Labels\n\nThis repo does not use a table.\n", []),
+    (labels_doc(("needs-triage", "needs-triage")), [LABELS_DOC]),
+], ids=["no-table", "unreadable"])
 def test_a_labels_doc_that_lists_no_labels_fails_once_and_asks_github_nothing(
-        capsys, seed, tmp_path):
+        capsys, seed, tmp_path, monkeypatch, doc, blocked):
     healthy(seed)
-    write_labels_doc(tmp_path, "# Triage Labels\n\nThis repo does not use a table.\n")
+    write_labels_doc(tmp_path, doc)
+    unreadable(monkeypatch, *(str(tmp_path / path) for path in blocked))
 
     run = orch_doctor(capsys, seed, tmp_path, gh_class=GhReads)
 
@@ -2074,7 +2128,7 @@ def worktrees_git(tmp_path, *others):
     git = checkout_git(tmp_path)
     git.seed("worktree_list", answer=[
         Worktree(str(tmp_path), "main"),
-        Worktree(str(tmp_path / ".orchestrator" / "worktrees" / "t12"), "main--t12"),
+        Worktree(wt_path(tmp_path, 12), "main--t12"),
     ] + [Worktree(path, None) for path in others])
     return git
 
@@ -2736,7 +2790,7 @@ def every_kind_of_worktree(tmp_path):
     pointers = [os.path.join(sides.add("dside", "quick/20-dside", marker="20\n"), ".git"),
                 os.path.join(sides.add("eside", "eside", marker=""), ".git")]
     sides.worktrees.append(
-        Worktree(str(tmp_path / ".orchestrator" / "worktrees" / "t12"), "main--t12"))
+        Worktree(wt_path(tmp_path, 12), "main--t12"))
     for name in ("w0", "w1"):
         path = linked_worktree(tmp_path, tmp_path / "plain" / name)
         sides.worktrees.append(Worktree(path, "pw-" + name))

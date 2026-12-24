@@ -1,10 +1,8 @@
 """orch.sh's help noun (ADR-0067), a bare global command, also run as
 `orch.sh -h`, `orch.sh --help` and a bare `orch.sh`: the command list, which
 began as bash cmd_help's here-document and is now edited in place here. The
-whole-text HELP comparisons in tests/test_dispatch.py and
-tests/test_entry_point.py pin the printed output to the HELP constant; per-entry
-checks, such as the `branch retire` one in tests/test_branch.py, pin an entry's
-wording.
+whole-text HELP comparisons in tests/test_entry_point.py pin the printed output
+to the HELP constant; per-entry checks pin an entry's wording.
 
 run(argv, context) takes the arguments after `help` and ignores them, as
 cmd_help did, and the run's context, which it ignores too, printing the text and returning 0. A pipe closed before the text is all read
@@ -258,8 +256,8 @@ orch.sh - deterministic operations for the orchestrator flow
                               needs (issue; branch, base_sha, pr), then record
                               the next phase and print the boundary. Leaving
                               implement is refused while the spec issue has
-                              an open sub-issue, or when GitHub cannot be
-                              read. On a
+                              an open sub-issue in this repo, or when GitHub
+                              cannot be read. On a
                               FAIL the phase stays. Refuses at review (use
                               review ready) and done
   phase boundary              print the block that ends a phase - the
@@ -447,10 +445,11 @@ orch.sh - deterministic operations for the orchestrator flow
   issue next                  print the Next issue as <number><TAB><title>
                               and exit 0: the oldest open issue carrying the
                               repo's ready-for-agent label and no phase
-                              label, that is no sub-issue and has no open
-                              blocker; exit 1, printing nothing, when none
-                              qualifies; 2 on a usage error or a gh failure
-                              - recording no state
+                              label, that has no parent issue in this repo
+                              and no open blocker; exit 1, printing nothing,
+                              when none qualifies; 2 on a usage error or a
+                              gh failure - recording no state. A parent in
+                              another repository is no parent, with a warning
   pr open <title> <body-file> [--label <name>]...
                               push and open a draft PR against the flow's base
                               branch, or, when a PR is already recorded,
@@ -466,8 +465,8 @@ orch.sh - deterministic operations for the orchestrator flow
                               back once the PR is recorded: one missing, or a
                               failed read, fails naming the PR; an update
                               adds each label the PR lacks. Refused
-                              while the spec issue has an open sub-issue, or
-                              when GitHub cannot be read
+                              while the spec issue has an open sub-issue in
+                              this repo, or when GitHub cannot be read
   pr publish <issue> <title> <body-file> [--draft] [--label <name>]...
                               push the current branch and open a non-draft PR
                               against the base branch branch off recorded for
@@ -486,7 +485,8 @@ orch.sh - deterministic operations for the orchestrator flow
                               warning naming pr ready: it never marks a PR
                               ready. A listing GitHub cannot answer fails,
                               changing nothing. Refused while <issue> has an
-                              open sub-issue, or when GitHub cannot be read
+                              open sub-issue in this repo, or when GitHub
+                              cannot be read
   pr release [--force] <title> <body-file>
                               open the release PR: a non-draft PR from the
                               base branch in effect into the default branch,
@@ -533,20 +533,23 @@ orch.sh - deterministic operations for the orchestrator flow
   pr update <file>            replace the current branch's open PR body with
                               <file>, recording no state. Refuses, leaving
                               the body unchanged, unless <file> opens with
-                              the PR's existing Closes/Refs #<issue> line
+                              the PR's existing leading run of
+                              Closes #<issue> and Refs #<issue> lines,
+                              unchanged
   ticket publish <parent> <title> <body-file> [--blocked-by N,N,...]
-                              create a ticket, link it as a sub-issue of
+                              create a ticket labelled ready-for-agent, its
+                              `## Blocked by` section already written from the
+                              --blocked-by issues, link it as a sub-issue of
                               <parent>, add a blocking edge for every
-                              --blocked-by issue, apply ready-for-agent, and
-                              verify the links it just wrote by reading them
-                              back, then rewrite its `## Blocked by` section
-                              from those edges - recording no state; prints
-                              the number
-  ticket next <parent>       print <parent>'s open sub-issues with zero open
-                              blockers, in the order they were published
-  ticket list <parent>       print every sub-issue of <parent>, open or
-                              closed, as <n> open|closed, in the order they
-                              were published
+                              --blocked-by issue, and verify the links it just
+                              wrote by reading them back - recording no state;
+                              prints the number
+  ticket next <parent>       print <parent>'s open sub-issues in this repo with
+                              zero open blockers, in the order they were
+                              published
+  ticket list <parent>       print every sub-issue of <parent> in this repo,
+                              open or closed, as <n> open|closed, in the
+                              order they were published
   ticket close <n> [--unmerged]
                               close ticket <n>; refuses while ticket <n>'s
                               ticket worktree exists under this checkout and
@@ -560,40 +563,56 @@ orch.sh - deterministic operations for the orchestrator flow
                               refused (exit 1) and nothing is written
   ticket report show <n>     print ticket <n>'s saved report; exits 1 when
                               none is saved
-  ticket reset <parent>      reopen every sub-issue of <parent> closed as
-                              completed, and only those - one closed as not
-                              planned, as a duplicate or with no reason stays
-                              closed; also drops the saved reports of the
-                              tickets it reopens and <parent>'s own saved
+  ticket reset <parent>      reopen every sub-issue of <parent> in this repo
+                              closed as completed, and only those - one closed
+                              as not planned, as a duplicate or with no reason
+                              stays closed; also drops the saved reports of
+                              the tickets it reopens and <parent>'s own saved
                               report
   ticket parent <n>          print <n>'s parent issue number, or nothing
-                              when <n> is not a sub-issue
+                              when <n> has none; a parent in another
+                              repository is none, with a warning
   ticket exists <parent>      whether <parent> already has a ticket
-                              breakdown: prints sub-issues (it has any, open
-                              or closed) or collapsed (none, but its body has
-                              a line that is exactly `## Ticket` outside a
-                              code fence); exits 1 printing nothing when
-                              neither, 2 when GitHub cannot be read, on a
-                              usage error, or when <parent> is not a plain
-                              number
+                              breakdown: prints sub-issues (it has any in this
+                              repo, open or closed) or collapsed (none, but
+                              its body has a line that is exactly `## Ticket`
+                              outside a code fence); exits 1 printing
+                              nothing when neither, 2 when GitHub cannot be
+                              read, on a usage error, or when <parent> is not
+                              a plain number
   ticket retire <parent>      retire <parent>'s ticket breakdown: close each
-                              open sub-issue as not planned, comment on every
-                              one, unlink it, and cut every `## Ticket`
-                              section from the body; afterwards ticket exists
-                              exits 1, and the parent's breakdown save point is
-                              removed. A repeat changes nothing
+                              open sub-issue in this repo as not planned,
+                              comment on every one in this repo, unlink it, and
+                              cut every `## Ticket` section from the body;
+                              afterwards ticket exists exits 1, and the
+                              parent's breakdown save point is removed. A
+                              repeat changes nothing
   breakdown publish <parent> <draft-file>
                               save the approved ticket draft (the first run
                               only; a saved draft wins), then publish every
                               ticket not yet recorded, in dependency order,
-                              linking a created-but-unlinked one and
-                              rewriting each ticket's `## Blocked by`
-                              section from its blocking edges; the
-                              published marker is written last. Prints the
-                              numbers in publishing order
-  breakdown state <parent>    print complete, partial or none; with no draft
-                              saved, ticket exists decides; exits 2 on a
-                              failed read
+                              each created with its `## Blocked by` section
+                              written from its blockers. A ticket an earlier
+                              run recorded as created but not linked is given
+                              the link and edges it lacks, and it alone has
+                              that section rewritten, even when its sub-issue
+                              link had already landed. The published marker is
+                              written last. Prints the numbers in publishing
+                              order. A save point already published writes
+                              nothing: its numbers are printed again, or, when
+                              it is stale (its breakdown gone or only partly
+                              linked), it is refused, exit 1, naming ticket
+                              retire
+  breakdown state <parent>    print one word: sub-issues (a breakdown
+                              published as sub-issues, every ticket the save
+                              point records still linked), collapsed (one
+                              collapsed onto <parent>), partial (a draft saved
+                              but not recorded as fully published), stale (the
+                              save point records a published breakdown
+                              <parent> no longer has whole) or none. partial
+                              alone is answered from the save point, reading
+                              no GitHub; each word exits 0, and a failed read
+                              or misuse exits 2
   ticket block <n> --by N,N,...
                               add a blocking edge on open ticket <n> for every
                               --by sibling (a sub-issue of <n>'s parent; a
@@ -1016,14 +1035,16 @@ orch.sh - deterministic operations for the orchestrator flow
                               ticket text edit applied to ticket-<n>.fetched.md
                               (copied from ticket-<n>.md on the first run that
                               finds it) or to the body's ## Ticket section.
-                              Writes: ticket text edits, then ticket
-                              block/unblock, then the body, then any ticket
-                              retire, then the comment, then the changelog
-                              appended to <dir>/settled.md, then, last, an
-                              empty <dir>/round-complete. The issue is state's
-                              (read once from state.json, refusing a done
-                              flow) or --issue's (state.json never read);
-                              either way the body and comment go through
+                              Writes: ticket text edits, then one ticket
+                              unblock per ticket losing edges, then one
+                              ticket block per ticket gaining them, each with
+                              its comma list of blockers, then the body, then
+                              any ticket retire, then the comment, then the
+                              changelog appended to <dir>/settled.md, then,
+                              last, an empty <dir>/round-complete. The issue
+                              is state's (read once from state.json, refusing
+                              a done flow) or --issue's (state.json never
+                              read); either way the body and comment go through
                               issue update/comment. Each GitHub write lands in
                               <dir>/applied.log; a failed one dies naming those
                               landed. A completed round is refused, and so is

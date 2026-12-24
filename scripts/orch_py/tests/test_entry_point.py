@@ -7,12 +7,13 @@ import os
 import signal
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
-from conftest import (GENERIC_REMEDY, NOT_IN_A_REPOSITORY, PACKAGE_ROOT, died_of,
-                      foreign_imports, fresh_loaded, git_repo, needs_stdlib_module_names,
-                      outcome, plant_raising_modules)
+from conftest import (GENERIC_REMEDY, NOT_IN_A_REPOSITORY, PACKAGE_ROOT, TOP_LEVEL_LOOKUP,
+                      committed, died_of, foreign_imports, fresh_loaded, git_repo,
+                      needs_stdlib_module_names, outcome, plant_raising_modules, wrapped_git)
 from orch import cli, slug
 from orch.git import FakeGit, Git, GitFailure
 from orch.help import HELP
@@ -292,6 +293,22 @@ def test_a_run_context_handed_a_root_binds_the_adapter_there(monkeypatch, tmp_pa
     assert (context.root, context.git.toplevel()) == (top, top)
 
 
+@pytest.mark.parametrize("handed", ["nothing", "a-subdirectory"])
+def test_a_run_context_and_a_top_level_operation_look_the_top_level_up_once(
+        monkeypatch, tmp_path, handed):
+    """A root the run resolved itself is known as the top level; a handed-in
+    one, which may be a subdirectory, costs the operation its own lookup."""
+    top, sub = checkout_with_subdirectory(tmp_path)
+    committed(Path(top), {"a.txt": "a\n"}, "first")
+    monkeypatch.chdir(sub)
+    git, log = wrapped_git(tmp_path)
+
+    context = cli.run_context(git, {}, None if handed == "nothing" else sub)
+
+    assert context.git.file_diff("HEAD", "HEAD", "a.txt").differs is False
+    assert log.read_text().splitlines() == [TOP_LEVEL_LOOKUP, "diff --exit-code"]
+
+
 def captured_entry(monkeypatch, module, entry="run"):
     """<module>'s entry function <entry> replaced by one recording each
     (argv, context) it is handed: the list it records into."""
@@ -403,8 +420,8 @@ def test_with_pythonsafepath_set_help_runs_as_without_it_shadowed_by_nothing(tmp
 
 
 def into_a_closed_pipe(cwd, *call):
-    """The entry script run with <call> in <cwd>, as orch.sh runs it, its
-    stdout a pipe whose reader is already gone: the completed process."""
+    """The entry script run with <call> in <cwd>, its stdout a pipe whose
+    reader is already gone: the completed process."""
     reader, writer = os.pipe()
     os.close(reader)
     try:

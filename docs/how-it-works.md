@@ -514,11 +514,15 @@ does not skip it, and its outcome reads `rebuilt`. It prints an `engine:`
 line, then one line per project with the outcome and the plugin version and
 commit baked in, keeps going past a failed project, and exits non-zero when
 any failed. It warns, but does not refuse, when the checkout has uncommitted
-changes, since the build context is the working tree. After a project's rebuild
-succeeds, the script removes the image the project used before (the one its tag
-named and the one its container ran), never forced: Docker's refusal, for an
-image another container still uses, is a `warning:` on stderr and changes
-neither the summary line nor the exit status. An old image Docker already
+changes, since the build context is the working tree. After a project's
+successful build, whether its container was then recreated, the project was
+skipped, or its up failed, the script removes each image the project used
+before (the one its tag named and the one its container ran) that neither its
+tag nor a container of the project uses any more. So a busy project's container
+keeps its image until a later run recreates it, and a failed build removes
+nothing. The removal is never forced: Docker's refusal, for an image another
+container still uses, is a `warning:` on stderr and changes neither the
+summary line nor the exit status. An old image Docker already
 removed itself, as the build does on Docker's containerd image store, is skipped
 without a removal or a warning. It never prunes the build cache or
 other images, which your own Docker builds share. To reclaim that space by hand,

@@ -10,7 +10,7 @@ import os
 
 import pytest
 
-from conftest import GH_502, died_of, fake, snapshot
+from conftest import GH_502, blocker_line, died_of, fake, snapshot, sub_issue_line
 from orch.gh import SubIssue
 from orch.repo import REPO_REMEDY
 from orch.ticket import (blocked_by_section_numbers, has_ticket_heading,
@@ -73,6 +73,8 @@ def test_a_parent_that_is_no_plain_number_is_refused_before_github(seed, capsys,
     # A heading inside a code fence is text; only the first section counts.
     ("```\n## Blocked by\n- #1\n```\n## Blocked by\n- #2\n## Blocked by\n- #3\n", ["2"]),
     ("## Blocked by\r\n\r\n- #20\r\n- #21\r\n", ["20", "21"]),
+    # A blocker line inside a code fence within the section counts.
+    ("## Blocked by\n\n- #1\n~~~\n- #3\n~~~\n- #4\n", ["1", "3", "4"]),
 ])
 def test_the_blocked_by_section_lists_its_numbers_as_written(body, numbers):
     assert blocked_by_section_numbers(body) == numbers
@@ -105,6 +107,10 @@ def test_the_ticket_heading_is_found_only_whole_and_outside_a_fence(body, has):
     # No section: the body as awk prints it, trailing blank lines kept.
     ("A\n\nB\n\n\n", "A\n\nB\n\n\n"),
     ("A\nB", "A\nB\n"),
+    # A section in mid-body goes; the blank lines at the body's end are kept.
+    ("A\n## Ticket\nx\n## B\n\n", "A\n## B\n\n"),
+    # Two adjacent sections both go.
+    ("A\n\n## Ticket\nx\n\n## Ticket\ny\n\n## B\n", "A\n\n## B\n"),
 ])
 def test_strip_ticket_sections_cuts_every_section_keeping_every_other_line(body, stripped):
     assert strip_ticket_sections(body) == stripped
@@ -339,7 +345,7 @@ def test_edge_preconditions_handed_half_the_listing_raise_before_any_read(seed, 
 
 @pytest.mark.parametrize("n, prepare", [
     ("805", lambda seed: seed.issue(805, "closed")),
-    ("802", lambda seed: seed.lag("adapter_sub_issues", 1, "801\tOPEN\t0\t")),
+    ("802", lambda seed: seed.lag("adapter_sub_issues", 1, sub_issue_line(96, 801, "OPEN", "0"))),
 ])
 def test_a_ticket_its_parent_s_listing_lacks_is_no_sub_issue(seed, capsys, n, prepare):
     breakdown(seed, 801, 802)
@@ -377,11 +383,11 @@ def test_an_unblock_whose_edge_removal_fails_dies_naming_it(seed, capsys):
 
 def test_a_read_back_wrong_once_is_retried_and_wrong_twice_dies(seed, capsys):
     breakdown(seed, 801, 802, 803)
-    seed.lag_after("adapter_blockers", 1, 1, "999999")
+    seed.lag_after("adapter_blockers", 1, 1, blocker_line(999999, "OPEN"))
     ticket_block(fake(seed), "802", "801")
     assert seed.blockers_of(802) == [801]
 
-    seed.lag_after("adapter_blockers", 1, 2, "999999")
+    seed.lag_after("adapter_blockers", 1, 2, blocker_line(999999, "OPEN"))
     assert died_of(capsys, lambda: ticket_block(fake(seed), "803", "801")) == (
         1, "", "orch: ticket #803's blocking edges did not verify - checked twice, both"
                " failed\n")
@@ -401,10 +407,42 @@ def test_a_read_back_wrong_once_is_retried_and_wrong_twice_dies(seed, capsys):
     ("## Blocked by\n\n```\n## Not a heading\n```\n\n## After\nTail.\n",
      "## Blocked by\n\n- #1\n- #2\n\n## After\nTail.\n"),
     ("", "## Blocked by\n\n- #1\n- #2\n"),
+    # A last line already blank, CRLF ends: no second blank line is added.
+    ("Intro\r\n\r\n", "Intro\r\n\r\n## Blocked by\r\n\r\n- #1\r\n- #2\r\n"),
+    # Only the first of two sections is replaced.
+    ("## Blocked by\n\n- #8\n\n## Blocked by\n\n- #9\n",
+     "## Blocked by\n\n- #1\n- #2\n\n## Blocked by\n\n- #9\n"),
 ])
 def test_the_blocked_by_rewrite_replaces_the_first_unfenced_section_or_appends_one(
         body, rewritten):
     assert rewrite_blocked_by_section(body, [1, 2]) == rewritten
+
+
+# Each body whose last fence never closes, and the text before the section the
+# rewrite appends: the body, the closing fence line and one blank line.
+@pytest.mark.parametrize("body, before_section, eol", [
+    pytest.param("Intro\n\n```\ncode\n", "Intro\n\n```\ncode\n```\n\n", "\n", id="backticks"),
+    pytest.param("Intro\n\n~~~~~ md\ncode\n~~~\n", "Intro\n\n~~~~~ md\ncode\n~~~\n~~~~~\n\n",
+                 "\n", id="long-tilde-run"),
+    pytest.param("Intro\r\n\r\n```\r\ncode\r\n", "Intro\r\n\r\n```\r\ncode\r\n```\r\n\r\n",
+                 "\r\n", id="crlf"),
+    pytest.param("- item\n\n  ```sh\n  code\n", "- item\n\n  ```sh\n  code\n  ```\n\n", "\n",
+                 id="indented-in-a-list-item"),
+    pytest.param("Intro\n\n```\n", "Intro\n\n```\n```\n\n", "\n", id="opener-is-the-last-line"),
+    pytest.param("Intro\n\n```\ncode\n\n## Blocked by\n\n- #9\n",
+                 "Intro\n\n```\ncode\n\n## Blocked by\n\n- #9\n```\n\n", "\n",
+                 id="section-inside-the-fence"),
+    pytest.param("Intro\n\n```\ncode\n\n", "Intro\n\n```\ncode\n\n```\n\n", "\n",
+                 id="blank-last-line"),
+])
+def test_the_blocked_by_rewrite_closes_an_unclosed_fence_before_the_section_it_appends(
+        body, before_section, eol):
+    rewritten = rewrite_blocked_by_section(body, [21, 22])
+
+    assert rewritten == before_section + eol.join(
+        ["## Blocked by", "", "- #21", "- #22", ""])
+    assert rewrite_blocked_by_section(rewritten, [21, 22]) == rewritten
+    assert blocked_by_section_numbers(rewritten) == ["21", "22"]
 
 
 def test_the_blocked_by_rewrite_of_no_blockers_reads_none():

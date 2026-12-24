@@ -38,8 +38,9 @@ saved still reads back here.
 
 The body reads take the body as awk reads it, one line per newline, a last
 line with no newline included, and each line's trailing CR ignored, so a
-body edited on the web reads as its LF twin. A heading inside a code fence
-(orch.markdown's fenced) is text, never a heading.
+body edited on the web reads as its LF twin. Where a section starts and ends
+is orch.markdown's section_spans' rule, a heading inside a code fence being
+text, never a heading.
 
 `ticket exists` keeps its exit 2 for a GitHub it cannot read, a repo it
 cannot pin and a usage error, so a caller never reads a failure as "no
@@ -67,8 +68,7 @@ from orch.flow_state import flow_state_file, require_state_read
 from orch.gh import (COMPLETED, GhFailed, SubIssue, adapter_of, gh_die, gh_or_die,
                      verify_twice)
 from orch.git import git_failed, git_reason
-from orch.handoff import section_count
-from orch.markdown import fenced
+from orch.markdown import section_spans, unclosed_fence
 from orch.repo import REPO_REMEDY, RepoPin
 from orch.ticket_worktree import (NONE, TICKET_TEARDOWN_BRANCH_FAILED, WORKTREE, TicketFacts,
                                   ticket_branch_merged,
@@ -94,13 +94,11 @@ BLOCKED_BY_HEADING = "## Blocked by"
 # The refusal of a parent that is no plain issue number, the parent appended.
 PARENT_NOT_PLAIN = "parent must be a plain issue number, got: "
 
-# A line that is a `#` or `##` heading: what ends a section.
-_SECTION_END = re.compile(r"##?([ \t]|$)")
-
 
 def ticket_sub_issues(gh, parent: str, code: int = 1) -> List[SubIssue]:
-    """<parent>'s sub-issues, open or closed, in the order GitHub published
-    them - the listing the ticket commands read (#394). A <parent> that is no
+    """<parent>'s sub-issues in this repo, open or closed, in the order
+    GitHub published them - the listing the ticket commands read (#394); one
+    in another repository is left out, with a warning. A <parent> that is no
     plain number is refused before asking GitHub, always exit 1; a GitHub
     that cannot list them dies in the gh failure contract's grammar, exit
     <code>."""
@@ -110,10 +108,10 @@ def ticket_sub_issues(gh, parent: str, code: int = 1) -> List[SubIssue]:
 
 
 def require_no_open_tickets(gh, spec: str, command: str) -> None:
-    """Dies unless <spec> has no open sub-issue, blocked or not, bash
+    """Dies unless <spec> has no open sub-issue in this repo, blocked or not, bash
     require_no_open_tickets - what phase advance requires before it leaves
     implement. <command> is the refusing command, named in the message. A
-    collapsed breakdown or an issue with no sub-issues has none, so it
+    collapsed breakdown or an issue with no sub-issues there has none, so it
     passes; a GitHub that cannot be read dies in ticket_sub_issues'
     grammar."""
     still_open = ["#%d" % row.number for row in ticket_sub_issues(gh, spec) if row.state == "OPEN"]
@@ -132,110 +130,84 @@ def ticket_listing_state(listing: Sequence[SubIssue], n: str) -> str:
     return ""
 
 
-def _read(body: str):
-    """<body>'s lines with their trailing CR dropped, and the fence state of
-    each."""
-    lines = [without_cr(line) for line in lines_of(body)]
-    return lines, fenced(lines)
-
-
 def has_ticket_heading(body: str) -> bool:
     """Whether <body> has a line that is exactly TICKET_HEADING outside a
-    code fence - the test `ticket exists` uses, and the line
-    strip_ticket_sections cuts from."""
-    return section_count(body, TICKET_HEADING) > 0
+    code fence, by section_spans - the test `ticket exists` uses, and the
+    line strip_ticket_sections cuts from."""
+    return bool(section_spans(lines_of(body), TICKET_HEADING))
 
 
 def strip_ticket_sections(body: str) -> str:
-    """<body> with every `## Ticket` section removed - the heading line
-    outside a code fence, through the line before the next `#` or `##`
-    heading outside a code fence, or the end of the body - and the blank
-    lines a section at the end leaves behind trimmed. Every other line is
-    kept byte for byte, CRLF ends and trailing blank lines included, each
-    ending in a newline, as awk prints it."""
-    out = []
-    held = ""
-    skip = False
-    raw = lines_of(body)
-    lines, fences = _read(body)
-    for original, line, f in zip(raw, lines, fences):
-        if skip and not f and _SECTION_END.match(line) and line != TICKET_HEADING:
-            skip = False
-        if not f and line == TICKET_HEADING:
-            skip = True
-            continue
-        if skip:
-            continue
-        if line == "":
-            held += original + "\n"
-            continue
-        out.append(held + original + "\n")
-        held = ""
-    if not skip:
-        out.append(held)
-    return "".join(out)
+    """<body> with every `## Ticket` section removed, section_spans deciding
+    where each starts and ends, and the blank lines a section at the end
+    leaves behind trimmed. Every other line is kept byte for byte, CRLF ends
+    and trailing blank lines included, each ending in a newline, as awk
+    prints it."""
+    lines = lines_of(body)
+    kept: List[str] = []
+    after = 0
+    for start, end in section_spans(lines, TICKET_HEADING):
+        kept += lines[after:start]
+        after = end
+    if after < len(lines):
+        kept += lines[after:]
+    else:
+        # The last section ran to the end of the body.
+        while kept and without_cr(kept[-1]) == "":
+            kept.pop()
+    return "".join(line + "\n" for line in kept)
 
 
 def blocked_by_section_numbers(body: str) -> List[str]:
     """The blocker numbers the first `## Blocked by` section outside a code
-    fence lists in <body>, as written: its `- #<n>` lines, the section
-    running to the next `#` or `##` heading outside a code fence, or the end
-    of the body. A body with no section, or one reading `None (can start
-    immediately)`, lists none."""
-    numbers = []
-    in_section = done = False
-    lines, fences = _read(body)
-    for line, f in zip(lines, fences):
-        if in_section and not f and _SECTION_END.match(line):
-            in_section = False
-        if not done and not f and line == BLOCKED_BY_HEADING:
-            in_section = done = True
-            continue
-        match = re.match(r"- #([0-9]+)", line) if in_section else None
-        if match:
-            numbers.append(match.group(1))
-    return numbers
-
+    fence lists in <body>, as written: its `- #<n>` lines, one inside a code
+    fence included, section_spans deciding where the section ends. A body
+    with no section, or one reading `None (can start immediately)`, lists
+    none."""
+    lines = lines_of(body)
+    spans = section_spans(lines, BLOCKED_BY_HEADING)
+    if not spans:
+        return []
+    start, end = spans[0]
+    matches = (re.match(r"- #([0-9]+)", line) for line in lines[start:end])
+    return [match.group(1) for match in matches if match]
 
 
 def rewrite_blocked_by_section(body: str, blockers: Sequence[int]) -> str:
-    """<body> with its first `## Blocked by` section outside a code fence -
-    the heading through the line before the next `#` or `##` heading outside
-    a code fence, or the end of the body; `###` does not end it - rewritten
-    as: the heading, a blank line, one `- #<n>` line per blocker (or `None
-    (can start immediately)` when there is none), then a blank line if
-    another heading follows. The section's lines end the way its heading's
-    line did, CRLF included. With no such section, one is appended after one
-    blank line. Every other line is kept byte for byte, each ending in a
-    newline, as awk prints it."""
+    """<body> with its first `## Blocked by` section outside a code fence,
+    section_spans deciding where it ends, rewritten as: the heading, a blank
+    line, one `- #<n>` line per blocker (or `None (can start immediately)`
+    when there is none), then a blank line if another heading follows. The
+    section's lines end the way its heading's line did, CRLF included. With
+    no such section, one is appended after one blank line, its lines ending
+    the way the body's last line did; a code fence still open at the end of
+    the body is first closed, by a line of its opener's indent, character and
+    run length, so the section is outside it. Every other line is kept byte
+    for byte, each ending in a newline, as awk prints it."""
     def section(eol: str) -> str:
         if not blockers:
             return "%s%s%sNone (can start immediately)%s" % (BLOCKED_BY_HEADING, eol, eol, eol)
         return BLOCKED_BY_HEADING + eol + eol + "".join("- #%d%s" % (b, eol) for b in blockers)
 
-    out = []
-    skip = done = False
-    section_cr = last = last_cr = ""
-    raw = lines_of(body)
-    lines, fences = _read(body)
-    for original, line, f in zip(raw, lines, fences):
-        cr = "\r" if original.endswith("\r") else ""
-        last, last_cr = line, cr
-        if skip and not f and _SECTION_END.match(line):
-            skip = False
-            out.append(section_cr + "\n")
-        if not done and not f and line == BLOCKED_BY_HEADING:
-            section_cr = cr
-            out.append(section(cr + "\n"))
-            skip = done = True
-            continue
-        if skip:
-            continue
-        out.append(original + "\n")
-    if not done:
-        if raw and last != "":
-            out.append(last_cr + "\n")
-        out.append(section(last_cr + "\n"))
+    lines = lines_of(body)
+    spans = section_spans(lines, BLOCKED_BY_HEADING)
+    if spans:
+        start, end = spans[0]
+        eol = "\r\n" if lines[start].endswith("\r") else "\n"
+        before = "".join(line + "\n" for line in lines[:start])
+        gap = eol if end < len(lines) else ""
+        rest = "".join(line + "\n" for line in lines[end:])
+        return before + section(eol) + gap + rest
+
+    out = [line + "\n" for line in lines]
+    last = lines[-1] if lines else ""
+    eol = "\r\n" if last.endswith("\r") else "\n"
+    opener = unclosed_fence(lines)
+    if opener:
+        out.append(" " * opener.indent + opener.char * opener.run + eol)
+    if opener or without_cr(last) != "":
+        out.append(eol)
+    out.append(section(eol))
     return "".join(out)
 
 
@@ -299,27 +271,32 @@ def ticket_edges_verified(gh, n: str, want: Sequence[int]) -> bool:
     return sorted(set(gh.blockers(int(n)))) == sorted(set(want))
 
 
-def ticket_create(gh, labels: TriageLabels, title: str, body: str) -> int:
-    """The ticket's issue, created with <title> and the text <body> under
-    this repo's ready-for-agent label, as <labels> maps the role: its
+def ticket_create(gh, labels: TriageLabels, title: str, body: str, want: Sequence[int]) -> int:
+    """The ticket's issue, created with <title> and its final body - the text
+    <body>, its `## Blocked by` section written from the blockers <want> -
+    under this repo's ready-for-agent label, as <labels> maps the role: its
     number. Dies when the create fails."""
     ready = labels.label("ready-for-agent")
-    return gh_or_die("create the ticket", gh.issue_create, title, labels=[ready], body=body)
+    return gh_or_die("create the ticket", gh.issue_create, title, labels=[ready],
+                     body=rewrite_blocked_by_section(body, want))
 
 
 def ticket_link(gh, parent: str, n: str, want: Sequence[int], *,
                 fresh: bool) -> None:
     """Ticket <n> put in place under <parent> with the blockers <want> (a
     blockers_set). <fresh> is required, so every caller says which case it
-    is. A fresh ticket, created a moment ago, can hold no link yet: it is
-    linked and given every edge in <want> with nothing read first. A resumed
+    is. A fresh ticket, created a moment ago by ticket_create, can hold no
+    link yet and already has its final body, its `## Blocked by` section
+    written at the create: it is linked and given every edge in <want> with
+    nothing read first, and its body is neither read nor edited. A resumed
     one is checked against whatever already landed, with both its pre-reads
     made before any write: the parent's sub-issue listing, then - only when
     <want> is non-empty - its blockers. It is linked only when it is not
     listed, and only the edges it lacks are added, so a resume never writes
     a link already present. Either way every link is then read back through
-    verify_twice (ADR-0011), and once they verify the ticket's `## Blocked
-    by` section is rewritten from <want>, as `ticket block` writes it."""
+    verify_twice (ADR-0011). Once they verify, a resumed ticket alone, which
+    may hold a stale body, has its `## Blocked by` section rewritten from
+    <want>, as `ticket block` writes it."""
     if fresh:
         linked, have = False, []
     else:
@@ -337,24 +314,28 @@ def ticket_link(gh, parent: str, n: str, want: Sequence[int], *,
                  "ticket #%s's sub-issue/blocked-by links did not verify - checked twice, both"
                  " failed" % n,
                  lambda: ticket_links_verified(gh, parent, n, want))
-    ticket_blocked_by_rewrite(gh, n, want)
+    if not fresh:
+        ticket_blocked_by_rewrite(gh, n, want)
 
 
-def ticket_breakdown(gh, parent: str) -> Tuple[Optional[str], List[SubIssue]]:
+def ticket_breakdown(gh, parent: str,
+                     code: int = 2) -> Tuple[Optional[str], List[SubIssue]]:
     """<parent>'s ticket breakdown: (its kind, its sub-issue listing). The
     kind is "sub-issues" when the listing holds any sub-issue, open or
     closed, else "collapsed" when <parent>'s body has the `## Ticket`
     heading outside a code fence, else None; the body is read only when the
     listing is empty. A GitHub it cannot read, a repo it cannot pin, or a
-    parent that is no plain number dies with 2, never 1."""
+    parent that is no plain number dies with <code>: 2 unless the caller
+    fails with another, so a kind of None is never confused with a failure."""
     if not plain_number(parent):
-        die(PARENT_NOT_PLAIN + parent, 2)
+        die(PARENT_NOT_PLAIN + parent, code)
     if not gh.pin():
-        die(REPO_REMEDY, 2)
-    listing = ticket_sub_issues(gh, parent, code=2)
+        die(REPO_REMEDY, code)
+    listing = ticket_sub_issues(gh, parent, code=code)
     if listing:
         return "sub-issues", listing
-    body = gh_or_die("read issue #%s's body" % parent, gh.issue_body, int(parent), code=2)
+    body = gh_or_die("read issue #%s's body" % parent, gh.issue_body, int(parent),
+                     code=code)
     return ("collapsed" if has_ticket_heading(body) else None), listing
 
 
@@ -464,7 +445,7 @@ def ticket_report_remove(root: str, n: str) -> None:
 
 
 def ticket_reset(gh, parent: str, root: str) -> None:
-    """`ticket reset <parent>`: every sub-issue of <parent> closed as
+    """`ticket reset <parent>`: every sub-issue of <parent> in this repo closed as
     completed - the close `ticket close` and `ticket reclaim` make - and only
     those, reopened after its saved report is dropped, then the parent's own
     saved report dropped - a collapsed breakdown's one ticket saves its report
@@ -497,7 +478,7 @@ RETIRED_BY_REDO = ("This ticket was retired by an orchestrator redo: its spec, #
 
 def ticket_retire(gh, parent: str, root: str, *,
                   listing: Optional[Sequence[SubIssue]] = None) -> None:
-    """`ticket retire <parent>`: every sub-issue of <parent> closed as not
+    """`ticket retire <parent>`: every sub-issue of <parent> in this repo closed as not
     planned with the retirement comment, a closed one commented on unless it
     carries either wording, its saved report dropped and it unlinked; then the
     parent's own saved report dropped, every `## Ticket` section cut from its
@@ -526,8 +507,8 @@ def ticket_retire(gh, parent: str, root: str, *,
     ticket_report_remove(root, parent)
     issue_body_rewrite(gh, parent, "read issue #%s's body" % parent,
                        "remove the ## Ticket section from #" + parent, strip_ticket_sections)
-    # The save point goes with it, so `breakdown state` never reads a retired
-    # breakdown as complete.
+    # The save point goes with it, so `breakdown state` answers none for a
+    # retired breakdown, never stale.
     BreakdownSavePoint(root, parent).remove()
 
 
@@ -546,11 +527,12 @@ PUBLISH_USAGE = ("usage: orch.sh ticket publish <parent> <title> <body-file>"
 
 def ticket_publish(args: List[str], gh_of, checkout: BoundCheckout) -> None:
     """`ticket publish <parent> <title> <body-file> [--blocked-by N,N,...]`:
-    a child issue published - ticket_create then ticket_link: a native
-    sub-issue of <parent>, a native blocking edge for every --blocked-by
-    number, this repo's ready-for-agent label, every link read back and its
-    `## Blocked by` section rewritten - its number printed, the label read
-    from the triage-labels doc at <checkout>'s directory. Every argument
+    a child issue published - ticket_create then ticket_link: created under
+    this repo's ready-for-agent label with its `## Blocked by` section
+    already written from the --blocked-by numbers, then a native sub-issue
+    of <parent> with a native blocking edge for every one of them, every
+    link read back - its number printed, the label read from the
+    triage-labels doc at <checkout>'s directory. Every argument
     check runs before the first GitHub write, and a second --blocked-by is
     refused, never allowed to replace the first."""
     if len(args) < 3:
@@ -576,7 +558,7 @@ def ticket_publish(args: List[str], gh_of, checkout: BoundCheckout) -> None:
     # smaller than the one wanted and fail verification for a correct link.
     want = issue_number_list("--blocked-by", blocked_by) if blocked_by else []
     gh = gh_of()
-    child = str(ticket_create(gh, TriageLabels(lambda: checkout.directory), title, body))
+    child = str(ticket_create(gh, TriageLabels(lambda: checkout.directory), title, body, want))
     ticket_link(gh, parent, child, want, fresh=True)
     stdout_write(child + "\n")
 
@@ -590,7 +572,7 @@ def _one_arg(args: List[str], usage: str, code: int = 1) -> str:
 
 
 def ticket_next(args: List[str], gh_of, _checkout: BoundCheckout) -> None:
-    """`ticket next <parent>`: the parent's open sub-issues with no open
+    """`ticket next <parent>`: the parent's open sub-issues in this repo with no open
     blocker, one number a line, in the order GitHub published them. A
     sub-issue GitHub gave no dependency summary for is never read as
     unblocked."""
@@ -600,7 +582,7 @@ def ticket_next(args: List[str], gh_of, _checkout: BoundCheckout) -> None:
 
 
 def ticket_list(args: List[str], gh_of, _checkout: BoundCheckout) -> None:
-    """`ticket list <parent>`: every sub-issue of <parent>, open or closed,
+    """`ticket list <parent>`: every sub-issue of <parent> in this repo, open or closed,
     one `<n> open|closed` line each, in the order GitHub published them - how
     a spec review finds the tickets its accepted edits touch without calling
     a sub-issue endpoint."""
@@ -611,7 +593,8 @@ def ticket_list(args: List[str], gh_of, _checkout: BoundCheckout) -> None:
 
 def ticket_parent(args: List[str], gh_of, _checkout: BoundCheckout) -> None:
     """`ticket parent <n>`: <n>'s parent issue number, or nothing (still exit
-    0) when <n> is not a sub-issue. Every gh failure is a real one."""
+    0) when <n> has none; a parent in another repository is none, warned of.
+    Every gh failure is a real one."""
     n = _one_arg(args, "usage: orch.sh ticket parent <n>")
     if not plain_number(n):
         die("not a plain issue number: " + n)
@@ -859,7 +842,7 @@ def ticket_reclaim(args: List[str], gh_of, checkout: BoundCheckout,
     current branch is the run's own for <parent> (ticket_reclaim_guard). The
     discard rule then runs on that branch, before anything else is touched.
     Then each leftover ticket - a ticket worktree under the checkout
-    <checkout>, or an open sub-issue of <parent> with a saved report - takes the
+    <checkout>, or an open sub-issue of <parent> in this repo with a saved report - takes the
     first case that matches: reported and merged, close it, reset its
     worktree and remove it; reported and unmerged, reset the tree, `ticket
     merge` it, close it and remove the worktree (a conflict prints `conflict

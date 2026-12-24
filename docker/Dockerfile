@@ -1,7 +1,8 @@
 # The autopilot watcher's image. Build context: the plugin root (see compose.yaml).
-FROM node:22-bookworm-slim
 
-ARG EXTRA_APT_PACKAGES=""
+# What every project shares, built once: no build arg is declared here, so no
+# project's settings are part of these layers' cache keys.
+FROM node:22-bookworm-slim AS base
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends bash ca-certificates curl git gnupg python3 python3-venv tini \
@@ -9,7 +10,7 @@ RUN apt-get update \
  && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /etc/apt/keyrings/githubcli.gpg \
  && echo "deb [signed-by=/etc/apt/keyrings/githubcli.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list \
  && apt-get update \
- && apt-get install -y --no-install-recommends gh $EXTRA_APT_PACKAGES \
+ && apt-get install -y --no-install-recommends gh \
  && rm -rf /var/lib/apt/lists/* \
  && npm install -g @anthropic-ai/claude-code
 
@@ -20,9 +21,23 @@ COPY scripts/orch_py/requirements-dev.txt /opt/orch-dev-requirements.txt
 RUN python3 -m venv /opt/orch-dev \
  && /opt/orch-dev/bin/pip install --no-cache-dir -r /opt/orch-dev-requirements.txt
 
-# Per-project build hook, run as root once the base tools are installed. Declared
-# here so the apt layer stays cached when only the command changes. bash, not
-# sh (dash has no pipefail), so a failing `curl` in `curl ... | sh` fails the build.
+# What is per project or per checkout, on top of the shared base stage. Both
+# per-project build args are declared here, each just above the step that uses
+# it: changing one reruns that step and the ones after it, never the base stage.
+FROM base
+
+# The project's own apt packages, installed before its build command runs. The
+# list is unquoted so that it splits into package names.
+ARG EXTRA_APT_PACKAGES=""
+RUN if [ -n "$EXTRA_APT_PACKAGES" ]; then \
+      apt-get update \
+        && apt-get install -y --no-install-recommends $EXTRA_APT_PACKAGES \
+        && rm -rf /var/lib/apt/lists/*; \
+    fi
+
+# Per-project build hook, run as root once the base tools and the project's
+# packages are installed. bash, not sh (dash has no pipefail), so a failing
+# `curl` in `curl ... | sh` fails the build.
 ARG EXTRA_BUILD_COMMAND=""
 RUN if [ -n "$EXTRA_BUILD_COMMAND" ]; then \
       bash -eo pipefail -c "$EXTRA_BUILD_COMMAND" \

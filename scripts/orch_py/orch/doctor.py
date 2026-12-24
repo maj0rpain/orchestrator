@@ -73,7 +73,7 @@ from orch.side_checkout import FINISHED, UNREAD, side_checkout_finished, verdict
 from orch.standards import standards_resolution
 from orch.standing import (claims_read, host_id, label_verdict, live_phase, phase_label,
                            redo_phase, Standing, standing_read)
-from orch.triage_labels import LABELS_DOC, expected_labels
+from orch.triage_labels import LABELS_DOC, ExpectedLabels, expected_labels
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -150,10 +150,12 @@ class Doctor:
         self.flow_branch_exists: Callable[[], bool] = functools.cache(
             lambda: self.git.branch_exists(self.flow["branch"]))
         # The local memos.
-        # The labels the root is expected to carry, as expected_labels
+        # The labels the root is expected to carry, and how many roles its doc
+        # gives one - all five where there is no doc - as expected_labels
         # answers them, read and parsed at most once per run: the labels-doc
         # and labels-exist checks take that one answer.
-        self.labels: Callable[[], List[str]] = functools.cache(lambda: expected_labels(self.root))
+        self.labels: Callable[[], ExpectedLabels] = functools.cache(
+            lambda: expected_labels(self.root))
         # The clone's worktree list as the git adapter's worktree_list
         # answers it, None where it fails, read at most once per run: every
         # check that needs the checkouts takes that one answer.
@@ -689,7 +691,7 @@ def check_labels_doc(d: Doctor) -> None:
     if not os.path.isfile(os.path.join(d.root, LABELS_DOC)):
         d.ok("no %s - the canonical triage label names apply" % LABELS_DOC)
         return
-    n = len(d.labels())
+    n = d.labels().documented
     if n:
         d.ok("%d triage labels documented in %s" % (n, LABELS_DOC))
         return
@@ -703,7 +705,7 @@ def check_labels_exist(d: Doctor) -> None:
     spent. A label is matched in any A-Z casing, as GitHub attaches one."""
     if not d.gh_gate():
         return
-    want = d.labels()
+    want = d.labels().names
     # Nothing to compare against, and check_labels_doc has said so: one
     # problem earns one FAIL, never a second derived from the first.
     if not want:
@@ -1398,9 +1400,10 @@ def check_flow_review_draft(d: Doctor) -> None:
 
 
 def check_flow_handoffs(d: Doctor) -> None:
-    """Pure reuse: what makes a handoff valid lives in handoff_report, and
-    which are due is the phase table's handoffs_due - phase names what runs
-    next, so every earlier phase has already written one."""
+    """Pure reuse: what makes a handoff valid lives in handoff_report_text,
+    reached here through handoff_report, and which are due is the phase
+    table's handoffs_due - phase names what runs next, so every earlier phase
+    has already written one."""
     phase, issue = d.flow["phase"], d.flow["issue"]
     # A phase the table does not hold is due nothing, so the check skips it.
     due = handoffs_due(phase)

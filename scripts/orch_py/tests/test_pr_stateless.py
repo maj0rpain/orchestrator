@@ -1,12 +1,10 @@
 """The pr noun's entry, run in-process in a FakeGit checkout under tmp_path
 against the gh fake on a tmp_path store - the cases of the bash pr sections
-for the verbs that need no flow state: the verb dispatch and its unknown-op
-refusal, `pr release`, `pr comment`, `pr comments`, `pr fetch`, `pr update`
-and `pr read`, each usage line, fork PRs (#1977) and no repo (#3050) across
-the verbs that list the branch's PRs, and one case of each verb run once
-more under ORCH_AUTOPILOT=1 (release's cases in full). release, comment,
-comments, fetch and update for a handed checkout read from another
-repository's directory run on a real repository."""
+for the verbs that need no flow state: `pr release`, `pr comment`, `pr
+comments`, `pr fetch`, `pr update` and `pr read`, each usage line, and fork PRs
+(#1977) and no repo (#3050) across the verbs that list the branch's PRs.
+release, comment, comments, fetch and update for a handed checkout read from
+another repository's directory run on a real repository."""
 from __future__ import annotations
 
 import os
@@ -18,7 +16,7 @@ from conftest import (CLAUDE, GH_502, GITHUB_ORIGIN, CountingGh, comments_answer
 from orch import pr
 from orch.cli import run_context
 from orch.common import read_raw
-from orch.gh import json_rows, open_pr_body
+from orch.gh import OPEN_PR_BODY_LISTING, Unparsed
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit, Git
 from orch.repo import REPO_REMEDY, RepoPin
@@ -419,6 +417,99 @@ def test_release_dies_on_earlier_release_prs_that_do_not_parse(
     assert seed.pr_numbers() == [61, 62, 63, 64, 65]
 
 
+class UnparsedMergedBodies(FakeGh):
+    """The fake, but answering merged PRs' bodies that do not parse."""
+
+    def prs_merged_bodies(self, base, since):
+        raise Unparsed("not a JSON string")
+
+
+@pytest.mark.parametrize("force", [(), ("--force",)], ids=["plain", "force"])
+def test_release_dies_on_merged_bodies_that_do_not_parse(
+        seed, capsys, released, release_body, referring, force):
+    gh = UnparsedMergedBodies(seed.store, CLAUDE)
+
+    assert orch_pr(seed, released, "release", *force, "Release", release_body, env=CLAUDE,
+                   gh=gh) == 1
+    assert capsys.readouterr() == ("", "orch: the PRs merged into uat could not be read\n")
+    assert seed.pr_numbers() == [62, 63, 64, 65]
+
+
+def limited(limit):
+    """CLAUDE's environment with the issue-list limit <limit>."""
+    return dict(CLAUDE, ORCH_ISSUE_LIST_LIMIT="%d" % limit)
+
+
+def cut(what, limit):
+    """The warning that <what> reached the issue-list limit <limit>."""
+    return ("orch: %s reached the issue-list limit of %d - the oldest past it are missing"
+            " from this list\n" % (what, limit))
+
+
+def test_release_on_cut_merged_bodies_closes_what_the_kept_ones_refer_to_and_warns(
+        seed, capsys, released, release_body):
+    merged(seed, 60, "Refs #5")
+    merged(seed, 61, "Refs #6")
+    merged(seed, 63, "Refs #7")
+    seed.next_pr(70)
+
+    assert orch_pr(seed, released, "release", "Release", release_body, env=limited(2)) == 0
+    assert capsys.readouterr() == ("70\n", cut("the PRs merged into uat", 2))
+    assert seed.pr_body_of(70) == "Closes #6\nCloses #7\n\n" + read_raw(release_body)
+
+
+def test_release_with_every_reference_past_the_merged_bodies_cut_has_nothing_to_close(
+        seed, capsys, released, release_body):
+    merged(seed, 60, "Refs #5")
+    merged(seed, 61, "No references here.")
+    merged(seed, 63, "None here either.")
+    seed.next_pr(70)
+    warning = cut("the PRs merged into uat", 2)
+
+    assert orch_pr(seed, released, "release", "Release", release_body, env=limited(2)) == 1
+    assert capsys.readouterr() == ("", warning + NOTHING_TO_CLOSE)
+    assert seed.pr_numbers() == [60, 61, 63]
+    assert orch_pr(seed, released, "release", "--force", "Release", release_body,
+                   env=limited(2)) == 0
+    assert capsys.readouterr() == ("70\n", warning)
+    assert seed.pr_body_of(70) == read_raw(release_body)
+
+
+def test_release_with_the_open_release_pr_past_the_cut_warns_and_fails_the_create(
+        seed, capsys, released, release_body):
+    for n in (57, 58, 59):
+        seed.pr(n, "open", "uat", "main")
+    seed.pr_cross(58)
+    seed.pr_cross(59)
+    merged(seed, 60, "Refs #5")
+
+    assert orch_pr(seed, released, "release", "Release", release_body, env=limited(2)) == 1
+    out, err = capsys.readouterr()
+    assert (out, err.startswith(
+        cut("the open PRs from uat into main", 2)
+        + "orch: ignored 2 PR(s) from forks for uat\n"
+        "orch: gh could not open the release PR from uat into main: a pull request for branch"
+        ' "uat" into branch "main" already exists:')) == ("", True)
+    assert seed.pr_numbers() == [57, 58, 59, 60]
+
+
+def test_release_with_the_last_release_pr_past_the_cut_warns_and_reads_every_merged_body(
+        seed, capsys, released, release_body):
+    merged_at(seed, 60, "Refs #7", BEFORE)
+    for n in (61, 64, 65, 66):
+        release_pr(seed, n, OPENED)
+    for n in (64, 65, 66):
+        seed.pr_cross(n)
+    merged_at(seed, 63, "Refs #5", AFTER)
+    seed.next_pr(70)
+
+    assert orch_pr(seed, released, "release", "Release", release_body, env=limited(3)) == 0
+    assert capsys.readouterr() == (
+        "70\n", cut("the merged PRs from uat into main", 3)
+        + "orch: ignored 3 PR(s) from forks for uat into main\n")
+    assert seed.pr_body_of(70) == "Closes #5\nCloses #7\n\n" + read_raw(release_body)
+
+
 # --- pr comment and pr comments ------------------------------------------------------
 
 QUICK = "quick/12-foo"
@@ -691,6 +782,66 @@ def test_update_refuses_a_file_not_opening_with_the_pr_s_issue_line(root, seed, 
     assert seed.pr_body_of(57) == before
 
 
+def test_update_refuses_a_second_issue_line_under_the_pr_s_only_one(root, seed, capsys,
+                                                                    mine, new_body):
+    new_body.write_text("Closes #12\nCloses #13\n\nCorrected body.\n")
+    before = seed.pr_body_of(57)
+
+    assert orch_pr(seed, checkout_git(root), "update", str(new_body)) == 1
+    assert capsys.readouterr() == (
+        "", "orch: %s must open with PR #57's issue line, 'Closes #12' - refusing to replace the"
+            " body\n" % new_body)
+    assert seed.pr_body_of(57) == before
+
+
+@pytest.fixture
+def closing_three(seed, mine):
+    """#57's body as pr release writes one: a Closes line for each of three
+    issues."""
+    seed.pr_body(57, "Closes #1\nCloses #2\nCloses #3\n\n## Summary\n\nShips uat.\n")
+
+
+def test_update_replaces_a_release_body_keeping_every_issue_line(root, seed, capsys,
+                                                                 closing_three, new_body):
+    corrected = "Closes #1\nCloses #2\nCloses #3\n\n## Summary\n\nShips uat, corrected.\n"
+    new_body.write_text(corrected)
+
+    assert orch_pr(seed, checkout_git(root), "update", str(new_body)) == 0
+    assert capsys.readouterr() == ("", "")
+    assert seed.pr_body_of(57) == corrected
+
+
+@pytest.mark.parametrize("opening", [
+    pytest.param("Closes #1\n", id="dropped"),
+    pytest.param("Closes #1\nCloses #4\nCloses #3\n", id="number changed"),
+    pytest.param("Closes #1\nRefs #2\nCloses #3\n", id="keyword changed"),
+    pytest.param("Closes #1\nCloses #3\nCloses #2\n", id="reordered"),
+    pytest.param("Closes #1\nCloses #2\nCloses #3\nCloses #4\n", id="added"),
+    pytest.param("Closes #1\n\nCloses #2\nCloses #3\n", id="split by a blank line"),
+])
+def test_update_refuses_a_file_not_keeping_every_issue_line_of_a_release_body(
+        root, seed, capsys, closing_three, new_body, opening):
+    new_body.write_text(opening + "\n## Summary\n\nShips uat, corrected.\n")
+    before = seed.pr_body_of(57)
+
+    assert orch_pr(seed, checkout_git(root), "update", str(new_body)) == 1
+    assert capsys.readouterr() == (
+        "", "orch: %s must open with PR #57's issue lines, 'Closes #1', 'Closes #2', 'Closes #3'"
+            " - refusing to replace the body\n" % new_body)
+    assert seed.pr_body_of(57) == before
+
+
+@pytest.mark.parametrize("pr_end, file_end", [("\r\n", "\n"), ("\n", "\r\n")])
+def test_update_takes_crlf_and_lf_issue_lines_as_equal(root, seed, mine, new_body,
+                                                       pr_end, file_end):
+    seed.pr_body(57, pr_end.join(["Closes #1", "Closes #2", "", "Ships uat.", ""]))
+    corrected = file_end.join(["Closes #1", "Closes #2", "", "Ships uat, corrected.", ""])
+    new_body.write_bytes(corrected.encode())
+
+    assert orch_pr(seed, checkout_git(root), "update", str(new_body)) == 0
+    assert seed.pr_body_of(57) == corrected
+
+
 @pytest.mark.parametrize("body", ["Hand-edited, no issue line.\n", "", "Closes #12 and more\n"])
 def test_update_refuses_a_pr_body_with_no_issue_line_to_keep(root, seed, capsys, mine,
                                                              new_body, body):
@@ -899,7 +1050,7 @@ def listing(seed, *lines):
 
     class Listed(FakeGh):
         def prs_open_bodies(self):
-            return json_rows("".join(line + "\n" for line in lines), open_pr_body)
+            return OPEN_PR_BODY_LISTING.rows("".join(line + "\n" for line in lines))
 
     return Listed(seed.store, CLAUDE, sleep=lambda _: None)
 

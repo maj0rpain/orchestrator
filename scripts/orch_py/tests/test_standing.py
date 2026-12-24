@@ -1,12 +1,11 @@
 """The Standing module against the gh fake on a tmp_path store: the read and
 its label half, the Pickup rule and the sync-request reads, the phase-redo
-rule, the phase labels and the label entries, the claims read and create,
-the single writes (begin, sync request, resume) and the chain transitions
-(stop, sync finish, sync dropped, limit stop, claim release, the finished
-phase's close), each failure dying with the writes that landed and the claim
-held, and the resumable chain's landed record - the cases the deleted bash
-Standing sections held. Ask and re-entry are driven through
-autopilot.run in test_autopilot_questions.py, their marker refusals and
+rule, the phase labels, the claims read and create, the single writes (begin,
+sync request, resume) and the chain transitions (stop, sync finish, sync
+dropped, limit stop, claim release, the finished phase's close), each failure
+dying with the writes that landed and the claim held, and the resumable chain's
+landed record - the cases the deleted bash Standing sections held. Ask and
+re-entry are driven through autopilot.run in test_autopilot_questions.py, their
 partway failures here."""
 from __future__ import annotations
 
@@ -167,7 +166,7 @@ def test_the_human_guard_dies_in_one_line_naming_gh_and_the_reason(seed, capsys)
         1, "", "orch: gh could not read issue #5: HTTP 502\n")
 
 
-# --- the phase-redo rule, the phase labels and the label entries --------------------
+# --- the phase-redo rule ------------------------------------------------------------
 
 
 @pytest.mark.parametrize("labelled, recorded, redo", [

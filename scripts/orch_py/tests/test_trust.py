@@ -43,7 +43,7 @@ def test_the_fork_pr_records_are_dropped_and_reported_once_naming_the_subject(ca
 
 
 def test_records_with_no_fork_pr_are_kept_in_order_saying_nothing(capsys):
-    prs = [ListedPr(12, False), ListedPr(4, False)]
+    prs = [ListedPr(12, False, False), ListedPr(4, True, False)]
 
     assert (trust.trust_filter_prs("#7", prs), capsys.readouterr()) == (prs, ("", ""))
 

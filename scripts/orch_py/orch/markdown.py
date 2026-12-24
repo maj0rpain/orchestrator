@@ -1,15 +1,28 @@
 """The one markdown code-fence rule and what is built on it: the fence state
 of each line (fenced), with its two states IN_FENCE and FENCE_DELIMITER, the
-lines outside every fence (unfenced_lines), a fence opener's info string
-(fence_info), and where a markdown file's frontmatter ends (frontmatter_end).
-The docs linter's own orch.docs_lint.markdown reads its files on this rule."""
+lines outside every fence (unfenced_lines), the opener of a fence still open
+at the end (unclosed_fence), a fence opener's info string (fence_info), the
+section readers (below), and where a markdown file's frontmatter ends
+(frontmatter_end). The docs linter's own orch.docs_lint.markdown reads its
+files on this rule.
+
+The section readers find the sections of a text by its headings, a line in a
+code fence never one, each line's one trailing CR dropped, so a CRLF text
+reads as its LF twin. They keep two end rules, which differ on purpose:
+- sections_of, with its readers heading_section and section_body, answers
+  every `## ` heading's Section from one parse. A section ends only at the
+  next `## ` heading, so a `# ` line inside it is part of its body.
+- section_spans answers where each section under one `#` or `##` heading
+  starts and ends. A section ends at the next `#` or `##` heading."""
 from __future__ import annotations
 
-from orch.common import trim
+from collections import namedtuple
+
+from orch.common import lines_of, trim, without_cr
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from typing import Iterable, Iterator, List, Sequence, Tuple
+    from typing import Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Tuple
 
 
 def _run_of(text: str, char: str) -> int:
@@ -96,6 +109,26 @@ def unfenced_lines(lines: List[str]) -> Iterator[Tuple[int, str]]:
             yield number, line
 
 
+# A fence's opening line: its number counted from 1, its indent in spaces
+# (0 to 3), its fence character and how many times that repeats. A
+# collections.namedtuple, since this module keeps typing unloaded at run time.
+FenceOpener = namedtuple("FenceOpener", ("number", "indent", "char", "run"))
+
+
+def unclosed_fence(lines: Sequence[str]) -> Optional[FenceOpener]:
+    """The opener of the fence still open at the end of <lines>, by the
+    fenced rule, or None when no fence is open there."""
+    delimiters = [index for index, state in enumerate(fenced(lines))
+                  if state == FENCE_DELIMITER]
+    # Delimiter lines alternate opener and closer, so an even count leaves
+    # every fence closed, and an odd one ends on the open fence's opener.
+    if len(delimiters) % 2 == 0:
+        return None
+    index = delimiters[-1]
+    _, char, run = _fence_measure(lines[index])
+    return FenceOpener(index + 1, _run_of(lines[index], " "), char, run)
+
+
 def fence_info(line: str) -> str:
     """The info string of the fence opener <line>, by the fence rule:
     the text after its run of backticks or tildes, trimmed, so "" for a bare
@@ -103,6 +136,70 @@ def fence_info(line: str) -> str:
     pass it only a line fenced marks FENCE_DELIMITER while no fence is open."""
     text, char, run = _fence_measure(line)
     return trim(text[run:]) if _opener_shaped(text, char, run) else ""
+
+
+# One `## ` heading of a text, as sections_of reads it: how many times it
+# stands outside any code fence, and the body lines of every such occurrence,
+# in order. A collections.namedtuple, as FenceOpener is.
+Section = namedtuple("Section", ("count", "body"))
+
+
+def sections_of(text: str) -> Dict[str, Section]:
+    """The one parser of a text into headed sections: <text> split into lines
+    once, one trailing CR dropped from each, fence-scanned once, and each
+    unfenced `## ` heading line mapped to its Section. A body runs up to the
+    next unfenced `## ` heading, so a `# ` line is body, where section_spans
+    ends a section at it; a line in a code fence never opens or closes one,
+    and inside an open one it is body."""
+    lines = [without_cr(line) for line in lines_of(text)]
+    counts: Dict[str, int] = {}
+    bodies: Dict[str, List[str]] = {}
+    body: Optional[List[str]] = None
+    for line, fence in zip(lines, fenced(lines)):
+        if not fence and line.startswith("## "):
+            counts[line] = counts.get(line, 0) + 1
+            body = bodies.setdefault(line, [])
+        elif body is not None:
+            body.append(line)
+    return {heading: Section(counts[heading], bodies[heading]) for heading in counts}
+
+
+def heading_section(sections: Mapping[str, Section], heading: str) -> Section:
+    """The Section of <heading> in the parse <sections>: none, with no body,
+    when the heading does not stand in it."""
+    return sections.get(heading, Section(0, []))
+
+
+def section_body(text: str, heading: str) -> List[str]:
+    """The lines of <text> under the `## ` line exactly <heading>, up to the
+    next `## ` heading - every such section, in order, when the heading
+    stands more than once. A thin reader over sections_of, so each line's
+    one trailing CR is dropped."""
+    return heading_section(sections_of(text), heading).body
+
+
+def _ends_span(line: str) -> bool:
+    """Whether <line> is a `#` or `##` heading: the hashes alone, or followed
+    by a space or a tab."""
+    return line in ("#", "##") or line.startswith(("# ", "#\t", "## ", "##\t"))
+
+
+def section_spans(lines: Sequence[str], heading: str) -> List[Tuple[int, int]]:
+    """Where each section under <heading> starts and ends in <lines>: one
+    (start, end) for each line that is exactly <heading> outside a code
+    fence, in order, so lines[start:end] is the section with its heading
+    line. <heading> is a whole `#` or `##` heading line, as `## Ticket`; a
+    deeper one is not supported.
+
+    A section ends at the next `#` or `##` heading outside a fence, a bare
+    `#` or `##` and <heading> itself included, or at the end of <lines>.
+    sections_of beside it ends one only at a `## ` heading, and the docs
+    linter's md_section (orch.docs_lint.markdown) at a heading of the same or
+    a higher level. Each line is read with one trailing CR dropped."""
+    read = [without_cr(line) for line in lines]
+    bounds = [number - 1 for number, line in unfenced_lines(read) if _ends_span(line)]
+    bounds.append(len(read))
+    return [(start, end) for start, end in zip(bounds, bounds[1:]) if read[start] == heading]
 
 
 def frontmatter_end(lines: Sequence[str]) -> int:

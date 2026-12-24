@@ -492,6 +492,14 @@ A native GitHub dependency recording that one ticket of a breakdown cannot
 start until another, its blocker, is closed. `ticket next` reads only
 these, never a ticket body's `## Blocked by` text.
 
+**Foreign link**:
+A GitHub sub-issue, parent or dependency link whose other end is an issue of
+another repository than the **Repo**. It is no part of a ticket breakdown: a
+foreign sub-issue is no ticket, a foreign parent makes its issue no ticket,
+and a foreign blocker is no blocking edge. The issue at its other end is
+never read as the Repo's issue of the same number.
+_Avoid_: cross-repo ticket, external link.
+
 **Ticket breakdown**:
 The set of sub-issues published against a spec issue (a flow's, a quick
 implementation's linked issue, or a blueprint's) - each one a sub-issue of that
@@ -881,8 +889,9 @@ something the code no longer does. It covers prose docs, comments and
 docstrings, and agent and skill instruction files, and it reads the comments and
 docstrings in the changed files and, elsewhere, only the passages that mention a
 name the change alters or removes. A contradicted ADR is never edited: it is a
-decision for a human, to amend it with a new ADR or change the code. _Avoid_:
-doc lint, docs drift check.
+decision for a human, to amend it with a new ADR or change the code. A name or
+place an ADR was written with, and that has since changed, does not contradict
+it. _Avoid_: doc lint, docs drift check.
 
 **Docs audit**:
 An on-demand, read-only read of a whole repo, or a named area of it, for
