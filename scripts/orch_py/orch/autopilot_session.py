@@ -192,7 +192,8 @@ def github_pause(main: str) -> LimitPause:
     capped, its held line on stderr, which the watcher keeps so its log says
     why it is idle."""
     return LimitPause(_github_pause_file(main), capped=True,
-                      wording="GitHub API rate limit: the tick does nothing until",
+                      wording="GitHub API rate limit: the tick does nothing but write its status"
+                              " file until",
                       stderr=True, prefix="GitHub")
 
 

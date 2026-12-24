@@ -1500,14 +1500,22 @@ def pickup(tick_run: TickRun, issue: str, phase: str, limited: bool) -> bool:
 # --- one pass -------------------------------------------------------------------
 
 
+def early_pauses(main: str, reserve: int) -> List[LimitPause]:
+    """The early GitHub pauses a tick obeys under the main checkout <main>,
+    one per pool, core first: none at a github-reserve <reserve> of 0, which
+    turns the early pause off, a recorded one included."""
+    if reserve <= 0:
+        return []
+    return [early_pause(main, pool) for pool in ("core", "graphql")]
+
+
 def pauses_held(ap: Autopilot, main: str) -> List[Tuple[str, str]]:
     """The kind (usage, github or early) and the end of each Limit pause that
     holds under the main checkout <main>, changing and saying nothing. Dies
     as LimitPause.ends does, and on a github-reserve out of range."""
+    reserve = int(ap.setting("github-reserve")[0])
     pauses = [("usage", usage_pause(main)), ("github", github_pause(main))]
-    # A reserve of 0 turns the early pause off, a recorded one included.
-    if int(ap.setting("github-reserve")[0]) > 0:
-        pauses += [("early", early_pause(main, pool)) for pool in ("core", "graphql")]
+    pauses += [("early", pause) for pause in early_pauses(main, reserve)]
     ends = [(kind, pause.ends(ap.clock())) for kind, pause in pauses]
     return [(kind, end) for kind, end in ends if end is not None]
 
@@ -1623,9 +1631,7 @@ def tick_pass(tick_run: TickRun, cap: int, slots: int, auto_sync: bool,
         return True
     if pause_until(tick_run, usage_pause(main)):
         return True
-    # A reserve of 0 turns the early pause off, a recorded one included.
-    if reserve > 0 and (pause_until(tick_run, early_pause(main, "core"))
-                        or pause_until(tick_run, early_pause(main, "graphql"))):
+    if any(pause_until(tick_run, pause) for pause in early_pauses(main, reserve)):
         return True
     housekeeping(tick_run, labels_check)
     if pause_until(tick_run, github_pause(main)):
