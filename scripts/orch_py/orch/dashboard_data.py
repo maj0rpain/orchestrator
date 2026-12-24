@@ -8,12 +8,17 @@ only its autopilot directory is read, and nothing is written.
 
 dashboard_data answers one JSON-ready object:
   repos        one entry per autopilot, by project: project, repo (its Repo),
-               url, version, state (one of the state words below), history
+               url, version, behind (how many releases came after that
+               version, null where that is not known), state (one of the state
+               words below), history
                (known, or needs-update or broken as a state), written_at and
                age (when its watcher last wrote and how long ago), pauses
                (the kind and the end, until, of each), and parts: for each
                part of the status file its data's age and whether it is old,
                or null while the part has not been read yet
+  newest       the plugin's newest version, read_at and age (when the changelog
+               it is taken from was read and how long ago), or null before any
+               read has worked
   usage        the weekly Claude usage, from the newest reading in any
                session log: percent, resets_at and age, the reading's; null
                when no log has one
@@ -49,6 +54,10 @@ A ticket or a blocker is a name and a url. Every age is in seconds, and a value
 a file does not tell, or tells in a shape that is none, is null. All text is
 the files' own, never markup: showing it as text is the page's part.
 
+changelog_data answers the changelog entries behind those counts: releases,
+the version and the text of each release since the oldest running version, the
+newest first, so that a repo's own are the first <behind> of them.
+
 A file that is missing, broken or of a format not known costs only its own
 autopilot's data, and a history file only what is taken from it.
 """
@@ -62,10 +71,11 @@ import re
 import stat
 from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
-from orch.autopilot_session import iso_epoch
+from orch.autopilot_session import epoch_iso, iso_epoch
 from orch.dashboard_logs import (LogFile, LogReader, Step, Usage, log_files,
                                  own_path_check)
 from orch.dashboard_times import DoneFlow, flows_done, running_times, typical_times
+from orch.dashboard_versions import Changelog, Release
 from orch.history import UNKNOWN, HistoryLine, history_lines, history_path
 from orch.repo import PRINTABLE_NAME_PATTERN, repo_host
 from orch.status_file import (FORMAT, NEEDS_HUMAN, PARTS, PAUSES, RUNNING, UP_NEXT, Item, Part,
@@ -230,15 +240,24 @@ def _projects(directory: str) -> List[str]:
 # --- what the page shows --------------------------------------------------------
 
 
-def _repo_entry(volume: Volume, now: float) -> Dict[str, Any]:
+def _releases_since(version: Optional[str],
+                    changelog: Optional[Changelog]) -> Optional[List[Release]]:
+    """The releases since the running <version>, the newest first; None where
+    either is not known."""
+    return None if changelog is None else changelog.newer_than(version)
+
+
+def _repo_entry(volume: Volume, now: float, changelog: Optional[Changelog]) -> Dict[str, Any]:
     """The entry of <volume>'s autopilot among the repos."""
     status = volume.status
     parts: Dict[str, Optional[Dict[str, Any]]] = dict.fromkeys(PARTS)
     for name, part in status.parts.items():
         age = _age(part["read_at"], now)
         parts[name] = {"age": age, "old": age > FRESH_SECONDS}
+    newer = _releases_since(status.version, changelog)
     return {"project": volume.project, "repo": status.repo, "url": _repo_url(status.repo),
-            "version": status.version, "state": status.state, "history": volume.history.state,
+            "version": status.version, "behind": None if newer is None else len(newer),
+            "state": status.state, "history": volume.history.state,
             "written_at": status.written_at, "age": _age(status.written_at, now), "parts": parts,
             "pauses": [{"kind": _text(pause.get("kind")), "until": _text(pause.get("until"))}
                        for pause in _items(status, PAUSES)]}
@@ -340,6 +359,24 @@ def _oldest_first(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return sorted(items, key=lambda item: -1 if item["age"] is None else item["age"], reverse=True)
 
 
+def _newest_entry(changelog: Optional[Changelog], now: float) -> Optional[Dict[str, Any]]:
+    """The newest release <changelog> lists."""
+    if changelog is None:
+        return None
+    read_at = epoch_iso(int(changelog.read_at))
+    return {"version": changelog.releases[0].version, "read_at": read_at,
+            "age": _age(read_at, now)}
+
+
+def changelog_data(directory: str, now: float, changelog: Optional[Changelog]) -> Dict[str, Any]:
+    """The entries of <changelog> that the page may show at <now> for the
+    volumes under <directory>, as the module's docstring says."""
+    since = [_releases_since(_status_read(os.path.join(directory, project), now).version, changelog)
+             for project in _projects(directory)]
+    longest = max((releases for releases in since if releases is not None), key=len, default=[])
+    return {"releases": [release._asdict() for release in longest]}
+
+
 def _running_steps(status: Status, logs: Mapping[str, LogFile],
                    reader: LogReader) -> Dict[str, List[Step]]:
     """The last steps of each of <logs> a running item of <status> names. Only
@@ -356,10 +393,12 @@ def _usage_shown(usage: Optional[Usage], now: float) -> Optional[Dict[str, Any]]
             "age": max(0, int(now) - usage.read_at)}
 
 
-def dashboard_data(directory: str, reader: LogReader, now: float) -> Dict[str, Any]:
-    """What the page shows at <now> of the volumes under <directory>, as the
-    module's docstring says. <reader> reads the session logs, and is the same
-    at each call, so that a log that has not changed is not read again."""
+def dashboard_data(directory: str, reader: LogReader, now: float,
+                   changelog: Optional[Changelog]) -> Dict[str, Any]:
+    """What the page shows at <now> of the volumes under <directory>, their
+    versions measured by <changelog>, as the module's docstring says. <reader>
+    reads the session logs, and is the same at each call, so that a log that
+    has not changed is not read again."""
     volumes = []
     logs: List[LogFile] = []
     for project in _projects(directory):
@@ -385,7 +424,8 @@ def dashboard_data(directory: str, reader: LogReader, now: float) -> Dict[str, A
         typical.append(_typical_entry(volume, flows, now))
     ranks = itertools.zip_longest(*by_repo(UP_NEXT))
     return {
-        "repos": [_repo_entry(volume, now) for volume in volumes],
+        "repos": [_repo_entry(volume, now, changelog) for volume in volumes],
+        "newest": _newest_entry(changelog, now),
         "usage": _usage_shown(reader.newest_usage(logs), now),
         RUNNING: _oldest_first(list(itertools.chain(*running))),
         NEEDS_HUMAN: _oldest_first(list(itertools.chain(*by_repo(NEEDS_HUMAN)))),

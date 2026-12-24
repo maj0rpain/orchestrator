@@ -35,13 +35,27 @@ def asked(port, path, method="GET", host="localhost"):
 
 class Machine:
     """The volumes under <directory>, one per autopilot, and the running
-    dashboard <server> over them."""
+    dashboard <server> over them. <changelog> is the text the plugin's public
+    changelog holds, None where it cannot be read, <connected> is cleared to
+    hold up its reads, and <reads> counts them."""
 
     def __init__(self, directory):
         self.directory = directory
         self.now = NOW
+        self.changelog = "# Changelog\n\n## 3.1.0\n\nCarts are shared.\n"
+        self.connected = threading.Event()
+        self.connected.set()
+        self.reads = 0
         self.server = dashboard.DashboardServer(str(directory), ("127.0.0.1", 0), "desk",
-                                                  lambda: self.now)
+                                                  lambda: self.now, self.changelog_read)
+
+    def changelog_read(self):
+        """The outside read of the changelog, replaced by a local one."""
+        self.reads += 1
+        self.connected.wait(10)
+        if self.changelog is None:
+            raise OSError("no connection")
+        return self.changelog
 
     def status_put(self, project, text):
         """<text> as the status file of the autopilot <project>."""
@@ -50,11 +64,11 @@ class Machine:
         path.write_text(text)
         return path
 
-    def status(self, project, repo="acme/shop", written=NOW, **parts):
+    def status(self, project, repo="acme/shop", written=NOW, version="3.1.0", **parts):
         """A whole status file, each of <parts> read when it was written."""
         read = {name: {"read_at": iso(written), "items": items} for name, items in parts.items()}
         return self.status_put(project, json.dumps(
-            {"format": 1, "written_at": iso(written), "repo": repo, "version": "3.1.0",
+            {"format": 1, "written_at": iso(written), "repo": repo, "version": version,
              "cap": 2, "sync_slots": 1, **read}))
 
     def log_put(self, project, name, *lines, changed=NOW):
@@ -618,6 +632,13 @@ def test_the_sections_stand_in_order(machine):
         "Typical times"]
 
 
+def test_the_page_has_a_place_for_the_newest_version_and_its_own_at_the_foot(machine):
+    page = machine.ask("/")[1].decode()
+
+    assert page.index("Repos") < page.index('id="newest"') < page.index('id="needs_human"')
+    assert page.index("</main>") < page.index('<footer id="dashboard_version"')
+
+
 def test_the_page_can_be_added_to_a_home_screen(machine):
     manifest = json.loads(machine.ask("/manifest.webmanifest")[1])
 
@@ -634,8 +655,10 @@ ENTRY = Path(dashboard.__file__).resolve().parents[1] / "dashboard.py"
 
 
 def entry_started(**env):
-    """The entry script, started with <env> as its whole environment."""
-    return subprocess.Popen([sys.executable, "-B", str(ENTRY)], env=env, stdin=subprocess.DEVNULL,
+    """The entry script, started with <env> as its whole environment, beside a
+    proxy that refuses every connection: its outside read must not leave."""
+    return subprocess.Popen([sys.executable, "-B", str(ENTRY)],
+                            env={"https_proxy": "http://127.0.0.1:1", **env}, stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             universal_newlines=True)
 

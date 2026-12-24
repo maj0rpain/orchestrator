@@ -1,7 +1,10 @@
 """The dashboard: the read-only web page over every autopilot on a machine, run
 by its entry script scripts/orch_py/dashboard.py. It serves the page - the
-files of orch/dashboard_page, read once at the start - and at /data.json what
-orch.dashboard_data reads for it from the autopilots' volumes at each request.
+files of orch/dashboard_page, read once at the start - and what
+orch.dashboard_data reads for it from the autopilots' volumes at each request:
+at /data.json what the page shows, and at /changelog.json the changelog entries
+it shows on a tap. Both rest on the plugin's public changelog, the one thing
+the server reads from outside (orch.dashboard_versions).
 Its tests: tests/test_dashboard.py.
 
 Environment, each optional, one set to the empty string counting as unset:
@@ -31,9 +34,12 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable, Dict, Mapping, NamedTuple, Tuple
 
+from orch.agent import default_plugin_root
 from orch.common import die, plain_number, stdout_write
-from orch.dashboard_data import dashboard_data
+from orch.dashboard_data import changelog_data, dashboard_data
 from orch.dashboard_logs import LogReader
+from orch.dashboard_versions import ChangelogReader, changelog_read
+from orch.plugin_manifest import plugin_version
 
 DIRECTORY_DEFAULT = "/autopilots"
 PORT_DEFAULT = "8787"
@@ -50,6 +56,7 @@ PAGE_FILES = {
     "/icon-512.png": ("icon-512.png", "image/png"),
 }
 DATA_PATH = "/data.json"
+CHANGELOG_PATH = "/changelog.json"
 
 HOST_NAME = r"[a-z0-9_-]+(\.[a-z0-9_-]+)*"
 TAILNET_NAME = re.compile(HOST_NAME + r"\.ts\.net")
@@ -83,6 +90,10 @@ def _refusal(status: int, message: str, **headers: str) -> Answer:
     return Answer(status, "text/plain; charset=utf-8", (message + "\n").encode(), headers)
 
 
+def _json_answer(data: object) -> Answer:
+    return Answer(200, "application/json", json.dumps(data).encode())
+
+
 def _page_read() -> Dict[str, Answer]:
     """The answer to each path of the page."""
     page = {}
@@ -95,16 +106,20 @@ def _page_read() -> Dict[str, Answer]:
 class DashboardServer(ThreadingHTTPServer):
     """The dashboard over the volumes under <directory>, listening on
     <address>, a host and a port, and answering to <name> too, "" for no
-    additional name. <clock> tells the time the data's ages count to."""
+    additional name. <clock> tells the time the data's ages count to, and
+    <read> answers the text of the plugin's public changelog."""
 
     def __init__(self, directory: str, address: Tuple[str, int], name: str,
-                 clock: Callable[[], float]) -> None:
+                 clock: Callable[[], float], read: Callable[[], str] = changelog_read) -> None:
         self.directory = directory
         self.name = name.lower()
         self.clock = clock
         self.page = _page_read()
         self.logs = LogReader()
         self.logs_lock = threading.Lock()
+        self.changelog = ChangelogReader(read)
+        # Read once: an update of the dashboard starts it anew.
+        self.version = plugin_version(default_plugin_root()) or None
         super().__init__(address, _Handler)
 
     def is_answered(self, host: str) -> bool:
@@ -118,10 +133,15 @@ class DashboardServer(ThreadingHTTPServer):
     def answer(self, path: str) -> Answer:
         """The answer to a read of <path>."""
         if path == DATA_PATH:
+            now = self.clock()
+            changelog = self.changelog.at(now)
             # One request at a time: they share what has been read of the logs.
             with self.logs_lock:
-                data = dashboard_data(self.directory, self.logs, self.clock())
-            return Answer(200, "application/json", json.dumps(data).encode())
+                data = dashboard_data(self.directory, self.logs, now, changelog)
+            return _json_answer({**data, "dashboard_version": self.version})
+        if path == CHANGELOG_PATH:
+            now = self.clock()
+            return _json_answer(changelog_data(self.directory, now, self.changelog.at(now)))
         return self.page.get(path) or _refusal(404, "there is nothing here")
 
 

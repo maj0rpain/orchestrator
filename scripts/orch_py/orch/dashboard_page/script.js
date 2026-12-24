@@ -50,7 +50,10 @@ const DETAILS = { needs_human: needsHumanDetails, running: runningDetails, up_ne
 let data = null; // the server's last answer
 let answeredAt = null; // when it came
 let chosen = null; // the project the page is narrowed to
-const opened = new Set(); // the running issues whose last steps are shown
+let releases = []; // the changelog entries last asked for, the newest first
+// The running issues whose last steps are shown, and the projects whose
+// changelog entries are.
+const opened = new Set();
 let asking = false;
 let timer = null;
 
@@ -178,6 +181,46 @@ function stateText(repo) {
   return `${state}, ${STATES_OF_HISTORY[repo.history]}`;
 }
 
+function isBehind(repo) {
+  return repo.behind !== null && repo.behind > 0;
+}
+
+function versionText(repo) {
+  if (repo.version === null) return "version unknown";
+  const version = `version ${repo.version}`;
+  if (repo.behind === null) return version;
+  if (repo.behind === 0) return `${version}, up to date`;
+  return `${version}, ${repo.behind} ${repo.behind === 1 ? "release" : "releases"} behind`;
+}
+
+// The version line of <repo>: where it is behind, a button that shows and
+// hides the changelog entries since its version.
+function versionLine(repo) {
+  if (!isBehind(repo)) return versionText(repo);
+  const isOpen = opened.has(repo.project);
+  const button = control(`version ${repo.project}`, "version", [versionText(repo)], () => {
+    if (isOpen) opened.delete(repo.project);
+    else opened.add(repo.project);
+    refreshReleases();
+  });
+  button.setAttribute("aria-expanded", String(isOpen));
+  return button;
+}
+
+// Whether the entries at hand are the ones the version line of <repo> counts.
+function hasReleases(repo) {
+  return releases[0]?.version === data.newest.version && releases.length >= repo.behind;
+}
+
+// The changelog entries since the version of <repo>, once they are at hand.
+function releaseEntries(repo) {
+  if (!hasReleases(repo)) {
+    return [element("p", "release quiet", "The changelog entries are not here yet.")];
+  }
+  return releases.slice(0, repo.behind).map(({ version, text }) => (
+    element("div", "release", element("h3", "", version), element("p", "", text))));
+}
+
 function repoEntry(repo) {
   const isChosen = repo.project === chosen;
   const words = [
@@ -189,9 +232,10 @@ function repoEntry(repo) {
   button.setAttribute("aria-pressed", String(isChosen));
   const entry = element("li", `repo ${repo.state}${isChosen ? " chosen" : ""}`, button);
   if (hasStatus(repo)) {
-    const version = repo.version === null ? "version unknown" : `version ${repo.version}`;
+    const version = versionLine(repo);
     const pauses = pausesText(repo);
     entry.append(quietLine(pauses ? [[version], [pauses]] : [[version]]));
+    if (isBehind(repo) && opened.has(repo.project)) entry.append(...releaseEntries(repo));
   }
   return entry;
 }
@@ -205,6 +249,17 @@ function usageEntry(usage) {
   details.push([`read ${ago(usage.age)}`]);
   return element("li", "",
     element("p", "", `${usage.percent}% of the weekly Claude usage`), quietLine(details));
+}
+
+function showVersions() {
+  const { newest, dashboard_version: own } = data;
+  const line = document.getElementById("newest");
+  line.hidden = newest === null;
+  if (newest !== null) {
+    line.textContent = `Newest plugin version: ${newest.version}, read ${ago(newest.age)}`;
+  }
+  document.getElementById("dashboard_version").textContent =
+    `Dashboard version ${own ?? "unknown"}`;
 }
 
 function needsHumanDetails(item) {
@@ -355,6 +410,7 @@ function show() {
       ...sectionNotes(section, data.repos.filter(isShown), !items.length)]);
   }
   showHistory(data.repos.filter(isShown), repoOf, isShown);
+  showVersions();
   document.getElementById("sections").hidden = false;
 
   // The entries are new elements: the button that had the focus gets it back.
@@ -373,9 +429,9 @@ function showProblem(isAnswered) {
     + (answeredAt === null ? "" : ` This is what it said at ${clockTime(answeredAt)}.`);
 }
 
-async function answer() {
+async function answer(path) {
   try {
-    const response = await fetch("data.json", {
+    const response = await fetch(path, {
       cache: "no-store", signal: AbortSignal.timeout(ANSWER_WITHIN_MS),
     });
     return response.ok ? await response.json() : null;
@@ -385,17 +441,30 @@ async function answer() {
   }
 }
 
+// Asks for the changelog entries where a repo's are to be shown and are not at
+// hand.
+async function refreshReleases() {
+  const isMissing = data.repos.some((repo) => isBehind(repo) && opened.has(repo.project)
+    && !hasReleases(repo));
+  if (!isMissing) return;
+  const answered = await answer("changelog.json");
+  if (answered === null) return;
+  releases = answered.releases;
+  show();
+}
+
 async function refresh() {
   clearTimeout(timer);
   if (asking) return;
   asking = true;
-  const answered = await answer();
+  const answered = await answer("data.json");
   asking = false;
   if (!document.hidden) timer = setTimeout(refresh, ASK_EVERY_MS);
   if (answered !== null) {
     data = answered;
     answeredAt = new Date();
     show();
+    refreshReleases();
   }
   showProblem(answered !== null);
 }

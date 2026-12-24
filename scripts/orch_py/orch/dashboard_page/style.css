@@ -92,6 +92,14 @@ li.note {
   background: none;
 }
 
+#newest {
+  margin-bottom: 0.5rem;
+}
+
+#dashboard_version {
+  margin-top: 2rem;
+}
+
 button {
   display: block;
   width: 100%;
@@ -130,6 +138,26 @@ button {
 
 .repo button span {
   display: block;
+}
+
+.repo .version {
+  display: inline;
+  width: auto;
+  color: var(--link);
+}
+
+.release {
+  margin-top: 0.6rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--line);
+}
+
+.release h3 {
+  margin: 0 0 0.25rem;
+}
+
+.release p {
+  white-space: pre-wrap;
 }
 
 .repo .name {
