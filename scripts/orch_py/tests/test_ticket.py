@@ -73,6 +73,8 @@ def test_a_parent_that_is_no_plain_number_is_refused_before_github(seed, capsys,
     # A heading inside a code fence is text; only the first section counts.
     ("```\n## Blocked by\n- #1\n```\n## Blocked by\n- #2\n## Blocked by\n- #3\n", ["2"]),
     ("## Blocked by\r\n\r\n- #20\r\n- #21\r\n", ["20", "21"]),
+    # A blocker line inside a code fence within the section counts.
+    ("## Blocked by\n\n- #1\n~~~\n- #3\n~~~\n- #4\n", ["1", "3", "4"]),
 ])
 def test_the_blocked_by_section_lists_its_numbers_as_written(body, numbers):
     assert blocked_by_section_numbers(body) == numbers
@@ -105,6 +107,10 @@ def test_the_ticket_heading_is_found_only_whole_and_outside_a_fence(body, has):
     # No section: the body as awk prints it, trailing blank lines kept.
     ("A\n\nB\n\n\n", "A\n\nB\n\n\n"),
     ("A\nB", "A\nB\n"),
+    # A section in mid-body goes; the blank lines at the body's end are kept.
+    ("A\n## Ticket\nx\n## B\n\n", "A\n## B\n\n"),
+    # Two adjacent sections both go.
+    ("A\n\n## Ticket\nx\n\n## Ticket\ny\n\n## B\n", "A\n\n## B\n"),
 ])
 def test_strip_ticket_sections_cuts_every_section_keeping_every_other_line(body, stripped):
     assert strip_ticket_sections(body) == stripped
@@ -401,6 +407,11 @@ def test_a_read_back_wrong_once_is_retried_and_wrong_twice_dies(seed, capsys):
     ("## Blocked by\n\n```\n## Not a heading\n```\n\n## After\nTail.\n",
      "## Blocked by\n\n- #1\n- #2\n\n## After\nTail.\n"),
     ("", "## Blocked by\n\n- #1\n- #2\n"),
+    # A last line already blank, CRLF ends: no second blank line is added.
+    ("Intro\r\n\r\n", "Intro\r\n\r\n## Blocked by\r\n\r\n- #1\r\n- #2\r\n"),
+    # Only the first of two sections is replaced.
+    ("## Blocked by\n\n- #8\n\n## Blocked by\n\n- #9\n",
+     "## Blocked by\n\n- #1\n- #2\n\n## Blocked by\n\n- #9\n"),
 ])
 def test_the_blocked_by_rewrite_replaces_the_first_unfenced_section_or_appends_one(
         body, rewritten):
