@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.5.36
+
+A new ADR, ADR-0076, records that a flow's spec review carries round 1's lens setting into every later round, amending ADR-0049 (a flow's spec review runs each round in its own session).
+
 ## 7.5.35
 
 The test of `SPACE_CLASS`, the regex character class for ASCII whitespace, checks the 128 ASCII characters in one set comparison, in place of 128 parametrized cases. The change is test-only, with no behaviour change.
