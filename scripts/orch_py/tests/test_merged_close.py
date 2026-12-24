@@ -8,11 +8,10 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import GH_502, GITHUB_ORIGIN, fake
+from conftest import GH_502, GITHUB_ORIGIN, CloseRaising, fake
 from orch import merged_close
 from orch.base import LookupAdapters
 from orch.gh import GhFailed, MergedPr
-from orch.gh_fake import FakeGh
 from orch.git import FakeGit
 from orch.merged_close import Close
 
@@ -252,24 +251,11 @@ def test_a_malformed_merged_pr_line_closes_nothing_with_its_warning(github, caps
                        " close this tick\n")
 
 
-class CloseFailing(FakeGh):
-    """The gh fake, whose close of issue <n> alone fails with GH_502."""
-
-    def __init__(self, seed, n):
-        super().__init__(seed.store, {}, sleep=lambda _: None)
-        self.failing = n
-
-    def issue_close(self, n, *args, **kwargs):
-        if n == self.failing:
-            raise GhFailed(GH_502)
-        return super().issue_close(n, *args, **kwargs)
-
-
 def test_a_failed_close_keeps_its_issue_while_the_others_close(github, capsys):
     for n in (50, 51, 52):
         merged(github, n, HOUR_AGO)
 
-    closed = tick(github, "50", "51", "52", gh=CloseFailing(github, 51))
+    closed = tick(github, "50", "51", "52", gh=CloseRaising(github, 51, GhFailed(GH_502)))
 
     assert (closed, capsys.readouterr().err) == (
         {"50", "52"}, "orch: could not close issue #51 after PR #151 merged: HTTP 502: Bad Gateway\n")

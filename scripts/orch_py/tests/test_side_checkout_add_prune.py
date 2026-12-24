@@ -17,12 +17,12 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (GITHUB_ORIGIN, CountingGh, CountingGit, ReadCountingGit, SideCheckouts,
-                      block_archive, fake, hold_flow, linked_worktree, opens_tally, outcome, sha_of)
+from conftest import (GITHUB_ORIGIN, CloseRaising, CountingGh, CountingGit, ReadCountingGit,
+                      SideCheckouts, block_archive, fake, hold_flow, linked_worktree, opens_tally,
+                      outcome, sha_of)
 from orch import side_checkout
 from orch.branch_record import branch_record_key
 from orch.cli import run_context
-from orch.gh_fake import FakeGh
 from orch.git import FakeGit, GitFailure, Worktree
 
 # The clock the sweep archives and closes at, 2026-06-01T12:00:00Z, and the
@@ -851,26 +851,13 @@ def test_a_recorded_pr_that_is_no_number_closes_nothing_and_warns_only_for_an_op
     assert clone.seed.state_of(611) == state.upper()
 
 
-class CloseDying(FakeGh):
-    """The gh fake, whose close of issue <n> alone dies."""
-
-    def __init__(self, seed, n):
-        super().__init__(seed.store, {}, sleep=lambda _: None)
-        self.dying = n
-
-    def issue_close(self, n, *args, **kwargs):
-        if n == self.dying:
-            raise SystemExit(1)
-        return super().issue_close(n, *args, **kwargs)
-
-
 def test_a_death_in_one_checkout_s_close_leaves_the_sweep_running(capsys, clone):
     for name, issue, n in (("da", 612, 712), ("db", 613, 713)):
         clone.quick(name, issue, n)
         clone.seed.issue(issue, "open")
         clone.seed.pr_merged(n, HOUR_AGO, issue)
 
-    code, out, err = prune(capsys, clone, gh=CloseDying(clone.seed, 612))
+    code, out, err = prune(capsys, clone, gh=CloseRaising(clone.seed, 612, SystemExit(1)))
     assert (code, err) == (0, "")
     assert [clone.seed.state_of(n) for n in (612, 613)] == ["OPEN", "CLOSED"]
     assert out.count("removed side checkout") == 2
