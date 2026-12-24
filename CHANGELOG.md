@@ -1,5 +1,37 @@
 # Changelog
 
+## 7.5.26
+
+`orch.sh finding-triage scan` fetches the default branch only when it has a finding to print a line for. With no filed finding to triage, or with `--pr <n>` and no listed finding from that PR, it now prints nothing and exits 0 right after its listing, where it first looked up and fetched the default branch and died `could not fetch origin/<branch>` when git could not reach the remote. A scan that prints a line still fetches first, and what it prints is unchanged.
+
+## 7.5.25
+
+Some tests of the edit guard, the paste guard and the doctor's Junie checks no longer reach a private function, so a refactor of those functions that changes no behaviour breaks fewer tests. The edit guard's spelling tests make one call of the guard per payload, with two payloads added to the allowed ones, the paste guard's needle search is tested through the guard's decision, and the doctor's Junie log reads are counted as opens of the log files. Only tests change: the hooks and `orch.sh doctor` behave as before.
+
+## 7.5.24
+
+The tests of the autopilot container's entrypoint start the container fewer times: an earlier start's state is written by hand, a start ends at the step under test, and starts that repeated each other are merged. Every case they asserted is still asserted. No behaviour changes.
+
+## 7.5.23
+
+The tests of the ticket noun's `close`, `merge` and `reclaim` and of the ticket-worktree noun start fewer git processes. A test that only needs ticket 7's ticket worktree as its starting state now copies a prebuilt repository that already holds it, made once per test process by the real `ticket-worktree add 7`, and a test that only needs a landed ticket lands it with one fast-forward in place of a whole `ticket merge`. The tests of `add` and of `ticket merge` still run the real verbs. No behaviour change.
+
+## 7.5.22
+
+Doctor's installed check on a verification line now looks up and names the real first command word. It reads shell quoting, drops opening parentheses and ends the word at a bash metacharacter, so `PYTEST_ADDOPTS="-q -x" pytest`, `(cd web && npm test)`, `( cd web && npm test )`, `(pytest)`, `make; make test` and a quoted path holding a space are no longer reported as not installed under a name that is no command, and a tool that is really missing is the one named. A line with an unclosed quote is split on whitespace, as before.
+
+## 7.5.21
+
+The test suite waits less. In the `verification` tests, a run that no test lets finish now sleeps until it is stopped instead of polling for a gate file every 5 ms. The test that stops a live run through `orch.sh` blocks for 0.05 s instead of 0.3 s, and the test of a ticket branch that cannot be deleted no longer waits out git's retry of a held ref lock. Nothing the tests check is dropped, and no command changes.
+
+## 7.5.20
+
+Test-only: the autopilot container entrypoint's tests read a whole git config scope in one git process where they read it one key per process, and seed a reused clone's local keys with one append to its config file. Every assertion keeps its expected values. No command's behaviour changes.
+
+## 7.5.19
+
+Drop 25 duplicated test cases: the direct calls to the ticket facts, the ticket and side-checkout teardowns, the archive, the ticket module and the flow state whose behaviour another test, mostly the noun's own, already asserts. The five assertions those covering tests lacked move into them. No behaviour change.
+
 ## 7.5.18
 
 The test suite drops duplicated and vacuous coverage: where two tests set up

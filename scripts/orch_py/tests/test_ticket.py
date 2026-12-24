@@ -12,7 +12,6 @@ import pytest
 
 from conftest import GH_502, blocker_line, died_of, fake, snapshot, sub_issue_line
 from orch.gh import SubIssue
-from orch.repo import REPO_REMEDY
 from orch.ticket import (blocked_by_section_numbers, has_ticket_heading,
                          rewrite_blocked_by_section, strip_ticket_sections, ticket_block,
                          ticket_edge_preconditions, ticket_exists, ticket_reset, ticket_retire,
@@ -152,25 +151,6 @@ def test_a_github_ticket_exists_cannot_read_dies_with_2_never_no_breakdown_s_1(
     seed.fail(operation, GH_502)
 
     assert died_of(capsys, lambda: ticket_exists(fake(seed), "14")) == (2, "", message)
-
-
-def test_ticket_exists_with_no_repo_to_pin_dies_with_2_naming_the_remedy(seed, capsys):
-    class Unpinned:
-        def resolve(self):
-            return None
-
-    seed.issue(14, "open")
-    gh = fake(seed)
-    gh.repo_pin = Unpinned()
-
-    assert died_of(capsys, lambda: ticket_exists(gh, "14")) == (2, "", "orch: %s\n" % REPO_REMEDY)
-
-
-def test_ticket_exists_refuses_a_parent_that_is_no_plain_number_with_2(seed, capsys):
-    seed.offline()
-
-    assert died_of(capsys, lambda: ticket_exists(fake(seed), "abc")) == (
-        2, "", "orch: parent must be a plain issue number, got: abc\n")
 
 
 # --- ticket block and ticket unblock --------------------------------------------------
@@ -575,14 +555,6 @@ def reports(root):
 
 def states(seed, *numbers):
     return [seed.state_of(n) for n in numbers]
-
-
-def test_reset_reopens_each_completed_ticket_and_drops_its_report_and_the_parent_s(
-        seed, resetting):
-    ticket_reset(fake(seed), "14", str(resetting))
-
-    assert states(seed, 20, 21, 22) == ["OPEN", "OPEN", "OPEN"]
-    assert reports(resetting) == ["20.md", "99.md"]
 
 
 def test_reset_leaves_a_ticket_closed_any_way_but_completed_closed_with_its_report(

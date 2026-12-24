@@ -1079,10 +1079,12 @@ orch.sh - deterministic operations for the orchestrator flow
                               read. Refused, writing nothing, on a missing
                               --deviations file or an unreadable GitHub
   finding-triage scan [--all] [<issue> | --pr <n>]
-                              read-only: fetch origin/<default> and sort each
-                              open review:<severity> finding still in the
-                              repo's needs-triage - or the one <issue>, or
-                              those whose **PR:** is <n> - one line apiece:
+                              read-only: sort each open review:<severity>
+                              finding still in the repo's needs-triage - or
+                              the one <issue>, or those whose **PR:** is <n> -
+                              against origin/<default>, fetched only when
+                              there is a finding to print a line for, one line
+                              apiece:
                               <issue> TAB <pr> TAB <file>:<line> TAB <result>
                               TAB <detail> TAB <state>; result unchanged,
                               changed (detail: the newest touching commit's
