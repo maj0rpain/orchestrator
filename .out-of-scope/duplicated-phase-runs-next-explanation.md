@@ -3,20 +3,21 @@
 This project does not deduplicate the sentence explaining that the recorded
 phase names the stage that runs next (so redoing the phase that just
 finished means stepping back one first), even though a close paraphrase of
-it appears in the glossary, the Redo command's own doc, and the flow skill.
+it appears in the glossary's Phase and Redo entries and in the flow skill's
+**Redo** section; the Redo command's own doc held a third copy when #65 was
+filed and is now a pointer to that section.
 
 ## Why this is out of scope
 
-Each copy is written for a different, standalone reader: the glossary entry
-defines the term once for anyone building a mental model of the project; the
-command doc is a short stub read fresh, with no memory of any other file, by
-whichever phase invokes it; the skill's fuller Redo section spells out the
-consequence for an agent mid-task. This project's phase and skill docs are
-deliberately self-contained — each runs in its own session with no memory of
-the last — so a reader landing on any one of them needs the explanation
-restated in place rather than needing to go cross-reference the glossary.
-Introducing a "see GLOSSARY.md" pointer instead would save three sentences at
-the cost of every one of those standalone reads.
+Each copy is written for a different, standalone reader: the glossary entries
+define the term once for anyone building a mental model of the project; the
+flow skill's fuller Redo section spells out the consequence for an agent
+mid-task. This project's phase and skill docs are deliberately
+self-contained — each runs in its own session with no memory of the last — so
+a reader landing on either copy needs the explanation restated in place rather
+than needing to go cross-reference the glossary. Introducing a "see
+GLOSSARY.md" pointer instead would save one sentence, the flow skill's, at the
+cost of that standalone read.
 
 ## The same rule for the review loop's agents
 
