@@ -1,14 +1,15 @@
 """orch.sh's issue noun (ADR-0067): the stateless issue ops on an issue
 given its number: the reads (fetch, comments, labels, ready, next and blockers)
-and the writes (update, comment, publish, triage and close).
+and the writes (update, comment, publish, triage, block, unblock and close);
+and the walk that finds a loop of issues waiting for each other, waiting_loop.
 
 run(argv, context) takes the arguments after `issue`, as orch.sh hands them on,
 and the run's context, and returns the exit code; a usage error or a failed gh
-call dies through orch.common.die. Every verb but blockers, which the bash noun
-never had, keeps the bash noun's usage lines, the order it checks its arguments
-in, its stdout, its exit codes and its `orch:` messages, and every verb
-checks every argument before its first gh call, so no write lands before a
-usage error. Two departures: close reads its issue and
+call dies through orch.common.die. Every verb but blockers, block and unblock,
+which the bash noun never had, keeps the bash noun's usage lines, the order it
+checks its arguments in, its stdout, its exit codes and its `orch:` messages,
+and every verb checks every argument before its first gh call, so no write
+lands before a usage error. Two departures: close reads its issue and
 --duplicate-of numbers in canonical form (canonical_number), so `close 12
 --duplicate-of 012` dies as a duplicate of itself, where bash went ahead; and
 update, comment and publish read their body file whole where they check it, as
@@ -21,7 +22,8 @@ primitive: fold-in choreography belongs in the calling skill's prose.
 from __future__ import annotations
 
 import os
-from typing import List, Mapping, Optional
+from collections import deque
+from typing import List, Mapping, Optional, Sequence
 
 from orch import audit, comments, marked_comment, standing, trust
 from orch.common import (
@@ -41,6 +43,7 @@ from orch.gh import (
     COMPLETED,
     ClosingPr,
     GhFailed,
+    IssueBlocker,
     adapter,
     gh_or_die,
     gh_reason,
@@ -51,6 +54,7 @@ from orch.gh import (
 from orch.host import finding_triage_cmd
 from orch.jq import jq_tostring
 from orch.repo import REPO_REMEDY
+from orch.ticket import blockers_named, edge_args, edge_usage
 from orch.triage_labels import TRIAGE_ROLES, TriageLabels
 
 TYPE_CHECKING = False
@@ -59,7 +63,7 @@ if TYPE_CHECKING:
 
 # The verbs, each an Issue method of its name: the dispatch table, in the
 # unknown-op message's order.
-OPS = "fetch|update|comment|comments|publish|triage|ready|next|blockers|labels|close"
+OPS = "fetch|update|comment|comments|publish|triage|ready|next|blockers|block|unblock|labels|close"
 
 
 def reference(number: int, foreign: Optional[str]) -> str:
@@ -74,6 +78,45 @@ def closing_prs_field(prs: List[ClosingPr]) -> str:
     there are none."""
     return ",".join("%s:%s:%s" % (reference(pr.number, pr.foreign), pr.base, pr.merge_commit)
                     for pr in prs) or "-"
+
+
+def own_blockers(gh, n: int) -> List[IssueBlocker]:
+    """Issue #n's blockers in the Repo, one of another repository left out;
+    a failed read raises GhFailed."""
+    return [blocker for blocker in gh.issue_blockers(n) if blocker.foreign is None]
+
+
+def waiting_loop(gh, n: int, blockers: Sequence[int]) -> Optional[str]:
+    """The shortest loop of issues waiting for each other that #n is in when
+    it waits for the open issues <blockers> of the Repo, as `#6 waits for #7,
+    which waits for #6`; None where there is none. It reads the blockers of
+    each issue it reaches once, never #n's, and follows only an open blocker
+    of the Repo."""
+    waited_on_by = {blocker: n for blocker in blockers}
+    unread = deque(blockers)
+    while unread:
+        issue = unread.popleft()
+        rows = gh_or_die("read the blockers of issue #%d" % issue, own_blockers, gh, issue)
+        for blocker in [row.number for row in rows if row.state == "open"]:
+            if blocker == n:
+                return _loop_text(n, issue, waited_on_by)
+            if blocker not in waited_on_by:
+                waited_on_by[blocker] = issue
+                unread.append(blocker)
+    return None
+
+
+def _loop_text(n: int, last: int, waited_on_by: Mapping[int, int]) -> str:
+    """waiting_loop's answer for the loop that <last> closes by waiting for
+    #n, <waited_on_by> naming the issue each other one was reached from."""
+    chain = [n]
+    issue = last
+    while issue != n:
+        chain.append(issue)
+        issue = waited_on_by[issue]
+    chain.append(n)
+    first, *rest = reversed(chain)
+    return "#%d waits for %s" % (first, ", which waits for ".join("#%d" % i for i in rest))
 
 
 def require_issue_number(n: str, usage: str, code: int = 1) -> None:
@@ -246,6 +289,80 @@ class Issue:
             print("\t".join((reference(blocker.number, blocker.foreign), blocker.state,
                              closing_prs_field(blocker.closing_prs), blocker.title)))
         return 0
+
+    # --- issue block and unblock ---
+
+    def block(self, args: List[str]) -> int:
+        """`issue block <n> --by N,N,...`: marks the issue as blocked by each
+        --by issue, refusing a loop of issues waiting for each other. A link
+        already there is a success."""
+        return self.links_change("block", args)
+
+    def unblock(self, args: List[str]) -> int:
+        """`issue unblock <n> --by N,N,...`: removes the issue's blocked-by
+        link to each --by issue. A link that is not there is a success."""
+        return self.links_change("unblock", args)
+
+    def links_change(self, verb: str, args: List[str]) -> int:
+        """block and unblock's one driver: every check and every read the
+        writes need, then one write per link not yet as asked - block adds
+        those missing, unblock removes those present - and the --by links
+        read back. A write that fails dies naming its link, the earlier ones
+        kept, and a second run completes the rest."""
+        n_text, by_text = edge_args("issue", verb, args)
+        require_issue_number(n_text, edge_usage("issue", verb))
+        n = int(n_text)
+        by = blockers_named(by_text)
+        block = verb == "block"
+        if block and n in by:
+            die("issue #%d cannot be blocked by itself" % n)
+        self.require_can_wait(n)
+        # Every --by is read, for unblock too: one that is no issue is refused.
+        open_by = [b for b in by if self.state_of_issue(b) == "OPEN"]
+        if block:
+            loop = waiting_loop(self.gh, n, open_by)
+            if loop is not None:
+                die("these issues would wait for each other: " + loop)
+        what = "read the blockers of issue #%d" % n
+        before = {row.number for row in gh_or_die(what, own_blockers, self.gh, n)}
+        changing = [b for b in by if (b in before) != block]
+        # A write names its blocker by id. The adapter keeps each id read here,
+        # so no read is left to fail between two writes.
+        for b in changing:
+            gh_or_die("read the id of issue #%d" % b, self.gh.issue_api_id, b)
+        for b in changing:
+            if block:
+                gh_or_die("mark issue #%d as blocked by #%d" % (n, b), self.gh.blocker_add, n, b)
+            else:
+                gh_or_die("remove issue #%d's blocker #%d" % (n, b), self.gh.blocker_remove, n, b)
+
+        def verified() -> bool:
+            linked = {row.number for row in own_blockers(self.gh, n)}
+            return all((b in linked) == block for b in by)
+
+        verify_twice(what, "issue #%d's blockers did not verify - checked twice, both failed" % n,
+                     verified)
+        return 0
+
+    def state_of_issue(self, n: int) -> str:
+        """Issue #n's state, OPEN or CLOSED; a pull request's number is
+        refused."""
+        state = gh_or_die("read issue #%d" % n, self.gh.issue_state, n)
+        if state == "PULL":
+            die("#%d is a pull request, not an issue" % n)
+        return state
+
+    def require_can_wait(self, n: int) -> None:
+        """Dies unless #n is an issue whose blockers a watcher heeds: open,
+        and no ticket of a breakdown, whose edges are `ticket block`'s and
+        whose parent issue is the one work starts by."""
+        if self.state_of_issue(n) == "CLOSED":
+            die("issue #%d is closed - its blockers can no longer change anything" % n)
+        parent = gh_or_die("read issue #%d's parent" % n, self.gh.issue_parent, n)
+        if parent is not None:
+            die("issue #%d is a ticket of #%d's breakdown - use orch.sh ticket block or ticket"
+                " unblock for a blocker in the same breakdown; for any other, #%d is the issue"
+                " to block" % (n, parent, parent))
 
     # --- the writes ---
 

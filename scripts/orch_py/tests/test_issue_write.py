@@ -12,6 +12,7 @@ from conftest import (
     ASCII_SPACE,
     GH_502,
     checkout,
+    issue_blocker_line,
     labels_doc,
     orch_issue,
     snapshot,
@@ -19,6 +20,7 @@ from conftest import (
     write_labels_doc,
 )
 from orch.gh import label_listed
+from orch.gh_fake import FakeGh
 
 
 class Noun:
@@ -646,3 +648,252 @@ def test_a_failed_close_dies_with_ghs_first_line_leaving_the_issue_open(
     )
     assert seed.state_of(83) == "OPEN"
     assert seed.comments_of(83) == []
+
+
+# --- block and unblock ------------------------------------------------------
+
+
+def issues(seed, *numbers):
+    """Open issues, no link between them."""
+    for n in numbers:
+        seed.issue(n, "open")
+
+
+class BlockerReads(FakeGh):
+    """The gh fake, keeping each issue whose blockers it is asked for, in
+    order, in <read>."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.read = []
+
+    def issue_blockers(self, n):
+        self.read.append(n)
+        return super().issue_blockers(n)
+
+
+def test_block_marks_the_issue_as_blocked_by_each_issue_named(orch, seed):
+    issues(seed, 5, 7, 8)
+
+    assert orch("block", "5", "--by", "8,7,8") == (0, "", "")
+    assert seed.blockers_of(5) == [7, 8]
+
+
+@pytest.mark.parametrize("argv, message", [
+    (("5",), "usage: orch.sh issue block <n> --by N,N,..."),
+    (("--by", "7"), "usage: orch.sh issue block <n> --by N,N,..."),
+    (("5", "--by"), "usage: orch.sh issue block <n> --by N,N,..."),
+    (("5", "--by", "7", "--by", "8"), "usage: orch.sh issue block <n> --by N,N,..."),
+    (("#5", "--by", "7"), "issue must be a plain issue number, got: #5"
+                          " (usage: orch.sh issue block <n> --by N,N,...)"),
+    (("5", "--by", ""), "--by must be plain issue numbers, got nothing"),
+    (("5", "--by", "7,o/r#8"), "--by must be plain issue numbers, got: 7,o/r#8"),
+    (("5", "--by", "5,7"), "issue #5 cannot be blocked by itself"),
+])
+def test_a_block_malformed_or_on_itself_is_refused_before_any_read(orch, seed, argv, message):
+    issues(seed, 5, 7, 8)
+    seed.fail("adapter_issue_state")
+
+    assert orch("block", *argv) == (1, "", "orch: %s\n" % message)
+    assert seed.blockers_of(5) == []
+
+
+TICKET_REFUSED = ("issue #6 is a ticket of #5's breakdown - use orch.sh ticket block or ticket"
+                  " unblock for a blocker in the same breakdown; for any other, #5 is the issue"
+                  " to block")
+
+
+@pytest.mark.parametrize("n, by, message", [
+    ("6", "7", TICKET_REFUSED),
+    ("9", "7", "issue #9 is closed - its blockers can no longer change anything"),
+    ("50", "7", "#50 is a pull request, not an issue"),
+    ("5", "7,50", "#50 is a pull request, not an issue"),
+    ("5", "7,404", "gh could not read issue #404: GraphQL: Could not resolve to an issue or pull"
+                   " request with the number of 404. (repository.issue)"),
+])
+@pytest.mark.parametrize("op", ["block", "unblock"])
+def test_a_ticket_a_closed_issue_and_a_blocker_that_is_no_issue_are_refused_writing_nothing(
+        orch, seed, store, op, n, by, message):
+    issues(seed, 5, 6, 7)
+    seed.issue(9, "closed")
+    seed.sub_issue(5, 6)
+    seed.pr(50, "open", "topic", "main")
+    before = snapshot(store)
+
+    assert orch(op, n, "--by", by) == (1, "", "orch: %s\n" % message)
+    assert snapshot(store) == before
+
+
+def test_a_ticket_and_a_closed_issue_may_be_the_blocker(orch, seed):
+    issues(seed, 4, 5, 6)
+    seed.sub_issue(4, 6)
+    seed.issue(9, "closed")
+
+    assert orch("block", "5", "--by", "6,9") == (0, "", "")
+    assert seed.blockers_of(5) == [6, 9]
+
+
+def test_unblock_removes_each_link_named_and_leaves_the_rest(orch, seed):
+    issues(seed, 5, 7, 8, 9)
+    seed.blocked_by(5, 7, 8, 9)
+
+    assert orch("unblock", "5", "--by", "9,7") == (0, "", "")
+    assert seed.blockers_of(5) == [8]
+
+
+@pytest.mark.parametrize("links, n, by, chain", [
+    ({7: [6]}, "6", "7", "#6 waits for #7, which waits for #6"),
+    ({7: [8], 8: [9], 9: [6]}, "6", "7",
+     "#6 waits for #7, which waits for #8, which waits for #9, which waits for #6"),
+    ({8: [6]}, "6", "7,8", "#6 waits for #8, which waits for #6"),
+    # A loop GitHub already holds is still one.
+    ({6: [7], 7: [6]}, "6", "7", "#6 waits for #7, which waits for #6"),
+], ids=["direct", "chain", "second-of-two", "already-there"])
+def test_block_refuses_a_loop_naming_its_chain_and_writing_nothing(
+        orch, seed, store, links, n, by, chain):
+    issues(seed, 6, 7, 8, 9)
+    for blocked, blockers in links.items():
+        seed.blocked_by(blocked, *blockers)
+    before = snapshot(store)
+
+    assert orch("block", n, "--by", by) == (
+        1, "", "orch: these issues would wait for each other: %s\n" % chain)
+    assert snapshot(store) == before
+
+
+@pytest.mark.parametrize("closed", [7, 8], ids=["the-blocker", "further-along"])
+def test_a_chain_broken_by_a_closed_issue_is_no_loop(orch, seed, closed):
+    issues(seed, 6, 7, 8)
+    seed.blocked_by(7, 8)
+    seed.blocked_by(8, 6)
+    seed.issue(closed, "closed")
+
+    assert orch("block", "6", "--by", "7") == (0, "", "")
+    assert seed.blockers_of(6) == [7]
+
+
+def test_the_loop_walk_reads_each_issue_once_and_no_blocker_of_another_repository(
+        seed, tmp_path):
+    issues(seed, 6, 7, 8, 9)
+    # #9 is reached through both, waits for #7 again, and for a foreign #6.
+    seed.blocked_by(7, 9)
+    seed.blocked_by(8, 9)
+    seed.blocked_by(9, 7)
+    seed.foreign_blocker(9, "other-owner/other-repo", 6)
+    seed.foreign_blocker(6, "other-owner/other-repo", 12)
+    gh = BlockerReads(seed.store, {}, sleep=lambda _: None)
+
+    assert orch_issue(seed, "block", "6", "--by", "7,8", gh=gh, git=checkout(tmp_path)) == 0
+    assert seed.blockers_of(6) == [7, 8]
+    assert sorted(n for n in gh.read if n != 6) == [7, 8, 9]
+
+
+@pytest.mark.parametrize("op, before, write, after", [
+    ("block", [7, 8], "adapter_blocker_add", [7, 8]),
+    ("unblock", [9], "adapter_blocker_remove", [9]),
+])
+def test_a_link_already_there_or_already_gone_is_a_success_writing_nothing(
+        orch, seed, op, before, write, after):
+    issues(seed, 5, 7, 8, 9)
+    seed.blocked_by(5, *before)
+    seed.fail(write)
+
+    assert orch(op, "5", "--by", "7,8") == (0, "", "")
+    assert seed.blockers_of(5) == after
+
+
+@pytest.mark.parametrize("op", ["block", "unblock"])
+def test_a_blocker_of_another_repository_on_the_issue_is_left_alone(orch, seed, op):
+    issues(seed, 5, 7)
+    seed.foreign_blocker(5, "other-owner/other-repo", 7)
+
+    assert orch(op, "5", "--by", "7") == (0, "", "")
+    assert seed.blockers_of(5) == ([7] if op == "block" else [])
+
+
+@pytest.mark.parametrize("op, before, write, link, partway, done", [
+    ("block", [], "adapter_blocker_add", "mark issue #5 as blocked by #8", [7], [7, 8, 9]),
+    ("unblock", [7, 8, 9], "adapter_blocker_remove", "remove issue #5's blocker #8", [8, 9], []),
+])
+def test_a_write_failing_partway_names_its_link_and_a_second_run_completes_the_rest(
+        orch, seed, op, before, write, link, partway, done):
+    issues(seed, 5, 7, 8, 9)
+    seed.blocked_by(5, *before)
+    seed.fail_after(write, 1, GH_502)
+
+    assert orch(op, "5", "--by", "7,8,9") == (
+        1, "", "orch: gh could not %s: HTTP 502: Bad Gateway\n" % link)
+    assert seed.blockers_of(5) == partway
+
+    seed.unfail()
+    assert orch(op, "5", "--by", "7,8,9") == (0, "", "")
+    assert seed.blockers_of(5) == done
+
+
+@pytest.mark.parametrize("op, operation, reads, what", [
+    ("block", "adapter_issue_state", 0, "read issue #5"),
+    ("block", "adapter_issue_state", 2, "read issue #8"),
+    ("block", "adapter_issue_parent", 0, "read issue #5's parent"),
+    ("block", "adapter_issue_blockers", 0, "read the blockers of issue #7"),
+    ("block", "adapter_issue_blockers", 1, "read the blockers of issue #8"),
+    ("block", "adapter_issue_blockers", 2, "read the blockers of issue #5"),
+    ("block", "adapter_issue_api_id", 1, "read the id of issue #8"),
+    ("unblock", "adapter_issue_state", 0, "read issue #5"),
+    ("unblock", "adapter_issue_state", 2, "read issue #8"),
+    ("unblock", "adapter_issue_parent", 0, "read issue #5's parent"),
+    ("unblock", "adapter_issue_blockers", 0, "read the blockers of issue #5"),
+    ("unblock", "adapter_issue_api_id", 1, "read the id of issue #8"),
+])
+def test_a_failed_read_before_the_writes_dies_naming_it_with_nothing_written(
+        orch, seed, op, operation, reads, what):
+    issues(seed, 5, 7, 8)
+    before = [] if op == "block" else [7, 8]
+    seed.blocked_by(5, *before)
+    seed.fail_after(operation, reads, GH_502)
+
+    assert orch(op, "5", "--by", "7,8") == (
+        1, "", "orch: gh could not %s: HTTP 502: Bad Gateway\n" % what)
+    assert seed.blockers_of(5) == before
+
+
+# An op, #5's blockers before it and after it, how many blocker reads come
+# before its read-back, and what a read-back that is behind still answers.
+READ_BACKS = pytest.mark.parametrize("op, before, after, reads, stale", [
+    ("block", [], [7], 2, None),
+    ("unblock", [7], [], 1, issue_blocker_line(7, "OPEN")),
+], ids=["block", "unblock"])
+
+
+@READ_BACKS
+def test_links_that_read_back_wrong_once_and_then_right_are_a_success(
+        orch, seed, op, before, after, reads, stale):
+    issues(seed, 5, 7)
+    seed.blocked_by(5, *before)
+    seed.lag_after("adapter_issue_blockers", reads, 1, stale)
+
+    assert orch(op, "5", "--by", "7") == (0, "", "")
+    assert seed.blockers_of(5) == after
+
+
+@READ_BACKS
+def test_links_that_read_back_wrong_twice_are_an_error_saying_so(
+        orch, seed, op, before, after, reads, stale):
+    issues(seed, 5, 7)
+    seed.blocked_by(5, *before)
+    seed.lag_after("adapter_issue_blockers", reads, 2, stale)
+
+    assert orch(op, "5", "--by", "7") == (
+        1, "", "orch: issue #5's blockers did not verify - checked twice, both failed\n")
+    assert seed.blockers_of(5) == after
+
+
+@pytest.mark.parametrize("failures, answer", [
+    (1, (0, "", "")),
+    (2, (1, "", "orch: gh could not read the blockers of issue #5: HTTP 502: Bad Gateway\n")),
+])
+def test_a_read_back_that_fails_is_retried_once(orch, seed, failures, answer):
+    issues(seed, 5, 7)
+    seed.fail_times_after("adapter_issue_blockers", 2, failures, GH_502)
+
+    assert orch("block", "5", "--by", "7") == answer
+    assert seed.blockers_of(5) == [7]

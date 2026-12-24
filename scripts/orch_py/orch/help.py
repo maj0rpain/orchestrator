@@ -464,6 +464,22 @@ orch.sh - deterministic operations for the orchestrator flow
                               joined with commas, or -; and its title. Prints
                               nothing and exits 0 when it has none; 1 on a
                               usage error or a gh failure - recording no state
+  issue block <n> --by N,N,...
+                              mark open issue <n> as blocked by every --by issue
+                              of this repo (a ticket or a closed one is fine)
+                              and verify the links by reading them back.
+                              Refuses, writing nothing, an issue blocking
+                              itself, a loop of open issues waiting for each
+                              other, and a ticket of a breakdown (use ticket
+                              block for a blocker in the same breakdown, and
+                              block its parent issue for any other). A link
+                              already there is fine; re-running a failed run
+                              finishes it
+  issue unblock <n> --by N,N,...
+                              remove open issue <n>'s blocked-by link to every
+                              --by issue and verify by reading back; refuses a
+                              ticket as issue block does. A link that is not
+                              there is fine; re-running a failed run finishes it
   pr open <title> <body-file> [--label <name>]...
                               push and open a draft PR against the flow's base
                               branch, or, when a PR is already recorded,

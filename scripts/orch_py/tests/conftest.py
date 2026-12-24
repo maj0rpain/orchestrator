@@ -1708,6 +1708,12 @@ def blocker_line(n, state, repo="acme/widgets"):
     return "%d\t%s\thttps://api.github.com/repos/%s" % (n, state, repo)
 
 
+def issue_blocker_line(n, state, repo="acme/widgets"):
+    """The line gh prints for blocker #n of <repo> on an issue of
+    acme/widgets, in ISSUE_BLOCKERS_JQ's fields."""
+    return '["acme/widgets",%d,"%s","%s",null,"",[]]' % (n, repo, state)
+
+
 # The commits BLOCKER_LISTING's PRs merged as.
 UAT_MERGE, MAIN_MERGE, FOREIGN_MERGE = "a" * 40, "b" * 40, "c" * 40
 # What a read of the blockers of an issue blocked by issues of its own repo and

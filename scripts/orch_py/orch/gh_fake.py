@@ -1565,6 +1565,13 @@ class FakeGh:
         self._known(n)
         return self._local_blockers(n)
 
+    def issue_api_id(self, n: int) -> str:
+        """#n's number, which stands for the id GitHub gives an issue: the
+        fake's own writes name the other issue by its number."""
+        self._failing("adapter_issue_api_id")
+        self._known(n)
+        return str(n)
+
     def sub_issue_link(self, parent: int, child: int) -> None:
         """The child appended to the parent's stored sub-issues, once."""
         self._failing("adapter_sub_issue_link")
@@ -1604,6 +1611,9 @@ class FakeGh:
         each built by the real adapter's builder from the facts the store
         holds."""
         self._failing("adapter_issue_blockers")
+        stale = self._lagging("adapter_issue_blockers")
+        if stale is not None:
+            return real.json_rows(stale, real.issue_blocker)
         self._known(n)
         own = self._repo_name()
         facts = [self._blocker_facts(own, b) for b in _blockers(self.store, n)]

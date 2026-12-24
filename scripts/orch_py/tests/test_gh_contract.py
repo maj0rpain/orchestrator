@@ -1032,6 +1032,19 @@ def test_the_writes_of_one_adapter_read_each_issue_s_api_id_once(fixture_gh):
         api_id_argv(7), LINK, api_id_argv(8), link_eight, BLOCKER_ADD, BLOCKER_REMOVE, UNLINK]
 
 
+def test_an_api_id_read_ahead_leaves_the_edge_writes_no_read_of_their_own(fixture_gh):
+    fixture_gh.reply(api_id_argv(7), "9007\n")
+    fixture_gh.reply(BLOCKER_ADD, "{}\n")
+    fixture_gh.reply(BLOCKER_REMOVE, "{}\n")
+    gh = real_gh(fixture_gh)
+
+    assert gh.issue_api_id(7) == "9007"
+    gh.blocker_add(5, 7)
+    gh.blocker_remove(5, 7)
+
+    assert fixture_gh.argvs() == [api_id_argv(7), BLOCKER_ADD, BLOCKER_REMOVE]
+
+
 def test_an_api_id_read_that_failed_is_asked_again_by_the_next_write(fixture_gh):
     fixture_gh.reply(api_id_argv(7), stderr="HTTP 502: Bad Gateway\n", exit=1,
                      then=[("9007\n", "", 0)])

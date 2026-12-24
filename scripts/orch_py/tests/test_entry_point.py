@@ -95,7 +95,7 @@ ROUTES = {
     "help": (["--bogus"], (0, HELP, "")),
     "init": ([], (1, "", "orch: usage: orch.sh init <slug> [--issue N]\n")),
     "issue": bogus_row("unknown issue op: --bogus (want fetch|update|comment|comments|publish"
-                       "|triage|ready|next|blockers|labels|close)"),
+                       "|triage|ready|next|blockers|block|unblock|labels|close)"),
     "parallel": bogus_row("unknown parallel op: --bogus (want show)"),
     "phase": bogus_row("unknown phase op: --bogus (want advance|boundary)"),
     "pr": bogus_row("unknown pr op: --bogus (want open|publish|release|comment|comments|fetch"

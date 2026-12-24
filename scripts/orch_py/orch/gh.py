@@ -2412,10 +2412,11 @@ class Gh:
              "--jq", ISSUE_BLOCKERS_JQ]
         ), issue_blocker)
 
-    def _issue_api_id(self, n: int) -> str:
+    def issue_api_id(self, n: int) -> str:
         """The issue's REST id, which the sub-issue and dependency writes name
-        the other issue by. It never changes, so a successful read is kept and
-        #n is read once; a failed read keeps nothing and is asked again."""
+        the other issue by - a caller that must have no read fail between its
+        writes calls this for each first. It never changes, so a successful
+        read is kept and #n is read once; a failed read keeps nothing and is asked again."""
         if n not in self._api_ids:
             answer = self._gh(["api", "repos/{owner}/{repo}/issues/%d" % n, "--jq", ".id"])
             self._api_ids[n] = answer.rstrip("\n")
@@ -2423,26 +2424,26 @@ class Gh:
 
     def sub_issue_link(self, parent: int, child: int) -> None:
         """Links the child as a sub-issue of the parent."""
-        child_id = self._issue_api_id(child)
+        child_id = self.issue_api_id(child)
         self._gh(["api", "--method", "POST", "repos/{owner}/{repo}/issues/%d/sub_issues" % parent,
                   "-F", "sub_issue_id=" + child_id])
 
     def sub_issue_unlink(self, parent: int, child: int) -> None:
         """Unlinks the child from the parent's sub-issues."""
-        child_id = self._issue_api_id(child)
+        child_id = self.issue_api_id(child)
         self._gh(["api", "--method", "DELETE", "repos/{owner}/{repo}/issues/%d/sub_issue" % parent,
                   "-F", "sub_issue_id=" + child_id])
 
     def blocker_add(self, n: int, blocker: int) -> None:
         """Adds the edge marking #n blocked by the blocker."""
-        blocker_id = self._issue_api_id(blocker)
+        blocker_id = self.issue_api_id(blocker)
         self._gh(["api", "--method", "POST",
                   "repos/{owner}/{repo}/issues/%d/dependencies/blocked_by" % n,
                   "-F", "issue_id=" + blocker_id])
 
     def blocker_remove(self, n: int, blocker: int) -> None:
         """Removes the edge marking #n blocked by the blocker."""
-        blocker_id = self._issue_api_id(blocker)
+        blocker_id = self.issue_api_id(blocker)
         self._gh(["api", "--method", "DELETE",
                   "repos/{owner}/{repo}/issues/%d/dependencies/blocked_by/%s" % (n, blocker_id)])
 
