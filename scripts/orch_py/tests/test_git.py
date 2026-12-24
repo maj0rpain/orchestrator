@@ -1151,17 +1151,21 @@ def blob(root, path):
 
 def test_the_dirty_file_hashes_read_the_same_from_a_real_repo_and_the_fake(
         edited, tmp_path, monkeypatch):
-    # A rename is listed under its new path; a deleted file is left out. The
-    # process runs from another directory, so the bound checkout's root wins.
+    # A rename is listed under its new path; a deleted file and one of another
+    # suffix are left out. The process runs from another directory, so the
+    # bound checkout's root wins.
+    (edited / "run.sh").write_text("r\n")
+    (edited / "other.py").write_text("p\n")
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     monkeypatch.chdir(elsewhere)
-    answer = alike(Git().at(str(edited)), "dirty_file_hashes")
+    answer = alike(Git().at(str(edited)), "dirty_file_hashes", (".md", ".sh"))
 
     assert answer == [
         (blob(edited, "kept.md"), "kept.md"),
         (blob(edited, "moved.md"), "moved.md"),
         (blob(edited, "new/deep/n.md"), "new/deep/n.md"),
+        (blob(edited, "run.sh"), "run.sh"),
     ]
 
 
@@ -1177,7 +1181,7 @@ def test_odd_names_are_listed_and_hashed_as_they_are(tmp_path):
     for k, name in enumerate(ODD_NAMES):
         (root / name).write_text("%d\n" % k)
 
-    answer = Git().at(str(root)).dirty_file_hashes()
+    answer = Git().at(str(root)).dirty_file_hashes((".md", ".md\r"))
 
     assert sorted(answer, key=lambda pair: pair[1]) == sorted(
         ((blob(root, name), name) for name in ODD_NAMES), key=lambda pair: pair[1])
@@ -1192,7 +1196,7 @@ def test_a_name_holding_a_newline_or_an_unreadable_file_is_left_out(tmp_path):
     unreadable.write_text("u\n")
     unreadable.chmod(0)
     try:
-        answer = Git().at(str(root)).dirty_file_hashes()
+        answer = Git().at(str(root)).dirty_file_hashes((".md",))
     finally:
         unreadable.chmod(0o644)
 
@@ -1203,7 +1207,7 @@ def test_a_name_holding_a_newline_or_an_unreadable_file_is_left_out(tmp_path):
 def test_one_status_and_one_hash_run_list_any_number_of_dirty_files(edited, tmp_path):
     git, log = wrapped_git(tmp_path)
 
-    assert len(git.at(str(edited)).dirty_file_hashes()) == 3
+    assert len(git.at(str(edited)).dirty_file_hashes((".md",))) == 3
     assert log.read_text() == "status --porcelain\nhash-object --stdin-paths\n"
 
 
@@ -1213,12 +1217,19 @@ def test_a_clean_tree_lists_nothing_with_no_hash_run(tmp_path):
     committed(root, {"a.md": "a\n"}, "first")
     git, log = wrapped_git(tmp_path)
 
-    assert git.at(str(root)).dirty_file_hashes() == []
+    assert git.at(str(root)).dirty_file_hashes((".md",)) == []
+    assert log.read_text() == "status --porcelain\n"
+
+
+def test_dirty_files_all_of_other_suffixes_list_nothing_with_no_hash_run(edited, tmp_path):
+    git, log = wrapped_git(tmp_path)
+
+    assert git.at(str(edited)).dirty_file_hashes((".sh",)) == []
     assert log.read_text() == "status --porcelain\n"
 
 
 def test_a_failed_status_lists_no_dirty_file_hashes_from_both(tmp_path):
-    assert fails_alike(Git().at(str(tmp_path)), "dirty_file_hashes") is None
+    assert fails_alike(Git().at(str(tmp_path)), "dirty_file_hashes", (".md",)) is None
 
 
 @pytest.mark.parametrize("hash_run", ["exit 1", '"$REAL" "$@" | sed \'$d\''],
@@ -1226,7 +1237,7 @@ def test_a_failed_status_lists_no_dirty_file_hashes_from_both(tmp_path):
 def test_a_failed_or_short_hash_run_lists_no_dirty_file_hashes(edited, tmp_path, hash_run):
     git, _ = wrapped_git(tmp_path, hash_run)
 
-    assert git.at(str(edited)).dirty_file_hashes() is None
+    assert git.at(str(edited)).dirty_file_hashes((".md",)) is None
 
 
 # --- the checkout scan's operations ---------------------------------------------
