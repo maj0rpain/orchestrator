@@ -18,8 +18,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (TICKET7, TICKET_PARENT, added, committed, died_of, git_of, has_branch,
-                      lock_ref, mid_rebase, no_worktrees, orch_tw, rebasing, run_git,
+from conftest import (TICKET7, TICKET_PARENT, added, committed, died_of, files_under, git_of,
+                      has_branch, lock_ref, mid_rebase, no_worktrees, orch_tw, rebasing, run_git,
                       run_git_failing, tip, worktree_add, wt_path)
 from orch import ticket_worktree
 from orch.checkout import BoundCheckout
@@ -56,6 +56,27 @@ def fake_tw(root, *argv):
 def exclude_count(root, line):
     with open(str(root / ".git" / "info" / "exclude")) as f:
         return f.read().split("\n").count(line)
+
+
+# --- ticket7_repo, conftest's copy of a repository holding ticket 7's worktree ------
+
+
+def test_ticket7_repo_reads_clean_and_names_only_its_own_copy(ticket7_repo, ticket7_template):
+    path = wt_path(ticket7_repo, 7)
+    worktrees = [line for line in run_git(ticket7_repo, "worktree", "list",
+                                          "--porcelain").splitlines()
+                 if line.startswith("worktree ")]
+    git_folder = ticket7_repo / ".git"
+    read = [git_folder / name for name in files_under(git_folder)] + [Path(path, ".git")]
+    template = os.fsencode(ticket7_template.resolve())
+
+    assert run_git(ticket7_repo, "status", "--porcelain") == ""
+    assert run_git(path, "status", "--porcelain") == ""
+    assert run_git(path, "branch", "--show-current") == TICKET7
+    assert run_git(path, "rev-parse", "HEAD") == tip(ticket7_repo, TICKET_PARENT)
+    assert worktrees == ["worktree %s" % ticket7_repo, "worktree %s" % path]
+    assert Path(run_git(path, "rev-parse", "--absolute-git-dir")).is_relative_to(ticket7_repo)
+    assert [str(file) for file in read if template in file.read_bytes()] == []
 
 
 # --- ticket-worktree add ------------------------------------------------------------

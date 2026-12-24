@@ -951,6 +951,38 @@ def copied_origin(template, tmp_path, *clones):
     return origin
 
 
+def relink_worktrees(copied, template):
+    """Every worktree recorded in the checkout at <copied>, which was copied
+    from the one at <template> with its git directory and the worktrees
+    inside it, made the copy's own: the two absolute paths git keeps for it,
+    in its record's gitdir file and in its .git file, rewritten from
+    <template>'s root to <copied>'s. It returns nothing and starts no git: it
+    reads and writes those files itself. A path outside <template>, a
+    relative one and a worktree whose .git file is gone each raise."""
+    old_root, new_root = Path(template).resolve(), Path(copied).resolve()
+    key = "gitdir: "
+
+    def moved(path):
+        return new_root / Path(path).relative_to(old_root)
+
+    for record in (new_root / ".git" / "worktrees").glob("*"):
+        dotgit = moved(_read_path_line(record / "gitdir"))
+        pointer = _read_path_line(dotgit)
+        assert pointer.startswith(key), "no gitdir: line in %s" % dotgit
+        _write_path_line(record / "gitdir", str(dotgit))
+        _write_path_line(dotgit, key + str(moved(pointer[len(key):])))
+
+
+def _read_path_line(path):
+    """The one line of the git pointer file at <path>, without its newline."""
+    return path.read_text(encoding="utf-8", errors="surrogateescape").rstrip("\n")
+
+
+def _write_path_line(path, line):
+    """<line> written, newline ended, as the git pointer file at <path>."""
+    path.write_text(line + "\n", encoding="utf-8", errors="surrogateescape")
+
+
 def git_argv(root, *args):
     """The argv of git <args> in the repository at <root>, as a test author
     t with signing off."""
@@ -1090,6 +1122,36 @@ def ticket_repo(ticket_template, tmp_path, monkeypatch):
     ticket_template; the process's working directory: its root, resolved."""
     copied_origin(ticket_template, tmp_path, "repo")
     repo = tmp_path.resolve() / "repo"
+    monkeypatch.chdir(repo)
+    return repo
+
+
+@pytest.fixture(scope="session")
+def ticket7_template(ticket_template, tmp_path_factory):
+    """The directory holding ticket7_repo's template, built once per session
+    (per xdist worker) and never changed after: a copy of ticket_template's
+    origin.git/ and repo/, on whose clone the real `ticket-worktree add 7`
+    ran once, in-process, the path it prints kept from any test's captured
+    output."""
+    base = tmp_path_factory.mktemp("ticket7-template")
+    copied_origin(ticket_template, base, "repo")
+    context = run_context(Git(), {}, str(base.resolve() / "repo"))
+    with contextlib.redirect_stdout(io.StringIO()):
+        exit_code = ticket_worktree.run(["add", "7"], context)
+    assert exit_code == 0
+    return base
+
+
+@pytest.fixture
+def ticket7_repo(ticket7_template, tmp_path, monkeypatch):
+    """ticket_repo's repository with ticket 7's ticket worktree already
+    there, at wt_path(<root>, 7) on TICKET7, as the real `ticket-worktree
+    add 7` left it - a private copy of ticket7_template, its worktree
+    relinked by relink_worktrees with no git process; the process's working
+    directory: its root, resolved."""
+    copied_origin(ticket7_template, tmp_path, "repo")
+    repo = tmp_path.resolve() / "repo"
+    relink_worktrees(repo, ticket7_template / "repo")
     monkeypatch.chdir(repo)
     return repo
 
