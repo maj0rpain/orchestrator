@@ -51,7 +51,8 @@ def text_line(text) -> bytes:
 
 
 class Transcript:
-    """A transcript file being written, one entry per call."""
+    """A transcript file being written, one entry per call, but for raw, which
+    appends the bytes it is given, and check, which adds a call and its result."""
 
     def __init__(self, path, copy_of=None):
         self.path = path
@@ -228,8 +229,8 @@ def test_a_request_blob_s_copies_and_a_line_that_is_not_json_do_not_count(tmp_pa
     t.add({"type": "api-request-blob", "message": {"role": "assistant", "content": [
         {"type": "text", "text": BATCH_VIEW},
         {"type": "tool_use", "id": "toolu_b", "name": "Bash", "input": {"command": APPLY_COMMAND}}]}})
-    t.raw(json.dumps({"type": "assistant", "message": {"content": [
-        {"type": "text", "text": BATCH_VIEW}]}}).encode()[1:] + b"\n")
+    t.raw(json_line({"type": "assistant", "message": {"content": [
+        {"type": "text", "text": BATCH_VIEW}]}})[1:])
 
     assert ask_decision(t) == "deny"
     t.text(BATCH_VIEW)
