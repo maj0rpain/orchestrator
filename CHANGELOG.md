@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.5.5
+
+`breakdown publish` and `ticket publish` now create each ticket with its final body, its `## Blocked by` section already written from its blockers. Before, a ticket was created with the body handed in, which was then read back from GitHub and, whenever that section differed, edited, so a breakdown of N tickets spent up to 2N `gh` calls on text the verb already had, and a failure of either call failed the publish. The sub-issue link and the blocking edges are still read back. A ticket an earlier `breakdown publish` run created but never recorded as linked still has its section rewritten on the rerun. A `ticket publish` that fails after the create now leaves the ticket with its final body, so its section may name blockers it has no blocking edges for; `ticket next` reads only the edges.
+
 ## 7.5.4
 
 A handoff is posted exactly as it was checked. `orch.sh handoff post` and `orch.sh autopilot start` read their file once and post the text they checked, where they read the file again to post it: a file changed in between was posted unchecked, and one gone unreadable died `could not read <path>` after passing its check. The autopilot tick checks and posts a hand-labelled issue's minimal plan comment from memory, so a full or read-only temp directory no longer fails that step.
