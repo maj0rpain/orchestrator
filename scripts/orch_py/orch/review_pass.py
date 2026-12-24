@@ -49,9 +49,9 @@ from orch.flow_state import (
 )
 from orch.gh import gh_or_die
 from orch.git_helpers import exclude_orch_dirs
-from orch.handoff import section_count
 from orch.host import flow_cmd
 from orch.known_items import known_items_write, section_entries_append, text_entries_append
+from orch.markdown import heading_section, sections_of
 from orch.marked_comment import marked_comment_texts
 from orch.pr import current_open_pr
 
@@ -73,8 +73,9 @@ _BLANK_ENDS = re.compile(r"^\s+|\s+$")
 
 def has_headings(text: str, *headings: str) -> bool:
     """Whether <text> has every <heading> as a line of its own outside any
-    code fence."""
-    return all(section_count(text, heading) > 0 for heading in headings)
+    code fence, <text> parsed once for them all."""
+    sections = sections_of(text)
+    return all(heading_section(sections, heading).count > 0 for heading in headings)
 
 
 def spec_ruling_entries(texts: List[str]) -> List[str]:

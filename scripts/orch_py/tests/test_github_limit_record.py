@@ -10,7 +10,7 @@ import pytest
 
 from orch.gh import GhFailed
 from orch.gh_fake import FakeGh
-from orch.git import FakeGit
+from orch.git_fake import FakeGit
 from orch.repo import RepoPin
 
 from conftest import GITHUB_LIMIT_LINE, NOW, pause_of

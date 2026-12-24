@@ -51,7 +51,12 @@ once, listing every site you found (grep the area for each one).
 **ADR rule.** Never edit an ADR or propose editing one. A passage of an ADR
 that the code contradicts is a **decision item**: kind of text `decision
 item`, and its proposed fix states both options - a new ADR amending it, or a
-change to the code - and recommends neither.
+change to the code - and recommends neither. An ADR that names something - a
+skill, command, file, step, function, flag or config key, say - by a name it no
+longer has, or says it is defined in a place it has since left, is not
+contradicted by that and is no finding for it: an ADR records a decision at a
+point in time and keeps the names and places it was written with. A passage the
+code contradicts in any other way is still a decision item.
 
 ## Reporting rules
 

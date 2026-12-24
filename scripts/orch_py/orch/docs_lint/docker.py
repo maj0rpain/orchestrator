@@ -12,7 +12,7 @@ from typing import List
 
 from orch import autopilot, autopilot_container
 from orch.common import file_lines, lines_of, trim
-from orch.docs_lint.markdown import files_present, readable_lines, unread_finding
+from orch.docs_lint.markdown import NotRead, read_file, unread_finding
 
 COMPOSE = "docker/compose.yaml"
 ENV_EXAMPLE = "docker/.env.example"
@@ -24,8 +24,6 @@ _REPO_MOUNT = re.compile(" *- *repo:")
 _MOUNT_TARGET = re.compile("[^:]*:([^: ]*)")
 _IMAGE_DIR = re.compile(".*mkdir -p ([^ ]*)")
 SETTINGS_MODULE = "scripts/orch_py/orch/autopilot.py"
-# A setting's name in its ORCH_<NAME> variable: upper case, - as _.
-_VARIABLE_FORM = str.maketrans("abcdefghijklmnopqrstuvwxyz-", "ABCDEFGHIJKLMNOPQRSTUVWXYZ_")
 _BUILD_ARG = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)")
 
 SECRETS_HEADER = "# Secrets"
@@ -116,17 +114,16 @@ def scan_build_args(root: str) -> List[str]:
     build.args block that docker/.env.example does not name, each once in
     byte order: compose reads build.args from the project env file
     (#1569)."""
-    missing, _ = files_present(root, (COMPOSE, ENV_EXAMPLE))
+    compose = read_file(root, COMPOSE)
+    example = read_file(root, ENV_EXAMPLE)
+    judged = ((COMPOSE, compose, "its build.args block"),
+              (ENV_EXAMPLE, example, "its build arg names"))
+    missing = [path + ": missing" for path, value, _ in judged if value is NotRead.MISSING]
     if missing:
         return missing
-    compose = readable_lines(root + "/" + COMPOSE)
-    example = readable_lines(root + "/" + ENV_EXAMPLE)
-    unread: List[str] = []
-    if compose is None:
-        unread.append(unread_finding(COMPOSE, "its build.args block"))
-    if example is None:
-        unread.append(unread_finding(ENV_EXAMPLE, "its build arg names"))
-    if compose is None or example is None:
+    unread = [unread_finding(path, what) for path, value, what in judged
+              if value is NotRead.UNREAD]
+    if unread:
         return unread
     block = compose_block(compose, "args")
     interpolated = sorted({name for line in block for name in _BUILD_ARG.findall(line)})
@@ -170,7 +167,7 @@ def scan_autopilot_env(root: str) -> List[str]:
     if not names:
         return [SETTINGS_MODULE + ": no AUTOPILOT_SETTING_NAMES read"]
     example = file_lines(root + "/" + ENV_EXAMPLE)
-    variables = ["ORCH_" + name.translate(_VARIABLE_FORM) for name in names]
+    variables = [autopilot.setting_variable(name) for name in names]
     variables.append(autopilot_container.PARALLEL_VARIABLE)
     return [ENV_EXAMPLE + ": does not name " + variable
             for variable in variables if not names_variable(example, variable)]
