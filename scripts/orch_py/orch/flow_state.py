@@ -12,8 +12,8 @@ keys of the same mapping shape in the same write, and the state noun's
 `state set` (orch.state) writes one settable key, the key table's owner
 column saying which, turning its command-line text into a JSON value
 itself. The golden state.json files of tests/flow_state/, under read/ and
-refused/, pin the readers (ADR-0067); tests/test_flow_state.py checks the
-seed's parsed keys and values against a dict of its own.
+refused/, pin the readers (ADR-0067); tests/test_init.py checks the seed's
+parsed keys and values, as init writes them, against a dict of its own.
 
 Beside the reader sit the refusals and guards built on it: flow_state_running,
 the running-flow rule over its values, which the planning message
