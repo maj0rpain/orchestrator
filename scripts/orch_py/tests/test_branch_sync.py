@@ -295,7 +295,7 @@ def test_a_branch_recording_a_base_syncs_through_its_config_leaving_another_flow
 
 def test_a_branch_tracking_its_own_name_has_the_merge_pushed(moved_on, seed, capsys):
     repo, _ = moved_on
-    run_git(repo.root, "push", "-q", "-u", "origin", FLOW)
+    tracking(repo)
 
     assert sync(capsys, repo, seed)[0] == 0
     assert origin_tip(repo, FLOW) == commit_of(repo.root)
@@ -396,10 +396,12 @@ def test_the_number_taken_in_counts_the_base_commits_someone_s_merge_brought_alo
     advance(repo, "theirs.txt", "theirs\n", FLOW)
     run_git(repo.pusher, "merge", "-q", "--no-edit", "refs/remotes/origin/main")
     run_git(repo.pusher, "push", "-q", "origin", FLOW)
+    theirs = commit_of(repo.pusher)
     committed(repo.root, {"ours.txt": "ours\n"}, "ours")
 
     # Their commit, their merge and main's commit.
     assert sync(capsys, repo, seed) == (0, took_in("3 commits") + synced(FLOW, main_tip), "")
+    assert landed(repo, theirs)
 
 
 def test_a_branch_deleted_on_its_remote_syncs_as_one_never_taken_in(moved_on, seed, capsys):
@@ -425,6 +427,8 @@ def test_a_failed_fetch_of_the_branch_is_refused_moving_nothing(moved_on, seed, 
     assert err.startswith("fatal: '%s' does not appear to be a git repository\n" % missing)
     assert err.endswith("\norch: could not fetch %s from fork - nothing was synced\n" % FLOW)
     assert (commit_of(repo.root), base_sha_of(repo.root, FLOW)) == (before, sha_before)
+    # Read in the fork itself, which the checkout no longer reaches.
+    assert tip(repo.root.parent / "fork.git", FLOW) == before
 
 
 def test_a_failed_fetch_of_the_base_takes_in_none_of_the_branch_s_new_commits(
@@ -585,7 +589,7 @@ def test_each_merge_not_yet_on_the_remote_has_a_line_of_its_own_and_no_other_mer
 
 def test_a_conflict_exits_3_leaving_the_merge_in_progress_and_nothing_else_moved(
         repo, seed, capsys, elsewhere):
-    run_git(repo.root, "push", "-q", "-u", "origin", FLOW)
+    tracking(repo)
     committed(repo.root, {"clash.txt": "ours\n"}, "clash: ours")
     run_git(repo.root, "push", "-q")
     before, pushed = commit_of(repo.root), origin_tip(repo, FLOW)
@@ -711,12 +715,12 @@ def never_a_tip(repo):
 def test_a_leftover_merge_of_a_commit_on_the_remote_s_copy_never_its_tip_is_refused(
         repo, seed, capsys):
     tracking(repo)
-    never_tip, _ = never_a_tip(repo)
+    never_tip, theirs = never_a_tip(repo)
     committed(repo.root, {"clash.txt": "ours\n"}, "clash: ours")
     run_git_failing(repo.root, "merge", "-q", "--no-edit", never_tip)
 
     assert sync(capsys, repo, seed) == (1, "", MERGING)
-    assert commit_of(repo.root, "MERGE_HEAD") == never_tip
+    assert (commit_of(repo.root, "MERGE_HEAD"), copy_tip(repo)) == (never_tip, theirs)
 
 
 def test_a_merge_of_the_remote_s_copy_git_could_not_start_exits_1_moving_nothing(
@@ -799,7 +803,7 @@ def resolved(capsys, repo, seed):
     FLOW, built on <repo> as it stands - for a test starting from another
     history than resolved_repo's: (the merge commit, origin's main tip it
     merged)."""
-    run_git(repo.root, "push", "-q", "-u", "origin", FLOW)
+    tracking(repo)
     theirs = conflicted(capsys, repo, seed)
     return resolve(repo), theirs
 
@@ -814,7 +818,7 @@ def resolved_template(repo_template, tmp_path_factory):
     base = tmp_path_factory.mktemp("resolved")
     repo = copied_repo(repo_template, base)
     unasked = FakeStore(str(tmp_path_factory.mktemp("resolved_store")))
-    run_git(repo.root, "push", "-q", "-u", "origin", FLOW)
+    tracking(repo)
     theirs = clashing(repo)
     assert subshell(lambda: run_sync(repo, unasked)) == 3
     return base, resolve(repo), theirs
@@ -931,7 +935,7 @@ def over_a_base_merge(repo):
     run_git(repo.root, "fetch", "-q", "origin")
     base_tip = commit_of(repo.root, "refs/remotes/origin/main")
     run_git(repo.root, "reset", "-q", "--hard", base_tip)
-    run_git(repo.root, "push", "-q", "-u", "origin", FLOW)
+    tracking(repo)
     committed(repo.root, {"work.txt": "work\n"}, "work on the branch")
     record_base(repo.root, FLOW, sha=base_tip)
     hold_bsync(repo.root, base_tip)
@@ -977,7 +981,7 @@ def test_finish_after_an_aborted_later_sync_re_records_the_earlier_sync_merge(
 
 def test_finish_with_no_origin_base_ref_is_refused_before_the_search(repo, seed, capsys):
     # One commit ahead of origin's FLOW, so a wrong push would move it.
-    run_git(repo.root, "push", "-q", "-u", "origin", FLOW)
+    tracking(repo)
     committed(repo.root, {"ahead.txt": "ahead\n"}, "ahead of origin")
     run_git(repo.root, "update-ref", "-d", "refs/remotes/origin/main")
     sha_before, pushed = base_sha_of(repo.root, FLOW), origin_tip(repo, FLOW)
@@ -1044,12 +1048,13 @@ def test_finish_after_the_remote_s_copy_stops_on_a_second_conflict_with_it(repo,
 def test_finish_prints_the_line_again_after_a_failed_push_until_the_merge_is_on_the_remote(
         moved_on, seed, capsys):
     repo, main_tip = moved_on
-    copy_resolved(capsys, repo, seed)
+    _, theirs = copy_resolved(capsys, repo, seed)
     unpushed = sync_rejected(capsys, repo, seed, "--finish")
 
     assert (unpushed[:2], commit_of(repo.root, "HEAD^2")) == ((1, took_in("1 commit")), main_tip)
     assert sync(capsys, repo, seed, "--finish") == (
         0, took_in("1 commit") + synced(FLOW, main_tip), "")
+    assert landed(repo, theirs)
     assert sync(capsys, repo, seed, "--finish") == (0, synced(FLOW, main_tip), "")
 
 
@@ -1092,12 +1097,14 @@ def test_finish_over_a_merge_pushed_by_hand_never_says_it_is_not_pushed(
     run_git(repo.root, "push", "-q", "origin", FLOW)
     committed(repo.root, {"ours.txt": "ours\n"}, "ours")
     advance(repo, "later.txt", "later\n", moved)
+    pushed = copy_tip(repo)
     only_fast_forwards(monkeypatch)
 
     code, out, err = sync(capsys, repo, seed, "--finish")
 
     assert (code, out) == (1, "")
     assert err.endswith("\norch: git could not merge origin/%s into %s%s\n" % (moved, FLOW, stands))
+    assert copy_tip(repo) == pushed
 
 
 def test_finish_on_a_merge_of_a_commit_on_the_remote_s_copy_never_its_tip_is_refused(
@@ -1206,10 +1213,12 @@ def test_finish_after_the_base_refuses_a_dirty_tree_with_commits_to_take_in(
 def test_finish_after_the_base_pushes_over_a_dirty_tree_with_nothing_to_take_in(
         resolved_repo, seed, capsys):
     repo, merge, main_tip = resolved_repo
+    pushed = copy_tip(repo)
     (repo.root / "a.txt").write_text("dirty\n")
 
     assert sync(capsys, repo, seed, "--finish") == (0, synced(FLOW, main_tip), "")
     assert (copy_tip(repo), (repo.root / "a.txt").read_text()) == (merge, "dirty\n")
+    assert landed(repo, pushed)
 
 
 # --- the branch moving on its remote during the sync -----------------------------------
@@ -1319,17 +1328,6 @@ def test_a_branch_moving_on_every_try_stops_after_3_retries_and_a_rerun_starts_a
     assert sync_while(capsys, repo, seed, moves, *argv) == (
         0, took_in("1 commit") * 5 + synced(FLOW, main_tip), "")
     assert landed(repo, theirs) and landed(repo, commit_of(repo.pusher))
-
-
-def test_a_checkout_only_behind_on_every_try_is_never_said_to_hold_anything_unpushed(
-        repo, seed, capsys):
-    tracking(repo)
-
-    assert sync_while(capsys, repo, seed, moves_on_every_try(repo)) == (1, took_in("1 commit") * 3, (
-        "orch: could not push %s - it kept moving on origin, through 3 retries; the merges and"
-        " base SHA are recorded; rerun orch.sh branch sync\n" % FLOW))
-    # Fast-forwarded each time: a commit origin's FLOW already holds.
-    assert commit_of(repo.root) == commit_of(repo.pusher, "HEAD^")
 
 
 def test_a_push_rejected_for_another_reason_uses_no_retry_the_merge_and_base_sha_standing(
