@@ -7,7 +7,8 @@ description: Review a spec issue in a chosen number of rounds - each proposes fo
 
 One review of the spec, in one or more rounds. First, the session running
 the review proposes folding into the body whatever the issue's comments say
-that the body does not - see **Consolidation**. The **lenses** then read the
+that the body does not, and in round 1 of a flow's review what the issue's
+closed blockers changed - see **Consolidation**. The **lenses** then read the
 issue, body and comments, independently, as parallel sub-agents that see only
 files. Every consolidation item and every **finding**
 they report reaches the human as a proposed edit in one batch; only the edits
@@ -134,7 +135,14 @@ items**:
 Each item names its comment by the author and date on the comment's
 `<!-- comment @<login> <createdAt> -->` marker line, and carries the
 comment's spec-bearing part, so a decline can be recorded word for word. No
-comment, or none that adds anything: no items.
+comment, or none that adds anything: no items from the comments.
+
+In **round 1** of a flow's spec review, and in no other round or review, the
+session also compares the spec with what the issue's closed **blockers** really
+built, as `spec-phase.md`'s **The spec update** says, and drafts one
+consolidation item per edit that follows, beside the comments' items. Each names
+its blocker with a `@@ blocker` line and says, in the session's own words, what
+that blocker changed or never built.
 
 ## The lenses
 

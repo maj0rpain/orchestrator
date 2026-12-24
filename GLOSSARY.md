@@ -194,8 +194,11 @@ _Avoid_: protocol state, issue status.
 A material spec review item whose edit would change what the human decided in
 planning - for a quick autopilot, what its unattended interview decided on the
 human's behalf - reversing or changing a decision the plan recorded, reviving a
-rejected alternative, or adding or dropping scope beyond the plan. In an
-autopilot flow's spec review it is the only kind of item that reaches the human.
+rejected alternative, or adding or dropping scope beyond the plan. In round 1 of
+a flow's spec review, an item for something the spec relied on that a closed
+blocker never built is one too, whether or not the plan recorded any decision.
+In an autopilot flow's spec review it is the only kind of item that reaches the
+human.
 
 **Save point**:
 What a phase writes to its checkout so that a fresh session - started after the
@@ -587,12 +590,14 @@ belongs to no flow and leaves no handoff. An autopilot flow's is also
 unattended, but in the flow, one per round for its planned round count. It first
 proposes folding into the body anything the issue's comments say that the body
 does not - a triage agent brief, a follow-up - so the body stays the one place
-the spec is written. Its lenses then read the spec, body and comments,
-independently - four in a flow, three in a standalone review; every finding they
-report, and every consolidation item, is put to a human with a proposed edit,
-and only the edits the human accepts change the spec - in an unattended spec
-review, the recommended ones. When the issue already has a ticket breakdown and
-the accepted edits touch an open ticket, it then raises the ticket question -
+the spec is written. In round 1 of a flow's spec review, it also proposes
+folding in what the issue's closed blockers changed. Its lenses then read the
+spec, body and comments, independently - four in a flow, three in a standalone
+review; every finding they report, and every consolidation item, is put to a
+human with a proposed edit, and only the edits the human accepts change the
+spec - in an unattended spec review, the recommended ones. When the issue
+already has a ticket breakdown and the accepted edits touch an open ticket, it
+then raises the ticket question -
 how that breakdown should follow - which a human answers, and an unattended spec
 review answers with its own recommendation: edits to the tickets the change
 touches, or retiring the breakdown so the issue is broken down again. A spec
@@ -643,8 +648,9 @@ review.
 **Consolidation item**:
 One proposed edit in a spec review that folds into the spec body what an
 issue comment says and the body does not - a triage agent brief, a
-follow-up. The review's own session drafts it, never a lens, and it reaches
-the human ahead of the lenses' findings, in the same batch, accepted or
+follow-up. In round 1 of a flow's spec review, one may instead fold in what a
+closed blocker changed. The review's own session drafts it, never a lens, and it
+reaches the human ahead of the lenses' findings, in the same batch, accepted or
 declined like any other proposed edit, or applied as recommended in an
 unattended spec review. Two comments that contradict each
 other become one decision item instead. A comment that opens with a

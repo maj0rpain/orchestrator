@@ -23,6 +23,9 @@ block per item, in the batch's order:
 @@ finding <lens> <k>                     repeatable: the lens findings the item resolves
 @@ comment @<login> <createdAt>           a consolidation item's comment, repeatable,
 @@ quote                                    each followed by the comment's spec-bearing part
+@@ blocker <reference>                    a closed blocker whose changes the item folds in,
+@@ quote                                    repeatable, each followed by what it changed or
+                                            never built, in the session's own words
 @@ resolved-by <m>                        the earlier item; a resolved item has no anchor
 @@ option <letter> <label>                a decision item's option, with its own summary,
                                             anchor and replacement
@@ -55,6 +58,19 @@ the `<k>`-th finding in `<dir>/lens-<lens>.md`, which `apply` copies into the
 changelog, so the batch file never quotes a lens. Every finding of a lens that
 ran is cited by at least one item; `check` and `apply` refuse a batch that
 leaves one uncited, naming each.
+
+A consolidation item cites at least one `@@ comment` or `@@ blocker`, and may
+cite both; `check` and `apply` refuse one that cites neither. Both may also
+stand on any other item, which the changelog then lists under Consolidation
+too. A `@@ blocker` line is written only in round 1 of a flow's review (see
+`spec-phase.md`'s **The spec update**). Its reference is the one `issue
+blockers` prints, `#<m>`, or `<owner>/<name>#<m>` for another repository, and
+its `@@ quote` must follow it; `check` and `apply` refuse a missing or
+malformed reference and a missing quote. `check --full` shows it as
+`**Blocker** <reference>:` with the text quoted below; the compact view does
+not show it. In the changelog every line of the item ends with ` (blocker
+<reference>)`, several references joined with commas, and a declined or
+undecided item's line quotes the text.
 
 `check` and `apply` verify every anchor: each must match the body exactly
 once, and `check` names the `batch.md` line of each one that does not. No
@@ -147,7 +163,9 @@ The export writes one file per widget.
 
 - **Consolidation** (item 1): an `apply` item citing its comment with
   `@@ comment` and `@@ quote` instead of a `@@ finding`. Its edit is an
-  insertion: the replacement repeats the anchor and adds a line after it.
+  insertion: the replacement repeats the anchor and adds a line after it. An
+  item for a closed blocker's change has the same shape, with
+  `@@ blocker #12` in place of its `@@ comment` line.
 - **Apply** (item 2): a `@@ finding`, a `@@ summary`, its `@@ why`, as a
   material item, then one `@@ anchor`, `@@ replace`, `@@ end` block.
 - **Decline** (item 3): the same shape as an apply item - summary, anchor,

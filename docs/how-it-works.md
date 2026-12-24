@@ -68,15 +68,25 @@ plan did not change or a body that already reflects the plan - and prints its
 decision. After a `redo spec`, whose `pre-redo-spec-*` handoff folder it finds,
 it skips the decision: the body then carries reviewed edits newer than the plan.
 Either way, the review first proposes folding into the issue body whatever the
-issue's comments say that the body does not, then
-reviews the issue, body and comments, through four independent lenses -
-Fidelity to the plan, Consistency with itself and the glossary, Testability at
-the agreed seams, Implementability from the spec alone - each a read-only
-agent (`orch-lens-fidelity`, `orch-lens-consistency`, `orch-lens-testability`,
-`orch-lens-implementability`), and puts every finding to the human as one
-batch of proposed edits; the edits they accept rewrite the issue body, and the
-disposition is recorded on the issue. When the issue
-already has a ticket breakdown and the accepted edits touch an open ticket,
+issue's comments say that the body does not. Round 1 also brings the spec up to
+date with the issue's closed blockers (`orch.sh issue blockers`): the session
+reads each blocker's issue and the changes of its merged PRs, compares them with
+the spec, and proposes the edits that follow - names and interfaces as they were
+really built, work already done, assumptions that no longer hold - each recorded
+against its blocker in the round's changelog. Whether something exists is judged
+from the code on the flow's base. The body of a blocker that is not a trusted
+issue, or is in another repository, is not read; a blocker read that fails stops
+the review. An autopilot flow applies these edits as recommended, and asks only
+when the spec relied on something that was never built, or when an edit would
+reverse a planning decision or alter the scope. Only a redo back to `spec` runs
+the update again. The review then reads the issue, body and comments, through
+four independent lenses - Fidelity to the plan, Consistency with itself and the
+glossary, Testability at the agreed seams, Implementability from the spec
+alone - each a read-only agent (`orch-lens-fidelity`, `orch-lens-consistency`,
+`orch-lens-testability`, `orch-lens-implementability`), and puts every finding
+to the human as one batch of proposed edits; the edits they accept rewrite the
+issue body, and the disposition is recorded on the issue. When the issue already
+has a ticket breakdown and the accepted edits touch an open ticket,
 the review then asks a ticket question: edit the tickets the change touches,
 or retire the breakdown so the issue is broken down again.
 

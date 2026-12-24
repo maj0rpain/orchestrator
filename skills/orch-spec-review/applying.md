@@ -18,10 +18,10 @@ their answer names. Each entry is one line, its summary and its reason -
 `@@ why` line - or for a decision item its header, `- **<n>** - **<Group>**
 (decision, option <L> recommended) - <why>`, then one sub-bullet per option,
 indented a fixed 2 spaces: `Option <L> - <label>: <summary>`, ` (recommended)`
-after the recommended one's label. The compact view cites no finding or
-comment and shows no diff: `--full` prints an item in full. Then, under a
-`### Minor edits` heading, every minor and resolved item one line each, in
-batch order: `- **<n>** - <Group>: <summary>`, a recommend-decline minor
+after the recommended one's label. The compact view cites no finding,
+comment or blocker and shows no diff: `--full` prints an item in full. Then,
+under a `### Minor edits` heading, every minor and resolved item one line each,
+in batch order: `- **<n>** - <Group>: <summary>`, a recommend-decline minor
 item's line ending `- recommend decline: <reason>`, and a resolved item's
 reading `- **<n>** - <Group>: resolved by item <m>`. No line of the view
 starts with `<digits>. `. The heading is left out when no item
@@ -29,11 +29,11 @@ is minor or resolved, and the item numbers stay the one sequence of
 `batch.md`. `check <dir> --full <n>...` validates the batch the same way,
 then prints only the named items, any of them, minor or resolved included,
 in the order named, each in full: its group, its recommendation, its cited
-findings and comments quoted, and its Current and Proposed text in full,
-each option's for a decision item. Either form also writes exactly the view
-it printed to `<dir>/view.md`, overwriting any earlier one, and its one-line
-pass summary goes to stderr: it names that `view.md` by absolute path and
-tells you to end your turn on one plain-text reply, with no tool call,
+findings, comments and blockers quoted, and its Current and Proposed text in
+full, each option's for a decision item. Either form also writes exactly the
+view it printed to `<dir>/view.md`, overwriting any earlier one, and its
+one-line pass summary goes to stderr: it names that `view.md` by absolute path
+and tells you to end your turn on one plain-text reply, with no tool call,
 holding the view above word for word and then the question with its answer
 words spelled out. A `check` that fails leaves any earlier `view.md` as it was.
 
@@ -165,7 +165,8 @@ undecided**, **None** for a group with no items, **not run - <reason>** for
 a lens that failed twice, and Fidelity's standalone not-run line. Silence is
 never ambiguous: Consolidation, every lens, and Tickets have a line. An
 applied item, minor or material, reads `- (<n>) <summary>`, attended or
-unattended alike: no line carries a minor tag. The
+unattended alike: no line carries a minor tag. Every line of an item that cites
+a blocker ends with ` (blocker <reference>)`. The
 heading keeps every earlier round's comment out of `comments.md`: `orch.sh`
 leaves out a comment whose body opens with it.
 
