@@ -973,7 +973,8 @@ def verification_word(command: str) -> str:
     backticks around it, any opening parentheses and any leading VAR=value
     words dropped, and the word cut at its first metacharacter; "" where
     none is left. An approximate reading, never a parse (ADR-0074): a quoted
-    metacharacter cuts the word too."""
+    metacharacter cuts the word too, and a command joined to an assignment
+    by ";", "&" or "|" with no space, FOO=1;tool, is skipped with it."""
     rest = trim(command)
     rest = rest[1:] if rest.startswith("`") else rest
     rest = rest[:-1] if rest.endswith("`") else rest

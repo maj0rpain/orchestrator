@@ -67,8 +67,10 @@ it has none.
   or path holding a space is one word, named without its quotes, and the word
   ends at a bash metacharacter (`|`, `&`, `;`, `(`, `)`, `<`, `>`):
   `(cd web && npm test)` looks up `cd`, and `make; make test` looks up `make`.
-  With an unclosed quote the command is split on whitespace instead. Doctor
-  never runs the command.
+  A command joined to an assignment by `;`, `&` or `|` with no space is misread:
+  it is skipped with the assignment, so `FOO=1;tool --all` looks up `--all`;
+  write `FOO=1; tool --all` to have `tool` looked up. With an unclosed quote the
+  command is split on whitespace instead. Doctor never runs the command.
 - **Branch verification**: an optional `Branch verification: <command>` line,
   read from the same files in the same order, outside a fenced code block. It
   is the command the combined-branch check runs; with no such line that check
