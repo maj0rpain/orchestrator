@@ -34,7 +34,13 @@ so a log bash wrote before the noun's cutover resumes here.
 The answer is saved (Round.save_answer) before the first write, so `apply
 <dir> --resume --round <k>/<n>` reruns a dead apply with it, skipping the
 writes applied.log records; with the changelog comment landed only the
-round's local tail runs (Round.complete).
+round's local tail runs (Round.complete). A resume takes its retire decision
+from applied.log and the saved answer, never from the live breakdown, which
+the retire itself erases: when applied.log records the retire, or the saved
+--tickets answer resolves to one against tickets.md, it takes the ticket step
+as a retire and runs the retire unless it is logged. Any other resume, one
+whose tickets.md is missing or refused included, reads the live breakdown as
+a fresh run does.
 
 Flow mode, chosen by a missing --issue, takes the issue from one read of the
 Flow state reader and refuses a done flow before any write. Either mode
@@ -56,8 +62,9 @@ from orch.issue import Issue
 from orch.marked_comment import marked_comment_write
 from orch.spec_review_batch import (SPEC_REVIEW_LENSES, TITLES, Violations, decline_reason,
                                     lens_state_line, one_line, reasons_read, validate)
-from orch.spec_review_tickets import (TICKETS_NO_BREAKDOWN, TICKETS_NO_EDIT, tickets_answer,
-                                      tickets_follow, tickets_lines, tickets_parse)
+from orch.spec_review_tickets import (TICKETS_NO_BREAKDOWN, TICKETS_NO_EDIT, TicketAnswer,
+                                      Tickets, tickets_answer, tickets_follow, tickets_lines,
+                                      tickets_parse)
 from orch.spec_round import (ROUND_APPLIED_LOG, ROUND_APPLY_ANSWER, ROUND_BATCH,
                              ROUND_CHANGELOG, ROUND_COMPLETE, ROUND_SPEC, ROUND_TICKETS, Round,
                              RoundState, count_parse, label_changelog, label_retire)
@@ -349,6 +356,42 @@ def _refuse_unrunnable(this_round: Round, round_count: str) -> None:
             % (this_round.path(ROUND_APPLIED_LOG), this_round.landed(), ROUND_COMPLETE))
 
 
+class _TicketStep(NamedTuple):
+    """The ticket step's checked input: tickets.md parsed, the --tickets
+    answer taken against it, and that answer's decline reasons."""
+    items: Tickets
+    taken: TicketAnswer
+    reasons: Dict[int, str]
+
+
+def _ticket_step(tickets_text: str, options: _Options) -> _TicketStep:
+    """The ticket step's own checks, which read no GitHub: dies when
+    <tickets_text>, tickets.md's, does not parse, or when the --tickets answer
+    or the --ticket-reasons file does not fit it."""
+    items = tickets_parse(tickets_text, Violations(collect=False))
+    taken = tickets_answer(items, options.ticket_answer)
+    reasons = reasons_read(
+        "--ticket-reasons", options.ticket_reasons, [item.n for item in items.items],
+        [taken.dispositions.get(i) == "declined" for i in range(len(items.items))],
+        "ticket item", ROUND_TICKETS, "the --tickets answer")
+    return _TicketStep(items, taken, reasons)
+
+
+def _saved_retire(this_round: Round, options: _Options) -> bool:
+    """Whether a resume's saved answer, <options>, resolves to a retire
+    against <this_round>'s tickets.md. A dead run that took a ticket step
+    passed _ticket_step before it saved its answer, so a tickets.md that is
+    missing, or that _ticket_step refuses, means it took none: no retire, and
+    the refusal is dropped. A tickets.md that cannot be read dies, as it says
+    nothing of what the dead run did."""
+    tickets_file = this_round.path(ROUND_TICKETS)
+    if not options.ticket_answer or not os.path.isfile(tickets_file):
+        return False
+    tickets_text = read_existing_or_die(tickets_file)
+    step, _, code = capture(lambda: _ticket_step(tickets_text, options))
+    return code == 0 and step.taken.retire
+
+
 def _run(options: _Options, this_round: Round, resume: bool, gh_of: Callable[[], object],
          git, env: Mapping[str, str], root: str) -> int:
     """apply's run on its finished <options> and the Round of its round
@@ -416,11 +459,12 @@ def _run(options: _Options, this_round: Round, resume: bool, gh_of: Callable[[],
     listing = None
     copies: Dict[str, object] = {}
     ticket_items = None
-    if changed and resume and this_round.logged(label_retire(issue)):
-        # The dead run's retire landed, so the live state no longer shows the
-        # breakdown it decided on; the rerun keeps that decision.
-        kind = ""
-    elif changed:
+    # A resume's retire is decided from applied.log or the saved answer, never
+    # from the live breakdown: the dead run's retire erases that before
+    # applied.log records it. The retire then reads its own listing.
+    keeps_retire = changed and resume and (
+        this_round.logged(label_retire(issue)) or _saved_retire(this_round, options))
+    if changed and not keeps_retire:
         found, err, code = capture(lambda: ticket.ticket_breakdown(gh_of(), issue))
         if code == 0:
             kind, listing = found
@@ -442,13 +486,8 @@ def _run(options: _Options, this_round: Round, resume: bool, gh_of: Callable[[],
         if not os.path.isfile(tickets_file):
             die("%s not found in %s - --tickets answers the ticket items it holds"
                 % (ROUND_TICKETS, this_round.directory))
-        tickets_text = read_existing_or_die(tickets_file)
-        ticket_items = tickets_parse(tickets_text, Violations(collect=False))
-        taken = tickets_answer(ticket_items, ticket_answer)
-        ticket_reasons = reasons_read(
-            "--ticket-reasons", options.ticket_reasons, [item.n for item in ticket_items.items],
-            [taken.dispositions.get(i) == "declined" for i in range(len(ticket_items.items))],
-            "ticket item", ROUND_TICKETS, "the --tickets answer")
+        ticket_items, taken, ticket_reasons = _ticket_step(
+            read_existing_or_die(tickets_file), options)
         followed = tickets_follow(gh_of(), ticket_items, taken, this_round, text, kind, issue,
                                   listing)
         text, copies = followed.body.text, followed.copies
