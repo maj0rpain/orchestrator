@@ -43,9 +43,10 @@ def head_at(root):
 
 @pytest.fixture(scope="module")
 def labelled(tmp_path_factory):
-    """A real checkout, built once for the module and before temp_dir moves
-    the temp files: its triage-labels doc naming needs-triage "triage me",
-    and one commit. Its path and that commit."""
+    """A real checkout, built once for the module and before no_temp_dir
+    points the temporary directory at a missing one: its triage-labels doc
+    naming needs-triage "triage me", and one commit. Its path and that
+    commit."""
     root = tmp_path_factory.mktemp("labelled") / "repo"
     git_repo(root)
     write_labels_doc(root, labels_doc(("needs-triage", "triage me")))

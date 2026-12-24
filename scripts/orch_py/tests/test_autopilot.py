@@ -536,8 +536,9 @@ def candidates(seed, root, env, *args, gh=None):
 
 @pytest.fixture
 def pool(seed):
-    """Fifteen issues, one per verdict: #7 a ticket of #1, #12 written by a
-    stranger, #15 written by a stranger and edited by a maintainer, #11 closed."""
+    """Fifteen issues covering every verdict but missing: #7 a ticket of #1,
+    #12 written by a stranger, #15 written by a stranger and edited by a
+    maintainer, #11 closed."""
     seed.issue(1, "open", "ready-for-agent")
     seed.issue(2, "open", "needs-triage")
     seed.issue(3, "open", "ready-for-human")

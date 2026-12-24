@@ -40,7 +40,7 @@ from orch.checkout import BoundCheckout
 from orch.common import (ORCH_DIR_NAME, canonical_number, capture, die, int_as_test_reads,
                          mkdir_p_or_die, move_files_aside, plain_number, read_raw, trim)
 from orch.flow_state import flow_state_file, flow_state_get_many
-from orch.handoff import section_body
+from orch.markdown import section_body
 
 TERMINAL_HEADING = "## Terminal state"
 # The separators `stop` may carry its reason after, on the same line.

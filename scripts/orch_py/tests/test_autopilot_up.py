@@ -273,8 +273,8 @@ def test_a_config_with_no_name_line_names_the_project_by_its_flag_or_docker(tmp_
 
 @pytest.fixture
 def probe_sent(tmp_path, up, docker):
-    """The probe autopilot-up runs in a running container, read from the
-    call that ran it: the argv's `sh -c` script."""
+    """The docker call that ran autopilot-up's probe in a running container,
+    its argv ending in the `sh -c` script."""
     plugin_tree(tmp_path / "plugin", ".env.side")
     docker.containers("side", "cid")
     docker.running("side", "cid")

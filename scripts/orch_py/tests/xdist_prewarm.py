@@ -5,15 +5,17 @@ otherwise parse, AST-rewrite, and compile every test module independently,
 wasting N× the collection CPU time without caching any bytecode.
 
 On the xdist controller alone:
-1. Size `-n auto` to physical cores on hyperthreaded hosts (preserving full
-   logical count on small CI runners with <= 4 CPUs) so worker startup and
-   import contention do not thrash physical cores.
-2. Pre-compile `orch/**/*.py` and pytest-rewrite `tests/*.py` once in parallel
-   into a private temporary `PYTHONPYCACHEPREFIX` before workers spawn, then
-   remove that temporary directory in `pytest_unconfigure`. Workers still run
-   with `PYTHONDONTWRITEBYTECODE=1`, so the repository stays free of
-   `__pycache__` while every worker loads cached rewritten bytecode with full
-   assertion introspection intact.
+1. Size `-n auto` to two more than the physical cores (at most the logical
+   count, at least 4) on hosts with more than 4 CPUs (preserving full logical
+   count on small CI runners with <= 4 CPUs) so worker startup and import
+   contention do not thrash physical cores.
+2. Pytest-rewrite `tests/test_*.py` and `tests/conftest.py`, and plain-compile
+   `orch/**/*.py`, the other `tests/*.py` and the entry scripts beside
+   `tests/`, once in parallel into a private temporary `PYTHONPYCACHEPREFIX`
+   before workers spawn, then remove that temporary directory in
+   `pytest_unconfigure`. Workers still run with `PYTHONDONTWRITEBYTECODE=1`,
+   so the repository stays free of `__pycache__` while every worker loads
+   cached rewritten bytecode with full assertion introspection intact.
 """
 from __future__ import annotations
 
@@ -63,8 +65,9 @@ def pytest_xdist_auto_num_workers(config):
 
 
 def _prewarm_pycache(config, pycache: str) -> None:
-    """Pre-compile orch/**/*.py and pytest-rewrite tests/*.py once in parallel
-    into <pycache> before xdist spawns workers."""
+    """Pytest-rewrite tests/test_*.py and tests/conftest.py, and plain-compile
+    orch/**/*.py, the other tests/*.py and the entry scripts beside tests/,
+    once in parallel into <pycache> before xdist spawns workers."""
     import py_compile
     from _pytest.assertion.rewrite import (
         PYC_TAIL, _rewrite_test, _write_pyc, get_cache_dir, try_makedirs,

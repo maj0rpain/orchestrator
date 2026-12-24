@@ -14,9 +14,9 @@ from orch.cli import run_context
 from orch.git_fake import FakeGit
 
 # The bash suite's fixture glossary. Flow ends at the next term line and holds
-# an inner blank line; Round ends at a section heading and has a scoped alias;
-# Side checkout ends at a heading followed by prose; Budget ends at end of
-# file, after trailing blank lines.
+# an inner blank line; Round ends at a heading followed by prose and has a
+# scoped alias; Side checkout ends at a heading followed by the next entry;
+# Budget ends at end of file, after trailing blank lines.
 FIXTURE = "\n".join([
     "# Fixture", "", "Intro prose, never an entry.", "", "## Language", "",
     "### Flow and phases", "",

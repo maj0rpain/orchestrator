@@ -13,13 +13,12 @@ from __future__ import annotations
 import pytest
 
 from conftest import unreadable, write
-from orch.common import read_cache
+from orch.common import run_cache
 from orch.docs_lint import capabilities
 from orch.docs_lint.capabilities import (scan_agent_settings_section, scan_ask_tool_names,
                                          scan_capability_fallback, scan_capability_pointer,
                                          scan_capability_table, scan_claude_scoped_names,
                                          scan_row_unverified, scan_subagent_pool)
-from orch.docs_lint.markdown import lint_cache
 
 REFERENCE = "docs/host-capabilities.md"
 NO_POINTER = ": never points at docs/host-capabilities.md"
@@ -96,7 +95,7 @@ def test_the_scoped_names_check_reports_an_unreadable_file_in_its_place_in_a_lin
     write(tmp_path, "skills/b/SKILL.md", "Invoke `orchestrator:orch-sync`.")
     unreadable(monkeypatch, str(tmp_path / "skills/a/SKILL.md"))
 
-    with read_cache(), lint_cache():
+    with run_cache():
         found = scan_claude_scoped_names(str(tmp_path))
 
     assert found == [

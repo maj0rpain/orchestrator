@@ -4,11 +4,12 @@ autopilot reaches - on a FakeGit checkout at tmp_path and the gh fake on its
 store: their stdout, stderr and status, and what they leave on disk and on
 the fake. Each message is the one the bash side-checkout noun gave, verbatim,
 and the cases are those its bash add, prune, covered-tip, fork-PR, merged-PR
-close and default-branch sections checked - save, on both counts, the stale
-record of a worktree whose folder was deleted by hand: add's refusal of its
-path, and the cases for it and for the worktree list add and the name choice
-read to find it, have no bash original (orch.side_checkout's third departure
-from bash)."""
+close and default-branch sections checked - save, on both counts, two of
+orch.side_checkout's departures from bash, which have no bash original. The
+third is the stale record of a worktree whose folder was deleted by hand:
+add's refusal of its path, and the cases for it and for the worktree list add
+and the name choice read to find it. The fourth is the merged-PR close's
+warning of a recorded PR that is no plain number, and its case."""
 from __future__ import annotations
 
 import os
@@ -17,9 +18,9 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (GITHUB_ORIGIN, CountingGh, CountingGit, ReadCountingGit, SideCheckouts,
-                      block_archive, fake, hold_flow, linked_worktree, opens_tally, outcome, sha_of,
-                      wt_path)
+from conftest import (GITHUB_ORIGIN, CloseRaising, CountingGh, CountingGit, ReadCountingGit,
+                      SideCheckouts, block_archive, fake, hold_flow, linked_worktree, opens_tally,
+                      outcome, sha_of, wt_path)
 from orch import side_checkout
 from orch.branch_record import branch_record_key
 from orch.cli import run_context
@@ -825,6 +826,43 @@ def test_a_flow_whose_state_cannot_be_read_for_the_close_reads_no_issue(capsys, 
     assert outcome(capsys, lambda: side_checkout.side_checkout_close_missed(
         side_run(clone, clone.main), path, "orch/ft-flow")) == (0, "", "")
     assert clone.seed.state_of(610) == "OPEN"
+
+
+NO_PR_NUMBER = "https://github.com/acme/widgets/pull/711"
+
+
+@pytest.mark.parametrize("state,failure,err", [
+    ("open", None, "orch: recorded PR %s of issue #611 is no PR number - the merged-PR close"
+                   " skips it\n" % NO_PR_NUMBER),
+    ("closed", None, ""),
+    ("open", "HTTP 502",
+     "orch: could not read issue #611: HTTP 502 - the merged-PR close skips it\n"),
+], ids=["open", "closed", "unreadable"])
+def test_a_recorded_pr_that_is_no_number_closes_nothing_and_warns_only_for_an_open_issue(
+        capsys, clone, state, failure, err):
+    path = clone.add("np", "orch/np-flow")
+    hold_flow(Path(path), slug="np-flow", phase="done", branch="orch/np-flow", pr=NO_PR_NUMBER,
+              issue=611)
+    clone.seed.issue(611, state)
+    if failure is not None:
+        clone.seed.fail("adapter_issue_state_labels", failure)
+
+    assert outcome(capsys, lambda: side_checkout.side_checkout_close_missed(
+        side_run(clone, clone.main), path, "orch/np-flow")) == (0, "", err)
+    assert clone.seed.state_of(611) == state.upper()
+
+
+def test_a_death_in_one_checkout_s_close_leaves_the_sweep_running(capsys, clone):
+    for name, issue, n in (("da", 612, 712), ("db", 613, 713)):
+        clone.quick(name, issue, n)
+        clone.seed.issue(issue, "open")
+        clone.seed.pr_merged(n, HOUR_AGO, issue)
+
+    code, out, err = prune(capsys, clone, gh=CloseRaising(clone.seed, 612, SystemExit(1)))
+    assert (code, err) == (0, "")
+    assert [clone.seed.state_of(n) for n in (612, 613)] == ["OPEN", "CLOSED"]
+    assert out.count("removed side checkout") == 2
+    assert not {"quick/612-da", "quick/613-db"} & set(clone.git.branches)
 
 
 # --- add ---------------------------------------------------------------------------

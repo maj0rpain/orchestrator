@@ -176,11 +176,12 @@ def test_with_nothing_to_merge_it_records_origin_s_tip_and_makes_no_commit(repo,
 
 
 def test_origin_s_base_tip_is_merged_never_the_local_base_never_rebased_never_pushed(
-        moved_on, seed, capsys):
+        moved_on, seed, capsys, elsewhere):
     repo, new_tip = moved_on
     local_main, before = tip(repo.root, "main"), commit_of(repo.root)
 
-    assert sync(capsys, repo, seed) == (0, synced(FLOW, new_tip), "")
+    assert orch_branch_from_elsewhere(capsys, seed, repo.root, "sync") == (
+        0, synced(FLOW, new_tip), "")
     assert (commit_of(repo.root, "HEAD^1"), commit_of(repo.root, "HEAD^2")) == (before, new_tip)
     assert tip(repo.root, "main") == local_main
     assert (base_sha_of(repo.root, FLOW), state_sha(repo.root)) == (new_tip, new_tip)
@@ -315,7 +316,7 @@ def test_a_failed_push_exits_1_with_the_merge_and_base_sha_standing(moved_on, se
 
 
 def test_a_conflict_exits_3_leaving_the_merge_in_progress_and_nothing_else_moved(
-        repo, seed, capsys):
+        repo, seed, capsys, elsewhere):
     run_git(repo.root, "push", "-q", "-u", "origin", FLOW)
     committed(repo.root, {"clash.txt": "ours\n"}, "clash: ours")
     run_git(repo.root, "push", "-q")
@@ -323,7 +324,7 @@ def test_a_conflict_exits_3_leaving_the_merge_in_progress_and_nothing_else_moved
     sha_before = base_sha_of(repo.root, FLOW)
     advance(repo, "clash.txt", "theirs\n")
 
-    assert sync(capsys, repo, seed) == (3, "", CONFLICT)
+    assert orch_branch_from_elsewhere(capsys, seed, repo.root, "sync") == (3, "", CONFLICT)
     assert merging(repo.root)
     assert (commit_of(repo.root), base_sha_of(repo.root, FLOW), state_sha(repo.root)) == (
         before, sha_before, sha_before)
@@ -341,17 +342,6 @@ def test_a_pending_base_merge_exits_3_again_fetching_and_moving_nothing(repo, se
     assert (commit_of(repo.root, "MERGE_HEAD"),
             commit_of(repo.root, "refs/remotes/origin/main")) == (merge_head, fetched)
     assert git_of(repo.root, "status", "--porcelain") == tree
-
-
-def test_a_merge_in_progress_of_a_ref_not_on_the_base_is_refused(repo, seed, capsys):
-    run_git(repo.root, "checkout", "-q", "-b", "other", "refs/remotes/origin/main")
-    committed(repo.root, {"other.txt": "other\n"}, "other side")
-    run_git(repo.root, "checkout", "-q", FLOW)
-    committed(repo.root, {"other.txt": "mine\n"}, "mine")
-    git_of(repo.root, "merge", "-q", "--no-edit", "refs/heads/other")
-
-    assert sync(capsys, repo, seed) == (1, "", MERGING)
-    assert merging(repo.root)
 
 
 def test_a_merge_git_could_not_start_exits_1_as_no_conflict_after_git_s_reason(
@@ -423,7 +413,7 @@ def resolved_repo(resolved_template, tmp_path):
 
 
 def test_finish_records_the_merge_s_second_parent_and_pushes_never_fetching(
-        resolved_repo, seed, capsys):
+        resolved_repo, seed, capsys, elsewhere):
     repo, merge, theirs = resolved_repo
     # origin's main moves on again, fetched, then again, not fetched.
     advance(repo, "again.txt", "again\n")
@@ -431,7 +421,8 @@ def test_finish_records_the_merge_s_second_parent_and_pushes_never_fetching(
     fetched = commit_of(repo.root, "refs/remotes/origin/main")
     advance(repo, "unfetched.txt", "unfetched\n")
 
-    assert sync(capsys, repo, seed, "--finish") == (0, synced(FLOW, theirs), "")
+    assert orch_branch_from_elsewhere(capsys, seed, repo.root, "sync", "--finish") == (
+        0, synced(FLOW, theirs), "")
     assert not merging(repo.root)
     assert (commit_of(repo.root), base_sha_of(repo.root, FLOW), state_sha(repo.root)) == (
         merge, theirs, theirs)
@@ -458,14 +449,14 @@ def test_finish_on_a_chain_holding_no_merge_is_refused(repo, seed, capsys):
 
 
 def test_finish_on_a_merge_whose_second_parent_is_not_on_origin_s_base_is_refused(
-        repo, seed, capsys):
+        repo, seed, capsys, elsewhere):
     side = run_git(repo.root, "commit-tree", "-p", "HEAD", "-m", "side", "HEAD^{tree}")
     foreign = run_git(repo.root, "commit-tree", "-p", "HEAD", "-p", side, "-m", "foreign merge",
                       "HEAD^{tree}")
     run_git(repo.root, "reset", "-q", "--hard", foreign)
     sha_before = base_sha_of(repo.root, FLOW)
 
-    assert sync(capsys, repo, seed, "--finish") == (1, "", (
+    assert orch_branch_from_elsewhere(capsys, seed, repo.root, "sync", "--finish") == (1, "", (
         "orch: the second parent of the newest merge on %s is not on origin/main - nothing to"
         " finish; nothing was synced\n" % FLOW))
     assert (commit_of(repo.root), base_sha_of(repo.root, FLOW)) == (foreign, sha_before)
@@ -585,12 +576,12 @@ def test_finish_with_no_origin_base_ref_is_refused_before_the_search(repo, seed,
 # --- refusals --------------------------------------------------------------------------
 
 
-def test_a_dirty_tree_is_refused_moving_nothing(moved_on, seed, capsys):
+def test_a_dirty_tree_is_refused_moving_nothing(moved_on, seed, capsys, elsewhere):
     repo, _ = moved_on
     before, sha_before = commit_of(repo.root), base_sha_of(repo.root, FLOW)
     (repo.root / "a.txt").write_text("dirty\n")
 
-    assert sync(capsys, repo, seed) == (1, "", (
+    assert orch_branch_from_elsewhere(capsys, seed, repo.root, "sync") == (1, "", (
         "orch: the working tree is dirty - commit or discard its changes first; nothing was"
         " synced\n"))
     assert (commit_of(repo.root), base_sha_of(repo.root, FLOW)) == (before, sha_before)
@@ -660,27 +651,6 @@ def test_an_unreadable_state_json_is_refused(repo, seed, capsys):
 # --- from another process directory ----------------------------------------------------
 
 
-def test_a_sync_from_another_directory_merges_origin_s_tip_into_the_handed_checkout(
-        moved_on, seed, capsys, elsewhere):
-    repo, new_tip = moved_on
-    before = commit_of(repo.root)
-
-    assert orch_branch_from_elsewhere(capsys, seed, repo.root, "sync") == (
-        0, synced(FLOW, new_tip), "")
-    assert (commit_of(repo.root, "HEAD^1"), commit_of(repo.root, "HEAD^2")) == (before, new_tip)
-    assert (base_sha_of(repo.root, FLOW), state_sha(repo.root)) == (new_tip, new_tip)
-
-
-def test_finish_from_another_directory_records_the_handed_checkout_s_merge_and_pushes_it(
-        resolved_repo, seed, capsys, elsewhere):
-    repo, merge, theirs = resolved_repo
-
-    assert orch_branch_from_elsewhere(capsys, seed, repo.root, "sync", "--finish") == (
-        0, synced(FLOW, theirs), "")
-    assert (base_sha_of(repo.root, FLOW), state_sha(repo.root)) == (theirs, theirs)
-    assert origin_tip(repo, FLOW) == merge
-
-
 def test_a_held_flow_recording_no_base_syncs_from_another_directory_with_the_checkout_s_default(
         repo, seed, capsys, elsewhere):
     # The handed checkout's origin/HEAD names uat; the process's repository
@@ -696,18 +666,6 @@ def test_a_held_flow_recording_no_base_syncs_from_another_directory_with_the_che
     assert commit_of(repo.root, "HEAD^2") == uat_tip
 
 
-def test_a_dirty_handed_checkout_is_refused_from_another_directory(
-        moved_on, seed, capsys, elsewhere):
-    repo, _ = moved_on
-    before = commit_of(repo.root)
-    (repo.root / "a.txt").write_text("dirty\n")
-
-    assert orch_branch_from_elsewhere(capsys, seed, repo.root, "sync") == (1, "", (
-        "orch: the working tree is dirty - commit or discard its changes first; nothing was"
-        " synced\n"))
-    assert commit_of(repo.root) == before
-
-
 @pytest.mark.parametrize("argv,refusal", [((), MERGING), (("--finish",), FINISH_MERGING)],
                          ids=["plain", "finish"])
 def test_a_merge_in_progress_in_the_handed_checkout_is_refused_from_another_directory(
@@ -720,31 +678,6 @@ def test_a_merge_in_progress_in_the_handed_checkout_is_refused_from_another_dire
 
     assert orch_branch_from_elsewhere(capsys, seed, repo.root, "sync", *argv) == (1, "", refusal)
     assert merging(repo.root)
-
-
-def test_a_conflict_from_another_directory_leaves_the_merge_in_progress_in_the_handed_checkout(
-        repo, seed, capsys, elsewhere):
-    committed(repo.root, {"clash.txt": "ours\n"}, "clash: ours")
-    before, sha_before = commit_of(repo.root), base_sha_of(repo.root, FLOW)
-    advance(repo, "clash.txt", "theirs\n")
-
-    assert orch_branch_from_elsewhere(capsys, seed, repo.root, "sync") == (3, "", CONFLICT)
-    assert merging(repo.root)
-    assert (commit_of(repo.root), base_sha_of(repo.root, FLOW)) == (before, sha_before)
-
-
-def test_finish_from_another_directory_refuses_the_handed_checkout_s_stale_origin_base(
-        resolved_repo, seed, capsys, elsewhere):
-    # The merge took origin's main at theirs; the checkout's origin/main is
-    # wound back before it, so the merge's second parent is not on it.
-    repo, _, theirs = resolved_repo
-    run_git(repo.root, "update-ref", "refs/remotes/origin/main", theirs + "^")
-    sha_before = base_sha_of(repo.root, FLOW)
-
-    assert orch_branch_from_elsewhere(capsys, seed, repo.root, "sync", "--finish") == (1, "", (
-        "orch: the second parent of the newest merge on %s is not on origin/main - nothing to"
-        " finish; nothing was synced\n" % FLOW))
-    assert base_sha_of(repo.root, FLOW) == sha_before
 
 
 # --- an unreadable git config ----------------------------------------------------------
