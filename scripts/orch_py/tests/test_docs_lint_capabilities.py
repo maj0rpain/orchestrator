@@ -5,21 +5,19 @@ agent names a skill by its Claude-scoped name or hardcodes a host ask-tool
 name, and the reference's table, its Agent settings section (#1359), its
 Unverified Junie cells (#2003, #1986) and its fallbacks for opening a report
 (#1309), running a subagent pool (#3118) and starting a fresh subagent as a
-defined agent (#4647) keep their shape. Each test asserts
-only what a rule returns, or what a run of their registry checks prints and
-exits with."""
+defined agent (#4647) keep their shape. Each test asserts only what a rule
+returns."""
 from __future__ import annotations
 
 import pytest
 
 from conftest import unreadable, write
-from orch.common import read_cache
+from orch.common import run_cache
 from orch.docs_lint import capabilities
 from orch.docs_lint.capabilities import (scan_agent_settings_section, scan_ask_tool_names,
                                          scan_capability_fallback, scan_capability_pointer,
                                          scan_capability_table, scan_claude_scoped_names,
                                          scan_row_unverified, scan_subagent_pool)
-from orch.docs_lint.markdown import lint_cache
 
 REFERENCE = "docs/host-capabilities.md"
 NO_POINTER = ": never points at docs/host-capabilities.md"
@@ -96,7 +94,7 @@ def test_the_scoped_names_check_reports_an_unreadable_file_in_its_place_in_a_lin
     write(tmp_path, "skills/b/SKILL.md", "Invoke `orchestrator:orch-sync`.")
     unreadable(monkeypatch, str(tmp_path / "skills/a/SKILL.md"))
 
-    with read_cache(), lint_cache():
+    with run_cache():
         found = scan_claude_scoped_names(str(tmp_path))
 
     assert found == [
@@ -222,23 +220,22 @@ def test_the_unverified_check_reads_the_named_rows_junie_cell(tmp_path, row, fin
 
 OPEN_REPORT = "Open a report in the browser"
 REPORT_ROW = "| %s | `xdg-open`. | Unverified. |" % OPEN_REPORT
-REPORT_PHRASE = ("markdown summary", "gives no Markdown summary")
 
 
-def test_the_report_fallback_flags_missing_row_and_fallback_without_summary(tmp_path):
+def test_the_report_fallback_flags_a_reference_with_neither_the_row_nor_the_subsection(tmp_path):
     write(tmp_path, REFERENCE, *TABLE, "| Ask | `AskUserQuestion`. | `ask_user`. |", "",
-          "## Fallbacks", "", "### " + OPEN_REPORT, "", "Say where the file is.")
+          "## Fallbacks", "", "### Ask", "", "Ask.")
 
-    assert scan_capability_fallback(str(tmp_path), OPEN_REPORT, REPORT_PHRASE) == [
+    assert scan_capability_fallback(str(tmp_path), OPEN_REPORT) == [
         REFERENCE + ": no row for " + OPEN_REPORT,
-        REFERENCE + ": the fallback for " + OPEN_REPORT + " gives no Markdown summary"]
+        REFERENCE + ": no fallback for " + OPEN_REPORT]
 
 
-def test_the_report_fallback_accepts_wrapped_markdown_summary(tmp_path):
+def test_the_report_fallback_accepts_a_reference_with_the_row_and_any_subsection(tmp_path):
     write(tmp_path, REFERENCE, *TABLE, REPORT_ROW, "", "## Fallbacks", "", "### " + OPEN_REPORT,
-          "", "Write a Markdown", "summary in chat.")
+          "", "Say where the file is.")
 
-    assert scan_capability_fallback(str(tmp_path), OPEN_REPORT, REPORT_PHRASE) == []
+    assert scan_capability_fallback(str(tmp_path), OPEN_REPORT) == []
 
 
 # --- subagent pool (#3118) ----------------------------------------------------
@@ -278,10 +275,10 @@ def test_the_pool_check_flags_a_reference_with_no_pool_row_or_fallback_and_sites
 
 
 def conforming_pool(root):
-    """A reference with the pool row and a fallback naming foreground
-    batches, wrapped, and four sites naming the capability, one wrapped."""
+    """A reference with the pool row and its fallback subsection, and four
+    sites naming the capability, one wrapped."""
     write(root, REFERENCE, *TABLE, POOL_ROW, "", "## Fallbacks", "", "### Run a subagent pool", "",
-          "Foreground", "batches next.")
+          "Start them a few at a time.")
     pool_sites(root, "Host capability *Run a subagent pool*, at most 4.",
                ("Host capability *Run a", "subagent pool*."), "Run a subagent pool.",
                "Run a subagent pool.")
@@ -291,16 +288,6 @@ def test_the_pool_check_accepts_a_conforming_reference_and_four_conforming_sites
     conforming_pool(tmp_path)
 
     assert scan_subagent_pool(str(tmp_path)) == []
-
-
-def test_the_pool_check_flags_a_pool_fallback_naming_no_foreground_batches(tmp_path):
-    conforming_pool(tmp_path)
-    write(tmp_path, REFERENCE, *TABLE, POOL_ROW, "", "## Fallbacks", "", "### Run a subagent pool",
-          "", "One at a time.")
-
-    assert scan_subagent_pool(str(tmp_path)) == [
-        "docs/host-capabilities.md: the fallback for Run a subagent pool names no foreground"
-        " batches"]
 
 
 def test_the_pool_check_flags_a_capability_named_outside_the_hunt_step(tmp_path):
@@ -327,6 +314,45 @@ def test_the_pool_check_flags_a_missing_pool_site_skill(tmp_path):
     assert scan_subagent_pool(str(tmp_path)) == ["skills/orch-audit-tests/SKILL.md: missing"]
 
 
+# Each pool site's skill and the step the rule reads it for.
+POOL_STEPS = ((QUICK, "Run one agent per issue"), (CODE, "Hunt"), (DOCS, "Hunt"),
+              (TESTS, "Hunt"))
+POOL_SKILLS = tuple(skill for skill, _ in POOL_STEPS)
+
+
+@pytest.mark.parametrize("unread", POOL_SKILLS)
+def test_the_pool_check_reports_an_unreadable_pool_site_skill_alone_in_its_place(
+        tmp_path, monkeypatch, unread):
+    conforming_pool(tmp_path)
+    pool_sites(tmp_path, "Start them.", ("Start them.",), "Start them.", "Start them.")
+    unreadable(monkeypatch, str(tmp_path / unread))
+
+    assert scan_subagent_pool(str(tmp_path)) == [
+        skill + (": could not be read, so its %s step is unchecked" if skill == unread
+                 else ": the %s step does not name Run a subagent pool") % step
+        for skill, step in POOL_STEPS]
+
+
+@pytest.mark.parametrize("binary", POOL_SKILLS)
+def test_the_pool_check_accepts_a_pool_site_skill_holding_a_nul_byte_as_it_does_without_it(
+        tmp_path, binary):
+    conforming_pool(tmp_path)
+    with open(tmp_path / binary, "a") as f:
+        f.write("\0\n")
+
+    assert scan_subagent_pool(str(tmp_path)) == []
+
+
+@pytest.mark.parametrize("empty, step", POOL_STEPS)
+def test_the_pool_check_judges_an_empty_pool_site_skill_as_not_naming_the_pool(
+        tmp_path, empty, step):
+    conforming_pool(tmp_path)
+    write(tmp_path, empty)
+
+    assert scan_subagent_pool(str(tmp_path)) == [
+        "%s: the %s step does not name Run a subagent pool" % (empty, step)]
+
+
 # --- defined agent (#4647) ----------------------------------------------------
 
 FRESH_ROW = "| Start a fresh subagent | Agent tool. | General. |"
@@ -341,19 +367,19 @@ def fresh_fallback(root, *body):
 
 def scan_defined_agent(root):
     """The registry's defined-agent check: the Start a fresh subagent fallback
-    scanned for its defined-agent phrases."""
+    scanned for its defined-agent tokens."""
     return scan_capability_fallback(root, capabilities.FRESH_SUBAGENT,
-                                    *capabilities.DEFINED_AGENT_PHRASES)
+                                    *capabilities.DEFINED_AGENT_TOKENS)
 
 
-def test_the_defined_agent_check_accepts_a_fallback_naming_both_phrases_wrapped(tmp_path):
-    fresh_fallback(tmp_path, "1. **A defined agent**, from `orch.sh agent", "definition <agent>`.",
+def test_the_defined_agent_check_accepts_a_fallback_naming_both_tokens_wrapped(tmp_path):
+    fresh_fallback(tmp_path, "1. **The defined agent**, from `orch.sh agent", "definition <agent>`.",
                    "2. **A fresh general-purpose agent.**")
 
     assert scan_defined_agent(str(tmp_path)) == []
 
 
-def test_the_defined_agent_check_flags_a_fallback_naming_neither_phrase(tmp_path):
+def test_the_defined_agent_check_flags_a_fallback_naming_neither_token(tmp_path):
     fresh_fallback(tmp_path, "1. **A fresh general-purpose agent.**")
 
     assert scan_defined_agent(str(tmp_path)) == [

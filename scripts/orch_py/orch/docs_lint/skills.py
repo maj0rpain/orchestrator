@@ -16,10 +16,10 @@ from typing import List, Sequence, Tuple
 
 from orch import glossary
 from orch.common import byte_lines, file_lines, read_bytes_opt
-from orch.docs_lint.markdown import (file_text, flat_lines, flat_text, md_section,
-                                     readable_lines, relative, skill_description_of,
-                                     skill_entry_files, skill_top_files, unread_finding)
-from orch.docs_lint.phrases import Site, scan_names_phrase
+from orch.docs_lint.markdown import (file_text, flat_lines, flat_text, judge_files, md_section,
+                                     relative, skill_description_of, skill_entry_files,
+                                     skill_top_files)
+from orch.docs_lint.tokens import Site, scan_names_token
 from orch.markdown import unfenced_lines
 from orch.space_class import SPACE_CLASS
 
@@ -138,19 +138,14 @@ def scan_skill_steps(root: str, name: str, skill: str, steps: Sequence[str]) -> 
     """One line when commands/<name>.md is missing, cannot be read or routes
     elsewhere than orch-<name>, and one per step heading (## <n>. <step>, one per step of
     <steps>) missing from <skill> or out of order."""
-    found: List[str] = []
-    command = "commands/%s.md" % name
-    path = root + "/" + command
-    if not os.path.isfile(path):
-        found.append(command + ": missing")
-    else:
-        lines = readable_lines(path)
-        if lines is None:
-            found.append(unread_finding(command, "its route"))
-        elif "`orchestrator:orch-%s` and follow it" % name not in flat_lines(lines):
-            found.append("%s: does not route to orch-%s" % (command, name))
+    def judge(command: str, lines: List[str]) -> List[str]:
+        if "`orchestrator:orch-%s` and follow it" % name in flat_lines(lines):
+            return []
+        return ["%s: does not route to orch-%s" % (command, name)]
+
     pairs = [(skill, "## %d. %s" % (number, step)) for number, step in enumerate(steps, 1)]
-    return found + scan_required_headings(root, pairs)
+    return (judge_files(root, ("commands/%s.md" % name,), "its route", judge)
+            + scan_required_headings(root, pairs))
 
 
 # A skill's SKILL.md is the entrypoint (capped at 24000 body bytes); path-only
@@ -190,7 +185,7 @@ def scan_spec_review_refs(root: str) -> List[str]:
     if "spec-phase.md" not in flat_lines(step):
         found.append(SPEC_PHASE + ": spec phase step 4 does not name orch-spec-review's"
                      " spec-phase.md")
-    return found + scan_names_phrase(
+    return found + scan_names_token(
         root, (Site("skills/orch-spec-review/applying.md", "## Applying the answer"),),
         "spec-review apply")
 
@@ -231,18 +226,15 @@ def scan_unattended_modes(root: str) -> List[str]:
 def scan_skill_description_length(root: str) -> List[str]:
     """One line per skill whose frontmatter description is over 1024
     characters, and one unread finding per SKILL.md that cannot be read."""
-    found: List[str] = []
-    for path in skill_entry_files(root):
-        lines = readable_lines(path)
-        if lines is None:
-            found.append(unread_finding(relative(root, path), "its description"))
-            continue
+    def judge(path: str, lines: List[str]) -> List[str]:
         line = skill_description_of(lines)
         text = line[len("description: "):] if line.startswith("description: ") else line
         if len(text) > 1024:
-            found.append("%s: description is %d characters, over 1024"
-                         % (relative(root, path), len(text)))
-    return found
+            return ["%s: description is %d characters, over 1024" % (path, len(text))]
+        return []
+
+    paths = [relative(root, path) for path in skill_entry_files(root)]
+    return judge_files(root, paths, "its description", judge)
 
 
 def frontmatter_bytes(data: bytes) -> int:
@@ -266,16 +258,14 @@ def frontmatter_bytes(data: bytes) -> int:
 def scan_skill_body_size(root: str) -> List[str]:
     """One line per SKILL.md whose body is over 24000 bytes, and one unread
     finding per SKILL.md that cannot be read."""
-    found: List[str] = []
-    for path in skill_entry_files(root):
-        data = read_bytes_opt(path)
-        if data is None:
-            found.append(unread_finding(relative(root, path), "its body"))
-            continue
+    def judge(path: str, data: bytes) -> List[str]:
         size = max(len(data) - frontmatter_bytes(data), 0)
         if size > 24000:
-            found.append("%s: body is %d bytes, over 24000" % (relative(root, path), size))
-    return found
+            return ["%s: body is %d bytes, over 24000" % (path, size)]
+        return []
+
+    paths = [relative(root, path) for path in skill_entry_files(root)]
+    return judge_files(root, paths, "its body", judge, reader=read_bytes_opt)
 
 
 # A side checkout made for a quick implementation records its issue, and a

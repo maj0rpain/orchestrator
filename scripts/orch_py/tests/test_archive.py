@@ -12,17 +12,20 @@ Every expected text is a literal of the noun's output, byte for byte."""
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 import pytest
 
-from conftest import (ARCHIVE_STAMP, archive_clock, archive_main, archived, archived_clash,
-                      block_archive, died_of, done_flow, files_under, fresh_loaded, hold_flow,
-                      move_elsewhere, refusal_of, refuse, run_git, side_checkout, worktree_add)
+from conftest import (ARCHIVE_STAMP, STEP_ROWS, archive_clock, archive_main, archived,
+                      archived_clash, block_archive, died_of, done_flow, files_under, fresh_loaded,
+                      hold_flow, move_elsewhere, refusal_of, refuse, run_git, side_checkout,
+                      worktree_add, wt_path)
 from orch import archive
 from orch.archive import archive_flow, archive_root
 from orch.checkout import BoundCheckout
 from orch.cli import run_context
-from orch.git import FakeGit, Git
+from orch.git import Git
+from orch.git_fake import FakeGit
 
 
 @pytest.fixture
@@ -38,35 +41,25 @@ def orch_archive(at, monkeypatch, env=None, git=None):
                                        {} if env is None else env), clock=archive_clock)
 
 
-def test_archive_in_the_main_checkout_moves_the_flow_in_place(main, monkeypatch, capsys):
-    done_flow(main, "my-feature")
-    (main / ".orchestrator" / "review-pass" / "b").mkdir(parents=True)
-
-    assert orch_archive(main, monkeypatch) == 0
-    assert capsys.readouterr() == (".orchestrator/archive/%s-my-feature\n" % ARCHIVE_STAMP, "")
-    assert sorted(p.name for p in archived(main, "my-feature").iterdir()) == [
-        "handoff", "state.json"]
-    assert sorted(p.name for p in (main / ".orchestrator").iterdir()) == [
-        "archive", "review-pass"]
-
-
-def test_archive_from_another_directory_moves_the_handed_checkout_s_flow_in_place(
+def test_archive_in_the_main_checkout_moves_the_flow_in_place(
         main, monkeypatch, capsys, tmp_path):
     # The process's repository lists no worktree but its own, so the handed
     # checkout would be found in no checkout there.
     done_flow(main, "my-feature")
+    (main / ".orchestrator" / "review-pass" / "b").mkdir(parents=True)
     move_elsewhere(tmp_path, monkeypatch)
 
     assert archive.run([], run_context(Git(), {}, str(main)), clock=archive_clock) == 0
     assert capsys.readouterr() == (".orchestrator/archive/%s-my-feature\n" % ARCHIVE_STAMP, "")
-    assert sorted(p.name for p in archived(main, "my-feature").iterdir()) == [
-        "handoff", "state.json"]
+    assert files_under(archived(main, "my-feature")) == ["handoff/spec.md", "state.json"]
+    assert sorted(p.name for p in (main / ".orchestrator").iterdir()) == [
+        "archive", "review-pass"]
 
 
 def test_archive_refuses_while_a_ticket_worktree_is_left(main, monkeypatch, capsys):
     done_flow(main, "my-feature")
-    t4 = worktree_add(main, main / ".orchestrator" / "worktrees" / "t4", "-b", "f--t4")
-    t5 = worktree_add(main, main / ".orchestrator" / "worktrees" / "t5", "-b", "f--t5")
+    t4 = worktree_add(main, Path(wt_path(main, 4)), "-b", "f--t4")
+    t5 = worktree_add(main, Path(wt_path(main, 5)), "-b", "f--t5")
 
     assert died_of(capsys, lambda: orch_archive(main, monkeypatch)) == (1, "", (
         "orch: ticket worktrees are left under %s - moving them would break git's record of"
@@ -81,7 +74,7 @@ def test_archive_refuses_while_a_ticket_worktree_is_left(main, monkeypatch, caps
 def test_archive_handed_a_relative_root_names_it_as_given_when_it_refuses(
         main, monkeypatch, capsys):
     done_flow(main, "my-feature")
-    t4 = worktree_add(main, main / ".orchestrator" / "worktrees" / "t4", "-b", "f--t4")
+    t4 = worktree_add(main, Path(wt_path(main, 4)), "-b", "f--t4")
     monkeypatch.chdir(main.parent)
 
     assert died_of(capsys, lambda: archive.run([], run_context(Git(), {}, "main"),
@@ -109,12 +102,14 @@ def test_archive_handed_a_relative_root_names_the_archive_directory_it_cannot_ma
         main, monkeypatch, capsys):
     done_flow(main, "my-feature")
     block_archive(main)
+    before = (main / ".orchestrator" / "state.json").read_text()
     monkeypatch.chdir(main.parent)
 
     assert died_of(capsys, lambda: archive.run([], run_context(Git(), {}, "main"),
                                                clock=archive_clock)) == (1, "", (
         "orch: could not create the archive directory main/.orchestrator/archive/%s-my-feature"
         " - nothing was archived\n" % ARCHIVE_STAMP))
+    assert (main / ".orchestrator" / "state.json").read_text() == before
 
 
 def test_archive_handed_a_relative_root_through_an_adapter_bound_elsewhere_archives_its_flow(
@@ -225,7 +220,7 @@ def test_a_side_checkout_with_a_ticket_worktree_left_is_kept_and_archive_dies_na
         main, monkeypatch, capsys):
     sc = side_checkout(main, "alpha")
     done_flow(sc, "second")
-    t7 = worktree_add(sc, sc / ".orchestrator" / "worktrees" / "t7", "-b", "second--t7")
+    t7 = worktree_add(sc, Path(wt_path(sc, 7)), "-b", "second--t7")
 
     assert died_of(capsys, lambda: orch_archive(sc, monkeypatch)) == (1, "", (
         "orch: ticket worktrees are left under %s - moving them would break git's record of"
@@ -295,15 +290,6 @@ def archive_in_place(main):
     return refusal_of(lambda: archive_into_main(main, main))
 
 
-def test_a_main_checkout_s_flow_archives_in_place_under_its_archive_root(main):
-    done_flow(main, "first")
-    checkout = BoundCheckout.at(Git(cwd=str(main)), str(main))
-
-    assert archive_flow(checkout, str(main), archive_clock, home=archive_root(checkout)) == (
-        ".orchestrator/archive/%s-first" % ARCHIVE_STAMP)
-    assert files_under(archived(main, "first")) == ["handoff/spec.md", "state.json"]
-
-
 def test_a_main_checkout_whose_checkouts_cannot_be_read_has_no_archive_root(main):
     # Bound at <main>, a fake with no toplevel of its own reads no top level
     # there, so the checkout's kind cannot be read.
@@ -331,17 +317,6 @@ def test_a_side_checkout_whose_main_checkout_cannot_be_read_has_no_archive_root(
 
     assert refusal_of(lambda: archive_root(BoundCheckout.at(unread, str(sc)))) == (
         "could not read the checkouts - nothing was archived", ())
-
-
-def test_an_archive_directory_that_cannot_be_made_archives_nothing(main):
-    done_flow(main, "first")
-    block_archive(main)
-    before = (main / ".orchestrator" / "state.json").read_text()
-
-    assert archive_in_place(main) == (
-        "could not create the archive directory %s - nothing was archived"
-        % archived(main, "first"), ())
-    assert (main / ".orchestrator" / "state.json").read_text() == before
 
 
 def test_an_orchestrator_directory_that_cannot_be_listed_archives_nothing(main, monkeypatch):
@@ -437,13 +412,28 @@ def test_a_hand_made_worktree_archives_in_place(main, tmp_path):
     assert archive_root(BoundCheckout.at(Git(cwd=str(main)), str(hand))) == str(hand)
 
 
-# --- import direction, each in a fresh interpreter ---
+# --- import direction, each module the first orch import of one interpreter ---
+
+# Imports each module with no orch module loaded, as a fresh interpreter
+# would, and prints a row of what is loaded after it.
+IMPORT_ALONE = STEP_ROWS + """
+def import_alone(module, watched):
+    for name in list(sys.modules):
+        if name.partition(".")[0] == "orch":
+            del sys.modules[name]
+    return import_step(module, watched)
+
+report_step("orch.init", import_alone, "orch.init", ["orch.side_checkout"])
+report_step("orch.archive", import_alone, "orch.archive", ["orch.archive"])
+report_step("orch.side_checkout", import_alone, "orch.side_checkout", ["orch.side_checkout"])
+"""
 
 
-def test_init_archives_through_the_archive_without_loading_the_side_checkout_module():
-    assert fresh_loaded("import orch.init\n", watched=("orch.side_checkout",)) == ("", [])
+def test_init_loads_no_side_checkout_module_and_the_archive_and_side_checkout_import_alone():
+    printed, _ = fresh_loaded(IMPORT_ALONE, watched=())
 
-
-@pytest.mark.parametrize("module", ["orch.archive", "orch.side_checkout"])
-def test_the_archive_and_the_side_checkout_module_each_import_alone(module):
-    assert fresh_loaded("import %s\n" % module, watched=(module,)) == ("", [module])
+    assert printed.splitlines() == [
+        "orch.init: loaded []",
+        "orch.archive: loaded ['orch.archive']",
+        "orch.side_checkout: loaded ['orch.side_checkout']",
+    ]

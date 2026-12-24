@@ -3,8 +3,7 @@ and pr nouns, the issue timeline and the ticket module's `ticket retire` (run
 by spec-review apply) use: the one reader of an issue's or a PR's trusted
 comments, which raises where it fails, and the two forms that wrap it - a
 dying one and one that hands its failure back - the rendered shape every
-comments read writes, the rendered read, and the split of a rendered text
-into its comments.
+comments read writes, and the rendered read.
 
 The adapter answers gh's raw comment objects; here they are normalised to
 {author, createdAt, body, url}, the author its login, and the untrusted ones
@@ -12,11 +11,9 @@ dropped (orch.trust) before anything else reads them.
 """
 from __future__ import annotations
 
-import re
 from typing import List, Optional, Tuple
 
 from orch import trust
-from orch.common import lines_of, without_cr
 from orch.flow_state import recorded_number
 from orch.gh import Unparsed, gh_or_die, gh_or_reason
 from orch.jq import jq_tostring
@@ -26,8 +23,6 @@ KINDS = ("issue", "pr")
 # The one reason given wherever a comments read fails with no gh reason: an
 # answer that does not parse, a body that is no text included.
 UNPARSED = "its comments did not parse"
-# The marker line opening each rendered comment, as split() recognises it.
-_MARKER = re.compile(r"<!-- comment @[^ ]* [^ ]* -->")
 
 
 def normalised(comments: List[object]) -> List[dict]:
@@ -112,20 +107,3 @@ def rendered(gh, what: str, n: str, kind: str, code: int = 1) -> str:
     the trailing newlines dropped, as a `$(...)` capture drops them. Its
     failures are trusted's, exit <code>."""
     return render(trusted(gh, what, n, kind=kind, code=code)).rstrip("\n")
-
-
-def split(text: str) -> List[str]:
-    """<text>, comments in their rendered shape, split as the bash review
-    pass split its file before the noun was converted: a comment opens at every line that is a
-    comment marker, one quoted inside a body included, and holds the lines
-    up to the next, each newline-terminated; lines before the first marker
-    belong to none. A line is matched as a marker with one trailing CR
-    dropped, so a CRLF comment splits as its LF twin does; the lines kept
-    are not changed."""
-    comments: List[List[str]] = []
-    for line in lines_of(text):
-        if _MARKER.fullmatch(without_cr(line)):
-            comments.append([])
-        elif comments:
-            comments[-1].append(line)
-    return ["".join(line + "\n" for line in comment) for comment in comments]

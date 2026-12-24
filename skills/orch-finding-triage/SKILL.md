@@ -82,7 +82,8 @@ not be in `needs-triage`. Without `--all`, a named issue must still be in
 bash "$ORCH" finding-triage scan [--all] [<issue> | --pr <n>]
 ```
 
-It fetches `origin/<default>` and prints one tab-separated line per finding:
+It prints one tab-separated line per finding, and fetches `origin/<default>`
+first only when it has a finding to print a line for:
 
 ```
 <issue>	<pr>	<file>:<line>	<result>	<detail>	<state>
