@@ -645,9 +645,9 @@ to a skill, or to one section of it (usually an `orch-flow` section), and holds
 no behaviour of its own, so invoking the skill on another host is complete.
 The docs lint (`capabilities.py` and `commands.py`, their tests pytest cases in
 `test_docs_lint_capabilities.py` and `test_docs_lint_commands.py`) fails when a
-skill, or an
-agent that invokes a skill, never points at the reference, when a skill or agent
-offers a `/orchestrator:<cmd>` that has no `commands/<cmd>.md`, or when a
+skill, or an agent that invokes a `mattpocock-skills` skill, never points at the
+reference, when a skill or agent offers a `/orchestrator:<cmd>` that has no
+`commands/<cmd>.md`, or when a
 command runs `orch.sh` or routes to a section that does not exist, or when the
 reference lacks its **Run a subagent pool**
 row and fallback subsection, or a subagent pool site (`orch-quick-autopilot`'s
