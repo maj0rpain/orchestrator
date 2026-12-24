@@ -17,9 +17,10 @@ from typing import Iterator, List
 from orch import cli
 from orch.common import file_lines
 from orch.docs_lint.markdown import (command_files, file_text, flat_lines, flat_text,
-                                     matched_findings, md_section, readable_lines, relative,
-                                     skill_and_agent_top_files, skill_and_agent_tree_files,
-                                     text_lines, unread_finding, walked_files)
+                                     judge_files, matched_findings, md_section, readable_lines,
+                                     relative, skill_and_agent_top_files,
+                                     skill_and_agent_tree_files, text_lines, unread_finding,
+                                     walked_files)
 from orch.docs_lint.orch_sh import USES_ORCH
 from orch.markdown import FENCE_DELIMITER, fenced
 from orch.space_class import SPACE_CLASS
@@ -38,32 +39,28 @@ def scan_offered_commands(root: str) -> List[str]:
     commands/<cmd>.md, once per file, in byte order. That file is the route
     scan_command_routes checks reaches a skill section. A file that cannot
     be read gets one unread finding in place of its offered commands."""
-    found: List[str] = []
-    for path in skill_and_agent_top_files(root):
-        lines = text_lines(path)
-        if lines is None:
-            found.append(unread_finding(relative(root, path), "its offered commands"))
-            continue
+    def judge(path: str, lines: List[str]) -> List[str]:
         offered = {name for line in lines for name in OFFERED.findall(line)}
-        for name in sorted(offered, key=lambda name: name.encode("utf-8", "surrogateescape")):
-            if not os.path.isfile("%s/commands/%s.md" % (root, name)):
-                found.append("%s: offers /orchestrator:%s, which has no commands/%s.md"
-                             % (relative(root, path), name, name))
-    return found
+        return ["%s: offers /orchestrator:%s, which has no commands/%s.md" % (path, name, name)
+                for name in sorted(offered,
+                                   key=lambda name: name.encode("utf-8", "surrogateescape"))
+                if not os.path.isfile("%s/commands/%s.md" % (root, name))]
+
+    paths = [relative(root, path) for path in skill_and_agent_top_files(root)]
+    return judge_files(root, paths, "its offered commands", judge, reader=text_lines)
 
 
 def scan_command_runs_orch(root: str) -> List[str]:
     """Each command that runs orch.sh itself rather than leaving the work to
     the skill it routes to. A command that cannot be read gets one unread
     finding in place of its orch.sh runs, in scan_orch_bash's words."""
-    found: List[str] = []
-    for path in command_files(root):
-        lines = text_lines(path)
-        if lines is None:
-            found.append(unread_finding(relative(root, path), "its orch.sh runs"))
-        elif any(USES_ORCH.search(line) for line in lines):
-            found.append(relative(root, path) + ": runs orch.sh itself")
-    return found
+    def judge(command: str, lines: List[str]) -> List[str]:
+        if any(USES_ORCH.search(line) for line in lines):
+            return [command + ": runs orch.sh itself"]
+        return []
+
+    commands = [relative(root, path) for path in command_files(root)]
+    return judge_files(root, commands, "its orch.sh runs", judge, reader=text_lines)
 
 
 def scan_command_routes(root: str) -> List[str]:
@@ -165,17 +162,14 @@ def scan_unpinned_gh(root: str) -> List[str]:
     """Each gh call in a skill or agent file that passes no -R, as "<file>:
     gh call without -R: <call>"; for a file that cannot be read, one unread
     finding in place of its calls."""
-    found: List[str] = []
-    for path in skill_and_agent_tree_files(root):
-        lines = readable_lines(path)
-        if lines is None:
-            found.append(unread_finding(relative(root, path), "its gh calls"))
-            continue
-        found += ["%s: gh call without -R: %s" % (relative(root, path), call)
-                  for text in gh_call_texts(lines)
-                  for call in GH_CALL.findall(text)
-                  if not PINNED.search(call)]
-    return found
+    def judge(path: str, lines: List[str]) -> List[str]:
+        return ["%s: gh call without -R: %s" % (path, call)
+                for text in gh_call_texts(lines)
+                for call in GH_CALL.findall(text)
+                if not PINNED.search(call)]
+
+    paths = [relative(root, path) for path in skill_and_agent_tree_files(root)]
+    return judge_files(root, paths, "its gh calls", judge)
 
 
 # --- routed nouns and their verbs are in the CLI conventions ------------------

@@ -9,8 +9,8 @@ import os
 import re
 from typing import List, Pattern, Sequence
 
-from orch.docs_lint.markdown import (command_files, matched_findings, name_line, sorted_glob,
-                                     text_lines, unread_finding, walked_files)
+from orch.docs_lint.markdown import (command_files, judge_files, matched_findings, name_line,
+                                     sorted_glob, text_lines, walked_files)
 from orch.git import Git
 
 # Every orchestrator skill carries the orch- prefix. An old unprefixed name
@@ -195,18 +195,16 @@ def scan_orch_names(root: str) -> List[str]:
     resolves to neither a skill nor an agent, with its file and line. A file
     that cannot be read gives its unread finding instead, at its place among
     the files."""
-    found: List[str] = []
-    for place in ORCH_NAME_PLACES:
-        for path in walked_files(root, place):
-            if path.startswith("docs/adr/"):
-                continue
-            lines = text_lines(os.path.join(root, path))
-            if lines is None:
-                found.append(unread_finding(path, "its orch- names"))
-                continue
-            for number, line in enumerate(lines, 1):
-                for name in ORCH_NAME.findall(line):
-                    if not (os.path.isdir(os.path.join(root, "skills", name))
-                            or os.path.isfile(os.path.join(root, "agents", name + ".md"))):
-                        found.append("%s:%d: names no skill or agent: %s" % (path, number, name))
-    return found
+    def resolves(name: str) -> bool:
+        return (os.path.isdir(os.path.join(root, "skills", name))
+                or os.path.isfile(os.path.join(root, "agents", name + ".md")))
+
+    def judge(path: str, lines: List[str]) -> List[str]:
+        return ["%s:%d: names no skill or agent: %s" % (path, number, name)
+                for number, line in enumerate(lines, 1)
+                for name in ORCH_NAME.findall(line)
+                if not resolves(name)]
+
+    paths = [path for place in ORCH_NAME_PLACES for path in walked_files(root, place)
+             if not path.startswith("docs/adr/")]
+    return judge_files(root, paths, "its orch- names", judge, reader=text_lines)

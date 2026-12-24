@@ -16,7 +16,7 @@ from typing import List, Sequence, Tuple
 
 from orch import glossary
 from orch.common import byte_lines, file_lines, read_bytes_opt
-from orch.docs_lint.markdown import (file_text, flat_lines, flat_text, md_section,
+from orch.docs_lint.markdown import (file_text, flat_lines, flat_text, judge_files, md_section,
                                      readable_lines, relative, skill_description_of,
                                      skill_entry_files, skill_top_files, unread_finding)
 from orch.docs_lint.phrases import Site, scan_names_phrase
@@ -136,19 +136,14 @@ def scan_skill_steps(root: str, name: str, skill: str, steps: Sequence[str]) -> 
     """One line when commands/<name>.md is missing, cannot be read or routes
     elsewhere than orch-<name>, and one per step heading (## <n>. <step>, one per step of
     <steps>) missing from <skill> or out of order."""
-    found: List[str] = []
-    command = "commands/%s.md" % name
-    path = root + "/" + command
-    if not os.path.isfile(path):
-        found.append(command + ": missing")
-    else:
-        lines = readable_lines(path)
-        if lines is None:
-            found.append(unread_finding(command, "its route"))
-        elif "`orchestrator:orch-%s` and follow it" % name not in flat_lines(lines):
-            found.append("%s: does not route to orch-%s" % (command, name))
+    def judge(command: str, lines: List[str]) -> List[str]:
+        if "`orchestrator:orch-%s` and follow it" % name in flat_lines(lines):
+            return []
+        return ["%s: does not route to orch-%s" % (command, name)]
+
     pairs = [(skill, "## %d. %s" % (number, step)) for number, step in enumerate(steps, 1)]
-    return found + scan_required_headings(root, pairs)
+    return (judge_files(root, ("commands/%s.md" % name,), "its route", judge)
+            + scan_required_headings(root, pairs))
 
 
 # A skill's SKILL.md is the entrypoint (capped at 24000 body bytes); path-only

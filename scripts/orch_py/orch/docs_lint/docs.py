@@ -10,9 +10,9 @@ import re
 from typing import List, Pattern
 
 from orch.common import SPACE, file_lines
-from orch.docs_lint.markdown import (file_text, md_section, md_section_first_block, relative,
-                                     skill_and_agent_tree_files, sorted_glob, text_lines,
-                                     tree_files, unread_finding)
+from orch.docs_lint.markdown import (file_text, judge_files, md_section, md_section_first_block,
+                                     relative, skill_and_agent_tree_files, sorted_glob,
+                                     text_lines, tree_files, unread_finding)
 from orch.space_class import SPACE_CLASS
 
 # --- docs/ paths resolve (#901) -----------------------------------------------
@@ -31,12 +31,8 @@ def scan_docs_paths(root: str) -> List[str]:
     not exist, as "<file>:<line>: names missing <path>", one line per
     naming. A file that cannot be read gives its unread finding instead, at
     its place among the files."""
-    found: List[str] = []
-    for path in skill_and_agent_tree_files(root):
-        lines = text_lines(path)
-        if lines is None:
-            found.append(unread_finding(relative(root, path), "its docs/ paths"))
-            continue
+    def judge(path: str, lines: List[str]) -> List[str]:
+        found: List[str] = []
         for number, line in enumerate(lines, 1):
             if "docs/" not in line:
                 continue
@@ -44,8 +40,11 @@ def scan_docs_paths(root: str) -> List[str]:
                 named = "docs/" + match.group(0).split("docs/", 1)[1]
                 if "<" in named or "*" in named or os.path.exists(root + "/" + named):
                     continue
-                found.append("%s:%d: names missing %s" % (relative(root, path), number, named))
-    return found
+                found.append("%s:%d: names missing %s" % (path, number, named))
+        return found
+
+    paths = [relative(root, path) for path in skill_and_agent_tree_files(root)]
+    return judge_files(root, paths, "its docs/ paths", judge, reader=text_lines)
 
 
 # --- one driver loop (#901) ---------------------------------------------------

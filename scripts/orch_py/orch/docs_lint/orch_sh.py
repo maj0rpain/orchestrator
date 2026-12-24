@@ -15,9 +15,9 @@ import re
 from typing import List
 
 from orch.common import file_lines
-from orch.docs_lint.markdown import (command_files, flat_lines, readable_lines, relative,
-                                     skill_description_of, skill_top_files, sorted_glob,
-                                     unread_finding)
+from orch.docs_lint.markdown import (command_files, flat_lines, judge_files, readable_lines,
+                                     relative, skill_description_of, skill_top_files,
+                                     sorted_glob, unread_finding)
 
 
 def skill_and_command_files(root: str) -> List[str]:
@@ -205,21 +205,17 @@ def scan_orch_bash(root: str) -> List[str]:
     ${ORCH} other than as bash "$ORCH", with its file and line and the line
     with its bash runs taken out; for a file that cannot be read, one unread
     finding in place of its lines."""
-    paths = skill_and_command_files(root) + [path for path in
-                                             (root + "/" + doc for doc in BASH_DOCS)
-                                             if os.path.isfile(path)]
-    found: List[str] = []
-    for path in paths:
-        lines = readable_lines(path)
-        if lines is None:
-            found.append(unread_finding(relative(root, path), "its orch.sh runs"))
-            continue
+    def judge(path: str, lines: List[str]) -> List[str]:
+        found: List[str] = []
         for number, line in enumerate(lines, 1):
             rest = line.replace(BASH_RUN, "")
             if ORCH_RUN.search(rest):
-                found.append("%s:%d: runs orch.sh without bash: %s"
-                             % (relative(root, path), number, rest))
-    return found
+                found.append("%s:%d: runs orch.sh without bash: %s" % (path, number, rest))
+        return found
+
+    paths = [relative(root, path) for path in skill_and_command_files(root)]
+    paths += [doc for doc in BASH_DOCS if os.path.isfile(root + "/" + doc)]
+    return judge_files(root, paths, "its orch.sh runs", judge)
 
 
 # A skill's commands name the plugin root through CLAUDE_PLUGIN_ROOT, never a
