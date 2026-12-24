@@ -156,7 +156,8 @@ orch.sh - deterministic operations for the orchestrator flow
                               GitHub rate limit hit there ends the tick before
                               pickup), detects
                               done issues whose PR needs a sync (when
-                              auto-sync is on) and labels them orch:sync, then
+                              auto-sync is on) and labels them orch:sync,
+                              leaving approved PRs to the merge queue, then
                               claims each open
                               phase-labelled or orch:sync issue (sync requests
                               first, then the phase furthest along, oldest

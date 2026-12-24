@@ -1976,19 +1976,25 @@ class Gh:
              "--jq", "[.title, [.labels[].name]] | tojson"]
         ), field_labels)
 
-    def _paged_graphql_cut(self, query: str, jq: str, build: Callable[[object], T],
-                           variables: Sequence[str]) -> List[T]:
+    def _paged_graphql(self, query: str, jq: str, build: Callable[[object], T],
+                       variable_args: Sequence[str]) -> List[T]:
         """What <build> makes of each row of the paged GraphQL read of
         <query>, filtered by <jq>, with the owner and name variables and then
-        each name=value string of <variables>, passed raw (-f), before the
-        query; oldest first and cut at the effective issue-list limit, the
-        newest dropped."""
-        raw_variable_args = [token for variable in variables for token in ("-f", variable)]
-        parsed = json_rows(self._gh(
+        <variable_args>, the gh arguments of the query's own variables,
+        before the query; every row of every page, in GitHub's order."""
+        return json_rows(self._gh(
             ["api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
-             *raw_variable_args, "-f", "query=" + query, "--jq", jq]
+             *variable_args, "-f", "query=" + query, "--jq", jq]
         ), build)
-        return parsed[:effective_issue_list_limit(self.env)]
+
+    def _paged_graphql_cut(self, query: str, jq: str, build: Callable[[object], T],
+                           variables: Sequence[str]) -> List[T]:
+        """The rows of _paged_graphql's read, each name=value string of
+        <variables> passed raw (-f); oldest first and cut at the effective
+        issue-list limit, the newest dropped."""
+        raw_variable_args = [token for variable in variables for token in ("-f", variable)]
+        rows = self._paged_graphql(query, jq, build, raw_variable_args)
+        return rows[:effective_issue_list_limit(self.env)]
 
     def _paged_graphql_rows(self, query: str, jq: str,
                             build: Callable[[object], Tuple[ParentedRow, Optional[str]]],
@@ -2468,10 +2474,8 @@ class Gh:
         statuses, each by its latest run and in the bucket gh pr checks puts
         it in, read from every page; none for a commit with none. Unparsed on
         an answer that does not parse."""
-        return latest_checks(json_rows(self._gh(
-            ["api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
-             "-f", "oid=" + sha, "-f", "query=" + COMMIT_CHECKS_QUERY, "--jq", COMMIT_CHECKS_JQ]
-        ), check_row))
+        return latest_checks(self._paged_graphql(
+            COMMIT_CHECKS_QUERY, COMMIT_CHECKS_JQ, check_row, ["-f", "oid=" + sha]))
 
     def pr_mergeability(self, n: int) -> str:
         """Whether GitHub finds the PR mergeable, one of MERGEABILITIES:
@@ -2838,11 +2842,8 @@ class Gh:
         """The issues #n is blocked by, open or closed, in GitHub's order,
         each of another repository kept with its repository's name - unlike
         blockers and blockers_states, which refuse one."""
-        return json_rows(self._gh(
-            ["api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
-             "-F", "number=%d" % n, "-f", "query=" + ISSUE_BLOCKERS_QUERY,
-             "--jq", ISSUE_BLOCKERS_JQ]
-        ), issue_blocker)
+        return self._paged_graphql(
+            ISSUE_BLOCKERS_QUERY, ISSUE_BLOCKERS_JQ, issue_blocker, ["-F", "number=%d" % n])
 
     def issue_api_id(self, n: int) -> str:
         """The issue's REST id, which the sub-issue and dependency writes name
