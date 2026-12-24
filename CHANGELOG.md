@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.5.41
+
+Three out-of-scope records state counts and places that match the repo again. The record on the duplicated "phase names what runs next" explanation names the glossary's Phase and Redo entries and the flow skill's **Redo** section, and says the Redo command's doc is now a pointer to that section. The record on bundling the PR, spec issue and base SHA says that, in the review loop, only the fixer prompt and each review record's header carry all three. The record on a helper for the "could not read GitHub" verdict names all three sites that return it, the `except Unparsed` arm included. The decision each record holds is unchanged, and no behaviour changes.
+
 ## 7.5.40
 
 The doctor test of a handed checkout's branch, run from another directory, now holds its flow at phase spec instead of implement, so the doctor's upstream check no longer runs in it and the test no longer asks origin over the network. Test-only change; no behaviour change.
