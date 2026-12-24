@@ -19,7 +19,7 @@ from orch.common import file_lines
 from orch.docs_lint.markdown import (agent_files, file_text, flat_lines, judge_files,
                                      matched_findings, md_section, readable_lines, relative,
                                      skill_and_agent_top_files, skill_entry_files,
-                                     step_section_of, unread_finding)
+                                     step_section_of)
 from orch.markdown import unfenced_lines
 from orch.space_class import SPACE_CLASS
 
@@ -36,18 +36,15 @@ def scan_capability_pointer(root: str) -> List[str]:
     """Each skill, and each agent that invokes a mattpocock-skills skill,
     that never points at the reference. A file that cannot be read gets one
     unread finding in place of its pointer."""
-    found: List[str] = []
-    for path in skill_entry_files(root) + agent_files(root):
-        name = relative(root, path)
-        lines = readable_lines(path)
-        if lines is None:
-            found.append(unread_finding(name, "its pointer at " + REFERENCE))
-            continue
+    def judge(path: str, lines: List[str]) -> List[str]:
         text = "".join(line + "\n" for line in lines)
-        is_agent = name.startswith("agents/")
+        is_agent = path.startswith("agents/")
         if (not is_agent or MATTPOCOCK_SKILL.search(text)) and REFERENCE not in text:
-            found.append(name + ": never points at " + REFERENCE)
-    return found
+            return [path + ": never points at " + REFERENCE]
+        return []
+
+    paths = [relative(root, path) for path in skill_entry_files(root) + agent_files(root)]
+    return judge_files(root, paths, "its pointer at " + REFERENCE, judge)
 
 
 def skill_and_agent_lines(root: str, pattern: Pattern[str], needles: Sequence[str], what: str,
