@@ -73,10 +73,11 @@ def scan_audit_rank_report(root: str) -> List[str]:
     """One line per audit skill missing, then, per present skill, one when
     its Report step does not run audit report and one per category it files
     under that its Rank step does not state in the literal form Category:
-    <c>. The Category: check is structural under ADR-0027: Category: is a
-    field of the ranked-findings body format that orch.sh's audit filing
-    parses (the audit noun, orch/audit.py, dies on a finding without it), the
-    same token reading the linter gives flag names and the closer's labels.
+    <c>. The Category: check is structural under ADR-0027 and ADR-0077:
+    Category: is a field of the ranked-findings body format that orch.sh's
+    audit filing parses (the audit noun, orch/audit.py, dies on a finding
+    without it), the same token reading the linter gives flag names and the
+    closer's labels.
     A skill that exists but cannot be read gets its failed-read finding
     alone."""
     def judge(skill: str, lines: List[str]) -> List[str]:

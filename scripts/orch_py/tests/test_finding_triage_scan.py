@@ -12,7 +12,8 @@ from conftest import (CHECKOUT, GH_502, GITHUB_ORIGIN, checkout, committed, fake
                       write_labels_doc)
 from orch import finding_triage
 from orch.cli import run_context
-from orch.git import FakeGit, Git, GitFailure
+from orch.git import Git, GitFailure
+from orch.git_fake import FakeGit
 from orch.lines_fate import Fate
 
 HEAD = "a" * 40

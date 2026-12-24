@@ -27,7 +27,8 @@ from orch.autopilot_session import epoch_iso
 from orch.cli import run_context
 from orch.gh import LABEL_READ_LIMIT
 from orch.gh_fake import FakeGh
-from orch.git import FakeGit, Git, Worktree
+from orch.git import Git, Worktree
+from orch.git_fake import FakeGit
 from orch.phases import handoff_sections
 from orch.repo import REPO_CAUSE, REPO_MISSING, RepoPin
 from orch.review_record import MALFORMED_SHAPE
@@ -1225,11 +1226,29 @@ def test_verification_lines_in_a_fenced_block_or_not_opening_a_line_are_not_read
     ("cd /tmp", "ok    Ticket verification command: cd"),
     ("die", "warn  Ticket verification command die (from CLAUDE.md) is not installed."),
     ("1X=2 vctool", "warn  Ticket verification command 1X=2 (from CLAUDE.md) is not installed."),
+    ('VC_OPTS="-q -x" vctool', "ok    Ticket verification command: vctool"),
+    ('VC_OPTS="-q -x" nosuchtool-6240',
+     "warn  Ticket verification command nosuchtool-6240 (from CLAUDE.md) is not installed."),
+    ("FOO=\"a b\" BAR='c d' vctool", "ok    Ticket verification command: vctool"),
+    ('"scripts/vc run.sh" -x', "ok    Ticket verification command: scripts/vc run.sh"),
+    ('vctool "x', "ok    Ticket verification command: vctool"),
+    ("FOO=$(nproc) vctool", "ok    Ticket verification command: vctool"),
+    ("(cd web && vctool test)", "ok    Ticket verification command: cd"),
+    ("( cd web && vctool test )", "ok    Ticket verification command: cd"),
+    ("(FOO=1 vctool)", "ok    Ticket verification command: vctool"),
+    ("(vctool)", "ok    Ticket verification command: vctool"),
+    ('(vctool "x', "ok    Ticket verification command: vctool"),
+    ("vctool; vctool test", "ok    Ticket verification command: vctool"),
+    ("vctool&&vctool test", "ok    Ticket verification command: vctool"),
+    ("vctool|cat", "ok    Ticket verification command: vctool"),
+    ("vctool>log", "ok    Ticket verification command: vctool"),
+    ("vctool</dev/null", "ok    Ticket verification command: vctool"),
 ])
 def test_the_first_command_word_of_a_verification_line_is_looked_up(
         capsys, seed, tmp_path, command, line):
-    write(tmp_path, "scripts/vc-run.sh", raw="#!/bin/sh\nexit 0\n")
-    (tmp_path / "scripts" / "vc-run.sh").chmod(0o755)
+    for script in ("vc-run.sh", "vc run.sh"):
+        write(tmp_path, "scripts/" + script, raw="#!/bin/sh\nexit 0\n")
+        (tmp_path / "scripts" / script).chmod(0o755)
     write(tmp_path, "scripts/vc-plain.sh", raw="#!/bin/sh\nexit 0\n")
 
     report = verification(capsys, seed, tmp_path,
@@ -1238,7 +1257,8 @@ def test_the_first_command_word_of_a_verification_line_is_looked_up(
     assert report.split("\n")[1] == line
 
 
-@pytest.mark.parametrize("text", ["Ticket verification: ``", "Ticket verification: FOO=1 BAR=2"])
+@pytest.mark.parametrize("text", ["Ticket verification: ``", "Ticket verification: FOO=1 BAR=2",
+                                  "Ticket verification: ( )"])
 def test_a_verification_line_leaving_no_command_word_prints_no_command_line(
         capsys, seed, tmp_path, text):
     report = verification(capsys, seed, tmp_path, {"CLAUDE.md": text + "\n"})

@@ -160,14 +160,14 @@ def test_verification_run_starts_its_runner_from_a_plugin_root_holding_a_colon(
 def test_verification_stop_stops_a_live_run_through_the_dispatch(tmp_path, repo, seed):
     committed(repo, {"README.md": "readme\n"}, "first")
     going = orch_sh(tmp_path, repo, seed, "verification", "run", "sleep 30",
-                    knobs=dict(VERIFICATION_KNOBS, ORCH_WAIT_BLOCK="0.3"))
+                    knobs=dict(VERIFICATION_KNOBS, ORCH_WAIT_BLOCK="0.05"))
     record, = verification_records(repo)
     group = int((verification_store(repo) / record / "pid").read_text().split()[0])
     try:
         answer = orch_sh(tmp_path, repo, seed, "verification", "stop", str(repo),
                          knobs=VERIFICATION_KNOBS)
 
-        assert going == ("", "orch: still running after 0.3s - run the same command again\n", 75)
+        assert going == ("", "orch: still running after 0.05s - run the same command again\n", 75)
         assert answer == ("", "", 0)
         assert until(lambda: gone(group))
         assert verification_records(repo) == []

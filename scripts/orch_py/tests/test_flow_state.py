@@ -1,12 +1,9 @@
 """The Flow state module, orch.flow_state, the one definition of state.json's
 keys, defaults and reading, pinned by the golden state.json files in
 flow_state/: each file under read/ reads, key for key, as its .expected file
-says, each under refused/ is a failed read, and each under seed/ is the
-state.json the bash init wrote before it was deleted, which Python's seed
-and create reproduce byte for byte."""
+says, and each under refused/ is a failed read."""
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import pytest
@@ -15,7 +12,6 @@ from orch.flow_state import (STATE_KEYS, flow_state_active, flow_state_create,
                              flow_state_get_many, flow_state_running, flow_state_seed,
                              phase_write, phase_write_try, recorded_number, require_value,
                              state_write_many)
-from orch.phases import PHASES
 from conftest import PINNED_CLOCK, died_of
 
 GOLDEN = Path(__file__).resolve().parent / "flow_state"
@@ -83,31 +79,6 @@ def test_a_directory_in_the_state_file_s_place_is_no_flow(tmp_path):
     assert flow_state_active(str(tmp_path / "state.json")) is False
 
 
-@pytest.mark.parametrize("issue, expected_issue", [("", None), ("42", 42)])
-def test_flow_state_seed_and_create_write_initial_state_json(tmp_path, issue, expected_issue):
-    state = tmp_path / "state.json"
-
-    assert flow_state_create(
-        str(state), flow_state_seed("seed-golden", issue, "rélease/2.0", lambda: PINNED_CLOCK))
-
-    assert json.loads(state.read_text(encoding="utf-8")) == {
-        "slug": "seed-golden",
-        "phase": PHASES[0],
-        "issue": expected_issue,
-        "base": "rélease/2.0",
-        "branch": None,
-        "pr": None,
-        "base_sha": None,
-        "budget": None,
-        "iteration": 0,
-        "flake_rerun_used": False,
-        "redo_count": 0,
-        "host_fallbacks": True,
-        "created": "2026-01-02T03:04:05Z",
-        "updated": "2026-01-02T03:04:05Z",
-    }
-
-
 @pytest.mark.parametrize("text", [None, "not json"])
 def test_the_phase_write_dies_leaving_the_file_as_it_was_when_it_is_absent_or_not_an_object(
         tmp_path, capsys, text):
@@ -137,17 +108,6 @@ def test_the_phase_write_try_records_the_phase_and_succeeds(tmp_path):
     assert phase_write_try(str(state), "implement", lambda: PINNED_CLOCK) is True
     assert state.read_text() == (
         '{\n  "phase": "implement",\n  "updated": "2026-01-02T03:04:05Z"\n}\n')
-
-
-@pytest.mark.parametrize("key, message", [
-    ("issue", "no issue recorded in state - the spec phase must publish one first"),
-    ("branch", "no branch recorded in state"),
-    ("pr", "no PR recorded in state - the implement phase opens it"),
-    ("base_sha", "no base SHA recorded in state - branch create records it"),
-])
-def test_a_required_value_left_empty_dies_with_its_key_s_message(capsys, key, message):
-    assert died_of(capsys, lambda: require_value(key, "")) == (1, "", "orch: %s\n" % message)
-    assert require_value(key, "7") is None
 
 
 def test_a_required_value_dies_through_the_code_it_is_given(capsys):

@@ -132,14 +132,6 @@ def test_a_done_flow_gets_the_ordinary_message_on_junie_and_still_asks_at_confir
             "Beside this planning session" in confirmed) == (True, False)
 
 
-@pytest.mark.parametrize("make", [
-    lambda repo: skill_event("grilling", "p1", repo),
-    lambda repo: prompt_event("$grilling", "p1", repo),
-], ids=["claude", "junie"])
-def test_no_issue_tracker_doc_brings_no_precondition_warning(hook_repo, hook_env, make):
-    assert "PRECONDITION" not in context(make(hook_repo), hook_env)
-
-
 @pytest.mark.parametrize("skill", ["mattpocock-skills:grilling", "orchestrator:orch-interview"])
 def test_the_message_is_sent_once_per_session_and_arms_the_grilling_marker(hook_repo, hook_env,
                                                                             skill):

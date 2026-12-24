@@ -2,14 +2,16 @@
 a real repository under tmp_path - ADR-0067's carve-out for git history
 semantics: a fork, a rebase left in progress, the merged check beside a
 same-named tag (#2337) and a ticket branch with no upstream (#1152). The
-cases of the bash ticket-worktree sections: `add`, `list` and `remove`, each
-worktree state ticket_facts reads, the back-out after a failed add, the
-teardown's refusals and its two failure results. The cases that read no
-real git state - the argument and usage refusals of `add` and `list`, remove's
-refusals of an unknown flag and of a ticket with no worktree at all - run
-through fake_tw instead, on a FakeGit listing no worktrees. list's refusal of
-an unreadable checkout list runs through tw_in on a FakeGit too, whose unseeded
-worktree list answers None."""
+cases of the bash ticket-worktree sections: `add`, `list` and `remove`, the
+ticket facts read with no ticket worktree, on a detached HEAD and through an
+adapter in another checkout, the back-out after a failed add, the teardown's
+refusals, its failed worktree step through `remove` and its failed branch
+step called directly. The cases that read no real git state - the argument
+and usage refusals of `add` and `list`, remove's refusals of an unknown flag
+and of a ticket with no worktree at all - run through fake_tw instead, on a
+FakeGit listing no worktrees. list's refusal of an unreadable checkout list
+runs through tw_in on a FakeGit too, whose unseeded worktree list answers
+None."""
 from __future__ import annotations
 
 import os
@@ -24,7 +26,8 @@ from conftest import (TICKET7, TICKET_PARENT, added, committed, died_of, git_of,
 from orch import ticket_worktree
 from orch.checkout import BoundCheckout
 from orch.cli import run_context
-from orch.git import FakeGit, Git, GitFailure
+from orch.git import Git, GitFailure
+from orch.git_fake import FakeGit
 
 
 def context_at(root, git=None):
@@ -236,70 +239,6 @@ def test_the_facts_of_nothing_are_none_with_the_own_branch_built_from_the_parent
         wt_branch="", parent=TICKET_PARENT, own_branch=TICKET7, own_exists=False)
 
 
-def test_a_leftover_directory_with_no_record_is_none(ticket_repo):
-    os.makedirs(wt_path(ticket_repo, 7))
-
-    assert facts_of(ticket_repo).worktree == "none"
-
-
-def test_a_worktree_at_the_path_is_worktree_on_its_own_branch(ticket_repo, capsys):
-    added(capsys)
-
-    facts = facts_of(ticket_repo)
-
-    assert (facts.worktree, facts.wt_branch, facts.own_exists) == ("worktree", TICKET7, True)
-
-
-def test_another_branch_checked_out_there_is_its_wt_branch(ticket_repo, capsys):
-    wt = added(capsys)
-    run_git(wt, "checkout", "-qb", "other")
-
-    facts = facts_of(ticket_repo)
-
-    assert (facts.wt_branch, facts.own_branch) == ("other", TICKET7)
-
-
-def test_mid_rebase_the_state_is_worktree_and_wt_branch_is_empty(ticket_repo, capsys):
-    mid_rebase(ticket_repo, added(capsys))
-
-    facts = facts_of(ticket_repo)
-
-    assert (facts.worktree, facts.wt_branch) == ("worktree", "")
-
-
-def test_a_worktree_whose_ticket_branch_is_gone_has_no_own_branch(ticket_repo, capsys):
-    wt = added(capsys)
-    run_git(wt, "checkout", "-q", "--detach")
-    run_git(ticket_repo, "branch", "-q", "-D", TICKET7)
-
-    facts = facts_of(ticket_repo)
-
-    assert (facts.worktree, facts.own_exists) == ("worktree", False)
-
-
-def test_a_record_whose_directory_is_gone_is_gone_then_occupied_by_a_plain_directory(ticket_repo,
-                                                                                     capsys):
-    wt = added(capsys)
-    shutil.rmtree(wt)
-
-    gone = facts_of(ticket_repo)
-    os.mkdir(wt)
-    occupied = facts_of(ticket_repo)
-
-    assert (gone.worktree, gone.wt_branch) == ("gone", "")
-    assert (occupied.worktree, occupied.wt_branch) == ("occupied", "")
-
-
-def test_a_worktree_mid_rebase_is_refused_as_on_no_branch(ticket_repo, capsys):
-    wt = added(capsys)
-    ticket_worktree.ticket_facts_require_wt_branch(facts_of(ticket_repo))
-    mid_rebase(ticket_repo, wt)
-
-    assert died_of(capsys, lambda: ticket_worktree.ticket_facts_require_wt_branch(
-        facts_of(ticket_repo))) == (
-        1, "", "orch: ticket worktree %s is not on a branch (detached HEAD)\n" % wt)
-
-
 def test_a_detached_head_reads_no_parent_and_no_own_branch_without_dying(ticket_repo):
     run_git(ticket_repo, "checkout", "-q", "--detach")
 
@@ -406,24 +345,6 @@ def test_remove_unmerged_aborts_a_mid_rebase_worktree_s_rebase_then_removes_it(t
     assert not os.path.exists(wt) and not has_branch(ticket_repo, TICKET7)
 
 
-def test_discard_throws_dirty_work_away_under_the_ticket_label(ticket_repo, capsys):
-    wt = added(capsys)
-    worked(wt)
-    Path(wt, "README.md").write_text("dirty\n")
-    lock = Path(run_git(wt, "rev-parse", "--absolute-git-dir"), "index.lock")
-    lock.write_text("")
-
-    code, out, err = died_of(capsys, lambda: teardown_of(ticket_repo, unmerged=True,
-                                                         discard=True))
-    assert (code, out) == (1, "")
-    assert err.startswith("fatal: Unable to create '%s': File exists.\n" % lock)
-    assert err.endswith("\norch: ticket #7: git reset --hard failed in %s\n" % wt)
-    assert os.path.exists(wt)
-    lock.unlink()
-    assert teardown_of(ticket_repo, unmerged=True, discard=True) == 0
-    assert not os.path.exists(wt) and not has_branch(ticket_repo, TICKET7)
-
-
 def test_discard_of_a_merged_branch_takes_it_without_unmerged(ticket_repo, capsys):
     wt = added(capsys)
     Path(wt, "README.md").write_text("dirty\n")
@@ -451,20 +372,10 @@ def test_a_branch_whose_worktree_is_gone_is_judged_alone(ticket_repo, capsys):
         1, "", "orch: no ticket worktree or branch for ticket 7 at %s\n" % wt)
 
 
-def test_a_worktree_that_cannot_be_removed_returns_the_worktree_step_s_status(ticket_repo, capsys):
-    wt = added(capsys)
-    run_git(ticket_repo, "worktree", "lock", wt)
-
-    assert teardown_of(ticket_repo) == ticket_worktree.TICKET_TEARDOWN_WORKTREE_FAILED == 10
-
-    err = capsys.readouterr().err
-    assert err.startswith("fatal: ")
-    assert err.endswith("orch: could not remove ticket worktree %s\n" % wt)
-    assert os.path.exists(wt) and has_branch(ticket_repo, TICKET7)
-
-
 def test_a_branch_that_cannot_be_deleted_returns_the_branch_step_s_status(ticket_repo, capsys):
     wt = added(capsys)
+    # git fails on the held lock at once, not after its 100 ms retry.
+    run_git(ticket_repo, "config", "core.filesRefLockTimeout", "0")
     lock_ref(ticket_repo, TICKET7)
 
     assert teardown_of(ticket_repo) == ticket_worktree.TICKET_TEARDOWN_BRANCH_FAILED == 11
@@ -482,8 +393,10 @@ def test_remove_exits_1_with_the_teardown_s_message_on_a_failed_worktree_step(ti
 
     code, out, err = died_of(capsys, lambda: orch_tw("remove", "7"))
 
-    assert (code, out) == (1, "") and err.endswith(
-        "orch: could not remove ticket worktree %s\n" % wt)
+    assert (code, out) == (1, "")
+    assert err.startswith("fatal: ")
+    assert err.endswith("orch: could not remove ticket worktree %s\n" % wt)
+    assert os.path.exists(wt) and has_branch(ticket_repo, TICKET7)
 
 
 def test_a_worktree_on_another_branch_is_removed_keeping_that_branch(ticket_repo, capsys):

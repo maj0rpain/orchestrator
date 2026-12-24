@@ -26,7 +26,8 @@ from orch.gh import (Authorship, CandidateRow, Check, ClaimRow, Gh, GhFailed, Is
                      OPEN_PR_LISTING, STATE_ROW_LISTING, candidate_row, gh_die, gh_or_die,
                      gh_or_reason, issue_row, json_record, json_rows, parse_comments,
                      parse_sub_issues, pools_parse)
-from orch.git import FakeGit, Git
+from orch.git import Git
+from orch.git_fake import FakeGit
 from orch.repo import REPO_REMEDY, RepoPin
 
 from conftest import (FOREIGN_PARENT_NONE, GITHUB_LIMIT_LINE, copied_origin, died_of,
