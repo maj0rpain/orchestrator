@@ -24,7 +24,7 @@ from orch.phases import handoff_sections
 
 ORIGIN = "https://github.com/o/r.git"
 VERBS = ("show|settings|active|rounds|budget|start|candidates|tick|watch|run|ask|answer|reenter"
-         "|questions|reply|resume|sync|sync-finish|sync-dropped|sync-fail")
+         "|questions|reply|resume|sync|sync-finish|sync-dropped|sync-fail|merge|merge-candidates")
 
 
 def checkout(root, local=None, global_=None, origin=ORIGIN, config_read_fails=()):

@@ -30,6 +30,7 @@ from conftest import (API_LIMIT, PROC_START as START, LabelWritesGh, hold_flow, 
 from orch import autopilot, liveness, standing
 from orch.common import file_write, read_raw
 from orch.gh_fake import FakeGh
+from orch.merge_approval import MERGE_LABEL_ENTRY
 from orch.repo import RepoPin
 from orch.standing import REDO_PAIRS, host_id, label_entries
 from test_side_checkout_add_prune import Clone
@@ -373,12 +374,12 @@ def test_off_claude_code_or_with_no_claude_on_path_the_tick_dies_before_any_gith
 
 
 def seed_labels(seed, skip=None, cased=(), **changed):
-    """Every standing label, as the label check writes them, but <skip>,
+    """Every label the label check makes exist, as it writes them, but <skip>,
     each label <cased> names in another casing named in that casing, and
     each label of <changed>'s keys (underscores for colons) with its
     (colour, description) replaced."""
     spelled = {name.lower(): name for name in cased}
-    for name, colour, description in label_entries():
+    for name, colour, description in label_entries() + [MERGE_LABEL_ENTRY]:
         if name != skip:
             seed.label(spelled.get(name, name),
                        *changed.get(name.replace(":", "_"), (colour, description)))
@@ -416,7 +417,7 @@ def test_a_paused_tick_that_stops_no_stale_claim_reads_no_labels(t, paused):
     assert t.tick() == 0
 
 
-def test_a_tick_with_no_stamp_gives_a_repo_with_no_labels_every_standing_label_and_the_stamp(t):
+def test_a_tick_with_no_stamp_gives_a_repo_with_no_labels_every_flow_label_and_the_stamp(t):
     t.stamp(None)
 
     assert t.tick() == 0
@@ -426,6 +427,7 @@ def test_a_tick_with_no_stamp_gives_a_repo_with_no_labels_every_standing_label_a
         ("orch:implement", "0e8a16", "Autopilot flow: implement phase next"),
         ("orch:limited", "c5def5", "Autopilot session stopped on a usage or GitHub API rate limit;"
          " retried after the reset"),
+        ("orch:merge", "1a7f37", "Approved: the watcher merges this PR"),
         ("orch:review", "5319e7", "Autopilot flow: review phase next"),
         ("orch:running", "fbca04", "Autopilot session running"),
         ("orch:spec", "1d76db", "Autopilot flow: spec phase next"),

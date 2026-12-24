@@ -7,7 +7,8 @@ recognising the spec review's changelogs, comments whose first line is the
 `## Spec review` heading, to drop them; the texts of the spec rulings,
 comments whose first line begins `Spec ruling:`, that a review pass reads; and every comment's
 kind, argument and retired tag (marked_comment_info, as the bash jq
-prelude's was), which the issue timeline reads the handoff comments by.
+prelude's was), which the issue timeline reads the handoff comments by, and
+the Merge approval module a PR's approval and withdrawal comments.
 
 No other marked kind can open with the heading or with `Spec ruling:`, so
 recognising the opening alone is enough there.
@@ -27,7 +28,8 @@ _SPEC_REVIEW_LINE = re.compile(re.escape(SPEC_REVIEW_OPENING) + r"[ \t]*")
 # The kind registry, as the bash module had it: the hidden-marker kinds, the one kind that can
 # be retired, the one kind that takes a cause token after its argument and the
 # causes, and the legacy openings of a refusal and a failure stop comment.
-MARKED_COMMENT_KINDS = ("question", "limited", "reentry", "handoff", "refusal", "failure")
+MARKED_COMMENT_KINDS = ("question", "limited", "reentry", "handoff", "refusal", "failure",
+                        "approval", "withdrawal")
 MARKED_COMMENT_RETIRABLE = "handoff"
 MARKED_COMMENT_CAUSED = "limited"
 MARKED_COMMENT_CAUSES = ("github",)

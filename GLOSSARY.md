@@ -183,6 +183,15 @@ sync session removes it once the sync lands, or when a resolver of it
 dropped an intent.
 _Avoid_: resync label.
 
+**Merge approval**:
+The `orch:merge` label on an autopilot flow's open PR, its issue at
+`orch:done`, asking the watcher to merge it. Only a human with write access
+gives one, and it covers the PR's head when it is recorded, by the approval
+command at once or by the first watcher tick that can, plus the watcher's own
+syncs. The approval record, a marked comment on the PR, holds that head. Any
+other new commit withdraws the approval.
+_Avoid_: approving review, auto-merge.
+
 **Standing**:
 Where an autopilot flow's issue stands: its phase label, whether a session is
 running on it, whether it waits on the human, on a usage limit or on a GitHub
@@ -226,10 +235,11 @@ The issue comment tagged `<!-- orch:handoff 01-plan -->` that holds an autopilot
 flow's plan handoff.
 
 **Marked comment**:
-An issue comment whose first line names its kind to orch.sh: a hidden
-`<!-- orch:<kind> <arg> -->` marker, a limit stop's taking an optional cause
-after its argument (question, limit stop, re-entry, handoff,
-refusal, failure), or a visible opening the human reads too (the spec review's
+An issue comment, or a merge approval's record or withdrawal on a PR, whose
+first line names its kind to orch.sh: a hidden `<!-- orch:<kind> <arg> -->`
+marker, a limit stop's taking an optional cause after its argument (question,
+limit stop, re-entry, handoff, refusal, failure, approval, withdrawal), or a
+visible opening the human reads too (the spec review's
 `## Spec review` heading, a `Spec ruling:` line). Question comment, Plan comment
 and the rest are kinds of marked comment. Only a trusted comment can be one. A
 PR comment's `Spec ruling:` line, read by the review pass, is not a marked

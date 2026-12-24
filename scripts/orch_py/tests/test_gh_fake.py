@@ -7,7 +7,8 @@ import pytest
 
 from conftest import (BLOCKER_LISTING, FLOW_LISTING, FOREIGN_BLOCKER, FOREIGN_MERGE,
                       MAIN_MERGE, UAT_MERGE, blocker_line, fake)
-from orch.gh import GhFailed, IssueBlocker, ListedPr, PrStateRefs, Unparsed
+from orch.gh import (ApprovalPr, GhFailed, IssueBlocker, LabelAddition, ListedPr, PrStateRefs,
+                     Unparsed)
 from orch.gh_fake import FakeGh
 
 
@@ -343,3 +344,67 @@ def test_a_body_is_stored_byte_for_byte(seed, write, stored):
 
     assert stored(seed, answer).encode("utf-8", "surrogateescape") == (
         b"## Body\r\n\ncaf\xe9 ends here")
+
+
+# --- the clock and a PR's label changes -------------------------------------------
+
+
+def test_the_clock_stamps_each_comment_and_label_change_from_when_it_is_set(seed):
+    gh = fake(seed)
+    seed.issue(7, "open")
+    seed.pr(9, "open", "orch/7-x", "main")
+    gh.pr_comment(9, "first")
+    gh.pr_label_add(9, "bug")
+    seed.clock("2026-02-03T04:05:06Z")
+    gh.issue_comment(7, "second")
+    gh.pr_comment(9, "third")
+    gh.pr_label_add(9, "orch:merge")
+
+    assert [c["createdAt"] for c in gh.pr_comments(9)] == [
+        "2026-01-01T00:00:00Z", "2026-02-03T04:05:06Z"]
+    assert gh.issue_comments(7)[0]["createdAt"] == "2026-02-03T04:05:06Z"
+    assert gh.pr_label_added(9, "bug") == LabelAddition("fake-gh", "2026-01-01T00:00:00Z")
+    assert gh.pr_label_added(9, "ORCH:merge") == LabelAddition("fake-gh", "2026-02-03T04:05:06Z")
+
+
+def test_only_an_add_that_changes_the_pr_s_labels_is_an_addition(seed):
+    gh = fake(seed)
+    seed.pr(9, "open", "orch/7-x", "main")
+    seed.pr_labelled(9, "orch:merge", "ann", "2026-01-05T00:00:00Z")
+    seed.clock("2026-01-06T00:00:00Z")
+
+    gh.pr_label_add(9, "Orch:Merge")
+    assert gh.pr_label_added(9, "orch:merge") == LabelAddition("ann", "2026-01-05T00:00:00Z")
+
+    gh.pr_label_remove(9, "Orch:Merge")
+    assert (seed.pr_labels_of(9), gh.pr_label_added(9, "orch:merge").login) == ([], "ann")
+
+    gh.pr_label_add(9, "orch:merge")
+    assert gh.pr_label_added(9, "orch:merge") == LabelAddition("fake-gh", "2026-01-06T00:00:00Z")
+
+
+def test_a_pr_label_removal_of_a_label_the_pr_lacks_changes_nothing(seed):
+    seed.pr(9, "open", "orch/7-x", "main")
+    seed.pr_labels(9, "bug")
+    before = seed.settled()
+
+    fake(seed).pr_label_remove(9, "orch:merge")
+
+    assert seed.settled() == before
+
+
+def test_a_user_has_write_access_unless_seeded_otherwise(seed):
+    seed.permission("eve", "read")
+    gh = fake(seed)
+
+    assert (gh.user_permission("ann"), gh.user_permission("eve")) == ("write", "read")
+
+
+def test_the_approval_read_answers_the_stored_pr(seed):
+    seed.pr(9, "open", "orch/7-x", "main")
+    seed.pr_head(9, "a" * 40)
+    seed.pr_draft(9)
+    seed.pr_labels(9, "bug")
+
+    assert fake(seed).pr_for_approval(9) == ApprovalPr(
+        "OPEN", True, "a" * 40, "main", ["bug"])

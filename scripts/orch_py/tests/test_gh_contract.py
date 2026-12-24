@@ -18,8 +18,9 @@ import os
 
 import pytest
 
-from orch.gh import (Authorship, CandidateRow, Check, ClaimRow, ClosingPr, FlowRow, Gh,
-                     GhFailed, IssueBlocker, IssueRow, LabelledBody, ListedBlocker, ListedPr,
+from orch.gh import (ApprovalPr, Authorship, CandidateRow, Check, ClaimRow, ClosingPr, FlowRow, Gh,
+                     GhFailed, IssueBlocker, IssueRow, LabelAddition, LabelledBody, ListedBlocker,
+                     ListedPr,
                      MergedPr, MergedPrCreated, MergedPrHead, OpenPr, OpenPrBody, Pool,
                      PrStateRefs, StateRow, SubIssue, Unparsed,
                      LABELLED_BODY_LISTING, LISTED_PR_LISTING, MERGED_PR_CREATED_LISTING,
@@ -1761,7 +1762,9 @@ def test_pr_diff_is_the_diff_as_gh_prints_it(fixture_gh):
     (lambda gh: gh.pr_title_edit(4, "A title"), ["pr", "edit", "4", "--title", "A title"], b""),
     (lambda gh: gh.pr_label_add(4, "Needs Human"),
      ["pr", "edit", "4", "--add-label", "Needs Human"], b""),
-], ids=["ready", "draft", "comment", "body-edit", "title-edit", "label-add"])
+    (lambda gh: gh.pr_label_remove(4, "Needs Human"),
+     ["pr", "edit", "4", "--remove-label", "Needs Human"], b""),
+], ids=["ready", "draft", "comment", "body-edit", "title-edit", "label-add", "label-remove"])
 def test_a_pr_write_hands_gh_its_one_argv_and_answers_nothing(fixture_gh, call, write, sent):
     fixture_gh.reply(write, "https://github.com/fork/widgets/pull/4\n")
 
@@ -2095,6 +2098,78 @@ def test_a_failed_pr_checks_read_passes_gh_s_stderr_through(fixture_gh):
     with pytest.raises(GhFailed) as failed:
         real_gh(fixture_gh).pr_checks(4, "all")
     assert failed.value.stderr == "HTTP 502: Bad Gateway\n"
+
+
+# --- the merge approval's reads -----------------------------------------------
+
+
+APPROVAL_PR = ["pr", "view", "4", "--json",
+               "state,isDraft,headRefOid,baseRefName,labels",
+               "--jq", "[.state, .isDraft, .headRefOid, .baseRefName, [.labels[].name]] | tojson"]
+
+
+def test_the_approval_read_gives_a_pr_s_labels_with_its_head_and_base(fixture_gh):
+    fixture_gh.reply(APPROVAL_PR,
+                     '["OPEN",false,"abc","main",["bug","orch:merge"]]\n')
+
+    assert real_gh(fixture_gh).pr_for_approval(4) == ApprovalPr(
+        state="OPEN", draft=False, head_oid="abc", base="main", labels=["bug", "orch:merge"])
+
+
+def test_an_approval_read_with_no_head_sha_is_unparsed(fixture_gh):
+    fixture_gh.reply(APPROVAL_PR, '["OPEN",false,null,"main",[]]\n')
+
+    with pytest.raises(Unparsed):
+        real_gh(fixture_gh).pr_for_approval(4)
+
+
+LABEL_EVENTS = ["api", "--paginate", "repos/{owner}/{repo}/issues/4/events?per_page=100", "--jq",
+                '.[] | select(.event == "labeled")'
+                ' | [.label.name, (.actor.login // ""), .created_at] | tojson']
+
+
+@pytest.mark.parametrize("answer, addition", [
+    ('["Orch:Merge","ann","2026-01-01T00:00:00Z"]\n'
+     '["orch:merge","bob","2026-01-02T00:00:00Z"]\n'
+     '["bug","eve","2026-01-03T00:00:00Z"]\n', LabelAddition("bob", "2026-01-02T00:00:00Z")),
+    ('["orch:merge","","2026-01-02T00:00:00Z"]\n', LabelAddition("", "2026-01-02T00:00:00Z")),
+    ('["bug","eve","2026-01-03T00:00:00Z"]\n', None),
+    ("", None),
+], ids=["the latest of its additions", "by a deleted user", "only another label's", "no event"])
+def test_pr_label_added_gives_who_last_added_the_label_and_when(fixture_gh, answer, addition):
+    fixture_gh.reply(LABEL_EVENTS, answer)
+
+    assert real_gh(fixture_gh).pr_label_added(4, "orch:merge") == addition
+
+
+def test_a_label_event_with_no_time_is_unparsed(fixture_gh):
+    fixture_gh.reply(LABEL_EVENTS, '["orch:merge","ann",null]\n')
+
+    with pytest.raises(Unparsed):
+        real_gh(fixture_gh).pr_label_added(4, "orch:merge")
+
+
+def permission_argv(in_path):
+    return ["api", "repos/{owner}/{repo}/collaborators/%s/permission" % in_path,
+            "--jq", ".permission"]
+
+
+@pytest.mark.parametrize("login, in_path, permission", [
+    ("ann", "ann", "admin"), ("bob", "bob", "write"), ("eve", "eve", "read"),
+    ("app[bot]", "app%5Bbot%5D", "none"),
+])
+def test_user_permission_is_the_user_s_permission_on_the_repo(
+        fixture_gh, login, in_path, permission):
+    fixture_gh.reply(permission_argv(in_path), permission + "\n")
+
+    assert real_gh(fixture_gh).user_permission(login) == permission
+
+
+def test_a_permission_github_does_not_name_is_unparsed(fixture_gh):
+    fixture_gh.reply(permission_argv("ann"), "\n")
+
+    with pytest.raises(Unparsed):
+        real_gh(fixture_gh).user_permission("ann")
 
 
 # --- the CI-evidence reads ---------------------------------------------------

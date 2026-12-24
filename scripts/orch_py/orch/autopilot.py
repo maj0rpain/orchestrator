@@ -6,7 +6,8 @@ run(argv, context) takes the arguments after `autopilot`, as orch.sh hands them
 on, and the run's context, and returns the exit code; every error dies through orch.common.die. It
 dispatches every verb, refusing an unknown op and each verb's arguments with
 bash's messages, and runs them all - `settings`, `show`, `active`, `rounds`,
-`budget`, `start`, `candidates`, `watch`, the question, reply and re-entry verbs
+`budget`, `start`, `candidates`, `merge` and `merge-candidates` over the Merge
+approval module, `watch`, the question, reply and re-entry verbs
 `questions`, `reply`, `resume`, `ask`, `answer` and `reenter`, and the Sync
 request verbs `sync`, `sync-finish`, `sync-dropped` and `sync-fail`, over the
 Standing module's transitions, `run`, the session wrapper a tick starts, with
@@ -66,6 +67,7 @@ from orch.host import CLAUDE, host_detect, plugin_cmd
 from orch.issue_timeline import (timeline_answers, timeline_body, timeline_handoff,
                                  timeline_question, timeline_read_or_die, timeline_reentered,
                                  timeline_replied, timeline_stop, timeline_url)
+from orch.merge_approval import MERGE_LABEL_ENTRY, Approver, OpenPrs
 from orch.merged_close import close_missed_issues, prs_by_prefix
 from orch.phases import PHASES
 from orch.repo import REPO_REMEDY, RepoPin, owner_name
@@ -93,7 +95,7 @@ if TYPE_CHECKING:
 # --- the noun -------------------------------------------------------------------
 
 # The verbs, in the order the unknown-op refusal lists them.
-OPS = "show|settings|active|rounds|budget|start|candidates|tick|watch|run|ask|answer|reenter|questions|reply|resume|sync|sync-finish|sync-dropped|sync-fail"
+OPS = "show|settings|active|rounds|budget|start|candidates|tick|watch|run|ask|answer|reenter|questions|reply|resume|sync|sync-finish|sync-dropped|sync-fail|merge|merge-candidates"
 
 # The permission modes a headless session may run with, and the numeric
 # settings' defaults. Each lives here alone, so show validates against one
@@ -133,6 +135,8 @@ SETTING_DEFAULTS = {
 }
 
 WATCH_USAGE = "usage: orch.sh autopilot watch [--every <seconds>]"
+MERGE_USAGE = "usage: orch.sh autopilot merge (<n>... | --all)"
+MERGE_CANDIDATES_USAGE = "usage: orch.sh autopilot merge-candidates [<n>... | --all]"
 CANDIDATES_USAGE = "usage: orch.sh autopilot candidates [<n>... | --all | --limit <k>]"
 
 
@@ -244,6 +248,10 @@ def dispatch(ap: Autopilot, op: str, args: List[str]) -> int:
         return verb(ap, *args)
     if op == "watch":
         return watch_verb(ap, watch_every(args))
+    if op == "merge":
+        return merge_verb(ap, merge_args(args, MERGE_USAGE))
+    if op == "merge-candidates":
+        return merge_candidates_verb(ap, merge_args(args or ["--all"], MERGE_CANDIDATES_USAGE))
     if op == "candidates":
         return candidates_verb(ap, *candidates_args(args))
     die("unknown autopilot op: %s (want %s)" % (op or "<none>", OPS))
@@ -430,6 +438,71 @@ def candidates_verb(ap: Autopilot, mode: str, limit: int, issues: List[int]) -> 
             ending = waits_ending(gh, n, row)
         report.append("%d %s%s" % (n, answer, ending))
     lines_print(report)
+    return 0
+
+
+# --- the merge approval verbs ---------------------------------------------------
+
+
+def merge_args(args: List[str], usage: str) -> Optional[List[int]]:
+    """The issue and PR numbers <args> names, or None for `--all`; dies with
+    <usage> on any other arguments."""
+    if args == ["--all"]:
+        return None
+    if not args or not all(is_positive_int(arg) for arg in args):
+        die(usage)
+    return [int(arg) for arg in args]
+
+
+def open_prs_or_die(gh) -> OpenPrs:
+    """The repo's open PRs, read in one listing; dies when it fails."""
+    return OpenPrs(gh_or_die("list the open PRs", gh.prs_open_mergeability))
+
+
+def done_issues_with_prs(gh, prs: OpenPrs) -> List[int]:
+    """Every open orch:done issue one of the open PRs <prs> belongs to,
+    oldest first; dies when the listing fails."""
+    label = phase_label("done")
+    rows = gh_or_die("list the issues labelled " + label, gh.issues_labelled_rows, label)
+    return [row.number for row in rows if prs.of_issue(row.number)]
+
+
+def merge_verb(ap: Autopilot, named: Optional[List[int]]) -> int:
+    """`autopilot merge`: approves for merging the PR each of <named>, an
+    issue's or a PR's, names, or with None every eligible PR of an orch:done
+    issue without needs-human. Makes the orch:merge label exist first, dying
+    with nothing approved when it cannot. One line per PR; exit 1 when any
+    was refused or failed, the others approved all the same."""
+    gh = ap.gh_of()
+    labels_ensure(gh, [MERGE_LABEL_ENTRY], "nothing was approved")
+    prs = open_prs_or_die(gh)
+    every = named is None
+    numbers = done_issues_with_prs(gh, prs) if named is None else named
+    if not numbers:
+        stdout_write("nothing to approve: no open %s issue has an open PR\n"
+                     % phase_label("done"))
+    approver = Approver(gh)
+    status = 0
+    for number in numbers:
+        outcome = approver.approve(prs, number, every)
+        stdout_write(outcome.line + "\n")
+        if outcome.failed:
+            status = 1
+    return status
+
+
+def merge_candidates_verb(ap: Autopilot, named: Optional[List[int]]) -> int:
+    """`autopilot merge-candidates`: Approver.candidate_row's row for each of
+    <named>, or with None for every orch:done issue with an open PR. Every
+    read comes before the first line is printed, so a failed read leaves no
+    partial list. It writes nothing."""
+    gh = ap.gh_of()
+    prs = open_prs_or_die(gh)
+    every = named is None
+    numbers = done_issues_with_prs(gh, prs) if named is None else named
+    approver = Approver(gh)
+    lines_print([gh_or_die("check #%d" % number, approver.candidate_row, prs, number, every)
+                 for number in numbers])
     return 0
 
 
@@ -885,40 +958,42 @@ def github_early(tick_run: TickRun, reserve: int) -> None:
             warn("could not write the early GitHub pause under " + tick_run.main)
 
 
-def labels_ensure(gh) -> None:
-    """The label check, bash autopilot_labels_ensure: the standing labels
-    made to exist with their colour and description. Reads the repo's
-    labels once and upserts only the standing labels missing or drifted in
-    colour or description - names and colours compared in any A-Z casing,
-    descriptions exactly - so with nothing drifted it writes nothing. A
-    failed read or upsert dies, stopping the tick. A tick runs it through
-    labels_check_once: with its hourly housekeeping and just before its
-    first label write, at most once."""
+def labels_ensure(gh, entries: List[Tuple[str, str, str]], outcome: str) -> None:
+    """The label check, bash autopilot_labels_ensure: the labels <entries>,
+    each (name, colour, description), made to exist with their colour and
+    description. Reads the repo's labels once and upserts only the ones
+    missing or drifted in colour or description - names and colours compared
+    in any A-Z casing, descriptions exactly - so with nothing drifted it
+    writes nothing. A failed read or upsert dies, its message ending in
+    <outcome>, the caller's words for what that stops. A tick runs it
+    through labels_check_once, and `autopilot merge` runs it first."""
     try:
         have = gh.labels_detail(LABEL_READ_LIMIT)
     except GhFailed as failed:
-        die("could not read the repo's labels: %s - the tick stops" % gh_reason(failed.stderr))
-    for name, colour, description in label_entries():
+        die("could not read the repo's labels: %s - %s" % (gh_reason(failed.stderr), outcome))
+    for name, colour, description in entries:
         if not label_drifted(have, name, colour, description):
             continue
         try:
             gh.label_upsert(name, colour, description)
         except GhFailed as failed:
-            die("could not upsert the label %s: %s - the tick stops"
-                % (name, gh_reason(failed.stderr)))
+            die("could not upsert the label %s: %s - %s"
+                % (name, gh_reason(failed.stderr), outcome))
 
 
 def labels_check_once(gh) -> Callable[[], None]:
-    """The tick's once-per-tick label check over <gh>: its first call runs
-    labels_ensure, every later call does nothing. A check that died ended
-    the tick, so there is no failed check to remember."""
+    """The tick's once-per-tick label check over <gh>, run with its hourly
+    housekeeping and just before its first label write: its first call runs
+    labels_ensure on the standing labels and the merge approval's, every
+    later call does nothing. A check that died ended the tick, so there is
+    no failed check to remember."""
     checked = False
 
     def check() -> None:
         nonlocal checked
         if checked:
             return
-        labels_ensure(gh)
+        labels_ensure(gh, label_entries() + [MERGE_LABEL_ENTRY], "the tick stops")
         checked = True
 
     return check

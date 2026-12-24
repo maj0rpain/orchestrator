@@ -98,6 +98,11 @@ and 0 is kept:
                     plain number
   prs/<n>/draft     present, the PR is a draft
   prs/<n>/labels    the PR's label names, one per line
+  prs/<n>/label_events
+                    each change of the PR's labels the fake's operations made,
+                    oldest first, one "<added|removed><TAB><label><TAB>
+                    <login><TAB><timestamp>" a line; absent, none, so a label
+                    seeded with no event has no addition
   pr_label_drops    label names, one per line, a PR create never stores -
                     as a gh whose label mutation did not land
   prs/<n>/head_oid  the head commit's SHA; absent, forty zeros; empty, as
@@ -181,6 +186,12 @@ and 0 is kept:
                     it
   held              the pid of the last process a hold/<operation> fifo
                     parked
+  permissions/<login>
+                    the user's permission on the repo: admin, write, read or
+                    none; absent, write
+  clock             the UTC timestamp stamped on every comment and every PR
+                    label change the fake's operations write; absent,
+                    2026-01-01T00:00:00Z
   comment_reads     one line per issue-comments read the fake made
   default_branch    the answer to the repo's default branch, byte for byte;
                     absent, gh cannot answer for the repo
@@ -265,13 +276,15 @@ from typing import Callable, Dict, Iterator, List, Mapping, Optional, Sequence, 
 from orch import gh as real
 from orch.common import (canonical_number, file_lines, file_write, plain_number, read_raw,
                          read_text, rm_f_or_raise, rm_rf_or_raise, stderr_write, trim)
-from orch.gh import (COMPLETED, Authorship, CandidateRow, Check, Checks, FlowRow, GhFailed,
-                     IssueRow, LabelledBody, Limits, ListedPr, MergedPr, MergedPrCreated,
-                     MergedPrHead, OpenPr, OpenPrBody, PrStateRefs, StateRow, Unparsed)
+from orch.gh import (COMPLETED, ApprovalPr, Authorship, CandidateRow, Check, Checks, FlowRow,
+                     GhFailed, IssueRow, LabelAddition, LabelledBody, Limits, ListedPr, MergedPr,
+                     MergedPrCreated, MergedPrHead, OpenPr, OpenPrBody, PrStateRefs, StateRow,
+                     Unparsed)
 from orch.git import Git
 from orch.repo import owner_name, repo_host
 
-# The author and timestamp of every comment the fake's own operations write.
+# The author of every comment and label change the fake's own operations write,
+# and their timestamp where no clock is seeded.
 COMMENT_AUTHOR = "fake-gh"
 COMMENT_CREATED = "2026-01-01T00:00:00Z"
 OFFLINE = "dial tcp: lookup api.github.com: no such host\n"
@@ -627,6 +640,30 @@ def _pr_labels(store: str, n: int) -> List[str]:
     """PR #n's labels in the store at <store>, in order; none where it
     holds none."""
     return _lines(_pr_path(store, n, "labels"))
+
+
+def _pr_label_events_path(store: str, n: int) -> str:
+    """The path of PR #n's label changes in the store at <store>."""
+    return _pr_path(store, n, "label_events")
+
+
+def _pr_label_event_write(store: str, n: int, change: str, label: str, login: str,
+                          at: str) -> None:
+    """One more label change of PR #n in the store at <store>: <change>,
+    added or removed, of <label> by <login> at the UTC timestamp <at>."""
+    file_write(_pr_label_events_path(store, n),
+               "%s\t%s\t%s\t%s\n" % (change, label, login, at), append=True)
+
+
+def _pr_label_additions(store: str, n: int) -> List[Tuple[str, LabelAddition]]:
+    """Each adding of a label to PR #n in the store at <store>, oldest first:
+    the label and its LabelAddition."""
+    additions = []
+    for line in _lines(_pr_label_events_path(store, n)):
+        change, label, login, at = line.split("\t")
+        if change == "added":
+            additions.append((label, LabelAddition(login, at)))
+    return additions
 
 
 def _draft_write(store: str, n: int) -> None:
@@ -1100,7 +1137,15 @@ class FakeGh:
         return name
 
     def _comment_append(self, directory: str, body: str) -> None:
-        _comment_write(directory, COMMENT_AUTHOR, COMMENT_CREATED, "OWNER", body)
+        _comment_write(directory, COMMENT_AUTHOR, self._stamp(), "OWNER", body)
+
+    def _stamp(self) -> str:
+        """The timestamp of a write made now: the store's clock."""
+        return read_text(_store_path(self.store, "clock")) or COMMENT_CREATED
+
+    def _pr_label_event(self, n: int, change: str, label: str) -> None:
+        """PR #n's label <change> of <label>, made now by fake-gh."""
+        _pr_label_event_write(self.store, n, change, label, COMMENT_AUTHOR, self._stamp())
 
     def _pr_known(self, n: int) -> None:
         """Fails as `gh pr view` does where the store holds no PR #n."""
@@ -1834,6 +1879,8 @@ class FakeGh:
             if not real.label_listed(drops, label) and not real.label_listed(kept, label):
                 kept.append(self._label_canon(label))
         _pr_labels_write(self.store, n, kept)
+        for label in kept:
+            self._pr_label_event(n, "added", label)
         return n
 
     def pr_labels(self, n: int) -> List[str]:
@@ -1903,7 +1950,38 @@ class FakeGh:
         self._pr_known(n)
         labels = _pr_labels(self.store, n)
         if not real.label_listed(labels, label):
-            _pr_labels_write(self.store, n, labels + [self._label_canon(label)])
+            added = self._label_canon(label)
+            _pr_labels_write(self.store, n, labels + [added])
+            self._pr_label_event(n, "added", added)
+
+    def pr_label_remove(self, n: int, label: str) -> None:
+        """The label, in any A-Z casing, taken off the stored ones; nothing
+        where the PR does not carry it."""
+        self._failing("adapter_pr_label_remove")
+        self._pr_known(n)
+        labels = _pr_labels(self.store, n)
+        kept = [have for have in labels if not real.label_listed([have], label)]
+        if kept != labels:
+            _pr_labels_write(self.store, n, kept)
+            self._pr_label_event(n, "removed", label)
+
+    def pr_for_approval(self, n: int) -> ApprovalPr:
+        """The stored state, draft flag, head SHA (_head_oid), base and
+        labels."""
+        self._failing("adapter_pr_for_approval")
+        self._pr_known(n)
+        return ApprovalPr(state=_pr_state(self.store, n), draft=_draft(self.store, n),
+                          head_oid=_head_oid(self.store, n), base=_pr_base(self.store, n) or "",
+                          labels=_pr_labels(self.store, n))
+
+    def pr_label_added(self, n: int, label: str) -> Optional[LabelAddition]:
+        self._failing("adapter_pr_label_added")
+        self._pr_known(n)
+        return real.latest_addition(_pr_label_additions(self.store, n), label)
+
+    def user_permission(self, login: str) -> str:
+        self._failing("adapter_user_permission")
+        return read_text(_store_path(self.store, "permissions", login)) or "write"
 
     def pr_diff(self, n: int) -> str:
         self._failing("adapter_pr_diff")
@@ -2177,6 +2255,21 @@ class FakeStore:
     def pr_labels(self, n: int, *labels: str) -> None:
         """PR #n's labels: exactly <labels>, one a line, in order."""
         _pr_labels_write(self.store, n, labels)
+
+    def pr_labelled(self, n: int, label: str, login: str, at: str) -> None:
+        """PR #n carrying one more label, <label>, added by <login> at the
+        UTC timestamp <at>."""
+        _pr_labels_write(self.store, n, _pr_labels(self.store, n) + [label])
+        _pr_label_event_write(self.store, n, "added", label, login, at)
+
+    def permission(self, login: str, permission: str) -> None:
+        """The user's permission on the repo: admin, write, read or none."""
+        file_write(_store_path(self.store, "permissions", login), permission + "\n")
+
+    def clock(self, at: str) -> None:
+        """The UTC timestamp every later comment and PR label change the
+        fake's operations write is stamped with."""
+        file_write(_store_path(self.store, "clock"), at + "\n")
 
     def pr_label_drops(self, *names: str) -> None:
         """The labels a PR create never stores, as a gh whose label mutation

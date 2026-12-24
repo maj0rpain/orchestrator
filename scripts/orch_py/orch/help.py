@@ -97,6 +97,20 @@ orch.sh - deterministic operations for the orchestrator flow
                               quick autopilot may send it. A blocked issue's
                               eligible line ends in its open blockers,
                               ` waits #<m>[,#<m>...]`. Writes nothing
+  autopilot merge (<n>... | --all)
+                              approve autopilot PRs for merging, each <n> an
+                              issue or a PR number, --all every eligible PR of
+                              an orch:done issue without needs-human: add
+                              orch:merge to the PR, post the approval record
+                              naming its head, and remove a needs-human a sync
+                              stop left. One line per PR; exit 1 when one was
+                              refused or failed, the others approved all the
+                              same
+  autopilot merge-candidates [<n>... | --all]
+                              one tab-separated line per PR, every orch:done
+                              issue's unless named: issue, PR, `eligible`,
+                              `approved` or `skip <reason>`, and the CI verdict
+                              (`-` where there is none). Writes nothing
   autopilot sync <issue>      add orch:sync to an orch:done issue, asking the
                               next tick to take in what origin's copy of its
                               PR branch has new, then merge the base branch
@@ -114,7 +128,7 @@ orch.sh - deterministic operations for the orchestrator flow
                               the issues of merged PRs. Then, unless a usage
                               limit pause or an early GitHub pause holds the
                               tick, it runs the hourly housekeeping (first
-                              checks the eight labels, as the tick does
+                              checks the nine labels, as the tick does
                               before its first label write - a stale stop,
                               paused or not, a sync request or a claim - at
                               most once a tick; then deletes session logs

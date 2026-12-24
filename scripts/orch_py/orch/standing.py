@@ -678,6 +678,11 @@ def standing_sync_finish(chain: Chain) -> None:
     chain.release()
 
 
+# What a dropped-intent stop's comment opens with under its marker line, which
+# tells it from a sync's failure stop.
+SYNC_DROPPED_OPENING = "The sync was pushed, but its resolvers dropped these intents:"
+
+
 def standing_sync_dropped(chain: Chain, intents: str, auto_sync: bool) -> None:
     """The dropped-intent stop of a sync that was pushed: orch:sync removed
     and needs-human added in one edit, a failure-kind stop comment marked
@@ -691,11 +696,12 @@ def standing_sync_dropped(chain: Chain, intents: str, auto_sync: bool) -> None:
                      % sync_now)
     else:
         following = "To sync again, run `%s`." % sync_now
-    text = ("%sThe sync was pushed, but its resolvers dropped these intents:\n\n%s\n\nNo"
+    text = ("%s%s\n\n%s\n\nNo"
             " reply is needed. Review the dropped intents; if you accept them, remove %s. To"
             " reject one, restore it on the branch first, then remove the label. The issue no"
-            " longer carries %s. %s\n" % (marker, intents, STANDING_HUMAN_LABEL,
-                                         STANDING_SYNC_LABEL, following))
+            " longer carries %s. %s\n"
+            % (marker, SYNC_DROPPED_OPENING, intents, STANDING_HUMAN_LABEL, STANDING_SYNC_LABEL,
+               following))
     standing_stop_write(chain, "failure", text, STANDING_HUMAN_LABEL, STANDING_SYNC_LABEL)
 
 

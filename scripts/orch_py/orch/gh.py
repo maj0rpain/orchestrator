@@ -428,6 +428,26 @@ class PrStateRefs(NamedTuple):
     base: str
 
 
+class ApprovalPr(NamedTuple):
+    """One PR as a merge approval reads it: its state - OPEN, CLOSED or
+    MERGED - whether it is a draft, its head SHA, its base branch and its
+    labels."""
+
+    state: str
+    draft: bool
+    head_oid: str
+    base: str
+    labels: List[str]
+
+
+class LabelAddition(NamedTuple):
+    """One adding of a label: the login of who added it - "" for a deleted
+    user - and when, a UTC timestamp."""
+
+    login: str
+    at: str
+
+
 class OpenPrBody(NamedTuple):
     """One PR of the open PRs with their bodies: its number, its body -
     every trailing newline dropped - and whether it comes from a fork
@@ -729,6 +749,21 @@ def label_drifted(have: Sequence[Tuple[str, str, str]], name: str, colour: str,
                    for got, hue, text in have)
 
 
+def latest_addition(events: Sequence[Tuple[str, LabelAddition]],
+                    label: str) -> Optional[LabelAddition]:
+    """The latest of <events>, each a label's name and its LabelAddition in
+    GitHub's order, that adds <label> in any A-Z casing - of two in one
+    second the later in that order; None where none does."""
+    additions = [addition for name, addition in events if label_listed([name], label)]
+    return max(reversed(additions), key=lambda addition: addition.at, default=None)
+
+
+# The permissions GitHub gives a user on a repo, and those that are write
+# access or higher.
+USER_PERMISSIONS = ("admin", "write", "read", "none")
+WRITE_PERMISSIONS = ("admin", "write")
+
+
 # --- answers, split into lines and records ---------------------------------
 
 # GitHub's search returns at most this many rows, whatever --limit asks for.
@@ -894,6 +929,22 @@ def state_labels_body(value: object) -> Tuple[str, List[str], str]:
     listing that does not parse" on a value that is not one."""
     state, labels, body = _json_fields(value, _json_string, _json_strings, _json_string)
     return state, labels, body.rstrip("\n")
+
+
+def approval_pr(value: object) -> ApprovalPr:
+    """One decoded array of pr_for_approval's answer as its ApprovalPr.
+    Raises Unparsed "gh answered a listing that does not parse" on a value
+    that is not one, one with no head SHA included."""
+    return ApprovalPr(*_json_fields(
+        value, _json_string, _json_flag, _json_filled_string, _json_string, _json_strings))
+
+
+def label_event(value: object) -> Tuple[str, LabelAddition]:
+    """One decoded [label, login, time] array of pr_label_added's answer as
+    the label's name and its LabelAddition. Raises Unparsed "gh answered a
+    listing that does not parse" on a value that is not one."""
+    name, login, at = _json_fields(value, _json_string, _json_string, _json_filled_string)
+    return name, LabelAddition(login, at)
 
 
 def parse_label_details(text: str) -> List[Tuple[str, str, str]]:
@@ -2173,6 +2224,37 @@ class Gh:
         return PrStateRefs(state=lines[0], draft=lines[1] == "true", head_oid=lines[2],
                            head=lines[3], base=lines[4])
 
+    def pr_for_approval(self, n: int) -> ApprovalPr:
+        """The PR's ApprovalPr, in one read, so its labels and its head are of
+        one moment; Unparsed on an answer that does not parse."""
+        return json_record(self._gh(
+            ["pr", "view", str(n), "--json",
+             "state,isDraft,headRefOid,baseRefName,labels",
+             "--jq", "[.state, .isDraft, .headRefOid, .baseRefName, [.labels[].name]]"
+                     " | tojson"]
+        ), approval_pr)
+
+    def pr_label_added(self, n: int, label: str) -> Optional[LabelAddition]:
+        """The latest adding of <label>, in any A-Z casing, to the PR, read
+        from every page of its events; None where no event adds it. Unparsed
+        on an answer that does not parse."""
+        events = json_rows(self._gh(
+            ["api", "--paginate", "repos/{owner}/{repo}/issues/%d/events?per_page=100" % n,
+             "--jq", '.[] | select(.event == "labeled")'
+                     ' | [.label.name, (.actor.login // ""), .created_at] | tojson']
+        ), label_event)
+        return latest_addition(events, label)
+
+    def user_permission(self, login: str) -> str:
+        """The user's permission on the repo, one of USER_PERMISSIONS, as
+        GitHub folds a finer role into it; Unparsed on any other answer."""
+        permission = self._gh(
+            ["api", "repos/{owner}/{repo}/collaborators/%s/permission" % quote(login, safe=""),
+             "--jq", ".permission"]).rstrip("\n")
+        if permission not in USER_PERMISSIONS:
+            raise Unparsed("gh answered an unknown permission: %r" % permission)
+        return permission
+
     def pr_diff(self, n: int) -> str:
         """The PR's diff, as gh prints it."""
         return self._gh(["pr", "diff", str(n)])
@@ -2205,6 +2287,11 @@ class Gh:
     def pr_label_add(self, n: int, label: str) -> None:
         """Adds the label to the PR, removing none."""
         self._gh(["pr", "edit", str(n), "--add-label", label])
+
+    def pr_label_remove(self, n: int, label: str) -> None:
+        """Removes the label from the PR; one it does not carry is no
+        failure."""
+        self._gh(["pr", "edit", str(n), "--remove-label", label])
 
     def pr_checks(self, n: int, scope: str) -> Checks:
         """The PR's checks - the ones branch protection requires under scope
