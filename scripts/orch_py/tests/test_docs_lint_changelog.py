@@ -8,7 +8,8 @@ import shutil
 
 import pytest
 
-from conftest import answered, committed, fake, git_repo, lines, run_git, tip, write
+from conftest import (FOREIGN_PARENT_NONE, answered, committed, fake, git_repo, lines, run_git,
+                      tip, write)
 from orch import docs_lint
 from orch.docs_lint.changelog import scan_changelog, scan_changelog_fragments
 from orch.gh_fake import FakeGh
@@ -329,6 +330,14 @@ def test_a_fragment_named_for_a_sub_issue_is_flagged_naming_its_parent(well_name
     assert fragments(well_named, gh) == [
         "changelog.d/12.md: #12 is a sub-issue of #10; name the fragment for the PR's issue,"
         " never a ticket"]
+
+
+def test_a_fragment_named_for_an_issue_whose_parent_is_in_another_repository_is_spared(
+        well_named, gh, seed, capsys):
+    seed.foreign_parent(12, "other-owner/other-repo", 12)
+
+    assert fragments(well_named, gh) == []
+    assert capsys.readouterr().err == FOREIGN_PARENT_NONE % 12
 
 
 def test_a_repo_pin_that_does_not_resolve_is_a_failed_lookup(well_named, store):

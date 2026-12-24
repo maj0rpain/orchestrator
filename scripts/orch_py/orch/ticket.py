@@ -99,8 +99,9 @@ _SECTION_END = re.compile(r"##?([ \t]|$)")
 
 
 def ticket_sub_issues(gh, parent: str, code: int = 1) -> List[SubIssue]:
-    """<parent>'s sub-issues, open or closed, in the order GitHub published
-    them - the listing the ticket commands read (#394). A <parent> that is no
+    """<parent>'s sub-issues in this repo, open or closed, in the order
+    GitHub published them - the listing the ticket commands read (#394); one
+    in another repository is left out, with a warning. A <parent> that is no
     plain number is refused before asking GitHub, always exit 1; a GitHub
     that cannot list them dies in the gh failure contract's grammar, exit
     <code>."""
@@ -110,10 +111,10 @@ def ticket_sub_issues(gh, parent: str, code: int = 1) -> List[SubIssue]:
 
 
 def require_no_open_tickets(gh, spec: str, command: str) -> None:
-    """Dies unless <spec> has no open sub-issue, blocked or not, bash
+    """Dies unless <spec> has no open sub-issue in this repo, blocked or not, bash
     require_no_open_tickets - what phase advance requires before it leaves
     implement. <command> is the refusing command, named in the message. A
-    collapsed breakdown or an issue with no sub-issues has none, so it
+    collapsed breakdown or an issue with no sub-issues there has none, so it
     passes; a GitHub that cannot be read dies in ticket_sub_issues'
     grammar."""
     still_open = ["#%d" % row.number for row in ticket_sub_issues(gh, spec) if row.state == "OPEN"]
@@ -464,7 +465,7 @@ def ticket_report_remove(root: str, n: str) -> None:
 
 
 def ticket_reset(gh, parent: str, root: str) -> None:
-    """`ticket reset <parent>`: every sub-issue of <parent> closed as
+    """`ticket reset <parent>`: every sub-issue of <parent> in this repo closed as
     completed - the close `ticket close` and `ticket reclaim` make - and only
     those, reopened after its saved report is dropped, then the parent's own
     saved report dropped - a collapsed breakdown's one ticket saves its report
@@ -497,7 +498,7 @@ RETIRED_BY_REDO = ("This ticket was retired by an orchestrator redo: its spec, #
 
 def ticket_retire(gh, parent: str, root: str, *,
                   listing: Optional[Sequence[SubIssue]] = None) -> None:
-    """`ticket retire <parent>`: every sub-issue of <parent> closed as not
+    """`ticket retire <parent>`: every sub-issue of <parent> in this repo closed as not
     planned with the retirement comment, a closed one commented on unless it
     carries either wording, its saved report dropped and it unlinked; then the
     parent's own saved report dropped, every `## Ticket` section cut from its
@@ -590,7 +591,7 @@ def _one_arg(args: List[str], usage: str, code: int = 1) -> str:
 
 
 def ticket_next(args: List[str], gh_of, _checkout: BoundCheckout) -> None:
-    """`ticket next <parent>`: the parent's open sub-issues with no open
+    """`ticket next <parent>`: the parent's open sub-issues in this repo with no open
     blocker, one number a line, in the order GitHub published them. A
     sub-issue GitHub gave no dependency summary for is never read as
     unblocked."""
@@ -600,7 +601,7 @@ def ticket_next(args: List[str], gh_of, _checkout: BoundCheckout) -> None:
 
 
 def ticket_list(args: List[str], gh_of, _checkout: BoundCheckout) -> None:
-    """`ticket list <parent>`: every sub-issue of <parent>, open or closed,
+    """`ticket list <parent>`: every sub-issue of <parent> in this repo, open or closed,
     one `<n> open|closed` line each, in the order GitHub published them - how
     a spec review finds the tickets its accepted edits touch without calling
     a sub-issue endpoint."""
@@ -611,7 +612,8 @@ def ticket_list(args: List[str], gh_of, _checkout: BoundCheckout) -> None:
 
 def ticket_parent(args: List[str], gh_of, _checkout: BoundCheckout) -> None:
     """`ticket parent <n>`: <n>'s parent issue number, or nothing (still exit
-    0) when <n> is not a sub-issue. Every gh failure is a real one."""
+    0) when <n> has none; a parent in another repository is none, warned of.
+    Every gh failure is a real one."""
     n = _one_arg(args, "usage: orch.sh ticket parent <n>")
     if not plain_number(n):
         die("not a plain issue number: " + n)
@@ -859,7 +861,7 @@ def ticket_reclaim(args: List[str], gh_of, checkout: BoundCheckout,
     current branch is the run's own for <parent> (ticket_reclaim_guard). The
     discard rule then runs on that branch, before anything else is touched.
     Then each leftover ticket - a ticket worktree under the checkout
-    <checkout>, or an open sub-issue of <parent> with a saved report - takes the
+    <checkout>, or an open sub-issue of <parent> in this repo with a saved report - takes the
     first case that matches: reported and merged, close it, reset its
     worktree and remove it; reported and unmerged, reset the tree, `ticket
     merge` it, close it and remove the worktree (a conflict prints `conflict

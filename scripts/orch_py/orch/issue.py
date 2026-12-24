@@ -180,12 +180,13 @@ class Issue:
     def next(self, args: List[str]) -> int:
         """Prints the Next issue as <number><TAB><title> and exits 0: the
         oldest issue listed open (its state as GitHub answered it) carrying
-        the ready-for-agent role's label and no phase label, that is no
-        sub-issue and has no open blocker. Prints nothing and exits 1 when
-        none qualifies; a usage error, no repo or a failed read exits 2 with
-        nothing on stdout. The listing carries each issue's parent, so the
-        sub-issues are dropped with the rows not listed open and those with a
-        phase label before any per-issue read. Each issue left, in listing
+        the ready-for-agent role's label and no phase label, that has no
+        parent issue in the repo and no open blocker. Prints nothing and
+        exits 1 when none qualifies; a usage error, no repo or a failed read
+        exits 2 with nothing on stdout. The listing carries each issue's parent, so the
+        sub-issues of an issue of the repo are dropped with the rows not
+        listed open and those with a phase label before any per-issue read; a
+        sub-issue of another repository's issue stays in. Each issue left, in listing
         order, gets one read of its open-blocker count, stopping at the first
         that qualifies; with no dependency summary, the blocked-by listing is
         read."""

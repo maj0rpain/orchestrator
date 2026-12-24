@@ -17,7 +17,7 @@ import os
 
 import pytest
 
-from conftest import AUTOPILOT_ONLY, edit, fake, snapshot
+from conftest import AUTOPILOT_ONLY, FOREIGN_BLOCKER, edit, fake, snapshot
 from orch import spec_round
 from orch.breakdown_save_point import BreakdownSavePoint
 from orch.common import die, read_raw, text_file_append
@@ -574,6 +574,36 @@ def test_a_resume_after_a_failed_edge_skips_the_writes_that_landed_and_lists_the
     assert resume(root, seed, d) == 0
     assert read_raw(str(d / "applied.log")) == WRITES
     assert (seed.blockers_of(20), seed.blockers_of(21)) == ([21], [])
+
+
+def test_an_edge_on_a_ticket_with_a_blocker_of_another_repository_stops_apply_till_a_resume(
+        root, seed, capsys):
+    d = tickets_dir(root, seed)
+    fetch(d)
+    edit(d / "tickets.md", "@@ item 2 unblock 21 by 20 apply",
+         "@@ item 2 unblock 21 by 20 decline it stays")
+    edit(d / "tickets.md", "@@ item 3 block 20 by 21 apply", "@@ item 3 block 20 by 22 apply")
+    seed.issue(12, "open")
+    seed.foreign_blocker(20, "other-owner/other-repo", 12)
+    edited = T20.replace("Build alpha.", "Build alpha prime.")
+
+    assert apply(root, seed, d, "recommended", "--tickets", "recommended") == 1
+    assert capsys.readouterr().err == (
+        "orch: could not write block #20 by #22: gh could not read ticket #20's blockers: %s"
+        " - already landed: ticket #20's body; %s/changelog.md is kept, and the review stops"
+        " here\n" % (FOREIGN_BLOCKER % 20, d))
+    assert (seed.body_of(20), seed.blockers_of(20)) == (edited, [])
+    assert (seed.body_of(14), seed.comments_of(14)) == (BODY, [])
+
+    # A second write of the ticket's edit would lose this later line.
+    seed.body(20, "A later line.\n\n" + edited)
+    seed.no_foreign_blocker(20)
+    assert resume(root, seed, d) == 0
+    assert seed.body_of(20) == "A later line.\n\n" + edited.replace(
+        "None (can start immediately)", "- #22")
+    assert seed.blockers_of(20) == [22]
+    assert seed.body_of(14) == CLEAN
+    assert seed.comments_of(14) == [read_raw(str(d / "changelog.md"))]
 
 
 # --- one transaction per ticket and kind of edge change --------------------------------------

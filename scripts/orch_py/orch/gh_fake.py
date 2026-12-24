@@ -32,6 +32,10 @@ settled answers raw files keyed by layout path, as conftest's snapshot
 does - every file the store holds with its contents, but the fault
 injection and the read-side bookkeeping the layout below names, and
 skipping a hold/<operation> fifo.
+Its link seeders are sub_issue and blocked_by, between the store's own issues,
+and, in another repository, foreign_sub_issue, a parent's sub-issue,
+foreign_parent, an issue's parent, and foreign_blocker, an issue's blocker,
+which no_foreign_blocker removes.
 
 Every per-issue and per-PR field, and the edge, claim and repo-label files,
 is reached through one module-level helper - a reader/writer pair, with a
@@ -111,10 +115,33 @@ and 0 is kept:
                     order they were linked. The sub-issue listings and the
                     parent lookups skip an empty line and raise Unparsed on
                     one that is not a plain number
+  foreign_subs/<parent>
+                    the parent's sub-issues in other repositories, one
+                    "<owner>/<name>#<n>" per line, in the order they were
+                    seeded: foreign links, held apart from subs/<parent>. The
+                    sub-issue listing skips an empty line and leaves each of
+                    the others out, warning as the real one does; no other
+                    operation reads or writes them
+  foreign_parent/<n>
+                    #n's parent in another repository, "<owner>/<name>#<n>":
+                    a foreign link, held apart from subs/<parent>; absent, #n
+                    has none. The parent lookup and the two listings that
+                    carry each issue's parent read #n as having no parent,
+                    warning as the real ones do; no other operation reads or
+                    writes it
   blocked_by/<n>    the issues #n is blocked by, one number per line, in the
                     order the edges were added. The blocker listings and the
                     open-blocker counts skip an empty line and raise Unparsed
                     on one that is not a plain number
+  foreign_blocked_by/<n>
+                    the issues of other repositories #n is blocked by, one
+                    "<owner>/<name>#<n>" per line, in the order they were
+                    seeded: foreign links, held apart from blocked_by/<n>.
+                    Both blocker listings skip an empty line and refuse the
+                    first of the others, as the real ones do; the
+                    open-blocker counts ignore them, which claims nothing
+                    about GitHub's own count, and no other operation reads
+                    or writes them
   fail/<operation>  present, every call of that operation fails, non-zero,
                     with the file's contents as gh's stderr
                     (every file under fail/ and lag/ is fault injection a
@@ -240,6 +267,8 @@ API_LIMIT = "API rate limit exceeded for user ID 1."
 # What the auth status says under noauth, where every other operation answers
 # NOAUTH.
 NOAUTH_STATUS = "You are not logged into any GitHub hosts. To log in, run: gh auth login\n"
+# The repo a fake made with no pin judges a link's other end against.
+UNPINNED_REPO = "acme/widgets"
 # What the token owner read answers where the store holds no user answer.
 DEFAULT_USER = '{"login":"octo","id":4242}\n'
 # What the store answers for an issue's creation or a PR's merge time it does
@@ -806,6 +835,19 @@ def _blockers(store: str, n: int) -> List[int]:
     return _stored_numbers(_blocked_by_path(store, n), n, "blocker")
 
 
+def _foreign_blocked_by_path(store: str, n: int) -> str:
+    """The path of the list of the issues of other repositories #n is
+    blocked by in the store at <store>."""
+    return _store_path(store, "foreign_blocked_by", n)
+
+
+def _foreign_blockers(store: str, n: int) -> List[str]:
+    """The issues of other repositories #n is blocked by in the store at
+    <store>, each an <owner>/<name>#<n>, in seeded order; none where it lists
+    none."""
+    return _lines(_foreign_blocked_by_path(store, n))
+
+
 def _subs_path(store: str) -> str:
     """The path of the directory of sub-issue lists in the store at
     <store>, one file per parent."""
@@ -823,6 +865,30 @@ def _sub_issues(store: str, parent: int) -> List[int]:
     is raised on any other line that is not a plain number, as the adapter's
     parser refuses it."""
     return _stored_numbers(_sub_issues_path(store, parent), parent, "sub-issue")
+
+
+def _foreign_subs_path(store: str, parent: int) -> str:
+    """The path of the list of #parent's sub-issues in other repositories in
+    the store at <store>."""
+    return _store_path(store, "foreign_subs", parent)
+
+
+def _foreign_subs(store: str, parent: int) -> List[str]:
+    """#parent's sub-issues in other repositories in the store at <store>,
+    each an <owner>/<name>#<n>, in seeded order; none where it lists none."""
+    return _lines(_foreign_subs_path(store, parent))
+
+
+def _foreign_parent_path(store: str, n: int) -> str:
+    """The path of #n's parent in another repository in the store at
+    <store>."""
+    return _store_path(store, "foreign_parent", n)
+
+
+def _foreign_parent(store: str, n: int) -> Optional[str]:
+    """#n's parent in another repository in the store at <store>, an
+    <owner>/<name>#<n>; None where it has none."""
+    return read_text(_foreign_parent_path(store, n))
 
 
 def _repo_labels_path(store: str) -> str:
@@ -877,7 +943,8 @@ def _comments(n: int, directory: str) -> List[dict]:
 class FakeGh:
     """The fake operations on the store at <store>. <env> holds the knobs
     the rate-limit handling and the listing read; <pin>, when given, answers
-    pin() as the real adapter's does, else the repo is taken as resolved.
+    pin() as the real adapter's does, else the repo is taken as resolved,
+    to UNPINNED_REPO.
     The limit record's main checkout defaults to the pin's git adapter's
     answer, or with no pin to unreadable; a tick or a run replaces that
     default with its own resolved main checkout through
@@ -1112,7 +1179,7 @@ class FakeGh:
         self._failing("adapter_issues_titled_rows")
         stale = self._lagging("adapter_issues_titled_rows")
         if stale is not None:
-            rows = real.json_rows(stale, real.issue_row)
+            rows = real.foreign_parents_warned(real.json_rows(stale, real.issue_row))
         else:
             rows = [
                 IssueRow(n, _state(self.store, n), _title(self.store, n) or "",
@@ -1377,8 +1444,14 @@ class FakeGh:
         return self._open_count(n)
 
     def _parent_of(self, n: int) -> Optional[int]:
-        """The numerically first stored parent listing #n, or None."""
+        """The numerically first stored parent listing #n, or None. A stored
+        parent in another repository reads as None, warning as the real
+        adapter does."""
         self._known(n)
+        foreign = _foreign_parent(self.store, n)
+        if foreign is not None:
+            real.foreign_parent_warn(n, foreign)
+            return None
         for parent in _canonical_numbers(_subs_path(self.store)):
             if n in _sub_issues(self.store, parent):
                 return parent
@@ -1401,23 +1474,52 @@ class FakeGh:
         its count of open blockers and its stored close reason in GitHub's
         state_reason spelling - not planned as not_planned, completed and
         duplicate as they are, "" where it has none, as for every open
-        issue."""
+        issue. A stored one of another repository is left out, warning as the
+        real adapter does."""
         self._failing("adapter_sub_issues")
         stale = self._lagging("adapter_sub_issues")
         if stale is not None:
-            return real.parse_sub_issues(stale)
+            return real.parse_sub_issues(stale, parent)
         self._known(parent)
-        return [real.SubIssue(n, _state(self.store, n), self._open_count(n),
+        rows = [real.SubIssue(n, _state(self.store, n), self._open_count(n),
                               _state_reason(self.store, n))
                 for n in _sub_issues(self.store, parent)]
+        for child in _foreign_subs(self.store, parent):
+            real.foreign_sub_issue_warn(parent, child)
+        return rows
+
+    def _local_blockers(self, n: int) -> List[int]:
+        """#n's stored blockers; a stored one of another repository is
+        refused, as the real adapter refuses it."""
+        foreign = _foreign_blockers(self.store, n)
+        if foreign:
+            raise real.foreign_blocker_refusal(n, foreign[0])
+        return _blockers(self.store, n)
+
+    def _repo_name(self) -> str:
+        """The owner/name of the repo the fake answers for, its pin's taken
+        as the one GitHub uses."""
+        if self.repo_pin is None:
+            return UNPINNED_REPO
+        return owner_name(self.repo_pin.resolve().name)
+
+    def _stale_blockers(self, n: int, stale: str) -> List[int]:
+        """#n's blockers as the lagged answer <stale> lists them; one of
+        another repository is refused, as the real adapter refuses it."""
+        rows = real.parse_blockers(stale)
+        for row in rows:
+            foreign = real.foreign_end(self._repo_name(), row.repository, row.number)
+            if foreign is not None:
+                raise real.foreign_blocker_refusal(n, foreign)
+        return [row.number for row in rows]
 
     def blockers(self, n: int) -> List[int]:
         self._failing("adapter_blockers")
         stale = self._lagging("adapter_blockers")
         if stale is not None:
-            return real.parse_numbers(stale)
+            return self._stale_blockers(n, stale)
         self._known(n)
-        return _blockers(self.store, n)
+        return self._local_blockers(n)
 
     def sub_issue_link(self, parent: int, child: int) -> None:
         """The child appended to the parent's stored sub-issues, once."""
@@ -1451,7 +1553,7 @@ class FakeGh:
     def blockers_states(self, n: int) -> List[Tuple[int, str]]:
         self._failing("adapter_blockers_states")
         self._known(n)
-        return [(b, _state(self.store, b)) for b in _blockers(self.store, n)]
+        return [(b, _state(self.store, b)) for b in self._local_blockers(n)]
 
 
     # --- PR operations ---
@@ -1894,10 +1996,31 @@ class FakeStore:
         """Issue #child a sub-issue of #parent."""
         file_write(_sub_issues_path(self.store, parent), "%d\n" % child, append=True)
 
+    def foreign_sub_issue(self, parent: int, repo: str, n: int) -> None:
+        """Issue #n of <repo>, an owner/name other than the store's repo, a
+        sub-issue of #parent."""
+        file_write(_foreign_subs_path(self.store, parent), "%s#%d\n" % (repo, n), append=True)
+
+    def foreign_parent(self, child: int, repo: str, n: int) -> None:
+        """Issue #n of <repo>, an owner/name other than the store's repo, the
+        parent of #child."""
+        file_write(_foreign_parent_path(self.store, child), "%s#%d\n" % (repo, n))
+
     def blocked_by(self, n: int, *blockers: int) -> None:
         """Issue #n blocked by the issues named, in that order; none named, an
         empty blocked-by list."""
         file_write(_blocked_by_path(self.store, n), "".join("%d\n" % b for b in blockers))
+
+    def foreign_blocker(self, n: int, repo: str, blocker: int) -> None:
+        """Issue #n blocked by issue #blocker of <repo>, an owner/name other
+        than the store's repo."""
+        file_write(_foreign_blocked_by_path(self.store, n), "%s#%d\n" % (repo, blocker),
+                   append=True)
+
+    def no_foreign_blocker(self, n: int) -> None:
+        """Issue #n blocked by no issue of another repository: a human removed
+        each such dependency."""
+        rm_rf_or_raise(_foreign_blocked_by_path(self.store, n))
 
     def no_dependency_summary(self, n: int) -> None:
         """GitHub leaves #n's dependency summary off, so only its blocked-by

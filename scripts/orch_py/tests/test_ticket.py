@@ -10,7 +10,7 @@ import os
 
 import pytest
 
-from conftest import GH_502, died_of, fake, snapshot
+from conftest import GH_502, blocker_line, died_of, fake, snapshot, sub_issue_line
 from orch.gh import SubIssue
 from orch.repo import REPO_REMEDY
 from orch.ticket import (blocked_by_section_numbers, has_ticket_heading,
@@ -339,7 +339,7 @@ def test_edge_preconditions_handed_half_the_listing_raise_before_any_read(seed, 
 
 @pytest.mark.parametrize("n, prepare", [
     ("805", lambda seed: seed.issue(805, "closed")),
-    ("802", lambda seed: seed.lag("adapter_sub_issues", 1, "801\tOPEN\t0\t")),
+    ("802", lambda seed: seed.lag("adapter_sub_issues", 1, sub_issue_line(96, 801, "OPEN", "0"))),
 ])
 def test_a_ticket_its_parent_s_listing_lacks_is_no_sub_issue(seed, capsys, n, prepare):
     breakdown(seed, 801, 802)
@@ -377,11 +377,11 @@ def test_an_unblock_whose_edge_removal_fails_dies_naming_it(seed, capsys):
 
 def test_a_read_back_wrong_once_is_retried_and_wrong_twice_dies(seed, capsys):
     breakdown(seed, 801, 802, 803)
-    seed.lag_after("adapter_blockers", 1, 1, "999999")
+    seed.lag_after("adapter_blockers", 1, 1, blocker_line(999999, "OPEN"))
     ticket_block(fake(seed), "802", "801")
     assert seed.blockers_of(802) == [801]
 
-    seed.lag_after("adapter_blockers", 1, 2, "999999")
+    seed.lag_after("adapter_blockers", 1, 2, blocker_line(999999, "OPEN"))
     assert died_of(capsys, lambda: ticket_block(fake(seed), "803", "801")) == (
         1, "", "orch: ticket #803's blocking edges did not verify - checked twice, both"
                " failed\n")

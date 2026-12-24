@@ -1023,6 +1023,18 @@ TICKET7 = TICKET_PARENT + "--t7"
 RECLAIM_ACTIVE = {"phase": "implement", "branch": TICKET_PARENT, "issue": 90}
 # The same flow at done, no longer active.
 RECLAIM_DONE = dict(RECLAIM_ACTIVE, phase="done")
+# The warning a sub-issue listing of #%d gives for its foreign sub-issue
+# other-owner/other-repo#12.
+FOREIGN_LEFT_OUT = ("orch: #%d's sub-issue other-owner/other-repo#12 is an issue of another"
+                    " repository - left out\n")
+# The reason a read of #%d's blockers gives for its foreign blocker
+# other-owner/other-repo#12.
+FOREIGN_BLOCKER = ("#%d's blocker other-owner/other-repo#12 is an issue of another repository"
+                   " - remove that dependency on GitHub")
+# The warning a read of #%d gives for its foreign parent
+# other-owner/other-repo#12.
+FOREIGN_PARENT_NONE = ("orch: #%d's parent other-owner/other-repo#12 is an issue of another"
+                       " repository - read as no parent\n")
 
 
 @pytest.fixture(scope="session")
@@ -1493,6 +1505,20 @@ def main_checkout_lookups(monkeypatch, git):
 
     monkeypatch.setattr(git, "main_checkout", counted)
     return lookups
+
+
+def sub_issue_line(parent, n, state, blockers="", reason=""):
+    """The line gh prints for #parent's sub-issue #n, both of acme/widgets,
+    in SUB_ISSUES_JQ's fields: its state, its open-blocker count and its
+    close reason."""
+    repo = "https://api.github.com/repos/acme/widgets"
+    return "\t".join((str(n), state, blockers, reason, repo, "%s/issues/%d" % (repo, parent)))
+
+
+def blocker_line(n, state, repo="acme/widgets"):
+    """The line gh prints for blocker #n of <repo>, in BLOCKERS_JQ's
+    fields."""
+    return "%d\t%s\thttps://api.github.com/repos/%s" % (n, state, repo)
 
 
 def fake(seed):
