@@ -71,7 +71,7 @@ T = TypeVar("T")
 # with is dropped, so the shape does not change with gh's version.
 ISSUE_JSON_JQ = "{number, title, body, labels: [.labels[].name]}"
 
-# A parent's sub-issues as sub_issues reads them, the bash adapter's jq.
+# A parent's sub-issues as sub_issues reads them.
 # GitHub can leave the dependency summary off an issue; its blocker field is then
 # empty rather than a count. The close reason is GitHub's state_reason as given,
 # empty where it gives none. The last two fields are the sub-issue's repository

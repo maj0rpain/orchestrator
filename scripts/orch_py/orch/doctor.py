@@ -66,7 +66,7 @@ from orch.liveness import issue_alive
 from orch.markdown import unfenced_lines
 from orch.phases import PHASES, handoffs_due, phases_from
 from orch.planning_allowlist import dirty_outside_allowlist
-from orch.repo import REPO_CAUSE, REPO_MISSING, RepoPin, owner_name, same_repo
+from orch.repo import REPO_CAUSE, REPO_MISSING, RepoPin, owner_name
 from orch.review_record import review_budget_fallback, review_terminal
 from orch.side_checkout import FINISHED, UNREAD, side_checkout_finished, verdict_reads
 from orch.standards import standards_resolution
@@ -490,7 +490,7 @@ def check_gh_repo(d: Doctor) -> None:
             default = d.gh.repo_local_default()
         except GhFailed:
             default = ""
-        if "/" in default and not same_repo(default, owner_name(repo.name)):
+        if "/" in default and default != owner_name(repo.name):
             d.warn("gh's default repo is %s; the orchestrator uses %s" % (default, repo.name))
     if not d.gh_gate() or d.repo_seen:
         return
