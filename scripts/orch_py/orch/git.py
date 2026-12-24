@@ -116,9 +116,11 @@ os.environ (orch.hooks).
 An operation runs where its adapter is bound, and `at(path)` binds it: the
 adapter in the same environment at <path>, as `git -C <path>` run from its
 own directory, a top-level operation at the bound checkout's top level.
-`directory()`, on Git, FakeGit and the fake's view alike, answers the
-directory an adapter runs in, starting no git: the bound-checkout handle
-(orch.checkout's BoundCheckout) resolves its path through it. A
+`directory()`, on Git, FakeGit and the fake's view alike, answers an
+adapter's directory by name, normalised textually, which across a `..` after
+a symlink can differ from the one git runs in, and starts no git: the
+bound-checkout handle (orch.checkout's BoundCheckout) resolves its path
+through it. A
 bound directory git cannot change to answers as `git -C` does, status 128
 and git's `cannot change to` line, never an exception. No operation names
 a location: path_exists_at's `at` names a revision.
@@ -383,9 +385,9 @@ def _run_failure(run: "subprocess.CompletedProcess[bytes]") -> Optional[GitFailu
 def _absolute(path: str) -> str:
     """<path> as an absolute, normalised directory: joined onto the
     process's current directory, where git resolves it, when relative, and
-    normalised whether or not it is absolute - its . and .. parts resolved
-    and any trailing slash dropped, so a path given as . names its directory
-    by name."""
+    normalised whether or not it is absolute - its . and .. parts removed by
+    name, following no symlink, and any trailing slash dropped, so a path
+    given as . names its directory by name."""
     return os.path.normpath(os.path.join(os.getcwd(), path))
 
 
@@ -456,10 +458,12 @@ class Git:
         return Git(cwd=_bound_path(self.cwd, path), env=self.env)
 
     def directory(self) -> str:
-        """The directory every operation runs in, absolute and normalised:
-        the bound one, joined onto the process's current directory when
+        """The bound directory by name, absolute and normalised textually as
+        _absolute does it: joined onto the process's current directory when
         relative and normalised whether or not it is absolute, or the
-        process's current directory when unbound. Starts no git."""
+        process's current directory when unbound. Git itself changes into
+        the bound path as the operating system resolves it, so across a ..
+        after a symlink the two can differ. Starts no git."""
         return os.getcwd() if self.cwd is None else _absolute(self.cwd)
 
     def _run(

@@ -57,10 +57,13 @@ class BoundCheckout:
     checkout, by of for the run context's root, or by the constructor for a
     carrier that already holds a root and the adapter bound there, the last
     two binding nothing again. Its path is resolved once, when it is made,
-    to <directory>, the directory its adapter runs in, as `git -C` resolves
-    it - <root> itself when the adapter names no directory. Its holders
-    read the checkout's files at <directory>; every message naming the
-    checkout names <root>."""
+    to <directory>, its adapter's directory normalised textually, not as
+    `git -C` resolves it - <root> itself when the adapter names no directory.
+    A handle made by at has its adapter rebound at <directory>, so its git
+    runs there; one made by of or the constructor keeps its adapter bound as
+    given, so across a .. after a symlink its git can run elsewhere. Its
+    holders read the checkout's files at <directory>; every message naming
+    the checkout names <root>."""
 
     __slots__ = ("root", "git", "directory", "_directory")
 
