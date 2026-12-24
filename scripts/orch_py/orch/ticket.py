@@ -130,17 +130,6 @@ def ticket_listing_state(listing: Sequence[SubIssue], n: str) -> str:
     return ""
 
 
-def _joined(lines: Sequence[str]) -> str:
-    """<lines> as text, each ending in a newline, as awk prints them."""
-    return "".join(line + "\n" for line in lines)
-
-
-def _line_end(line: str) -> str:
-    """How <line>, split at its newline, ends: CRLF when it holds a trailing
-    CR, else LF."""
-    return "\r\n" if line.endswith("\r") else "\n"
-
-
 def has_ticket_heading(body: str) -> bool:
     """Whether <body> has a line that is exactly TICKET_HEADING outside a
     code fence, by section_spans - the test `ticket exists` uses, and the
@@ -161,11 +150,12 @@ def strip_ticket_sections(body: str) -> str:
         kept += lines[after:start]
         after = end
     if after < len(lines):
-        return _joined(kept + lines[after:])
-    # The last section ran to the end of the body.
-    while kept and without_cr(kept[-1]) == "":
-        kept.pop()
-    return _joined(kept)
+        kept += lines[after:]
+    else:
+        # The last section ran to the end of the body.
+        while kept and without_cr(kept[-1]) == "":
+            kept.pop()
+    return "".join(line + "\n" for line in kept)
 
 
 def blocked_by_section_numbers(body: str) -> List[str]:
@@ -203,13 +193,15 @@ def rewrite_blocked_by_section(body: str, blockers: Sequence[int]) -> str:
     spans = section_spans(lines, BLOCKED_BY_HEADING)
     if spans:
         start, end = spans[0]
-        eol = _line_end(lines[start])
+        eol = "\r\n" if lines[start].endswith("\r") else "\n"
+        before = "".join(line + "\n" for line in lines[:start])
         gap = eol if end < len(lines) else ""
-        return _joined(lines[:start]) + section(eol) + gap + _joined(lines[end:])
+        rest = "".join(line + "\n" for line in lines[end:])
+        return before + section(eol) + gap + rest
 
-    out = [_joined(lines)]
+    out = [line + "\n" for line in lines]
     last = lines[-1] if lines else ""
-    eol = _line_end(last)
+    eol = "\r\n" if last.endswith("\r") else "\n"
     opener = unclosed_fence(lines)
     if opener:
         out.append(" " * opener.indent + opener.char * opener.run + eol)
