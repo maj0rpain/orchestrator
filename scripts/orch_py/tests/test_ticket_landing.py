@@ -23,8 +23,9 @@ import pytest
 
 from conftest import (AUTOPILOT, CLAUDE, FOREIGN_LEFT_OUT, GH_502, GITHUB_ORIGIN, RECLAIM_ACTIVE,
                       RECLAIM_DONE, TICKET7, TICKET_PARENT, added, am_stopped, committed,
-                      conflicting, died_of, fake, git_repo, has_branch, hold_flow, mid_rebase,
-                      move_elsewhere, orch_tw, rebasing, run_git, stopped_am, tip, write, wt_path)
+                      conflicting, died_of, fake, git_dir_of, git_repo, has_branch, hold_flow,
+                      mid_rebase, move_elsewhere, orch_tw, rebasing, run_git, stopped_am, tip,
+                      write, wt_path)
 from orch import ticket
 from orch.cli import run_context
 from orch.gh_fake import FakeGh
@@ -733,7 +734,7 @@ def test_a_discard_failing_before_any_removal_gets_the_worktree_line(ticket7_rep
     reclaim_setup(ticket7_repo, seed, capsys, 1)
     wt = wt_path(ticket7_repo, 7)
     # A git run holding the ticket worktree's index, so its reset cannot run.
-    lock = Path(run_git(wt, "rev-parse", "--absolute-git-dir"), "index.lock")
+    lock = git_dir_of(wt) / "index.lock"
     lock.write_text("")
 
     code, out, err = died_of(capsys, lambda: reclaim(seed))

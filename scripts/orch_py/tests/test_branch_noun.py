@@ -3,10 +3,11 @@ the branch module's run: create, off and busy against FakeGit and the gh fake,
 base-sha against real repositories with a real origin under tmp_path, since its
 fallback is git's merge-base, which a fake would only restate - as are
 create's, off's and retire's full-ref naming beside same-named tags, git's own
-refusal of a clashing checkout, and create, off, busy, base-sha and retire for
-a handed checkout read from another repository's directory. base-sha's count of
-its record reads runs on a FakeGit instead. Each expected message, exit code
-and order of checks is the noun's contract, verbatim."""
+refusal of a clashing checkout, create over a stopped `git am`, and create,
+off, busy, base-sha and retire for a handed checkout read from another
+repository's directory. base-sha's count of its record reads runs on a FakeGit
+instead. Each expected message, exit code and order of checks is the noun's
+contract, verbatim."""
 from __future__ import annotations
 
 import contextlib
@@ -861,7 +862,7 @@ def test_create_with_no_issue_recorded_is_refused_writing_nothing(tmp_path, seed
     assert untouched(tmp_path, git) == before
 
 
-# Real repositories: the full-ref naming, and git's refusal of a checkout.
+# Real repositories: the full-ref naming, git's refusal of a checkout, and a stopped `git am`.
 
 
 @pytest.mark.parametrize("kind", ["tag", "branch"])

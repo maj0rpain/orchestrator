@@ -1025,11 +1025,10 @@ def test_the_flow_branch_discard_s_refusal_names_the_nested_repositories_its_com
     before = Git(cwd=str(main)).dirty_paths()
 
     assert died_of(capsys, lambda: discard_flow_branch_work(bound(main, main), {})) == (
-        1, "", "orch: uncommitted or in-progress work on the flow's branch in the main checkout"
-        " - discard it yourself (fixture/, stray/deep/fixture/, stray/plain.txt):"
-        " git -C \"%s\" reset --hard && git -C \"%s\" clean -fd - git clean leaves fixture/,"
-        " stray/deep/fixture/, each holding its own git repository: remove them by hand\n"
-        % (main, main))
+        1, "", interactive_refusal(
+            main, "fixture/, stray/deep/fixture/, stray/plain.txt",
+            left=" - git clean leaves fixture/, stray/deep/fixture/, each holding its own git"
+            " repository: remove them by hand"))
     assert (nested_left(main), Git(cwd=str(main)).dirty_paths()) == (NESTED, before)
 
 
