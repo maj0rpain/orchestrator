@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.80
+
+A usage limit whose message names its reset as a time of day or a weekday and time (`resets 3pm`, `resets Mon 9am`) no longer pauses the watcher for almost a day or a week when that time passed just before the session log was read: a time that passed less than three hours before the read is now read as passed, so the next tick picks the issue up again. An older one is still read as its next occurrence.
+
 ## 7.4.79
 
 `spec-review apply --resume` now finishes a ticket retire that died after it had already hidden the breakdown. The resume takes its retire decision from the saved answer instead of the live breakdown, so it reruns the retire unless `applied.log` records it, removes the breakdown save point, and posts a changelog that says the breakdown was retired. Before, it exited 0 with `None - no ticket breakdown` and left the save point behind.
