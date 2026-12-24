@@ -193,6 +193,30 @@ def test_the_settings_scan_reports_a_skill_md_and_its_sibling_that_are_both_unre
         "skills/a/SKILL.md" + UNREAD_STARTS, "skills/a/ref.md" + UNREAD_STARTS]
 
 
+def test_a_sibling_file_with_no_skill_md_beside_it_is_still_judged(tmp_path):
+    write(tmp_path, "skills/a/ref.md", START_NO_ROLE_READ)
+
+    assert scan_agent_settings(str(tmp_path)) == ["skills/a/ref.md" + no_read("implementer")]
+
+
+def test_a_sibling_file_is_judged_with_a_skill_md_holding_a_nul_byte_as_it_is_without_it(
+        tmp_path):
+    # Read with no lines of its SKILL.md, the sibling would start no agent.
+    write(tmp_path, "skills/a/SKILL.md",
+          "Start agents with `subagent_type`. Read `agent get fixer` per **Agent settings**.", "\0")
+    write(tmp_path, "skills/a/termination.md", "Start `orch-closer` at termination.")
+
+    assert scan_agent_settings(str(tmp_path)) == [
+        "skills/a/termination.md" + no_read("closer")]
+
+
+def test_a_sibling_file_whose_skill_md_is_empty_is_judged_on_its_own_lines(tmp_path):
+    write(tmp_path, "skills/a/SKILL.md", raw="")
+    write(tmp_path, "skills/a/ref.md", START_NO_ROLE_READ)
+
+    assert scan_agent_settings(str(tmp_path)) == ["skills/a/ref.md" + no_read("implementer")]
+
+
 def test_the_settings_scan_flags_a_start_of_every_agent_name_shape(tmp_path):
     # One name per shape, each * as x, so a role or shape added to
     # AGENT_NAME_SHAPES is covered with no edit here.
