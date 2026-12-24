@@ -1065,8 +1065,8 @@ def test_a_sub_issue_probe_failing_any_other_way_passes_gh_s_stderr_through(fixt
 # --- PR operations -----------------------------------------------------------
 
 
-def prs_open_argv(head, *base):
-    return ["pr", "list", "--head", head, *base, "--state", "open",
+def prs_open_argv(head, *base, limit="1000"):
+    return ["pr", "list", "--head", head, *base, "--state", "open", "--limit", limit,
             "--json", "number,isCrossRepository",
             "--jq", ".[] | [.number, .isCrossRepository] | tojson"]
 
@@ -1092,9 +1092,9 @@ def test_an_open_prs_line_that_does_not_parse_is_unparsed(fixture_gh, line):
     assert failed.value.stderr == LISTING_UNPARSED
 
 
-def prs_merged_argv(head, base):
+def prs_merged_argv(head, base, limit="1000"):
     return ["pr", "list", "--head", head, "--base", base, "--state", "merged",
-            "--json", "number,headRefOid,isCrossRepository",
+            "--limit", limit, "--json", "number,headRefOid,isCrossRepository",
             "--jq", '.[] | [.number, (.headRefOid // ""), .isCrossRepository] | tojson']
 
 
@@ -1120,9 +1120,9 @@ def test_a_merged_prs_line_that_does_not_parse_is_unparsed(fixture_gh, line):
     assert failed.value.stderr == LISTING_UNPARSED
 
 
-def prs_merged_created_argv(head, base):
+def prs_merged_created_argv(head, base, limit="1000"):
     return ["pr", "list", "--head", head, "--base", base, "--state", "merged",
-            "--json", "number,createdAt,isCrossRepository",
+            "--limit", limit, "--json", "number,createdAt,isCrossRepository",
             "--jq", ".[] | [.number, .createdAt, .isCrossRepository] | tojson"]
 
 
@@ -1367,18 +1367,20 @@ MERGED_CLOSING_JQ = ('.[] | [.number, .headRefName, (.mergedAt // ""),'
 
 
 MERGED_CLOSING_SINCE = "2026-03-01T00:00:00Z"
-MERGED_CLOSING_ARGV = ["pr", "list", "--base", "main", "--state", "merged",
-                       "--search", "merged:>=%s sort:created-desc" % MERGED_CLOSING_SINCE,
-                       "--limit", "1000",
-                       "--json",
-                       "number,headRefName,mergedAt,closingIssuesReferences,isCrossRepository",
-                       "--jq", MERGED_CLOSING_JQ]
+
+
+def merged_closing_argv(limit="1000"):
+    return ["pr", "list", "--base", "main", "--state", "merged",
+            "--search", "merged:>=%s sort:created-desc" % MERGED_CLOSING_SINCE,
+            "--limit", limit,
+            "--json", "number,headRefName,mergedAt,closingIssuesReferences,isCrossRepository",
+            "--jq", MERGED_CLOSING_JQ]
 
 
 def merged_closing(fixture_gh, answer):
     """prs_merged_closing into main since MERGED_CLOSING_SINCE, gh
     answering <answer>."""
-    fixture_gh.reply(MERGED_CLOSING_ARGV, answer)
+    fixture_gh.reply(merged_closing_argv(), answer)
     return real_gh(fixture_gh).prs_merged_closing("main", MERGED_CLOSING_SINCE)
 
 
@@ -1447,21 +1449,102 @@ def test_a_merged_one_answer_that_does_not_parse_is_unparsed(fixture_gh, answer)
     assert failed.value.stderr == LISTING_UNPARSED
 
 
-def test_prs_merged_bodies_is_every_merged_pr_s_body_each_ending_in_a_newline(fixture_gh):
-    fixture_gh.reply(["pr", "list", "--base", "next", "--state", "merged", "--limit", "1000",
-                      "--json", "body", "--jq", ".[].body"],
-                     "Closes #3\n\nOne.\nRefs #4\n")
+def merged_bodies_argv(base, since="", limit="1000"):
+    search = ["--search", "merged:>=%s sort:created-desc" % since] if since else []
+    return ["pr", "list", "--base", base, "--state", "merged", *search, "--limit", limit,
+            "--json", "body", "--jq", '.[] | (.body // "") | tojson']
 
-    assert real_gh(fixture_gh).prs_merged_bodies("next", "") == "Closes #3\n\nOne.\nRefs #4\n"
+
+def test_prs_merged_bodies_is_every_merged_pr_s_body_each_ending_in_a_newline(fixture_gh):
+    fixture_gh.reply(merged_bodies_argv("next"),
+                     '"Closes #3\\n\\nOne."\n""\n"Refs #4\\r\\n"\n')
+
+    assert real_gh(fixture_gh).prs_merged_bodies("next", "") == (
+        "Closes #3\n\nOne.\n\nRefs #4\r\n\n")
 
 
 def test_prs_merged_bodies_since_a_time_searches_the_prs_merged_at_or_after_it(fixture_gh):
-    fixture_gh.reply(["pr", "list", "--base", "next", "--state", "merged",
-                      "--search", "merged:>=2026-03-01T00:00:00Z sort:created-desc",
-                      "--limit", "1000", "--json", "body", "--jq", ".[].body"],
-                     "Refs #4\n")
+    fixture_gh.reply(merged_bodies_argv("next", "2026-03-01T00:00:00Z"), '"Refs #4"\n')
 
     assert real_gh(fixture_gh).prs_merged_bodies("next", "2026-03-01T00:00:00Z") == "Refs #4\n"
+
+
+@pytest.mark.parametrize("line", ["Refs #5", "null", "5", '["Refs #5"]'],
+                         ids=["not json", "null", "number", "list"])
+def test_a_merged_bodies_line_that_is_no_json_string_is_unparsed(fixture_gh, line):
+    fixture_gh.reply(merged_bodies_argv("next"), '"Refs #4"\n%s\n' % line)
+
+    with pytest.raises(Unparsed) as failed:
+        real_gh(fixture_gh).prs_merged_bodies("next", "")
+    assert failed.value.stderr == LISTING_UNPARSED
+
+
+PR_LIMIT_WARNING = ("orch: %s reached the issue-list limit of %d - the oldest past it are"
+                    " missing from this list\n")
+
+# Each PR listing's call, its argv under a limit, one line of its answer and
+# the name its limit warning gives it.
+PLAIN_PR_LISTINGS = [
+    pytest.param(lambda gh: gh.prs_open("topic"),
+                 lambda limit: prs_open_argv("topic", limit=limit),
+                 "[4,false]\n", "the open PRs from topic", id="open"),
+    pytest.param(lambda gh: gh.prs_open("topic", "main"),
+                 lambda limit: prs_open_argv("topic", "--base", "main", limit=limit),
+                 "[4,true]\n", "the open PRs from topic into main", id="open into a base"),
+    pytest.param(lambda gh: gh.prs_open_bodies(), open_bodies_argv,
+                 '[4,"",false]\n', "the open PRs", id="open bodies"),
+    pytest.param(lambda gh: gh.prs_open_mergeability(), open_mergeability_argv,
+                 '[4,"topic","UNKNOWN",false]\n', "the open PRs", id="open mergeability"),
+    pytest.param(lambda gh: gh.prs_merged("topic", "main"),
+                 lambda limit: prs_merged_argv("topic", "main", limit),
+                 '[4,"abc123",true]\n', "the merged PRs from topic into main", id="merged"),
+    pytest.param(lambda gh: gh.prs_merged_created("topic", "main"),
+                 lambda limit: prs_merged_created_argv("topic", "main", limit),
+                 '[4,"2026-03-02T00:00:00Z",true]\n', "the merged PRs from topic into main",
+                 id="merged created"),
+    pytest.param(lambda gh: gh.prs_merged_bodies("main", "").splitlines(),
+                 lambda limit: merged_bodies_argv("main", limit=limit),
+                 '"Refs #4"\n', "the PRs merged into main", id="merged bodies"),
+]
+SEARCH_PR_LISTINGS = [
+    pytest.param(lambda gh: gh.prs_merged_closing("main", MERGED_CLOSING_SINCE),
+                 merged_closing_argv,
+                 '[4,"topic","2026-03-02T00:00:00Z",[],false]\n',
+                 "the PRs merged into main since 2026-03-01T00:00:00Z", id="merged closing"),
+    pytest.param(lambda gh: gh.prs_merged_bodies("main", MERGED_CLOSING_SINCE).splitlines(),
+                 lambda limit: merged_bodies_argv("main", MERGED_CLOSING_SINCE, limit),
+                 '"Refs #4"\n', "the PRs merged into main since 2026-03-01T00:00:00Z",
+                 id="merged bodies since"),
+]
+
+
+@pytest.mark.parametrize("call, argv, line, name", PLAIN_PR_LISTINGS + SEARCH_PR_LISTINGS)
+def test_a_pr_listing_warns_only_once_it_reaches_the_issue_list_limit(
+        fixture_gh, capsys, call, argv, line, name):
+    gh = real_gh(fixture_gh, ORCH_ISSUE_LIST_LIMIT="2")
+
+    fixture_gh.reply(argv("2"), line)
+    assert (len(call(gh)), capsys.readouterr().err) == (1, "")
+    fixture_gh.reply(argv("2"), line * 2)
+    assert (len(call(gh)), capsys.readouterr().err) == (2, PR_LIMIT_WARNING % (name, 2))
+
+
+@pytest.mark.parametrize("call, argv, line, name", SEARCH_PR_LISTINGS)
+def test_a_pr_search_under_a_limit_past_github_s_search_cap_warns_at_the_cap(
+        fixture_gh, capsys, call, argv, line, name):
+    fixture_gh.reply(argv("5000"), line * 1000)
+
+    rows = call(real_gh(fixture_gh, ORCH_ISSUE_LIST_LIMIT="5000"))
+    assert (len(rows), capsys.readouterr().err) == (1000, PR_LIMIT_WARNING % (name, 1000))
+
+
+@pytest.mark.parametrize("call, argv, line, name", PLAIN_PR_LISTINGS)
+def test_a_pr_listing_that_is_no_search_does_not_warn_at_github_s_search_cap(
+        fixture_gh, capsys, call, argv, line, name):
+    fixture_gh.reply(argv("5000"), line * 1000)
+
+    rows = call(real_gh(fixture_gh, ORCH_ISSUE_LIST_LIMIT="5000"))
+    assert (len(rows), capsys.readouterr().err) == (1000, "")
 
 
 def test_issue_created_at_is_the_creation_time_gh_answers(fixture_gh):
