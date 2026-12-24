@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.5.12
+
+Correct 24 comments and docstrings in the test suite to match their code: helpers, fixtures and case lists that named something that does not exist, or misdescribed what they build, return or cover, and the xdist plugin's account of its worker count and of the files it rewrites. `MOVED_COMMANDS` in the git adapter tests drops arguments nothing read. No behaviour change.
+
 ## 7.5.11
 
 Publishing a ticket breakdown makes fewer GitHub calls. `orch.sh` now reads the REST id that GitHub's sub-issue and blocking-edge writes name an issue by once per issue in a process, where it read it again before every write: a breakdown of T tickets and E blocking edges published in one run makes T id reads instead of T + E. A read that fails is not kept, so the next write naming that issue asks again. The writes themselves, their order and their messages are unchanged.
