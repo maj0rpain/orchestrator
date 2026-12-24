@@ -374,6 +374,13 @@ CANDIDATE_ROWS = [
 ]
 
 
+# The --jq answer's blocker rows that read as FLOW_LISTING[0].blockers.
+FLOW_BLOCKERS_ANSWER = (
+    '[[4,"fork/widgets","OPEN",null],[3,"fork/widgets","CLOSED","COMPLETED"],'
+    '[8,"fork/widgets","CLOSED","NOT_PLANNED"],[9,"fork/widgets","CLOSED","DUPLICATE"],'
+    '[10,"fork/widgets","CLOSED",null],[12,"other-owner/other-repo","OPEN",null]]')
+
+
 def candidate_lines(*numbers):
     """The --jq answer for open issues <numbers>, each an owner's, unlabelled,
     never edited, renamed, blocked or parented."""
@@ -384,10 +391,7 @@ def candidate_lines(*numbers):
 def test_issues_open_candidate_rows_reads_both_pages_in_order_each_with_its_blockers(
         fixture_gh, capsys):
     page_one = ('[7,"OPEN",["ready-for-agent","bug"],"ann","NONE","bob","",'
-                '"fork/widgets",[[4,"fork/widgets","OPEN",null],'
-                '[3,"fork/widgets","CLOSED","COMPLETED"],[8,"fork/widgets","CLOSED","NOT_PLANNED"],'
-                '[9,"fork/widgets","CLOSED","DUPLICATE"],[10,"fork/widgets","CLOSED",null],'
-                '[12,"other-owner/other-repo","OPEN",null]],"fork/widgets",12,"fork/widgets"]\n')
+                '"fork/widgets",' + FLOW_BLOCKERS_ANSWER + ',"fork/widgets",12,"fork/widgets"]\n')
     page_two = '[9,"OPEN",[],"","OWNER","","cid","fork/widgets",[],"fork/widgets",null,null]\n'
     fixture_gh.reply(CANDIDATE_ROWS, page_one + "\n" + page_two)
 
@@ -615,10 +619,7 @@ def test_issues_any_labelled_rows_lists_each_issue_with_its_blockers_in_one_requ
         fixture_gh, capsys):
     argv = any_labelled_rows_argv("orch:spec", "orch:sync")
     fixture_gh.reply(argv, "".join(line + "\n" for line in (
-        '[5,"OPEN",["orch:spec"],"fork/widgets",[[4,"fork/widgets","OPEN",null],'
-        '[3,"fork/widgets","CLOSED","COMPLETED"],[8,"fork/widgets","CLOSED","NOT_PLANNED"],'
-        '[9,"fork/widgets","CLOSED","DUPLICATE"],[10,"fork/widgets","CLOSED",null],'
-        '[12,"other-owner/other-repo","OPEN",null]]]',
+        '[5,"OPEN",["orch:spec"],"fork/widgets",' + FLOW_BLOCKERS_ANSWER + ']',
         '[7,"OPEN",["orch:done","orch:sync"],"fork/widgets",[]]')))
 
     assert real_gh(fixture_gh).issues_any_labelled_rows("orch:spec", "orch:sync") == FLOW_LISTING
