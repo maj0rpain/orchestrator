@@ -16,8 +16,9 @@ import pytest
 
 from conftest import (AUTOPILOT_ONLY, GITHUB_ORIGIN, CountingGh, CountingGit, ReadCountingGit,
                       am_stopped, commit_of, committed, copied_origin, exclude_orchestrator, fake,
-                      git_of, hold_flow, orch_branch_from_elsewhere, origin_main_clone, outcome,
-                      read_only, record_base, run_git, state_json, stopped_am, tip)
+                      git_identity, git_of, hold_flow, interactive_refusal,
+                      orch_branch_from_elsewhere, origin_main_clone, outcome, read_only, record_base,
+                      run_git, state_json, stopped_am, tip, write)
 from orch import branch as module
 from orch.branch_record import branch_record_key
 from orch.cli import run_context
@@ -315,7 +316,8 @@ def flowing(tmp_path, on="main", recorded_branch=None, base="main", issue=11, ph
     git.checkouts[root] = root
     git.seed("worktree_list", answer=[Worktree(root, on)] if main else [
         Worktree("/elsewhere/main", "main"), Worktree(root, on)])
-    for step in ("merge_abort", "rebase_abort", "reset_hard", "clean"):
+    for step in ("merge_abort", "checkout_force", "am_abort", "rebase_abort", "reset_hard",
+                 "clean"):
         git.at(root).seed(step, answer=None)
     git.at(root).seed("status", answer="")
     git.at(root).seed("untracked_repositories", answer=[])
@@ -346,14 +348,6 @@ def untouched(tmp_path, git):
     """What a create that writes nothing must leave as it was: the
     state.json's text and what facts reads."""
     return (state_json(tmp_path).read_text(),) + facts(git)
-
-
-def interactive_refusal(tmp_path, dirty, merging=""):
-    """The flow-branch discard's refusal in an interactive main checkout at
-    tmp_path, naming <dirty> and the abort command <merging> names."""
-    return ("orch: uncommitted or in-progress work on the flow's branch in the main checkout -"
-            " discard it yourself (%s): %sgit -C \"%s\" reset --hard && git -C \"%s\" clean -fd\n"
-            % (dirty, merging, tmp_path, tmp_path))
 
 
 def foreign_refusal(branch):
@@ -621,6 +615,17 @@ def test_a_restart_s_failed_discard_step_dies_naming_it(tmp_path, seed, capsys):
     assert create(capsys, seed, git, env=AUTOPILOT_ONLY) == (1, "", (
         "fatal: Unable to create index.lock\n"
         "orch: could not discard: git reset --hard failed in %s\n" % tmp_path))
+
+
+def test_a_restart_s_failed_am_abort_dies_naming_it(tmp_path, seed, capsys):
+    git = restarting(tmp_path, on=FLOW)
+    write(tmp_path / ".git", "HEAD", "ref: refs/heads/" + FLOW)
+    write(tmp_path / ".git", "rebase-apply/applying")
+    git.at(str(tmp_path)).seed("am_abort", answer=GitFailure(128, "fatal: am refused\n"))
+
+    assert create(capsys, seed, git, env=AUTOPILOT_ONLY) == (1, "", (
+        "fatal: am refused\n"
+        "orch: could not discard: git am --abort failed in %s\n" % tmp_path))
 
 
 def test_a_restart_on_a_dirty_branch_not_the_flow_s_dies_discarding_nothing(
@@ -918,7 +923,9 @@ def test_a_restart_whose_checkout_git_refuses_dies_with_git_s_message_after_it(
 def restarting_with_an_am(root, on):
     """The repository at <root> with flow feat's branch FLOW made and
     recorded, and a `git am` stopped with a clean tree on branch <on>, made
-    when it is not FLOW: the commit <on> named before the am."""
+    when it is not FLOW: the commit <on> named before the am. git's identity
+    is set there, for the abort the code under test runs."""
+    git_identity(root)
     run_git(root, "branch", FLOW)
     record_base(root, FLOW, base="main", sha=tip(root, FLOW))
     hold_flow(root, slug="feat", phase="implement", issue=11, branch=FLOW, base="main")

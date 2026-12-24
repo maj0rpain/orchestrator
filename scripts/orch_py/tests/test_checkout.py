@@ -25,6 +25,7 @@ from conftest import (
     died_of,
     git_repo,
     hold_flow,
+    interactive_refusal,
     mark_side,
     record_base,
     run_git,
@@ -918,9 +919,8 @@ def test_the_flow_branch_discard_in_an_interactive_main_checkout_names_the_comma
 
     assert died_of(capsys, lambda: discard_flow_branch_work(
         bound(main, main), {})) == (
-        1, "", "orch: uncommitted or in-progress work on the flow's branch in the main checkout"
-        " - discard it yourself (a.txt, stray.py merge in progress): git -C \"%s\" merge --abort;"
-        " git -C \"%s\" reset --hard && git -C \"%s\" clean -fd\n" % (main, main, main))
+        1, "", interactive_refusal(main, "a.txt, stray.py merge in progress",
+                                   'git -C "%s" merge --abort; ' % main))
     assert bound(main, main).merging() is True
 
 
@@ -932,9 +932,7 @@ def test_the_flow_branch_discard_s_refusal_names_a_relative_path_as_given(
 
     assert died_of(capsys, lambda: discard_flow_branch_work(
         BoundCheckout.at(Git(), "main"), {})) == (
-        1, "", "orch: uncommitted or in-progress work on the flow's branch in the main checkout"
-        " - discard it yourself (stray.py): git -C \"main\" reset --hard"
-        " && git -C \"main\" clean -fd\n")
+        1, "", interactive_refusal("main", "stray.py"))
 
 
 def test_the_flow_branch_discard_in_an_interactive_ticket_worktree_discards(stuck):
@@ -956,9 +954,7 @@ def test_the_flow_branch_discard_names_a_rebase_s_abort_in_an_interactive_main_c
 
     assert died_of(capsys, lambda: discard_flow_branch_work(
         bound(main, main), {})) == (
-        1, "", "orch: uncommitted or in-progress work on the flow's branch in the main checkout"
-        " - discard it yourself (a.txt): git -C \"%s\" rebase --abort;"
-        " git -C \"%s\" reset --hard && git -C \"%s\" clean -fd\n" % (main, main, main))
+        1, "", interactive_refusal(main, "a.txt", 'git -C "%s" rebase --abort; ' % main))
 
 
 def test_the_flow_branch_discard_in_an_autopilot_main_checkout_discards_a_clean_tree_am(stuck):
@@ -973,7 +969,7 @@ def test_the_flow_branch_discard_in_an_autopilot_main_checkout_discards_a_clean_
 
 # The commands the interactive refusal names for a stopped am, for a checkout
 # given three times.
-AM_COMMANDS = 'git -C "%s" checkout -f; git -C "%s" clean -fd; git -C "%s" am --abort;'
+AM_COMMANDS = 'git -C "%s" checkout -f; git -C "%s" clean -fd; git -C "%s" am --abort; '
 
 
 def test_the_flow_branch_discard_names_an_am_s_abort_in_an_interactive_main_checkout(
@@ -983,9 +979,7 @@ def test_the_flow_branch_discard_names_an_am_s_abort_in_an_interactive_main_chec
     before = commit_of(main)
 
     assert died_of(capsys, lambda: discard_flow_branch_work(bound(main, main), {})) == (
-        1, "", "orch: uncommitted or in-progress work on the flow's branch in the main checkout"
-        " - discard it yourself (): " + AM_COMMANDS % ((main,) * 3)
-        + " git -C \"%s\" reset --hard && git -C \"%s\" clean -fd\n" % (main, main))
+        1, "", interactive_refusal(main, "", AM_COMMANDS % ((main,) * 3)))
     assert (am_stopped(main), commit_of(main)) == (True, before)
 
 
@@ -996,10 +990,8 @@ def test_the_flow_branch_discard_names_an_am_s_abort_before_the_rebase_s_it_is_s
     before = commit_of(main)
 
     assert died_of(capsys, lambda: discard_flow_branch_work(bound(main, main), {})) == (
-        1, "", "orch: uncommitted or in-progress work on the flow's branch in the main checkout"
-        " - discard it yourself (): " + AM_COMMANDS % ((main,) * 3)
-        + " git -C \"%s\" rebase --abort; git -C \"%s\" reset --hard && git -C \"%s\""
-        " clean -fd\n" % (main, main, main))
+        1, "", interactive_refusal(
+            main, "", AM_COMMANDS % ((main,) * 3) + 'git -C "%s" rebase --abort; ' % main))
     assert (in_progress(bound(main, main)), commit_of(main)) == ((True, True), before)
 
 

@@ -1350,6 +1350,15 @@ def stopped_am(root, clash, *how, applied=None):
     return before
 
 
+def interactive_refusal(root, dirty, aborts=""):
+    """The flow-branch discard's refusal in an interactive main checkout at
+    <root>, naming <dirty> and the abort commands <aborts>, each ended by
+    "; "."""
+    return ("orch: uncommitted or in-progress work on the flow's branch in the main checkout -"
+            " discard it yourself (%s): %sgit -C \"%s\" reset --hard && git -C \"%s\" clean -fd\n"
+            % (dirty, aborts, root, root))
+
+
 def mark_side(path, content=""):
     """Writes <content> (empty by default) as the side-checkout ownership
     marker in the git folder of the checkout at <path>: the marker's path."""

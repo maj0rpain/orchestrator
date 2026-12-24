@@ -13,9 +13,9 @@ import shutil
 import pytest
 
 from conftest import (AUTOPILOT, PINNED_CLOCK, CLAUDE, TICKET_PARENT, FakeClock, am_stopped,
-                      answered, committed, fake, hold_flow, move_elsewhere, orch_review, outcome,
-                      rebasing, record, record_base, refuse, run_git, run_git_failing,
-                      state_json, stopped_am, tip, worktree_add, write)
+                      answered, committed, fake, hold_flow, interactive_refusal, move_elsewhere,
+                      orch_review, outcome, rebasing, record, record_base, refuse, run_git,
+                      run_git_failing, state_json, stopped_am, tip, worktree_add, write)
 from orch import review
 from orch.cli import run_context
 from orch.git import Git
@@ -384,9 +384,7 @@ def test_a_dirty_tree_in_an_interactive_main_checkout_is_refused_touching_nothin
     before = facts(resuming)
 
     assert answered(capsys, orch_resume(seed, resuming)) == (
-        1, "", "orch: uncommitted or in-progress work on the flow's branch in the main checkout -"
-        " discard it yourself (README.md): git -C \"%s\" reset --hard && git -C \"%s\" clean -fd\n"
-        % (resuming, resuming))
+        1, "", interactive_refusal(resuming, "README.md"))
     assert facts(resuming) == before
 
 

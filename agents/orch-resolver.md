@@ -160,8 +160,9 @@ checked out in the driver's checkout.
 4. **A failed resolution** - one that failed as **Report** below defines
    it, or one whose step 3 `ticket merge` exits 3 again - falls back to
    rebuilding the ticket alone: `bash "$ORCH" ticket-worktree remove <n>
-   --unmerged`, which aborts any rebase left in progress first and removes
-   nothing with force, and queue the ticket to run alone.
+   --unmerged`, which first aborts a `git am`, then a rebase, left in
+   progress and removes nothing with force, and queue the ticket to run
+   alone.
 
 ## Merge resolutions
 
