@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.5.38
+
+The end-to-end tests of the docs linter's, `autopilot-up`'s and the lens bench's entry scripts reach the `orch` package through a link to this tree instead of copying it, and the docs linter's test commits three files instead of the whole checkout. Test-only; no behaviour change.
+
 ## 7.5.37
 
 The docs now say what the review loop does in two cases they left out. In an autopilot flow, a review loop started after a bounded stop with something to fix runs at least 2 iterations, even when the plan's budget is 1, unless the human's reply names a budget: the glossary's **Budget** entry and `docs/how-it-works.md` gave only the ceiling. The review phase writes no handoff and records its host fallbacks in the iteration's review record and the loop's terminal PR comment: the glossary's **Host fallback** entry and `CONTRIBUTING.md` said every phase records them in its handoff. No behaviour changes.
