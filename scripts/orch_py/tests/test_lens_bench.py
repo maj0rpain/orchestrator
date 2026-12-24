@@ -1,11 +1,11 @@
 """The lens benchmark, orch.lens_bench, the port of the bash lens bench:
 `measure` run in-process on the hand-built output directories in lens_bench/
 (and tmp_path copies of them with a file changed), `run` in-process with a fake
-`claude` runner against a tmp_path git checkout, `claude_runner` in-process
-on real children with a scripted Wakeup, `run` end to end through
-scripts/dev/lens-bench.py from a tmp_path copy of the checkout, and `measure`
-end to end through the repo's own entry on a tmp_path copy of a fixture
-directory.
+`claude` runner against a tmp_path git checkout, `claude_runner` in-process,
+on a stop with a scripted Wakeup and otherwise with the real one, `run` end to
+end through scripts/dev/lens-bench.py from a tmp_path copy of the checkout, and
+`measure` end to end through the repo's own entry on a tmp_path copy of a
+fixture directory.
 The `measure` tests assert its stdout, stderr and exit status. Between them
 the `run` tests assert what a run leaves - its stdout, stderr and exit
 status, the output directory, the worktree list and the temporary directory -
