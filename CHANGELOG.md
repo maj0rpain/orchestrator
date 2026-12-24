@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.101
+
+The docstrings of 33 test modules, two section comments in them and the help module's docstring were corrected to list only what each module tests. They named cases that had been removed, merged or moved to another module. No test was added or changed, and no behaviour changes.
+
 ## 7.4.100
 
 Several commands make fewer GitHub reads of one PR. `orch.sh pr open` and `orch.sh pr publish` check a PR that already exists with one read instead of two, and so does the check of whether a flow is finished, which `/orchestrator:finish`, the side-checkout prune and the watcher's cleanup run. `orch.sh pr draft` and `orch.sh pr ready` take the draft flag from the listing that finds the branch's open PR and no longer read the PR on its own. When GitHub cannot be read, `pr open` and `pr publish` now give one message, `gh could not read PR #<n>, recorded in state: <reason>` or `gh could not read PR #<n>, open on its branch: <reason>`, where they named the PR's state or its branch. What each command prints on success and its exit status are unchanged.
