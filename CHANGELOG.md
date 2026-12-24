@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.100
+
+Several commands make fewer GitHub reads of one PR. `orch.sh pr open` and `orch.sh pr publish` check a PR that already exists with one read instead of two, and so does the check of whether a flow is finished, which `/orchestrator:finish`, the side-checkout prune and the watcher's cleanup run. `orch.sh pr draft` and `orch.sh pr ready` take the draft flag from the listing that finds the branch's open PR and no longer read the PR on its own. When GitHub cannot be read, `pr open` and `pr publish` now give one message, `gh could not read PR #<n>, recorded in state: <reason>` or `gh could not read PR #<n>, open on its branch: <reason>`, where they named the PR's state or its branch. What each command prints on success and its exit status are unchanged.
+
 ## 7.4.99
 
 `orch.sh verification stop <checkout>` no longer deletes the result of a run that finished by itself while the call was under way, for example during its wait for the pid of another run still starting. Such a run now keeps its record, so the next `verification run` of the same command on the same tree is delivered its output and status instead of running the command again. A run the call stopped still has its record removed, and a run whose process group survives the KILL still keeps its record and makes the call exit 1.
