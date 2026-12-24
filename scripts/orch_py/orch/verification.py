@@ -6,8 +6,8 @@ run(argv, context) takes the arguments after `verification`, as orch.sh hands
 them on, and returns the exit code; a usage error or a failure dies through
 orch.common.die, exit 1. Both verbs keep the bash noun's usage lines, stdout,
 exit codes and `orch:` messages, but for the three lines `run` adds on a stale
-run - a replacement, a second replacement's death and a discarded result - and
-that death's exit 1.
+run - a replacement, a second replacement's death and a discarded result -
+that death's exit 1, and git's reason on the refusal of an unreadable tree.
 
 The noun's terms:
 
@@ -74,6 +74,10 @@ ORCH_VERIFICATION_INTERVAL seconds (default 0.2). A run that finishes inside
 the call is delivered whole, with its status - a command's own 75 as 1 - and
 its record removed once printed; one still going leaves stdout empty, says so
 on stderr and exits 75, and the same line run again attaches to it.
+
+A call on a working tree git cannot diff or list dies with git's reason,
+before it looks up any record: it starts no run, makes no record, and leaves
+one already there for a later call on a readable tree to judge.
 
 A finished result is delivered to a call whose tree state is its state or
 its state-end - its command's own writes never make it stale - and one with
@@ -149,7 +153,7 @@ from orch.common import (
     rm_rf,
     warn,
 )
-from orch.git import Git
+from orch.git import Git, GitFailure, git_reason
 from orch.git_helpers import config_value_or_die
 from orch.liveness import record_alive, record_of, record_pid
 from orch.wait import still_running, wait_block
@@ -474,8 +478,8 @@ class Verification:
         ceiling = self.ceiling()
         token = self.identity()
         state = self.git.tree_state()
-        if state is None:
-            die("could not read the working tree state")
+        if isinstance(state, GitFailure):
+            die("could not read the working tree state: %s" % git_reason(state.stderr))
         mkdir_p_or_die(self.store, "could not create %s" % self.store)
         self.clear_orphans()
         key = self.git.text_hash("root %s\nid %s\ncommand %s\n" % (self.root, token, command))
@@ -786,7 +790,7 @@ def write_end_state(record: RunRecord, root: str) -> None:
     alone: the status that follows is written all the same, so the result is
     never lost to it."""
     end = Git().at(root).tree_state()
-    if end is not None:
+    if not isinstance(end, GitFailure):
         record.write("state-end", end + "\n")
 
 

@@ -1143,17 +1143,23 @@ orch.sh - deterministic operations for the orchestrator flow
                               run. Nothing about a delivered run is kept.
                               Working tree = tracked changes and unignored
                               untracked files, by content; ignored files never
-                              count. A result or live run whose HEAD or tree
-                              changed is stale: the result is dropped, the live
-                              run stopped by its process group (TERM, then KILL
-                              after ORCH_VERIFICATION_GRACE, default 5 s), and a
-                              fresh run starts; another command's run is left
-                              alone. orchestrator.verification.timeout (git
-                              config, default 3600 s, fractions allowed) is the
-                              ceiling: a run past it is stopped and delivered as
-                              failed with an orch: line, exit 1. Records of
-                              checkouts that no longer exist are cleared by the
-                              next call
+                              count. A finished result is stale only when the
+                              tree matches neither the state its run began on
+                              nor the one its command left: it is dropped and a
+                              fresh run starts. A live run is stale once HEAD or
+                              the tree changed: it is stopped by its process
+                              group (TERM, then KILL after
+                              ORCH_VERIFICATION_GRACE, default 5 s) and a fresh
+                              run starts; when the tree changed under two runs
+                              in a row, the call stops the second, starts none
+                              and exits 1 naming the remedy. Another command's
+                              run is left alone. A working tree git cannot diff
+                              or list is refused, exit 1, with git's reason.
+                              orchestrator.verification.timeout (git config,
+                              default 3600 s, fractions allowed) is the ceiling:
+                              a run past it is stopped and delivered as failed
+                              with an orch: line, exit 1. Records of checkouts
+                              that no longer exist are cleared by the next call
   verification stop <checkout>  stop every live verification run of <checkout>
                               or a ticket worktree under it (TERM, then KILL),
                               removing its record; exits 1 when a group
