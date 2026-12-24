@@ -2250,13 +2250,13 @@ def refuse_open(monkeypatch, opens, path):
     """Makes every open of <path> raise PermissionError, counted in <opens>, an
     opens_tally Counter; every other open goes on to the tally. Called after
     opens_tally, which would otherwise replace it."""
-    path = str(path)
+    refused = os.fspath(path)
     tallied_open = io.open
 
     def opened(file, *args, **kwargs):
-        if isinstance(file, (str, os.PathLike)) and os.fspath(file) == path:
-            opens[path] += 1
-            raise PermissionError(errno.EACCES, "Permission denied", path)
+        if isinstance(file, (str, os.PathLike)) and os.fspath(file) == refused:
+            opens[refused] += 1
+            raise PermissionError(errno.EACCES, "Permission denied", refused)
         return tallied_open(file, *args, **kwargs)
 
     monkeypatch.setattr(builtins, "open", opened)
