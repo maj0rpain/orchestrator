@@ -156,7 +156,8 @@ def _well_formed(git: Git, root: str, added: str) -> List[str]:
 
 
 def _parent_named(added: str, gh) -> List[str]:
-    """The finding when the fragment <added>'s issue is a sub-issue, or when
+    """The finding when the fragment <added>'s issue is a sub-issue of an
+    issue of the repo - a parent in another repository is none - or when
     its parent cannot be looked up: no repo pin resolving, or the lookup
     failing."""
     issue = os.path.basename(added)[:-len(".md")]
@@ -192,8 +193,8 @@ def _fragments(git: Git, root: str, changes: List[Tuple[str, str]], no_bump: str
     (status, path): no fragment the merge-base holds is modified or deleted,
     nor changelog.d/.gitkeep changed; and, unless <no_bump> is non-empty,
     exactly one fragment is added, well named, well formed and named for no
-    sub-issue (its parent looked up through <gh>). With <no_bump> non-empty,
-    no file but changelog.d/.gitkeep is added: each added file is flagged,
+    sub-issue of the repo's (its parent looked up through <gh>). With
+    <no_bump> non-empty, no file but changelog.d/.gitkeep is added: each added file is flagged,
     in the diff's order, whatever it holds, with no other check of it, since
     version-bump.py would refuse it or gather it into a bump on main."""
     found = []
@@ -229,8 +230,8 @@ def scan_changelog_fragments(root: str, base: str, no_bump: str, gh) -> List[str
     <no_bump> is non-empty, it adds exactly one file under changelog.d/, named
     <digits>.md, well-formed as scripts/version-bump.py reads it (judged by
     the version-bump module from its bytes at HEAD), and named for no
-    sub-issue (its parent looked up through the gh adapter <gh>): a fragment
-    is named for the PR's issue, never a ticket (CLAUDE.md Versioning). With
+    sub-issue of the repo's (its parent looked up through the gh adapter
+    <gh>): a fragment is named for the PR's issue, never a ticket (CLAUDE.md Versioning). With
     <no_bump> non-empty, it adds no file under changelog.d/ but .gitkeep, each
     added file flagged with no other check of it. Always: each plugin
     manifest at HEAD passes the version-bump module's check of its version

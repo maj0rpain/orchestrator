@@ -447,10 +447,11 @@ orch.sh - deterministic operations for the orchestrator flow
   issue next                  print the Next issue as <number><TAB><title>
                               and exit 0: the oldest open issue carrying the
                               repo's ready-for-agent label and no phase
-                              label, that is no sub-issue and has no open
-                              blocker; exit 1, printing nothing, when none
-                              qualifies; 2 on a usage error or a gh failure
-                              - recording no state
+                              label, that has no parent issue in this repo
+                              and no open blocker; exit 1, printing nothing,
+                              when none qualifies; 2 on a usage error or a
+                              gh failure - recording no state. A parent in
+                              another repository is no parent, with a warning
   pr open <title> <body-file> [--label <name>]...
                               push and open a draft PR against the flow's base
                               branch, or, when a PR is already recorded,
@@ -567,7 +568,8 @@ orch.sh - deterministic operations for the orchestrator flow
                               tickets it reopens and <parent>'s own saved
                               report
   ticket parent <n>          print <n>'s parent issue number, or nothing
-                              when <n> is not a sub-issue
+                              when <n> has none; a parent in another
+                              repository is none, with a warning
   ticket exists <parent>      whether <parent> already has a ticket
                               breakdown: prints sub-issues (it has any, open
                               or closed) or collapsed (none, but its body has

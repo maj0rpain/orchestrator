@@ -246,8 +246,9 @@ registry's one base check, `orch.docs_lint`'s `changelog.py`), and reruns
 on a PR's body and label edits: a PR to `main` adds exactly one
 well-formed fragment, and never changes `version`, adds a `## ` heading to
 `CHANGELOG.md`, or modifies or deletes an existing fragment or `.gitkeep`;
-the fragment's issue is no sub-issue, its parent looked up through the
-`orch.gh` adapter and named when it has one; and each manifest at HEAD passes
+the fragment's issue is no sub-issue of an issue of this repo, its parent
+looked up through the `orch.gh` adapter and named when it has one - a parent in
+another repository is none, and only warned of; and each manifest at HEAD passes
 `version-bump.py`'s own check of its version line - exactly one line holding
 `"version"`, and that whole line a MAJOR.MINOR.PATCH version line - a refusal
 reported in the script's words. A manifest, `CHANGELOG.md` or

@@ -611,7 +611,8 @@ def ticket_list(args: List[str], gh_of, _checkout: BoundCheckout) -> None:
 
 def ticket_parent(args: List[str], gh_of, _checkout: BoundCheckout) -> None:
     """`ticket parent <n>`: <n>'s parent issue number, or nothing (still exit
-    0) when <n> is not a sub-issue. Every gh failure is a real one."""
+    0) when <n> has none; a parent in another repository is none, warned of.
+    Every gh failure is a real one."""
     n = _one_arg(args, "usage: orch.sh ticket parent <n>")
     if not plain_number(n):
         die("not a plain issue number: " + n)

@@ -33,8 +33,9 @@ does - every file the store holds with its contents, but the fault
 injection and the read-side bookkeeping the layout below names, and
 skipping a hold/<operation> fifo.
 Its link seeders are sub_issue and blocked_by, between the store's own issues,
-foreign_sub_issue, a parent's sub-issue in another repository, and
-foreign_blocker, an issue's blocker in one, which no_foreign_blocker removes.
+and, in another repository, foreign_sub_issue, a parent's sub-issue,
+foreign_parent, an issue's parent, and foreign_blocker, an issue's blocker,
+which no_foreign_blocker removes.
 
 Every per-issue and per-PR field, and the edge, claim and repo-label files,
 is reached through one module-level helper - a reader/writer pair, with a
@@ -121,6 +122,13 @@ and 0 is kept:
                     sub-issue listing skips an empty line and leaves each of
                     the others out, warning as the real one does; no other
                     operation reads or writes them
+  foreign_parent/<n>
+                    #n's parent in another repository, "<owner>/<name>#<n>":
+                    a foreign link, held apart from subs/<parent>; absent, #n
+                    has none. The parent lookup and the two listings that
+                    carry each issue's parent read #n as having no parent,
+                    warning as the real ones do; no other operation reads or
+                    writes it
   blocked_by/<n>    the issues #n is blocked by, one number per line, in the
                     order the edges were added. The blocker listings and the
                     open-blocker counts skip an empty line and raise Unparsed
@@ -869,6 +877,18 @@ def _foreign_subs(store: str, parent: int) -> List[str]:
     return _lines(_foreign_subs_path(store, parent))
 
 
+def _foreign_parent_path(store: str, n: int) -> str:
+    """The path of #n's parent in another repository in the store at
+    <store>."""
+    return _store_path(store, "foreign_parent", n)
+
+
+def _foreign_parent(store: str, n: int) -> Optional[str]:
+    """#n's parent in another repository in the store at <store>, an
+    <owner>/<name>#<n>; None where it has none."""
+    return read_text(_foreign_parent_path(store, n))
+
+
 def _repo_labels_path(store: str) -> str:
     """The path of the repo's labels file in the store at <store>."""
     return _store_path(store, "labels")
@@ -1156,7 +1176,7 @@ class FakeGh:
         self._failing("adapter_issues_titled_rows")
         stale = self._lagging("adapter_issues_titled_rows")
         if stale is not None:
-            rows = real.json_rows(stale, real.issue_row)
+            rows = real.foreign_parents_warned(real.json_rows(stale, real.issue_row))
         else:
             rows = [
                 IssueRow(n, _state(self.store, n), _title(self.store, n) or "",
@@ -1421,8 +1441,14 @@ class FakeGh:
         return self._open_count(n)
 
     def _parent_of(self, n: int) -> Optional[int]:
-        """The numerically first stored parent listing #n, or None."""
+        """The numerically first stored parent listing #n, or None. A stored
+        parent in another repository reads as None, warning as the real
+        adapter does."""
         self._known(n)
+        foreign = _foreign_parent(self.store, n)
+        if foreign is not None:
+            real.foreign_parent_warn(n, foreign)
+            return None
         for parent in _canonical_numbers(_subs_path(self.store)):
             if n in _sub_issues(self.store, parent):
                 return parent
@@ -1919,6 +1945,11 @@ class FakeStore:
         """Issue #n of <repo>, an owner/name other than the store's repo, a
         sub-issue of #parent."""
         file_write(_foreign_subs_path(self.store, parent), "%s#%d\n" % (repo, n), append=True)
+
+    def foreign_parent(self, child: int, repo: str, n: int) -> None:
+        """Issue #n of <repo>, an owner/name other than the store's repo, the
+        parent of #child."""
+        file_write(_foreign_parent_path(self.store, child), "%s#%d\n" % (repo, n))
 
     def blocked_by(self, n: int, *blockers: int) -> None:
         """Issue #n blocked by the issues named, in that order; none named, an

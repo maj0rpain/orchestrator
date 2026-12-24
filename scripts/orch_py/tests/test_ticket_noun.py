@@ -23,8 +23,9 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import (AUTOPILOT, CLAUDE, FOREIGN_BLOCKER, FOREIGN_LEFT_OUT, GH_502,
-                      RECLAIM_ACTIVE, RECLAIM_DONE, TICKET_PARENT, died_of, fake, hold_flow, labels_doc, no_worktrees, snapshot, sub_issue_line,
+from conftest import (AUTOPILOT, CLAUDE, FOREIGN_BLOCKER, FOREIGN_LEFT_OUT, FOREIGN_PARENT_NONE,
+                      GH_502, RECLAIM_ACTIVE, RECLAIM_DONE, TICKET_PARENT, died_of, fake, hold_flow,
+                      labels_doc, no_worktrees, snapshot, sub_issue_line,
                       unreadable, write_labels_doc, wt_path)
 from orch import ticket
 from orch.cli import run_context
@@ -130,6 +131,17 @@ def test_parent_prints_the_parent_or_nothing_for_no_sub_issue(root, seed, capsys
     assert orch_ticket(root, seed, "parent", n) == 0
 
     assert capsys.readouterr() == (printed, "")
+
+
+def test_parent_prints_nothing_for_a_parent_in_another_repository_warning_of_it(
+        root, seed, capsys):
+    seed.issue(12, "open")
+    seed.issue(700, "open")
+    seed.foreign_parent(700, "other-owner/other-repo", 12)
+
+    assert orch_ticket(root, seed, "parent", "700") == 0
+
+    assert capsys.readouterr() == ("", FOREIGN_PARENT_NONE % 700)
 
 
 @pytest.mark.parametrize("stderr, reason", [(None, "fake gh: adapter_issue_parent failed"),

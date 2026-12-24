@@ -1026,6 +1026,10 @@ FOREIGN_LEFT_OUT = ("orch: #%d's sub-issue other-owner/other-repo#12 is an issue
 # other-owner/other-repo#12.
 FOREIGN_BLOCKER = ("#%d's blocker other-owner/other-repo#12 is an issue of another repository"
                    " - remove that dependency on GitHub")
+# The warning a read of #%d gives for its foreign parent
+# other-owner/other-repo#12.
+FOREIGN_PARENT_NONE = ("orch: #%d's parent other-owner/other-repo#12 is an issue of another"
+                       " repository - read as no parent\n")
 
 
 @pytest.fixture(scope="session")

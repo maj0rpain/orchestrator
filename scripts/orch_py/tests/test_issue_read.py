@@ -5,8 +5,9 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import (ABSENT, CHECKOUT, FOREIGN_BLOCKER, GH_502, checkout, comments_answer,
-                      git_repo, labels_doc, move_elsewhere, orch_issue, write_labels_doc)
+from conftest import (ABSENT, CHECKOUT, FOREIGN_BLOCKER, FOREIGN_PARENT_NONE, GH_502, checkout,
+                      comments_answer, git_repo, labels_doc, move_elsewhere, orch_issue,
+                      write_labels_doc)
 from orch import audit, issue
 from orch.cli import run_context
 from orch.gh import Unparsed
@@ -160,6 +161,15 @@ def test_next_is_the_oldest_open_ready_issue_with_no_phase_label_parent_or_open_
     assert capsys.readouterr() == ("106\tThe parent\n", "")
 
 
+def test_an_issue_whose_parent_is_in_another_repository_is_next_with_a_warning(seed, capsys):
+    titled(seed, 12, "Unrelated", "open", "needs-triage")
+    titled(seed, 109, "Tracked elsewhere", "open", "ready-for-agent")
+    seed.foreign_parent(109, "other-owner/other-repo", 12)
+
+    assert orch_issue(seed, "next") == 0
+    assert capsys.readouterr() == ("109\tTracked elsewhere\n", FOREIGN_PARENT_NONE % 109)
+
+
 def test_an_issue_whose_only_blocker_is_closed_is_next(seed, capsys):
     titled(seed, 110, "Closed blocker", "open", "ready-for-agent")
     titled(seed, 111, "Blocker", "closed", "needs-triage")
@@ -214,8 +224,8 @@ def test_a_closed_issue_a_late_listing_still_carries_is_never_next(seed, capsys)
     titled(seed, 160, "Closed a moment ago", "closed", "ready-for-agent")
     titled(seed, 161, "Still open", "open", "ready-for-agent")
     seed.lag("adapter_issues_titled_rows", 1, (
-        '[160,"CLOSED","Closed a moment ago",["ready-for-agent"],null]\n'
-        '[161,"OPEN","Still open",["ready-for-agent"],null]'
+        '[160,"CLOSED","Closed a moment ago",["ready-for-agent"],"o/r",null,null]\n'
+        '[161,"OPEN","Still open",["ready-for-agent"],"o/r",null,null]'
     ))
 
     assert orch_issue(seed, "next") == 0
