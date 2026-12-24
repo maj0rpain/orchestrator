@@ -16,10 +16,10 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (ARCHIVE_STAMP, archive_clock, archive_main, archived, archived_clash,
-                      block_archive, died_of, done_flow, files_under, fresh_loaded, hold_flow,
-                      move_elsewhere, refusal_of, refuse, run_git, side_checkout, worktree_add,
-                      wt_path)
+from conftest import (ARCHIVE_STAMP, STEP_ROWS, archive_clock, archive_main, archived,
+                      archived_clash, block_archive, died_of, done_flow, files_under, fresh_loaded,
+                      hold_flow, move_elsewhere, refusal_of, refuse, run_git, side_checkout,
+                      worktree_add, wt_path)
 from orch import archive
 from orch.archive import archive_flow, archive_root
 from orch.checkout import BoundCheckout
@@ -431,13 +431,28 @@ def test_a_hand_made_worktree_archives_in_place(main, tmp_path):
     assert archive_root(BoundCheckout.at(Git(cwd=str(main)), str(hand))) == str(hand)
 
 
-# --- import direction, each in a fresh interpreter ---
+# --- import direction, each module the first orch import of one interpreter ---
+
+# Imports each module with no orch module loaded, as a fresh interpreter
+# would, and prints a row of what is loaded after it.
+IMPORT_ALONE = STEP_ROWS + """
+def import_alone(module, watched):
+    for name in list(sys.modules):
+        if name.partition(".")[0] == "orch":
+            del sys.modules[name]
+    return import_step(module, watched)
+
+report_step("orch.init", import_alone, "orch.init", ["orch.side_checkout"])
+report_step("orch.archive", import_alone, "orch.archive", ["orch.archive"])
+report_step("orch.side_checkout", import_alone, "orch.side_checkout", ["orch.side_checkout"])
+"""
 
 
-def test_init_archives_through_the_archive_without_loading_the_side_checkout_module():
-    assert fresh_loaded("import orch.init\n", watched=("orch.side_checkout",)) == ("", [])
+def test_init_loads_no_side_checkout_module_and_the_archive_and_side_checkout_import_alone():
+    printed, _ = fresh_loaded(IMPORT_ALONE, watched=())
 
-
-@pytest.mark.parametrize("module", ["orch.archive", "orch.side_checkout"])
-def test_the_archive_and_the_side_checkout_module_each_import_alone(module):
-    assert fresh_loaded("import %s\n" % module, watched=(module,)) == ("", [module])
+    assert printed.splitlines() == [
+        "orch.init: loaded []",
+        "orch.archive: loaded ['orch.archive']",
+        "orch.side_checkout: loaded ['orch.side_checkout']",
+    ]
