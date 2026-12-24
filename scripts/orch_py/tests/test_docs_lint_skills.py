@@ -11,8 +11,7 @@ registry checks prints and exits with."""
 from __future__ import annotations
 
 from conftest import unreadable, write
-from orch.common import read_cache
-from orch.docs_lint.markdown import lint_cache
+from orch.common import run_cache
 from orch.docs_lint.skills import (AUDIT_TESTS_SKILL, AUDIT_TESTS_STEPS, scan_interview_closing,
                                    scan_required_headings, scan_side_checkout_issue,
                                    scan_skill_body_size, scan_skill_description_length,
@@ -254,13 +253,25 @@ def test_an_unreadable_skill_md_is_reported_in_place_of_its_body_size_in_a_lint_
     write(tmp_path, "skills/d/SKILL.md", raw="")
     unreadable(monkeypatch, str(tmp_path / "skills/b/SKILL.md"))
 
-    with read_cache(), lint_cache():
+    with run_cache():
         found = scan_skill_body_size(str(tmp_path))
 
     assert found == [
         "skills/a/SKILL.md: body is 24001 bytes, over 24000",
         "skills/b/SKILL.md: could not be read, so its body is unchecked",
         "skills/c/SKILL.md: body is 24001 bytes, over 24000"]
+
+
+def test_the_body_size_check_holds_a_skill_md_s_first_read_until_the_run_ends(tmp_path):
+    path = write(tmp_path, "skills/a/SKILL.md", B24000)
+    over = ["skills/a/SKILL.md: body is 24001 bytes, over 24000"]
+
+    with run_cache():
+        first = scan_skill_body_size(str(tmp_path))
+        path.write_text("Short.\n")
+        again = scan_skill_body_size(str(tmp_path))
+
+    assert (first, again, scan_skill_body_size(str(tmp_path))) == (over, over, [])
 
 
 def test_a_skill_md_that_is_no_file_sorting_first_still_lets_every_body_be_sized(tmp_path):
