@@ -22,11 +22,15 @@ version and checkout commit baked in. A failed project does not stop the
 others; the exit is non-zero when any failed. It runs no git command that
 changes anything, and warns when the checkout has uncommitted changes.
 
-After a project's rebuild succeeds it removes the images the project used
-before (its tag's old image and its container's old image), never forced; a
-refusal is a warning. An old image Docker already removed itself (the build
-does on the containerd image store) is skipped without a warning. It never prunes the shared build cache or images:
-`docker builder prune` and `docker image prune` are the manual reclaims.
+After a project's successful build, whether its container was then
+recreated, the project was skipped or its up failed, it removes the images
+the project used before that neither its image names nor its containers use
+any more, never forced; a refusal is a warning. So a busy project's container
+keeps its image until a later run recreates it, and a failed build removes
+nothing. An old image Docker already removed itself (the build does on the
+containerd image store) is skipped without a warning. It never prunes the
+shared build cache or images: `docker builder prune` and `docker image prune`
+are the manual reclaims.
 
 A port of the deleted autopilot-up.sh, output for output. Every docker call goes through
 orch.docker's adapter, picked from the env main is given.
@@ -36,7 +40,7 @@ from __future__ import annotations
 import locale
 import os
 import re
-from typing import List, Mapping, NamedTuple, Optional, Sequence
+from typing import List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 from orch import docker as docker_adapter
 from orch.common import die, read_raw, stdout_write, subshell, warn
@@ -219,10 +223,11 @@ class Up:
         return ids
 
     def remove_replaced(self, compose: Compose, old_ids: Sequence[str]) -> None:
-        """After a successful up, removes each of <old_ids> that is not one
-        of the project's new IDs and still exists, never forced; a refusal
-        warns. One Docker already removed (the containerd image store's build
-        deletes the image it replaced) is skipped with no warning."""
+        """After a successful build, whatever the project's outcome, removes
+        each of <old_ids> that is not one of the project's new IDs and still
+        exists, never forced; a refusal warns. One Docker already removed
+        (the containerd image store's build deletes the image it replaced) is
+        skipped with no warning."""
         new_ids = self.image_ids(compose)
         if not new_ids:
             return
@@ -231,7 +236,7 @@ class Up:
                 continue
             # The quiet read cannot tell "no such image" from another failed
             # lookup, so any failure reads as already removed: a daemon that
-            # fails it straight after a successful up only misses a warning.
+            # fails it straight after a successful build only misses a warning.
             if not self.docker.image_ids(image_id, self.env):
                 continue
             if not self.docker.image_rm(image_id, self.env):
@@ -250,6 +255,24 @@ class Up:
         if live is None:
             return "unknown (probe failed)"
         return busy_list(live)
+
+    def up_unless_busy(self, compose: Compose,
+                       existing: Optional[bool]) -> Tuple[str, str]:
+        """Ups the built project unless it is busy and not forced: its
+        summary line's outcome and detail. <existing> is whether it had a
+        container before the build, None when that could not be read."""
+        # Read after the build, which can run for minutes while the old
+        # container's watcher picks up an issue: the up acts on this answer.
+        busy = self.busy(compose)
+        if busy and not self.force:
+            return "skipped", "busy: " + busy
+        if not self.docker.up(compose, recreate=bool(busy)):
+            return "failed", self.baked
+        # A container list that could not be read (None) claims no fresh
+        # project: only a read listing none is `created`.
+        outcome = "created" if existing is False else "rebuilt"
+        killed = " forced: killed " + busy if busy else ""
+        return outcome, self.baked + killed
 
     def project(self, target: Target) -> bool:
         """Brings <target> up: whether it did not fail. A refused target, or
@@ -273,24 +296,12 @@ class Up:
         if not self.docker.build(compose, fresh=self.fresh):
             summary_line("failed", self.baked)
             return False
-        # Read after the build, which can run for minutes while the old
-        # container's watcher picks up an issue: the up acts on this answer.
-        killed = ""
-        busy = self.busy(compose)
-        if busy:
-            if not self.force:
-                summary_line("skipped", "busy: " + busy)
-                return True
-            killed = "forced: killed " + busy
-        if not self.docker.up(compose, recreate=bool(killed)):
-            summary_line("failed", self.baked)
-            return False
-        # A container list that could not be read (None) claims no fresh
-        # project: only a read listing none is `created`.
-        summary_line("created" if existing is False else "rebuilt",
-                     self.baked + (" " + killed if killed else ""))
+        outcome, detail = self.up_unless_busy(compose, existing)
+        summary_line(outcome, detail)
+        # The build is what replaces an image, so every outcome after it
+        # reaches this one removal.
         self.remove_replaced(compose, old_ids)
-        return True
+        return outcome != "failed"
 
 
 def run(argv: Sequence[str], env: Mapping[str, str], root: str) -> int:
