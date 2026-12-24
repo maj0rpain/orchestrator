@@ -18,7 +18,7 @@ from conftest import (CLAUDE, GH_502, GITHUB_ORIGIN, CountingGh, comments_answer
 from orch import pr
 from orch.cli import run_context
 from orch.common import read_raw
-from orch.gh import json_rows, open_pr_body
+from orch.gh import Unparsed, json_rows, open_pr_body
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit, Git
 from orch.repo import REPO_REMEDY, RepoPin
@@ -417,6 +417,99 @@ def test_release_dies_on_earlier_release_prs_that_do_not_parse(
     assert capsys.readouterr() == (
         "", "orch: the merged PRs from uat into main could not be read\n")
     assert seed.pr_numbers() == [61, 62, 63, 64, 65]
+
+
+class UnparsedMergedBodies(FakeGh):
+    """The fake, but answering merged PRs' bodies that do not parse."""
+
+    def prs_merged_bodies(self, base, since):
+        raise Unparsed("not a JSON string")
+
+
+@pytest.mark.parametrize("force", [(), ("--force",)], ids=["plain", "force"])
+def test_release_dies_on_merged_bodies_that_do_not_parse(
+        seed, capsys, released, release_body, referring, force):
+    gh = UnparsedMergedBodies(seed.store, CLAUDE)
+
+    assert orch_pr(seed, released, "release", *force, "Release", release_body, env=CLAUDE,
+                   gh=gh) == 1
+    assert capsys.readouterr() == ("", "orch: the PRs merged into uat could not be read\n")
+    assert seed.pr_numbers() == [62, 63, 64, 65]
+
+
+def limited(limit):
+    """CLAUDE's environment with the issue-list limit <limit>."""
+    return dict(CLAUDE, ORCH_ISSUE_LIST_LIMIT="%d" % limit)
+
+
+def cut(listing, limit):
+    """The warning that <listing> reached the issue-list limit <limit>."""
+    return ("orch: %s reached the issue-list limit of %d - the oldest past it are missing"
+            " from this list\n" % (listing, limit))
+
+
+def test_release_on_cut_merged_bodies_closes_what_the_kept_ones_refer_to_and_warns(
+        seed, capsys, released, release_body):
+    merged(seed, 60, "Refs #5")
+    merged(seed, 61, "Refs #6")
+    merged(seed, 63, "Refs #7")
+    seed.next_pr(70)
+
+    assert orch_pr(seed, released, "release", "Release", release_body, env=limited(2)) == 0
+    assert capsys.readouterr() == ("70\n", cut("the PRs merged into uat", 2))
+    assert seed.pr_body_of(70) == "Closes #6\nCloses #7\n\n" + read_raw(release_body)
+
+
+def test_release_with_every_reference_past_the_merged_bodies_cut_has_nothing_to_close(
+        seed, capsys, released, release_body):
+    merged(seed, 60, "Refs #5")
+    merged(seed, 61, "No references here.")
+    merged(seed, 63, "None here either.")
+    seed.next_pr(70)
+    warning = cut("the PRs merged into uat", 2)
+
+    assert orch_pr(seed, released, "release", "Release", release_body, env=limited(2)) == 1
+    assert capsys.readouterr() == ("", warning + NOTHING_TO_CLOSE)
+    assert seed.pr_numbers() == [60, 61, 63]
+    assert orch_pr(seed, released, "release", "--force", "Release", release_body,
+                   env=limited(2)) == 0
+    assert capsys.readouterr() == ("70\n", warning)
+    assert seed.pr_body_of(70) == read_raw(release_body)
+
+
+def test_release_with_the_open_release_pr_past_the_cut_warns_and_fails_the_create(
+        seed, capsys, released, release_body):
+    for n in (57, 58, 59):
+        seed.pr(n, "open", "uat", "main")
+    seed.pr_cross(58)
+    seed.pr_cross(59)
+    merged(seed, 60, "Refs #5")
+
+    assert orch_pr(seed, released, "release", "Release", release_body, env=limited(2)) == 1
+    out, err = capsys.readouterr()
+    assert (out, err.startswith(
+        cut("the open PRs from uat into main", 2)
+        + "orch: ignored 2 PR(s) from forks for uat\n"
+        "orch: gh could not open the release PR from uat into main: a pull request for branch"
+        ' "uat" into branch "main" already exists:')) == ("", True)
+    assert seed.pr_numbers() == [57, 58, 59, 60]
+
+
+def test_release_with_the_last_release_pr_past_the_cut_warns_and_reads_every_merged_body(
+        seed, capsys, released, release_body):
+    merged_at(seed, 60, "Refs #7", BEFORE)
+    for n in (61, 64, 65, 66):
+        release_pr(seed, n, OPENED)
+    for n in (64, 65, 66):
+        seed.pr_cross(n)
+    merged_at(seed, 63, "Refs #5", AFTER)
+    seed.next_pr(70)
+
+    assert orch_pr(seed, released, "release", "Release", release_body, env=limited(3)) == 0
+    assert capsys.readouterr() == (
+        "70\n", cut("the merged PRs from uat into main", 3)
+        + "orch: ignored 3 PR(s) from forks for uat into main\n")
+    assert seed.pr_body_of(70) == "Closes #5\nCloses #7\n\n" + read_raw(release_body)
 
 
 # --- pr comment and pr comments ------------------------------------------------------

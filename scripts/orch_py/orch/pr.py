@@ -785,7 +785,8 @@ def pr_release(args: List[str], cmd: CheckoutRun) -> Optional[int]:
     # links: GitHub only links closing keywords on PRs into the default
     # branch, and a Refs line never links at all.
     bodies = gh_or_die("list the PRs merged into " + base, cmd.adapters.gh().prs_merged_bodies,
-                       base, last.created_at if last else "")
+                       base, last.created_at if last else "",
+                       unparsed="the PRs merged into %s could not be read" % base)
     refs = referenced_issues(bodies)
     issues: List[str] = []
     # The listing of open issues leaves pull requests out, so a reference to
