@@ -18,7 +18,7 @@ from conftest import (CLAUDE, GITHUB_LIMIT_LINE, GITHUB_ORIGIN, NOW, FakeClock,
                       answered, committed, fake, git_repo, hold_flow, move_elsewhere,
                       orch_review, pause_of, snapshot)
 from orch import review, wait
-from orch.ci import CiCall, Verdict, ci_classify, ci_ready_gate, ci_unreachable
+from orch.ci import CiCall, Verdict, ci_classify, ci_ready_gate
 from orch.gh import Check
 from orch.cli import run_context
 from orch.git import FakeGit, Git
@@ -351,7 +351,8 @@ def test_with_no_evidence_of_ci_a_check_reported_on_the_head_still_decides_it(
 
 
 # Each signal present, absent and unreadable. Present or unreadable keeps the
-# grace (green); absent skips it (none).
+# grace (green); absent skips it (none). An earlier PR commit's absent case is
+# test_several_earlier_commits_and_no_evidence_give_none_from_one_evidence_read.
 @pytest.mark.parametrize("workflows, kept", [
     ([".github/workflows/ci.yml"], True),
     ([".github/workflows/notes.txt"], False),
@@ -385,19 +386,17 @@ def test_required_checks_on_the_base_keep_the_grace(evidence_flow, seed, capsys,
     assert no_ci(evidence_flow, seed, capsys) == (0, "green\n" if kept else NO_SIGNALS, "")
 
 
-@pytest.mark.parametrize("signal, kept", [
-    (lambda seed: seed.check_run(EARLIER), True),
-    (lambda seed: seed.status(EARLIER), True),
-    (lambda seed: seed.fail("adapter_pr_commits_checked", "gh: Server Error (HTTP 502)"), True),
-    (lambda seed: None, False),
-    (lambda seed: seed.evidence_raw(7, "no", EARLIER + "\tmaybe", HEAD + "\tno"), True),
-], ids=["check-run", "status", "unreadable", "absent", "not-yes-or-no"])
-def test_a_check_on_an_earlier_pr_commit_keeps_the_grace(evidence_flow, seed, capsys, signal,
-                                                        kept):
+@pytest.mark.parametrize("signal", [
+    lambda seed: seed.check_run(EARLIER),
+    lambda seed: seed.status(EARLIER),
+    lambda seed: seed.fail("adapter_pr_commits_checked", "gh: Server Error (HTTP 502)"),
+    lambda seed: seed.evidence_raw(7, "no", EARLIER + "\tmaybe", HEAD + "\tno"),
+], ids=["check-run", "status", "unreadable", "not-yes-or-no"])
+def test_a_check_on_an_earlier_pr_commit_keeps_the_grace(evidence_flow, seed, capsys, signal):
     seed.pr_head(7, HEAD, EARLIER, "5" * 40, HEAD)
     signal(seed)
 
-    assert no_ci(evidence_flow, seed, capsys) == (0, "green\n" if kept else NO_SIGNALS, "")
+    assert no_ci(evidence_flow, seed, capsys) == (0, "green\n", "")
 
 
 def test_several_earlier_commits_and_no_evidence_give_none_from_one_evidence_read(
@@ -817,11 +816,6 @@ def test_a_verdict_renders_its_word_then_each_detail_indented():
 ], ids=["green", "none", "pending", "failing", "unreachable"])
 def test_a_read_classifies_as_its_verdict_with_details_unindented(checks, stderr, verdict):
     assert ci_classify(checks, stderr) == verdict
-
-
-def test_an_unreachable_verdict_carries_its_detail_unindented():
-    assert ci_unreachable("could not read PR #7: boom") == Verdict(
-        "unreachable", ("could not read PR #7: boom",))
 
 
 def test_a_widened_none_carries_its_added_detail_unindented(root, seed):

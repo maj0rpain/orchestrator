@@ -1013,18 +1013,12 @@ def widget(seed):
 WIDGET = "Refs #12\n\nAdds the widget.\n\n---\ndiff --git a/w b/w\n+widget\n"
 
 
-def test_read_writes_the_body_a_rule_and_the_diff_of_the_pr_naming_the_issue(
-        root, seed, capsys, widget, pr_md):
-    assert orch_pr(seed, checkout_git(root), "read", "12", str(pr_md), env=CLAUDE) == 0
-    assert capsys.readouterr() == ("", "")
-    assert pr_md.read_text() == WIDGET
-
-
 def test_read_takes_every_body_from_one_listing(root, seed, capsys, widget, pr_md):
     seed.fail("adapter_pr_body", "HTTP 500")
     seed.fail_after("adapter_prs_open_bodies", 1)
 
     assert orch_pr(seed, checkout_git(root), "read", "12", str(pr_md)) == 0
+    assert capsys.readouterr() == ("", "")
     assert pr_md.read_text() == WIDGET
 
 
