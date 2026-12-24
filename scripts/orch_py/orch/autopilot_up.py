@@ -2,8 +2,9 @@
 brings the autopilot compose projects up from the plugin checkout: docker/.env
 as the default project and each docker/.env.<name> as project <name> (never
 .env.example). A docker/.env.default is refused with a failed line of its
-own, because `default` means docker/.env, and so is a docker/.env.dashboard,
-because `dashboard` means the dashboard. It creates a project not yet
+own, because `default` means docker/.env, and so are a docker/.env.dashboard,
+because `dashboard` means the dashboard, and a docker/.env.orch-dashboard,
+because that is the dashboard's own project. It creates a project not yet
 created and rebuilds one that exists, which is how a plugin update reaches
 autopilot: the plugin is baked into the image at build. It builds a
 project's image (`compose build`) before it checks whether the project is
@@ -131,16 +132,27 @@ DEFAULT_TARGET = Target(file=".env", project=None, label="default")
 DASHBOARD_NAME = "dashboard"
 # The env file discovery leaves out.
 EXAMPLE_FILE = ".env.example"
-# The names whose .env.<name> discovery refuses, each with the file it is the
-# argument's word for: an autopilot of that name could never be named.
+# The names no autopilot may have, each with the file it stands for: the first
+# two are the argument's words for those files, so an autopilot of that name
+# could never be named, and the last is the dashboard's compose project, which
+# the autopilot would share.
 RESERVED_NAMES = {DEFAULT_TARGET.label: DEFAULT_TARGET.file,
-                  DASHBOARD_NAME: dashboard_compose.SETTINGS_FILE}
+                  DASHBOARD_NAME: dashboard_compose.SETTINGS_FILE,
+                  dashboard_compose.PROJECT: dashboard_compose.SETTINGS_FILE}
 # The failure text of such an env file, formatted with the name, the file it
 # stands for and the env file.
 RESERVED_REFUSAL = "%s is reserved for docker/%s; rename docker/%s"
 # The failure text of a target with no env file under docker/, formatted with
 # the file: the missing-file line and the argument `example`'s refusal.
 NO_ENV_FILE = "no env file docker/%s"
+
+
+def reserved_target(name: str, label: str) -> Target:
+    """The refused target of docker/.env.<name>, whose <name> is reserved,
+    its failure line starting with <label>."""
+    file = ".env." + name
+    return Target(file=file, project=None, label=label,
+                  refusal=RESERVED_REFUSAL % (name, RESERVED_NAMES[name], file))
 
 
 def discovered_targets(docker_dir: str) -> List[Target]:
@@ -163,8 +175,7 @@ def discovered_targets(docker_dir: str) -> List[Target]:
             continue
         name = entry[len(".env."):]
         if name in RESERVED_NAMES:
-            refusal = RESERVED_REFUSAL % (name, RESERVED_NAMES[name], entry)
-            targets.append(Target(file=entry, project=None, label=entry, refusal=refusal))
+            targets.append(reserved_target(name, label=entry))
         else:
             targets.append(Target(file=entry, project=name, label=name))
     return targets
@@ -172,13 +183,16 @@ def discovered_targets(docker_dir: str) -> List[Target]:
 
 def named_target(name: str) -> Target:
     """The project the argument <name> names: `default` is docker/.env's,
-    `example` is refused whether or not docker/.env.example exists, and any
-    other <name> is docker/.env.<name>'s project <name>."""
+    `example` is refused whether or not docker/.env.example exists, a reserved
+    name is refused too, and any other <name> is docker/.env.<name>'s project
+    <name>."""
     if name == "default":
         return DEFAULT_TARGET
     if name == "example":
         return Target(file=EXAMPLE_FILE, project=None, label=name,
                       refusal=NO_ENV_FILE % EXAMPLE_FILE)
+    if name in RESERVED_NAMES:
+        return reserved_target(name, label=name)
     return Target(file=".env." + name, project=name, label=name)
 
 
@@ -295,11 +309,11 @@ class Up:
     def project(self, target: Target) -> bool:
         """Brings <target> up: whether it did not fail. A refused target, or
         one whose env file is missing, fails with its label's line."""
-        if target.refusal is not None:
-            stdout_write("%s  failed  %s\n" % (target.label, target.refusal))
-            return False
         if not os.path.isfile(os.path.join(self.docker_dir, target.file)):
             stdout_write("%s  failed  %s\n" % (target.label, NO_ENV_FILE % target.file))
+            return False
+        if target.refusal is not None:
+            stdout_write("%s  failed  %s\n" % (target.label, target.refusal))
             return False
         compose = self.compose(target)
         return self.built_and_upped(compose, self.project_name(target), has_sessions=True)
@@ -325,6 +339,10 @@ class Up:
         """Whether the dashboard has a container though its settings file is
         gone. A lookup that fails warns and finds none."""
         if self.has_dashboard_settings():
+            return False
+        # A container of the project is then that autopilot's, from before its
+        # name was refused, and the removal command would take it down.
+        if os.path.isfile(os.path.join(self.docker_dir, ".env." + dashboard_compose.PROJECT)):
             return False
         existing = self.docker.project_has_containers(dashboard_compose.PROJECT, self.env)
         if existing is None:

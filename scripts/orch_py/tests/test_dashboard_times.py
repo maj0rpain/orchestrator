@@ -9,7 +9,8 @@ import json
 import pytest
 
 from conftest import iso
-from test_dashboard import NOW, machine, running  # noqa: F401 - machine is a fixture
+from test_dashboard import (  # noqa: F401 - machine is a fixture
+    NOW, machine, running, said, text, tool)
 
 MINUTE = 60
 HOUR = 60 * MINUTE
@@ -60,15 +61,20 @@ def test_a_running_flow_shows_its_total_and_its_stages_so_far(machine):
         "stages": {"spec": 9 * MINUTE, "implement": 19 * MINUTE, "review": None}}
 
 
-def test_a_running_sync_session_shows_its_own_time_and_no_flows(machine):
+def test_a_running_sync_session_shows_its_own_time_and_steps_and_no_flows(machine):
+    log = "7-sync-20270115-075800.log"
     machine.status("shop", running=[
-        running(7, phase="sync", started_at=iso(NOW - 2 * MINUTE))])
+        running(7, phase="sync", started_at=iso(NOW - 2 * MINUTE), log=log)])
+    machine.log_put("shop", log, said(text("I merge main.")),
+                    said(tool("Bash", command="git merge", description="Merge main")))
     history_put(machine, "shop", flow_done(7, NOW - DAY))
 
     [item] = machine.data()["running"]
 
     assert (item["issue"], item["project"], item["phase"]) == (7, "shop", "sync")
     assert (item["age"], item["times"]) == (2 * MINUTE, None)
+    assert item["steps"] == [
+        {"tool": None, "text": "I merge main."}, {"tool": "Bash", "text": "Merge main"}]
 
 
 def test_a_session_that_ended_since_the_status_file_was_written_counts_once(machine):

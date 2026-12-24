@@ -168,9 +168,8 @@ def _reference_link(repo: Optional[str], name: str) -> Dict[str, Optional[str]]:
         return {"name": name, "url": None}
     named = match["repo"]
     host = repo_host(repo or "")
-    if named and host:
-        named = host + "/" + named
-    return {"name": name, "url": _issue_url(named or repo, int(match["number"]))}
+    qualified = host + "/" + named if named and host else named
+    return {"name": name, "url": _issue_url(qualified or repo, int(match["number"]))}
 
 
 # --- reading a volume -----------------------------------------------------------

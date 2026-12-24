@@ -554,8 +554,9 @@ container does not see a newer plugin until it is rebuilt. Pull the checkout
 and run `scripts/autopilot-up.py`: it brings up `docker/.env` as
 the default project and each `docker/.env.<name>` as project `<name>` (never
 `.env.example`; a `docker/.env.default` is refused with a failed line of its
-own, since `default` means `.env`, and so is a `docker/.env.dashboard`, since
-`dashboard` means the dashboard), creating a project not yet created and
+own, since `default` means `.env`, and so are a `docker/.env.dashboard`, since
+`dashboard` means the dashboard, and a `docker/.env.orch-dashboard`, since that
+is the dashboard's own project), creating a project not yet created and
 rebuilding one that exists, so it is also how a new project starts. Name
 projects to limit it (`scripts/autopilot-up.py work`; `default` means
 `.env`). `--fresh` builds

@@ -867,6 +867,24 @@ def test_an_autopilot_named_dashboard_is_refused_and_the_dashboard_still_comes_u
     assert (ups(calls), status) == ([DASHBOARD_UP], 1)
 
 
+@pytest.mark.parametrize("named, label", [
+    ((), ".env.orch-dashboard"), (("orch-dashboard",), "orch-dashboard")],
+    ids=["discovered", "named"])
+def test_an_autopilot_named_as_the_dashboard_s_project_is_refused_and_never_taken_for_it(
+        tmp_path, up, docker, named, label):
+    plugin_tree(tmp_path / "plugin", ".env.orch-dashboard")
+    # The autopilot's own, from before its name was refused.
+    docker.containers("orch-dashboard", "cid")
+
+    out, _, status, calls = up(*named)
+
+    assert (out, status) == (
+        "engine: test-engine\n"
+        "%s  failed  orch-dashboard is reserved for docker/dashboard.env; "
+        "rename docker/.env.orch-dashboard\n" % label, 1)
+    assert not has(calls, "compose ")
+
+
 def test_a_dashboard_left_without_its_settings_file_stays_and_the_run_says_how_to_remove_it(
         tmp_path, up, docker):
     plugin_tree(tmp_path / "plugin", ".env.work")

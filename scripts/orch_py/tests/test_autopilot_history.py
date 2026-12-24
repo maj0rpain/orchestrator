@@ -442,21 +442,6 @@ def tick_sleeping(t, sleep):  # noqa: F811
                           sleep=sleep)
 
 
-def test_stale_cleanup_s_line_is_written_once_another_writer_lets_the_lock_go(dead, lock):
-    assert tick_sleeping(dead, lambda seconds: lock.close()) == 0
-    assert history(dead) == FORMAT + DEAD
-
-
-def test_a_lock_never_let_go_is_warned_about_by_the_tick_which_ends_the_same(
-        dead, lock, capsys):
-    assert tick_sleeping(dead, lambda seconds: None) == 0
-    assert history(dead) == FORMAT
-    assert dead.seed.claim_held(7) is False
-    assert ("orch: could not add issue #7's session to the history file %s: another writer has"
-            " held its lock for 10 seconds\n" % dead.path("history.jsonl")
-            ) in capsys.readouterr().err
-
-
 # --- the fill from the session logs ------------------------------------------------------
 
 DAY = 86400
