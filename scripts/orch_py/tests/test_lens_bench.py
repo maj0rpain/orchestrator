@@ -762,14 +762,13 @@ echo '{"session_id":"session-1"}'
 
 
 def checkout_copy(tmp_path, template):
-    """The Bench, with the entry and the orch package copied into its
-    scripts/, a fake claude that hangs on its second call first on PATH:
-    (the bench, the environment to run the entry in, the fake's pid file)."""
+    """The Bench, with the entry copied into its scripts/dev and its
+    scripts/orch_py a link to this tree's, a fake claude that hangs on its
+    second call first on PATH: (the bench, the environment to run the entry
+    in, which writes no bytecode through the link, the fake's pid file)."""
     made = Bench(tmp_path, template)
     shutil.copy2(str(ENTRY), str(made.dev / "lens-bench.py"))
-    shutil.copytree(str(SCRIPTS / "orch_py" / "orch"),
-                    str(made.root / "scripts" / "orch_py" / "orch"),
-                    ignore=shutil.ignore_patterns("__pycache__"))
+    (made.root / "scripts" / "orch_py").symlink_to(SCRIPTS / "orch_py")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (bin_dir / "claude").write_text(HANGING_CLAUDE)
@@ -777,6 +776,7 @@ def checkout_copy(tmp_path, template):
     pid_file = tmp_path / "claude.pid"
     env = dict(os.environ, TMPDIR=str(made.tmp), CLAUDE_CONFIG_DIR=str(made.config),
                FAKE_CLAUDE_CALLS=str(tmp_path / "claude.calls"), FAKE_CLAUDE_PID=str(pid_file),
+               PYTHONDONTWRITEBYTECODE="1",
                PATH="%s%s%s" % (bin_dir, os.pathsep, os.environ["PATH"]))
     return made, env, pid_file
 
