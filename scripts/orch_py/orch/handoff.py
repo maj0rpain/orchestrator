@@ -339,8 +339,8 @@ def handoff_read_checked(path: str, state_file: str, env: Mapping[str, str], sho
     FAIL line and status 2, as is one that cannot be read (`FAIL  could not
     read <path>`); an invalid handoff is status 1, a valid one 0. The text
     is None when none was read: a missing or unreadable file, or an unknown
-    name. It never dies - the status is the verdict. <name> and <autopilot>
-    are handoff_report's."""
+    name. It never dies - the status is the verdict. <name> is
+    handoff_report's, <autopilot> handoff_report_text's."""
     if not os.path.isfile(path):
         stdout_write("FAIL  handoff not found: %s\n" % path)
         return 2, None
