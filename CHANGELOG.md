@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.94
+
+A sub-issue, parent or blocker that lives in another repository is no longer read as this repo's issue of the same number. Before, retiring or resetting a ticket breakdown could close, comment on or reopen an unrelated local issue, and the quick autopilot could skip an issue as a ticket of a local issue that is not its parent. Now a sub-issue in another repository is left out of the ticket commands, and a parent in another repository reads as no parent, so such an issue can be the Next issue and can carry its own changelog fragment; each prints one warning naming both ends of the link. A blocker in another repository is refused: a command that lists an issue's blockers dies naming it, until you remove that dependency on GitHub. Links are compared by GitHub's own repository names, ignoring letter case, so a checkout whose `origin` uses another letter case or the repo's old name loses no ticket. The glossary gains **Foreign link**.
+
 ## 7.4.93
 
 An issue in a repo named `pull`, or under an owner whose login is `pull`, no longer reads as a pull request. The read of an issue's state looked for `/pull/` anywhere in its URL, which every issue's URL holds there; it now looks for `/pull/<number>` at the URL's end. In such a repo `orch.sh ticket reclaim` now closes a ticket that is still open, where it silently left it open, and closing a bundle's member as a duplicate no longer reports `member #<n> did not read back as closed` for a member it did close. A pull request's number still reads as a pull request in every repo.
