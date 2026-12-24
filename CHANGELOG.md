@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.78
+
+The autopilot container refuses a `REPO` it cannot keep using on its first start, not on every later one. A clone URL, a bare repo name or any other value that is not `owner/name` or `host/owner/name` is refused before anything is cloned, with a line naming the value or the form to set and never echoing a URL. The clone's origin is now confirmed as `REPO` on every start, before the clone is recorded as finished, so a renamed repo's old name or an explicit `github.com/` host is refused at once, and the line names the `REPO` value that keeps the clone.
+
 ## 7.4.77
 
 Fix a spec review round failing its lenses as `lenses not back` moments after they started, when an earlier `spec-review wait` on the same round directory had been abandoned. Every reset of a round directory (`spec-review begin`, with or without `--carry`, and `spec round-dir`) now writes a new `round-token` there, and the wait keys its stored total by that token as well as by the directory and the lens names, so a round never counts its timeout from a dead session's first call. A token that exists but cannot be read stops the wait with `could not read <path>`.
