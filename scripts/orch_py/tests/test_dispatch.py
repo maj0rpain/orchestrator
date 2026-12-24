@@ -4,11 +4,11 @@ refusal and its handoff of every argument to the orch package, run as
 the exit status passed through, the PATH python3 with site-packages disabled, a
 caller's directory shadowing nothing, PYTHONPATH and a plugin root holding a
 colon, a symlinked install. Each noun's own behaviour is asserted in-process in
-its own test module, and test_entry_point.py routes every noun; the few checks
-here that need a real process ride on a noun: a live verification run
-stopped. Each orch.sh run is against a fake store seeded in the layout
-orch.gh_fake's module docstring states, with ORCH_GH_FAKE_STORE set, in a
-checkout under tmp_path."""
+its own test module, and test_entry_point.py routes every noun; the one check
+here that needs a real process for its noun's own behaviour is a live
+verification run stopped. Each orch.sh run is against a fake store seeded in
+the layout orch.gh_fake's module docstring states, with ORCH_GH_FAKE_STORE set,
+in a checkout under tmp_path."""
 from __future__ import annotations
 
 import os
