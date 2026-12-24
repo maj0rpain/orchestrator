@@ -7,11 +7,13 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import (CHECKOUT, GH_502, GITHUB_ORIGIN, checkout, fake, labels_doc, move_elsewhere,
-                      orch_finding_triage, origin_main_clone, outcome, write_labels_doc)
+from conftest import (CHECKOUT, GH_502, GITHUB_ORIGIN, checkout, committed, fake, labels_doc,
+                      move_elsewhere, orch_finding_triage, origin_main_clone, outcome, run_git,
+                      write_labels_doc)
 from orch import finding_triage
 from orch.cli import run_context
-from orch.git import FakeGit, Git, GitFailure
+from orch.git import Git, GitFailure
+from orch.git_fake import FakeGit
 from orch.lines_fate import Fate
 
 HEAD = "a" * 40
@@ -302,14 +304,18 @@ def test_the_triage_state_names_the_repo_s_own_labels(seed, tmp_path, capsys):
 def test_a_scan_from_another_directory_reads_the_handed_checkout_s_labels_origin_and_commits(
         seed, tmp_path, monkeypatch, capsys):
     clone, filed = origin_main_clone(tmp_path, {"src/other.sh": "one\ntwo\n"})
+    fix = committed(clone, {"src/other.sh": "one, fixed\ntwo\n"}, "fix line 1")
+    run_git(clone, "push", "-q", "origin", "HEAD:refs/heads/main")
     write_labels_doc(clone, labels_doc(("needs-triage", "triage")))
-    finding(seed, 1, ["review:nit", "triage"], "`src/other.sh:2` at " + filed)
+    finding(seed, 1, ["review:nit", "triage"], "`src/other.sh:2` at " + filed[:10])
+    finding(seed, 2, ["review:nit", "triage"], "`src/other.sh:1` at " + filed[:10])
     # The process's repository has no origin, no filing commit and no labels doc.
     move_elsewhere(tmp_path, monkeypatch)
 
     assert outcome(capsys, lambda: finding_triage.run(
         ["scan"], run_context(Git(), {}, str(clone)), gh=fake(seed))) == (
-        0, "1\t7\tsrc/other.sh:2\tunchanged\t-\ttriage\n", "")
+        0, "1\t7\tsrc/other.sh:2\tunchanged\t-\ttriage\n"
+           "2\t7\tsrc/other.sh:1\tchanged\t%s\ttriage\n" % fix, "")
 
 
 def test_an_explicit_finding_is_scanned_alone(seed, capsys):

@@ -1,8 +1,8 @@
 """The branch concept module: branch retire's arms, on FakeGit's local
-branches and seeded origin answers, the help noun's branch retire entry, and
-the discard rule's own-branch proof, its discards in a real repository. The
-branch's record, its kinds and its
-keys are the Branch record module's, tested in test_branch_record.py."""
+branches and seeded origin answers - a rename git refuses, in a real repository
+- and the discard rule's own-branch proof, its discards in a real repository.
+The branch's record, its kinds and its keys are the Branch record module's,
+tested in test_branch_record.py."""
 from __future__ import annotations
 
 import pytest
@@ -11,7 +11,8 @@ from conftest import (AUTOPILOT_ONLY, committed, declined_push, died_of, git_rep
                       run_git)
 from orch.branch import branch_retire, discard_own_branch_work
 from orch.checkout import BoundCheckout
-from orch.git import FakeGit, Git
+from orch.git import Git
+from orch.git_fake import FakeGit
 
 B = "orch/12-foo"
 
