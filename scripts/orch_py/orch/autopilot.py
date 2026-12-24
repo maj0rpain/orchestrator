@@ -869,7 +869,7 @@ def labels_ensure(gh) -> None:
     """The label check, bash autopilot_labels_ensure: the standing labels
     made to exist with their colour and description. Reads the repo's
     labels once and upserts only the standing labels missing or drifted in
-    colour or description - names and colours compared case-insensitively,
+    colour or description - names and colours compared in any A-Z casing,
     descriptions exactly - so with nothing drifted it writes nothing. A
     failed read or upsert dies, stopping the tick. A tick runs it through
     labels_check_once: with its hourly housekeeping and just before its

@@ -985,10 +985,10 @@ def replaced_by_an_edit(repo, tmp_path, capsys, command):
 
 
 def replaced_by_its_own_write(repo, tmp_path, capsys, command):
-    """Starts <command>, a line whose run writes into the tree as
-    writing(tmp_path, repo) builds, as a live run and runs the same line
-    again, replacing it, as its write changed the tree: the replacement's
-    record, once it has started."""
+    """Starts <command> as a live run and runs the same line again, replacing
+    it because its own write changed the tree: the replacement's record, once
+    it has started. <command> writes into the tree, as a line
+    writing(tmp_path, repo) built does."""
     started(capsys, repo, tmp_path, command)
     return rerun_as_replacement(repo, tmp_path, capsys, command)
 
@@ -996,7 +996,9 @@ def replaced_by_its_own_write(repo, tmp_path, capsys, command):
 def rerun_as_replacement(repo, tmp_path, capsys, command):
     """Runs <command> again over its live run, on a tree changed since that
     run began, and checks it was replaced and still runs: the replacement's
-    record, once it has started."""
+    record, once it has started. The live run's start must be the only one
+    logged in tmp_path/starts, because the replacement's start is waited for
+    as the second."""
     replaced = run_until_started(repo, tmp_path, capsys, command, 2)
     assert replaced == (75, REPLACED + STILL)
     return the_record(repo)

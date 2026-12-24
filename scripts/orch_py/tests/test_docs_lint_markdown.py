@@ -236,8 +236,9 @@ def test_a_lint_run_s_caches_give_an_unreadable_file_and_a_binary_or_empty_one_t
     paths = ["unread.md", "binary.md", "empty.md"]
 
     with read_cache(), lint_cache():
-        reads = [([text_lines(root + "/" + path) for path in paths],
-                  list(matching_lines(root, paths, re.compile("hit"), needles=("hit",))))
-                 for _ in range(2)]
+        first = ([text_lines(root + "/" + path) for path in paths],
+                 list(matching_lines(root, paths, re.compile("hit"), needles=("hit",))))
+        again = ([text_lines(root + "/" + path) for path in paths],
+                 list(matching_lines(root, paths, re.compile("hit"), needles=("hit",))))
 
-    assert reads == [([None, [], []], [("unread.md", 0, None)])] * 2
+    assert first == again == ([None, [], []], [("unread.md", 0, None)])
