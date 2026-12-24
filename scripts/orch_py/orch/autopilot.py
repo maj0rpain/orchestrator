@@ -605,6 +605,8 @@ def questions_verb(ap: Autopilot) -> int:
     lines = []
     for row in sorted(rows, key=lambda row: row.number):
         standing = standing_of(row.state, row.labels)
+        if not standing.phase and not standing.is_done():
+            continue
         entries = timeline_read_or_die(gh, str(row.number))
         question, stop = timeline_question(entries), timeline_stop(entries)
         q_phase = entries[question].info.arg if question is not None else ""
@@ -613,8 +615,7 @@ def questions_verb(ap: Autopilot) -> int:
         if not phase:
             # A done issue is listed only when a sync stopped it: orch:sync
             # still on it (a failure stop), or its newest stop a sync stop.
-            if not standing.is_done() or not (standing.is_sync()
-                                              or stop_phase == STANDING_SYNC_PHASE):
+            if not standing.is_sync() and stop_phase != STANDING_SYNC_PHASE:
                 continue
             phase = q_phase = stop_phase = STANDING_SYNC_PHASE
         if question is not None and (stop is None or question > stop):
