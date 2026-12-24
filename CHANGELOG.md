@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.92
+
+A changelog fragment with a code fence it never closes is refused, on the PR by the docs linter's fragment rule and on `main` by `scripts/version-bump.py` before it writes anything, both naming the line that opens the fence. Before, such a fragment passed every check, and the release turned every older `CHANGELOG.md` entry into one code block. Every fragment refused before keeps its message.
+
 ## 7.4.91
 
 The repo-development test-value report (`scripts/dev/test_value.py`) no longer lists a test whose production code ran in a child python as a deletion candidate. Its tracer runs only in the pytest process, and the report read "not seen" as "covers nothing of its own", so it listed the one test of the entry point's SIGPIPE path. Such a function is now marked `"unseen_coverage"` in the JSON, counted on an `Unseen coverage:` line, never given `slow_without_unique_cov` and never a candidate; its static smells are still listed and scored. The signals `redundant_sessions` and `file_open_count` and four helper names, which could no longer match any test, are removed.
