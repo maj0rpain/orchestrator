@@ -12,6 +12,7 @@ expected message, exit code and order of checks is the noun's contract,
 verbatim."""
 from __future__ import annotations
 
+import contextlib
 import json
 
 import pytest
@@ -19,7 +20,7 @@ import pytest
 from conftest import (AUTOPILOT_ONLY, GITHUB_ORIGIN, CountingGh, CountingGit, ReadCountingGit,
                       commit_of, committed, copied_origin, exclude_orchestrator, fake, git_of,
                       hold_flow, orch_branch_from_elsewhere, origin_main_clone, outcome,
-                      record_base, run_git, state_json, tip)
+                      read_only, record_base, run_git, state_json, tip)
 from orch import branch as module
 from orch.branch_record import branch_record_key
 from orch.cli import run_context
@@ -739,6 +740,122 @@ def test_a_restart_the_discard_rule_refuses_leaves_the_record_missing(tmp_path, 
     assert untouched(tmp_path, git) == before
 
 
+# A run stopped or failed around the fork, and its rerun.
+
+MOVED_TIP = "d" * 40
+
+
+def fork_stopped(git, forks):
+    """<git> with the next fork stopped as a kill stops it, right after the
+    branch is made when <forks>, else right before; fork_restored lifts it."""
+    fork = git.checkout_new_branch
+
+    def stopped(name, start):
+        if forks:
+            fork(name, start)
+        raise KeyboardInterrupt
+
+    git.checkout_new_branch = stopped
+    return git
+
+
+def fork_restored(git):
+    """<git> forking as its class does again."""
+    del git.checkout_new_branch
+    return git
+
+
+@pytest.mark.parametrize("forks, base_sha", [(True, ORIGIN_TIP), (False, MOVED_TIP)],
+                         ids=["right-after-the-fork", "right-before-the-fork"])
+def test_a_run_stopped_around_the_fork_has_recorded_the_branch_and_its_rerun_completes_it(
+        tmp_path, seed, capsys, forks, base_sha):
+    # Origin's base moves before the rerun: a branch already made keeps the
+    # base SHA flow state holds, a missing one is forked from the new tip.
+    git = fork_stopped(flowing(tmp_path), forks)
+
+    with pytest.raises(KeyboardInterrupt):
+        create(capsys, seed, git)
+    assert made(tmp_path, git)[:4] == (FLOW, ORIGIN_TIP, None, None)
+    assert git.branch_exists(FLOW) == forks
+    git.seed("resolve_commit", "refs/remotes/origin/main", answer=MOVED_TIP)
+    assert create(capsys, seed, fork_restored(git)) == (0, FLOW + "\n", "")
+    assert made(tmp_path, git) == (FLOW, base_sha, "main", base_sha, FLOW, None)
+
+
+@pytest.mark.parametrize("branch, base_sha, left", [
+    (None, None, (None, None)),
+    ("", "", (None, None)),
+    (FLOW, STATE_SHA, (FLOW, STATE_SHA)),
+], ids=["none-recorded", "empty", "recorded-branch-missing"])
+def test_a_start_point_naming_no_commit_ends_with_git_s_refusal_and_flow_state_s_values_as_found(
+        tmp_path, seed, capsys, branch, base_sha, left):
+    # Origin unreachable, and no local base branch either.
+    git = flowing(tmp_path, recorded_branch=branch, base_sha=base_sha, fetched=False)
+    git.seed("ref_exists", "refs/remotes/origin/main", answer=False)
+    git.seed("resolve_commit", "refs/heads/main", answer=None)
+    before = facts(git)
+
+    assert create(capsys, seed, git) == (1, "", (
+        "orch: could not create %s from refs/heads/main: fatal: 'refs/heads/main' is not a commit"
+        " and a branch '%s' cannot be created from it\n\n" % (FLOW, FLOW)))
+    assert made(tmp_path, git)[:2] == left
+    assert facts(git) == before
+
+
+# The stderr of a fork git fails.
+FORK_FAILED = "fatal: cannot lock ref\n"
+FORK_REFUSAL = "orch: could not create %s from refs/remotes/origin/main: %s" % (FLOW, FORK_FAILED)
+
+
+def test_a_fork_that_fails_with_the_branch_made_keeps_it_recorded_and_its_rerun_completes_it(
+        tmp_path, seed, capsys):
+    # As when a post-checkout hook fails: the branch is made and checked out.
+    git = flowing(tmp_path)
+    fork = git.checkout_new_branch
+
+    def forked_then_failed(name, start):
+        fork(name, start)
+        return GitFailure(1, FORK_FAILED)
+
+    git.checkout_new_branch = forked_then_failed
+
+    assert create(capsys, seed, git) == (1, "", FORK_REFUSAL + "\n")
+    assert made(tmp_path, git) == (FLOW, ORIGIN_TIP, None, None, FLOW, None)
+    assert create(capsys, seed, fork_restored(git)) == (0, FLOW + "\n", "")
+    assert made(tmp_path, git) == (FLOW, ORIGIN_TIP, "main", ORIGIN_TIP, FLOW, None)
+
+
+def test_a_refused_fork_whose_put_back_write_fails_names_both_and_its_rerun_forks(
+        tmp_path, seed, capsys):
+    git = flowing(tmp_path)
+    state_directory = state_json(tmp_path).parent
+
+    with contextlib.ExitStack() as held:
+        def refused_leaving_state_unwritable(name, start):
+            held.enter_context(read_only(state_directory))
+            return GitFailure(128, FORK_FAILED)
+
+        git.checkout_new_branch = refused_leaving_state_unwritable
+
+        assert create(capsys, seed, git) == (1, "", FORK_REFUSAL + (
+            "could not put branch, base_sha back in %s - it records %s, which was not made;"
+            " rerun orch.sh branch create\n" % (state_json(tmp_path), FLOW)))
+    assert made(tmp_path, git) == (FLOW, ORIGIN_TIP, None, None, "main", None)
+    assert create(capsys, seed, fork_restored(git)) == (0, FLOW + "\n", "")
+    assert made(tmp_path, git) == (FLOW, ORIGIN_TIP, "main", ORIGIN_TIP, FLOW, None)
+
+
+def test_a_failed_flow_state_write_forks_nothing(tmp_path, seed, capsys):
+    git = flowing(tmp_path)
+    before = untouched(tmp_path, git)
+
+    with read_only(state_json(tmp_path).parent):
+        assert create(capsys, seed, git) == (1, "", (
+            "orch: could not record branch, base_sha in %s - the flow is unchanged\n"
+            % state_json(tmp_path)))
+    assert untouched(tmp_path, git) == before
+
+
 # The refusals before either path.
 
 
@@ -768,24 +885,24 @@ def test_create_beside_refs_named_like_the_branch_and_origin_s_base_forks_from_o
         origin_tip, ("made", origin_tip, FLOW, ""), origin_tip)
 
 
-def test_create_whose_fork_clashes_with_an_edit_dies_with_git_s_message_writing_nothing(
+def test_create_whose_fork_clashes_with_an_edit_dies_with_git_s_message_leaving_no_branch(
         off_repo, seed, capsys):
     # The edit is allowlisted, so there is no work to discard on main.
     root, _, _ = off_repo
     with open(root / "docs" / "agents" / "notes.md", "a") as notes:
         notes.write("mine\n")
-    state = hold_flow(root, slug="feat", phase="implement", issue=11, branch=None, base="main")
+    hold_flow(root, slug="feat", phase="implement", issue=11, branch=None, base="main")
     exclude_orchestrator(root)
-    before = state.read_text()
 
     code, out, err = orch(capsys, "create", git=Git(cwd=str(root)), gh=fake(seed))
 
     assert (code, out) == (1, "")
     assert err.startswith("orch: could not create %s from refs/remotes/origin/main: " % FLOW)
     assert "would be overwritten" in err and "docs/agents/notes.md" in err
-    assert (repo_facts(root, FLOW), state.read_text(),
+    state = json.loads(state_json(root).read_text())
+    assert (repo_facts(root, FLOW), state["branch"], state["base_sha"],
             (root / "docs" / "agents" / "notes.md").read_text()) == (
-        ("none", "<unset>", "main", ""), before, "one\nmine\n")
+        ("none", "<unset>", "main", ""), None, None, "one\nmine\n")
 
 
 def test_a_restart_whose_checkout_git_refuses_dies_with_git_s_message_after_it(
