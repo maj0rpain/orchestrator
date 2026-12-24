@@ -18,12 +18,14 @@ there and otherwise before the tick's first label write, sync detection, and
 ranking and Pickup within the Cap and the Sync slots, each run started
 detached as `orch.sh autopilot run <issue>` - with the bash noun's
 stdout, exit codes and `orch:` messages, in a plain and an autopilot
-(ORCH_AUTOPILOT=1) session. One departure: `autopilot run <issue>` reads
+(ORCH_AUTOPILOT=1) session. Two departures. `autopilot run <issue>` reads
 its issue in canonical form
 (canonical_number), so the messages and paths naming it give it without
-leading zeros, where bash kept them as written. The orch.sh children it starts: the watch's fresh `orch.sh
-autopilot tick` per tick, a tick's init and redo in a side checkout, its runs,
-and a run's `verification stop`.
+leading zeros, where bash kept them as written. The gate `tick` and `watch`
+start with also checks the `rounds` and `budget` settings, where bash checked
+no setting past the permission mode, model and effort. The orch.sh children it
+starts: the watch's fresh `orch.sh autopilot tick` per tick, a tick's init and
+redo in a side checkout, its runs, and a run's `verification stop`.
 """
 from __future__ import annotations
 
@@ -636,13 +638,15 @@ def gate(ap: Autopilot) -> None:
     """The host and settings gate tick and watch start with, bash
     autopilot_gate: dies on any detected host other than Claude Code, or no
     claude on PATH, then with no permission mode set, naming the key, then
-    on a model or effort outside its list - before any issue is claimed."""
+    on a model or effort outside its list, then, a check bash did not make, on
+    a rounds or budget that is not a positive integer - before any issue is
+    claimed."""
     host = host_detect(ap.env)
     if (host and host != CLAUDE) or shutil.which("claude", path=ap.env.get("PATH")) is None:
         die("autopilot is Claude Code only (no headless-session fallback on this host;"
             " see docs/host-capabilities.md)")
     mode_require(ap)
-    for name in ("model", "effort"):
+    for name in ("model", "effort", "rounds", "budget"):
         ap.setting(name)
 
 
