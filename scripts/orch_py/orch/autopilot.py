@@ -92,8 +92,7 @@ from orch.standing import (DONE_STOP_PHASES, STANDING_HUMAN_LABEL, STANDING_MERG
                            standing_start, standing_stop, standing_sync_dropped,
                            standing_sync_finish, standing_sync_request, startable_standing)
 from orch.triage_labels import TriageLabels
-from orch.trust import (Untrusted, authorship_check, issue_check, trust_filter_prs,
-                        trust_read, writer_text)
+from orch.trust import Untrusted, authorship_check, issue_check, trust_read, writer_text
 from orch.wakeup import STOP_SIGNALS, Wakeup, do_nothing, held_steps
 
 TYPE_CHECKING = False
@@ -1195,19 +1194,17 @@ def approvals_tend(tick_run: TickRun, approver: Approver, held: Set[str]) -> Lis
     every PR it did not find waiting its turn on the approval, and at the
     head, that wait began with; one it could not read keeps its wait. Its
     answer is the PRs it found holding an approval, the merge queue."""
-    gh = tick_run.gh
     try:
-        listed = gh.prs_open_labelled(MERGE_LABEL)
+        labelled = approver.labelled_prs()
     except GhFailed as failed:
         warn("could not list the open PRs labelled %s: %s - no approval is checked this tick"
              % (MERGE_LABEL, gh_reason(failed.stderr)))
         return []
     handle = handle_of(tick_run.ap)
     queued: List[QueuedPr] = []
-    own = trust_filter_prs("the open PRs labelled " + MERGE_LABEL, listed)
-    unread = {pr.number for pr in own}
+    unread = {pr.number for pr in labelled}
     waiting: Set[Tuple[int, str]] = set()
-    for pr in own:
+    for pr in labelled:
         try:
             upkeep = approver.tend(pr, held, handle)
             unread.remove(pr.number)

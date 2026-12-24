@@ -371,18 +371,23 @@ class Approver:
                              + gh_reason(failed.stderr))
         return Extension(PrApproval.GIVEN)
 
+    def labelled_prs(self) -> List[LabelledPr]:
+        """The open PRs carrying the label, in one listing, fork PRs dropped.
+        Raises GhFailed on a failed read."""
+        return trust_filter_prs("the open PRs labelled " + MERGE_LABEL,
+                                self.gh.prs_open_labelled(MERGE_LABEL))
+
     def extend_synced(self, issue: int, git) -> Extension:
         """extend, for the sync session of issue #<issue> as it ends: on that
         issue's open PR carrying the label, by the tips `branch sync` stored
         at the session's last push, read through the git adapter <git>. With
         no tips stored, nothing was pushed and the record stays."""
         try:
-            listed = self.gh.prs_open_labelled(MERGE_LABEL)
+            labelled = self.labelled_prs()
         except GhFailed as failed:
             return Extension(PrApproval.UNKNOWN, "could not list the open PRs labelled %s: %s"
                              % (MERGE_LABEL, gh_reason(failed.stderr)))
-        own = trust_filter_prs("the open PRs labelled " + MERGE_LABEL, listed)
-        prs = [pr for pr in own if flow_issue_of(pr.head) == issue]
+        prs = [pr for pr in labelled if flow_issue_of(pr.head) == issue]
         if not prs:
             return Extension(PrApproval.NONE)
         if len(prs) > 1:
