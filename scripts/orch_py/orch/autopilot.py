@@ -1235,11 +1235,25 @@ def merge_claim_release(tick_run: TickRun, issue: str) -> bool:
     return True
 
 
+def merge_still_due(tick_run: TickRun, pr: QueuedPr, write: str) -> bool:
+    """Whether <pr>, read again under the claim on its issue, is still as it
+    was judged (still_queued), so that the step may do its <write>. False,
+    warned of, where a read fails."""
+    try:
+        return still_queued(tick_run.gh, pr)
+    except GhFailed as failed:
+        warn("PR #%d: could not %s: %s - the next tick tries again"
+             % (pr.number, write, gh_reason(failed.stderr)))
+        return False
+
+
 def merge_try(tick_run: TickRun, pr: QueuedPr) -> str:
-    """Merges <pr> at its approved head: why to set it aside where GitHub
-    refuses it, else "". A head that moved is left to the approvals' upkeep,
-    and a call with no answer to the next tick, which finds the PR merged or
-    not."""
+    """Merges <pr> at its approved head, where it is still due
+    (merge_still_due): why to set it aside where GitHub refuses it, else "". A
+    head that moved is left to the approvals' upkeep, and a call with no answer
+    to the next tick, which finds the PR merged or not."""
+    if not merge_still_due(tick_run, pr, "merge it"):
+        return ""
     try:
         refusal = tick_run.gh.pr_merge(pr.number, pr.head)
     except GhFailed as failed:
@@ -1271,12 +1285,14 @@ def merge_sync_request(tick_run: TickRun, pr: QueuedPr) -> None:
 
 
 def merge_sync(tick_run: TickRun, approver: Approver, pr: QueuedPr) -> str:
-    """Syncs <pr> with its base, under the claim on its issue, and has
-    <approver> move the approval record to the tip pushed: why to set the PR
-    aside where the sync is refused, or where for WAIT_MAX seconds each one was
-    left to a later tick, else "". A conflict files a sync request. A record
-    that could not be moved is warned of: the approval is then withdrawn, by
-    the next tick."""
+    """Syncs <pr> with its base, under the claim on its issue and where it is
+    still due (merge_still_due), and has <approver> move the approval record to
+    the tip pushed: why to set the PR aside where the sync is refused, or where
+    for WAIT_MAX seconds each one was left to a later tick, else "". A conflict
+    files a sync request. A record that could not be moved is warned of: the
+    approval is then withdrawn, by the next tick."""
+    if not merge_still_due(tick_run, pr, "sync it with " + pr.base):
+        return ""
     ap, main = tick_run.ap, tick_run.main
     sync = queue_sync(tick_run.gh, ap.git, ap.pin, ap.env, pr)
     if sync.end is SyncEnd.REFUSED:
@@ -1302,17 +1318,11 @@ def merge_sync(tick_run: TickRun, approver: Approver, pr: QueuedPr) -> str:
 def merge_set_aside(tick_run: TickRun, pr: QueuedPr, why: str) -> bool:
     """Sets <pr> aside for <why>, under the claim on its issue: the merge
     stop, a failure stop with the phase word merge, the approval left on the
-    PR. A PR no longer as it was judged (still_queued), or whose read fails,
-    is left for the next tick, its claim only released. Whether the claim is
-    released; an unfinished stop keeps it for stale cleanup."""
+    PR. A PR no longer due (merge_still_due) is left for the next tick, its
+    claim only released. Whether the claim is released; an unfinished stop
+    keeps it for stale cleanup."""
     issue = str(pr.issue)
-    try:
-        current = still_queued(tick_run.gh, pr)
-    except GhFailed as failed:
-        warn("PR #%d: could not set it aside: %s - the next tick tries again"
-             % (pr.number, gh_reason(failed.stderr)))
-        current = False
-    if not current:
+    if not merge_still_due(tick_run, pr, "set it aside"):
         return merge_claim_release(tick_run, issue)
     detail = "PR #%d is set aside from the merge queue: %s" % (pr.number, why)
     if not stop_contained(tick_run, issue, "the next tick tries again", "failure",
@@ -1731,15 +1741,16 @@ def tick_verb(ap: Autopilot) -> int:
     the gate, ORCH_AUTOPILOT_TICK=1 set for all it starts, run from the main
     checkout. In order: the GitHub limit pause check (while it holds the
     tick ends there, making no GitHub call, not even closing merged PRs),
-    the early-pause quota read, the one read of the claims on origin and the
-    stale claims released from it, one read of the done issues, the
-    merged-PR close (which needs no session, so the usage and early pauses
-    never hold it), the three limit-pause checks (usage, core, graphql), the
-    upkeep of the merge approvals (approvals_tend) and the merge queue's
-    steps on the PRs it found approved (merge_queue_run, at most one per base
-    branch), which an early pause holds and a usage pause does not (a held
-    usage or early pause ends the tick after them), the hourly housekeeping, sync detection when auto-sync is
-    true, from the done table less the issues the close closed, then Pickup.
+    the early-pause quota read, the read of the claims on origin that the held
+    issues are taken from and the stale claims released from it, one read of
+    the done issues, the merged-PR close (which needs no session, so the usage
+    and early pauses never hold it), the three limit-pause checks (usage, core,
+    graphql), the upkeep of the merge approvals (approvals_tend, which reads the
+    claims afresh before it withdraws one) and the merge queue's steps on the
+    PRs it found approved (merge_queue_run, at most one per base branch), which
+    an early pause holds and a usage pause does not (a held usage or early pause
+    ends the tick after them), the hourly housekeeping, sync detection when
+    auto-sync is true, from the done table less the issues the close closed, then Pickup.
     The label check is no step of its own: one labels_check_once, made here, runs with
     the hourly housekeeping and just before the tick's first label write -
     its first stale stop, its first sync request filed, or its first claim,

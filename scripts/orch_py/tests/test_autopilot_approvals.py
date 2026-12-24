@@ -299,6 +299,26 @@ def test_no_approval_is_withdrawn_when_another_watcher_syncs_the_pr_within_the_t
     assert t.left() == ([LABEL], [record_text(recorded)])
 
 
+def test_no_approval_is_withdrawn_when_a_sync_ends_after_the_tick_read_the_pr_s_head(t):
+    outdated(t)
+    t.seed.pr_head(12, OLD_HEAD)
+
+    class Syncing(TickCountingGh):
+        """A GitHub on which another watcher's sync pushes HEAD, moves the
+        record and releases its claim just after the tick reads the old
+        head."""
+
+        def pr_for_approval(self, n):
+            read = super().pr_for_approval(n)
+            if read.head_oid == OLD_HEAD:
+                t.seed.pr_head(12, HEAD)
+                record_moved(t)
+            return read
+
+    assert t.tick(gh_class=Syncing) == 0
+    assert t.left() == ([LABEL], [record_text(HEAD)])
+
+
 def test_a_withdrawal_the_label_outlived_yields_to_an_approval_by_the_command(t):
     outdated(t)
     t.seed.fail_times("adapter_pr_label_remove", 1, "HTTP 502")

@@ -380,9 +380,11 @@ earlier session has not yet exited is waited for. The step then reads, in order:
 
 A PR that passes is merged with a merge commit, at exactly the commit that was
 tested; the repo's own setting decides whether its branch is deleted. The step
-takes the issue's claim just before it writes and releases it at once. A read
-that fails, or a merge GitHub did not answer, changes nothing: the next tick
-looks again.
+takes the issue's claim just before it writes and releases it at once. Under the
+claim it reads the PR and the issue once more: when the label was removed,
+`needs-human` was added, or the PR's head or base changed, it writes nothing. A
+read that fails, or a merge GitHub did not answer, changes nothing: the next
+tick looks again.
 
 The sync is `orch.sh branch sync`, run by the tick itself in the issue's side
 checkout: it starts no session, and `auto-sync` does not turn it off. A clean

@@ -100,6 +100,28 @@ def moving(change):
     return type("Moving", (MovingGh,), {"while_judging": staticmethod(change)})
 
 
+def changing(change):
+    """A TickCountingGh on which <change> runs as the tick takes a claim."""
+    class Changing(TickCountingGh):
+        def claim_create(self, *claim):
+            change()
+            return super().claim_create(*claim)
+    return Changing
+
+
+@pytest.mark.parametrize("change", [
+    lambda t: t.seed.pr_labels(12),
+    lambda t: t.seed.labels(7, "orch:done", "needs-human"),
+    lambda t: t.approved(7, 12, base="uat"),
+], ids=["its approval withdrawn", "its issue set to wait on the human", "retargeted"])
+def test_a_green_pr_that_changed_since_it_was_judged_is_not_merged(t, capsys, change):
+    t.approved(7, 12)
+
+    assert t.tick(gh_class=changing(lambda: change(t))) == 0
+    assert (t.merged(12), t.seed.comments_of(7), t.seed.claim_held(7)) == ([False], [], False)
+    assert capsys.readouterr() == ("", "")
+
+
 def test_a_base_that_moves_within_the_tick_means_no_merge_on_that_tick(t, capsys):
     t.approved(7, 12)
 
@@ -314,14 +336,7 @@ def test_a_merge_github_refuses_sets_the_pr_aside_with_its_reason(t):
 def test_a_pr_that_changed_since_it_was_judged_is_not_set_aside(t, change):
     failing(t)
 
-    class Changing(TickCountingGh):
-        """A GitHub on which the change lands as the claim is taken."""
-
-        def claim_create(self, *claim):
-            change(t)
-            return super().claim_create(*claim)
-
-    assert t.tick(gh_class=Changing) == 0
+    assert t.tick(gh_class=changing(lambda: change(t))) == 0
     assert (t.seed.comments_of(7), t.seed.claim_held(7)) == ([], False)
 
 
@@ -580,9 +595,15 @@ def test_a_grace_that_is_no_number_stops_the_tick_before_any_github_call(t, caps
 
 def test_a_merge_refused_because_the_head_moved_is_left_to_the_withdrawal(t, capsys):
     t.approved(7, 12)
-    pushed = moving(lambda: t.seed.pr_head(12, OLDEST))
 
-    assert t.tick(gh_class=pushed) == 0
+    class Pushed(TickCountingGh):
+        """A GitHub on which somebody pushes just before the merge call."""
+
+        def pr_merge(self, n, sha):
+            t.seed.pr_head(12, OLDEST)
+            return super().pr_merge(n, sha)
+
+    assert t.tick(gh_class=Pushed) == 0
     assert (t.labels(7), t.seed.comments_of(7), t.seed.claim_held(7)) == (["orch:done"], [], False)
     assert t.merged(12) == [False]
     assert capsys.readouterr().err == (
@@ -650,6 +671,20 @@ def test_a_failed_read_changes_nothing_and_logs_one_line(t, capsys, fail, reason
     assert capsys.readouterr().err == (
         "orch: PR #12: could not judge its turn: %s - the merge queue of main waits for the next"
         " tick\n" % reason)
+
+
+def test_a_failed_read_under_the_claim_merges_nothing_and_logs_one_line(t, capsys):
+    t.approved(7, 12)
+    failing_read = changing(
+        lambda: t.seed.fail_times("adapter_pr_for_approval", 1, "HTTP 502"))
+
+    assert t.tick(gh_class=failing_read) == 0
+    assert (t.merged(12), t.labels(7), t.seed.claim_held(7)) == ([False], ["orch:done"], False)
+    assert capsys.readouterr().err == (
+        "orch: PR #12: could not merge it: HTTP 502 - the next tick tries again\n")
+
+    assert t.tick() == 0
+    assert t.merged(12) == [True]
 
 
 # --- the claim --------------------------------------------------------------------

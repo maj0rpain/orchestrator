@@ -249,6 +249,18 @@ def test_a_pr_behind_its_base_is_synced_with_no_session_and_merged_on_the_next_t
     assert (t.merged(12), t.children.calls) == ([True], [])
 
 
+def test_a_pr_whose_approval_is_withdrawn_as_its_step_begins_is_not_synced(t):
+    class Withdrawing(OriginGh):
+        """A GitHub on which the label is removed as the claim is taken."""
+
+        def claim_create(self, *claim):
+            self.seed.pr_labels(12)
+            return super().claim_create(*claim)
+
+    assert t.tick(gh_class=Withdrawing) == 0
+    assert (t.pr_tip(), t.seed.claim_held(7)) == (t.approved_tip, False)
+
+
 def test_a_base_that_moves_after_ci_passed_leads_to_another_sync_not_a_merge(t):
     assert t.tick() == 0
     later = t.advance("later.txt", "later\n")

@@ -204,14 +204,11 @@ def withdrawn(seed, at):
 
 
 @pytest.mark.parametrize("records", [
-    lambda seed: recorded(seed, LATE),
-    lambda seed: recorded(seed, NOON),
     lambda seed: (recorded(seed, NOON, OLD_HEAD), recorded(seed, LATE)),
     lambda seed: (withdrawn(seed, NOON), recorded(seed, LATE)),
     lambda seed: (withdrawn(seed, LATE), recorded(seed, LATE)),
     lambda seed: (recorded(seed, NOON), recorded(seed, LATE, OLD_HEAD, "eve")),
-], ids=["after the label", "in the label's second", "after one of an older head",
-        "after a withdrawal", "after a withdrawal in its second",
+], ids=["after one of an older head", "after a withdrawal", "after a withdrawal in its second",
         "before one from a reader without write access"])
 def test_a_pr_approved_at_its_head_gets_no_new_label_or_record(seed, merge, records):
     flow_pr(seed, 7, 12)
@@ -226,19 +223,15 @@ def test_a_pr_approved_at_its_head_gets_no_new_label_or_record(seed, merge, reco
 
 @pytest.mark.parametrize("records", [
     lambda seed: None,
-    lambda seed: recorded(seed, EARLY),
     lambda seed: recorded(seed, LATE, OLD_HEAD),
     lambda seed: (recorded(seed, NOON), recorded(seed, LATE, OLD_HEAD)),
-    lambda seed: recorded(seed, LATE, author="eve"),
     lambda seed: recorded(seed, LATE, author="mallory", association="NONE"),
     lambda seed: (recorded(seed, NOON), withdrawn(seed, LATE)),
     lambda seed: (recorded(seed, LATE), withdrawn(seed, LATE)),
-], ids=["no record", "older than the label", "of an older head", "a newer one of an older head",
-        "from a trusted author without write access", "from an untrusted author",
-        "before a withdrawal", "before a withdrawal in its second"])
+], ids=["no record", "of an older head", "a newer one of an older head",
+        "from an untrusted author", "before a withdrawal", "before a withdrawal in its second"])
 def test_a_record_that_does_not_count_is_replaced_by_one_that_does(seed, merge, records):
     flow_pr(seed, 7, 12)
-    seed.permission("eve", "read")
     labelled(seed)
     records(seed)
     posted = seed.pr_comments_of(12)

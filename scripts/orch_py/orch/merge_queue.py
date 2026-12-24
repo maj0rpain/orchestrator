@@ -11,10 +11,11 @@ first-parent chain. A failed one holds the whole queue, so no PR is blamed for
 it. A PR whose head lacks the base's tip is synced first (orch/merge_sync.py).
 Then it reads the PR's counted checks, by `review ci`'s rule, on a head that
 contains that tip. A wait on such a PR has a limit, after which it is set
-aside: the caller times it (orch/merge_wait.py). A PR about to be set aside is read once more under the
-claim (still_queued), since it may have changed since it was judged. A git read
-that fails raises GhFailed with git's reason, as the gh adapter's claim reads
-do, so a failed read is one thing to the caller.
+aside: the caller times it (orch/merge_wait.py). A PR about to be synced, merged
+or set aside is read once more under the claim (still_queued), since it may
+have changed since it was judged. A git read that fails raises GhFailed with
+git's reason, as the gh adapter's claim reads do, so a failed read is one thing
+to the caller.
 """
 from __future__ import annotations
 
@@ -143,9 +144,10 @@ def turn_of(gh, git, pr: QueuedPr, grace: float) -> Turn:
 
 
 def still_queued(gh, pr: QueuedPr) -> bool:
-    """Whether <pr> is still as it was judged: open, approved, at that head,
-    its issue not waiting on the human. Raises GhFailed on a failed read."""
+    """Whether <pr> is still as it was judged: open, approved, at that head and
+    into that base, its issue not waiting on the human. Raises GhFailed on a
+    failed read."""
     now = gh.pr_for_approval(pr.number)
-    return (now.state == "OPEN" and now.head_oid == pr.head
+    return (now.state == "OPEN" and now.head_oid == pr.head and now.base == pr.base
             and label_listed(now.labels, MERGE_LABEL)
             and not standing_read_or_raise(gh, pr.issue).human)

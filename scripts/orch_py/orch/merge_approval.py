@@ -90,9 +90,9 @@ class QueuedPr(NamedTuple):
     """One PR of the merge queue: its <issue>, its <number>, its head
     <branch>, its <base> branch, and its <head> SHA, which its approval covers
     but where the PR is <busy>: its issue is claimed, running or asked for a
-    sync, or its approval record changed while it was judged, so the queue
-    waits for it. <human> says the issue waits on the human, so the queue
-    passes it over."""
+    sync, or its approval record or its head changed while it was judged, so
+    the queue waits for it. <human> says the issue waits on the human, so the
+    queue passes it over."""
 
     issue: int
     number: int
@@ -468,10 +468,10 @@ class Approver:
         and one whose record is not of that head is withdrawn, @mentioning
         <handle> - but not while its issue is running or claimed, when a sync
         may have pushed and not yet updated the record. <claimed> names the
-        issues with a claim held as the tick began; the claims are read again
-        before a withdrawal. The Upkeep, naming what did not land, for the
-        caller to try again, and the PR where it holds an approval. Raises
-        GhFailed on a failed read, having written nothing."""
+        issues with a claim held as the tick began; the claims, the record and
+        the head are read again before a withdrawal. The Upkeep, naming what
+        did not land, for the caller to try again, and the PR where it holds an
+        approval. Raises GhFailed on a failed read, having written nothing."""
         number = listed.number
         pr = self.gh.pr_for_approval(number)
         if pr.state != "OPEN" or not label_listed(pr.labels, MERGE_LABEL):
@@ -502,11 +502,12 @@ class Approver:
         if mark.sha == pr.head_oid or session:
             return Upkeep(queued=queued)
         # Another watcher may have claimed the issue and synced the PR since
-        # <claimed> was read. A claim held now may be that sync's; one released
-        # since the head was read left its record moved, so the record is read
-        # again after the claims.
+        # <claimed> was read. A claim held now may be that sync's; one already
+        # released left the head and the record moved, so both are read again
+        # after the claims.
         if (claim_of(self.gh.claim_list(), issue) is not None
-                or self.latest_mark(number, added) != mark):
+                or self.latest_mark(number, added) != mark
+                or self.gh.pr_for_approval(number).head_oid != pr.head_oid):
             return Upkeep(queued=queued._replace(busy=True))
         compared = self.gh.commits_compared(mark.sha, pr.head_oid)
         return Upkeep(self.withdraw(
