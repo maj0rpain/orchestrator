@@ -3,11 +3,13 @@ run in-process on payloads given as text, against a FakeGit whose checkouts
 are directories under tmp_path, shellcheck injected as a callable and TMPDIR a
 directory of its own. The cases are those of the two deleted bash sections,
 the edit width hook's and the bash width hook's, carried over, plus the
-nested-repo case, where the port departs from the bash hook. Each asserts what
-a run leaves - its exit status, its stderr and whether a snapshot is left
-behind - and a few also count the fake's root lookups and listings. The
-registration in .claude/settings.json and the entry script,
-scripts/dev/hook-edit-width.py, are tested end to end."""
+nested-repo case, where the port departs from the bash hook, and the two
+suffix-filter cases, where a dirty file neither .md nor .sh is left out. Each
+asserts what a run leaves - its exit status, its stderr and whether a snapshot
+is left behind - and the suffix-filter cases also assert the snapshot's
+contents and the paths the fake hashed. The registration in
+.claude/settings.json and the entry script, scripts/dev/hook-edit-width.py, are
+tested end to end."""
 from __future__ import annotations
 
 import hashlib
@@ -41,18 +43,18 @@ class Checkouts(FakeGit):
     """FakeGit holding checkouts made of real directories under tmp_path: a
     directory inside one of them is in that checkout, and its dirty files are
     those whose bytes differ from what commit() last recorded, each with the
-    hash of its bytes - left out, as the adapter leaves them out, when it is
-    not a regular readable file or its name holds a newline. A directory in
-    two checkouts is in the one given first. Bound with at(path), as the hook
-    binds the adapter, it answers toplevel() and dirty_file_hashes() at
-    <path>; it counts those calls, and answers None to the latter while
+    hash of its bytes - left out, as the adapter leaves them out, when it ends
+    in none of the suffixes asked for, is not a regular readable file or its
+    name holds a newline. A directory in two checkouts is in the one given
+    first. Bound with at(path), as the hook binds the adapter, it answers
+    toplevel() and dirty_file_hashes(suffixes) at <path>; it records in
+    hashed each path it hashes, and answers None to the latter while
     listing_fails."""
 
     def __init__(self, *roots):
         super().__init__()
         self.committed = {}
-        self.lookups = 0
-        self.listings = 0
+        self.hashed = []
         self.listing_fails = False
         for root in roots:
             self.commit(root)
@@ -83,24 +85,26 @@ class Checkouts(FakeGit):
     def root_of(self, path):
         """The root of the checkout holding directory <path>, else None:
         what toplevel() of the fake bound at <path> answers."""
-        self.lookups += 1
         for root in self.committed:
             if os.path.isdir(path) and (path == root or path.startswith(root + "/")):
                 return root
         return None
 
-    def listing(self, root):
-        """The dirty files of checkout <root>, as (hash, path) pairs: what
-        dirty_file_hashes() of the fake bound at <root> answers."""
-        self.listings += 1
+    def listing(self, root, suffixes):
+        """The dirty files of checkout <root> ending in one of <suffixes>, as
+        (hash, path) pairs: what dirty_file_hashes(suffixes) of the fake bound
+        at <root> answers."""
         if self.listing_fails:
             return None
         committed = self.committed[root]
         listing = []
         for rel in self._files(root):
+            if not rel.endswith(suffixes):
+                continue
             data = self._bytes(root, rel)
             if data is None or "\n" in rel or committed.get(rel) == data:
                 continue
+            self.hashed.append(rel)
             listing.append((hashlib.sha1(data).hexdigest(), rel))
         return listing
 
@@ -116,8 +120,8 @@ class Bound:
     def toplevel(self):
         return self.checkouts.root_of(self.path)
 
-    def dirty_file_hashes(self):
-        return self.checkouts.listing(self.path)
+    def dirty_file_hashes(self, suffixes):
+        return self.checkouts.listing(self.path, suffixes)
 
 
 def checkout(tmp_path, name="repo"):
@@ -360,6 +364,33 @@ def test_a_wide_file_neither_md_nor_sh_is_silent(tmp_path, hook_env):
 
     assert call(Checkouts(root), root, rewrite(root, "notes.txt", WIDE + "\n"),
                 hook_env) == (0, "")
+
+
+def test_pre_s_snapshot_holds_its_root_and_the_dirty_md_and_sh_files_only(tmp_path, hook_env):
+    root = checkout(tmp_path)
+    git = Checkouts(root)
+    write(Path(root), "docs/ok.md", raw="doc\n")
+    write(Path(root), "ok.sh", raw="script\n")
+    write(Path(root), "tool.py", raw="code\n")
+
+    assert run(git, bash("PreToolUse", root), hook_env) == (0, "")
+    # Each hash is sha1sum's of the file's text.
+    assert Path(width_hook.snapshot_path(hook_env, "s1", "t1")).read_text() == (
+        "root\t%s\n"
+        "c29269e3eaf0535aaa4ab9c8bb90b87f01a71f00\tdocs/ok.md\n"
+        "3833de1724aba85be072244d222595c697c29a87\tok.sh\n" % root)
+
+
+def test_a_call_beside_a_dirty_file_of_another_suffix_never_hashes_it(tmp_path, hook_env):
+    root = checkout(tmp_path)
+    git = Checkouts(root)
+    write(Path(root), "ok.sh", raw="echo dirty\n")
+    write(Path(root), "tool.py", raw="code\n")
+
+    assert call(git, root, rewrite(root, "docs/ok.md", doc(EDGE) + "more\n"), hook_env) == (
+        0, "")
+    # Pre hashes the dirty script, Post the changed doc and the script.
+    assert git.hashed == ["ok.sh", "docs/ok.md", "ok.sh"]
 
 
 def test_a_call_editing_another_checkout_is_silent(tmp_path, hook_env):

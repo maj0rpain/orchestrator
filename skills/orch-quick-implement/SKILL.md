@@ -157,24 +157,27 @@ First run `bash "$ORCH" breakdown state <linked issue>`, as the flow's spec
 phase does at its step 5, so both routes read a partly published breakdown
 through the same command. It prints one word:
 
-- **`complete`**: the linked issue already has a whole breakdown - a
-  blueprint's, one step 1's rewrite or step 2's spec review kept, or one
-  published in full. `breakdown state` cannot tell a published breakdown
-  from a collapsed one, since a collapse saves no draft, so then run
-  `bash "$ORCH" ticket exists <linked issue>` for step 5's word:
-  - **Exit 0**: skip the breakdown and ask nothing: step 1's rewrite may
-    already have reconciled the breakdown with the rewritten body, and
-    step 2's spec review with the edits it applied, or the review retired it
-    and broke the issue down again. It printed one word for step 5:
-    `sub-issues` means step 5 works the linked issue's ticket frontier, and
-    `collapsed` means step 5 treats the breakdown as collapsed.
-  - **Exit 1**: stop, saying the save point records a published breakdown
-    the linked issue no longer has - a retire that died before removing it -
-    and that `bash "$ORCH" ticket retire <linked issue>` finishes that
-    retire, after which a rerun breaks the issue down again. Never treat it
-    as `none`: `breakdown publish` would resume the stale saved draft and
-    create nothing.
-  - **Any other exit**: GitHub could not be read. Stop and say why.
+- **`sub-issues`** or **`collapsed`**: the linked issue already has a whole
+  breakdown - a blueprint's, one step 1's rewrite or step 2's spec review
+  kept, or one published in full. Skip the breakdown and ask nothing: step
+  1's rewrite may already have reconciled the breakdown with the rewritten
+  body, and step 2's spec review with the edits it applied, or the review
+  retired it and broke the issue down again. The word is step 5's:
+  `sub-issues` means step 5 works the linked issue's ticket frontier, and
+  `collapsed` means step 5 treats the breakdown as collapsed.
+- **`stale`**: the save point records a published breakdown the linked issue
+  no longer has whole: a retire that died partway, or a ticket unlinked by
+  hand. Stop, and never run the retire yourself: it would close the rest of a
+  breakdown the human may mean to keep. Say that the save point records a
+  published breakdown the issue no longer has whole, and name the ways on:
+  - `bash "$ORCH" ticket retire <linked issue>` finishes that retire, closing
+    every ticket still linked, after which a rerun breaks the issue down
+    again.
+  - A human who unlinked a ticket by hand and means to keep the breakdown
+    links it to the issue again instead.
+  - One whose breakdown was retired and published again from another checkout
+    deletes this checkout's old save point,
+    `.orchestrator/breakdown/<linked issue>/`, instead.
 - **`partial`**: a breakdown was drafted and saved but not fully published -
   a publish that failed partway. Finish it, asking nothing and drafting
   nothing new: run
@@ -190,8 +193,8 @@ through the same command. It prints one word:
   `## Ticket` heading, and reports which: the published numbers, or
   `collapsed`. Step 5 follows that outcome. If publishing fails, stop
   before step 4's branch and relay its message.
-- **Any other exit**: GitHub could not be read, or the command was misused.
-  Stop and say why.
+- **Any other exit**: GitHub or the save point could not be read, or the
+  command was misused. Stop and say why.
 
 ## 4. Branch
 
@@ -242,12 +245,11 @@ and step 7's PR body carries them, so a later standalone pass reads them
 there. Keep each report's `Evidence` line, its sixth, for step 7's PR body:
 the red runs its **Evidence** draws on.
 
-The breakdown is collapsed when step 3 found or made no sub-issue - `ticket
-exists` printed `collapsed`, or `orch-to-tickets` reported `collapsed`: no
+The breakdown is collapsed when step 3 found or made no sub-issue - `breakdown
+state` printed `collapsed`, or `orch-to-tickets` reported `collapsed`: no
 `ticket next`/`ticket close` loop runs against the linked issue, and the
-sequential path dispatches exactly one subagent, for the linked issue itself
-as the ticket, built in its own ticket worktree `t<issue>`: merged,
-never closed.
+sequential path dispatches exactly one subagent, for the linked issue itself as
+the ticket, built in its own ticket worktree `t<issue>`: merged, never closed.
 
 The agent settings are read once, before loop step a, as **Dispatching a
 subagent** says, per **Agent settings** in `docs/host-capabilities.md`:

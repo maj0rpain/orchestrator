@@ -13,13 +13,13 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Iterator, List, Optional, Pattern, Tuple
+from typing import Callable, List, Optional, Pattern, Sequence
 
 from orch.common import file_lines
-from orch.docs_lint.markdown import (agent_files, file_text, flat_lines, matching_lines,
-                                     md_section, readable_lines, relative,
+from orch.docs_lint.markdown import (agent_files, file_text, flat_lines, judge_files,
+                                     matched_findings, md_section, readable_lines, relative,
                                      skill_and_agent_top_files, skill_entry_files,
-                                     step_section_of, unread_finding)
+                                     step_section_of)
 from orch.markdown import unfenced_lines
 from orch.space_class import SPACE_CLASS
 
@@ -36,29 +36,26 @@ def scan_capability_pointer(root: str) -> List[str]:
     """Each skill, and each agent that invokes a mattpocock-skills skill,
     that never points at the reference. A file that cannot be read gets one
     unread finding in place of its pointer."""
-    found: List[str] = []
-    for path in skill_entry_files(root) + agent_files(root):
-        name = relative(root, path)
-        lines = readable_lines(path)
-        if lines is None:
-            found.append(unread_finding(name, "its pointer at " + REFERENCE))
-            continue
+    def judge(path: str, lines: List[str]) -> List[str]:
         text = "".join(line + "\n" for line in lines)
-        is_agent = name.startswith("agents/")
+        is_agent = path.startswith("agents/")
         if (not is_agent or MATTPOCOCK_SKILL.search(text)) and REFERENCE not in text:
-            found.append(name + ": never points at " + REFERENCE)
-    return found
+            return [path + ": never points at " + REFERENCE]
+        return []
+
+    paths = [relative(root, path) for path in skill_entry_files(root) + agent_files(root)]
+    return judge_files(root, paths, "its pointer at " + REFERENCE, judge)
 
 
-def skill_and_agent_lines(root: str, pattern: Pattern[str],
-                          needles: Tuple[str, ...] = ()
-                          ) -> Iterator[Tuple[str, int, Optional[str]]]:
-    """(file under <root>, line number, line) for each line of a skill or
-    agent file that <pattern> matches, as grep -n reads them; (file, 0, None)
-    for a file that cannot be read, at its place (matching_lines), passed on
-    for each rule to word its own unread finding."""
-    return matching_lines(root, [relative(root, path) for path in skill_and_agent_top_files(root)],
-                          pattern, needles=needles)
+def skill_and_agent_lines(root: str, pattern: Pattern[str], needles: Sequence[str], what: str,
+                          word: Callable[[str, int, str], str]) -> List[str]:
+    """The finding lines of one of this module's two rules that grep the skill
+    and agent files, scan_claude_scoped_names and scan_ask_tool_names, listing
+    the files for both: matched_findings over those files, which words each
+    match through <word> and gives a file that cannot be read its unread
+    finding, <what> unchecked, at its place."""
+    paths = [relative(root, path) for path in skill_and_agent_top_files(root)]
+    return matched_findings(root, paths, pattern, needles, what, word)
 
 
 # Junie has no plugin scope, so a skill names its siblings bare (orch-flow); the
@@ -72,10 +69,10 @@ def scan_claude_scoped_names(root: str) -> List[str]:
     """Each line of a skill or agent file that names a skill by its
     Claude-scoped name, with its number and text. A file that cannot be read
     gets one unread finding in place of its names."""
-    return [unread_finding(path, "its Claude-scoped skill names") if line is None
-            else "%s: names a skill by its Claude-scoped name: %d:%s" % (path, number, line)
-            for path, number, line
-            in skill_and_agent_lines(root, CLAUDE_SCOPED, CLAUDE_SCOPED_PREFIXES)]
+    return skill_and_agent_lines(
+        root, CLAUDE_SCOPED, CLAUDE_SCOPED_PREFIXES, "its Claude-scoped skill names",
+        lambda path, number, line:
+            "%s: names a skill by its Claude-scoped name: %d:%s" % (path, number, line))
 
 
 # Skills and agents describe the ask capability and point at the reference,
@@ -89,9 +86,10 @@ def scan_ask_tool_names(root: str) -> List[str]:
     """Each line of a skill or agent file that hardcodes a host ask-tool name
     (AskUserQuestion, ask_user, ask_question), with its number. A file that
     cannot be read gets one unread finding in place of its names."""
-    return [unread_finding(path, "its ask-tool names") if line is None
-            else "%s:%d: hardcodes host ask-tool name (use %s)" % (path, number, REFERENCE)
-            for path, number, line in skill_and_agent_lines(root, ASK_TOOL, ASK_TOOL_NAMES)]
+    return skill_and_agent_lines(
+        root, ASK_TOOL, ASK_TOOL_NAMES, "its ask-tool names",
+        lambda path, number, _:
+            "%s:%d: hardcodes host ask-tool name (use %s)" % (path, number, REFERENCE))
 
 
 def reference_lines(root: str) -> Optional[List[str]]:
@@ -226,6 +224,17 @@ POOL_SITES = (("quick-autopilot", "Run one agent per issue"), ("audit-code", "Hu
               ("audit-docs", "Hunt"), ("audit-tests", "Hunt"))
 
 
+def _scan_pool_site(root: str, skill: str, step: str) -> List[str]:
+    """The line of the pool site orch-<skill>, whose <step> starts the pool:
+    its skill missing or unread, or that step not naming the capability."""
+    def judge(path: str, lines: List[str]) -> List[str]:
+        if POOL in step_section_of(lines, step):
+            return []
+        return ["%s: the %s step does not name %s" % (path, step, POOL)]
+
+    return judge_files(root, ("skills/orch-%s/SKILL.md" % skill,), "its %s step" % step, judge)
+
+
 def scan_subagent_pool(root: str) -> List[str]:
     """scan_capability_fallback for running a subagent pool, then one line per
     pool site (orch-quick-autopilot's step 3, the Hunt step of each audit
@@ -235,15 +244,7 @@ def scan_subagent_pool(root: str) -> List[str]:
     name is a token (ADR-0077)."""
     found = scan_capability_fallback(root, POOL)
     for skill, step in POOL_SITES:
-        path = "skills/orch-%s/SKILL.md" % skill
-        if not os.path.isfile(os.path.join(root, path)):
-            found.append(path + ": missing")
-            continue
-        lines = readable_lines(os.path.join(root, path))
-        if lines is None:
-            found.append(unread_finding(path, "its %s step" % step))
-        elif POOL not in step_section_of(lines, step):
-            found.append("%s: the %s step does not name %s" % (path, step, POOL))
+        found += _scan_pool_site(root, skill, step)
     return found
 
 
