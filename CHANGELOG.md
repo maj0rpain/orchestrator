@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.5.29
+
+Instructions that misstated what `orch.sh` does are corrected; no command changes. The flow skill's state rule now names the commands that also write `issue`, `budget` and `flake_rerun_used`, and still says a session sets them only through `orch.sh state set`. The spec review's flow file no longer names a publish path `spec-review apply` does not take. The passages that fetch an issue's or a PR's comments now say an empty file means no comments from trusted authors - for an issue, the spec review's changelogs aside - where they said no comments at all. The issue tracker doc and `orch.sh help` now say `repo show --host` prints your `GH_HOST` when you set it beside an `OWNER/REPO` `GH_REPO`.
+
 ## 7.5.28
 
 The docs now match the code in five places: the hook command is shown with its `-S` flag, How it works says what the planning message itself sends and credits the closing rules to `orch-interview`'s `## Closing` section, and the report fallback names all three audit skills. Both command tables show `/orchestrator:release`'s `--force`, and CONTRIBUTING states the capability-pointer lint rule as covering only agents that invoke a `mattpocock-skills` skill.
