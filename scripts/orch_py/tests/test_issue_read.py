@@ -5,8 +5,8 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import (ABSENT, CHECKOUT, GH_502, checkout, comments_answer, git_repo, labels_doc,
-                      move_elsewhere, orch_issue, write_labels_doc)
+from conftest import (ABSENT, CHECKOUT, FOREIGN_BLOCKER, GH_502, checkout, comments_answer,
+                      git_repo, labels_doc, move_elsewhere, orch_issue, write_labels_doc)
 from orch import audit, issue
 from orch.cli import run_context
 from orch.gh import Unparsed
@@ -256,6 +256,18 @@ def test_a_failed_blocked_by_listing_exits_2(seed, capsys):
     assert capsys.readouterr() == (
         "", "orch: gh could not read the blockers of issue #120: HTTP 502: Bad Gateway\n"
     )
+
+
+def test_with_no_dependency_summary_a_blocker_of_another_repository_exits_2_naming_it(
+        seed, capsys):
+    titled(seed, 120, "No summary", "open", "ready-for-agent")
+    seed.no_dependency_summary(120)
+    seed.issue(12, "closed")
+    seed.foreign_blocker(120, "other-owner/other-repo", 12)
+
+    assert orch_issue(seed, "next") == 2
+    assert capsys.readouterr() == (
+        "", "orch: gh could not read the blockers of issue #120: %s\n" % (FOREIGN_BLOCKER % 120))
 
 
 def test_next_with_no_repo_exits_2_with_the_remedy(seed, capsys):

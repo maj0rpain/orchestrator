@@ -599,16 +599,6 @@ def test_an_open_blocker_count_that_is_not_a_number_fails_naming_it(fixture_gh):
     assert failed.value.stderr == "gh answered a blocker count that is not a number: many"
 
 
-BLOCKERS_STATES = ["api", "--paginate", "repos/{owner}/{repo}/issues/5/dependencies/blocked_by",
-                   "--jq", '.[] | "\\(.number)\\t\\(.state | ascii_upcase)"']
-
-
-def test_blockers_states_lists_each_blocker_and_its_state(fixture_gh):
-    fixture_gh.reply(BLOCKERS_STATES, "3\tOPEN\n4\tCLOSED\n")
-
-    assert real_gh(fixture_gh).blockers_states(5) == [(3, "OPEN"), (4, "CLOSED")]
-
-
 SUB_ISSUES = ["api", "--paginate", "repos/{owner}/{repo}/issues/5/sub_issues", "--jq",
               '.[] | "\\(.number)\\t\\(.state | ascii_upcase)\\t'
               '\\(.issue_dependencies_summary.blocked_by // "")\\t\\(.state_reason // "")\\t'
@@ -678,22 +668,82 @@ def test_a_sub_issue_listing_that_does_not_parse_fails(fixture_gh, answer):
     assert failed.value.stderr == "gh answered a sub-issue that does not parse: " + answer
 
 
+# The one read both blocker listings make: #5's blockers.
 BLOCKERS = ["api", "--paginate", "repos/{owner}/{repo}/issues/5/dependencies/blocked_by",
-            "--jq", ".[].number"]
+            "--jq", '.[] | "\\(.number)\\t\\(.state | ascii_upcase)\\t\\(.repository_url // "")"']
+REPO_NAME = ["api", "repos/{owner}/{repo}", "--jq", ".full_name"]
+# Each blocker listing beside its answer for open #4 and closed #3, in that order.
+BLOCKER_LISTINGS = pytest.mark.parametrize("listing, answer", [
+    (Gh.blockers, [4, 3]), (Gh.blockers_states, [(4, "OPEN"), (3, "CLOSED")]),
+], ids=["blockers", "blockers_states"])
 
 
-def test_blockers_lists_each_blocker_s_number_in_github_s_order(fixture_gh):
-    fixture_gh.reply(BLOCKERS, "4\n3\n")
+def blocker_lines(repo_url):
+    """What gh prints for open #4 and closed #3, both of <repo_url>'s repo."""
+    return "4\tOPEN\t%s\n3\tCLOSED\t%s\n" % (repo_url, repo_url)
 
-    assert real_gh(fixture_gh).blockers(5) == [4, 3]
+
+@BLOCKER_LISTINGS
+@pytest.mark.parametrize("repo_url", [
+    API + "fork/widgets", API + "Fork/Widgets", GHE_API + "fork/widgets",
+], ids=["as-pinned", "letter-case", "enterprise"])
+def test_a_blocker_listing_answers_the_repo_s_own_blockers_in_github_s_order_in_one_request(
+        fixture_gh, listing, answer, repo_url):
+    fixture_gh.reply(BLOCKERS, blocker_lines(repo_url))
+
+    assert listing(real_gh(fixture_gh), 5) == answer
+    assert fixture_gh.argvs() == [BLOCKERS]
 
 
-def test_a_blocker_listing_that_does_not_parse_fails(fixture_gh):
-    fixture_gh.reply(BLOCKERS, "4\nnull\n")
+@BLOCKER_LISTINGS
+@pytest.mark.parametrize("api", [API, GHE_API], ids=["github", "enterprise"])
+@pytest.mark.parametrize("state", ["OPEN", "CLOSED"])
+def test_a_blocker_of_another_repository_open_or_closed_is_refused_naming_both_ends(
+        fixture_gh, listing, answer, api, state):
+    fixture_gh.reply(BLOCKERS, blocker_lines(api + "fork/widgets")
+                     + "12\t%s\t%sother-owner/other-repo\n" % (state, api))
+    fixture_gh.reply(REPO_NAME, "fork/widgets\n")
+
+    with pytest.raises(GhFailed) as failed:
+        listing(real_gh(fixture_gh), 5)
+    assert failed.value.stderr == (
+        "#5's blocker other-owner/other-repo#12 is an issue of another repository"
+        " - remove that dependency on GitHub")
+    assert fixture_gh.argvs() == [BLOCKERS, REPO_NAME]
+
+
+def test_a_repo_pinned_under_its_old_name_reads_its_name_once_and_refuses_no_own_blocker(
+        fixture_gh):
+    fixture_gh.reply(BLOCKERS, blocker_lines(API + "Fork/Gadgets"))
+    fixture_gh.reply(REPO_NAME, "fork/gadgets\n")
+    gh = real_gh(fixture_gh)
+
+    assert gh.blockers(5) == [4, 3]
+    assert gh.blockers_states(5) == [(4, "OPEN"), (3, "CLOSED")]
+    assert fixture_gh.argvs() == [BLOCKERS, REPO_NAME, BLOCKERS]
+
+
+@BLOCKER_LISTINGS
+@pytest.mark.parametrize("line", [
+    "null\tOPEN\t%sfork/widgets" % API, "4", "4\tOPEN", "4\tOPEN\t%sfork/widgets\tx" % API,
+    # A row lacking its repository URL, or a repository in it.
+    "4\tOPEN\t", "4\tOPEN\t%sfork" % API,
+])
+def test_a_blocker_listing_that_does_not_parse_fails(fixture_gh, listing, answer, line):
+    fixture_gh.reply(BLOCKERS, "3\tCLOSED\t%sfork/widgets\n%s\n" % (API, line))
+
+    with pytest.raises(Unparsed) as failed:
+        listing(real_gh(fixture_gh), 5)
+    assert failed.value.stderr == LISTING_UNPARSED + ": " + line
+
+
+def test_a_repo_name_that_does_not_parse_fails_the_blocker_listing_naming_it(fixture_gh):
+    fixture_gh.reply(BLOCKERS, blocker_lines(API + "fork/gadgets"))
+    fixture_gh.reply(REPO_NAME, "null\n")
 
     with pytest.raises(Unparsed) as failed:
         real_gh(fixture_gh).blockers(5)
-    assert failed.value.stderr == LISTING_UNPARSED + ": null"
+    assert failed.value.stderr == "gh answered a repo name that is no owner/name: null"
 
 
 def api_id_argv(number):

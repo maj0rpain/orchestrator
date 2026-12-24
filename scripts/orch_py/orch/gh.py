@@ -63,7 +63,7 @@ from orch.autopilot_session import epoch_iso, github_limit_record
 from orch.common import die, lines_of, message_line, plain_number, warn
 from orch.git import NO_GIT_REASON, Git, git_push_reason
 from orch.jq import JqUnreadable, jq_alternative, jq_field, jq_tostring
-from orch.repo import REPO_REMEDY, RepoPin, api_url_repo, same_repo
+from orch.repo import REPO_REMEDY, RepoPin, api_url_repo, owner_name, same_repo
 
 T = TypeVar("T")
 
@@ -79,6 +79,11 @@ ISSUE_JSON_JQ = "{number, title, body, labels: [.labels[].name]}"
 SUB_ISSUES_JQ = ('.[] | "\\(.number)\\t\\(.state | ascii_upcase)\\t'
                  '\\(.issue_dependencies_summary.blocked_by // "")\\t\\(.state_reason // "")\\t'
                  '\\(.repository_url // "")\\t\\(.parent_issue_url // "")"')
+
+# An issue's blockers as both blocker listings read them: each one's number,
+# its state and its repository URL, whose repository tells a foreign link.
+BLOCKERS_JQ = ('.[] | "\\(.number)\\t\\(.state | ascii_upcase)\\t'
+               '\\(.repository_url // "")"')
 
 # An issue's authorship as the trust rule reads it - its author's login and
 # authorAssociation, its body's last editor and its title's latest renamer -
@@ -178,6 +183,15 @@ class SubIssue(NamedTuple):
     state: str
     open_blockers: Optional[int]
     close_reason: str
+
+
+class Blocker(NamedTuple):
+    """One issue another is blocked by: its number, its state, OPEN or CLOSED,
+    and the owner/name of the repository it lives in, as GitHub spells it."""
+
+    number: int
+    state: str
+    repository: str
 
 
 class ListedPr(NamedTuple):
@@ -305,7 +319,8 @@ class GhFailed(Exception):
     message that replaced it; <stdout> what gh printed all the same, "" where
     the failure is no gh run's - GitHub's error body, for `gh api`. Unparsed,
     an answer that does not parse, is one too: an `except GhFailed` arm
-    catches it."""
+    catches it. So is a blocker listing's refusal of a foreign link, whose
+    <stderr> is its message."""
 
     def __init__(self, stderr: str, stdout: str = "") -> None:
         super().__init__(stderr)
@@ -724,6 +739,32 @@ def parse_sub_issues(text: str, parent: int) -> List[SubIssue]:
     return rows
 
 
+def parse_blockers(text: str) -> List[Blocker]:
+    """BLOCKERS_JQ lines - number, state and repository URL, tab-separated -
+    as the blockers they name, foreign ones among them. Unparsed with the
+    listing-unparsed message and the line on a line that is not one, a URL
+    naming no repository included, which is never read as local."""
+    rows = []
+    for line in _captured_lines(text):
+        unparsed = Unparsed(LISTING_UNPARSED + ": " + line)
+        fields = line.split("\t")
+        if len(fields) != 3:
+            raise unparsed
+        number, state, repository_url = fields
+        repository = api_url_repo(repository_url)
+        if not plain_number(number) or repository is None:
+            raise unparsed
+        rows.append(Blocker(int(number), state, repository))
+    return rows
+
+
+def foreign_blocker_refusal(n: int, blocker: str) -> GhFailed:
+    """The failure a listing of #n's blockers raises for <blocker>, the
+    <owner>/<name>#<n> of an issue of another repository."""
+    return GhFailed("#%d's blocker %s is an issue of another repository"
+                    " - remove that dependency on GitHub" % (n, blocker))
+
+
 def listed_pr(value: object) -> ListedPr:
     """One decoded prs_open array, [number, isCrossRepository], as its
     ListedPr. Raises Unparsed "gh answered a listing that does not parse" on
@@ -783,17 +824,6 @@ def _merged_pr_into(value: object) -> Tuple[str, MergedPr]:
     if not _json_string(base):
         raise Unparsed(LISTING_UNPARSED)
     return base, merged_pr([number, head, *rest])
-
-
-def parse_numbers(text: str) -> List[int]:
-    """One number a line; Unparsed with the listing-unparsed message and the
-    line on a line that is not one."""
-    numbers = []
-    for line in _captured_lines(text):
-        if not plain_number(line):
-            raise Unparsed(LISTING_UNPARSED + ": " + line)
-        numbers.append(int(line))
-    return numbers
 
 
 def urlnumber_of(out: str, kind: str = "issues") -> Optional[int]:
@@ -1936,14 +1966,48 @@ class Gh:
              "--jq", SUB_ISSUES_JQ]
         ), parent)
 
-    def blockers(self, n: int) -> List[int]:
-        """The issues #n is blocked by, open or closed, in GitHub's order."""
-        answer = self._gh(
+    @functools.cached_property
+    def _repo_github_name(self) -> str:
+        """GitHub's own owner/name for the pinned Repo, which the pin may name
+        by one GitHub no longer uses; read once per adapter. Unparsed naming
+        an answer that is no owner/name."""
+        name = self._gh(["api", "repos/{owner}/{repo}", "--jq", ".full_name"]).rstrip("\n")
+        if not re.fullmatch(r"[^/\s]+/[^/\s]+", name):
+            raise Unparsed("gh answered a repo name that is no owner/name: " + name)
+        return name
+
+    def _is_foreign(self, repository: str) -> bool:
+        """Whether <repository>, an owner/name GitHub answered, is another
+        repository than the pinned Repo. Only one that differs from the pin
+        costs the read of GitHub's own name for the Repo."""
+        if same_repo(repository, owner_name(self.repo_pin.resolve().name)):
+            return False
+        return not same_repo(repository, self._repo_github_name)
+
+    def _local_blockers(self, n: int) -> List[Blocker]:
+        """The issues #n is blocked by, open or closed, in GitHub's order, all
+        of them the Repo's: one of another repository, a foreign link, is
+        refused, never dropped, so no answer can disagree with GitHub's own
+        open-blocker count."""
+        rows = parse_blockers(self._gh(
             ["api", "--paginate",
              "repos/{owner}/{repo}/issues/%d/dependencies/blocked_by" % n,
-             "--jq", ".[].number"]
-        )
-        return parse_numbers(answer)
+             "--jq", BLOCKERS_JQ]
+        ))
+        for row in rows:
+            if self._is_foreign(row.repository):
+                raise foreign_blocker_refusal(n, "%s#%d" % (row.repository, row.number))
+        return rows
+
+    def blockers(self, n: int) -> List[int]:
+        """The issues #n is blocked by, open or closed, in GitHub's order;
+        GhFailed naming one of another repository."""
+        return [row.number for row in self._local_blockers(n)]
+
+    def blockers_states(self, n: int) -> List[Tuple[int, str]]:
+        """The issues #n is blocked by, in GitHub's order, each with OPEN or
+        CLOSED; GhFailed naming one of another repository."""
+        return [(row.number, row.state) for row in self._local_blockers(n)]
 
     def _issue_api_id(self, n: int) -> str:
         """The issue's REST id, which the sub-issue and dependency writes name
@@ -1974,16 +2038,6 @@ class Gh:
         blocker_id = self._issue_api_id(blocker)
         self._gh(["api", "--method", "DELETE",
                   "repos/{owner}/{repo}/issues/%d/dependencies/blocked_by/%s" % (n, blocker_id)])
-
-    def blockers_states(self, n: int) -> List[Tuple[int, str]]:
-        """The issues #n is blocked by, in GitHub's order, each with OPEN or
-        CLOSED."""
-        answer = self._gh(
-            ["api", "--paginate",
-             "repos/{owner}/{repo}/issues/%d/dependencies/blocked_by" % n,
-             "--jq", '.[] | "\\(.number)\\t\\(.state | ascii_upcase)"']
-        )
-        return parse_numbered_lines(answer)
 
 
 def open_issue_read(

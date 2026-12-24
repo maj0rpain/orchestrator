@@ -33,7 +33,8 @@ does - every file the store holds with its contents, but the fault
 injection and the read-side bookkeeping the layout below names, and
 skipping a hold/<operation> fifo.
 Its link seeders are sub_issue and blocked_by, between the store's own issues,
-and foreign_sub_issue, a parent's sub-issue in another repository.
+foreign_sub_issue, a parent's sub-issue in another repository, and
+foreign_blocker, an issue's blocker in one, which no_foreign_blocker removes.
 
 Every per-issue and per-PR field, and the edge, claim and repo-label files,
 is reached through one module-level helper - a reader/writer pair, with a
@@ -124,6 +125,15 @@ and 0 is kept:
                     order the edges were added. The blocker listings and the
                     open-blocker counts skip an empty line and raise Unparsed
                     on one that is not a plain number
+  foreign_blocked_by/<n>
+                    the issues of other repositories #n is blocked by, one
+                    "<owner>/<name>#<n>" per line, in the order they were
+                    seeded: foreign links, held apart from blocked_by/<n>.
+                    Both blocker listings skip an empty line and refuse the
+                    first of the others, as the real ones do; the
+                    open-blocker counts ignore them, which claims nothing
+                    about GitHub's own count, and no other operation reads
+                    or writes them
   fail/<operation>  present, every call of that operation fails, non-zero,
                     with the file's contents as gh's stderr
                     (every file under fail/ and lag/ is fault injection a
@@ -815,6 +825,19 @@ def _blockers(store: str, n: int) -> List[int]:
     return _stored_numbers(_blocked_by_path(store, n), n, "blocker")
 
 
+def _foreign_blocked_by_path(store: str, n: int) -> str:
+    """The path of the list of the issues of other repositories #n is
+    blocked by in the store at <store>."""
+    return _store_path(store, "foreign_blocked_by", n)
+
+
+def _foreign_blockers(store: str, n: int) -> List[str]:
+    """The issues of other repositories #n is blocked by in the store at
+    <store>, each an <owner>/<name>#<n>, in seeded order; none where it lists
+    none."""
+    return _lines(_foreign_blocked_by_path(store, n))
+
+
 def _subs_path(store: str) -> str:
     """The path of the directory of sub-issue lists in the store at
     <store>, one file per parent."""
@@ -1436,13 +1459,21 @@ class FakeGh:
             real.foreign_sub_issue_warn(parent, child)
         return rows
 
+    def _local_blockers(self, n: int) -> List[int]:
+        """#n's stored blockers; a stored one of another repository is
+        refused, as the real adapter refuses it."""
+        foreign = _foreign_blockers(self.store, n)
+        if foreign:
+            raise real.foreign_blocker_refusal(n, foreign[0])
+        return _blockers(self.store, n)
+
     def blockers(self, n: int) -> List[int]:
         self._failing("adapter_blockers")
         stale = self._lagging("adapter_blockers")
         if stale is not None:
-            return real.parse_numbers(stale)
+            return [row.number for row in real.parse_blockers(stale)]
         self._known(n)
-        return _blockers(self.store, n)
+        return self._local_blockers(n)
 
     def sub_issue_link(self, parent: int, child: int) -> None:
         """The child appended to the parent's stored sub-issues, once."""
@@ -1476,7 +1507,7 @@ class FakeGh:
     def blockers_states(self, n: int) -> List[Tuple[int, str]]:
         self._failing("adapter_blockers_states")
         self._known(n)
-        return [(b, _state(self.store, b)) for b in _blockers(self.store, n)]
+        return [(b, _state(self.store, b)) for b in self._local_blockers(n)]
 
 
     # --- PR operations ---
@@ -1893,6 +1924,17 @@ class FakeStore:
         """Issue #n blocked by the issues named, in that order; none named, an
         empty blocked-by list."""
         file_write(_blocked_by_path(self.store, n), "".join("%d\n" % b for b in blockers))
+
+    def foreign_blocker(self, n: int, repo: str, blocker: int) -> None:
+        """Issue #n blocked by issue #blocker of <repo>, an owner/name other
+        than the store's repo."""
+        file_write(_foreign_blocked_by_path(self.store, n), "%s#%d\n" % (repo, blocker),
+                   append=True)
+
+    def no_foreign_blocker(self, n: int) -> None:
+        """Issue #n blocked by no issue of another repository: a human removed
+        each such dependency."""
+        rm_rf_or_raise(_foreign_blocked_by_path(self.store, n))
 
     def no_dependency_summary(self, n: int) -> None:
         """GitHub leaves #n's dependency summary off, so only its blocked-by

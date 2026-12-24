@@ -23,8 +23,8 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import (AUTOPILOT, CLAUDE, FOREIGN_LEFT_OUT, GH_502, RECLAIM_ACTIVE, RECLAIM_DONE, TICKET_PARENT,
-                      died_of, fake, hold_flow, labels_doc, no_worktrees, snapshot, sub_issue_line,
+from conftest import (AUTOPILOT, CLAUDE, FOREIGN_BLOCKER, FOREIGN_LEFT_OUT, GH_502,
+                      RECLAIM_ACTIVE, RECLAIM_DONE, TICKET_PARENT, died_of, fake, hold_flow, labels_doc, no_worktrees, snapshot, sub_issue_line,
                       unreadable, write_labels_doc, wt_path)
 from orch import ticket
 from orch.cli import run_context
@@ -106,6 +106,16 @@ def test_next_and_list_leave_out_a_sub_issue_of_another_repository_naming_it(
     assert orch_ticket(root, seed, "list", "90") == 0
     assert capsys.readouterr() == (
         "452 open\n450 open\n451 open\n453 closed\n454 open\n", FOREIGN_LEFT_OUT % 90)
+
+
+def test_next_lists_an_open_ticket_whose_only_blocker_is_of_another_repository(
+        root, seed, capsys, published):
+    seed.issue(12, "open")
+    seed.foreign_blocker(452, "other-owner/other-repo", 12)
+
+    assert orch_ticket(root, seed, "next", "90") == 0
+
+    assert capsys.readouterr() == ("452\n451\n454\n", "")
 
 
 # --- ticket parent --------------------------------------------------------------------
@@ -414,6 +424,18 @@ def test_links_that_do_not_read_back_twice_die_leaving_the_draft(root, seed, cap
     assert seed.sub_issues_of(50) == [99, 100]
 
 
+def test_a_read_back_that_meets_a_blocker_of_another_repository_dies_naming_it(
+        root, seed, capsys, body, parent):
+    blocker(seed)
+    seed.issue(12, "open")
+    seed.foreign_blocker(100, "other-owner/other-repo", 12)
+
+    assert died_of(capsys, lambda: orch_ticket(root, seed, "publish", "50", "T", body,
+                                               "--blocked-by", "99")) == (
+        1, "", "orch: gh could not read ticket #100's links: %s\n" % (FOREIGN_BLOCKER % 100))
+    assert seed.body_of(100) == "Build the thing.\n"
+
+
 # --- ticket publish rewrites ## Blocked by (#3115) ------------------------------------
 
 
@@ -540,6 +562,19 @@ def test_an_edge_change_s_bad_arguments_are_refused_with_its_usage_before_any_wr
 
     assert died_of(capsys, lambda: orch_ticket(root, seed, verb, *argv)) == (
         1, "", "orch: usage: orch.sh ticket %s <n> --by N,N,...\n" % verb)
+    assert snapshot(store) == before
+
+
+@pytest.mark.parametrize("verb, n, by", [("block", "803", "801"), ("unblock", "802", "801")])
+def test_an_edge_change_on_a_ticket_with_a_blocker_of_another_repository_dies_before_any_write(
+        root, seed, store, capsys, siblings, verb, n, by):
+    seed.issue(12, "open")
+    seed.foreign_blocker(int(n), "other-owner/other-repo", 12)
+    before = snapshot(store)
+
+    assert died_of(capsys, lambda: orch_ticket(root, seed, verb, n, "--by", by)) == (
+        1, "", "orch: gh could not read ticket #%s's blockers: %s\n"
+               % (n, FOREIGN_BLOCKER % int(n)))
     assert snapshot(store) == before
 
 

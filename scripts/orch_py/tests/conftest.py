@@ -1022,6 +1022,10 @@ RECLAIM_DONE = dict(RECLAIM_ACTIVE, phase="done")
 # other-owner/other-repo#12.
 FOREIGN_LEFT_OUT = ("orch: #%d's sub-issue other-owner/other-repo#12 is an issue of another"
                     " repository - left out\n")
+# The reason a read of #%d's blockers gives for its foreign blocker
+# other-owner/other-repo#12.
+FOREIGN_BLOCKER = ("#%d's blocker other-owner/other-repo#12 is an issue of another repository"
+                   " - remove that dependency on GitHub")
 
 
 @pytest.fixture(scope="session")
@@ -1500,6 +1504,12 @@ def sub_issue_line(parent, n, state, blockers="", reason=""):
     close reason."""
     repo = "https://api.github.com/repos/acme/widgets"
     return "\t".join((str(n), state, blockers, reason, repo, "%s/issues/%d" % (repo, parent)))
+
+
+def blocker_line(n, state):
+    """The line gh prints for blocker #n of acme/widgets, in BLOCKERS_JQ's
+    fields."""
+    return "%d\t%s\thttps://api.github.com/repos/acme/widgets" % (n, state)
 
 
 def fake(seed):
