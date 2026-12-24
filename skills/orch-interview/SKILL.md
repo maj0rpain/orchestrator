@@ -122,8 +122,9 @@ the conversation names it: `bash "$ORCH" issue fetch <n> <file>` writes its
 body as plain multi-line text, and `bash "$ORCH" issue comments <n> <file>` its
 comments, each into its own `mktemp` file outside the repo. Open both files
 with the Read tool, never `cat`, so a large issue is read once, in full; an
-empty comments file means no comments. Never read it with `gh issue view`. If
-either fetch fails, report its `orch:` message and stop before the next round.
+empty comments file means no comments from trusted authors, the spec review's
+changelogs aside. Never read it with `gh issue view`. If either fetch fails,
+report its `orch:` message and stop before the next round.
 
 For an audit-filed issue the fetch also prints one line, `cited files changed
 since <sha>: none` or the changed files (or `unknown (<reason>)`): that is the

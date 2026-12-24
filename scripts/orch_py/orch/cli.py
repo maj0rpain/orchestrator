@@ -10,10 +10,9 @@ in NOUNS dies "unknown command: <noun> (run 'orch.sh help')"; `-h` and
 ALIASES rather than NOUNS.
 
 When stdout's pipe is closed before a noun's output is all written, main
-ends the run silently if the noun's NOUNS row says sigpipe=True (an alias by
-the row of the noun it runs), as SIGPIPE ended bash's printf and cat: with no
-Python traceback or flush warning. A noun whose row says sigpipe=False keeps
-its flush failure on a closed pipe.
+ends the run silently, whichever noun it is (an alias as the noun it runs),
+as SIGPIPE ended bash's printf and cat: with no Python traceback or flush
+warning.
 
 The binding rule: a run's location is decided once, here. run_context, the one
 maker of a RunContext, defaults the real git adapter and the process's
@@ -45,10 +44,9 @@ if TYPE_CHECKING:
 
 # A collections.namedtuple rather than typing.NamedTuple, so a run imports no
 # typing (TYPE_CHECKING above).
-class Noun(namedtuple("Noun", ["module", "sigpipe", "entry"], defaults=["run"])):
+class Noun(namedtuple("Noun", ["module", "entry"], defaults=["run"])):
     """One noun's row: the module holding its entry function <entry> (a str,
-    "run" by default), and whether a closed stdout pipe ends its run silently
-    (<sigpipe>, a bool stated on every row)."""
+    "run" by default)."""
 
     __slots__ = ()
 
@@ -77,44 +75,41 @@ def run_context(git=None, env: Optional[Mapping[str, str]] = None,
 
 
 # The nouns, each by its row: main hands its entry the arguments after the
-# noun and the run's context. A new noun takes sigpipe=True, the silent
-# death of every noun converted since init; the nouns converted before init
-# keep sigpipe=False, their flush failure on a closed pipe, as they always
-# ended.
+# noun and the run's context.
 NOUNS: Dict[str, Noun] = {
-    "issue": Noun("orch.issue", sigpipe=False),
-    "finding-triage": Noun("orch.finding_triage", sigpipe=False),
-    "verification": Noun("orch.verification", sigpipe=False),
-    "audit": Noun("orch.audit", sigpipe=False),
-    "review-pass": Noun("orch.review_pass", sigpipe=False),
-    "spec-review": Noun("orch.spec_review", sigpipe=False),
-    "spec": Noun("orch.spec", sigpipe=False),
-    "breakdown": Noun("orch.breakdown", sigpipe=False),
-    "glossary": Noun("orch.glossary", sigpipe=False),
-    "parallel": Noun("orch.parallel", sigpipe=False),
-    "route": Noun("orch.route", sigpipe=False),
-    "agent": Noun("orch.agent", sigpipe=False),
-    "slug": Noun("orch.slug", sigpipe=True),
-    "status": Noun("orch.status", sigpipe=True),
-    "archive": Noun("orch.archive", sigpipe=True),
-    "init": Noun("orch.init", sigpipe=True),
-    "phase": Noun("orch.phase", sigpipe=True),
-    "handoff": Noun("orch.handoff", sigpipe=True),
-    "redo": Noun("orch.redo", sigpipe=True),
-    "ticket": Noun("orch.ticket", sigpipe=True),
-    "ticket-worktree": Noun("orch.ticket_worktree", sigpipe=True),
-    "pr": Noun("orch.pr", sigpipe=True),
-    "review": Noun("orch.review", sigpipe=True),
-    "doctor": Noun("orch.doctor", sigpipe=True),
-    "help": Noun("orch.help", sigpipe=True),
-    "autopilot": Noun("orch.autopilot", sigpipe=True),
-    "side-checkout": Noun("orch.side_checkout", sigpipe=True),
-    "branch": Noun("orch.branch", sigpipe=True),
-    "repo": Noun("orch.repo", sigpipe=True),
+    "issue": Noun("orch.issue"),
+    "finding-triage": Noun("orch.finding_triage"),
+    "verification": Noun("orch.verification"),
+    "audit": Noun("orch.audit"),
+    "review-pass": Noun("orch.review_pass"),
+    "spec-review": Noun("orch.spec_review"),
+    "spec": Noun("orch.spec"),
+    "breakdown": Noun("orch.breakdown"),
+    "glossary": Noun("orch.glossary"),
+    "parallel": Noun("orch.parallel"),
+    "route": Noun("orch.route"),
+    "agent": Noun("orch.agent"),
+    "slug": Noun("orch.slug"),
+    "status": Noun("orch.status"),
+    "archive": Noun("orch.archive"),
+    "init": Noun("orch.init"),
+    "phase": Noun("orch.phase"),
+    "handoff": Noun("orch.handoff"),
+    "redo": Noun("orch.redo"),
+    "ticket": Noun("orch.ticket"),
+    "ticket-worktree": Noun("orch.ticket_worktree"),
+    "pr": Noun("orch.pr"),
+    "review": Noun("orch.review"),
+    "doctor": Noun("orch.doctor"),
+    "help": Noun("orch.help"),
+    "autopilot": Noun("orch.autopilot"),
+    "side-checkout": Noun("orch.side_checkout"),
+    "branch": Noun("orch.branch"),
+    "repo": Noun("orch.repo"),
     # default-branch's entry lives in the base module, beside base's own.
-    "default-branch": Noun("orch.base", sigpipe=True, entry="run_default_branch"),
-    "base": Noun("orch.base", sigpipe=True),
-    "state": Noun("orch.state", sigpipe=True),
+    "default-branch": Noun("orch.base", entry="run_default_branch"),
+    "base": Noun("orch.base"),
+    "state": Noun("orch.state"),
 }
 
 # The other spellings main runs as a noun - help's option spellings and
@@ -159,8 +154,5 @@ def main(argv: List[str], git=None, env: Optional[Mapping[str, str]] = None) -> 
     row = NOUNS.get(name)
     if row is None:
         die("unknown command: %s (run 'orch.sh help')" % noun)
-    run = _entry(row)
-    if row.sigpipe:
-        return _sigpipe_as_bash(run, argv[1:], context)
-    return run(argv[1:], context)
+    return _sigpipe_as_bash(_entry(row), argv[1:], context)
 

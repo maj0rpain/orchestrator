@@ -5,7 +5,7 @@ starts (#1359), each lens agent owns its brief (#177) and its description names
 the skills that run the spec review, every agent is named for its file and
 declares a safe tools: list (ADR-0026), and the closer's Filing section names
 every labelled line of a filed body. Each test asserts only what a rule
-returns, or what a run of their registry checks prints and exits with."""
+returns."""
 from __future__ import annotations
 
 import pytest
@@ -193,6 +193,30 @@ def test_the_settings_scan_reports_a_skill_md_and_its_sibling_that_are_both_unre
         "skills/a/SKILL.md" + UNREAD_STARTS, "skills/a/ref.md" + UNREAD_STARTS]
 
 
+def test_a_sibling_file_with_no_skill_md_beside_it_is_still_judged(tmp_path):
+    write(tmp_path, "skills/a/ref.md", START_NO_ROLE_READ)
+
+    assert scan_agent_settings(str(tmp_path)) == ["skills/a/ref.md" + no_read("implementer")]
+
+
+def test_a_sibling_file_is_judged_with_a_skill_md_holding_a_nul_byte_as_it_is_without_it(
+        tmp_path):
+    # Read with no lines of its SKILL.md, the sibling would start no agent.
+    write(tmp_path, "skills/a/SKILL.md",
+          "Start agents with `subagent_type`. Read `agent get fixer` per **Agent settings**.", "\0")
+    write(tmp_path, "skills/a/termination.md", "Start `orch-closer` at termination.")
+
+    assert scan_agent_settings(str(tmp_path)) == [
+        "skills/a/termination.md" + no_read("closer")]
+
+
+def test_a_sibling_file_whose_skill_md_is_empty_is_judged_on_its_own_lines(tmp_path):
+    write(tmp_path, "skills/a/SKILL.md", raw="")
+    write(tmp_path, "skills/a/ref.md", START_NO_ROLE_READ)
+
+    assert scan_agent_settings(str(tmp_path)) == ["skills/a/ref.md" + no_read("implementer")]
+
+
 def test_the_settings_scan_flags_a_start_of_every_agent_name_shape(tmp_path):
     # One name per shape, each * as x, so a role or shape added to
     # AGENT_NAME_SHAPES is covered with no edit here.
@@ -309,6 +333,26 @@ def test_the_brief_scan_keeps_an_unreadable_lens_agent_file_in_its_own_lens_grou
         " section, tools: list and ## The findings file section is unchecked"]
 
 
+@pytest.mark.parametrize("binary", LENSES)
+def test_the_brief_scan_spares_a_lens_agent_file_holding_a_nul_byte_as_it_does_without_it(
+        tmp_path, binary):
+    for name in LENSES:
+        nul_line = ("\0",) if name == binary else ()
+        write(tmp_path, "agents/orch-lens-%s.md" % name, "---", "tools: [Write]", "---", "",
+              "## Brief", "", "Report.", "", "## The findings file", "", "Write it.", *nul_line)
+
+    assert scan_lens_briefs(str(tmp_path)) == []
+
+
+def test_the_brief_scan_judges_an_empty_lens_agent_file_as_holding_no_section_or_tools(tmp_path):
+    write(tmp_path, "agents/orch-lens-consistency.md")
+
+    assert scan_lens_briefs(str(tmp_path)) == [
+        "agents/orch-lens-consistency.md: has no ## Brief section",
+        "agents/orch-lens-consistency.md: has no Write in its tools: list",
+        "agents/orch-lens-consistency.md: has no ## The findings file section"]
+
+
 def test_the_description_scan_flags_a_missing_lens_file(tmp_path):
     (tmp_path / "agents").mkdir()
 
@@ -339,6 +383,53 @@ def test_the_description_scan_spares_descriptions_naming_the_skills_that_run_the
     lens(tmp_path, "fidelity", "A lens. Started by the orch-flow skill.")
 
     assert scan_lens_description_starters(str(tmp_path)) == []
+
+
+@pytest.mark.parametrize("unread", LENSES)
+def test_the_description_scan_reports_an_unreadable_lens_file_alone_in_its_place(
+        tmp_path, monkeypatch, unread):
+    for name in LENSES:
+        lens(tmp_path, name, "A lens. Started by the orch-quick-implement skill.")
+    unreadable(monkeypatch, str(tmp_path / ("agents/orch-lens-%s.md" % unread)))
+
+    assert scan_lens_description_starters(str(tmp_path)) == [
+        "agents/orch-lens-%s.md: " % name
+        + ("could not be read, so its description is unchecked" if name == unread
+           else "description does not name orch-flow")
+        for name in LENSES]
+
+
+@pytest.mark.parametrize("binary", LENSES)
+def test_the_description_scan_spares_a_lens_file_holding_a_nul_byte_as_it_does_without_it(
+        tmp_path, binary):
+    for name in LENSES:
+        lens(tmp_path, name, "A lens. Run by orch-flow and orch-quick-implement.")
+    with open(tmp_path / ("agents/orch-lens-%s.md" % binary), "a") as f:
+        f.write("\0\n")
+
+    assert scan_lens_description_starters(str(tmp_path)) == []
+
+
+def test_the_description_scan_judges_an_empty_lens_file_as_naming_no_skill(tmp_path):
+    for name in LENSES:
+        lens(tmp_path, name, "A lens. Run by orch-flow and orch-quick-implement.")
+    write(tmp_path, "agents/orch-lens-testability.md")
+
+    assert scan_lens_description_starters(str(tmp_path)) == [
+        "agents/orch-lens-testability.md: description does not name orch-flow",
+        "agents/orch-lens-testability.md: description does not name orch-quick-implement"]
+
+
+def test_the_description_scan_puts_a_later_missing_lens_file_ahead_of_an_earlier_one_s_line(
+        tmp_path):
+    for name in LENSES[:-1]:
+        lens(tmp_path, name, "A lens. Started by the orch-quick-implement skill.")
+
+    assert scan_lens_description_starters(str(tmp_path)) == [
+        "agents/orch-lens-implementability.md: missing",
+        "agents/orch-lens-fidelity.md: description does not name orch-flow",
+        "agents/orch-lens-consistency.md: description does not name orch-flow",
+        "agents/orch-lens-testability.md: description does not name orch-flow"]
 
 
 # --- agent frontmatter (ADR-0026) --------------------------------------------

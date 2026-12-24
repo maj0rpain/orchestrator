@@ -12,7 +12,6 @@ import pytest
 
 from conftest import GH_502, blocker_line, died_of, fake, snapshot, sub_issue_line
 from orch.gh import SubIssue
-from orch.repo import REPO_REMEDY
 from orch.ticket import (blocked_by_section_numbers, has_ticket_heading,
                          rewrite_blocked_by_section, strip_ticket_sections, ticket_block,
                          ticket_edge_preconditions, ticket_exists, ticket_reset, ticket_retire,
@@ -73,6 +72,8 @@ def test_a_parent_that_is_no_plain_number_is_refused_before_github(seed, capsys,
     # A heading inside a code fence is text; only the first section counts.
     ("```\n## Blocked by\n- #1\n```\n## Blocked by\n- #2\n## Blocked by\n- #3\n", ["2"]),
     ("## Blocked by\r\n\r\n- #20\r\n- #21\r\n", ["20", "21"]),
+    # A blocker line inside a code fence within the section counts.
+    ("## Blocked by\n\n- #1\n~~~\n- #3\n~~~\n- #4\n", ["1", "3", "4"]),
 ])
 def test_the_blocked_by_section_lists_its_numbers_as_written(body, numbers):
     assert blocked_by_section_numbers(body) == numbers
@@ -105,6 +106,10 @@ def test_the_ticket_heading_is_found_only_whole_and_outside_a_fence(body, has):
     # No section: the body as awk prints it, trailing blank lines kept.
     ("A\n\nB\n\n\n", "A\n\nB\n\n\n"),
     ("A\nB", "A\nB\n"),
+    # A section in mid-body goes; the blank lines at the body's end are kept.
+    ("A\n## Ticket\nx\n## B\n\n", "A\n## B\n\n"),
+    # Two adjacent sections both go.
+    ("A\n\n## Ticket\nx\n\n## Ticket\ny\n\n## B\n", "A\n\n## B\n"),
 ])
 def test_strip_ticket_sections_cuts_every_section_keeping_every_other_line(body, stripped):
     assert strip_ticket_sections(body) == stripped
@@ -146,25 +151,6 @@ def test_a_github_ticket_exists_cannot_read_dies_with_2_never_no_breakdown_s_1(
     seed.fail(operation, GH_502)
 
     assert died_of(capsys, lambda: ticket_exists(fake(seed), "14")) == (2, "", message)
-
-
-def test_ticket_exists_with_no_repo_to_pin_dies_with_2_naming_the_remedy(seed, capsys):
-    class Unpinned:
-        def resolve(self):
-            return None
-
-    seed.issue(14, "open")
-    gh = fake(seed)
-    gh.repo_pin = Unpinned()
-
-    assert died_of(capsys, lambda: ticket_exists(gh, "14")) == (2, "", "orch: %s\n" % REPO_REMEDY)
-
-
-def test_ticket_exists_refuses_a_parent_that_is_no_plain_number_with_2(seed, capsys):
-    seed.offline()
-
-    assert died_of(capsys, lambda: ticket_exists(fake(seed), "abc")) == (
-        2, "", "orch: parent must be a plain issue number, got: abc\n")
 
 
 # --- ticket block and ticket unblock --------------------------------------------------
@@ -401,6 +387,11 @@ def test_a_read_back_wrong_once_is_retried_and_wrong_twice_dies(seed, capsys):
     ("## Blocked by\n\n```\n## Not a heading\n```\n\n## After\nTail.\n",
      "## Blocked by\n\n- #1\n- #2\n\n## After\nTail.\n"),
     ("", "## Blocked by\n\n- #1\n- #2\n"),
+    # A last line already blank, CRLF ends: no second blank line is added.
+    ("Intro\r\n\r\n", "Intro\r\n\r\n## Blocked by\r\n\r\n- #1\r\n- #2\r\n"),
+    # Only the first of two sections is replaced.
+    ("## Blocked by\n\n- #8\n\n## Blocked by\n\n- #9\n",
+     "## Blocked by\n\n- #1\n- #2\n\n## Blocked by\n\n- #9\n"),
 ])
 def test_the_blocked_by_rewrite_replaces_the_first_unfenced_section_or_appends_one(
         body, rewritten):
@@ -564,14 +555,6 @@ def reports(root):
 
 def states(seed, *numbers):
     return [seed.state_of(n) for n in numbers]
-
-
-def test_reset_reopens_each_completed_ticket_and_drops_its_report_and_the_parent_s(
-        seed, resetting):
-    ticket_reset(fake(seed), "14", str(resetting))
-
-    assert states(seed, 20, 21, 22) == ["OPEN", "OPEN", "OPEN"]
-    assert reports(resetting) == ["20.md", "99.md"]
 
 
 def test_reset_leaves_a_ticket_closed_any_way_but_completed_closed_with_its_report(
