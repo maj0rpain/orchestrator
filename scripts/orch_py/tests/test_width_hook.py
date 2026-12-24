@@ -47,15 +47,13 @@ class Checkouts(FakeGit):
     in none of the suffixes asked for, is not a regular readable file or its
     name holds a newline. A directory in two checkouts is in the one given
     first. Bound with at(path), as the hook binds the adapter, it answers
-    toplevel() and dirty_file_hashes(suffixes) at <path>; it counts those
-    calls, records in hashed each path it hashes, and answers None to the
-    latter while listing_fails."""
+    toplevel() and dirty_file_hashes(suffixes) at <path>; it records in
+    hashed each path it hashes, and answers None to the latter while
+    listing_fails."""
 
     def __init__(self, *roots):
         super().__init__()
         self.committed = {}
-        self.lookups = 0
-        self.listings = 0
         self.hashed = []
         self.listing_fails = False
         for root in roots:
@@ -87,7 +85,6 @@ class Checkouts(FakeGit):
     def root_of(self, path):
         """The root of the checkout holding directory <path>, else None:
         what toplevel() of the fake bound at <path> answers."""
-        self.lookups += 1
         for root in self.committed:
             if os.path.isdir(path) and (path == root or path.startswith(root + "/")):
                 return root
@@ -97,7 +94,6 @@ class Checkouts(FakeGit):
         """The dirty files of checkout <root> ending in one of <suffixes>, as
         (hash, path) pairs: what dirty_file_hashes(suffixes) of the fake bound
         at <root> answers."""
-        self.listings += 1
         if self.listing_fails:
             return None
         committed = self.committed[root]
