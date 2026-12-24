@@ -1549,7 +1549,7 @@ def test_a_flow_doctor_from_another_directory_reads_the_handed_checkout_s_branch
     run_git(root, "checkout", "-q", "-b", "orch/11-x")
     run_git(root, "commit", "-q", "--allow-empty", "-m", "first")
     seed.issue(11, "open")
-    flow(root, phase="implement", issue=11, branch="orch/11-x")
+    flow(root, issue=11, branch="orch/11-x")
     env = flow_env(tmp_path)
     gh = FakeGh(seed.store, env, pin=RepoPin(env, Git(cwd=str(root))))
 
