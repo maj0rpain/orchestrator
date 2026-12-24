@@ -615,8 +615,7 @@ def test_an_older_clone_whose_index_cannot_be_tested_is_refused_with_its_files_k
 def test_an_older_clone_whose_git_state_cannot_be_read_is_refused_with_its_files_kept(
         container, capsys):
     reused(container, REPO_ORIGIN)
-    with (container.clone / ".git" / "config").open("a") as config:
-        config.write("[core\n")
+    append_git_config(container.clone, "[core\n")
 
     started = start(container, capsys)
 
@@ -960,10 +959,10 @@ def shadowed(container):
         config_entry(key, value) for key, value in SHADOWS + KEPT_KEYS))
 
 
-def clone_config(container, *args):
-    """git config <args> read in the clone, HOME the container's; None where
-    the key is unset."""
-    return container.git_value("-C", str(container.clone), "config", *args)
+def clone_config(container, key):
+    """The key's git config value read in the clone, HOME the container's;
+    None where it is unset."""
+    return container.git_value("-C", str(container.clone), "config", key)
 
 
 def start_shadowed(container, capsys):
