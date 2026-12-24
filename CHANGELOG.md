@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.5.7
+
+A run of the docs linter now has one cache where it had two. `run_cache()` in `orch.common` starts it, and one helper, `run_memo`, does the lookup and the store that nine cached readers each wrote out by hand. The linter's line matcher, `matching_lines`, also reads each file once, so a caller outside a lint run can no longer be given a file as unreadable after its first read succeeded. What a lint run prints, and what every `orch.sh` command does, is unchanged.
+
 ## 7.5.6
 
 `/orchestrator:finish`, and every other run of the finished sweep, now warns `recorded PR <value> of issue #<n> is no PR number - the merged-PR close skips it` when a finished flow's state records a PR that is no plain number and its issue is still open, where it printed an internal usage line that named neither. As before, the issue stays open and the sweep goes on. A recorded PR written with leading zeros is named without them in the warnings about its read. The code that closes an issue GitHub left open after its PR merged now lives in a module of its own, `scripts/orch_py/orch/merged_close.py`; what it closes and skips is unchanged.
