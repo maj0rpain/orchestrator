@@ -307,27 +307,32 @@ def ticket_edges_verified(gh, n: str, want: Sequence[int]) -> bool:
     return sorted(set(gh.blockers(int(n)))) == sorted(set(want))
 
 
-def ticket_create(gh, labels: TriageLabels, title: str, body: str) -> int:
-    """The ticket's issue, created with <title> and the text <body> under
-    this repo's ready-for-agent label, as <labels> maps the role: its
+def ticket_create(gh, labels: TriageLabels, title: str, body: str, want: Sequence[int]) -> int:
+    """The ticket's issue, created with <title> and its final body - the text
+    <body>, its `## Blocked by` section written from the blockers <want> -
+    under this repo's ready-for-agent label, as <labels> maps the role: its
     number. Dies when the create fails."""
     ready = labels.label("ready-for-agent")
-    return gh_or_die("create the ticket", gh.issue_create, title, labels=[ready], body=body)
+    return gh_or_die("create the ticket", gh.issue_create, title, labels=[ready],
+                     body=rewrite_blocked_by_section(body, want))
 
 
 def ticket_link(gh, parent: str, n: str, want: Sequence[int], *,
                 fresh: bool) -> None:
     """Ticket <n> put in place under <parent> with the blockers <want> (a
     blockers_set). <fresh> is required, so every caller says which case it
-    is. A fresh ticket, created a moment ago, can hold no link yet: it is
-    linked and given every edge in <want> with nothing read first. A resumed
+    is. A fresh ticket, created a moment ago by ticket_create, can hold no
+    link yet and already has its final body, its `## Blocked by` section
+    written at the create: it is linked and given every edge in <want> with
+    nothing read first, and its body is neither read nor edited. A resumed
     one is checked against whatever already landed, with both its pre-reads
     made before any write: the parent's sub-issue listing, then - only when
     <want> is non-empty - its blockers. It is linked only when it is not
     listed, and only the edges it lacks are added, so a resume never writes
     a link already present. Either way every link is then read back through
-    verify_twice (ADR-0011), and once they verify the ticket's `## Blocked
-    by` section is rewritten from <want>, as `ticket block` writes it."""
+    verify_twice (ADR-0011). Once they verify, a resumed ticket alone, which
+    may hold a stale body, has its `## Blocked by` section rewritten from
+    <want>, as `ticket block` writes it."""
     if fresh:
         linked, have = False, []
     else:
@@ -345,7 +350,8 @@ def ticket_link(gh, parent: str, n: str, want: Sequence[int], *,
                  "ticket #%s's sub-issue/blocked-by links did not verify - checked twice, both"
                  " failed" % n,
                  lambda: ticket_links_verified(gh, parent, n, want))
-    ticket_blocked_by_rewrite(gh, n, want)
+    if not fresh:
+        ticket_blocked_by_rewrite(gh, n, want)
 
 
 def ticket_breakdown(gh, parent: str,
@@ -557,11 +563,12 @@ PUBLISH_USAGE = ("usage: orch.sh ticket publish <parent> <title> <body-file>"
 
 def ticket_publish(args: List[str], gh_of, checkout: BoundCheckout) -> None:
     """`ticket publish <parent> <title> <body-file> [--blocked-by N,N,...]`:
-    a child issue published - ticket_create then ticket_link: a native
-    sub-issue of <parent>, a native blocking edge for every --blocked-by
-    number, this repo's ready-for-agent label, every link read back and its
-    `## Blocked by` section rewritten - its number printed, the label read
-    from the triage-labels doc at <checkout>'s directory. Every argument
+    a child issue published - ticket_create then ticket_link: created under
+    this repo's ready-for-agent label with its `## Blocked by` section
+    already written from the --blocked-by numbers, then a native sub-issue
+    of <parent> with a native blocking edge for every one of them, every
+    link read back - its number printed, the label read from the
+    triage-labels doc at <checkout>'s directory. Every argument
     check runs before the first GitHub write, and a second --blocked-by is
     refused, never allowed to replace the first."""
     if len(args) < 3:
@@ -587,7 +594,7 @@ def ticket_publish(args: List[str], gh_of, checkout: BoundCheckout) -> None:
     # smaller than the one wanted and fail verification for a correct link.
     want = issue_number_list("--blocked-by", blocked_by) if blocked_by else []
     gh = gh_of()
-    child = str(ticket_create(gh, TriageLabels(lambda: checkout.directory), title, body))
+    child = str(ticket_create(gh, TriageLabels(lambda: checkout.directory), title, body, want))
     ticket_link(gh, parent, child, want, fresh=True)
     stdout_write(child + "\n")
 
