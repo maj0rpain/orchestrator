@@ -311,18 +311,18 @@ def test_a_first_start_writes_the_finished_marker_and_a_second_reuses_the_clone(
     assert "removed local" not in second.err
 
 
-def cut_during_fetch(container):
-    """The clone directory as a clone killed during its fetch: origin
-    written, no commit, a file left beside it."""
-    git_repo(container.clone, REPO_ORIGIN)
-    (container.clone / "leftover").write_text("partial\n")
-
-
 def non_git_files(container):
     """The clone directory as a directory that is no git clone, holding one
     plain file."""
     container.clone.mkdir()
     (container.clone / "file").write_text("x\n")
+
+
+def cut_during_fetch(container):
+    """The clone directory as a clone killed during its fetch: origin
+    written, no commit, a file left beside it."""
+    git_repo(container.clone, REPO_ORIGIN)
+    (container.clone / "leftover").write_text("partial\n")
 
 
 def cut_during_checkout(container):
