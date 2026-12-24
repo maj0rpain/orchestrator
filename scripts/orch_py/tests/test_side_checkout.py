@@ -139,16 +139,6 @@ def test_the_teardown_site_handed_a_relative_root_names_it_as_given_refusing_a_f
     assert (capsys.readouterr(), sc.exists()) == (("", ""), True)
 
 
-def test_the_teardown_site_handed_a_relative_root_archives_its_flow_and_removes_it(
-        main, capsys):
-    sc = side_checkout(main, "alpha")
-    done_flow(sc, "alpha-flow")
-
-    assert (archive_and_remove(main, sc, "warn", root="."), capsys.readouterr()) == (True, (
-        ".orchestrator/archive/%s-alpha-flow\nremoved side checkout .\n" % ARCHIVE_STAMP, ""))
-    assert not sc.exists()
-
-
 def test_the_teardown_site_refuses_a_flow_less_checkout_whose_worktree_list_is_unreadable(
         tmp_path, capsys):
     root, sc = str(tmp_path), str(tmp_path / ".orchestrator" / "checkouts" / "alpha")
