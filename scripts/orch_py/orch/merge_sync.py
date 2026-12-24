@@ -8,16 +8,14 @@ PR aside by what the sync came to.
 """
 from __future__ import annotations
 
-import contextlib
 import enum
-import io
-from typing import Any, Callable, Mapping, NamedTuple, Optional, Tuple
+from typing import Mapping, NamedTuple, Optional
 
 from orch.base import CheckoutRun, LookupAdapters
 from orch.branch import (SYNC_CONFLICT, SYNC_UNREACHED, PushedTips, SyncTarget, base_sync,
                          sync_target)
 from orch.checkout import BoundCheckout
-from orch.common import capture, err_line, stderr_write, step_reason
+from orch.common import capture_quiet, err_line, stderr_write, step_reason
 from orch.merge_approval import QueuedPr
 from orch.side_checkout import side_checkout_for_issue, side_checkout_missing
 
@@ -39,12 +37,6 @@ class QueueSync(NamedTuple):
     end: SyncEnd
     why: str = ""
     pushed: Optional[PushedTips] = None
-
-
-def _contained(call: Callable[[], Any]) -> Tuple[Any, str, int]:
-    """capture's answer for <call>, its stdout dropped."""
-    with contextlib.redirect_stdout(io.StringIO()):
-        return capture(call)
 
 
 def _reason(err: str) -> str:
@@ -77,13 +69,13 @@ def queue_sync(gh, git, pin, env: Mapping[str, str], pr: QueuedPr) -> QueueSync:
     checkout = BoundCheckout.at(git, side)
     cmd = CheckoutRun(LookupAdapters.of(gh, checkout.git, env, pin), checkout, env)
     refused = "it could not be synced with %s: " % pr.base
-    target, err, code = _contained(lambda: sync_target(cmd))
+    target, err, code = capture_quiet(lambda: sync_target(cmd))
     if code:
         return QueueSync(SyncEnd.REFUSED, refused + _reason(err))
     mismatch = _mismatch(side, target, pr)
     if mismatch:
         return QueueSync(SyncEnd.REFUSED, mismatch)
-    synced, err, code = _contained(lambda: base_sync(cmd, target, finish=False))
+    synced, err, code = capture_quiet(lambda: base_sync(cmd, target, finish=False))
     if code == SYNC_CONFLICT:
         return QueueSync(SyncEnd.CONFLICT, _reason(err))
     if code == SYNC_UNREACHED:

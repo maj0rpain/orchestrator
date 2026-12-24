@@ -149,14 +149,14 @@ def still_queued(gh, approver: Approver, pr: QueuedPr) -> bool:
     still counting there, and its issue neither waiting on the human nor
     running nor asked for a sync. The caller holds the issue's claim, so no
     other watcher does. Raises GhFailed on a failed read."""
-    now = gh.pr_for_approval(pr.number)
-    if (now.head_oid != pr.head or now.base != pr.base
-            or not label_listed(now.labels, MERGE_LABEL)):
+    current = gh.pr_for_approval(pr.number)
+    if (current.head_oid != pr.head or current.base != pr.base
+            or not label_listed(current.labels, MERGE_LABEL)):
         return False
     # The record is read last, as Approver.tend does: a sync session that
     # ended before the issue was read is done with it.
     standing = standing_read_or_raise(gh, pr.issue)
-    if state_refusal(standing, now) or standing.human or standing.running or standing.sync:
+    if state_refusal(standing, current) or standing.human or standing.running or standing.sync:
         return False
     approved, _ = approver.label_judged(pr.number, pr.head)
     return approved

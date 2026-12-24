@@ -319,6 +319,42 @@ def test_no_approval_is_withdrawn_when_a_sync_ends_after_the_tick_read_the_pr_s_
     assert t.left() == ([LABEL], [record_text(HEAD)])
 
 
+class MergingGh(TickCountingGh):
+    """A GitHub on which a PR is merged just after the tick reads it open."""
+
+    def pr_for_approval(self, n):
+        read = super().pr_for_approval(n)
+        if read.state == "OPEN":
+            self.pr_merge(n, read.head_oid)
+        return read
+
+
+def test_no_approval_is_returned_when_the_pr_merges_after_the_tick_read_it(t):
+    t.pr()
+    t.label()
+    t.seed.pr_comment(12, "ann", NOON, record_text(HEAD))
+    # The merge closes the issue.
+    t.seed.issue(7, "closed", "orch:done")
+
+    assert t.tick(gh_class=MergingGh) == 0
+    assert t.left() == ([LABEL], [record_text(HEAD)])
+
+
+def test_no_approval_is_recorded_when_the_pr_merges_after_the_tick_read_it(t):
+    t.pr()
+    t.label()
+
+    assert t.tick(gh_class=MergingGh) == 0
+    assert t.left() == ([LABEL], [])
+
+
+def test_no_approval_is_withdrawn_when_the_pr_merges_after_the_tick_read_it(t):
+    outdated(t)
+
+    assert t.tick(gh_class=MergingGh) == 0
+    assert t.left() == ([LABEL], [record_text(OLD_HEAD)])
+
+
 def test_a_withdrawal_the_label_outlived_yields_to_an_approval_by_the_command(t):
     outdated(t)
     t.seed.fail_times("adapter_pr_label_remove", 1, "HTTP 502")

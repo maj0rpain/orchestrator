@@ -90,8 +90,8 @@ class QueuedPr(NamedTuple):
     """One PR of the merge queue: its <issue>, its <number>, its head
     <branch>, its <base> branch, and its <head> SHA, which its approval covers
     but where the PR is <busy>: its issue is claimed, running or asked for a
-    sync, or its approval record or its head changed while it was judged, so
-    the queue waits for it. <human> says the issue waits on the human, so the
+    sync, or it or its approval record changed while it was judged, so the
+    queue waits for it. <human> says the issue waits on the human, so the
     queue passes it over."""
 
     issue: int
@@ -472,10 +472,12 @@ class Approver:
         and one whose record is not of that head is withdrawn, @mentioning
         <handle> - but not while its issue is running or claimed, when a sync
         may have pushed and not yet updated the record. <claimed> names the
-        issues with a claim held as the tick began; the claims, the record and
-        the head are read again before a withdrawal. The Upkeep, naming what
-        did not land, for the caller to try again, and the PR where it holds an
-        approval. Raises GhFailed on a failed read, having written nothing."""
+        issues with a claim held as the tick began; the claims and the record
+        are read again before a withdrawal, and the PR before any comment, one
+        that changed being left for the next tick to judge. The Upkeep, naming
+        what did not land, for the caller to try again, and the PR where it
+        holds an approval. Raises GhFailed on a failed read, having written
+        nothing."""
         number = listed.number
         pr = self.gh.pr_for_approval(number)
         if pr.state != "OPEN" or not label_listed(pr.labels, MERGE_LABEL):
@@ -496,11 +498,15 @@ class Approver:
         if not refusal and not self.writer(added.login):
             refusal = "the label was added by someone without write access"
         if refusal:
+            if self.changed(number, pr):
+                return Upkeep()
             return Upkeep(self.withdraw(number, returned_text(pr.head_oid, refusal)))
         session = standing.running or str(issue) in claimed
         queued = QueuedPr(issue, number, listed.head, pr.base, pr.head_oid, standing.human,
                           busy=session or standing.sync)
         if mark is None:
+            if self.changed(number, pr):
+                return Upkeep()
             unposted = self.comment(number, "its approval record", record_text(pr.head_oid))
             return Upkeep(unposted) if unposted else Upkeep(queued=queued, new=True)
         if mark.sha == pr.head_oid or session:
@@ -511,11 +517,17 @@ class Approver:
         # after the claims.
         if (claim_of(self.gh.claim_list(), issue) is not None
                 or self.latest_mark(number, added) != mark
-                or self.gh.pr_for_approval(number).head_oid != pr.head_oid):
+                or self.changed(number, pr)):
             return Upkeep(queued=queued._replace(busy=True))
         compared = self.gh.commits_compared(mark.sha, pr.head_oid)
         return Upkeep(self.withdraw(
             number, withdrawn_text(pr.head_oid, mark.sha, compared, handle)))
+
+    def changed(self, number: int, judged: ApprovalPr) -> bool:
+        """Whether PR #<number> is no longer as it was read, <judged>: a human
+        or another watcher may have merged it, and so closed its issue, or
+        changed it since. Raises GhFailed on a failed read."""
+        return self.gh.pr_for_approval(number) != judged
 
     def withdraw(self, pr: int, text: str) -> str:
         """Posts the withdrawal comment <text> on PR #<pr>, then takes the

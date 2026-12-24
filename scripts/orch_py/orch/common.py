@@ -37,6 +37,7 @@ every run:
   prints it; and the dir stamp: dir_stamp, a directory name's UTC stamp, and
   DIR_STAMP_PATTERN, its shape;
 - the call helpers: capture (bash's capture of a call's stderr and death),
+  capture_quiet (the same with the call's stdout dropped),
   subshell (the status a call ends with, as bash's subshell gives it), and
   the exit helpers exit_status and died_status;
 - ORCH_DIR_NAME, the orchestrator's directory name, and UTC_STAMP_FORMAT, the
@@ -633,6 +634,15 @@ def capture(call: Callable[[], Any]) -> Tuple[Any, str, int]:
     except SystemExit as died:
         return None, err.getvalue(), died_status(died)
     return answer, err.getvalue(), 0
+
+
+def capture_quiet(call: Callable[[], Any]) -> Tuple[Any, str, int]:
+    """capture's answer for <call>, its stdout dropped."""
+    import io
+    from contextlib import redirect_stdout
+
+    with redirect_stdout(io.StringIO()):
+        return capture(call)
 
 
 def exit_status(code: int) -> int:

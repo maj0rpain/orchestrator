@@ -38,15 +38,15 @@ def wait_path(main: str, pr: int, head: str, on: str) -> str:
     return "%s/%d-%s%s" % (waits_dir(main), pr, head, on)
 
 
-def wait_over(main: str, pr: int, head: str, on: str, limit: float, now: int) -> bool:
+def wait_over(main: str, pr: int, head: str, on: str, limit: float, at: int) -> bool:
     """Whether the wait <on> of PR #<pr> at <head> has lasted <limit> seconds at
-    <now>, starting it now where it has no start. A start that cannot be
+    the epoch <at>, starting it then where it has no start. A start that cannot be
     written is warned of, and the wait is not over."""
     path = wait_path(main, pr, head, on)
     text = read_text(path) or ""
-    if is_positive_int(text) and int(text) <= now:
-        return now - int(text) >= limit
-    if not file_write_atomic(path, "%d\n" % now):
+    if is_positive_int(text) and int(text) <= at:
+        return at - int(text) >= limit
+    if not file_write_atomic(path, "%d\n" % at):
         warn("could not write the wait file %s: PR #%d waits with no limit until it can be"
              % (path, pr))
         return False

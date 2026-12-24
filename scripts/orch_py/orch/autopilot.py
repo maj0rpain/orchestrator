@@ -33,7 +33,6 @@ redo in a side checkout, its runs, and a run's `verification stop`.
 from __future__ import annotations
 
 import contextlib
-import io
 import os
 import shutil
 import signal
@@ -52,14 +51,14 @@ from orch.blockers import open_references
 from orch.branch import branch_name_flow
 from orch.checkout import checkout_has_flow, main_checkout_or_die
 from orch.ci import ci_grace_or_die
-from orch.common import (canonical_number, capture, comment_file_or_die, die, exit_status,
-                         file_or_die, file_write_atomic, is_positive_int, lines_of, lines_print,
-                         plain_number, read_raw, read_text, rm_f, stderr_write, stdout_write,
-                         step_reason, subshell, warn)
+from orch.common import (canonical_number, capture, capture_quiet, comment_file_or_die, die,
+                         exit_status, file_or_die, file_write_atomic, is_positive_int, lines_of,
+                         lines_print, plain_number, read_raw, read_text, rm_f, stderr_write,
+                         stdout_write, step_reason, subshell, warn)
 from orch.filed_finding import finding_untriaged
 from orch.flow_state import (flow_state_file, flow_state_get_many, require_state_exists,
                              state_write_many)
-from orch.gh import (LABEL_READ_LIMIT, CandidateRow, GhFailed, OpenPr, Pool, Unparsed, adapter_of,
+from orch.gh import (LABEL_READ_LIMIT, CandidateRow, GhFailed, Pool, Unparsed, adapter_of,
                      any_labels_phrase, claim_ref, gh_die, gh_issue_not_found, gh_or_die,
                      gh_reason, label_drifted, label_listed, pools_parse)
 from orch.git_helpers import config_scope_read_or_die
@@ -75,7 +74,7 @@ from orch.merge_approval import (MERGE_LABEL, MERGE_LABEL_ENTRY, Approver, OpenP
 from orch.merge_queue import WAIT_MAX, Move, queue_fronts, still_queued, turn_of
 from orch.merge_sync import SyncEnd, queue_sync
 from orch.merge_wait import ON_PR, ON_SYNC, wait_end, wait_over, waits_end_but
-from orch.merged_close import close_missed_issues, prs_by_prefix
+from orch.merged_close import close_missed_issues
 from orch.phases import PHASES
 from orch.repo import REPO_REMEDY, RepoPin, owner_name
 from orch.session_log import log_append, session_log_read
@@ -1404,22 +1403,22 @@ def sync_detect(gh, table: List[Tuple[str, Standing]],
     itself). Only the issues whose Standing has running, sync and human all
     false - carrying none of orch:running, orch:sync and needs-human - can
     take a sync request. When the table holds such an issue, reads the
-    repo's open PRs once, fork PRs dropped, as the adapter's OpenPr records,
-    then files a sync request on every such issue whose one open
-    same-repository PR (head branch `orch/<issue>-`) is CONFLICTING and not
-    approved for merging - the merge queue syncs that one in its turn - the
-    tick's <labels_check> run just before each, its death ending the tick
-    with no orch:sync added; when it holds none, reads nothing. An issue
-    with no such PR is skipped silently, one with several warned about; a
-    failed read or write warns and skips that issue only."""
+    repo's open PRs once, fork PRs dropped (OpenPrs), then files a sync
+    request on every such issue whose one open same-repository PR (head
+    branch `orch/<issue>-`) is CONFLICTING and not approved for merging - the
+    merge queue syncs that one in its turn - the tick's <labels_check> run
+    just before each, its death ending the tick with no orch:sync added; when
+    it holds none, reads nothing. An issue with no such PR is skipped
+    silently, one with several warned about; a failed read or write warns and
+    skips that issue only."""
     eligible = [issue for issue, standing in table
                 if not (standing.running or standing.sync or standing.human)]
     if not eligible:
         return
-    prs: List[OpenPr] = []
+    prs = OpenPrs([])
     reason = ""
     try:
-        prs = trust_filter_prs("the open PRs", gh.prs_open_mergeability())
+        prs = OpenPrs(gh.prs_open_mergeability())
     except Unparsed:
         reason = "the open PRs could not be read: a malformed line"
     except GhFailed as failed:
@@ -1429,13 +1428,12 @@ def sync_detect(gh, table: List[Tuple[str, Standing]],
             warn("could not read the PR of issue #%s: %s - sync detection skips it"
                  % (issue, reason))
             continue
-        prefix = branch_name_flow(issue, "")
-        matching = prs_by_prefix(prs, prefix)
+        matching = prs.of_issue(int(issue))
         if not matching:
             continue
         if len(matching) > 1:
             warn("issue #%s has %d open PRs from a branch starting %s - sync detection skips it"
-                 % (issue, len(matching), prefix))
+                 % (issue, len(matching), branch_name_flow(issue, "")))
             continue
         pr = matching[0]
         if pr.mergeable != "CONFLICTING" or label_listed(pr.labels, MERGE_LABEL):
@@ -1537,9 +1535,7 @@ def contained(kind: str, detail: str, call: Callable[[], object]) -> object:
     """Runs the in-process step <call> contained, bash
     autopilot_pickup_contained: its stdout dropped, its stderr captured, a
     death in it failing only the step (settled). Its answer."""
-
-    with contextlib.redirect_stdout(io.StringIO()):
-        answer, err, code = capture(call)
+    answer, err, code = capture_quiet(call)
     settled(kind, detail, code, err)
     return answer
 
