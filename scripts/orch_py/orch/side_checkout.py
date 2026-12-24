@@ -15,7 +15,7 @@ checkout is a worktree the plugin makes under the main
 checkout's .orchestrator/checkouts/; the marker in the worktree's own git
 folder - which git deletes with the worktree - is what makes it one, never a
 flow's state file, since a hand-made worktree can hold a flow too.
-The verbs run as the bash noun ran them, save three departures. First, an
+The verbs run as the bash noun ran them, save four departures. First, an
 issue number is read in canonical form (canonical_number), so `add --issue
 012` writes 12 into the marker, `list` and `issue` print a marker an older
 version wrote as 012 as 12, and the side checkout for issue 12 is found by a
@@ -29,6 +29,11 @@ Third, a side checkout's name is taken while git still records a worktree at
 its path, its folder deleted by hand or not: the name for a picked-up issue
 moves on past it, and add refuses it, naming the commands that clear the
 record, where bash read the disk alone and left git to refuse the path.
+Fourth, the merged-PR close (side_checkout_close_missed) reads a flow's
+recorded PR as a number: one that is no plain number, on an open issue, is
+warned of by its value and its issue, where bash printed
+close_missed_finish's usage line, and one written with leading zeros is named
+without them in the warnings about its read, where bash kept it as written.
 """
 from __future__ import annotations
 
@@ -478,7 +483,8 @@ def _in_main_checkout(main_root: str) -> Iterator[None]:
 def side_checkout_close_missed(side_run: SideCheckoutRun, path: str, branch: str) -> None:
     """The merged-PR backstop (#2477) for a checkout the sweep judged
     finished, run before it is archived or removed, as bash
-    side_checkout_close_missed ran it. A flow's issue and PR are the ones its state
+    side_checkout_close_missed ran it, save the module docstring's fourth
+    departure. A flow's issue and PR are the ones its state
     records; a flow-less checkout's PR is the newest merged from <branch>
     and its issue the one a `quick/<issue>-` branch names - any other branch
     is skipped. Reads the issue's state through gh's state-and-labels read,
@@ -523,8 +529,9 @@ def side_checkout_close_missed(side_run: SideCheckoutRun, path: str, branch: str
 def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun,
                         reads: Optional[VerdictReads] = None) -> int:
     """`side-checkout prune`, the sweep behind /orchestrator:finish, as the
-    bash noun ran it, save the module docstring's second departure: a flow
-    checkout off its flow's branch is left standing. Every verdict is read
+    bash noun ran it, save the module docstring's second departure, a flow
+    checkout off its flow's branch left standing, and its fourth, how the
+    merged-PR close reads a recorded PR. Every verdict is read
     first, so a GitHub that cannot be read removes nothing at all. Then each finished side checkout,
     in git's order, has its merged-PR close run, its flow archived into the
     main checkout, its worktree removed - never with force - and its local

@@ -4,11 +4,12 @@ autopilot reaches - on a FakeGit checkout at tmp_path and the gh fake on its
 store: their stdout, stderr and status, and what they leave on disk and on
 the fake. Each message is the one the bash side-checkout noun gave, verbatim,
 and the cases are those its bash add, prune, covered-tip, fork-PR, merged-PR
-close and default-branch sections checked - save, on both counts, the stale
-record of a worktree whose folder was deleted by hand: add's refusal of its
-path, and the cases for it and for the worktree list add and the name choice
-read to find it, have no bash original (orch.side_checkout's third departure
-from bash)."""
+close and default-branch sections checked - save, on both counts, two of
+orch.side_checkout's departures from bash, which have no bash original. The
+third is the stale record of a worktree whose folder was deleted by hand:
+add's refusal of its path, and the cases for it and for the worktree list add
+and the name choice read to find it. The fourth is the merged-PR close's
+warning of a recorded PR that is no plain number, and its case."""
 from __future__ import annotations
 
 import os
