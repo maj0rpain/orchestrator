@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.5.11
+
+Publishing a ticket breakdown makes fewer GitHub calls. `orch.sh` now reads the REST id that GitHub's sub-issue and blocking-edge writes name an issue by once per issue in a process, where it read it again before every write: a breakdown of T tickets and E blocking edges published in one run makes T id reads instead of T + E. A read that fails is not kept, so the next write naming that issue asks again. The writes themselves, their order and their messages are unchanged.
+
 ## 7.5.10
 
 23 duplicated tests, most of them copies that only ran a verb from another directory, were folded into the fuller tests beside them, each of which keeps every assertion of the copy it replaces. This changes the test suite only: no behaviour changes.
