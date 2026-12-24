@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.81
+
+`autopilot tick` and `autopilot watch` refuse to start on an `orchestrator.autopilot.rounds` or `orchestrator.autopilot.budget` that is not a positive integer, naming the key and the value, before any GitHub call. Before, the tick claimed each hand-labelled issue with no plan comment first, then stopped it with the needs-human label, so one typo stopped every such issue.
+
 ## 7.4.80
 
 A usage limit whose message names its reset as a time of day or a weekday and time (`resets 3pm`, `resets Mon 9am`) no longer pauses the watcher for almost a day or a week when that time passed just before the session log was read: a time that passed less than three hours before the read is now read as passed, so the next tick picks the issue up again. An older one is still read as its next occurrence.
