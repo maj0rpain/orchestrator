@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.5.9
+
+The verification tests start a real run only where a run's lifetime is under test: a run that is only a test's starting state is planted as a record, and a run sequence two tests walked through is walked through once. No behaviour change.
+
 ## 7.5.8
 
 The rule that names an autopilot setting's env variable, `ORCH_<NAME>`, now has one home, `orch.autopilot`'s `setting_variable`. The autopilot container's entrypoint, the docs linter's env-example check and the container tests each spelled it on their own, so a change to one could leave the linter passing on a variable the container never reads. The entrypoint also reads the setting names and the agent roles straight from the code that owns them, where each container start ran `autopilot settings` and `agent roles` to list them. Every variable keeps its name and its effect, and both commands still print their lists.
