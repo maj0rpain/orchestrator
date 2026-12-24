@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.4.71
+
+CONTRIBUTING's Develop section now says what the test fakes do: which paths
+`FakeGit`'s `at` answers the fake itself for, that a view of a path
+`checkouts` does not map has no toplevel, and that `conftest.py`'s `snapshot`
+only reads the store, leaving the comparison to the test. Two docstrings in
+`orch.git` are corrected to match. No behaviour changes.
+
 ## 7.4.70
 
 Restructure the archive's helper that makes a flow's archive directory: it takes only the parent it acts at and the name wanted, and gives back the name it tried and whether the directory was made, so `archive_flow` works out the path its refusals name in one place. No behaviour change.
