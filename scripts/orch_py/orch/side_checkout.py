@@ -643,21 +643,22 @@ def finished_sweep(side_run: SideCheckoutRun, carrying_on: str = "",
 
 
 def side_checkout_add(argv: Sequence[str], side_run: SideCheckoutRun) -> str:
-    """`side-checkout add <slug> [--issue N]`, as the bash noun ran it: the
-    finished sweep first, its report on stderr, a failed one warned of and
-    never stopping add; then a worktree under the main checkout's side
-    checkouts directory, on no branch at origin/<base>, the base branch in
-    effect, freshly fetched - git refuses one branch in two worktrees, and
-    the main checkout usually holds the base - carrying the ownership
-    marker, with --issue's number written into it, so a session opened
-    there picks up the quick implementation's issue. Prints the new path,
-    alone, on stdout, and gives it. After the sweep, and before anything is
-    written or fetched, a path that exists on disk is refused, and so is one
-    gone from disk that git's worktree list, read at the main checkout, still
-    holds, compared as text: that stale record is never cleared, the refusal
-    naming the commands that clear it. Dies there too when the list cannot be
-    read. A bad command line or a failed fetch dies before any worktree
-    exists; a failed marker write takes the fresh worktree back out."""
+    """`side-checkout add <slug> [--issue N]`, as the bash noun ran it, save
+    the module docstring's third departure: the finished sweep first, its
+    report on stderr, a failed one warned of and never stopping add; then a
+    worktree under the main checkout's side checkouts directory, on no branch
+    at origin/<base>, the base branch in effect, freshly fetched - git refuses
+    one branch in two worktrees, and the main checkout usually holds the base -
+    carrying the ownership marker, with --issue's number written into it, so a
+    session opened there picks up the quick implementation's issue. Prints the
+    new path, alone, on stdout, and gives it. After the sweep, and before
+    anything is written or fetched, a path that exists on disk is refused, and
+    so is one gone from disk that git's worktree list, read at the main
+    checkout, still holds, compared as text: that stale record is never
+    cleared, the refusal naming the commands that clear it. Dies there too when
+    the list cannot be read. A bad command line or a failed fetch dies before
+    any worktree exists; a failed marker write takes the fresh worktree back
+    out."""
     if not argv or not argv[0]:
         die(ADD_USAGE)
     slug, rest, issue = argv[0], list(argv[1:]), ""
