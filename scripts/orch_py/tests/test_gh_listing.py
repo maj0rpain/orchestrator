@@ -78,6 +78,7 @@ def test_a_line_that_is_no_array_of_the_listing_s_width_is_unparsed(listing, fie
     pytest.param(OPEN_PR_LISTING, MERGEABILITY, 0, "12", id="open mergeability: number"),
     pytest.param(OPEN_PR_LISTING, MERGEABILITY, 1, None, id="open mergeability: head"),
     pytest.param(OPEN_PR_LISTING, MERGEABILITY, 2, None, id="open mergeability: mergeable"),
+    pytest.param(MERGED_PR_HEAD_LISTING, MERGED_HEAD, 0, "61", id="merged heads: number"),
     pytest.param(MERGED_PR_HEAD_LISTING, MERGED_HEAD, 2, "false", id="merged heads: fork flag"),
     pytest.param(MERGED_PR_CREATED_LISTING, MERGED_CREATED, 0, "61", id="merged created: number"),
     pytest.param(MERGED_PR_LISTING, MERGED_CLOSING, 0, "9", id="merged closing: number"),
