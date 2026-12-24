@@ -15,8 +15,8 @@ import re
 from typing import List
 
 from orch.common import file_lines
-from orch.docs_lint.markdown import (command_files, file_text, flat_text, readable_lines,
-                                     relative, skill_description, skill_top_files, sorted_glob,
+from orch.docs_lint.markdown import (command_files, flat_lines, readable_lines, relative,
+                                     skill_description_of, skill_top_files, sorted_glob,
                                      unread_finding)
 
 
@@ -26,11 +26,16 @@ def skill_and_command_files(root: str) -> List[str]:
     return skill_top_files(root) + command_files(root)
 
 
+def claude_code_only(lines: List[str]) -> bool:
+    """Whether the frontmatter description of a SKILL.md of <lines> ends in
+    "Claude Code only."."""
+    return skill_description_of(lines).endswith("Claude Code only.")
+
+
 def claude_code_only_skill(path: str) -> bool:
-    """Whether the file at <path> is a SKILL.md whose frontmatter description
-    ends in "Claude Code only."."""
-    return (os.path.basename(path) == "SKILL.md"
-            and skill_description(path).endswith("Claude Code only."))
+    """Whether the file at <path> is a SKILL.md marked "Claude Code only."
+    (claude_code_only); one that cannot be read is not."""
+    return os.path.basename(path) == "SKILL.md" and claude_code_only(file_lines(path))
 
 
 # Only Claude Code expands CLAUDE_PLUGIN_ROOT in skills (Junie expands it only
@@ -82,14 +87,18 @@ USES_ORCH = re.compile("|".join(map(re.escape, ORCH_SPELLINGS)))
 
 
 def uses_orch(path: str) -> bool:
-    """Whether the file at <path> names orch.sh or `$ORCH`."""
-    text = file_text(path)
-    return any(spelling in text for spelling in ORCH_SPELLINGS)
+    """Whether the file at <path> names orch.sh or `$ORCH`. One that cannot
+    be read counts as naming neither: its own unread finding reports it."""
+    lines = readable_lines(path)
+    if lines is None:
+        return False
+    return any(spelling in line for line in lines for spelling in ORCH_SPELLINGS)
 
 
 def skill_uses_orch(path: str) -> bool:
     """Whether <path> is a SKILL.md and any .md file in its skill directory,
-    itself or a sibling reference file, uses orch.sh or `$ORCH`."""
+    itself or a sibling reference file, uses orch.sh or `$ORCH`, judged on
+    the files that can be read."""
     return path.endswith("/SKILL.md") and any(
         uses_orch(sibling)
         for sibling in sorted_glob(os.path.dirname(path), "*.md"))
@@ -101,25 +110,28 @@ def in_order(text: str, first: str, then: str) -> bool:
     return start >= 0 and text.find(then, start + len(first)) >= 0
 
 
-def cc_orch_resolution(name: str, path: str, flat: str) -> List[str]:
+def cc_orch_resolution(name: str, path: str, lines: List[str]) -> List[str]:
     """The Claude-Code-only form's findings for the skill file <path>, named
-    <name>, of flat text <flat> (#2718): it names CLAUDE_PLUGIN_ROOT on its
-    ORCH= line alone, carries no Junie lookup, and its SKILL.md needs the ORCH=
-    line whenever the skill uses orch.sh."""
+    <name>, of <lines> (#2718): it names CLAUDE_PLUGIN_ROOT on its ORCH= line
+    alone, carries no Junie lookup, and its SKILL.md needs the ORCH= line
+    whenever the skill uses orch.sh."""
     found: List[str] = []
+    flat = flat_lines(lines)
     if "CLAUDE_PLUGIN_ROOT" in flat.replace(ORCH_LINE, ""):
         found.append(name + ": CLAUDE_PLUGIN_ROOT outside the ORCH= line")
     if JUNIE_LS in flat:
         found.append(name + ": Claude Code only skill carries the Junie lookup")
-    if skill_uses_orch(path) and ORCH_LINE not in file_lines(path):
+    if skill_uses_orch(path) and ORCH_LINE not in lines:
         found.append(name + ": uses orch.sh without the ORCH= line")
     return found
 
 
-def cross_host_orch_resolution(name: str, path: str, flat: str, command: bool) -> List[str]:
+def cross_host_orch_resolution(name: str, path: str, lines: List[str],
+                               command: bool) -> List[str]:
     """The cross-host form's findings for the skill file or, with <command>,
-    the command <path>, named <name>, of flat text <flat>."""
+    the command <path>, named <name>, of <lines>."""
     found: List[str] = []
+    flat = flat_lines(lines)
     rest = flat.replace(ORCH_LINE, "").replace(ORCH_RELATIVE, "")
     if ROOT_FALLBACK in flat:
         rest = rest.replace(ROOT_FALLBACK, "").replace(ROOT_PATH, "")
@@ -137,7 +149,7 @@ def cross_host_orch_resolution(name: str, path: str, flat: str, command: bool) -
         steps = ((ORCH_RELATIVE, "the relative step"), (ORCH_JUNIE, "the Junie step"),
                  (ORCH_JUNIE_ONE, "the one-install step"),
                  (ORCH_JUNIE_MANY, "the stop on several Junie installs"))
-        if ORCH_LINE not in file_lines(path):
+        if ORCH_LINE not in lines:
             found.append(name + ": uses orch.sh without the ORCH= line")
         found += [name + ": uses orch.sh without " + step
                   for text, step in steps if text not in flat]
@@ -153,16 +165,29 @@ def scan_orch_resolution(root: str) -> List[str]:
     uses it); sibling skill reference files are spared that block, while every
     skill file and command is held to the CLAUDE_PLUGIN_ROOT and plugin-root
     fallback rules. Checked on the flat text, so a sentence wrapped at 80
-    columns still counts."""
+    columns still counts. A file that cannot be read gets one unread finding
+    in place of its resolution, and a readable skill file whose SKILL.md, the
+    file that picks its form, cannot be read is not judged."""
     found: List[str] = []
     skills = set(skill_top_files(root))
     for path in skill_and_command_files(root):
         name = relative(root, path)
-        flat = flat_text(file_text(path))
-        if path in skills and claude_code_only_skill(os.path.dirname(path) + "/SKILL.md"):
-            found += cc_orch_resolution(name, path, flat)
+        lines = readable_lines(path)
+        if lines is None:
+            found.append(unread_finding(name, "its orch.sh resolution"))
+            continue
+        if path not in skills:
+            found += cross_host_orch_resolution(name, path, lines, command=True)
+            continue
+        skill = os.path.dirname(path) + "/SKILL.md"
+        skill_lines = readable_lines(skill) if os.path.isfile(skill) else []
+        if skill_lines is None:
+            # The SKILL.md's own unread finding stands for both files.
+            continue
+        if claude_code_only(skill_lines):
+            found += cc_orch_resolution(name, path, lines)
         else:
-            found += cross_host_orch_resolution(name, path, flat, path not in skills)
+            found += cross_host_orch_resolution(name, path, lines, command=False)
     return found
 
 
@@ -204,10 +229,18 @@ PLACEHOLDER = "<plugin root>/"
 
 def scan_plugin_root_placeholder(root: str) -> List[str]:
     """Each line of a skill file or command holding a <plugin root>/
-    placeholder, with its file and line."""
-    return ["%s:%d: <plugin root>/ placeholder" % (relative(root, path), number)
-            for path in skill_and_command_files(root)
-            for number, line in enumerate(file_lines(path), 1) if PLACEHOLDER in line]
+    placeholder, with its file and line; for a file that cannot be read, one
+    unread finding in place of its lines."""
+    found: List[str] = []
+    for path in skill_and_command_files(root):
+        name = relative(root, path)
+        lines = readable_lines(path)
+        if lines is None:
+            found.append(unread_finding(name, "its %s placeholders" % PLACEHOLDER))
+            continue
+        found += ["%s:%d: %s placeholder" % (name, number, PLACEHOLDER)
+                  for number, line in enumerate(lines, 1) if PLACEHOLDER in line]
+    return found
 
 
 # With no full install at all, doctor has no orch.sh to run from, so the skill

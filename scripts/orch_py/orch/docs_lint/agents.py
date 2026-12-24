@@ -15,8 +15,8 @@ from typing import List, Optional, Pattern, Sequence, Tuple
 
 from orch import agent
 from orch.common import SPACE, file_lines
-from orch.docs_lint.markdown import (agent_files, file_text, files_present, flat_lines,
-                                     flat_text, md_section, name_line, readable_lines, relative,
+from orch.docs_lint.markdown import (agent_files, files_present, flat_lines, md_section,
+                                     name_line, readable_lines, relative,
                                      skill_description_of, skill_top_files, sorted_glob,
                                      tree_files, unread_finding)
 
@@ -40,16 +40,23 @@ def scan_dispatch_copies(root: str) -> List[str]:
     """Each skill file that restates the implementer's report lines, and one
     line per paragraph of it that restates the general-purpose-agent tier: a
     general-purpose agent briefed with a plugin agent's file. A
-    general-purpose agent named with no agent file is not the tier."""
+    general-purpose agent named with no agent file is not the tier. A file
+    that cannot be read gets one unread finding in place of its copies."""
     found: List[str] = []
     for path in skill_top_files(root):
-        text = file_text(path)
-        if sum("`%s`" % line in text for line in REPORT_LINES) >= 5:
-            found.append(relative(root, path) + ": restates the implementer's six report lines")
+        name = relative(root, path)
+        lines = readable_lines(path)
+        if lines is None:
+            found.append(unread_finding(name, "its copies of the implementer's report lines and"
+                                              " the general-purpose-agent tier"))
+            continue
+        text = "".join(line + "\n" for line in lines)
+        if sum("`%s`" % label in text for label in REPORT_LINES) >= 5:
+            found.append(name + ": restates the implementer's six report lines")
         for paragraph in paragraphs(text):
             if "general-purpose" in paragraph and ("agents/" in paragraph
                                                    or "agent's file" in paragraph):
-                found.append(relative(root, path) + ": restates the general-purpose-agent tier")
+                found.append(name + ": restates the general-purpose-agent tier")
     return found
 
 
@@ -152,16 +159,16 @@ def started_roles(text: str, context: str,
     return sorted(set(roles))
 
 
-def with_newline(text: str) -> str:
-    """<text> ending in a newline, as awk prints a file's last line; "" for
-    an empty file."""
-    return text if not text or text.endswith("\n") else text + "\n"
-
-
 # Substrings that cannot wrap across lines and at least one of which must
 # appear in a file (or its sibling SKILL.md) for started_roles to return any
-# role; skipping flat_text on files lacking all four avoids regex work on ADRs.
+# role; skipping flat_lines on files lacking all four avoids regex work on ADRs.
 _START_MARKERS = START_GATE + ("Dispatching", "driver's")
+
+
+def _hold_start_marker(lines: List[str]) -> bool:
+    """Whether any of <lines> holds a start marker."""
+    text = "\n".join(lines)
+    return any(marker in text for marker in _START_MARKERS)
 
 
 def scan_agent_settings(root: str) -> List[str]:
@@ -169,28 +176,33 @@ def scan_agent_settings(root: str) -> List[str]:
     **Agent settings**, and each role it starts without naming `agent get
     <role>`. A sibling skill file is read with its own SKILL.md, the
     entrypoint always loaded ahead of it, never with other sibling files, so a
-    role started there can read its setting once in SKILL.md."""
+    role started there can read its setting once in SKILL.md. A file that
+    cannot be read gets one unread finding in place of its starts, and a
+    readable sibling whose SKILL.md cannot be read is not judged."""
     shapes = name_shapes()
     if not shapes:
         return [SHAPES_MODULE + ": no AGENT_NAME_SHAPES read"]
     found: List[str] = []
     for path in agent_start_files(root):
-        raw = file_text(path)
+        name = relative(root, path)
+        lines = readable_lines(path)
+        if lines is None:
+            found.append(unread_finding(name, "its agent starts"))
+            continue
         skill = os.path.dirname(path) + "/SKILL.md"
         is_sibling = (path.startswith(root + "/skills/") and os.path.basename(path) != "SKILL.md"
                       and os.path.isfile(skill))
-        skill_raw = file_text(skill) if is_sibling else ""
-        if not (any(m in raw for m in _START_MARKERS)
-                or (is_sibling and any(m in skill_raw for m in _START_MARKERS))):
+        skill_lines = readable_lines(skill) if is_sibling else []
+        if skill_lines is None:
+            # The SKILL.md's own unread finding stands for both files.
             continue
-        text = flat_text(raw)
-        context = text
-        if is_sibling:
-            context = flat_text(with_newline(skill_raw) + with_newline(raw))
-        roles = started_roles(text, context, shapes)
+        context_lines = skill_lines + lines
+        if not _hold_start_marker(context_lines):
+            continue
+        context = flat_lines(context_lines)
+        roles = started_roles(flat_lines(lines), context, shapes)
         if not roles:
             continue
-        name = relative(root, path)
         if not SETTINGS_POINTER.search(context):
             found.append(name + ": starts a plugin agent but does not point at **Agent settings**")
         found += [name + ": starts an agent of the %s role but does not name agent get %s"
@@ -236,8 +248,19 @@ def scan_lens_briefs(root: str) -> List[str]:
     orch-spec-review .md file has a **<Lens> brief.** heading. A lens writes
     its findings to one file (#1115), so it also has Write in its tools: list
     and a ## The findings file section saying which file. A lens agent file
-    that exists but cannot be read gets its failed-read finding alone."""
+    that exists but cannot be read gets its failed-read finding alone, in its
+    lens's group; an orch-spec-review file that cannot be read gets one
+    unread finding in place of its headings, ahead of every lens's group."""
     found: List[str] = []
+    spec_review: List[Tuple[str, List[str]]] = []
+    for skill in sorted_glob(root, "skills/orch-spec-review/*.md"):
+        if not os.path.isfile(skill):
+            continue
+        skill_lines = readable_lines(skill)
+        if skill_lines is None:
+            found.append(unread_finding(relative(root, skill), "its lens brief headings"))
+        else:
+            spec_review.append((relative(root, skill), skill_lines))
     for lens in LENSES:
         path = "agents/orch-lens-%s.md" % lens
         if os.path.isfile(root + "/" + path):
@@ -248,9 +271,9 @@ def scan_lens_briefs(root: str) -> List[str]:
             else:
                 found += _lens_brief_faults(path, lines)
         heading = "**%s brief.**" % lens.capitalize()
-        found += [relative(root, skill) + ": carries the %s heading" % heading
-                  for skill in sorted_glob(root, "skills/orch-spec-review/*.md")
-                  if os.path.isfile(skill) and heading in file_text(skill)]
+        found += [name + ": carries the %s heading" % heading
+                  for name, skill_lines in spec_review
+                  if any(heading in line for line in skill_lines)]
     return found
 
 
