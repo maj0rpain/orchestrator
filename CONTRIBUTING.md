@@ -345,8 +345,9 @@ run and stop.
   reads, compares `FakeStore`'s `settled` before and after the run. Two
   places spell the layout outside `orch.gh_fake`: a test that holds an
   operation on the store's `hold/<operation>` fifo and waits for its `held`
-  file; and `conftest.py`'s `snapshot`, which compares the whole store
-  before and after a run.
+  file; and `conftest.py`'s `snapshot`, which reads every file of the store
+  but its `comment_reads` counter, for a test to compare before and after a
+  run.
   `orch.gh.adapter` picks the
   fake whenever `ORCH_GH_FAKE_STORE` is set, so a test that runs orch.sh as a
   process reaches it too, and the fake honours the store's failure files
@@ -362,26 +363,38 @@ run and stop.
   `GitFailure(1, "")`, a read's the value its entry holds - but for
   `config_value`, which falls back to the fake's stored local, then global,
   config before giving None, so what `config_set` writes reads back, and
-  `toplevel_read`, which answers the fake's toplevel, or a view's checkout
-  root, as `toplevel()` answers it, and its `GitFailure(1, "")` only when
-  that is None; a seeded answer is returned exactly as seeded. While
+  `toplevel_read`, which answers the fake's toplevel, or a view's, as
+  `toplevel()` answers it, and its `GitFailure(1, "")` only when that is
+  None; a seeded answer is returned exactly as seeded. While
   the fake's `config_read_fails` names any scope, `config_value` answers
   git's read refusal, a `GitFailure`, over any seeded answer. A bound
   operation is seeded through `at(path)`, `fake.at(path).seed(<operation>,
   <args>..., answer=...)`, keyed by the checkout root `path` resolves to
   through the fake's `checkouts`, so the root and any directory `checkouts`
-  maps to it read it;
-  `at` of the fake's own toplevel, or a directory it maps there, answers the
-  fake itself. A view shares the fake's every other piece of state. The
-  fake's `toplevel()`, unseeded `toplevel_read()` and `directory()` all
-  answer its toplevel, and a view's its checkout root, absolute and
+  maps to it read it. `at` joins a relative path onto the fake's root as
+  given, as the real adapter's `at` joins it onto its directory, and looks
+  the result up in `checkouts` as spelled, never normalised: it answers the
+  fake itself when the root `checkouts` maps that path to, or the path itself
+  when `checkouts` does not map it, is the root as given, so the empty path
+  answers the fake unless `checkouts` maps the root elsewhere. Any other path
+  answers a view keyed apart from it, other spellings of the root that
+  `checkouts` does not map to it among them: `.`, the root with a slash
+  added, a relative root's own spelling, which is joined onto itself, and the
+  absolute `toplevel()` of a root given relative or not normalised. A view
+  shares the fake's every other piece of state. The fake's `toplevel()`,
+  unseeded `toplevel_read()` and `directory()` all answer its toplevel, and
+  those of a view of a path `checkouts` maps its checkout root, absolute and
   normalised as real git and the real adapter's bound directory are: joined
   onto the process's directory when relative, and normalised whether or not
   it is absolute, its `.` and `..` parts resolved and any trailing slash
   dropped, while `at` binds and keys seeded answers by the root as given;
   the fake's `directory()` and `toplevel()` answer None when it has no
   toplevel, where the real adapter's `directory()` answers the process's
-  directory.
+  directory; and a view of a path `checkouts` does not map - a checkout's
+  root that `checkouts` maps only other directories to among them - answers
+  None from `toplevel()` and its `GitFailure(1, "")` from unseeded
+  `toplevel_read()`, while its `directory()` still answers that path,
+  absolute and normalised.
 - `orch.docker_fake.FakeDocker`, the docker adapter's fake: the real adapter
   with its one process boundary, the `docker` run, answered from the on-disk
   store `ORCH_DOCKER_FAKE_STORE` names, each run recorded in the store's

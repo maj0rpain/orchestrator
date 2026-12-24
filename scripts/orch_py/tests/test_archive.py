@@ -390,6 +390,33 @@ def test_a_pre_existing_archive_directory_leaves_the_archive_whole_in_a_fresh_on
         ["spec-rounds/round-1/kept.md"])
 
 
+def test_a_clash_directory_that_cannot_be_made_is_named_and_archives_nothing(main, monkeypatch):
+    done_flow(main, "first")
+    archived(main, "first").mkdir(parents=True)
+    refuse(monkeypatch, "mkdir", archived_clash(main, "first", 2))
+    orch = main / ".orchestrator"
+    before = (orch / "state.json").read_text()
+
+    assert archive_in_place(main) == (
+        "could not create the archive directory %s - nothing was archived"
+        % archived_clash(main, "first", 2), ())
+    assert (orch / "state.json").read_text() == before
+    assert files_under(orch) == ["handoff/spec.md", "state.json"]
+
+
+def test_a_move_failing_into_a_clash_directory_names_it_and_leaves_the_state_in_place(
+        main, monkeypatch):
+    done_flow(main, "first")
+    archived(main, "first").mkdir(parents=True)
+    orch, dest = main / ".orchestrator", archived_clash(main, "first", 2)
+    refuse(monkeypatch, "rename", orch / "handoff")
+
+    assert archive_in_place(main) == (
+        "could not move %s/handoff into %s - moved there: nothing; left in"
+        " place: %s/handoff %s/state.json" % (orch, dest, orch, orch), ())
+    assert (orch / "state.json").is_file()
+
+
 def test_a_move_failing_after_some_moved_leaves_them_moved_and_the_state_in_place(
         main, monkeypatch):
     done_flow(main, "first")
