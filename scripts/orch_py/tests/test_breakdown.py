@@ -69,9 +69,12 @@ def test_a_spec_with_no_saved_draft_whose_tickets_exist_is_sub_issues(root, seed
     assert capsys.readouterr() == ("sub-issues\n", "")
 
 
+COLLAPSED_BODY = "The spec.\n\n## Ticket\n\nBuild it.\n"
+
+
 def test_a_collapsed_breakdown_with_no_saved_draft_is_collapsed(root, seed, capsys):
     seed.issue(50, "open")
-    seed.body(50, "The spec.\n\n## Ticket\n\nBuild it.\n")
+    seed.body(50, COLLAPSED_BODY)
 
     assert orch_breakdown(root, seed, "state", "50") == 0
     assert capsys.readouterr() == ("collapsed\n", "")
@@ -118,9 +121,6 @@ def test_a_published_breakdown_with_every_ticket_linked_is_sub_issues_in_one_lis
 
     assert orch_breakdown(root, seed, "state", "50") == 0
     assert capsys.readouterr() == ("sub-issues\n", "")
-
-
-COLLAPSED_BODY = "The spec.\n\n## Ticket\n\nBuild it.\n"
 
 
 @pytest.mark.parametrize("linked, unlinked, body", [

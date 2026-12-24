@@ -17,16 +17,18 @@ text, in their canonical form (canonical_number) from the moment they are
 read, so 01 and 1 are one position in `@@ ticket` and `@@ blocked-by` alike,
 as they are in the save point's numbers file.
 
-Every verb keeps the bash noun's arguments, usage lines, stdout, exit codes
-and `orch:` messages, but for three departures: publish dies with 1, state
-with 2, an unknown op with 1. One departure is those canonical positions, and
-the parent number read the same way: where bash kept them as written, a draft
+Every verb keeps the bash noun's arguments, usage lines, stdout, `orch:`
+messages and exit codes: publish dies with 1, state with 2, an unknown op with
+1. Three departures stand. One is those canonical positions, and the parent
+number read the same way: where bash kept them as written, a draft
 with `@@ blocked-by 01` against `@@ ticket 1` now publishes, one with `@@ ticket 1` and
 `@@ ticket 01` dies as a position that appears twice, and a resume finds a
 numbers record `01 <n> created` for position 1 and prints <n> once. Another
 is a save point file or draft file that exists but cannot be read: where bash
 read it as empty, publish dies `could not read <path>` before the GitHub write
-the read would have decided, and before the published marker. Publish reads
+the read would have decided, and before the published marker, and state,
+which reads the numbers file behind a published marker, dies with the same
+message, exit 2, before it prints a word. Publish reads
 the given draft file with file_or_die, which dies `could not read <path>` when
 it cannot be read, so a draft gone after its existence check is named, never
 parsed as empty. The third is the published marker, which bash trusted with no
