@@ -6,7 +6,9 @@ run on a PATH holding no gh or a non-executable one. For some operations -
 the issue comments, the single-record label reads, the sub-issues and most
 JSON-lines listings - only the malformed answers that prove the operation
 refuses them run there, and the rest are asserted straight on the adapter's
-public parsers; the others keep all their malformed answers on the fixture gh.
+public parsers, except that the titled and candidate listings also keep there
+the malformed parents that must fail the listing with no foreign-parent
+warning; the others keep all their malformed answers on the fixture gh.
 The claim list, the claim create and the claim delete, the three git-backed
 operations, run instead against a real bare origin under tmp_path."""
 from __future__ import annotations
@@ -56,6 +58,13 @@ def real_gh(fixture_gh, origin=FORK, ssh_lookup=identity_ssh, sleeps=None, path=
     pin = RepoPin(env, FakeGit(remotes), ssh_lookup=ssh_lookup)
     slept = sleeps if sleeps is not None else []
     return Gh(pin, env, sleep=slept.append, now=lambda: NOW)
+
+
+def assert_listing_unparsed(answer, build):
+    """json_rows refuses the listing <answer> read with the builder <build>."""
+    with pytest.raises(Unparsed) as failed:
+        json_rows(answer, build)
+    assert failed.value.stderr == LISTING_UNPARSED
 
 
 # --- the repo pin ------------------------------------------------------------
@@ -302,9 +311,7 @@ def test_a_titled_listing_whose_labels_are_not_a_list_fails(fixture_gh):
 ], ids=["short", "number not an integer", "number a boolean", "number negative",
         "title not a string", "parent neither integer nor null"])
 def test_an_answer_that_is_no_titled_listing_is_unparsed(answer):
-    with pytest.raises(Unparsed) as failed:
-        json_rows(answer, issue_row)
-    assert failed.value.stderr == LISTING_UNPARSED
+    assert_listing_unparsed(answer, issue_row)
 
 
 def titled_lines(*numbers):
@@ -401,9 +408,7 @@ def test_a_candidate_listing_whose_labels_are_not_a_list_fails(fixture_gh):
     '[7,"OPEN",[],"ann","OWNER","","","fork/widgets",-1,"fork/widgets"]\n',
 ], ids=["short", "number a boolean", "number negative", "parent a boolean", "parent negative"])
 def test_an_answer_that_is_no_candidate_listing_is_unparsed(answer):
-    with pytest.raises(Unparsed) as failed:
-        json_rows(answer, candidate_row)
-    assert failed.value.stderr == LISTING_UNPARSED
+    assert_listing_unparsed(answer, candidate_row)
 
 
 def test_a_single_record_read_answers_its_one_line_s_record():
@@ -428,9 +433,7 @@ def test_json_record_refuses_an_answer_that_is_not_one_record(answer):
 # Stated once for every listing whose other parser cases call json_rows: the
 # line is refused before any builder runs, so the builder makes no difference.
 def test_json_rows_refuses_a_line_that_is_not_json():
-    with pytest.raises(Unparsed) as failed:
-        json_rows("[4,false,false]\n12\tfalse\ttrue\n", listed_pr)
-    assert failed.value.stderr == LISTING_UNPARSED
+    assert_listing_unparsed("[4,false,false]\n12\tfalse\ttrue\n", listed_pr)
 
 
 LIMIT_WARNING = ("orch: the open issues reached the issue-list limit of %d"
@@ -573,9 +576,7 @@ def test_a_state_listing_whose_labels_are_not_a_list_fails(fixture_gh, argv, lis
     '[-1,"OPEN",[]]\n',
 ], ids=["short", "number a boolean", "number negative"])
 def test_an_answer_that_is_no_state_listing_is_unparsed(answer):
-    with pytest.raises(Unparsed) as failed:
-        json_rows(answer, state_row)
-    assert failed.value.stderr == LISTING_UNPARSED
+    assert_listing_unparsed(answer, state_row)
 
 
 def test_issues_any_labelled_rows_lists_the_issues_carrying_any_label_named(fixture_gh, capsys):
@@ -659,9 +660,7 @@ def test_a_bodies_listing_whose_labels_are_not_a_list_fails(fixture_gh):
     '[-1,[],""]\n',
 ], ids=["short", "number a boolean", "number negative"])
 def test_an_answer_that_is_no_bodies_listing_is_unparsed(answer):
-    with pytest.raises(Unparsed) as failed:
-        json_rows(answer, labelled_body)
-    assert failed.value.stderr == LISTING_UNPARSED
+    assert_listing_unparsed(answer, labelled_body)
 
 
 def test_a_bodies_listing_at_the_issue_list_limit_warns_naming_every_label(fixture_gh, capsys):
@@ -1348,9 +1347,7 @@ def test_an_open_prs_line_whose_draft_flag_is_a_string_is_unparsed(fixture_gh):
     "[12,true]", "[12,null,false]", '[12,false,"true"]',
 ], ids=["short", "draft flag null", "fork flag a string"])
 def test_a_line_that_is_no_open_pr_of_a_branch_is_unparsed(line):
-    with pytest.raises(Unparsed) as failed:
-        json_rows('[4,false,false]\n%s\n' % line, listed_pr)
-    assert failed.value.stderr == LISTING_UNPARSED
+    assert_listing_unparsed('[4,false,false]\n%s\n' % line, listed_pr)
 
 
 def prs_merged_argv(head, base, limit="1000"):
@@ -1383,9 +1380,7 @@ def test_a_merged_prs_line_whose_head_is_null_is_unparsed(fixture_gh):
     '[61,"abc123"]', '[-1,"abc123",false]',
 ], ids=["short", "number negative"])
 def test_a_line_that_is_no_merged_pr_of_a_branch_is_unparsed(line):
-    with pytest.raises(Unparsed) as failed:
-        json_rows('[62,"def456",false]\n%s\n' % line, merged_pr_head)
-    assert failed.value.stderr == LISTING_UNPARSED
+    assert_listing_unparsed('[62,"def456",false]\n%s\n' % line, merged_pr_head)
 
 
 def prs_merged_created_argv(head, base, limit="1000"):
@@ -1420,9 +1415,7 @@ def test_a_merged_created_line_whose_flag_is_a_string_is_unparsed(fixture_gh):
     '[61,"2026-03-02T00:00:00Z"]', '[61,null,false]',
 ], ids=["short", "creation time null"])
 def test_a_line_that_is_no_merged_pr_with_its_creation_time_is_unparsed(line):
-    with pytest.raises(Unparsed) as failed:
-        json_rows('[62,"2026-03-01T00:00:00Z",false]\n%s\n' % line, merged_pr_created)
-    assert failed.value.stderr == LISTING_UNPARSED
+    assert_listing_unparsed('[62,"2026-03-01T00:00:00Z",false]\n%s\n' % line, merged_pr_created)
 
 
 PR_BODY = ["pr", "view", "4", "--json", "body", "--jq", ".body"]
@@ -1629,9 +1622,7 @@ def test_an_open_bodies_line_whose_body_is_a_list_is_unparsed(fixture_gh):
     '[12,"x"]', '[true,"x",false]',
 ], ids=["short", "number a boolean"])
 def test_a_line_that_is_no_open_pr_with_its_body_is_unparsed(line):
-    with pytest.raises(Unparsed) as failed:
-        json_rows('[4,"",false]\n%s\n' % line, open_pr_body)
-    assert failed.value.stderr == LISTING_UNPARSED
+    assert_listing_unparsed('[4,"",false]\n%s\n' % line, open_pr_body)
 
 
 def open_mergeability_argv(limit="1000"):
@@ -1661,9 +1652,7 @@ def test_an_open_mergeability_line_whose_flag_is_a_string_is_unparsed(fixture_gh
 
 
 def test_a_short_line_is_no_open_pr_with_its_mergeability():
-    with pytest.raises(Unparsed) as failed:
-        json_rows('[4,"orch/5-y","UNKNOWN",false]\n[12,"orch/3-x",false]\n', open_pr)
-    assert failed.value.stderr == LISTING_UNPARSED
+    assert_listing_unparsed('[4,"orch/5-y","UNKNOWN",false]\n[12,"orch/3-x",false]\n', open_pr)
 
 
 MERGED_CLOSING_JQ = ('.[] | [.number, .headRefName, (.mergedAt // ""),'
@@ -1713,9 +1702,7 @@ def test_a_merged_closing_line_whose_closing_issues_are_not_a_list_is_unparsed(f
     '[9,"orch/5-x","2026-03-02T00:00:00Z",[5,"7"],false]',
 ], ids=["short", "closing issue a string"])
 def test_a_line_that_is_no_merged_pr_with_its_closing_issues_is_unparsed(line):
-    with pytest.raises(Unparsed) as failed:
-        json_rows('[8,"quick/6-y","2026-03-01T00:00:00Z",[],false]\n%s\n' % line, merged_pr)
-    assert failed.value.stderr == LISTING_UNPARSED
+    assert_listing_unparsed('[8,"quick/6-y","2026-03-01T00:00:00Z",[],false]\n%s\n' % line, merged_pr)
 
 
 MERGED_ONE_ARGV = ["pr", "view", "9",
