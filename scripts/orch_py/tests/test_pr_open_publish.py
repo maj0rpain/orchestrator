@@ -1,18 +1,16 @@
 """The pr noun's `open` and `publish`, run in-process through pr.run in a
 FakeGit checkout under tmp_path - or, for open and publish handed a checkout
 read from another repository's directory, a real one - against the gh fake on a tmp_path store - the
-cases of the bash `pr open` and `pr publish` sections: each guard in order,
-the Closes/Refs issue line, the push failure before any create, the create
-failure, the branch record and its warning, the state record failing after
-the create, the labels read back, the update path (#1609) with its refusals,
-base warning and "already written" hints, an open PR on the flow's branch
-that state does not record (#5883), recorded and updated rather than opened
-again, and its publish counterpart with --draft's hold on the PR it finds,
-publish's plain-issue-number
-refusal, --draft and --label values, the PR-writing standard's body check
-(#1387), the open-tickets refusal (#1734) as a direct call, and every usage
-line - the too-few-arguments usage cases and some of each verb's guards and
-other cases run in a plain and an autopilot session."""
+cases of the bash `pr open` and `pr publish` sections: the guards in order, the
+Closes/Refs issue line, the push failure before any create, the create failure,
+the branch record and its warning, the state record failing on a PR found open,
+the labels read back, the update path (#1609) with its refusals, base warning
+and "already written" hints, an open PR on the flow's branch that state does
+not record (#5883), recorded and updated rather than opened again, and its
+publish counterpart with --draft's hold on the PR it finds, publish's
+plain-issue-number refusal, --draft and --label values, the PR-writing
+standard's body check (#1387), the open-tickets refusal (#1734), and each
+verb's usage line."""
 from __future__ import annotations
 
 import json

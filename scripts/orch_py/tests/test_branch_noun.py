@@ -1,15 +1,12 @@
-"""`orch.sh branch create|off|busy|base-sha|retire` and the noun's dispatch,
-called in-process through the branch module's run: create, off, busy and
-retire against FakeGit and the gh fake, base-sha against real repositories
-with a real origin under tmp_path, since its fallback is git's merge-base,
-which a fake would only restate - as are create's and off's full-ref naming
-beside same-named tags, git's own refusal of a clashing checkout, and
-create, off, busy, base-sha and retire for a handed checkout read from another
-repository's directory. base-sha's
-argument case reads no git state, so it runs on the FakeGit at ROOT instead,
-its unseeded current branch presenting a detached HEAD. Each
-expected message, exit code and order of checks is the noun's contract,
-verbatim."""
+"""`orch.sh branch create|off|busy|base-sha|retire`, called in-process through
+the branch module's run: create, off and busy against FakeGit and the gh fake,
+base-sha against real repositories with a real origin under tmp_path, since its
+fallback is git's merge-base, which a fake would only restate - as are
+create's, off's and retire's full-ref naming beside same-named tags, git's own
+refusal of a clashing checkout, and create, off, busy, base-sha and retire for
+a handed checkout read from another repository's directory. base-sha's count of
+its record reads runs on a FakeGit instead. Each expected message, exit code
+and order of checks is the noun's contract, verbatim."""
 from __future__ import annotations
 
 import contextlib
@@ -1012,28 +1009,49 @@ def advance_origin_main(root):
     return commit_of(root, "refs/remotes/origin/main")
 
 
+@pytest.fixture(scope="module")
+def moved_sha_repo_template(sha_repo_template, tmp_path_factory):
+    """The moved_sha_repo fixture's repositories, built once for the module -
+    a copy of sha_repo_template on which advance_origin_main has run once:
+    (their directory, origin's main tip before the move, its tip after)."""
+    base = tmp_path_factory.mktemp("moved_sha_repo")
+    copied_origin(sha_repo_template, base, "repo")
+    root = base / "repo"
+    branched = commit_of(root, "refs/remotes/origin/main")
+    return base, branched, advance_origin_main(root)
+
+
+@pytest.fixture
+def moved_sha_repo(moved_sha_repo_template, tmp_path):
+    """The sha_repo fixture's clone, copied from moved_sha_repo_template,
+    where origin's main has moved on by one commit, fetched and merged into
+    QUICK: (the clone's root, origin's main tip before the move, its tip
+    after)."""
+    template, branched, moved = moved_sha_repo_template
+    copied_origin(template, tmp_path, "repo")
+    return tmp_path / "repo", branched, moved
+
+
 def test_base_sha_prints_the_recorded_base_sha_however_the_base_moved(
-        sha_repo, seed, capsys, elsewhere):
-    branched = commit_of(sha_repo, "refs/remotes/origin/main")
+        moved_sha_repo, seed, capsys, elsewhere):
+    sha_repo, branched, _ = moved_sha_repo
     record_base(sha_repo, QUICK, sha=branched)
-    advance_origin_main(sha_repo)
 
     assert orch_branch_from_elsewhere(capsys, seed, sha_repo, "base-sha") == (
         0, branched + "\n", "")
 
 
 def test_with_no_recorded_sha_it_prints_the_merge_base_with_origin_s_base_over_the_local(
-        sha_repo, seed, capsys):
+        moved_sha_repo, seed, capsys):
+    sha_repo, _, moved = moved_sha_repo
     record_base(sha_repo, QUICK, "main")
-    moved = advance_origin_main(sha_repo)
 
     # Local main still sits at the branched tip; origin's copy answers.
     assert base_sha(capsys, seed, sha_repo) == (0, moved + "\n", "")
 
 
-def test_with_no_remote_tracking_ref_it_uses_the_local_base(sha_repo, seed, capsys):
-    branched = commit_of(sha_repo, "refs/remotes/origin/main")
-    advance_origin_main(sha_repo)
+def test_with_no_remote_tracking_ref_it_uses_the_local_base(moved_sha_repo, seed, capsys):
+    sha_repo, branched, _ = moved_sha_repo
     run_git(sha_repo, "branch", "-q", "localbase", branched)
     record_base(sha_repo, QUICK, "localbase")
 

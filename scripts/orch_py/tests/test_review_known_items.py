@@ -2,9 +2,8 @@
 FakeGit checkout under tmp_path with its flow state, handoffs and review
 records - the cases of the bash review known-items sections: each heading's
 sources and tags, None, the boundary refusal, a refused run leaving the file
-as it was, an unreadable handoff or review record, a failed write, and an
-autopilot flow's handoffs read from their comments (#1457). Its usage line and the no-flow refusal are
-test_review_noun.py's."""
+as it was, a missing handoff, an unreadable review record, and an autopilot
+flow's handoffs read from their comments (#1457)."""
 from __future__ import annotations
 
 import os
