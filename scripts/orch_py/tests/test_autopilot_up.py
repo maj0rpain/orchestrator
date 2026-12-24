@@ -529,18 +529,6 @@ def test_a_checkout_outside_git_bakes_an_unknown_commit_with_no_warning(tmp_path
     assert "uncommitted" not in err
 
 
-@pytest.mark.parametrize("manifest, version", [
-    (None, ""),
-    ('{\n  "version" :  "2.0.0", "x": 1\n}\n', "2.0.0"),
-], ids=["no-manifest", "spaced"])
-def test_plugin_version_reads_the_manifest_s_version_line(tmp_path, manifest, version):
-    if manifest is not None:
-        (tmp_path / ".claude-plugin").mkdir()
-        (tmp_path / ".claude-plugin" / "plugin.json").write_text(manifest)
-
-    assert autopilot_up.plugin_version(str(tmp_path)) == version
-
-
 # --- replaced images ------------------------------------------------------------
 
 

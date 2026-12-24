@@ -249,6 +249,8 @@ def test_issue_blockers_answers_what_the_real_adapter_answers(seed):
 def test_the_flow_issue_and_candidate_reads_answer_the_blockers_the_real_adapter_answers(seed):
     seed_blocked_issue(seed, "orch:spec")
     seed.issue(7, "open", "orch:done", "orch:sync")
+    seed.title(5, "Five")
+    seed.title(7, "Seven")
 
     gh = fake(seed)
     assert gh.issues_any_labelled_rows("orch:spec", "orch:sync") == FLOW_LISTING

@@ -1245,8 +1245,8 @@ class FakeGh:
         from the facts the store holds, each blocker's cut to the number,
         repository, state and reason a FLOW_ROW_JQ row carries."""
         blockers = [facts[:4] for facts in self._blockers_facts(n)]
-        return real.flow_row([n, _state(self.store, n), _labels(self.store, n),
-                              self._repo_name(), blockers])
+        return real.flow_row([n, _state(self.store, n), _title(self.store, n) or "",
+                              _labels(self.store, n), self._repo_name(), blockers])
 
     def issues_open_candidate_rows(self) -> List[CandidateRow]:
         """The open issues, cut as a labelled listing is, each built from its
@@ -1265,7 +1265,8 @@ class FakeGh:
         if stale is not None:
             rows = real.STATE_ROW_LISTING.rows(stale)
         else:
-            rows = [StateRow(n, _state(self.store, n), _labels(self.store, n))
+            rows = [StateRow(n, _state(self.store, n), _title(self.store, n) or "",
+                             _labels(self.store, n))
                     for n in self._labelled_open(*labels)]
         real.labelled_limit_warn(self.env, len(rows), *labels)
         return rows

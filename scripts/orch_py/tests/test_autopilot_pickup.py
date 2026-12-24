@@ -50,7 +50,7 @@ NOW_PAST = NOW - 60
 def ready_spec_line(n):
     """The line gh prints for open issue #n of acme/widgets, ready for agent
     at spec and blocked by none, in FLOW_ROW_JQ's fields."""
-    return '[%d,"OPEN",["orch:spec","ready-for-agent"],"acme/widgets",[]]' % n
+    return '[%d,"OPEN","Late",["orch:spec","ready-for-agent"],"acme/widgets",[]]' % n
 
 
 class Picker(Ticker):

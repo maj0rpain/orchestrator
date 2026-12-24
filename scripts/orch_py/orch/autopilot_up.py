@@ -43,10 +43,10 @@ import re
 from typing import List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 from orch import docker as docker_adapter
-from orch.common import die, read_raw, stdout_write, subshell, warn
+from orch.common import die, stdout_write, subshell, warn
 from orch.docker import Compose, compose_of
 from orch.git import Git
-from orch.space_class import SPACE_CLASS
+from orch.plugin_manifest import plugin_version
 
 # The busy probe, run by plain sh inside the container so that it works against
 # an image built before this script existed: one "<issue> <phase>" line per
@@ -96,23 +96,8 @@ for f in "$d"/run/*.tick; do
   echo "$i pickup"
 done'''
 
-# The manifest's version line, and the value autopilot-up.sh's sed took from
-# it; a version line not of that shape is read whole, as the sed printed it.
-VERSION_LINE = re.compile("^%s*\"version\"" % SPACE_CLASS)
-VERSION_VALUE = re.compile("^%s*\"version\"%s*:%s*\"([^\"]*)\".*"
-                           % (SPACE_CLASS, SPACE_CLASS, SPACE_CLASS))
 # A field separator of the probe's lines, as awk's default reads them.
 FIELDS = re.compile("[ \t]+")
-
-
-def plugin_version(root: str) -> str:
-    """The version the plugin manifest under <root> names; "" when it names
-    none or cannot be read."""
-    text = read_raw(os.path.join(root, ".claude-plugin", "plugin.json")) or ""
-    for line in text.split("\n"):
-        if VERSION_LINE.match(line):
-            return VERSION_VALUE.sub(r"\1", line, count=1)
-    return ""
 
 
 class Target(NamedTuple):
