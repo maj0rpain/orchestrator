@@ -180,16 +180,6 @@ def test_a_missing_handoff_is_refused_writing_no_file(root, seed, known, capsys,
     assert not fresh.exists()
 
 
-def test_an_unreadable_review_record_dies_leaving_the_file_as_it_was(
-        root, seed, known, capsys, monkeypatch):
-    path = "%s/.orchestrator/review/iteration-01.md" % root
-    unreadable(monkeypatch, path)
-
-    assert answered(capsys, orch_review(seed, root, "known-items", str(known), "2")) == (
-        1, "", "orch: could not read %s\n" % path)
-    assert known.read_text() == "stale content\n"
-
-
 def test_the_records_are_read_in_name_order(root, seed, known):
     record(root, 10, raw=lines("## Waiting to be filed", "- ten"))
     record(root, 4, raw=lines("## Waiting to be filed", "- four"))

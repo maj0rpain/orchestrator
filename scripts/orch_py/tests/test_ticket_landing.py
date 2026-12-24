@@ -30,6 +30,7 @@ from orch.cli import run_context
 from orch.gh_fake import FakeGh
 from orch.git import Git, GitFailure
 from orch.git_helpers import exclude_orch_dirs
+from test_ticket_worktree import tw_in
 
 
 def orch_ticket(seed, *argv, env=None, gh=None):
@@ -37,6 +38,14 @@ def orch_ticket(seed, *argv, env=None, gh=None):
     directory's checkout, on <seed>'s store unless <gh> is given, under
     <env> (Claude Code's plain session when None): its exit code."""
     return ticket.run(list(argv), run_context(Git(), CLAUDE if env is None else env),
+                      gh=fake(seed) if gh is None else gh)
+
+
+def orch_ticket_at(root, seed, *argv, gh=None):
+    """`orch.sh ticket <argv>` in-process, in a context made at the checkout
+    root <root> through an unbound real adapter, whatever the process's
+    directory, on <seed>'s store unless <gh> is given: its exit code."""
+    return ticket.run(list(argv), run_context(Git(), CLAUDE, str(root)),
                       gh=fake(seed) if gh is None else gh)
 
 
@@ -106,12 +115,13 @@ def test_close_unmerged_closes_an_unmerged_ticket_reading_no_checkouts(ticket_re
     assert seed.state_of(7) == "CLOSED"
 
 
-def test_close_closes_a_ticket_merge_landed(ticket_repo, seed, capsys):
+def test_close_closes_a_ticket_merge_landed(ticket_repo, seed, capsys, tmp_path, monkeypatch):
     seed.issue(8, "open")
     work(added(capsys, 8), "ticket8.txt", "two")
     assert orch_ticket(seed, "merge", "8", env=CLAUDE) == 0
+    move_elsewhere(tmp_path, monkeypatch)
 
-    assert orch_ticket(seed, "close", "8", env=CLAUDE) == 0
+    assert orch_ticket_at(ticket_repo, seed, "close", "8") == 0
 
     assert capsys.readouterr() == ("", "")
     assert seed.state_of(8) == "CLOSED"
@@ -196,14 +206,16 @@ def tips(repo):
     return tip(repo, TICKET_PARENT), tip(repo, TICKET7)
 
 
-def test_merge_rebases_the_ticket_branch_and_fast_forwards_its_parent(ticket_repo, seed, capsys):
+def test_merge_rebases_the_ticket_branch_and_fast_forwards_its_parent(ticket_repo, seed, capsys,
+                                                                      tmp_path, monkeypatch):
     wt = added(capsys)
     work(wt, "ticket.txt", "one")
     work(wt, "ticket2.txt", "two")
     work(ticket_repo, "other.txt", "landed-first")
     flow_tip = tip(ticket_repo, TICKET_PARENT)
+    move_elsewhere(tmp_path, monkeypatch)
 
-    assert orch_ticket(seed, "merge", "7", env=CLAUDE) == 0
+    assert orch_ticket_at(ticket_repo, seed, "merge", "7") == 0
 
     assert capsys.readouterr() == ("", "")
     assert subjects(ticket_repo, TICKET_PARENT, 3) == ["ticket2.txt: two", "ticket.txt: one",
@@ -213,7 +225,7 @@ def test_merge_rebases_the_ticket_branch_and_fast_forwards_its_parent(ticket_rep
     assert tip(ticket_repo, TICKET_PARENT) == tip(ticket_repo, TICKET7)
     assert (ticket_repo / "ticket2.txt").read_text() == "two\n"
     assert run_git(ticket_repo, "status", "--porcelain") == ""
-    assert orch_tw("remove", "7") == 0
+    assert tw_in(ticket_repo, "remove", "7") == 0
 
 
 def test_a_conflict_exits_3_leaving_both_branches_at_their_prior_tips(ticket_repo, seed, capsys):
@@ -430,9 +442,9 @@ def report(repo, n):
     write(repo, Path(".orchestrator", "reports", "%s.md" % n), "Ticket: #%s" % n)
 
 
-def reclaim(seed, env=None, gh=None):
-    """`ticket reclaim 90`, on <gh> when given: its exit code."""
-    return orch_ticket(seed, "reclaim", str(SPEC), env=env, gh=gh)
+def reclaim(seed, env=None):
+    """`ticket reclaim 90`: its exit code."""
+    return orch_ticket(seed, "reclaim", str(SPEC), env=env)
 
 
 def merged(seed, capsys, n):
@@ -453,19 +465,21 @@ def removed(n, branch=True):
 
 
 def test_a_reported_merged_ticket_is_closed_and_removed_and_a_rerun_does_nothing(ticket_repo, seed,
-                                                                                 capsys):
+                                                                                 capsys, tmp_path,
+                                                                                 monkeypatch):
     reclaim_setup(ticket_repo, seed, capsys, 1)
     report(ticket_repo, 7)
     merged(seed, capsys, 7)
     gh = CloseReasonsRecorded(seed)
+    move_elsewhere(tmp_path, monkeypatch)
 
-    assert reclaim(seed, gh=gh) == 0
+    assert orch_ticket_at(ticket_repo, seed, "reclaim", str(SPEC), gh=gh) == 0
 
     assert capsys.readouterr() == ("closed ticket #7\n" + removed(7), "")
     assert seed.state_of(7) == "CLOSED"
     assert gh.closes == [(7, "completed")]
     assert not has_worktree(ticket_repo, 7) and not has_branch(ticket_repo, TICKET7)
-    assert reclaim(seed) == 0
+    assert orch_ticket_at(ticket_repo, seed, "reclaim", str(SPEC)) == 0
     assert capsys.readouterr() == ("", "")
 
 
@@ -803,51 +817,6 @@ def test_with_no_flow_an_owned_quick_branch_is_reclaimed(ticket_repo, seed, caps
 
 
 # --- a verb handed a checkout from another repository's directory ----------------
-
-
-def orch_ticket_at(root, seed, *argv):
-    """`orch.sh ticket <argv>` in-process, in a context made at the checkout
-    root <root> through an unbound real adapter, whatever the process's
-    directory, on <seed>'s store: its exit code."""
-    return ticket.run(list(argv), run_context(Git(), CLAUDE, str(root)), gh=fake(seed))
-
-
-def test_merge_from_another_repository_s_directory_lands_the_handed_checkout_s_ticket(
-        ticket_repo, seed, capsys, tmp_path, monkeypatch):
-    work(added(capsys), "ticket.txt", "one")
-    work(ticket_repo, "other.txt", "landed-first")
-    move_elsewhere(tmp_path, monkeypatch)
-
-    assert orch_ticket_at(ticket_repo, seed, "merge", "7") == 0
-
-    assert subjects(ticket_repo, TICKET_PARENT, 2) == ["ticket.txt: one",
-                                                       "other.txt: landed-first"]
-    assert tip(ticket_repo, TICKET_PARENT) == tip(ticket_repo, TICKET7)
-
-
-def test_close_from_another_repository_s_directory_closes_the_handed_checkout_s_merged_ticket(
-        ticket_repo, seed, capsys, tmp_path, monkeypatch):
-    seed.issue(7, "open")
-    work(added(capsys), "ticket.txt", "one")
-    merged(seed, capsys, 7)
-    move_elsewhere(tmp_path, monkeypatch)
-
-    assert orch_ticket_at(ticket_repo, seed, "close", "7") == 0
-
-    assert seed.state_of(7) == "CLOSED"
-
-
-def test_reclaim_from_another_repository_s_directory_reclaims_the_handed_checkout_s_tickets(
-        ticket_repo, seed, capsys, tmp_path, monkeypatch):
-    reclaim_setup(ticket_repo, seed, capsys, 1)
-    report(ticket_repo, 7)
-    merged(seed, capsys, 7)
-    move_elsewhere(tmp_path, monkeypatch)
-
-    assert orch_ticket_at(ticket_repo, seed, "reclaim", str(SPEC)) == 0
-
-    assert capsys.readouterr() == ("closed ticket #7\n" + removed(7), "")
-    assert not has_worktree(ticket_repo, 7) and not has_branch(ticket_repo, TICKET7)
 
 
 def test_under_a_relative_root_reclaim_finds_the_report_the_report_verb_saved(

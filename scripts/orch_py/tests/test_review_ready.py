@@ -210,17 +210,6 @@ def reviewing_at(path, seed, n):
     seed.pr_draft(n)
 
 
-def test_in_a_side_checkout_stdout_stays_the_pr_number_and_stderr_points_at_finish(
-        main, seed, capsys):
-    sc = side_checkout(main, "rr")
-    reviewing_at(sc, seed, 70)
-    seed.issue(3, "open", "orch:review")
-    seed.claim(3)
-
-    assert answered(capsys, ready(seed, sc, env=CLAUDE, git=Git(str(sc)))) == (
-        0, "70\n", POINTER % 70)
-
-
 def test_ready_from_another_directory_points_a_side_checkout_at_finish(
         main, seed, capsys, tmp_path, monkeypatch):
     # The process's repository lists no worktree but its own, so the side
