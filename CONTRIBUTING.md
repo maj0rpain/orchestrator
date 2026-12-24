@@ -268,9 +268,10 @@ environment, and its other fakes as keywords
 fake would only restate: Lines fate is tested against real repositories; the
 verification noun's `run` is handed the
 real `Git` adapter on real repositories and starts real processes, since process
-lifetime is the behaviour under test, but for its refusal of a git config git
-cannot read, which runs on `FakeGit` because a real broken config fails an
-earlier read first; and the init, archive and status nouns'
+lifetime is the behaviour under test, but for two refusals, which run on
+`FakeGit`: a git config git cannot read, because a real broken config fails an
+earlier read first, and a working tree git cannot read, because a file's mode
+denies root nothing; and the init, archive and status nouns'
 `run` is handed the real `Git` adapter on real repositories where git's worktree
 and git-status semantics are the behaviour under test - init's archive of a done
 flow and its git exclude, archive's side-checkout teardown, status's listing of

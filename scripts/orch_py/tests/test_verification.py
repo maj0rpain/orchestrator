@@ -224,11 +224,11 @@ def test_a_git_config_git_cannot_read_refuses_the_ceiling_read(refusing_repo, ca
     """Through the in-process fake, whose checkout read still answers, so the
     run reaches the ceiling read: a real broken config fails that read
     first."""
-    git = FakeGit(toplevel=str(refusing_repo), config_read_fails={"global"})
-    git.seed("main_checkout", answer=str(refusing_repo))
+    fake = FakeGit(toplevel=str(refusing_repo), config_read_fails={"global"})
+    fake.seed("main_checkout", answer=str(refusing_repo))
 
     assert died_of(capsys, lambda: verification.run(
-        ["run", "true"], run_context(git, dict(os.environ, **KNOBS)))) == (
+        ["run", "true"], run_context(fake, dict(os.environ, **KNOBS)))) == (
         1, "", "orch: cannot read git config\n")
     assert records(refusing_repo) == []
 
@@ -242,12 +242,12 @@ def test_a_working_tree_git_cannot_read_is_refused_leaving_the_records_as_they_w
         repo, capsys, stderr, reason):
     record = bash_record(repo, "true", pid="99999999 x\n", out="old\n", err="", status="0\n")
     before = {path.name: path.read_text() for path in record.iterdir()}
-    git = FakeGit(toplevel=str(repo))
-    git.seed("main_checkout", answer=str(repo))
-    git.seed("tree_state", answer=GitFailure(128, stderr))
+    fake = FakeGit(toplevel=str(repo))
+    fake.seed("main_checkout", answer=str(repo))
+    fake.seed("tree_state", answer=GitFailure(128, stderr))
 
     assert died_of(capsys, lambda: verification.run(
-        ["run", "true"], run_context(git, dict(os.environ, **KNOBS)))) == (
+        ["run", "true"], run_context(fake, dict(os.environ, **KNOBS)))) == (
         1, "", "orch: could not read the working tree state: %s\n" % reason)
     assert records(repo) == [record.name]
     assert {path.name: path.read_text() for path in record.iterdir()} == before
