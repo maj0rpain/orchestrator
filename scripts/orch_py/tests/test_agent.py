@@ -132,9 +132,31 @@ def test_get_refuses_disallowed_values_with_key_allowed_values_and_clear_remedy(
     out, err = capsys.readouterr()
     assert out == ""
     assert "orch: orchestrator.junie.model.closer is bad model - not an allowed model" in err
-    assert "[A-Za-z0-9._:/-]+" in err
+    assert "[A-Za-z0-9._:/][A-Za-z0-9._:/-]*" in err
     assert "aliases resolve unpredictably" in err
     assert "clear it: orch.sh agent clear closer --host junie --model --global\n" in err
+
+
+def test_get_refuses_and_show_marks_invalid_a_flag_stored_as_a_junie_model(root, capsys):
+    git = FakeGit(
+        toplevel=str(root), local_config={"orchestrator.junie.model.lens": "--global"}
+    )
+
+    assert orch_agent(git, "get", "lens", "--host", "junie") == 1
+    assert capsys.readouterr() == (
+        "",
+        "orch: orchestrator.junie.model.lens is --global - not an allowed model"
+        " (want inherit or a name matching [A-Za-z0-9._:/][A-Za-z0-9._:/-]*"
+        " - use the names Junie's /model picker and --model flag take;"
+        " aliases resolve unpredictably)"
+        " - clear it: orch.sh agent clear lens --host junie --model\n",
+    )
+
+    assert orch_agent(git, "show") == 0
+    assert (
+        "junie lens model --global (local, invalid) effort inherit (inherit)\n"
+        in capsys.readouterr().out
+    )
 
 
 def test_get_validates_flag_shape_host_and_role_in_order(root, capsys):
@@ -428,13 +450,34 @@ def test_set_validates_flags_and_values_in_order_without_mutating_config(root, c
         (["set", "lens", "--host", "junie", "--effort", "xhigh"],
          "orch: effort xhigh is not allowed (want low|medium|high|inherit)\n"),
         (["set", "lens", "--host", "junie", "--model", "GPT 5"],
-         "orch: model GPT 5 is not allowed (want inherit or a name matching [A-Za-z0-9._:/-]+"
+         "orch: model GPT 5 is not allowed (want inherit or a name matching [A-Za-z0-9._:/][A-Za-z0-9._:/-]*"
+         " - use the names Junie's /model picker and --model flag take; aliases resolve unpredictably)\n"),
+        # A forgotten model value leaves the next flag in its place.
+        (["set", "lens", "--host", "junie", "--model", "--global"],
+         "orch: model --global is not allowed (want inherit or a name matching [A-Za-z0-9._:/][A-Za-z0-9._:/-]*"
+         " - use the names Junie's /model picker and --model flag take; aliases resolve unpredictably)\n"),
+        (["set", "lens", "--host", "junie", "--model", "--effort"],
+         "orch: model --effort is not allowed (want inherit or a name matching [A-Za-z0-9._:/][A-Za-z0-9._:/-]*"
          " - use the names Junie's /model picker and --model flag take; aliases resolve unpredictably)\n"),
     ]
     for argv, expected_err in cases:
         assert orch_agent(git, *argv) == 1
         assert capsys.readouterr() == ("", expected_err)
         assert (git.config_regexp("local", r"."), git.config_regexp("global", r".")) == before
+
+
+@pytest.mark.parametrize("model", [".a", "_a", ":a", "/a", "7b", "a-b-"])
+def test_set_junie_takes_a_model_name_starting_with_any_allowed_character_but_a_dash(
+    root, tmp_path, capsys, model
+):
+    git = FakeGit(toplevel=str(root))
+
+    assert orch_agent(
+        git, "set", "lens", "--host", "junie", "--model", model,
+        plugin_root=str(tmp_path / "no-agents"),
+    ) == 0
+    assert orch_agent(git, "get", "lens", "--host", "junie") == 0
+    assert capsys.readouterr() == ("model %s\neffort inherit\n" % model, "")
 
 
 def test_set_applies_model_then_effort_and_aborts_on_write_or_unset_error_without_rollback(
@@ -762,6 +805,48 @@ def test_sync_writes_updates_prunes_copies_and_updates_git_exclude(root, tmp_pat
     )
     assert orch_agent(git, "clear", "implementer", "--host", "junie", plugin_root=str(plugin)) == 0
     assert copy_names(copies_dir) == ["notes.md", "orch-gone.md"]
+
+
+def test_a_refused_set_junie_model_leaves_the_roles_copies_as_they_were(root, tmp_path, capsys):
+    plugin = fake_plugin(tmp_path)
+    git, _ = git_with_exclude(root)
+    copies_dir = root / ".junie" / "agents"
+    assert orch_agent(
+        git, "set", "lens", "--host", "junie", "--model", "gpt-5", plugin_root=str(plugin)
+    ) == 0
+    before = {copy.name: copy.read_text(encoding="utf-8") for copy in copies_dir.iterdir()}
+    assert sorted(before) == ["orch-lens-consistency.md", "orch-lens-fidelity.md"]
+
+    assert orch_agent(
+        git, "set", "lens", "--host", "junie", "--model", "--global", plugin_root=str(plugin)
+    ) == 1
+    assert {
+        copy.name: copy.read_text(encoding="utf-8") for copy in copies_dir.iterdir()
+    } == before
+
+
+@pytest.mark.parametrize("effort_config, synced", [
+    ({"orchestrator.junie.effort.closer": "low"},
+     {"orch-closer.md": JUNIE_CLOSER_COPY.replace("model: gpt-5", "reasoningLevel: low")}),
+    ({}, {}),
+], ids=["effort-set", "no-effort"])
+def test_sync_treats_a_flag_stored_as_a_junie_model_as_inherit(
+    root, tmp_path, capsys, effort_config, synced
+):
+    plugin = fake_plugin(tmp_path)
+    git, _ = git_with_exclude(
+        root, local_config={"orchestrator.junie.model.closer": "--global", **effort_config}
+    )
+    copies_dir = root / ".junie" / "agents"
+    copies_dir.mkdir(parents=True)
+    (copies_dir / "orch-closer.md").write_text(
+        JUNIE_CLOSER_COPY.replace("model: gpt-5", "model: --global"), encoding="utf-8"
+    )
+
+    assert orch_agent(git, "sync", "--host", "junie", plugin_root=str(plugin)) == 0
+    assert {
+        copy.name: copy.read_text(encoding="utf-8") for copy in copies_dir.iterdir()
+    } == synced
 
 
 def test_sync_with_no_plugin_root_handed_in_copies_the_installed_plugins_own_agents(
@@ -1845,6 +1930,7 @@ def test_settings_report_lists_host_settings_with_per_scope_validation_and_multi
             ("orchestrator.junie.effort.implementer", "high"),
             ("orchestrator.junie.model.fixer", "my model"),
             ("orchestrator.junie.effort.closer", "low"),
+            ("orchestrator.junie.model.resolver", "--global"),
         ],
         global_config={
             "orchestrator.model.reviewer": "haiku",
@@ -1902,11 +1988,19 @@ def test_settings_report_lists_host_settings_with_per_scope_validation_and_multi
     assert (
         "fail",
         "orchestrator.junie.model.fixer is my model (local) - not an allowed model"
-        " (want inherit or a name matching [A-Za-z0-9._:/-]+"
+        " (want inherit or a name matching [A-Za-z0-9._:/][A-Za-z0-9._:/-]*"
         " - use the names Junie's /model picker and --model flag take;"
         " aliases resolve unpredictably)",
     ) in records
     assert ("remedy", "orch.sh agent clear fixer --host junie --model") in records
+    assert (
+        "fail",
+        "orchestrator.junie.model.resolver is --global (local) - not an allowed model"
+        " (want inherit or a name matching [A-Za-z0-9._:/][A-Za-z0-9._:/-]*"
+        " - use the names Junie's /model picker and --model flag take;"
+        " aliases resolve unpredictably)",
+    ) in records
+    assert ("remedy", "orch.sh agent clear resolver --host junie --model") in records
     assert (
         "fail",
         "orchestrator.junie.effort.closer is huge (global) - not an allowed effort"
