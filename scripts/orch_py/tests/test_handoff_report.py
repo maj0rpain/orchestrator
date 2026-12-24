@@ -1,5 +1,6 @@
-"""Handoff validation: handoff_report, handoff_check, and handoff_required
-across plain and autopilot handoffs."""
+"""Handoff validation: handoff_report and handoff_check, their text forms
+handoff_report_text and handoff_check_text, handoff_read_checked, and
+handoff_required, across plain and autopilot handoffs."""
 from __future__ import annotations
 
 import pytest
