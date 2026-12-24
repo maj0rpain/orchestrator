@@ -61,25 +61,6 @@ def test_a_failed_conversion_exits_2_with_gh_s_reason(seed, git, mine, capsys):
 # --- pr ready ----------------------------------------------------------------
 
 
-def test_ready_marks_the_branch_s_open_draft_pr_ready(seed, git, mine, capsys):
-    seed.pr_draft(57)
-
-    assert orch_pr(seed, git, "ready", env=CLAUDE) == 0
-
-    assert capsys.readouterr() == ("PR #57 is now ready\n", "")
-    assert not seed.draft_of(57)
-    assert seed.draft_of(50)
-
-
-def test_ready_leaves_a_pr_already_ready_reading_no_checks(seed, git, mine, capsys):
-    seed.checks(57, "required", "failing")
-
-    assert orch_pr(seed, git, "ready", env=CLAUDE) == 0
-
-    assert capsys.readouterr() == ("PR #57 is already ready\n", "")
-    assert seed.checks_reads(57) == 0
-
-
 def test_a_failed_promotion_exits_2_with_gh_s_reason(seed, git, mine, capsys):
     seed.pr_draft(57)
     seed.fail("adapter_pr_ready", "HTTP 403: Resource not accessible by integration\nsecond line")
@@ -170,14 +151,15 @@ def test_no_open_pr_exits_1_touching_no_closed_or_merged_pr(seed, git, verb, cap
     assert snapshot(seed.store) == before
 
 
-@pytest.mark.parametrize("verb, draft, said", [
-    ("draft", False, "PR #57 is now a draft\n"),
-    ("draft", True, "PR #57 is already a draft\n"),
-    ("ready", True, "PR #57 is now ready\n"),
-    ("ready", False, "PR #57 is already ready\n"),
+@pytest.mark.parametrize("verb, draft, required, said, reads", [
+    ("draft", False, "failing", "PR #57 is now a draft\n", 0),
+    ("draft", True, "failing", "PR #57 is already a draft\n", 0),
+    ("ready", True, "green", "PR #57 is now ready\n", 1),
+    ("ready", False, "failing", "PR #57 is already ready\n", 0),
 ], ids=["draft a ready PR", "draft a draft PR", "ready a draft PR", "ready a ready PR"])
 def test_the_draft_flag_comes_from_one_listing_with_no_read_of_the_pr(
-        seed, git, mine, capsys, verb, draft, said):
+        seed, git, mine, capsys, verb, draft, required, said, reads):
+    seed.checks(57, "required", required)
     if draft:
         seed.pr_draft(57)
     seed.fail("adapter_pr_state_draft", GH_502)
@@ -188,6 +170,8 @@ def test_the_draft_flag_comes_from_one_listing_with_no_read_of_the_pr(
 
     assert capsys.readouterr() == (said, "")
     assert seed.draft_of(57) == (verb == "draft")
+    assert seed.draft_of(50)
+    assert seed.checks_reads(57) == reads
 
 
 def test_an_unreadable_pr_list_exits_2(seed, git, mine, capsys):
