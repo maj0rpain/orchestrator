@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.5.23
+
+The tests of the ticket noun's `close`, `merge` and `reclaim` and of the ticket-worktree noun start fewer git processes. A test that only needs ticket 7's ticket worktree as its starting state now copies a prebuilt repository that already holds it, made once per test process by the real `ticket-worktree add 7`, and a test that only needs a landed ticket lands it with one fast-forward in place of a whole `ticket merge`. The tests of `add` and of `ticket merge` still run the real verbs. No behaviour change.
+
 ## 7.5.22
 
 Doctor's installed check on a verification line now looks up and names the real first command word. It reads shell quoting, drops opening parentheses and ends the word at a bash metacharacter, so `PYTEST_ADDOPTS="-q -x" pytest`, `(cd web && npm test)`, `( cd web && npm test )`, `(pytest)`, `make; make test` and a quoted path holding a space are no longer reported as not installed under a name that is no command, and a tool that is really missing is the one named. A line with an unclosed quote is split on whitespace, as before.
