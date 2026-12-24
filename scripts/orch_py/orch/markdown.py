@@ -1,15 +1,18 @@
 """The one markdown code-fence rule and what is built on it: the fence state
 of each line (fenced), with its two states IN_FENCE and FENCE_DELIMITER, the
-lines outside every fence (unfenced_lines), a fence opener's info string
-(fence_info), and where a markdown file's frontmatter ends (frontmatter_end).
-The docs linter's own orch.docs_lint.markdown reads its files on this rule."""
+lines outside every fence (unfenced_lines), the opener of a fence still open
+at the end (unclosed_fence), a fence opener's info string (fence_info), and
+where a markdown file's frontmatter ends (frontmatter_end). The docs linter's
+own orch.docs_lint.markdown reads its files on this rule."""
 from __future__ import annotations
+
+from collections import namedtuple
 
 from orch.common import trim
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from typing import Iterable, Iterator, List, Sequence, Tuple
+    from typing import Iterable, Iterator, List, Optional, Sequence, Tuple
 
 
 def _run_of(text: str, char: str) -> int:
@@ -94,6 +97,25 @@ def unfenced_lines(lines: List[str]) -> Iterator[Tuple[int, str]]:
     for number, (line, state) in enumerate(zip(lines, fenced(lines)), 1):
         if state == 0:
             yield number, line
+
+
+# A fence's opening line: its number counted from 1, its indent in spaces
+# (0 to 3), its fence character and how many times that repeats.
+FenceOpener = namedtuple("FenceOpener", ("number", "indent", "char", "run"))
+
+
+def unclosed_fence(lines: Sequence[str]) -> Optional[FenceOpener]:
+    """The opener of the fence still open at the end of <lines>, by the
+    fenced rule, or None when no fence is open there."""
+    delimiters = [index for index, state in enumerate(fenced(lines))
+                  if state == FENCE_DELIMITER]
+    # Delimiter lines alternate opener and closer, so an even count leaves
+    # every fence closed, and an odd one ends on the open fence's opener.
+    if len(delimiters) % 2 == 0:
+        return None
+    index = delimiters[-1]
+    _, char, run = _fence_measure(lines[index])
+    return FenceOpener(index + 1, _run_of(lines[index], " "), char, run)
 
 
 def fence_info(line: str) -> str:
