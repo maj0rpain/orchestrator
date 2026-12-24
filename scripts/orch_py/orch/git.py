@@ -1872,8 +1872,8 @@ _UNSEEDED = object()
 
 def _call_key(root: Optional[str], name: str, args: Sequence[Any]) -> Tuple[Any, ...]:
     """A call's key among the seeded answers: the checkout <root> it is made
-    at (None at the fake's own toplevel), then the call, a list argument,
-    such as a sequence of line ranges, keyed as the tuple of its items."""
+    at (None on the fake itself), then the call, a list argument, such as a
+    sequence of line ranges, keyed as the tuple of its items."""
     return (root, name) + tuple(_frozen(arg) for arg in args)
 
 
