@@ -14,7 +14,7 @@ marker records. A side checkout is a worktree the plugin makes under the main
 checkout's .orchestrator/checkouts/; the marker in the worktree's own git
 folder - which git deletes with the worktree - is what makes it one, never a
 flow's state file, since a hand-made worktree can hold a flow too.
-The verbs run as the bash noun ran them, save two departures. First, an
+The verbs run as the bash noun ran them, save three departures. First, an
 issue number is read in canonical form (canonical_number), so `add --issue
 012` writes 12 into the marker, `list` and `issue` print a marker an older
 version wrote as 012 as 12, and the side checkout for issue 12 is found by a
@@ -24,6 +24,10 @@ a finished flow is finished only while it is on that flow's branch
 branch or on none (a detached HEAD, or a rebase under way), and doctor does
 not warn about it as a finished side checkout left standing, where bash
 judged it by its flow and tip_covered alone, whatever branch it was on.
+Third, a side checkout's name is taken while git still records a worktree at
+its path, its folder deleted by hand or not: the name for a picked-up issue
+moves on past it, and add refuses it, naming the commands that clear the
+record, where bash read the disk alone and left git to refuse the path.
 """
 from __future__ import annotations
 
@@ -41,7 +45,8 @@ from orch.branch_record import BranchRecords, branch_issue_of, branch_records
 from orch.checkout import (SIDE_CHECKOUT_MARKER, BoundCheckout, Checkout, checkout_has_flow,
                            checkout_holding, checkout_kind, checkouts, checkouts_or_die,
                            main_checkout_or_die, side_checkout_marked,
-                           side_checkout_marker, side_checkout_marker_issue_in)
+                           side_checkout_marker, side_checkout_marker_issue_in,
+                           worktree_list_or_die)
 from orch.common import (ORCH_DIR_NAME, canonical_number, capture, die, file_write_atomic,
                          plain_number, refusal_text, state_word, stdout_write, subshell,
                          warn)
@@ -111,19 +116,29 @@ def short_slug(title: str) -> str:
     return slug
 
 
-def side_checkout_free_slug(main_root: str, title: str, issue: str) -> str:
+def side_checkout_free_slug(git, main_root: str, title: str, issue: str) -> str:
     """The name the side checkout for issue <issue>, titled <title>, is made
-    under in the main checkout at <main_root> - bash
-    autopilot_pickup_side_add's: its short slug, else <slug>-<issue>, else
-    <slug>-<issue>-2, -3 and so on, the first with no entry of that name in
-    the side checkouts directory, a plain file counting as a clash."""
+    under in the main checkout at <main_root>: its short slug, else
+    <slug>-<issue>, else <slug>-<issue>-2, -3 and so on, the first that is
+    free. A name is taken when the side checkouts directory has an entry of
+    that name, a plain file included, or when the git adapter <git>'s
+    worktree list, read once, holds its path, compared as text: git still
+    records a worktree whose folder was deleted by hand, and refuses to add
+    another there. That stale record is never cleared. Dies when the
+    checkouts cannot be read."""
     directory = side_checkouts_dir(main_root)
+    listed = {worktree.path for worktree in worktree_list_or_die(git)}
+
+    def taken(name: str) -> bool:
+        path = "%s/%s" % (directory, name)
+        return os.path.exists(path) or path in listed
+
     slug = short_slug(title)
-    if not os.path.exists(os.path.join(directory, slug)):
+    if not taken(slug):
         return slug
     stem = slug = "%s-%s" % (slug, issue)
     n = 1
-    while os.path.exists(os.path.join(directory, slug)):
+    while taken(slug):
         n += 1
         slug = "%s-%d" % (stem, n)
     return slug
@@ -611,9 +626,13 @@ def side_checkout_add(argv: Sequence[str], side_run: SideCheckoutRun) -> str:
     the main checkout usually holds the base - carrying the ownership
     marker, with --issue's number written into it, so a session opened
     there picks up the quick implementation's issue. Prints the new path,
-    alone, on stdout, and gives it. A bad command line or a failed fetch
-    dies before any worktree exists; a failed marker write takes the fresh
-    worktree back out."""
+    alone, on stdout, and gives it. After the sweep, and before anything is
+    written or fetched, a path that exists on disk is refused, and so is one
+    gone from disk that git's worktree list, read at the main checkout, still
+    holds, compared as text: that stale record is never cleared, the refusal
+    naming the commands that clear it. Dies there too when the list cannot be
+    read. A bad command line or a failed fetch dies before any worktree
+    exists; a failed marker write takes the fresh worktree back out."""
     if not argv or not argv[0]:
         die(ADD_USAGE)
     slug, rest, issue = argv[0], list(argv[1:]), ""
@@ -643,6 +662,10 @@ def side_checkout_add(argv: Sequence[str], side_run: SideCheckoutRun) -> str:
         # The sweep may have removed the checkout the command ran in, so add
         # reads at the main checkout it stands in.
         main = BoundCheckout.at(git, main_root)
+        if any(worktree.path == path for worktree in worktree_list_or_die(main.git)):
+            die("side checkout %s is gone from disk, but git still records a worktree there -"
+                " run git worktree remove %s, or git worktree prune, then add it again"
+                % (path, path))
         exclude_orch_dirs(main.git)
         if git_failed(main.git.fetch_branch(base)):
             die("could not fetch base branch %s from origin - no side checkout was made" % base)

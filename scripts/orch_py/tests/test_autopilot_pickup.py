@@ -695,6 +695,28 @@ def test_a_failed_side_checkout_add_is_a_failure_its_report_on_the_tick_s_stderr
     assert (p.labels(8), p.seed.claim_held(8)) == (HUMAN_SPEC, False)
 
 
+def test_a_pickup_whose_short_slug_git_still_records_a_deleted_worktree_at_takes_the_next_name(p):
+    p.issue(7, "Add the widget")
+    p.clone.stale("add-the-widget")
+    side = p.addable("add-the-widget-7")
+
+    assert p.tick() == 0
+    [(argv, how)] = p.children.of("init")
+    assert (argv[2], how["cwd"]) == ("add-the-widget-7", side)
+    assert p.labels(7) == ["orch:running", "orch:spec", "ready-for-agent"]
+    assert p.runs() == ["7"]
+
+
+def test_a_worktree_list_that_cannot_be_read_is_a_failed_side_checkout_add(p):
+    p.issue(8, "Blocked add")
+    p.git.seed("worktree_list", answer=None)
+
+    assert p.tick() == 0
+    assert ("step side-checkout add failed: orch: could not read the checkouts - git worktree"
+            " list failed") in p.seed.comments_of(8)[-1]
+    assert (p.labels(8), p.seed.claim_held(8), p.runs()) == (HUMAN_SPEC, False, [])
+
+
 def test_a_failed_plan_comment_post_is_a_failure_leaving_no_temp_file(
         p, tmp_path, monkeypatch):
     import tempfile
