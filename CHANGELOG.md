@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.90
+
+On Junie, `orch.sh agent set <role> --host junie --model --global`, with the model value forgotten, no longer stores `--global` as the role's model at local scope and writes it into the role's agent copies. A Junie model name may no longer start with a dash, so the call exits 1 with `model --global is not allowed` and changes nothing. A flag already stored as a Junie model is now reported like any other disallowed value: `agent get` refuses it and doctor fails on it, each naming the `orch.sh agent clear` command that removes it, `agent show` marks it invalid, and sync treats the model as `inherit`.
+
 ## 7.4.89
 
 `orch.sh doctor` now checks the triage labels the commands really use. When `docs/agents/triage-labels.md` maps only some of the five triage roles, doctor checks each role it leaves out under its canonical name, so a label the repo lacks is reported before a phase dies on it. It ignores a second row for a role, as the commands do, and names a label two roles share once. The "N triage labels documented" line counts the roles the doc gives a label. `docs/agents/triage-labels.md` also now names the right column to edit: the middle one, **Label in our tracker**.
