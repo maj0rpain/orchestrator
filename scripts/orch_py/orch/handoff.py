@@ -4,7 +4,7 @@ noun's cutover - and the handoff concept the other nouns read: the section
 readers (section_body and section_count, below) - the lines under a heading,
 and how many times a heading stands outside any code fence - and handoff
 validation (handoff_required, host_fallbacks_required, handoff_report,
-handoff_check), pinned by tests/test_handoff_report.py's golden handoffs,
+handoff_check), pinned by tests/test_handoff_report.py,
 with the plan's `## Autopilot` block report (autopilot_block_report) and its
 value reader (autopilot_block_values), which the autopilot noun's rounds and
 budget read.

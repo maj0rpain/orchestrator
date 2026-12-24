@@ -1,9 +1,8 @@
 """The Flow state module, orch.flow_state, the one definition of state.json's
 keys, defaults and reading, pinned by the golden state.json files in
 flow_state/: each file under read/ reads, key for key, as its .expected file
-says, each under refused/ is a failed read, and each under seed/ is the
-state.json the bash init wrote before it was deleted, which Python's seed
-and create reproduce byte for byte."""
+says, and each under refused/ is a failed read. The seed and create are
+checked by parsed keys and values against a dict written in the test."""
 from __future__ import annotations
 
 import json

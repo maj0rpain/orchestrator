@@ -1260,9 +1260,8 @@ def archive_main(tmp_path):
     return repo
 
 
-# The pinned clock, 2026-01-02T03:04:05Z: the time the seed golden files
-# were made with, and the time a state write, a session log or an archive
-# stamps under it.
+# The pinned clock, 2026-01-02T03:04:05Z: the time a state write, a session
+# log or an archive stamps under it.
 PINNED_CLOCK = 1767323045.0
 # PINNED_CLOCK in ISO 8601, the form a state write puts in updated.
 PINNED_STAMP = "2026-01-02T03:04:05Z"
@@ -1817,7 +1816,7 @@ AUDIT_USAGE = (
     "   or: orch.sh audit report <dir> <out.html>\n"
     "   or: orch.sh audit file --run <dir> <numbers>\n"
 )
-# The audit report golden files and the run directories they render.
+# The audit report's run directories.
 AUDIT_FIXTURES = Path(__file__).resolve().parent / "audit_report"
 
 
