@@ -369,7 +369,10 @@ run and stop.
   config before giving None, so what `config_set` writes reads back, and
   `toplevel_read`, which answers the fake's toplevel, or a view's, as
   `toplevel()` answers it, and its `GitFailure(1, "")` only when that is
-  None; a seeded answer is returned exactly as seeded. While
+  None; a seeded answer is returned exactly as seeded. A seeded operation is
+  a `Git` method and a `COULD_NOT` entry, from which the fake's method is
+  generated unless the fake writes it by hand, as it does `config_value`,
+  `toplevel_read` and `clean`. While
   the fake's `config_read_fails` names any scope, `config_value` answers
   git's read refusal, a `GitFailure`, over any seeded answer. A bound
   operation is seeded through `at(path)`, `fake.at(path).seed(<operation>,

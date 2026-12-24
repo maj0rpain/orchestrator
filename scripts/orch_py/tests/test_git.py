@@ -4,6 +4,7 @@ the templates built once for this file - and against the fake, giving the
 same answers."""
 from __future__ import annotations
 
+import inspect
 import os
 import shutil
 import subprocess
@@ -2675,3 +2676,99 @@ print([name for name in ("FakeGit", "COULD_NOT") if hasattr(orch.git, name)])
 def test_importing_the_adapter_leaves_the_fake_unloaded_and_brings_none_of_its_names():
     assert fresh_loaded(FAKE_NAMES_ON_THE_ADAPTER, watched=("orch.git", "orch.git_fake")) == (
         "[]\n", ["orch.git"])
+
+
+# Gives every public Git operation one extra parameter, then imports the fake
+# and prints the COULD_NOT names whose operation on the fake lacks it.
+SIGNATURES_NOT_TAKEN_FROM_GIT = """
+import inspect
+from orch.git import Git
+
+EXTRA = inspect.Parameter("extra", inspect.Parameter.POSITIONAL_OR_KEYWORD)
+for name, method in vars(Git).items():
+    if not name.startswith("_"):
+        signature = inspect.signature(method)
+        bound_self, *rest = signature.parameters.values()
+        method.__signature__ = signature.replace(parameters=[bound_self, EXTRA, *rest])
+
+from orch.git_fake import COULD_NOT, FakeGit
+print(sorted(name for name in COULD_NOT
+             if "extra" not in inspect.signature(getattr(FakeGit, name)).parameters))
+"""
+
+
+def test_every_seeded_operation_but_the_three_written_by_hand_takes_git_s_signature():
+    assert fresh_loaded(SIGNATURES_NOT_TAKEN_FROM_GIT, watched=()) == (
+        "['clean', 'config_value', 'toplevel_read']\n", [])
+
+
+# Takes the Git method argv names off Git, then imports the fake and prints
+# the error that import raises, whatever its type.
+FAKE_IMPORT_WITHOUT_A_GIT_METHOD = """
+import sys
+from orch.git import Git
+
+delattr(Git, sys.argv[1])
+try:
+    import orch.git_fake
+except Exception as error:
+    print(error)
+"""
+
+
+@pytest.mark.parametrize("name", ["short_head", "clean"], ids=["generated", "written-by-hand"])
+def test_a_could_not_name_git_has_no_method_for_fails_the_fake_s_import_by_name(name):
+    printed, loaded = fresh_loaded(FAKE_IMPORT_WITHOUT_A_GIT_METHOD, name,
+                                   watched=("orch.git_fake",))
+
+    assert loaded == []
+    assert name in printed
+
+
+def public_operations(adapter):
+    return {name for name in dir(adapter) if not name.startswith("_")}
+
+
+def test_every_public_git_operation_is_on_the_fake():
+    assert public_operations(Git) - public_operations(FakeGit) == set()
+
+
+@pytest.mark.parametrize("name", sorted(COULD_NOT))
+def test_a_seeded_operation_has_one_name_and_signature_on_git_and_the_fake(name):
+    real, fake = getattr(Git, name), getattr(FakeGit, name)
+
+    assert name in public_operations(Git) & public_operations(FakeGit)
+    assert (real.__name__, fake.__name__) == (name, name)
+    assert inspect.signature(fake) == inspect.signature(real)
+
+
+@pytest.mark.parametrize("name, args, keywords", [
+    ("merge_base", ("one",), {}),
+    ("short_head", ("extra",), {}),
+    ("ref_exists", (), {"name": "refs/heads/topic"}),
+], ids=["too-few", "too-many", "unknown-keyword"])
+def test_a_seeded_operation_called_against_git_s_signature_raises(name, args, keywords):
+    with pytest.raises(TypeError):
+        getattr(FakeGit(), name)(*args, **keywords)
+
+
+def test_a_seeded_operation_called_by_keyword_answers_the_positional_seed():
+    fake = FakeGit()
+    fake.seed("merge_base", "topic", "main", answer="b" * 40)
+
+    assert fake.merge_base(other="main", one="topic") == "b" * 40
+    assert fake.merge_base("topic", other="main") == "b" * 40
+
+
+def test_changing_a_seeded_list_answer_leaves_the_seed_alone():
+    fake = FakeGit()
+    fake.seed("tracked_paths", ["docs"], answer=["docs/a.md"])
+    fake.tracked_paths(["docs"]).append("docs/b.md")
+
+    assert fake.tracked_paths(["docs"]) == ["docs/a.md"]
+
+
+def test_changing_the_unseeded_unmerged_paths_leaves_the_next_fake_s_empty():
+    FakeGit().unmerged_paths().append("a.md")
+
+    assert FakeGit().unmerged_paths() == []

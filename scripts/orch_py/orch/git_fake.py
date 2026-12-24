@@ -6,12 +6,25 @@ answers for a call nothing was seeded for: a command's "could not" value is
 GitFailure(1, ""), a read's is the value its entry holds. Two reads fall back
 first: config_value to the fake's stored config, toplevel_read to the fake's
 or the view's toplevel, each answering its entry only when that has none.
+
+To add an operation, write the Git method and its COULD_NOT entry: FakeGit's
+method is generated from the two, under the Git method's name and signature,
+and an entry Git has no method for fails this module's import. Write the
+method by hand on FakeGit, which the generation then skips, only when the
+operation holds state, falls back first or takes a defaulted or keyword-only
+argument. A generated method keys its seed by the bound positional arguments
+alone: a defaulted argument keys apart when it is passed and when it is left
+out, as clean's would, and a keyword-only one is left out of the key, so its
+hand-written method puts it there.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple, Union
+import functools
+import inspect
+from typing import (Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple, Type,
+                    Union)
 
-from orch.git import (NO_GIT_REASON, FileDiff, GitFailure, Worktree, _absolute, _bound_path,
+from orch.git import (NO_GIT_REASON, Git, GitFailure, _absolute, _bound_path,
                       _check_config_scope)
 
 # Each seeded operation's "could not" value: what FakeGit answers for a call
@@ -109,6 +122,35 @@ def _config_entries(entries: Optional[ConfigEntries]) -> List[Tuple[str, Optiona
     return list(entries)
 
 
+def _seeded_operation(name: str, git_method: Callable[..., Any]) -> Callable[..., Any]:
+    """FakeGit's operation <name>, under <git_method>'s name and signature: a
+    call answers what was seeded for its positional arguments as that
+    signature binds them, however the call spelled them, else the name's
+    "could not" value."""
+    signature = inspect.signature(git_method)
+
+    @functools.wraps(git_method)
+    def operation(self: FakeGit, *args: Any, **kwargs: Any) -> Any:
+        _, *bound = signature.bind(self, *args, **kwargs).args
+        return self._answer(name, *bound)
+
+    return operation
+
+
+def _with_seeded_operations(fake_class: Type[FakeGit]) -> Type[FakeGit]:
+    """<fake_class> given an operation, made from Git's method, for each
+    COULD_NOT name its body does not define. A name Git has no method for
+    raises, written by hand on <fake_class> or not."""
+    for name in COULD_NOT:
+        git_method = getattr(Git, name, None)
+        if git_method is None:
+            raise AttributeError("COULD_NOT names %r, which Git has no method for" % name)
+        if name not in vars(fake_class):
+            setattr(fake_class, name, _seeded_operation(name, git_method))
+    return fake_class
+
+
+@_with_seeded_operations
 class FakeGit:
     """The in-process fake: a repository held in memory. <remotes> maps each
     remote's name to its URL; <toplevel> is its top-level directory, None
@@ -246,88 +288,6 @@ class FakeGit:
     def has_commit(self, sha: str) -> bool:
         return sha in self.commits
 
-    def resolve_commit(self, rev: str) -> Optional[str]:
-        return self._answer("resolve_commit", rev)
-
-    def ref_exists(self, ref: str) -> bool:
-        return self._answer("ref_exists", ref)
-
-    def reflog_dates(self, ref: str) -> Optional[List[Tuple[str, int]]]:
-        return self._answer("reflog_dates", ref)
-
-    def tree_names(self, rev: str, path: str) -> Optional[List[str]]:
-        return self._answer("tree_names", rev, path)
-
-    def fetch_pr_head(self, pr: str) -> Optional[GitFailure]:
-        return self._answer("fetch_pr_head", pr)
-
-    def fetch_branch(self, branch: str) -> Optional[GitFailure]:
-        return self._answer("fetch_branch", branch)
-
-    def path_exists_at(self, ref: str, path: str) -> bool:
-        return self._answer("path_exists_at", ref, path)
-
-    def file_diff(self, old: str, new: str, path: str) -> Optional[FileDiff]:
-        return self._answer("file_diff", old, new, path)
-
-    def merge_base(self, one: str, other: str) -> Optional[str]:
-        return self._answer("merge_base", one, other)
-
-    def name_status(self, old: str, new: str, path: str) -> Optional[List[Tuple[str, str]]]:
-        return self._answer("name_status", old, new, path)
-
-    def local_env_vars(self) -> Optional[List[str]]:
-        return self._answer("local_env_vars")
-
-    def tracked_paths(self, pathspecs: Sequence[str]) -> Optional[List[str]]:
-        return self._answer("tracked_paths", pathspecs)
-
-    def is_ancestor(self, commit: str, of: str) -> bool:
-        return self._answer("is_ancestor", commit, of)
-
-    def ancestry(self, commit: str, of: str) -> Optional[bool]:
-        return self._answer("ancestry", commit, of)
-
-    def file_commits(self, ref: str, since: str, path: str) -> Optional[List[str]]:
-        return self._answer("file_commits", ref, since, path)
-
-    def first_parent_file_commits(self, ref: str, since: str, path: str) -> Optional[List[str]]:
-        return self._answer("first_parent_file_commits", ref, since, path)
-
-    def file_commits_oldest_first(self, ref: str, since: str, path: str) -> Optional[List[str]]:
-        return self._answer("file_commits_oldest_first", ref, since, path)
-
-    def newest_file_commit(self, ref: str, since: str, path: str) -> Optional[str]:
-        return self._answer("newest_file_commit", ref, since, path)
-
-    def newest_lines_commit(
-        self, ref: str, since: str, path: str, ranges: Sequence[Tuple[int, int]]
-    ) -> Optional[List[str]]:
-        return self._answer("newest_lines_commit", ref, since, path, ranges)
-
-    def blame_last_seen(
-        self, old: str, ref: str, path: str, start: int, end: int
-    ) -> Optional[List[str]]:
-        return self._answer("blame_last_seen", old, ref, path, start, end)
-
-    def origin_head_branch(self) -> Optional[str]:
-        return self._answer("origin_head_branch")
-
-    def is_branch_name(self, name: str) -> bool:
-        return self._answer("is_branch_name", name)
-
-    def dirty_paths(self) -> Union[List[str], str]:
-        return self._answer("dirty_paths")
-
-    def untracked_repositories(self) -> Optional[List[str]]:
-        return self._answer("untracked_repositories")
-
-    def tree_state(self) -> Union[str, GitFailure]:
-        return self._answer("tree_state")
-
-    def text_hash(self, text: str) -> Optional[str]:
-        return self._answer("text_hash", text)
-
     def config_value(self, key: str) -> Union[str, None, GitFailure]:
         """git's refusal to read a config, as `git config --get` reads every
         scope at once, whenever <config_read_fails> names any scope - the
@@ -348,27 +308,6 @@ class FakeGit:
                 return (values[-1] or "").strip() or None
         return None
 
-    def main_checkout(self) -> Optional[str]:
-        return self._answer("main_checkout")
-
-    def worktree_list(self) -> Optional[List[Worktree]]:
-        return self._answer("worktree_list")
-
-    def absolute_git_dir(self) -> Optional[str]:
-        return self._answer("absolute_git_dir")
-
-    def guard_probe(self) -> Tuple[bool, Optional[str]]:
-        return self._answer("guard_probe")
-
-    def bare(self) -> Optional[bool]:
-        return self._answer("bare")
-
-    def worktree_remove(self, path: str) -> Optional[GitFailure]:
-        return self._answer("worktree_remove", path)
-
-    def worktree_add_detached(self, path: str, ref: str) -> Optional[GitFailure]:
-        return self._answer("worktree_add_detached", path, ref)
-
     def toplevel_read(self) -> Union[str, GitFailure]:
         """What seed() set, exactly as seeded; unseeded, the toplevel when
         there is one - absolute, as toplevel() answers it - else the "could
@@ -379,85 +318,10 @@ class FakeGit:
         root = self.toplevel()
         return COULD_NOT["toplevel_read"] if root is None else root
 
-    def show(self, spec: str) -> Union[bytes, GitFailure]:
-        return self._answer("show", spec)
-
-    def worktree_force_remove(self, path: str) -> Optional[GitFailure]:
-        return self._answer("worktree_force_remove", path)
-
-    def worktree_prune(self) -> Optional[GitFailure]:
-        return self._answer("worktree_prune")
-
-    def worktree_add(self, path: str, branch: str) -> Optional[GitFailure]:
-        return self._answer("worktree_add", path, branch)
-
-    def init_with_origin(self, path: str, url: str) -> Optional[GitFailure]:
-        return self._answer("init_with_origin", path, url)
-
-    def rebase(self, onto: str) -> Optional[GitFailure]:
-        return self._answer("rebase", onto)
-
-    def rebase_abort(self) -> Optional[GitFailure]:
-        return self._answer("rebase_abort")
-
-    def unmerged_paths(self) -> List[str]:
-        return self._answer("unmerged_paths")
-
-    def merge_ff_only(self, ref: str) -> Optional[GitFailure]:
-        return self._answer("merge_ff_only", ref)
-
-    def merge_no_edit(self, ref: str) -> Optional[GitFailure]:
-        return self._answer("merge_no_edit", ref)
-
-    def newest_merge_commit(self, rev: str, exclude: str) -> Optional[str]:
-        return self._answer("newest_merge_commit", rev, exclude)
-
-    def second_parent(self, commit: str) -> Optional[str]:
-        return self._answer("second_parent", commit)
-
-    def status(self) -> Union[str, GitFailure]:
-        return self._answer("status")
-
-    def dirty_file_hashes(self) -> Optional[List[Tuple[str, str]]]:
-        return self._answer("dirty_file_hashes")
-
-    def short_head(self) -> Optional[str]:
-        return self._answer("short_head")
-
-    def merge_in_progress(self) -> bool:
-        return self._answer("merge_in_progress")
-
-    def merge_abort(self) -> Optional[GitFailure]:
-        return self._answer("merge_abort")
-
-    def reset_hard(self) -> Optional[GitFailure]:
-        return self._answer("reset_hard")
-
     def clean(self, nested: bool = False) -> Optional[GitFailure]:
         """The plain form's seeded answer, or the <nested> form's, seeded
         apart as `seed("clean", True, ...)`."""
         return self._answer("clean", True) if nested else self._answer("clean")
-
-    def git_common_dir(self) -> Optional[str]:
-        return self._answer("git_common_dir")
-
-    def current_branch(self) -> Optional[str]:
-        return self._answer("current_branch")
-
-    def push(self, remote: str, refspec: str) -> Optional[GitFailure]:
-        return self._answer("push", remote, refspec)
-
-    def empty_commit(self, subject: str, body: str) -> Optional[str]:
-        return self._answer("empty_commit", subject, body)
-
-    def push_new_ref(self, remote: str, commit: str, ref: str) -> Optional[GitFailure]:
-        return self._answer("push_new_ref", remote, commit, ref)
-
-    def fetch_prune(self, remote: str, refspec: str) -> Optional[GitFailure]:
-        return self._answer("fetch_prune", remote, refspec)
-
-    def refs_contents(self, prefix: str) -> Optional[List[Tuple[str, str]]]:
-        return self._answer("refs_contents", prefix)
 
     def branch_exists(self, name: str) -> bool:
         return name in self.branches
@@ -507,15 +371,6 @@ class FakeGit:
             (k, v) for k, v in self._config["local"] if not k.startswith(section)
         ]
         return None
-
-    def origin_has_branch(self, name: str) -> Optional[bool]:
-        return self._answer("origin_has_branch", name)
-
-    def push_set_upstream(self, remote: str, refspec: str) -> Optional[GitFailure]:
-        return self._answer("push_set_upstream", remote, refspec)
-
-    def remote_delete(self, remote: str, ref: str) -> Optional[GitFailure]:
-        return self._answer("remote_delete", remote, ref)
 
     def config_regexp_entries(self, scope: str, pattern: str
                               ) -> Optional[List[Tuple[str, str]]]:
