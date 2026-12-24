@@ -442,10 +442,10 @@ def limited(limit):
     return dict(CLAUDE, ORCH_ISSUE_LIST_LIMIT="%d" % limit)
 
 
-def cut(listing, limit):
-    """The warning that <listing> reached the issue-list limit <limit>."""
+def cut(what, limit):
+    """The warning that <what> reached the issue-list limit <limit>."""
     return ("orch: %s reached the issue-list limit of %d - the oldest past it are missing"
-            " from this list\n" % (listing, limit))
+            " from this list\n" % (what, limit))
 
 
 def test_release_on_cut_merged_bodies_closes_what_the_kept_ones_refer_to_and_warns(
