@@ -737,7 +737,8 @@ budget chosen at the planning close, or for a quick autopilot the recommended
 one; each loop after a bounded stop, an
 automatic re-entry among them, runs one
 the driver chooses from what the loop before it left, never more than that
-first budget, unless the human's reply names one.
+first budget, except that a loop with something to fix runs at least 2,
+unless the human's reply names one.
 A loop that resumes a pending or interrupted iteration asks for and picks no
 budget: it keeps the one already recorded.
 
@@ -1104,7 +1105,9 @@ What a skill does instead when its host lacks a capability, or cannot use it
 for the step at hand (a Junie CLI capability filter hiding one of the
 plugin's agents, say), as documented in
 `docs/host-capabilities.md`. Every fallback a phase takes is recorded under
-**Host fallbacks** in its handoff; a quick implementation records its
+**Host fallbacks** in its handoff, except the review phase's: it writes no
+handoff, and records its fallbacks in the iteration's review record and the
+loop's terminal PR comment; a quick implementation records its
 fallbacks, including any taken during its spec review, under its PR body's
 **Host fallbacks**; and a standalone review pass records them in its PR
 comment, or reports them in the session when the branch has no PR - so a

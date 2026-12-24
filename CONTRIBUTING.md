@@ -639,7 +639,9 @@ lacks one. Never hardcode a host's ask-tool name (`AskUserQuestion`, `ask_user`,
 fails on any occurrence. A phase records every fallback it
 took in its handoff's **Host fallbacks** section, which `handoff validate`
 requires for flows started on 1.0.0 or later (a flow already in progress at
-upgrade is exempt); an agent records its own where its brief says. Commands
+upgrade is exempt); the review phase writes no handoff, and records its
+fallbacks in the iteration's review record and the loop's terminal PR comment;
+an agent records its own where its brief says. Commands
 are Claude Code shortcuts only: each one routes
 to a skill, or to one section of it (usually an `orch-flow` section), and holds
 no behaviour of its own, so invoking the skill on another host is complete.
