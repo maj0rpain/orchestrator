@@ -384,7 +384,8 @@ run and stop.
   answers a view keyed apart from it, other spellings of the root that
   `checkouts` does not map to it among them: `.`, the root with a slash
   added, a relative root's own spelling, which is joined onto itself, and the
-  absolute `toplevel()` of a root given relative or not normalised. A view
+  absolute `toplevel()` of a root given relative or not normalised. `at_top`
+  answers what `at` answers, through a subclass's `at`. A view
   shares the fake's every other piece of state. The fake's `toplevel()`,
   unseeded `toplevel_read()` and `directory()` all answer its toplevel, and
   those of a view of a path `checkouts` maps its checkout root, absolute and

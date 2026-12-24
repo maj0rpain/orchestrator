@@ -647,6 +647,32 @@ def git_repo(path, origin=None, object_format=None):
     return Git(cwd=str(target))
 
 
+# How wrapped_git's log names a top-level lookup.
+TOP_LEVEL_LOOKUP = "rev-parse --show-toplevel"
+
+
+def wrapped_git(tmp_path, hash_run='exec "$REAL" "$@"', cwd=None):
+    """An adapter in <cwd> whose environment puts a `git` wrapper first on
+    PATH: it logs each run's subcommand and first argument after any
+    leading `-C <dir>` to <tmp_path>/git.log, passes `status` through to the
+    real git, and runs the sh line <hash_run> for any other, "$REAL" naming
+    the real git, which it hands the run on to by default: the adapter and the
+    log's path."""
+    wrapper = tmp_path / "wrap" / "git"
+    wrapper.parent.mkdir()
+    log = tmp_path / "git.log"
+    wrapper.write_text(
+        "#!/bin/sh\n"
+        "REAL='%s'\n"
+        'run="$1 $2"; if [ "$1" = -C ]; then run="$3 $4"; fi\n'
+        'printf "%%s\\n" "$run" >>"%s"\n'
+        'if [ "${run%% *}" = status ]; then exec "$REAL" "$@"; fi\n'
+        "%s\n" % (shutil.which("git"), log, hash_run))
+    wrapper.chmod(0o755)
+    env = dict(os.environ, PATH=str(wrapper.parent) + os.pathsep + os.environ["PATH"])
+    return Git(cwd=None if cwd is None else str(cwd), env=env), log
+
+
 def fixture_ssh(tmp_path, monkeypatch, script):
     """A stand-in `ssh`, the shell <script>, planted in tmp_path/bin and put
     first on the process's PATH."""
@@ -1576,6 +1602,10 @@ class CountingGit:
     def at(self, path):
         self.by_method["at"] += 1
         return CountingGit(self._git.at(path), self.by_method)
+
+    def at_top(self, path):
+        self.by_method["at_top"] += 1
+        return CountingGit(self._git.at_top(path), self.by_method)
 
     def __getattr__(self, name):
         attr = getattr(self._git, name)
