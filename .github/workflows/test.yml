@@ -15,16 +15,17 @@ name: test
 # passes its PR and turns main red after the merge. The default disposition is
 # covered by local runs, where the shell starts at it (a WSL shell may not).
 #
-# The autopilot image's base-tools layer (apt packages, gh, Claude Code) is
-# kept in the repo's GitHub Actions cache. A PR's container job restores it,
-# then still builds the image from the PR's own commit, so only the layer the
-# PR did not change is restored. Two jobs write the cache: `image-cache` on a
-# push to main, which builds from scratch, and the container job of a PR run.
+# The layers of the autopilot image's base stage (the base apt packages, gh,
+# Claude Code and the Python dev venv) are kept in the repo's GitHub Actions
+# cache. A PR's container job restores them, then still builds the image from
+# the PR's own commit, so only the layers the PR did not change are restored.
+# Two jobs write the cache: `image-cache` on a push to main, which builds from
+# scratch, and the container job of a PR run.
 # The cache is a speed-up only: a cold, missing or unreadable cache makes a
-# build do the layer itself, and a failed write is a warning. The cache address and token
-# reach only the builds that read or write it, never the suite step. Every
-# build takes the Dockerfile's empty EXTRA_APT_PACKAGES default, so every
-# build makes the same base-tools layer.
+# build make the layers itself, and a failed write is a warning. The cache
+# address and token reach only the builds that read or write it, never the
+# suite step. The base stage takes no build arg, so every build shares its
+# layers, whatever package list or build command it is given.
 
 on:
   pull_request:
@@ -64,9 +65,10 @@ jobs:
           scripts/test/all.sh
 
   # A push to main: builds the autopilot image from scratch, with no cache
-  # read, and writes the base-tools layer to the cache, so every PR's first run
-  # starts warm and every merge proves the image builds from nothing. It runs
-  # no suite and no hook check, and the suite gate does not need it.
+  # read, and writes the base stage's layers to the cache, so every PR's first
+  # run starts warm and every merge proves the image builds from nothing. It
+  # runs no suite, no base stage check and no build-arg check, and the suite
+  # gate does not need it.
   image-cache:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
@@ -115,8 +117,8 @@ jobs:
         with:
           fetch-depth: 0
       - *cache-read
-      # The build restores the base-tools layer from the cache and still runs
-      # from this commit, then writes the cache; with the layer already cached
+      # The build restores the base stage's layers from the cache and still runs
+      # from this commit, then writes the cache; with the layers already cached
       # its write uploads next to nothing, and a failed write is a warning.
       - name: Build the autopilot image
         env: *cache-env
@@ -125,11 +127,77 @@ jobs:
           --cache-from type=gha,scope=autopilot
           --cache-to type=gha,scope=autopilot,ignore-error=true
           -t orchestrator-autopilot .
+      # The base stage and build-arg checks, from here to the suite. Their
+      # builds hold no cache address or token and read no cache: they reuse the
+      # base stage's layers the main build left on this job's own runner.
+      #
+      # The base stage on its own: it holds the shared tools, and neither
+      # package of the list below, so that check cannot pass on a base tool.
+      - name: Build the base stage
+        run: >-
+          docker build -f docker/Dockerfile
+          --target base
+          -t orchestrator-autopilot-base .
+      - name: The base stage holds the shared tools only
+        run: |
+          docker run --rm --entrypoint bash orchestrator-autopilot-base -c '
+          set -euo pipefail
+          gh --version
+          claude --version
+          tini --version
+          /opt/orch-dev/bin/pytest --version
+          grep -r "https://cli.github.com/packages" /etc/apt/sources.list.d
+          for tool in jq make; do
+            if command -v "$tool"; then
+              echo "the base stage holds $tool" >&2; exit 1
+            fi
+          done'
+      # The EXTRA_APT_PACKAGES checks: the whole list is installed before the
+      # build command runs, the step leaves no apt lists behind, the base
+      # stage's layers are the image's first layers, unchanged by the list, and
+      # a package apt cannot find fails the build on apt's own error.
+      - name: Build with EXTRA_APT_PACKAGES
+        run: >-
+          docker build -f docker/Dockerfile
+          --build-arg "EXTRA_APT_PACKAGES=jq make"
+          --build-arg "EXTRA_BUILD_COMMAND=jq --version && make --version"
+          -t orchestrator-autopilot-packages .
+      - name: EXTRA_APT_PACKAGES are usable by orch and leave no apt lists
+        run: |
+          docker run --rm --entrypoint bash orchestrator-autopilot-packages -c '
+          set -euo pipefail
+          test "$(id -un)" = orch
+          jq --version
+          make --version
+          lists="$(ls -A /var/lib/apt/lists)"
+          test -z "$lists" || { echo "apt lists left: $lists" >&2; exit 1; }'
+      - name: EXTRA_APT_PACKAGES leaves the base stage's layers shared
+        run: |
+          set -euo pipefail
+          layers='{{range .RootFS.Layers}}{{println .}}{{end}}'
+          base_layers="$(docker image inspect --format "$layers" orchestrator-autopilot-base)"
+          image_layers="$(docker image inspect --format "$layers" orchestrator-autopilot-packages)"
+          mapfile -t base <<<"$base_layers"
+          mapfile -t image <<<"$image_layers"
+          if [ "${image[*]:0:${#base[@]}}" != "${base[*]}" ]; then
+            echo "the base stage's layers are not the image's first layers" >&2
+            printf 'base stage:\n%s\nimage:\n%s\n' "$base_layers" "$image_layers" >&2
+            exit 1
+          fi
+      - name: An unknown package in EXTRA_APT_PACKAGES fails the build
+        run: |
+          set -uo pipefail
+          package=orch-no-such-package
+          if out="$(docker build -f docker/Dockerfile \
+              --build-arg "EXTRA_APT_PACKAGES=$package" \
+              -t orchestrator-autopilot-fail . 2>&1)"; then
+            echo "build with '$package' passed" >&2; exit 1
+          fi
+          grep -q "Unable to locate package $package" <<<"$out" \
+            || { echo "no apt error for '$package'" >&2; echo "$out" >&2; exit 1; }
       # The EXTRA_BUILD_COMMAND hook checks: a root-installed
       # artifact in a system path is usable by orch, and a failure anywhere in
-      # the command fails the build on the step's own failure line. These
-      # builds hold no cache address or token and read no cache: they reuse the
-      # base-tools layer the main build left on this job's own runner.
+      # the command fails the build on the step's own failure line.
       - name: Build with EXTRA_BUILD_COMMAND
         run: >-
           docker build -f docker/Dockerfile
