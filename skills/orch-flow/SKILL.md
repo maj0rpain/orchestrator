@@ -243,11 +243,11 @@ issue and re-review it, retiring its ticket breakdown (default), or publish a
 fresh one. Then call
 `bash "$ORCH" redo spec` or `bash "$ORCH" redo spec --new-issue` accordingly.
 The default keeps the issue and retires its ticket breakdown - each sub-issue
-closed as not planned if still open, commented on and unlinked, or the
-collapsed `## Ticket` section cut from the body - then changes `state.phase`
-to `spec`, so the spec phase's step 5 breaks the redone spec down again; the
-spec phase's step 0 does the rest: the `pre-redo-spec-*` folder below makes
-it skip the rewrite decision and go straight to the spec review.
+in this repo closed as not planned if still open, commented on and unlinked, or
+the collapsed `## Ticket` section cut from the body - then changes
+`state.phase` to `spec`, so the spec phase's step 5 breaks the redone spec down
+again; the spec phase's step 0 does the rest: the `pre-redo-spec-*` folder
+below makes it skip the rewrite decision and go straight to the spec review.
 If GitHub fails while retiring, or anything else dies before the step back
 (including after `--new-issue` has closed the old issue), it dies with the
 phase still `implement` and `state.issue` still recorded, and a re-run

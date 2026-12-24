@@ -15,9 +15,9 @@ import json
 
 import pytest
 
-from conftest import (AUTOPILOT, AUTOPILOT_ONLY, CLAUDE, GITHUB_ORIGIN, PINNED_CLOCK, died_of,
-                      fake, flow_state, git_repo, hold_flow, move_elsewhere, snapshot, state_json,
-                      write)
+from conftest import (AUTOPILOT, AUTOPILOT_ONLY, CLAUDE, FOREIGN_LEFT_OUT, GITHUB_ORIGIN, PINNED_CLOCK,
+                      died_of, fake, flow_state, git_repo, hold_flow, move_elsewhere, snapshot, state_json,
+                      sub_issue_line, write)
 from orch import phase
 from orch.cli import run_context
 from orch.gh import SUB_ISSUES_JQ
@@ -305,6 +305,16 @@ def test_advance_leaves_implement_once_every_ticket_is_closed(root, seed, capsys
     assert state_of(root) == "review"
 
 
+def test_advance_leaves_implement_past_an_open_sub_issue_of_another_repository(
+        root, seed, capsys, implementing):
+    seed.issue(12, "open")
+    seed.foreign_sub_issue(7, "other-owner/other-repo", 12)
+
+    assert orch_phase(root, seed, "advance") == 0
+    assert capsys.readouterr().err == FOREIGN_LEFT_OUT % 7
+    assert state_of(root) == "review"
+
+
 def test_advance_from_another_directory_lists_the_tickets_on_the_handed_checkout_s_repo(
         root, fixture_gh, capsys, tmp_path, monkeypatch):
     # The process's repository has no origin, so no repo to list them on.
@@ -312,7 +322,7 @@ def test_advance_from_another_directory_lists_the_tickets_on_the_handed_checkout
     flow(root, "implement", branch="orch/7-advancing", base_sha="abc1234", pr=3)
     complete(handoff(root, "03-implement.md"))
     fixture_gh.reply(["api", "--paginate", "repos/{owner}/{repo}/issues/7/sub_issues", "--jq",
-                      SUB_ISSUES_JQ], "701\tCLOSED\t\tcompleted\n")
+                      SUB_ISSUES_JQ], sub_issue_line(7, 701, "CLOSED", reason="completed") + "\n")
     move_elsewhere(tmp_path, monkeypatch)
 
     context = run_context(Git(), dict(CLAUDE, PATH=fixture_gh.path()), str(root))

@@ -19,8 +19,8 @@ from orch.gh import (Authorship, CandidateRow, Check, ClaimRow, Gh, GhFailed, Is
 from orch.git import FakeGit, Git
 from orch.repo import REPO_REMEDY, RepoPin
 
-from conftest import (GITHUB_LIMIT_LINE, copied_origin, died_of, git_identity, origin_clone,
-                      run_git)
+from conftest import (FOREIGN_PARENT_NONE, GITHUB_LIMIT_LINE, copied_origin, died_of,
+                      git_identity, origin_clone, run_git)
 
 FORK = "https://github.com/fork/widgets.git"
 LISTING_UNPARSED = "gh answered a listing that does not parse"
@@ -244,13 +244,16 @@ def test_a_single_record_read_that_does_not_parse_fails(fixture_gh, answer, argv
 
 TITLED_ROWS_QUERY = (
     "query($owner: String!, $name: String!, $label: String!, $endCursor: String)"
-    " { repository(owner: $owner, name: $name) { issues(states: OPEN, labels: [$label],"
+    " { repository(owner: $owner, name: $name) { nameWithOwner"
+    " issues(states: OPEN, labels: [$label],"
     " orderBy: {field: CREATED_AT, direction: ASC}, first: 100, after: $endCursor)"
     " { pageInfo { hasNextPage endCursor } nodes { number state title"
-    " labels(first: 100) { nodes { name } } parent { number } } } } }"
+    " labels(first: 100) { nodes { name } }"
+    " parent { number repository { nameWithOwner } } } } } }"
 )
-TITLED_ROWS_JQ = ('.data.repository.issues.nodes[] | [.number, .state, .title,'
-                  ' [.labels.nodes[].name], .parent.number] | tojson')
+TITLED_ROWS_JQ = ('.data.repository | .nameWithOwner as $repository | .issues.nodes[]'
+                  ' | [.number, .state, .title, [.labels.nodes[].name],'
+                  ' $repository, .parent.number, .parent.repository.nameWithOwner] | tojson')
 
 
 def titled_rows_argv(label="ready-for-agent"):
@@ -259,8 +262,9 @@ def titled_rows_argv(label="ready-for-agent"):
 
 
 def test_issues_titled_rows_reads_both_pages_in_order_with_each_parent(fixture_gh, capsys):
-    page_one = '[7,"OPEN","First\\t tab",["ready-for-agent","bug"],12]\n'
-    page_two = '[9,"CLOSED","Second",[],null]\n'
+    page_one = ('[7,"OPEN","First\\t tab",["ready-for-agent","bug"],'
+                '"fork/widgets",12,"fork/widgets"]\n')
+    page_two = '[9,"CLOSED","Second",[],"fork/widgets",null,null]\n'
     fixture_gh.reply(titled_rows_argv(), page_one + "\n" + page_two)
 
     assert real_gh(fixture_gh).issues_titled_rows("ready-for-agent") == [
@@ -273,12 +277,12 @@ def test_issues_titled_rows_reads_both_pages_in_order_with_each_parent(fixture_g
 @pytest.mark.parametrize("answer", [
     "x\n",
     '[7,"OPEN","T",[]]\n',
-    '[7.5,"OPEN","T",[],null]\n',
-    '[true,"OPEN","T",[],null]\n',
-    '[-1,"OPEN","T",[],null]\n',
-    '[7,"OPEN",8,[],null]\n',
-    '[7,"OPEN","T","bug",null]\n',
-    '[7,"OPEN","T",[],"12"]\n',
+    '[7.5,"OPEN","T",[],"fork/widgets",null,null]\n',
+    '[true,"OPEN","T",[],"fork/widgets",null,null]\n',
+    '[-1,"OPEN","T",[],"fork/widgets",null,null]\n',
+    '[7,"OPEN",8,[],"fork/widgets",null,null]\n',
+    '[7,"OPEN","T","bug","fork/widgets",null,null]\n',
+    '[7,"OPEN","T",[],"fork/widgets","12","fork/widgets"]\n',
 ], ids=["not json", "short", "number not an integer", "number a boolean", "number negative",
         "title not a string", "labels not a list", "parent neither integer nor null"])
 def test_a_titled_listing_that_does_not_parse_fails(fixture_gh, answer):
@@ -292,7 +296,7 @@ def test_a_titled_listing_that_does_not_parse_fails(fixture_gh, answer):
 def titled_lines(*numbers):
     """The --jq answer for open issues <numbers>, each untitled, unlabelled
     and parented by none."""
-    return "".join('[%d,"OPEN","",[],null]\n' % n for n in numbers)
+    return "".join('[%d,"OPEN","",[],"fork/widgets",null,null]\n' % n for n in numbers)
 
 
 TITLED_LIMIT_WARNING = ("orch: the open issues labelled ready reached the issue-list limit"
@@ -327,27 +331,31 @@ STATE_ROWS_JQ = ".[] | [.number, .state, [.labels[].name]] | tojson"
 CANDIDATE_ROWS = [
     "api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
     "-f", "query=query($owner: String!, $name: String!, $endCursor: String) { repository("
-    "owner: $owner, name: $name) { issues(states: OPEN, orderBy: {field: CREATED_AT,"
-    " direction: ASC}, first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor }"
+    "owner: $owner, name: $name) { nameWithOwner issues(states: OPEN,"
+    " orderBy: {field: CREATED_AT, direction: ASC}, first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor }"
     " nodes { number state labels(first: 100) { nodes { name } } author { login }"
     " authorAssociation editor { login } timelineItems(last: 1, itemTypes:"
     " [RENAMED_TITLE_EVENT]) { nodes { ... on RenamedTitleEvent { actor { login } } } }"
-    " parent { number } } } } }",
-    "--jq", '.data.repository.issues.nodes[] | [.number, .state, [.labels.nodes[].name],'
+    " parent { number repository { nameWithOwner } } } } } }",
+    "--jq", '.data.repository | .nameWithOwner as $repository | .issues.nodes[]'
+    ' | [.number, .state, [.labels.nodes[].name],'
     ' (.author.login // ""), (.authorAssociation // ""), (.editor.login // ""),'
-    ' (.timelineItems.nodes[0].actor.login // ""), .parent.number] | tojson',
+    ' (.timelineItems.nodes[0].actor.login // ""),'
+    ' $repository, .parent.number, .parent.repository.nameWithOwner] | tojson',
 ]
 
 
 def candidate_lines(*numbers):
     """The --jq answer for open issues <numbers>, each an owner's, unlabelled,
     never edited, renamed or parented."""
-    return "".join('[%d,"OPEN",[],"ann","OWNER","","",null]\n' % n for n in numbers)
+    return "".join('[%d,"OPEN",[],"ann","OWNER","","","fork/widgets",null,null]\n' % n
+                   for n in numbers)
 
 
 def test_issues_open_candidate_rows_reads_both_pages_in_order(fixture_gh, capsys):
-    page_one = '[7,"OPEN",["ready-for-agent","bug"],"ann","NONE","bob","",12]\n'
-    page_two = '[9,"OPEN",[],"","OWNER","","cid",null]\n'
+    page_one = ('[7,"OPEN",["ready-for-agent","bug"],"ann","NONE","bob","",'
+                '"fork/widgets",12,"fork/widgets"]\n')
+    page_two = '[9,"OPEN",[],"","OWNER","","cid","fork/widgets",null,null]\n'
     fixture_gh.reply(CANDIDATE_ROWS, page_one + "\n" + page_two)
 
     rows = real_gh(fixture_gh).issues_open_candidate_rows()
@@ -365,11 +373,11 @@ def test_issues_open_candidate_rows_reads_both_pages_in_order(fixture_gh, capsys
 @pytest.mark.parametrize("answer", [
     "x\n",
     '[7,"OPEN",[],"ann","OWNER","",""]\n',
-    '[7,"OPEN","bug","ann","OWNER","","",null]\n',
-    '[true,"OPEN",[],"ann","OWNER","","",null]\n',
-    '[-1,"OPEN",[],"ann","OWNER","","",null]\n',
-    '[7,"OPEN",[],"ann","OWNER","","",false]\n',
-    '[7,"OPEN",[],"ann","OWNER","","",-1]\n',
+    '[7,"OPEN","bug","ann","OWNER","","","fork/widgets",null,null]\n',
+    '[true,"OPEN",[],"ann","OWNER","","","fork/widgets",null,null]\n',
+    '[-1,"OPEN",[],"ann","OWNER","","","fork/widgets",null,null]\n',
+    '[7,"OPEN",[],"ann","OWNER","","","fork/widgets",false,"fork/widgets"]\n',
+    '[7,"OPEN",[],"ann","OWNER","","","fork/widgets",-1,"fork/widgets"]\n',
 ], ids=["not json", "short", "labels not a list", "number a boolean", "number negative",
         "parent a boolean", "parent negative"])
 def test_a_candidate_listing_that_does_not_parse_fails(fixture_gh, answer):
@@ -381,16 +389,16 @@ def test_a_candidate_listing_that_does_not_parse_fails(fixture_gh, answer):
 
 
 def test_a_single_record_read_answers_its_one_line_s_record():
-    record = json_record('\n[7,"OPEN",[],"ann","OWNER","","",null]\n', candidate_row)
+    record = json_record("\n" + candidate_lines(7), candidate_row)
 
-    assert record == CandidateRow(7, "OPEN", [], Authorship(
-        author="ann", association="OWNER", editor="", renamer=""), None)
+    assert record == (CandidateRow(7, "OPEN", [], Authorship(
+        author="ann", association="OWNER", editor="", renamer=""), None), None)
 
 
 @pytest.mark.parametrize("answer", [
     "",
     "\n",
-    '[7,"OPEN",[],"ann","OWNER","","",null]\n[9,"OPEN",[],"ann","OWNER","","",null]\n',
+    candidate_lines(7, 9),
     "x\n",
 ], ids=["empty", "only an empty line", "two lines", "not json"])
 def test_json_record_refuses_an_answer_that_is_not_one_record(answer):
@@ -424,6 +432,77 @@ def test_a_candidate_listing_is_cut_at_github_s_search_cap(fixture_gh, capsys):
 
     assert (len(rows), rows[-1].number, capsys.readouterr().err) == (
         1000, 1000, LIMIT_WARNING % 1000)
+
+
+# An issue's own repository and its parent's, one repository, as GitHub names
+# them to a gh pinned to fork/widgets.
+OWN_REPOSITORY_NAMES = pytest.mark.parametrize("repository, parent", [
+    ("Fork/Widgets", "fork/widgets"),
+    # The checkout's origin still names the repo by its old name.
+    ("fork/gadgets", "fork/gadgets"),
+], ids=["letter-case", "renamed"])
+
+
+# Each paged GraphQL listing that reads an issue's parent: its argv, its read,
+# and the fields its --jq answers for the open issue #%d before the queried
+# repository's name, the parent's number and the parent's repository's name.
+PARENTED_LISTINGS = pytest.mark.parametrize("argv, read, fields", [
+    (titled_rows_argv(), lambda gh: gh.issues_titled_rows("ready-for-agent"),
+     '%d,"OPEN","T",[]'),
+    (CANDIDATE_ROWS, lambda gh: gh.issues_open_candidate_rows(),
+     '%d,"OPEN",[],"ann","OWNER","",""'),
+], ids=["titled", "candidates"])
+
+
+@PARENTED_LISTINGS
+def test_a_listed_parent_of_another_repository_is_none_with_a_warning_naming_both_ends(
+        fixture_gh, capsys, argv, read, fields):
+    fixture_gh.reply(argv, "".join("[%s,%s]\n" % (fields % n, parent) for n, parent in (
+        (5, '"fork/widgets",12,"other-owner/other-repo"'), (6, '"fork/widgets",12,"fork/widgets"'),
+        (7, '"fork/widgets",13,"other-owner/widgets"'), (8, '"fork/widgets",null,null'))))
+
+    assert [(row.number, row.parent) for row in read(real_gh(fixture_gh))] == [
+        (5, None), (6, 12), (7, None), (8, None)]
+    assert capsys.readouterr().err == FOREIGN_PARENT_NONE % 5 + (
+        "orch: #7's parent other-owner/widgets#13 is an issue of another repository"
+        " - read as no parent\n")
+
+
+@PARENTED_LISTINGS
+@OWN_REPOSITORY_NAMES
+def test_a_listed_parent_of_the_queried_repository_is_local_however_the_pin_spells_it(
+        fixture_gh, capsys, argv, read, fields, repository, parent):
+    fixture_gh.reply(argv, '[%s,"%s",12,"%s"]\n' % (fields % 5, repository, parent))
+
+    assert [row.parent for row in read(real_gh(fixture_gh))] == [12]
+    assert capsys.readouterr().err == ""
+
+
+@PARENTED_LISTINGS
+@pytest.mark.parametrize("parent", [
+    'null,12,"fork/widgets"', '"",12,"fork/widgets"', '"fork/widgets",12,null',
+    '"fork/widgets",12,""', '"fork/widgets",null,"fork/widgets"', '"fork/widgets",12,7',
+], ids=["no queried name", "empty queried name", "no parent name", "empty parent name",
+        "no parent number", "parent name not a string"])
+def test_a_listed_parent_lacking_what_tells_it_foreign_fails_the_listing(
+        fixture_gh, capsys, argv, read, fields, parent):
+    fixture_gh.reply(argv, '[%s,"fork/widgets",12,"other-owner/other-repo"]\n[%s,%s]\n'
+                     % (fields % 5, fields % 6, parent))
+
+    with pytest.raises(Unparsed) as failed:
+        read(real_gh(fixture_gh))
+    assert (failed.value.stderr, capsys.readouterr().err) == (LISTING_UNPARSED, "")
+
+
+@PARENTED_LISTINGS
+def test_a_foreign_parent_of_an_issue_cut_from_the_listing_is_not_warned_of(
+        fixture_gh, capsys, argv, read, fields):
+    fixture_gh.reply(argv, '[%s,"fork/widgets",null,null]\n'
+                           '[%s,"fork/widgets",12,"other-owner/other-repo"]\n'
+                     % (fields % 4, fields % 5))
+
+    assert [row.number for row in read(real_gh(fixture_gh, ORCH_ISSUE_LIST_LIMIT="1"))] == [4]
+    assert "#5" not in capsys.readouterr().err
 
 
 def labelled_rows_argv(*labels, limit="1000"):
@@ -565,16 +644,59 @@ def test_a_bodies_listing_at_the_issue_list_limit_warns_naming_every_label(fixtu
 
 
 def parent_argv(number):
-    return ["api", "repos/{owner}/{repo}/issues/%d" % number, "--jq", ".parent_issue_url // empty"]
+    return ["api", "repos/{owner}/{repo}/issues/%d" % number,
+            "--jq", '"\\(.repository_url // "")\\t\\(.parent_issue_url // "")"']
 
 
-def test_issue_parent_is_the_number_in_the_parent_url_or_none(fixture_gh):
-    fixture_gh.reply(parent_argv(5), "https://api.github.com/repos/o/r/issues/12\n")
-    fixture_gh.reply(parent_argv(6), "")
+API = "https://api.github.com/repos/"
+GHE_API = "https://ghe.example.com/api/v3/repos/"
+
+
+def test_issue_parent_is_the_number_in_the_parent_url_or_none(fixture_gh, capsys):
+    fixture_gh.reply(parent_argv(5), "%sfork/widgets\t%sfork/widgets/issues/12\n" % (API, API))
+    fixture_gh.reply(parent_argv(6), "%sfork/widgets\t\n" % API)
     gh = real_gh(fixture_gh)
 
     assert gh.issue_parent(5) == 12
     assert gh.issue_parent(6) is None
+    assert (capsys.readouterr().err, fixture_gh.argvs()) == ("", [parent_argv(5), parent_argv(6)])
+
+
+@pytest.mark.parametrize("api", [API, GHE_API], ids=["github", "enterprise"])
+def test_a_parent_of_another_repository_is_none_with_a_warning_naming_both_ends(
+        fixture_gh, capsys, api):
+    fixture_gh.reply(parent_argv(5),
+                     "%sfork/widgets\t%sother-owner/other-repo/issues/12\n" % (api, api))
+
+    assert real_gh(fixture_gh).issue_parent(5) is None
+    assert capsys.readouterr().err == FOREIGN_PARENT_NONE % 5
+
+
+@OWN_REPOSITORY_NAMES
+def test_a_parent_of_the_issue_s_own_repository_is_local_however_the_pin_spells_it(
+        fixture_gh, capsys, repository, parent):
+    fixture_gh.reply(parent_argv(5), "%s%s\t%s%s/issues/12\n" % (GHE_API, repository, GHE_API, parent))
+
+    assert real_gh(fixture_gh).issue_parent(5) == 12
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("answer", [
+    "",
+    "%sfork/widgets/issues/12" % API,
+    # A parent, but no repository in the issue's own URL or in the parent's.
+    "\t%sfork/widgets/issues/12" % API,
+    "%sfork\t%sfork/widgets/issues/12" % (API, API),
+    "%sfork/widgets\thttps://api.github.com/issues/12" % API,
+    "%sfork/widgets\t%sfork/widgets/issues/" % (API, API),
+], ids=["empty", "one field", "no repository URL", "repository URL naming none",
+        "parent URL naming no repository", "parent URL with no number"])
+def test_a_parent_lookup_that_does_not_parse_fails(fixture_gh, answer):
+    fixture_gh.reply(parent_argv(5), answer + "\n")
+
+    with pytest.raises(Unparsed) as failed:
+        real_gh(fixture_gh).issue_parent(5)
+    assert failed.value.stderr == "gh answered an issue's parent that does not parse: " + answer
 
 
 def open_blockers_argv(number):
@@ -599,58 +721,145 @@ def test_an_open_blocker_count_that_is_not_a_number_fails_naming_it(fixture_gh):
     assert failed.value.stderr == "gh answered a blocker count that is not a number: many"
 
 
-BLOCKERS_STATES = ["api", "--paginate", "repos/{owner}/{repo}/issues/5/dependencies/blocked_by",
-                   "--jq", '.[] | "\\(.number)\\t\\(.state | ascii_upcase)"']
-
-
-def test_blockers_states_lists_each_blocker_and_its_state(fixture_gh):
-    fixture_gh.reply(BLOCKERS_STATES, "3\tOPEN\n4\tCLOSED\n")
-
-    assert real_gh(fixture_gh).blockers_states(5) == [(3, "OPEN"), (4, "CLOSED")]
-
-
 SUB_ISSUES = ["api", "--paginate", "repos/{owner}/{repo}/issues/5/sub_issues", "--jq",
               '.[] | "\\(.number)\\t\\(.state | ascii_upcase)\\t'
-              '\\(.issue_dependencies_summary.blocked_by // "")\\t\\(.state_reason // "")"']
+              '\\(.issue_dependencies_summary.blocked_by // "")\\t\\(.state_reason // "")\\t'
+              '\\(.repository_url // "")\\t\\(.parent_issue_url // "")"']
+# The two URLs a sub-issue row of the pinned repo's own ends in.
+LOCAL_LINK = "\t%sfork/widgets\t%sfork/widgets/issues/5" % (API, API)
 
 
 def test_sub_issues_lists_each_with_its_state_open_blocker_count_or_none_and_close_reason(
-        fixture_gh):
-    fixture_gh.reply(SUB_ISSUES, "11\tOPEN\t2\t\n12\tCLOSED\t\tnot_planned\n"
-                                 "13\tCLOSED\t0\tcompleted\n14\tOPEN\t0\treopened\n")
+        fixture_gh, capsys):
+    fixture_gh.reply(SUB_ISSUES, "".join(row + LOCAL_LINK + "\n" for row in (
+        "11\tOPEN\t2\t", "12\tCLOSED\t\tnot_planned", "13\tCLOSED\t0\tcompleted",
+        "14\tOPEN\t0\treopened")))
 
     assert real_gh(fixture_gh).sub_issues(5) == [
         SubIssue(11, "OPEN", 2, ""), SubIssue(12, "CLOSED", None, "not_planned"),
         SubIssue(13, "CLOSED", 0, "completed"), SubIssue(14, "OPEN", 0, "reopened")]
+    assert (capsys.readouterr().err, fixture_gh.argvs()) == ("", [SUB_ISSUES])
 
 
-@pytest.mark.parametrize("answer", ["x\tOPEN\t0\t\n", "11\n", "11\tCLOSED\t0\n",
-                                    "11\tCLOSED\t0\tcompleted\tx\n", "11\tOPEN\tx\t\n"])
+@pytest.mark.parametrize("api", [API, GHE_API], ids=["github", "enterprise"])
+def test_a_sub_issue_of_another_repository_is_left_out_with_a_warning_naming_both_ends(
+        fixture_gh, capsys, api):
+    fixture_gh.reply(SUB_ISSUES, "".join(
+        "%d\tOPEN\t0\t\t%s%s\t%sfork/widgets/issues/5\n" % (n, api, repo, api)
+        for n, repo in ((12, "other-owner/other-repo"), (11, "fork/widgets"),
+                        (13, "other-owner/widgets"))))
+
+    assert real_gh(fixture_gh).sub_issues(5) == [SubIssue(11, "OPEN", 0, "")]
+    assert capsys.readouterr().err == (
+        "orch: #5's sub-issue other-owner/other-repo#12 is an issue of another repository"
+        " - left out\n"
+        "orch: #5's sub-issue other-owner/widgets#13 is an issue of another repository"
+        " - left out\n")
+
+
+@OWN_REPOSITORY_NAMES
+def test_a_sub_issue_of_the_parent_s_own_repository_is_local_however_the_pin_spells_it(
+        fixture_gh, capsys, repository, parent):
+    fixture_gh.reply(SUB_ISSUES, "11\tOPEN\t0\t\t%s%s\t%s%s/issues/5\n"
+                     % (API, repository, API, parent))
+
+    assert real_gh(fixture_gh).sub_issues(5) == [SubIssue(11, "OPEN", 0, "")]
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("answer", [
+    "x\tOPEN\t0\t" + LOCAL_LINK, "11", "11\tCLOSED\t0\tcompleted",
+    "11\tCLOSED\t0\tcompleted\tx" + LOCAL_LINK, "11\tOPEN\tx\t" + LOCAL_LINK,
+    # A row lacking its own repository, its parent's, or a name in either.
+    "11\tOPEN\t0\t\t\t%sfork/widgets/issues/5" % API,
+    "11\tOPEN\t0\t\t%sfork/widgets\t" % API,
+    "11\tOPEN\t0\t\t%sfork\t%sfork/widgets/issues/5" % (API, API),
+    "11\tOPEN\t0\t\t%sfork/widgets\thttps://api.github.com/issues/5" % API,
+])
 def test_a_sub_issue_listing_that_does_not_parse_fails(fixture_gh, answer):
-    fixture_gh.reply(SUB_ISSUES, answer)
+    fixture_gh.reply(SUB_ISSUES, answer + "\n")
 
     with pytest.raises(Unparsed) as failed:
         real_gh(fixture_gh).sub_issues(5)
-    assert failed.value.stderr == ("gh answered a sub-issue that does not parse: "
-                                   + answer.rstrip("\n"))
+    assert failed.value.stderr == "gh answered a sub-issue that does not parse: " + answer
 
 
+# The one read both blocker listings make: #5's blockers.
 BLOCKERS = ["api", "--paginate", "repos/{owner}/{repo}/issues/5/dependencies/blocked_by",
-            "--jq", ".[].number"]
+            "--jq", '.[] | "\\(.number)\\t\\(.state | ascii_upcase)\\t\\(.repository_url // "")"']
+REPO_NAME = ["api", "repos/{owner}/{repo}", "--jq", ".full_name"]
+# Each blocker listing beside its answer for open #4 and closed #3, in that order.
+BLOCKER_LISTINGS = pytest.mark.parametrize("listing, answer", [
+    (Gh.blockers, [4, 3]), (Gh.blockers_states, [(4, "OPEN"), (3, "CLOSED")]),
+], ids=["blockers", "blockers_states"])
 
 
-def test_blockers_lists_each_blocker_s_number_in_github_s_order(fixture_gh):
-    fixture_gh.reply(BLOCKERS, "4\n3\n")
+def blocker_lines(repo_url):
+    """What gh prints for open #4 and closed #3, both of <repo_url>'s repo."""
+    return "4\tOPEN\t%s\n3\tCLOSED\t%s\n" % (repo_url, repo_url)
 
-    assert real_gh(fixture_gh).blockers(5) == [4, 3]
+
+@BLOCKER_LISTINGS
+@pytest.mark.parametrize("repo_url", [
+    API + "fork/widgets", API + "Fork/Widgets", GHE_API + "fork/widgets",
+], ids=["as-pinned", "letter-case", "enterprise"])
+def test_a_blocker_listing_answers_the_repo_s_own_blockers_in_github_s_order_in_one_request(
+        fixture_gh, listing, answer, repo_url):
+    fixture_gh.reply(BLOCKERS, blocker_lines(repo_url))
+
+    assert listing(real_gh(fixture_gh), 5) == answer
+    assert fixture_gh.argvs() == [BLOCKERS]
 
 
-def test_a_blocker_listing_that_does_not_parse_fails(fixture_gh):
-    fixture_gh.reply(BLOCKERS, "4\nnull\n")
+@BLOCKER_LISTINGS
+@pytest.mark.parametrize("api", [API, GHE_API], ids=["github", "enterprise"])
+@pytest.mark.parametrize("state", ["OPEN", "CLOSED"])
+def test_a_blocker_of_another_repository_open_or_closed_is_refused_naming_both_ends(
+        fixture_gh, listing, answer, api, state):
+    fixture_gh.reply(BLOCKERS, blocker_lines(api + "fork/widgets")
+                     + "12\t%s\t%sother-owner/other-repo\n" % (state, api))
+    fixture_gh.reply(REPO_NAME, "fork/widgets\n")
+
+    with pytest.raises(GhFailed) as failed:
+        listing(real_gh(fixture_gh), 5)
+    assert failed.value.stderr == (
+        "#5's blocker other-owner/other-repo#12 is an issue of another repository"
+        " - remove that dependency on GitHub")
+    assert fixture_gh.argvs() == [BLOCKERS, REPO_NAME]
+
+
+def test_a_repo_pinned_under_its_old_name_reads_its_name_once_and_refuses_no_own_blocker(
+        fixture_gh):
+    fixture_gh.reply(BLOCKERS, blocker_lines(API + "Fork/Gadgets"))
+    fixture_gh.reply(REPO_NAME, "fork/gadgets\n")
+    gh = real_gh(fixture_gh)
+
+    assert gh.blockers(5) == [4, 3]
+    assert gh.blockers_states(5) == [(4, "OPEN"), (3, "CLOSED")]
+    assert fixture_gh.argvs() == [BLOCKERS, REPO_NAME, BLOCKERS]
+
+
+@BLOCKER_LISTINGS
+@pytest.mark.parametrize("line", [
+    "null\tOPEN\t%sfork/widgets" % API, "4", "4\tOPEN", "4\tOPEN\t%sfork/widgets\tx" % API,
+    # A row lacking its repository URL, or a repository in it.
+    "4\tOPEN\t", "4\tOPEN\t%sfork" % API,
+])
+def test_a_blocker_listing_that_does_not_parse_fails(fixture_gh, listing, answer, line):
+    fixture_gh.reply(BLOCKERS, "3\tCLOSED\t%sfork/widgets\n%s\n" % (API, line))
+
+    with pytest.raises(Unparsed) as failed:
+        listing(real_gh(fixture_gh), 5)
+    assert failed.value.stderr == LISTING_UNPARSED + ": " + line
+
+
+def test_a_repo_name_that_does_not_parse_fails_the_blocker_listing_naming_it(fixture_gh):
+    fixture_gh.reply(BLOCKERS, blocker_lines(API + "fork/gadgets"))
+    fixture_gh.reply(REPO_NAME, "null\n")
 
     with pytest.raises(Unparsed) as failed:
         real_gh(fixture_gh).blockers(5)
-    assert failed.value.stderr == LISTING_UNPARSED + ": null"
+    assert failed.value.stderr == "gh answered a repo name that is no owner/name: null"
 
 
 def api_id_argv(number):

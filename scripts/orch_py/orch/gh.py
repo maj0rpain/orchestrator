@@ -63,7 +63,7 @@ from orch.autopilot_session import epoch_iso, github_limit_record
 from orch.common import die, lines_of, message_line, plain_number, warn
 from orch.git import NO_GIT_REASON, Git, git_push_reason
 from orch.jq import JqUnreadable, jq_alternative, jq_field, jq_tostring
-from orch.repo import REPO_REMEDY, RepoPin
+from orch.repo import REPO_REMEDY, RepoPin, api_url_repo, owner_name, same_repo
 
 T = TypeVar("T")
 
@@ -71,12 +71,24 @@ T = TypeVar("T")
 # with is dropped, so the shape does not change with gh's version.
 ISSUE_JSON_JQ = "{number, title, body, labels: [.labels[].name]}"
 
-# A parent's sub-issues as sub_issues reads them, the bash adapter's jq.
+# A parent's sub-issues as sub_issues reads them.
 # GitHub can leave the dependency summary off an issue; its blocker field is then
 # empty rather than a count. The close reason is GitHub's state_reason as given,
-# empty where it gives none.
+# empty where it gives none. The last two fields are the sub-issue's repository
+# URL and its parent's issue URL, whose repositories tell a foreign link.
 SUB_ISSUES_JQ = ('.[] | "\\(.number)\\t\\(.state | ascii_upcase)\\t'
-                 '\\(.issue_dependencies_summary.blocked_by // "")\\t\\(.state_reason // "")"')
+                 '\\(.issue_dependencies_summary.blocked_by // "")\\t\\(.state_reason // "")\\t'
+                 '\\(.repository_url // "")\\t\\(.parent_issue_url // "")"')
+
+# An issue's blockers as both blocker listings read them: each one's number,
+# its state and its repository URL, whose repository tells a foreign link.
+BLOCKERS_JQ = ('.[] | "\\(.number)\\t\\(.state | ascii_upcase)\\t'
+               '\\(.repository_url // "")"')
+
+# An issue's own repository URL and its parent's issue URL as issue_parent reads
+# them, whose repositories tell a foreign parent; the latter is empty where the
+# issue has no parent.
+ISSUE_PARENT_JQ = '"\\(.repository_url // "")\\t\\(.parent_issue_url // "")"'
 
 # An issue's authorship as the trust rule reads it - its author's login and
 # authorAssociation, its body's last editor and its title's latest renamer -
@@ -106,8 +118,8 @@ ISSUE_AUTHORSHIP_JQ = ".data.repository.issue | " + AUTHORSHIP_JQ_FIELDS
 class IssueRow(NamedTuple):
     """One issue of a titled listing: its number, its state as GitHub
     answered it (never assumed from the listing's open-only filter), its
-    title, its labels and the number of the issue it is a sub-issue of, or
-    None."""
+    title, its labels and the number of the issue it is a sub-issue of, None
+    where it has no parent or one in another repository."""
 
     number: int
     state: str
@@ -142,13 +154,18 @@ class CandidateRow(NamedTuple):
     """One open issue of the candidates listing, carrying every field the
     quick autopilot's verdict reads: its number, its state as GitHub answered
     it, its labels, its Authorship, and the number of the issue it is a
-    sub-issue of, None where it has no parent."""
+    sub-issue of, None where it has no parent or one in another
+    repository."""
 
     number: int
     state: str
     labels: List[str]
     authorship: Authorship
     parent: Optional[int]
+
+
+# A row of a listing that carries each issue's parent.
+ParentedRow = TypeVar("ParentedRow", IssueRow, CandidateRow)
 
 
 class LabelledBody(NamedTuple):
@@ -176,6 +193,27 @@ class SubIssue(NamedTuple):
     state: str
     open_blockers: Optional[int]
     close_reason: str
+
+
+class Blocker(NamedTuple):
+    """One issue another is blocked by: its number, its state, OPEN or CLOSED,
+    and the owner/name of the repository it lives in, as GitHub spells it."""
+
+    number: int
+    state: str
+    repository: str
+
+
+class ParentLink(NamedTuple):
+    """An issue's parent as a read of the issue answers it: its number, or
+    None where the issue has none or a foreign one, and the
+    <owner>/<name>#<n> of a foreign one, or None."""
+
+    number: Optional[int]
+    foreign: Optional[str]
+
+
+NO_PARENT = ParentLink(None, None)
 
 
 class ListedPr(NamedTuple):
@@ -303,7 +341,8 @@ class GhFailed(Exception):
     message that replaced it; <stdout> what gh printed all the same, "" where
     the failure is no gh run's - GitHub's error body, for `gh api`. Unparsed,
     an answer that does not parse, is one too: an `except GhFailed` arm
-    catches it."""
+    catches it. So is a blocker listing's refusal of a foreign link, whose
+    <stderr> is its message."""
 
     def __init__(self, stderr: str, stdout: str = "") -> None:
         super().__init__(stderr)
@@ -596,6 +635,11 @@ def _json_number_or_null(value: object) -> bool:
     return value is None or _json_number(value)
 
 
+def _json_string_or_null(value: object) -> bool:
+    """Whether a decoded JSON value is null or a string."""
+    return value is None or _json_string(value)
+
+
 def _json_fields(value: object, *checks: Callable[[object], bool]) -> list:
     """A decoded JSON-lines value as its fields: an array as wide as
     <checks>, each field passing the check at its place. Raises Unparsed "gh
@@ -649,61 +693,91 @@ def parse_label_details(text: str) -> List[Tuple[str, str, str]]:
     return rows
 
 
+# An issue's parent as the paged GraphQL listings read it, whose repository's
+# name beside the queried repository's tells a foreign parent: the query's
+# selection of it, the --jq's walk of the listed issues, which keeps the queried
+# repository's name in $repository, the fields the --jq ends each row in - that
+# name, the parent's number and its repository's name, the last two null where
+# the issue has no parent - and the check of each.
+PARENT_SELECTION = "parent { number repository { nameWithOwner } }"
+LISTED_ISSUES_JQ = ".data.repository | .nameWithOwner as $repository | .issues.nodes[]"
+PARENT_JQ_FIELDS = "$repository, .parent.number, .parent.repository.nameWithOwner"
+PARENT_CHECKS = (_json_string_or_null, _json_number_or_null, _json_string_or_null)
+
+
+def listed_parent(own: Optional[str], number: Optional[int],
+                  parent_repository: Optional[str]) -> ParentLink:
+    """A listing row's PARENT_JQ_FIELDS as its issue's parent. Raises
+    Unparsed "gh answered a listing that does not parse" on a parent lacking
+    its number or either repository's name, which is never read as local."""
+    if number is None and parent_repository is None:
+        return NO_PARENT
+    if number is None or not own or not parent_repository:
+        raise Unparsed(LISTING_UNPARSED)
+    return parent_link(own, number, parent_repository)
+
+
 # The GraphQL query and --jq behind issues_open_candidate_rows: the open issues,
 # oldest first, 100 a page, each with what the quick autopilot's verdict reads;
 # one line, so a logged argv stays one line. The --jq writes each issue as one
 # JSON array on its own line, CandidateRow's fields in order with the authorship
-# written as Authorship's four fields, flat.
+# written as Authorship's four fields, flat, and the parent as PARENT_JQ_FIELDS.
 CANDIDATE_ROWS_QUERY = (
     "query($owner: String!, $name: String!, $endCursor: String) { repository(owner:"
-    " $owner, name: $name) { issues(states: OPEN, orderBy: {field: CREATED_AT,"
+    " $owner, name: $name) { nameWithOwner issues(states: OPEN, orderBy: {field: CREATED_AT,"
     " direction: ASC}, first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor }"
     " nodes { number state labels(first: 100) { nodes { name } } "
-    + AUTHORSHIP_SELECTION + " parent { number } } } } }"
+    + AUTHORSHIP_SELECTION + " " + PARENT_SELECTION + " } } } }"
 )
 CANDIDATE_ROWS_JQ = (
-    ".data.repository.issues.nodes[] | [.number, .state, [.labels.nodes[].name], "
-    + AUTHORSHIP_JQ_FIELDS + ", .parent.number] | tojson"
+    LISTED_ISSUES_JQ + " | [.number, .state, [.labels.nodes[].name], "
+    + AUTHORSHIP_JQ_FIELDS + ", " + PARENT_JQ_FIELDS + "] | tojson"
 )
 
 
-def candidate_row(value: object) -> CandidateRow:
+def candidate_row(value: object) -> Tuple[CandidateRow, Optional[str]]:
     """One decoded CANDIDATE_ROWS_JQ array as its CandidateRow, its parent
-    None where the array holds null. Raises Unparsed "gh answered a listing
-    that does not parse" on a value that is not one."""
-    number, state, labels, author, association, editor, renamer, parent = _json_fields(
+    None where the issue has none or a foreign one, and the
+    <owner>/<name>#<n> of a foreign one, or None. Raises Unparsed "gh
+    answered a listing that does not parse" on a value that is not one."""
+    number, state, labels, author, association, editor, renamer, *parent_fields = _json_fields(
         value, _json_number, _json_string, _json_strings, _json_string, _json_string,
-        _json_string, _json_string, _json_number_or_null)
+        _json_string, _json_string, *PARENT_CHECKS)
     authorship = Authorship(author=author, association=association, editor=editor,
                             renamer=renamer)
+    parent = listed_parent(*parent_fields)
     return CandidateRow(number=number, state=state, labels=labels, authorship=authorship,
-                        parent=parent)
+                        parent=parent.number), parent.foreign
 
 
 # The GraphQL query and --jq behind issues_titled_rows: the open issues
 # carrying the label passed as $label, oldest first, 100 a page, on
 # CANDIDATE_ROWS_QUERY's pattern. The --jq writes each issue as one JSON
-# array on its own line, IssueRow's fields in order.
+# array on its own line, IssueRow's fields in order, the parent as
+# PARENT_JQ_FIELDS.
 TITLED_ROWS_QUERY = (
     "query($owner: String!, $name: String!, $label: String!, $endCursor: String)"
-    " { repository(owner: $owner, name: $name) { issues(states: OPEN, labels: [$label],"
+    " { repository(owner: $owner, name: $name) { nameWithOwner"
+    " issues(states: OPEN, labels: [$label],"
     " orderBy: {field: CREATED_AT, direction: ASC}, first: 100, after: $endCursor)"
     " { pageInfo { hasNextPage endCursor } nodes { number state title"
-    " labels(first: 100) { nodes { name } } parent { number } } } } }"
+    " labels(first: 100) { nodes { name } } " + PARENT_SELECTION + " } } } }"
 )
 TITLED_ROWS_JQ = (
-    ".data.repository.issues.nodes[] | [.number, .state, .title, [.labels.nodes[].name],"
-    " .parent.number] | tojson"
+    LISTED_ISSUES_JQ + " | [.number, .state, .title, [.labels.nodes[].name], "
+    + PARENT_JQ_FIELDS + "] | tojson"
 )
 
 
-def issue_row(value: object) -> IssueRow:
-    """One decoded TITLED_ROWS_JQ array - [number, state, title, [labels],
-    parent] - as its IssueRow, its parent None where the array holds null.
-    Raises Unparsed "gh answered a listing that does not parse" on a value
-    that is not one."""
-    return IssueRow(*_json_fields(value, _json_number, _json_string, _json_string,
-                                  _json_strings, _json_number_or_null))
+def issue_row(value: object) -> Tuple[IssueRow, Optional[str]]:
+    """One decoded TITLED_ROWS_JQ array as its IssueRow, its parent None
+    where the issue has none or a foreign one, and the <owner>/<name>#<n> of
+    a foreign one, or None. Raises Unparsed "gh answered a listing that does
+    not parse" on a value that is not one."""
+    number, state, title, labels, *parent_fields = _json_fields(
+        value, _json_number, _json_string, _json_string, _json_strings, *PARENT_CHECKS)
+    parent = listed_parent(*parent_fields)
+    return IssueRow(number, state, title, labels, parent.number), parent.foreign
 
 
 def parse_numbered_lines(text: str) -> List[Tuple[int, str]]:
@@ -719,21 +793,77 @@ def parse_numbered_lines(text: str) -> List[Tuple[int, str]]:
     return rows
 
 
-def parse_sub_issues(text: str) -> List[SubIssue]:
-    """<number><TAB><state><TAB><open blockers><TAB><close reason> lines, the
-    count empty where GitHub gave no dependency summary and the reason, passed
+def foreign_end(own: str, other: str, n: int) -> Optional[str]:
+    """The <owner>/<name>#<n> of a link's other end, issue #n of the repo
+    <other>, where that is another repo than <own>: a foreign link. None for
+    a link within one repo."""
+    return None if same_repo(own, other) else "%s#%d" % (other, n)
+
+
+def foreign_sub_issue_warn(parent: int, child: str) -> None:
+    """Warns that a listing of #parent's sub-issues left out <child>, the
+    <owner>/<name>#<n> of an issue of another repository."""
+    warn("#%d's sub-issue %s is an issue of another repository - left out" % (parent, child))
+
+
+def parse_sub_issues(text: str, parent: int) -> List[SubIssue]:
+    """#parent's SUB_ISSUES_JQ lines - number, state, open blockers, close
+    reason, the sub-issue's repository URL and its parent's issue URL,
+    tab-separated - as the sub-issues of the parent's own repository. One of
+    another repository, a foreign link, is left out, warning. The count is
+    empty where GitHub gave no dependency summary and the reason, passed
     through unchecked, empty where GitHub gave none; Unparsed on a line that
-    is not one - any field count but four included, so drift in the query is
-    caught rather than read as no reason."""
+    is not one - any field count but six included, so drift in the query is
+    caught rather than read as no reason, and a URL naming no repository,
+    which is never read as local."""
+    rows = []
+    foreign = []
+    for line in _captured_lines(text):
+        unparsed = Unparsed("gh answered a sub-issue that does not parse: " + line)
+        fields = line.split("\t")
+        if len(fields) != 6:
+            raise unparsed
+        number, state, blockers, reason, repository_url, parent_url = fields
+        repository = api_url_repo(repository_url)
+        parent_repository = api_url_repo(parent_url)
+        if (not plain_number(number) or not (blockers == "" or plain_number(blockers))
+                or repository is None or parent_repository is None):
+            raise unparsed
+        child = foreign_end(parent_repository, repository, int(number))
+        if child is None:
+            rows.append(SubIssue(int(number), state, int(blockers) if blockers else None,
+                                 reason))
+        else:
+            foreign.append(child)
+    for child in foreign:
+        foreign_sub_issue_warn(parent, child)
+    return rows
+
+
+def parse_blockers(text: str) -> List[Blocker]:
+    """BLOCKERS_JQ lines - number, state and repository URL, tab-separated -
+    as the blockers they name, foreign ones among them. Unparsed with the
+    listing-unparsed message and the line on a line that is not one, a URL
+    naming no repository included, which is never read as local."""
     rows = []
     for line in _captured_lines(text):
+        unparsed = Unparsed(LISTING_UNPARSED + ": " + line)
         fields = line.split("\t")
-        if (len(fields) != 4 or not plain_number(fields[0])
-                or not (fields[2] == "" or plain_number(fields[2]))):
-            raise Unparsed("gh answered a sub-issue that does not parse: " + line)
-        number, state, blockers, reason = fields
-        rows.append(SubIssue(int(number), state, int(blockers) if blockers else None, reason))
+        if len(fields) != 3:
+            raise unparsed
+        number, state, repository_url = fields
+        repository = api_url_repo(repository_url)
+        if not plain_number(number) or repository is None:
+            raise unparsed
+        rows.append(Blocker(int(number), state, repository))
     return rows
+
+
+def foreign_blocker_refusal(n: int, blocker: str) -> GhFailed:
+    """The failure a listing of #n's blockers raises for <blocker>, the
+    <owner>/<name>#<n> of an issue of another repository."""
+    return GhFailed("#%d's blocker %s is an issue of another repository"
+                    " - remove that dependency on GitHub" % (n, blocker))
 
 
 def listed_pr(value: object) -> ListedPr:
@@ -806,17 +936,6 @@ def _merged_pr_into(value: object) -> Tuple[str, MergedPr]:
     return base, merged_pr([number, head, *rest])
 
 
-def parse_numbers(text: str) -> List[int]:
-    """One number a line; Unparsed with the listing-unparsed message and the
-    line on a line that is not one."""
-    numbers = []
-    for line in _captured_lines(text):
-        if not plain_number(line):
-            raise Unparsed(LISTING_UNPARSED + ": " + line)
-        numbers.append(int(line))
-    return numbers
-
-
 def urlnumber_of(out: str, kind: str = "issues") -> Optional[int]:
     """The number in the last <kind> URL - an issue's, or a PR's under
     "pull" - of what gh issue create or gh pr create printed, the URL alone
@@ -829,15 +948,50 @@ def urlnumber_of(out: str, kind: str = "issues") -> Optional[int]:
     return found
 
 
-def parent_number(url: str) -> Optional[int]:
-    """The issue number at the end of an issue's parent_issue_url, or None
-    for an empty one; Unparsed naming a URL with no issue number."""
-    if not url:
-        return None
-    number = url.rsplit("/", 1)[-1]
-    if not plain_number(number):
-        raise Unparsed("gh api printed a parent URL with no issue number: " + url)
-    return int(number)
+def foreign_parent_warn(n: int, parent: str) -> None:
+    """Warns that a read of issue #n took <parent>, an issue of another
+    repository as <owner>/<name>#<number>, as no parent."""
+    warn("#%d's parent %s is an issue of another repository - read as no parent" % (n, parent))
+
+
+def foreign_parents_warned(
+        listed: Sequence[Tuple[ParentedRow, Optional[str]]]) -> List[ParentedRow]:
+    """The rows of a listing, in order, each given beside its issue's foreign
+    parent, or None: warns of each foreign one, which its row does not
+    carry."""
+    for row, foreign in listed:
+        if foreign is not None:
+            foreign_parent_warn(row.number, foreign)
+    return [row for row, _ in listed]
+
+
+def parent_link(own: str, number: int, parent_repository: str) -> ParentLink:
+    """The parent, issue #<number> of the repo <parent_repository>, of an
+    issue of the repo <own>."""
+    foreign = foreign_end(own, parent_repository, number)
+    return ParentLink(number if foreign is None else None, foreign)
+
+
+def parse_issue_parent(text: str) -> ParentLink:
+    """The ISSUE_PARENT_JQ line - an issue's repository URL and its parent's
+    issue URL, tab-separated - as the issue's parent. Unparsed on a line that
+    is not one, a parent whose URL names no repository or no number
+    included, and a parent beside no repository of the issue's own: neither
+    is ever read as local."""
+    line = text.rstrip("\n")
+    unparsed = Unparsed("gh answered an issue's parent that does not parse: " + line)
+    fields = line.split("\t")
+    if len(fields) != 2:
+        raise unparsed
+    repository_url, parent_url = fields
+    if not parent_url:
+        return NO_PARENT
+    repository = api_url_repo(repository_url)
+    parent_repository = api_url_repo(parent_url)
+    number = parent_url.rsplit("/", 1)[-1]
+    if repository is None or parent_repository is None or not plain_number(number):
+        raise unparsed
+    return parent_link(repository, int(number), parent_repository)
 
 
 def parse_comments(text: str) -> List[dict]:
@@ -1300,29 +1454,33 @@ class Gh:
              "--jq", "[.title, [.labels[].name]] | tojson"]
         ), field_labels)
 
-    def _paged_graphql_rows(self, query: str, jq: str, build: Callable[[object], T],
+    def _paged_graphql_rows(self, query: str, jq: str,
+                            build: Callable[[object], Tuple[ParentedRow, Optional[str]]],
                             variables: Sequence[str],
-                            warner: Callable[[int], None]) -> List[T]:
-        """The rows <build> makes of the paged GraphQL read of <query>,
-        filtered by <jq>, with the owner and name variables and then each
-        name=value string of <variables>, passed raw (-f), before the query;
-        oldest first and cut at the effective issue-list limit, the newest
-        dropped, <warner> called with the cut row count."""
+                            warner: Callable[[int], None]) -> List[ParentedRow]:
+        """The rows <build> makes, each beside its issue's foreign parent, of
+        the paged GraphQL read of <query>, filtered by <jq>, with the owner
+        and name variables and then each name=value string of <variables>,
+        passed raw (-f), before the query; oldest first and cut at the
+        effective issue-list limit, the newest dropped. Warns of each foreign
+        parent left in the cut listing, then calls <warner> with its row
+        count."""
         raw_variable_args = [token for variable in variables for token in ("-f", variable)]
         parsed = json_rows(self._gh(
             ["api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
              *raw_variable_args, "-f", "query=" + query, "--jq", jq]
         ), build)
-        rows = parsed[:effective_issue_list_limit(self.env)]
+        rows = foreign_parents_warned(parsed[:effective_issue_list_limit(self.env)])
         warner(len(rows))
         return rows
 
     def issues_titled_rows(self, label: str) -> List[IssueRow]:
         """The open issues carrying <label>, oldest first and cut at the
         issue-list limit - the lesser of it and GitHub's search cap, the
-        newest dropped - each with its parent, in one paged GraphQL read;
-        warns, naming the label, when the cut is reached. The label goes in
-        raw (-f), so gh neither converts it nor reads an @-label as a file."""
+        newest dropped - each with its parent, in one paged GraphQL read; a
+        parent in another repository reads as None, warning. Warns, naming
+        the label, when the cut is reached. The label goes in raw (-f), so gh
+        neither converts it nor reads an @-label as a file."""
         return self._paged_graphql_rows(
             TITLED_ROWS_QUERY, TITLED_ROWS_JQ, issue_row, ["label=" + label],
             lambda count: labelled_limit_warn(self.env, count, label))
@@ -1346,9 +1504,10 @@ class Gh:
         """Every open issue, oldest first and cut at the issue-list limit -
         the lesser of it and GitHub's search cap, the newest dropped - each
         with everything the quick autopilot's verdict reads, in one paged
-        GraphQL read; warns when the cut is reached. A GraphQL listing has no
-        search cap of its own: the cut keeps the listed issues the ones the
-        old search listing gave."""
+        GraphQL read; a parent in another repository reads as None, warning.
+        Warns when the cut is reached. A GraphQL listing has no search cap of
+        its own: the cut keeps the listed issues the ones the old search
+        listing gave."""
         return self._paged_graphql_rows(
             CANDIDATE_ROWS_QUERY, CANDIDATE_ROWS_JQ, candidate_row, [],
             lambda count: issue_list_limit_warn(self.env, count, "the open issues"))
@@ -1957,13 +2116,14 @@ class Gh:
         return True
 
     def issue_parent(self, n: int) -> Optional[int]:
-        """The number of the issue #n is a sub-issue of, or None. Read from
-        the issue's own parent_issue_url, so every gh failure is a real one."""
-        url = self._gh(
-            ["api", "repos/{owner}/{repo}/issues/%d" % n,
-             "--jq", ".parent_issue_url // empty"]
-        ).rstrip("\n")
-        return parent_number(url)
+        """The number of the issue #n is a sub-issue of, or None; a parent in
+        another repository reads as None, warning. Read from the issue
+        itself, so every gh failure is a real one."""
+        parent = parse_issue_parent(self._gh(
+            ["api", "repos/{owner}/{repo}/issues/%d" % n, "--jq", ISSUE_PARENT_JQ]))
+        if parent.foreign is not None:
+            foreign_parent_warn(n, parent.foreign)
+        return parent.number
 
     def issue_open_blockers(self, n: int) -> Optional[int]:
         """The count of issue #n's blockers still open, from its dependency
@@ -1980,21 +2140,56 @@ class Gh:
         return int(count)
 
     def sub_issues(self, parent: int) -> List[SubIssue]:
-        """Every sub-issue of the parent, open or closed, in the order GitHub
-        published them; none for a parent with none."""
+        """Every sub-issue of the parent in the parent's own repository, open
+        or closed, in the order GitHub published them; none for a parent with
+        none. One of another repository is left out, warning."""
         return parse_sub_issues(self._gh(
             ["api", "--paginate", "repos/{owner}/{repo}/issues/%d/sub_issues" % parent,
              "--jq", SUB_ISSUES_JQ]
-        ))
+        ), parent)
 
-    def blockers(self, n: int) -> List[int]:
-        """The issues #n is blocked by, open or closed, in GitHub's order."""
-        answer = self._gh(
+    @functools.cached_property
+    def _repo_github_name(self) -> str:
+        """GitHub's own owner/name for the pinned Repo, which the pin may name
+        by one GitHub no longer uses; read once per adapter. Unparsed naming
+        an answer that is no owner/name."""
+        name = self._gh(["api", "repos/{owner}/{repo}", "--jq", ".full_name"]).rstrip("\n")
+        if not re.fullmatch(r"[^/\s]+/[^/\s]+", name):
+            raise Unparsed("gh answered a repo name that is no owner/name: " + name)
+        return name
+
+    def _is_foreign(self, repository: str) -> bool:
+        """Whether <repository>, an owner/name GitHub answered, is another
+        repository than the pinned Repo. Only one that differs from the pin
+        costs the read of GitHub's own name for the Repo."""
+        if same_repo(repository, owner_name(self.repo_pin.resolve().name)):
+            return False
+        return not same_repo(repository, self._repo_github_name)
+
+    def _local_blockers(self, n: int) -> List[Blocker]:
+        """The issues #n is blocked by, open or closed, in GitHub's order, all
+        of them the Repo's: one of another repository, a foreign link, is
+        refused, never dropped, so no answer can disagree with GitHub's own
+        open-blocker count."""
+        rows = parse_blockers(self._gh(
             ["api", "--paginate",
              "repos/{owner}/{repo}/issues/%d/dependencies/blocked_by" % n,
-             "--jq", ".[].number"]
-        )
-        return parse_numbers(answer)
+             "--jq", BLOCKERS_JQ]
+        ))
+        for row in rows:
+            if self._is_foreign(row.repository):
+                raise foreign_blocker_refusal(n, "%s#%d" % (row.repository, row.number))
+        return rows
+
+    def blockers(self, n: int) -> List[int]:
+        """The issues #n is blocked by, open or closed, in GitHub's order;
+        GhFailed naming one of another repository."""
+        return [row.number for row in self._local_blockers(n)]
+
+    def blockers_states(self, n: int) -> List[Tuple[int, str]]:
+        """The issues #n is blocked by, in GitHub's order, each with OPEN or
+        CLOSED; GhFailed naming one of another repository."""
+        return [(row.number, row.state) for row in self._local_blockers(n)]
 
     def _issue_api_id(self, n: int) -> str:
         """The issue's REST id, which the sub-issue and dependency writes name
@@ -2025,16 +2220,6 @@ class Gh:
         blocker_id = self._issue_api_id(blocker)
         self._gh(["api", "--method", "DELETE",
                   "repos/{owner}/{repo}/issues/%d/dependencies/blocked_by/%s" % (n, blocker_id)])
-
-    def blockers_states(self, n: int) -> List[Tuple[int, str]]:
-        """The issues #n is blocked by, in GitHub's order, each with OPEN or
-        CLOSED."""
-        answer = self._gh(
-            ["api", "--paginate",
-             "repos/{owner}/{repo}/issues/%d/dependencies/blocked_by" % n,
-             "--jq", '.[] | "\\(.number)\\t\\(.state | ascii_upcase)"']
-        )
-        return parse_numbered_lines(answer)
 
 
 def open_issue_read(

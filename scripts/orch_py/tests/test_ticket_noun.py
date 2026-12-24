@@ -23,9 +23,10 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import (AUTOPILOT, CLAUDE, GH_502, RECLAIM_ACTIVE, RECLAIM_DONE, TICKET_PARENT,
-                      died_of, fake, hold_flow, labels_doc, no_worktrees, snapshot, unreadable,
-                      write_labels_doc, wt_path)
+from conftest import (AUTOPILOT, CLAUDE, FOREIGN_BLOCKER, FOREIGN_LEFT_OUT, FOREIGN_PARENT_NONE,
+                      GH_502, RECLAIM_ACTIVE, RECLAIM_DONE, TICKET_PARENT, died_of, fake, hold_flow,
+                      labels_doc, no_worktrees, snapshot, sub_issue_line,
+                      unreadable, write_labels_doc, wt_path)
 from orch import ticket
 from orch.cli import run_context
 from orch.git import FakeGit
@@ -95,6 +96,29 @@ def test_next_dies_when_github_cannot_list_the_sub_issues(root, seed, capsys, pu
         1, "", "orch: gh could not list sub-issues of #90: HTTP 502: Bad Gateway\n")
 
 
+def test_next_and_list_leave_out_a_sub_issue_of_another_repository_naming_it(
+        root, seed, capsys, published):
+    seed.issue(12, "open")
+    seed.foreign_sub_issue(90, "other-owner/other-repo", 12)
+
+    assert orch_ticket(root, seed, "next", "90") == 0
+    assert capsys.readouterr() == ("452\n451\n454\n", FOREIGN_LEFT_OUT % 90)
+
+    assert orch_ticket(root, seed, "list", "90") == 0
+    assert capsys.readouterr() == (
+        "452 open\n450 open\n451 open\n453 closed\n454 open\n", FOREIGN_LEFT_OUT % 90)
+
+
+def test_next_lists_an_open_ticket_whose_only_blocker_is_of_another_repository(
+        root, seed, capsys, published):
+    seed.issue(12, "open")
+    seed.foreign_blocker(452, "other-owner/other-repo", 12)
+
+    assert orch_ticket(root, seed, "next", "90") == 0
+
+    assert capsys.readouterr() == ("452\n451\n454\n", "")
+
+
 # --- ticket parent --------------------------------------------------------------------
 
 
@@ -107,6 +131,17 @@ def test_parent_prints_the_parent_or_nothing_for_no_sub_issue(root, seed, capsys
     assert orch_ticket(root, seed, "parent", n) == 0
 
     assert capsys.readouterr() == (printed, "")
+
+
+def test_parent_prints_nothing_for_a_parent_in_another_repository_warning_of_it(
+        root, seed, capsys):
+    seed.issue(12, "open")
+    seed.issue(700, "open")
+    seed.foreign_parent(700, "other-owner/other-repo", 12)
+
+    assert orch_ticket(root, seed, "parent", "700") == 0
+
+    assert capsys.readouterr() == ("", FOREIGN_PARENT_NONE % 700)
 
 
 @pytest.mark.parametrize("stderr, reason", [(None, "fake gh: adapter_issue_parent failed"),
@@ -401,6 +436,18 @@ def test_links_that_do_not_read_back_twice_die_leaving_the_draft(root, seed, cap
     assert seed.sub_issues_of(50) == [99, 100]
 
 
+def test_a_read_back_that_meets_a_blocker_of_another_repository_dies_naming_it(
+        root, seed, capsys, body, parent):
+    blocker(seed)
+    seed.issue(12, "open")
+    seed.foreign_blocker(100, "other-owner/other-repo", 12)
+
+    assert died_of(capsys, lambda: orch_ticket(root, seed, "publish", "50", "T", body,
+                                               "--blocked-by", "99")) == (
+        1, "", "orch: gh could not read ticket #100's links: %s\n" % (FOREIGN_BLOCKER % 100))
+    assert seed.body_of(100) == "Build the thing.\n"
+
+
 # --- ticket publish rewrites ## Blocked by (#3115) ------------------------------------
 
 
@@ -449,6 +496,16 @@ def test_exists_prints_the_breakdown_s_kind_or_exits_1_for_none(root, seed, caps
     assert orch_ticket(root, seed, "exists", parent) == code
 
     assert capsys.readouterr() == (printed, "")
+
+
+def test_exists_finds_no_breakdown_in_sub_issues_of_another_repository_alone(root, seed, capsys):
+    seed.issue(96, "open")
+    seed.issue(12, "open")
+    seed.foreign_sub_issue(96, "other-owner/other-repo", 12)
+
+    assert orch_ticket(root, seed, "exists", "96") == 1
+
+    assert capsys.readouterr() == ("", FOREIGN_LEFT_OUT % 96)
 
 
 @pytest.mark.parametrize("argv", [(), ("1", "2")])
@@ -520,6 +577,19 @@ def test_an_edge_change_s_bad_arguments_are_refused_with_its_usage_before_any_wr
     assert snapshot(store) == before
 
 
+@pytest.mark.parametrize("verb, n, by", [("block", "803", "801"), ("unblock", "802", "801")])
+def test_an_edge_change_on_a_ticket_with_a_blocker_of_another_repository_dies_before_any_write(
+        root, seed, store, capsys, siblings, verb, n, by):
+    seed.issue(12, "open")
+    seed.foreign_blocker(int(n), "other-owner/other-repo", 12)
+    before = snapshot(store)
+
+    assert died_of(capsys, lambda: orch_ticket(root, seed, verb, n, "--by", by)) == (
+        1, "", "orch: gh could not read ticket #%s's blockers: %s\n"
+               % (n, FOREIGN_BLOCKER % int(n)))
+    assert snapshot(store) == before
+
+
 # --- ticket retire ----------------------------------------------------------------------
 
 
@@ -573,6 +643,54 @@ def test_reset_through_the_noun_reopens_the_completed_and_drops_their_reports(ro
     assert [seed.state_of(n) for n in (600, 601, 602, 603)] == ["OPEN"] * 3 + ["CLOSED"]
     assert sorted(p.name for p in saved_report(root, 90).parent.iterdir()) == [
         "602.md", "603.md"]
+
+
+@pytest.fixture
+def local_12(root, seed):
+    """Spec issue #40's breakdown - open ticket #41 and the foreign sub-issue
+    other-owner/other-repo#12 - beside the unrelated local #12, closed as
+    completed, a commented-on sub-issue of #30 blocked by #31. #12 and #41
+    each have a saved report. Answers a call reading all of the local #12:
+    its state and close reason, comments, parent's sub-issues, blockers and
+    report."""
+    for n in (30, 31, 40, 41):
+        seed.issue(n, "open")
+    seed.issue(12, "closed", reason="completed")
+    seed.comment(12, "ann", "2026-01-01T00:00:00Z", "Unrelated.")
+    seed.sub_issue(30, 12)
+    seed.blocked_by(12, 31)
+    seed.sub_issue(40, 41)
+    seed.foreign_sub_issue(40, "other-owner/other-repo", 12)
+    reports = root / ".orchestrator" / "reports"
+    reports.mkdir(parents=True)
+    for n in (12, 41):
+        (reports / ("%d.md" % n)).write_text("report %d\n" % n)
+    return lambda: (seed.state_of(12), seed.reason_of(12), seed.comments_of(12),
+                    seed.sub_issues_of(30), seed.blockers_of(12),
+                    (reports / "12.md").read_text())
+
+
+def test_retire_leaves_the_local_issue_a_foreign_sub_issue_shares_its_number_with(
+        root, seed, capsys, local_12):
+    before = local_12()
+
+    assert orch_ticket(root, seed, "retire", "40") == 0
+
+    assert capsys.readouterr() == ("", FOREIGN_LEFT_OUT % 40)
+    assert local_12() == before
+    assert (seed.state_of(41), seed.sub_issues_of(40)) == ("CLOSED", [])
+
+
+def test_reset_leaves_the_local_issue_a_foreign_sub_issue_shares_its_number_with(
+        root, seed, capsys, local_12):
+    seed.issue(41, "closed", reason="completed")
+    before = local_12()
+
+    assert orch_ticket(root, seed, "reset", "40") == 0
+
+    assert capsys.readouterr() == ("", FOREIGN_LEFT_OUT % 40)
+    assert local_12() == before
+    assert seed.state_of(41) == "OPEN"
 
 
 def completed_breakdown(seed):
@@ -678,7 +796,8 @@ def test_reclaim_refuses_a_detached_checkout(root, seed, capsys):
 def test_next_never_reads_a_ticket_with_no_dependency_summary_as_unblocked(root, seed, capsys,
                                                                            published):
     # GitHub's answer for #90, #454 with its open-blocker count left empty.
-    seed.lag("adapter_sub_issues", 1, "452\tOPEN\t0\t\n454\tOPEN\t\t")
+    seed.lag("adapter_sub_issues", 1, "\n".join((
+        sub_issue_line(90, 452, "OPEN", "0"), sub_issue_line(90, 454, "OPEN"))))
 
     assert orch_ticket(root, seed, "next", "90") == 0
 

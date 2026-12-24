@@ -12,7 +12,8 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import GH_502, git_repo, labels_doc, move_elsewhere, snapshot, write_labels_doc
+from conftest import (FOREIGN_BLOCKER, GH_502, git_repo, labels_doc, move_elsewhere, snapshot,
+                      write_labels_doc)
 from orch import breakdown
 from orch.cli import run_context
 from orch.gh_fake import FakeGh
@@ -472,6 +473,40 @@ def test_a_resumed_ticket_that_wants_no_blockers_is_linked_reading_no_blockers_f
     assert capsys.readouterr() == ("100\n101\n102\n", "")
     spec.unfail()
     assert spec.sub_issues_of(50) == [100, 101, 102]
+
+
+# In each, the ticket on the last numbers line is created, unlinked and
+# blocked by an issue of another repository. #101, with a blocker to add,
+# reads its blockers before its link and so stays unlinked; #100, with none,
+# reads them only after it. Either way #100 alone is linked.
+@pytest.mark.parametrize("numbers, created, k, read", [
+    ("1 100 created\n1 100 linked\n2 101 created\n",
+     [(100, "First", True, ()), (101, "Second", False, ())], "2", "blockers"),
+    ("1 100 created\n", [(100, "First", False, ())], "1", "links"),
+], ids=["blockers-to-add", "none-to-add"])
+def test_a_resumed_ticket_with_a_blocker_of_another_repository_dies_and_a_rerun_finishes_it(
+        root, spec, tmp_path, capsys, numbers, created, k, read):
+    seed_save_point(root, spec, DRAFT, numbers, *created)
+    n = created[-1][0]
+    spec.issue(12, "open")
+    spec.foreign_blocker(n, "other-owner/other-repo", 12)
+
+    assert orch_breakdown(root, spec, "publish", "50", "/nonexistent") == 1
+
+    assert capsys.readouterr() == (
+        "", "orch: gh could not read ticket #%d's %s: %s\n%s"
+            % (n, read, FOREIGN_BLOCKER % n, LINK_FAILED % (k, n)))
+    assert (spec.sub_issues_of(50), spec.blockers_of(n)) == ([100], [])
+    assert save_point_left(root) == (numbers, False)
+
+    spec.no_foreign_blocker(n)
+    assert orch_breakdown(root, spec, "publish", "50", "/nonexistent") == 0
+
+    assert capsys.readouterr() == ("100\n101\n102\n", "")
+    assert spec.sub_issues_of(50) == [100, 101, 102]
+    assert [spec.blockers_of(m) for m in (100, 101, 102)] == [[], [100], [100, 101]]
+    assert spec.title_of(103) is None
+    assert save_point_left(root)[1]
 
 
 def test_a_ticket_left_created_by_a_failed_link_is_linked_by_the_rerun(
