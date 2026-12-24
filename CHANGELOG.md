@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.5.34
+
+The paste guard's tests write their transcript padding in one append. The helper that pads a transcript with 200 text entries dumped and appended the same line 200 times a call; it now appends one constant built when the test module is imported. The transcript on disk is byte for byte the same, no test or assertion's value changes, and the plugin's behaviour is unchanged.
+
 ## 7.5.33
 
 `orch.sh autopilot questions`, which `/orchestrator:questions` runs, no longer reads the comments of an open `needs-human` issue that carries no live phase label (a phase label other than `orch:done`) and no `orch:done`. Such an issue is never listed, so it now costs no GitHub comments read, and a comments read that would have failed on it can no longer end the command with nothing printed. What the command prints for the issues it lists is unchanged, and a failed comments read on an issue it could list still ends it with nothing printed.
