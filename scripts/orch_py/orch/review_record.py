@@ -185,14 +185,14 @@ def review_terminal(checkout: BoundCheckout, i: str, budget: str,
     flat record is gone."""
     if int_as_test_reads(i) == 0:
         return Terminal("none", "", "")
-    name, err, died = capture(lambda: _terminal_record(checkout, i, state))
+    in_review_dir, err, died = capture(lambda: _terminal_record(checkout, i, state))
     if died:
         # review_record_path's own last orch: line.
         return Terminal("unreadable", err.rpartition("orch: ")[2].rstrip("\n"), "")
-    record = "%s/%s" % (review_dir(checkout.root), name)
+    record = "%s/%s" % (review_dir(checkout.root), in_review_dir)
     # A loop can stop short of its budget, so a recorded terminal state is
     # read whatever the iteration; only its absence depends on the budget.
-    sec = review_record_terminal("%s/%s" % (review_dir(checkout.directory), name))
+    sec = review_record_terminal("%s/%s" % (review_dir(checkout.directory), in_review_dir))
     if sec is None:
         n, budget_n = int_as_test_reads(i), int_as_test_reads(budget)
         pending = n is not None and budget_n is not None and n < budget_n
