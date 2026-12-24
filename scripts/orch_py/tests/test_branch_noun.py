@@ -307,10 +307,10 @@ NO_ISSUE = "orch: no issue recorded in state - the spec phase must publish one f
 
 
 def flowing(tmp_path, on="main", recorded_branch=None, base="main", issue=11, phase="implement",
-            main=True, base_sha=None, **forked):
+            main=True, recorded_sha=None, **forked):
     """Flow feat on <issue> in the checkout at tmp_path, at <phase>, its
     state.json recording branch <recorded_branch>, base <base> and base SHA
-    <base_sha> (None for no such key), and a FakeGit there as forking makes
+    <recorded_sha> (None for no such key), and a FakeGit there as forking makes
     it on <on> (None for a detached HEAD), with <forked> handed on: the
     worktree list naming tmp_path the main checkout when <main>, else a
     hand-made worktree, every step of the discard sequence working and
@@ -318,8 +318,8 @@ def flowing(tmp_path, on="main", recorded_branch=None, base="main", issue=11, ph
     state = {"slug": "feat", "phase": phase, "issue": issue, "branch": recorded_branch}
     if base is not None:
         state["base"] = base
-    if base_sha is not None:
-        state["base_sha"] = base_sha
+    if recorded_sha is not None:
+        state["base_sha"] = recorded_sha
     hold_flow(tmp_path, **state)
     git = forking(tmp_path, base=base or "main", on=on, **forked)
     root = str(tmp_path)
@@ -545,20 +545,20 @@ def test_the_fresh_path_on_a_tree_that_cannot_be_read_exits_1_writing_nothing(
 STATE_SHA = "c" * 40
 
 
-def unrecorded(tmp_path, on="main", base_sha=STATE_SHA, **forked):
+def unrecorded(tmp_path, on="main", recorded_sha=STATE_SHA, **forked):
     """flowing's flow with FLOW recorded in flow state and made, unless
     <forked> gives other branches and <on> is not FLOW, its state base SHA
-    <base_sha>, with <forked> handed on to flowing, and FLOW recording
+    <recorded_sha>, with <forked> handed on to flowing, and FLOW recording
     nothing in its git config unless <forked> gives it a record."""
     forked.setdefault("branches", (FLOW,))
-    return flowing(tmp_path, on=on, recorded_branch=FLOW, base_sha=base_sha, **forked)
+    return flowing(tmp_path, on=on, recorded_branch=FLOW, recorded_sha=recorded_sha, **forked)
 
 
-def restarting(tmp_path, on="main", base_sha=None, **forked):
-    """unrecorded's flow, its state base SHA <base_sha>, with FLOW's git
+def restarting(tmp_path, on="main", recorded_sha=None, **forked):
+    """unrecorded's flow, its state base SHA <recorded_sha>, with FLOW's git
     config holding a base and a base SHA unlike any create would write, and
     <forked> handed on to unrecorded."""
-    return unrecorded(tmp_path, on=on, base_sha=base_sha, **{
+    return unrecorded(tmp_path, on=on, recorded_sha=recorded_sha, **{
         "branch__%s__orchestrator_base" % FLOW: "main",
         "branch__%s__orchestrator_base_sha" % FLOW: "moved-marker"}, **forked)
 
@@ -688,7 +688,7 @@ def test_a_restart_whose_record_is_whole_writes_nothing_and_looks_up_no_default_
         tmp_path, seed, capsys):
     # Flow state records no base and a base SHA unlike the record's; every
     # local config write is refused, so any write would fail the run.
-    git = restarting(tmp_path, base=None, base_sha=STATE_SHA)
+    git = restarting(tmp_path, base=None, recorded_sha=STATE_SHA)
     default_branch_trunk(seed, git)
     git.config_write_fails = {"local"}
     counted, gh = CountingGit(git), CountingGh(seed.store, {}, sleep=lambda _: None)
@@ -723,10 +723,10 @@ def test_a_restart_with_no_base_in_flow_state_records_the_flow_base_fallback_s_b
     assert recorded(git, FLOW) == ("trunk", STATE_SHA, FLOW, None)
 
 
-@pytest.mark.parametrize("base_sha", ["", None], ids=["empty", "absent"])
+@pytest.mark.parametrize("recorded_sha", ["", None], ids=["empty", "absent"])
 def test_a_restart_with_no_base_sha_in_flow_state_records_the_base_and_no_base_sha(
-        tmp_path, seed, capsys, base_sha):
-    git = unrecorded(tmp_path, base_sha=base_sha)
+        tmp_path, seed, capsys, recorded_sha):
+    git = unrecorded(tmp_path, recorded_sha=recorded_sha)
 
     assert create(capsys, seed, git) == (0, FLOW + "\n", "")
     assert recorded(git, FLOW) == ("main", None, FLOW, None)
@@ -765,10 +765,10 @@ def fork_restored(git):
     return git
 
 
-@pytest.mark.parametrize("forks, base_sha", [(True, ORIGIN_TIP), (False, MOVED_TIP)],
+@pytest.mark.parametrize("forks, recorded_sha", [(True, ORIGIN_TIP), (False, MOVED_TIP)],
                          ids=["right-after-the-fork", "right-before-the-fork"])
 def test_a_run_stopped_around_the_fork_has_recorded_the_branch_and_its_rerun_completes_it(
-        tmp_path, seed, capsys, forks, base_sha):
+        tmp_path, seed, capsys, forks, recorded_sha):
     # Origin's base moves before the rerun: a branch already made keeps the
     # base SHA flow state holds, a missing one is forked from the new tip.
     git = fork_stopped(flowing(tmp_path), forks)
@@ -779,18 +779,18 @@ def test_a_run_stopped_around_the_fork_has_recorded_the_branch_and_its_rerun_com
     assert git.branch_exists(FLOW) == forks
     git.seed("resolve_commit", "refs/remotes/origin/main", answer=MOVED_TIP)
     assert create(capsys, seed, fork_restored(git)) == (0, FLOW + "\n", "")
-    assert made(tmp_path, git) == (FLOW, base_sha, "main", base_sha, FLOW, None)
+    assert made(tmp_path, git) == (FLOW, recorded_sha, "main", recorded_sha, FLOW, None)
 
 
-@pytest.mark.parametrize("branch, base_sha, left", [
+@pytest.mark.parametrize("branch, recorded_sha, left", [
     (None, None, (None, None)),
     ("", "", (None, None)),
     (FLOW, STATE_SHA, (FLOW, STATE_SHA)),
 ], ids=["none-recorded", "empty", "recorded-branch-missing"])
 def test_a_start_point_naming_no_commit_ends_with_git_s_refusal_and_flow_state_s_values_as_found(
-        tmp_path, seed, capsys, branch, base_sha, left):
+        tmp_path, seed, capsys, branch, recorded_sha, left):
     # Origin unreachable, and no local base branch either.
-    git = flowing(tmp_path, recorded_branch=branch, base_sha=base_sha, fetched=False)
+    git = flowing(tmp_path, recorded_branch=branch, recorded_sha=recorded_sha, fetched=False)
     git.seed("ref_exists", "refs/remotes/origin/main", answer=False)
     git.seed("resolve_commit", "refs/heads/main", answer=None)
     before = facts(git)
