@@ -244,3 +244,19 @@ def test_an_unreadable_file_is_reported_and_the_orch_names_after_it_are_still_ch
     assert scan_orch_names(str(tmp_path)) == [
         "skills/orch-a/SKILL.md: could not be read, so its orch- names is unchecked",
         "skills/orch-b/SKILL.md:1: names no skill or agent: orch-phantom"]
+
+
+def test_a_file_holding_a_nul_byte_names_no_orch_name(tmp_path):
+    write(tmp_path, "skills/orch-a/SKILL.md", "Start `orch-ghost`.", "\0")
+    write(tmp_path, "skills/orch-b/SKILL.md", "Start `orch-phantom`.")
+
+    assert scan_orch_names(str(tmp_path)) == [
+        "skills/orch-b/SKILL.md:1: names no skill or agent: orch-phantom"]
+
+
+def test_an_empty_file_names_no_orch_name(tmp_path):
+    write(tmp_path, "skills/orch-a/SKILL.md", raw="")
+    write(tmp_path, "skills/orch-b/SKILL.md", "Start `orch-phantom`.")
+
+    assert scan_orch_names(str(tmp_path)) == [
+        "skills/orch-b/SKILL.md:1: names no skill or agent: orch-phantom"]
