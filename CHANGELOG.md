@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.5.42
+
+`orch.sh help`, one usage line and the docs beside them now say what five verbs do (#6293); no verb behaves differently. `spec-review check`'s usage line, in the help text and in its usage refusals, names `--unattended`, alone or with `--tickets`. `finding-triage apply` is called finding triage's write on one finding, with `bundle` its other write. `autopilot tick`'s entry gives the real pickup order (sync requests first, then the phase furthest along, oldest first within each) and says a sync request may be claimed beyond the cap, into the sync slots. `branch sync`, with or without `--finish`, is said to push only when the branch tracks its own name, in the help text, the how-it-works doc, the resolver's brief and the sync skill. `review terminal`'s entry lists `unreadable` and says the verb exits non-zero on every word but `ready` and `stop`.
+
 ## 7.5.41
 
 Three out-of-scope records state counts and places that match the repo again. The record on the duplicated "phase names what runs next" explanation names the glossary's Phase and Redo entries and the flow skill's **Redo** section, and says the Redo command's doc is now a pointer to that section. The record on bundling the PR, spec issue and base SHA says that, in the review loop, only the fixer prompt and each review record's header carry all three. The record on a helper for the "could not read GitHub" verdict names all three sites that return it, the `except Unparsed` arm included. The decision each record holds is unchanged, and no behaviour changes.
