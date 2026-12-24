@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.5.44
+
+A `git am` that a dead session left stopped no longer blocks a restarted phase (#6233). git keeps a stopped am in the same folder as one kind of rebase, and the plugin took it for a rebase and ran `git rebase --abort`, which git refuses, on every rerun. `ticket reclaim`, `branch create` and `review resume` now discard the am, uncommitted edits in the way of its abort included, put the branch back at the tip it had before it, and go on. An am that left the working tree clean counts as work to discard, so `branch create` still refuses over one on a branch that is not the flow's. `ticket-worktree remove --unmerged` ends an am before it removes the worktree. In an interactive flow's main checkout, the commands printed for you name `am --abort` for an am. `ticket merge` over a stopped am gives git's own reason and no longer says a rebase was left in progress.
+
 ## 7.5.43
 
 Thirty-one test cases that check an outcome git's own semantics play no part in now run on `FakeGit`, the git adapter's in-memory fake, instead of building or copying a real repository: five of `branch sync`'s refusals and two of `branch base-sha`'s, each decided before any fetch or merge, the busy-checkout refusal's flow and branch signals, `review resume`'s refusals of a loop that is not pending or interrupted with its mid-redo rerun, `next` and `terminate`, and five `ticket` and `ticket-worktree` cases. Each asserts the same exit code and output as before. Nine test modules' docstrings and two passages of CONTRIBUTING.md now name only cases that exist, each on the side of the split it runs on. No behaviour of `orch.sh` changes.
