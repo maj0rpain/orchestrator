@@ -14,13 +14,14 @@ inside a side checkout its sweep removes, which are here."""
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 import pytest
 
 from conftest import (ARCHIVE_STAMP, GITHUB_ORIGIN, archive_clock, archive_main, archived,
                       block_archive, done_flow, exclude_orchestrator, fake, has_branch, hold_flow,
                       mark_side, move_elsewhere, opens_tally, origin_main_clone, outcome, run_git,
-                      side_checkout, worktree_add)
+                      side_checkout, uat_default_clone, worktree_add)
 from orch import side_checkout as module
 from orch.cli import run_context
 from orch.git import FakeGit, Git
@@ -250,6 +251,78 @@ def test_the_noun_s_add_run_inside_a_side_checkout_its_sweep_removes_still_adds(
                       clock=archive_clock) == 0
     assert capsys.readouterr() == (beta + "\n", swept_away(path))
     assert run_git(beta, "rev-parse", "HEAD") == run_git(clone, "rev-parse", "main")
+
+
+# An hour before archive_clock's time, past the merged-PR close's grace.
+HOUR_BEFORE_THE_SWEEP = "2026-01-02T02:04:05Z"
+
+
+def two_finished(tmp_path, seed, monkeypatch):
+    """A clone whose default branch is uat (uat_default_clone) with two side
+    checkouts, each on its finished flow's branch, the flow recording base
+    uat and its PR merged there an hour before the sweep: the first in git's
+    worktree order, its issue #5 closed, and the second, its issue #6 still
+    open. The process is moved into the first: (the clone's root, the
+    first's path, the second's path)."""
+    clone = uat_default_clone(tmp_path)
+    exclude_orchestrator(clone)
+    for name in ("alpha", "beta"):
+        side_checkout(clone, name)
+    _, first, second = listed_order(clone)
+    for path, issue, pr, state in ((first, 5, 9, "closed"), (second, 6, 10, "open")):
+        branch = os.path.basename(path)
+        run_git(path, "commit", "-q", "--allow-empty", "-m", "work")
+        hold_flow(Path(path), slug=branch + "-flow", phase="done", branch=branch, base="uat",
+                  pr=str(pr), issue=issue)
+        seed.pr(pr, "merged", branch, "uat")
+        seed.pr_head(pr, run_git(path, "rev-parse", "HEAD"))
+        seed.pr_merged(pr, HOUR_BEFORE_THE_SWEEP, issue)
+        seed.issue(issue, state)
+    monkeypatch.chdir(first)
+    return clone, first, second
+
+
+def assert_both_swept(seed, first, second):
+    """Both side checkouts are gone, and the second's issue is closed by a
+    comment naming the default branch, uat."""
+    assert (os.path.exists(first), os.path.exists(second)) == (False, False)
+    assert seed.state_of(6) == "CLOSED"
+    assert seed.comments_of(6) == [
+        "Closed by the orchestrator: PR #10 merged into `uat` with `Closes #6`, but GitHub did"
+        " not close this issue."]
+
+
+@pytest.mark.parametrize("names_it", ["github", "origin-head"])
+def test_prune_run_inside_the_first_checkout_it_removes_closes_the_second_s_missed_issue(
+        capsys, monkeypatch, tmp_path, seed, names_it):
+    clone, first, second = two_finished(tmp_path, seed, monkeypatch)
+    run_git(clone, "remote", "set-url", "origin", GITHUB_ORIGIN["origin"])
+    if names_it == "github":
+        run_git(clone, "remote", "set-head", "origin", "--delete")
+        seed.default_branch("uat\n")
+    else:
+        seed.fail("adapter_repo_default_branch", "HTTP 502")
+
+    code, _, err = outcome(capsys, lambda: module.run(
+        ["prune"], run_context(Git(), {}), gh=fake(seed), clock=archive_clock))
+
+    assert (code, err) == (0, "")
+    assert_both_swept(seed, first, second)
+
+
+def test_add_run_inside_the_first_checkout_its_sweep_removes_closes_the_second_s_missed_issue(
+        capsys, monkeypatch, tmp_path, seed):
+    clone, first, second = two_finished(tmp_path, seed, monkeypatch)
+    # Set, so add reads no default branch before its sweep does.
+    run_git(clone, "config", "orchestrator.base", "uat")
+    gamma = str(clone / ".orchestrator" / "checkouts" / "gamma")
+
+    code, out, _ = outcome(capsys, lambda: module.run(
+        ["add", "gamma"], run_context(Git(), {}), gh=fake(seed), clock=archive_clock))
+
+    assert (code, out) == (0, gamma + "\n")
+    assert_both_swept(seed, first, second)
+    assert run_git(gamma, "rev-parse", "HEAD") == run_git(clone, "rev-parse", "uat")
 
 
 # --- remove --------------------------------------------------------------------
