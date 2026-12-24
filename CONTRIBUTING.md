@@ -196,9 +196,9 @@ second form's root scan in process.
 The project's edit hook, `scripts/dev/hook-edit-width.py`
 (`orch.width_hook`), runs the rule and, for a `.sh` file, shellcheck on each
 edited file, and on each `.md` or `.sh` file a Bash call changed in the
-checkout holding its cwd (a PreToolUse snapshot of the dirty files, compared on
-PostToolUse or PostToolUseFailure). It needs no `jq`, and a missing python3,
-or one below 3.9, leaves it silent at exit 0.
+checkout holding its cwd (a PreToolUse snapshot of the dirty `.md` and `.sh`
+files, compared on PostToolUse or PostToolUseFailure). It needs no `jq`, and a
+missing python3, or one below 3.9, leaves it silent at exit 0.
 
 `--plugin-dir` is the development loop: it loads the working tree, so edits take
 effect on the next session with no push. The installed copy is a clone of the
