@@ -109,6 +109,13 @@ AUTOPILOT_GITHUB_RESERVE_DEFAULT = 20
 AUTOPILOT_SETTING_NAMES = ("permission-mode", "cap", "handle", "rounds", "budget", "model",
                            "effort", "auto-sync", "github-reserve")
 
+
+def setting_variable(name: str) -> str:
+    """The env variable that sets the autopilot setting <name> in the
+    autopilot container: ORCH_ and the name in upper case, each - as _."""
+    return "ORCH_" + name.upper().replace("-", "_")
+
+
 # The seconds watch waits between ticks unless --every names others.
 AUTOPILOT_WATCH_EVERY_DEFAULT = 60
 

@@ -24,8 +24,6 @@ _REPO_MOUNT = re.compile(" *- *repo:")
 _MOUNT_TARGET = re.compile("[^:]*:([^: ]*)")
 _IMAGE_DIR = re.compile(".*mkdir -p ([^ ]*)")
 SETTINGS_MODULE = "scripts/orch_py/orch/autopilot.py"
-# A setting's name in its ORCH_<NAME> variable: upper case, - as _.
-_VARIABLE_FORM = str.maketrans("abcdefghijklmnopqrstuvwxyz-", "ABCDEFGHIJKLMNOPQRSTUVWXYZ_")
 _BUILD_ARG = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)")
 
 SECRETS_HEADER = "# Secrets"
@@ -170,7 +168,7 @@ def scan_autopilot_env(root: str) -> List[str]:
     if not names:
         return [SETTINGS_MODULE + ": no AUTOPILOT_SETTING_NAMES read"]
     example = file_lines(root + "/" + ENV_EXAMPLE)
-    variables = ["ORCH_" + name.translate(_VARIABLE_FORM) for name in names]
+    variables = [autopilot.setting_variable(name) for name in names]
     variables.append(autopilot_container.PARALLEL_VARIABLE)
     return [ENV_EXAMPLE + ": does not name " + variable
             for variable in variables if not names_variable(example, variable)]
