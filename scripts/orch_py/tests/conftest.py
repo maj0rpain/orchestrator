@@ -533,6 +533,31 @@ def fresh_loaded(code, *argv, watched):
     return run.stdout, report[len(FRESH_MARKER):].split()
 
 
+# The start of a script that checks several steps in one fresh interpreter,
+# printing one row per step. report_step runs <step> and prints <name> with
+# what it returned, or with the type and message of what it raised, so a step
+# that raises leaves the later ones to run. import_step is the step that
+# imports <module> and returns which of <watched> are loaded then. It imports
+# only sys, so what a row says is loaded is the steps' doing.
+STEP_ROWS = """
+import sys
+
+def loaded_of(watched):
+    return [module for module in watched if module in sys.modules]
+
+def import_step(module, watched):
+    __import__(module)
+    return "loaded %r" % loaded_of(watched)
+
+def report_step(name, step, *args):
+    try:
+        outcome = step(*args)
+    except (Exception, SystemExit) as error:
+        outcome = "raised %s: %r" % (type(error).__name__, str(error))
+    print("%s: %s" % (name, outcome))
+"""
+
+
 # Process-local templates for fresh git init repositories (keyed by
 # (bare, object_format, branch)), copied with shutil.copytree to avoid spawning
 # `git init` hundreds of times across tests, git's background maintenance off
