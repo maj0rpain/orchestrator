@@ -1885,6 +1885,31 @@ def test_branch_rules_lists_a_required_check_rule_listed_after_the_thirtieth(fix
         ["deletion"] * 30 + ["required_status_checks"])
 
 
+# Each branch name beside its literal form in the REST path.
+BRANCHES_IN_PATHS = pytest.mark.parametrize("branch, in_path", [
+    ("release#2", "release%232"),
+    ("rel%65ase", "rel%2565ase"),
+    ("100%", "100%25"),
+    ("x{owner}", "x%7Bowner%7D"),
+    ("{repo}-{branch}", "%7Brepo%7D-%7Bbranch%7D"),
+    ("orch/6248-x", "orch/6248-x"),
+])
+
+
+@BRANCHES_IN_PATHS
+def test_branch_required_checks_reads_the_branch_named(fixture_gh, branch, in_path):
+    fixture_gh.reply(protection_argv(in_path), '{"contexts":["build"]}\n')
+
+    assert real_gh(fixture_gh).branch_required_checks(branch) == ["build"]
+
+
+@BRANCHES_IN_PATHS
+def test_branch_rules_reads_the_branch_named(fixture_gh, branch, in_path):
+    fixture_gh.reply(rules_argv(in_path), '[{"type":"required_status_checks"}]\n')
+
+    assert real_gh(fixture_gh).branch_rules(branch) == ["required_status_checks"]
+
+
 COMMITS_CHECKED_QUERY = (
     "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner,"
     " name: $name) { pullRequest(number: $number) { baseRef { target { ... on Commit {"
