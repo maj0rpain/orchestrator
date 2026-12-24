@@ -692,17 +692,26 @@ orch.sh - deterministic operations for the orchestrator flow
                               Exits 1, the archive standing, when the removal
                               still fails
   side-checkout prune         the finished sweep:
-                              for each side checkout whose PR GitHub reports
-                              merged into its base, its tree clean and any
-                              flow at done, archive the flow into the main
-                              checkout, remove the worktree (never --force)
-                              and delete its branch with -D; archive the main
-                              checkout's finished flow in place, its branch
-                              left checked out. Reports every skip with its
-                              reason, and a hand-made worktree holding a flow
-                              as left alone. Removes nothing, exiting 1, when
-                              GitHub cannot be read; exits 1 after a failed
-                              step, which leaves that checkout as it stands
+                              for each finished side checkout, archive the
+                              flow into the main checkout, remove the worktree
+                              (never --force) and delete its branch with -D.
+                              One is finished when GitHub reports a PR from
+                              its branch merged into its base; every commit on
+                              its branch is held by such a PR (one merged into
+                              another branch does not count) whose head this
+                              clone holds, since the sweep never fetches; its
+                              tree is clean; and any flow in it is at done,
+                              the checkout on that flow's branch. One holding
+                              a flow is judged on the PR the flow records
+                              alone, for both the merge and the commits held;
+                              for one holding no flow, a fork's PR counts for
+                              neither. Also archive the main checkout's
+                              finished flow in place, its branch left checked
+                              out. Reports every skip with its reason, and a
+                              hand-made worktree holding a flow as left alone.
+                              Removes nothing, exiting 1, when GitHub cannot be
+                              read; exits 1 after a failed step, which leaves
+                              that checkout as it stands
   audit begin <code|docs|tests>
                               make an audit run's working directory,
                               .orchestrator/audit/<kind>-<UTC timestamp>/,

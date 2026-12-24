@@ -282,14 +282,26 @@ Reached by `/orchestrator:finish`, or when the user asks to clean up finished
 side checkouts. It takes no arguments and asks nothing. Run
 `bash "$ORCH" side-checkout prune` and relay its report: each side checkout
 removed, each skipped with its reason, and any failure. A side checkout is
-finished when GitHub reports its branch's PR merged into its base branch, its
-working tree is clean, and any flow in it is at `done`. The sweep archives
-each one's flow into the main checkout, removes the worktree, never with
-force, and deletes its local branch. The main checkout's finished flow is
-archived in place, and its branch stays checked out. A worktree the human
-made is reported and left alone. When GitHub cannot be read, nothing is
-removed: say so. When the report says this session's working directory is
-gone, tell the user to close this session.
+finished when all of these hold:
+
+- GitHub reports a PR from its branch merged into its base branch.
+- Every commit on its branch is held by such a PR, whose head this clone
+  holds: a PR merged into another branch does not count, and the sweep never
+  fetches a missing head.
+- Its working tree is clean.
+- Any flow in it is at `done`, and the checkout is on that flow's branch.
+
+A checkout holding a flow is judged on the PR the flow records alone, for both
+the merge and the commits held. For one holding no flow, a PR from a fork
+counts for neither. A skip for any of these is the sweep's answer, not a
+fault.
+
+The sweep archives each finished one's flow into the main checkout, removes the
+worktree, never with force, and deletes its local branch. The main checkout's
+finished flow is archived in place, and its branch stays checked out. A
+worktree the human made is reported and left alone. When GitHub cannot be read,
+nothing is removed: say so. When the report says this session's working
+directory is gone, tell the user to close this session.
 
 ## Rules
 

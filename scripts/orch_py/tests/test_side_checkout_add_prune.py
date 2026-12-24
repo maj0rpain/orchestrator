@@ -13,8 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (GITHUB_ORIGIN, CountingGh, ReadCountingGit, SideCheckouts, block_archive, fake,
-                      hold_flow, linked_worktree, opens_tally, outcome, sha_of)
+from conftest import (GITHUB_ORIGIN, CountingGh, CountingGit, ReadCountingGit, SideCheckouts,
+                      block_archive, fake, hold_flow, linked_worktree, opens_tally, outcome, sha_of)
 from orch import side_checkout
 from orch.branch_record import branch_record_key
 from orch.cli import run_context
@@ -450,11 +450,13 @@ def test_a_pr_merged_before_its_issue_was_created_closes_nothing_and_the_checkou
 # --- the finished sweep and add: the default branch asked only when needed -------
 
 
-def test_a_sweep_walking_no_side_checkout_never_asks_for_the_default_branch(capsys, clone):
+def test_a_sweep_walking_no_side_checkout_never_asks_for_the_default_branch_or_origin_s_url(
+        capsys, clone):
     gh = CountingGh(clone.seed.store, {}, sleep=lambda _: None)
+    clone.git = CountingGit(clone.git)
 
     assert prune(capsys, clone, gh=gh)[:2] == (0, "no finished side checkouts\n")
-    assert gh.default_asks == []
+    assert (gh.default_asks, clone.git.by_method["origin_url"]) == ([], 0)
 
 
 def test_a_sweep_over_a_recorded_base_closed_issue_checkout_never_asks(capsys, tmp_path, seed):
@@ -483,6 +485,17 @@ def test_add_asks_for_the_default_branch_at_most_once(capsys, tmp_path, seed, co
 
     assert add(capsys, configured, "d4", gh=gh)[:2] == (0, path + "\n")
     assert len(gh.default_asks) == asks
+
+
+def test_add_and_its_sweep_s_merged_pr_close_ask_for_the_default_branch_once(capsys, adding):
+    adding.quick("d5", 23, 63)
+    adding.seed.issue(23, "open")
+    adding.seed.pr_merged(63, HOUR_AGO, 23)
+    path, _ = adding.addable("d6")
+    gh = CountingGh(adding.seed.store, {}, sleep=lambda _: None)
+
+    assert add(capsys, adding, "d6", gh=gh)[:2] == (0, path + "\n")
+    assert (adding.seed.state_of(23), len(gh.default_asks)) == ("CLOSED", 1)
 
 
 # --- the finished sweep and add: each clone-wide fact read once ------------------

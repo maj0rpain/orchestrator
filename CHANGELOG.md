@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.85
+
+The finished sweep (`/orchestrator:finish`, `side-checkout prune`, the sweep at the start of `side-checkout add`, and the watcher's) no longer leaves an issue open for good after it removes the side checkout it was started in. In a repo whose default branch is not `main`, its next default-branch lookup ran git in the removed directory and answered `main`, so a later finished checkout's issue was not closed although its PR had merged, and that checkout was then removed. The sweep now makes those reads at the main checkout. A GitHub API rate limit an autopilot session meets later in such a sweep is now recorded as a limit pause too. The flow skill, the `side-checkout prune` help text and how-it-works now state every condition a finished side checkout meets, including that a checkout holding a flow is on that flow's branch, and the glossary's **Finished** entry gains that flow-branch condition.
+
 ## 7.4.84
 
 `orch.sh verification run` refuses a working tree git cannot diff or list, exit 1, with `orch: could not read the working tree state: <git's reason>`, starting no run and making no record. Before, a failed diff or untracked-file listing was hashed as an empty one, so with a tracked file the user cannot read, a finished result or live run could be handed back for tracked changes it never ran. The state of a readable tree is unchanged, so existing records still match, except on a branch with a commit, holding staged edits and a top-level file named `HEAD`: its state is now read against the commit, not the index. The `verification run` help entry now says when a finished result and a live run are stale, that a tree changed under two runs in a row starts no third, and that an unreadable tree is refused.
