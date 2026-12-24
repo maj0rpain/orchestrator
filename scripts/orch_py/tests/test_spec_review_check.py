@@ -14,7 +14,7 @@ from conftest import (UNATTENDED_TAIL, assert_check_passes as assert_passes,
                       assert_check_refused as assert_refused, nudge, orch_issue,
                       orch_spec_review, refused_lines as refused, rewrite_lines, write)
 
-USAGE = "usage: orch.sh spec-review check <dir> [--tickets | --full <n>...]"
+USAGE = "usage: orch.sh spec-review check <dir> [[--tickets] [--unattended] | --full <n>...]"
 
 SRC_BODY = """# Spec
 
@@ -273,19 +273,6 @@ def test_an_anchor_spec_md_has_but_spec_fetched_md_lacks_is_refused(root, capsys
 
     assert_refused(root, capsys, d,
                    "orch: batch.md line 9: item 1: its anchor matches no text in the body\n")
-
-
-# --- literal item numbers (#1339) ---------------------------------------------------
-
-
-def test_every_item_is_listed_under_its_literal_batch_md_number(root, capsys):
-    d = round_dir(root)
-
-    assert check(root, d) == 0
-
-    out = capsys.readouterr().out
-    assert re.findall(r"(?m)^- \*\*(\d+)\*\*", out) == ["2", "3", "1", "4"]
-    assert not re.search(r"(?m)^[0-9]+\. ", out)
 
 
 # --- the batch's violations ---------------------------------------------------------

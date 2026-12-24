@@ -1,9 +1,10 @@
 # Bundling the PR, spec issue and base SHA into one value
 
 This project does not bundle the PR, the spec issue and the base SHA into a
-single value, record or file, even though the three are passed together
-everywhere in the review loop: in the reviewer, fixer and closer prompts, and
-in each review record's header.
+single value, record or file, even though the three travel together in the
+review loop - of its prompts and records, only in the fixer prompt and in each
+review record's header, the reviewer prompt carrying the base SHA and the spec
+issue and the closer prompt the PR alone.
 
 ## Why this is out of scope
 

@@ -43,12 +43,10 @@ say what --tickets answers, is one.
 
 Every function keeps bash's messages and the order of its local steps, but
 for Round.write_group's two failure messages, which name every label the
-write carried, joined by `; `, where bash wrote one at a time. The
-golden round directories of tests/spec_round/ hold each state's files, read
-by pytest alone since no bash reader of the round directory is left. The
-golden line bash wrote before its saved-answer writer went,
-tests/spec_round/answer/bash-written, is the bash side of the saved-answer
-format, which a round that died under bash still resumes by.
+write carried, joined by `; `, where bash wrote one at a time.
+tests/test_spec_round.py builds each state's files itself. The saved-answer
+format is bash's, so a round that died under bash still resumes by it; no
+test reads a line bash wrote.
 
 The saved answer (apply-answer) is one shell-quoted line, as bash's `printf
 %q` writes it: Round.save_answer writes each word with shlex.quote, and

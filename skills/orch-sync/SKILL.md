@@ -159,8 +159,8 @@ call:
 Run step 1 as written. Then:
 
 - **Exit 0 on the first `branch sync`** - a clean merge, or nothing to merge
-  (`branch sync` pushes a clean merge itself): run **Sync finish**, with no PR
-  body check and no comment.
+  (`branch sync` pushes a clean merge itself when the branch tracks its own
+  name): run **Sync finish**, with no PR body check and no comment.
 - **A failed sync** - the first `branch sync` refused (exit 1: a refused
   branch, a failed fetch, a dirty tree, a merge in progress that is not of
   the base), the

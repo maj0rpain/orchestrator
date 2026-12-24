@@ -50,7 +50,8 @@ from orch.checkout import (
     ticket_worktrees_under,
 )
 from orch.cli import run_context
-from orch.git import FakeGit, Git, GitFailure
+from orch.git import Git, GitFailure
+from orch.git_fake import FakeGit
 from orch.ticket_worktree import WORKTREE, ticket_facts
 
 UNREADABLE = "orch: could not read the checkouts - git worktree list failed\n"

@@ -91,14 +91,8 @@ def test_a_loop_s_first_iteration_renews_its_flake_rerun_in_the_same_write(root,
 
     assert orch_review(seed, root, "begin") == 0
     assert capsys.readouterr() == ("1\n", "")
-    assert (state_of(root)["iteration"], state_of(root)["flake_rerun_used"]) == (1, False)
-
-
-def test_a_loop_s_first_iteration_records_its_flake_rerun_as_json_false(root, capsys, seed):
-    """JSON false, never the number 0, which compares equal to False."""
-    flow(root, iteration=0, budget=5, flake_rerun_used=True)
-
-    assert orch_review(seed, root, "begin") == 0
+    assert state_of(root)["iteration"] == 1
+    # JSON false, never the number 0, which compares equal to False.
     assert state_of(root)["flake_rerun_used"] is False
 
 

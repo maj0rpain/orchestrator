@@ -118,10 +118,13 @@ orch.sh - deterministic operations for the orchestrator flow
                               done issues whose PR needs a sync (when
                               auto-sync is on) and labels them orch:sync, then
                               claims each open
-                              phase-labelled or orch:sync issue (oldest first,
-                              below the cap), makes or reuses its side checkout
-                              (a phase issue only) and starts `autopilot run`
-                              detached. Claude Code only;
+                              phase-labelled or orch:sync issue (sync requests
+                              first, then the phase furthest along, oldest
+                              first within each; a phase issue below the cap, a
+                              sync request below the cap plus the sync slots,
+                              half the cap rounded down), makes or reuses its
+                              side checkout (a phase issue only) and starts
+                              `autopilot run` detached. Claude Code only;
                               needs orchestrator.autopilot.permission-mode
   autopilot watch [--every <seconds>]
                               repeat tick (default 60 s) until interrupted;
@@ -224,8 +227,9 @@ orch.sh - deterministic operations for the orchestrator flow
                               source: GH_REPO when set, else the checkout's
                               origin - never gh's default repo. --name prints
                               the bare [HOST/]OWNER/REPO alone, for gh -R;
-                              --host its host alone, github.com for an
-                              OWNER/REPO repo, for gh api --hostname.
+                              --host its host alone, for gh api --hostname:
+                              github.com for an OWNER/REPO repo, or GH_HOST
+                              when it is set beside an OWNER/REPO GH_REPO.
                               Exits 1, naming GH_REPO, when neither resolves
   init <slug> [--issue N]     start a flow (refuses with exit 3 in a busy
                               checkout: a flow mid-pipeline - a done flow is
@@ -352,7 +356,7 @@ orch.sh - deterministic operations for the orchestrator flow
                               the local base), record that tip as its base
                               SHA (branch config, and state when this
                               checkout's flow holds it), and push when it
-                              has an upstream. Exit 3 on a conflict, or on
+                              tracks its own name. Exit 3 on a conflict, or on
                               a pending merge of origin's base a failed
                               sync left (nothing fetched), the merge left
                               in progress; exit 1 on a dirty
@@ -368,9 +372,9 @@ orch.sh - deterministic operations for the orchestrator flow
                               parent on origin's base, no merge in
                               progress and origin's base resolving locally,
                               else exit 1; it records that parent
-                              as the base SHA and pushes. Exit
-                              1 on a failed push, the merge recorded - rerun
-                              to push
+                              as the base SHA and pushes under the same
+                              condition. Exit 1 on a failed push, the merge
+                              recorded - rerun to push
   branch retire <old> <new>   rename <old> aside to <new>, republishing it on
                               origin and deleting the old remote ref, without
                               force-pushing over anything; records the
@@ -850,9 +854,11 @@ orch.sh - deterministic operations for the orchestrator flow
                               printing the PR number; in a side checkout, a
                               pointer to the finish command on stderr
   review terminal             classify the last iteration: none, pending,
-                              interrupted, malformed, ready, or stop; exits
-                              non-zero on the first four. A half-finished
-                              redo review's retired record counts
+                              interrupted, malformed, unreadable (the record's
+                              path cannot be had, the reason on the next line),
+                              ready, or stop; exits non-zero on all but the
+                              last two. A half-finished redo review's retired
+                              record counts
   review resume               resume a review loop whose session died
                               mid-iteration, spending no budget: discard the
                               flow branch's stray work first (refused in an
@@ -930,7 +936,7 @@ orch.sh - deterministic operations for the orchestrator flow
                               the lens wait's own file.
                               Reads state.json only to compare, and never
                               writes it
-  spec-review check <dir> [--tickets | --full <n>...]
+  spec-review check <dir> [[--tickets] [--unattended] | --full <n>...]
                               validate a round's <dir>/batch.md before the
                               batch question: its grammar, the lens files and
                               their citations, every anchor (each item's and
@@ -1079,10 +1085,12 @@ orch.sh - deterministic operations for the orchestrator flow
                               read. Refused, writing nothing, on a missing
                               --deviations file or an unreadable GitHub
   finding-triage scan [--all] [<issue> | --pr <n>]
-                              read-only: fetch origin/<default> and sort each
-                              open review:<severity> finding still in the
-                              repo's needs-triage - or the one <issue>, or
-                              those whose **PR:** is <n> - one line apiece:
+                              read-only: sort each open review:<severity>
+                              finding still in the repo's needs-triage - or
+                              the one <issue>, or those whose **PR:** is <n> -
+                              against origin/<default>, fetched only when
+                              there is a finding to print a line for, one line
+                              apiece:
                               <issue> TAB <pr> TAB <file>:<line> TAB <result>
                               TAB <detail> TAB <state>; result unchanged,
                               changed (detail: the newest touching commit's
@@ -1099,11 +1107,11 @@ orch.sh - deterministic operations for the orchestrator flow
   finding-triage apply <issue> <close-fixed|wontfix> --comment-file <file>
   finding-triage apply <issue> <ready-for-agent|ready-for-human>
                        --category <bug|enhancement> --comment-file <file>
-                              finding triage's one write: post <file> under
-                              the AI disclaimer, remove every other
-                              triage-role label it carries, then close it as
-                              completed (close-fixed) or as not planned
-                              labelled wontfix,
+                              finding triage's write on one finding (bundle is
+                              its other write): post <file> under the AI
+                              disclaimer, remove every other triage-role label
+                              it carries, then close it as completed
+                              (close-fixed) or as not planned labelled wontfix,
                               or label it with that state, keeping
                               review:<severity> and leaving exactly the one
                               category - created only where missing, never

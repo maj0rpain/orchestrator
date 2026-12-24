@@ -7,15 +7,19 @@ importing the agent module, and the autopilot module that imports it, leaves
 unloaded in a fresh interpreter (#5902)."""
 from __future__ import annotations
 
+import builtins
+import errno
+import io
 import os
 from collections import Counter
 
 import pytest
 
-from conftest import died_of, file_texts, fresh_loaded, git_repo
+from conftest import STEP_ROWS, died_of, file_texts, fresh_loaded, git_repo, opens_tally
 from orch import agent, junie_session
 from orch.cli import run_context
-from orch.git import FakeGit, Git
+from orch.git import Git
+from orch.git_fake import FakeGit
 from orch.root import checkout_root
 
 # What a refused Junie model is told to be, written out rather than read from
@@ -2224,28 +2228,45 @@ def test_settings_report_junie_unrecognized_model_fails_with_allowed_names_and_r
     ]
 
 
-def patch_junie_log_reader(monkeypatch, unreadable=(), decodes=None):
-    """Patches junie_session's one Junie log reader to do two jobs: count its
-    reads by file name, returned as a Counter, and make reading a log named
-    in <unreadable> raise OSError. Each log's bytes are handed out as a bytes
-    subclass that counts its decodes by file name into <decodes>, when given."""
-    reads = Counter()
+def junie_log_reads(opens, home):
+    """The opens of the files under <home>'s .junie/logs/ among <opens>, an
+    opens_tally Counter, by file name."""
+    logs = str(home / ".junie" / "logs") + "/"
+    return {path[len(logs):]: count for path, count in opens.items() if path.startswith(logs)}
+
+
+def refuse_open(monkeypatch, opens, path):
+    """Makes every open of <path> raise PermissionError, counted in <opens>, an
+    opens_tally Counter; every other open goes on to the tally. Called after
+    opens_tally, which would otherwise replace it."""
+    refused = os.fspath(path)
+    tallied_open = io.open
+
+    def opened(file, *args, **kwargs):
+        if isinstance(file, (str, os.PathLike)) and os.fspath(file) == refused:
+            opens[refused] += 1
+            raise PermissionError(errno.EACCES, "Permission denied", refused)
+        return tallied_open(file, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "open", opened)
+    monkeypatch.setattr(io, "open", opened)
+
+
+def patch_junie_log_reader(monkeypatch, decodes):
+    """Patches junie_session's one Junie log reader to hand out each log's
+    bytes as a bytes subclass that counts its decodes by file name into
+    <decodes>, a Counter: no public place shows a decode."""
     real_reader = junie_session._read_log
 
     def reader(path):
-        name = os.path.basename(path)
-        reads[name] += 1
-        if name in unreadable:
-            raise OSError("unreadable " + name)
-        return DecodeRecordingBytes(real_reader(path), name, decodes)
+        return DecodeRecordingBytes(real_reader(path), os.path.basename(path), decodes)
 
     monkeypatch.setattr(junie_session, "_read_log", reader)
-    return reads
 
 
 class DecodeRecordingBytes(bytes):
     """A Junie log's bytes that count each decode by the log's file name into
-    <decodes>, a Counter, when one is given."""
+    <decodes>, a Counter."""
 
     def __new__(cls, data, name, decodes):
         instance = super().__new__(cls, data)
@@ -2254,8 +2275,7 @@ class DecodeRecordingBytes(bytes):
         return instance
 
     def decode(self, *args, **kwargs):
-        if self.decodes is not None:
-            self.decodes[self.name] += 1
+        self.decodes[self.name] += 1
         return super().decode(*args, **kwargs)
 
 
@@ -2280,12 +2300,12 @@ def test_junie_doctor_never_reads_a_log_older_than_the_newest_naming_the_session
     write_junie_index(home, [{"sessionId": "s1", "projectDir": str(root), "updatedAt": "5"}])
     write_junie_log(home, "log-older.log", "s1\n" + junie_run_line("old-model"), mtime=100)
     write_junie_log(home, "log-newer.log", "s1\n" + junie_run_line("new-model"), mtime=200)
-    reads = patch_junie_log_reader(monkeypatch)
+    opens = opens_tally(monkeypatch)
 
     records = settings_records(capsys, FakeGit(toplevel=str(root)), home, tmp_path / "no-agents")
 
     assert ("ok", "junie orch-fixer ran model new-model, effort low (set model inherit, effort inherit)") in records
-    assert reads == {"log-newer.log": 1}
+    assert junie_log_reads(opens, home) == {"log-newer.log": 1}
 
 
 def test_junie_session_of_two_equally_new_logs_comes_from_the_name_sorting_first(
@@ -2385,14 +2405,14 @@ def test_junie_doctor_reads_once_a_newest_log_not_naming_the_session(
     write_junie_index(home, [{"sessionId": "s1", "projectDir": str(root), "updatedAt": "5"}])
     write_junie_log(home, "log-older.log", "s1\n" + junie_run_line("old-model"), mtime=100)
     write_junie_log(home, "log-newer.log", unrecognized_line("bad"), mtime=200)
-    reads = patch_junie_log_reader(monkeypatch)
+    opens = opens_tally(monkeypatch)
     git = FakeGit(toplevel=str(root), local_config={"orchestrator.junie.model.fixer": "bad"})
 
     records = settings_records(capsys, git, home, tmp_path / "no-agents")
 
     assert ("warn", "junie orch-fixer ran model old-model, effort low (set model bad, effort inherit)") in records
     assert ("fail", JUNIE_FAIL % ("bad", "fixer")) in records
-    assert reads == {"log-older.log": 1, "log-newer.log": 1}
+    assert junie_log_reads(opens, home) == {"log-older.log": 1, "log-newer.log": 1}
 
 
 def test_junie_doctor_reads_every_log_once_when_none_names_the_session(
@@ -2401,14 +2421,14 @@ def test_junie_doctor_reads_every_log_once_when_none_names_the_session(
     write_junie_index(home, [{"sessionId": "lost", "projectDir": str(root), "updatedAt": "5"}])
     write_junie_log(home, "log-older.log", "nothing\n", mtime=100)
     write_junie_log(home, "log-newer.log", unrecognized_line("bad"), mtime=200)
-    reads = patch_junie_log_reader(monkeypatch)
+    opens = opens_tally(monkeypatch)
     git = FakeGit(toplevel=str(root), local_config={"orchestrator.junie.model.fixer": "bad"})
 
     records = settings_records(capsys, git, home, tmp_path / "no-agents")
 
     assert ("ok", "junie session: cannot tell (no log names session lost)") in records
     assert ("fail", JUNIE_FAIL % ("bad", "fixer")) in records
-    assert reads == {"log-older.log": 1, "log-newer.log": 1}
+    assert junie_log_reads(opens, home) == {"log-older.log": 1, "log-newer.log": 1}
 
 
 def test_junie_doctor_with_no_session_for_the_checkout_reads_the_newest_log_once(
@@ -2417,13 +2437,13 @@ def test_junie_doctor_with_no_session_for_the_checkout_reads_the_newest_log_once
     write_junie_index(home, [{"sessionId": "s1", "projectDir": "/elsewhere", "updatedAt": "5"}])
     write_junie_log(home, "log-older.log", "s1\n", mtime=100)
     write_junie_log(home, "log-newer.log", unrecognized_line("bad"), mtime=200)
-    reads = patch_junie_log_reader(monkeypatch)
+    opens = opens_tally(monkeypatch)
     git = FakeGit(toplevel=str(root), local_config={"orchestrator.junie.model.fixer": "bad"})
 
     records = settings_records(capsys, git, home, tmp_path / "no-agents")
 
     assert ("fail", JUNIE_FAIL % ("bad", "fixer")) in records
-    assert reads == {"log-newer.log": 1}
+    assert junie_log_reads(opens, home) == {"log-newer.log": 1}
 
 
 def test_junie_doctor_skips_an_unreadable_newest_log(root, tmp_path, home, capsys, monkeypatch):
@@ -2431,17 +2451,18 @@ def test_junie_doctor_skips_an_unreadable_newest_log(root, tmp_path, home, capsy
     write_junie_log(
         home, "log-older.log", "s1\n" + junie_run_line("old-model") + unrecognized_line("bad"), mtime=100
     )
-    write_junie_log(
+    unreadable = write_junie_log(
         home, "log-newer.log", "s1\n" + junie_run_line("new-model") + unrecognized_line("bad"), mtime=200
     )
-    reads = patch_junie_log_reader(monkeypatch, unreadable={"log-newer.log"})
+    opens = opens_tally(monkeypatch)
+    refuse_open(monkeypatch, opens, unreadable)
     git = FakeGit(toplevel=str(root), local_config={"orchestrator.junie.model.fixer": "bad"})
 
     records = settings_records(capsys, git, home, tmp_path / "no-agents")
 
     assert ("warn", "junie orch-fixer ran model old-model, effort low (set model bad, effort inherit)") in records
     assert not any("did not recognise" in message for _, message in records)
-    assert reads == {"log-newer.log": 1, "log-older.log": 1}
+    assert junie_log_reads(opens, home) == {"log-newer.log": 1, "log-older.log": 1}
 
 
 def test_junie_doctor_with_no_set_model_reports_the_session_but_never_decodes_a_newest_log_not_its_own(
@@ -2451,7 +2472,7 @@ def test_junie_doctor_with_no_set_model_reports_the_session_but_never_decodes_a_
     write_junie_log(home, "log-older.log", "s1\n" + junie_run_line("old-model"), mtime=100)
     write_junie_log(home, "log-newer.log", unrecognized_line("bad"), mtime=200)
     decodes = Counter()
-    patch_junie_log_reader(monkeypatch, decodes=decodes)
+    patch_junie_log_reader(monkeypatch, decodes)
 
     records = settings_records(capsys, FakeGit(toplevel=str(root)), home, tmp_path / "no-agents")
 
@@ -2471,7 +2492,7 @@ def test_junie_doctor_with_no_set_junie_model_and_no_session_for_the_checkout_re
     write_junie_index(home, [{"sessionId": "s1", "projectDir": "/elsewhere", "updatedAt": "5"}])
     write_junie_log(home, "log-older.log", "s1\n", mtime=100)
     write_junie_log(home, "log-newer.log", unrecognized_line(newest_value), mtime=200)
-    reads = patch_junie_log_reader(monkeypatch)
+    opens = opens_tally(monkeypatch)
     git = FakeGit(toplevel=str(root), local_config=local_config)
 
     records = settings_records(capsys, git, home, tmp_path / "no-agents")
@@ -2479,7 +2500,7 @@ def test_junie_doctor_with_no_set_junie_model_and_no_session_for_the_checkout_re
     assert junie_doctor_records(records) == [
         ("ok", "junie session: cannot tell (no session for this checkout)"),
     ]
-    assert reads == {}
+    assert junie_log_reads(opens, home) == {}
 
 
 def test_junie_doctor_with_a_set_model_decodes_once_a_newest_log_that_is_the_sessions_own(
@@ -2491,14 +2512,15 @@ def test_junie_doctor_with_a_set_model_decodes_once_a_newest_log_that_is_the_ses
         home, "log-newer.log", "s1\n" + junie_run_line("new-model") + unrecognized_line("bad"), mtime=200
     )
     decodes = Counter()
-    reads = patch_junie_log_reader(monkeypatch, decodes=decodes)
+    opens = opens_tally(monkeypatch)
+    patch_junie_log_reader(monkeypatch, decodes)
     git = FakeGit(toplevel=str(root), local_config={"orchestrator.junie.model.fixer": "bad"})
 
     records = settings_records(capsys, git, home, tmp_path / "no-agents")
 
     assert ("warn", "junie orch-fixer ran model new-model, effort low (set model bad, effort inherit)") in records
     assert ("fail", JUNIE_FAIL % ("bad", "fixer")) in records
-    assert reads == {"log-newer.log": 1}
+    assert junie_log_reads(opens, home) == {"log-newer.log": 1}
     assert decodes == {"log-newer.log": 1}
 
 
@@ -2508,32 +2530,36 @@ def test_junie_doctor_tries_only_the_newest_5_logs_for_the_session_and_says_so(
     write_junie_index(home, [{"sessionId": "s1", "projectDir": str(root), "updatedAt": "5"}])
     write_junie_log(home, "log-7.log", "s1\n" + junie_run_line("old-model"), mtime=100)
     write_junie_log(home, "log-6.log", "nothing\n", mtime=200)
-    for age in range(5, 0, -1):
+    for age in range(5, 1, -1):
         write_junie_log(home, "log-%d.log" % age, "nothing\n", mtime=1000 - age)
-    reads = patch_junie_log_reader(monkeypatch, unreadable={"log-1.log"})
+    unreadable = write_junie_log(home, "log-1.log", "s1\n", mtime=999)
+    opens = opens_tally(monkeypatch)
+    refuse_open(monkeypatch, opens, unreadable)
 
     records = settings_records(capsys, FakeGit(toplevel=str(root)), home, tmp_path / "no-agents")
 
     assert junie_doctor_records(records) == [
         ("ok", "junie session: cannot tell (none of the newest 5 logs names session s1)"),
     ]
-    assert reads == {"log-%d.log" % age: 1 for age in range(1, 6)}
+    assert junie_log_reads(opens, home) == {"log-%d.log" % age: 1 for age in range(1, 6)}
 
 
 def test_junie_doctor_tries_all_of_5_logs_once_and_says_no_log_names_the_session(
     root, tmp_path, home, capsys, monkeypatch
 ):
     write_junie_index(home, [{"sessionId": "lost", "projectDir": str(root), "updatedAt": "5"}])
-    for age in range(1, 6):
+    for age in (1, 2, 4, 5):
         write_junie_log(home, "log-%d.log" % age, "nothing\n", mtime=1000 - age)
-    reads = patch_junie_log_reader(monkeypatch, unreadable={"log-3.log"})
+    unreadable = write_junie_log(home, "log-3.log", "lost\n", mtime=997)
+    opens = opens_tally(monkeypatch)
+    refuse_open(monkeypatch, opens, unreadable)
 
     records = settings_records(capsys, FakeGit(toplevel=str(root)), home, tmp_path / "no-agents")
 
     assert junie_doctor_records(records) == [
         ("ok", "junie session: cannot tell (no log names session lost)"),
     ]
-    assert reads == {"log-%d.log" % age: 1 for age in range(1, 6)}
+    assert junie_log_reads(opens, home) == {"log-%d.log" % age: 1 for age in range(1, 6)}
 
 
 def test_settings_report_junie_copy_drift_warns_via_shared_sync_plan(root, fake_tree, home, capsys):
@@ -2769,17 +2795,20 @@ def test_doctor_fails_naming_an_untranslatable_plugin_agent_and_carries_on(
     ] + antigravity_drift(copies_dir, missing_copies(others))
 
 
-# --- import cost, each in a fresh interpreter ---------------------------------
+# --- import cost, both modules in one fresh interpreter -----------------------
+
+# The agent module goes first; the autopilot module imports it anyway. json
+# and typing are not watched after the autopilot module, which imports them
+# itself.
+IMPORT_COST = STEP_ROWS + """
+report_step("orch.agent", import_step, "orch.agent",
+            ["json", "dataclasses", "pathlib", "typing", "orch.junie_session"])
+report_step("orch.autopilot", import_step, "orch.autopilot",
+            ["dataclasses", "pathlib", "orch.junie_session"])
+"""
 
 
-def test_importing_the_agent_module_leaves_json_dataclasses_pathlib_typing_and_junie_unloaded():
-    watched = ("json", "dataclasses", "pathlib", "typing", "orch.junie_session")
+def test_importing_the_agent_and_autopilot_modules_leaves_slow_imports_and_junie_unloaded():
+    printed, _ = fresh_loaded(IMPORT_COST, watched=())
 
-    assert fresh_loaded("import orch.agent\n", watched=watched) == ("", [])
-
-
-def test_importing_the_autopilot_module_leaves_dataclasses_pathlib_and_junie_unloaded():
-    # json and typing are not watched: the autopilot module imports them itself.
-    watched = ("dataclasses", "pathlib", "orch.junie_session")
-
-    assert fresh_loaded("import orch.autopilot\n", watched=watched) == ("", [])
+    assert printed.splitlines() == ["orch.agent: loaded []", "orch.autopilot: loaded []"]

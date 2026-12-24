@@ -54,9 +54,10 @@ def advance(args: List[str], root: str, gh_of, env: Mapping[str, str],
     table; then a missing or invalid handoff of the one this phase writes
     for the next - checked before the state fields, so a missing handoff,
     the likelier gap, is the one reported - then a state field the next
-    phase needs. Past them it finishes the phase (finish) and prints
-    the boundary block, or in an autopilot session the note naming the
-    watcher."""
+    phase needs; then, leaving implement, an open ticket of the spec issue
+    or a failed read of its tickets. Past them it finishes the phase
+    (finish) and prints the boundary block, or in an autopilot session the
+    note naming the watcher."""
     if args:
         die("usage: orch.sh phase advance")
     state_file = flow_state_file(root)

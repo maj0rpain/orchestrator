@@ -2,8 +2,9 @@
 registries over a tmp_path root, asserting only what a run prints and exits
 with, and that a file read after the run sees the disk anew; its
 git-environment function on a mapping; and end to end through
-scripts/test/docs_lint.py from a tmp_path git copy of the checkout's tracked
-files."""
+scripts/test/docs_lint.py, copied into a tmp_path git repo beside a link to
+this tree's scripts/orch_py, the repo's one commit holding the checkout's two
+plugin manifests and CHANGELOG.md."""
 from __future__ import annotations
 
 import os
@@ -14,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import answered, git_repo, run_git, write
+from conftest import answered, committed, git_repo, run_git, write
 from orch import docs_lint
 from orch.docs_lint.checks import Check, Chosen, Header, Title
 from orch.docs_lint.markdown import text_lines
@@ -143,7 +144,7 @@ def test_the_git_env_drops_git_s_repo_local_and_identity_variables_and_blocks_pr
     assert env["GIT_DIR"] == str(tmp_path / "elsewhere")
 
 
-# --- the entry, end to end, from a copy of the checkout -------------------------
+# --- the entry, end to end, from a copy -----------------------------------------
 
 SCRIPTS = Path(__file__).resolve().parents[2]
 CHECKOUT = SCRIPTS.parent
@@ -151,25 +152,19 @@ CHECKOUT = SCRIPTS.parent
 
 @pytest.fixture(scope="module")
 def copy(tmp_path_factory):
-    """A git repo holding a copy of the checkout's files - its tracked ones
-    and those git would track - committed on main: its root."""
+    """A git repo whose one commit, on main, holds the checkout's own two
+    plugin manifests and CHANGELOG.md, with the docs linter's entry script
+    copied in and scripts/orch_py a link to this tree's, both untracked: its
+    root."""
     root = tmp_path_factory.mktemp("docs-lint") / "plugin"
-    listed = subprocess.run(["git", "-C", str(CHECKOUT), "ls-files", "-z", "--cached", "--others",
-                             "--exclude-standard"], check=True, stdin=subprocess.DEVNULL,
-                            stdout=subprocess.PIPE).stdout.decode().split("\0")
-    for name in filter(None, listed):
-        source = CHECKOUT / name
-        if source.is_file() and not source.is_symlink():
-            dest = root / name
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            try:
-                os.link(str(source), str(dest))
-            except OSError:
-                shutil.copy2(str(source), str(dest))
     git_repo(root)
     run_git(root, "symbolic-ref", "HEAD", "refs/heads/main")
-    run_git(root, "add", "-A")
-    run_git(root, "commit", "-qm", "copy")
+    names = (".claude-plugin/plugin.json", ".antigravity-plugin/plugin.json", "CHANGELOG.md")
+    committed(root, {name: (CHECKOUT / name).read_text() for name in names}, "copy")
+    # After the commit, which stages every file in the repo.
+    (root / "scripts" / "test").mkdir(parents=True)
+    shutil.copy2(SCRIPTS / "test" / "docs_lint.py", root / "scripts" / "test" / "docs_lint.py")
+    (root / "scripts" / "orch_py").symlink_to(SCRIPTS / "orch_py")
     return root
 
 
@@ -184,10 +179,11 @@ def entry_tmp(tmp_path):
 def entry_env(entry_tmp, **more):
     """The environment an entry run gets: this process's, quiet off and
     neither fragment switch set, TMPDIR <entry_tmp> as plain isolation for
-    the run, then <more>."""
+    the run, PYTHONDONTWRITEBYTECODE set so it writes no bytecode through the
+    link into this tree, then <more>."""
     env = {name: value for name, value in os.environ.items()
            if name not in ("ORCH_TEST_QUIET", "CHANGELOG_BASE", "NO_VERSION_BUMP")}
-    return dict(env, TMPDIR=str(entry_tmp), **more)
+    return dict(env, TMPDIR=str(entry_tmp), PYTHONDONTWRITEBYTECODE="1", **more)
 
 
 def entry_run(root, entry_tmp, *argv, env=None, **more):

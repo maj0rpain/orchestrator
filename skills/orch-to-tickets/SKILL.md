@@ -53,8 +53,9 @@ bash "$ORCH" issue comments <parent> <comments-file>
 
 When either fetch fails, stop and tell the human what it printed. Otherwise
 open both files with the Read tool, never `cat`, so a large spec is read
-once, in full; an empty comments file means no comments. The body is the
-spec; where a comment disagrees with it, the body wins.
+once, in full; an empty comments file means no comments from trusted authors,
+the spec review's changelogs aside. The body is the spec; where a comment
+disagrees with it, the body wins.
 
 ### 2. Explore the codebase (optional)
 

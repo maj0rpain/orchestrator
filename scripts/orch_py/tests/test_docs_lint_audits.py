@@ -5,8 +5,7 @@ area-<k>.md findings file and runs no agent sync, its Report step runs audit
 report and its Rank step states its categories, and orch-audit-tests' opening
 names the brief that holds the quality rule (#2485, #2528), each file missing,
 unreadable, empty or holding a NUL byte included. Each test asserts only what
-a rule returns, or what a run of their registry checks prints and exits
-with."""
+a rule returns."""
 from __future__ import annotations
 
 import pytest

@@ -52,8 +52,6 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
       - uses: actions/setup-python@v6
         with:
           python-version: "3.9"
@@ -114,8 +112,6 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
       - *cache-read
       # The build restores the base stage's layers from the cache and still runs
       # from this commit, then writes the cache; with the layers already cached

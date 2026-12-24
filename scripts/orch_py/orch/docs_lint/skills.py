@@ -19,15 +19,17 @@ from orch.common import byte_lines, file_lines, read_bytes_opt
 from orch.docs_lint.markdown import (file_text, flat_lines, flat_text, judge_files, md_section,
                                      relative, skill_description_of, skill_entry_files,
                                      skill_top_files)
-from orch.docs_lint.phrases import Site, scan_names_phrase
+from orch.docs_lint.tokens import Site, scan_names_token
 from orch.markdown import unfenced_lines
 from orch.space_class import SPACE_CLASS
 
 # Some headings are load-bearing: a step or section that a model is sent to by
 # name. Each must stay present exactly as written, in the listed order. The
-# list holds skill and agent headings only, never glossary or ADR entries, and
-# nothing below heading level. One (file, heading) pair each, the file under
-# the plugin root, in the order the headings must appear within their file.
+# list holds headings of skills, agents and the shared docs/ procedures they
+# point at (docs/pr-writing.md, docs/turn-final-reply.md), never glossary or
+# ADR entries, and nothing below heading level. One (file, heading) pair each,
+# the file under the plugin root, in the order the headings must appear within
+# their file.
 REQUIRED_HEADINGS: Tuple[Tuple[str, str], ...] = (
     ('agents/orch-fixer.md', '## Checking the PR body'),
     ('agents/orch-fixer.md', '## The record'),
@@ -183,7 +185,7 @@ def scan_spec_review_refs(root: str) -> List[str]:
     if "spec-phase.md" not in flat_lines(step):
         found.append(SPEC_PHASE + ": spec phase step 4 does not name orch-spec-review's"
                      " spec-phase.md")
-    return found + scan_names_phrase(
+    return found + scan_names_token(
         root, (Site("skills/orch-spec-review/applying.md", "## Applying the answer"),),
         "spec-review apply")
 

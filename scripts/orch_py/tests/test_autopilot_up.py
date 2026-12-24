@@ -780,16 +780,15 @@ exit 0
 
 
 def entry_checkout(tmp_path, *env_files):
-    """A plugin checkout at tmp_path/plugin holding <env_files>, this tree's
-    autopilot-up.py and orch package, and an orch package beside the script
-    that must not shadow orch_py's, all of it committed: the checkout and its
-    short commit."""
+    """A plugin checkout at tmp_path/plugin holding <env_files>, a copy of
+    this tree's autopilot-up.py, scripts/orch_py as a link to this tree's, and
+    an orch package beside the script that must not shadow orch_py's, all of
+    it committed: the checkout and its short commit."""
     root = tmp_path / "plugin"
     plugin_tree(root, *env_files)
     (root / "scripts").mkdir()
     shutil.copy2(SCRIPTS / "autopilot-up.py", root / "scripts" / "autopilot-up.py")
-    shutil.copytree(SCRIPTS / "orch_py" / "orch", root / "scripts" / "orch_py" / "orch",
-                    ignore=shutil.ignore_patterns("__pycache__"))
+    (root / "scripts" / "orch_py").symlink_to(SCRIPTS / "orch_py")
     # An orch package beside the script, on the path Python gives it, that
     # must not shadow orch_py's.
     (root / "scripts" / "orch").mkdir()

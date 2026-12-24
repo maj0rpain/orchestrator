@@ -5,7 +5,7 @@ run(argv, context) takes the arguments after `finding-triage`, as orch.sh hands
 them on, and returns the exit code; a usage error, a refusal or a failed gh call
 dies through orch.common.die, every death exit 1. Every verb keeps the bash
 noun's usage lines, the order it checks its arguments in, its stdout and its
-`orch:` messages, with five exceptions. A new bundle reads every member before
+`orch:` messages, with six exceptions. A new bundle reads every member before
 its stricter state and category checks, so of two failing members the later
 one's member check can be the error named. A new bundle reads no member's
 comments, so it prints none of that read's notices - the untrusted-authors
@@ -17,6 +17,9 @@ filed severity's review label, both before it reads the issue's comments,
 where bash went on to write to either. And a new bundle reads its body file
 whole where it checks it, so one that cannot be read dies `could not read
 <path>` before any GitHub call, where bash had gh fail on it at the create.
+And a scan with no finding to print a line for exits 0 before it looks up or
+fetches the default branch, where bash fetched it first and died `could not
+fetch origin/<branch>` when that failed.
 
 The scan reads what became of each finding's lines through a Lines fate
 function it is handed - orch.lines_fate's own unless a test hands in another -
@@ -37,6 +40,7 @@ from orch import comments
 from orch.filed_finding import (
     FILED_SEVERITIES,
     FilingLabel,
+    FindingBody,
     category_label,
     category_other,
     filed_severity_label_or_die,
@@ -132,7 +136,9 @@ class FindingTriage:
         """Read-only. Sorts each open filed finding still in needs-triage -
         or, with --all, whatever its triage label - against
         origin/<default>, one tab-separated line apiece, in issue order:
-        <issue> <pr> <file>:<line> <result> <detail> <triage state>."""
+        <issue> <pr> <file>:<line> <result> <detail> <triage state>. The
+        default branch is resolved and fetched only when there is a finding
+        to print a line for."""
         every, issue, pr_filter = scan_args(args)
         triage = self.triage_labels.label("needs-triage")
         # A listed finding is read by its listing, labels and body together;
@@ -153,27 +159,29 @@ class FindingTriage:
                                    self.gh.issues_labelled_bodies, "review:" + sev, *others)
                 for row in listed:
                     found[str(row.number)] = (row.labels, row.body)
+        to_print: List[Tuple[str, List[str], FindingBody]] = []
+        for n in sorted(found, key=int):
+            labels, body = found[n]
+            finding = finding_body_parse(body)
+            if not pr_filter or finding.pr_number == pr_filter:
+                to_print.append((n, labels, finding))
+        if not to_print:
+            return 0
         branch = default_branch(self.adapters).name
         if git_failed(self.git.fetch_branch(branch)):
             die("could not fetch origin/" + branch)
         ref = "refs/remotes/origin/" + branch
         fetched: Set[str] = set()
-        for n in sorted(found, key=int):
-            labels, body = found[n]
-            line = self.scan_one(n, body, ref, self.triage_state(labels), pr_filter, fetched)
-            if line is not None:
-                print(line)
+        for n, labels, finding in to_print:
+            print(self.scan_one(n, finding, ref, self.triage_state(labels), fetched))
         return 0
 
-    def scan_one(self, n: str, body: str, ref: str, roles: str,
-                 pr_filter: str, fetched: Set[str]) -> Optional[str]:
-        """The scan's line for one finding; None when <pr_filter> is given
-        and the body names another PR. <fetched> holds the source PRs whose
-        head ref this scan already fetched; a PR is added on its fetch."""
-        finding = finding_body_parse(body)
+    def scan_one(self, n: str, finding: FindingBody, ref: str, roles: str,
+                 fetched: Set[str]) -> str:
+        """The scan's line for one finding. <fetched> holds the source PRs
+        whose head ref this scan already fetched; a PR is added on its
+        fetch."""
         pr, path, lines, sha = finding.pr_number, finding.file, finding.line, finding.sha
-        if pr_filter and pr != pr_filter:
-            return None
         location, detail = "%s:%s" % (path, lines), ""
         if not path:
             location, result, detail = "-", "unknown", NO_LOCATION
@@ -209,10 +217,11 @@ class FindingTriage:
 
     def apply(self, args: List[str]) -> int:
         """`apply <issue> <outcome> [--category <bug|enhancement>]
-        --comment-file <file>`: finding triage's one write to GitHub. Dies,
-        before it reads the issue's comments or writes anything, unless the
-        issue is open and carries a filed severity's review label - scan's
-        checks, made by the same helpers. Posts the comment under the AI
+        --comment-file <file>`: finding triage's write to GitHub on one
+        finding; bundle is its other write. Dies, before it reads the issue's
+        comments or writes anything, unless the issue is open and carries a
+        filed severity's review label - scan's checks, made by the same
+        helpers. Posts the comment under the AI
         disclaimer (skipped when an identical trusted comment is already on
         the issue, so a re-run after a failed relabel or close posts it
         once), removes every triage-role label the

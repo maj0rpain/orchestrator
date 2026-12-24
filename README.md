@@ -139,7 +139,7 @@ Each flow phase runs in its own fresh session. The step-by-step detail is in
 | `/orchestrator:spec-review <issue> [--rounds <n>]` | Review a spec issue on demand. |
 | `/orchestrator:review-pass <issue> [--no-smells]` | Run a review pass of the current branch on demand, showing smells and Zen of Python findings unless `--no-smells` is given. |
 | `/orchestrator:sync` | Merge the base branch into the current plugin-made branch. |
-| `/orchestrator:release` | Open the release PR from the base branch into the default branch. |
+| `/orchestrator:release [--force]` | Open the release PR from the base branch into the default branch. |
 | `/orchestrator:finding-triage [--all] [<issue> \| --pr <n>] \| --bundle` | Triage the review loop's filed findings, or bundle them. |
 | `/orchestrator:questions` | Gather the pending autopilot questions, put them to you with a second recommendation, and post your replies. |
 | `/orchestrator:audit-docs [<direction>]` | Audit the repo's documentation against its code and report where they disagree; picked findings go to the planning interview or are filed as issues. |

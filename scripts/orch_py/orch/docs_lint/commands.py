@@ -3,10 +3,10 @@ Claude-only shortcuts and hold no behaviour of their own (#127): each plugin
 command a skill or agent offers has a commands/<cmd>.md, no command runs
 orch.sh itself, and each routes to an orch- skill, or a section of one, that
 exists. No skill or agent calls GitHub's sub-issue endpoints, which only
-orch.sh's ticket group calls (#179), and every gh call in one passes -R
-(#520). Every noun orch.sh routes, and every verb it dispatches, is in the CLI
-conventions' Current nouns table or its Exceptions, read from orch.cli's NOUNS
-and ALIASES and each noun module's OPS in process."""
+orch.sh calls (#179), and every gh call in one passes -R (#520). Every noun
+orch.sh routes, and every verb it dispatches, is in the CLI conventions'
+Current nouns table or its Exceptions, read from orch.cli's NOUNS and ALIASES
+and each noun module's OPS in process."""
 from __future__ import annotations
 
 import importlib
@@ -95,9 +95,8 @@ def scan_command_routes(root: str) -> List[str]:
 
 # --- sub-issue endpoints (#179) -----------------------------------------------
 
-# orch.sh's ticket group is the one caller of GitHub's sub-issue endpoints, so
-# no brief calls them itself: an agent finds its spec issue through `ticket
-# parent`.
+# orch.sh is the one caller of GitHub's sub-issue endpoints, so no brief calls
+# them itself: an agent finds its spec issue through `ticket parent`.
 SUBISSUE_CALL = re.compile("gh api[^`]*(/parent|sub_issues)|issues/[^ ]*/(parent|sub_issues)")
 
 

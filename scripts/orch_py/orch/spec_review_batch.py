@@ -26,10 +26,10 @@ line. check takes the all answer; apply takes the batch question's answer
 Both verbs first require the round's files with Round.require
 (orch/spec_round.py).
 
-An autopilot round's apply runs twice (the spec module's hold): the first,
-the hold run, takes every fundamental item as recommended and holds it back;
-the second, the resumed run, takes an answer naming the fundamental items
-alone, the rest as recommended.
+An autopilot round's apply runs twice (orch/spec_round.py's Round.hold): the
+first, the hold run, takes every fundamental item as recommended and holds it
+back; the second, the resumed run, takes an answer naming the fundamental
+items alone, the rest as recommended.
 """
 from __future__ import annotations
 

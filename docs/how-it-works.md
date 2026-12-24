@@ -187,7 +187,7 @@ root `GLOSSARY.md` and `docs/adr`, each listed in
 | `/orchestrator:redo` | Step back one phase and re-run it. |
 | `/orchestrator:abort` | Archive the flow to `.orchestrator/archive/`. |
 | `/orchestrator:finish` | Clean up every finished side checkout: GitHub reports a PR from its branch merged into its base branch; every commit on its branch is held by such a PR (one merged into another branch does not count) whose head this clone holds, since the sweep never fetches; its tree is clean; and any flow in it is at `done`, the checkout on that flow's branch. A checkout holding a flow is judged on the PR the flow records alone, for both the merge and the commits held; for one holding no flow, a fork's PR counts for neither. Archives its flow into the main checkout, removes it, and deletes its local branch; archives the main checkout's finished flow in place. Removes nothing when GitHub cannot be read. |
-| `/orchestrator:release` | Open the release PR that carries the base branch into the default branch (see [Base branch](#base-branch)). |
+| `/orchestrator:release [--force]` | Open the release PR that carries the base branch into the default branch (see [Base branch](#base-branch)). `--force` opens it even with no issue to close. |
 | `/orchestrator:questions` | Gather the repo's pending autopilot questions (open `needs-human` issues whose newest question comment no reply follows - a re-entry comment is no reply): a fresh subagent per issue forms its own recommendation, shown beside the session's; one batch per issue, oldest first, answered `1: A`, `recommended`, `session`, free text, `all: recommended`, `all: session` or `skip`; each reply is shown in full, confirmed, posted spelling out every choice, and `needs-human` removed. Then offers to retry refusal and failure stops and to lift the label on issues already replied to. Needs no flow. |
 | `/orchestrator:audit-docs [<direction>]` | Audit the repo's documentation (prose docs, comments and docstrings, agent and skill instruction files) against its code, read-only: scope the whole repo or a path or direction you name, partition it into areas (confirming above 8), hunt each in a read-only `orch-doc-auditor` subagent (at most 4 at once), rank the disagreements, show them in an HTML report (a Markdown summary in chat where the host cannot open it), and hand the ones you pick to the planning interview, to `orch.sh audit file`, or both. |
 | `/orchestrator:audit-code [<direction>]` | Audit the repo's source code for latent bugs, inefficiencies and architecture deepenings, read-only: scope git hot spots over the last 90 days or a direction you name (which may narrow the kinds), partition it into areas (confirming above 8), hunt each in a read-only `orch-code-auditor` subagent (at most 4 at once), rank the candidates, show them in an HTML report (a Markdown summary in chat where the host cannot open it), and hand the ones you pick to the planning interview, to `orch.sh audit file` (`bug` for a latent bug, `enhancement` otherwise), or both. |
@@ -214,7 +214,7 @@ branch that gathers a multi-ticket project:
 | `orch.sh base set <branch> --flow` | Correct the active flow's own base branch instead, leaving the checkout setting alone. Only while the flow has no branch: before `branch create`, or after a redo retires it. Stores the name as given. Refuses an invalid branch name or one `origin` does not have. |
 | `orch.sh base show` | Print the base branch in effect and its source: `set`, or `default`. A git config git cannot read is refused with `cannot read git config`, never read as unset. |
 | `orch.sh base clear` | Go back to the default branch. Succeeds when nothing was set, save that a git config git cannot read fails it with `cannot read git config` after the unset, which is kept; fails with git's status and stderr when git cannot remove the setting. |
-| `orch.sh branch sync` | Bring the current plugin-made branch up to date with its base branch: merge `origin`'s tip of the base into it (never a rebase, never the local base), record that tip as its base SHA, and push with a plain push when the branch has an upstream. Exit 3 on a conflict or a pending merge of the base, the merge left in progress for a resolver; exit 1 on a refusal. `--finish`, after the conflict is committed, finishes the sync without fetching: it records the merge's second parent as the base SHA and pushes. |
+| `orch.sh branch sync` | Bring the current plugin-made branch up to date with its base branch: merge `origin`'s tip of the base into it (never a rebase, never the local base), record that tip as its base SHA, and push with a plain push when the branch tracks its own name. Exit 3 on a conflict or a pending merge of the base, the merge left in progress for a resolver; exit 1 on a refusal. `--finish`, after the conflict is committed, finishes the sync without fetching: it records the merge's second parent as the base SHA and pushes under the same condition. |
 | `orch.sh pr release [--force] <title> <body-file>` | Open the **release PR**: a non-draft PR from the base branch into the default branch. Its body starts with one `Closes #N` line per still-open issue that a PR merged into the base branch since the last release PR was opened refers to (`Refs`, `Closes`, `Fixes` or `Resolves #N`, anywhere in the body); the last release PR is the newest-opened merged PR from the base branch into the default branch, fork PRs left out, and with none every PR merged into the base branch counts (ADR-0075). Refuses on the default branch, while a release PR is already open, and with nothing to close unless `--force`, naming the release PR that bounded the list. Pushes nothing. |
 
 `/orchestrator:health` reports the base branch in effect, and FAILs when the
@@ -346,7 +346,8 @@ plan comment gets. `autopilot tick` and `autopilot watch` refuse to start on a
 planning close runs the `Rounds` and `Budget` its plan's `## Autopilot` block
 sizes from the planned scope. Its first review loop runs that budget; a loop
 after a bounded stop runs one the driver sizes from what the last loop left,
-never more than it unless the human's reply names one.
+never more than it, except that a loop with something to fix runs at least 2,
+unless the human's reply names one.
 
 `model` and `effort` are validated against the agent setting's Claude Code
 allowed lists; unset or `inherit` passes no flag. The cascade: an agent role
@@ -712,36 +713,46 @@ a planning session. It delivers its message once per session, at the first
 planning load that delivers it: one whose working directory is inside a git
 repository. A load that sends nothing writes no marker, so on Claude Code and
 Antigravity it does not arm the edit guard (on Junie the guard never arms,
-ADR-0025). It
-tells the model that once a
-shared understanding is reached, the next step is a human's call, not the
-model's: call the host's ask tool with exactly four options (three off Claude
-Code, where Autopilot is unavailable), start the flow
+ADR-0025).
+
+The message sends the planning rules (no offer to implement and no code edit
+while planning; glossary and ADR wording goes into the plan), the repo's
+triage labels, the host's ask tool, and a pointer to the `## Closing` section
+of `skills/orch-interview/SKILL.md`. Once a shared understanding is reached,
+it tells the model to close as that section says rather than decide the next
+step itself.
+
+That `## Closing` section, not the message, holds the route question, which
+leaves the next step to the human. It has four options (three off Claude
+Code, where the autopilot flow is unavailable): start the flow
 (`orchestrator:orch-flow`), a quick implementation
 (`orchestrator:orch-quick-implement`), a blueprint only (publish the spec,
 offer a spec review, publish the ticket breakdown, then stop), or, on Claude
-Code only, an autopilot flow, and do whichever the human picks. The question
-recommends the default route when one is set (`orch.sh route show`, below),
-else a route from the scope of the work. It names the test seams in one line,
-which picking a route accepts, and, for an interviewed issue that can be
-moved, says that picking a route moves it to `ready-for-agent`; a free-text
-answer changes the seams, leaves the label, names another issue or declines
-every route. The autopilot flow runs `orch-to-spec`, writes the `orch-handoff`
-skill's `01-plan.md` with its `## Autopilot` block to a scratch file, and ends
-in `autopilot start <issue> <plan-file>`; the planning session writes no flow
+Code only, an autopilot flow. The model does whichever the human picks. By
+the same section, the question recommends the default route when one is set
+(`orch.sh route show`, below), else a route from the scope of the work. It
+names the test seams in one line, which picking a route accepts, and, for an
+interviewed issue that can be moved, says that picking a route moves it to
+`ready-for-agent`. A free-text answer can change the seams, leave the label,
+name another issue or decline every route. The autopilot flow runs
+`orch-to-spec`, writes the `orch-handoff` skill's `01-plan.md` with its
+`## Autopilot` block to a scratch file, and ends in
+`autopilot start <issue> <plan-file>`; the planning session writes no flow
 state and makes no side checkout.
 
-Beside a flow already running in the checkout (any phase but `done`), it
-still sends the planning rules, with a closing that names that flow - its
-issue, or its slug when it has none, and its phase - and states two branches
-for the model to pick from. Planning about that flow's own issue gets no
-route question, only a pointer to `/orchestrator:next` or
-`/orchestrator:redo`. Planning about anything else gets the interviewed-issue
-step and the route question, which says Blueprint only is the one route that
-runs in this checkout: "Start the orchestrator flow" and "Quick
-implementation" proceed in a side checkout, a git worktree of their own
-opened in its own session. With no flow running, the message tells the model
-to honour a human's request for a side checkout.
+Beside a flow already running in the checkout (any phase but `done`), the
+message also names that flow - its issue, or its slug when it has none, and
+its phase - and states two cases for the model to pick from at the close.
+Planning about that flow's own issue gets no route question, only a pointer
+to `/orchestrator:next` or `/orchestrator:redo`. Planning about anything else
+runs the interviewed-issue step and the done-close (the offer to close an
+interviewed issue whose work is already done), then the route question unless
+the done-close applies. The side-checkout rules are the `## Closing`
+section's, not the message's. Beside a running flow, Blueprint only is the
+one route that runs in this checkout: "Start the orchestrator flow" and
+"Quick implementation" proceed in a side checkout, a git worktree of their
+own opened in its own session. With no flow running, the model honours a
+human's request for a side checkout.
 
 `orch.sh side-checkout add <slug> --issue N` makes a side checkout for a
 quick implementation and records `N`, its issue, in the side checkout's

@@ -19,8 +19,8 @@ from typing import List
 from orch.common import file_lines, trim
 from orch.docs_lint.markdown import (file_text, flat_lines, flat_text, md_section,
                                      md_section_first_block, skill_body, skill_description)
-from orch.docs_lint.phrases import Site, scan_names_phrase
 from orch.docs_lint.skills import QUICK, quick_step_refers
+from orch.docs_lint.tokens import Site, scan_names_token
 
 PASS = "skills/orch-review-pass/SKILL.md"
 REVIEW = "skills/orch-review/SKILL.md"
@@ -37,7 +37,7 @@ def names_with_bold(text: str, token: str, bold: str) -> bool:
 # section rather than keeping its own copy.
 def scan_review_pass(root: str) -> List[str]:
     """One line per break of that rule."""
-    return (scan_names_phrase(root, (Site(PASS, "## Review pass"),), "review-pass begin")
+    return (scan_names_token(root, (Site(PASS, "## Review pass"),), "review-pass begin")
             + quick_step_refers(root, "## 6. Review", "orch-review-pass", "Review pass",
                                 "section"))
 
@@ -61,8 +61,8 @@ PASS_PROMPT = ("Base SHA: <base SHA>", "Spec issue: #<issue>", "Iteration: <NN>"
 def scan_previously_declined(root: str) -> List[str]:
     """One line per break of that rule, and one when the pass's reviewer
     prompt is not the seven variables."""
-    found = (scan_names_phrase(root, (STANDALONE,), "pr comments")
-             + scan_names_phrase(root, (STANDALONE,), "**Previously declined**"))
+    found = (scan_names_token(root, (STANDALONE,), "pr comments")
+             + scan_names_token(root, (STANDALONE,), "**Previously declined**"))
     if first_block(root, PASS, "## Review pass") != "\n".join(PASS_PROMPT):
         found.append("%s: ## Review pass step 3's reviewer prompt is not the seven variables"
                      % PASS)
@@ -90,11 +90,12 @@ REVIEW_PASS_COMMAND = "commands/review-pass.md"
 
 # A standalone review pass shows the Standards reviewer's smell-baseline and
 # Zen of Python findings unless the human passes --no-smells (#4524, reversing
-# #419's default). Under ADR-0027 each is a token, as review-pass begin is: the
-# skill's ## Standalone review pass section names --no-smells, its step 5's
-# hidden (--no-smells). report line and its step 2's zen of python hiding rule,
-# and the command's argument-hint offers the flag. The shared ## Review pass
-# section quick implementation runs hides nothing, so it never stands in.
+# #419's default). Under ADR-0027 and ADR-0077 each is a token, as review-pass
+# begin is: the skill's ## Standalone review pass section names --no-smells,
+# its step 5's hidden (--no-smells). report line and its step 2's zen of python
+# hiding rule, and the command's argument-hint offers the flag. The shared
+# ## Review pass section quick implementation runs hides nothing, so it never
+# stands in.
 STANDALONE_SMELL_TOKENS = ("--no-smells", "hidden (--no-smells).", "zen of python")
 
 
@@ -102,7 +103,7 @@ def scan_standalone_smells(root: str) -> List[str]:
     """One line per token the standalone section drops, and one when the
     argument-hint drops the flag."""
     found = [line for token in STANDALONE_SMELL_TOKENS
-             for line in scan_names_phrase(root, (STANDALONE,), token)]
+             for line in scan_names_token(root, (STANDALONE,), token)]
     hints = [line for line in file_lines(root + "/" + REVIEW_PASS_COMMAND)
              if line.startswith("argument-hint:")]
     if not any("--no-smells" in line for line in hints):
@@ -188,7 +189,7 @@ SPEC_NAMED_HOMES = (Site(STANDARDS, "## Test-cost smells"),
 def scan_spec_named_tests(root: str) -> List[str]:
     """One line per home of the spec-named tests rule that is missing or
     no longer names Testing Decisions."""
-    return scan_names_phrase(root, SPEC_NAMED_HOMES, "Testing Decisions")
+    return scan_names_token(root, SPEC_NAMED_HOMES, "Testing Decisions")
 
 
 # The review pass lives in its own skill, orch-review-pass, so a pass loads none

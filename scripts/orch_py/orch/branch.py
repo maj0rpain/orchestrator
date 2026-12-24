@@ -415,7 +415,8 @@ def sync_verb(argv: List[str], cmd: CheckoutRun) -> int:
     only among the branch's own commits - those not on origin/<base>, so a
     merge in the base's history is never taken for a sync merge - with fix
     commits above it accepted, must have its second parent on origin/<base>;
-    that parent is recorded as the base SHA, then pushed."""
+    that parent is recorded as the base SHA, then pushed under the same
+    condition."""
     # bash's case on "$*": the arguments joined by spaces.
     joined = " ".join(argv)
     if joined not in ("", "--finish"):

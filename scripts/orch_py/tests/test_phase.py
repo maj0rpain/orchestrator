@@ -21,7 +21,8 @@ from conftest import (AUTOPILOT, AUTOPILOT_ONLY, CLAUDE, FOREIGN_LEFT_OUT, GITHU
 from orch import phase
 from orch.cli import run_context
 from orch.gh import SUB_ISSUES_JQ
-from orch.git import FakeGit, Git
+from orch.git import Git
+from orch.git_fake import FakeGit
 from orch.phases import handoff_sections
 
 
