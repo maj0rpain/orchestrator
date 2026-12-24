@@ -15,8 +15,8 @@ from pathlib import Path
 import pytest
 
 from conftest import (AUTOPILOT, CLAUDE, GH_502, GITHUB_ORIGIN, died_of, fake, flow_state,
-                      git_repo, hold_flow, lines, marker_of, move_elsewhere, snapshot,
-                      state_json, write)
+                      git_repo, hold_flow, lines, marker_of, move_elsewhere,
+                      readable_once, snapshot, state_json, unreadable, write)
 from orch import handoff
 from orch.cli import run_context
 from orch.git import FakeGit, Git
@@ -305,6 +305,33 @@ def test_post_of_an_invalid_handoff_prints_its_fail_lines_and_posts_nothing(
     assert died_of(capsys, lambda: orch_handoff(
         root, seed, "post", "01-plan", str(path), env=AUTOPILOT)) == (
         1, "FAIL  missing section: ## Autopilot\n",
+        "orch: handoff %s is not valid - nothing posted\n" % path)
+    assert snapshot(seed.store) == before
+
+
+def test_post_posts_the_text_it_checked_though_its_file_is_unreadable_after(
+        root, seed, capsys, tmp_path, monkeypatch):
+    flow_state(root, "spec", 7)
+    on_issue(seed)
+    path = write(tmp_path, "draft.md", raw=PLAN)
+    readable_once(monkeypatch, str(path))
+
+    assert orch_handoff(root, seed, "post", "01-plan", str(path), env=AUTOPILOT) == 0
+    assert capsys.readouterr() == ("", "")
+    assert seed.comments_of(7) == [tagged("01-plan", PLAN)]
+
+
+def test_post_of_an_unreadable_file_prints_its_fail_line_and_posts_nothing(
+        root, seed, capsys, tmp_path, monkeypatch):
+    flow_state(root, "spec", 7)
+    on_issue(seed)
+    path = write(tmp_path, "draft.md", raw=PLAN)
+    unreadable(monkeypatch, str(path))
+    before = snapshot(seed.store)
+
+    assert died_of(capsys, lambda: orch_handoff(
+        root, seed, "post", "01-plan", str(path), env=AUTOPILOT)) == (
+        1, "FAIL  could not read %s\n" % path,
         "orch: handoff %s is not valid - nothing posted\n" % path)
     assert snapshot(seed.store) == before
 

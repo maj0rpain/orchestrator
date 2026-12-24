@@ -14,7 +14,7 @@ from __future__ import annotations
 import pytest
 
 from conftest import (CLAUDE, FOREIGN_PARENT_NONE, GH_502, died_of, flow_state, labels_doc,
-                      orch_autopilot, snapshot, write_labels_doc)
+                      orch_autopilot, readable_once, snapshot, unreadable, write_labels_doc)
 from orch import autopilot
 from orch.cli import run_context
 from orch.gh_fake import FakeGh
@@ -324,6 +324,17 @@ def test_start_posts_the_plan_comment_then_adds_the_first_phase_label(
     assert seed.labels_of(7) == ["ready-for-agent", "orch:spec"]
 
 
+def test_start_posts_the_plan_it_checked_though_its_file_is_unreadable_after(
+        root, seed, plan, monkeypatch):
+    seed.issue(7, "open", "ready-for-agent")
+    checked = plan.read_text()
+    readable_once(monkeypatch, str(plan))
+
+    assert orch_autopilot(seed, checkout(root), CLAUDE, "start", "7", str(plan)) == 0
+    assert seed.comments_of(7) == [PLAN_MARKER + checked]
+    assert seed.labels_of(7) == ["ready-for-agent", "orch:spec"]
+
+
 def test_start_with_no_url_from_gh_ends_its_first_line_at_the_issue(
         root, seed, capsys, plan):
     seed.issue(13, "open", "ready-for-agent")
@@ -405,6 +416,44 @@ def test_start_refuses_a_missing_plan_file(root, seed, capsys, tmp_path):
     assert (orch_autopilot(seed, checkout(root), CLAUDE, "start", "7", str(missing)),
             capsys.readouterr()) == (
         1, ("", "orch: plan file not found: %s\n" % missing))
+
+
+def test_start_of_an_unreadable_plan_file_prints_its_fail_line_writing_nothing(
+        root, seed, store, capsys, plan, monkeypatch):
+    seed.issue(7, "open", "ready-for-agent")
+    unreadable(monkeypatch, str(plan))
+    before = snapshot(store)
+
+    assert (orch_autopilot(seed, checkout(root), CLAUDE, "start", "7", str(plan)),
+            capsys.readouterr()) == (
+        1, ("", "FAIL  could not read %s\norch: plan %s is not valid - nothing posted\n"
+                % (plan, plan)))
+    assert snapshot(store) == before
+
+
+@pytest.mark.parametrize("issue,state,labels,file,message", [
+    ("7x", "open", ("ready-for-agent",), "missing",
+     "issue must be a plain issue number, got: 7x"),
+    ("7", "closed", ("ready-for-agent",), "missing", "plan file not found: {path}"),
+    ("7", "open", ("orch:review",), "valid",
+     "issue #7 does not carry the 'ready-for-agent' label - an autopilot flow starts from a"
+     " ready issue"),
+    ("7", "open", ("ready-for-agent", "orch:review"), "invalid",
+     "issue #7 already carries the phase label orch:review - it is already an autopilot flow"),
+], ids=["number before file", "file before closed", "not ready before already started",
+        "already started before invalid plan"])
+def test_start_failing_two_checks_dies_on_the_earlier_one_writing_nothing(
+        root, seed, store, capsys, tmp_path, plan, issue, state, labels, file, message):
+    seed.issue(7, state, *labels)
+    invalid = tmp_path / "invalid.md"
+    invalid.write_text(plan_text())
+    path = {"valid": plan, "invalid": invalid, "missing": tmp_path / "nope.md"}[file]
+    before = snapshot(store)
+
+    assert (orch_autopilot(seed, checkout(root), CLAUDE, "start", issue, str(path)),
+            capsys.readouterr()) == (
+        1, ("", "orch: %s\n" % message.format(path=path)))
+    assert snapshot(store) == before
 
 
 def test_a_failed_plan_post_dies_with_the_reason_adding_no_label(root, seed, capsys, plan):
