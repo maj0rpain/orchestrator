@@ -465,6 +465,14 @@ class Comparison(NamedTuple):
     commits: List[Commit]
 
 
+class MergeRefusal(NamedTuple):
+    """GitHub's refusal to merge a PR: whether it refused because the PR's
+    head is no longer the commit named (<head_moved>), and its <reason>."""
+
+    head_moved: bool
+    reason: str
+
+
 class LabelAddition(NamedTuple):
     """One adding of a label: the login of who added it - "" for a deleted
     user - and when, a UTC timestamp."""
@@ -1001,6 +1009,93 @@ def comparison_page(value: object) -> Comparison:
         raise Unparsed(LISTING_UNPARSED)
     return Comparison(COMPARE_STATUSES[status], [
         Commit(*_json_fields(commit, _json_filled_string, _json_string)) for commit in commits])
+
+
+# The mergeability words GitHub answers for a PR, UNKNOWN until it has
+# computed one.
+MERGEABILITIES = ("MERGEABLE", "CONFLICTING", "UNKNOWN")
+
+# GitHub's answer refusing a request, as gh ends its error line; a server
+# error (5xx) or a line with no status is no answer.
+_REFUSED = re.compile(r"\(HTTP (?P<status>4[0-9][0-9])\)")
+# The status refusing a merge whose head is not the commit named.
+HEAD_MOVED_STATUS = "409"
+
+
+def merge_refusal(failed: GhFailed) -> MergeRefusal:
+    """The MergeRefusal the <failed> merge call carries. Raises <failed>
+    itself where GitHub gave no answer, so whether the PR merged is not
+    known."""
+    refused = _REFUSED.search(failed.stderr)
+    if refused is None:
+        raise failed
+    return MergeRefusal(refused.group("status") == HEAD_MOVED_STATUS, gh_reason(failed.stderr))
+
+
+# The GraphQL query and --jq behind commit_checks: every check run and commit
+# status of the commit $oid, 100 a page. A line is what the check comes from -
+# its workflow and event, or "status" - then its name, when it started, its
+# state and its link.
+COMMIT_CHECKS_QUERY = (
+    "query($owner: String!, $name: String!, $oid: GitObjectID!, $endCursor: String)"
+    " { repository(owner: $owner, name: $name) { object(oid: $oid) { ... on Commit {"
+    " statusCheckRollup { contexts(first: 100, after: $endCursor) {"
+    " pageInfo { hasNextPage endCursor } nodes { __typename"
+    " ... on CheckRun { name status conclusion startedAt detailsUrl"
+    " checkSuite { workflowRun { event workflow { name } } } }"
+    " ... on StatusContext { context state createdAt targetUrl } } } } } } } }"
+)
+COMMIT_CHECKS_JQ = (
+    ".data.repository.object"
+    ' | if . == null then error("GitHub holds no such commit") else . end'
+    " | .statusCheckRollup.contexts.nodes[]?"
+    ' | if .__typename == "StatusContext"'
+    ' then ["status", .context, .createdAt // "", .state, .targetUrl // ""]'
+    " else [([.checkSuite.workflowRun.workflow.name, .checkSuite.workflowRun.event]"
+    ' | tojson), .name, .startedAt // "",'
+    ' (if .status == "COMPLETED" then .conclusion else .status end) // "",'
+    ' .detailsUrl // ""] end | tojson'
+)
+
+# The bucket gh pr checks puts a finished check in, by its state; a check in
+# any other state is pending.
+CHECK_BUCKETS = {
+    "SUCCESS": "pass", "NEUTRAL": "skipping", "SKIPPED": "skipping", "FAILURE": "fail",
+    "ERROR": "fail", "TIMED_OUT": "fail", "ACTION_REQUIRED": "fail", "STARTUP_FAILURE": "fail",
+    "CANCELLED": "cancel",
+}
+
+
+class CheckRow(NamedTuple):
+    """One line of commit_checks's answer: what the check comes from, its
+    name, when it started, "" where GitHub gives no time, its state and its
+    link."""
+
+    source: str
+    name: str
+    started: str
+    state: str
+    link: str
+
+
+def check_row(value: object) -> CheckRow:
+    """One decoded COMMIT_CHECKS_JQ array as its CheckRow. Raises Unparsed
+    "gh answered a listing that does not parse" on a value that is not
+    one."""
+    return CheckRow(*_json_fields(value, *[_json_string] * len(CheckRow._fields)))
+
+
+def latest_checks(rows: Sequence[CheckRow]) -> List[Check]:
+    """The checks of <rows>, in order of first sight, each counted by its
+    latest run: rows of one source and name are runs of one check, as gh pr
+    checks takes them."""
+    latest: Dict[Tuple[str, str], CheckRow] = {}
+    for row in rows:
+        key = (row.source, row.name)
+        if key not in latest or row.started > latest[key].started:
+            latest[key] = row
+    return [Check(CHECK_BUCKETS.get(row.state, "pending"), row.name, row.link)
+            for row in latest.values()]
 
 
 def label_event(value: object) -> Tuple[str, LabelAddition]:
@@ -2349,6 +2444,39 @@ class Gh:
         if not pages:
             raise Unparsed(LISTING_UNPARSED)
         return Comparison(pages[0].contains, [commit for page in pages for commit in page.commits])
+
+    def commit_checks(self, sha: str) -> List[Check]:
+        """The checks of the commit <sha>, its check runs and its commit
+        statuses, each by its latest run and in the bucket gh pr checks puts
+        it in, read from every page; none for a commit with none. Unparsed on
+        an answer that does not parse."""
+        return latest_checks(json_rows(self._gh(
+            ["api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
+             "-f", "oid=" + sha, "-f", "query=" + COMMIT_CHECKS_QUERY, "--jq", COMMIT_CHECKS_JQ]
+        ), check_row))
+
+    def pr_mergeability(self, n: int) -> str:
+        """Whether GitHub finds the PR mergeable, one of MERGEABILITIES:
+        UNKNOWN while it has not computed it yet. Unparsed on any other
+        answer."""
+        word = self._gh(["pr", "view", str(n), "--json", "mergeable", "--jq", ".mergeable"]
+                        ).rstrip("\n")
+        if word not in MERGEABILITIES:
+            raise Unparsed("gh answered an unknown mergeability: %r" % word)
+        return word
+
+    def pr_merge(self, n: int, sha: str) -> Optional[MergeRefusal]:
+        """Merges the PR with a merge commit while its head is <sha>, asking
+        for no branch deletion: None once it merged, else GitHub's refusal.
+        GhFailed where GitHub gave no answer, so it may have merged. A
+        compound write: a rate limit met is given up on at once, never waited
+        out, since the caller's reads would be old by then."""
+        try:
+            self._gh(["api", "--method", "PUT", "repos/{owner}/{repo}/pulls/%d/merge" % n,
+                      "-f", "merge_method=merge", "-f", "sha=" + sha], compound=True)
+        except GhFailed as failed:
+            return merge_refusal(failed)
+        return None
 
     def pr_diff(self, n: int) -> str:
         """The PR's diff, as gh prints it."""

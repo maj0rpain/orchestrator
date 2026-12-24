@@ -1102,6 +1102,11 @@ class Git:
         cannot compare the two."""
         return self._commit_list(["--first-parent", "--min-parents=2", rev, "^" + exclude])
 
+    def first_parent_commits(self, rev: str, count: int) -> Optional[List[str]]:
+        """The first <count> commits of <rev>'s first-parent chain, <rev>
+        itself first, newest first. None when git cannot read it."""
+        return self._commit_list(["--first-parent", "--max-count=%d" % count, rev])
+
     def _commit_list(self, args: List[str]) -> Optional[List[str]]:
         """The commits `rev-list <args> --` prints; None when it fails."""
         output = self._output(["rev-list", *args, "--"])

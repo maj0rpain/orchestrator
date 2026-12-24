@@ -192,6 +192,9 @@ and 0 is kept:
                     first line, then one "<SHA><TAB><subject>" a line for each
                     commit the head has and the base does not; absent, GitHub
                     cannot compare the two
+  commit_checks/<SHA>
+                    the commit's checks, one "<bucket><TAB><name>" a line;
+                    absent, none
   permissions/<login>
                     the user's permission on the repo: admin, write, read or
                     none; absent, write
@@ -284,7 +287,8 @@ from orch.common import (canonical_number, file_lines, file_write, plain_number,
                          read_text, rm_f_or_raise, rm_rf_or_raise, stderr_write, trim)
 from orch.gh import (COMPLETED, ApprovalPr, Authorship, CandidateRow, Check, Checks, Commit,
                      Comparison, FlowRow, GhFailed, IssueRow, LabelAddition, LabelledBody,
-                     LabelledPr, Limits, ListedPr, MergedPr, MergedPrCreated, MergedPrHead, OpenPr,
+                     LabelledPr, Limits, ListedPr, MergedPr, MergedPrCreated, MergedPrHead,
+                     MergeRefusal, OpenPr,
                      OpenPrBody, PrStateRefs, StateRow, Unparsed)
 from orch.git import Git
 from orch.repo import owner_name, repo_host
@@ -676,6 +680,11 @@ def _compare_path(store: str, base: str, head: str) -> str:
     """The path of the comparison of the commit <head> with the commit <base>
     in the store at <store>."""
     return _store_path(store, "compares", "%s...%s" % (base, head))
+
+
+def _commit_checks_path(store: str, sha: str) -> str:
+    """The path of the checks of the commit <sha> in the store at <store>."""
+    return _store_path(store, "commit_checks", sha)
 
 
 def _draft_write(store: str, n: int) -> None:
@@ -2018,6 +2027,35 @@ class FakeGh:
         return Comparison(real.COMPARE_STATUSES[stored[0]],
                           [Commit(sha, subject) for sha, subject in commits])
 
+    def commit_checks(self, sha: str) -> List[Check]:
+        """The checks stored of the commit, none with a link."""
+        self._failing("adapter_commit_checks")
+        stored = [line.split("\t", 1) for line in _lines(_commit_checks_path(self.store, sha))]
+        return [Check(bucket, name, "") for bucket, name in stored]
+
+    def pr_mergeability(self, n: int) -> str:
+        self._failing("adapter_pr_mergeability")
+        self._pr_known(n)
+        return _mergeable(self.store, n)
+
+    def pr_merge(self, n: int, sha: str) -> Optional[MergeRefusal]:
+        """The stored PR MERGED, now, by the merge commit it holds - refused
+        where it is not open, or its head is not <sha>. A seeded failure is
+        gh's answer, read as the real operation reads it."""
+        try:
+            self._failing("adapter_pr_merge", compound=True)
+            self._pr_known(n)
+            if _pr_state(self.store, n) != "OPEN":
+                raise GhFailed("gh: Pull Request is not mergeable (HTTP 405)\n")
+            if _head_oid(self.store, n) != sha:
+                raise GhFailed("gh: Head branch was modified. Review and try the merge again."
+                               " (HTTP 409)\n")
+        except GhFailed as failed:
+            return real.merge_refusal(failed)
+        _pr_state_write(self.store, n, "MERGED")
+        _merged_at_write(self.store, n, self._stamp())
+        return None
+
     def pr_diff(self, n: int) -> str:
         self._failing("adapter_pr_diff")
         self._pr_known(n)
@@ -2308,6 +2346,11 @@ class FakeStore:
         not."""
         file_write(_compare_path(self.store, base, head),
                    "".join(line + "\n" for line in (status, *map("\t".join, commits))))
+
+    def commit_checks(self, sha: str, *checks: Tuple[str, str]) -> None:
+        """The commit's checks: exactly <checks>, each a (bucket, name)."""
+        file_write(_commit_checks_path(self.store, sha),
+                   "".join("\t".join(check) + "\n" for check in checks))
 
     def clock(self, at: str) -> None:
         """The UTC timestamp every later comment and PR label change the

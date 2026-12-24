@@ -42,7 +42,10 @@ def t(tmp_path, seed, proc, claude_bin, monkeypatch):
     # after it.
     monkeypatch.chdir(tmp_path)
     seed.clock(TICK)
-    return Approvals(tmp_path, seed, proc, claude_bin)
+    approvals = Approvals(tmp_path, seed, proc, claude_bin)
+    # No comparison says a PR holds this tip, so the merge queue waits.
+    approvals.base("1" * 40)
+    return approvals
 
 
 # --- the record of a label added by hand ---------------------------------------------

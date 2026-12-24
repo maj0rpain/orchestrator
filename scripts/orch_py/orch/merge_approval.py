@@ -7,8 +7,10 @@ whether it already is (Approver.judge), the rule by which a record counts
 (Approver.latest_mark), the approval itself (Approver.approve), and the
 watcher's upkeep of it (Approver.tend): the record of a label added by hand,
 and the withdrawal comment and label removal by which an approval that cannot
-count is returned and one whose PR gained commits is withdrawn. The autopilot
-noun's `merge`, `merge-candidates` and `tick` are its callers.
+count is returned and one whose PR gained commits is withdrawn. That upkeep
+also answers which PRs hold an approval (QueuedPr), the merge queue the Merge
+queue module (orch/merge_queue.py) works on. The autopilot noun's `merge`,
+`merge-candidates` and `tick` are its callers.
 
 The label counts when whoever last added it has write access. A record counts
 when its author has write access, it is no older than that adding, and it is
@@ -32,7 +34,7 @@ from orch.issue_timeline import (Entry, timeline_body, timeline_question, timeli
                                  timeline_stop)
 from orch.marked_comment import MarkedInfo, marked_comment_info, marked_comment_write
 from orch.merged_close import prs_by_prefix
-from orch.standing import (STANDING_HUMAN_LABEL, STANDING_SYNC_PHASE, SYNC_DROPPED_OPENING,
+from orch.standing import (DONE_STOP_PHASES, STANDING_HUMAN_LABEL, SYNC_DROPPED_OPENING,
                            Standing, phase_label, standing_read_or_raise, standing_resume)
 from orch.trust import trust_filter_prs
 
@@ -72,6 +74,30 @@ class Target(NamedTuple):
         if self.pr is not None:
             parts.append("PR #%d" % self.pr)
         return " ".join(parts)
+
+
+class QueuedPr(NamedTuple):
+    """One PR of the merge queue: its <issue>, its <number>, its <base>
+    branch, and its <head> SHA, which its approval covers but where the PR is
+    <busy>: its issue is claimed, running or asked for a sync, so the queue
+    waits for it. <human> says the issue waits on the human, so the queue
+    passes it over."""
+
+    issue: int
+    number: int
+    base: str
+    head: str
+    human: bool
+    busy: bool
+
+
+class Upkeep(NamedTuple):
+    """What the upkeep of one approval came to: what did not land,
+    <undone>, "" for nothing, and the PR as <queued>, None where it is not in
+    the merge queue."""
+
+    undone: str = ""
+    queued: Optional[QueuedPr] = None
 
 
 class OpenPrs:
@@ -163,11 +189,12 @@ def state_refusal(standing: Standing, pr: ApprovalPr) -> str:
     return ""
 
 
-def sync_stop(entries: List[Entry]) -> Optional[int]:
-    """The index of the issue's latest stop where that is a sync stop with no
-    newer question comment, so an approval may lift needs-human; else None."""
+def done_stop(entries: List[Entry]) -> Optional[int]:
+    """The index of the issue's latest stop where that is a merge or a sync
+    stop with no newer question comment, so an approval may lift needs-human;
+    else None."""
     stop, question = timeline_stop(entries), timeline_question(entries)
-    if stop is None or entries[stop].info.arg != STANDING_SYNC_PHASE:
+    if stop is None or entries[stop].info.arg not in DONE_STOP_PHASES:
         return None
     return None if question is not None and question > stop else stop
 
@@ -296,9 +323,10 @@ class Approver:
             if skip_human:
                 return Judgement("the issue carries " + STANDING_HUMAN_LABEL)
             entries = timeline_read_or_raise(self.gh, str(target.issue))
-            stop = sync_stop(entries)
+            stop = done_stop(entries)
             if stop is None:
-                return Judgement("%s on the issue is not from a sync stop" % STANDING_HUMAN_LABEL)
+                return Judgement("%s on the issue is not from a merge or sync stop"
+                                 % STANDING_HUMAN_LABEL)
             drops = timeline_body(entries, stop).startswith(SYNC_DROPPED_OPENING)
         approved = label_void = False
         if label_listed(pr.labels, MERGE_LABEL):
@@ -359,19 +387,19 @@ class Approver:
             return gh_reason(failed.stderr)
         return ""
 
-    def tend(self, listed: LabelledPr, claimed: Container[str], handle: str) -> str:
+    def tend(self, listed: LabelledPr, claimed: Container[str], handle: str) -> Upkeep:
         """Keeps the approval on the PR <listed> honest: a label that cannot
         count is returned, one with no record gets a record of the PR's head,
         and one whose record is not of that head is withdrawn, @mentioning
         <handle> - but not while its issue is running or among <claimed>, the
         issues with a claim held, when a sync session may have pushed and not
-        yet updated the record. "" where that needed no write or its writes
-        landed, else what did not land, for the caller to try again. Raises
+        yet updated the record. The Upkeep, naming what did not land, for the
+        caller to try again, and the PR where it holds an approval. Raises
         GhFailed on a failed read, having written nothing."""
         number = listed.number
         pr = self.gh.pr_for_approval(number)
         if pr.state != "OPEN" or not label_listed(pr.labels, MERGE_LABEL):
-            return ""
+            return Upkeep()
         added = self.gh.pr_label_added(number, MERGE_LABEL)
         if added is None:
             raise Unparsed("no event says who added " + MERGE_LABEL)
@@ -383,18 +411,23 @@ class Approver:
         mark = self.latest_mark(number, added)
         if mark is not None and mark.kind == "withdrawal":
             # An earlier tick posted it and could not remove the label.
-            return self.label_off(number)
+            return Upkeep(self.label_off(number))
         refusal = NOT_A_FLOW_S if standing is None else state_refusal(standing, pr)
         if not refusal and not self.writer(added.login):
             refusal = "the label was added by someone without write access"
         if refusal:
-            return self.withdraw(number, returned_text(pr.head_oid, refusal))
+            return Upkeep(self.withdraw(number, returned_text(pr.head_oid, refusal)))
+        session = standing.running or str(issue) in claimed
+        queued = QueuedPr(issue, number, pr.base, pr.head_oid, standing.human,
+                          busy=session or standing.sync)
         if mark is None:
-            return self.comment(number, "its approval record", record_text(pr.head_oid))
-        if mark.arg == pr.head_oid or standing.running or str(issue) in claimed:
-            return ""
+            unposted = self.comment(number, "its approval record", record_text(pr.head_oid))
+            return Upkeep(unposted) if unposted else Upkeep(queued=queued)
+        if mark.arg == pr.head_oid or session:
+            return Upkeep(queued=queued)
         compared = self.gh.commits_compared(mark.arg, pr.head_oid)
-        return self.withdraw(number, withdrawn_text(pr.head_oid, mark.arg, compared, handle))
+        return Upkeep(self.withdraw(
+            number, withdrawn_text(pr.head_oid, mark.arg, compared, handle)))
 
     def withdraw(self, pr: int, text: str) -> str:
         """Posts the withdrawal comment <text> on PR #<pr>, then takes the

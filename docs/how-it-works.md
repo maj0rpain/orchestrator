@@ -353,6 +353,37 @@ and holds up no other issue. The tick says nothing about it: GitHub's own
 one added while a session runs lets that session finish and holds the next
 phase. To release a waiting issue early, remove the dependency on GitHub.
 
+The watcher also works through the **merge queue**: the PRs of finished flows
+that you approved for merging (see **Steering**). A tick checks the approvals
+first, then takes at most one step per base branch, then picks up sessions. A
+usage limit does not hold the queue, since its steps start no session; a pause
+for GitHub's API limits does.
+
+On each base branch the turn is the oldest issue's. An issue with `needs-human`
+is passed over; one that is claimed, at `orch:running` or `orch:sync`, or whose
+earlier session has not yet exited is waited for. The step then reads, in order:
+
+1. **The base branch's CI**, on the newest commit whose checks have all finished
+   among the last 20 of its first-parent history. A failed or cancelled check
+   there, required or not, holds that base's queue, with one line per tick in
+   the watcher's log, until a newer commit is green or the check passes on a
+   re-run. A base with no finished checks holds nothing.
+2. **Whether the PR contains the base's tip.** One that does not waits: the
+   queue does not sync it yet, so run `orch.sh autopilot sync <issue>` and
+   approve the PR again afterwards.
+3. **The PR's checks**: the required ones where there are any, else all of them.
+   Pending or missing checks are waited for, and so is a mergeability GitHub has
+   not computed yet. Failed checks set the PR aside, but not while a newer
+   commit on the base still runs its own.
+4. **The base's tip once more.** When it has moved, nothing is merged on this
+   tick.
+
+A PR that passes is merged with a merge commit, at exactly the commit that was
+tested; the repo's own setting decides whether its branch is deleted. The step
+takes the issue's claim just before it writes and releases it at once. A read
+that fails, or a merge GitHub did not answer, changes nothing: the next tick
+looks again.
+
 ### Setup
 
 Each key is `orchestrator.autopilot.<name>`, read from local git config, then
@@ -407,7 +438,10 @@ container is the boundary. Copy `docker/.env.example` to `docker/.env`
   API usage.
 - **`GH_TOKEN`**, used for `gh` and for `git push` over HTTPS. Use a
   fine-grained personal access token scoped to the one repo, with contents,
-  issues and pull requests read/write.
+  issues and pull requests read/write. Merging approved PRs needs that contents
+  permission and an owner whom the base branch's protection lets merge. A PR
+  that changes workflow files needs workflows read/write too; without it GitHub
+  refuses the merge and the PR is set aside.
 - **`REPO`**, as `owner/name`, or `host/owner/name` on another GitHub host. The
   container refuses to start, with an `orch:` line per missing variable in
   `docker compose logs`, when `REPO`, `GH_TOKEN` or both Claude credentials are
@@ -666,7 +700,14 @@ or accept it, then remove `needs-human`):
   branch first) and runs nothing; with `auto-sync` on, the watcher then files
   a new sync request by itself once the PR conflicts with its base, and
   `orch.sh autopilot sync <issue>` syncs now; with it off, run that command
-  to sync again.
+  to sync again;
+- a **merge stop**: the merge queue set an approved PR aside, because its checks
+  failed or GitHub refused the merge, for example because the repo allows no
+  merge commits. The comment on the issue names the failed checks or gives
+  GitHub's reason. `orch:merge` stays on the PR, and the queue goes on with the
+  others. Removing the label tries the PR again. When the fix is a new commit on
+  the PR, approve it again with `orch.sh autopilot merge <issue>`, which also
+  removes the label.
 
 A merge approval can also come back to you. The watcher then posts one comment
 on the PR and removes `orch:merge`; the issue's labels stay as they are, and
@@ -690,7 +731,8 @@ adding `orch:merge` again approves the PR again.
   the PR's head when it is recorded in a comment on the PR. The command records
   it at once. For a label added by hand the next tick does, so a push between
   the two is approved too. The approval counts only when the person who added
-  the label has write access. Nothing merges an approved PR yet.
+  the label has write access. The watcher then merges the PR when its turn
+  comes in the merge queue (see **Lifecycle**).
 - Withdraw an approval by removing `orch:merge`. When the label is added again,
   the approval is recorded afresh at the head the PR then has.
 - A session that stops on Claude Code's usage limit pauses new pickups until
@@ -705,9 +747,9 @@ adding `orch:merge` again approves the PR again.
   acts before any limit is hit: a tick that finds `core` or `graphql` with
   less than `github-reserve` percent of its limit left pauses pickup until
   that pool's reset, cut to an hour from the read when it is further out, its
-  note naming the pool. The tick's checks of merge approvals wait for both
-  GitHub pauses, but not for a usage limit's. A failed read of the limits
-  pauses nothing. The session log records how much `core` and `graphql`
+  note naming the pool. The tick's checks of merge approvals and the merge queue
+  wait for both GitHub pauses, but not for a usage limit's. A failed read of the
+  limits pauses nothing. The session log records how much `core` and `graphql`
   usage the session changed.
 
 ### Hand-labelled issue
@@ -742,7 +784,7 @@ tick there with exit 0.
 | `orch.sh autopilot questions` | List the repo's open `needs-human` autopilot issues: issue, kind (`question`, `replied` or `stop`), phase and comment URL. |
 | `orch.sh autopilot reply <issue> <file>` | Post `<file>` as a comment, then remove `needs-human`; refused unless the label is on and no reply follows the newest question (a re-entry comment is no reply). |
 | `orch.sh autopilot resume <issue>` | Remove `needs-human` from the issue, nothing else. |
-| `orch.sh autopilot merge (<n>... \| --all)` | Approve autopilot PRs for merging, each `<n>` an issue or a PR number, `--all` every eligible PR of an `orch:done` issue without `needs-human`: add `orch:merge` to the PR, post the approval record naming its head, and remove a `needs-human` a sync stop left. One line per PR; a PR that cannot be approved is refused with its reason, and exits 1 without stopping the others. |
+| `orch.sh autopilot merge (<n>... \| --all)` | Approve autopilot PRs for merging, each `<n>` an issue or a PR number, `--all` every eligible PR of an `orch:done` issue without `needs-human`: add `orch:merge` to the PR, post the approval record naming its head, and remove a `needs-human` a merge or sync stop left. One line per PR; a PR that cannot be approved is refused with its reason, and exits 1 without stopping the others. |
 | `orch.sh autopilot merge-candidates [<n>... \| --all]` | List, one tab-separated line per PR, the issue, the PR, `eligible`, `approved` or `skip <reason>`, and the CI verdict. With no argument, every `orch:done` issue's. Writes nothing. |
 | `orch.sh autopilot sync <issue>` | Add `orch:sync` to an `orch:done` issue, asking the next tick to sync its PR with the base branch. |
 

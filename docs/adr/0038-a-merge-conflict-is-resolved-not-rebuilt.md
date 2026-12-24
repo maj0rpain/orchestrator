@@ -3,6 +3,9 @@
 Supersedes in part ADR-0036: its rejection of a merger subagent no longer holds;
 its parallel worktrees and linear history still do.
 
+Amended by ADR-0078: a conflict the merge queue's sync resolves after the
+approval is merged with no review when nothing was dropped and CI is green.
+
 ADR-0036 redid a conflicted ticket from scratch, judging an agent resolving code
 it did not write riskier than a rebuild. That rebuild repeats a whole ticket's
 work to settle a few hunks, and nothing at all handled the base branch moving

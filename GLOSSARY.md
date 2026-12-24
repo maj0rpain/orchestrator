@@ -160,11 +160,13 @@ _Avoid_: auto flow, headless flow.
 
 **Watcher**:
 The process that starts each autopilot flow's next phase, or its sync on a sync
-request, in that flow's side checkout, within the repo's cap and its sync slots.
+request, in that flow's side checkout, within the repo's cap and its sync slots,
+and that works through the merge queue.
 
 **Claim**:
-A watcher's exclusive hold on one issue's next phase or sync request - a ref on
-origin that only one watcher can create. _Avoid_: lock (unqualified).
+A watcher's exclusive hold on one issue's next phase, sync request or merge
+queue step - a ref on origin that only one watcher can create.
+_Avoid_: lock (unqualified).
 
 **Claim identity**:
 The owner a claim records, by which a watcher tells its own claims from
@@ -191,6 +193,19 @@ command at once or by the first watcher tick that can, plus the watcher's own
 syncs. The approval record, a marked comment on the PR, holds that head. Any
 other new commit withdraws the approval.
 _Avoid_: approving review, auto-merge.
+
+**Merge queue**:
+The PRs holding a merge approval, merged one at a time per base branch, oldest
+issue first, each after a base sync and green CI on the result. One whose issue
+carries `needs-human` stays in the queue and is passed over. The plugin's own,
+not GitHub's feature of that name.
+_Avoid_: merge train.
+
+**Merge stop**:
+The failure stop, with the phase word `merge`, by which the watcher sets aside a
+PR of the merge queue: `needs-human` and a stop comment on its issue, the
+`orch:merge` label left on the PR. Removing `needs-human` tries the PR again.
+_Avoid_: dequeued, ejected.
 
 **Standing**:
 Where an autopilot flow's issue stands: its phase label, whether a session is
@@ -307,18 +322,21 @@ _Avoid_: rate-limited issue.
 
 **Limit pause**:
 The stretch in which a clone's watcher picks up no issue: from a session
-stopping on a usage limit, or ending with its five-hour usage at 90% or
-more, until the latest usage reset any of them named - or, for a stop that
-named none, an hour after it; and from an autopilot call meeting a GitHub
-API rate limit, or a tick finding a GitHub quota below its reserve, until
-that quota's reset - or, for a limit that named none, fifteen minutes after
-it - and never more than an hour ahead. A GitHub API rate limit's pause also
-stops the tick's own GitHub calls. Running sessions are left alone.
+stopping on a usage limit, or ending with its five-hour usage at 90% or more,
+until the latest usage reset any of them named - or, for a stop that named none,
+an hour after it; and from an autopilot call meeting a GitHub API rate limit, or
+a tick finding a GitHub quota below its reserve, until that quota's reset - or,
+for a limit that named none, fifteen minutes after it - and never more than an
+hour ahead. A GitHub API rate limit's pause also stops the tick's own GitHub
+calls. Running sessions are left alone, and a pause from a usage limit does not
+hold the merge queue, whose steps start no session; one from a GitHub API rate
+limit or a GitHub quota below its reserve does.
 
 **Cap**:
 The most autopilot sessions a repo runs at once, sync slots aside, counted as
-the claim refs on origin. It is soft: watchers acting in the same instant can
-overshoot it. A sync request may also take a sync slot beyond it.
+the claim refs on origin, a merge queue step's brief claim among them. It is
+soft: watchers acting in the same instant can overshoot it. A sync request may
+also take a sync slot beyond it.
 
 **Sync slots**:
 The sessions beyond the cap, half the cap rounded down, that only sync requests

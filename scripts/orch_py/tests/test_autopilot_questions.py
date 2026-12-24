@@ -421,10 +421,13 @@ def test_questions_lists_each_pending_issue_s_kind_phase_and_comment(
     (("needs-human", "orch:done", "orch:sync"), "sync", "stop\tsync"),
     (("needs-human", "orch:done"), "sync", "stop\tsync"),
     (("needs-human", "orch:done", "orch:sync"), None, "stop\tsync"),
+    (("needs-human", "orch:done", "orch:sync"), "review", "stop\tsync"),
+    (("needs-human", "orch:done"), "merge", "stop\tmerge"),
     (("needs-human", "orch:done"), "review", None),
 ], ids=["a failed sync", "a sync's dropped intents", "orch:sync, no stop comment",
+        "orch:sync over a done flow's old stop", "a PR the merge queue set aside",
         "a done flow's old stop"])
-def test_a_done_issue_is_listed_only_when_a_sync_stopped_it(
+def test_a_done_issue_is_listed_only_when_a_sync_or_the_merge_queue_stopped_it(
         root, seed, capsys, labels, stop_phase, row):
     seed.issue(40, "open", *labels)
     if stop_phase:

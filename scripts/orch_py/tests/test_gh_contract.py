@@ -21,7 +21,7 @@ import pytest
 from orch.gh import (ApprovalPr, Authorship, CandidateRow, Check, ClaimRow, ClosingPr, Commit,
                      Comparison, FlowRow, Gh,
                      GhFailed, IssueBlocker, IssueRow, LabelAddition, LabelledBody, LabelledPr,
-                     ListedBlocker, ListedPr,
+                     ListedBlocker, ListedPr, MergeRefusal,
                      MergedPr, MergedPrCreated, MergedPrHead, OpenPr, OpenPrBody, Pool,
                      PrStateRefs, StateRow, SubIssue, Unparsed,
                      LABELLED_BODY_LISTING, LISTED_PR_LISTING, MERGED_PR_CREATED_LISTING,
@@ -2249,6 +2249,144 @@ def test_an_answer_that_is_no_comparison_is_unparsed(fixture_gh, answer):
 
     with pytest.raises(Unparsed):
         real_gh(fixture_gh).commits_compared("abc", "def")
+
+
+# --- the merge queue's operations ----------------------------------------------
+
+SHA = "a" * 40
+MERGE = ["api", "--method", "PUT", "repos/{owner}/{repo}/pulls/12/merge",
+         "-f", "merge_method=merge", "-f", "sha=" + SHA]
+
+
+def test_a_pr_is_merged_by_a_merge_commit_at_the_head_given_deleting_no_branch(fixture_gh):
+    fixture_gh.reply(MERGE, '{"sha":"def","merged":true}')
+
+    assert real_gh(fixture_gh).pr_merge(12, SHA) is None
+    assert fixture_gh.argvs() == [MERGE]
+
+
+@pytest.mark.parametrize("stderr, refusal", [
+    ("gh: Head branch was modified. Review and try the merge again. (HTTP 409)",
+     MergeRefusal(True, "gh: Head branch was modified. Review and try the merge again."
+                        " (HTTP 409)")),
+    ("gh: Merge commits are not allowed on this repository. (HTTP 405)",
+     MergeRefusal(False, "gh: Merge commits are not allowed on this repository. (HTTP 405)")),
+    ("gh: refusing to allow a Personal Access Token to update workflow (HTTP 403)",
+     MergeRefusal(False, "gh: refusing to allow a Personal Access Token to update workflow"
+                         " (HTTP 403)")),
+], ids=["the head moved", "merge commits not allowed", "a token that may not"])
+def test_a_merge_github_refuses_answers_why_and_whether_the_head_moved(
+        fixture_gh, stderr, refusal):
+    fixture_gh.reply(MERGE, '{"message":"no"}', stderr=stderr + "\n", exit=1)
+
+    assert real_gh(fixture_gh).pr_merge(12, SHA) == refusal
+
+
+@pytest.mark.parametrize("stderr", [
+    "gh: Bad Gateway (HTTP 502)\n",
+    'Put "https://api.github.com/repos/o/r/pulls/12/merge": EOF\n',
+], ids=["a server error", "a lost connection"])
+def test_a_merge_with_no_answer_from_github_is_a_failed_call_and_no_refusal(fixture_gh, stderr):
+    fixture_gh.reply(MERGE, stderr=stderr, exit=1)
+
+    with pytest.raises(GhFailed) as failed:
+        real_gh(fixture_gh).pr_merge(12, SHA)
+    assert failed.value.stderr == stderr
+
+
+def test_a_merge_that_meets_a_secondary_limit_is_no_refusal_and_is_not_retried(fixture_gh):
+    fixture_gh.reply(MERGE, stderr="gh: You have exceeded a secondary rate limit (HTTP 403)\n",
+                     exit=1)
+    slept = []
+
+    with pytest.raises(GhFailed) as failed:
+        real_gh(fixture_gh, sleeps=slept).pr_merge(12, SHA)
+    assert failed.value.stderr.startswith("orch: GitHub API rate limit reached")
+    assert (slept, fixture_gh.argvs().count(MERGE)) == ([], 1)
+
+
+MERGEABILITY = ["pr", "view", "12", "--json", "mergeable", "--jq", ".mergeable"]
+
+
+@pytest.mark.parametrize("word", ["MERGEABLE", "CONFLICTING", "UNKNOWN"])
+def test_a_pr_s_mergeability_is_github_s_word_unknown_while_not_computed_yet(fixture_gh, word):
+    fixture_gh.reply(MERGEABILITY, word + "\n")
+
+    assert real_gh(fixture_gh).pr_mergeability(12) == word
+
+
+def test_a_mergeability_github_does_not_name_is_unparsed(fixture_gh):
+    fixture_gh.reply(MERGEABILITY, "\n")
+
+    with pytest.raises(Unparsed):
+        real_gh(fixture_gh).pr_mergeability(12)
+
+
+COMMIT_CHECKS = [
+    "api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
+    "-f", "oid=" + SHA,
+    "-f", "query=query($owner: String!, $name: String!, $oid: GitObjectID!, $endCursor: String)"
+    " { repository(owner: $owner, name: $name) { object(oid: $oid) { ... on Commit {"
+    " statusCheckRollup { contexts(first: 100, after: $endCursor) {"
+    " pageInfo { hasNextPage endCursor } nodes { __typename"
+    " ... on CheckRun { name status conclusion startedAt detailsUrl"
+    " checkSuite { workflowRun { event workflow { name } } } }"
+    " ... on StatusContext { context state createdAt targetUrl } } } } } } } }",
+    "--jq", '.data.repository.object'
+            ' | if . == null then error("GitHub holds no such commit") else . end'
+            " | .statusCheckRollup.contexts.nodes[]?"
+            ' | if .__typename == "StatusContext"'
+            ' then ["status", .context, .createdAt // "", .state, .targetUrl // ""]'
+            ' else [([.checkSuite.workflowRun.workflow.name, .checkSuite.workflowRun.event]'
+            ' | tojson), .name, .startedAt // "",'
+            ' (if .status == "COMPLETED" then .conclusion else .status end) // "",'
+            ' .detailsUrl // ""] end | tojson']
+
+
+def check_line(name, state, started="2026-01-01T00:00:00Z", source="ci push"):
+    """One check as COMMIT_CHECKS's jq prints it."""
+    return json.dumps([source, name, started, state, "https://ci/" + name]) + "\n"
+
+
+@pytest.mark.parametrize("state, bucket", [
+    ("SUCCESS", "pass"), ("NEUTRAL", "skipping"), ("SKIPPED", "skipping"),
+    ("FAILURE", "fail"), ("ERROR", "fail"), ("TIMED_OUT", "fail"), ("ACTION_REQUIRED", "fail"),
+    ("STARTUP_FAILURE", "fail"), ("CANCELLED", "cancel"),
+    ("IN_PROGRESS", "pending"), ("QUEUED", "pending"), ("EXPECTED", "pending"),
+])
+def test_a_commit_s_check_goes_in_the_bucket_gh_puts_a_pr_s_check_in(fixture_gh, state, bucket):
+    fixture_gh.reply(COMMIT_CHECKS, check_line("build", state))
+
+    assert real_gh(fixture_gh).commit_checks(SHA) == [Check(bucket, "build", "https://ci/build")]
+
+
+def test_a_commit_s_check_run_again_counts_by_its_latest_run_alone(fixture_gh):
+    first, second = "2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z"
+    fixture_gh.reply(COMMIT_CHECKS, check_line("build", "SUCCESS", second)
+                     + check_line("build", "FAILURE", first)
+                     + check_line("build", "FAILURE", first, source="nightly schedule"))
+
+    assert [check.bucket for check in real_gh(fixture_gh).commit_checks(SHA)] == ["pass", "fail"]
+
+
+def test_a_commit_with_no_checks_answers_none(fixture_gh):
+    fixture_gh.reply(COMMIT_CHECKS, "")
+
+    assert real_gh(fixture_gh).commit_checks(SHA) == []
+
+
+def test_a_failed_read_of_a_commit_s_checks_is_never_an_empty_one(fixture_gh):
+    fixture_gh.reply(COMMIT_CHECKS, stderr="gh: Bad Gateway (HTTP 502)\n", exit=1)
+
+    with pytest.raises(GhFailed):
+        real_gh(fixture_gh).commit_checks(SHA)
+
+
+def test_an_answer_that_is_no_check_of_a_commit_is_unparsed(fixture_gh):
+    fixture_gh.reply(COMMIT_CHECKS, '["ci push","build"]\n')
+
+    with pytest.raises(Unparsed):
+        real_gh(fixture_gh).commit_checks(SHA)
 
 
 # --- the CI-evidence reads ---------------------------------------------------

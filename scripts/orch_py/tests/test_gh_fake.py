@@ -400,6 +400,17 @@ def test_a_user_has_write_access_unless_seeded_otherwise(seed):
     assert (gh.user_permission("ann"), gh.user_permission("eve")) == ("write", "read")
 
 
+def test_a_merge_is_refused_on_a_pr_that_is_not_open_or_at_another_head(seed):
+    seed.pr(9, "open", "orch/7-x", "main")
+    seed.pr_head(9, "a" * 40)
+
+    assert fake(seed).pr_merge(9, "b" * 40).head_moved is True
+    assert seed.pr_state_of(9) == "OPEN"
+    assert fake(seed).pr_merge(9, "a" * 40) is None
+    assert seed.pr_state_of(9) == "MERGED"
+    assert fake(seed).pr_merge(9, "a" * 40).head_moved is False
+
+
 def test_the_approval_read_answers_the_stored_pr(seed):
     seed.pr(9, "open", "orch/7-x", "main")
     seed.pr_head(9, "a" * 40)

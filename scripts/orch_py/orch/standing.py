@@ -76,6 +76,11 @@ STANDING_SYNC_LABEL = "orch:sync"
 # The phase word of a sync request: where a transition takes a phase for a
 # sync, it takes this.
 STANDING_SYNC_PHASE = "sync"
+# The phase word of a merge queue step: of its claim, and of the merge stop
+# that sets a PR aside.
+STANDING_MERGE_PHASE = "merge"
+# The phase words of the stops that leave an issue at orch:done.
+DONE_STOP_PHASES = (STANDING_SYNC_PHASE, STANDING_MERGE_PHASE)
 
 
 def phase_label(phase: str) -> str:
@@ -119,8 +124,11 @@ def label_entries() -> List[Tuple[str, str, str]]:
 
 def phase_text(phase: str) -> str:
     """How a stop comment names what stopped - "the <phase> phase", or "the
-    sync" for a sync request, which is no phase."""
-    return "the sync" if phase == STANDING_SYNC_PHASE else "the %s phase" % phase
+    sync" for a sync request and "the merge" for a merge queue step, which are
+    no phases."""
+    if phase in (STANDING_SYNC_PHASE, STANDING_MERGE_PHASE):
+        return "the " + phase
+    return "the %s phase" % phase
 
 
 def label_verdict(labels: Sequence[str], phase: str) -> Tuple[str, str]:
@@ -483,17 +491,25 @@ class Chain:
         kind, _, first = line.partition("\t")
         return NotedStop(kind, first)
 
-    def opening_stop(self, kind: str, phase: str, detail: str) -> OpeningStop:
-        """The opening stop the chain's stop runs with: its record's
-        opening stop - the stop of the attempt that opened the record, its
-        newest readable `opened` line - when it holds one. Otherwise the
-        caller's <kind>, <phase> and <detail>, first recorded as a new
-        `opened` line (nothing without a record); a line that cannot be
-        written dies as put does, before any GitHub write."""
+    def recorded_stop(self) -> Optional[OpeningStop]:
+        """The opening stop the chain's record holds - the stop of the
+        attempt that opened the record, its newest readable `opened` line;
+        None without one."""
         for value in reversed(self.values("opened")):
             stop = opened_read(value)
             if stop is not None:
                 return stop
+        return None
+
+    def opening_stop(self, kind: str, phase: str, detail: str) -> OpeningStop:
+        """The opening stop the chain's stop runs with: its record's
+        (recorded_stop) when it holds one. Otherwise the caller's <kind>,
+        <phase> and <detail>, first recorded as a new `opened` line (nothing
+        without a record); a line that cannot be written dies as put does,
+        before any GitHub write."""
+        recorded = self.recorded_stop()
+        if recorded is not None:
+            return recorded
         fallback = OpeningStop(kind, phase, detail)
         self.put("opened", json.dumps(list(fallback)))
         return fallback

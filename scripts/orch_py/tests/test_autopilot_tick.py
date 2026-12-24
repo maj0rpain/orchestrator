@@ -185,6 +185,14 @@ class Ticker:
         config."""
         self.git.config_set("local", "orchestrator.autopilot." + name, value)
 
+    def base(self, *shas, name="main"):
+        """The base branch <name> on origin, its first-parent chain <shas>,
+        newest first."""
+        ref = "refs/remotes/origin/" + name
+        self.git.seed("fetch_branch", name, answer=None)
+        self.git.seed("first_parent_commits", ref, 20, answer=list(shas))
+        self.git.seed("first_parent_commits", ref, 1, answer=list(shas[:1]))
+
     def path(self, *parts):
         return os.path.join(self.main, ".orchestrator", "autopilot", *parts)
 

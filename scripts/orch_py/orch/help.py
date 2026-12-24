@@ -102,8 +102,8 @@ orch.sh - deterministic operations for the orchestrator flow
                               issue or a PR number, --all every eligible PR of
                               an orch:done issue without needs-human: add
                               orch:merge to the PR, post the approval record
-                              naming its head, and remove a needs-human a sync
-                              stop left. One line per PR; exit 1 when one was
+                              naming its head, and remove a needs-human a
+                              merge or sync stop left. One line per PR; exit 1 when one was
                               refused or failed, the others approved all the
                               same
   autopilot merge-candidates [<n>... | --all]
@@ -129,12 +129,18 @@ orch.sh - deterministic operations for the orchestrator flow
                               pause holds the tick, it then records the head of
                               each PR given orch:merge by hand and takes the
                               label off, with a comment, where it cannot count
-                              or others have pushed commits since. Then, unless
+                              or others have pushed commits since; and per base
+                              branch it merges the oldest approved PR once that
+                              PR holds the base's tip and its CI is green, or
+                              sets it aside with needs-human when its CI failed
+                              or GitHub refused, holding the queue while the
+                              base's own CI fails. Then, unless
                               a usage limit pause or an early GitHub pause holds
                               the tick, it runs the hourly housekeeping (first
                               checks the nine labels, as the tick does
                               before its first label write - a stale stop,
-                              paused or not, a sync request or a claim - at
+                              paused or not, a sync request or a claim, the
+                              merge queue's included - at
                               most once a tick; then deletes session logs
                               older than 14 days, then the finished sweep
                               removes side checkouts and their branches; a
