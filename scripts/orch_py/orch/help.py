@@ -619,7 +619,11 @@ orch.sh - deterministic operations for the orchestrator flow
                               it (conflict <n>, exit 3), close, remove;
                               otherwise discard it so it is rebuilt. One line
                               per action; a failed write exits 1 naming the
-                              ticket
+                              ticket. Exits 1 too when git clean leaves a path
+                              on the run's branch or in a ticket worktree,
+                              after discarding the rest, naming the path, such
+                              as a nested repository in a checkout the plugin
+                              did not make
   ticket merge <n>            land ticket <n>'s branch on the branch it was
                               forked from: rebase it onto that branch's tip
                               inside its ticket worktree, then fast-forward

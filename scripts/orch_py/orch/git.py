@@ -801,7 +801,8 @@ class Git:
         --branch` takes it: False for an empty one."""
         return self._run_at_top(["check-ref-format", "--branch", name]).returncode == 0
 
-    # The planning allowlist's dirty-path scan's operation.
+    # The operation of the planning allowlist's dirty-path scan and of the
+    # discard sequence's check after its clean (orch.checkout).
 
     def dirty_paths(self) -> Union[List[str], str]:
         """Every path with tracked changes, staged or not, or an untracked
