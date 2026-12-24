@@ -59,11 +59,16 @@ it has none.
   verification:' line - tickets run the full verification (ADR-0058)". `warn`
   for no full verification or for two commands for one label; `FAIL` for a
   label with no command. After those, a label whose command leaves a first
-  word (backticks and any leading `VAR=value` words dropped), and that has no
-  bare line elsewhere, gets one more line checking that the word is installed:
-  `ok    <label> command: <word>`, or
+  word, and that has no bare line elsewhere, gets one more line checking that
+  the word is installed: `ok    <label> command: <word>`, or
   `warn  <label> command <word> (from <file>) is not installed.`, which has no
-  remedy. Doctor never runs the command.
+  remedy. The first word is taken with backticks, opening parentheses and any
+  leading `VAR=value` words dropped. Shell quoting is read, so a quoted value
+  or path holding a space is one word, named without its quotes, and the word
+  ends at a bash metacharacter (`|`, `&`, `;`, `(`, `)`, `<`, `>`):
+  `(cd web && npm test)` looks up `cd`, and `make; make test` looks up `make`.
+  With an unclosed quote the command is split on whitespace instead. Doctor
+  never runs the command.
 - **Branch verification**: an optional `Branch verification: <command>` line,
   read from the same files in the same order, outside a fenced code block. It
   is the command the combined-branch check runs; with no such line that check

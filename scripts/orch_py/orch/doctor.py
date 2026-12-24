@@ -38,6 +38,7 @@ from __future__ import annotations
 import functools
 import os
 import re
+import shlex
 import shutil
 import sys
 import time
@@ -882,8 +883,10 @@ if then else elif fi case esac for select while until do done in function time {
 coproc
 """.split())
 ASSIGNMENT_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-# bash's default IFS, which splits a command into its words.
+# bash's default IFS, which splits a command shlex cannot read into its words.
 IFS_WORDS = re.compile(r"[ \t\n]+")
+# bash's metacharacters other than whitespace: an unquoted one ends a word.
+METACHARACTER = re.compile(r"[|&;()<>]")
 
 
 class VerificationLine(NamedTuple):
@@ -954,20 +957,32 @@ def verification_missing(d: Doctor, label: str, setup: str) -> None:
         d.ok("no 'Ticket verification:' line - tickets run the full verification (ADR-0058)")
 
 
+def verification_words(command: str) -> List[str]:
+    """A command's words by shell quoting, their quotes removed; an unclosed
+    quote falls back to a split on whitespace."""
+    try:
+        return shlex.split(command)
+    except ValueError:
+        return IFS_WORDS.split(command)
+
+
 def verification_word(command: str) -> str:
     """The first command word of a verification line's command, the
-    backticks around it and any leading VAR=value words dropped; "" where
-    none is left."""
+    backticks around it, any opening parentheses and any leading VAR=value
+    words dropped, and the word cut at its first metacharacter; "" where
+    none is left. An approximate reading, never a parse (ADR-0074): a quoted
+    metacharacter cuts the word too."""
     rest = trim(command)
     rest = rest[1:] if rest.startswith("`") else rest
     rest = rest[:-1] if rest.endswith("`") else rest
-    for word in IFS_WORDS.split(rest):
-        if not word:
-            continue
-        name, equals, _ = word.partition("=")
+    for word in verification_words(rest):
+        unopened = word.lstrip("(")
+        name, equals, _ = unopened.partition("=")
         if equals and ASSIGNMENT_NAME.fullmatch(name):
             continue
-        return word
+        command_word = METACHARACTER.split(unopened, maxsplit=1)[0]
+        if command_word:
+            return command_word
     return ""
 
 
