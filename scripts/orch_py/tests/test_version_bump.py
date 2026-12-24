@@ -7,12 +7,13 @@ version_bump_test.sh, carried over, with the quirks of the deleted
 version-bump.sh the port keeps. The suite also covers the departures
 orch.version_bump's docstring names, each asserting the opposite of what that
 script did: the refusal of a changelog.d/ that cannot be listed - missing, not
-a directory or unreadable - where that script exited 0; a fragment, plugin
-manifest or CHANGELOG.md that cannot be read after its check, refused naming
-the file and the operating system's reason where that script read it as empty
-and refused it as malformed; and a write or delete that fails after the
-checks, which stops the run at once with exit 1 where that script carried on
-and exited 0."""
+a directory or unreadable - where that script exited 0; the refusal of a
+fragment with an unclosed code fence, where that script wrote its prose; a
+fragment, plugin manifest or CHANGELOG.md that cannot be read after its check,
+refused naming the file and the operating system's reason where that script
+read it as empty and refused it as malformed; and a write or delete that fails
+after the checks, which stops the run at once with exit 1 where that script
+carried on and exited 0."""
 from __future__ import annotations
 
 import builtins
@@ -201,6 +202,15 @@ def test_prose_lines_that_only_look_like_headings_bump_rendered_as_written(
         (root / "CHANGELOG.md").read_bytes()
 
 
+def test_prose_whose_fence_closes_bumps_rendered_as_written(tmp_path, capsysbinary):
+    root = checkout(tmp_path)
+    fragment(root, "12.md", "bump: patch", "", "Run this:", "", "````sh", "```", "caf\u00e9", "````")
+
+    assert bump(root, capsysbinary) == (0, b"4.5.7\n", b"")
+    assert "## 4.5.7\n\nRun this:\n\n````sh\n```\ncaf\u00e9\n````\n\n## 4.5.6\n".encode() in \
+        (root / "CHANGELOG.md").read_bytes()
+
+
 # --- refusals ---------------------------------------------------------------------
 # Each malformed fragment sits beside a well-formed one, so the refusal is shown
 # to stop the whole run, not to skip the bad fragment.
@@ -216,6 +226,12 @@ def heading_problem(k, line):
     """The refusal of a fragment whose line <k> is the heading <line>."""
     return ("line %d is a heading ('%s'); its prose holds no heading, since the release"
             " adds the entry's one ## heading" % (k, line))
+
+
+def open_fence_problem(k):
+    """The refusal of a fragment whose line <k> opens a fence never closed."""
+    return ("line %d opens a code fence that never closes; close it, since an open fence turns"
+            " every older CHANGELOG.md entry into code" % k)
 
 
 def refused(root, capsysbinary, file, problem):
@@ -268,13 +284,21 @@ def test_a_fragment_with_no_prose_is_refused(tmp_path, capsysbinary):
 @pytest.mark.parametrize("k, line, prose", [
     (3, "## Breaking", ("## Breaking", "", "The foo flag is gone.")),
     (4, "## x", ("```", "## x", "```")),
-], ids=["h2", "inside-a-fence"])
+    (4, "## x", ("```", "## x")),
+], ids=["h2", "inside-a-fence", "after-an-unclosed-fence"])
 def test_a_fragment_whose_prose_holds_a_heading_is_refused_naming_its_line(
         tmp_path, capsysbinary, k, line, prose):
     root = beside_a_good_one(tmp_path)
     fragment(root, "12.md", "bump: patch", "", *prose)
 
     refused(root, capsysbinary, "changelog.d/12.md", heading_problem(k, line))
+
+
+def test_a_fragment_with_an_unclosed_fence_is_refused_naming_its_opener(tmp_path, capsysbinary):
+    root = beside_a_good_one(tmp_path)
+    fragment(root, "12.md", "bump: patch", "", "Run this:", "```", "make")
+
+    refused(root, capsysbinary, "changelog.d/12.md", open_fence_problem(4))
 
 
 @pytest.mark.parametrize("name", ["notes.md", "12.txt", ".notes.md"],

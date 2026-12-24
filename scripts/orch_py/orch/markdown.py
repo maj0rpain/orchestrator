@@ -1,15 +1,18 @@
 """The one markdown code-fence rule and what is built on it: the fence state
 of each line (fenced), with its two states IN_FENCE and FENCE_DELIMITER, the
 lines outside every fence (unfenced_lines), a fence opener's info string
-(fence_info), and where a markdown file's frontmatter ends (frontmatter_end).
+(fence_info), the fence still open at the end of some lines (open_fence), and
+where a markdown file's frontmatter ends (frontmatter_end).
 The docs linter's own orch.docs_lint.markdown reads its files on this rule."""
 from __future__ import annotations
+
+from collections import namedtuple
 
 from orch.common import trim
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from typing import Iterable, Iterator, List, Sequence, Tuple
+    from typing import Iterable, Iterator, List, Optional, Sequence, Tuple
 
 
 def _run_of(text: str, char: str) -> int:
@@ -103,6 +106,26 @@ def fence_info(line: str) -> str:
     pass it only a line fenced marks FENCE_DELIMITER while no fence is open."""
     text, char, run = _fence_measure(line)
     return trim(text[run:]) if _opener_shaped(text, char, run) else ""
+
+
+# A collections.namedtuple, since this module keeps typing unloaded at run time.
+OpenFence = namedtuple("OpenFence", ("index", "char", "run"))
+OpenFence.__doc__ = (
+    """A fence no line closes: its opener's 0-based index among the lines, its
+    fence character and how long its run of that character is."""
+)
+
+
+def open_fence(lines: Sequence[str]) -> Optional[OpenFence]:
+    """The fence still open at the end of <lines>, by the fenced rule; None
+    when every fence closes or there is none. Delimiter lines alternate opener
+    and closer, so an odd count of them leaves the last one's fence open."""
+    delimiters = [i for i, state in enumerate(fenced(lines)) if state == FENCE_DELIMITER]
+    if len(delimiters) % 2 == 0:
+        return None
+    index = delimiters[-1]
+    _, char, run = _fence_measure(lines[index])
+    return OpenFence(index, char, run)
 
 
 def frontmatter_end(lines: Sequence[str]) -> int:
