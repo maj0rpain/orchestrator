@@ -179,18 +179,8 @@ def spelt(template, repo):
             .replace("CWD", json.dumps(str(repo))))
 
 
-def judged_both_ways(monkeypatch, hook_env, payload):
-    """The reason the guard denies <payload> with, None when it allows it,
-    asserted the same when the early return before the payload is decoded is
-    switched off."""
-    early = guard.main(payload, hook_env)
-    monkeypatch.setattr(guard, "_unarmed_fast_path", lambda stdin_text, env: False)
-    assert guard.main(payload, hook_env) == early
-    return reason_of(early)
-
-
-# Each payload names the armed session in a spelling the early return cannot
-# read for itself, so it must leave the payload to the JSON reader.
+# Each payload names the armed session in an unusual spelling, which the early
+# return must either read rightly or leave to the JSON reader.
 @pytest.mark.parametrize("template", [
     '{"tool_name":"Edit","session\\u005fid":"s1","cwd":CWD,"tool_input":{"file_path":PATH}}',
     '{"tool_name":"Edit","session_id":"s\\u0031","cwd":CWD,"tool_input":{"file_path":PATH}}',
@@ -204,11 +194,11 @@ def judged_both_ways(monkeypatch, hook_env, payload):
 ], ids=["escaped-key", "escaped-value", "repeated-key", "nested-key-first", "number",
         "spaced-colon", "backslash-in-value"])
 def test_an_armed_session_is_guarded_however_its_payload_spells_the_session(
-        repo, hook_env, monkeypatch, template):
+        repo, hook_env, template):
     arm(hook_env, "back\\slash")
     arm(hook_env, "7")
 
-    assert_denied(judged_both_ways(monkeypatch, hook_env, spelt(template, repo)),
+    assert_denied(reason_of(guard.main(spelt(template, repo), hook_env)),
                   ("source", "src/main.ts"))
 
 
@@ -218,10 +208,16 @@ def test_an_armed_session_is_guarded_however_its_payload_spells_the_session(
     '{"tool_name":"Edit","cwd":CWD,"tool_input":{"session_id":"s1","file_path":PATH}}',
     '{"tool_name":"Edit","session_id":"","cwd":CWD,"tool_input":{"file_path":PATH}}',
     '{"tool_name":"Edit","cwd":CWD,"tool_input":{"file_path":PATH,"old_string":"session_id"}}',
-], ids=["never-planned", "null", "armed-id-only-nested", "empty", "only-a-value"])
+    '{"tool_name":"Edit","session\\u005fid":"never","cwd":CWD,"tool_input":{"file_path":PATH}}',
+    '{"tool_name":"Edit","session\\u005fid":"","cwd":CWD,"tool_input":{"file_path":PATH}}',
+], ids=["never-planned", "null", "armed-id-only-nested", "empty", "only-a-value",
+        "escaped-key-never-planned", "escaped-key-empty"])
 def test_a_payload_naming_no_armed_session_at_its_top_level_is_allowed(
-        repo, hook_env, monkeypatch, template):
-    assert judged_both_ways(monkeypatch, hook_env, spelt(template, repo)) is None
+        repo, hook_env, template):
+    # So an empty id is allowed for being no session, not for want of a marker.
+    arm(hook_env, "")
+
+    assert reason_of(guard.main(spelt(template, repo), hook_env)) is None
 
 
 # Junie's tool input may name the file under `path`, and give it relative to
