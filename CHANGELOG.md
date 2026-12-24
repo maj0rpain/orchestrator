@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.75
+
+The docstrings of the git adapter's `directory()` and of the bound-checkout handle, and the two `CONTRIBUTING.md` passages that repeat them, no longer say the directory named is the one git runs in: it is normalised by name, following no symlink, so across a `..` after a symlink the two can differ. No behaviour change.
+
 ## 7.4.74
 
 The docs linter's unreadable-file cache test names its two reads `first` and `again`, as the cache test beside it does, and compares both with the expected value written once, in place of a comprehension over `range(2)`. Test-only cleanup; no behaviour change.
