@@ -1,24 +1,23 @@
 """The ticket noun's entry, run in-process in a FakeGit checkout under
 tmp_path against the gh fake on a tmp_path store - the cases of the bash
-ticket sections for the verbs the noun takes: the verb dispatch and
-its unknown-op refusal, every usage line, `publish` (its argument checks
-before any write, the second --blocked-by refusal, the verify-then-die arms
-and the `## Blocked by` rewrite), `next` and `list` ordering, `report save`
-and `report show` in bash's layout, `parent`, the verbs already in
-Python - `exists` (the no-repo exit 2, #3050), `block`, `unblock`, `retire`
-(the save point and the untrusted comments, #334) and `reset` - through the
-entry, where test_ticket.py's function-level cases do not already reach
-them, and the landing verbs' refusals that read no real git state: the
-argument and usage refusals of `close` (leaving the issue open), `merge` and
-`reclaim`, merge's no-worktree refusal, on a FakeGit listing no worktrees,
-and reclaim's guard (ADR-0054) and unreadable-state refusal on a FakeGit
+ticket sections for the verbs the noun takes: the usage lines of `next`,
+`parent`, `retire`, `report`, `publish`, `exists`, `block`, `unblock` and
+`close`, `publish` (its argument checks before any write, the second
+--blocked-by refusal, the verify-then-die arms and the `## Blocked by`
+section), `next` and `list` ordering, `report save` and `report show` in bash's
+layout, `parent`, the verbs already in Python - `exists` (the no-repo exit 2,
+#3050), `block`, `unblock`, `retire` (the save point and the untrusted
+comments, #334) and `reset` - through the entry, where test_ticket.py's
+function-level cases do not already reach them, and the landing verbs' refusals
+that read no real git state: close's flag and number refusals (leaving the
+issue open), reclaim's non-number parent and merge's no-worktree refusal, on a
+FakeGit listing no worktrees, and reclaim's guard (ADR-0054) on a FakeGit
 answering the current branch, and its detached-checkout refusal on one
-answering none. Under a root given relative to the directory the FakeGit
-runs in, `report`, `reset`, `retire` and `publish` read the checkout's files
-at its resolved directory, and report save's refusal names the root as
-given. The landing verbs' other cases, and two of reclaim's guard
-cases proving a refusal discards nothing, run in a real repository, in
-test_ticket_landing.py."""
+answering none. Under a root given relative to the directory the FakeGit runs
+in, `report`, `reset`, `retire` and `publish` read the checkout's files at its
+resolved directory, and report save's refusal names the root as given. The
+landing verbs' other cases, and two of reclaim's guard cases proving a refusal
+discards nothing, run in a real repository, in test_ticket_landing.py."""
 from __future__ import annotations
 
 import pytest
@@ -249,6 +248,7 @@ def test_report_refuses_a_ticket_that_is_no_plain_number(root, seed, capsys, arg
 PUBLISH_USAGE = ("usage: orch.sh ticket publish <parent> <title> <body-file>"
                  " [--blocked-by N,N,...]")
 UNBLOCKED = "Build the thing.\n\n## Blocked by\n\nNone (can start immediately)\n"
+BLOCKED_BY_99 = "Build the thing.\n\n## Blocked by\n\n- #99\n"
 
 
 @pytest.fixture
@@ -353,21 +353,46 @@ def test_publish_reads_no_listing_or_blockers_before_the_link(root, seed, capsys
     assert capsys.readouterr() == ("100\n", "")
 
 
-@pytest.mark.parametrize("operation, blocked, message", [
-    ("adapter_issue_create", (), "gh could not create the ticket: HTTP 502: Bad Gateway"),
-    ("adapter_sub_issue_link", (),
-     "gh could not link ticket #100 as a sub-issue of #50: HTTP 502: Bad Gateway"),
-    ("adapter_blocker_add", ("--blocked-by", "99"),
-     "gh could not add a blocking edge from ticket #100 on #99: HTTP 502: Bad Gateway"),
+@pytest.mark.parametrize("blocked, final_body", [
+    ((), UNBLOCKED), (("--blocked-by", "99"), BLOCKED_BY_99)], ids=["unblocked", "blocked"])
+def test_publish_reads_and_edits_no_body(root, seed, capsys, body, parent, blocked, final_body):
+    blocker(seed)
+    seed.fail("adapter_issue_body", GH_502)
+    seed.fail("adapter_issue_body_edit", GH_502)
+
+    assert orch_ticket(root, seed, "publish", "50", "T", body, *blocked) == 0
+
+    assert capsys.readouterr() == ("100\n", "")
+    seed.unfail()
+    assert seed.body_of(100) == final_body
+
+
+@pytest.mark.parametrize("operation, message", [
+    ("adapter_issue_create", "gh could not create the ticket: HTTP 502: Bad Gateway"),
 ])
 def test_a_publish_github_fails_dies_naming_the_step(root, seed, capsys, body, parent, operation,
-                                                     blocked, message):
-    seed.issue(99, "open")
-    seed.sub_issue(50, 99)
+                                                     message):
+    seed.fail(operation, GH_502)
+
+    assert died_of(capsys, lambda: orch_ticket(root, seed, "publish", "50", "T", body)) == (
+        1, "", "orch: %s\n" % message)
+
+
+@pytest.mark.parametrize("operation, message, linked", [
+    ("adapter_sub_issue_link", "link ticket #100 as a sub-issue of #50", [99]),
+    ("adapter_blocker_add", "add a blocking edge from ticket #100 on #99", [99, 100]),
+])
+def test_a_failed_link_or_edge_write_dies_leaving_the_final_body_and_no_edge(
+        root, seed, capsys, body, parent, operation, message, linked):
+    blocker(seed)
     seed.fail(operation, GH_502)
 
     assert died_of(capsys, lambda: orch_ticket(root, seed, "publish", "50", "T", body,
-                                               *blocked)) == (1, "", "orch: %s\n" % message)
+                                               "--blocked-by", "99")) == (
+        1, "", "orch: gh could not %s: HTTP 502: Bad Gateway\n" % message)
+    seed.unfail()
+    assert seed.body_of(100) == BLOCKED_BY_99
+    assert (seed.sub_issues_of(50), seed.blockers_of(100)) == (linked, [])
 
 
 def test_a_failed_listing_dies_at_the_read_back_leaving_the_ticket_linked_with_its_edge(
@@ -414,24 +439,25 @@ NOT_VERIFIED = ("ticket #100's sub-issue/blocked-by links did not verify - check
                 " failed")
 
 
-@pytest.mark.parametrize("arm, blocked, message", [
-    (lambda seed: seed.lag("adapter_sub_issues", 2), (), NOT_VERIFIED),
-    (lambda seed: seed.lag("adapter_blockers", 2), ("--blocked-by", "99"), NOT_VERIFIED),
-    (lambda seed: seed.fail("adapter_sub_issues", GH_502), (),
+@pytest.mark.parametrize("arm, blocked, final_body, message", [
+    (lambda seed: seed.lag("adapter_sub_issues", 2), (), UNBLOCKED, NOT_VERIFIED),
+    (lambda seed: seed.lag("adapter_blockers", 2), ("--blocked-by", "99"), BLOCKED_BY_99,
+     NOT_VERIFIED),
+    (lambda seed: seed.fail("adapter_sub_issues", GH_502), (), UNBLOCKED,
      "gh could not read ticket #100's links: HTTP 502: Bad Gateway"),
     (lambda seed: (seed.lag("adapter_sub_issues", 1),
-                   seed.fail_after("adapter_sub_issues", 1, GH_502)), (),
+                   seed.fail_after("adapter_sub_issues", 1, GH_502)), (), UNBLOCKED,
      "gh could not read ticket #100's links: HTTP 502: Bad Gateway"),
 ], ids=["links-stale", "blockers-stale", "links-failed-502", "stale-then-failed"])
-def test_links_that_do_not_read_back_twice_die_leaving_the_draft(root, seed, capsys, body,
-                                                                 parent, arm, blocked, message):
+def test_links_that_do_not_read_back_twice_die_leaving_the_final_body(
+        root, seed, capsys, body, parent, arm, blocked, final_body, message):
     blocker(seed)
     arm(seed)
 
     assert died_of(capsys, lambda: orch_ticket(root, seed, "publish", "50", "T", body,
                                                *blocked)) == (1, "", "orch: %s\n" % message)
     seed.unfail()
-    assert seed.body_of(100) == "Build the thing.\n"
+    assert seed.body_of(100) == final_body
     assert seed.sub_issues_of(50) == [99, 100]
 
 
@@ -444,13 +470,13 @@ def test_a_read_back_that_meets_a_blocker_of_another_repository_dies_naming_it(
     assert died_of(capsys, lambda: orch_ticket(root, seed, "publish", "50", "T", body,
                                                "--blocked-by", "99")) == (
         1, "", "orch: gh could not read ticket #100's links: %s\n" % (FOREIGN_BLOCKER % 100))
-    assert seed.body_of(100) == "Build the thing.\n"
+    assert seed.body_of(100) == BLOCKED_BY_99
 
 
-# --- ticket publish rewrites ## Blocked by (#3115) ------------------------------------
+# --- ticket publish writes ## Blocked by (#3115) --------------------------------------
 
 
-def test_publish_rewrites_the_draft_s_blocked_by_section_from_the_verified_edges(
+def test_publish_writes_the_draft_s_blocked_by_section_from_its_blockers(
         root, seed, capsys, tmp_path, parent):
     draft = tmp_path / "draft.md"
     draft.write_text("Intro.\n\n## Blocked by\n\nNone (can start immediately)")
@@ -460,23 +486,10 @@ def test_publish_rewrites_the_draft_s_blocked_by_section_from_the_verified_edges
     orch_ticket(root, seed, "publish", "50", "C", str(draft), "--blocked-by", "101,100")
 
     assert capsys.readouterr() == ("100\n101\n102\n", "")
-    # No blockers: the draft's section already reads None, so no body is written.
+    # The rewrite ends every line in a newline, so the draft's last line gains one.
     assert seed.body_of(100) == (
-        "Intro.\n\n## Blocked by\n\nNone (can start immediately)")
+        "Intro.\n\n## Blocked by\n\nNone (can start immediately)\n")
     assert seed.body_of(102) == "Intro.\n\n## Blocked by\n\n- #100\n- #101\n"
-
-
-def test_a_failed_rewrite_dies_leaving_the_ticket_linked_with_its_edge(root, seed, capsys,
-                                                                       body, parent):
-    blocker(seed)
-    seed.fail("adapter_issue_body_edit", GH_502)
-
-    assert died_of(capsys, lambda: orch_ticket(root, seed, "publish", "50", "E", body,
-                                               "--blocked-by", "99")) == (
-        1, "", "orch: gh could not rewrite ticket #100's ## Blocked by section:"
-               " HTTP 502: Bad Gateway\n")
-    assert (seed.sub_issues_of(50), seed.blockers_of(100)) == ([99, 100], [99])
-    assert seed.body_of(100) == "Build the thing.\n"
 
 
 # --- ticket exists ----------------------------------------------------------------------

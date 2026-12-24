@@ -7,13 +7,16 @@ the noun is. Here a round's answer is applied, the tickets
 followed, the body published when it changed, any retire run, and the
 changelog written to <dir>/changelog.md, posted, and appended to the
 review-wide settled file, as the bash spec-review module had them, with its
-messages, exit codes and order of checks - save three messages. Two are
+messages, exit codes and order of checks - save five messages. Two are
 of refusals new since the bash cutover (#4751): a rerun on a complete round,
 and on a stranded one whose writes landed with no saved answer to resume
 them - bash refused both already, through its non-empty applied.log guard.
 The third is a missing <dir> given with a trailing slash: apply and apply
 --resume make the round with Round.given, so they die `no such directory:
-<dir>` without the slash, where bash named <dir> as given.
+<dir>` without the slash, where bash named <dir> as given. The last two are
+Round.write_group's, for a group of edges whose write failed or landed
+unrecorded: each names every edge that write carried, joined by `; `,
+where bash wrote, and named, one edge at a time.
 
 Every check runs before the first write, so a refusal changes nothing; every
 accepted edit is applied to the body as first fetched, <dir>/spec.fetched.md,
@@ -29,6 +32,8 @@ The GitHub writes go in a fixed order - ticket text edits, then edges, then
 the body, then the retire, then the changelog comment - each through the
 round directory's owner, orch/spec_round.py's Round.write, which appends its
 label to <dir>/applied.log once it lands and owns applied.log's reads. The
+edges go as one transaction per ticket and kind, removals before additions,
+through Round.write_group, which appends one label per edge. The
 labels are the ones the deleted bash spec_review_write used, word for word,
 so a log bash wrote before the noun's cutover resumes here.
 The answer is saved (Round.save_answer) before the first write, so `apply
@@ -54,20 +59,21 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Callable, Dict, List, Mapping, NamedTuple, Tuple
+from typing import Callable, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 from orch import ticket
 from orch.autopilot_session import autopilot_active
 from orch.common import (canonical_number, capture, die, err_line, lines_of, plain_number,
                          read_existing_or_die, read_raw, stdout_write, text_file_write)
 from orch.flow_state import flow_state_file, require_issue
+from orch.gh import SubIssue
 from orch.issue import Issue
 from orch.marked_comment import marked_comment_write
 from orch.spec_review_batch import (SPEC_REVIEW_LENSES, TITLES, Violations, decline_reason,
                                     lens_state_line, one_line, reasons_read, validate)
 from orch.spec_review_tickets import (TICKETS_NO_BREAKDOWN, TICKETS_NO_EDIT, TicketAnswer,
-                                      Tickets, tickets_answer, tickets_follow, tickets_lines,
-                                      tickets_parse)
+                                      TicketItem, Tickets, tickets_answer, tickets_follow,
+                                      tickets_lines, tickets_parse)
 from orch.spec_round import (ROUND_APPLIED_LOG, ROUND_APPLY_ANSWER, ROUND_BATCH,
                              ROUND_CHANGELOG, ROUND_COMPLETE, ROUND_SPEC, ROUND_TICKETS, Round,
                              RoundState, count_parse, label_changelog, label_retire)
@@ -402,6 +408,28 @@ def _saved_retire(this_round: Round, options: _Options) -> bool:
     return code == 0
 
 
+def _write_edges(this_round: Round, applied: Sequence[TicketItem], gh_of: Callable[[], object],
+                 issue: str, listing: Optional[Sequence[SubIssue]]) -> None:
+    """The edge items of <applied> written, each kind's edges on one ticket as
+    one `ticket unblock` or `ticket block` transaction, each edge under its
+    own applied.log label. Every removal runs before any addition, so no edge
+    set on the way holds a cycle the final one does not. <listing> is the
+    sub-issue listing of <issue>'s breakdown."""
+    # An edge write trusts the checks tickets_follow made against the listing:
+    # it checks them again against that listing, reading nothing.
+    parent = None if listing is None else issue
+    for kind, change in (("unblock", ticket.ticket_unblock), ("block", ticket.ticket_block)):
+        edges = [item for item in applied if item.kind == kind]
+        for t in dict.fromkeys(item.t for item in edges):
+            blockers = [item.b for item in edges if item.t == t]
+            labels = ["%s #%s by #%s" % (kind, t, b) for b in blockers]
+            blocker_of = dict(zip(labels, blockers))
+            this_round.write_group(
+                labels, lambda unwritten, t=t, change=change, blocker_of=blocker_of: change(
+                    gh_of(), t, ",".join(blocker_of[label] for label in unwritten),
+                    parent=parent, listing=listing))
+
+
 def _run(options: _Options, this_round: Round, resume: bool, gh_of: Callable[[], object],
          git, env: Mapping[str, str], root: str) -> int:
     """apply's run on its finished <options> and the Round of its round
@@ -525,15 +553,7 @@ def _run(options: _Options, this_round: Round, resume: bool, gh_of: Callable[[],
             done.append(item.t)
             this_round.write("ticket #%s's body" % item.t, lambda t=item.t: issues.update(
                 [t, this_round.path(this_round.ticket_file(t))]))
-    # An edge write trusts the checks tickets_follow made against the listing:
-    # it checks them again against that listing, reading nothing.
-    parent = None if listing is None else issue
-    for item in applied:
-        if item.kind in ("block", "unblock"):
-            change = ticket.ticket_block if item.kind == "block" else ticket.ticket_unblock
-            this_round.write("%s #%s by #%s" % (item.kind, item.t, item.b),
-                             lambda item=item, change=change: change(
-                                 gh_of(), item.t, item.b, parent=parent, listing=listing))
+    _write_edges(this_round, applied, gh_of, issue, listing)
     if changed:
         this_round.write("the body of issue #" + issue,
                          lambda: issues.update([issue, spec_file]))

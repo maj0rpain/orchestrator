@@ -7,11 +7,12 @@ there. Each message is the one the bash side-checkout noun gave, verbatim."""
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 import pytest
 
 from conftest import (ARCHIVE_STAMP, archive_clock, archive_main, committed, died_of, done_flow,
-                      fake, origin_clone, refusal_of, run_git, side_checkout, worktree_add)
+                      fake, origin_clone, refusal_of, run_git, side_checkout, worktree_add, wt_path)
 from orch.checkout import BoundCheckout
 from orch.git import FakeGit, Git
 from orch.side_checkout import (
@@ -90,7 +91,7 @@ def test_the_teardown_site_whose_removal_git_refuses_under_warn_gives_false(main
 def test_the_teardown_site_handed_a_relative_root_names_it_as_given_refusing_a_flow_less_one(
         main, capsys):
     sc = side_checkout(main, "alpha")
-    ticket = worktree_add(sc, sc / ".orchestrator" / "worktrees" / "t7", "-b", "alpha--t7")
+    ticket = worktree_add(sc, Path(wt_path(sc, 7)), "-b", "alpha--t7")
 
     assert refusal_of(lambda: archive_and_remove(main, sc, "warn", root=".")) == (
         "ticket worktrees are left under . - moving them would break git's record of them",

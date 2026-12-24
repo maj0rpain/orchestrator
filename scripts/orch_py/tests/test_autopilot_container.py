@@ -3,7 +3,7 @@ entrypoint, and its entry script scripts/orch_py/autopilot_container.py: the
 cases of the bash suite it replaced, scripts/test/autopilot_container_test.sh,
 carried over.
 
-main runs against real git with HOME at tmp_path (so the global config it
+main runs against real git with HOME under tmp_path (so the global config it
 writes is real and isolated), FakeGh picked by ORCH_GH_FAKE_STORE in the env
 it is given, a recording, refusing wrapper of orch.cli.main in place of the
 bash suite's fake orch.sh, and the watcher exec monkeypatched to a recorder.
@@ -11,12 +11,15 @@ ORCH_SH names a stub orch.sh that logs each run: in-process, nothing may run
 it. Assertions are on what a start leaves: its exit status, stderr, the gh
 calls the fake records, the orch calls and the watcher exec recorded, the git
 config and the clone directory - and, in the order test, the order of the
-module's own deletions, recorded by wrapping them. Three runs start the entry script as a
-process: two end to end, and one that checks the process writes no bytecode."""
+module's own deletions, recorded by wrapping them. Two runs start the entry script as a
+process: one end to end, and one with PYTHONSAFEPATH set that reaches its own
+refusal."""
 from __future__ import annotations
 
+import functools
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -25,8 +28,8 @@ from typing import Callable, List, NamedTuple, Optional
 
 import pytest
 
-from conftest import (chmodded, committed, fixture_ssh, git_repo, plant_raising_modules, read_only,
-                      run_git, unreadable, write_staged)
+from conftest import (add_origin, chmodded, committed, fixture_ssh, git_repo, new_template,
+                      plant_raising_modules, read_only, run_git, unreadable, write_staged)
 from orch import autopilot_container, cli, parallel
 from orch.agent import AGENT_ROLES
 from orch.autopilot import AUTOPILOT_SETTING_NAMES
@@ -319,12 +322,23 @@ def refused(container, started):
     return (started.code, orch_lines(started.err), clones(container), container.watched())
 
 
+@functools.lru_cache(maxsize=None)
+def finished_clone_template():
+    """reused's template, a repository with a commit, an index and no origin,
+    built once per process and never changed after: its root."""
+    root = new_template() / "clone"
+    git_repo(root)
+    committed(root, {"README": "readme\n"}, "first")
+    return root
+
+
 def reused(container, origin=None):
     """The clone directory as a finished clone made before the finished
-    marker: a repository with a commit and an index, with <origin> as its
-    origin when one is given."""
-    git_repo(container.clone, origin)
-    committed(container.clone, {"README": "readme\n"}, "first")
+    marker: a private copy of finished_clone_template, a repository with a
+    commit and an index, with <origin> as its origin when one is given."""
+    shutil.copytree(str(finished_clone_template()), str(container.clone), symlinks=True)
+    if origin is not None:
+        add_origin(container.clone, origin)
 
 
 def finished_marker(container):

@@ -1,20 +1,18 @@
 """The ticket noun's landing verbs - `close`, `merge` and `reclaim` - run
 in-process in a real repository under tmp_path, against the gh fake on a
-tmp_path store: ADR-0067's carve-out for git history semantics, a rebase, a
-fast-forward and a same-named tag (#2337). The cases of the bash ticket
-close, ticket merge, same-named tag and ticket reclaim sections that read
-real git state: close's merged refusal (#1146), --unmerged and the
-no-worktree case; merge's refusals of a worktree that is there before
-anything moves, a clean merge, a conflict's exit 3 with both branches at
-their prior tips, an abort failing after that conflict, a rebase failing any
-other way and a fast-forward failing after a clean rebase; and reclaim's guard (ADR-0054) in two cases, one per
-arm, proving a refusal discards nothing, each leftover's case, and, under a
-relative root, the report `report save` keeps found by reclaim. Their
-argument and usage refusals, merge's no-worktree refusal, and reclaim's
-other guard cases, detached-checkout refusal and unreadable-state refusal
-run on FakeGit in test_ticket_noun.py. One case per verb - close of a
-merge-landed ticket and the clean merge - runs once more with
-ORCH_AUTOPILOT=1, asserting the plain run's stdout, stderr and exit."""
+tmp_path store - or, for a close on a handed checkout's repo, a fixture gh:
+ADR-0067's carve-out for git history semantics, a rebase, a fast-forward and a
+same-named tag (#2337). The cases of the bash ticket close, ticket merge,
+same-named tag and ticket reclaim sections that read real git state: close's
+merged refusal (#1146), --unmerged and the no-worktree case; merge's refusals
+of a worktree that is there before anything moves, a clean merge, a conflict's
+exit 3 with both branches at their prior tips, an abort failing after that
+conflict, a rebase failing any other way and a fast-forward failing after a
+clean rebase; and reclaim's guard (ADR-0054) in two cases, one per arm, proving
+a refusal discards nothing, each leftover's case, and, under a relative root,
+the report `report save` keeps found by reclaim. close's and reclaim's argument
+refusals, merge's no-worktree refusal, and reclaim's other guard cases and
+detached-checkout refusal run on FakeGit in test_ticket_noun.py."""
 from __future__ import annotations
 
 import os

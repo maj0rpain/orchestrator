@@ -12,10 +12,10 @@ request verbs `sync`, `sync-finish`, `sync-dropped` and `sync-fail`, over the
 Standing module's transitions, `run`, the session wrapper a tick starts, with
 its session end, the pause files it reads and extends, and the review budget
 record, and `tick` - the pause checks, the claims read and stale cleanup,
-the done read, the merged-PR close through the pr module in-process, the
-hourly housekeeping, with the label check, at most once a tick, run first
-there and otherwise before the tick's first label write, sync detection, and
-ranking and Pickup within the Cap and the Sync slots, each run started
+the done read, the merged-PR close through the Merged-PR close module
+in-process, the hourly housekeeping, with the label check, at most once a
+tick, run first there and otherwise before the tick's first label write, sync
+detection, and ranking and Pickup within the Cap and the Sync slots, each run started
 detached as `orch.sh autopilot run <issue>` - with the bash noun's
 stdout, exit codes and `orch:` messages, in a plain and an autopilot
 (ORCH_AUTOPILOT=1) session. Two departures. `autopilot run <issue>` reads
@@ -58,15 +58,15 @@ from orch.gh import (LABEL_READ_LIMIT, CandidateRow, GhFailed, OpenPr, Pool, Unp
                      any_labels_phrase, claim_ref, gh_die, gh_issue_not_found, gh_or_die,
                      gh_reason, label_drifted, label_listed, pools_parse)
 from orch.git_helpers import config_scope_read_or_die
-from orch.handoff import (AUTOPILOT_HEADING, autopilot_block_values, handoff_check,
+from orch.handoff import (AUTOPILOT_HEADING, autopilot_block_values, handoff_check_text,
                           handoff_comment_missing, handoff_comment_post, handoff_required,
                           recorded_issue)
 from orch.host import CLAUDE, host_detect, plugin_cmd
 from orch.issue_timeline import (timeline_answers, timeline_body, timeline_handoff,
                                  timeline_question, timeline_read_or_die, timeline_reentered,
                                  timeline_replied, timeline_stop, timeline_url)
+from orch.merged_close import close_missed_issues, prs_by_prefix
 from orch.phases import PHASES
-from orch.pr import close_missed_issues, prs_by_prefix
 from orch.repo import REPO_REMEDY, RepoPin, owner_name
 from orch.session_log import log_append, session_log_read
 from orch.side_checkout import (SideCheckoutRun, finished_sweep, side_checkout_add,
@@ -79,7 +79,6 @@ from orch.standing import (STANDING_HUMAN_LABEL, STANDING_SYNC_LABEL, STANDING_S
                            standing_open_or_die, standing_read, standing_reenter, standing_resume,
                            standing_start, standing_stop, standing_sync_dropped,
                            standing_sync_finish, standing_sync_request)
-from orch.temp_file import temp_text_file
 from orch.triage_labels import TriageLabels
 from orch.trust import (Untrusted, authorship_check, issue_check, trust_filter_prs,
                         writer_text)
@@ -1027,8 +1026,8 @@ def done_read(gh) -> List[Tuple[str, Standing]]:
 def close_missed(tick_run: TickRun,
                  table: List[Tuple[str, Standing]]) -> List[Tuple[str, Standing]]:
     """The merged-PR backstop (#2478), run every tick whatever the
-    auto-sync setting, from the done <table>: pr's close_missed_issues
-    called in-process on its issues not carrying orch:running, oldest
+    auto-sync setting, from the done <table>: orch.merged_close's
+    close_missed_issues called in-process on its issues not carrying orch:running, oldest
     first - orch:sync and needs-human do not stop it - and not at all when
     there are none. The table less every issue it closed. A failed close
     keeps just that issue, and a failed read - or a death in the close -
@@ -1232,16 +1231,15 @@ def post_minimal_plan(tick_run: TickRun, issue: str) -> None:
     entries = timeline_read_or_die(gh, issue)
     if timeline_handoff(entries, "01-plan") is not None:
         return
-    unmade = "could not create a temp file"
-    with temp_text_file(minimal_plan(ap), unmade, unmade) as path:
-        with contextlib.redirect_stdout(sys.stderr):
-            status = handoff_check(path, flow_state_file(ap.root), ap.env, "", "01-plan.md",
-                                   "autopilot")
-        if status != 0:
-            stderr_write("the minimal plan does not validate\n")
-            raise SystemExit(1)
-        if not handoff_comment_post(gh, issue, "01-plan", path):
-            raise SystemExit(1)
+    plan = minimal_plan(ap)
+    with contextlib.redirect_stdout(sys.stderr):
+        status = handoff_check_text(plan, flow_state_file(ap.root), ap.env, "01-plan.md",
+                                    autopilot="autopilot")
+    if status != 0:
+        stderr_write("the minimal plan does not validate\n")
+        raise SystemExit(1)
+    if not handoff_comment_post(gh, issue, "01-plan", plan):
+        raise SystemExit(1)
 
 
 def pickup_trust(gh, issue: str) -> None:

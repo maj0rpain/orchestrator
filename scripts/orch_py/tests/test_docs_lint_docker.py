@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import write
+from conftest import lines, unreadable, write
 from orch import autopilot, autopilot_container
 from orch.docs_lint.docker import (compose_limit_breaks, scan_autopilot_env, scan_build_args,
                                    scan_clone_dir, scan_dockerignore_secrets)
@@ -101,6 +101,61 @@ def test_a_missing_docker_file_is_the_only_line_flagged(tmp_path, missing):
 def test_a_root_with_neither_docker_file_is_flagged_for_both(tmp_path):
     assert scan_build_args(str(tmp_path)) == [
         "docker/compose.yaml: missing", "docker/.env.example: missing"]
+
+
+BUILD_ARG_FILES = ("docker/compose.yaml", "docker/.env.example")
+COMPOSE_UNREAD = ("docker/compose.yaml: could not be read, so its build.args block"
+                  " is unchecked")
+EXAMPLE_UNREAD = ("docker/.env.example: could not be read, so its build arg names"
+                  " is unchecked")
+
+
+@pytest.mark.parametrize("unread, found", [
+    (BUILD_ARG_FILES[:1], [COMPOSE_UNREAD]),
+    (BUILD_ARG_FILES[1:], [EXAMPLE_UNREAD]),
+    (BUILD_ARG_FILES, [COMPOSE_UNREAD, EXAMPLE_UNREAD]),
+], ids=["the compose file", "the env example", "both"])
+def test_each_unreadable_docker_file_draws_its_unread_line_in_place_of_the_build_args(
+        tmp_path, monkeypatch, unread, found):
+    write(tmp_path, "docker/compose.yaml", *COMPOSE_ARGS)
+    write(tmp_path, "docker/.env.example", "# FOO=")
+    unreadable(monkeypatch, *(str(tmp_path / name) for name in unread))
+
+    assert scan_build_args(str(tmp_path)) == found
+
+
+@pytest.mark.parametrize("missing, unread", [BUILD_ARG_FILES, BUILD_ARG_FILES[::-1]])
+def test_a_missing_docker_file_is_flagged_alone_when_the_other_cannot_be_read(
+        tmp_path, monkeypatch, missing, unread):
+    unreadable(monkeypatch, str(write(tmp_path, unread, "x")))
+
+    assert scan_build_args(str(tmp_path)) == [missing + ": missing"]
+
+
+@pytest.mark.parametrize("binary", BUILD_ARG_FILES)
+def test_a_docker_file_holding_a_nul_byte_draws_the_build_arg_line_it_draws_without_it(
+        tmp_path, binary):
+    texts = {"docker/compose.yaml": lines(*COMPOSE_ARGS), "docker/.env.example": lines("# FOO=")}
+    for name, text in texts.items():
+        write(tmp_path, name, raw=text + ("\0\n" if name == binary else ""))
+
+    assert scan_build_args(str(tmp_path)) == ["docker/.env.example: does not name build arg BAR"]
+
+
+def test_an_empty_compose_file_has_no_build_arg_to_name(tmp_path):
+    write(tmp_path, "docker/compose.yaml")
+    write(tmp_path, "docker/.env.example", "# FOO=")
+
+    assert scan_build_args(str(tmp_path)) == []
+
+
+def test_an_empty_env_example_names_no_build_arg(tmp_path):
+    write(tmp_path, "docker/compose.yaml", *COMPOSE_ARGS)
+    write(tmp_path, "docker/.env.example")
+
+    assert scan_build_args(str(tmp_path)) == [
+        "docker/.env.example: does not name build arg BAR",
+        "docker/.env.example: does not name build arg FOO"]
 
 
 # --- the autopilot service's CPU and memory limits (#1587) -------------------
