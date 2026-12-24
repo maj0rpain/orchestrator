@@ -34,13 +34,19 @@ MATTPOCOCK_SKILL = re.compile("mattpocock-skills:[a-z]")
 
 def scan_capability_pointer(root: str) -> List[str]:
     """Each skill, and each agent that invokes a mattpocock-skills skill,
-    that never points at the reference."""
+    that never points at the reference. A file that cannot be read gets one
+    unread finding in place of its pointer."""
     found: List[str] = []
     for path in skill_entry_files(root) + agent_files(root):
-        text = file_text(path)
-        is_agent = relative(root, path).startswith("agents/")
+        name = relative(root, path)
+        lines = readable_lines(path)
+        if lines is None:
+            found.append(unread_finding(name, "its pointer at " + REFERENCE))
+            continue
+        text = "".join(line + "\n" for line in lines)
+        is_agent = name.startswith("agents/")
         if (not is_agent or MATTPOCOCK_SKILL.search(text)) and REFERENCE not in text:
-            found.append(relative(root, path) + ": never points at " + REFERENCE)
+            found.append(name + ": never points at " + REFERENCE)
     return found
 
 
