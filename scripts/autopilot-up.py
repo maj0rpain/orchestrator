@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """scripts/autopilot-up.py [--fresh] [--force] [name...]: creates or rebuilds
-the autopilot compose projects from this checkout (orch.autopilot_up, which
-documents the arguments and the output). Run it as it is, or as `python3
+the autopilot compose projects, and the dashboard's, from this checkout
+(orch.autopilot_up, which documents the arguments and the output). Run it as it is, or as `python3
 scripts/autopilot-up.py`; it needs Python 3.9 or newer and no bash.
 
 Below Python 3.9 it prints its one `orch:` line and exits 1 before it imports

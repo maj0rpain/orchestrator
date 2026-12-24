@@ -7,12 +7,16 @@ the real one does. orch.docker.adapter() picks it whenever
 ORCH_DOCKER_FAKE_STORE is set.
 
 Each run is recorded, one JSON object a line in `calls`: its argv after
-`docker`, its directory and its ORCH_ENV_FILE ("" when unset). It answers from
+`docker`, its directory, its ORCH_ENV_FILE ("" when unset) and what it was given
+on stdin (null for nothing). It answers from
 canned files, keyed by project (`default` for a compose call with no -p):
 
   info, info-fail     `info`'s answer, or its failure
+  volumes, volumes-fail
+                      `volume ls`'s answer, or its failure
   config.<k>          `compose config`'s answer, else `name: <k>`
-  psa.<k>, ps.<k>     `ps -a -q` and `ps -q`
+  psa.<k>, ps.<k>     `ps -a -q`, compose's and docker's own filtered by the
+                      project's label, and `ps -q`
   psa-fail.<k>, ps-fail.<k>
                       `ps -a -q` or `ps -q` failing, with no output
   probe.<k>, probe-fail.<k>
@@ -59,11 +63,13 @@ def _key(name: str) -> str:
 
 class Call(NamedTuple):
     """One recorded `docker` run: its argv after `docker`, the directory it
-    ran in and its ORCH_ENV_FILE."""
+    ran in, its ORCH_ENV_FILE and what it was given on stdin, None for
+    nothing."""
 
     argv: List[str]
     cwd: str
     env_file: str
+    stdin: Optional[str]
 
 
 class FakeDocker(Docker):
@@ -92,9 +98,9 @@ class FakeDocker(Docker):
         return 0, self._canned(name), ""
 
     def _run(self, args: List[str], cwd: Optional[str], env: Mapping[str, str],
-             capture: bool, quiet: bool = False) -> Run:
+             capture: bool, quiet: bool = False, stdin: Optional[str] = None) -> Run:
         call = {"argv": list(args), "cwd": os.getcwd() if cwd is None else cwd,
-                "env_file": env.get("ORCH_ENV_FILE", "")}
+                "env_file": env.get("ORCH_ENV_FILE", ""), "stdin": stdin}
         file_write(self._path(CALLS), json.dumps(call) + "\n", append=True)
         status, out, err = self._answer(list(args))
         if not capture:
@@ -107,6 +113,11 @@ class FakeDocker(Docker):
         """The run's exit status, stdout and stderr."""
         if args[0] == "info":
             return self._canned_or_fail("info")
+        if args[0] == "ps":
+            project = args[-1].rpartition("=")[2]
+            return self._canned_or_fail("psa." + project)
+        if args[0] == "volume":
+            return self._canned_or_fail("volumes")
         if args[0] == "image":
             return self._image(args)
         rest = args[1:]
@@ -175,6 +186,13 @@ class DockerStore:
     def info_fails(self) -> None:
         self._drop("info")
         self._put("info-fail")
+
+    def volumes(self, *names: str) -> None:
+        """The engine has the volumes <names>."""
+        self._put("volumes", *names)
+
+    def volumes_fail(self) -> None:
+        self._put("volumes-fail")
 
     def config(self, key: str, *lines: str) -> None:
         """Project <key>'s `compose config` answers <lines>."""
