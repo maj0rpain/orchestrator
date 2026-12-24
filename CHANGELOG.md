@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.5.4
+
+A handoff is posted exactly as it was checked. `orch.sh handoff post` and `orch.sh autopilot start` read their file once and post the text they checked, where they read the file again to post it: a file changed in between was posted unchecked, and one gone unreadable died `could not read <path>` after passing its check. The autopilot tick checks and posts a hand-labelled issue's minimal plan comment from memory, so a full or read-only temp directory no longer fails that step.
+
 ## 7.5.3
 
 A docs audit and the Standards reviewer's doc-agreement check no longer raise an ADR that only names something by an old name, or says it is defined in a place it has since left. Before, `/orchestrator:audit-docs` reported each such passage as a decision item on every run, and a change that renamed or moved a skill, command or file could have its PR held in draft over an ADR it did not contradict. A passage the code contradicts in any other way is still put to a human. ADR-0076 records the rule for every ADR, amending ADR-0014, whose exception for old names read as covering only the ADRs before it.
