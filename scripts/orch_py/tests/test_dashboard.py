@@ -57,6 +57,16 @@ class Machine:
             {"format": 1, "written_at": iso(written), "repo": repo, "version": "3.1.0",
              "cap": 2, "sync_slots": 1, **read}))
 
+    def log_put(self, project, name, *lines, changed=NOW):
+        """<lines>, each bytes or an event to write as JSON, as the session
+        log <name> of the autopilot <project>, last changed at <changed>."""
+        path = self.directory / project / ".orchestrator" / "autopilot" / "logs" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        texts = [line if isinstance(line, bytes) else json.dumps(line).encode() for line in lines]
+        path.write_bytes(b"".join(text + b"\n" for text in texts))
+        os.utime(path, (changed, changed))
+        return path
+
     def ask(self, path, **how):
         """The server's answer to <path>, as asked."""
         return asked(self.server.server_address[1], path, **how)
@@ -154,7 +164,7 @@ def test_a_running_issue_shows_its_phase_start_and_tickets_with_links(machine):
     assert item == {
         "project": "shop", "issue": 7, "url": "https://github.com/acme/shop/issues/7",
         "title": "Add a cart", "phase": "implement", "started_at": iso(NOW - 600), "age": 600,
-        "alive": True,
+        "alive": True, "steps": [],
         "times": {"total": 600, "waiting": None,
                   "stages": {"spec": None, "implement": 600, "review": None}},
         "tickets": [{"name": "#8", "url": "https://github.com/acme/shop/issues/8"}]}
@@ -288,6 +298,231 @@ def test_markup_in_a_file_is_answered_as_data(machine):
     assert (data["repos"][0]["url"], data["running"][0]["url"]) == (None, None)
 
 
+# --- a session's steps ----------------------------------------------------------
+
+# The log of the session running(7) tells of.
+LOG = "7-implement-20270115-080000.log"
+
+
+def said(*blocks, by=None):
+    """The event of an answer of <blocks>, by the subagent the tool use <by>
+    started, or by the session itself."""
+    return {"type": "assistant", "message": {"role": "assistant", "content": list(blocks)},
+            "parent_tool_use_id": by}
+
+
+def text(words):
+    return {"type": "text", "text": words}
+
+
+def tool(name, **given):
+    return {"type": "tool_use", "id": "toolu_1", "name": name, "input": given}
+
+
+def test_a_running_session_shows_its_tools_and_its_messages(machine):
+    machine.status("shop", running=[running(7)])
+    machine.log_put(
+        "shop", LOG,
+        {"type": "system", "subtype": "init"},
+        said({"type": "thinking", "thinking": "hm"}, text("I look around.")),
+        said(tool("Bash", command="git status", description="Show the status")),
+        {"type": "user", "message": {"role": "user", "content": [text("no step")]}},
+        said(tool("Bash", command="ls"), by="toolu_1"),
+        said(text(" \n"), tool("Read", file_path="/a")))
+
+    [item] = machine.data()["running"]
+
+    assert item["steps"] == [
+        {"tool": None, "text": "I look around."}, {"tool": "Bash", "text": "Show the status"},
+        {"tool": "Bash", "text": "ls"}, {"tool": "Read", "text": None}]
+
+
+def result_of(size):
+    """The event of a tool's result, <size> characters long."""
+    return {"type": "user", "message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": "toolu_1", "content": "x" * size}]}}
+
+
+def steps_shown(machine):
+    """The texts of the steps of the one session that runs."""
+    [item] = machine.data()["running"]
+    return [step["text"] for step in item["steps"]]
+
+
+def test_a_large_log_shows_its_last_twenty_steps(machine):
+    machine.status("shop", running=[running(7)])
+    machine.log_put("shop", LOG, *[event for n in range(300) for event in
+                                   (said(tool("Bash", command="run %d" % n)), result_of(10_000))])
+
+    assert steps_shown(machine) == ["run %d" % n for n in range(280, 300)]
+
+
+def test_a_step_far_from_the_end_of_a_log_is_not_read(machine):
+    machine.status("shop", running=[running(7)])
+    machine.log_put("shop", LOG, said(text("long ago")), *[result_of(100_000)] * 20,
+                    said(text("just now")))
+
+    assert steps_shown(machine) == ["just now"]
+
+
+def test_each_text_of_a_step_is_cut_to_300_characters(machine):
+    machine.status("shop", running=[running(7)])
+    machine.log_put("shop", LOG, said(text("a" * 300), text("b" * 301)),
+                    said(tool("Bash", command="c" * 5000)))
+
+    assert steps_shown(machine) == ["a" * 300, "b" * 299 + "…", "c" * 299 + "…"]
+
+
+def test_markup_in_a_step_is_answered_as_data(machine):
+    markup = "<img src=x onerror=alert(1)>"
+    machine.status("shop", running=[running(7)])
+    machine.log_put("shop", LOG, said(text(markup), tool(markup, command=markup)))
+
+    [item] = machine.data()["running"]
+
+    assert item["steps"] == [{"tool": None, "text": markup}, {"tool": markup, "text": markup}]
+
+
+# Lines of no format the server knows.
+UNKNOWN = [b"\xff\xfe\x00", b"plain words", b"[" * 100_000, b"5", b"[]", {"type": "assistant"},
+           {"type": "assistant", "message": "words"},
+           {"type": "assistant", "message": {"content": "words"}},
+           said("words", {"type": "text", "text": 5}, {"type": "tool_use", "name": None}),
+           {"type": "rate_limit_event"}, {"type": "rate_limit_event", "rate_limit_info": []}]
+
+
+def test_a_log_in_an_unknown_format_costs_only_what_it_would_tell(machine):
+    machine.status("odd", running=[running(7)])
+    machine.log_put("odd", LOG, *UNKNOWN)
+    machine.status("shop", running=[running(8, log="8-spec-20270115-080000.log")])
+    machine.log_put("shop", "8-spec-20270115-080000.log", *UNKNOWN,
+                    said(text("fine"), {"type": "tool_use", "name": "Odd", "input": "words"}))
+
+    odd, shop = machine.data()["running"]
+
+    assert (odd["issue"], odd["title"], odd["steps"]) == (7, "Add a cart", [])
+    assert shop["steps"] == [{"tool": None, "text": "fine"}, {"tool": "Odd", "text": None}]
+
+
+@pytest.mark.parametrize("kind", ["log", "logs directory", "fifo", "name"])
+def test_a_log_that_is_no_file_of_its_volumes_logs_is_not_read(machine, tmp_path, kind):
+    log = machine.log_put("shop", LOG, said(text("secret")))
+    outside = tmp_path / "outside"
+    named = LOG
+    if kind == "log":
+        log.rename(outside)
+        log.symlink_to(outside)
+    elif kind == "logs directory":
+        log.parent.rename(outside)
+        log.parent.symlink_to(outside)
+    elif kind == "fifo":
+        log.unlink()
+        os.mkfifo(log)
+    else:
+        log.rename(outside)
+        named = str(outside)
+    machine.status("shop", running=[running(7, log=named)])
+
+    assert steps_shown(machine) == []
+
+
+# --- the weekly usage -----------------------------------------------------------
+
+
+def limits(use, written=None, resets=NOW + 86400, window="seven_day"):
+    """A rate_limit_event: <use> of the limit of <window>, a fraction, used at
+    <written>, no time told where it is None."""
+    told = {} if written is None else {"written_at": iso(written)[:-1] + ".944Z"}
+    return {"type": "rate_limit_event", "rate_limit_info": {
+        "status": "allowed", "resetsAt": resets, "rateLimitType": window,
+        "unifiedWindows": {window: {"utilization": use, "resetsAt": resets}}}, **told}
+
+
+def test_the_usage_is_the_newest_reading_of_all_logs(machine):
+    machine.log_put("blog", "3-spec-20270115-070000.log", limits(0.58, NOW - 900))
+    machine.log_put("shop", LOG, limits(0.62, NOW - 300, resets=NOW + 7200))
+    machine.log_put("shop", "8-spec-20270115-070000.log", limits(0.6, NOW - 600))
+
+    assert machine.data()["usage"] == {"percent": 62, "resets_at": iso(NOW + 7200), "age": 300}
+
+
+def test_the_usage_is_found_at_the_beginning_of_a_large_log(machine):
+    machine.log_put("shop", LOG, limits(0.4, NOW - 300), *[result_of(100_000)] * 20)
+
+    assert machine.data()["usage"]["percent"] == 40
+
+
+def test_a_newer_reading_at_the_end_of_a_large_log_counts(machine):
+    machine.log_put("shop", LOG, limits(0.4, NOW - 300), *[result_of(100_000)] * 20,
+                    limits(0.45, NOW - 60), said(text("done")))
+
+    usage = machine.data()["usage"]
+
+    assert (usage["percent"], usage["age"]) == (45, 60)
+
+
+def test_a_reading_in_the_middle_of_a_large_log_is_not_looked_for(machine):
+    machine.log_put("shop", LOG, *[result_of(100_000)] * 10, limits(0.4, NOW - 300),
+                    *[result_of(100_000)] * 10)
+
+    assert machine.data()["usage"] is None
+
+
+def test_a_reading_with_no_time_of_its_own_counts_from_the_logs_start(machine):
+    # NOW is 2027-01-15 08:00:00 UTC.
+    machine.log_put("shop", "7-spec-20270115-073000.log", limits(0.3))
+
+    assert machine.data()["usage"]["age"] == 1800
+
+
+def test_with_no_reading_there_is_no_usage(machine):
+    machine.log_put("shop", LOG, limits(0.9, NOW, window="five_hour"), said(text("words")))
+    machine.log_put("shop", "notes.log", limits(0.5, NOW))
+
+    assert machine.data()["usage"] is None
+
+
+@pytest.mark.parametrize("use", ["half", None, float("nan"), float("inf")])
+def test_a_reading_that_tells_no_use_is_none(machine, use):
+    machine.log_put("shop", LOG, limits(0.3, NOW - 60), limits(use, NOW))
+    machine.log_put("odd", LOG, *UNKNOWN)
+
+    assert machine.data()["usage"]["percent"] == 30
+
+
+@pytest.mark.parametrize("resets", ["soon", None, float("inf"), 10 ** 30])
+def test_a_reading_that_tells_no_reset_still_tells_the_use(machine, resets):
+    machine.log_put("shop", LOG, limits(0.3, NOW, resets=resets))
+
+    assert machine.data()["usage"] == {"percent": 30, "resets_at": None, "age": 0}
+
+
+def test_a_log_is_read_again_only_once_it_has_changed(machine):
+    machine.status("shop", running=[running(7)])
+    machine.log_put("shop", LOG, limits(0.1, NOW), said(text("old")))
+    machine.data()
+
+    # Other words in a file of the same size and time: only a read would tell.
+    machine.log_put("shop", LOG, limits(0.2, NOW), said(text("new")))
+    unchanged = machine.data()
+    machine.log_put("shop", LOG, limits(0.2, NOW), said(text("new")), changed=NOW + 1)
+    changed = machine.data()
+
+    def told(data):
+        return data["usage"]["percent"], data["running"][0]["steps"][0]["text"]
+
+    assert (told(unchanged), told(changed)) == ((10, "old"), (20, "new"))
+
+
+def test_a_deleted_log_tells_nothing_more(machine):
+    log = machine.log_put("shop", LOG, limits(0.1, NOW))
+    assert machine.data()["usage"]["percent"] == 10
+
+    log.unlink()
+
+    assert machine.data()["usage"] is None
+
+
 # --- who is answered, and what -------------------------------------------------
 
 
@@ -379,7 +614,7 @@ def test_the_sections_stand_in_order(machine):
     _, body = machine.ask("/")
 
     assert re.findall("<h2[^>]*>([^<]*)</h2>", body.decode()) == [
-        "Repos", "Needs you", "Running now", "Up next", "Done in the last 24 hours",
+        "Repos", "Usage", "Needs you", "Running now", "Up next", "Done in the last 24 hours",
         "Typical times"]
 
 

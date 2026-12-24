@@ -1,5 +1,6 @@
 """The Dashboard data module, a concept module with no noun: what the
-dashboard's page shows, read anew from the autopilots' volumes at each call.
+dashboard's page shows, read from the autopilots' volumes at each call, the
+session logs among them through orch.dashboard_logs.
 
 The volumes stand side by side under one directory, each a clone's main
 checkout in a directory named for its autopilot's compose project. Of a volume
@@ -13,15 +14,20 @@ dashboard_data answers one JSON-ready object:
                (the kind and the end, until, of each), and parts: for each
                part of the status file its data's age and whether it is old,
                or null while the part has not been read yet
+  usage        the weekly Claude usage, from the newest reading in any
+               session log: percent, resets_at and age, the reading's; null
+               when no log has one
   running, needs_human, up_next
                the items of all repos mixed, each naming its project and its
                issue, with url, title and phase, and beside them:
     running      started_at, age and alive as the status file tells them, the
-                 tickets being built, and times, its flow's so far
+                 tickets being built, steps, and times, its flow's so far
                  (orch.dashboard_times' FlowTimes: total, waiting and stages).
-                 times is null for a sync session, whose own time so far is
-                 its age, and where the history or the start is not known.
-                 The longest running comes first
+                 steps are the last ones of its session, the current one last:
+                 the tool, null for a message, and the text. times is null for
+                 a sync session, whose own time so far is its age, and where
+                 the history or the start is not known. The longest running
+                 comes first
     needs_human  kind, comment_url and age, the time it has waited. The
                  longest waiting comes first
     up_next      reason, and blockers. Every repo's first comes before any
@@ -57,6 +63,8 @@ import stat
 from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 from orch.autopilot_session import iso_epoch
+from orch.dashboard_logs import (LogFile, LogReader, Step, Usage, log_files,
+                                 own_path_check)
 from orch.dashboard_times import DoneFlow, flows_done, running_times, typical_times
 from orch.history import UNKNOWN, HistoryLine, history_lines, history_path
 from orch.repo import PRINTABLE_NAME_PATTERN, repo_host
@@ -106,11 +114,14 @@ class History(NamedTuple):
 
 
 class Volume(NamedTuple):
-    """What the files of <project>'s autopilot tell."""
+    """What the files of <project>'s autopilot tell: its status file, its
+    history, and the session logs, which give the last <steps> of its running
+    sessions, by log file name."""
 
     project: str
     status: Status
     history: History
+    steps: Mapping[str, List[Step]]
 
 
 def _text(value: object) -> Optional[str]:
@@ -159,9 +170,7 @@ def _own_text(volume: str, path: str) -> str:
     """The text of the file <path> of the clone at <volume>. An OSError where
     it cannot be read, and where it is no regular file in the volume's own
     autopilot directory: a link could lead to any other file."""
-    own = os.path.join(os.path.realpath(volume), os.path.relpath(path, volume))
-    if os.path.realpath(path) != own:
-        raise OSError("%s is a link" % path)
+    own_path_check(volume, path)
     # Asked before it is opened: opening a named pipe would wait for a writer.
     if not stat.S_ISREG(os.stat(path).st_mode):
         raise OSError("%s is no regular file" % path)
@@ -240,31 +249,33 @@ def _items(status: Status, name: str) -> List[Item]:
     return status.parts[name]["items"] if name in status.parts else []
 
 
-def _issue_items(project: str, status: Status, name: str, now: float) -> List[Dict[str, Any]]:
-    """The items of <project>'s part <name> that name an issue, each with what
-    every section shows of it and what its own does."""
+def _issue_items(volume: Volume, name: str, now: float) -> List[Dict[str, Any]]:
+    """The items of <volume>'s part <name> that name an issue, each with
+    what every section shows of it and what its own does."""
     shown = []
-    for item in _items(status, name):
+    for item in _items(volume.status, name):
         if "issue" not in item:
             continue
-        shown.append({"project": project, "issue": item["issue"],
-                      "url": _issue_url(status.repo, item["issue"]),
+        shown.append({"project": volume.project, "issue": item["issue"],
+                      "url": _issue_url(volume.status.repo, item["issue"]),
                       "title": _text(item.get("title")), "phase": _text(item.get("phase")),
-                      **OWN_FIELDS[name](item, status.repo, now)})
+                      **OWN_FIELDS[name](item, volume, now)})
     return shown
 
 
-def _running_fields(item: Item, repo: Optional[str], now: float) -> Dict[str, Any]:
+def _running_fields(item: Item, volume: Volume, now: float) -> Dict[str, Any]:
     alive, tickets = item.get("alive"), item.get("tickets")
+    steps = volume.steps.get(_text(item.get("log")) or "", [])
     return {"started_at": _text(item.get("started_at")), "age": _age(item.get("started_at"), now),
             "alive": alive if isinstance(alive, bool) else None,
-            "tickets": [_reference_link(repo, "#%s" % ticket)
+            "steps": [step._asdict() for step in steps],
+            "tickets": [_reference_link(volume.status.repo, "#%s" % ticket)
                         for ticket in (tickets if isinstance(tickets, list) else [])]}
 
 
 def _running_items(volume: Volume, now: float) -> List[Dict[str, Any]]:
     """The running issues of <volume>, each with its flow's times so far."""
-    items = _issue_items(volume.project, volume.status, RUNNING, now)
+    items = _issue_items(volume, RUNNING, now)
     for item in items:
         times = None
         if item["age"] is not None and volume.history.state == KNOWN:
@@ -275,16 +286,17 @@ def _running_items(volume: Volume, now: float) -> List[Dict[str, Any]]:
     return items
 
 
-def _needs_human_fields(item: Item, repo: Optional[str], now: float) -> Dict[str, Any]:
+def _needs_human_fields(item: Item, volume: Volume, now: float) -> Dict[str, Any]:
     url = _text(item.get("url")) or ""
+    issue_url = _issue_url(volume.status.repo, item["issue"])
     return {"kind": _text(item.get("kind")), "age": _age(item.get("commented_at"), now),
-            "comment_url": url if url.startswith("https://") else _issue_url(repo, item["issue"])}
+            "comment_url": url if url.startswith("https://") else issue_url}
 
 
-def _up_next_fields(item: Item, repo: Optional[str], now: float) -> Dict[str, Any]:
+def _up_next_fields(item: Item, volume: Volume, now: float) -> Dict[str, Any]:
     blockers = item.get("blockers")
     return {"reason": _text(item.get("reason")),
-            "blockers": [_reference_link(repo, str(blocker))
+            "blockers": [_reference_link(volume.status.repo, str(blocker))
                          for blocker in (blockers if isinstance(blockers, list) else [])]}
 
 
@@ -328,16 +340,38 @@ def _oldest_first(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return sorted(items, key=lambda item: -1 if item["age"] is None else item["age"], reverse=True)
 
 
-def dashboard_data(directory: str, now: float) -> Dict[str, Any]:
+def _running_steps(status: Status, logs: Mapping[str, LogFile],
+                   reader: LogReader) -> Dict[str, List[Step]]:
+    """The last steps of each of <logs> a running item of <status> names. Only
+    a name listed among them is read, so none leads to another file."""
+    named = {_text(item.get("log")) for item in _items(status, RUNNING)}
+    return {name: reader.told(log).steps for name, log in logs.items() if name in named}
+
+
+def _usage_shown(usage: Optional[Usage], now: float) -> Optional[Dict[str, Any]]:
+    """The weekly usage as the page shows it, None where no log tells it."""
+    if usage is None:
+        return None
+    return {"percent": usage.percent, "resets_at": usage.resets_at,
+            "age": max(0, int(now) - usage.read_at)}
+
+
+def dashboard_data(directory: str, reader: LogReader, now: float) -> Dict[str, Any]:
     """What the page shows at <now> of the volumes under <directory>, as the
-    module's docstring says."""
+    module's docstring says. <reader> reads the session logs, and is the same
+    at each call, so that a log that has not changed is not read again."""
     volumes = []
+    logs: List[LogFile] = []
     for project in _projects(directory):
         path = os.path.join(directory, project)
-        volumes.append(Volume(project, _status_read(path, now), _history_read(path)))
+        status, own_logs = _status_read(path, now), log_files(path)
+        volumes.append(Volume(project, status, _history_read(path),
+                              _running_steps(status, own_logs, reader)))
+        logs.extend(own_logs.values())
+    reader.keep_only(logs)
 
     def by_repo(name: str) -> List[List[Dict[str, Any]]]:
-        return [_issue_items(volume.project, volume.status, name, now) for volume in volumes]
+        return [_issue_items(volume, name, now) for volume in volumes]
 
     running = [_running_items(volume, now) for volume in volumes]
     done, others, typical = [], [], []
@@ -352,6 +386,7 @@ def dashboard_data(directory: str, now: float) -> Dict[str, Any]:
     ranks = itertools.zip_longest(*by_repo(UP_NEXT))
     return {
         "repos": [_repo_entry(volume, now) for volume in volumes],
+        "usage": _usage_shown(reader.newest_usage(logs), now),
         RUNNING: _oldest_first(list(itertools.chain(*running))),
         NEEDS_HUMAN: _oldest_first(list(itertools.chain(*by_repo(NEEDS_HUMAN)))),
         UP_NEXT: [item for item in itertools.chain(*ranks) if item is not None],

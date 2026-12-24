@@ -50,6 +50,7 @@ const DETAILS = { needs_human: needsHumanDetails, running: runningDetails, up_ne
 let data = null; // the server's last answer
 let answeredAt = null; // when it came
 let chosen = null; // the project the page is narrowed to
+const opened = new Set(); // the running issues whose last steps are shown
 let asking = false;
 let timer = null;
 
@@ -106,6 +107,19 @@ function phaseText(item) {
 // The links to <references>, with a comma between two.
 function links(references) {
   return references.flatMap(({ name, url }, at) => [...(at ? [", "] : []), link(name, url)]);
+}
+
+// A button of <children> that does <act> when it is tapped. <name> tells it
+// from every other one, whenever the page is shown anew.
+function control(name, className, children, act) {
+  const button = element("button", className, ...children);
+  button.type = "button";
+  button.dataset.control = name;
+  button.addEventListener("click", () => {
+    act();
+    show();
+  });
+  return button;
 }
 
 function note(text) {
@@ -166,16 +180,13 @@ function stateText(repo) {
 
 function repoEntry(repo) {
   const isChosen = repo.project === chosen;
-  const button = element("button", "",
+  const words = [
     element("span", "name", repoName(repo)),
-    element("span", "state", stateText(repo)));
-  button.type = "button";
-  button.dataset.project = repo.project;
-  button.setAttribute("aria-pressed", String(isChosen));
-  button.addEventListener("click", () => {
+    element("span", "state", stateText(repo))];
+  const button = control(`repo ${repo.project}`, "", words, () => {
     chosen = isChosen ? null : repo.project;
-    show();
   });
+  button.setAttribute("aria-pressed", String(isChosen));
   const entry = element("li", `repo ${repo.state}${isChosen ? " chosen" : ""}`, button);
   if (hasStatus(repo)) {
     const version = repo.version === null ? "version unknown" : `version ${repo.version}`;
@@ -183,6 +194,17 @@ function repoEntry(repo) {
     entry.append(quietLine(pauses ? [[version], [pauses]] : [[version]]));
   }
   return entry;
+}
+
+function usageEntry(usage) {
+  const details = [];
+  const end = new Date(usage.resets_at ?? NaN);
+  if (!Number.isNaN(end.getTime())) {
+    details.push([`${end > new Date() ? "resets" : "was reset"} ${clockTime(end)}`]);
+  }
+  details.push([`read ${ago(usage.age)}`]);
+  return element("li", "",
+    element("p", "", `${usage.percent}% of the weekly Claude usage`), quietLine(details));
 }
 
 function needsHumanDetails(item) {
@@ -201,6 +223,28 @@ function runningDetails(item) {
   return details;
 }
 
+function stepText({ tool, text }) {
+  if (tool === null) return text;
+  return text === null ? tool : `${tool}: ${text}`;
+}
+
+// The current step of the running <item>, which shows the last ones when it is
+// tapped; nothing where none is known.
+function runningSteps(item) {
+  if (!item.steps.length) return [];
+  const name = `${item.project} #${item.issue}`;
+  const isOpen = opened.has(name);
+  const current = element("span", "current", stepText(item.steps[item.steps.length - 1]));
+  const button = control(`steps ${name}`, "", [current], () => {
+    if (isOpen) opened.delete(name);
+    else opened.add(name);
+  });
+  button.setAttribute("aria-expanded", String(isOpen));
+  if (!isOpen) return [button];
+  const steps = item.steps.map((step) => element("li", "", stepText(step)));
+  return [button, element("ol", "steps", ...steps)];
+}
+
 function upNextDetails(item) {
   const reason = REASONS[item.reason] ?? "not started";
   return [item.blockers.length ? [`${reason} `, ...links(item.blockers)] : [reason]];
@@ -214,7 +258,9 @@ function issueLine(item) {
 function itemEntry(section, item, repo) {
   const entry = element("li", "", issueLine(item),
     quietLine([[repoName(repo)], [phaseText(item)], ...DETAILS[section](item)]));
-  if (section === "running" && item.times !== null) entry.append(stagesRow(item.times));
+  if (section !== "running") return entry;
+  if (item.times !== null) entry.append(stagesRow(item.times));
+  entry.append(...runningSteps(item));
   return entry;
 }
 
@@ -294,11 +340,13 @@ function fill(section, entries) {
 function show() {
   const byProject = new Map(data.repos.map((repo) => [repo.project, repo]));
   if (!byProject.has(chosen)) chosen = null;
-  const focused = document.activeElement?.dataset.project;
+  const focused = document.activeElement?.dataset.control;
 
   fill("repos", data.repos.length
     ? data.repos.map(repoEntry) : [note("There are no autopilots on this machine.")]);
   const repoOf = ({ project }) => byProject.get(project);
+  document.getElementById("usage").hidden = data.usage === null;
+  fill("usage", data.usage === null ? [] : [usageEntry(data.usage)]);
   const isShown = ({ project }) => chosen === null || project === chosen;
   for (const section of Object.keys(DETAILS)) {
     const items = data[section].filter(isShown);
@@ -310,8 +358,8 @@ function show() {
   document.getElementById("sections").hidden = false;
 
   // The entries are new elements: the button that had the focus gets it back.
-  for (const button of document.querySelectorAll("#repos button")) {
-    if (button.dataset.project === focused) button.focus({ preventScroll: true });
+  for (const button of document.querySelectorAll("#sections button")) {
+    if (button.dataset.control === focused) button.focus({ preventScroll: true });
   }
 }
 

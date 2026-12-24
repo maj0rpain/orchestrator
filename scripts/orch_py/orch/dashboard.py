@@ -26,12 +26,14 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable, Dict, Mapping, NamedTuple, Tuple
 
 from orch.common import die, plain_number, stdout_write
 from orch.dashboard_data import dashboard_data
+from orch.dashboard_logs import LogReader
 
 DIRECTORY_DEFAULT = "/autopilots"
 PORT_DEFAULT = "8787"
@@ -101,6 +103,8 @@ class DashboardServer(ThreadingHTTPServer):
         self.name = name.lower()
         self.clock = clock
         self.page = _page_read()
+        self.logs = LogReader()
+        self.logs_lock = threading.Lock()
         super().__init__(address, _Handler)
 
     def is_answered(self, host: str) -> bool:
@@ -114,7 +118,9 @@ class DashboardServer(ThreadingHTTPServer):
     def answer(self, path: str) -> Answer:
         """The answer to a read of <path>."""
         if path == DATA_PATH:
-            data = dashboard_data(self.directory, self.clock())
+            # One request at a time: they share what has been read of the logs.
+            with self.logs_lock:
+                data = dashboard_data(self.directory, self.logs, self.clock())
             return Answer(200, "application/json", json.dumps(data).encode())
         return self.page.get(path) or _refusal(404, "there is nothing here")
 

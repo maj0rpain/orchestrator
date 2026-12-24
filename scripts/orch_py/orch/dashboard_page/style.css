@@ -92,7 +92,7 @@ li.note {
   background: none;
 }
 
-.repo button {
+button {
   display: block;
   width: 100%;
   min-height: 2.75rem;
@@ -103,6 +103,29 @@ li.note {
   font: inherit;
   text-align: left;
   cursor: pointer;
+}
+
+.current {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 0.9rem;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.steps {
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9rem;
+}
+
+.steps li {
+  margin: 0;
+  padding: 0.3rem 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
 }
 
 .repo button span {
