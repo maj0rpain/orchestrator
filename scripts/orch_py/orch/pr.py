@@ -895,10 +895,10 @@ def leading_issue_lines(text: str) -> List[str]:
 
 def pr_update(args: List[str], cmd: CheckoutRun) -> Optional[int]:
     """The PR counterpart of issue update, with one guard issue update has
-    no need for: the body opens with the Closes/Refs lines pr open or pr
-    release wrote, one or several, and a correction must never drop, change,
-    reorder or add one, so a file that does not open with exactly that run of
-    lines is refused and the body left as it was."""
+    no need for: the body opens with the Closes/Refs lines pr open, pr
+    publish or pr release wrote, one or several, and a correction must never
+    drop, change, reorder or add one, so a file that does not open with
+    exactly that run of lines is refused and the body left as it was."""
     if len(args) != 1:
         die("usage: orch.sh pr update <file>")
     path = args[0]
