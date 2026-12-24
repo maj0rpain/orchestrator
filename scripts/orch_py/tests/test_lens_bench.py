@@ -3,9 +3,9 @@
 (and tmp_path copies of them with a file changed), `run` in-process with a fake
 `claude` runner against a tmp_path git checkout, `claude_runner` in-process,
 on a stop with a scripted Wakeup and otherwise with the real one, `run` end to
-end through scripts/dev/lens-bench.py from a tmp_path copy of the checkout, and
-`measure` end to end through the repo's own entry on a tmp_path copy of a
-fixture directory.
+end through scripts/dev/lens-bench.py, copied into a tmp_path git checkout
+beside a link to this tree's scripts/orch_py, and `measure` end to end through
+this tree's own entry on a tmp_path copy of a fixture directory.
 The `measure` tests assert its stdout, stderr and exit status. Between them
 the `run` tests assert what a run leaves - its stdout, stderr and exit
 status, the output directory, the worktree list and the temporary directory -
@@ -742,14 +742,13 @@ echo '{"session_id":"session-1"}'
 
 
 def checkout_copy(tmp_path, template):
-    """The Bench, with the entry and the orch package copied into its
-    scripts/, a fake claude that hangs on its second call first on PATH:
-    (the bench, the environment to run the entry in, the fake's pid file)."""
+    """The Bench, with the entry copied into its scripts/dev and its
+    scripts/orch_py a link to this tree's, a fake claude that hangs on its
+    second call first on PATH: (the bench, the environment to run the entry
+    in, which writes no bytecode through the link, the fake's pid file)."""
     made = Bench(tmp_path, template)
     shutil.copy2(str(ENTRY), str(made.dev / "lens-bench.py"))
-    shutil.copytree(str(SCRIPTS / "orch_py" / "orch"),
-                    str(made.root / "scripts" / "orch_py" / "orch"),
-                    ignore=shutil.ignore_patterns("__pycache__"))
+    (made.root / "scripts" / "orch_py").symlink_to(SCRIPTS / "orch_py")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (bin_dir / "claude").write_text(HANGING_CLAUDE)
@@ -757,6 +756,7 @@ def checkout_copy(tmp_path, template):
     pid_file = tmp_path / "claude.pid"
     env = dict(os.environ, TMPDIR=str(made.tmp), CLAUDE_CONFIG_DIR=str(made.config),
                FAKE_CLAUDE_CALLS=str(tmp_path / "claude.calls"), FAKE_CLAUDE_PID=str(pid_file),
+               PYTHONDONTWRITEBYTECODE="1",
                PATH="%s%s%s" % (bin_dir, os.pathsep, os.environ["PATH"]))
     return made, env, pid_file
 
