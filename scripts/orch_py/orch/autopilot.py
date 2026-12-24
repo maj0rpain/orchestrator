@@ -71,7 +71,8 @@ from orch.issue_timeline import (timeline_answers, timeline_body, timeline_hando
                                  timeline_replied, timeline_stop, timeline_url)
 from orch.merge_approval import (MERGE_LABEL, MERGE_LABEL_ENTRY, Approver, OpenPrs, QueuedPr,
                                  Upkeep)
-from orch.merge_queue import WAIT_MAX, Move, base_tip, queue_fronts, still_queued, turn_of
+from orch.merge_queue import (WAIT_MAX, WAIT_MAX_WORDS, Move, base_tip, queue_fronts, still_queued,
+                              turn_of)
 from orch.merge_sync import SyncEnd, queue_sync
 from orch.merge_wait import ON_PR, ON_SYNC, wait_end, wait_over, waits_end_but
 from orch.merged_close import close_missed_issues
@@ -1311,8 +1312,8 @@ def merge_sync(tick_run: TickRun, approver: Approver, pr: QueuedPr) -> str:
         return ""
     if sync.end is SyncEnd.RETRY:
         if wait_over(main, pr.number, pr.head, ON_SYNC, WAIT_MAX, int(ap.clock())):
-            return "for an hour it could not be synced with %s; the last reason: %s" % (
-                pr.base, sync.why)
+            return "for %s it could not be synced with %s; the last reason: %s" % (
+                WAIT_MAX_WORDS, pr.base, sync.why)
         warn("PR #%d: not synced with %s: %s - the next tick tries again"
              % (pr.number, pr.base, sync.why))
         return ""

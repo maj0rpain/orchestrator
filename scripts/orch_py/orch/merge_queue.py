@@ -36,9 +36,11 @@ from orch.standing import standing_read_or_raise
 BASE_COMMITS = 20
 
 # The longest a PR up to date with its base is waited for, in seconds, but for
-# one with no checks, and the longest its syncs may fail to reach origin.
+# one with no checks, and the longest its syncs may fail to reach origin;
+# and that limit as a stop comment words it.
 WAIT_MAX = 3600
-WAITED_OUT = "an hour after it was up to date with its base, "
+WAIT_MAX_WORDS = "an hour"
+WAITED_OUT = WAIT_MAX_WORDS + " after it was up to date with its base, "
 NO_CHECKS = ("it has no checks, and the merge queue needs CI: it merges only what CI has"
              " tested")
 PROTECTED = ("the protection of %s blocks its merge, such as over a missing review or a required"

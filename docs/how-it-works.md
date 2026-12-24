@@ -491,9 +491,10 @@ container is the boundary. Copy `docker/.env.example` to `docker/.env`
 - **`GH_TOKEN`**, used for `gh` and for `git push` over HTTPS. Use a
   fine-grained personal access token scoped to the one repo, with contents,
   issues and pull requests read/write. Merging approved PRs needs that contents
-  permission and an owner whom the base branch's protection lets merge. A PR
-  that changes workflow files needs workflows read/write too; without it GitHub
-  refuses the merge and the PR is set aside.
+  permission. A PR that the base branch's protection blocks is never merged,
+  even where the token's owner is exempt from it. A PR that changes workflow
+  files needs workflows read/write too; without it GitHub refuses the merge and
+  the PR is set aside.
 - **`REPO`**, as `owner/name`, or `host/owner/name` on another GitHub host. The
   container refuses to start, with an `orch:` line per missing variable in
   `docker compose logs`, when `REPO`, `GH_TOKEN` or both Claude credentials are
