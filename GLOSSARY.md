@@ -162,6 +162,16 @@ _Avoid_: auto flow, headless flow.
 The process that starts each autopilot flow's next phase, or its sync on a sync
 request, in that flow's side checkout, within the repo's cap and its sync slots.
 
+**Status file**:
+The file a watcher rewrites on every tick with what it saw and did: what runs,
+what needs the human, what comes next, and any pause. Its age shows whether the
+watcher is alive.
+
+**Dashboard**:
+The read-only web page over all autopilots on one machine. It reads their status
+files, histories and session logs, and changes nothing.
+_Avoid_: host (for the machine), monitor.
+
 **Claim**:
 A watcher's exclusive hold on one issue's next phase or sync request - a ref on
 origin that only one watcher can create. _Avoid_: lock (unqualified).
