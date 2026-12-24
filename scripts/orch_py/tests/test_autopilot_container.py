@@ -25,8 +25,8 @@ from typing import Callable, List, NamedTuple, Optional
 
 import pytest
 
-from conftest import (chmodded, committed, git_repo, plant_raising_modules, read_only, run_git,
-                      unreadable, write_staged)
+from conftest import (chmodded, committed, fixture_ssh, git_repo, plant_raising_modules, read_only,
+                      run_git, unreadable, write_staged)
 from orch import autopilot_container, cli, parallel
 from orch.agent import AGENT_ROLES
 from orch.autopilot import AUTOPILOT_SETTING_NAMES
@@ -168,17 +168,35 @@ def orch_lines(err):
 # --- 1. the environment -------------------------------------------------------
 
 
+# The form REPO must have, as a refused REPO's line gives it.
+REPO_FORM = "it must be owner/name or host/owner/name"
+
+
 @pytest.mark.parametrize("changes, want", [
     ({"REPO": ""}, "REPO is not set"),
     ({"GH_TOKEN": ""}, "GH_TOKEN is not set"),
     ({"CLAUDE_CODE_OAUTH_TOKEN": "", "ANTHROPIC_API_KEY": ""},
      "neither CLAUDE_CODE_OAUTH_TOKEN nor ANTHROPIC_API_KEY is set"),
-], ids=["empty-repo", "empty-gh-token", "empty-claude-credentials"])
-def test_a_missing_or_empty_variable_refuses_before_gh_or_orch_runs(
-        container, capsys, changes, want):
+    ({"REPO": "app"}, "REPO is app - " + REPO_FORM),
+    ({"REPO": "https://me:token@github.com/me/app"},
+     "REPO is a clone URL - set it to me/app"),
+    ({"REPO": "git@work:me/app.git"}, "REPO is a clone URL - set it to work/me/app"),
+    ({"REPO": "https://ghe.example.com/me/app"},
+     "REPO is a clone URL - set it to ghe.example.com/me/app"),
+    ({"REPO": "me:token@github.com/me/app"}, "REPO is a URL - " + REPO_FORM),
+    ({"REPO": "https://github.com/me/token@app"}, "REPO is a URL - " + REPO_FORM),
+    ({"REPO": "token@github.com/me/app"}, "REPO is a URL - " + REPO_FORM),
+], ids=["empty-repo", "empty-gh-token", "empty-claude-credentials", "bare-repo-name",
+        "https-url-with-a-credential", "scp-like-url", "url-on-another-host", "unparsed-url",
+        "url-whose-name-is-no-repo", "at-sign-and-no-colon"])
+def test_a_missing_empty_or_malformed_variable_refuses_before_gh_or_orch_runs(
+        container, capsys, tmp_path, monkeypatch, changes, want):
+    # An ssh that answers another hostname: a REPO's host is taken as written.
+    fixture_ssh(tmp_path, monkeypatch, 'echo "hostname resolved.example.com"\n')
+
     started = start(container, capsys, **changes)
 
-    assert (started.code, orch_lines(started.err)) == (1, ["orch: environment: " + want])
+    assert (started.code, started.err) == (1, "orch: environment: %s\n" % want)
     assert (container.seed.gh_calls(), container.events) == ([], [])
 
 
@@ -199,6 +217,15 @@ def test_a_bad_orch_parallel_and_a_missing_repo_are_one_line_each_then_one_exit(
     assert (started.code, started.err) == (1, "orch: environment: REPO is not set\n"
                                               "orch: environment: ORCH_PARALLEL is two - it must"
                                               " be a positive integer\n")
+    assert (container.seed.gh_calls(), container.events) == ([], [])
+
+
+def test_a_bare_repo_name_and_a_missing_token_are_one_line_each_then_one_exit(container, capsys):
+    started = start(container, capsys, REPO="app", GH_TOKEN=None)
+
+    assert (started.code, started.err) == (1, "orch: environment: REPO is app - %s\n"
+                                              "orch: environment: GH_TOKEN is not set\n"
+                                           % REPO_FORM)
     assert (container.seed.gh_calls(), container.events) == ([], [])
 
 
@@ -611,6 +638,70 @@ def test_an_empty_clone_directory_is_cloned_into(container, capsys):
     assert (start(container, capsys).code, len(clones(container))) == (0, 1)
 
 
+def mismatch_line(container, origin_name, repo):
+    """The line refusing the clone directory, a clone of <origin_name>, as a
+    clone of <repo>."""
+    return ("orch: clone: %s is a clone of %s, not REPO=%s; to use this clone set REPO=%s, else %s"
+            % (container.clone, origin_name, repo, origin_name, CLONE_FIX))
+
+
+def origin_of(container):
+    return run_git(container.clone, "remote", "get-url", "origin")
+
+
+@pytest.mark.parametrize("repo, current, origin_name", [
+    ("github.com/owner/name", None, "owner/name"),
+    ("owner/old-name", "owner/new-name", "owner/new-name"),
+], ids=["explicit-github-host", "renamed-repo"])
+def test_a_first_start_whose_clone_is_not_named_repo_is_refused_and_the_clone_kept_unmarked(
+        container, capsys, repo, current, origin_name):
+    if current is not None:
+        container.seed.clone_resolves_to(current)
+
+    started = start(container, capsys, REPO=repo)
+
+    assert refused(container, started) == (
+        1, [mismatch_line(container, origin_name, repo)],
+        ["repo clone %s %s" % (repo, container.clone)], [])
+    assert container.argvs() == ["repo show --name"]
+    assert origin_of(container) == "https://github.com/%s.git" % origin_name
+    assert not finished_marker(container).exists()
+
+
+def test_an_unfinished_clone_made_again_from_another_spelling_of_the_repo_is_refused(
+        container, capsys):
+    cut_during_checkout(container)
+
+    started = start(container, capsys, REPO="github.com/owner/name")
+
+    assert refused(container, started) == (
+        1, [unfinished_line(container),
+            mismatch_line(container, "owner/name", "github.com/owner/name")],
+        ["repo clone github.com/owner/name %s" % container.clone], [])
+    assert container.argvs() == ["repo show --name"]
+    assert origin_of(container) == REPO_ORIGIN
+    assert not finished_marker(container).exists()
+
+
+def test_a_repo_on_another_github_host_starts_the_watcher(container, capsys):
+    started = start(container, capsys, REPO="ghe.example.com/owner/name")
+
+    assert (started.code, len(container.watched())) == (0, 1), started.err
+    assert origin_of(container) == "https://ghe.example.com/owner/name.git"
+
+
+def test_a_marked_clone_is_refused_for_another_repo_with_its_marker_kept(container, capsys):
+    start(container, capsys)
+    first_watched = container.watched()
+
+    second = start(container, capsys, REPO="owner/new-repo")
+
+    assert refused(container, second) == (
+        1, [mismatch_line(container, REPO, "owner/new-repo")],
+        ["repo clone %s %s" % (REPO, container.clone)], first_watched)
+    assert finished_marker(container).is_file()
+
+
 def test_a_clone_of_another_repo_is_refused_with_the_mismatch_line_and_kept_untouched(
         container, capsys):
     reused(container, "https://github.com/owner/old-repo.git")
@@ -618,14 +709,12 @@ def test_a_clone_of_another_repo_is_refused_with_the_mismatch_line_and_kept_unto
     started = start(container, capsys, REPO="owner/new-repo")
 
     assert (started.code, started.err) == (
-        1, "orch: clone: %s is a clone of owner/old-repo, not REPO=owner/new-repo; %s\n"
-        % (container.clone, CLONE_FIX))
+        1, mismatch_line(container, "owner/old-repo", "owner/new-repo") + "\n")
     assert (clones(container), container.argvs(), container.watched()) == (
         [], ["repo show --name"], [])
     assert not (container.clone / ".orchestrator" / "autopilot" / "host-id").exists()
     assert not finished_marker(container).exists()
-    assert run_git(container.clone, "remote", "get-url", "origin") == \
-        "https://github.com/owner/old-repo.git"
+    assert origin_of(container) == "https://github.com/owner/old-repo.git"
 
 
 def test_the_origin_is_read_with_gh_repo_removed_so_a_mismatch_is_refused_despite_it(
@@ -635,8 +724,7 @@ def test_the_origin_is_read_with_gh_repo_removed_so_a_mismatch_is_refused_despit
     started = start(container, capsys, REPO="owner/new-repo", GH_REPO="owner/new-repo")
 
     assert (started.code, started.err) == (
-        1, "orch: clone: %s is a clone of owner/old-repo, not REPO=owner/new-repo; %s\n"
-        % (container.clone, CLONE_FIX))
+        1, mismatch_line(container, "owner/old-repo", "owner/new-repo") + "\n")
     assert ("GH_REPO" in container.calls()[0].env, container.calls()[0].cwd) == (
         False, str(container.clone))
 

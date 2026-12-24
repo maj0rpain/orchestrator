@@ -1,9 +1,11 @@
 """The autopilot container's entrypoint, run by its entry script
 scripts/orch_py/autopilot_container.py (the image's ENTRYPOINT): it checks
 the environment, sets git and `orchestrator.autopilot.*` up from it, clones
-the repo (or reuses a finished clone) and execs `orch.sh autopilot watch` in
-the clone, so the watcher is the only child of the container's init (tini,
-PID 1, which reaps the orphans reparented to it). A clone is finished once
+the repo (or reuses a finished clone), confirms the clone's origin as REPO on
+every start and execs `orch.sh autopilot watch` in the clone, so the watcher
+is the only child of the container's init (tini, PID 1, which reaps the
+orphans reparented to it). A clone not confirmed as REPO is refused and kept
+as it is, never recorded as finished. A clone is finished once
 the clone step has recorded it with CLONE_FINISHED_MARKER; a clone without
 it is finished only when its HEAD names a commit and its git folder holds an
 index (a volume cloned before the marker). Any other clone is unfinished - a
@@ -19,8 +21,9 @@ unfinished at the next start. The module began as a port of the bash
 autopilot-container.sh, since deleted. Its tests:
 tests/test_autopilot_container.py.
 
-Environment: REPO (owner/name), GH_TOKEN, and CLAUDE_CODE_OAUTH_TOKEN or
-ANTHROPIC_API_KEY are required. ORCH_GIT_NAME, ORCH_GIT_EMAIL,
+Environment: REPO (owner/name, or host/owner/name on another GitHub host),
+GH_TOKEN, and CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY are required.
+ORCH_GIT_NAME, ORCH_GIT_EMAIL,
 ORCH_PERMISSION_MODE, ORCH_PARALLEL, one ORCH_<NAME> for each other setting
 `orch.sh autopilot settings` lists (the name upper-case, each `-` as `_`),
 ORCH_MODEL_<ROLE> and ORCH_EFFORT_<ROLE> (roles from `orch.sh agent roles`,
@@ -28,8 +31,10 @@ upper-case) are optional. ORCH_CLONE_DIR (default CLONE_DIR_DEFAULT) is not an
 env-file setting: compose sets it to the repo volume's mount target and the
 tests use it to place the clone. ORCH_SH names the installed plugin's orch.sh.
 A variable set to the empty string counts as unset. The environment check
-also refuses a set ORCH_PARALLEL that is not a positive integer, as `parallel
-show` rules, before gh or any orch call runs. ORCH_PARALLEL is the parallel
+also refuses a REPO of any other form - a clone URL, whose line names the
+value to set and never echoes the URL, or a bare name - and a set
+ORCH_PARALLEL that is not a positive integer, as `parallel show` rules,
+before gh or any orch call runs. ORCH_PARALLEL is the parallel
 cap, written to the global orchestrator.parallel key (not an autopilot
 setting: `parallel show` reads the same key outside the container); a setting
 variable is written to its global orchestrator.autopilot.<name> key; a role
@@ -69,13 +74,15 @@ from orch.autopilot import SETTING_PREFIX
 from orch.gh import GhFailed, Unparsed, adapter
 from orch.git import Git, GitFailure, git_failed, git_reason
 from orch.parallel import PARALLEL_KEY
+from orch.repo import repo_from_url
 
 # The clone's directory when ORCH_CLONE_DIR is unset: the repo volume's mount
 # target.
 CLONE_DIR_DEFAULT = "/home/orch/repo"
 # The way out of a clone directory the start cannot use: a fresh volume.
 VOLUME_FIX = "remove the repo volume (docker compose down -v)"
-# What a refused clone's line ends with: the two ways out.
+# What the line refusing a clone not confirmed as REPO ends with: the two ways
+# out for a different repo.
 CLONE_FIX = VOLUME_FIX + " or run a separate compose project (-p <name>) for the new repo"
 # The finished-clone marker, in the clone's git folder, named as
 # orch.checkout's SIDE_CHECKOUT_MARKER is: its presence records that a clone
@@ -85,6 +92,12 @@ PERMISSION_MODE_DEFAULT = "bypassPermissions"
 # The env-file variable that sets the parallel cap, orch.parallel's key,
 # outside orchestrator.autopilot.*.
 PARALLEL_VARIABLE = "ORCH_PARALLEL"
+
+# The names REPO may be: owner/name or host/owner/name, no segment empty or
+# holding whitespace, `:` or `@`.
+REPO_NAME_PATTERN = r"[^/\s:@]+(/[^/\s:@]+){1,2}"
+# What a refused REPO's line ends with where it cannot name the value to set.
+REPO_FORM = "it must be owner/name or host/owner/name"
 
 # The clone's local keys that would shadow .env's global ones: the whole local
 # orchestrator.autopilot section (unknown keys too), each role's Claude Code
@@ -145,14 +158,35 @@ def run_orch(argv: Sequence[str], directory: str, env: Mapping[str, str],
     return code, captured.getvalue()
 
 
+def _repo_refusal(repo: str) -> Optional[str]:
+    """What is wrong with <repo>, the REPO given, or None for a name of
+    REPO_NAME_PATTERN's form. A value holding a `:` or an `@` counts as a URL
+    and is never echoed, as it may carry a credential; a clone URL's refusal
+    names the value to set, an SSH form's host as written, so no ssh runs."""
+    if not repo:
+        return "REPO is not set"
+    if re.fullmatch(REPO_NAME_PATTERN, repo):
+        return None
+    if ":" not in repo and "@" not in repo:
+        return "REPO is %s - %s" % (repo, REPO_FORM)
+    name = repo_from_url(repo, lookup=lambda host: host)
+    if name is not None and re.fullmatch(REPO_NAME_PATTERN, name):
+        return "REPO is a clone URL - set it to " + name
+    return "REPO is a URL - " + REPO_FORM
+
+
 def _environment(env: Mapping[str, str]) -> None:
-    """Step 1: one `environment:` line per missing variable, and one for an
-    ORCH_PARALLEL set to anything but a positive integer, then one exit."""
+    """Step 1: one `environment:` line per missing variable, one for a REPO
+    that is not owner/name or host/owner/name, and one for an ORCH_PARALLEL
+    set to anything but a positive integer, then one exit."""
     refused = False
-    for required in ("REPO", "GH_TOKEN"):
-        if not env.get(required):
-            warn("environment: %s is not set" % required)
-            refused = True
+    repo_refusal = _repo_refusal(env.get("REPO", ""))
+    if repo_refusal is not None:
+        warn("environment: " + repo_refusal)
+        refused = True
+    if not env.get("GH_TOKEN"):
+        warn("environment: GH_TOKEN is not set")
+        refused = True
     if not env.get("CLAUDE_CODE_OAUTH_TOKEN") and not env.get("ANTHROPIC_API_KEY"):
         warn("environment: neither CLAUDE_CODE_OAUTH_TOKEN nor ANTHROPIC_API_KEY is set")
         refused = True
@@ -256,17 +290,34 @@ def _repo_cloned(gh, repo: str, clone_dir: str) -> None:
         die("clone: gh repo clone %s failed" % repo)
 
 
+def _clone_of_repo_or_die(env: Mapping[str, str], clone_dir: str) -> None:
+    """Dies unless the clone at <clone_dir> is a clone of REPO: its origin,
+    read by orch's one parser (`repo show --name`, GH_REPO removed), is
+    compared case-insensitively, and an origin that is missing or unparseable
+    is refused too. The clone is kept as it is, so a corrected REPO reuses
+    it."""
+    repo = env["REPO"]
+    unpinned = {name: value for name, value in env.items() if name != "GH_REPO"}
+    code, out = run_orch(["repo", "show", "--name"], clone_dir, unpinned,
+                         stdout=Stdout.CAPTURE, quiet=True)
+    clone_repo = out.rstrip("\n")
+    if code != 0 or not clone_repo:
+        die("clone: %s has an unreadable origin, so it cannot be confirmed as REPO=%s; %s"
+            % (clone_dir, repo, CLONE_FIX))
+    if clone_repo.lower() != repo.lower():
+        die("clone: %s is a clone of %s, not REPO=%s; to use this clone set REPO=%s, else %s"
+            % (clone_dir, clone_repo, repo, clone_repo, CLONE_FIX))
+
+
 def _clone(env: Mapping[str, str], gh, orch_sh: str, clone_dir: str) -> None:
-    """Step 5: clone, or reuse a finished clone, then record it finished
-    with the finished marker. An unfinished clone - one a container stop cut
-    short - is warned about, emptied and cloned again. A path counts as
+    """Step 5: clone, or reuse a finished clone, confirm the clone - a fresh,
+    a cloned-again or a reused one - as a clone of REPO, then record it
+    finished with the finished marker. An unfinished clone - one a container
+    stop cut short - is warned about, emptied and cloned again. A path counts as
     absent only where testing it fails with FileNotFoundError: a `.git`, a
     marker or an index that cannot be tested, a clone directory with no
     `.git` that cannot be listed, or a HEAD git cannot read is refused with
-    nothing emptied and no clone. A reused
-    clone must be a clone of REPO: its origin, read by orch's one parser
-    (`repo show --name`, GH_REPO removed), is compared case-insensitively,
-    and an origin that is missing or unparseable is refused too."""
+    nothing emptied and no clone."""
     if not orch_sh or not os.path.isfile(orch_sh):
         die("clone: ORCH_SH does not name an orch.sh")
     repo = env["REPO"]
@@ -282,18 +333,7 @@ def _clone(env: Mapping[str, str], gh, orch_sh: str, clone_dir: str) -> None:
         if not left_empty:
             die("clone: cannot empty %s of its unfinished clone; %s" % (clone_dir, VOLUME_FIX))
         _repo_cloned(gh, repo, clone_dir)
-    elif has_git:
-        unpinned = {name: value for name, value in env.items() if name != "GH_REPO"}
-        code, out = run_orch(["repo", "show", "--name"], clone_dir, unpinned,
-                             stdout=Stdout.CAPTURE, quiet=True)
-        clone_repo = out.rstrip("\n")
-        if code != 0 or not clone_repo:
-            die("clone: %s has an unreadable origin, so it cannot be confirmed as REPO=%s; %s"
-                % (clone_dir, repo, CLONE_FIX))
-        if clone_repo.lower() != repo.lower():
-            die("clone: %s is a clone of %s, not REPO=%s; %s"
-                % (clone_dir, clone_repo, repo, CLONE_FIX))
-    else:
+    elif not has_git:
         try:
             entries = os.listdir(clone_dir)
         except FileNotFoundError:
@@ -310,6 +350,7 @@ def _clone(env: Mapping[str, str], gh, orch_sh: str, clone_dir: str) -> None:
     except OSError:
         die("clone: cannot enter " + clone_dir)
     os.chdir(here)
+    _clone_of_repo_or_die(env, clone_dir)
     marker = os.path.join(clone_dir, ".git", CLONE_FINISHED_MARKER)
     if not _file_present_or_die(marker):
         text_file_write(marker, "", "clone: cannot write " + marker)

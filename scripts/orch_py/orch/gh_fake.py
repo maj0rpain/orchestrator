@@ -189,7 +189,12 @@ and 0 is kept:
                     left in a read-only directory under the target, so the
                     clone's emptying cannot delete it, failing); absent, the
                     clone is a git repository whose origin is
-                    https://github.com/<repo>.git
+                    https://github.com/<owner>/<name>.git, or
+                    https://<host>/<owner>/<name>.git for a repo cloned as
+                    <host>/<owner>/<name>
+  clone_resolves_to the [HOST/]OWNER/REPO a clone's repo resolves to, as gh
+                    resolves a renamed repo's old name to its current one;
+                    absent, the repo named
   gh_calls          one line per unpinned call the fake answered
                     (auth setup-git, api user, repo clone <repo> <dir>), its
                     gh arguments, a failed call included
@@ -223,6 +228,7 @@ from orch.gh import (COMPLETED, Authorship, CandidateRow, Check, Checks, GhFaile
                      LabelledBody, Limits, ListedPr, MergedPr, MergedPrCreated, MergedPrHead, OpenPr,
                      OpenPrBody, StateRow, Unparsed)
 from orch.git import Git
+from orch.repo import owner_name, repo_host
 
 # The author and timestamp of every comment the fake's own operations write.
 COMMENT_AUTHOR = "fake-gh"
@@ -1328,7 +1334,8 @@ class FakeGh:
 
     def repo_clone(self, repo: str, directory: str) -> None:
         """Acts on disk by the stored clone shape: absent, a git repository
-        at <directory> with https://github.com/<repo>.git as its origin;
+        at <directory> whose origin is the stored clone_resolves_to, else
+        <repo>, on its explicit host or github.com;
         leftover, the directory with a file in it, failing; notadir, a file
         at <directory>, answering; stuck, a file the clone's emptying cannot
         delete, in a read-only directory under it, failing."""
@@ -1344,8 +1351,9 @@ class FakeGh:
             if shape == "stuck":
                 os.chmod(leftover, 0o555)
             raise GhFailed("")
+        name = _first_line(_store_path(self.store, "clone_resolves_to")) or repo
         failure = Git(env=self.env).init_with_origin(
-            directory, "https://github.com/%s.git" % repo)
+            directory, "https://%s/%s.git" % (repo_host(name) or "github.com", owner_name(name)))
         if failure is not None:
             stderr_write(failure.stderr)
             raise GhFailed("")
@@ -2215,6 +2223,11 @@ class FakeStore:
         """The clone's canned failure: leftover, notadir or stuck (see
         FakeGh.repo_clone)."""
         file_write(_store_path(self.store, "clone"), shape + "\n")
+
+    def clone_resolves_to(self, name: str) -> None:
+        """The [HOST/]OWNER/REPO every clone's repo resolves to: a renamed
+        repo's current name."""
+        file_write(_store_path(self.store, "clone_resolves_to"), name + "\n")
 
     def gh_calls(self) -> List[str]:
         """The unpinned calls the fake answered, each its gh arguments, in

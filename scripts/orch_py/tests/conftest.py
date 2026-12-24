@@ -642,6 +642,17 @@ def git_repo(path, origin=None, object_format=None):
     return Git(cwd=str(target))
 
 
+def fixture_ssh(tmp_path, monkeypatch, script):
+    """A stand-in `ssh`, the shell <script>, planted in tmp_path/bin and put
+    first on the process's PATH."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    ssh = bin_dir / "ssh"
+    ssh.write_text("#!/bin/sh\n" + script)
+    ssh.chmod(0o755)
+    monkeypatch.setenv("PATH", "%s:%s" % (bin_dir, os.environ["PATH"]))
+
+
 def plant_raising_modules(directory):
     """An orch.py and a json.py in <directory>, each raising on import: a run
     from <directory> that imports either from there dies of it."""
