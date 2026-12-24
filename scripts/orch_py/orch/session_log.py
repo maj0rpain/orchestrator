@@ -92,16 +92,17 @@ def resets_epoch(text: str, now: float) -> Optional[int]:
     local = time.localtime(now_epoch)
     since = local.tm_hour * 3600 + local.tm_min * 60 + local.tm_sec
     wanted = h * 3600 + m * 60
-    latest = now_epoch - since + wanted
+    days_since = 0
     period = DAY_SECONDS
     if day:
         if day not in DAYS:
             return None
-        latest -= (local.tm_wday - DAYS.index(day)) % 7 * DAY_SECONDS
+        days_since = (local.tm_wday - DAYS.index(day)) % 7
         period = 7 * DAY_SECONDS
+    on_its_day = now_epoch - since + wanted - days_since * DAY_SECONDS
     # Still ahead on its own day: the latest one passed is a period earlier.
-    if _at_clock(latest, wanted) > now_epoch:
-        latest -= period
+    still_ahead = _at_clock(on_its_day, wanted) > now_epoch
+    latest = on_its_day - period if still_ahead else on_its_day
     passed = _at_clock(latest, wanted)
     if now_epoch - passed < JUST_PASSED_WINDOW:
         return passed
