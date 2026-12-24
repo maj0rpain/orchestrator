@@ -27,7 +27,8 @@ optional. When you do, fetch its body as plain text with
 temporary file outside the working tree (`mktemp`), pinned to the repo
 `orch.sh` resolves. Open each file with the Read tool, never `cat`: a large
 spec is then read once, in full. Skip the spec when either fetch fails; an
-empty comments file means no comments, not a failure.
+empty comments file means no comments from trusted authors, the spec review's
+changelogs aside, not a failure.
 
 ## Read-only
 

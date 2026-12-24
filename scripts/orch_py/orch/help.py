@@ -226,8 +226,9 @@ orch.sh - deterministic operations for the orchestrator flow
                               source: GH_REPO when set, else the checkout's
                               origin - never gh's default repo. --name prints
                               the bare [HOST/]OWNER/REPO alone, for gh -R;
-                              --host its host alone, github.com for an
-                              OWNER/REPO repo, for gh api --hostname.
+                              --host its host alone, for gh api --hostname:
+                              github.com for an OWNER/REPO repo, or GH_HOST
+                              when it is set beside an OWNER/REPO GH_REPO.
                               Exits 1, naming GH_REPO, when neither resolves
   init <slug> [--issue N]     start a flow (refuses with exit 3 in a busy
                               checkout: a flow mid-pipeline - a done flow is
