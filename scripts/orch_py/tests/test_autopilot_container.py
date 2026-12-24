@@ -3,7 +3,7 @@ entrypoint, and its entry script scripts/orch_py/autopilot_container.py: the
 cases of the bash suite it replaced, scripts/test/autopilot_container_test.sh,
 carried over.
 
-main runs against real git with HOME at tmp_path (so the global config it
+main runs against real git with HOME under tmp_path (so the global config it
 writes is real and isolated), FakeGh picked by ORCH_GH_FAKE_STORE in the env
 it is given, a recording, refusing wrapper of orch.cli.main in place of the
 bash suite's fake orch.sh, and the watcher exec monkeypatched to a recorder.
@@ -11,12 +11,15 @@ ORCH_SH names a stub orch.sh that logs each run: in-process, nothing may run
 it. Assertions are on what a start leaves: its exit status, stderr, the gh
 calls the fake records, the orch calls and the watcher exec recorded, the git
 config and the clone directory - and, in the order test, the order of the
-module's own deletions, recorded by wrapping them. Three runs start the entry script as a
-process: two end to end, and one that checks the process writes no bytecode."""
+module's own deletions, recorded by wrapping them. Two runs start the entry script as a
+process: one end to end, and one with PYTHONSAFEPATH set that reaches its own
+refusal."""
 from __future__ import annotations
 
+import functools
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -25,11 +28,11 @@ from typing import Callable, List, NamedTuple, Optional
 
 import pytest
 
-from conftest import (chmodded, committed, fixture_ssh, git_repo, plant_raising_modules, read_only,
-                      run_git, unreadable, write_staged)
+from conftest import (add_origin, chmodded, committed, fixture_ssh, git_repo, new_template,
+                      plant_raising_modules, read_only, run_git, unreadable, write_staged)
 from orch import autopilot_container, cli, parallel
 from orch.agent import AGENT_ROLES
-from orch.autopilot import AUTOPILOT_SETTING_NAMES
+from orch.autopilot import AUTOPILOT_SETTING_NAMES, setting_variable
 from orch.common import subshell
 from orch.gh_fake import FakeStore
 from orch.git import Git
@@ -305,6 +308,29 @@ def test_an_empty_permission_mode_defaults_to_bypass_permissions(container, caps
     assert container.cfg("orchestrator.autopilot.permission-mode") == "bypassPermissions"
 
 
+def global_config_locked_after(container, monkeypatch, operation, key):
+    """The git adapter's config <operation> wrapped: each call still runs,
+    then one on the global <key> locks the global config, so every later
+    global write fails."""
+    run = getattr(Git, operation)
+
+    def wrapped(git, scope, called_key, *value):
+        failure = run(git, scope, called_key, *value)
+        if (scope, called_key) == ("global", key):
+            (container.home / ".gitconfig.lock").mkdir()
+        return failure
+    monkeypatch.setattr(Git, operation, wrapped)
+
+
+def test_a_permission_mode_that_cannot_be_written_stops_the_start(container, capsys, monkeypatch):
+    global_config_locked_after(container, monkeypatch, "config_set", "user.email")
+
+    started = start(container, capsys)
+
+    assert (started.code, orch_lines(started.err)[-1:], container.watched()) == (
+        1, ["orch: autopilot settings: cannot write orchestrator.autopilot.permission-mode"], [])
+
+
 # --- 5. the clone ----------------------------------------------------------------
 
 CLONE_FIX = ("remove the repo volume (docker compose down -v) or run a separate compose project"
@@ -321,12 +347,23 @@ def refused(container, started):
     return (started.code, orch_lines(started.err), clones(container), container.watched())
 
 
+@functools.lru_cache(maxsize=None)
+def finished_clone_template():
+    """reused's template, a repository with a commit, an index and no origin,
+    built once per process and never changed after: its root."""
+    root = new_template() / "clone"
+    git_repo(root)
+    committed(root, {"README": "readme\n"}, "first")
+    return root
+
+
 def reused(container, origin=None):
     """The clone directory as a finished clone made before the finished
-    marker: a repository with a commit and an index, with <origin> as its
-    origin when one is given."""
-    git_repo(container.clone, origin)
-    committed(container.clone, {"README": "readme\n"}, "first")
+    marker: a private copy of finished_clone_template, a repository with a
+    commit and an index, with <origin> as its origin when one is given."""
+    shutil.copytree(str(finished_clone_template()), str(container.clone), symlinks=True)
+    if origin is not None:
+        add_origin(container.clone, origin)
 
 
 def finished_marker(container):
@@ -776,10 +813,6 @@ def test_a_clone_directory_that_cannot_be_entered_is_refused(container, capsys):
 SETTINGS = [name for name in AUTOPILOT_SETTING_NAMES if name != "permission-mode"]
 
 
-def variable_of(setting):
-    return "ORCH_" + setting.upper().replace("-", "_")
-
-
 def global_config(container):
     """The container's global git config file, which one start leaves to the
     next."""
@@ -820,46 +853,26 @@ def test_a_variable_emptied_or_unset_clears_its_setting_or_the_parallel_cap(
     seeded = [container.cfg(key) for key in keys]
 
     start(container, capsys, ORCH_PARALLEL=cleared,
-          **{variable_of(name): cleared for name in SETTINGS})
+          **{setting_variable(name): cleared for name in SETTINGS})
 
     assert (seeded, [container.cfg(key) for key in keys]) == (
         ["1"] * len(SETTINGS) + ["2"], [None] * len(keys))
     assert parallel_show(container, capsys) == "3\n"
 
 
-def test_a_refused_autopilot_settings_keeps_the_mode_and_never_starts_the_watcher(
-        container, capsys):
-    container.orch.refuse = "autopilot settings"
+def test_a_setting_write_failing_inside_the_loop_stops_the_start(container, capsys, monkeypatch):
+    global_config_locked_after(container, monkeypatch, "config_unset", "orchestrator.parallel")
 
-    started = start(container, capsys, ORCH_PERMISSION_MODE="plan")
-
-    assert (started.code, orch_lines(started.err)) == (
-        1, ["orch: refused autopilot settings",
-            "orch: autopilot settings: autopilot settings failed"])
-    assert (container.cfg("orchestrator.autopilot.permission-mode"), container.watched()) == (
-        "plan", [])
-
-
-def test_a_setting_write_failing_inside_the_loop_stops_the_start(container, capsys):
-    def lock_global(argv):
-        if argv == "autopilot settings":
-            (container.home / ".gitconfig.lock").mkdir()
-
-    container.orch.before = lock_global
-
-    started = start(container, capsys, ORCH_CAP="2")
+    started = start(container, capsys, ORCH_CAP="2", ORCH_PERMISSION_MODE="plan")
 
     assert (started.code, orch_lines(started.err)[-1:], container.watched()) == (
         1, ["orch: autopilot settings: cannot write orchestrator.autopilot.cap"], [])
+    assert container.cfg("orchestrator.autopilot.permission-mode") == "plan"
 
 
-def test_a_setting_clear_failing_inside_the_loop_stops_the_start(container, capsys):
-    def lock_global(argv):
-        if argv == "autopilot settings":
-            (container.home / ".gitconfig.lock").mkdir()
-
+def test_a_setting_clear_failing_inside_the_loop_stops_the_start(container, capsys, monkeypatch):
     global_config(container).write_text('[orchestrator "autopilot"]\n\tcap = 2\n')
-    container.orch.before = lock_global
+    global_config_locked_after(container, monkeypatch, "config_unset", "orchestrator.parallel")
 
     started = start(container, capsys, ORCH_CAP="")
 
@@ -887,7 +900,7 @@ def test_each_role_variable_is_one_agent_set_or_clear_per_role_and_kind(containe
     assert container.cfg("orchestrator.model.implementer") == "opus"
 
 
-@pytest.mark.parametrize("refused", ["agent set implementer", "autopilot show", "agent roles"])
+@pytest.mark.parametrize("refused", ["agent set implementer", "autopilot show"])
 def test_a_refused_orch_call_exits_with_its_line_and_never_starts_the_watcher(
         container, capsys, refused):
     container.orch.refuse = refused
@@ -897,8 +910,6 @@ def test_a_refused_orch_call_exits_with_its_line_and_never_starts_the_watcher(
     assert (started.code != 0, container.watched()) == (True, [])
     assert "orch: refused " + refused in started.err
     assert container.cfg("orchestrator.autopilot.model") == "opus"
-    if refused == "agent roles":
-        assert "orch: autopilot settings: agent roles failed" in orch_lines(started.err)
 
 
 # The local keys a reused clone is seeded with that would shadow .env.
@@ -1059,15 +1070,12 @@ def test_one_default_start_sets_up_git_clones_writes_the_host_id_and_execs_the_w
     # a first start leaves the finished marker
     assert finished_marker(container).is_file()
 
-    # the setting names come from autopilot settings
-    assert "autopilot settings" in container.argvs()
+    # the setting names and the roles are imported, so no orch call lists them
+    assert {"autopilot settings", "agent roles"}.isdisjoint(container.argvs())
 
     # an unset variable leaves its setting unset on a first start
     assert [container.cfg("orchestrator.autopilot." + name) for name in SETTINGS] == \
         [None] * len(SETTINGS)
-
-    # the role list comes from agent roles
-    assert "agent roles" in container.argvs()
 
     # every orch call runs in the clone
     assert {call.cwd for call in container.calls()} == {str(container.clone)}

@@ -10,8 +10,10 @@ The save point is .orchestrator/breakdown/<parent>/: draft.md, the approved
 draft; numbers, one `<k> <number> created|linked` line per ticket, the last
 line for <k> winning; and published, the marker written last - the layout
 the bash noun wrote, so a save point it left mid-publish is finished here.
-It answers a breakdown's state on its own: complete when the published
-marker exists, partial when a saved draft exists, and nothing otherwise.
+It says only what its files record: published when the published marker
+exists, partial when a saved draft exists, and nothing otherwise. Whether the
+issue still has the breakdown the marker records is the breakdown noun's to
+check on GitHub.
 
 The numbers file's positions are read in canonical form (canonical_number)
 when they are plain numbers, so a record an older version wrote as 01 is
@@ -78,12 +80,12 @@ class BreakdownSavePoint:
         if not file_write_atomic(self._path(DRAFT), text, make_directory=False):
             die("could not save the breakdown draft to " + self._path(DRAFT))
 
-    def _records(self) -> List[Tuple[str, str, str]]:
+    def _records(self, code: int = 1) -> List[Tuple[str, str, str]]:
         """Each numbers line's position, number and status, in file order;
-        none when the file is missing. Dies when it exists but cannot be read
-        (read_or_die)."""
+        none when the file is missing. Dies with <code> when it exists but
+        cannot be read (read_or_die)."""
         records = []
-        for line in lines_of(read_or_die(self._path(NUMBERS))):
+        for line in lines_of(read_or_die(self._path(NUMBERS), code)):
             field, n, status = read_words(line, 3)
             records.append((_position(field), n, status))
         return records
@@ -105,13 +107,14 @@ class BreakdownSavePoint:
         text_file_append(numbers, "%s %s %s" % (k, n, status),
                          "could not write ticket #%s's %s record to %s" % (n, status, numbers))
 
-    def first_numbers(self) -> List[str]:
+    def first_numbers(self, code: int = 1) -> List[str]:
         """The first number recorded for each position, in the order the
         positions first appear in the numbers file, as bash's
-        `awk '!seen[$1]++ { print $2 }'` prints them."""
+        `awk '!seen[$1]++ { print $2 }'` prints them. A numbers file that
+        cannot be read dies with <code>."""
         seen = set()
         out = []
-        for position, n, _ in self._records():
+        for position, n, _ in self._records(code):
             if position not in seen:
                 seen.add(position)
                 out.append(n)
@@ -124,11 +127,12 @@ class BreakdownSavePoint:
                         "could not write the published marker " + self._path(PUBLISHED))
 
     def state(self) -> Optional[str]:
-        """What the save point says of the breakdown: "complete" when the
-        published marker exists, else "partial" when a saved draft exists,
-        else None - it says nothing."""
+        """What the save point says: "published" when the published marker
+        exists - that it was written, never that the breakdown is still
+        there - else "partial" when a saved draft exists, else None - it says
+        nothing."""
         if os.path.isfile(self._path(PUBLISHED)):
-            return "complete"
+            return "published"
         if os.path.isfile(self._path(DRAFT)):
             return "partial"
         return None

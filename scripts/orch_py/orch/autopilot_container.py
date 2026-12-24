@@ -24,9 +24,9 @@ tests/test_autopilot_container.py.
 Environment: REPO (owner/name, or host/owner/name on another GitHub host),
 GH_TOKEN, and CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY are required.
 ORCH_GIT_NAME, ORCH_GIT_EMAIL,
-ORCH_PERMISSION_MODE, ORCH_PARALLEL, one ORCH_<NAME> for each other setting
-`orch.sh autopilot settings` lists (the name upper-case, each `-` as `_`),
-ORCH_MODEL_<ROLE> and ORCH_EFFORT_<ROLE> (roles from `orch.sh agent roles`,
+ORCH_PERMISSION_MODE, ORCH_PARALLEL, one ORCH_<NAME> for each other setting in
+orch.autopilot's AUTOPILOT_SETTING_NAMES, named by its setting_variable,
+ORCH_MODEL_<ROLE> and ORCH_EFFORT_<ROLE> (roles from orch.agent's AGENT_ROLES,
 upper-case) are optional. ORCH_CLONE_DIR (default CLONE_DIR_DEFAULT) is not an
 env-file setting: compose sets it to the repo volume's mount target and the
 tests use it to place the clone. ORCH_SH names the installed plugin's orch.sh.
@@ -70,7 +70,8 @@ from typing import Mapping, Optional, Sequence, Tuple
 from orch import cli
 from orch.common import (IFS, die, is_positive_int, mkdir_p_or_die, nonempty_file, read_text, rm_f,
                          rm_rf, subshell, text_file_write, warn)
-from orch.autopilot import SETTING_PREFIX
+from orch.agent import AGENT_ROLES
+from orch.autopilot import AUTOPILOT_SETTING_NAMES, SETTING_PREFIX, setting_variable
 from orch.gh import GhFailed, Unparsed, adapter
 from orch.git import Git, GitFailure, git_failed, git_reason
 from orch.parallel import PARALLEL_KEY
@@ -376,13 +377,13 @@ def _shadows_removed(clone: Git) -> None:
              % (key, value.strip(IFS)))
 
 
-def _global_from_env(clone: Git, key: str, value: str) -> None:
+def _global_from_env(git: Git, key: str, value: str) -> None:
     """The global <key> written with <value>, or cleared where <value> is
     empty: .env is the one source of truth. A failure dies with its line."""
     if not value:
-        if clone.config_unset("global", key) is not None:
+        if git.config_unset("global", key) is not None:
             die("autopilot settings: cannot clear " + key)
-    elif git_failed(clone.config_set("global", key, value)):
+    elif git_failed(git.config_set("global", key, value)):
         die("autopilot settings: cannot write " + key)
 
 
@@ -394,17 +395,13 @@ def _settings(env: Mapping[str, str], clone_dir: str, clone: Git) -> None:
     reaches the watcher."""
     _shadows_removed(clone)
     _global_from_env(clone, PARALLEL_KEY, env.get(PARALLEL_VARIABLE, ""))
-    code, settings = run_orch(["autopilot", "settings"], clone_dir, env, stdout=Stdout.CAPTURE)
-    if code != 0:
-        die("autopilot settings: autopilot settings failed")
-    for setting in settings.split():
+    for setting in AUTOPILOT_SETTING_NAMES:
+        # The permission mode's step wrote it with its default, which this
+        # loop would clear.
         if setting != "permission-mode":
             _global_from_env(clone, SETTING_PREFIX + setting,
-                             env.get("ORCH_" + setting.upper().replace("-", "_"), ""))
-    code, roles = run_orch(["agent", "roles"], clone_dir, env, stdout=Stdout.CAPTURE)
-    if code != 0:
-        die("autopilot settings: agent roles failed")
-    for role in roles.split():
+                             env.get(setting_variable(setting), ""))
+    for role in AGENT_ROLES:
         for kind in AGENT_KINDS:
             value = env.get("ORCH_%s_%s" % (kind.upper(), role.upper()), "")
             argv = (["agent", "set", role, "--" + kind, value, "--global"] if value
@@ -450,9 +447,8 @@ def main(argv: Sequence[str], env: Mapping[str, str]) -> int:
     git = Git(env=env)
     _identity(env, gh, git)
     # 4. The permission mode: a value only, `autopilot show` validates it.
-    if git_failed(git.config_set("global", "orchestrator.autopilot.permission-mode",
-                                 env.get("ORCH_PERMISSION_MODE") or PERMISSION_MODE_DEFAULT)):
-        die("autopilot settings: cannot write orchestrator.autopilot.permission-mode")
+    _global_from_env(git, SETTING_PREFIX + "permission-mode",
+                     env.get(setting_variable("permission-mode")) or PERMISSION_MODE_DEFAULT)
     orch_sh = env.get("ORCH_SH", "")
     clone_dir = env.get("ORCH_CLONE_DIR") or CLONE_DIR_DEFAULT
     _clone(env, gh, orch_sh, clone_dir)
