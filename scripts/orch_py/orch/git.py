@@ -1787,15 +1787,16 @@ class FakeGit:
 
 
 class _FakeGitView(FakeGit):
-    """What FakeGit.at answers for a checkout other than the fake's own: the
-    fake, its every piece of state shared - read and written through to it -
-    but its seeded answers, read and written, keyed by the view's <root>, and
-    its toplevel <toplevel>, the root <checkouts> maps its path to, None for a
-    path it does not map. A view runs the fake's own class's operations: for
-    a FakeGit subclass, at() answers a view of _view_class's making, which
-    derives from this class and then the subclass, so this class's at,
-    toplevel, __init__ and read- and write-through win and the subclass's
-    overrides answer every other operation."""
+    """What FakeGit.at answers for a path that does not resolve, through
+    <checkouts>, to the fake's root as given: the fake, its every piece of
+    state shared - read and written through to it - but its seeded answers,
+    read and written, keyed by the view's <root>, and its toplevel <toplevel>,
+    the root <checkouts> maps its path to, None for a path it does not map. A
+    view runs the fake's own class's operations: for a FakeGit subclass, at()
+    answers a view of _view_class's making, which derives from this class and
+    then the subclass, so this class's at, toplevel, __init__ and read- and
+    write-through win and the subclass's overrides answer every other
+    operation."""
 
     def __init__(self, fake: FakeGit, root: str, toplevel: Optional[str]) -> None:
         # Its own attributes, set past __setattr__, which hands every other
