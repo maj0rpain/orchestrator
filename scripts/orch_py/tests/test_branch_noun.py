@@ -711,6 +711,19 @@ def test_a_restart_whose_completing_write_is_refused_dies_with_git_s_status_and_
     assert recorded(git, FLOW) == ("main", STATE_SHA, FLOW, None)
 
 
+@pytest.mark.parametrize("argv, prepared", [
+    (["create"], flowing),
+    (["create"], unrecorded),
+    (["off", NAME], forking),
+], ids=["create", "restarted create", "off"])
+def test_a_record_write_failing_with_git_s_own_status_3_is_not_taken_for_a_busy_checkout(
+        tmp_path, seed, capsys, monkeypatch, argv, prepared):
+    git = prepared(tmp_path)
+    monkeypatch.setattr(git, "config_set", lambda scope, key, value: GitFailure(3, LOCKED))
+
+    assert orch(capsys, *argv, git=git, gh=fake(seed)) == (1, "", LOCKED)
+
+
 def test_a_restart_with_no_base_in_flow_state_records_the_flow_base_fallback_s_base(
         tmp_path, seed, capsys):
     # GitHub's default branch, never the base setting or origin/HEAD's branch.

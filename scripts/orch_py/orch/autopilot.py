@@ -475,6 +475,12 @@ def done_issues_with_prs(gh, prs: OpenPrs) -> List[int]:
     return [row.number for row in rows if prs.of_issue(row.number)]
 
 
+def numbers_asked(gh, prs: OpenPrs, named: Optional[List[int]]) -> List[int]:
+    """The issue and PR numbers a merge approval verb goes through: <named>,
+    or for None, its `--all`, done_issues_with_prs's."""
+    return done_issues_with_prs(gh, prs) if named is None else named
+
+
 def merge_verb(ap: Autopilot, named: Optional[List[int]]) -> int:
     """`autopilot merge`: approves for merging the PR each of <named>, an
     issue's or a PR's, names, or with None every eligible PR of an orch:done
@@ -485,7 +491,7 @@ def merge_verb(ap: Autopilot, named: Optional[List[int]]) -> int:
     labels_ensure(gh, [MERGE_LABEL_ENTRY], "nothing was approved")
     prs = open_prs_or_die(gh)
     every = named is None
-    numbers = done_issues_with_prs(gh, prs) if named is None else named
+    numbers = numbers_asked(gh, prs, named)
     if not numbers:
         stdout_write("nothing to approve: no open %s issue has an open PR\n"
                      % phase_label("done"))
@@ -507,7 +513,7 @@ def merge_candidates_verb(ap: Autopilot, named: Optional[List[int]]) -> int:
     gh = ap.gh_of()
     prs = open_prs_or_die(gh)
     every = named is None
-    numbers = done_issues_with_prs(gh, prs) if named is None else named
+    numbers = numbers_asked(gh, prs, named)
     approver = Approver(gh)
     lines_print([gh_or_die("check #%d" % number, approver.candidate_row, prs, number, every)
                  for number in numbers])

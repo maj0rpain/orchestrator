@@ -38,8 +38,9 @@ every run:
   DIR_STAMP_PATTERN, its shape;
 - the call helpers: capture (bash's capture of a call's stderr and death),
   capture_quiet (the same with the call's stdout dropped),
-  subshell (the status a call ends with, as bash's subshell gives it), and
-  the exit helpers exit_status and died_status;
+  subshell (the status a call ends with, as bash's subshell gives it),
+  step_reason (a failed step's reason, from its stderr), and the exit
+  helpers exit_status and died_status;
 - ORCH_DIR_NAME, the orchestrator's directory name, and UTC_STAMP_FORMAT, the
   UTC stamp the plugin writes.
 

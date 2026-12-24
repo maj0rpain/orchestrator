@@ -757,7 +757,7 @@ def verify_twice(what: str, unverified: str, verifier: Callable[[], bool]) -> No
 _ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
 
 # The most labels a read of the repo's labels asks gh for, the one page size
-# of the filing's, the doctor's labels-exist and the tick's label reads: a
+# of the filing's, the doctor's labels-exist and the label check's reads: a
 # label past it reads as missing.
 LABEL_READ_LIMIT = 1000
 
@@ -2253,7 +2253,9 @@ class Gh:
         MERGEABLE, CONFLICTING or UNKNOWN (Unparsed on a line that does not
         parse) - unfiltered: trust_filter_prs drops the fork PRs.
         Cut at the issue-list limit, the oldest dropped, with a warning when
-        the cut is reached. Sync detection's one read a tick (#2325)."""
+        the cut is reached. Sync detection reads it at most once a tick
+        (#2325), and `autopilot merge` and `autopilot merge-candidates` once
+        a run."""
         rows = OPEN_PR_LISTING.rows(self._gh(
             ["pr", "list", "--state", "open", "--limit", str(issue_list_limit(self.env)),
              *OPEN_PR_LISTING.args]
@@ -2665,8 +2667,8 @@ class Gh:
         """The repo's labels, at most <limit> of them, in GitHub's order,
         each (name, colour, description) as gh's @tsv prints them - the
         colour without a leading #, the description possibly empty; none for
-        a repo with none. The tick's label check reads them, at most once
-        a tick."""
+        a repo with none. A filing reads them, and so does the label
+        check, at most once a tick and once a run of `autopilot merge`."""
         answer = self._gh(["label", "list", "--limit", str(limit),
                            "--json", "name,color,description",
                            "--jq", '.[] | [.name, .color, (.description // "")] | @tsv'])

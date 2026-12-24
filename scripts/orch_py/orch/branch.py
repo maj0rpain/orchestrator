@@ -270,7 +270,7 @@ def create_verb(argv: List[str], cmd: CheckoutRun) -> int:
     so a record a failed or killed first run left missing or half-written is
     whole, and base_sha and the branch's recorded base and base SHA stay as
     they are (ADR-0054) - and the name printed. A refused write ends the run
-    with git's status and stderr, no name printed. Otherwise, in this
+    as _exit_unrecorded does, no name printed. Otherwise, in this
     order: the busy refusal, exit 3, on the branch signal only - the flow
     mid-pipeline is its own; the start point off the flow's base (through
     the flow base fallback, read through cmd.adapters);
@@ -300,7 +300,7 @@ def create_verb(argv: List[str], cmd: CheckoutRun) -> int:
             if git_failed(git.checkout_existing_branch(name)):
                 die("could not check out %s" % name)
         fields = missing_record_fields(git, name, state, cmd.adapters)
-        exit_on_failure(branch_record_set(git, name, **fields))
+        _exit_unrecorded(branch_record_set(git, name, **fields))
         stdout_write(name + "\n")
         return 0
     refuse_busy_checkout(cmd.checkout, env, "branch")
@@ -316,7 +316,7 @@ def create_verb(argv: List[str], cmd: CheckoutRun) -> int:
         if git.branch_exists(name):
             die(refusal)
         die_unforked(state_file, state, name, refusal)
-    exit_on_failure(branch_record_set(git, name, base=base, base_sha=sha))
+    _exit_unrecorded(branch_record_set(git, name, base=base, base_sha=sha))
     stdout_write(name + "\n")
     return 0
 
@@ -331,7 +331,7 @@ def off_verb(argv: List[str], cmd: CheckoutRun) -> int:
     cmd.adapters), records that base and the base tip at
     branching as the branch's base SHA in its git config - where pr publish
     and its reviewers find them, even if the setting moves - and prints the
-    name. A record git refuses ends the run as bash's `set -e` did."""
+    name. A record git refuses ends the run as _exit_unrecorded does."""
     if len(argv) != 1:
         die("usage: orch.sh branch off <name>")
     name = argv[0]
@@ -341,8 +341,8 @@ def off_verb(argv: List[str], cmd: CheckoutRun) -> int:
     refusal = fork_new_branch(git, name, new_branch_start(git, name, base))
     if refusal is not None:
         die(refusal)
-    exit_on_failure(branch_record_set(git, name, base=base,
-                                      base_sha=git.resolve_commit("HEAD") or ""))
+    _exit_unrecorded(branch_record_set(git, name, base=base,
+                                       base_sha=git.resolve_commit("HEAD") or ""))
     stdout_write(name + "\n")
     return 0
 
@@ -766,8 +766,9 @@ def _record_base_sha(sync: BaseSync, tip: str) -> None:
 
 def _exit_unrecorded(failure: Optional[GitFailure]) -> None:
     """exit_on_failure for a write of the branch's record that a <failure>
-    ended, but exit 1 where git's status is one a sync's caller would take
-    for a conflict or an unreached origin."""
+    ended, but exit 1 where git's status is one a branch verb reserves: 3, a
+    busy checkout to create's and off's callers and a conflict to a sync's,
+    and 4, an unreached origin."""
     if failure is not None and failure.code in (SYNC_CONFLICT, SYNC_UNREACHED):
         failure = failure._replace(code=1)
     exit_on_failure(failure)
