@@ -77,6 +77,11 @@ prints `spec`.
    seams with the user only when the plan handoff records no agreed seams, and
    reports the issue it published.
 3. Record the published issue: `bash "$ORCH" state set issue <number>`.
+   Next, write the agreed blockers in `01-plan.md`'s **Decisions** that name
+   `this plan's issue`, which now has its number, whichever side it is on: for
+   each issue that waits, `bash "$ORCH" issue block <n> --by <m>[,<m>...]`. A
+   failure only warns: report its `orch:` message, the links not written and
+   the command that writes them, before the stop block, and go on.
    Then stop the session: the spec review runs in a fresh one, without this
    session's code exploration. Run `bash "$ORCH" spec pause`; it writes the
    `spec-paused` marker, leaves the phase at `spec`, and prints the stop

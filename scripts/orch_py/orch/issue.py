@@ -1,18 +1,22 @@
 """orch.sh's issue noun (ADR-0067): the stateless issue ops on an issue
-given its number: the reads (fetch, comments, labels, ready and next) and the
-writes (update, comment, publish, triage and close).
+given its number: the reads (fetch, comments, labels, titles, ready, next and
+blockers) and the writes (update, comment, publish, triage, block, unblock and
+close).
 
 run(argv, context) takes the arguments after `issue`, as orch.sh hands them on,
 and the run's context, and returns the exit code; a usage error or a failed gh
-call dies through orch.common.die. Every verb keeps the bash noun's usage
-lines, the order it checks its arguments in, its stdout, its exit codes and its
-`orch:` messages, and checks every argument before its first gh call, so no
-write lands before a usage error. Two departures: close reads its issue and
+call dies through orch.common.die. Every verb but blockers, block, unblock and
+titles, which the bash noun never had, keeps the bash noun's usage lines, the
+order it checks its arguments in, its stdout, its exit codes and its `orch:`
+messages, and every verb checks every argument before its first gh call, so no write
+lands before a usage error. Three departures: close reads its issue and
 --duplicate-of numbers in canonical form (canonical_number), so `close 12
---duplicate-of 012` dies as a duplicate of itself, where bash went ahead; and
+--duplicate-of 012` dies as a duplicate of itself, where bash went ahead;
 update, comment and publish read their body file whole where they check it, as
 bytes, and hand gh that text, so one that cannot be read dies `could not read
-<path>` before any GitHub call, where bash had gh fail on it at the write.
+<path>` before any GitHub call, where bash had gh fail on it at the write; and
+fetch takes --trusted, new to its usage line, which refuses an issue that is
+not trusted, or whose trust cannot be checked, where bash only warned.
 
 `issue update` stays a dumb "replace the body with these exact bytes"
 primitive: fold-in choreography belongs in the calling skill's prose.
@@ -20,9 +24,10 @@ primitive: fold-in choreography belongs in the calling skill's prose.
 from __future__ import annotations
 
 import os
-from typing import List, Mapping, Optional
+from typing import List, Mapping, Optional, Tuple
 
 from orch import audit, comments, marked_comment, standing, trust
+from orch.blockers import own_blockers, reference, waiting_loop
 from orch.common import (
     canonical_number,
     comment_text_or_die,
@@ -38,6 +43,7 @@ from orch.common import (
 from orch.filed_finding import finding_untriaged, review_labels
 from orch.gh import (
     COMPLETED,
+    ClosingPr,
     GhFailed,
     adapter,
     gh_or_die,
@@ -49,6 +55,7 @@ from orch.gh import (
 from orch.host import finding_triage_cmd
 from orch.jq import jq_tostring
 from orch.repo import REPO_REMEDY
+from orch.ticket import blockers_named, edge_args, edge_usage
 from orch.triage_labels import TRIAGE_ROLES, TriageLabels
 
 TYPE_CHECKING = False
@@ -57,7 +64,15 @@ if TYPE_CHECKING:
 
 # The verbs, each an Issue method of its name: the dispatch table, in the
 # unknown-op message's order.
-OPS = "fetch|update|comment|comments|publish|triage|ready|next|labels|close"
+OPS = "fetch|update|comment|comments|publish|triage|ready|next|blockers|block|unblock|labels|titles|close"
+
+
+def closing_prs_field(prs: List[ClosingPr]) -> str:
+    """The PRs field of a blocker's line: each merged PR that closed it as
+    <reference>:<base branch>:<merge commit>, joined with commas, or - where
+    there are none."""
+    return ",".join("%s:%s:%s" % (reference(pr.number, pr.foreign), pr.base, pr.merge_commit)
+                    for pr in prs) or "-"
 
 
 def require_issue_number(n: str, usage: str, code: int = 1) -> None:
@@ -77,12 +92,13 @@ class Issue:
         self.env = env
         self.triage_labels = TriageLabels(git.toplevel)
 
-    def file_args_issue(self, op: str, flag: str, args: List[str]) -> str:
-        """The shared check of `issue <op> <n> <file> [<flag>]`: exactly the
-        issue and the file, or <flag> alone third where the op has one; the
-        issue a plain number. Returns the issue, as given."""
-        usage = "usage: orch.sh issue %s <n> <file>%s" % (op, " [%s]" % flag if flag else "")
-        if not (len(args) == 2 or (flag and len(args) == 3 and args[2] == flag)):
+    def file_args_issue(self, op: str, flags: Tuple[str, ...], args: List[str]) -> str:
+        """The shared check of `issue <op> <n> <file> [<flag> | <flag>]`:
+        exactly the issue and the file, or one of <flags> third; the issue a
+        plain number. Returns the issue, as given."""
+        usage = "usage: orch.sh issue %s <n> <file>%s" % (
+            op, " [%s]" % " | ".join(flags) if flags else "")
+        if not (len(args) == 2 or (len(args) == 3 and args[2] in flags)):
             die(usage)
         require_issue_number(args[0], usage)
         return args[0]
@@ -96,11 +112,16 @@ class Issue:
         writes the issue as one JSON line instead: number, title, body (byte
         for byte), labels and the trusted comments, each {author, createdAt,
         body}. Either way the trust warning comes first, and a failed read
-        leaves the file as it was."""
-        n = self.file_args_issue("fetch", "--json", args)
-        path, as_json = args[1], len(args) == 3
-        trust.warn_issue(self.gh, n, self.env)
-        if as_json:
+        leaves the file as it was. --trusted writes the body as without it, but
+        refuses in place of the warning, under autopilot too, when the issue
+        is not trusted or its trust cannot be checked."""
+        n = self.file_args_issue("fetch", ("--json", "--trusted"), args)
+        path, flag = args[1], args[2] if len(args) == 3 else ""
+        if flag == "--trusted":
+            trust.require_trusted(self.gh, int(n))
+        else:
+            trust.warn_issue(self.gh, n, self.env)
+        if flag == "--json":
             text = self.published_json(n) + "\n"
             if not file_write_atomic(path, text):
                 die("could not write %s" % path)
@@ -131,7 +152,7 @@ class Issue:
         shape, and by default without the spec review's own changelogs
         (--with-spec-review keeps them); no comments is an empty file. The
         file is written only once the read has succeeded."""
-        n = self.file_args_issue("comments", "--with-spec-review", args)
+        n = self.file_args_issue("comments", ("--with-spec-review",), args)
         path, keep_reviews = args[1], len(args) == 3
         kept = comments.trusted(self.gh, "read the comments of issue #%s" % n, n)
         text = comments.render(kept if keep_reviews else marked_comment.drop_spec_reviews(kept))
@@ -156,6 +177,17 @@ class Issue:
             state, labels = gh_or_die("read issue #%s" % n, self.gh.issue_state_labels, int(n))
             joined = list_join(labels)
             print("%s %s%s" % (n, state_word(state), " " + joined if joined else ""))
+        return 0
+
+    # --- issue titles ---
+
+    def titles(self, args: List[str]) -> int:
+        """Prints every open issue as <number><TAB><title>, newest first,
+        never cut at the issue-list limit; nothing when none is open."""
+        if args:
+            die("usage: orch.sh issue titles")
+        for n, title in gh_or_die("list the open issues", self.gh.issues_open_titles):
+            print("%d\t%s" % (n, title))
         return 0
 
     # --- issue ready ---
@@ -213,10 +245,102 @@ class Issue:
                 return 0
         return 1
 
+    # --- issue blockers ---
+
+    def blockers(self, args: List[str]) -> int:
+        """Prints one line per blocker of the issue, in GitHub's order, a
+        blocker of another repository included: its reference, its state word,
+        the merged PRs that closed it and its title, tab-separated. Prints
+        nothing for an issue with no blockers."""
+        usage = "usage: orch.sh issue blockers <n>"
+        if len(args) != 1:
+            die(usage)
+        n = args[0]
+        require_issue_number(n, usage)
+        for blocker in gh_or_die("read the blockers of issue #%s" % n,
+                                 self.gh.issue_blockers, int(n)):
+            print("\t".join((reference(blocker.number, blocker.foreign), blocker.state,
+                             closing_prs_field(blocker.closing_prs), blocker.title)))
+        return 0
+
+    # --- issue block and unblock ---
+
+    def block(self, args: List[str]) -> int:
+        """`issue block <n> --by N,N,...`: marks the issue as blocked by each
+        --by issue, refusing a loop of issues waiting for each other. A link
+        already there is a success."""
+        return self.links_change("block", args)
+
+    def unblock(self, args: List[str]) -> int:
+        """`issue unblock <n> --by N,N,...`: removes the issue's blocked-by
+        link to each --by issue. A link that is not there is a success."""
+        return self.links_change("unblock", args)
+
+    def links_change(self, verb: str, args: List[str]) -> int:
+        """block and unblock's one driver: every check and every read the
+        writes need, then one write per link not yet as asked - block adds
+        those missing, unblock removes those present - and the --by links
+        read back. A write that fails dies naming its link, the earlier ones
+        kept, and a second run completes the rest."""
+        n_text, by_text = edge_args("issue", verb, args)
+        require_issue_number(n_text, edge_usage("issue", verb))
+        n = int(n_text)
+        by = blockers_named(by_text)
+        block = verb == "block"
+        if block and n in by:
+            die("issue #%d cannot be blocked by itself" % n)
+        self.require_can_wait(n)
+        # Every --by is read, for unblock too: one that is no issue is refused.
+        open_by = [b for b in by if self.state_of_issue(b) == "OPEN"]
+        if block:
+            loop = waiting_loop(self.gh, n, open_by)
+            if loop is not None:
+                die("these issues would wait for each other: " + loop)
+        what = "read the blockers of issue #%d" % n
+        before = {row.number for row in gh_or_die(what, own_blockers, self.gh, n)}
+        changing = [b for b in by if (b in before) != block]
+        # A write names its blocker by id. The adapter keeps each id read here,
+        # so no read is left to fail between two writes.
+        for b in changing:
+            gh_or_die("read the id of issue #%d" % b, self.gh.issue_api_id, b)
+        for b in changing:
+            if block:
+                gh_or_die("mark issue #%d as blocked by #%d" % (n, b), self.gh.blocker_add, n, b)
+            else:
+                gh_or_die("remove issue #%d's blocker #%d" % (n, b), self.gh.blocker_remove, n, b)
+
+        def verified() -> bool:
+            linked = {row.number for row in own_blockers(self.gh, n)}
+            return all((b in linked) == block for b in by)
+
+        verify_twice(what, "issue #%d's blockers did not verify - checked twice, both failed" % n,
+                     verified)
+        return 0
+
+    def state_of_issue(self, n: int) -> str:
+        """Issue #n's state, OPEN or CLOSED; a pull request's number is
+        refused."""
+        state = gh_or_die("read issue #%d" % n, self.gh.issue_state, n)
+        if state == "PULL":
+            die("#%d is a pull request, not an issue" % n)
+        return state
+
+    def require_can_wait(self, n: int) -> None:
+        """Dies unless #n is an issue whose blockers a watcher heeds: open,
+        and no ticket of a breakdown, whose edges are `ticket block`'s and
+        whose parent issue is the one work starts by."""
+        if self.state_of_issue(n) == "CLOSED":
+            die("issue #%d is closed - its blockers can no longer change anything" % n)
+        parent = gh_or_die("read issue #%d's parent" % n, self.gh.issue_parent, n)
+        if parent is not None:
+            die("issue #%d is a ticket of #%d's breakdown - use orch.sh ticket block or ticket"
+                " unblock for a blocker in the same breakdown; for any other, #%d is the issue"
+                " to block" % (n, parent, parent))
+
     # --- the writes ---
 
     def update(self, args: List[str]) -> int:
-        n = self.file_args_issue("update", "", args)
+        n = self.file_args_issue("update", (), args)
         body = file_or_die("body", args[1])
         gh_or_die("replace the body of issue #" + n, self.gh.issue_body_edit, int(n), body=body)
         return 0
@@ -224,7 +348,7 @@ class Issue:
     def comment(self, args: List[str]) -> int:
         """The stateless counterpart to spec comment: a standalone spec review
         posts its summary on whatever issue it was pointed at."""
-        n = self.file_args_issue("comment", "", args)
+        n = self.file_args_issue("comment", (), args)
         body = file_or_die("body", args[1])
         gh_or_die("comment on issue #" + n, self.gh.issue_comment, int(n), body=body)
         return 0

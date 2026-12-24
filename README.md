@@ -69,6 +69,9 @@ The minimum steps for the [autopilot flow](docs/how-it-works.md#autopilot).
 3. Pick "Autopilot flow" at the planning close.
 4. Answer its questions on the issue, then remove the `needs-human` label.
 
+An issue that GitHub shows as blocked by an open issue waits, and starts by
+itself once its last blocker closes.
+
 To run the watcher isolated from your machine instead, use the
 [container](docs/how-it-works.md#the-container).
 

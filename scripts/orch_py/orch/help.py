@@ -84,14 +84,19 @@ orch.sh - deterministic operations for the orchestrator flow
                               the planning close's last step: refuse a closed
                               issue, one without ready-for-agent or one with a
                               phase label, validate the plan (## Autopilot block included),
-                              post it as the plan handoff comment, then add
-                              orch:spec. On success prints two lines: the
-                              posted comment's URL line and the label
-                              added; a failure prints nothing on stdout
+                              refuse issues that wait for each other (a loop of
+                              open blockers), naming the chain, post the plan as
+                              the plan handoff comment, then add orch:spec. On
+                              success prints two lines: the posted comment's
+                              URL line and the label added; and for a blocked
+                              issue a third, `waits for #<m>[,#<m>...]`, its
+                              open blockers. A failure prints nothing on stdout
   autopilot candidates [<n>... | --all | --limit <k>]
                               one line per issue, `<n> eligible none|move|
                               override` or `<n> skip <reason>`: whether a
-                              quick autopilot may send it; writes nothing
+                              quick autopilot may send it. A blocked issue's
+                              eligible line ends in its open blockers,
+                              ` waits #<m>[,#<m>...]`. Writes nothing
   autopilot sync <issue>      add orch:sync to an orch:done issue, asking the
                               next tick to merge the base branch into its PR
   autopilot sync-finish       close a sync: remove orch:sync, release the claim
@@ -122,7 +127,8 @@ orch.sh - deterministic operations for the orchestrator flow
                               first, then the phase furthest along, oldest
                               first within each; a phase issue below the cap, a
                               sync request below the cap plus the sync slots,
-                              half the cap rounded down), makes or reuses its
+                              half the cap rounded down; a phase issue with an
+                              open blocker waits), makes or reuses its
                               side checkout (a phase issue only) and starts
                               `autopilot run` detached. Claude Code only;
                               needs orchestrator.autopilot.permission-mode
@@ -392,14 +398,19 @@ orch.sh - deterministic operations for the orchestrator flow
                               create a GitHub issue under ready-for-agent
                               and verify its title and label by reading them
                               back - recording no state; prints the number
-  issue fetch <n> <file> [--json]
+  issue fetch <n> <file> [--json | --trusted]
                               write issue <n>'s body to <file>, recording no
                               state; for an audit-filed body, also prints one
                               line: cited files changed since <sha>: none, or
                               the changed files (unknown (<reason>) when not
                               comparable); with --json, for scripts, the issue as
                               one JSON object {number, title, body, labels:
-                              [<name>], comments: [{author, createdAt, body}]}
+                              [<name>], comments: [{author, createdAt, body}]};
+                              with --trusted, the body, refusing with nothing
+                              written an issue that is not trusted or whose
+                              trust cannot be checked, the message saying
+                              which, under autopilot too - without it an
+                              attended read only warns
   issue update <n> <file>     replace issue <n>'s body with <file>, recording
                               no state
   issue comment <n> <file>    post <file> as a comment on issue <n>,
@@ -436,6 +447,9 @@ orch.sh - deterministic operations for the orchestrator flow
                               by ", " (no labels: only number and state); a
                               failed read dies naming the issue after the lines already
                               printed; 1 on a usage error - recording no state
+  issue titles                print every open issue as <number><TAB><title>,
+                              newest first; nothing when none is open; 1 on a
+                              usage error or a gh failure - recording no state
   issue close <n> (--completed | --duplicate-of <m>) --comment-file <file>
                               close issue <n> as completed, or as a duplicate
                               of <m> (gh 2.102 or newer), with <file> as its
@@ -454,6 +468,32 @@ orch.sh - deterministic operations for the orchestrator flow
                               when none qualifies; 2 on a usage error or a
                               gh failure - recording no state. A parent in
                               another repository is no parent, with a warning
+  issue blockers <n>          print one line per issue that blocks issue <n>, in
+                              GitHub's order, one of another repository
+                              included, as four tab-separated fields: its
+                              reference (#<m>, or <owner>/<name>#<m> for
+                              another repository); open, completed, not-planned
+                              or duplicate; the merged PRs that closed it, each
+                              <PR reference>:<base branch>:<merge commit>,
+                              joined with commas, or -; and its title. Prints
+                              nothing and exits 0 when it has none; 1 on a
+                              usage error or a gh failure - recording no state
+  issue block <n> --by N,N,...
+                              mark open issue <n> as blocked by every --by issue
+                              of this repo (a ticket or a closed one is fine)
+                              and verify the links by reading them back.
+                              Refuses, writing nothing, an issue blocking
+                              itself, a loop of open issues waiting for each
+                              other, and a ticket of a breakdown (use ticket
+                              block for a blocker in the same breakdown, and
+                              block its parent issue for any other). A link
+                              already there is fine; re-running a failed run
+                              finishes it
+  issue unblock <n> --by N,N,...
+                              remove open issue <n>'s blocked-by link to every
+                              --by issue and verify by reading back; refuses a
+                              ticket as issue block does. A link that is not
+                              there is fine; re-running a failed run finishes it
   pr open <title> <body-file> [--label <name>]...
                               push and open a draft PR against the flow's base
                               branch, or, when a PR is already recorded,
@@ -974,8 +1014,8 @@ orch.sh - deterministic operations for the orchestrator flow
                               checks that need GitHub stay in apply.
                               --full <n>... validates batch.md the same way,
                               then prints only the named items, any in
-                              batch.md, each in full (findings and comments
-                              quoted, Current and Proposed whole), in the
+                              batch.md, each in full (findings, comments and
+                              blockers quoted, Current and Proposed whole), in the
                               order named, that view in view.md; never with
                               --tickets
   spec-review wait <dir> <lens>...

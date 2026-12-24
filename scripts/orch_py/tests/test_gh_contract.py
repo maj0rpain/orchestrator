@@ -18,19 +18,21 @@ import os
 
 import pytest
 
-from orch.gh import (Authorship, CandidateRow, Check, ClaimRow, Gh, GhFailed, IssueRow,
-                     LabelledBody, ListedPr, MergedPr, MergedPrCreated, MergedPrHead, OpenPr,
-                     OpenPrBody, Pool, PrStateRefs, StateRow, SubIssue, Unparsed,
+from orch.gh import (Authorship, CandidateRow, Check, ClaimRow, ClosingPr, FlowRow, Gh,
+                     GhFailed, IssueBlocker, IssueRow, LabelledBody, ListedBlocker, ListedPr,
+                     MergedPr, MergedPrCreated, MergedPrHead, OpenPr, OpenPrBody, Pool,
+                     PrStateRefs, StateRow, SubIssue, Unparsed,
                      LABELLED_BODY_LISTING, LISTED_PR_LISTING, MERGED_PR_CREATED_LISTING,
                      MERGED_PR_HEAD_LISTING, MERGED_PR_LISTING, OPEN_PR_BODY_LISTING,
-                     OPEN_PR_LISTING, STATE_ROW_LISTING, candidate_row, gh_die, gh_or_die,
-                     gh_or_reason, issue_row, json_record, json_rows, parse_comments,
-                     parse_sub_issues, pools_parse)
+                     OPEN_PR_LISTING, STATE_ROW_LISTING, candidate_row, flow_row, gh_die,
+                     gh_or_die, gh_or_reason, issue_blocker, issue_row, json_record, json_rows,
+                     parse_comments, parse_sub_issues, pools_parse)
 from orch.git import Git
 from orch.git_fake import FakeGit
 from orch.repo import REPO_REMEDY, RepoPin
 
-from conftest import (FOREIGN_PARENT_NONE, GITHUB_LIMIT_LINE, copied_origin, died_of,
+from conftest import (BLOCKER_LISTING, FLOW_LISTING, FOREIGN_MERGE, FOREIGN_PARENT_NONE,
+                      GITHUB_LIMIT_LINE, MAIN_MERGE, UAT_MERGE, copied_origin, died_of,
                       git_identity, origin_clone, run_git)
 
 FORK = "https://github.com/fork/widgets.git"
@@ -359,35 +361,48 @@ CANDIDATE_ROWS = [
     " nodes { number state labels(first: 100) { nodes { name } } author { login }"
     " authorAssociation editor { login } timelineItems(last: 1, itemTypes:"
     " [RENAMED_TITLE_EVENT]) { nodes { ... on RenamedTitleEvent { actor { login } } } }"
+    " blockedBy(first: 100, orderBy: {field: DEPENDENCY_ADDED_AT, direction: ASC})"
+    " { nodes { number repository { nameWithOwner } state stateReason } }"
     " parent { number repository { nameWithOwner } } } } } }",
     "--jq", '.data.repository | .nameWithOwner as $repository | .issues.nodes[]'
     ' | [.number, .state, [.labels.nodes[].name],'
     ' (.author.login // ""), (.authorAssociation // ""), (.editor.login // ""),'
     ' (.timelineItems.nodes[0].actor.login // ""),'
+    ' $repository, [.blockedBy.nodes[]'
+    ' | [.number, .repository.nameWithOwner, .state, .stateReason]],'
     ' $repository, .parent.number, .parent.repository.nameWithOwner] | tojson',
 ]
 
 
+# The --jq answer's blocker rows that read as FLOW_LISTING[0].blockers.
+FLOW_BLOCKERS_ANSWER = (
+    '[[4,"fork/widgets","OPEN",null],[3,"fork/widgets","CLOSED","COMPLETED"],'
+    '[8,"fork/widgets","CLOSED","NOT_PLANNED"],[9,"fork/widgets","CLOSED","DUPLICATE"],'
+    '[10,"fork/widgets","CLOSED",null],[12,"other-owner/other-repo","OPEN",null]]')
+
+
 def candidate_lines(*numbers):
     """The --jq answer for open issues <numbers>, each an owner's, unlabelled,
-    never edited, renamed or parented."""
-    return "".join('[%d,"OPEN",[],"ann","OWNER","","","fork/widgets",null,null]\n' % n
-                   for n in numbers)
+    never edited, renamed, blocked or parented."""
+    return "".join('[%d,"OPEN",[],"ann","OWNER","","","fork/widgets",[],"fork/widgets",null,null]\n'
+                   % n for n in numbers)
 
 
-def test_issues_open_candidate_rows_reads_both_pages_in_order(fixture_gh, capsys):
+def test_issues_open_candidate_rows_reads_both_pages_in_order_each_with_its_blockers(
+        fixture_gh, capsys):
     page_one = ('[7,"OPEN",["ready-for-agent","bug"],"ann","NONE","bob","",'
-                '"fork/widgets",12,"fork/widgets"]\n')
-    page_two = '[9,"OPEN",[],"","OWNER","","cid","fork/widgets",null,null]\n'
+                '"fork/widgets",' + FLOW_BLOCKERS_ANSWER + ',"fork/widgets",12,"fork/widgets"]\n')
+    page_two = '[9,"OPEN",[],"","OWNER","","cid","fork/widgets",[],"fork/widgets",null,null]\n'
     fixture_gh.reply(CANDIDATE_ROWS, page_one + "\n" + page_two)
 
     rows = real_gh(fixture_gh).issues_open_candidate_rows()
 
     assert rows == [
         CandidateRow(7, "OPEN", ["ready-for-agent", "bug"], Authorship(
-            author="ann", association="NONE", editor="bob", renamer=""), 12),
+            author="ann", association="NONE", editor="bob", renamer=""), 12,
+            FLOW_LISTING[0].blockers),
         CandidateRow(9, "OPEN", [], Authorship(
-            author="", association="OWNER", editor="", renamer="cid"), None),
+            author="", association="OWNER", editor="", renamer="cid"), None, []),
     ]
     assert all(type(row.authorship) is Authorship for row in rows)
     assert capsys.readouterr().err == ""
@@ -395,7 +410,8 @@ def test_issues_open_candidate_rows_reads_both_pages_in_order(fixture_gh, capsys
 
 def test_a_candidate_listing_whose_labels_are_not_a_list_fails(fixture_gh):
     fixture_gh.reply(CANDIDATE_ROWS,
-                     '[7,"OPEN","bug","ann","OWNER","","","fork/widgets",null,null]\n')
+                     '[7,"OPEN","bug","ann","OWNER","","","fork/widgets",[],"fork/widgets",'
+                     'null,null]\n')
 
     with pytest.raises(Unparsed) as failed:
         real_gh(fixture_gh).issues_open_candidate_rows()
@@ -404,11 +420,15 @@ def test_a_candidate_listing_whose_labels_are_not_a_list_fails(fixture_gh):
 
 @pytest.mark.parametrize("answer", [
     '[7,"OPEN",[],"ann","OWNER","",""]\n',
-    '[true,"OPEN",[],"ann","OWNER","","","fork/widgets",null,null]\n',
-    '[-1,"OPEN",[],"ann","OWNER","","","fork/widgets",null,null]\n',
-    '[7,"OPEN",[],"ann","OWNER","","","fork/widgets",false,"fork/widgets"]\n',
-    '[7,"OPEN",[],"ann","OWNER","","","fork/widgets",-1,"fork/widgets"]\n',
-], ids=["short", "number a boolean", "number negative", "parent a boolean", "parent negative"])
+    '[true,"OPEN",[],"ann","OWNER","","","fork/widgets",[],"fork/widgets",null,null]\n',
+    '[-1,"OPEN",[],"ann","OWNER","","","fork/widgets",[],"fork/widgets",null,null]\n',
+    '[7,"OPEN",[],"ann","OWNER","","","fork/widgets",[],"fork/widgets",false,"fork/widgets"]\n',
+    '[7,"OPEN",[],"ann","OWNER","","","fork/widgets",[],"fork/widgets",-1,"fork/widgets"]\n',
+    '[7,"OPEN",[],"ann","OWNER","","","fork/widgets",null,"fork/widgets",null,null]\n',
+    '[7,"OPEN",[],"ann","OWNER","","","fork/widgets",[[4,"","OPEN",null]],"fork/widgets",null,'
+    'null]\n',
+], ids=["short", "number a boolean", "number negative", "parent a boolean", "parent negative",
+        "no blockers", "no blocker repository"])
 def test_an_answer_that_is_no_candidate_listing_is_unparsed(answer):
     assert_listing_unparsed(answer, candidate_row)
 
@@ -417,7 +437,7 @@ def test_a_single_record_read_answers_its_one_line_s_record():
     record = json_record("\n" + candidate_lines(7), candidate_row)
 
     assert record == (CandidateRow(7, "OPEN", [], Authorship(
-        author="ann", association="OWNER", editor="", renamer=""), None), None)
+        author="ann", association="OWNER", editor="", renamer=""), None, []), None)
 
 
 @pytest.mark.parametrize("answer", [
@@ -481,7 +501,7 @@ PARENTED_LISTINGS = pytest.mark.parametrize("argv, read, fields", [
     (titled_rows_argv(), lambda gh: gh.issues_titled_rows("ready-for-agent"),
      '%d,"OPEN","T",[]'),
     (CANDIDATE_ROWS, lambda gh: gh.issues_open_candidate_rows(),
-     '%d,"OPEN",[],"ann","OWNER","",""'),
+     '%d,"OPEN",[],"ann","OWNER","","","fork/widgets",[]'),
 ], ids=["titled", "candidates"])
 
 
@@ -553,25 +573,39 @@ def test_issues_labelled_rows_lists_the_issues_carrying_every_label_named(fixtur
     assert capsys.readouterr().err == ""
 
 
-def any_labelled_rows_argv(*labels, limit="1000"):
-    return ["issue", "list", "--state", "open",
-            "--search", "label:%s sort:created-asc" % ",".join('"%s"' % l for l in labels),
-            "--limit", limit, "--json", "number,state,labels", "--jq", STATE_ROWS_JQ]
+ANY_LABELLED_LIMIT_WARNING = (
+    "orch: the open issues labelled orch:spec or orch:sync reached the issue-list limit of 2"
+    " - the newest past it are missing from this list\n")
+# What the reads of a flow issue ask of it, and the --jq fields they answer.
+FLOW_SELECTION = (
+    "number state labels(first: 100) { nodes { name } } blockedBy(first: 100,"
+    " orderBy: {field: DEPENDENCY_ADDED_AT, direction: ASC})"
+    " { nodes { number repository { nameWithOwner } state stateReason } }"
+)
+FLOW_JQ = ("[.number, .state, [.labels.nodes[].name], $repository, [.blockedBy.nodes[]"
+           " | [.number, .repository.nameWithOwner, .state, .stateReason]]] | tojson")
 
 
-@pytest.mark.parametrize("argv, listing", [
-    (labelled_rows_argv("needs-human"), lambda gh: gh.issues_labelled_rows("needs-human")),
-    (any_labelled_rows_argv("orch:spec"), lambda gh: gh.issues_any_labelled_rows("orch:spec")),
-], ids=["every label", "any label"])
-def test_a_state_listing_whose_labels_are_not_a_list_fails(fixture_gh, argv, listing):
-    fixture_gh.reply(argv, '[7,"OPEN","orch:spec"]\n')
+def any_labelled_rows_argv(*labels):
+    return ["api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
+            *(token for label in labels for token in ("-f", "labels[]=" + label)),
+            "-f", "query=query($owner: String!, $name: String!, $labels: [String!],"
+            " $endCursor: String) { repository(owner: $owner, name: $name) { nameWithOwner"
+            " issues(states: OPEN, labels: $labels,"
+            " orderBy: {field: CREATED_AT, direction: ASC}, first: 100, after: $endCursor)"
+            " { pageInfo { hasNextPage endCursor } nodes { " + FLOW_SELECTION + " } } } }",
+            "--jq", ".data.repository | .nameWithOwner as $repository | .issues.nodes[] | "
+            + FLOW_JQ]
+
+
+def test_a_state_listing_whose_labels_are_not_a_list_fails(fixture_gh):
+    fixture_gh.reply(labelled_rows_argv("needs-human"), '[7,"OPEN","orch:spec"]\n')
 
     with pytest.raises(Unparsed) as failed:
-        listing(real_gh(fixture_gh))
+        real_gh(fixture_gh).issues_labelled_rows("needs-human")
     assert failed.value.stderr == LISTING_UNPARSED
 
 
-# Both state listings read their rows through STATE_ROW_LISTING.
 @pytest.mark.parametrize("answer", [
     '[7,"OPEN"]\n',
     '[true,"OPEN",[]]\n',
@@ -581,26 +615,60 @@ def test_an_answer_that_is_no_state_listing_is_unparsed(answer):
     assert_listing_unparsed(answer, STATE_ROW_LISTING.row)
 
 
-def test_issues_any_labelled_rows_lists_the_issues_carrying_any_label_named(fixture_gh, capsys):
-    fixture_gh.reply(any_labelled_rows_argv("orch:spec", "orch:sync"),
-                     '[7,"OPEN",["orch:spec"]]\n[9,"OPEN",["orch:done","orch:sync"]]\n')
-
-    assert real_gh(fixture_gh).issues_any_labelled_rows("orch:spec", "orch:sync") == [
-        StateRow(7, "OPEN", ["orch:spec"]), StateRow(9, "OPEN", ["orch:done", "orch:sync"])]
-    assert capsys.readouterr().err == ""
-
-
-def test_an_any_labelled_listing_at_the_issue_list_limit_warns_naming_its_labels_by_or(
+def test_issues_any_labelled_rows_lists_each_issue_with_its_blockers_in_one_request(
         fixture_gh, capsys):
-    fixture_gh.reply(any_labelled_rows_argv("orch:spec", "orch:sync", limit="2"),
-                     '[1,"OPEN",[]]\n[2,"OPEN",[]]\n')
+    argv = any_labelled_rows_argv("orch:spec", "orch:sync")
+    fixture_gh.reply(argv, "".join(line + "\n" for line in (
+        '[5,"OPEN",["orch:spec"],"fork/widgets",' + FLOW_BLOCKERS_ANSWER + ']',
+        '[7,"OPEN",["orch:done","orch:sync"],"fork/widgets",[]]')))
 
-    assert len(real_gh(fixture_gh, ORCH_ISSUE_LIST_LIMIT="2").issues_any_labelled_rows(
-        "orch:spec", "orch:sync")) == 2
-    assert capsys.readouterr().err == (
-        "orch: the open issues labelled orch:spec or orch:sync reached the issue-list limit of 2"
-        " - the newest past it are missing from this list\n"
-    )
+    assert real_gh(fixture_gh).issues_any_labelled_rows("orch:spec", "orch:sync") == FLOW_LISTING
+    assert (capsys.readouterr().err, fixture_gh.argvs()) == ("", [argv])
+
+
+def test_issue_flow_row_reads_one_issue_with_its_blockers_in_one_request(fixture_gh):
+    argv = ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-F", "number=5",
+            "-f", "query=query($owner: String!, $name: String!, $number: Int!)"
+            " { repository(owner: $owner, name: $name) { nameWithOwner issue(number: $number)"
+            " { " + FLOW_SELECTION + " } } }",
+            "--jq", ".data.repository | .nameWithOwner as $repository | .issue | " + FLOW_JQ]
+    fixture_gh.reply(argv, '[5,"CLOSED",["orch:spec"],"fork/widgets",'
+                           '[[4,"fork/widgets","OPEN",null],'
+                           '[12,"other-owner/other-repo","CLOSED","COMPLETED"]]]\n')
+
+    assert real_gh(fixture_gh).issue_flow_row(5) == FlowRow(5, "CLOSED", ["orch:spec"], [
+        ListedBlocker(4, None, "open"),
+        ListedBlocker(12, "other-owner/other-repo#12", "completed")])
+    assert fixture_gh.argvs() == [argv]
+
+
+@pytest.mark.parametrize("answer", [
+    '[7,"OPEN",[]]\n',
+    '[true,"OPEN",[],"fork/widgets",[]]\n',
+    '[7,"OPEN","orch:spec","fork/widgets",[]]\n',
+    '[7,"OPEN",[],"",[[4,"fork/widgets","OPEN",null]]]\n',
+    '[7,"OPEN",[],"fork/widgets",null]\n',
+    '[7,"OPEN",[],"fork/widgets",[[4,"","OPEN",null]]]\n',
+    '[7,"OPEN",[],"fork/widgets",[[4,"fork/widgets","MERGED",null]]]\n',
+    '[7,"OPEN",[],"fork/widgets",[[4,"fork/widgets","CLOSED","REOPENED"]]]\n',
+], ids=["short", "number a boolean", "labels not a list", "no queried name", "no blockers",
+        "no blocker repository", "unknown blocker state", "unknown close reason"])
+def test_an_answer_that_is_no_flow_issue_is_unparsed(answer):
+    assert_listing_unparsed(answer, flow_row)
+
+
+@pytest.mark.parametrize("listed, kept, err", [
+    ((1, 2, 3), [1, 2], ANY_LABELLED_LIMIT_WARNING), ((1, 2), [1, 2], ANY_LABELLED_LIMIT_WARNING),
+    ((1,), [1], ""),
+], ids=["past it", "at it", "one under it"])
+def test_an_any_labelled_listing_is_cut_at_the_issue_list_limit_naming_its_labels_by_or(
+        fixture_gh, capsys, listed, kept, err):
+    fixture_gh.reply(any_labelled_rows_argv("orch:spec", "orch:sync"),
+                     "".join('[%d,"OPEN",[],"fork/widgets",[]]\n' % n for n in listed))
+
+    rows = real_gh(fixture_gh, ORCH_ISSUE_LIST_LIMIT="2").issues_any_labelled_rows(
+        "orch:spec", "orch:sync")
+    assert ([row.number for row in rows], capsys.readouterr().err) == (kept, err)
 
 
 def state_argv(number):
@@ -905,6 +973,76 @@ def test_a_repo_name_that_does_not_parse_fails_the_blocker_listing_naming_it(fix
     assert failed.value.stderr == "gh answered a repo name that is no owner/name: null"
 
 
+# The read of #5's blockers, foreign ones included.
+ISSUE_BLOCKERS = [
+    "api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
+    "-F", "number=5",
+    "-f", "query=query($owner: String!, $name: String!, $number: Int!, $endCursor: String)"
+    " { repository(owner: $owner, name: $name) { nameWithOwner issue(number: $number)"
+    " { blockedBy(first: 100, after: $endCursor,"
+    " orderBy: {field: DEPENDENCY_ADDED_AT, direction: ASC})"
+    " { pageInfo { hasNextPage endCursor } nodes { number repository { nameWithOwner }"
+    " state stateReason title closedByPullRequestsReferences(first: 100,"
+    " includeClosedPrs: true) { nodes { number repository { nameWithOwner } state"
+    " baseRefName mergeCommit { oid } } } } } } } }",
+    "--jq", ".data.repository | .nameWithOwner as $repository | .issue.blockedBy.nodes[]"
+    " | [$repository, .number, .repository.nameWithOwner, .state, .stateReason, .title,"
+    " [.closedByPullRequestsReferences.nodes[] | select(.state == \"MERGED\")"
+    " | [.number, .repository.nameWithOwner, .baseRefName, .mergeCommit.oid]]] | tojson",
+]
+
+
+def test_issue_blockers_lists_each_with_its_repository_state_word_title_and_merged_prs(
+        fixture_gh):
+    fixture_gh.reply(ISSUE_BLOCKERS, "".join(line + "\n" for line in (
+        '["fork/widgets",4,"fork/widgets","OPEN",null,"Open",[]]',
+        '["fork/widgets",3,"fork/widgets","CLOSED","COMPLETED","Done",'
+        '[[50,"fork/widgets","uat","%s"],[51,"fork/widgets","main","%s"]]]'
+        % (UAT_MERGE, MAIN_MERGE),
+        '["fork/widgets",8,"fork/widgets","CLOSED","NOT_PLANNED","Dropped",[]]',
+        '["fork/widgets",9,"fork/widgets","CLOSED","DUPLICATE","Twice",[]]',
+        '["fork/widgets",10,"fork/widgets","CLOSED",null,"No reason",[]]',
+        '["fork/widgets",12,"other-owner/other-repo","CLOSED","COMPLETED","Elsewhere",'
+        '[[13,"other-owner/other-repo","trunk","%s"]]]' % FOREIGN_MERGE)))
+
+    assert real_gh(fixture_gh).issue_blockers(5) == BLOCKER_LISTING
+    assert fixture_gh.argvs() == [ISSUE_BLOCKERS]
+
+
+def test_an_issue_with_no_blockers_lists_none(fixture_gh):
+    fixture_gh.reply(ISSUE_BLOCKERS, "")
+
+    assert real_gh(fixture_gh).issue_blockers(5) == []
+
+
+def test_a_reopened_blocker_is_open_and_a_foreign_pr_of_an_own_blocker_names_its_repository(
+        fixture_gh):
+    fixture_gh.reply(ISSUE_BLOCKERS, (
+        '["fork/widgets",4,"Fork/Widgets","OPEN","REOPENED","Again",'
+        '[[13,"other-owner/other-repo","trunk","%s"]]]\n' % FOREIGN_MERGE))
+
+    assert real_gh(fixture_gh).issue_blockers(5) == [IssueBlocker(4, None, "open", "Again", [
+        ClosingPr(13, "other-owner/other-repo#13", "trunk", FOREIGN_MERGE)])]
+
+
+@pytest.mark.parametrize("answer", [
+    "not json", "null", "[]",
+    '["fork/widgets",null,"fork/widgets","OPEN",null,"T",[]]',
+    '["fork/widgets",4,null,"OPEN",null,"T",[]]',
+    '["fork/widgets",4,"","OPEN",null,"T",[]]',
+    '["",4,"fork/widgets","OPEN",null,"T",[]]',
+    '["fork/widgets",4,"fork/widgets","MERGED",null,"T",[]]',
+    '["fork/widgets",4,"fork/widgets","CLOSED","REOPENED","T",[]]',
+    '["fork/widgets",4,"fork/widgets","OPEN",null,null,[]]',
+    '["fork/widgets",4,"fork/widgets","OPEN",null,"T",null]',
+    '["fork/widgets",4,"fork/widgets","OPEN",null,"T",[[50,"fork/widgets","main",null]]]',
+    '["fork/widgets",4,"fork/widgets","OPEN",null,"T",[[50,"","main","abc"]]]',
+    '["fork/widgets",4,"fork/widgets","OPEN",null,"T",[[50,"fork/widgets","main"]]]',
+])
+def test_an_answer_that_is_no_issue_blocker_is_unparsed(answer):
+    assert_listing_unparsed(answer, issue_blocker)
+
+
 def api_id_argv(number):
     return ["api", "repos/{owner}/{repo}/issues/%d" % number, "--jq", ".id"]
 
@@ -958,6 +1096,19 @@ def test_the_writes_of_one_adapter_read_each_issue_s_api_id_once(fixture_gh):
 
     assert fixture_gh.argvs() == [
         api_id_argv(7), LINK, api_id_argv(8), link_eight, BLOCKER_ADD, BLOCKER_REMOVE, UNLINK]
+
+
+def test_an_api_id_read_ahead_leaves_the_edge_writes_no_read_of_their_own(fixture_gh):
+    fixture_gh.reply(api_id_argv(7), "9007\n")
+    fixture_gh.reply(BLOCKER_ADD, "{}\n")
+    fixture_gh.reply(BLOCKER_REMOVE, "{}\n")
+    gh = real_gh(fixture_gh)
+
+    assert gh.issue_api_id(7) == "9007"
+    gh.blocker_add(5, 7)
+    gh.blocker_remove(5, 7)
+
+    assert fixture_gh.argvs() == [api_id_argv(7), BLOCKER_ADD, BLOCKER_REMOVE]
 
 
 def test_an_api_id_read_that_failed_is_asked_again_by_the_next_write(fixture_gh):

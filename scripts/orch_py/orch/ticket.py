@@ -1,5 +1,5 @@
 """orch.sh's ticket noun (ADR-0067), and the ticket concept
-the spec-review, breakdown, phase and redo nouns reach: a breakdown's
+the spec-review, breakdown, issue, phase and redo nouns reach: a breakdown's
 sub-issue listing (ticket_sub_issues) and the state of one ticket in it; the
 reads and rewrites of a body's markdown - the numbers a ticket's `## Blocked
 by` section lists, that section rewritten, and the `## Ticket` heading a
@@ -220,6 +220,14 @@ def issue_number_list(flag: str, text: str) -> List[int]:
     return sorted({int(entry) for entry in text.split(",")})
 
 
+def blockers_named(by_text: str) -> List[int]:
+    """The issues a --by list names, as issue_number_list reads them; an
+    empty list is refused."""
+    if not by_text:
+        die("--by must be plain issue numbers, got nothing")
+    return issue_number_list("--by", by_text)
+
+
 def issue_body_rewrite(gh, n: str, read_what: str, write_what: str,
                        rewrite: Callable[[str], str]) -> None:
     """Issue <n>'s body through <rewrite> and back: the body as gh prints it,
@@ -392,9 +400,7 @@ def ticket_edges_change(gh, verb: str, n: str, by_text: str, *, parent: Optional
     before any GitHub read."""
     if not plain_number(n):
         die("not a plain issue number: " + n)
-    if not by_text:
-        die("--by must be plain issue numbers, got nothing")
-    by = issue_number_list("--by", by_text)
+    by = blockers_named(by_text)
     ticket_edge_preconditions(gh, n, by, parent=parent, listing=listing)
     before = ticket_blockers(gh, n)
     block = verb == "block"
@@ -655,11 +661,17 @@ def _exists(args: List[str], gh_of, _checkout: BoundCheckout) -> int:
     return 0
 
 
-def _edge_args(verb: str, args: List[str]):
-    """`ticket <verb> <n> --by N,N,...`'s target and --by list, the flag
-    anywhere among them: dies with <verb>'s usage line on a missing target or
+def edge_usage(noun: str, verb: str) -> str:
+    """The usage line of `<noun> <verb> <n> --by N,N,...`, <noun> ticket or
+    issue."""
+    return "usage: orch.sh %s %s <n> --by N,N,..." % (noun, verb)
+
+
+def edge_args(noun: str, verb: str, args: List[str]) -> Tuple[str, str]:
+    """`<noun> <verb> <n> --by N,N,...`'s target and --by list, the flag
+    anywhere among them: dies with edge_usage's line on a missing target or
     --by, a second of either, a --by with no value, or any other flag."""
-    usage = "usage: orch.sh ticket %s <n> --by N,N,..." % verb
+    usage = edge_usage(noun, verb)
     n = ""
     by: Optional[str] = None
     rest = list(args)
@@ -677,12 +689,12 @@ def _edge_args(verb: str, args: List[str]):
 
 
 def _block(args: List[str], gh_of, _checkout: BoundCheckout) -> None:
-    n, by = _edge_args("block", args)
+    n, by = edge_args("ticket", "block", args)
     ticket_block(gh_of(), n, by)
 
 
 def _unblock(args: List[str], gh_of, _checkout: BoundCheckout) -> None:
-    n, by = _edge_args("unblock", args)
+    n, by = edge_args("ticket", "unblock", args)
     ticket_unblock(gh_of(), n, by)
 
 

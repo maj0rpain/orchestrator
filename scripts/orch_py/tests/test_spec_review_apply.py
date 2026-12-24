@@ -437,6 +437,81 @@ def test_a_round_directory_missing_its_spec_or_batch_is_refused(root, seed, caps
     assert capsys.readouterr().err == "orch: %s not found in %s\n" % (name, d)
 
 
+# --- items citing a blocker -----------------------------------------------------------
+
+
+def blockers_dir(root, seed):
+    """The fixture with every item citing a blocker: item 1 in place of its
+    comment, item 3, a decision, two of them, one in another repository, and
+    item 5 #9 twice."""
+    d = round_dir(root, seed)
+    batch_edit(d, "@@ comment @alice 2026-01-02T00:00:00Z", "@@ blocker #5")
+    for finding, blockers in (
+            ("fidelity 1", "@@ blocker #6\n@@ quote\n#6 kept\nbeta."),
+            ("testability 1", "@@ blocker #7\n@@ quote\n#7 never built gamma.\n"
+                              "@@ blocker acme/widgets#8\n@@ quote\n#8 has gamma."),
+            ("testability 2", "@@ blocker #6\n@@ quote\n#6 added delta."),
+            ("testability 3", "@@ blocker #9\n@@ quote\n#9 notes delta.\n"
+                              "@@ blocker #9\n@@ quote\n#9 tests delta.")):
+        batch_edit(d, "@@ finding " + finding, "@@ finding %s\n%s" % (finding, blockers))
+    return d
+
+
+def test_every_changelog_line_of_an_item_citing_a_blocker_ends_naming_it(root, seed):
+    d = blockers_dir(root, seed)
+
+    assert apply(root, seed, d, "recommended") == 0
+    assert seed.body_of(14) == CLEAN
+    assert seed.comments_of(14) == ["""## Spec review
+Round 1 of 2
+
+### Consolidation
+- (1) Folded in @alice's comment on Alpha (blocker #5)
+- (2) "The spec reverses the plan's choice of beta." / "#6 kept beta." - spec departs from the plan: declined as recommended: the plan chose this (blocker #6)
+- (3) decision: took A - Keep gamma (blocker #7, acme/widgets#8)
+- (4) Insert a test note after Delta (blocker #6)
+- (5) resolved by (4) (blocker #9)
+
+### Fidelity
+- (2) "The spec reverses the plan's choice of beta." / "#6 kept beta." - spec departs from the plan: declined as recommended: the plan chose this (blocker #6)
+
+### Consistency
+- (3) decision: took A - Keep gamma (blocker #7, acme/widgets#8)
+
+### Testability
+- (3) decision: took A - Keep gamma (blocker #7, acme/widgets#8)
+- (4) Insert a test note after Delta (blocker #6)
+- (5) resolved by (4) (blocker #9)
+
+### Implementability
+not run - timed out twice
+
+### Tickets
+None - no ticket breakdown
+"""]
+
+
+def test_a_declined_and_an_undecided_item_keep_their_blockers_text(root, seed):
+    d = blockers_dir(root, seed)
+
+    assert apply(root, seed, d, "none") == 0
+    [log] = seed.comments_of(14)
+    assert '- (1) "Alpha should say alpha prime." - declined (blocker #5)\n' in log
+    assert ('- (3) "Gamma contradicts the summary." / "Gamma is untestable." /'
+            ' "#7 never built gamma." / "#8 has gamma." - left undecided'
+            ' (blocker #7, acme/widgets#8)\n') in log
+
+
+def test_an_item_citing_a_comment_and_a_blocker_names_the_blocker(root, seed):
+    d = round_dir(root, seed)
+    batch_edit(d, "alpha prime.", "alpha prime.\n@@ blocker #5\n@@ quote\n#5 built alpha prime.")
+
+    assert apply(root, seed, d, "-1") == 0
+    [log] = seed.comments_of(14)
+    assert ('- (1) "Alpha should say alpha prime." / "#5 built alpha prime." - declined'
+            ' (blocker #5)\n') in log
+
+
 # --- the batch file and the lens files ------------------------------------------------
 
 

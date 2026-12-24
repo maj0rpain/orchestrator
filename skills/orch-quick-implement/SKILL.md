@@ -53,7 +53,9 @@ Resolve it in this order, taking the first that holds:
 4. Otherwise, publish one now with `bash "$ORCH" issue publish "<title>"
    <body-file>`, from the shared understanding just reached. It applies the
    `ready-for-agent` triage role's label and reads the title and label back
-   before it reports success - never an ad hoc `gh` call.
+   before it reports success - never an ad hoc `gh` call. Right after it, write
+   the blockers agreed in this conversation's interview that needed its number,
+   as **Writing the agreed blockers** in orch-interview's `blockers.md` says.
 
 When an issue is named in the arguments, still run `side-checkout issue`:
 if it records a different issue, the argument wins, and your reply to the
@@ -67,9 +69,7 @@ recorded one set aside. No file or PR body carries that note.
   it describes (ADR-0022). The standalone spec review in step 2 runs no Fidelity
   lens, so nothing else checks the wording survived.
 - If none of the four yields an issue - `issue publish` fails too - stop
-  and say why. A quick implementation
-  with no issue behind it is exactly the unaccountable path this skill exists
-  to avoid.
+  and say why.
 
 Once the issue is linked, rewrite it from the plan when both of these hold,
 and ask nothing (ADR-0034):

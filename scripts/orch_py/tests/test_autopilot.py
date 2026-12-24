@@ -492,12 +492,83 @@ def test_a_failed_label_add_dies_naming_the_comment_posted_and_a_re_run_labels_i
     assert (orch_autopilot(seed, git, CLAUDE, "rounds"), capsys.readouterr()) == (0, ("6\n", ""))
 
 
+def issues_waiting(seed, links, closed=()):
+    """The open, ready issues #7, #8 and #9, those in <closed> closed, each
+    issue <links> names blocked by the ones it lists."""
+    for n in (7, 8, 9):
+        seed.issue(n, "closed" if n in closed else "open", "ready-for-agent")
+    for n, blockers in links.items():
+        seed.blocked_by(n, *blockers)
+
+
+@pytest.mark.parametrize("links,closed,foreign,waits", [
+    ({7: [8]}, (), False, "waits for #8\n"),
+    ({7: [9, 8]}, (), False, "waits for #9,#8\n"),
+    ({7: [9, 8]}, (9,), True, "waits for #8,other-owner/other-repo#12\n"),
+    ({7: [8, 9]}, (8, 9), False, ""),
+    ({7: [8], 8: [9], 9: [8]}, (), False, "waits for #8\n"),
+], ids=["one", "several", "a closed and a foreign one", "every one closed",
+        "a loop it is not in"])
+def test_start_of_a_blocked_issue_posts_labels_and_names_each_open_blocker(
+        root, seed, capsys, plan, links, closed, foreign, waits):
+    issues_waiting(seed, links, closed)
+    if foreign:
+        seed.foreign_blocker(7, "other-owner/other-repo", 12)
+
+    assert (orch_autopilot(seed, checkout(root), CLAUDE, "start", "7", str(plan)),
+            capsys.readouterr()) == (
+        0, ("posted the plan comment on issue #7: https://github.com/o/r/issues/7#issuecomment-1\n"
+            "added orch:spec to issue #7\n" + waits, ""))
+    assert seed.comments_of(7) == [PLAN_MARKER + plan.read_text()]
+    assert seed.labels_of(7) == ["ready-for-agent", "orch:spec"]
+
+
+@pytest.mark.parametrize("links,chain", [
+    ({7: [8], 8: [7]}, "#7 waits for #8, which waits for #7"),
+    ({7: [8], 8: [9], 9: [7]}, "#7 waits for #8, which waits for #9, which waits for #7"),
+], ids=["direct", "longer"])
+def test_start_refuses_an_issue_in_a_loop_of_open_blockers_naming_the_chain_writing_nothing(
+        root, seed, store, capsys, plan, links, chain):
+    issues_waiting(seed, links)
+    before = snapshot(store)
+
+    assert (orch_autopilot(seed, checkout(root), CLAUDE, "start", "7", str(plan)),
+            capsys.readouterr()) == (
+        1, ("", "orch: these issues wait for each other: %s - nothing posted; remove one of these"
+                " blockers first\n" % chain))
+    assert snapshot(store) == before
+
+
+@pytest.mark.parametrize("closed,waits", [(8, ""), (9, "waits for #8\n")],
+                         ids=["the blocker", "further along"])
+def test_start_accepts_a_loop_broken_by_a_closed_issue(
+        root, seed, capsys, plan, closed, waits):
+    issues_waiting(seed, {7: [8], 8: [9], 9: [7]}, (closed,))
+
+    assert orch_autopilot(seed, checkout(root), CLAUDE, "start", "7", str(plan)) == 0
+    assert capsys.readouterr().out.endswith("added orch:spec to issue #7\n" + waits)
+
+
+@pytest.mark.parametrize("reads_before,issue", [(0, 7), (1, 8)],
+                         ids=["the issue's own", "its blocker's"])
+def test_start_on_a_failed_blocker_read_is_refused_writing_nothing(
+        root, seed, capsys, plan, reads_before, issue):
+    issues_waiting(seed, {7: [8]})
+    seed.fail_after("adapter_issue_blockers", reads_before, GH_502)
+
+    assert (orch_autopilot(seed, checkout(root), CLAUDE, "start", "7", str(plan)),
+            capsys.readouterr()) == (
+        1, ("", "orch: gh could not read the blockers of issue #%d: HTTP 502: Bad Gateway\n"
+                % issue))
+    assert (seed.comments_of(7), seed.labels_of(7)) == ([], ["ready-for-agent"])
+
+
 # --- candidates ------------------------------------------------------------------
 
 
 class OpenListingCountingGh(FakeGh):
     """The gh fake, counting its open-issue listings and its per-issue
-    state-and-labels, authorship and parent reads."""
+    state-and-labels, authorship, parent and blocker reads."""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -505,11 +576,13 @@ class OpenListingCountingGh(FakeGh):
         self.issue_reads = 0
         self.authorship_reads = 0
         self.parent_reads = 0
+        self.blocker_reads = 0
 
     def reads(self):
-        """The listings, then the state-and-labels, authorship and parent
-        reads, counted so far."""
-        return (self.listings, self.issue_reads, self.authorship_reads, self.parent_reads)
+        """The listings, then the state-and-labels, authorship, parent and
+        blocker reads, counted so far."""
+        return (self.listings, self.issue_reads, self.authorship_reads, self.parent_reads,
+                self.blocker_reads)
 
     def issues_open_candidate_rows(self):
         self.listings += 1
@@ -526,6 +599,10 @@ class OpenListingCountingGh(FakeGh):
     def issue_parent(self, n):
         self.parent_reads += 1
         return super().issue_parent(n)
+
+    def issue_blockers(self, n):
+        self.blocker_reads += 1
+        return super().issue_blockers(n)
 
 
 def candidates(seed, root, env, *args, gh=None):
@@ -596,7 +673,7 @@ def test_all_walks_the_open_issues_oldest_first_in_one_listing(
         "13 skip phase spec\n"
         "14 eligible move\n"
         "15 eligible none\n", ""))
-    assert gh.reads() == (1, 0, 0, 0)
+    assert gh.reads() == (1, 0, 0, 0, 0)
     assert snapshot(store) == before
 
 
@@ -615,7 +692,7 @@ def test_limit_keeps_the_first_k_eligible_lines_skips_not_counted(
         "8 skip untriaged-finding\n"
         "9 skip untriaged-finding\n"
         "10 eligible override\n", ""))
-    assert gh.reads() == (1, 0, 0, 0)
+    assert gh.reads() == (1, 0, 0, 0, 0)
 
 
 def test_named_issues_each_keep_their_own_reads(root, seed, capsys, pool):
@@ -623,7 +700,33 @@ def test_named_issues_each_keep_their_own_reads(root, seed, capsys, pool):
 
     assert (candidates(seed, root, CLAUDE, "1", "99", gh=gh), capsys.readouterr()) == (0, (
         "1 eligible none\n99 skip missing\n", ""))
-    assert gh.reads() == (0, 2, 1, 1)
+    assert gh.reads() == (0, 2, 1, 1, 1)
+
+
+@pytest.mark.parametrize("args", [["1", "2", "3", "4", "5", "6"], ["--all"], ["--limit", "5"]],
+                         ids=["named", "all", "limit"])
+def test_a_blocked_issue_stays_eligible_its_line_ending_with_its_open_blockers(
+        root, seed, capsys, args):
+    for n, label in ((1, "ready-for-agent"), (2, "needs-triage"), (3, "ready-for-human"),
+                     (4, "wontfix"), (5, "needs-triage"), (6, "needs-triage")):
+        seed.issue(n, "open", label)
+    seed.issue(7, "closed")
+    seed.blocked_by(1, 2)
+    seed.blocked_by(2, 6, 7, 5)
+    seed.foreign_blocker(2, "other-owner/other-repo", 12)
+    seed.foreign_blocker(3, "other-owner/other-repo", 12)
+    seed.blocked_by(4, 1)
+    seed.blocked_by(5, 7)
+    gh = OpenListingCountingGh(seed.store, CLAUDE, sleep=lambda _: None)
+
+    assert (candidates(seed, root, CLAUDE, *args, gh=gh), capsys.readouterr()) == (0, (
+        "1 eligible none waits #2\n"
+        "2 eligible move waits #6,#5,other-owner/other-repo#12\n"
+        "3 eligible override waits other-owner/other-repo#12\n"
+        "4 skip wontfix\n"
+        "5 eligible move\n"
+        "6 eligible move\n", ""))
+    assert gh.blocker_reads == (5 if args[0] == "1" else 0)
 
 
 @pytest.mark.parametrize("args", [["16", "17"], ["--all"]], ids=["named", "listed"])
@@ -652,7 +755,7 @@ def test_a_usage_error_is_refused_reading_nothing(root, seed, store, capsys, poo
 
     assert (candidates(seed, root, CLAUDE, *args, gh=gh), capsys.readouterr()) == (
         1, ("", "orch: %s\n" % message))
-    assert gh.reads() == (0, 0, 0, 0)
+    assert gh.reads() == (0, 0, 0, 0, 0)
 
 
 @pytest.mark.parametrize("operation,args,message", [
@@ -662,7 +765,10 @@ def test_a_usage_error_is_refused_reading_nothing(root, seed, store, capsys, poo
     ("adapter_issues_open_candidate_rows", ["--all"],
      "gh could not list the open issues: HTTP 502: Bad Gateway"),
     ("adapter_issue_parent", ["5", "2"], "gh could not read issue #2's parent: HTTP 502: Bad Gateway"),
-], ids=["issue read", "trust read", "listing", "parent read after an earlier verdict"])
+    ("adapter_issue_blockers", ["5", "2"],
+     "gh could not read the blockers of issue #2: HTTP 502: Bad Gateway"),
+], ids=["issue read", "trust read", "listing", "parent read after an earlier verdict",
+        "blocker read after an earlier verdict"])
 def test_a_failed_read_dies_printing_no_partial_list(root, seed, capsys, pool,
                                                       operation, args, message):
     seed.fail(operation, GH_502)

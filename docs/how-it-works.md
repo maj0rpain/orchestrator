@@ -68,15 +68,25 @@ plan did not change or a body that already reflects the plan - and prints its
 decision. After a `redo spec`, whose `pre-redo-spec-*` handoff folder it finds,
 it skips the decision: the body then carries reviewed edits newer than the plan.
 Either way, the review first proposes folding into the issue body whatever the
-issue's comments say that the body does not, then
-reviews the issue, body and comments, through four independent lenses -
-Fidelity to the plan, Consistency with itself and the glossary, Testability at
-the agreed seams, Implementability from the spec alone - each a read-only
-agent (`orch-lens-fidelity`, `orch-lens-consistency`, `orch-lens-testability`,
-`orch-lens-implementability`), and puts every finding to the human as one
-batch of proposed edits; the edits they accept rewrite the issue body, and the
-disposition is recorded on the issue. When the issue
-already has a ticket breakdown and the accepted edits touch an open ticket,
+issue's comments say that the body does not. Round 1 also brings the spec up to
+date with the issue's closed blockers (`orch.sh issue blockers`): the session
+reads each blocker's issue and the changes of its merged PRs, compares them with
+the spec, and proposes the edits that follow - names and interfaces as they were
+really built, work already done, assumptions that no longer hold - each recorded
+against its blocker in the round's changelog. Whether something exists is judged
+from the code on the flow's base. The body of a blocker that is not a trusted
+issue, or is in another repository, is not read; a blocker read that fails stops
+the review. An autopilot flow applies these edits as recommended, and asks only
+when the spec relied on something that was never built, or when an edit would
+reverse a planning decision or alter the scope. Only a redo back to `spec` runs
+the update again. The review then reads the issue, body and comments, through
+four independent lenses - Fidelity to the plan, Consistency with itself and the
+glossary, Testability at the agreed seams, Implementability from the spec
+alone - each a read-only agent (`orch-lens-fidelity`, `orch-lens-consistency`,
+`orch-lens-testability`, `orch-lens-implementability`), and puts every finding
+to the human as one batch of proposed edits; the edits they accept rewrite the
+issue body, and the disposition is recorded on the issue. When the issue already
+has a ticket breakdown and the accepted edits touch an open ticket,
 the review then asks a ticket question: edit the tickets the change touches,
 or retire the breakdown so the issue is broken down again.
 
@@ -180,7 +190,7 @@ root `GLOSSARY.md` and `docs/adr`, each listed in
 
 | Command | What it does |
 | --- | --- |
-| `/orchestrator:start [slug] [--issue N] [--side]` | Start a flow from an approved plan. Runs in the planning session. `--side` starts it in a side checkout up front; one is also offered when this checkout is a busy checkout: a flow mid-pipeline here, or a quick implementation still running here. |
+| `/orchestrator:start [slug] [--issue N] [--side]` | Start a flow from an approved plan. Runs in the planning session. With an issue number it first reads the issue's blockers (`orch.sh issue blockers`): when one is open it names the open ones and asks whether to start anyway or stop, in a side checkout too; a failed read is reported and the start goes on. `--side` starts it in a side checkout up front; one is also offered when this checkout is a busy checkout: a flow mid-pipeline here, or a quick implementation still running here. |
 | `/orchestrator:next` | Run the next phase. Run it in a fresh session. |
 | `/orchestrator:flow-status` | Phase, issue, branch, PR, and the flow's health. |
 | `/orchestrator:health` | Diagnose the machine, the repo, and the active flow. |
@@ -196,7 +206,7 @@ root `GLOSSARY.md` and `docs/adr`, each listed in
 | `/orchestrator:review-pass <issue> [--no-smells]` | Review the current branch against an issue on demand, outside a flow: a standalone review pass. Drops findings an earlier pass on the branch's open PR already declined, and shows the Standards reviewer's smell-baseline and Zen of Python findings unless `--no-smells` is given, which leaves them out and reports only how many. Fixes what it agrees with, and posts what it declines - and what it dropped as previously declined - on that PR. |
 | `/orchestrator:sync` | Run a **base sync** on demand, on any plugin-made branch, inside or outside a flow - a done flow's included: merge `origin`'s tip of its base branch in with `orch.sh branch sync`, never rebasing. A conflict is resolved by a fresh `orch-resolver`, the PR body corrected against the merged diff, and its **Merge resolutions** and the body corrections posted as one PR comment; then, unless an active flow holds the branch, it asks whether to run a review pass against the branch's issue (from its name, or asked for when the name carries none). |
 | `/orchestrator:interview` | Start a planning session: an interview that reaches a shared understanding, then asks how to carry it forward. Asking for the next issue picks it by the Next issue rule. |
-| `/orchestrator:quick-autopilot <n>... \| --all \| --limit <k>` | Send issues to autopilot taking every recommended option - a quick autopilot. `orch.sh autopilot candidates` selects the issues; one confirmation shows each with its label move (`none`, `move`, `override`) and the skipped ones with reasons; then one `orch-autopilot-planner` subagent per issue, at most 4 at once, runs an unattended interview, the label move, an unattended rewrite, a plan and `autopilot start`. Ends with a started, skipped and failed summary. Claude Code only. |
+| `/orchestrator:quick-autopilot <n>... \| --all \| --limit <k>` | Send issues to autopilot taking every recommended option - a quick autopilot. `orch.sh autopilot candidates` selects the issues; one confirmation shows each with its label move (`none`, `move`, `override`) and the open blockers it waits for, and the skipped ones with reasons; then one `orch-autopilot-planner` subagent per issue, at most 4 at once, runs an unattended interview, the label move, an unattended rewrite, a plan, `issue block` for a blocker the work depends on, and `autopilot start`. Ends with a started, skipped and failed summary, which also lists each waiting issue with its blockers, each blocker added with its reason, and the blockers nobody has sent to autopilot. Claude Code only. |
 | `/orchestrator:quick-implement [<issue>] [--side]` | Start a quick implementation, the route with no flow: with an issue number, that issue is its linked issue; with none, it finds or publishes one. `--side` asks for a side checkout up front; one is also made, without asking, when this checkout is a busy checkout. |
 | `/orchestrator:to-spec [<issue>]` | Turn the current conversation into a spec, outside any flow: publish it as a new issue, or, given an issue number, rewrite that issue's body as the spec (rewrite mode). |
 | `/orchestrator:to-tickets <issue>` | Break an existing issue into tickets published as its sub-issues, or collapse it into the issue, outside any flow. |
@@ -295,13 +305,29 @@ issue unattended - every question takes its recommended answer, recorded in the
 plan's Decisions - after one confirmation, and ends in the same `autopilot
 start` (ADR-0061). The watcher picks either up the same way.
 
+Quick autopilot plans a blocked issue at once and lets it wait (see
+**Lifecycle**): the plan assumes that its open blockers land first, and its
+Decisions record what it expects from each. The planner may also mark its own
+issue as blocked by another open issue, just before `autopilot start`, but only
+when the work cannot be built correctly until that issue is finished. It never
+makes another issue wait and never removes a blocker. The closing summary gives
+each added blocker with its reason, so that a wrong one can be removed with
+`orch.sh issue unblock`, and says when nobody has sent a blocker to autopilot: a
+blocker that is a ticket is judged by its parent issue, and one in another
+repository is only said to be open.
+
 ### Lifecycle
 
 `orch.sh autopilot start <issue> <plan-file>`, run by the planning close's
 autopilot route, refuses a closed issue, one without `ready-for-agent` or one
-with a **phase label** already on it. It posts the **plan comment** and adds
-`orch:spec`, then prints two lines: the plan comment's URL and the phase label
-it added; a failure prints nothing on stdout. The labels then advance
+with a **phase label** already on it. It also refuses an issue in a loop of open
+blockers, issues that wait for each other and so would never start: it names the
+chain (`#6 waits for #7, which waits for #6`) and posts nothing. A blocker in
+another repo is not followed, and a loop made after the start is not detected.
+Otherwise it posts the **plan comment** and adds `orch:spec`, then prints two
+lines: the plan comment's URL and the phase label it added. For a blocked issue
+a third line names its open blockers, `waits for #6519`, joined with commas. A
+failure prints nothing on stdout. The labels then advance
 `orch:spec` -> `orch:implement` -> `orch:review` -> `orch:done`.
 `orch:running` is set while a session works.
 
@@ -315,6 +341,16 @@ slots** - half the cap rounded down - beyond the cap. An issue whose earlier
 session, started in the same clone, has not yet exited is left for a later
 tick, even with its claim released: the tick neither reads nor claims it, and
 it takes no place under the cap.
+
+A **waiting issue** is one whose phase is held back by an open **blocker**: an
+issue GitHub shows it as blocked by, in this repo or another. The watcher starts
+none of its phases while any blocker is open - a retry after a limit stop and an
+automatic re-entry included - and picks it up on the next tick after the last
+one closes, whatever the reason it closed for. It takes no place under the cap
+and holds up no other issue. The tick says nothing about it: GitHub's own
+"Blocked" marker shows the wait. A blocker never holds back a sync request, and
+one added while a session runs lets that session finish and holds the next
+phase. To release a waiting issue early, remove the dependency on GitHub.
 
 ### Setup
 
@@ -579,8 +615,8 @@ line:
 Run `orch.sh autopilot watch [--every <seconds>]` (60 seconds by default), or
 have a scheduler (cron or similar) call `orch.sh autopilot tick`. The **pickup
 rule**: open, neither `orch:running` nor `needs-human`, and either a phase
-label other than `orch:done` or `orch:done` with a sync request, while no limit
-pause holds.
+label other than `orch:done` with no open blocker, or `orch:done` with a sync
+request, while no limit pause holds.
 
 ### When it needs you
 
@@ -644,7 +680,7 @@ or accept it, then remove `needs-human`):
 
 A human may give an issue a phase label by hand instead of using the planning
 close. Its plan comment is the minimal one, and its body is reviewed as it
-stands.
+stands. With an open blocker it waits like any other issue.
 
 ### Autopilot and doctor
 
@@ -665,8 +701,8 @@ tick there with exit 0.
 | --- | --- |
 | `orch.sh autopilot show` | Print the settings, each with its source. |
 | `orch.sh autopilot settings` | Print the setting names, one per line, in the order `show` lists them; reads no config and validates nothing. |
-| `orch.sh autopilot start <issue> <plan-file>` | Post the plan comment and add `orch:spec`; prints the comment's URL and the label added on success, nothing on stdout on a failure. |
-| `orch.sh autopilot candidates [<n>... \| --all \| --limit <k>]` | List, one line per issue, whether a quick autopilot may send it (`eligible none`, `move` or `override`) or why not (`skip <reason>`); writes nothing. |
+| `orch.sh autopilot start <issue> <plan-file>` | Post the plan comment and add `orch:spec`; prints the comment's URL and the label added on success, then `waits for #<m>,...` when the issue has open blockers; nothing on stdout on a failure. Refuses issues that wait for each other, naming the chain, with nothing posted. |
+| `orch.sh autopilot candidates [<n>... \| --all \| --limit <k>]` | List, one line per issue, whether a quick autopilot may send it (`eligible none`, `move` or `override`) or why not (`skip <reason>`). A blocked issue stays eligible, and its line ends in its open blockers (`6522 eligible move waits #6521`). Writes nothing. |
 | `orch.sh autopilot watch [--every <seconds>]` | Run the watcher, a tick every `<seconds>`. |
 | `orch.sh autopilot tick` | Run the watcher once. |
 | `orch.sh autopilot questions` | List the repo's open `needs-human` autopilot issues: issue, kind (`question`, `replied` or `stop`), phase and comment URL. |
@@ -734,8 +770,23 @@ the same section, the question recommends the default route when one is set
 names the test seams in one line, which picking a route accepts, and, for an
 interviewed issue that can be moved, says that picking a route moves it to
 `ready-for-agent`. A free-text answer can change the seams, leave the label,
-name another issue or decline every route. The autopilot flow runs
-`orch-to-spec`, writes the `orch-handoff` skill's `01-plan.md` with its
+name another issue or decline every route.
+
+The interview also looks once through the open issues (`orch.sh issue titles`)
+for one that should land before the plan, or wait for it, because the waiting
+side cannot be built correctly otherwise. It asks about each, and about any
+order settled another way, and adds no blocker without a yes. The issue that
+waits is never a ticket: its parent waits instead. The close writes the agreed
+blockers with `orch.sh issue block` once a route is picked: after the label move
+for an interviewed issue, else right after the route publishes the issue. In a
+flow that is the spec phase, which reads them from the plan handoff, so the
+close says that an issue meant to wait for this one is not held back until then.
+A failed `issue block` stops the autopilot route before `autopilot start`; the
+other routes warn and go on. Declining every route writes no blocker, and the
+unattended interview does not ask.
+
+The autopilot flow runs `orch-to-spec`, writes the agreed blockers of an issue
+it published, writes the `orch-handoff` skill's `01-plan.md` with its
 `## Autopilot` block to a scratch file, and ends in
 `autopilot start <issue> <plan-file>`; the planning session writes no flow
 state and makes no side checkout.

@@ -5,8 +5,9 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import FOREIGN_BLOCKER, blocker_line, fake
-from orch.gh import GhFailed, ListedPr, PrStateRefs, Unparsed
+from conftest import (BLOCKER_LISTING, FLOW_LISTING, FOREIGN_BLOCKER, FOREIGN_MERGE,
+                      MAIN_MERGE, UAT_MERGE, blocker_line, fake)
+from orch.gh import GhFailed, IssueBlocker, ListedPr, PrStateRefs, Unparsed
 from orch.gh_fake import FakeGh
 
 
@@ -214,6 +215,61 @@ def test_a_lagged_blockers_read_refuses_a_stale_blocker_of_another_repository(se
     with pytest.raises(GhFailed) as failed:
         fake(seed).blockers(162)
     assert failed.value.stderr == FOREIGN_BLOCKER % 162
+
+
+def seed_blocked_issue(seed, *labels):
+    """Seeds issue #5, open and carrying <labels>, with the blockers
+    BLOCKER_LISTING and FLOW_LISTING hold for it: #4 open, one closed for each
+    reason, and #12 of another repository."""
+    seed.issue(5, "open", *labels)
+    seed.issue(4, "open")
+    seed.issue(3, "closed", reason="completed")
+    seed.issue(8, "closed", reason="not planned")
+    seed.issue(9, "closed", reason="duplicate")
+    seed.issue(10, "closed")
+    seed.blocked_by(5, 4, 3, 8, 9, 10)
+    seed.foreign_blocker(5, "other-owner/other-repo", 12)
+
+
+def test_issue_blockers_answers_what_the_real_adapter_answers(seed):
+    seed_blocked_issue(seed)
+    for n, title in ((4, "Open"), (3, "Done"), (8, "Dropped"), (9, "Twice"), (10, "No reason")):
+        seed.title(n, title)
+    seed.foreign_issue("other-owner/other-repo", 12, "closed", "Elsewhere", reason="completed")
+    seed.foreign_closing_pr("other-owner/other-repo", 12, 13, "trunk", FOREIGN_MERGE)
+    for n, state, base in ((50, "merged", "uat"), (51, "merged", "main"), (52, "open", "main")):
+        seed.pr(n, state, "topic-%d" % n, base)
+        seed.pr_closing(n, "3")
+    seed.pr_merge_commit(50, UAT_MERGE)
+    seed.pr_merge_commit(51, MAIN_MERGE)
+
+    assert fake(seed).issue_blockers(5) == BLOCKER_LISTING
+
+
+def test_the_flow_issue_and_candidate_reads_answer_the_blockers_the_real_adapter_answers(seed):
+    seed_blocked_issue(seed, "orch:spec")
+    seed.issue(7, "open", "orch:done", "orch:sync")
+
+    gh = fake(seed)
+    assert gh.issues_any_labelled_rows("orch:spec", "orch:sync") == FLOW_LISTING
+    assert [gh.issue_flow_row(n) for n in (5, 7)] == FLOW_LISTING
+    assert {row.number: row.blockers for row in gh.issues_open_candidate_rows()} == {
+        5: FLOW_LISTING[0].blockers, 7: [], 4: []}
+
+
+def test_a_foreign_blocker_seeded_with_no_issue_of_its_own_is_open(seed):
+    seed.issue(5, "open")
+    seed.foreign_blocker(5, "other-owner/other-repo", 12)
+
+    assert fake(seed).issue_blockers(5) == [
+        IssueBlocker(12, "other-owner/other-repo#12", "open", "", [])]
+
+
+@pytest.mark.parametrize("read", [FakeGh.issue_blockers, FakeGh.issue_flow_row],
+                         ids=["blockers", "flow row"])
+def test_a_read_of_an_unstored_issue_s_blockers_fails_as_gh_does(seed, read):
+    with pytest.raises(GhFailed):
+        read(fake(seed), 163)
 
 
 def test_a_pr_create_whose_head_already_has_an_open_pr_into_the_base_fails_as_gh_does(seed):

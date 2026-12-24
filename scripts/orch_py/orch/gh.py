@@ -84,8 +84,9 @@ SUB_ISSUES_JQ = ('.[] | "\\(.number)\\t\\(.state | ascii_upcase)\\t'
                  '\\(.issue_dependencies_summary.blocked_by // "")\\t\\(.state_reason // "")\\t'
                  '\\(.repository_url // "")\\t\\(.parent_issue_url // "")"')
 
-# An issue's blockers as both blocker listings read them: each one's number,
-# its state and its repository URL, whose repository tells a foreign link.
+# An issue's blockers as blockers and blockers_states read them, both refusing
+# a foreign one: each one's number, its state and its repository URL, whose
+# repository tells a foreign link.
 BLOCKERS_JQ = ('.[] | "\\(.number)\\t\\(.state | ascii_upcase)\\t'
                '\\(.repository_url // "")"')
 
@@ -275,18 +276,30 @@ class Authorship(NamedTuple):
     renamer: str
 
 
+class ListedBlocker(NamedTuple):
+    """One issue a listed issue is blocked by, a foreign one included: its
+    number, the <owner>/<name>#<n> of one of another repository than the Repo,
+    or None, and its state word, as IssueBlocker's."""
+
+    number: int
+    foreign: Optional[str]
+    state: str
+
+
 class CandidateRow(NamedTuple):
-    """One open issue of the candidates listing, carrying every field the
-    quick autopilot's verdict reads: its number, its state as GitHub answered
-    it, its labels, its Authorship, and the number of the issue it is a
+    """One open issue of the candidates listing, carrying every field a
+    quick autopilot's candidate line reads: its number, its state as GitHub answered
+    it, its labels, its Authorship, the number of the issue it is a
     sub-issue of, None where it has no parent or one in another
-    repository."""
+    repository, and the issues it is blocked by, open or closed, in GitHub's
+    order."""
 
     number: int
     state: str
     labels: List[str]
     authorship: Authorship
     parent: Optional[int]
+    blockers: List[ListedBlocker]
 
 
 # A row of a listing that carries each issue's parent.
@@ -335,6 +348,43 @@ class Blocker(NamedTuple):
     number: int
     state: str
     repository: str
+
+
+class ClosingPr(NamedTuple):
+    """One merged PR that closed an issue: its number, the <owner>/<name>#<n>
+    of one of another repository than the Repo, or None, the base branch it
+    merged into and its merge commit's SHA."""
+
+    number: int
+    foreign: Optional[str]
+    base: str
+    merge_commit: str
+
+
+class IssueBlocker(NamedTuple):
+    """One issue another is blocked by, a foreign one included: its number,
+    the <owner>/<name>#<n> of one of another repository than the Repo, or
+    None, its state - open, or why it closed: completed, which a close GitHub
+    gives no reason for reads as too, not-planned or duplicate - its title
+    and the merged PRs that closed it."""
+
+    number: int
+    foreign: Optional[str]
+    state: str
+    title: str
+    closing_prs: List[ClosingPr]
+
+
+class FlowRow(NamedTuple):
+    """One flow issue as a tick reads it, listed or on its own: its number,
+    its state as GitHub answered it (never assumed from the listing's
+    open-only filter), its labels and the issues it is blocked by, open or
+    closed, in GitHub's order."""
+
+    number: int
+    state: str
+    labels: List[str]
+    blockers: List[ListedBlocker]
 
 
 class ParentLink(NamedTuple):
@@ -682,8 +732,8 @@ def label_drifted(have: Sequence[Tuple[str, str, str]], name: str, colour: str,
 # --- answers, split into lines and records ---------------------------------
 
 # GitHub's search returns at most this many rows, whatever --limit asks for.
-# The paged GraphQL listings, issues_open_candidate_rows and
-# issues_titled_rows, are no search, but cut at it too.
+# The paged GraphQL listings, issues_open_candidate_rows, issues_titled_rows
+# and issues_any_labelled_rows, are no search, but cut at it too.
 ISSUE_SEARCH_CAP = 1000
 LISTING_UNPARSED = "gh answered a listing that does not parse"
 
@@ -810,6 +860,16 @@ def _json_string_or_null(value: object) -> bool:
     return value is None or _json_string(value)
 
 
+def _json_filled_string(value: object) -> bool:
+    """Whether a decoded JSON value is a string that is not empty."""
+    return _json_string(value) and value != ""
+
+
+def _json_list(value: object) -> bool:
+    """Whether a decoded JSON value is a list, whatever it holds."""
+    return isinstance(value, list)
+
+
 def _json_fields(value: object, *checks: Callable[[object], bool]) -> list:
     """A decoded JSON-lines value as its fields: an array as wide as
     <checks>, each field passing the check at its place. Raises Unparsed "gh
@@ -872,21 +932,145 @@ def listed_parent(own: Optional[str], number: Optional[int],
     return parent_link(own, number, parent_repository)
 
 
+# The GraphQL query and --jq behind issue_blockers: an issue's blockers, foreign
+# ones included, 100 a page, in the order the edges were added, which is the
+# order the REST blocker listings answer; one line, so a logged argv stays one
+# line. The --jq writes each blocker as one JSON array on its own line: the
+# queried repository's name, then IssueBlocker's facts as GitHub gives them,
+# its merged closing PRs each an array of their own.
+ISSUE_BLOCKERS_QUERY = (
+    "query($owner: String!, $name: String!, $number: Int!, $endCursor: String)"
+    " { repository(owner: $owner, name: $name) { nameWithOwner issue(number: $number)"
+    " { blockedBy(first: 100, after: $endCursor,"
+    " orderBy: {field: DEPENDENCY_ADDED_AT, direction: ASC})"
+    " { pageInfo { hasNextPage endCursor } nodes { number repository { nameWithOwner }"
+    " state stateReason title closedByPullRequestsReferences(first: 100,"
+    " includeClosedPrs: true) { nodes { number repository { nameWithOwner } state"
+    " baseRefName mergeCommit { oid } } } } } } } }"
+)
+ISSUE_BLOCKERS_JQ = (
+    ".data.repository | .nameWithOwner as $repository | .issue.blockedBy.nodes[]"
+    " | [$repository, .number, .repository.nameWithOwner, .state, .stateReason, .title,"
+    " [.closedByPullRequestsReferences.nodes[] | select(.state == \"MERGED\")"
+    " | [.number, .repository.nameWithOwner, .baseRefName, .mergeCommit.oid]]] | tojson"
+)
+# The state word of a closed blocker by its GraphQL stateReason, null where
+# GitHub gives none.
+CLOSED_STATE_WORDS = {None: "completed", "COMPLETED": "completed", "NOT_PLANNED": "not-planned",
+                      "DUPLICATE": "duplicate"}
+
+
+def _blocker_state_word(state: str, reason: Optional[str]) -> str:
+    """IssueBlocker's state word for GitHub's <state> and <reason>. Raises
+    Unparsed "gh answered a listing that does not parse" on a state or a
+    close reason it does not know, which is never guessed at."""
+    if state == "OPEN":
+        return "open"
+    if state != "CLOSED" or reason not in CLOSED_STATE_WORDS:
+        raise Unparsed(LISTING_UNPARSED)
+    return CLOSED_STATE_WORDS[reason]
+
+
+def _closing_pr(own: str, value: object) -> ClosingPr:
+    """One decoded [number, repository, base, merge commit] array of an
+    ISSUE_BLOCKERS_JQ row as its ClosingPr, <own> the queried repository's
+    name. Raises Unparsed "gh answered a listing that does not parse" on a
+    value that is not one."""
+    number, repository, base, merge_commit = _json_fields(
+        value, _json_number, _json_filled_string, _json_filled_string, _json_filled_string)
+    return ClosingPr(number, foreign_end(own, repository, number), base, merge_commit)
+
+
+def issue_blocker(value: object) -> IssueBlocker:
+    """One decoded ISSUE_BLOCKERS_JQ array as its IssueBlocker. Raises
+    Unparsed "gh answered a listing that does not parse" on a value that is
+    not one, a missing repository name included, which is never read as
+    local."""
+    own, number, repository, state, reason, title, closing_prs = _json_fields(
+        value, _json_filled_string, _json_number, _json_filled_string, _json_string,
+        _json_string_or_null, _json_string, _json_list)
+    return IssueBlocker(number, foreign_end(own, repository, number),
+                        _blocker_state_word(state, reason), title,
+                        [_closing_pr(own, pr) for pr in closing_prs])
+
+
+# An issue's blockers as the GraphQL listings read them: the query's selection of
+# them, the fields the --jq writes them in - the queried repository's name, then
+# the blockers, each an array of its own - and the check of each. 100 blockers
+# are every one: GitHub allows an issue 50.
+BLOCKED_BY_SELECTION = (
+    "blockedBy(first: 100, orderBy: {field: DEPENDENCY_ADDED_AT, direction: ASC})"
+    " { nodes { number repository { nameWithOwner } state stateReason } }"
+)
+BLOCKED_BY_JQ_FIELDS = (
+    "$repository, [.blockedBy.nodes[]"
+    " | [.number, .repository.nameWithOwner, .state, .stateReason]]"
+)
+BLOCKED_BY_CHECKS = (_json_filled_string, _json_list)
+# A flow issue as its GraphQL reads take it: the query's selection and the --jq
+# that writes one issue as a JSON array, FlowRow's facts as GitHub gives them,
+# the blockers as BLOCKED_BY_JQ_FIELDS.
+FLOW_ROW_SELECTION = (
+    "number state labels(first: 100) { nodes { name } } " + BLOCKED_BY_SELECTION
+)
+FLOW_ROW_JQ = (
+    "[.number, .state, [.labels.nodes[].name], " + BLOCKED_BY_JQ_FIELDS + "] | tojson"
+)
+# The GraphQL query and --jq behind issues_any_labelled_rows: the open issues
+# carrying any label of $labels, matched in any letter case, oldest first, 100 a
+# page.
+FLOW_ROWS_QUERY = (
+    "query($owner: String!, $name: String!, $labels: [String!], $endCursor: String)"
+    " { repository(owner: $owner, name: $name) { nameWithOwner"
+    " issues(states: OPEN, labels: $labels,"
+    " orderBy: {field: CREATED_AT, direction: ASC}, first: 100, after: $endCursor)"
+    " { pageInfo { hasNextPage endCursor } nodes { " + FLOW_ROW_SELECTION + " } } } }"
+)
+FLOW_ROWS_JQ = LISTED_ISSUES_JQ + " | " + FLOW_ROW_JQ
+# The GraphQL query and --jq behind issue_flow_row: one issue, open or closed.
+ISSUE_FLOW_ROW_QUERY = (
+    "query($owner: String!, $name: String!, $number: Int!)"
+    " { repository(owner: $owner, name: $name) { nameWithOwner issue(number: $number)"
+    " { " + FLOW_ROW_SELECTION + " } } }"
+)
+ISSUE_FLOW_ROW_JQ = ".data.repository | .nameWithOwner as $repository | .issue | " + FLOW_ROW_JQ
+
+
+def _listed_blocker(own: str, value: object) -> ListedBlocker:
+    """One decoded [number, repository, state, close reason] array of
+    BLOCKED_BY_JQ_FIELDS as its ListedBlocker, <own> the queried repository's
+    name. Raises Unparsed "gh answered a listing that does not parse" on a
+    value that is not one."""
+    number, repository, state, reason = _json_fields(
+        value, _json_number, _json_filled_string, _json_string, _json_string_or_null)
+    return ListedBlocker(number, foreign_end(own, repository, number),
+                         _blocker_state_word(state, reason))
+
+
+def flow_row(value: object) -> FlowRow:
+    """One decoded FLOW_ROW_JQ array as its FlowRow. Raises Unparsed "gh
+    answered a listing that does not parse" on a value that is not one."""
+    number, state, labels, own, blockers = _json_fields(
+        value, _json_number, _json_string, _json_strings, *BLOCKED_BY_CHECKS)
+    return FlowRow(number, state, labels, [_listed_blocker(own, blocker) for blocker in blockers])
+
+
 # The GraphQL query and --jq behind issues_open_candidate_rows: the open issues,
-# oldest first, 100 a page, each with what the quick autopilot's verdict reads;
+# oldest first, 100 a page, each with what a quick autopilot's candidate line reads;
 # one line, so a logged argv stays one line. The --jq writes each issue as one
-# JSON array on its own line, CandidateRow's fields in order with the authorship
-# written as Authorship's four fields, flat, and the parent as PARENT_JQ_FIELDS.
+# JSON array on its own line, CandidateRow's facts, the authorship
+# written as Authorship's four fields, flat, the blockers as BLOCKED_BY_JQ_FIELDS
+# and, last, the parent as PARENT_JQ_FIELDS.
 CANDIDATE_ROWS_QUERY = (
     "query($owner: String!, $name: String!, $endCursor: String) { repository(owner:"
     " $owner, name: $name) { nameWithOwner issues(states: OPEN, orderBy: {field: CREATED_AT,"
     " direction: ASC}, first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor }"
     " nodes { number state labels(first: 100) { nodes { name } } "
-    + AUTHORSHIP_SELECTION + " " + PARENT_SELECTION + " } } } }"
+    + AUTHORSHIP_SELECTION + " " + BLOCKED_BY_SELECTION + " " + PARENT_SELECTION + " } } } }"
 )
 CANDIDATE_ROWS_JQ = (
     LISTED_ISSUES_JQ + " | [.number, .state, [.labels.nodes[].name], "
-    + AUTHORSHIP_JQ_FIELDS + ", " + PARENT_JQ_FIELDS + "] | tojson"
+    + AUTHORSHIP_JQ_FIELDS + ", " + BLOCKED_BY_JQ_FIELDS + ", " + PARENT_JQ_FIELDS + "] | tojson"
 )
 
 
@@ -895,14 +1079,17 @@ def candidate_row(value: object) -> Tuple[CandidateRow, Optional[str]]:
     None where the issue has none or a foreign one, and the
     <owner>/<name>#<n> of a foreign one, or None. Raises Unparsed "gh
     answered a listing that does not parse" on a value that is not one."""
-    number, state, labels, author, association, editor, renamer, *parent_fields = _json_fields(
+    (number, state, labels, author, association, editor, renamer, own, blockers,
+     *parent_fields) = _json_fields(
         value, _json_number, _json_string, _json_strings, _json_string, _json_string,
-        _json_string, _json_string, *PARENT_CHECKS)
+        _json_string, _json_string, *BLOCKED_BY_CHECKS, *PARENT_CHECKS)
     authorship = Authorship(author=author, association=association, editor=editor,
                             renamer=renamer)
     parent = listed_parent(*parent_fields)
     return CandidateRow(number=number, state=state, labels=labels, authorship=authorship,
-                        parent=parent.number), parent.foreign
+                        parent=parent.number,
+                        blockers=[_listed_blocker(own, blocker) for blocker in blockers]
+                        ), parent.foreign
 
 
 # The GraphQL query and --jq behind issues_titled_rows: the open issues
@@ -1563,23 +1750,28 @@ class Gh:
              "--jq", "[.title, [.labels[].name]] | tojson"]
         ), field_labels)
 
-    def _paged_graphql_rows(self, query: str, jq: str,
-                            build: Callable[[object], Tuple[ParentedRow, Optional[str]]],
-                            variables: Sequence[str],
-                            warner: Callable[[int], None]) -> List[ParentedRow]:
-        """The rows <build> makes, each beside its issue's foreign parent, of
-        the paged GraphQL read of <query>, filtered by <jq>, with the owner
-        and name variables and then each name=value string of <variables>,
-        passed raw (-f), before the query; oldest first and cut at the
-        effective issue-list limit, the newest dropped. Warns of each foreign
-        parent left in the cut listing, then calls <warner> with its row
-        count."""
+    def _paged_graphql_cut(self, query: str, jq: str, build: Callable[[object], T],
+                           variables: Sequence[str]) -> List[T]:
+        """What <build> makes of each row of the paged GraphQL read of
+        <query>, filtered by <jq>, with the owner and name variables and then
+        each name=value string of <variables>, passed raw (-f), before the
+        query; oldest first and cut at the effective issue-list limit, the
+        newest dropped."""
         raw_variable_args = [token for variable in variables for token in ("-f", variable)]
         parsed = json_rows(self._gh(
             ["api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
              *raw_variable_args, "-f", "query=" + query, "--jq", jq]
         ), build)
-        rows = foreign_parents_warned(parsed[:effective_issue_list_limit(self.env)])
+        return parsed[:effective_issue_list_limit(self.env)]
+
+    def _paged_graphql_rows(self, query: str, jq: str,
+                            build: Callable[[object], Tuple[ParentedRow, Optional[str]]],
+                            variables: Sequence[str],
+                            warner: Callable[[int], None]) -> List[ParentedRow]:
+        """The rows of _paged_graphql_cut's listing, <build> making each
+        beside its issue's foreign parent. Warns of each foreign parent left
+        in the cut listing, then calls <warner> with its row count."""
+        rows = foreign_parents_warned(self._paged_graphql_cut(query, jq, build, variables))
         warner(len(rows))
         return rows
 
@@ -1594,24 +1786,10 @@ class Gh:
             TITLED_ROWS_QUERY, TITLED_ROWS_JQ, issue_row, ["label=" + label],
             lambda count: labelled_limit_warn(self.env, count, label))
 
-    def _state_rows(self, labels: Sequence[str], search: str = "") -> List[StateRow]:
-        """The open issues carrying every one of <labels> - every open issue
-        with none named - and matching the search term <search>, if any,
-        oldest first and cut at the issue-list limit (the newest dropped),
-        with their state and labels."""
-        args = ["issue", "list", "--state", "open"]
-        for label in labels:
-            args += ["--label", label]
-        query = (search + " " if search else "") + "sort:created-asc"
-        return STATE_ROW_LISTING.rows(self._gh(
-            args + ["--search", query, "--limit", str(issue_list_limit(self.env)),
-                    *STATE_ROW_LISTING.args]
-        ))
-
     def issues_open_candidate_rows(self) -> List[CandidateRow]:
         """Every open issue, oldest first and cut at the issue-list limit -
         the lesser of it and GitHub's search cap, the newest dropped - each
-        with everything the quick autopilot's verdict reads, in one paged
+        with everything a quick autopilot's candidate line reads, in one paged
         GraphQL read; a parent in another repository reads as None, warning.
         Warns when the cut is reached. A GraphQL listing has no search cap of
         its own: the cut keeps the listed issues the ones the old search
@@ -1624,18 +1802,35 @@ class Gh:
         """The open issues carrying every label named, oldest first and cut
         at the issue-list limit (the newest dropped), with their state and
         labels, warning, naming the labels, when the cut is reached."""
-        rows = self._state_rows(labels)
+        args = ["issue", "list", "--state", "open"]
+        for label in labels:
+            args += ["--label", label]
+        rows = STATE_ROW_LISTING.rows(self._gh(
+            args + ["--search", "sort:created-asc", "--limit", str(issue_list_limit(self.env)),
+                    *STATE_ROW_LISTING.args]
+        ))
         labelled_limit_warn(self.env, len(rows), *labels)
         return rows
 
-    def issues_any_labelled_rows(self, *labels: str) -> List[StateRow]:
+    def issues_any_labelled_rows(self, *labels: str) -> List[FlowRow]:
         """The open issues carrying any of the labels named, oldest first and
-        cut at the issue-list limit (the newest dropped), one cut across all,
-        with their state and labels, warning, naming the labels joined by
-        "or", when the cut is reached."""
-        rows = self._state_rows((), "label:" + ",".join('"%s"' % label for label in labels))
+        cut at the issue-list limit - the lesser of it and GitHub's search
+        cap, the newest dropped - one cut across all, each with its state,
+        labels and blockers, in one paged GraphQL read. Warns, naming the
+        labels joined by "or", when the cut is reached."""
+        rows = self._paged_graphql_cut(FLOW_ROWS_QUERY, FLOW_ROWS_JQ, flow_row,
+                                       ["labels[]=" + label for label in labels])
         any_labelled_limit_warn(self.env, len(rows), *labels)
         return rows
+
+    def issue_flow_row(self, n: int) -> FlowRow:
+        """Issue #n, open or closed, with its state, labels and blockers, as
+        issues_any_labelled_rows lists it, in one GraphQL read."""
+        return json_record(self._gh(
+            ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}",
+             "-F", "number=%d" % n, "-f", "query=" + ISSUE_FLOW_ROW_QUERY,
+             "--jq", ISSUE_FLOW_ROW_JQ]
+        ), flow_row)
 
     def issues_open_titles(self) -> List[Tuple[int, str]]:
         """Every open issue, pull requests left out, as its number and title,
@@ -2304,10 +2499,21 @@ class Gh:
         CLOSED; GhFailed naming one of another repository."""
         return [(row.number, row.state) for row in self._local_blockers(n)]
 
-    def _issue_api_id(self, n: int) -> str:
+    def issue_blockers(self, n: int) -> List[IssueBlocker]:
+        """The issues #n is blocked by, open or closed, in GitHub's order,
+        each of another repository kept with its repository's name - unlike
+        blockers and blockers_states, which refuse one."""
+        return json_rows(self._gh(
+            ["api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
+             "-F", "number=%d" % n, "-f", "query=" + ISSUE_BLOCKERS_QUERY,
+             "--jq", ISSUE_BLOCKERS_JQ]
+        ), issue_blocker)
+
+    def issue_api_id(self, n: int) -> str:
         """The issue's REST id, which the sub-issue and dependency writes name
-        the other issue by. It never changes, so a successful read is kept and
-        #n is read once; a failed read keeps nothing and is asked again."""
+        the other issue by - a caller that must have no read fail between its
+        writes calls this for each first. It never changes, so a successful
+        read is kept and #n is read once; a failed read keeps nothing and is asked again."""
         if n not in self._api_ids:
             answer = self._gh(["api", "repos/{owner}/{repo}/issues/%d" % n, "--jq", ".id"])
             self._api_ids[n] = answer.rstrip("\n")
@@ -2315,26 +2521,26 @@ class Gh:
 
     def sub_issue_link(self, parent: int, child: int) -> None:
         """Links the child as a sub-issue of the parent."""
-        child_id = self._issue_api_id(child)
+        child_id = self.issue_api_id(child)
         self._gh(["api", "--method", "POST", "repos/{owner}/{repo}/issues/%d/sub_issues" % parent,
                   "-F", "sub_issue_id=" + child_id])
 
     def sub_issue_unlink(self, parent: int, child: int) -> None:
         """Unlinks the child from the parent's sub-issues."""
-        child_id = self._issue_api_id(child)
+        child_id = self.issue_api_id(child)
         self._gh(["api", "--method", "DELETE", "repos/{owner}/{repo}/issues/%d/sub_issue" % parent,
                   "-F", "sub_issue_id=" + child_id])
 
     def blocker_add(self, n: int, blocker: int) -> None:
         """Adds the edge marking #n blocked by the blocker."""
-        blocker_id = self._issue_api_id(blocker)
+        blocker_id = self.issue_api_id(blocker)
         self._gh(["api", "--method", "POST",
                   "repos/{owner}/{repo}/issues/%d/dependencies/blocked_by" % n,
                   "-F", "issue_id=" + blocker_id])
 
     def blocker_remove(self, n: int, blocker: int) -> None:
         """Removes the edge marking #n blocked by the blocker."""
-        blocker_id = self._issue_api_id(blocker)
+        blocker_id = self.issue_api_id(blocker)
         self._gh(["api", "--method", "DELETE",
                   "repos/{owner}/{repo}/issues/%d/dependencies/blocked_by/%s" % (n, blocker_id)])
 

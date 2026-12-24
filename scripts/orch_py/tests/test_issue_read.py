@@ -1,6 +1,7 @@
-"""The issue noun's read verbs - fetch, comments, labels, ready and next - run
-in-process against the gh adapter's fake on a tmp_path store, each checked by
-its stdout, its exit code, its `orch:` message and the file it writes."""
+"""The issue noun's read verbs - fetch, comments, labels, titles, ready, next and
+blockers - run in-process against the gh adapter's fake on a tmp_path store,
+each checked by its stdout, its exit code, its `orch:` message and the file it
+writes."""
 from __future__ import annotations
 
 import pytest
@@ -295,6 +296,107 @@ def test_a_listing_reaching_the_issue_list_limit_warns(seed, capsys, limit, warn
     assert ("reached the issue-list limit of 3" in capsys.readouterr().err) is warned
 
 
+# --- issue blockers ----------------------------------------------------------
+
+BLOCKERS_USAGE = "usage: orch.sh issue blockers <n>"
+
+
+def test_blockers_prints_each_blocker_s_reference_state_prs_and_title(seed, capsys):
+    titled(seed, 5, "Waits", "open")
+    titled(seed, 7, "Still open", "open")
+    seed.issue(6, "closed", reason="completed")
+    seed.title(6, "Landed twice")
+    seed.issue(8, "closed", reason="not planned")
+    seed.title(8, "Dropped")
+    seed.issue(9, "closed", reason="duplicate")
+    seed.title(9, "Said before")
+    titled(seed, 10, "Closed for no reason given", "closed")
+    seed.blocked_by(5, 7, 6, 8, 9, 10)
+    seed.pr(50, "merged", "topic", "uat")
+    seed.pr_closing(50, "6")
+    seed.pr_merge_commit(50, "abc123")
+    seed.pr(51, "merged", "uat", "main")
+    seed.pr_closing(51, "6")
+    seed.pr_merge_commit(51, "def456")
+    seed.foreign_blocker(5, "other-owner/other-repo", 12)
+    seed.foreign_issue("other-owner/other-repo", 12, "closed", "Elsewhere", reason="completed")
+    seed.foreign_closing_pr("other-owner/other-repo", 12, 13, "trunk", "fed987")
+
+    assert orch_issue(seed, "blockers", "5") == 0
+    assert capsys.readouterr() == (
+        "#7\topen\t-\tStill open\n"
+        "#6\tcompleted\t#50:uat:abc123,#51:main:def456\tLanded twice\n"
+        "#8\tnot-planned\t-\tDropped\n"
+        "#9\tduplicate\t-\tSaid before\n"
+        "#10\tcompleted\t-\tClosed for no reason given\n"
+        "other-owner/other-repo#12\tcompleted\tother-owner/other-repo#13:trunk:fed987"
+        "\tElsewhere\n", "")
+
+
+def test_blockers_of_an_issue_with_none_prints_nothing(seed, capsys):
+    seed.issue(5, "open")
+
+    assert orch_issue(seed, "blockers", "5") == 0
+    assert capsys.readouterr() == ("", "")
+
+
+def test_a_failed_blockers_read_dies_naming_it(seed, capsys):
+    seed.issue(5, "open")
+    seed.fail("adapter_issue_blockers", GH_502)
+
+    assert orch_issue(seed, "blockers", "5") == 1
+    assert capsys.readouterr() == (
+        "", "orch: gh could not read the blockers of issue #5: HTTP 502: Bad Gateway\n")
+
+
+@pytest.mark.parametrize("argv, message", [
+    ((), BLOCKERS_USAGE),
+    (("5", "6"), BLOCKERS_USAGE),
+    (("#5",), "issue must be a plain issue number, got: #5 (%s)" % BLOCKERS_USAGE),
+])
+def test_blockers_refuses_anything_but_one_plain_number_before_any_read(
+        seed, capsys, argv, message):
+    seed.fail("adapter_issue_blockers")
+
+    assert orch_issue(seed, "blockers", *argv) == 1
+    assert capsys.readouterr() == ("", "orch: %s\n" % message)
+
+
+# --- issue titles ------------------------------------------------------------
+
+
+def test_titles_prints_every_open_issue_s_number_and_title(seed, capsys):
+    titled(seed, 5, "Oldest", "open")
+    titled(seed, 6, "Landed", "closed")
+    titled(seed, 7, "Newest", "open", "orch:spec")
+
+    assert orch_issue(seed, "titles") == 0
+    assert capsys.readouterr() == ("7\tNewest\n5\tOldest\n", "")
+
+
+def test_titles_with_no_open_issue_prints_nothing(seed, capsys):
+    titled(seed, 6, "Landed", "closed")
+
+    assert orch_issue(seed, "titles") == 0
+    assert capsys.readouterr() == ("", "")
+
+
+def test_a_failed_titles_read_dies_naming_it(seed, capsys):
+    titled(seed, 5, "Oldest", "open")
+    seed.fail("adapter_issues_open_titles", GH_502)
+
+    assert orch_issue(seed, "titles") == 1
+    assert capsys.readouterr() == (
+        "", "orch: gh could not list the open issues: HTTP 502: Bad Gateway\n")
+
+
+def test_titles_refuses_an_argument_before_any_read(seed, capsys):
+    seed.fail("adapter_issues_open_titles")
+
+    assert orch_issue(seed, "titles", "5") == 1
+    assert capsys.readouterr() == ("", "orch: usage: orch.sh issue titles\n")
+
+
 # --- issue comments ----------------------------------------------------------
 
 COMMENTS_USAGE = "usage: orch.sh issue comments <n> <file> [--with-spec-review]"
@@ -463,7 +565,7 @@ def test_comments_refuses_a_misplaced_flag_writing_nothing(seed, capsys, tmp_pat
 
 # --- issue fetch -------------------------------------------------------------
 
-FETCH_USAGE = "usage: orch.sh issue fetch <n> <file> [--json]"
+FETCH_USAGE = "usage: orch.sh issue fetch <n> <file> [--json | --trusted]"
 
 
 @pytest.mark.parametrize("body, written", [
@@ -650,6 +752,50 @@ def test_under_autopilot_fetch_reads_no_trust_and_warns_nothing(seed, capsys, tm
 
     assert orch_issue(seed, "fetch", "31", str(tmp_path / "out"), env={"ORCH_AUTOPILOT": "1"}) == 0
     assert capsys.readouterr() == ("", "")
+
+
+ATTENDED_AND_AUTOPILOT = pytest.mark.parametrize(
+    "env", [{}, {"ORCH_AUTOPILOT": "1"}], ids=["attended", "autopilot"])
+
+
+@ATTENDED_AND_AUTOPILOT
+def test_fetch_trusted_writes_a_trusted_issue_as_a_plain_fetch_does(seed, capsys, tmp_path, env):
+    seed.issue(31, "open")
+    seed.body(31, "Body.")
+    out = tmp_path / "out"
+
+    assert orch_issue(seed, "fetch", "31", str(out), "--trusted", env=env) == 0
+    assert capsys.readouterr() == ("", "")
+    assert content(out) == "Body.\n"
+
+
+@ATTENDED_AND_AUTOPILOT
+def test_fetch_trusted_refuses_an_untrusted_issue_naming_the_writer_and_writing_no_file(
+        seed, capsys, tmp_path, env):
+    seed.issue(31, "open")
+    seed.authorship(31, "stranger", "NONE")
+    out = tmp_path / "out"
+
+    assert orch_issue(seed, "fetch", "31", str(out), "--trusted", env=env) == 1
+    assert capsys.readouterr() == ("", (
+        "orch: issue #31's title and body was last written by stranger, who is not an owner,"
+        " member or collaborator of the repository - not a trusted issue, nothing written\n"
+    ))
+    assert not out.exists()
+
+
+@ATTENDED_AND_AUTOPILOT
+def test_fetch_trusted_refuses_when_trust_cannot_be_checked_writing_no_file(
+        seed, capsys, tmp_path, env):
+    seed.issue(31, "open")
+    seed.fail("adapter_issue_authorship", "HTTP 502 authorship")
+    out = tmp_path / "out"
+
+    assert orch_issue(seed, "fetch", "31", str(out), "--trusted", env=env) == 1
+    assert capsys.readouterr() == (
+        "", "orch: could not check the trust of issue #31: HTTP 502 authorship\n"
+    )
+    assert not out.exists()
 
 
 # --- issue fetch: the drift line ---------------------------------------------

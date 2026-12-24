@@ -1,5 +1,9 @@
 # orch.sh trusts a comment by its author's role and an issue by its last writer
 
+Amended by #6536: `issue fetch --trusted` refuses an issue that is not trusted,
+or whose trust cannot be checked, on attended runs too. A flow's spec review
+reads a blocker with it. Without the flag an attended read still only warns.
+
 Amends ADR-0033 (GitHub is faked at the adapters' domain operations) and
 ADR-0030 (the spec review folds an issue's comments into its body).
 

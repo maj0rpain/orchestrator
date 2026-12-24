@@ -194,8 +194,11 @@ _Avoid_: protocol state, issue status.
 A material spec review item whose edit would change what the human decided in
 planning - for a quick autopilot, what its unattended interview decided on the
 human's behalf - reversing or changing a decision the plan recorded, reviving a
-rejected alternative, or adding or dropping scope beyond the plan. In an
-autopilot flow's spec review it is the only kind of item that reaches the human.
+rejected alternative, or adding or dropping scope beyond the plan. In round 1 of
+a flow's spec review, an item for something the spec relied on that a closed
+blocker never built is one too, whether or not the plan recorded any decision.
+In an autopilot flow's spec review it is the only kind of item that reaches the
+human.
 
 **Save point**:
 What a phase writes to its checkout so that a fresh session - started after the
@@ -266,12 +269,12 @@ and posts the reply.
 
 **Pickup rule**:
 The rule a watcher picks issues by: open, neither `orch:running` nor
-`needs-human`, and either a phase label other than `orch:done` or `orch:done`
-with a sync request, while no limit pause holds. An issue waits while a
-session the same clone started for it has not yet exited, even with its claim
-released. A tick takes pickable issues by rank - sync requests first, then the
-review, implement and spec phases, the phase furthest along first - and oldest
-issue first within a rank.
+`needs-human`, and either a phase label other than `orch:done` with no open
+blocker, or `orch:done` with a sync request, while no limit pause holds. An
+issue is not picked while a session the same clone started for it has not yet
+exited, even with its claim released. A tick takes pickable issues by rank -
+sync requests first, then the review, implement and spec phases, the phase
+furthest along first - and oldest issue first within a rank.
 
 **Pickup**:
 A watcher taking one claimed issue to a running session: its issue-trust
@@ -476,7 +479,8 @@ implementation or a quick autopilot.
 Sending one or more issues to autopilot with no human in the planning: each gets
 an unattended interview, an unattended rewrite, its triage label moved to
 `ready-for-agent` (overriding `ready-for-human`, never `wontfix`), recommended
-Rounds and Budget, and `autopilot start`. Run by
+Rounds and Budget, and `autopilot start`. It may mark its issue as blocked by
+another open issue that its work depends on. Run by
 `/orchestrator:quick-autopilot`, after one confirmation of the issues selected.
 Claude Code only.
 _Avoid_: batch autopilot, auto-plan.
@@ -486,6 +490,16 @@ A planning interview that asks the human nothing: every question takes its
 recommended answer, and each question with the answer taken is recorded in the
 plan's Decisions. Taken only by a quick autopilot. An issue it finds already
 done is skipped, never closed.
+
+**Blocker**:
+An issue that another issue is marked as blocked by on GitHub. It holds that
+issue back while it is open, and is done once it is closed, for whatever
+reason.
+
+**Waiting issue**:
+An autopilot flow's issue with an open blocker, at a phase label other than
+`orch:done`, with no session running. The watcher starts none of its phases
+until every blocker is closed. It takes no place under the cap.
 
 **Blocking edge**:
 A native GitHub dependency recording that one ticket of a breakdown cannot
@@ -577,12 +591,14 @@ belongs to no flow and leaves no handoff. An autopilot flow's is also
 unattended, but in the flow, one per round for its planned round count. It first
 proposes folding into the body anything the issue's comments say that the body
 does not - a triage agent brief, a follow-up - so the body stays the one place
-the spec is written. Its lenses then read the spec, body and comments,
-independently - four in a flow, three in a standalone review; every finding they
-report, and every consolidation item, is put to a human with a proposed edit,
-and only the edits the human accepts change the spec - in an unattended spec
-review, the recommended ones. When the issue already has a ticket breakdown and
-the accepted edits touch an open ticket, it then raises the ticket question -
+the spec is written. In round 1 of a flow's spec review, it also proposes
+folding in what the issue's closed blockers changed. Its lenses then read the
+spec, body and comments, independently - four in a flow, three in a standalone
+review; every finding they report, and every consolidation item, is put to a
+human with a proposed edit, and only the edits the human accepts change the
+spec - in an unattended spec review, the recommended ones. When the issue
+already has a ticket breakdown and the accepted edits touch an open ticket, it
+then raises the ticket question -
 how that breakdown should follow - which a human answers, and an unattended spec
 review answers with its own recommendation: edits to the tickets the change
 touches, or retiring the breakdown so the issue is broken down again. A spec
@@ -633,8 +649,9 @@ review.
 **Consolidation item**:
 One proposed edit in a spec review that folds into the spec body what an
 issue comment says and the body does not - a triage agent brief, a
-follow-up. The review's own session drafts it, never a lens, and it reaches
-the human ahead of the lenses' findings, in the same batch, accepted or
+follow-up. In round 1 of a flow's spec review, one may instead fold in what a
+closed blocker changed. The review's own session drafts it, never a lens, and it
+reaches the human ahead of the lenses' findings, in the same batch, accepted or
 declined like any other proposed edit, or applied as recommended in an
 unattended spec review. Two comments that contradict each
 other become one decision item instead. A comment that opens with a

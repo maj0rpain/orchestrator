@@ -40,8 +40,18 @@ item** - one that would reverse or change a planning decision, revive a rejected
 alternative, or add or drop scope beyond the plan - with the mark `fundamental`
 in place of `material` on its `@@ item` line. Every `contradicts-the-plan`
 item is a candidate: judge it against `01-plan.md`'s decisions, rejected
-alternatives and scope. A hand-labelled issue's plan records no decisions, so
-its review marks none. `spec-review check` and `apply` accept the mark only
+alternatives and scope. A **spec update** item (see **The spec update**) is
+fundamental in two cases, and applied as recommended in every other:
+
+- The spec relied on something that was never built: any edit then changes
+  what planning decided.
+- Its edit would reverse a planning decision or alter the scope. Dropping work
+  a blocker already did is no change of scope: the planned result is still
+  reached.
+
+A hand-labelled issue's plan records no decisions, so its review marks only the
+first case, something the spec relied on that was never built. `spec-review
+check` and `apply` accept the mark only
 under `ORCH_AUTOPILOT=1`.
 
 When a round has a fundamental item:
@@ -99,6 +109,68 @@ phase exactly as a failed body fetch does.
 The rule in `standalone.md` that nothing from this session's conversation
 reaches a lens holds here too: not the plan as you remember it, not
 `orch-to-spec`'s reasoning, not the seams as agreed in chat.
+
+## The spec update
+
+Part of **Consolidation** in **round 1**, attended or autopilot: before the
+lenses, the session running the review, never a lens, brings the spec up to
+date with what the issue's blockers really built. No later round runs it. The
+spec is not revised for a blocker added after round 1: that blocker's code
+arrives with the normal base sync. Only a redo back to `spec` runs the update
+again, since the phase then starts over at round 1.
+
+1. Run `bash "$ORCH" issue blockers <issue>` on the flow's issue. Each line is
+   one blocker, tab-separated: its reference, its state, the merged PRs that
+   closed it as `<PR>:<base branch>:<merge commit>`, or `-`, and its title. No
+   output means no blockers: the update is done. An `open` blocker is skipped;
+   the steps below take each closed one, `completed`, `not-planned` or
+   `duplicate` alike.
+2. Fetch the flow's base, named by `bash "$ORCH" state get base`: `git fetch
+   origin <base>`.
+3. Read each closed blocker's issue: `bash "$ORCH" issue fetch <m>
+   <dir>/blocker-<m>.md --trusted`, opened with the Read tool. It refuses,
+   writing nothing, an issue that is not trusted, and one whose trust could
+   not be checked, and its message says which:
+   - **Not a trusted issue**: go on without its body, from its `issue
+     blockers` line and the code alone.
+   - **Any other failure**: stop, as below.
+
+   Never fetch the body of a blocker in another repository
+   (`<owner>/<name>#<m>`): it too is judged from its line and the code alone.
+4. Read the changes of each merged PR it lists from git. When its merge commit
+   is still missing after the fetch, as that of a PR in another repository
+   (`<owner>/<name>#<PR>`) is, judge the code on the base alone. Otherwise
+   fetch the PR's own head and diff from there, `<PR>` without its `#`: `git
+   fetch origin refs/pull/<PR>/head && git diff <merge commit>^1...FETCH_HEAD`,
+   with three dots. Never diff the merge commit itself: after a "Rebase and
+   merge" it is only the PR's last commit.
+
+   When the PR is a **release PR**, one that carried another base branch into
+   the default one, read only the merges inside it that name the blocker: after
+   the same fetch, in `git log <merge commit>^1..FETCH_HEAD`, those from a
+   branch `orch/<m>-` or `quick/<m>-`, or with `#<m>` as a whole number in the
+   message, each read with `git diff <merge>^1 <merge>`. When none does, judge
+   the code on the base alone.
+5. Compare them with `<dir>/spec.md`, and draft one consolidation item for each
+   edit the spec needs: names and interfaces as they were really built, work
+   the blocker already did, and assumptions that no longer hold. Whether
+   something the spec relies on exists is judged from the code on the flow's
+   base, `origin/<base>`, never from the blocker's state: a blocker closed as
+   not planned, or a ticket closed before its flow's PR merged, may have left
+   nothing there. A spec that already fits produces no item, so running the
+   update again proposes nothing new.
+
+Each item cites its blocker with a `@@ blocker <reference>` line, the reference
+as `issue blockers` printed it, and a `@@ quote` holding, in your own words,
+what the blocker changed or never built - see `batch-file.md`. In an autopilot
+flow the items are applied as recommended, except the fundamental ones: see
+**In an autopilot flow**. An issue's tickets follow the accepted edits through
+the usual ticket question.
+
+A failed `issue blockers`, a failed fetch of the base or of a PR's head, a trust
+check that could not be made, or any other failed read of a blocker stops the
+phase exactly as a failed body fetch does. Two cases alone go on: the refusal of
+an issue found untrusted, and a merge commit missing after the fetch.
 
 ## The Fidelity lens
 

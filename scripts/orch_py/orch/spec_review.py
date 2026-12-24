@@ -321,8 +321,9 @@ def edit_view(edit) -> str:
 
 def item_view(batch, item) -> str:
     """An item in full - its group, its recommendation (a resolved item's
-    resolving item), the text of each finding it cites and of each comment it
-    folds in, and its edit, or each option's, in full."""
+    resolving item), the text of each finding it cites, of each comment it folds
+    in and of each blocker it cites, and its edit, or each option's, in
+    full."""
     recommendation = {
         "apply": "apply",
         "decline": "recommend decline - " + item.arg,
@@ -337,6 +338,9 @@ def item_view(batch, item) -> str:
     for comment in item.comments:
         out += "\n**Comment** by %s, %s:\n\n" % (comment.login, comment.created)
         out += quoted(comment.quote)
+    for blocker in item.blockers:
+        out += "\n**Blocker** %s:\n\n" % blocker.reference
+        out += quoted(blocker.quote)
     if item.rec in ("apply", "decline"):
         out += edit_view(item.edit)
     elif item.rec == "decision":
