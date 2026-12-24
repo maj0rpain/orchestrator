@@ -16,10 +16,12 @@ import os
 import pytest
 
 from conftest import AUTOPILOT_ONLY, edit, fake, snapshot
-from orch.common import read_raw
+from orch import spec_round
+from orch.breakdown_save_point import BreakdownSavePoint
+from orch.common import die, read_raw, text_file_append
 from orch.spec_review_batch import Violations
 from orch.spec_review_tickets import tickets_answer, tickets_follow, tickets_parse
-from orch.spec_round import Round
+from orch.spec_round import Round, label_retire
 from test_spec_review_apply import (BODY, CLEAN, apply, batch_edit,
                                     on_disk, refused, resume, round_dir)
 
@@ -633,3 +635,158 @@ def test_tickets_follow_with_no_listing_lists_once_and_refuses_an_item_naming_no
                        CLEAN, "sub-issues", "14")
     assert capsys.readouterr().err == ("orch: tickets.md line 3: ticket item 2: #99 is not a"
                                        " ticket of #14's breakdown - nothing written\n")
+
+
+# --- a resume of a retire that had hidden the breakdown ---------------------------------------
+
+
+def published_save_point(root):
+    """#14's breakdown save point, holding its published marker: its
+    directory."""
+    save_point = BreakdownSavePoint(str(root), "14")
+    save_point.save_draft("the approved draft\n")
+    save_point.mark_published()
+    return save_point.directory
+
+
+@pytest.mark.parametrize("how", ["retire", "recommended"])
+def test_a_resume_finishes_a_retire_that_died_after_its_last_unlink(root, seed, how):
+    d = tickets_dir(root, seed)
+    fetch(d)
+    if how == "recommended":
+        edit(d / "tickets.md", "@@ recommend apply", "@@ recommend retire")
+    save_point = published_save_point(root)
+    seed.fail("adapter_issue_body")
+    assert apply(root, seed, d, "recommended", "--tickets", how) == 1
+    seed.unfail()
+    assert seed.sub_issues_of(14) == []
+    assert read_raw(str(d / "applied.log")) == "the body of issue #14\n"
+    # The retire's own reads, and no breakdown check beside them.
+    seed.fail_after("adapter_sub_issues", 1)
+    seed.fail_after("adapter_issue_body", 1)
+
+    assert resume(root, seed, d) == 0
+    assert_retired(seed)
+    assert read_raw(str(d / "applied.log")) == RETIRE_WRITES
+    assert read_raw(str(d / "changelog.md")).endswith("\n" + RETIRED_SECTION)
+    assert seed.comments_of(14) == [read_raw(str(d / "changelog.md"))]
+    assert on_disk(save_point) == "absent"
+
+
+def test_a_resume_finishes_a_collapsed_retire_that_died_after_its_ticket_cut(root, seed,
+                                                                            monkeypatch):
+    d = collapsed_dir(root, seed)
+    save_point = published_save_point(root)
+    with monkeypatch.context() as patched:
+        patched.setattr(BreakdownSavePoint, "remove", lambda self: die("planted"))
+        assert apply(root, seed, d, "recommended", "--tickets", "retire") == 1
+    assert seed.body_of(14) == CLEAN
+
+    assert resume(root, seed, d) == 0
+    assert read_raw(str(d / "applied.log")) == RETIRE_WRITES
+    assert read_raw(str(d / "changelog.md")).endswith(
+        "\n### Tickets\n- retired, to be broken down again\n")
+    assert on_disk(save_point) == "absent"
+
+
+def test_a_resume_records_a_landed_retire_applied_log_missed_and_repeats_no_write(
+        root, seed, monkeypatch):
+    d = tickets_dir(root, seed)
+    fetch(d)
+
+    def append(path, text, unappended):
+        if text == label_retire("14"):
+            die(unappended)
+        text_file_append(path, text, unappended)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(spec_round, "text_file_append", append)
+        assert apply(root, seed, d, "recommended", "--tickets", "retire") == 1
+    assert_retired(seed)
+    assert read_raw(str(d / "applied.log")) == "the body of issue #14\n"
+
+    assert resume(root, seed, d) == 0
+    assert read_raw(str(d / "applied.log")) == RETIRE_WRITES
+    assert read_raw(str(d / "changelog.md")).endswith("\n" + RETIRED_SECTION)
+    assert [len(seed.comments_of(n)) for n in (20, 21, 22)] == [1, 1, 1]
+
+
+def dead_retire_of_no_breakdown(root, seed, tickets, *flags):
+    """A round whose apply --tickets retire found #14's breakdown already
+    gone and died on the body write; no tickets.md when <tickets> is None."""
+    d = tickets_dir(root, seed, tickets=tickets or "")
+    if tickets is None:
+        os.remove(str(d / "tickets.md"))
+    unlink_breakdown(seed)
+    seed.fail("adapter_issue_body_edit")
+    assert apply(root, seed, d, "recommended", "--tickets", "retire", *flags) == 1
+    seed.unfail()
+    return d
+
+
+def test_a_resume_of_a_dead_retire_that_found_no_breakdown_takes_the_retire(root, seed):
+    save_point = published_save_point(root)
+    d = dead_retire_of_no_breakdown(root, seed, TICKETS)
+
+    assert resume(root, seed, d) == 0
+    assert read_raw(str(d / "applied.log")) == RETIRE_WRITES
+    assert read_raw(str(d / "changelog.md")).endswith("\n" + RETIRED_SECTION)
+    assert on_disk(save_point) == "absent"
+
+
+@pytest.mark.parametrize("tickets, reasons", [
+    (None, None),
+    ("no ticket item\n", None),
+    (TICKETS, "1: why\n"),
+], ids=["missing", "unparsed", "reasons-refused"])
+def test_a_resume_whose_tickets_md_is_missing_or_refused_reads_the_live_breakdown(
+        root, seed, tmp_path, tickets, reasons):
+    flags = []
+    if reasons is not None:
+        (tmp_path / "treasons").write_text(reasons)
+        flags = ["--ticket-reasons", str(tmp_path / "treasons")]
+    d = dead_retire_of_no_breakdown(root, seed, tickets, *flags)
+
+    assert resume(root, seed, d) == 0
+    assert read_raw(str(d / "applied.log")) == (
+        "the body of issue #14\nthe changelog comment on issue #14\n")
+    assert read_raw(str(d / "changelog.md")).endswith(
+        "\n### Tickets\nNone - no ticket breakdown\n")
+
+
+@pytest.mark.parametrize("answer, code", [("retire", 1), ("recommended", 0)])
+def test_a_resume_whose_ticket_reasons_copy_is_lost_dies_only_when_its_saved_answer_retires(
+        root, seed, store, tmp_path, capsys, answer, code):
+    d = tickets_dir(root, seed)
+    unlink_breakdown(seed)
+    (tmp_path / "treasons").write_text("\n")
+    seed.fail("adapter_issue_body_edit")
+    assert apply(root, seed, d, "recommended", "--tickets", answer,
+                 "--ticket-reasons", str(tmp_path / "treasons")) == 1
+    seed.unfail()
+    capsys.readouterr()
+    copy = str(d / "apply-ticket-reasons.copy")
+    os.remove(copy)
+    before = snapshot(store)
+
+    assert resume(root, seed, d) == code
+    if answer == "retire":
+        assert capsys.readouterr().err == "orch: could not read %s\n" % copy
+        assert snapshot(store) == before
+    else:
+        assert read_raw(str(d / "changelog.md")).endswith(
+            "\n### Tickets\nNone - no ticket breakdown\n")
+
+
+def test_a_resume_whose_retire_is_logged_keeps_it_on_the_label_alone(root, seed, capsys):
+    d = tickets_dir(root, seed)
+    fetch(d)
+    seed.fail_after("adapter_issue_comment", 1)
+    assert apply(root, seed, d, "recommended", "--tickets", "retire") == 1
+    seed.unfail()
+    capsys.readouterr()
+    os.remove(str(d / "tickets.md"))
+    seed.fail("adapter_sub_issues")
+
+    assert resume(root, seed, d) == 1
+    assert "tickets.md not found in" in capsys.readouterr().err
