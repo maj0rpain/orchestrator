@@ -458,6 +458,8 @@ def test_a_worktree_that_cannot_be_removed_returns_the_worktree_step_s_status(ti
 
 def test_a_branch_that_cannot_be_deleted_returns_the_branch_step_s_status(ticket_repo, capsys):
     wt = added(capsys)
+    # git fails on the held lock at once, not after its 100 ms retry.
+    run_git(ticket_repo, "config", "core.filesRefLockTimeout", "0")
     lock_ref(ticket_repo, TICKET7)
 
     assert teardown_of(ticket_repo) == ticket_worktree.TICKET_TEARDOWN_BRANCH_FAILED == 11

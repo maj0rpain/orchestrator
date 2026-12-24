@@ -122,9 +122,21 @@ def the_record(root):
 
 def gated(tmp_path, tail="echo done", gate="gate"):
     """A command line that logs one start to tmp_path/starts, waits for
-    tmp_path/<gate> to exist, then runs <tail>."""
+    tmp_path/<gate> to exist, then runs <tail>: for a run the test releases by
+    creating the gate. A run no test releases takes endless."""
     return 'echo start >>"%s"; while [ ! -f "%s" ]; do sleep 0.005; done; %s' % (
         tmp_path / "starts", tmp_path / gate, tail)
+
+
+def endless(tmp_path):
+    """A command line that logs one start to tmp_path/starts, then never ends
+    by itself: for a run that is only ever stopped, killed, replaced, ended at
+    a ceiling or left to the teardown. It sleeps in the background and waits,
+    so a TERM trap runs at once, where bash would hold it back until a
+    foreground sleep ended. The one exception is a test that delivers such a
+    run's stderr, as the two ceiling tests do: it writes its loop inline, with
+    a group redirect that drops bash's report of the ended sleep."""
+    return 'echo start >>"%s"; while :; do sleep 600 & wait; done' % (tmp_path / "starts")
 
 
 def starts(tmp_path):
@@ -169,9 +181,10 @@ def test_a_command_s_own_75_is_delivered_as_1(repo, capsys):
 def test_a_run_nobody_waits_on_is_stopped_at_its_ceiling_and_the_next_call_fails_it(
         repo, tmp_path, capsys):
     git(repo, "config", "orchestrator.verification.timeout", "0.3")
-    # The group redirect drops bash's racy "Terminated" report of the sleep it was in.
+    # The group redirect drops the "Terminated" report bash always makes of the
+    # sleep it was in.
     command = ("trap 'echo TERM >\"%s\"; exit 0' TERM; echo partial;"
-               " while :; do { sleep 0.005; } 2>/dev/null; done") % (tmp_path / "termed")
+               " while :; do { sleep 600; } 2>/dev/null; done") % (tmp_path / "termed")
 
     running = verify(repo, "run", command, ORCH_WAIT_BLOCK="0.05")
     record = the_record(repo)
@@ -281,8 +294,8 @@ def started(capsys, root, tmp_path, command, at=None, **knobs):
 
 def test_a_stale_live_run_is_stopped_inside_the_call_and_a_fresh_one_started(
         repo, tmp_path, capsys):
-    command = gated(tmp_path) + "; true"
-    trapped = "trap 'echo TERM >>\"%s\"; exit 0' TERM; %s" % (tmp_path / "log", command)
+    trapped = "trap 'echo TERM >>\"%s\"; exit 0' TERM; %s" % (
+        tmp_path / "log", endless(tmp_path))
     old = group_of(started(capsys, repo, tmp_path, trapped))
     (repo / "README.md").write_text("edited\n")
 
@@ -294,7 +307,7 @@ def test_a_stale_live_run_is_stopped_inside_the_call_and_a_fresh_one_started(
 
 
 def test_a_stale_live_run_ignoring_term_is_killed_inside_the_call(repo, tmp_path, capsys):
-    command = "trap '' TERM; " + gated(tmp_path)
+    command = "trap '' TERM; " + endless(tmp_path)
     old = group_of(started(capsys, repo, tmp_path, command))
     (repo / "new.txt").write_text("untracked\n")
 
@@ -304,7 +317,7 @@ def test_a_stale_live_run_ignoring_term_is_killed_inside_the_call(repo, tmp_path
 
 
 def test_a_run_of_another_command_is_left_alone(repo, tmp_path, capsys):
-    command = gated(tmp_path)
+    command = endless(tmp_path)
     group = group_of(started(capsys, repo, tmp_path, command))
 
     other = verify(repo, "run", "echo other")
@@ -359,8 +372,8 @@ def side_runs(capsys, repo, side, tmp_path, **knobs):
     """Live runs, under <knobs>, in the side checkout, in its ticket worktree
     and in the main checkout <repo>: their records, in that order."""
     side_root, ticket = side
-    return [started(capsys, root, tmp_path, gated(tmp_path, "echo %s" % name), at=repo, **knobs)
-            for name, root in (("side", side_root), ("ticket", ticket), ("main", repo))]
+    return [started(capsys, root, tmp_path, endless(tmp_path), at=repo, **knobs)
+            for root in (side_root, ticket, repo)]
 
 
 def stop_outcome(repo, runs, checkout):
@@ -448,7 +461,7 @@ def test_stop_of_a_relative_path_in_a_removed_working_directory_dies_stopping_no
 def test_stop_from_another_directory_stops_the_handed_checkout_s_live_run(
         repo, tmp_path, capsys, elsewhere):
     # The process's repository has a store of its own, holding no run.
-    group = group_of(started(capsys, repo, tmp_path, gated(tmp_path)))
+    group = group_of(started(capsys, repo, tmp_path, endless(tmp_path)))
     env = dict(os.environ, **KNOBS)
 
     assert verification.run(["stop", str(repo)], run_context(Git(), env, str(repo))) == 0
@@ -474,8 +487,8 @@ def signalling_nothing_to(monkeypatch, group):
 def test_stop_exits_1_after_the_other_runs_when_a_group_survives_the_kill(
         repo, side, tmp_path, capsys, monkeypatch):
     side_root, ticket = side
-    survivor = started(capsys, side_root, tmp_path, gated(tmp_path, "echo side"), at=repo)
-    stopped = started(capsys, ticket, tmp_path, gated(tmp_path, "echo ticket"), at=repo)
+    survivor = started(capsys, side_root, tmp_path, endless(tmp_path), at=repo)
+    stopped = started(capsys, ticket, tmp_path, endless(tmp_path), at=repo)
     group, stopped_group = group_of(survivor), group_of(stopped)
     signalling_nothing_to(monkeypatch, group)
 
@@ -534,7 +547,7 @@ def test_stop_removes_a_record_it_did_not_signal_that_holds_no_status(repo, caps
 
 def test_a_stale_live_run_whose_group_survives_the_kill_is_refused(
         repo, tmp_path, capsys, monkeypatch):
-    command = gated(tmp_path)
+    command = endless(tmp_path)
     record = started(capsys, repo, tmp_path, command)
     group = group_of(record)
     signalling_nothing_to(monkeypatch, group)
@@ -549,7 +562,7 @@ def test_a_stale_live_run_whose_group_survives_the_kill_is_refused(
 
 def test_the_orphan_sweep_stops_a_live_run_in_a_removed_checkout_and_drops_its_record(
         repo, wt, tmp_path, capsys):
-    group = group_of(started(capsys, wt, tmp_path, gated(tmp_path), at=repo, **UNWATCHED))
+    group = group_of(started(capsys, wt, tmp_path, endless(tmp_path), at=repo, **UNWATCHED))
     git(repo, "worktree", "remove", "--force", str(wt))
 
     code = verify(repo, "run", "true")
@@ -559,7 +572,7 @@ def test_the_orphan_sweep_stops_a_live_run_in_a_removed_checkout_and_drops_its_r
 
 def test_the_orphan_sweep_drops_a_record_whose_group_survives_the_kill_warning_of_it(
         repo, wt, tmp_path, capsys, monkeypatch):
-    group = group_of(started(capsys, wt, tmp_path, gated(tmp_path), at=repo, **UNWATCHED))
+    group = group_of(started(capsys, wt, tmp_path, endless(tmp_path), at=repo, **UNWATCHED))
     git(repo, "worktree", "remove", "--force", str(wt))
     signalling_nothing_to(monkeypatch, group)
 
@@ -652,7 +665,7 @@ def test_a_failed_runner_start_removes_its_record_and_dies_naming_the_failure(
 
 def test_a_matching_record_with_no_pid_is_a_run_starting_and_is_waited_on(
         repo, tmp_path, capsys):
-    command = gated(tmp_path)
+    command = endless(tmp_path)
     record = bash_record(repo, command)
 
     code = verify(repo, "run", command, ORCH_WAIT_BLOCK="0.05")
@@ -674,7 +687,7 @@ def test_a_call_losing_the_rename_attaches_to_the_winner(repo, tmp_path, capsys,
 
     monkeypatch.setattr(os, "rename", planted_first)
 
-    code = verify(repo, "run", gated(tmp_path))
+    code = verify(repo, "run", endless(tmp_path))
 
     assert (code, capsys.readouterr().out, starts(tmp_path), verification.RUNNERS) == (
         0, "winner\n", 0, [])
@@ -781,7 +794,7 @@ def test_a_runner_whose_pid_cannot_be_recorded_is_stopped_and_its_record_removed
 
     monkeypatch.setattr(verification, "Popen", recorded)
 
-    code = verify(repo, "run", gated(tmp_path), ORCH_PROC_DIR=str(tmp_path / "proc"))
+    code = verify(repo, "run", endless(tmp_path), ORCH_PROC_DIR=str(tmp_path / "proc"))
 
     assert (code, capsys.readouterr().err, records(repo)) == (
         1, "orch: could not start the run in %s: its runner's pid could not be recorded\n"
@@ -826,7 +839,7 @@ def test_a_record_removed_once_its_status_is_there_never_keeps_its_runner(
 def test_a_record_removed_under_a_command_ignoring_term_is_killed_at_the_ceiling(
         repo, tmp_path, capsys):
     git(repo, "config", "orchestrator.verification.timeout", "0.5")
-    record = started(capsys, repo, tmp_path, "trap '' TERM; " + gated(tmp_path),
+    record = started(capsys, repo, tmp_path, "trap '' TERM; " + endless(tmp_path),
                      ORCH_VERIFICATION_GRACE="0.1")
     group = group_of(record)
     shutil.rmtree(str(record))
@@ -843,7 +856,7 @@ FAST_WATCH = "0.05"
 def trapping(tmp_path):
     """A command line that logs one start, and, on TERM, writes TERM to
     tmp_path/termed and keeps running: only a KILL ends it."""
-    return "trap 'echo TERM >\"%s\"' TERM; %s" % (tmp_path / "termed", gated(tmp_path))
+    return "trap 'echo TERM >\"%s\"' TERM; %s" % (tmp_path / "termed", endless(tmp_path))
 
 
 # How a runner its checkout watch stopped is seen: TERM first, the group still
@@ -1034,7 +1047,7 @@ def test_a_run_stopped_at_its_ceiling_after_writing_into_its_checkout_is_failed_
         repo, tmp_path, capsys):
     git(repo, "config", "orchestrator.verification.timeout", "0.3")
     command = ('echo start >>"%s"; %s >report.xml; echo partial;'
-               ' while :; do { sleep 0.005; } 2>/dev/null; done') % (
+               ' while :; do { sleep 600; } 2>/dev/null; done') % (
                    tmp_path / "starts", FRESH_BYTES)
     record = started(capsys, repo, tmp_path, command)
     assert until(lambda: (record / "status").exists())
@@ -1048,9 +1061,9 @@ def test_a_run_stopped_at_its_ceiling_after_writing_into_its_checkout_is_failed_
 
 def writing(tmp_path, repo):
     """A command line that writes bytes no other run writes into <repo>'s
-    report.xml, then logs one start and waits for tmp_path/gate: each run
+    report.xml, then logs one start and never ends by itself: each run
     changes the tree under the one before it."""
-    return '%s >"%s"; %s' % (FRESH_BYTES, repo / "report.xml", gated(tmp_path))
+    return '%s >"%s"; %s' % (FRESH_BYTES, repo / "report.xml", endless(tmp_path))
 
 
 def test_a_live_run_on_a_changed_tree_is_replaced_once_saying_so(repo, tmp_path, capsys):
@@ -1141,7 +1154,7 @@ def test_a_delivered_replacement_ends_the_row(repo, tmp_path, capsys):
 
 
 def test_a_stopped_replacement_ends_the_row(repo, tmp_path, capsys):
-    command = gated(tmp_path)
+    command = endless(tmp_path)
     replaced_by_an_edit(repo, tmp_path, capsys, command)
     assert verify(repo, "stop", str(repo)) == 0
     started(capsys, repo, tmp_path, command)
@@ -1165,7 +1178,7 @@ def test_a_discarded_finished_replacement_says_so_and_ends_the_row(repo, tmp_pat
 
 def test_a_replacement_whose_group_survives_the_kill_keeps_its_record_and_dies_as_unstoppable_not_replaced_twice(
         repo, tmp_path, capsys, monkeypatch):
-    command = gated(tmp_path)
+    command = endless(tmp_path)
     record = replaced_by_an_edit(repo, tmp_path, capsys, command)
     group = group_of(record)
     signalling_nothing_to(monkeypatch, group)
@@ -1182,7 +1195,7 @@ def test_a_termed_bash_runner_record_on_a_stale_tree_is_a_first_replacement(
         repo, tmp_path, capsys, planted):
     # The leader ends at once, leaving its sleep in the group it led.
     leader = planted("sleep 30 & exit 0")
-    command = gated(tmp_path)
+    command = endless(tmp_path)
     bash_record(repo, command, state="stale\n", pid="%d x\n" % leader, termed="\n")
 
     replaced = run_until_started(repo, tmp_path, capsys, command, 1)
@@ -1193,7 +1206,7 @@ def test_a_termed_bash_runner_record_on_a_stale_tree_is_a_first_replacement(
 
 def test_a_stale_record_whose_runner_died_is_removed_silently_and_a_fresh_unmarked_run_started(
         repo, tmp_path, capsys):
-    command = gated(tmp_path)
+    command = endless(tmp_path)
     bash_record(repo, command, state="stale\n", pid="99999999 x\n", replaced="\n")
 
     fresh = run_until_started(repo, tmp_path, capsys, command, 1)
