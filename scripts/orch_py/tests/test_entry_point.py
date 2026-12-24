@@ -15,7 +15,8 @@ from conftest import (GENERIC_REMEDY, NOT_IN_A_REPOSITORY, PACKAGE_ROOT, TOP_LEV
                       committed, died_of, foreign_imports, fresh_loaded, git_repo,
                       needs_stdlib_module_names, outcome, plant_raising_modules, wrapped_git)
 from orch import cli, slug
-from orch.git import FakeGit, Git, GitFailure
+from orch.git import Git, GitFailure
+from orch.git_fake import FakeGit
 from orch.help import HELP
 from orch.__main__ import main
 
@@ -420,8 +421,8 @@ def test_with_pythonsafepath_set_help_runs_as_without_it_shadowed_by_nothing(tmp
 
 
 def into_a_closed_pipe(cwd, *call):
-    """The entry script run with <call> in <cwd>, as orch.sh runs it, its
-    stdout a pipe whose reader is already gone: the completed process."""
+    """The entry script run with <call> in <cwd>, its stdout a pipe whose
+    reader is already gone: the completed process."""
     reader, writer = os.pipe()
     os.close(reader)
     try:

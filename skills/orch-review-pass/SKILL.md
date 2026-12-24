@@ -207,8 +207,9 @@ is one look, and the only Standards look the change gets before its PR
    earlier review passes on the branch's PR declined and asked. Run
    `bash "$ORCH" pr comments <prefix>-comments.md`:
    - exit 0: the PR's comments are in the file (an empty file when there
-     are none). Also run `bash "$ORCH" pr fetch <prefix>-body.md` for the
-     PR body; if it fails, stop and say so, relaying its reason;
+     are none from trusted authors). Also run
+     `bash "$ORCH" pr fetch <prefix>-body.md` for the PR body; if it fails,
+     stop and say so, relaying its reason;
    - exit 1: the branch has no open PR; there is nothing to read, and the
      pass goes on as if no pass had run before;
    - exit 2: GitHub could not be read; stop and say so, relaying its
