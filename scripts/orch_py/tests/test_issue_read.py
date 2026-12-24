@@ -12,7 +12,8 @@ from orch import audit, issue
 from orch.cli import run_context
 from orch.gh import Unparsed
 from orch.gh_fake import FakeGh
-from orch.git import FakeGit, Git, GitFailure
+from orch.git import Git, GitFailure
+from orch.git_fake import FakeGit
 from orch.repo import REPO_REMEDY, RepoPin
 
 

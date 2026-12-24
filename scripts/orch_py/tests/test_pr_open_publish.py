@@ -22,7 +22,8 @@ from conftest import (GH_502, CLAUDE, CountingGh, declined_push, fake, hold_flow
                       outcome, read_only, run_git, state_json, uat_default_clone)
 from orch import pr
 from orch.cli import run_context
-from orch.git import FakeGit, Git
+from orch.git import Git
+from orch.git_fake import FakeGit
 
 ORIGIN = "https://github.com/acme/widgets.git"
 FLOW_BRANCH = "orch/16-propen"

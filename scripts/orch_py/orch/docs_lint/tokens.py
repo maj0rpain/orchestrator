@@ -1,5 +1,5 @@
-"""The docs linter's names-a-phrase rule: each listed file, or section of one,
-names its phrase, read flattened so a phrase wrapped across lines still
+"""The docs linter's names-a-token rule: each listed file, or section of one,
+names its token (ADR-0077), read flattened so a token wrapped across lines still
 counts. One rule behind many checks, each with its own site list: the Agent
 settings sync step, the six Bash-running agents' Stdin sections (#2003), the
 long-command and re-callable sites (#1986, ADR-0065), CI looked at without
@@ -18,7 +18,7 @@ from orch.docs_lint.markdown import file_text, flat_lines, flat_text, md_section
 
 
 class Site(NamedTuple):
-    """Where a phrase is named: <file>, under the plugin root, and with a
+    """Where a token is named: <file>, under the plugin root, and with a
     <heading> only that heading's section of it."""
 
     file: str
@@ -34,16 +34,17 @@ LONG_SITES = (Site("agents/orch-implementer.md"), Site("agents/orch-fixer.md"),
               Site("skills/orch-audit-tests/SKILL.md"), Site("skills/orch-spec-review/SKILL.md"),
               Site("skills/orch-quick-implement/SKILL.md"))
 # Each site that runs a re-callable command names the term (ADR-0065), by
-# structure only: the long-command sites but the test audit's, whose timing
-# run is not re-callable.
+# structure only (ADR-0077): the long-command sites but the test audit's, whose
+# timing run is not re-callable.
 RECALL_SITES = tuple(site for site in LONG_SITES
                      if site.file != "skills/orch-audit-tests/SKILL.md")
 
 RUNNING_AUTOPILOT = ("orch.sh autopilot watch", "orchestrator.autopilot.permission-mode")
 AUTOPILOT_SECTION = ("orchestrator.autopilot.permission-mode", "orch.sh autopilot tick",
                      "needs-human", "all: recommended", "orch.sh doctor")
-# The container and host-alternative subsections sit inside ### Setup (#1502).
-AUTOPILOT_SETUP = ("docker/compose.yaml", "docker/.env.example", "systemd")
+# The container subsection, whose two files these are, sits inside ### Setup
+# (#1502).
+AUTOPILOT_SETUP = ("docker/compose.yaml", "docker/.env.example")
 
 # Every PR body and PR comment the plugin writes follows docs/pr-writing.md:
 # the three body sites, the three comment sites, and the fixer's PR-body check.
@@ -86,19 +87,19 @@ ZEN_SITES = (Site("agents/orch-reviewer-standards.md"), Site("agents/orch-implem
 ZEN_PREFIX = "zen of python | possible"
 
 
-def scan_names_phrase(root: str, sites: Sequence[Site], phrase: str) -> List[str]:
+def scan_names_token(root: str, sites: Sequence[Site], token: str) -> List[str]:
     """For each of <sites>: one line when its section is missing, or when its
-    file, or that section of it, never names <phrase>."""
+    file, or that section of it, never names <token>."""
     found: List[str] = []
     for site in sites:
         path = root + "/" + site.file
         if not site.heading:
-            if phrase not in flat_text(file_text(path)):
-                found.append("%s: does not name %s" % (site.file, phrase))
+            if token not in flat_text(file_text(path)):
+                found.append("%s: does not name %s" % (site.file, token))
             continue
         section = md_section(file_lines(path), site.heading)
         if section is None:
             found.append("%s: no %s section" % (site.file, site.heading))
-        elif phrase not in flat_lines(section):
-            found.append("%s: %s does not name %s" % (site.file, site.heading, phrase))
+        elif token not in flat_lines(section):
+            found.append("%s: %s does not name %s" % (site.file, site.heading, token))
     return found

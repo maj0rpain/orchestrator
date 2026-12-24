@@ -47,7 +47,8 @@ from orch.gh import LABEL_READ_LIMIT
 from orch.gh_fake import FakeGh, FakeStore
 # gh's primary-limit wording, named in the fake, for the tests that import it from here.
 from orch.gh_fake import API_LIMIT  # noqa: F401
-from orch.git import FakeGit, Git, GitFailure, Worktree
+from orch.git import Git, GitFailure, Worktree
+from orch.git_fake import FakeGit
 from orch.lines_fate import lines_fate
 from orch.marked_comment import marked_comment_write
 from orch.repo import RepoPin
@@ -524,6 +525,31 @@ def fresh_loaded(code, *argv, watched):
     return run.stdout, report[len(FRESH_MARKER):].split()
 
 
+# The start of a script that checks several steps in one fresh interpreter,
+# printing one row per step. report_step runs <step> and prints <name> with
+# what it returned, or with the type and message of what it raised, so a step
+# that raises leaves the later ones to run. import_step is the step that
+# imports <module> and returns which of <watched> are loaded then. It imports
+# only sys, so what a row says is loaded is the steps' doing.
+STEP_ROWS = """
+import sys
+
+def loaded_of(watched):
+    return [module for module in watched if module in sys.modules]
+
+def import_step(module, watched):
+    __import__(module)
+    return "loaded %r" % loaded_of(watched)
+
+def report_step(name, step, *args):
+    try:
+        outcome = step(*args)
+    except (Exception, SystemExit) as error:
+        outcome = "raised %s: %r" % (type(error).__name__, str(error))
+    print("%s: %s" % (name, outcome))
+"""
+
+
 @functools.lru_cache(maxsize=None)
 def _template_root():
     """The process's one directory of templates, made on the first call and
@@ -598,7 +624,7 @@ def _resolve_common_dir(gitdir: Path) -> Path:
     return gitdir
 
 
-def _append_git_config(repository: Path, block: str) -> None:
+def append_git_config(repository: Path, block: str) -> None:
     """Appends a raw git-config snippet to <repository>'s common config."""
     gitdir = _resolve_git_dir(repository)
     assert gitdir is not None, "no git dir in %s" % repository
@@ -630,7 +656,7 @@ def _loose_ref(root: Path, ref: str) -> str | None:
 def add_origin(root, origin):
     """<origin> written as the origin remote, with git's default fetch
     refspec, in the config of the repository at <root>, which has none."""
-    _append_git_config(
+    append_git_config(
         Path(root),
         '\n[remote "origin"]\n\turl = %s\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n'
         % origin,
@@ -890,7 +916,7 @@ def maintenance_off(repository):
     --auto - turned off in the repository at <repository>'s own config, so
     none is still writing in it after a push, commit or fetch returns, while
     a test copies it file by file. A failed set raises."""
-    _append_git_config(Path(repository), "\n[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n")
+    append_git_config(Path(repository), "\n[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n")
 
 
 def origin_clone(origin, root, branch=None):
@@ -1025,7 +1051,7 @@ def git_identity(root):
     """The test author t with signing off, set in the repository at <root>'s
     own config, for the commits git makes there outside run_git - a rebase
     the code under test runs."""
-    _append_git_config(
+    append_git_config(
         Path(root), "\n[user]\n\tname = t\n\temail = t@t\n[commit]\n\tgpgsign = false\n"
     )
 

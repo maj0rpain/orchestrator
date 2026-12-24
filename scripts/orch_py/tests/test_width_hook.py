@@ -23,7 +23,7 @@ import pytest
 
 from conftest import git_repo, write
 from orch import width_hook
-from orch.git import FakeGit
+from orch.git_fake import FakeGit
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[3]
 COMMAND = ('command -v python3 >/dev/null 2>&1 || exit 0; '

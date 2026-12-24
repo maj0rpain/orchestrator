@@ -19,7 +19,8 @@ from conftest import (AUTOPILOT, CLAUDE, GH_502, GITHUB_ORIGIN, died_of, fake, f
                       readable_once, snapshot, state_json, unreadable, write)
 from orch import handoff
 from orch.cli import run_context
-from orch.git import FakeGit, Git
+from orch.git import Git
+from orch.git_fake import FakeGit
 
 NAMES = "01-plan|02-spec|03-implement"
 NO_ISSUE = "orch: no issue recorded in state - the spec phase must publish one first\n"

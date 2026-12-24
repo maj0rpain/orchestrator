@@ -1,5 +1,40 @@
 # Changelog
 
+## 7.5.22
+
+Doctor's installed check on a verification line now looks up and names the real first command word. It reads shell quoting, drops opening parentheses and ends the word at a bash metacharacter, so `PYTEST_ADDOPTS="-q -x" pytest`, `(cd web && npm test)`, `( cd web && npm test )`, `(pytest)`, `make; make test` and a quoted path holding a space are no longer reported as not installed under a name that is no command, and a tool that is really missing is the one named. A line with an unclosed quote is split on whitespace, as before.
+
+## 7.5.21
+
+The test suite waits less. In the `verification` tests, a run that no test lets finish now sleeps until it is stopped instead of polling for a gate file every 5 ms. The test that stops a live run through `orch.sh` blocks for 0.05 s instead of 0.3 s, and the test of a ticket branch that cannot be deleted no longer waits out git's retry of a held ref lock. Nothing the tests check is dropped, and no command changes.
+
+## 7.5.20
+
+Test-only: the autopilot container entrypoint's tests read a whole git config scope in one git process where they read it one key per process, and seed a reused clone's local keys with one append to its config file. Every assertion keeps its expected values. No command's behaviour changes.
+
+## 7.5.19
+
+Drop 25 duplicated test cases: the direct calls to the ticket facts, the ticket and side-checkout teardowns, the archive, the ticket module and the flow state whose behaviour another test, mostly the noun's own, already asserts. The five assertions those covering tests lacked move into them. No behaviour change.
+
+## 7.5.18
+
+The test suite drops duplicated and vacuous coverage: where two tests set up
+and checked the same scenario, the stricter one is kept and carries any
+assertion it lacked, and a test that could no longer fail is gone. The
+plugin's behaviour does not change.
+
+## 7.5.17
+
+ADR-0077 settles which strings the plugin's docs linter may require a file or section to name: only a token, a string whose spelling something else fixes, such as a command, a config key, a file path or a glossary term. It amends ADR-0027. The linter's three checks that required a phrase are gone, and its rule is renamed the names-a-token rule. Nothing a user runs changes.
+
+## 7.5.16
+
+The tests that check what a hook call or a module import loads share fresh Python interpreters instead of starting one each: eighteen checks now run in five. Every case is still checked, and a failure names the case that failed. This changes only the tests; the plugin behaves as before.
+
+## 7.5.15
+
+An `orch.sh` run or a hook that uses the git adapter no longer loads the tests' in-memory git fake: `FakeGit` and its `COULD_NOT` table moved out of `orch.git` into a module of their own, `orch.git_fake`, where a test now imports them from. What each command does and prints is unchanged. For contributors, a simple git operation is now added in two edits, the `Git` method and its `COULD_NOT` entry: the fake's method is generated from the two, under the `Git` method's name and signature, and an entry `Git` has no method for fails the fake's import, naming the entry. `orch.git`'s docstring no longer lists each operation's callers; a search for an operation's name finds them.
+
 ## 7.5.14
 
 Internal cleanup of how the plugin reads `## ` sections out of markdown text, with no change in what any command prints, writes or refuses. The section parser moves from the handoff module to the markdown module, beside the code-fence rule it is built on, and the known-items, review-record, review-pass and ticket modules no longer import the handoff module. A new `section_spans` answers where each section under a heading starts and ends, and the reads and rewrites of a ticket body's `## Ticket` and `## Blocked by` sections find them through it instead of through a loop each. The check for a review pass's earlier pass parses each comment once.

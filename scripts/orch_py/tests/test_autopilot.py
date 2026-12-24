@@ -19,7 +19,7 @@ from conftest import (CLAUDE, FOREIGN_PARENT_NONE, GH_502, died_of, flow_state, 
 from orch import autopilot
 from orch.cli import run_context
 from orch.gh_fake import FakeGh
-from orch.git import FakeGit
+from orch.git_fake import FakeGit
 from orch.phases import handoff_sections
 
 ORIGIN = "https://github.com/o/r.git"
