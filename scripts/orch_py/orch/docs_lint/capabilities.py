@@ -16,8 +16,8 @@ import re
 from typing import Callable, List, Optional, Pattern, Sequence
 
 from orch.common import file_lines
-from orch.docs_lint.markdown import (agent_files, file_text, flat_lines, matched_findings,
-                                     md_section, readable_lines, relative,
+from orch.docs_lint.markdown import (agent_files, file_text, flat_lines, judge_files,
+                                     matched_findings, md_section, readable_lines, relative,
                                      skill_and_agent_top_files, skill_entry_files,
                                      step_section_of, unread_finding)
 from orch.markdown import unfenced_lines
@@ -227,6 +227,17 @@ POOL_SITES = (("quick-autopilot", "Run one agent per issue"), ("audit-code", "Hu
               ("audit-docs", "Hunt"), ("audit-tests", "Hunt"))
 
 
+def _scan_pool_site(root: str, skill: str, step: str) -> List[str]:
+    """The line of the pool site orch-<skill>, whose <step> starts the pool:
+    its skill missing or unread, or that step not naming the capability."""
+    def judge(path: str, lines: List[str]) -> List[str]:
+        if POOL in step_section_of(lines, step):
+            return []
+        return ["%s: the %s step does not name %s" % (path, step, POOL)]
+
+    return judge_files(root, ("skills/orch-%s/SKILL.md" % skill,), "its %s step" % step, judge)
+
+
 def scan_subagent_pool(root: str) -> List[str]:
     """scan_capability_fallback for running a subagent pool, its fallback
     naming foreground batches, then one line per pool site (orch-quick-
@@ -237,15 +248,7 @@ def scan_subagent_pool(root: str) -> List[str]:
     found = scan_capability_fallback(root, POOL, ("foreground batches",
                                                   "names no foreground batches"))
     for skill, step in POOL_SITES:
-        path = "skills/orch-%s/SKILL.md" % skill
-        if not os.path.isfile(os.path.join(root, path)):
-            found.append(path + ": missing")
-            continue
-        lines = readable_lines(os.path.join(root, path))
-        if lines is None:
-            found.append(unread_finding(path, "its %s step" % step))
-        elif POOL not in step_section_of(lines, step):
-            found.append("%s: the %s step does not name %s" % (path, step, POOL))
+        found += _scan_pool_site(root, skill, step)
     return found
 
 
