@@ -20,7 +20,8 @@ watch pidfile, under the clone's git common directory, holding its watch's
 record and held by the watch lock - an exclusive flock on it, which its watch keeps for its whole
 life and only the holder of which removes it - and the session log naming
 (logs/<issue>-<phase>-<stamp>.log), the session's start as that name gives it
-(log_start), and its retention: a session log last modified more than 14 days
+(log_start), every logged session by name and last change alone
+(logged_sessions), and its retention: a session log last modified more than 14 days
 ago is deleted (logs_prune). A session writes the hit file only at the path
 the wrapper hands it.
 """
@@ -32,7 +33,7 @@ import os
 import re
 import subprocess
 import time
-from typing import BinaryIO, Callable, Mapping, Optional, Tuple
+from typing import BinaryIO, Callable, List, Mapping, NamedTuple, Optional, Tuple
 
 from orch.autopilot_session import autopilot_dir, iso_epoch
 from orch.common import (DIR_STAMP_FORMAT, DIR_STAMP_PATTERN, dir_stamp, die, file_write,
@@ -131,6 +132,20 @@ def run_alive(main: str, issue: str, env: Mapping[str, str]) -> bool:
     unreadable, malformed or bare-pid run record is no live run."""
     record = read_text(_issue_file(main, issue, "pid"))
     return record is not None and record_alive(record, env)
+
+
+def run_since(main: str, issue: str, env: Mapping[str, str]) -> Optional[int]:
+    """When the live wrapper of issue <issue> under <main> wrote its run
+    record, in epoch seconds: it opens its session's log only after that, so
+    a log of the issue that started earlier is an earlier session's. None
+    when no wrapper of the issue runs (run_alive)."""
+    if not run_alive(main, issue, env):
+        return None
+    try:
+        return int(os.stat(_issue_file(main, issue, "pid")).st_mtime)
+    except FileNotFoundError:
+        # It ended between the two reads.
+        return None
 
 
 def record_write(pid: int, path: str, env: Mapping[str, str]) -> bool:
@@ -289,6 +304,34 @@ def log_start(log: str) -> Optional[int]:
         return calendar.timegm(time.strptime(parsed["stamp"], DIR_STAMP_FORMAT))
     except ValueError:
         return None
+
+
+class LoggedSession(NamedTuple):
+    """A session as its log's name and last change give it, the log never
+    opened: its issue, its phase word, and its start and end in epoch
+    seconds."""
+
+    issue: int
+    phase: str
+    start: int
+    end: int
+
+
+def logged_sessions(main: str) -> List[LoggedSession]:
+    """The session of each session log under <main>, in no order; none where
+    there is no logs directory, and an OSError where it cannot be listed or a
+    log's last change cannot be read."""
+    try:
+        entries = list(os.scandir(logs_dir(main)))
+    except FileNotFoundError:
+        return []
+    sessions = []
+    for entry in entries:
+        parsed, start = LOG_NAME.fullmatch(entry.name), log_start(entry.name)
+        if parsed and start is not None:
+            sessions.append(LoggedSession(int(parsed["issue"]), parsed["phase"], start,
+                                          int(entry.stat(follow_symlinks=False).st_mtime)))
+    return sessions
 
 
 def latest_log(main: str, issue: str, phase: str = "") -> str:

@@ -14,10 +14,11 @@ its session end, the pause files it reads and extends, the line it adds to the
 history file, and the review budget record, and `tick` - the pause checks, the
 claims read and stale cleanup, with a dead session's line in that file,
 the done read, the merged-PR close through the Merged-PR close module
-in-process, the hourly housekeeping, with the label check, at most once a
-tick, run first there and otherwise before the tick's first label write, sync
-detection, and ranking and Pickup within the Cap and the Sync slots, each run started
-detached as `orch.sh autopilot run <issue>`, and the status file
+in-process, the hourly housekeeping, which drops that file's lines older than
+a year, with the label check, at most once a tick, run first there and
+otherwise before the tick's first label write, sync detection, that file's one
+fill from the session logs, and ranking and Pickup within the Cap and the Sync
+slots, each run started detached as `orch.sh autopilot run <issue>`, and the status file
 (orch.status_file) it writes at its start and end - with the bash noun's
 stdout, exit codes and `orch:` messages, in a plain and an autopilot
 (ORCH_AUTOPILOT=1) session. Two departures. `autopilot run <issue>` reads
@@ -1157,7 +1158,8 @@ def housekeeping(tick_run: TickRun, labels_check: Callable[[], None]) -> None:
     tick's <labels_check> runs first, its death ending the tick with the
     stamp unwritten, so the next tick's housekeeping is due again. Then the
     stamp is written; when it cannot be, the step warns and is skipped. The
-    session logs are pruned, a failure warned and never failing the step;
+    session logs are pruned, and the history file's lines older than a year
+    (history_prune), a failure of either warned and never failing the step;
     then the finished sweep /orchestrator:finish runs, its report on stderr,
     a failed sweep warned and never failing the step."""
     ap, main = tick_run.ap, tick_run.main
@@ -1171,7 +1173,26 @@ def housekeeping(tick_run: TickRun, labels_check: Callable[[], None]) -> None:
         warn("could not write the housekeeping stamp %s: housekeeping is skipped" % stamp)
         return
     liveness.logs_prune(main, ap.clock())
+    unpruned = history.history_prune(main, now, ap.sleep)
+    if unpruned:
+        warn("could not drop the old lines of the history file %s: %s"
+             % (history.history_path(main), unpruned))
     finished_sweep(side_run_of(tick_run))
+
+
+def history_filled(tick_run: TickRun, done_rows: List[StateRow],
+                   flow_rows: List[FlowRow]) -> None:
+    """Fills the history file from the session logs where it has not been
+    (history_fill), with the titles of the tick's listings <done_rows> and
+    <flow_rows>, the latter telling the issues in a live phase. A failed fill
+    is warned about and changes nothing else; the next tick tries again."""
+    ap, main = tick_run.ap, tick_run.main
+    titles = {row.number: row.title for row in [*done_rows, *flow_rows]}
+    live = {row.number for row in flow_rows if standing_of(row.state, row.labels).phase}
+    unfilled = history.history_fill(main, live, titles, ap.env, ap.sleep)
+    if unfilled:
+        warn("could not fill the history file %s from the session logs: %s - the next tick tries"
+             " again" % (history.history_path(main), unfilled))
 
 
 # --- pickup ---------------------------------------------------------------------
@@ -1497,8 +1518,9 @@ def tick_verb(ap: Autopilot) -> int:
     its first stale stop, its first sync request filed, or its first claim -
     at most once a tick, so a tick that reaches none of them reads no
     labels. One listing of the flow issues ranks them, those waiting on an
-    open blocker dropped before the cap is looked at (flow_ranked); a phase
-    is claimed while the claim count is below the cap, a sync request while
+    open blocker dropped before the cap is looked at (flow_ranked), and tells
+    the history file's one fill which are in a live phase (history_filled); a
+    phase is claimed while the claim count is below the cap, a sync request while
     it is below the cap plus the sync slots (half the cap, rounded down),
     and the first phase issue the cap leaves no room for ends the loop. The
     claims read decides which issues are held: those it lists less those
@@ -1588,6 +1610,7 @@ def tick_pass(tick_run: TickRun, cap: int, slots: int, auto_sync: bool,
     ranked = flow_ranked(flow_rows)
     status.titles_read(flow_rows)
     status.flow_listed(ranked, flow_blocked(flow_rows))
+    history_filled(tick_run, done_rows, flow_rows)
     pid = os.getpid()
     for issue, phase in ranked:
         sync = phase == STANDING_SYNC_PHASE

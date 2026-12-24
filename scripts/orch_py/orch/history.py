@@ -5,12 +5,15 @@ autopilot session holds its issue, title, phase word, start, end and result
 filled from the session logs is its format line, `{"format": 1}`; a file
 without one is still to be filled, so history_add never writes one itself, and
 a file whose format line names another number is left as it is. A line that
-does not parse, one cut short among them, is no line: every reader skips it.
+does not parse, one cut short among them, is no line: every reader skips it,
+and a whole rewrite drops it. history_fill fills the file, once, from the
+session logs' names and last changes, opening none; history_prune drops the
+lines older than a year.
 
 Every writer holds the history lock, an exclusive flock on history.lock beside
 the file - not on the file itself, which a whole rewrite replaces - and the
-kernel drops it with the process that holds it. Whoever adds a line says how a
-failed one is warned about; nothing here dies.
+kernel drops it with the process that holds it. Each caller says how a write
+that failed is warned about; nothing here dies.
 """
 from __future__ import annotations
 
@@ -19,10 +22,13 @@ import errno
 import fcntl
 import json
 import os
-from typing import Any, Callable, Iterator, NamedTuple, Optional
+from typing import (Any, Callable, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional,
+                    Set, Tuple)
 
+from orch import liveness
 from orch.autopilot_session import autopilot_dir, epoch_iso
-from orch.common import lines_of
+from orch.common import file_write_atomic, lines_of
+from orch.phases import PHASES
 
 # The format this version writes and knows.
 HISTORY_FORMAT = 1
@@ -36,6 +42,12 @@ ASKED = "asked"
 FAILED = "failed"
 LIMITED = "limited"
 UNKNOWN = "unknown"
+
+# How old a line's end must be for the line to be dropped: a year.
+RETENTION_SECONDS = 365 * 24 * 60 * 60
+
+# Why a whole rewrite failed: common.file_write_atomic names no reason.
+UNWRITTEN = "it could not be written"
 
 # How long a writer waits for the lock, in tenths of a second, the time
 # between two tries.
@@ -53,6 +65,24 @@ class HistoryLine(NamedTuple):
     start: int
     end: int
     result: str
+
+
+class Session(NamedTuple):
+    """Which session a line is for: its issue, its phase word and its start,
+    a UTC timestamp, so two sort by time as text."""
+
+    issue: int
+    phase: str
+    start: str
+
+
+class HeldLine(NamedTuple):
+    """A line the file holds: its text, without the newline, its session and
+    its end, a UTC timestamp."""
+
+    text: str
+    session: Session
+    end: str
 
 
 def history_path(main: str) -> str:
@@ -114,15 +144,21 @@ def _format_of(text: str) -> Any:
     return _json_object(text.split("\n", 1)[0]).get("format")
 
 
-def _has_session(text: str, line: HistoryLine) -> bool:
-    """Whether the history file's <text> has a line for <line>'s session:
-    its issue and phase, started when it did."""
-    session = (line.issue, line.phase, epoch_iso(line.start))
-    for held in lines_of(text):
-        fields = _json_object(held)
-        if (fields.get("issue"), fields.get("phase"), fields.get("start")) == session:
-            return True
-    return False
+def _held_lines(text: str) -> List[HeldLine]:
+    """The lines of the history file's <text>: never its format line, nor one
+    that does not parse as a session's."""
+    held = []
+    for line in lines_of(text):
+        fields = _json_object(line)
+        issue, phase, start, end = (fields.get(name) for name in ("issue", "phase", "start", "end"))
+        if isinstance(issue, int) and all(isinstance(value, str) for value in (phase, start, end)):
+            held.append(HeldLine(line, Session(issue, phase, start), end))
+    return held
+
+
+def _session_of(line: HistoryLine) -> Session:
+    """The session <line> is for."""
+    return Session(line.issue, line.phase, epoch_iso(line.start))
 
 
 def _line_text(line: HistoryLine) -> str:
@@ -143,11 +179,128 @@ def history_add(main: str, line: HistoryLine, sleep: Callable[[float], None]) ->
             text = _history_text(path)
             if _format_of(text) not in (None, HISTORY_FORMAT):
                 return "its format is not %d, the one this version knows" % HISTORY_FORMAT
-            if _has_session(text, line):
+            if any(held.session == _session_of(line) for held in _held_lines(text)):
                 return ""
             new_line = "\n" if text and not text.endswith("\n") else ""
             with open(path, "ab") as f:
                 f.write((new_line + _line_text(line)).encode("ascii"))
     except OSError as error:
-        return error.strerror or str(error)
+        return _reason(error)
+    return ""
+
+
+def _reason(error: OSError) -> str:
+    """Why a write failed, from the <error> it met."""
+    return error.strerror or str(error)
+
+
+# --- the whole rewrites ---
+
+
+def _rewritten(format_line: str, held: Iterable[HeldLine]) -> str:
+    """The file's text of <format_line>, "" for none, and the lines
+    <held>."""
+    return format_line + "".join(line.text + "\n" for line in held)
+
+
+def _format_line() -> str:
+    """The first line of a filled file, with its newline."""
+    return json.dumps({"format": HISTORY_FORMAT}) + "\n"
+
+
+def _has_format_line(path: str) -> bool:
+    """Whether the history file at <path> has a format line, of this format or
+    another, by its first line alone; not where there is no file."""
+    try:
+        with open(path, "rb") as f:
+            return _format_of(f.readline().decode("utf-8", "surrogateescape")) is not None
+    except FileNotFoundError:
+        return False
+
+
+def history_fill(main: str, live: Set[int], titles: Mapping[int, str], env: Mapping[str, str],
+                 sleep: Callable[[float], None]) -> str:
+    """Fills the history file under <main> from the session logs still there,
+    under the history lock (<sleep> waits for it), and gives it its format
+    line, in one atomic write that keeps the lines it has: "" when it has a
+    format line then, else why not. <live> is the issues in a live phase and
+    <titles> each title the caller knows, by issue; <env> is what the liveness
+    of a running session is read by. Asked again of a filled file, it only
+    reads the first line."""
+    path = history_path(main)
+    try:
+        if _has_format_line(path):
+            return ""
+        with history_locked(main, sleep):
+            text = _history_text(path)
+            # Another tick may have filled it before the lock was taken.
+            if _format_of(text) is not None:
+                return ""
+            held = _held_lines(text)
+            lines = "".join(_line_text(line) for line in _logged_lines(
+                main, {line.session for line in held}, live, titles, env))
+            if not file_write_atomic(path, _rewritten(_format_line(), held) + lines):
+                return UNWRITTEN
+    except OSError as error:
+        return _reason(error)
+    return ""
+
+
+def _logged_lines(main: str, held: Set[Session], live: Set[int], titles: Mapping[int, str],
+                  env: Mapping[str, str]) -> List[HistoryLine]:
+    """The line of each session with a log under <main>, oldest first, but for
+    the sessions <held>, which have one, and the running ones, which get
+    theirs when they end. Its result is unknown, but finished for the last
+    review session of a done flow (_done_reviews)."""
+    lines = [HistoryLine(log.issue, titles.get(log.issue), log.phase, log.start, log.end, UNKNOWN)
+             for log in liveness.logged_sessions(main)]
+    lines.sort(key=lambda line: (line.start, line.issue))
+    # The held and the running ones count here: either may be a flow's last.
+    finished = _done_reviews(held | {_session_of(line) for line in lines}, live)
+    since = {issue: liveness.run_since(main, str(issue), env)
+             for issue in {line.issue for line in lines}}
+    filled = []
+    for line in lines:
+        running_since = since[line.issue]
+        running = running_since is not None and line.start >= running_since
+        if running or _session_of(line) in held:
+            continue
+        filled.append(line._replace(result=FINISHED) if _session_of(line) in finished else line)
+    return filled
+
+
+def _done_reviews(sessions: Iterable[Session], live: Set[int]) -> Set[Session]:
+    """The last review session of each flow among <sessions> that counts as
+    done: it has a session of every stage, and its issue is not among <live>,
+    those in a live phase."""
+    flows: Dict[int, List[Session]] = {}
+    for session in sessions:
+        flows.setdefault(session.issue, []).append(session)
+    stages = set(PHASES) - {"done"}
+    return {max((session for session in flow if session.phase == "review"),
+                key=lambda session: session.start)
+            for issue, flow in flows.items()
+            if issue not in live and stages <= {session.phase for session in flow}}
+
+
+def history_prune(main: str, now: float, sleep: Callable[[float], None]) -> str:
+    """Rewrites the history file under <main>, under the history lock (<sleep>
+    waits for it), in one atomic write, without the lines that ended more than
+    a year before <now> and those cut short: "" once it holds none, else why
+    not. A file with no format line gets none, and one in another format is
+    left as it is, which is no failure."""
+    path = history_path(main)
+    oldest = epoch_iso(int(now) - RETENTION_SECONDS)
+    try:
+        with history_locked(main, sleep):
+            text = _history_text(path)
+            named = _format_of(text)
+            if named not in (None, HISTORY_FORMAT):
+                return ""
+            kept = _rewritten("" if named is None else _format_line(),
+                              [line for line in _held_lines(text) if line.end >= oldest])
+            if kept != text and not file_write_atomic(path, kept):
+                return UNWRITTEN
+    except OSError as error:
+        return _reason(error)
     return ""

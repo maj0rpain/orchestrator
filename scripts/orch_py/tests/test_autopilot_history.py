@@ -2,8 +2,9 @@
 run` and `orch.sh autopilot tick` calls: test_autopilot_run.py's Wrapper, whose
 fake starter ends each session through a Standing transition as a real one
 does, and test_autopilot_tick.py's Ticker, whose stale cleanup writes the line
-of a session whose wrapper died. Each case asserts the file's text, and what a
-line that cannot be written leaves unchanged. The lock's cases hold the real
+of a session whose wrapper died, whose first tick fills the file from the
+session logs and whose housekeeping drops the old lines. Each case asserts the
+file's text, and what a write that fails leaves unchanged. The lock's cases hold the real
 lock from the test; the run's or tick's sleep is the test's own, so none
 waits."""
 from __future__ import annotations
@@ -250,6 +251,8 @@ def another_format(w):
 
 
 def a_directory(w):
+    if history(w) is not None:
+        os.remove(w.path("history.jsonl"))
     os.makedirs(w.path("history.jsonl"))
 
 
@@ -347,10 +350,12 @@ GAVE_UP = AUTOPILOT_BACKSTOP_PREFIX + "failure: Autopilot failed in the spec pha
 @pytest.fixture
 def dead(t):  # noqa: F811 - the Ticker fixture
     """The Ticker with a claim on issue #7 whose wrapper died: its spec
-    session's log started after the claim and last changed ten minutes ago."""
+    session's log started after the claim and last changed ten minutes ago.
+    The history file is filled already."""
     t.seed.issue(7, "open", "orch:spec", "orch:running")
     t.claim(7)
     session_log(t, "a step\n")
+    put(t, FORMAT)
     return t
 
 
@@ -360,11 +365,11 @@ def session_log(t, text):  # noqa: F811
 
 
 def test_a_dead_wrapper_s_session_gets_a_failed_line_ending_at_its_log_s_last_change(dead):
-    put(dead, OLDER)
+    put(dead, FORMAT + OLDER)
 
     assert dead.tick() == 0
     assert dead.seed.claim_held(7) is False
-    assert history(dead) == OLDER + DEAD
+    assert history(dead) == FORMAT + OLDER + DEAD
 
 
 @pytest.mark.parametrize("result", ["finished", "unknown"])
@@ -377,10 +382,10 @@ def test_a_dead_wrapper_s_session_that_has_a_line_gets_no_second_one(dead, resul
 
 
 def test_a_dead_wrapper_s_line_that_was_cut_short_counts_as_none(dead):
-    put(dead, DEAD[:-5])
+    put(dead, FORMAT + DEAD[:-5])
 
     assert dead.tick() == 0
-    assert history(dead) == DEAD[:-5] + "\n" + DEAD
+    assert history(dead) == FORMAT + DEAD[:-5] + "\n" + DEAD
 
 
 def test_a_stale_stop_that_lands_on_a_later_tick_adds_one_line(dead):
@@ -388,7 +393,7 @@ def test_a_stale_stop_that_lands_on_a_later_tick_adds_one_line(dead):
 
     assert (dead.tick(), dead.seed.claim_held(7)) == (0, True)
     assert (dead.tick(), dead.seed.claim_held(7)) == (0, False)
-    assert history(dead) == DEAD
+    assert history(dead) == FORMAT + DEAD
 
 
 def no_log(t):  # noqa: F811
@@ -409,7 +414,7 @@ def test_a_stale_claim_whose_run_started_no_session_adds_no_line(dead, arrange):
 
     assert dead.tick() == 0
     assert dead.seed.claim_held(7) is False
-    assert history(dead) is None
+    assert history(dead) == FORMAT
 
 
 def test_a_session_that_cannot_be_started_is_told_from_one_that_ran_in_the_backstop(w):
@@ -439,14 +444,297 @@ def tick_sleeping(t, sleep):  # noqa: F811
 
 def test_stale_cleanup_s_line_is_written_once_another_writer_lets_the_lock_go(dead, lock):
     assert tick_sleeping(dead, lambda seconds: lock.close()) == 0
-    assert history(dead) == DEAD
+    assert history(dead) == FORMAT + DEAD
 
 
 def test_a_lock_never_let_go_is_warned_about_by_the_tick_which_ends_the_same(
         dead, lock, capsys):
     assert tick_sleeping(dead, lambda seconds: None) == 0
-    assert history(dead) is None
+    assert history(dead) == FORMAT
     assert dead.seed.claim_held(7) is False
     assert ("orch: could not add issue #7's session to the history file %s: another writer has"
             " held its lock for 10 seconds\n" % dead.path("history.jsonl")
             ) in capsys.readouterr().err
+
+
+# --- the fill from the session logs ------------------------------------------------------
+
+DAY = 86400
+
+
+def logged(t, issue, phase, start, end=None):  # noqa: F811
+    """A session log of <issue>'s <phase>, started <start> and last changed
+    at <end>, which no one may open."""
+    name = "logs/%d-%s-%s.log" % (issue, phase, dir_stamp(lambda: start))
+    t.put(name, "")
+    os.chmod(t.path(name), 0)
+    changed = start + 60 if end is None else end
+    os.utime(t.path(name), (changed, changed))
+
+
+def filled_line(result, issue, phase, start, title=None):
+    """The line the fill gives logged()'s session."""
+    return line(result, issue=issue, title=title, phase=phase, start=start, end=start + 60)
+
+
+def test_the_first_tick_fills_the_history_from_the_logs_names_and_last_changes(t):
+    t.seed.issue(4, "open", "orch:spec", "needs-human")
+    t.seed.title(4, "Listed")
+    logged(t, 4, "spec", STARTED, LAST_CHANGE)
+    logged(t, 3, "sync", STARTED - 60, LAST_CHANGE)
+    t.put("logs/notes.txt", "")
+    t.put("logs/4-spec-99999999-999999.log", "")
+
+    assert t.tick() == 0
+    assert history(t) == (
+        FORMAT
+        + line("unknown", issue=3, title=None, phase="sync", start=STARTED - 60, end=LAST_CHANGE)
+        + line("unknown", issue=4, title="Listed", start=STARTED, end=LAST_CHANGE))
+
+
+def test_a_tick_with_no_session_log_leaves_a_filled_history_and_no_later_tick_fills_it(t):
+    assert t.tick() == 0
+    assert history(t) == FORMAT
+
+    logged(t, 3, "spec", STARTED)
+    assert t.tick() == 0
+    assert history(t) == FORMAT
+
+
+@pytest.mark.parametrize("before", [OLDER, OLDER + CUT, CUT + "\n" + OLDER, OLDER[:-1]],
+                         ids=["whole", "cut-short-last", "cut-short-first", "no-newline"])
+def test_the_fill_keeps_the_whole_lines_already_there(t, before):
+    logged(t, 4, "spec", STARTED)
+    put(t, before)
+
+    assert t.tick() == 0
+    assert history(t) == FORMAT + OLDER + filled_line("unknown", 4, "spec", STARTED)
+
+
+def test_the_fill_leaves_out_the_log_of_a_session_that_has_a_line(t):
+    logged(t, 3, "spec", STARTED)
+    held = line("continues", issue=3, start=STARTED, end=LAST_CHANGE)
+    put(t, held)
+
+    assert t.tick() == 0
+    assert history(t) == FORMAT + held
+
+
+def test_the_fill_keeps_the_failed_line_stale_cleanup_added_in_the_same_tick(dead):
+    os.remove(dead.path("history.jsonl"))
+
+    assert dead.tick() == 0
+    assert history(dead) == FORMAT + DEAD
+
+
+def test_a_history_another_tick_filled_while_this_one_waited_is_not_filled_again(t, lock):
+    logged(t, 4, "spec", STARTED)
+
+    def filled_meanwhile(seconds):
+        put(t, FORMAT + OLDER)
+        lock.close()
+
+    assert tick_sleeping(t, filled_meanwhile) == 0
+    assert history(t) == FORMAT + OLDER
+
+
+def wrapped(t, issue, since):  # noqa: F811
+    """A live wrapper of <issue>, its run record written at <since>."""
+    t.wrapping(issue)
+    os.utime(t.path("run", "%d.pid" % issue), (since, since))
+
+
+def test_the_fill_leaves_out_the_running_session_and_keeps_the_issue_s_earlier_ones(t):
+    logged(t, 7, "spec", STARTED - 600)
+    logged(t, 7, "implement", STARTED)
+    wrapped(t, 7, STARTED)
+
+    assert t.tick() == 0
+    assert history(t) == FORMAT + filled_line("unknown", 7, "spec", STARTED - 600)
+
+
+def test_a_run_that_has_no_log_yet_costs_no_earlier_session_its_line(t):
+    logged(t, 7, "spec", STARTED - 600)
+    wrapped(t, 7, STARTED)
+
+    assert t.tick() == 0
+    assert history(t) == FORMAT + filled_line("unknown", 7, "spec", STARTED - 600)
+
+
+def every_stage(t):  # noqa: F811
+    """The logs of a flow with a session of every stage and two of review."""
+    for at, phase in enumerate(("spec", "implement", "review", "review")):
+        logged(t, 5, phase, STARTED + at * 600)
+
+
+def stage_lines(last, title=None):
+    """every_stage's lines, its last review session's result <last>."""
+    return "".join(
+        filled_line(result, 5, phase, STARTED + at * 600, title)
+        for at, (phase, result) in enumerate((("spec", "unknown"), ("implement", "unknown"),
+                                              ("review", "unknown"), ("review", last))))
+
+
+# every_stage's lines but the last review session's.
+EARLIER_STAGES = "".join(stage_lines("unknown").splitlines(keepends=True)[:-1])
+
+
+@pytest.mark.parametrize("labels,title,result", [
+    (None, None, "finished"),
+    (("orch:done",), "Five", "finished"),
+    (("orch:done", "orch:sync", "needs-human"), "Five", "finished"),
+    (("orch:review", "needs-human"), "Five", "unknown"),
+], ids=["not-listed", "done", "sync-request", "live-phase"])
+def test_a_flow_with_every_stage_and_no_live_phase_has_its_last_review_session_finished(
+        t, labels, title, result):
+    every_stage(t)
+    if labels is not None:
+        t.seed.issue(5, "open", *labels)
+        t.seed.title(5, "Five")
+
+    assert t.tick() == 0
+    assert history(t) == FORMAT + stage_lines(result, title)
+
+
+def test_a_flow_missing_a_stage_counts_as_not_done(t):
+    logged(t, 5, "spec", STARTED)
+    logged(t, 5, "review", STARTED + 600)
+
+    assert t.tick() == 0
+    assert history(t) == (FORMAT + filled_line("unknown", 5, "spec", STARTED)
+                          + filled_line("unknown", 5, "review", STARTED + 600))
+
+
+def test_a_done_flow_s_last_review_still_running_makes_no_earlier_one_the_last(t):
+    every_stage(t)
+    wrapped(t, 5, STARTED + 1800)
+
+    assert t.tick() == 0
+    assert history(t) == FORMAT + EARLIER_STAGES
+
+
+def test_a_done_flow_s_last_review_that_has_a_line_makes_no_earlier_one_the_last(t):
+    every_stage(t)
+    held = filled_line("asked", 5, "review", STARTED + 1800)
+    put(t, held)
+
+    assert t.tick() == 0
+    assert history(t) == FORMAT + held + EARLIER_STAGES
+
+
+# --- the yearly removal ---------------------------------------------------------------------
+
+YEAR_AGO = TICK_NOW - 365 * DAY
+TOO_OLD = line("finished", issue=1, start=YEAR_AGO - 60, end=YEAR_AGO - 1)
+JUST_KEPT = line("finished", issue=2, start=YEAR_AGO - 60, end=YEAR_AGO)
+
+
+@pytest.mark.parametrize("before", [
+    FORMAT + TOO_OLD + JUST_KEPT + OLDER,
+    FORMAT + TOO_OLD + JUST_KEPT + CUT + "\n" + OLDER + CUT,
+    FORMAT + JUST_KEPT + OLDER[:-1],
+], ids=["old-line", "cut-short-lines", "no-newline"])
+def test_housekeeping_drops_the_lines_older_than_a_year_and_the_cut_short_ones(t, before):
+    t.stamp(None)
+    put(t, before)
+
+    assert t.tick() == 0
+    assert history(t) == FORMAT + JUST_KEPT + OLDER
+
+
+def test_a_tick_with_no_housekeeping_due_keeps_a_filled_history_as_it_is(t):
+    put(t, FORMAT + TOO_OLD + CUT)
+
+    assert t.tick() == 0
+    assert history(t) == FORMAT + TOO_OLD + CUT
+
+
+def test_a_rewrite_before_the_fill_leaves_the_file_still_to_be_filled(t):
+    t.stamp(None)
+    logged(t, 4, "spec", STARTED)
+    put(t, TOO_OLD + OLDER)
+    t.seed.fail_times("adapter_issues_any_labelled_rows", 1, "HTTP 502")
+
+    assert t.tick() == 1
+    assert history(t) == OLDER
+    assert t.tick() == 0
+    assert history(t) == FORMAT + OLDER + filled_line("unknown", 4, "spec", STARTED)
+
+
+# --- a fill and a rewrite that do not land ----------------------------------------------------
+
+
+def test_a_file_in_an_unknown_format_is_neither_filled_nor_rewritten(t, capsys):
+    t.stamp(None)
+    logged(t, 4, "spec", STARTED)
+    before = '{"format": 2}\n' + TOO_OLD + CUT
+    put(t, before)
+
+    assert t.tick() == 0
+    assert history(t) == before
+    assert "history" not in capsys.readouterr().err
+
+
+@pytest.fixture
+def full_disk(t, monkeypatch):  # noqa: F811
+    """The renames onto the history file failing until its flag is cleared,
+    as on a full disk."""
+    replace, blocked = os.replace, {"now": True}
+
+    def failing(source, target, **how):
+        if blocked["now"] and str(target) == t.path("history.jsonl"):
+            raise OSError(28, "No space left on device")
+        return replace(source, target, **how)
+    monkeypatch.setattr(os, "replace", failing)
+    return blocked
+
+
+def test_a_failed_fill_is_warned_about_leaves_the_file_and_is_made_good_by_the_next_tick(
+        t, full_disk, capsys):
+    logged(t, 4, "spec", STARTED)
+    put(t, OLDER)
+
+    assert t.tick() == 0
+    assert history(t) == OLDER
+    assert capsys.readouterr().err == (
+        "orch: could not fill the history file %s from the session logs: it could not be"
+        " written - the next tick tries again\n" % t.path("history.jsonl"))
+    assert [name for name in os.listdir(t.path()) if name.startswith("history.jsonl.")] == []
+
+    full_disk["now"] = False
+    assert t.tick() == 0
+    assert history(t) == FORMAT + OLDER + filled_line("unknown", 4, "spec", STARTED)
+
+
+def test_a_failed_rewrite_is_warned_about_and_leaves_the_file_as_it_was(t, full_disk, capsys):
+    t.stamp(None)
+    put(t, FORMAT + TOO_OLD + CUT)
+
+    assert t.tick() == 0
+    assert history(t) == FORMAT + TOO_OLD + CUT
+    assert ("orch: could not drop the old lines of the history file %s: it could not be"
+            " written\n" % t.path("history.jsonl")) in capsys.readouterr().err
+
+
+def test_logs_that_cannot_be_listed_fail_the_fill_and_the_tick_goes_on(t, capsys):
+    t.put("logs", "")
+
+    assert t.tick() == 0
+    assert history(t) is None
+    assert ("orch: could not fill the history file %s from the session logs: Not a directory"
+            % t.path("history.jsonl")) in capsys.readouterr().err
+
+
+def test_a_lock_never_let_go_fails_the_fill_and_the_rewrite_and_the_tick_ends_the_same(
+        t, lock, capsys):
+    t.stamp(None)
+    put(t, TOO_OLD)
+
+    assert tick_sleeping(t, lambda seconds: None) == 0
+    assert history(t) == TOO_OLD
+    err = capsys.readouterr().err
+    held = "another writer has held its lock for 10 seconds"
+    assert "could not fill the history file %s from the session logs: %s" % (
+        t.path("history.jsonl"), held) in err
+    assert "could not drop the old lines of the history file %s: %s" % (
+        t.path("history.jsonl"), held) in err
