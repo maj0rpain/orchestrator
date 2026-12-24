@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.77
+
+Fix a spec review round failing its lenses as `lenses not back` moments after they started, when an earlier `spec-review wait` on the same round directory had been abandoned. Every reset of a round directory (`spec-review begin`, with or without `--carry`, and `spec round-dir`) now writes a new `round-token` there, and the wait keys its stored total by that token as well as by the directory and the lens names, so a round never counts its timeout from a dead session's first call. A token that exists but cannot be read stops the wait with `could not read <path>`.
+
 ## 7.4.76
 
 Rename `review_terminal`'s local `name` to `in_review_dir`, so it reads as what it holds: the record's path inside the review directory, which may sit under `pre-redo-<n>/`, not a bare file name. No behaviour change.
