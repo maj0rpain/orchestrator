@@ -135,14 +135,18 @@ rule's tests are pytest cases, in
 CI (`.github/workflows/test.yml`): a `minimum-python` job runs `all.sh` on
 the runner's Python 3.9, the minimum, on `ubuntu-24.04`, on both a PR and a
 push to `main`. A PR also runs `all.sh` in the autopilot container as one
-`container` job (with the image's `EXTRA_BUILD_COMMAND` checks), and a final
-`suite` job, which runs no suite, needs both and passes only when both did.
-The container job restores the image's base-tools layer (apt packages, `gh`,
-Claude Code) from the repo's GitHub Actions cache, still builds the image from
-the PR's commit and writes the cache; a cold or unreadable cache costs time
-only. A push to `main` does not run the container job; in a separate job, it
-builds the image from scratch with no cache read and writes the cache, so
-every PR's first run starts warm. Every job that runs `all.sh`
+`container` job, and a final `suite` job, which runs no suite, needs both and
+passes only when both did. The container job also checks the image's `base`
+stage (it holds the shared tools, and an image built with a package list starts
+with its layers unchanged) and the image's `EXTRA_APT_PACKAGES` and
+`EXTRA_BUILD_COMMAND` build args. It restores the `base` stage's layers (the
+base apt packages, `gh`, Claude Code and the Python dev venv) from the repo's
+GitHub Actions cache, still builds the image from the PR's commit and writes
+the cache; every build shares those layers because that stage takes no build
+arg, and a cold or unreadable cache costs time only. A push to `main` does not
+run the container job; in a separate job, it builds the image from scratch with
+no cache read and writes the cache, so every PR's first run starts warm. Every
+job that runs `all.sh`
 starts it with SIGPIPE ignored (`trap '' PIPE`), so the PR gate sees what main's
 run sees and the ignored disposition catches write-error bugs; the default
 disposition is covered by local runs where the shell starts at it (a WSL shell
