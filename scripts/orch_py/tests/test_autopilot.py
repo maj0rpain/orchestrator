@@ -1,13 +1,14 @@
 """The autopilot noun's core, run in-process through autopilot.run in a
 FakeGit checkout under tmp_path, its git config the FakeGit's, against the
-gh fake on a tmp_path store: the verb dispatch, each verb's usage refusal
-and the unknown-op refusal; the settings verbs (`settings`, `show`) with
-their defaults, sources and refusals, the model and effort among them
-checked by the agent module in process; `active`; the plan reads (`rounds`,
-`budget`); `start`; and `candidates`. Ported from the bash autopilot
-sections that held them - autopilot, autopilot rounds, budget and start, and
-autopilot candidates - most session-independent cases run in a plain and an
-autopilot (ORCH_AUTOPILOT=1) session."""
+gh fake on a tmp_path store: the verb dispatch, the usage refusals of
+`settings`, `start`, `watch` and `candidates`, and the unknown-op refusal; the
+settings verbs (`settings`, `show`) with their defaults, sources and refusals,
+the model and effort among them checked by the agent module in process;
+`active`; the plan reads (`rounds`, `budget`); `start`; and `candidates`.
+Ported from the bash autopilot sections that held them - autopilot, autopilot
+rounds, budget and start, and autopilot candidates. Every case but `active`'s
+runs in Claude Code's plain session; `active` alone is run with ORCH_AUTOPILOT
+set, as well as unset."""
 from __future__ import annotations
 
 

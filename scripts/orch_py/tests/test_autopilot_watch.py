@@ -1,16 +1,16 @@
 """`orch.sh autopilot watch [--every <seconds>]`, run in-process through
 autopilot.run in a FakeGit checkout whose git common directory is under
-tmp_path: the host and settings gate it starts with, `--every`, the clone's
-watch pidfile in liveness's record format (its process start read from a
-fake /proc under ORCH_PROC_DIR), the refusal while another watch is alive
-and a dead pidfile replaced, each tick a fresh `orch.sh autopilot tick` from
-the fake process starter with a failed one warned, the waits for each tick
-and the sleep between ticks from the scripted fake wakeup, INT and TERM
-during a tick, as it starts and during the sleep, a second one changing
-nothing, the INT and TERM handlers put back also when another signal's
-handler raises as they are restored, and the pidfile removed on any other
-exit, a wakeup that cannot be armed's included. Ported from the bash autopilot watch
-section; the end-to-end checks through orch.sh are test_autopilot_cli.py's."""
+tmp_path: the settings gate it starts with, `--every`, the clone's watch
+pidfile in liveness's record format (its process start read from a fake /proc
+under ORCH_PROC_DIR), the refusal while another watch is alive, each tick a
+fresh `orch.sh autopilot tick` from the fake process starter with a failed one
+warned, the waits for each tick and the sleep between ticks from the scripted
+fake wakeup, INT and TERM during a tick, TERM as it starts and during the
+sleep, a second one changing nothing, the INT and TERM handlers put back also
+when another signal's handler raises as they are restored, and the pidfile
+removed on any other exit, a wakeup that cannot be armed's included. Ported
+from the bash autopilot watch section; the end-to-end checks through orch.sh
+are test_autopilot_cli.py's."""
 from __future__ import annotations
 
 import errno
