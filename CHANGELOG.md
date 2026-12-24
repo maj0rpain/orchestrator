@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.5.1
+
+Seven tests no longer start a process to check what an in-process test, or another end-to-end test, asserts as well. The autopilot watch stopped in its sleep, the finding-triage scan's short SHA and `changed` row, and the hook entry's undecodable payload are now asserted in-process; the repeated `orch.sh` and `hooks.json` runs are gone. No behaviour changes (#6275).
+
 ## 7.5.0
 
 `orch.sh breakdown state` now prints a word that is true as printed: `sub-issues`, `collapsed`, `partial`, `stale` or `none`, and `complete` no more. When this checkout recorded a published breakdown, the command checks GitHub and prints `stale` if the breakdown is gone or any recorded ticket is no longer linked, as after a `ticket retire` that died partway. `orch.sh breakdown publish` refuses such a stale breakdown and names `ticket retire`, where it printed the numbers of tickets that were gone. The spec phase and quick implementation stop on `stale` and say how to go on, so neither works a half-retired breakdown as if it were whole.
