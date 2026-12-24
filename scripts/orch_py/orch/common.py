@@ -34,8 +34,8 @@ every run:
   move_files_aside, the move of named files aside into a folder, every name
   checked before the first move;
 - the state word: state_word over STATE_WORDS, GitHub's state as a message
-  prints it; and the dir stamp: dir_stamp, a directory name's UTC stamp, and
-  DIR_STAMP_PATTERN, its shape;
+  prints it; and the dir stamp: dir_stamp, a directory name's UTC stamp, with
+  DIR_STAMP_FORMAT, its time format, and DIR_STAMP_PATTERN, its shape;
 - the call helpers: capture (bash's capture of a call's stderr and death),
   subshell (the status a call ends with, as bash's subshell gives it), and
   the exit helpers exit_status and died_status;
@@ -607,15 +607,17 @@ def state_word(state: str) -> str:
     return STATE_WORDS.get(state, state)
 
 
-# dir_stamp's shape as a regular expression, owned here beside it so a name
-# test elsewhere (the session log prune) follows a change to it.
+# dir_stamp's time format and its shape as a regular expression, owned here
+# beside it so a name test or a stamp's read elsewhere (the session logs')
+# follows a change to it.
+DIR_STAMP_FORMAT = "%Y%m%d-%H%M%S"
 DIR_STAMP_PATTERN = r"[0-9]{8}-[0-9]{6}"
 
 
 def dir_stamp(clock: Callable[[], float] = time.time) -> str:
-    """The time <clock> reads, in UTC, as a directory name's stamp:
-    %Y%m%d-%H%M%S."""
-    return time.strftime("%Y%m%d-%H%M%S", time.gmtime(clock()))
+    """The time <clock> reads, in UTC, as a directory name's stamp,
+    DIR_STAMP_FORMAT."""
+    return time.strftime(DIR_STAMP_FORMAT, time.gmtime(clock()))
 
 
 def capture(call: Callable[[], Any]) -> Tuple[Any, str, int]:

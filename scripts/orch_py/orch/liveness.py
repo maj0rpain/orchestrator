@@ -19,22 +19,25 @@ alone), which the tick asks before it picks the issue up. It owns too the
 watch pidfile, under the clone's git common directory, holding its watch's
 record and held by the watch lock - an exclusive flock on it, which its watch keeps for its whole
 life and only the holder of which removes it - and the session log naming
-(logs/<issue>-<phase>-<stamp>.log) and its retention: a session log last
-modified more than 14 days ago is deleted (logs_prune). A session writes the
-hit file only at the path the wrapper hands it.
+(logs/<issue>-<phase>-<stamp>.log), the session's start as that name gives it
+(log_start), and its retention: a session log last modified more than 14 days
+ago is deleted (logs_prune). A session writes the hit file only at the path
+the wrapper hands it.
 """
 from __future__ import annotations
 
+import calendar
 import fcntl
 import os
 import re
 import subprocess
+import time
 from typing import BinaryIO, Callable, Mapping, Optional, Tuple
 
 from orch.autopilot_session import autopilot_dir
-from orch.common import (DIR_STAMP_PATTERN, dir_stamp, die, file_write, file_write_atomic,
-                         mkdir_p_or_die, plain_number, read_raw, read_text, read_text_or_die, rm_f,
-                         rm_f_or_raise, warn)
+from orch.common import (DIR_STAMP_FORMAT, DIR_STAMP_PATTERN, dir_stamp, die, file_write,
+                         file_write_atomic, mkdir_p_or_die, plain_number, read_raw, read_text,
+                         read_text_or_die, rm_f, rm_f_or_raise, warn)
 
 
 def proc_start(pid: int, env: Mapping[str, str]) -> Optional[str]:
@@ -273,6 +276,19 @@ def log_path(main: str, issue: str, phase: str, clock: Callable[[], float]) -> s
     folder = logs_dir(main)
     mkdir_p_or_die(folder, "could not create " + folder)
     return "%s/%s-%s-%s.log" % (folder, issue, phase, dir_stamp(clock))
+
+
+def log_start(log: str) -> Optional[int]:
+    """When the session of the session log at <log> started, in epoch
+    seconds, as its name's stamp gives it; None for a name that is no
+    session log's or a stamp that is no time."""
+    parsed = LOG_NAME.fullmatch(os.path.basename(log))
+    if not parsed:
+        return None
+    try:
+        return calendar.timegm(time.strptime(parsed["stamp"], DIR_STAMP_FORMAT))
+    except ValueError:
+        return None
 
 
 def latest_log(main: str, issue: str, phase: str = "") -> str:

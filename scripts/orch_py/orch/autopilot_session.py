@@ -133,12 +133,10 @@ class LimitPause(namedtuple("LimitPause", ("path", "capped", "wording", "stderr"
         no failure of the caller."""
         if self.put(epoch, now):
             return
-        from orch.session_log import log_append
+        from orch.session_log import log_warn
 
-        message = "autopilot run: could not write the %slimit file %s" % (
-            self.prefix + " " if self.prefix else "", self.path)
-        warn(message)
-        log_append(log, message + "\n")
+        log_warn(log, "autopilot run: could not write the %slimit file %s" % (
+            self.prefix + " " if self.prefix else "", self.path))
 
     def held(self, now: float) -> Optional[str]:
         """Whether the pause holds pickup at <now>, bash

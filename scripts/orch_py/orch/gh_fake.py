@@ -1213,6 +1213,11 @@ class FakeGh:
         body = (_body(self.store, n) or "").rstrip("\n")
         return _state(self.store, n), _labels(self.store, n), body
 
+    def issue_state_labels_title(self, n: int) -> Tuple[str, List[str], str]:
+        self._failing("adapter_issue_state_labels_title")
+        self._known(n)
+        return _state(self.store, n), _labels(self.store, n), _title(self.store, n) or ""
+
     def issue_title_labels(self, n: int) -> Tuple[str, List[str]]:
         self._failing("adapter_issue_title_labels")
         stale = self._lagging("adapter_issue_title_labels")

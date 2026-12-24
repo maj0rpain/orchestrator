@@ -236,6 +236,28 @@ def test_an_issue_state_labels_body_read_that_does_not_parse_fails(fixture_gh, a
     assert failed.value.stderr == LISTING_UNPARSED
 
 
+STATE_LABELS_TITLE = ["issue", "view", "5", "--json", "state,labels,title",
+                      "--jq", "[.state, [.labels[].name], .title] | tojson"]
+
+
+def test_issue_state_labels_title_reads_the_state_the_labels_and_the_title(fixture_gh):
+    fixture_gh.reply(STATE_LABELS_TITLE, '["OPEN",["bug","wip"],"A title"]\n')
+
+    assert real_gh(fixture_gh).issue_state_labels_title(5) == ("OPEN", ["bug", "wip"], "A title")
+
+
+@pytest.mark.parametrize("answer", [
+    '["OPEN",[],""]\n["OPEN",[],""]\n',
+    '["OPEN",[],null]\n',
+], ids=["two lines", "title not a string"])
+def test_an_issue_state_labels_title_read_that_does_not_parse_fails(fixture_gh, answer):
+    fixture_gh.reply(STATE_LABELS_TITLE, answer)
+
+    with pytest.raises(Unparsed) as failed:
+        real_gh(fixture_gh).issue_state_labels_title(5)
+    assert failed.value.stderr == LISTING_UNPARSED
+
+
 TITLE_LABELS = ["issue", "view", "5", "--json", "title,labels",
                 "--jq", "[.title, [.labels[].name]] | tojson"]
 

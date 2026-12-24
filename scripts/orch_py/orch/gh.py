@@ -896,6 +896,14 @@ def state_labels_body(value: object) -> Tuple[str, List[str], str]:
     return state, labels, body.rstrip("\n")
 
 
+def state_labels_title(value: object) -> Tuple[str, List[str], str]:
+    """One decoded [state, [labels], title] array as the state, the labels
+    and the title. Raises Unparsed "gh answered a listing that does not
+    parse" on a value that is not one."""
+    state, labels, title = _json_fields(value, _json_string, _json_strings, _json_string)
+    return state, labels, title
+
+
 def parse_label_details(text: str) -> List[Tuple[str, str, str]]:
     """The label rows of a detailed label listing, one per non-empty line:
     name, colour and description, tab-separated as gh's @tsv prints them, a
@@ -1742,6 +1750,13 @@ class Gh:
             ["issue", "view", str(n), "--json", "state,labels,body",
              "--jq", '[.state, [.labels[].name], (.body // "")] | tojson']
         ), state_labels_body)
+
+    def issue_state_labels_title(self, n: int) -> Tuple[str, List[str], str]:
+        """OPEN or CLOSED, the labels, and the title."""
+        return json_record(self._gh(
+            ["issue", "view", str(n), "--json", "state,labels,title",
+             "--jq", "[.state, [.labels[].name], .title] | tojson"]
+        ), state_labels_title)
 
     def issue_title_labels(self, n: int) -> Tuple[str, List[str]]:
         """The title, and the labels."""
