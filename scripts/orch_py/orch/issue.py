@@ -9,12 +9,14 @@ call dies through orch.common.die. Every verb but blockers, block, unblock and
 titles, which the bash noun never had, keeps the bash noun's usage lines, the
 order it checks its arguments in, its stdout, its exit codes and its `orch:`
 messages, and every verb checks every argument before its first gh call, so no write
-lands before a usage error. Two departures: close reads its issue and
+lands before a usage error. Three departures: close reads its issue and
 --duplicate-of numbers in canonical form (canonical_number), so `close 12
---duplicate-of 012` dies as a duplicate of itself, where bash went ahead; and
+--duplicate-of 012` dies as a duplicate of itself, where bash went ahead;
 update, comment and publish read their body file whole where they check it, as
 bytes, and hand gh that text, so one that cannot be read dies `could not read
-<path>` before any GitHub call, where bash had gh fail on it at the write.
+<path>` before any GitHub call, where bash had gh fail on it at the write; and
+fetch takes --trusted, new to its usage line, which refuses an issue that is
+not trusted, or whose trust cannot be checked, where bash only warned.
 
 `issue update` stays a dumb "replace the body with these exact bytes"
 primitive: fold-in choreography belongs in the calling skill's prose.
