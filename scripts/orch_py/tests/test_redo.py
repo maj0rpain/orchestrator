@@ -19,7 +19,7 @@ import pytest
 
 from conftest import (ARCHIVE_STAMP, AUTOPILOT, CLAUDE, GH_502, PINNED_CLOCK, committed,
                       declined_push, died_of, fake, files_under, hold_flow, origin_clone,
-                      read_only, record, run_git, snapshot, state_json, write)
+                      read_only, record, run_git, snapshot, state_json, write, wt_path)
 from orch import redo
 from orch.cli import run_context
 from orch.git import FakeGit, Git, GitFailure, Worktree
@@ -251,7 +251,7 @@ def test_redo_review_refuses_while_a_ticket_worktree_is_left(root, seed, store, 
     write(root, dot("handoff", "03-implement.md"), "# implement")
     git = checkout(root, BRANCH)
     git.seed("worktree_list", answer=[Worktree(str(root), BRANCH),
-                                      Worktree(str(orch(root, "worktrees", "t4")), BRANCH + "--t4")])
+                                      Worktree(wt_path(root, 4), BRANCH + "--t4")])
     before = untouched(root, store)
 
     assert died_of(capsys, lambda: orch_redo(root, seed, git, "review")) == (
@@ -490,7 +490,7 @@ def test_redo_spec_refuses_while_a_ticket_worktree_is_left_then_with_no_issue(
     spec_handoffs(root)
     git = checkout(root)
     git.seed("worktree_list", answer=[Worktree(str(root), BRANCH),
-                                      Worktree(str(orch(root, "worktrees", "t4")), None)])
+                                      Worktree(wt_path(root, 4), None)])
     before = untouched(root, store)
 
     assert died_of(capsys, lambda: orch_redo(root, seed, git, "spec")) == (

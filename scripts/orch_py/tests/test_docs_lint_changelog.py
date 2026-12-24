@@ -1,6 +1,8 @@
 """The docs linter's changelog rules, orch.docs_lint.changelog, in process:
-scan_changelog on tmp_path roots, and scan_changelog_fragments on tmp_path
-git repos, its parent lookup faked with FakeGh. Each test asserts only what a
+scan_changelog on tmp_path roots, and scan_changelog_fragments on git
+repositories under pytest's temporary directories - most a private copy per
+test of a template built once for this file, the read-only one built once and
+shared - its parent lookup faked with FakeGh. Each test asserts only what a
 rule returns."""
 from __future__ import annotations
 
@@ -120,12 +122,18 @@ def repo_template(tmp_path_factory):
     return root
 
 
+def copied(template, directory):
+    """A copy of the repository at <template>, made at <directory>/repo: its
+    root."""
+    root = directory / "repo"
+    shutil.copytree(str(template), str(root), symlinks=True)
+    return root
+
+
 @pytest.fixture
 def repo(tmp_path, repo_template):
     """A copy of <repo_template> of this test's own, to change: its root."""
-    root = tmp_path / "repo"
-    shutil.copytree(str(repo_template), str(root), symlinks=True)
-    return root
+    return copied(repo_template, tmp_path)
 
 
 @pytest.fixture
@@ -203,14 +211,31 @@ def test_a_changed_manifest_version_is_flagged(repo, gh, name):
     assert fragments(repo, gh) == [name + ": version changed from 4.5.6 to 4.5.7" + BUMPED_BY_HAND]
 
 
+def with_main_changed(template, directory, files):
+    """A copy of the repository at <template>, made at <directory>/repo, with
+    <files> committed on main as commit takes them, back on a fresh pr
+    branch: its root."""
+    root = copied(template, directory)
+    run_git(root, "checkout", "-q", "main")
+    commit(root, files)
+    run_git(root, "checkout", "-qB", "pr")
+    return root
+
+
+@pytest.fixture(scope="module")
+def no_antigravity_template(tmp_path_factory, repo_template):
+    """<repo_template> with main holding no .antigravity-plugin/plugin.json,
+    on a fresh pr branch. Built once per module, for no_antigravity to copy:
+    its root."""
+    return with_main_changed(repo_template, tmp_path_factory.mktemp("no-antigravity"),
+                             {MANIFESTS[1]: None})
+
+
 @pytest.fixture
-def no_antigravity(repo):
-    """<repo> with main holding no .antigravity-plugin/plugin.json, back on a
-    fresh pr branch."""
-    run_git(repo, "checkout", "-q", "main")
-    commit(repo, {MANIFESTS[1]: None})
-    run_git(repo, "checkout", "-qB", "pr")
-    return repo
+def no_antigravity(tmp_path, no_antigravity_template):
+    """A copy of <no_antigravity_template> of this test's own, to change: its
+    root."""
+    return copied(no_antigravity_template, tmp_path)
 
 
 def test_introducing_the_antigravity_manifest_at_main_s_version_is_spared(no_antigravity, gh):
@@ -288,13 +313,19 @@ def test_a_base_with_no_merge_base_is_flagged_alone_naming_it(repo, gh, base):
         "CHANGELOG_BASE: no merge-base with HEAD for '%s'" % base]
 
 
+@pytest.fixture(scope="module")
+def gitkeep_template(tmp_path_factory, repo_template):
+    """<repo_template> with changelog.d/.gitkeep on main, on a fresh pr
+    branch. Built once per module, for gitkeep to copy: its root."""
+    return with_main_changed(repo_template, tmp_path_factory.mktemp("gitkeep"),
+                             {"changelog.d/.gitkeep": ""})
+
+
 @pytest.fixture
-def gitkeep(repo):
-    """<repo> with changelog.d/.gitkeep on main, back on a fresh pr branch."""
-    run_git(repo, "checkout", "-q", "main")
-    commit(repo, {"changelog.d/.gitkeep": ""})
-    run_git(repo, "checkout", "-qB", "pr")
-    return repo
+def gitkeep(tmp_path, gitkeep_template):
+    """A copy of <gitkeep_template> of this test's own, to change: its
+    root."""
+    return copied(gitkeep_template, tmp_path)
 
 
 def test_an_added_gitkeep_beside_one_well_formed_fragment_is_spared(repo, gh):
@@ -316,11 +347,16 @@ LOOKUP_FAILED = ("changelog.d/12.md: looking up #12's parent issue failed (gh ap
                  " fragment's name is unchecked")
 
 
-@pytest.fixture
-def well_named(repo):
-    """<repo> whose PR adds the one well-formed fragment changelog.d/12.md."""
-    commit(repo, fragment("12.md", "bump: patch", "", "A fix."))
-    return repo
+@pytest.fixture(scope="module")
+def well_named(tmp_path_factory, repo_template):
+    """A copy of <repo_template> whose PR adds the one well-formed fragment
+    changelog.d/12.md, built once per module and shared in place: its root.
+    Never written to: a test that commits on top takes a private copy, as
+    test_a_changelog_d_diff_git_cannot_make_skips_only_the_fragment_checks
+    does."""
+    root = copied(repo_template, tmp_path_factory.mktemp("well-named"))
+    commit(root, fragment("12.md", "bump: patch", "", "A fix."))
+    return root
 
 
 def test_a_fragment_named_for_a_sub_issue_is_flagged_naming_its_parent(well_named, gh, seed):
@@ -446,13 +482,14 @@ def test_a_revision_git_cannot_list_is_a_failed_read_never_an_absent_path(
 
 
 def test_a_changelog_d_diff_git_cannot_make_skips_only_the_fragment_checks(
-        well_named, gh, monkeypatch):
-    text = (well_named / "CHANGELOG.md").read_text().replace("## 4.5.6\n",
-                                                             "## 4.5.7\n\nNew.\n\n## 4.5.6\n")
-    commit(well_named, {MANIFESTS[0]: manifest("4.5.7"), "CHANGELOG.md": text})
+        well_named, tmp_path, gh, monkeypatch):
+    repo = copied(well_named, tmp_path)
+    text = (repo / "CHANGELOG.md").read_text().replace("## 4.5.6\n",
+                                                       "## 4.5.7\n\nNew.\n\n## 4.5.6\n")
+    commit(repo, {MANIFESTS[0]: manifest("4.5.7"), "CHANGELOG.md": text})
     monkeypatch.setattr(Git, "name_status", lambda git, old, new, path: None)
 
-    assert fragments(well_named, gh) == [
+    assert fragments(repo, gh) == [
         "changelog.d/: git could not diff it against the merge-base, so its fragments are"
         " unchecked",
         MANIFESTS[0] + ": version changed from 4.5.6 to 4.5.7" + BUMPED_BY_HAND,
