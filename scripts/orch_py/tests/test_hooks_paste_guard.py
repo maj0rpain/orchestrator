@@ -746,8 +746,8 @@ class AgyTranscript:
     def step(self, kind, source, content="", **more):
         fields = dict({"step_index": self.steps, "source": source, "type": kind,
                        "content": content}, **more)
-        with open(self.path, "a") as f:
-            f.write(json.dumps(fields) + "\n")
+        with open(self.path, "ab") as f:
+            f.write(json_line(fields))
         self.steps += 1
         return self
 
