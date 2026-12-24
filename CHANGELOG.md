@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.104
+
+The autopilot image's base tools (the base apt packages, `gh`, Claude Code and the Python dev venv) are built once and shared by every project. A project's `EXTRA_APT_PACKAGES` are now installed in a step of their own, on top of the shared layers and before its `EXTRA_BUILD_COMMAND`, so projects with different package lists no longer each build and store a full copy of the base tools, and editing a list reruns only that step and the ones after it. The env file settings, the build commands and the tools in the image are unchanged, and `scripts/autopilot-up.py --fresh` still rebuilds everything for every project. The first build after this update rebuilds the base tools once; layers from before it stay in Docker's build cache until you prune them.
+
 ## 7.4.103
 
 The test suite builds each repeated starting state once: fixtures that rebuilt the same git repository, clone or plugin tree for every test now copy a prebuilt one, or share it where the tests only read it. Only test setup changes; no command's behaviour does.
