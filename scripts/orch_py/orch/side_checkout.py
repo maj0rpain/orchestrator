@@ -374,8 +374,9 @@ class SideCheckoutRun(NamedTuple):
     shown from it), the clock an archive is stamped by, and the directory
     the command runs in - None reads the working directory. The carrier's git
     adapter is bound at the checkout the command runs in, which the sweep may
-    remove, so the sweep goes on through the run at_main answers. Every site
-    that builds one builds it through of."""
+    remove, so the sweep goes on through the run at_main answers. Every
+    caller builds its run through of, and at_main derives the sweep's from
+    it."""
 
     adapters: LookupAdapters
     env: Mapping[str, str]
