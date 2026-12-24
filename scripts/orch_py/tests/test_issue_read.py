@@ -295,6 +295,72 @@ def test_a_listing_reaching_the_issue_list_limit_warns(seed, capsys, limit, warn
     assert ("reached the issue-list limit of 3" in capsys.readouterr().err) is warned
 
 
+# --- issue blockers ----------------------------------------------------------
+
+BLOCKERS_USAGE = "usage: orch.sh issue blockers <n>"
+
+
+def test_blockers_prints_each_blocker_s_reference_state_prs_and_title(seed, capsys):
+    titled(seed, 5, "Waits", "open")
+    titled(seed, 7, "Still open", "open")
+    seed.issue(6, "closed", reason="completed")
+    seed.title(6, "Landed twice")
+    seed.issue(8, "closed", reason="not planned")
+    seed.title(8, "Dropped")
+    seed.issue(9, "closed", reason="duplicate")
+    seed.title(9, "Said before")
+    titled(seed, 10, "Closed for no reason given", "closed")
+    seed.blocked_by(5, 7, 6, 8, 9, 10)
+    seed.pr(50, "merged", "topic", "uat")
+    seed.pr_closing(50, "6")
+    seed.pr_merge_commit(50, "abc123")
+    seed.pr(51, "merged", "uat", "main")
+    seed.pr_closing(51, "6")
+    seed.pr_merge_commit(51, "def456")
+    seed.foreign_blocker(5, "other-owner/other-repo", 12)
+    seed.foreign_issue("other-owner/other-repo", 12, "closed", "Elsewhere", reason="completed")
+    seed.foreign_closing_pr("other-owner/other-repo", 12, 13, "trunk", "fed987")
+
+    assert orch_issue(seed, "blockers", "5") == 0
+    assert capsys.readouterr() == (
+        "#7\topen\t-\tStill open\n"
+        "#6\tcompleted\t#50:uat:abc123,#51:main:def456\tLanded twice\n"
+        "#8\tnot-planned\t-\tDropped\n"
+        "#9\tduplicate\t-\tSaid before\n"
+        "#10\tcompleted\t-\tClosed for no reason given\n"
+        "other-owner/other-repo#12\tcompleted\tother-owner/other-repo#13:trunk:fed987"
+        "\tElsewhere\n", "")
+
+
+def test_blockers_of_an_issue_with_none_prints_nothing(seed, capsys):
+    seed.issue(5, "open")
+
+    assert orch_issue(seed, "blockers", "5") == 0
+    assert capsys.readouterr() == ("", "")
+
+
+def test_a_failed_blockers_read_dies_naming_it(seed, capsys):
+    seed.issue(5, "open")
+    seed.fail("adapter_issue_blockers", GH_502)
+
+    assert orch_issue(seed, "blockers", "5") == 1
+    assert capsys.readouterr() == (
+        "", "orch: gh could not read the blockers of issue #5: HTTP 502: Bad Gateway\n")
+
+
+@pytest.mark.parametrize("argv, message", [
+    ((), BLOCKERS_USAGE),
+    (("5", "6"), BLOCKERS_USAGE),
+    (("#5",), "issue must be a plain issue number, got: #5 (%s)" % BLOCKERS_USAGE),
+])
+def test_blockers_refuses_anything_but_one_plain_number_before_any_read(
+        seed, capsys, argv, message):
+    seed.fail("adapter_issue_blockers")
+
+    assert orch_issue(seed, "blockers", *argv) == 1
+    assert capsys.readouterr() == ("", "orch: %s\n" % message)
+
+
 # --- issue comments ----------------------------------------------------------
 
 COMMENTS_USAGE = "usage: orch.sh issue comments <n> <file> [--with-spec-review]"

@@ -1,13 +1,14 @@
 """orch.sh's issue noun (ADR-0067): the stateless issue ops on an issue
-given its number: the reads (fetch, comments, labels, ready and next) and the
-writes (update, comment, publish, triage and close).
+given its number: the reads (fetch, comments, labels, ready, next and blockers)
+and the writes (update, comment, publish, triage and close).
 
 run(argv, context) takes the arguments after `issue`, as orch.sh hands them on,
 and the run's context, and returns the exit code; a usage error or a failed gh
-call dies through orch.common.die. Every verb keeps the bash noun's usage
-lines, the order it checks its arguments in, its stdout, its exit codes and its
-`orch:` messages, and checks every argument before its first gh call, so no
-write lands before a usage error. Two departures: close reads its issue and
+call dies through orch.common.die. Every verb but blockers, which the bash noun
+never had, keeps the bash noun's usage lines, the order it checks its arguments
+in, its stdout, its exit codes and its `orch:` messages, and every verb
+checks every argument before its first gh call, so no write lands before a
+usage error. Two departures: close reads its issue and
 --duplicate-of numbers in canonical form (canonical_number), so `close 12
 --duplicate-of 012` dies as a duplicate of itself, where bash went ahead; and
 update, comment and publish read their body file whole where they check it, as
@@ -38,6 +39,7 @@ from orch.common import (
 from orch.filed_finding import finding_untriaged, review_labels
 from orch.gh import (
     COMPLETED,
+    ClosingPr,
     GhFailed,
     adapter,
     gh_or_die,
@@ -57,7 +59,21 @@ if TYPE_CHECKING:
 
 # The verbs, each an Issue method of its name: the dispatch table, in the
 # unknown-op message's order.
-OPS = "fetch|update|comment|comments|publish|triage|ready|next|labels|close"
+OPS = "fetch|update|comment|comments|publish|triage|ready|next|blockers|labels|close"
+
+
+def reference(number: int, foreign: Optional[str]) -> str:
+    """An issue or PR as a blocker's line names it: #<number>, or <foreign>,
+    the <owner>/<name>#<number> of one of another repository."""
+    return foreign or "#%d" % number
+
+
+def closing_prs_field(prs: List[ClosingPr]) -> str:
+    """The PRs field of a blocker's line: each merged PR that closed it as
+    <reference>:<base branch>:<merge commit>, joined with commas, or - where
+    there are none."""
+    return ",".join("%s:%s:%s" % (reference(pr.number, pr.foreign), pr.base, pr.merge_commit)
+                    for pr in prs) or "-"
 
 
 def require_issue_number(n: str, usage: str, code: int = 1) -> None:
@@ -212,6 +228,24 @@ class Issue:
                 print("%d\t%s" % (n, row.title))
                 return 0
         return 1
+
+    # --- issue blockers ---
+
+    def blockers(self, args: List[str]) -> int:
+        """Prints one line per blocker of the issue, in GitHub's order, a
+        blocker of another repository included: its reference, its state word,
+        the merged PRs that closed it and its title, tab-separated. Prints
+        nothing for an issue with no blockers."""
+        usage = "usage: orch.sh issue blockers <n>"
+        if len(args) != 1:
+            die(usage)
+        n = args[0]
+        require_issue_number(n, usage)
+        for blocker in gh_or_die("read the blockers of issue #%s" % n,
+                                 self.gh.issue_blockers, int(n)):
+            print("\t".join((reference(blocker.number, blocker.foreign), blocker.state,
+                             closing_prs_field(blocker.closing_prs), blocker.title)))
+        return 0
 
     # --- the writes ---
 

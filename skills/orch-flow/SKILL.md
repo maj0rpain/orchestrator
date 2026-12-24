@@ -54,7 +54,16 @@ session, which holds the only copy of the plan.
    a slug, `--issue N`, `--side`, any of them, or none. Pull `--issue N` and
    `--side` out first. Whatever remains is the slug; use it as given. With
    none left, pick a slug from the plan's subject, kebab-case. Confirm it in
-   one line. With `--side`, or when the human asked in words for a side
+   one line.
+   When the flow is to adopt an issue, from `--issue N` or named by the user,
+   run `bash "$ORCH" issue blockers <N>` before any `init`, for a side
+   checkout too. Each line is one blocker, its second tab-separated field
+   `open` while it still holds the issue back. With an open one, name every
+   open blocker by reference and title and ask, as a multiple-choice question:
+   start anyway, or stop. On a stop, save the plan as step 2 does for a failed
+   `init`, and stop. With none open, go on without asking. If the read fails,
+   report its message and go on: it never stops the start.
+   Then, with `--side`, or when the human asked in words for a side
    checkout, skip steps 2-6 and go to **Starting in a side checkout** below.
 2. `bash "$ORCH" init <slug>`, or `bash "$ORCH" init <slug> --issue N` when the
    user (or step 1's `--issue N`) named an already-open,

@@ -35,7 +35,8 @@ skipping a hold/<operation> fifo.
 Its link seeders are sub_issue and blocked_by, between the store's own issues,
 and, in another repository, foreign_sub_issue, a parent's sub-issue,
 foreign_parent, an issue's parent, and foreign_blocker, an issue's blocker,
-which no_foreign_blocker removes.
+which no_foreign_blocker removes. foreign_issue and foreign_closing_pr seed what
+a foreign blocker is read as.
 
 Every per-issue and per-PR field, and the edge, claim and repo-label files,
 is reached through one module-level helper - a reader/writer pair, with a
@@ -85,6 +86,8 @@ and 0 is kept:
   prs/<n>/body      the body, byte for byte; absent, an empty one
   prs/<n>/mergeable MERGEABLE, CONFLICTING or UNKNOWN; absent, UNKNOWN
   prs/<n>/merged_at the UTC timestamp the PR merged at; absent, the epoch
+  prs/<n>/merge_commit
+                    the merged PR's merge commit SHA; absent, forty zeros
   prs/<n>/created_at
                     the UTC timestamp the PR was opened at; absent, the
                     epoch. pr release's newest-opened merged release PR
@@ -137,11 +140,20 @@ and 0 is kept:
                     the issues of other repositories #n is blocked by, one
                     "<owner>/<name>#<n>" per line, in the order they were
                     seeded: foreign links, held apart from blocked_by/<n>.
-                    Both blocker listings skip an empty line and refuse the
-                    first of the others, as the real ones do; the
+                    Each blocker listing skips an empty line; blockers and
+                    blockers_states refuse the first of the others, and
+                    issue_blockers lists them after #n's own blockers; the
                     open-blocker counts ignore them, which claims nothing
                     about GitHub's own count, and no other operation reads
                     or writes them
+  foreign_issues/<owner>/<name>/<n>/{state,title,reason}
+                    issue #n of another repository, its files as an issue's,
+                    read by issue_blockers alone; absent, it is open with an
+                    empty title
+  foreign_issues/<owner>/<name>/<n>/closing_prs
+                    the merged PRs of its own repository that closed it, one
+                    "<pr><TAB><base branch><TAB><merge commit>" per line;
+                    absent, none
   fail/<operation>  present, every call of that operation fails, non-zero,
                     with the file's contents as gh's stderr
                     (every file under fail/ and lag/ is fault injection a
@@ -485,12 +497,16 @@ def _reason(store: str, n: int) -> Optional[str]:
     return read_text(_issue_path(store, n, "reason"))
 
 
+def _github_reason(reason: Optional[str]) -> str:
+    """A stored close reason as GitHub's state_reason spells it: not planned
+    as not_planned, completed and duplicate as they are; "" for none."""
+    return (reason or "").replace(" ", "_")
+
+
 def _state_reason(store: str, n: int) -> str:
-    """Issue #n's close reason in the store at <store> as GitHub's
-    state_reason spells it: not planned as not_planned, completed and
-    duplicate as they are; "" where it has none."""
-    reason = _reason(store, n) or ""
-    return "not_planned" if reason == "not planned" else reason
+    """Issue #n's close reason in the store at <store>, as _github_reason
+    spells it; "" where it has none."""
+    return _github_reason(_reason(store, n))
 
 
 def _duplicate_of_write(store: str, n: int, duplicate_of: int) -> None:
@@ -710,6 +726,17 @@ def _merged_at(store: str, n: int) -> str:
     return _timestamp_read(_pr_path(store, n, "merged_at"))
 
 
+def _merge_commit_write(store: str, n: int, sha: str) -> None:
+    """PR #n's merge commit in the store at <store>."""
+    file_write(_pr_path(store, n, "merge_commit"), sha + "\n")
+
+
+def _merge_commit(store: str, n: int) -> str:
+    """PR #n's merge commit in the store at <store>; forty zeros where it is
+    absent."""
+    return read_text(_pr_path(store, n, "merge_commit")) or NO_HEAD_OID
+
+
 def _pr_created_at_write(store: str, n: int, created_at: str) -> None:
     """PR #n's creation time in the store at <store>, a UTC timestamp."""
     file_write(_pr_path(store, n, "created_at"), created_at + "\n")
@@ -846,6 +873,23 @@ def _foreign_blockers(store: str, n: int) -> List[str]:
     <store>, each an <owner>/<name>#<n>, in seeded order; none where it lists
     none."""
     return _lines(_foreign_blocked_by_path(store, n))
+
+
+def _foreign_issue_path(store: str, repo: str, n: int, field: str) -> str:
+    """The path of <field> of issue #n of <repo>, an owner/name other than the
+    store's repo, in the store at <store>."""
+    return _store_path(store, "foreign_issues", repo, n, field)
+
+
+def _foreign_closing_prs(store: str, repo: str, n: int) -> List[list]:
+    """The merged PRs of <repo> that closed its issue #n in the store at
+    <store>, each [number, repository, base branch, merge commit], in seeded
+    order."""
+    prs = []
+    for line in _lines(_foreign_issue_path(store, repo, n, "closing_prs")):
+        number, base, merge_commit = line.split("\t")
+        prs.append([int(number), repo, base, merge_commit])
+    return prs
 
 
 def _subs_path(store: str) -> str:
@@ -1555,6 +1599,39 @@ class FakeGh:
         self._known(n)
         return [(b, _state(self.store, b)) for b in self._local_blockers(n)]
 
+    def issue_blockers(self, n: int) -> List[real.IssueBlocker]:
+        """#n's stored blockers, then its stored ones of other repositories,
+        each built by the real adapter's builder from the facts the store
+        holds."""
+        self._failing("adapter_issue_blockers")
+        self._known(n)
+        own = self._repo_name()
+        facts = [self._blocker_facts(own, b) for b in _blockers(self.store, n)]
+        facts += [self._foreign_blocker_facts(blocker)
+                  for blocker in _foreign_blockers(self.store, n)]
+        return [real.issue_blocker([own, *blocker]) for blocker in facts]
+
+    def _blocker_facts(self, own: str, n: int) -> list:
+        """Issue #n of the store's repo <own> as an ISSUE_BLOCKERS_JQ row
+        holds it after the queried repository's name."""
+        closing_prs = [[pr, own, _pr_base(self.store, pr), _merge_commit(self.store, pr)]
+                       for pr in _canonical_numbers(_store_path(self.store, "prs"))
+                       if _pr_state(self.store, pr) == "MERGED" and n in _closing(self.store, pr)]
+        return [n, own, _state(self.store, n), _state_reason(self.store, n).upper() or None,
+                _title(self.store, n) or "", closing_prs]
+
+    def _foreign_blocker_facts(self, blocker: str) -> list:
+        """<blocker>, the <owner>/<name>#<n> of an issue of another
+        repository, as _blocker_facts answers an own one."""
+        repo, _, number = blocker.rpartition("#")
+        n = int(number)
+
+        def stored(field: str) -> str:
+            return read_text(_foreign_issue_path(self.store, repo, n, field)) or ""
+
+        return [n, repo, stored("state") or "OPEN",
+                _github_reason(stored("reason")).upper() or None, stored("title"),
+                _foreign_closing_prs(self.store, repo, n)]
 
     # --- PR operations ---
 
@@ -2031,6 +2108,19 @@ class FakeStore:
         each such dependency."""
         rm_rf_or_raise(_foreign_blocked_by_path(self.store, n))
 
+    def foreign_issue(self, repo: str, n: int, state: str, title: str, reason: str = "") -> None:
+        """Issue #n of <repo>, an owner/name other than the store's repo, open
+        or closed, titled <title>, with the close reason <reason> where one is
+        given: what issue_blockers reads a foreign blocker as."""
+        for field, value in (("state", state.upper()), ("title", title), ("reason", reason)):
+            file_write(_foreign_issue_path(self.store, repo, n, field), value + "\n")
+
+    def foreign_closing_pr(self, repo: str, n: int, pr: int, base: str, merge_commit: str) -> None:
+        """PR #pr of <repo>, merged into <base> as <merge_commit>, one more PR
+        that closed <repo>'s issue #n."""
+        file_write(_foreign_issue_path(self.store, repo, n, "closing_prs"),
+                   "%d\t%s\t%s\n" % (pr, base, merge_commit), append=True)
+
     def no_dependency_summary(self, n: int) -> None:
         """GitHub leaves #n's dependency summary off, so only its blocked-by
         listing answers."""
@@ -2125,6 +2215,10 @@ class FakeStore:
         closingIssuesReferences the issues given."""
         _merged_at_write(self.store, n, merged_at)
         _closing_write(self.store, n, ["%d" % issue for issue in closing])
+
+    def pr_merge_commit(self, n: int, sha: str) -> None:
+        """Merged PR #n's merge commit."""
+        _merge_commit_write(self.store, n, sha)
 
     def pr_created(self, n: int, created_at: str) -> None:
         """PR #n opened at the UTC timestamp <created_at>."""

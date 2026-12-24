@@ -180,7 +180,7 @@ root `GLOSSARY.md` and `docs/adr`, each listed in
 
 | Command | What it does |
 | --- | --- |
-| `/orchestrator:start [slug] [--issue N] [--side]` | Start a flow from an approved plan. Runs in the planning session. `--side` starts it in a side checkout up front; one is also offered when this checkout is a busy checkout: a flow mid-pipeline here, or a quick implementation still running here. |
+| `/orchestrator:start [slug] [--issue N] [--side]` | Start a flow from an approved plan. Runs in the planning session. With an issue number it first reads the issue's blockers (`orch.sh issue blockers`): when one is open it names the open ones and asks whether to start anyway or stop, in a side checkout too; a failed read is reported and the start goes on. `--side` starts it in a side checkout up front; one is also offered when this checkout is a busy checkout: a flow mid-pipeline here, or a quick implementation still running here. |
 | `/orchestrator:next` | Run the next phase. Run it in a fresh session. |
 | `/orchestrator:flow-status` | Phase, issue, branch, PR, and the flow's health. |
 | `/orchestrator:health` | Diagnose the machine, the repo, and the active flow. |

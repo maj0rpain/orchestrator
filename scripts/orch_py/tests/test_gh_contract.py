@@ -18,20 +18,22 @@ import os
 
 import pytest
 
-from orch.gh import (Authorship, CandidateRow, Check, ClaimRow, Gh, GhFailed, IssueRow,
+from orch.gh import (Authorship, CandidateRow, Check, ClaimRow, ClosingPr, Gh, GhFailed,
+                     IssueBlocker, IssueRow,
                      LabelledBody, ListedPr, MergedPr, MergedPrCreated, MergedPrHead, OpenPr,
                      OpenPrBody, Pool, PrStateRefs, StateRow, SubIssue, Unparsed,
                      LABELLED_BODY_LISTING, LISTED_PR_LISTING, MERGED_PR_CREATED_LISTING,
                      MERGED_PR_HEAD_LISTING, MERGED_PR_LISTING, OPEN_PR_BODY_LISTING,
                      OPEN_PR_LISTING, STATE_ROW_LISTING, candidate_row, gh_die, gh_or_die,
-                     gh_or_reason, issue_row, json_record, json_rows, parse_comments,
-                     parse_sub_issues, pools_parse)
+                     gh_or_reason, issue_blocker, issue_row, json_record, json_rows,
+                     parse_comments, parse_sub_issues, pools_parse)
 from orch.git import Git
 from orch.git_fake import FakeGit
 from orch.repo import REPO_REMEDY, RepoPin
 
-from conftest import (FOREIGN_PARENT_NONE, GITHUB_LIMIT_LINE, copied_origin, died_of,
-                      git_identity, origin_clone, run_git)
+from conftest import (BLOCKER_LISTING, FOREIGN_MERGE, FOREIGN_PARENT_NONE, GITHUB_LIMIT_LINE,
+                      MAIN_MERGE, UAT_MERGE, copied_origin, died_of, git_identity, origin_clone,
+                      run_git)
 
 FORK = "https://github.com/fork/widgets.git"
 LISTING_UNPARSED = "gh answered a listing that does not parse"
@@ -903,6 +905,76 @@ def test_a_repo_name_that_does_not_parse_fails_the_blocker_listing_naming_it(fix
     with pytest.raises(Unparsed) as failed:
         real_gh(fixture_gh).blockers(5)
     assert failed.value.stderr == "gh answered a repo name that is no owner/name: null"
+
+
+# The read of #5's blockers, foreign ones included.
+ISSUE_BLOCKERS = [
+    "api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
+    "-F", "number=5",
+    "-f", "query=query($owner: String!, $name: String!, $number: Int!, $endCursor: String)"
+    " { repository(owner: $owner, name: $name) { nameWithOwner issue(number: $number)"
+    " { blockedBy(first: 100, after: $endCursor,"
+    " orderBy: {field: DEPENDENCY_ADDED_AT, direction: ASC})"
+    " { pageInfo { hasNextPage endCursor } nodes { number repository { nameWithOwner }"
+    " state stateReason title closedByPullRequestsReferences(first: 100,"
+    " includeClosedPrs: true) { nodes { number repository { nameWithOwner } state"
+    " baseRefName mergeCommit { oid } } } } } } } }",
+    "--jq", ".data.repository | .nameWithOwner as $repository | .issue.blockedBy.nodes[]"
+    " | [$repository, .number, .repository.nameWithOwner, .state, .stateReason, .title,"
+    " [.closedByPullRequestsReferences.nodes[] | select(.state == \"MERGED\")"
+    " | [.number, .repository.nameWithOwner, .baseRefName, .mergeCommit.oid]]] | tojson",
+]
+
+
+def test_issue_blockers_lists_each_with_its_repository_state_word_title_and_merged_prs(
+        fixture_gh):
+    fixture_gh.reply(ISSUE_BLOCKERS, "".join(line + "\n" for line in (
+        '["fork/widgets",4,"fork/widgets","OPEN",null,"Open",[]]',
+        '["fork/widgets",3,"fork/widgets","CLOSED","COMPLETED","Done",'
+        '[[50,"fork/widgets","uat","%s"],[51,"fork/widgets","main","%s"]]]'
+        % (UAT_MERGE, MAIN_MERGE),
+        '["fork/widgets",8,"fork/widgets","CLOSED","NOT_PLANNED","Dropped",[]]',
+        '["fork/widgets",9,"fork/widgets","CLOSED","DUPLICATE","Twice",[]]',
+        '["fork/widgets",10,"fork/widgets","CLOSED",null,"No reason",[]]',
+        '["fork/widgets",12,"other-owner/other-repo","CLOSED","COMPLETED","Elsewhere",'
+        '[[13,"other-owner/other-repo","trunk","%s"]]]' % FOREIGN_MERGE)))
+
+    assert real_gh(fixture_gh).issue_blockers(5) == BLOCKER_LISTING
+    assert fixture_gh.argvs() == [ISSUE_BLOCKERS]
+
+
+def test_an_issue_with_no_blockers_lists_none(fixture_gh):
+    fixture_gh.reply(ISSUE_BLOCKERS, "")
+
+    assert real_gh(fixture_gh).issue_blockers(5) == []
+
+
+def test_a_reopened_blocker_is_open_and_a_foreign_pr_of_an_own_blocker_names_its_repository(
+        fixture_gh):
+    fixture_gh.reply(ISSUE_BLOCKERS, (
+        '["fork/widgets",4,"Fork/Widgets","OPEN","REOPENED","Again",'
+        '[[13,"other-owner/other-repo","trunk","%s"]]]\n' % FOREIGN_MERGE))
+
+    assert real_gh(fixture_gh).issue_blockers(5) == [IssueBlocker(4, None, "open", "Again", [
+        ClosingPr(13, "other-owner/other-repo#13", "trunk", FOREIGN_MERGE)])]
+
+
+@pytest.mark.parametrize("answer", [
+    "not json", "null", "[]",
+    '["fork/widgets",null,"fork/widgets","OPEN",null,"T",[]]',
+    '["fork/widgets",4,null,"OPEN",null,"T",[]]',
+    '["fork/widgets",4,"","OPEN",null,"T",[]]',
+    '["",4,"fork/widgets","OPEN",null,"T",[]]',
+    '["fork/widgets",4,"fork/widgets","MERGED",null,"T",[]]',
+    '["fork/widgets",4,"fork/widgets","CLOSED","REOPENED","T",[]]',
+    '["fork/widgets",4,"fork/widgets","OPEN",null,null,[]]',
+    '["fork/widgets",4,"fork/widgets","OPEN",null,"T",null]',
+    '["fork/widgets",4,"fork/widgets","OPEN",null,"T",[[50,"fork/widgets","main",null]]]',
+    '["fork/widgets",4,"fork/widgets","OPEN",null,"T",[[50,"","main","abc"]]]',
+    '["fork/widgets",4,"fork/widgets","OPEN",null,"T",[[50,"fork/widgets","main"]]]',
+])
+def test_an_answer_that_is_no_issue_blocker_is_unparsed(answer):
+    assert_listing_unparsed(answer, issue_blocker)
 
 
 def api_id_argv(number):

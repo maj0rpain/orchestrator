@@ -487,6 +487,11 @@ recommended answer, and each question with the answer taken is recorded in the
 plan's Decisions. Taken only by a quick autopilot. An issue it finds already
 done is skipped, never closed.
 
+**Blocker**:
+An issue that another issue is marked as blocked by on GitHub. It holds that
+issue back while it is open, and is done once it is closed, for whatever
+reason.
+
 **Blocking edge**:
 A native GitHub dependency recording that one ticket of a breakdown cannot
 start until another, its blocker, is closed. `ticket next` reads only

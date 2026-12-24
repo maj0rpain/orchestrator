@@ -43,7 +43,7 @@ from orch.archive import ArchiveRefused
 from orch.branch_record import branch_record_key
 from orch.cli import run_context
 from orch.common import read_bytes_opt, read_raw, rm_rf
-from orch.gh import LABEL_READ_LIMIT
+from orch.gh import LABEL_READ_LIMIT, ClosingPr, IssueBlocker
 from orch.gh_fake import FakeGh, FakeStore
 # gh's primary-limit wording, named in the fake, for the tests that import it from here.
 from orch.gh_fake import API_LIMIT  # noqa: F401
@@ -1706,6 +1706,24 @@ def blocker_line(n, state, repo="acme/widgets"):
     """The line gh prints for blocker #n of <repo>, in BLOCKERS_JQ's
     fields."""
     return "%d\t%s\thttps://api.github.com/repos/%s" % (n, state, repo)
+
+
+# The commits BLOCKER_LISTING's PRs merged as.
+UAT_MERGE, MAIN_MERGE, FOREIGN_MERGE = "a" * 40, "b" * 40, "c" * 40
+# What a read of the blockers of an issue blocked by issues of its own repo and
+# then one of another answers, on the real adapter and the fake alike: an open
+# one, one of each close reason, one closed for no reason given, and a foreign
+# one closed by a PR of its own repository.
+BLOCKER_LISTING = [
+    IssueBlocker(4, None, "open", "Open", []),
+    IssueBlocker(3, None, "completed", "Done", [
+        ClosingPr(50, None, "uat", UAT_MERGE), ClosingPr(51, None, "main", MAIN_MERGE)]),
+    IssueBlocker(8, None, "not-planned", "Dropped", []),
+    IssueBlocker(9, None, "duplicate", "Twice", []),
+    IssueBlocker(10, None, "completed", "No reason", []),
+    IssueBlocker(12, "other-owner/other-repo#12", "completed", "Elsewhere", [
+        ClosingPr(13, "other-owner/other-repo#13", "trunk", FOREIGN_MERGE)]),
+]
 
 
 def fake(seed):

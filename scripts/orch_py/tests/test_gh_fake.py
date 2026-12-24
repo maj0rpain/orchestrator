@@ -5,8 +5,9 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import FOREIGN_BLOCKER, blocker_line, fake
-from orch.gh import GhFailed, ListedPr, PrStateRefs, Unparsed
+from conftest import (BLOCKER_LISTING, FOREIGN_BLOCKER, FOREIGN_MERGE, MAIN_MERGE, UAT_MERGE,
+                      blocker_line, fake)
+from orch.gh import GhFailed, IssueBlocker, ListedPr, PrStateRefs, Unparsed
 from orch.gh_fake import FakeGh
 
 
@@ -214,6 +215,41 @@ def test_a_lagged_blockers_read_refuses_a_stale_blocker_of_another_repository(se
     with pytest.raises(GhFailed) as failed:
         fake(seed).blockers(162)
     assert failed.value.stderr == FOREIGN_BLOCKER % 162
+
+
+def test_issue_blockers_answers_what_the_real_adapter_answers(seed):
+    seed.issue(5, "open")
+    seed.issue(4, "open")
+    seed.issue(3, "closed", reason="completed")
+    seed.issue(8, "closed", reason="not planned")
+    seed.issue(9, "closed", reason="duplicate")
+    seed.issue(10, "closed")
+    for n, title in ((4, "Open"), (3, "Done"), (8, "Dropped"), (9, "Twice"), (10, "No reason")):
+        seed.title(n, title)
+    seed.blocked_by(5, 4, 3, 8, 9, 10)
+    seed.foreign_blocker(5, "other-owner/other-repo", 12)
+    seed.foreign_issue("other-owner/other-repo", 12, "closed", "Elsewhere", reason="completed")
+    seed.foreign_closing_pr("other-owner/other-repo", 12, 13, "trunk", FOREIGN_MERGE)
+    for n, state, base in ((50, "merged", "uat"), (51, "merged", "main"), (52, "open", "main")):
+        seed.pr(n, state, "topic-%d" % n, base)
+        seed.pr_closing(n, "3")
+    seed.pr_merge_commit(50, UAT_MERGE)
+    seed.pr_merge_commit(51, MAIN_MERGE)
+
+    assert fake(seed).issue_blockers(5) == BLOCKER_LISTING
+
+
+def test_a_foreign_blocker_seeded_with_no_issue_of_its_own_is_open(seed):
+    seed.issue(5, "open")
+    seed.foreign_blocker(5, "other-owner/other-repo", 12)
+
+    assert fake(seed).issue_blockers(5) == [
+        IssueBlocker(12, "other-owner/other-repo#12", "open", "", [])]
+
+
+def test_the_blockers_read_of_an_unstored_issue_fails_as_gh_does(seed):
+    with pytest.raises(GhFailed):
+        fake(seed).issue_blockers(163)
 
 
 def test_a_pr_create_whose_head_already_has_an_open_pr_into_the_base_fails_as_gh_does(seed):

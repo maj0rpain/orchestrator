@@ -454,6 +454,16 @@ orch.sh - deterministic operations for the orchestrator flow
                               when none qualifies; 2 on a usage error or a
                               gh failure - recording no state. A parent in
                               another repository is no parent, with a warning
+  issue blockers <n>          print one line per issue that blocks issue <n>, in
+                              GitHub's order, one of another repository
+                              included, as four tab-separated fields: its
+                              reference (#<m>, or <owner>/<name>#<m> for
+                              another repository); open, completed, not-planned
+                              or duplicate; the merged PRs that closed it, each
+                              <PR reference>:<base branch>:<merge commit>,
+                              joined with commas, or -; and its title. Prints
+                              nothing and exits 0 when it has none; 1 on a
+                              usage error or a gh failure - recording no state
   pr open <title> <body-file> [--label <name>]...
                               push and open a draft PR against the flow's base
                               branch, or, when a PR is already recorded,

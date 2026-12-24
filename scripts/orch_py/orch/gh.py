@@ -84,8 +84,9 @@ SUB_ISSUES_JQ = ('.[] | "\\(.number)\\t\\(.state | ascii_upcase)\\t'
                  '\\(.issue_dependencies_summary.blocked_by // "")\\t\\(.state_reason // "")\\t'
                  '\\(.repository_url // "")\\t\\(.parent_issue_url // "")"')
 
-# An issue's blockers as both blocker listings read them: each one's number,
-# its state and its repository URL, whose repository tells a foreign link.
+# An issue's blockers as blockers and blockers_states read them, both refusing
+# a foreign one: each one's number, its state and its repository URL, whose
+# repository tells a foreign link.
 BLOCKERS_JQ = ('.[] | "\\(.number)\\t\\(.state | ascii_upcase)\\t'
                '\\(.repository_url // "")"')
 
@@ -335,6 +336,31 @@ class Blocker(NamedTuple):
     number: int
     state: str
     repository: str
+
+
+class ClosingPr(NamedTuple):
+    """One merged PR that closed an issue: its number, the <owner>/<name>#<n>
+    of one of another repository than the Repo, or None, the base branch it
+    merged into and its merge commit's SHA."""
+
+    number: int
+    foreign: Optional[str]
+    base: str
+    merge_commit: str
+
+
+class IssueBlocker(NamedTuple):
+    """One issue another is blocked by, a foreign one included: its number,
+    the <owner>/<name>#<n> of one of another repository than the Repo, or
+    None, its state - open, or why it closed: completed, which a close GitHub
+    gives no reason for reads as too, not-planned or duplicate - its title
+    and the merged PRs that closed it."""
+
+    number: int
+    foreign: Optional[str]
+    state: str
+    title: str
+    closing_prs: List[ClosingPr]
 
 
 class ParentLink(NamedTuple):
@@ -810,6 +836,16 @@ def _json_string_or_null(value: object) -> bool:
     return value is None or _json_string(value)
 
 
+def _json_filled_string(value: object) -> bool:
+    """Whether a decoded JSON value is a string that is not empty."""
+    return _json_string(value) and value != ""
+
+
+def _json_list(value: object) -> bool:
+    """Whether a decoded JSON value is a list, whatever it holds."""
+    return isinstance(value, list)
+
+
 def _json_fields(value: object, *checks: Callable[[object], bool]) -> list:
     """A decoded JSON-lines value as its fields: an array as wide as
     <checks>, each field passing the check at its place. Raises Unparsed "gh
@@ -870,6 +906,68 @@ def listed_parent(own: Optional[str], number: Optional[int],
     if number is None or not own or not parent_repository:
         raise Unparsed(LISTING_UNPARSED)
     return parent_link(own, number, parent_repository)
+
+
+# The GraphQL query and --jq behind issue_blockers: an issue's blockers, foreign
+# ones included, 100 a page, in the order the edges were added, which is the
+# order the REST blocker listings answer; one line, so a logged argv stays one
+# line. The --jq writes each blocker as one JSON array on its own line: the
+# queried repository's name, then IssueBlocker's facts as GitHub gives them,
+# its merged closing PRs each an array of their own.
+ISSUE_BLOCKERS_QUERY = (
+    "query($owner: String!, $name: String!, $number: Int!, $endCursor: String)"
+    " { repository(owner: $owner, name: $name) { nameWithOwner issue(number: $number)"
+    " { blockedBy(first: 100, after: $endCursor,"
+    " orderBy: {field: DEPENDENCY_ADDED_AT, direction: ASC})"
+    " { pageInfo { hasNextPage endCursor } nodes { number repository { nameWithOwner }"
+    " state stateReason title closedByPullRequestsReferences(first: 100,"
+    " includeClosedPrs: true) { nodes { number repository { nameWithOwner } state"
+    " baseRefName mergeCommit { oid } } } } } } } }"
+)
+ISSUE_BLOCKERS_JQ = (
+    ".data.repository | .nameWithOwner as $repository | .issue.blockedBy.nodes[]"
+    " | [$repository, .number, .repository.nameWithOwner, .state, .stateReason, .title,"
+    " [.closedByPullRequestsReferences.nodes[] | select(.state == \"MERGED\")"
+    " | [.number, .repository.nameWithOwner, .baseRefName, .mergeCommit.oid]]] | tojson"
+)
+# The state word of a closed blocker by its GraphQL stateReason, null where
+# GitHub gives none.
+CLOSED_STATE_WORDS = {None: "completed", "COMPLETED": "completed", "NOT_PLANNED": "not-planned",
+                      "DUPLICATE": "duplicate"}
+
+
+def _blocker_state_word(state: str, reason: Optional[str]) -> str:
+    """IssueBlocker's state word for GitHub's <state> and <reason>. Raises
+    Unparsed "gh answered a listing that does not parse" on a state or a
+    close reason it does not know, which is never guessed at."""
+    if state == "OPEN":
+        return "open"
+    if state != "CLOSED" or reason not in CLOSED_STATE_WORDS:
+        raise Unparsed(LISTING_UNPARSED)
+    return CLOSED_STATE_WORDS[reason]
+
+
+def _closing_pr(own: str, value: object) -> ClosingPr:
+    """One decoded [number, repository, base, merge commit] array of an
+    ISSUE_BLOCKERS_JQ row as its ClosingPr, <own> the queried repository's
+    name. Raises Unparsed "gh answered a listing that does not parse" on a
+    value that is not one."""
+    number, repository, base, merge_commit = _json_fields(
+        value, _json_number, _json_filled_string, _json_filled_string, _json_filled_string)
+    return ClosingPr(number, foreign_end(own, repository, number), base, merge_commit)
+
+
+def issue_blocker(value: object) -> IssueBlocker:
+    """One decoded ISSUE_BLOCKERS_JQ array as its IssueBlocker. Raises
+    Unparsed "gh answered a listing that does not parse" on a value that is
+    not one, a missing repository name included, which is never read as
+    local."""
+    own, number, repository, state, reason, title, closing_prs = _json_fields(
+        value, _json_filled_string, _json_number, _json_filled_string, _json_string,
+        _json_string_or_null, _json_string, _json_list)
+    return IssueBlocker(number, foreign_end(own, repository, number),
+                        _blocker_state_word(state, reason), title,
+                        [_closing_pr(own, pr) for pr in closing_prs])
 
 
 # The GraphQL query and --jq behind issues_open_candidate_rows: the open issues,
@@ -2303,6 +2401,16 @@ class Gh:
         """The issues #n is blocked by, in GitHub's order, each with OPEN or
         CLOSED; GhFailed naming one of another repository."""
         return [(row.number, row.state) for row in self._local_blockers(n)]
+
+    def issue_blockers(self, n: int) -> List[IssueBlocker]:
+        """The issues #n is blocked by, open or closed, in GitHub's order,
+        each of another repository kept with its repository's name - unlike
+        blockers and blockers_states, which refuse one."""
+        return json_rows(self._gh(
+            ["api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
+             "-F", "number=%d" % n, "-f", "query=" + ISSUE_BLOCKERS_QUERY,
+             "--jq", ISSUE_BLOCKERS_JQ]
+        ), issue_blocker)
 
     def _issue_api_id(self, n: int) -> str:
         """The issue's REST id, which the sub-issue and dependency writes name
