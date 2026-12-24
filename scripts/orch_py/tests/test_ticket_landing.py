@@ -4,15 +4,16 @@ tmp_path store - or, for a close on a handed checkout's repo, a fixture gh:
 ADR-0067's carve-out for git history semantics, a rebase, a fast-forward and a
 same-named tag (#2337). The cases of the bash ticket close, ticket merge,
 same-named tag and ticket reclaim sections that read real git state: close's
-merged refusal (#1146), --unmerged and the no-worktree case; merge's refusals
-of a worktree that is there before anything moves, a clean merge, a conflict's
-exit 3 with both branches at their prior tips, an abort failing after that
-conflict, a rebase failing any other way and a fast-forward failing after a
-clean rebase; and reclaim's guard (ADR-0054) in two cases, one per arm, proving
-a refusal discards nothing, each leftover's case, and, under a relative root,
-the report `report save` keeps found by reclaim. close's and reclaim's argument
-refusals, merge's no-worktree refusal, and reclaim's other guard cases and
-detached-checkout refusal run on FakeGit in test_ticket_noun.py."""
+merged refusal (#1146) and --unmerged; merge's refusals of a worktree that is
+there before anything moves, a clean merge, a conflict's exit 3 with both
+branches at their prior tips, an abort failing after that conflict, a rebase
+failing any other way and a fast-forward failing after a clean rebase; and
+reclaim's guard (ADR-0054) in two cases, one per arm, proving a refusal
+discards nothing, each leftover's case, and, under a relative root, the report
+`report save` keeps found by reclaim. close's and reclaim's argument refusals,
+close of a ticket with no worktree, close's GitHub refusal, merge's no-worktree
+refusal, and reclaim's other guard cases and detached-checkout refusal run on
+FakeGit in test_ticket_noun.py."""
 from __future__ import annotations
 
 import os
@@ -22,12 +23,11 @@ from pathlib import Path
 import pytest
 
 from conftest import (AUTOPILOT, CLAUDE, FOREIGN_LEFT_OUT, GH_502, GITHUB_ORIGIN, RECLAIM_ACTIVE,
-                      RECLAIM_DONE, TICKET7, TICKET_PARENT, added, committed, conflicting, died_of, fake,
-                      git_repo, has_branch, hold_flow, mid_rebase, move_elsewhere, orch_tw, rebasing,
-                      run_git, tip, write, wt_path)
+                      RECLAIM_DONE, TICKET7, TICKET_PARENT, CloseReasonsRecorded, added, committed,
+                      conflicting, died_of, fake, git_repo, has_branch, hold_flow,
+                      mid_rebase, move_elsewhere, orch_tw, rebasing, run_git, tip, write, wt_path)
 from orch import ticket
 from orch.cli import run_context
-from orch.gh_fake import FakeGh
 from orch.git import Git, GitFailure
 from orch.git_helpers import exclude_orch_dirs
 from test_ticket_worktree import tw_in
@@ -49,20 +49,6 @@ def orch_ticket_at(root, seed, *argv, gh=None):
                       gh=fake(seed) if gh is None else gh)
 
 
-class CloseReasonsRecorded(FakeGh):
-    """The gh fake on <seed>'s store, keeping each close it is asked for as
-    (issue, reason) in closes - the store alone records completed for a
-    close naming no reason too."""
-
-    def __init__(self, seed):
-        super().__init__(seed.store, {}, sleep=lambda _: None)
-        self.closes = []
-
-    def issue_close(self, n, reason="", comment="", duplicate_of=None):
-        self.closes.append((n, reason))
-        super().issue_close(n, reason=reason, comment=comment, duplicate_of=duplicate_of)
-
-
 def work(path, name, text):
     """<name> committed holding <text> in the checkout at <path>, its message
     "<name>: <text>"."""
@@ -80,17 +66,6 @@ def switched(repo, capsys, n):
 
 
 # --- ticket close ---------------------------------------------------------------------
-
-
-def test_close_of_a_ticket_with_no_worktree_closes_it(ticket_repo, seed, capsys):
-    seed.issue(7, "open")
-    gh = CloseReasonsRecorded(seed)
-
-    assert orch_ticket(seed, "close", "7", gh=gh) == 0
-
-    assert capsys.readouterr() == ("", "")
-    assert seed.state_of(7) == "CLOSED"
-    assert gh.closes == [(7, "completed")]
 
 
 def test_close_refuses_a_ticket_whose_ticket_branch_is_unmerged(ticket7_repo, seed, capsys):
@@ -183,14 +158,6 @@ def test_close_ignores_a_leftover_directory_and_a_worktree_whose_directory_is_go
     assert orch_ticket(seed, "close", "25") == 0
 
     assert (seed.state_of(11), seed.state_of(25)) == ("CLOSED", "CLOSED")
-
-
-def test_a_close_github_refuses_dies_with_gh_s_first_line(ticket_repo, seed, capsys):
-    seed.issue(7, "open")
-    seed.fail("adapter_issue_close", GH_502)
-
-    assert died_of(capsys, lambda: orch_ticket(seed, "close", "7")) == (
-        1, "", "orch: gh could not close ticket #7: HTTP 502: Bad Gateway\n")
 
 
 # --- ticket merge ---------------------------------------------------------------------

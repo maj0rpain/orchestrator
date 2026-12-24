@@ -1233,10 +1233,11 @@ def wt_path(root, n):
     return str(root / ".orchestrator" / "worktrees" / ("t%s" % n))
 
 
-def no_worktrees(root):
-    """A FakeGit checkout at <root> on TICKET_PARENT, its worktree list
-    holding no worktrees."""
-    git = FakeGit(toplevel=str(root))
+def no_worktrees(root, fake_class=FakeGit):
+    """A checkout at <root> on TICKET_PARENT, its worktree list holding no
+    worktrees, held by a <fake_class> fake, FakeGit unless another is
+    named."""
+    git = fake_class(toplevel=str(root))
     git.seed("worktree_list", answer=[])
     git.at(str(root)).seed("current_branch", answer=TICKET_PARENT)
     return git
@@ -1671,6 +1672,20 @@ def blocker_line(n, state, repo="acme/widgets"):
 def fake(seed):
     """The gh fake on <seed>'s store, its retries never sleeping."""
     return FakeGh(seed.store, {}, sleep=lambda _: None)
+
+
+class CloseReasonsRecorded(FakeGh):
+    """The gh fake on <seed>'s store, keeping each close it is asked for as
+    (issue, reason) in closes - the store alone records completed for a
+    close naming no reason too."""
+
+    def __init__(self, seed):
+        super().__init__(seed.store, {}, sleep=lambda _: None)
+        self.closes = []
+
+    def issue_close(self, n, reason="", comment="", duplicate_of=None):
+        self.closes.append((n, reason))
+        super().issue_close(n, reason=reason, comment=comment, duplicate_of=duplicate_of)
 
 
 class LabelWritesGh(FakeGh):
