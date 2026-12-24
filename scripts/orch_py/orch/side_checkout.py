@@ -372,8 +372,11 @@ class SideCheckoutRun(NamedTuple):
     merged-PR closes ask GitHub for it at most once - the environment, the
     root of the checkout the command runs in (an archive's directory is
     shown from it), the clock an archive is stamped by, and the directory
-    the command runs in - None reads the working directory. Every site that
-    builds one builds it through of."""
+    the command runs in - None reads the working directory. The carrier's git
+    adapter is bound at the checkout the command runs in, which the sweep may
+    remove, so the sweep goes on through the run at_main answers. Every
+    caller builds its run through of, and at_main derives the sweep's from
+    it."""
 
     adapters: LookupAdapters
     env: Mapping[str, str]
@@ -390,6 +393,12 @@ class SideCheckoutRun(NamedTuple):
         run hold the same one."""
         return cls(LookupAdapters.of(gh, git, env, pin), env, root, clock, here)
 
+    def at_main(self, main: BoundCheckout) -> "SideCheckoutRun":
+        """This run with its carrier's git reads at the main checkout <main>:
+        the same run on the carrier's twin (LookupAdapters.twin) over <main>'s
+        git adapter."""
+        return self._replace(adapters=self.adapters.twin(main.git))
+
     @property
     def gh(self):
         """The gh adapter the carrier answers, made at the first read."""
@@ -402,9 +411,11 @@ class SideCheckoutRun(NamedTuple):
 
 
 def sweep_reads(side_run: SideCheckoutRun) -> VerdictReads:
-    """One sweep's VerdictReads off the run's carrier <side_run>: the default
-    branch through its lookup adapters, kept on the carrier, and the base
-    setting through its git adapter."""
+    """One sweep's VerdictReads off the carrier of the run <side_run>: the
+    default branch through its lookup adapters, kept on the carrier, and the
+    base setting and the branch records through its git adapter - the main
+    checkout's for the reads the sweep makes itself, the run's own for those
+    add makes and hands it."""
     git = side_run.git
     return verdict_reads(git, lambda: default_branch(side_run.adapters).name,
                          lambda: base_setting(git))
@@ -456,7 +467,9 @@ def side_checkout_close_missed(side_run: SideCheckoutRun, path: str, branch: str
     and its issue the one a `quick/<issue>-` branch names - any other branch
     is skipped. Reads the issue's state through gh's state-and-labels read,
     and closes it, when open, through pr's close_missed_finish, in-process,
-    at the run's clock's time. A failed read or close warns and never fails the
+    at the run's clock's time. <side_run> is the sweep's, at the main checkout
+    (at_main), since the sweep may already have removed the checkout the
+    command ran in. A failed read or close warns and never fails the
     sweep: a death in the close is the close's alone."""
     from orch.pr import close_missed_finish
 
@@ -502,10 +515,16 @@ def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun,
     branch left checked out. A hand-made worktree holding a flow is reported
     and left alone. Its status: 0, or 1 when any finished checkout failed;
     it dies when a verdict could not be read. <reads> are the clone-wide
-    facts its verdicts share, a caller's that read some already, else its
-    own; either way the default branch is the one <side_run>'s carrier
-    keeps, so the sweep and its merged-PR closes ask GitHub for it at most
-    once."""
+    facts its verdicts share, a caller's that read some already, through the
+    git adapter the caller made them on, else its own; either way the default
+    branch is the one <side_run>'s carrier keeps, so the sweep and its
+    merged-PR closes ask GitHub for it at most once. The checkouts are listed
+    through <side_run>'s git adapter; every later read of the clone the sweep
+    makes itself, the merged-PR closes' included, goes through its twin at
+    the main checkout (at_main). Before the first removal the repo pin, which
+    reads origin through the adapter it was made on, resolves, and the gh
+    adapter's GitHub limit record is answered the main checkout: no read
+    runs in a checkout the sweep removed."""
     if argv:
         die(PRUNE_USAGE)
     root, clock = side_run.root, side_run.clock
@@ -518,8 +537,9 @@ def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun,
     # runs once it removes the checkout the command ran in.
     main = BoundCheckout.at(side_run.git, main_root)
     git = main.git
+    main_run = side_run.at_main(main)
     if reads is None:
-        reads = sweep_reads(side_run)
+        reads = sweep_reads(main_run)
     with _in_main_checkout(main_root):
         finished: List[Tuple[str, str]] = []
         unread = 0
@@ -527,10 +547,10 @@ def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun,
             if checkout.kind == "main":
                 if not checkout.flow:
                     continue
-                verdict, branch, _ = finished_flow(side_run.gh, flow_state_file(checkout.path),
+                verdict, branch, _ = finished_flow(main_run.gh, flow_state_file(checkout.path),
                                                    reads.default)
             elif checkout.kind == "side":
-                verdict, branch = side_checkout_verdict(side_run.gh, git, checkout, reads)
+                verdict, branch = side_checkout_verdict(main_run.gh, git, checkout, reads)
             else:
                 if checkout.flow:
                     stdout_write("%s: not a side checkout, left alone\n" % checkout.path)
@@ -547,9 +567,14 @@ def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun,
         if not finished:
             stdout_write("no finished side checkouts\n")
             return 0
+        # The pin may be bound at a checkout about to be removed: it keeps
+        # what it resolves, and the gh adapter's GitHub limit record, which
+        # would find the main checkout through it, is answered here.
+        main_run.adapters.pin.resolve()
+        main_run.gh.limits.main_checkout = lambda: main_root
         failed = False
         for path, branch in finished:
-            side_checkout_close_missed(side_run, path, branch)
+            side_checkout_close_missed(main_run, path, branch)
             if path == main_root:
                 failed = not _archive_main_in_place(main, root, clock) or failed
                 continue

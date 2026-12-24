@@ -881,7 +881,8 @@ class FakeGh:
     The limit record's main checkout defaults to the pin's git adapter's
     answer, or with no pin to unreadable; a tick or a run replaces that
     default with its own resolved main checkout through
-    orch.autopilot.tick_run_of."""
+    orch.autopilot.tick_run_of, and the finished sweep with its own before
+    its first removal."""
 
     def __init__(
         self,
