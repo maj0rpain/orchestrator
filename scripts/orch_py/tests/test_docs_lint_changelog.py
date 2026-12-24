@@ -3,7 +3,7 @@ scan_changelog on tmp_path roots, and scan_changelog_fragments on git
 repositories under pytest's temporary directories - most a private copy per
 test of a template built once for this file, the read-only one built once and
 shared - its parent lookup faked with FakeGh. Each test asserts only what a
-rule returns."""
+rule returns, or what a --base-rules run prints and exits with."""
 from __future__ import annotations
 
 import shutil

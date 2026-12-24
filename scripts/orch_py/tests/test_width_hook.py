@@ -7,9 +7,9 @@ nested-repo case, where the port departs from the bash hook, and the two
 suffix-filter cases, where a dirty file neither .md nor .sh is left out. Each
 asserts what a run leaves - its exit status, its stderr and whether a snapshot
 is left behind - and the suffix-filter cases also assert the snapshot's
-contents and the paths the fake hashed. The registration in
-.claude/settings.json and the entry script, scripts/dev/hook-edit-width.py, are
-tested end to end."""
+contents and the paths the fake hashed. The command .claude/settings.json
+registers, copied here as COMMAND, is run end to end through the entry script,
+scripts/dev/hook-edit-width.py."""
 from __future__ import annotations
 
 import hashlib
@@ -535,7 +535,7 @@ def test_a_changed_file_under_a_repo_nested_in_the_checkout_is_judged_by_the_sna
         2, past("docs/inner/notes.md", 3))
 
 
-# --- the registration and the entry script ---------------------------------------------
+# --- the registered command and the entry script ------------------------------
 
 
 def run_command(stdin_text, cwd):
