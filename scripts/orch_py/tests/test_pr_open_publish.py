@@ -624,6 +624,15 @@ def old_pr(github, branch):
     return github
 
 
+def one_combined_read(github):
+    """Seed <github> so a PR's state, draft flag and refs can be read once,
+    by the combined read alone: a second one, and each of the two reads it
+    combines, fails."""
+    github.fail("adapter_pr_state_draft", GH_502)
+    github.fail("adapter_pr_refs", GH_502)
+    github.fail_after("adapter_pr_state_refs", 1, GH_502)
+
+
 @pytest.fixture
 def recorded(root, github):
     """old_pr's PR #50 from FLOW_BRANCH, recorded in the flow's state."""
@@ -696,16 +705,29 @@ def test_a_recorded_pr_on_another_branch_is_refused(tmp_path, root, recorded, se
     assert seed.pr_numbers() == [50]
 
 
-@pytest.mark.parametrize("operation, what", [
-    ("adapter_pr_state_draft", "read the state of PR #50, recorded in state"),
-    ("adapter_pr_refs", "read the branch of PR #50, recorded in state"),
-])
-def test_a_recorded_pr_github_cannot_read_dies_relaying_gh(tmp_path, root, recorded, capsys,
-                                                           operation, what):
-    recorded.fail(operation, GH_502)
+def test_a_recorded_pr_both_closed_and_on_another_branch_is_refused_as_not_open(
+        tmp_path, root, recorded, capsys):
+    recorded.pr(50, "closed", "some-other-branch", "main")
 
     assert open_outcome(tmp_path, recorded, checkout_git(root, FLOW_BRANCH), capsys) == (
-        1, "", "orch: gh could not %s: HTTP 502: Bad Gateway\n" % what)
+        1, "", "orch: PR #50, recorded in state, is CLOSED, not open - no PR was opened or"
+        " updated\n")
+
+
+def test_a_recorded_pr_github_cannot_read_dies_relaying_gh(tmp_path, root, recorded, capsys):
+    recorded.fail("adapter_pr_state_refs", GH_502)
+
+    assert open_outcome(tmp_path, recorded, checkout_git(root, FLOW_BRANCH), capsys) == (
+        1, "", "orch: gh could not read PR #50, recorded in state: HTTP 502: Bad Gateway\n")
+
+
+def test_a_recorded_pr_is_checked_with_one_read(tmp_path, root, recorded, seed, capsys):
+    one_combined_read(recorded)
+
+    assert pr_open(tmp_path, recorded, checkout_git(root, FLOW_BRANCH), title="New title") == 0
+
+    assert capsys.readouterr() == ("50\n", "")
+    assert seed.pr_title_of(50) == "New title"
 
 
 def test_a_rejected_push_on_restart_leaves_the_pr_unwritten(tmp_path, root, recorded, seed,
@@ -757,8 +779,8 @@ def test_a_recorded_pr_that_is_no_plain_number_is_named_as_recorded(tmp_path, ro
     flow(root, pr="x50")
 
     assert open_outcome(tmp_path, recorded, checkout_git(root, FLOW_BRANCH), capsys) == (
-        1, "", "orch: gh could not read the state of PR #x50, recorded in state: GraphQL: Could"
-        " not resolve to a PullRequest with the number of x50. (repository.pullRequest)\n")
+        1, "", "orch: gh could not read PR #x50, recorded in state: GraphQL: Could not"
+        " resolve to a PullRequest with the number of x50. (repository.pullRequest)\n")
     assert (seed.pr_title_of(50), seed.pr_body_of(50)) == ("old title", "old body")
 
 
@@ -840,6 +862,18 @@ def test_a_failed_write_to_a_found_pr_dies_naming_it_the_pr_still_recorded(
     assert (recorded_pr(root), marker_of(git, FLOW_BRANCH)) == (50, "50")
 
 
+def test_a_found_pr_github_cannot_read_dies_pushing_nothing_the_pr_still_recorded(
+        tmp_path, root, unrecorded, seed, capsys):
+    unrecorded.fail("adapter_pr_state_refs", GH_502)
+    git = checkout_git(root, FLOW_BRANCH, rejected=True)
+
+    assert open_outcome(tmp_path, unrecorded, git, capsys, title="New title") == (
+        1, "", FOUND % 50 + "orch: gh could not read PR #50, recorded in state: HTTP 502: Bad"
+        " Gateway\n")
+    assert (recorded_pr(root), marker_of(git, FLOW_BRANCH)) == (50, "50")
+    assert (seed.pr_title_of(50), seed.pr_body_of(50)) == ("old title", "old body")
+
+
 def test_a_failed_branch_record_of_a_found_pr_warns_and_goes_on(tmp_path, root, unrecorded,
                                                                 seed, capsys):
     key = "branch.%s.orchestrator-pr" % FLOW_BRANCH
@@ -907,6 +941,30 @@ def test_publish_updates_the_open_pr_on_its_branch_opening_none(tmp_path, root, 
     assert published_pr(seed) == (
         "New title", "Closes #16\n\n" + COMPLETE_BODY, ["keep-me", "ci"], False)
     assert not state_json(root).exists()
+
+
+def test_publish_finds_and_checks_the_open_pr_with_one_listing_and_one_read(
+        tmp_path, root, published, seed, capsys):
+    one_combined_read(published)
+    published.fail_after("adapter_prs_open", 1, GH_502)
+
+    assert publish(tmp_path, published, checkout_git(root, QUICK_BRANCH)) == 0
+
+    assert capsys.readouterr() == ("50\n", PUBLISH_FOUND % 50)
+    assert seed.pr_body_of(50) == "Closes #16\n\n" + COMPLETE_BODY
+
+
+@pytest.mark.parametrize("extra", [(), ("--draft",)], ids=["ready", "draft"])
+def test_publish_s_found_pr_github_cannot_read_dies_unwritten_the_branch_recording_it(
+        tmp_path, root, published, seed, capsys, extra):
+    published.fail("adapter_pr_state_refs", GH_502)
+    git = checkout_git(root, QUICK_BRANCH, rejected=True)
+
+    assert publish_outcome(tmp_path, published, git, capsys, "--label", "ci", *extra) == (
+        1, "", PUBLISH_FOUND % 50 + "orch: gh could not read PR #50, open on its branch: HTTP"
+        " 502: Bad Gateway\n")
+    assert published_pr(seed) == ("old title", "old body", ["keep-me"], False)
+    assert marker_of(git, QUICK_BRANCH) == "50"
 
 
 def test_publish_s_found_pr_into_another_base_follows_that_base_naming_the_recorded_one(

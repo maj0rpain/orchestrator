@@ -179,11 +179,24 @@ class SubIssue(NamedTuple):
 
 
 class ListedPr(NamedTuple):
-    """One PR of the open PRs from a branch: its number, and whether it
-    comes from a fork (isCrossRepository)."""
+    """One PR of the open PRs from a branch: its number, whether it is a
+    draft, and whether it comes from a fork (isCrossRepository)."""
 
     number: int
+    draft: bool
     cross_repository: bool
+
+
+class PrStateRefs(NamedTuple):
+    """One PR's state and refs: its state - OPEN, CLOSED or MERGED - whether
+    it is a draft, its head SHA, its head branch and its base branch, each of
+    the three "" where GitHub leaves it unset."""
+
+    state: str
+    draft: bool
+    head_oid: str
+    head: str
+    base: str
 
 
 class OpenPrBody(NamedTuple):
@@ -737,10 +750,10 @@ def parse_sub_issues(text: str) -> List[SubIssue]:
 
 
 def listed_pr(value: object) -> ListedPr:
-    """One decoded prs_open array, [number, isCrossRepository], as its
-    ListedPr. Raises Unparsed "gh answered a listing that does not parse" on
-    a value that is not one."""
-    return ListedPr(*_json_fields(value, _json_number, _json_flag))
+    """One decoded prs_open array, [number, isDraft, isCrossRepository], as
+    its ListedPr. Raises Unparsed "gh answered a listing that does not parse"
+    on a value that is not one."""
+    return ListedPr(*_json_fields(value, _json_number, _json_flag, _json_flag))
 
 
 def open_pr_body(value: object) -> OpenPrBody:
@@ -1543,8 +1556,8 @@ class Gh:
             args += ["--base", base]
         rows = json_rows(self._gh(
             args + ["--state", "open", "--limit", str(issue_list_limit(self.env)),
-                    "--json", "number,isCrossRepository",
-                    "--jq", ".[] | [.number, .isCrossRepository] | tojson"]
+                    "--json", "number,isDraft,isCrossRepository",
+                    "--jq", ".[] | [.number, .isDraft, .isCrossRepository] | tojson"]
         ), listed_pr)
         pr_list_limit_warn(self.env, len(rows), open_prs_phrase(head, base), search=False)
         return rows
@@ -1706,6 +1719,18 @@ class Gh:
                                           "--jq", ".state, .isDraft"]))
         lines += [""] * (2 - len(lines))
         return lines[0], lines[1] == "true"
+
+    def pr_state_refs(self, n: int) -> PrStateRefs:
+        """The PR's state, draft flag - only gh's "true" is a draft - head
+        SHA, head branch and base branch, in one read."""
+        lines = _captured_lines(self._gh(
+            ["pr", "view", str(n), "--json", "state,isDraft,headRefOid,headRefName,baseRefName",
+             "--jq", '.state, .isDraft, (.headRefOid // ""), (.headRefName // ""),'
+                     ' (.baseRefName // "")']
+        ))
+        lines += [""] * (5 - len(lines))
+        return PrStateRefs(state=lines[0], draft=lines[1] == "true", head_oid=lines[2],
+                           head=lines[3], base=lines[4])
 
     def pr_diff(self, n: int) -> str:
         """The PR's diff, as gh prints it."""

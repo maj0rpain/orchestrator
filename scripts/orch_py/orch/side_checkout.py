@@ -167,8 +167,8 @@ def finished_flow(gh, state_file: str, default: Callable[[], str]
                   ) -> Tuple[Verdict, str, List[Tuple[str, str]]]:
     """Whether the flow at <state_file> is finished, as bash finished_flow
     judged it: at done, and its recorded PR merged into its own base branch
-    (the default branch <default> names where the flow recorded none),
-    GitHub read through the gh adapter <gh>. With
+    (the default branch <default> names where the flow recorded none), the
+    PR read once through the gh adapter <gh>. With
     the verdict, the flow's branch and the one merged PR - its number as
     recorded and its head SHA, as tip_covered takes them - the branch tip is
     judged against."""
@@ -185,17 +185,16 @@ def finished_flow(gh, state_file: str, default: Callable[[], str]
         return Verdict(NOT_FINISHED, "no PR recorded"), branch, []
     base = state["base"] or default()
     try:
-        pr_state, _ = gh.pr_state_draft(recorded_number(pr))
-        if pr_state != "MERGED":
-            reason = "PR #%s is %s" % (pr, state_word(pr_state))
-            return Verdict(NOT_FINISHED, reason), branch, []
-        head, _, merged_base = gh.pr_refs(recorded_number(pr))
+        recorded = gh.pr_state_refs(recorded_number(pr))
     except GhFailed as failed:
         return Verdict(UNREAD, "could not read GitHub: " + gh_reason(failed.stderr)), branch, []
-    if merged_base != base:
-        reason = "PR #%s merged into %s, not %s" % (pr, merged_base, base)
+    if recorded.state != "MERGED":
+        reason = "PR #%s is %s" % (pr, state_word(recorded.state))
         return Verdict(NOT_FINISHED, reason), branch, []
-    return Verdict(FINISHED, ""), branch, [(pr, head)]
+    if recorded.base != base:
+        reason = "PR #%s merged into %s, not %s" % (pr, recorded.base, base)
+        return Verdict(NOT_FINISHED, reason), branch, []
+    return Verdict(FINISHED, ""), branch, [(pr, recorded.head_oid)]
 
 
 def tip_covered(git, branch: str, prs: Sequence[Tuple[str, str]]) -> Verdict:

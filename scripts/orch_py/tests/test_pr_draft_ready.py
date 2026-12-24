@@ -186,12 +186,24 @@ def test_no_open_pr_exits_1_touching_no_closed_or_merged_pr(seed, git, verb, cap
     assert snapshot(seed.store) == before
 
 
-def test_an_unreadable_pr_exits_2(seed, git, mine, capsys):
+@pytest.mark.parametrize("verb, draft, said", [
+    ("draft", False, "PR #57 is now a draft\n"),
+    ("draft", True, "PR #57 is already a draft\n"),
+    ("ready", True, "PR #57 is now ready\n"),
+    ("ready", False, "PR #57 is already ready\n"),
+], ids=["draft a ready PR", "draft a draft PR", "ready a draft PR", "ready a ready PR"])
+def test_the_draft_flag_comes_from_one_listing_with_no_read_of_the_pr(
+        seed, git, mine, capsys, verb, draft, said):
+    if draft:
+        seed.pr_draft(57)
     seed.fail("adapter_pr_state_draft", GH_502)
+    seed.fail("adapter_pr_state_refs", GH_502)
+    seed.fail_after("adapter_prs_open", 1, GH_502)
 
-    assert orch_pr(seed, git, "draft", env=CLAUDE) == 2
+    assert orch_pr(seed, git, verb, env=CLAUDE) == 0
 
-    assert capsys.readouterr() == ("", "orch: gh could not read PR #57: HTTP 502: Bad Gateway\n")
+    assert capsys.readouterr() == (said, "")
+    assert seed.draft_of(57) == (verb == "draft")
 
 
 def test_an_unreadable_pr_list_exits_2(seed, git, mine, capsys):
@@ -201,6 +213,15 @@ def test_an_unreadable_pr_list_exits_2(seed, git, mine, capsys):
 
     assert capsys.readouterr() == (
         "", "orch: gh could not list the open PRs from %s: HTTP 502: Bad Gateway\n" % BRANCH)
+
+
+def test_a_pr_list_that_does_not_parse_exits_2(seed, git, mine, capsys):
+    seed.pr_cross(57, "maybe")
+
+    assert orch_pr(seed, git, "draft", env=CLAUDE) == 2
+
+    assert capsys.readouterr() == (
+        "", "orch: the open PRs from %s could not be read\n" % BRANCH)
 
 
 @ACTIVE

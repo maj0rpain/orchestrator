@@ -7,8 +7,8 @@ GitHub: <reason>`, returned to the caller. The bash side-checkout module
 `finished_flow`, after `pr_state_draft_read` and `pr_refs_read`, one in
 `side_checkout_finished`, after `adapter_prs_merged`), went with the noun's
 conversion to Python. The reaction now lives in `orch/side_checkout.py` at two
-sites: `finished_flow`'s one `except GhFailed`, around `gh.pr_state_draft` and
-`gh.pr_refs`, and `side_checkout_verdict`'s, after `gh.prs_merged`.
+sites: `finished_flow`'s one `except GhFailed`, around its one combined read,
+`gh.pr_state_refs`, and `side_checkout_verdict`'s, after `gh.prs_merged`.
 
 ## Why this is out of scope
 

@@ -226,7 +226,7 @@ from orch.common import (canonical_number, file_lines, file_write, plain_number,
                          read_text, rm_f_or_raise, rm_rf_or_raise, stderr_write, trim)
 from orch.gh import (COMPLETED, Authorship, CandidateRow, Check, Checks, GhFailed, IssueRow,
                      LabelledBody, Limits, ListedPr, MergedPr, MergedPrCreated, MergedPrHead, OpenPr,
-                     OpenPrBody, StateRow, Unparsed)
+                     OpenPrBody, PrStateRefs, StateRow, Unparsed)
 from orch.git import Git
 from orch.repo import owner_name, repo_host
 
@@ -1463,12 +1463,12 @@ class FakeGh:
 
     def prs_open(self, head: str, base: str = "") -> List[ListedPr]:
         """The open PRs from <head>, into <base> where one is named, newest
-        first, as ListedPr records, the flag read by _cross_repository_flag
-        (Unparsed on one stored as neither `true` nor `false`). Cut at the
-        issue-list limit, the oldest dropped, with a warning when the cut is
-        reached."""
+        first, as ListedPr records, the stored draft flag and the fork flag
+        read by _cross_repository_flag (Unparsed on one stored as neither
+        `true` nor `false`). Cut at the issue-list limit, the oldest dropped,
+        with a warning when the cut is reached."""
         self._failing("adapter_prs_open")
-        rows = [ListedPr(n, _cross_repository_flag(self.store, n))
+        rows = [ListedPr(n, _draft(self.store, n), _cross_repository_flag(self.store, n))
                 for n in self._cut(self._prs_open_from(head, base), search=False)]
         real.pr_list_limit_warn(self.env, len(rows), real.open_prs_phrase(head, base),
                                 search=False)
@@ -1650,6 +1650,15 @@ class FakeGh:
         self._failing("adapter_pr_state_draft")
         self._pr_known(n)
         return _pr_state(self.store, n), _draft(self.store, n)
+
+    def pr_state_refs(self, n: int) -> PrStateRefs:
+        """The stored state and draft flag, head SHA (_head_oid), head and
+        base."""
+        self._failing("adapter_pr_state_refs")
+        self._pr_known(n)
+        return PrStateRefs(state=_pr_state(self.store, n), draft=_draft(self.store, n),
+                           head_oid=_head_oid(self.store, n), head=_pr_head(self.store, n) or "",
+                           base=_pr_base(self.store, n) or "")
 
     def pr_ready(self, n: int) -> None:
         """The stored PR no longer a draft."""

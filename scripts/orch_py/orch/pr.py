@@ -12,12 +12,14 @@ current_open_pr, which the review-pass noun uses too. orch.sh hands the noun
 to the package, and the bash pr module is gone: each helper ported from it
 keeps the name it had there, with its messages and its order of steps.
 
-A branch's open PR has one rule, branch_open_pr: current_open_pr asks it of
-the current branch, pr open of the flow's branch before it creates and pr
-publish of the current branch before it creates (#5883), so a PR GitHub
-holds open there that the local record does not - an earlier run died
-between the create and the record - is recorded and updated (pr_adopt,
-publish_found), never opened a second time.
+A branch's open PR has one rule, branch_open_listed, which answers the
+listing's record of it; branch_open_pr answers that record's number alone.
+current_open_listed asks the rule of the current branch, and current_open_pr
+answers its number alone. pr open asks the rule of the flow's branch before
+it creates and pr publish of the current branch before it creates (#5883),
+so a PR GitHub holds open there that the local record does not - an earlier
+run died between the create and the record - is recorded and updated
+(pr_adopt, publish_found), never opened a second time.
 
 run(argv, context) takes the arguments after `pr`, as orch.sh hands them on,
 and the run's context, and returns the exit code; every error dies through orch.common.die, with bash's
@@ -55,13 +57,14 @@ orch.ticket's require_no_open_tickets, called directly.
 
 pr draft and pr ready (#967) turn the current branch's open PR into a draft,
 or mark it ready, for a standalone review pass whose spec questions hold the
-PR or no longer do. Stateless, with pr comment's exit codes: 0 done, a PR
-already in that state included, saying so - so the caller reads no draft
-state; 1 only when the branch has no open PR; 2 for everything else, a
-refusal included. A branch an active flow holds is refused: its PR changes
-state only through the review loop (review ready and its Ready conditions).
-pr ready makes one look at the PR's counted checks first, through
-the CI module's ci_ready_gate (orch/ci.py).
+PR or no longer do. The draft flag comes from the listing that finds the PR
+(open_pr_draft_flag), never from a read of its own. Stateless, with pr
+comment's exit codes: 0 done, a PR already in that state included, saying
+so - so the caller reads no draft state; 1 only when the branch has no open
+PR; 2 for everything else, a refusal included. A branch an active flow holds
+is refused: its PR changes state only through the review loop (review ready
+and its Ready conditions). pr ready makes one look at the PR's counted checks
+first, through the CI module's ci_ready_gate (orch/ci.py).
 """
 from __future__ import annotations
 
@@ -84,9 +87,9 @@ from orch.common import (canonical_number, die, file_or_die, file_write_atomic, 
 from orch.flow_state import (STATE_UNREADABLE_MSG, StateUnreadable, flow_base_fallback_into,
                              flow_holding_phase, flow_state_file, recorded_number,
                              require_state_read, require_value, state_write_many)
-from orch.gh import (COMPLETED, GhFailed, MergedPr, MergedPrCreated, OpenPr, Unparsed, gh_or_die,
-                     gh_reason, label_listed, merged_prs_from_phrase, merged_prs_phrase,
-                     open_prs_phrase)
+from orch.gh import (COMPLETED, GhFailed, ListedPr, MergedPr, MergedPrCreated, OpenPr, Unparsed,
+                     gh_or_die, gh_reason, label_listed, merged_prs_from_phrase,
+                     merged_prs_phrase, open_prs_phrase)
 from orch.git import Git, git_failed, git_push_reason
 from orch.markdown import unfenced_lines
 from orch.repo import REPO_REMEDY
@@ -122,8 +125,15 @@ _REFERENCE = re.compile(r"(?:^|[^\w])(?:refs|closes|fixes|resolves):?\s+#([0-9]+
 
 
 def current_open_pr(gh, checkout: BoundCheckout, code: int) -> Optional[int]:
-    """The open PR number of the branch checked out in <checkout>, the
-    newest the Trust module trusts, or None when the branch has none. Every
+    """The number of the open PR current_open_listed answers, or None when
+    it answers none; it dies with <code> as that does."""
+    listed = current_open_listed(gh, checkout, code)
+    return None if listed is None else listed.number
+
+
+def current_open_listed(gh, checkout: BoundCheckout, code: int) -> Optional[ListedPr]:
+    """The open PR of the branch checked out in <checkout>, as
+    branch_open_listed answers it, or None when the branch has none. Every
     other failure dies with <code>: a detached HEAD, through the handle's
     refusal; no repo (checked here, after the detached-HEAD check, so
     nothing reaches gh unpinned); a GitHub that cannot be read; a listing
@@ -131,21 +141,29 @@ def current_open_pr(gh, checkout: BoundCheckout, code: int) -> Optional[int]:
     branch = checkout.branch_or_die(code)
     if not gh.pin():
         die(REPO_REMEDY, code)
-    return branch_open_pr(gh, branch, code)
+    return branch_open_listed(gh, branch, code)
 
 
 def branch_open_pr(gh, branch: str, code: int = 1) -> Optional[int]:
-    """<branch>'s open PR number, into any base, the newest the Trust
-    module trusts - its PR filter dropping the fork PRs, with its one line
-    when it drops any - or None when the branch has none. A GitHub that
-    cannot be read, and a listing that does not parse, die with <code>."""
+    """The number of the open PR branch_open_listed answers for <branch>, or
+    None when it answers none; it dies with <code> as that does."""
+    listed = branch_open_listed(gh, branch, code)
+    return None if listed is None else listed.number
+
+
+def branch_open_listed(gh, branch: str, code: int) -> Optional[ListedPr]:
+    """<branch>'s open PR, into any base, as the adapter's ListedPr record:
+    the newest the Trust module trusts - its PR filter dropping the fork
+    PRs, with its one line when it drops any - or None when the branch has
+    none. A GitHub that cannot be read, and a listing that does not parse,
+    die with <code>."""
     listing = open_prs_phrase(branch, "")
     prs = gh_or_die("list " + listing, gh.prs_open, branch, code=code,
                     unparsed=listing + " could not be read")
     kept = trust_filter_prs(branch, prs)
     if not kept:
         return None
-    return kept[0].number
+    return kept[0]
 
 
 # --- the merged-PR close (#2477, #2478) ---------------------------------------
@@ -552,25 +570,22 @@ def pr_adopt(cmd: CheckoutRun, state_file: str, branch: str, number: int) -> Non
 def pr_open_checked(gh, pr: Union[int, str], branch: str, base: str,
                     naming: PrNaming) -> Tuple[str, bool]:
     """The update path's check of PR <pr>, as a gh adapter call takes it
-    (recorded_number), named in its messages as <naming> says: it must be
-    open on <branch>, else it dies naming it and creates none. Answers the
-    base its issue line follows - the PR's own, warning when that is not
-    <base> - and whether the PR is a draft."""
-    state, is_draft = gh_or_die("read the state of PR #%s, %s" % (pr, naming.pr_phrase),
-                                gh.pr_state_draft, pr)
-    if state != "OPEN":
+    (recorded_number), named in its messages as <naming> says, on one read of
+    it: it must be open on <branch>, else it dies naming it and creates none.
+    Answers the base its issue line follows - the PR's own, warning when that
+    is not <base> - and whether the PR is a draft."""
+    read = gh_or_die("read PR #%s, %s" % (pr, naming.pr_phrase), gh.pr_state_refs, pr)
+    if read.state != "OPEN":
         die("PR #%s, %s, is %s, not open - no PR was opened or updated"
-            % (pr, naming.pr_phrase, state))
-    _, head, pr_base = gh_or_die("read the branch of PR #%s, %s" % (pr, naming.pr_phrase),
-                                 gh.pr_refs, pr)
-    if head != branch:
+            % (pr, naming.pr_phrase, read.state))
+    if read.head != branch:
         die("PR #%s, %s, is on branch %s, not %s %s - no PR was opened or updated"
-            % (pr, naming.pr_phrase, head, naming.branch_phrase, branch))
-    line_base = pr_base or base
+            % (pr, naming.pr_phrase, read.head, naming.branch_phrase, branch))
+    line_base = read.base or base
     if line_base != base:
         warn("PR #%s targets %s, not %s %s - its issue line follows the PR's base"
              % (pr, line_base, naming.base_phrase, base))
-    return line_base, is_draft
+    return line_base, read.draft
 
 
 def pr_rewrite(cmd: CheckoutRun, pr: Union[int, str], branch: str, line_base: str,
@@ -938,8 +953,8 @@ def open_pr_draft_flag(cmd: CheckoutRun) -> Optional[Tuple[int, bool]]:
     """pr draft's and pr ready's shared front, on <cmd> in its checkout:
     refuses, exit 2, a branch an active flow holds or a state.json that
     cannot be read, then answers the current branch's open PR number and
-    whether it is a draft; None when the branch has no open PR, as
-    current_open_pr answers."""
+    whether it is a draft, both from the listing that found it; None when the
+    branch has no open PR, as current_open_listed answers."""
     branch = cmd.checkout.branch_or_die(2)
     try:
         hold = flow_holding_phase(flow_state_file(cmd.checkout.directory), branch, "")
@@ -948,11 +963,10 @@ def open_pr_draft_flag(cmd: CheckoutRun) -> Optional[Tuple[int, bool]]:
     if hold is not None:
         die("the active flow holds %s at phase %s - its PR changes state only through the"
             " review loop" % (branch, hold.phase), 2)
-    n = current_open_pr(cmd.adapters.gh(), cmd.checkout, 2)
-    if n is None:
+    listed = current_open_listed(cmd.adapters.gh(), cmd.checkout, 2)
+    if listed is None:
         return None
-    _, is_draft = gh_or_die("read PR #%d" % n, cmd.adapters.gh().pr_state_draft, n, code=2)
-    return n, is_draft
+    return listed.number, listed.draft
 
 
 def pr_draft(args: List[str], cmd: CheckoutRun) -> int:

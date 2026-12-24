@@ -247,8 +247,7 @@ def test_a_checkout_whose_verdict_cannot_be_read_stops_the_sweep_before_anything
     assert "quick/20-fin" in clone.git.branches and os.path.isdir(fin)
 
 
-@pytest.mark.parametrize("operation", ["adapter_pr_state_draft", "adapter_pr_refs",
-                                       "adapter_prs_merged"])
+@pytest.mark.parametrize("operation", ["adapter_pr_state_refs", "adapter_prs_merged"])
 def test_a_github_read_that_fails_removes_nothing_naming_gh_s_first_line(
         capsys, clone, operation):
     clone.flow("fl", 41)
@@ -261,6 +260,19 @@ def test_a_github_read_that_fails_removes_nothing_naming_gh_s_first_line(
     assert "second line" not in err
     assert err.endswith("orch: 1 checkout(s) could not be checked - nothing was removed\n")
     assert sorted(clone.git.branches) == ["orch/fl-flow", "quick/7-qk"]
+
+
+def test_a_finished_flow_is_judged_on_one_read_of_its_pr(capsys, clone):
+    fl = clone.flow("fl", 41)
+    clone.seed.fail("adapter_pr_state_draft")
+    clone.seed.fail("adapter_pr_refs")
+    clone.seed.fail_after("adapter_pr_state_refs", 1)
+
+    assert prune(capsys, clone) == (0, "".join(line + "\n" for line in [
+        ".orchestrator/archive/%s-fl-flow" % STAMP,
+        "removed side checkout " + fl,
+        "deleted branch orch/fl-flow",
+    ]), "")
 
 
 def test_checkouts_that_cannot_be_read_remove_nothing(capsys, clone):
@@ -299,6 +311,17 @@ def test_a_done_flow_whose_pr_is_closed_unmerged_is_skipped_naming_it_closed(cap
 
     assert prune(capsys, clone)[:2] == (
         0, "skipped %s: PR #62 is closed\nno finished side checkouts\n" % pc)
+
+
+def test_a_done_flow_whose_pr_merged_into_another_base_is_skipped_naming_both_bases(
+        capsys, clone):
+    ob = clone.flow("ob", 63)
+    clone.merged(clone.seed, 63, "orch/ob-flow", sha_of("ob"), base="uat")
+
+    assert prune(capsys, clone) == (
+        0, "skipped %s: PR #63 merged into uat, not main\nno finished side checkouts\n" % ob, "")
+    assert (Path(ob) / ".orchestrator" / "state.json").is_file()
+    assert "orch/ob-flow" in clone.git.branches
 
 
 @pytest.mark.parametrize("kind", ["flow-less", "flow"])
