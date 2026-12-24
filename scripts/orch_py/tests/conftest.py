@@ -37,7 +37,7 @@ from pathlib import Path
 import pytest
 
 from orch import (audit, autopilot, branch, finding_triage, handoff, issue, pr, review, review_pass,
-                  spec_review, ticket_worktree, verification)
+                  spec, spec_review, ticket_worktree, verification)
 from orch.archive import ArchiveRefused
 from orch.branch_record import branch_record_key
 from orch.cli import run_context
@@ -1874,6 +1874,32 @@ def orch_spec_review(root, *argv, seed=None, env=None, clock=None, sleep=None):
         return spec_review.run(list(argv), context, gh=gh, **timing)
     except SystemExit as died:
         return died.code
+
+
+def orch_spec(root, seed, *argv, env=None, git=None):
+    """`orch.sh spec <argv>` in-process, in a context made at the checkout at
+    <root> (a FakeGit's toplevel unless <git> is given), under <env> (empty
+    when None), with the gh fake on <seed>'s store: its exit code, a
+    SystemExit's included."""
+    env = {} if env is None else env
+    gh = FakeGh(seed.store, env, sleep=lambda _: None)
+    try:
+        context = run_context(git or FakeGit(toplevel=str(root)), env, str(root))
+        return spec.run(list(argv), context, gh=gh)
+    except SystemExit as died:
+        return died.code
+
+
+def reset_round_files(directory):
+    """The snapshot of the round directory <directory>, a Path, as a reset
+    left it, without its round token - checked to be there and to be 40
+    hexadecimal digits and a newline, as its value is random. Every entry of
+    <directory> is checked to be in the snapshot, which misses an empty
+    subdirectory left behind."""
+    files = snapshot(directory)
+    assert set(os.listdir(directory)) == {Path(name).parts[0] for name in files}
+    assert re.fullmatch(rb"[0-9a-f]{40}\n", files.pop("round-token", b"no round token"))
+    return files
 
 
 # The tail of spec-review check's pass line under --unattended.
