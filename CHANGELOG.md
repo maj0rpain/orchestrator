@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.5.15
+
+An `orch.sh` run or a hook that uses the git adapter no longer loads the tests' in-memory git fake: `FakeGit` and its `COULD_NOT` table moved out of `orch.git` into a module of their own, `orch.git_fake`, where a test now imports them from. What each command does and prints is unchanged. For contributors, a simple git operation is now added in two edits, the `Git` method and its `COULD_NOT` entry: the fake's method is generated from the two, under the `Git` method's name and signature, and an entry `Git` has no method for fails the fake's import, naming the entry. `orch.git`'s docstring no longer lists each operation's callers; a search for an operation's name finds them.
+
 ## 7.5.14
 
 Internal cleanup of how the plugin reads `## ` sections out of markdown text, with no change in what any command prints, writes or refuses. The section parser moves from the handoff module to the markdown module, beside the code-fence rule it is built on, and the known-items, review-record, review-pass and ticket modules no longer import the handoff module. A new `section_spans` answers where each section under a heading starts and ends, and the reads and rewrites of a ticket body's `## Ticket` and `## Blocked by` sections find them through it instead of through a loop each. The check for a review pass's earlier pass parses each comment once.
