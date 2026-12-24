@@ -22,7 +22,8 @@ from conftest import (AUTOPILOT, PINNED_CLOCK, CLAUDE, TICKET_PARENT, FakeClock,
                       state_json, worktree_add, write)
 from orch import review
 from orch.cli import run_context
-from orch.git import FakeGit, Git
+from orch.git import Git
+from orch.git_fake import FakeGit
 from orch.git_helpers import exclude_orch_dirs
 
 
