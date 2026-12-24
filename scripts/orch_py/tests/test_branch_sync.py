@@ -1089,10 +1089,9 @@ def test_finish_after_the_remote_s_copy_names_what_stands_when_git_could_not_mer
     assert copy_tip(repo) == theirs
 
 
-@pytest.mark.parametrize("moved, stands", [("main", ""), (FLOW, " - nothing was synced")],
-                         ids=["base", "copy"])
-def test_finish_over_a_merge_pushed_by_hand_never_says_it_is_not_pushed(
-        repo, seed, capsys, monkeypatch, moved, stands):
+@pytest.mark.parametrize("moved", ["main", FLOW], ids=["base", "copy"])
+def test_finish_over_a_merge_pushed_by_hand_says_it_stands_never_that_it_is_not_pushed(
+        repo, seed, capsys, monkeypatch, moved):
     copy_resolved(capsys, repo, seed)
     run_git(repo.root, "push", "-q", "origin", FLOW)
     committed(repo.root, {"ours.txt": "ours\n"}, "ours")
@@ -1103,7 +1102,8 @@ def test_finish_over_a_merge_pushed_by_hand_never_says_it_is_not_pushed(
     code, out, err = sync(capsys, repo, seed, "--finish")
 
     assert (code, out) == (1, "")
-    assert err.endswith("\norch: git could not merge origin/%s into %s%s\n" % (moved, FLOW, stands))
+    assert err.endswith("\norch: git could not merge origin/%s into %s - the resolved merge stands;"
+                        " rerun orch.sh branch sync --finish\n" % (moved, FLOW))
     assert copy_tip(repo) == pushed
 
 

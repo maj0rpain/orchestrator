@@ -738,8 +738,9 @@ def _standing(sync: BaseSync, seen: Set[str], took_in: bool) -> str:
     run <took_in> from the remote's copy, a fast-forward included, and the
     merges on the branch the copy lacks, an earlier call's among them. Only
     such a merge is called not pushed: a fast-forward leaves nothing the copy
-    lacks. "" when nothing stands. <seen> holds the tips the copy was seen at
-    before this run's fetch."""
+    lacks. With neither, the resolved merge --finish goes on from, which was
+    pushed by hand; "" on a plain sync, where nothing stands. <seen> holds the
+    tips the copy was seen at before this run's fetch."""
     git, copy = sync.checkout.git, sync.copy
     if copy is None:
         return ""
@@ -748,7 +749,7 @@ def _standing(sync: BaseSync, seen: Set[str], took_in: bool) -> str:
     merges = _unpushed_merges(git, copy, sync.base, seen | _seen_tips(git, copy)) or []
     sources = ([copy.name] if took_in else []) + [merge.source for merge in merges]
     if not sources:
-        return ""
+        return sync.unmoved if sync.finish else ""
     unpushed = ", not pushed" if merges else ""
     return ("what was taken in from %s stands%s; rerun %s"
             % (" and ".join(dict.fromkeys(sources)), unpushed, sync.command))
