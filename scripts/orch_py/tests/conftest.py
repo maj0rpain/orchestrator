@@ -695,8 +695,9 @@ def plant_raising_modules(directory):
 
 @pytest.fixture
 def hook_env(tmp_path):
-    """A hook's environment, as orch.hooks hands it to a hook's main: TMPDIR,
-    where the planning markers live, a directory of its own, and PATH."""
+    """An environment to hand a hook's main, in place of the one hook.py
+    builds: TMPDIR, where the planning markers live, a directory of its own,
+    and PATH."""
     markers = tmp_path / "tmp"
     markers.mkdir()
     return {"TMPDIR": str(markers), "PATH": os.environ["PATH"]}
@@ -964,8 +965,7 @@ def uat_default_clone(tmp_path):
 def copied_origin(template, tmp_path, *clones):
     """<template>'s bare origin.git and each of its <clones> copied to the
     same relative path under <tmp_path>, each copied clone's origin the
-    copied origin, its index refreshed so git reads a clean copy as clean:
-    the copied origin's path."""
+    copied origin: the copied origin's path."""
     origin = tmp_path / "origin.git"
     old_origin = str(template / "origin.git")
     shutil.copytree(old_origin, str(origin), symlinks=True)
