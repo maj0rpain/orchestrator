@@ -179,7 +179,10 @@ def test_a_pr_adding_two_fragments_is_flagged_naming_both(repo, gh):
     (("bump: patch", "", "## Breaking", "", "The foo flag is gone."),
      "line 3 is a heading ('## Breaking'); its prose holds no heading, since the release adds"
      " the entry's one ## heading"),
-], ids=["unknown level", "no prose", "a heading"])
+    (("bump: patch", "", "Run this:", "```", "make"),
+     "line 4 opens a code fence that never closes; close it, since an open fence turns every"
+     " older CHANGELOG.md entry into code"),
+], ids=["unknown level", "no prose", "a heading", "an unclosed fence"])
 def test_a_malformed_fragment_is_flagged_with_the_version_bump_script_s_message(
         repo, gh, fragment_lines, found):
     commit(repo, fragment("12.md", *fragment_lines))

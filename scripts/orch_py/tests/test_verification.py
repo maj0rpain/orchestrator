@@ -24,6 +24,7 @@ from conftest import (
     VERIFICATION_KNOBS,
     committed,
     died_of,
+    file_texts,
     git_repo,
     gone,
     kill_recorded,
@@ -241,7 +242,7 @@ def test_a_git_config_git_cannot_read_refuses_the_ceiling_read(refusing_repo, ca
 def test_a_working_tree_git_cannot_read_is_refused_leaving_the_records_as_they_were(
         repo, capsys, stderr, reason):
     record = bash_record(repo, "true", pid="99999999 x\n", out="old\n", err="", status="0\n")
-    before = {path.name: path.read_text() for path in record.iterdir()}
+    before = file_texts(record)
     fake = FakeGit(toplevel=str(repo))
     fake.seed("main_checkout", answer=str(repo))
     fake.seed("tree_state", answer=GitFailure(128, stderr))
@@ -250,7 +251,7 @@ def test_a_working_tree_git_cannot_read_is_refused_leaving_the_records_as_they_w
         ["run", "true"], run_context(fake, dict(os.environ, **KNOBS)))) == (
         1, "", "orch: could not read the working tree state: %s\n" % reason)
     assert records(repo) == [record.name]
-    assert {path.name: path.read_text() for path in record.iterdir()} == before
+    assert file_texts(record) == before
 
 
 @pytest.mark.parametrize("argv, usage", [

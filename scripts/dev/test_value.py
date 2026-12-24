@@ -8,15 +8,15 @@ flag tests that do not provide clear, useful behavioral signal:
   Dynamic signals (measured per test item):
     - zero_prod_coverage / fake_only_coverage / test_helper_only_coverage:
       a measured run executes 0 production lines (in orch/ and the
-      standalone scripts of PROD_SCRIPTS); they need a measured run, so an
-      unmeasured function never gets them
+      standalone scripts of PROD_SCRIPTS); they need a measured run whose
+      coverage was seen, so neither an unmeasured function nor one with
+      unseen coverage ever gets them
     - zero_unique_coverage: 0 unique production lines and 0 unique branch arcs
     - file_redundant_coverage: 0 lines/arcs unique within its own test file
     - exact_cov_duplicate / subsumed_in_file / cross_file_subsumed:
       identical or subset production execution path
-    - redundant_sessions: @SESSIONS test whose [autopilot] run executes the
-      exact same production lines & arcs as [plain]
-    - slow_without_unique_cov: >= 200ms with 0 unique lines/arcs
+    - slow_without_unique_cov: >= 200ms with 0 unique lines/arcs; a function
+      with unseen coverage never gets it
 
   Static signals (AST & source inspection):
     - scaffolding_file: test_<name>.py beside a tests/<name>.py helper module,
@@ -36,7 +36,6 @@ flag tests that do not provide clear, useful behavioral signal:
     - foreign_imports_dup: repeated per-module stdlib-only import scans
     - py38_guard_dup: repeated Python < 3.9 version-check tests
     - import_graph_check: subprocess sys.modules import-order assertions
-    - file_open_count: Opens(...) micro-tests asserting local open() counts
     - executable_bit_check: os.access(..., X_OK) or mode-assertion checks
     - private_access: calls private _helper methods on production objects
     - usage_boilerplate: tests only CLI usage/arg-count/flag refusals
@@ -49,8 +48,11 @@ flag tests that do not provide clear, useful behavioral signal:
   signals key on words in a test's name ("bash", "usage", "unreadable"), so
   they say what a test is called, not what it is worth; the name alone must
   not delete the one test of a rule. Protected functions are counted in the
-  report and marked "protected" in the JSON. Protection needs the dynamic
-  pass: a --no-dynamic report has none, so do not delete from it.
+  report and marked "protected" in the JSON. The exception is code run in a
+  child python: the tracer does not see it, so it does not protect its test.
+  The unseen-coverage rule below keeps that test off the candidate list
+  instead. Protection needs the dynamic pass: a --no-dynamic report has none,
+  so do not delete from it.
 
   Unmeasured: under a dynamic pass, a test function with no measured item
   is not measured - pytest skipped it by a marker or a fixture, it errored
@@ -69,6 +71,16 @@ flag tests that do not provide clear, useful behavioral signal:
   cannot see it. Its static smells are still listed and scored. It is marked
   "not_measured" in the JSON and the report counts it. A --no-dynamic
   report marks none.
+  A measured function's coverage is unseen when it calls a helper of
+  PY_SUBPROCESS_CALLS or one of its traced items started a python command:
+  its production code is taken to have run in that child python, which the
+  tracer does not follow, so a line missing from its trace may still have
+  run. Such a function gets none of the zero-coverage or coverage-sameness
+  signals, slow_without_unique_cov included, and is never a candidate. Its
+  static smells are still listed and scored, and a unique line or arc it ran
+  in the pytest process still protects it. It is marked "unseen_coverage" in
+  the JSON, never together with "not_measured", and the report counts it. A
+  --no-dynamic report marks none.
 
   Coverage sameness: every dynamic signal but the three zero-coverage ones
   says only that another test runs the same production lines and arcs. That
@@ -80,7 +92,7 @@ flag tests that do not provide clear, useful behavioral signal:
   whose every signal is one of them is counted in the report, marked
   "coverage_only" in the JSON, and not listed. Each JSON record's
   "candidate" is the verdict: at or over --min-score, not protected, not
-  coverage-only, and measured.
+  coverage-only, measured, and its coverage not unseen.
 
   Parametrized rows: a row that runs no line or arc of its own within its
   function is recorded in "same_path_param_ids" and shown by --show-params.
@@ -144,7 +156,6 @@ COVERAGE_SAMENESS = frozenset({
     "exact_cov_duplicate",
     "subsumed_in_file",
     "cross_file_subsumed",
-    "redundant_sessions",
     "slow_without_unique_cov",
 })
 
@@ -209,14 +220,12 @@ IMPORT_GRAPH_RE = re.compile(r"\bsys\.modules\b")
 EXEC_BIT_ASSERT_RE = re.compile(
     r"assert[^\n]*(?:os\.access\([^)]*X_OK|S_IMODE|st_mode|0o(?:644|755))|\b(?:is_executable|mode_644)\b"
 )
-TOCTOU_UNREADABLE_CALLS = {"gone_after_check", "read_once", "unwritable_temp_file", "unreadable"}
+TOCTOU_UNREADABLE_CALLS = {"unwritable_temp_file", "unreadable"}
 PY_SUBPROCESS_CALLS = {
     "orch_sh",
     "bash_run",
     "into_a_closed_pipe",
     "run_hook",
-    "run_script",
-    "run_all",
     "run_entry",
     "fresh_loaded",
 }
@@ -415,8 +424,6 @@ def analyze_file_static(path, conftest_helpers=None):
         norm_name = _norm_name(node.name)
         meta_text = "\n".join((norm_name, doc, lead_comment))
         arg_names = {a.arg for a in node.args.args}
-        dec_texts = [lines[d.lineno - 1].strip() for d in node.decorator_list]
-        has_sessions_dec = any("@SESSIONS" in d for d in dec_texts)
 
         calls = set()
         simple_calls = set()
@@ -428,7 +435,6 @@ def analyze_file_static(path, conftest_helpers=None):
         has_any_subprocess = False
         cli_main_call = False
         foreign_imports_call = False
-        uses_opens = False
         uses_toctou_or_unreadable = False
 
         for sub in ast.walk(node):
@@ -447,8 +453,6 @@ def analyze_file_static(path, conftest_helpers=None):
                     cli_main_call = True
                 if d == "foreign_imports" and base not in ("test_conftest.py", "test_entry_point.py"):
                     foreign_imports_call = True
-                if d == "Opens":
-                    uses_opens = True
                 if d in TOCTOU_UNREADABLE_CALLS or d.endswith(".chmod"):
                     uses_toctou_or_unreadable = True
                 if isinstance(sub.func, ast.Attribute):
@@ -482,8 +486,6 @@ def analyze_file_static(path, conftest_helpers=None):
             smells.append("golden_mirror")
         if IMPORT_GRAPH_RE.search(body_src) or "import_graph" in base:
             smells.append("import_graph_check")
-        if uses_opens:
-            smells.append("file_open_count")
         if EXEC_BIT_ASSERT_RE.search(body_src) or "is_executable" in node.name or "mode_644" in node.name:
             smells.append("executable_bit_check")
 
@@ -543,7 +545,6 @@ def analyze_file_static(path, conftest_helpers=None):
             "param_est": param_est,
             "has_py_subprocess": has_py_subprocess,
             "has_subprocess": has_any_subprocess,
-            "has_sessions_dec": has_sessions_dec,
             "uses_mod_fixture": bool(arg_names & mod_fixtures),
             "private_calls": sorted(private_calls),
             "smells": sorted(set(smells)),
@@ -951,29 +952,6 @@ def _param_id_of(nodeid):
     return "" if bracket == -1 else nodeid[bracket + 1 : -1]
 
 
-def _sessions_redundant(items):
-    """True when an @SESSIONS test's [autopilot] cases add 0 lines & 0 arcs over [plain]."""
-    pairs = collections.defaultdict(dict)
-    for nodeid, data in items:
-        if "[" not in nodeid:
-            continue
-        param = _param_id_of(nodeid)
-        parts = param.split("-")
-        if "plain" in parts:
-            pairs[tuple(p for p in parts if p != "plain")]["plain"] = data
-        elif "autopilot" in parts:
-            pairs[tuple(p for p in parts if p != "autopilot")]["autopilot"] = data
-    matched = 0
-    for d in pairs.values():
-        if "plain" in d and "autopilot" in d:
-            matched += 1
-            if (d["autopilot"]["prod_lines"] - d["plain"]["prod_lines"]) or (
-                d["autopilot"]["prod_arcs"] - d["plain"]["prod_arcs"]
-            ):
-                return False
-    return matched > 0
-
-
 def _greedy_cover_size(func_prod_lines, func_prod_arcs, func_py_subproc):
     """Approximate minimum number of test functions covering all observed prod lines & arcs."""
     cov_list = []
@@ -1023,7 +1001,6 @@ def score_tests(static_records, dynamic_items, min_score=40):
     func_py_subproc = {}
     func_param_count = {}
     func_same_path_param_ids = {}
-    func_redundant_sessions = {}
     func_measured = {}
 
     for rec in static_records:
@@ -1072,9 +1049,6 @@ def score_tests(static_records, dynamic_items, min_score=40):
         func_py_subproc[key] = py_subp
         func_param_count[key] = len(items) if items else rec["param_est"]
         func_same_path_param_ids[key] = same_path_param_ids
-        func_redundant_sessions[key] = bool(
-            rec["has_sessions_dec"] and items and _sessions_redundant(items)
-        )
         func_measured[key] = bool(items)
 
     global_line_freq = collections.Counter()
@@ -1120,7 +1094,6 @@ def score_tests(static_records, dynamic_items, min_score=40):
         "static_file_mirror": 40,
         "golden_mirror": 30,
         "import_graph_check": 40,
-        "file_open_count": 35,
         "executable_bit_check": 40,
         "bash_fossil": 40,
         "zero_padded_dup": 35,
@@ -1152,8 +1125,9 @@ def score_tests(static_records, dynamic_items, min_score=40):
         py_subp = func_py_subproc[key]
         dur = func_duration[key]
         pcount = func_param_count[key]
-        # See the module docstring's Unmeasured paragraph.
+        # For both, see the module docstring's Unmeasured paragraph.
         unmeasured = has_dynamic and not func_measured[key]
+        unseen_coverage = has_dynamic and func_measured[key] and py_subp
 
         uniq_lines = sum(1 for x in pl if global_line_freq[x] == 1)
         uniq_arcs = sum(1 for x in pa if global_arc_freq[x] == 1)
@@ -1186,9 +1160,6 @@ def score_tests(static_records, dynamic_items, min_score=40):
         score = sum(smell_weights.get(s, 10) for s in rec["smells"])
 
         if has_dynamic:
-            if func_redundant_sessions[key]:
-                reasons.append("redundant_sessions")
-                score += 40
             if func_measured[key] and not pl and not py_subp and not rec["uses_mod_fixture"]:
                 if fl:
                     reasons.append("fake_only_coverage")
@@ -1215,7 +1186,7 @@ def score_tests(static_records, dynamic_items, min_score=40):
                 elif cross_file_subsumed_by:
                     reasons.append("cross_file_subsumed")
                     score += 10
-            if dur >= 200.0 and uniq_lines == 0 and uniq_arcs == 0:
+            if dur >= 200.0 and not py_subp and uniq_lines == 0 and uniq_arcs == 0:
                 reasons.append("slow_without_unique_cov")
                 score += 20
 
@@ -1260,8 +1231,9 @@ def score_tests(static_records, dynamic_items, min_score=40):
             "protected": protected,
             "coverage_only": coverage_only,
             "not_measured": unmeasured,
+            "unseen_coverage": unseen_coverage,
             "candidate": (score >= min_score and not protected and not coverage_only
-                          and not unmeasured),
+                          and not unmeasured and not unseen_coverage),
         })
 
     scored.sort(key=lambda r: (-r["score"], -r["duration_ms"], r["file"], r["start_line"]))
@@ -1285,6 +1257,7 @@ def print_report(scored, meta, top_n, min_score, show_params=False):
     same_coverage = sum(1 for r in scored if r["score"] >= min_score and r["coverage_only"]
                         and not r["protected"])
     not_measured = sum(1 for r in scored if r["not_measured"])
+    unseen_coverage = sum(1 for r in scored if r["unseen_coverage"])
     reason_counts = collections.Counter()
     for r in scored:
         for reason in r["reasons"]:
@@ -1308,6 +1281,11 @@ def print_report(scored, meta, top_n, min_score, show_params=False):
             "Not measured: %d test functions had no traced run (skipped, errored in setup,"
             " or lost with a worker), so they get no coverage signal and are not candidates"
             % not_measured
+        )
+        print(
+            "Unseen coverage: %d test functions ran production code in a child python the"
+            " tracer does not follow, so they get no coverage signal and are not candidates"
+            % unseen_coverage
         )
     else:
         print(
