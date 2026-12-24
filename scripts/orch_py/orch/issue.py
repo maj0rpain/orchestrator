@@ -184,8 +184,9 @@ class Issue:
         parent issue in the repo and no open blocker. Prints nothing and
         exits 1 when none qualifies; a usage error, no repo or a failed read
         exits 2 with nothing on stdout. The listing carries each issue's parent, so the
-        sub-issues are dropped with the rows not listed open and those with a
-        phase label before any per-issue read. Each issue left, in listing
+        sub-issues of an issue of the repo are dropped with the rows not
+        listed open and those with a phase label before any per-issue read; a
+        sub-issue of another repository's issue stays in. Each issue left, in listing
         order, gets one read of its open-blocker count, stopping at the first
         that qualifies; with no dependency summary, the blocked-by listing is
         read."""

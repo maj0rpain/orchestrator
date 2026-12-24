@@ -118,8 +118,8 @@ ISSUE_AUTHORSHIP_JQ = ".data.repository.issue | " + AUTHORSHIP_JQ_FIELDS
 class IssueRow(NamedTuple):
     """One issue of a titled listing: its number, its state as GitHub
     answered it (never assumed from the listing's open-only filter), its
-    title, its labels and the number of the issue it is a sub-issue of, or
-    None."""
+    title, its labels and the number of the issue it is a sub-issue of, None
+    where it has no parent or one in another repository."""
 
     number: int
     state: str
@@ -154,7 +154,8 @@ class CandidateRow(NamedTuple):
     """One open issue of the candidates listing, carrying every field the
     quick autopilot's verdict reads: its number, its state as GitHub answered
     it, its labels, its Authorship, and the number of the issue it is a
-    sub-issue of, None where it has no parent."""
+    sub-issue of, None where it has no parent or one in another
+    repository."""
 
     number: int
     state: str
