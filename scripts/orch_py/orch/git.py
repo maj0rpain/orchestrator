@@ -826,7 +826,8 @@ class Git:
         holding what `rev-parse HEAD` prints, `none` after it when it fails, the
         tracked files' changes against HEAD, staged or not - against the index
         only when `rev-parse HEAD` prints HEAD, no commit's name (an unborn
-        branch, where it fails, or exits 0 when the top level holds a file
+        branch, or one whose ref file is corrupt or unreadable, taken for
+        unborn: it fails there, or exits 0 when the top level holds a file
         named HEAD), never in place of a diff against HEAD that failed -
         as git's own binary diff of the files' bytes, never an external tool's
         or a textconv driver's output (`--no-ext-diff --no-textconv`), and a
