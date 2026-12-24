@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.98
+
+`orch.sh pr update` keeps every `Closes #<issue>` or `Refs #<issue>` line a PR's body opens with, not only the first. Before, a correction to a release PR's body could drop any `Closes` line after the first without a word, and GitHub left those issues open when the PR merged. Now a file that drops, changes, reorders or adds one of those lines is refused, the body stays as it was, and the message names every line the file must open with.
+
 ## 7.4.97
 
 `ticket block`, `ticket unblock` and ticket publishing close a code fence the ticket's body never closed before they append its `## Blocked by` section. Before, the section landed inside the open fence: GitHub showed it as code, every later run added another, and a spec review's accepted `unblock` item was refused although the blocking edge existed. The closing line repeats the opener's indent, character and length. A body already damaged this way gets one visible section on its next block, unblock or publish, and later runs rewrite that one in place; the old copies stay in the body as code.
