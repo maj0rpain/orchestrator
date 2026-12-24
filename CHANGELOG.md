@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.5.40
+
+The doctor test of a handed checkout's branch, run from another directory, now holds its flow at phase spec instead of implement, so the doctor's upstream check no longer runs in it and the test no longer asks origin over the network. Test-only change; no behaviour change.
+
 ## 7.5.39
 
 Eight comments and docstrings in the `orch` package and the docs linter's
