@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.5.10
+
+23 duplicated tests, most of them copies that only ran a verb from another directory, were folded into the fuller tests beside them, each of which keeps every assertion of the copy it replaces. This changes the test suite only: no behaviour changes.
+
 ## 7.5.9
 
 The verification tests start a real run only where a run's lifetime is under test: a run that is only a test's starting state is planted as a record, and a run sequence two tests walked through is walked through once. No behaviour change.
