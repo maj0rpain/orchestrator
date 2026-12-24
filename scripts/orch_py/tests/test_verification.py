@@ -487,6 +487,50 @@ def test_stop_exits_1_after_the_other_runs_when_a_group_survives_the_kill(
     assert [mark for mark in ("termed", "killed", "waiting") if (survivor / mark).exists()] == []
 
 
+def before_first_call(monkeypatch, name, event):
+    """The verbs' method <name> runs <event> just before its first call goes
+    on, and is itself on every later one."""
+    real = getattr(verification.Verification, name)
+    calls = []
+
+    def wrapped(self, *args):
+        calls.append(name)
+        if len(calls) == 1:
+            event()
+        return real(self, *args)
+
+    monkeypatch.setattr(verification.Verification, name, wrapped)
+
+
+@pytest.mark.parametrize("step", ["wait_for_pids", "stoppable"])
+def test_a_run_finishing_while_stop_is_under_way_keeps_its_record_for_the_next_call(
+        repo, tmp_path, capsys, monkeypatch, step):
+    command = gated(tmp_path, "echo done; exit 3")
+    record = started(capsys, repo, tmp_path, command)
+
+    def finish():
+        (tmp_path / "gate").write_text("")
+        assert until(lambda: (record / "status").exists())
+
+    before_first_call(monkeypatch, step, finish)
+
+    stopped = verify(repo, "stop", str(repo))
+
+    assert (stopped, capsys.readouterr().err, records(repo)) == (0, "", [record.name])
+    assert (verify(repo, "run", command), capsys.readouterr().out, starts(tmp_path)) == (
+        3, "done\n", 1)
+    assert records(repo) == []
+
+
+@pytest.mark.parametrize("pid", ["99999999 x\n", None], ids=["dead-runner", "no-pid-yet"])
+def test_stop_removes_a_record_it_did_not_signal_that_holds_no_status(repo, capsys, pid):
+    bash_record(repo, "true", pid=pid)
+
+    code = verify(repo, "stop", str(repo), ORCH_WAIT_BLOCK="0.05")
+
+    assert (code, capsys.readouterr().err, records(repo)) == (0, "", [])
+
+
 def test_a_stale_live_run_whose_group_survives_the_kill_is_refused(
         repo, tmp_path, capsys, monkeypatch):
     command = gated(tmp_path)
