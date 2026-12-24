@@ -356,14 +356,24 @@ orch.sh - deterministic operations for the orchestrator flow
                               the local base), record that tip as its base
                               SHA (branch config, and state when this
                               checkout's flow holds it), and push when it
-                              tracks its own name. Exit 3 on a conflict, or on
-                              a pending merge of origin's base a failed
-                              sync left (nothing fetched), the merge left
-                              in progress; exit 1 on a dirty
-                              tree, failed fetch, detached HEAD, a merge
-                              in progress that is not of the base, a branch
-                              that is its own base, or a branch the plugin
-                              did not make, nothing moved.
+                              tracks its own name. Such a branch first takes
+                              in the commits its own remote's copy has and
+                              the checkout lacks, by a fast-forward or a
+                              merge; once in, their number is printed, "took
+                              in <n> commit(s) from <remote>/<branch>", and
+                              again on each rerun until a merge of them is on
+                              the remote. Exit 3 on a conflict with the
+                              remote's copy or the base, or on a pending
+                              merge of either a failed sync left (nothing
+                              fetched), the merge left in progress; exit 1 on
+                              a dirty tree, failed fetch, detached HEAD, a
+                              merge in progress of neither, a branch
+                              rewritten on its remote (the message gives the
+                              command to keep either version), a merge git
+                              could not start, a branch that is its own base,
+                              or a branch the plugin did not make, nothing
+                              moved but commits already taken in before a
+                              base merge that could not start.
                               --finish finishes a resolved conflict without
                               fetching: the newest merge on HEAD's
                               first-parent chain, searched only among commits

@@ -339,9 +339,11 @@ _Avoid_: target branch, integration branch (as the general term).
 **Base sync**:
 Bringing a flow's or quick implementation's branch up to date with its base
 branch: merging the remote base branch's tip into it, never rebasing, and
-moving its base SHA to that tip. A conflict is resolved by what each side
-meant, never by picking a side. It runs before the change is first reviewed,
-at the start of every review-loop iteration, on demand, and on a sync request.
+moving its base SHA to that tip. When the branch is already on the remote, it
+first takes in any commits the remote's copy has and the checkout lacks. A
+conflict is resolved by what each side meant, never by picking a side. It runs
+before the change is first reviewed, at the start of every review-loop
+iteration, on demand, and on a sync request.
 _Avoid_: rebase, update branch.
 
 **Resolver**:

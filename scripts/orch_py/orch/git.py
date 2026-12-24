@@ -480,8 +480,12 @@ class Git:
         """Fetches origin's <branch> into its remote ref,
         `refs/remotes/origin/<branch>`, forced: None when it did, else
         git's status and stderr."""
-        refspec = "+refs/heads/%s:refs/remotes/origin/%s" % (branch, branch)
-        return self._failure(["fetch", "-q", "origin", refspec])
+        return self.fetch_remote_branch("origin", branch)
+
+    def fetch_remote_branch(self, remote: str, branch: str) -> Optional[GitFailure]:
+        """fetch_branch, from <remote> into `refs/remotes/<remote>/<branch>`."""
+        refspec = "+refs/heads/%s:refs/remotes/%s/%s" % (branch, remote, branch)
+        return self._failure(["fetch", "-q", remote, refspec])
 
     def path_exists_at(self, ref: str, path: str) -> bool:
         """Whether <ref>'s tree holds <path>, from the top level; False too
@@ -947,8 +951,12 @@ class Git:
         pattern, so a glob or a name that is only the tail of a deeper
         branch matches other refs, and those count for nothing - and None
         when origin could not be asked."""
+        return self.remote_has_branch("origin", name)
+
+    def remote_has_branch(self, remote: str, name: str) -> Optional[bool]:
+        """origin_has_branch, asked of <remote>."""
         ref = "refs/heads/" + name
-        run = self._run(["ls-remote", "--quiet", "--exit-code", "origin", ref])
+        run = self._run(["ls-remote", "--quiet", "--exit-code", remote, ref])
         if run.returncode == 0:
             refs = (line.partition("\t")[2]
                     for line in lines_of(run.stdout.decode("utf-8", "surrogateescape")))
@@ -1066,6 +1074,23 @@ class Git:
         the chain."""
         return self._line(["rev-list", "--first-parent", "--min-parents=2", "-1", rev,
                            "^" + exclude])
+
+    def commits_not_on(self, rev: str, exclude: str) -> Optional[List[str]]:
+        """The commits <rev> reaches and <exclude> does not, newest first, no
+        parent before its child: `rev-list --topo-order <rev> ^<exclude>`.
+        None when git cannot compare the two."""
+        return self._commit_list(["--topo-order", rev, "^" + exclude])
+
+    def merges_not_on(self, rev: str, exclude: str) -> Optional[List[str]]:
+        """The merge commits on <rev>'s first-parent chain, <rev> itself
+        included, that <exclude> does not reach, newest first. None when git
+        cannot compare the two."""
+        return self._commit_list(["--first-parent", "--min-parents=2", rev, "^" + exclude])
+
+    def _commit_list(self, args: List[str]) -> Optional[List[str]]:
+        """The commits `rev-list <args> --` prints; None when it fails."""
+        output = self._output(["rev-list", *args, "--"])
+        return None if output is None else output.split()
 
     def second_parent(self, commit: str) -> Optional[str]:
         """The full SHA of <commit>'s second parent; None when it has none,
