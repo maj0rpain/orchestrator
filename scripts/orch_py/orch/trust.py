@@ -1,18 +1,19 @@
 """The Trust module, its one copy since the bash one went, kept to what the
 issue, init, pr, side-checkout and autopilot nouns and the Comments module
 use: the Trusted comment filter, the fork-PR filter, the attended reads'
-trusted-issue warning, and the issue trust rule, issue check and writer text
-autopilot's pickup trust step and candidates verdict read.
+trusted-issue warning, `issue fetch --trusted`'s refusal, and the issue trust
+rule, issue check and writer text autopilot's pickup trust step and candidates
+verdict read.
 
 The issue trust rule has one copy, authorship_check: a pure rule over an
 issue's Authorship record, the gh adapter's - its author's login and
 association, its body's last editor and its title's latest renamer - that
 answers trusted or who made the issue untrusted, and starts no `gh` process.
 The issue check, issue_check, reads that record through the gh adapter's
-issue_authorship and applies that rule; the attended reads' warning,
-autopilot's pickup trust step and the candidates verdict on a named issue call
-the issue check, and the candidates verdict on a listed issue applies the rule
-to the record its listing row carries.
+issue_authorship and applies that rule; the attended reads' warning, `issue
+fetch --trusted`'s refusal, autopilot's pickup trust step and the candidates
+verdict on a named issue call the issue check, and the candidates verdict on a
+listed issue applies the rule to the record its listing row carries.
 
 A trusted comment is one whose authorAssociation is OWNER, MEMBER or
 COLLABORATOR (ADR-0057); every other comment is dropped, once per read, before
@@ -26,7 +27,7 @@ from __future__ import annotations
 from typing import List, Mapping, NamedTuple, Optional, Sequence, TypeVar
 
 from orch.autopilot_session import autopilot_active
-from orch.common import warn
+from orch.common import die, warn
 from orch.gh import (Authorship, GhFailed, ListedPr, MergedPr, MergedPrCreated, MergedPrHead,
                      OpenPr, OpenPrBody, gh_reason)
 
@@ -95,12 +96,29 @@ def issue_check(gh, n: int) -> Optional[Untrusted]:
     return authorship_check(gh.issue_authorship(n))
 
 
+def trust_read(gh, n: int) -> Optional[Untrusted]:
+    """issue_check on issue #n, dying when its authorship read fails."""
+    try:
+        return issue_check(gh, n)
+    except GhFailed as failed:
+        die("could not check the trust of issue #%d: %s" % (n, gh_reason(failed.stderr)))
+
+
 def writer_text(subject: str, untrusted: Untrusted) -> str:
     """The clause naming the untrusted writer of <subject>."""
     return (
         "%s's %s was last written by %s, who is not an owner, member or"
         " collaborator of the repository" % (subject, untrusted.what, untrusted.writer)
     )
+
+
+def require_trusted(gh, n: int) -> None:
+    """Dies unless issue #n is trusted, under autopilot too: naming the
+    untrusted writer, or, with trust_read's own message, saying that its trust
+    could not be checked."""
+    untrusted = trust_read(gh, n)
+    if untrusted is not None:
+        die(writer_text("issue #%d" % n, untrusted) + " - not a trusted issue, nothing written")
 
 
 def warn_issue(gh, n: str, env: Mapping[str, str]) -> None:

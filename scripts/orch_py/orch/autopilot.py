@@ -81,7 +81,7 @@ from orch.standing import (STANDING_HUMAN_LABEL, STANDING_SYNC_LABEL, STANDING_S
                            standing_sync_finish, standing_sync_request)
 from orch.triage_labels import TriageLabels
 from orch.trust import (Untrusted, authorship_check, issue_check, trust_filter_prs,
-                        writer_text)
+                        trust_read, writer_text)
 from orch.wakeup import STOP_SIGNALS, Wakeup, do_nothing, held_steps
 
 TYPE_CHECKING = False
@@ -355,14 +355,6 @@ def verdict(gh, triage, n: int, row: Optional[CandidateRow] = None) -> str:
         die("could not read issue #%d: %s" % (n, gh_reason(failed.stderr)))
     return verdict_from(triage, state, labels, lambda: trust_read(gh, n),
                         lambda: gh_or_die("read issue #%d's parent" % n, gh.issue_parent, n))
-
-
-def trust_read(gh, n: int) -> Optional[Untrusted]:
-    """issue_check on issue #n, dying when its authorship read fails."""
-    try:
-        return issue_check(gh, n)
-    except GhFailed as failed:
-        die("could not check the trust of issue #%d: %s" % (n, gh_reason(failed.stderr)))
 
 
 def verdict_from(triage, state: str, labels: List[str],

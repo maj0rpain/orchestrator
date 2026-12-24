@@ -379,7 +379,7 @@ def test_an_anchor_matching_at_two_overlapping_places_is_refused(root, capsys, b
     ({24: ["@@ item 3 testability decision C material"]}, {},
      ["batch.md line 24: decision item 3 recommends option C, which it does not have"]),
     ({6: ["@@ item 1 consolidation apply minor"]}, {},
-     ["batch.md line 6: consolidation item 1 cites no @@ comment"]),
+     ["batch.md line 6: consolidation item 1 cites no @@ comment or @@ blocker"]),
     ({}, {"fidelity": None},
      ["lens-fidelity.md not found in {d} - lens fidelity is marked ran in batch.md"]),
     ({}, {"consistency": "@@ finding 1\nx\n@@ none\n"},
@@ -447,12 +447,16 @@ def test_an_anchor_matching_at_two_overlapping_places_is_refused(root, capsys, b
     ({7: ["@@ comment @alice"]}, {},
      ["batch.md line 7: @@ comment wants @<login> <createdAt>"]),
     ({7: [..., "@@ quote"]}, {},
-     ["batch.md line 8: @@ quote must follow @@ comment"]),
+     ["batch.md line 8: @@ quote must follow @@ comment or @@ blocker"]),
     ({7: [..., "@@ comment @alice 2026", "@@ quote now"]}, {},
      ["batch.md line 9: @@ quote takes nothing after it; the quote is the lines below"
       " it"]),
     ({43: [..., "@@ comment @alice 2026"]}, {},
      ["batch.md line 44: @@ comment must be followed by @@ quote"]),
+    ({7: ["@@ blocker #5"]}, {},
+     ["batch.md line 8: @@ blocker must be followed by @@ quote"]),
+    ({43: [..., "@@ blocker #5"]}, {},
+     ["batch.md line 44: @@ blocker must be followed by @@ quote"]),
     ({43: [..., "@@ resolved-by 3"]}, {},
      ["batch.md line 44: a second @@ resolved-by"]),
     ({8: [..., "@@ resolved-by 3"]}, {},
@@ -630,6 +634,94 @@ def test_a_comment_s_quote_renders_in_full(root, capsys):
     d = consolidation_quote_dir(root)
 
     assert_passes(root, capsys, d, CONSOLIDATION_FULL_1, passes(4, 4) + nudge(d), "--full", 1)
+
+
+@pytest.mark.parametrize("reference", [
+    "", "5", "#", "#0", "#05", "#5x", "#5 #6", "widgets#5", "acme/#5", "/widgets#5",
+    "acme/widgets/x#5", "acme/widgets", "@alice"])
+def test_a_blocker_reference_missing_or_malformed_is_refused(root, capsys, reference):
+    d = round_dir(root)
+    rewrite_lines(d / "batch.md", {7: [..., ("@@ blocker " + reference).rstrip(), "@@ quote", "x"]})
+
+    assert_refused(root, capsys, d,
+                   refused("batch.md line 8: @@ blocker wants #<m> or <owner>/<name>#<m>"))
+
+
+CONSOLIDATION_BLOCKERS_FULL_1 = """
+### Item 1 - Consolidation
+
+**Recommendation:** apply
+
+**Finding** (Fidelity 1):
+
+> Alpha is stale.
+
+**Comment** by @alice, 2026-01-02T00:00:00Z:
+
+> Alpha should say
+> alpha prime.
+
+**Blocker** #5:
+
+> #5 renamed alpha
+> to alpha prime.
+
+**Blocker** acme/my.widgets#7:
+
+> #7 never built beta.
+
+**Current**
+
+```
+Alpha line.
+```
+
+**Proposed**
+
+```
+Alpha prime line.
+```
+"""
+
+
+def blockers_dir(root):
+    """The fixture batch with item 1 a material consolidation item citing a
+    comment and two blockers."""
+    d = consolidation_quote_dir(root)
+    rewrite_lines(d / "batch.md", {
+        11: [..., "@@ blocker #5", "@@ quote", "#5 renamed alpha", "to alpha prime.",
+             "@@ blocker acme/my.widgets#7", "@@ quote", "#7 never built beta."]})
+    return d
+
+
+def test_full_shows_each_blocker_with_its_text_quoted(root, capsys):
+    d = blockers_dir(root)
+
+    assert_passes(root, capsys, d, CONSOLIDATION_BLOCKERS_FULL_1, passes(4, 4) + nudge(d),
+                  "--full", 1)
+
+
+def test_the_compact_view_shows_no_blocker(root, capsys):
+    d = blockers_dir(root)
+
+    assert check(root, d) == 0
+
+    out = capsys.readouterr().out
+    assert ("- **1** - **Consolidation** - Alpha primed (apply) - Alpha folds in the comment\n"
+            in out)
+    assert "locker" not in out
+    assert "#5" not in out
+
+
+def test_a_consolidation_item_citing_only_a_blocker_passes(root, capsys):
+    d = round_dir(root)
+    rewrite_lines(d / "batch.md", {
+        6: ["@@ item 1 consolidation apply minor"],
+        7: [..., "@@ blocker #5", "@@ quote", "#5 renamed alpha."]})
+
+    assert check(root, d) == 0
+
+    assert capsys.readouterr().err == passes(4, 4) + nudge(d) + "\n"
 
 
 def test_a_body_fetched_from_crlf_matches_a_two_line_anchor(root, seed, capsys):

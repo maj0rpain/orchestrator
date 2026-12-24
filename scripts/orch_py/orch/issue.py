@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import os
 from collections import deque
-from typing import List, Mapping, Optional, Sequence
+from typing import List, Mapping, Optional, Sequence, Tuple
 
 from orch import audit, comments, marked_comment, standing, trust
 from orch.common import (
@@ -136,12 +136,13 @@ class Issue:
         self.env = env
         self.triage_labels = TriageLabels(git.toplevel)
 
-    def file_args_issue(self, op: str, flag: str, args: List[str]) -> str:
-        """The shared check of `issue <op> <n> <file> [<flag>]`: exactly the
-        issue and the file, or <flag> alone third where the op has one; the
-        issue a plain number. Returns the issue, as given."""
-        usage = "usage: orch.sh issue %s <n> <file>%s" % (op, " [%s]" % flag if flag else "")
-        if not (len(args) == 2 or (flag and len(args) == 3 and args[2] == flag)):
+    def file_args_issue(self, op: str, flags: Tuple[str, ...], args: List[str]) -> str:
+        """The shared check of `issue <op> <n> <file> [<flag> | <flag>]`:
+        exactly the issue and the file, or one of <flags> third; the issue a
+        plain number. Returns the issue, as given."""
+        usage = "usage: orch.sh issue %s <n> <file>%s" % (
+            op, " [%s]" % " | ".join(flags) if flags else "")
+        if not (len(args) == 2 or (len(args) == 3 and args[2] in flags)):
             die(usage)
         require_issue_number(args[0], usage)
         return args[0]
@@ -155,11 +156,16 @@ class Issue:
         writes the issue as one JSON line instead: number, title, body (byte
         for byte), labels and the trusted comments, each {author, createdAt,
         body}. Either way the trust warning comes first, and a failed read
-        leaves the file as it was."""
-        n = self.file_args_issue("fetch", "--json", args)
-        path, as_json = args[1], len(args) == 3
-        trust.warn_issue(self.gh, n, self.env)
-        if as_json:
+        leaves the file as it was. --trusted writes the body as without it, but
+        refuses in place of the warning, under autopilot too, when the issue
+        is not trusted or its trust cannot be checked."""
+        n = self.file_args_issue("fetch", ("--json", "--trusted"), args)
+        path, flag = args[1], args[2] if len(args) == 3 else ""
+        if flag == "--trusted":
+            trust.require_trusted(self.gh, int(n))
+        else:
+            trust.warn_issue(self.gh, n, self.env)
+        if flag == "--json":
             text = self.published_json(n) + "\n"
             if not file_write_atomic(path, text):
                 die("could not write %s" % path)
@@ -190,7 +196,7 @@ class Issue:
         shape, and by default without the spec review's own changelogs
         (--with-spec-review keeps them); no comments is an empty file. The
         file is written only once the read has succeeded."""
-        n = self.file_args_issue("comments", "--with-spec-review", args)
+        n = self.file_args_issue("comments", ("--with-spec-review",), args)
         path, keep_reviews = args[1], len(args) == 3
         kept = comments.trusted(self.gh, "read the comments of issue #%s" % n, n)
         text = comments.render(kept if keep_reviews else marked_comment.drop_spec_reviews(kept))
@@ -367,7 +373,7 @@ class Issue:
     # --- the writes ---
 
     def update(self, args: List[str]) -> int:
-        n = self.file_args_issue("update", "", args)
+        n = self.file_args_issue("update", (), args)
         body = file_or_die("body", args[1])
         gh_or_die("replace the body of issue #" + n, self.gh.issue_body_edit, int(n), body=body)
         return 0
@@ -375,7 +381,7 @@ class Issue:
     def comment(self, args: List[str]) -> int:
         """The stateless counterpart to spec comment: a standalone spec review
         posts its summary on whatever issue it was pointed at."""
-        n = self.file_args_issue("comment", "", args)
+        n = self.file_args_issue("comment", (), args)
         body = file_or_die("body", args[1])
         gh_or_die("comment on issue #" + n, self.gh.issue_comment, int(n), body=body)
         return 0

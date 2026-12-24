@@ -131,24 +131,40 @@ def _local_write(path: str, text: str) -> None:
 def _item_sections(item) -> List[str]:
     """The changelog sections an item is recorded under - its group's
     (Fidelity for contradicts-the-plan), every lens its findings cite, and
-    Consolidation when it cites a comment."""
+    Consolidation when it cites a comment or a blocker."""
     sections = ["fidelity" if item.group == "contradicts-the-plan" else item.group]
     sections += [finding.lens for finding in item.findings]
-    return sections + ["consolidation" for _ in item.comments]
+    if item.comments or item.blockers:
+        sections.append("consolidation")
+    return sections
 
 
 def _quotes(batch, item) -> str:
-    """An item's findings, then its comments' quotes, each word for word on
-    one line, in double quotes, joined by " / "."""
+    """An item's findings, then its comments' and its blockers' quotes, each
+    word for word on one line, in double quotes, joined by " / "."""
     texts = [batch.finding_text(f.lens, f.k) for f in item.findings]
-    texts += [comment.quote for comment in item.comments]
+    texts += [cited.quote for cited in item.comments + item.blockers]
     return " / ".join('"%s"' % one_line(text) for text in texts)
+
+
+def _blockers_tail(item) -> str:
+    """What every changelog line of an item citing a blocker ends with - `
+    (blocker <reference>)`, each reference once; "" when it cites none."""
+    references = list(dict.fromkeys(blocker.reference for blocker in item.blockers))
+    return " (blocker %s)" % ", ".join(references) if references else ""
 
 
 def _item_line(batch, index: int, item, disposition, reasons: Dict[int, str],
               unattended: bool) -> str:
-    """An item's changelog line. An applied item reads `- (<n>) <summary>`,
-    minor or material alike (#1352)."""
+    """An item's changelog line, ending with the blockers it cites."""
+    return (_disposition_line(batch, index, item, disposition, reasons, unattended)
+            + _blockers_tail(item))
+
+
+def _disposition_line(batch, index: int, item, disposition, reasons: Dict[int, str],
+                      unattended: bool) -> str:
+    """What the answer did with an item. An applied item reads `- (<n>)
+    <summary>`, minor or material alike (#1352)."""
     n = item.n
     if disposition.disposition == "applied":
         return "- (%s) %s" % (n, item.summary)

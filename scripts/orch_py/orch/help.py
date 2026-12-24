@@ -393,14 +393,19 @@ orch.sh - deterministic operations for the orchestrator flow
                               create a GitHub issue under ready-for-agent
                               and verify its title and label by reading them
                               back - recording no state; prints the number
-  issue fetch <n> <file> [--json]
+  issue fetch <n> <file> [--json | --trusted]
                               write issue <n>'s body to <file>, recording no
                               state; for an audit-filed body, also prints one
                               line: cited files changed since <sha>: none, or
                               the changed files (unknown (<reason>) when not
                               comparable); with --json, for scripts, the issue as
                               one JSON object {number, title, body, labels:
-                              [<name>], comments: [{author, createdAt, body}]}
+                              [<name>], comments: [{author, createdAt, body}]};
+                              with --trusted, the body, refusing with nothing
+                              written an issue that is not trusted or whose
+                              trust cannot be checked, the message saying
+                              which, under autopilot too - without it an
+                              attended read only warns
   issue update <n> <file>     replace issue <n>'s body with <file>, recording
                               no state
   issue comment <n> <file>    post <file> as a comment on issue <n>,
@@ -1001,8 +1006,8 @@ orch.sh - deterministic operations for the orchestrator flow
                               checks that need GitHub stay in apply.
                               --full <n>... validates batch.md the same way,
                               then prints only the named items, any in
-                              batch.md, each in full (findings and comments
-                              quoted, Current and Proposed whole), in the
+                              batch.md, each in full (findings, comments and
+                              blockers quoted, Current and Proposed whole), in the
                               order named, that view in view.md; never with
                               --tickets
   spec-review wait <dir> <lens>...

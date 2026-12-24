@@ -4,8 +4,8 @@ and apply share, copied from the bash spec-review module, gone since the
 noun's cutover, with its messages and its order of checks.
 
 The batch's grammar is the `@@` lines: the `@@ lens` lines first, then one
-entry per item - its findings, comments and quotes, its summary and why, its
-options, and each edit's anchor -> replace -> end block, read by the shared
+entry per item - its findings, comments, blockers and quotes, its summary and
+why, its options, and each edit's anchor -> replace -> end block, read by the shared
 @@ block reader (BlockReader), which the ticket parser reads its blocks with
 too; both parsers share the parser base (_BlockParser), which names their
 file in a structure violation and turns a block the reader refuses into
@@ -35,7 +35,7 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Callable, Dict, List, NoReturn, Optional, Tuple
+from typing import Callable, Dict, List, NoReturn, Optional, Tuple, Union
 
 from orch.autopilot_session import autopilot_active
 from orch.common import (AT_LINE_ESCAPE_HINT, IFS, die, is_at_line, lines_of, plain_number,
@@ -55,6 +55,10 @@ TITLES = {"consolidation": "Consolidation", "fidelity": "Fidelity",
 # The most words a @@ summary may hold (#1352), so each line of the compact
 # view stays short.
 SUMMARY_WORDS = 30
+
+# A @@ blocker line's reference, as `issue blockers` prints one: #<m>, or
+# <owner>/<name>#<m> for an issue of another repository.
+BLOCKER_REFERENCE = re.compile(r"([\w.-]+/[\w.-]+)?#[1-9][0-9]*", re.ASCII)
 
 
 def lens_known(name: str) -> bool:
@@ -279,6 +283,15 @@ class Comment:
         self.quote = ""
 
 
+class Blocker:
+    """An item's `@@ blocker <reference>` citation and its quote, what the
+    blocker changed or never built."""
+
+    def __init__(self, reference: str):
+        self.reference = reference
+        self.quote = ""
+
+
 class Item:
     def __init__(self, n: str, group: str, rec: str, arg: str, mark: str, line: int,
                  fundamental: bool):
@@ -290,6 +303,7 @@ class Item:
         self.resolved: Optional[str] = None
         self.findings: List[Finding] = []
         self.comments: List[Comment] = []
+        self.blockers: List[Blocker] = []
         self.options: List[Option] = []
 
     def option(self, letter: str) -> Optional[Option]:
@@ -357,8 +371,8 @@ def item_check(item: Item, content: Callable[[int, str], None]) -> None:
     elif item.rec == "resolved" and item.resolved is None:
         content(item.line, "resolved item %s has no @@ resolved-by line" % n)
     if item.group == "consolidation":
-        if not item.comments:
-            content(item.line, "consolidation item %s cites no @@ comment" % n)
+        if not item.comments and not item.blockers:
+            content(item.line, "consolidation item %s cites no @@ comment or @@ blocker" % n)
     elif not item.findings:
         content(item.line, "item %s cites no @@ finding" % n)
     if item.mark == "material" and item.why is None:
@@ -374,8 +388,10 @@ class _BatchParser(_BlockParser):
         self.batch = Batch()
         self.item: Optional[Item] = None
         self.option: Optional[Option] = None
-        self.comment: Optional[Comment] = None
-        self.quote_wanted = False
+        # The citation the next quote belongs to, and the keyword of the line
+        # still waiting for its @@ quote, or "".
+        self.quoting: Optional[Union[Comment, Blocker]] = None
+        self.quote_wanted_by = ""
 
     def mark_check(self, line: int, n: str, rec: str, mark: str) -> None:
         if mark in ("material", "minor"):
@@ -397,7 +413,7 @@ class _BatchParser(_BlockParser):
 
     def block(self, block: Block) -> None:
         if block.kind == "quote":
-            self.comment.quote = block.text
+            self.quoting.quote = block.text
             return
         edit = Edit(block.anchor, block.anchor_line, block.text)
         if self.option is not None:
@@ -418,8 +434,8 @@ class _BatchParser(_BlockParser):
                 return
             self.stop(lineno, "text outside an @@ anchor, @@ replace or @@ quote block")
         keyword, args = at_line(line)
-        if self.quote_wanted and keyword != "quote":
-            self.stop(lineno, "@@ comment must be followed by @@ quote")
+        if keyword != "quote":
+            self.quote_check(lineno)
         if keyword not in ("lens", "item") and self.item is None:
             self.stop(lineno, "@@ %s outside an item" % keyword)
         if keyword in ("replace", "end"):
@@ -548,16 +564,30 @@ class _BatchParser(_BlockParser):
             self.stop(lineno, "@@ comment wants @<login> <createdAt>")
         if not created or extra:
             self.stop(lineno, "@@ comment wants @<login> <createdAt>")
-        self.comment = Comment(login, created)
-        self.item.comments.append(self.comment)
-        self.quote_wanted = True
+        comment = Comment(login, created)
+        self.item.comments.append(comment)
+        self.quoting, self.quote_wanted_by = comment, "comment"
+
+    def kw_blocker(self, args: str, lineno: int) -> None:
+        [reference] = read_words(args, 1)
+        if not BLOCKER_REFERENCE.fullmatch(reference):
+            self.stop(lineno, "@@ blocker wants #<m> or <owner>/<name>#<m>")
+        blocker = Blocker(reference)
+        self.item.blockers.append(blocker)
+        self.quoting, self.quote_wanted_by = blocker, "blocker"
+
+    def quote_check(self, lineno: int) -> None:
+        """Stops when a @@ comment or @@ blocker still waits for its @@
+        quote."""
+        if self.quote_wanted_by:
+            self.stop(lineno, "@@ %s must be followed by @@ quote" % self.quote_wanted_by)
 
     def kw_quote(self, args: str, lineno: int) -> None:
-        if not self.quote_wanted:
-            self.stop(lineno, "@@ quote must follow @@ comment")
+        if not self.quote_wanted_by:
+            self.stop(lineno, "@@ quote must follow @@ comment or @@ blocker")
         if args:
             self.stop(lineno, "@@ quote takes nothing after it; the quote is the lines below it")
-        self.quote_wanted = False
+        self.quote_wanted_by = ""
         self.reader.open("quote", lineno)
 
     def kw_resolved_by(self, args: str, lineno: int) -> None:
@@ -604,8 +634,7 @@ class _BatchParser(_BlockParser):
         block = self.finish_blocks()
         if block is not None:
             self.block(block)
-        if self.quote_wanted:
-            self.stop(lineno, "@@ comment must be followed by @@ quote")
+        self.quote_check(lineno)
         if self.item is not None:
             item_check(self.item, self.content)
         for name in SPEC_REVIEW_LENSES:
@@ -618,8 +647,9 @@ class _BatchParser(_BlockParser):
     # reader's, refused here when no anchor is open.
     KEYWORDS = {
         "lens": kw_lens, "item": kw_item, "summary": kw_summary, "why": kw_why,
-        "finding": kw_finding, "comment": kw_comment, "quote": kw_quote,
-        "resolved-by": kw_resolved_by, "option": kw_option, "anchor": kw_anchor,
+        "finding": kw_finding, "comment": kw_comment, "blocker": kw_blocker,
+        "quote": kw_quote, "resolved-by": kw_resolved_by, "option": kw_option,
+        "anchor": kw_anchor,
     }
 
 

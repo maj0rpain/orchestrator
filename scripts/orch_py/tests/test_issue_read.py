@@ -529,7 +529,7 @@ def test_comments_refuses_a_misplaced_flag_writing_nothing(seed, capsys, tmp_pat
 
 # --- issue fetch -------------------------------------------------------------
 
-FETCH_USAGE = "usage: orch.sh issue fetch <n> <file> [--json]"
+FETCH_USAGE = "usage: orch.sh issue fetch <n> <file> [--json | --trusted]"
 
 
 @pytest.mark.parametrize("body, written", [
@@ -716,6 +716,50 @@ def test_under_autopilot_fetch_reads_no_trust_and_warns_nothing(seed, capsys, tm
 
     assert orch_issue(seed, "fetch", "31", str(tmp_path / "out"), env={"ORCH_AUTOPILOT": "1"}) == 0
     assert capsys.readouterr() == ("", "")
+
+
+ATTENDED_AND_AUTOPILOT = pytest.mark.parametrize(
+    "env", [{}, {"ORCH_AUTOPILOT": "1"}], ids=["attended", "autopilot"])
+
+
+@ATTENDED_AND_AUTOPILOT
+def test_fetch_trusted_writes_a_trusted_issue_as_a_plain_fetch_does(seed, capsys, tmp_path, env):
+    seed.issue(31, "open")
+    seed.body(31, "Body.")
+    out = tmp_path / "out"
+
+    assert orch_issue(seed, "fetch", "31", str(out), "--trusted", env=env) == 0
+    assert capsys.readouterr() == ("", "")
+    assert content(out) == "Body.\n"
+
+
+@ATTENDED_AND_AUTOPILOT
+def test_fetch_trusted_refuses_an_untrusted_issue_naming_the_writer_and_writing_no_file(
+        seed, capsys, tmp_path, env):
+    seed.issue(31, "open")
+    seed.authorship(31, "stranger", "NONE")
+    out = tmp_path / "out"
+
+    assert orch_issue(seed, "fetch", "31", str(out), "--trusted", env=env) == 1
+    assert capsys.readouterr() == ("", (
+        "orch: issue #31's title and body was last written by stranger, who is not an owner,"
+        " member or collaborator of the repository - not a trusted issue, nothing written\n"
+    ))
+    assert not out.exists()
+
+
+@ATTENDED_AND_AUTOPILOT
+def test_fetch_trusted_refuses_when_trust_cannot_be_checked_writing_no_file(
+        seed, capsys, tmp_path, env):
+    seed.issue(31, "open")
+    seed.fail("adapter_issue_authorship", "HTTP 502 authorship")
+    out = tmp_path / "out"
+
+    assert orch_issue(seed, "fetch", "31", str(out), "--trusted", env=env) == 1
+    assert capsys.readouterr() == (
+        "", "orch: could not check the trust of issue #31: HTTP 502 authorship\n"
+    )
+    assert not out.exists()
 
 
 # --- issue fetch: the drift line ---------------------------------------------
