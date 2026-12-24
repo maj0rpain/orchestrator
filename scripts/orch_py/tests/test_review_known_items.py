@@ -2,9 +2,8 @@
 FakeGit checkout under tmp_path with its flow state, handoffs and review
 records - the cases of the bash review known-items sections: each heading's
 sources and tags, None, the boundary refusal, a refused run leaving the file
-as it was, an unreadable handoff or review record, a failed write, and an
-autopilot flow's handoffs read from their comments (#1457). Its usage line and the no-flow refusal are
-test_review_noun.py's."""
+as it was, a missing handoff, an unreadable review record, and an autopilot
+flow's handoffs read from their comments (#1457)."""
 from __future__ import annotations
 
 import os
@@ -179,16 +178,6 @@ def test_a_missing_handoff_is_refused_writing_no_file(root, seed, known, capsys,
     assert answered(capsys, orch_review(seed, root, "known-items", str(fresh), "0")) == (
         1, "", "orch: handoff not found: %s/.orchestrator/handoff/%s.md\n" % (root, handoff))
     assert not fresh.exists()
-
-
-def test_an_unreadable_review_record_dies_leaving_the_file_as_it_was(
-        root, seed, known, capsys, monkeypatch):
-    path = "%s/.orchestrator/review/iteration-01.md" % root
-    unreadable(monkeypatch, path)
-
-    assert answered(capsys, orch_review(seed, root, "known-items", str(known), "2")) == (
-        1, "", "orch: could not read %s\n" % path)
-    assert known.read_text() == "stale content\n"
 
 
 def test_the_records_are_read_in_name_order(root, seed, known):

@@ -15,7 +15,7 @@ import pytest
 
 from orch.hooks import guard
 from conftest import (AGY_WRITE_TOOLS, agy_tool_call, edit_event, git_repo, hold_flow,
-                      hook_marker, run_git, worktree_add)
+                      hook_marker, run_git, worktree_add, wt_path)
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[3]
 
@@ -55,12 +55,17 @@ def arm(hook_env, session):
     hook_marker(hook_env["TMPDIR"], "grilling", session).write_text("")
 
 
+def make_planning_folders(root):
+    """docs/agents/, docs/adr/ and src/, made in the checkout at <root>."""
+    for folder in ("docs/agents", "docs/adr", "src"):
+        (root / folder).mkdir(parents=True)
+
+
 @pytest.fixture
 def repo(hook_repo, hook_env):
     """A plain checkout, physical, holding docs/agents/, docs/adr/ and src/,
     with session s1 armed."""
-    for folder in ("docs/agents", "docs/adr", "src"):
-        (hook_repo / folder).mkdir(parents=True)
+    make_planning_folders(hook_repo)
     arm(hook_env, "s1")
     return hook_repo
 
@@ -276,19 +281,40 @@ def test_a_relative_path_from_a_symlinked_cwd_is_judged_physically(repo, hook_en
     assert_denied(judged(hook_env, "src/x.ts", linked), ("source", "src/x.ts"))
 
 
-@pytest.fixture
-def layout(repo):
-    """<repo> with a nested repo at vendor/lib, a side checkout at
-    .orchestrator/checkouts/foo and a ticket worktree at
-    .orchestrator/worktrees/t1, each holding src/: (nested, side)."""
+def add_layout(repo):
+    """The nested repo, side checkout and ticket worktree the layout fixture
+    names, added to the checkout at <repo>: (nested, side)."""
     nest = repo / "vendor/lib"
     git_repo(nest)
     run_git(repo, "commit", "-q", "--allow-empty", "-m", "init")
     side = worktree_add(repo, repo / ".orchestrator/checkouts/foo", "-b", "side")
-    worktree_add(repo, repo / ".orchestrator/worktrees/t1", "-b", "tkt")
+    worktree_add(repo, Path(wt_path(repo, 1)), "-b", "tkt")
     for folder in (side / "src", side / "docs/adr", side / "docs/agents", nest / "src"):
         folder.mkdir(parents=True)
     return nest, side
+
+
+@pytest.fixture
+def layout(repo):
+    """<repo> with a nested repo at vendor/lib, a side checkout at
+    .orchestrator/checkouts/foo and a ticket worktree at
+    .orchestrator/worktrees/t1, the nested repo and the side checkout each
+    holding src/: (nested, side)."""
+    return add_layout(repo)
+
+
+@pytest.fixture(scope="module")
+def shared_layout(tmp_path_factory):
+    """A checkout as repo makes it, with what layout adds to one, built once
+    for the module and shared in place: (repo, nested, side), physical. No
+    session is armed. Never written to: a test that writes into its layout
+    takes a private one from layout, as
+    test_a_side_checkout_s_running_flow_lifts_only_its_own_files does."""
+    root = tmp_path_factory.mktemp("layout").resolve() / "repo"
+    git_repo(root)
+    make_planning_folders(root)
+    nest, side = add_layout(root)
+    return root, nest, side
 
 
 # The guard polices the file's own working tree, whatever the cwd (#1933).
@@ -303,8 +329,9 @@ def layout(repo):
 ], ids=["main-source-cwd-nested-repo", "main-source-cwd-root",
         "side-checkout-source", "ticket-worktree-source", "nested-repo-source",
         "hook-under-the-repo-s-git-dir", "side-checkout-planning-artifact"])
-def test_the_repo_policed_is_the_file_s_own(repo, hook_env, layout, given, cwd, expected):
-    nest, side = layout
+def test_the_repo_policed_is_the_file_s_own(hook_env, shared_layout, given, cwd, expected):
+    arm(hook_env, "s1")
+    repo, nest, side = shared_layout
     places = {"repo": repo, "nest": nest, "side": side}
     first, _, rest = given.partition("/")
     path = places[first] / rest if first in places else repo / given
@@ -313,12 +340,14 @@ def test_the_repo_policed_is_the_file_s_own(repo, hook_env, layout, given, cwd, 
 
 
 def test_a_symlinked_repo_is_judged_physically_from_a_nested_repo_s_cwd(
-        repo, hook_env, layout, tmp_path):
+        hook_env, shared_layout, tmp_path):
+    arm(hook_env, "s1")
+    repo, nest, _ = shared_layout
     link = tmp_path / "sl2" / "link"
     link.parent.mkdir()
     link.symlink_to(repo)
 
-    assert_denied(judged(hook_env, link / "src/x.ts", layout[0]), ("source", "src/x.ts"))
+    assert_denied(judged(hook_env, link / "src/x.ts", nest), ("source", "src/x.ts"))
 
 
 def test_a_side_checkout_s_running_flow_lifts_only_its_own_files(repo, hook_env, layout):

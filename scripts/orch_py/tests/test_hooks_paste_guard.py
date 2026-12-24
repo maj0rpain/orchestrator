@@ -31,8 +31,9 @@ APPLY_COMMAND = 'bash "$ORCH" spec-review apply .orchestrator/spec-review/7 reco
 
 
 def pass_line(kind, view):
-    """check's stderr pass line for <kind>, batch or tickets, naming <view>,
-    ending on spec-review's own NUDGE."""
+    """A pass line of check's shape for <kind>, batch or tickets, in the
+    tickets line's wording for either kind, naming <view> and ending on
+    spec-review's own NUDGE."""
     return ("%s.md passes: 2 items, 3 anchors, each matching once, and the all answer applies"
             " cleanly" % kind) + NUDGE % view
 
