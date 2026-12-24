@@ -1,5 +1,17 @@
 # Changelog
 
+## 7.4.74
+
+The docs linter's unreadable-file cache test names its two reads `first` and `again`, as the cache test beside it does, and compares both with the expected value written once, in place of a comprehension over `range(2)`. Test-only cleanup; no behaviour change.
+
+Move the autopilot container tests' `non_git_files` helper to just before `cut_during_fetch`, so the three `cut_*` builders sit together. No behaviour change.
+
+Reword the docstrings of the verification tests' two replacement helpers: `rerun_as_replacement` now says that the live run's start must be the only one logged before it is called, and `replaced_by_its_own_write` reads in two plain sentences. No behaviour change.
+
+Correct the review noun's docstrings on which path a refusal names: the noun's own refusals name the checkout's root, while a refusal a cross-noun or shared helper raises names the directory it is handed. No behaviour changes.
+
+Drop a duplicated side-checkout teardown test: archiving a side checkout's flow and removing the checkout under the relative root `.` is now asserted once, through the archive noun. No behaviour change.
+
 ## 7.4.73
 
 Correct four comments and docstrings that said a label matches in any casing, or case-insensitively, over code that folds the letters A-Z alone: the review-label pattern's comment and the docstrings of `label_listed`, `label_drifted` and `labels_ensure` now say "any A-Z casing". No command's behaviour changes.
