@@ -1,10 +1,8 @@
 """orch.sh's help noun (ADR-0067), a bare global command, also run as
 `orch.sh -h`, `orch.sh --help` and a bare `orch.sh`: the command list, which
 began as bash cmd_help's here-document and is now edited in place here. The
-whole-text HELP comparisons in tests/test_dispatch.py and
-tests/test_entry_point.py pin the printed output to the HELP constant; per-entry
-checks, such as the `branch retire` one in tests/test_branch.py, pin an entry's
-wording.
+whole-text HELP comparisons in tests/test_entry_point.py pin the printed output
+to the HELP constant; per-entry checks pin an entry's wording.
 
 run(argv, context) takes the arguments after `help` and ignores them, as
 cmd_help did, and the run's context, which it ignores too, printing the text and returning 0. A pipe closed before the text is all read
@@ -597,10 +595,21 @@ orch.sh - deterministic operations for the orchestrator flow
                               rewriting each ticket's `## Blocked by`
                               section from its blocking edges; the
                               published marker is written last. Prints the
-                              numbers in publishing order
-  breakdown state <parent>    print complete, partial or none; with no draft
-                              saved, ticket exists decides; exits 2 on a
-                              failed read
+                              numbers in publishing order. A save point
+                              already published writes nothing: its numbers
+                              are printed again, or, when it is stale (its
+                              breakdown gone or only partly linked), it is
+                              refused, exit 1, naming ticket retire
+  breakdown state <parent>    print one word: sub-issues (a breakdown
+                              published as sub-issues, every ticket the save
+                              point records still linked), collapsed (one
+                              collapsed onto <parent>), partial (a draft saved
+                              but not recorded as fully published), stale (the
+                              save point records a published breakdown
+                              <parent> no longer has whole) or none. partial
+                              alone is answered from the save point, reading
+                              no GitHub; each word exits 0, and a failed read
+                              or misuse exits 2
   ticket block <n> --by N,N,...
                               add a blocking edge on open ticket <n> for every
                               --by sibling (a sub-issue of <n>'s parent; a
@@ -1023,14 +1032,16 @@ orch.sh - deterministic operations for the orchestrator flow
                               ticket text edit applied to ticket-<n>.fetched.md
                               (copied from ticket-<n>.md on the first run that
                               finds it) or to the body's ## Ticket section.
-                              Writes: ticket text edits, then ticket
-                              block/unblock, then the body, then any ticket
-                              retire, then the comment, then the changelog
-                              appended to <dir>/settled.md, then, last, an
-                              empty <dir>/round-complete. The issue is state's
-                              (read once from state.json, refusing a done
-                              flow) or --issue's (state.json never read);
-                              either way the body and comment go through
+                              Writes: ticket text edits, then one ticket
+                              unblock per ticket losing edges, then one
+                              ticket block per ticket gaining them, each with
+                              its comma list of blockers, then the body, then
+                              any ticket retire, then the comment, then the
+                              changelog appended to <dir>/settled.md, then,
+                              last, an empty <dir>/round-complete. The issue
+                              is state's (read once from state.json, refusing
+                              a done flow) or --issue's (state.json never
+                              read); either way the body and comment go through
                               issue update/comment. Each GitHub write lands in
                               <dir>/applied.log; a failed one dies naming those
                               landed. A completed round is refused, and so is

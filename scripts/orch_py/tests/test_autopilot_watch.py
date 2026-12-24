@@ -1,16 +1,17 @@
 """`orch.sh autopilot watch [--every <seconds>]`, run in-process through
 autopilot.run in a FakeGit checkout whose git common directory is under
-tmp_path: the host and settings gate it starts with, `--every`, the clone's
-watch pidfile in liveness's record format (its process start read from a
-fake /proc under ORCH_PROC_DIR), the refusal while another watch is alive
-and a dead pidfile replaced, each tick a fresh `orch.sh autopilot tick` from
-the fake process starter with a failed one warned, the waits for each tick
-and the sleep between ticks from the scripted fake wakeup, INT and TERM
-during a tick, as it starts and during the sleep, a second one changing
-nothing, the INT and TERM handlers put back also when another signal's
-handler raises as they are restored, and the pidfile removed on any other
-exit, a wakeup that cannot be armed's included. Ported from the bash autopilot watch
-section; the end-to-end checks through orch.sh are test_autopilot_cli.py's."""
+tmp_path: the settings gate it starts with, `--every`, the clone's watch
+pidfile in liveness's record format (its process start read from a fake /proc
+under ORCH_PROC_DIR), the refusal while another watch is alive, each tick a
+fresh `orch.sh autopilot tick` from the fake process starter with a failed one
+warned, the waits for each tick and the sleep between ticks from the scripted
+fake wakeup - but for one case on the real wakeup, a real INT in the sleep
+after a failed tick - INT and TERM during a tick, TERM as it starts and during
+the sleep, a second one changing nothing, the INT and TERM handlers put back
+also when another signal's handler raises as they are restored, and the pidfile
+removed on any other exit, a wakeup that cannot be armed's included. Ported
+from the bash autopilot watch section; the end-to-end checks through orch.sh
+are test_autopilot_cli.py's."""
 from __future__ import annotations
 
 import errno
@@ -25,6 +26,7 @@ from conftest import (OTHER_STOP, PROC_START as START, SIGNALS, STOPS, Interrupt
                       stop_raised_once_set)
 from orch import autopilot
 from orch.git import FakeGit
+from orch.wakeup import Wakeup as RealWakeup
 from test_autopilot_pickup import BAD_INTEGER
 
 ORIGIN = "https://github.com/o/r.git"
@@ -71,7 +73,7 @@ class Ended(Exception):
 
 class Tick:
     """A started tick, its process <pid>: wait() runs <during> once, then
-    answers <code>."""
+    answers <code>; poll() answers <code>, as an ended tick's does."""
 
     def __init__(self, code=0, during=None, pid=None):
         self.code = code
@@ -84,6 +86,9 @@ class Tick:
         self.waits += 1
         if self.waits == 1 and self.during is not None:
             self.during()
+        return self.code
+
+    def poll(self):
         return self.code
 
     def terminate(self):
@@ -394,6 +399,24 @@ def test_a_signal_during_the_sleep_cuts_it_short_and_exits_0(
 
     assert (code, capsys.readouterr()) == (0, ("", ""))
     assert (len(starter.starts), tick.termed, pidfile.exists()) == (1, False, False)
+
+
+class InterruptedAsleep(RealWakeup):
+    """The real wakeup, a real SIGINT raised as each sleep starts."""
+
+    def sleep(self, seconds):
+        signal.raise_signal(signal.SIGINT)
+        return super().sleep(seconds)
+
+
+def test_a_real_sigint_in_the_sleep_after_a_failed_tick_ends_the_watch_with_exit_0(
+        root, seed, common, env, pidfile, capsys):
+    code = watch(seed, checkout(root, common), env, Starter(Tick(1)), InterruptedAsleep,
+                 "--every", "300")
+
+    assert (code, capsys.readouterr()) == (0, (
+        "", "orch: autopilot watch: the tick failed (exit 1); trying again in 300s\n"))
+    assert not pidfile.exists()
 
 
 def test_a_stop_between_installing_the_two_handlers_is_recorded_and_both_come_back(

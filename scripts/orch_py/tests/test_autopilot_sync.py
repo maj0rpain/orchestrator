@@ -5,8 +5,7 @@ tmp_path store: their labels, comments, claims, messages and exit codes.
 Ported from the bash autopilot sections that held them - the sync request
 cases of autopilot questions, reply and resume, and autopilot sync-finish,
 sync-dropped and sync-fail. The Standing transitions under them are tested
-in test_standing.py; their usage refusals and the unknown-op refusal in
-test_autopilot.py."""
+in test_standing.py; the unknown-op refusal in test_autopilot.py."""
 from __future__ import annotations
 
 import pytest
