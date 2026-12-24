@@ -1790,7 +1790,7 @@ class FakeGh:
         warning when the cut is reached."""
         self._failing("adapter_prs_open_mergeability")
         rows = [OpenPr(n, _pr_head(self.store, n) or "", _mergeable(self.store, n),
-                       _cross_repository_flag(self.store, n))
+                       _pr_labels(self.store, n), _cross_repository_flag(self.store, n))
                 for n in self._cut(self._prs("OPEN"), search=False)]
         real.pr_list_limit_warn(self.env, len(rows), "the open PRs", search=False)
         return rows

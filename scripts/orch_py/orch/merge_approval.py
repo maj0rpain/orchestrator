@@ -5,13 +5,14 @@ record, a marked comment on the PR naming the head it covers. It holds which
 issue and PR a number names (target_of), whether that PR can be approved and
 whether it already is (Approver.judge), the rule by which a record counts
 (Approver.latest_mark), the approval itself (Approver.approve), the move of a
-record to the tip a sync pushed (Approver.extend), and the
+record to the tip a sync pushed, by the tick's own sync (Approver.extend) or a
+sync session's (Approver.extend_synced), and the
 watcher's upkeep of it (Approver.tend): the record of a label added by hand,
 and the withdrawal comment and label removal by which an approval that cannot
 count is returned and one whose PR gained commits is withdrawn. That upkeep
 also answers which PRs hold an approval (QueuedPr), the merge queue the Merge
 queue module (orch/merge_queue.py) works on. The autopilot noun's `merge`,
-`merge-candidates` and `tick` are its callers.
+`merge-candidates`, `tick`, `sync-finish` and `sync-dropped` are its callers.
 
 The label counts when whoever last added it has write access. A record counts
 when its author has write access, it is no older than that adding, and it is
@@ -26,8 +27,9 @@ from typing import Container, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 from orch import comments
 from orch.branch import PushedTips, branch_name_flow
-from orch.branch_record import branch_issue_of
+from orch.branch_record import branch_issue_of, branch_record
 from orch.ci import ci_counted_probe
+from orch.common import capture, err_line
 from orch.gh import (WRITE_PERMISSIONS, ApprovalPr, Commit, Comparison, GhFailed, LabelAddition,
                      LabelledPr, OpenPr, Unparsed, comment_id, gh_issue_not_found, gh_reason,
                      label_listed)
@@ -36,7 +38,8 @@ from orch.issue_timeline import (Entry, timeline_body, timeline_question, timeli
 from orch.marked_comment import marked_comment_info, marked_comment_write
 from orch.merged_close import prs_by_prefix
 from orch.standing import (DONE_STOP_PHASES, STANDING_HUMAN_LABEL, SYNC_DROPPED_OPENING,
-                           Standing, phase_label, standing_read_or_raise, standing_resume)
+                           PrApproval, Standing, phase_label, standing_read_or_raise,
+                           standing_resume)
 from orch.trust import trust_filter_prs
 
 # The label that approves a PR for merging, as a label check makes it exist:
@@ -109,6 +112,15 @@ class Upkeep(NamedTuple):
     undone: str = ""
     queued: Optional[QueuedPr] = None
     new: bool = False
+
+
+class Extension(NamedTuple):
+    """What the end of a sync made of the PR's merge approval: whether the PR
+    is approved now, <approval>, and what did not land, <undone>, "" for
+    nothing."""
+
+    approval: PrApproval
+    undone: str = ""
 
 
 class OpenPrs:
@@ -317,23 +329,58 @@ class Approver:
                 return Mark(info.kind, info.arg, comment["url"])
         return None
 
-    def extend(self, pr: int, tips: PushedTips, git) -> str:
+    def extend(self, pr: int, tips: PushedTips, git) -> Extension:
         """Moves the approval record of PR #<pr>, edited in place, to the tip a
         sync pushed, one of <tips>, where the approval covers all that sync
         built on: the recorded SHA is or contains the tip replaced, and the
         pushed one contains it, as the git adapter <git> finds them. Any other
-        record is left alone. "" or what did not land."""
+        record is left alone, and whether it covers the PR's head is then the
+        next tick's to tell."""
         try:
             added = self.gh.pr_label_added(pr, MERGE_LABEL)
-            mark = None if added is None else self.latest_mark(pr, added)
-            if (mark is not None and mark.kind == "approval"
-                    and git.is_ancestor(tips.replaced, mark.sha)
+            if added is None or not self.writer(added.login):
+                return Extension(PrApproval.NONE)
+            mark = self.latest_mark(pr, added)
+            if mark is None:
+                # The next tick records the approval, at the head of then.
+                return Extension(PrApproval.GIVEN)
+            if mark.kind == "withdrawal":
+                return Extension(PrApproval.NONE)
+            if not (git.is_ancestor(tips.replaced, mark.sha)
                     and git.is_ancestor(mark.sha, tips.pushed)):
+                return Extension(PrApproval.UNKNOWN)
+            if mark.sha != tips.pushed:
                 self.gh.pr_comment_edit(mark.url, record_text(tips.pushed))
         except GhFailed as failed:
-            return ("could not move its approval record to the synced head: "
-                    + gh_reason(failed.stderr))
-        return ""
+            return Extension(PrApproval.UNKNOWN,
+                             "could not move its approval record to the synced head: "
+                             + gh_reason(failed.stderr))
+        return Extension(PrApproval.GIVEN)
+
+    def extend_synced(self, issue: int, git) -> Extension:
+        """extend, for the sync session of issue #<issue> as it ends: on that
+        issue's open PR carrying the label, by the tips `branch sync` stored
+        at the session's last push, read through the git adapter <git>. With
+        no tips stored, nothing was pushed and the record stays."""
+        try:
+            listed = self.gh.prs_open_labelled(MERGE_LABEL)
+        except GhFailed as failed:
+            return Extension(PrApproval.UNKNOWN, "could not list the open PRs labelled %s: %s"
+                             % (MERGE_LABEL, gh_reason(failed.stderr)))
+        own = trust_filter_prs("the open PRs labelled " + MERGE_LABEL, listed)
+        prs = [pr for pr in own if flow_issue_of(pr.head) == issue]
+        if not prs:
+            return Extension(PrApproval.NONE)
+        if len(prs) > 1:
+            return Extension(PrApproval.UNKNOWN,
+                             "it has %d open PRs labelled %s" % (len(prs), MERGE_LABEL))
+        record, err, code = capture(lambda: branch_record(git, prs[0].head))
+        if code:
+            return Extension(PrApproval.UNKNOWN,
+                             "could not read the tips its sync pushed: " + err_line(err))
+        if record.replaced_tip is None or record.pushed_tip is None:
+            return Extension(PrApproval.UNKNOWN)
+        return self.extend(prs[0].number, PushedTips(record.replaced_tip, record.pushed_tip), git)
 
     def judge(self, target: Target, skip_human: bool) -> Judgement:
         """The Judgement on <target>, refusing any issue carrying needs-human

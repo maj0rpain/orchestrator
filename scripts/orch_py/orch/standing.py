@@ -46,6 +46,7 @@ from the record as usual. A skill's orch.sh run hands none.
 from __future__ import annotations
 
 import contextlib
+import enum
 import hashlib
 import json
 import os
@@ -694,30 +695,57 @@ def standing_sync_finish(chain: Chain) -> None:
     chain.release()
 
 
+class PrApproval(enum.Enum):
+    """Whether the PR of a synced issue is approved for merging as its sync
+    ends: it is, it is not, or that could not be told."""
+    GIVEN = enum.auto()
+    NONE = enum.auto()
+    UNKNOWN = enum.auto()
+
+
 # What a dropped-intent stop's comment opens with under its marker line, which
 # tells it from a sync's failure stop.
 SYNC_DROPPED_OPENING = "The sync was pushed, but its resolvers dropped these intents:"
 
 
-def standing_sync_dropped(chain: Chain, intents: str, auto_sync: bool) -> None:
-    """The dropped-intent stop of a sync that was pushed: orch:sync removed
-    and needs-human added in one edit, a failure-kind stop comment marked
-    with the phase word sync listing <intents>, then the claim released. It
-    asks nothing; <auto_sync> picks what the comment says follows."""
-    marker = marked_comment_write("failure", STANDING_SYNC_PHASE)
-    sync_now = "orch.sh autopilot sync %s" % chain.issue
+def dropped_following(issue: str, auto_sync: bool, approval: PrApproval) -> str:
+    """What the dropped-intent stop's comment on issue <issue> says to do and
+    what follows: the merge of a PR whose <approval> is given, the next sync,
+    as <auto_sync> has it, of one with none, and both where that could not be
+    told."""
+    if approval is PrApproval.GIVEN:
+        return ("The PR is approved for merging: removing %s accepts the dropped intents and lets"
+                " the watcher merge it. To reject one, restore it on the branch first, then"
+                " approve the PR again with `orch.sh autopilot merge %s`, which also removes the"
+                " label: a new commit withdraws the approval. The issue no longer carries %s."
+                % (STANDING_HUMAN_LABEL, issue, STANDING_SYNC_LABEL))
+    sync_now = "orch.sh autopilot sync %s" % issue
     if auto_sync:
-        following = ("Once the label is gone, the watcher files a new sync request by itself"
+        next_sync = ("Once the label is gone, the watcher files a new sync request by itself"
                      " whenever the PR conflicts with its base; or run `%s` to sync now."
                      % sync_now)
     else:
-        following = "To sync again, run `%s`." % sync_now
-    text = ("%s%s\n\n%s\n\nNo"
-            " reply is needed. Review the dropped intents; if you accept them, remove %s. To"
-            " reject one, restore it on the branch first, then remove the label. The issue no"
-            " longer carries %s. %s\n"
-            % (marker, SYNC_DROPPED_OPENING, intents, STANDING_HUMAN_LABEL, STANDING_SYNC_LABEL,
-               following))
+        next_sync = "To sync again, run `%s`." % sync_now
+    if approval is PrApproval.UNKNOWN:
+        next_sync = ("It could not be told whether the PR is approved for merging. If it is,"
+                     " removing %s also lets the watcher merge it, and restoring an intent"
+                     " withdraws the approval, so approve the PR again after that. If it is not,"
+                     " nothing is merged. %s" % (STANDING_HUMAN_LABEL, next_sync))
+    return ("Review the dropped intents; if you accept them, remove %s. To reject one, restore it"
+            " on the branch first, then remove the label. The issue no longer carries %s. %s"
+            % (STANDING_HUMAN_LABEL, STANDING_SYNC_LABEL, next_sync))
+
+
+def standing_sync_dropped(chain: Chain, intents: str, auto_sync: bool,
+                          approval: PrApproval) -> None:
+    """The dropped-intent stop of a sync that was pushed: orch:sync removed
+    and needs-human added in one edit, a failure-kind stop comment marked
+    with the phase word sync listing <intents>, then the claim released. It
+    asks nothing; <auto_sync> and <approval>, the PR's, pick what the comment
+    says follows."""
+    text = "%s%s\n\n%s\n\nNo reply is needed. %s\n" % (
+        marked_comment_write("failure", STANDING_SYNC_PHASE), SYNC_DROPPED_OPENING, intents,
+        dropped_following(chain.issue, auto_sync, approval))
     standing_stop_write(chain, "failure", text, STANDING_HUMAN_LABEL, STANDING_SYNC_LABEL)
 
 

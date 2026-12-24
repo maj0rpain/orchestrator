@@ -1010,6 +1010,16 @@ def test_a_conflicting_open_pr_of_a_done_issue_gets_a_sync_request_and_nothing_e
     assert "issue #38" not in err
 
 
+def test_an_approved_pr_gets_no_sync_request_and_the_next_issue_still_does(t):
+    done_pr(t, 30, "open", "CONFLICTING")
+    t.seed.pr_labelled(130, "Orch:Merge", "ann", iso(NOW - 3600))
+    done_pr(t, 31, "open", "CONFLICTING")
+
+    assert t.tick() == 0
+    assert "orch:sync" not in t.labels(30)
+    assert "orch:sync" in t.labels(31)
+
+
 @pytest.mark.parametrize("operation,message", [LABEL_READ_FAILURE])
 def test_a_failed_label_check_before_a_sync_request_stops_the_tick_adding_no_orch_sync(
         t, capsys, operation, message):

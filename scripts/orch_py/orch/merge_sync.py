@@ -3,8 +3,8 @@ the front of the merge queue with its base, in its issue's side checkout on
 this host. It is `branch sync` run in-process, starting no session (queue_sync),
 once the side checkout is found to hold that PR's branch and to record the
 base GitHub gives the PR. It writes to git alone: the autopilot noun's `tick`
-holds the claim, and moves the approval record or sets the PR aside by what
-the sync came to.
+holds the claim, and moves the approval record, files a sync request or sets the
+PR aside by what the sync came to.
 """
 from __future__ import annotations
 
@@ -14,7 +14,8 @@ import io
 from typing import Any, Callable, Mapping, NamedTuple, Optional, Tuple
 
 from orch.base import CheckoutRun, LookupAdapters
-from orch.branch import SYNC_UNREACHED, PushedTips, SyncTarget, base_sync, sync_target
+from orch.branch import (SYNC_CONFLICT, SYNC_UNREACHED, PushedTips, SyncTarget, base_sync,
+                         sync_target)
 from orch.checkout import BoundCheckout
 from orch.common import capture, err_line, stderr_write, step_reason
 from orch.merge_approval import QueuedPr
@@ -22,9 +23,10 @@ from orch.side_checkout import side_checkout_for_issue, side_checkout_missing
 
 
 class SyncEnd(enum.Enum):
-    """How a sync ended: it pushed, a later tick may still finish it, or it
-    was refused."""
+    """How a sync ended: it pushed, it stopped on a conflict, a later tick may
+    still finish it, or it was refused."""
     PUSHED = enum.auto()
+    CONFLICT = enum.auto()
     RETRY = enum.auto()
     REFUSED = enum.auto()
 
@@ -65,9 +67,10 @@ def _mismatch(side: str, target: SyncTarget, pr: QueuedPr) -> str:
 
 def queue_sync(gh, git, pin, env: Mapping[str, str], pr: QueuedPr) -> QueueSync:
     """Syncs <pr> with its base in its issue's side checkout, found through
-    the git adapter <git>, and pushes it. A conflict is a refusal, its merge
-    left in progress. An origin not reached, and a sync with nothing to push,
-    whose PR GitHub may still serve late, are for a later tick."""
+    the git adapter <git>, and pushes it. A conflict, one an earlier sync left
+    pending included, leaves its merge in progress for a sync session. An
+    origin not reached, and a sync with nothing to push, whose PR GitHub may
+    still serve late, are for a later tick."""
     side = side_checkout_for_issue(git, str(pr.issue))
     if side is None:
         return QueueSync(SyncEnd.REFUSED, side_checkout_missing(str(pr.issue), env))
@@ -81,6 +84,8 @@ def queue_sync(gh, git, pin, env: Mapping[str, str], pr: QueuedPr) -> QueueSync:
     if mismatch:
         return QueueSync(SyncEnd.REFUSED, mismatch)
     synced, err, code = _contained(lambda: base_sync(cmd, target, finish=False))
+    if code == SYNC_CONFLICT:
+        return QueueSync(SyncEnd.CONFLICT, _reason(err))
     if code == SYNC_UNREACHED:
         return QueueSync(SyncEnd.RETRY, _reason(err))
     if code:

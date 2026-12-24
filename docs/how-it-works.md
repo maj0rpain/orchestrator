@@ -393,13 +393,21 @@ Commits that somebody pushed without a new approval are taken in but not
 covered, so the next tick withdraws the approval, as it does when the record
 could not be moved (see **When it needs you**).
 
+A conflict leaves the merge in progress in the side checkout, and the tick files
+a sync request on the issue, with `auto-sync` off too; one that cannot be filed
+is filed by the next tick. The queue of that base waits while a sync session
+resolves the merge and pushes it. The session then moves the approval record to
+the commit it pushed, by the same rule as the tick, before it gives up the
+claim. When its resolvers dropped nothing, the PR is merged once CI is green.
+When they dropped an intent, the issue waits for you with `needs-human`, and
+removing that label accepts the drops and lets the PR merge.
+
 A sync that cannot reach `origin`, on a fetch or on a push that got no answer,
 is run again by the next ticks. Any other failure sets the PR aside with its
-reason: a conflict, whose merge is left in progress in the side checkout, a
-dirty side checkout, or a branch rewritten on `origin`. The PR is also set
-aside, before any sync, when this host has no side checkout for the issue, when
-that checkout is on another branch than the PR's, or when the PR's base on
-GitHub is not the base the flow there records.
+reason, for example a dirty side checkout or a branch rewritten on `origin`. The
+PR is also set aside, before any sync, when this host has no side checkout for
+the issue, when that checkout is on another branch than the PR's, or when the
+PR's base on GitHub is not the base the flow there records.
 
 No wait on a PR's checks, mergeability or syncs holds the queue forever. Once a
 wait has lasted too long, the PR is set aside (see **When it needs you**) and
@@ -444,7 +452,7 @@ with that line, takes `auto-sync` as false, and still posts its stop.
 | `rounds` | 2 | Spec review rounds. |
 | `budget` | 3 | Review loop iterations. |
 | `model` | unset: the session's own default; else one of Claude Code's allowed models, `sonnet`, `opus`, `haiku` or `fable`, or `inherit` | The `--model` the headless phase session runs on. |
-| `auto-sync` | `true`: one of `true`, `false` | Turns the tick's sync-request detection on or off. |
+| `auto-sync` | `true`: one of `true`, `false` | Turns the tick's sync-request detection on or off. Detection skips PRs approved for merging: the merge queue syncs each in its turn, whatever this is set to. |
 | `github-reserve` | 20: an integer from 0 to 99 | Percent of GitHub's `core` or `graphql` API limit that must be left for the tick to pick anything up; below it, pickup is paused until that pool's reset, never more than an hour ahead. 0 turns the early pause off. |
 | `effort` | unset: the session's own default; else one of Claude Code's allowed efforts, `low`, `medium`, `high`, `xhigh` or `max`, or `inherit` | The `--effort` the headless phase session runs on. |
 
@@ -724,7 +732,9 @@ or accept it, then remove `needs-human`):
 - a sync refusal; removing the label lets the refused phase be picked up
   again;
 - a sync session's own failure, which keeps `orch:sync`; removing the label
-  retries the sync. Commits pushed to the PR branch by someone else are taken
+  retries the sync. A session that had already pushed leaves an approved PR
+  with a commit its approval does not cover, so the approval is withdrawn too
+  (see below). Commits pushed to the PR branch by someone else are taken
   in and are no failure by themselves. What can still fail is a merge in
   progress of some other branch, a dirty tree, a failed fetch, a merge git
   could not start, a push git rejects for another reason (permissions, branch
@@ -737,8 +747,10 @@ or accept it, then remove `needs-human`):
   or abort any other one first;
 - a dropped intent after a pushed sync: a resolver of the sync dropped an
   intent. Removing the label accepts the drops (restore a rejected one on the
-  branch first) and runs nothing; with `auto-sync` on, the watcher then files
-  a new sync request by itself once the PR conflicts with its base, and
+  branch first). A PR approved for merging then goes on in the merge queue and
+  is merged; restoring an intent withdraws the approval, so approve the PR again
+  after that. On any other PR it runs nothing: with `auto-sync` on, the watcher
+  files a new sync request by itself once the PR conflicts with its base, and
   `orch.sh autopilot sync <issue>` syncs now; with it off, run that command
   to sync again;
 - a **merge stop**: the merge queue set an approved PR aside, because its checks
@@ -746,11 +758,9 @@ or accept it, then remove `needs-human`):
   all, it could not be synced with its base, or GitHub refused the merge, for
   example because the repo allows no merge commits. The comment on the issue
   names the failed or pending checks, says that the queue needs CI, or gives the
-  sync's or GitHub's reason. After a conflict, finish the merge left in the side
-  checkout first, for example with `/orchestrator:sync` there, and approve the
-  PR again. `orch:merge` stays on the
-  PR, and the queue goes on with the others. Removing the label tries the PR
-  again. When the fix is a new commit on the PR, approve it again with
+  sync's or GitHub's reason. `orch:merge` stays on the PR, and the queue goes on
+  with the others. Removing the label tries the PR again. When the fix is a new
+  commit on the PR, approve it again with
   `orch.sh autopilot merge <issue>`, which also removes the label.
 
 A merge approval can also come back to you. The watcher then posts one comment

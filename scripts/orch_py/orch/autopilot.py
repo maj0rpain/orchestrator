@@ -83,8 +83,8 @@ from orch.side_checkout import (SideCheckoutRun, finished_sweep, side_checkout_a
                                 side_checkout_for_issue, side_checkout_free_slug,
                                 side_checkout_missing)
 from orch.standing import (DONE_STOP_PHASES, STANDING_HUMAN_LABEL, STANDING_MERGE_PHASE,
-                           STANDING_SYNC_LABEL, STANDING_SYNC_PHASE, Chain, Standing, claim_of,
-                           claims_read, claims_read_or_die, host_id,
+                           STANDING_SYNC_LABEL, STANDING_SYNC_PHASE, Chain, PrApproval, Standing,
+                           claim_of, claims_read, claims_read_or_die, host_id,
                            label_entries, phase_label, phase_labels_in, redo_phase, redo_rule,
                            standing_ask, standing_begin, standing_claim, standing_claim_release,
                            standing_human_guard, standing_limit_stop, standing_of,
@@ -654,28 +654,48 @@ def sync_verb(ap: Autopilot, issue: str) -> int:
 
 
 # The three ends of a sync session, each a Standing transition the orch-sync
-# skill's autopilot branch calls, on the issue flow state records.
+# skill's autopilot branch calls, on the issue flow state records. The two that
+# follow a push first move the PR's merge approval to the tip it pushed: once
+# the claim is released, a tick takes any other head for someone else's push.
+
+
+def session_extends(ap: Autopilot, gh, issue: str) -> PrApproval:
+    """Moves the approval record of the PR of issue #<issue> to the tip its
+    sync session pushed: whether the PR is approved. What does not land is
+    warned of, never ending the verb: the approval is then withdrawn."""
+    extension = Approver(gh).extend_synced(int(issue), ap.git)
+    if extension.undone:
+        warn("the PR of issue #%s: %s - an approval it has will be withdrawn"
+             % (issue, extension.undone))
+    return extension.approval
 
 
 def sync_finish_verb(ap: Autopilot) -> int:
-    """`autopilot sync-finish`: orch:sync removed, the claim released."""
-    standing_sync_finish(Chain(ap.gh_of(), flow_issue(ap)))
+    """`autopilot sync-finish`: the approval record moved to the tip pushed,
+    orch:sync removed, the claim released."""
+    issue = flow_issue(ap)
+    gh = ap.gh_of()
+    session_extends(ap, gh, issue)
+    standing_sync_finish(Chain(gh, issue))
     return 0
 
 
 def sync_dropped_verb(ap: Autopilot, path: str) -> int:
-    """`autopilot sync-dropped <file>`: the dropped-intent stop, <file>
-    listing the intents the sync's resolvers dropped. The auto-sync setting
-    picks the comment's what-happens-next wording; the sync is pushed, so a bad
-    value, or a config scope git cannot read, never kills the stop: its
-    refusal is the warning, and the stop takes false."""
+    """`autopilot sync-dropped <file>`: the approval record moved to the tip
+    pushed, then the dropped-intent stop, <file> listing the intents the
+    sync's resolvers dropped. Whether the PR is approved and the auto-sync
+    setting pick the comment's what-happens-next wording; the sync is pushed,
+    so a bad value, or a config scope git cannot read, never kills the stop:
+    its refusal is the warning, and the stop takes false."""
     text = file_text_or_die("dropped-intents", path)
     issue = flow_issue(ap)
     try:
         auto_sync = ap.setting("auto-sync")[0] == "true"
     except SystemExit:
         auto_sync = False
-    standing_sync_dropped(Chain(ap.gh_of(), issue), text, auto_sync)
+    gh = ap.gh_of()
+    approval = session_extends(ap, gh, issue)
+    standing_sync_dropped(Chain(gh, issue), text, auto_sync, approval)
     return 0
 
 
@@ -1236,16 +1256,34 @@ def merge_try(tick_run: TickRun, pr: QueuedPr) -> str:
     return "GitHub refused to merge it: " + refusal.reason
 
 
+def merge_sync_request(tick_run: TickRun, pr: QueuedPr) -> None:
+    """Files the sync request on the issue of <pr>, whose sync stopped on a
+    conflict, whatever the auto-sync setting: its sync session resumes the
+    merge left in progress. One that cannot be filed is warned of; the next
+    tick's sync stops on the same merge and files it."""
+    conflict = "PR #%d: syncing it with %s hit a conflict" % (pr.number, pr.base)
+    unfiled = standing_sync_request(tick_run.gh, pr.issue)
+    if unfiled:
+        warn("%s, but %s could not be added to issue #%d: %s - the next tick tries again"
+             % (conflict, STANDING_SYNC_LABEL, pr.issue, unfiled))
+        return
+    stdout_write("%s - filed a sync request on issue #%d\n" % (conflict, pr.issue))
+
+
 def merge_sync(tick_run: TickRun, approver: Approver, pr: QueuedPr) -> str:
     """Syncs <pr> with its base, under the claim on its issue, and has
     <approver> move the approval record to the tip pushed: why to set the PR
     aside where the sync is refused, or where for WAIT_MAX seconds each one was
-    left to a later tick, else "". A record that could not be moved is warned of: the
-    approval is then withdrawn, by the next tick."""
+    left to a later tick, else "". A conflict files a sync request. A record
+    that could not be moved is warned of: the approval is then withdrawn, by
+    the next tick."""
     ap, main = tick_run.ap, tick_run.main
     sync = queue_sync(tick_run.gh, ap.git, ap.pin, ap.env, pr)
     if sync.end is SyncEnd.REFUSED:
         return sync.why
+    if sync.end is SyncEnd.CONFLICT:
+        merge_sync_request(tick_run, pr)
+        return ""
     if sync.end is SyncEnd.RETRY:
         if wait_over(main, pr.number, pr.head, ON_SYNC, WAIT_MAX, int(ap.clock())):
             return "for an hour it could not be synced with %s; the last reason: %s" % (
@@ -1255,9 +1293,9 @@ def merge_sync(tick_run: TickRun, approver: Approver, pr: QueuedPr) -> str:
         return ""
     stdout_write("PR #%d: synced with %s, its head now %s\n"
                  % (pr.number, pr.base, sync.pushed.pushed))
-    unmoved = approver.extend(pr.number, sync.pushed, ap.git)
-    if unmoved:
-        warn("PR #%d: %s - the approval will be withdrawn" % (pr.number, unmoved))
+    extension = approver.extend(pr.number, sync.pushed, ap.git)
+    if extension.undone:
+        warn("PR #%d: %s - the approval will be withdrawn" % (pr.number, extension.undone))
     return ""
 
 
@@ -1358,7 +1396,8 @@ def sync_detect(gh, table: List[Tuple[str, Standing]],
     take a sync request. When the table holds such an issue, reads the
     repo's open PRs once, fork PRs dropped, as the adapter's OpenPr records,
     then files a sync request on every such issue whose one open
-    same-repository PR (head branch `orch/<issue>-`) is CONFLICTING, the
+    same-repository PR (head branch `orch/<issue>-`) is CONFLICTING and not
+    approved for merging - the merge queue syncs that one in its turn - the
     tick's <labels_check> run just before each, its death ending the tick
     with no orch:sync added; when it holds none, reads nothing. An issue
     with no such PR is skipped silently, one with several warned about; a
@@ -1388,7 +1427,8 @@ def sync_detect(gh, table: List[Tuple[str, Standing]],
             warn("issue #%s has %d open PRs from a branch starting %s - sync detection skips it"
                  % (issue, len(matching), prefix))
             continue
-        if matching[0].mergeable != "CONFLICTING":
+        pr = matching[0]
+        if pr.mergeable != "CONFLICTING" or label_listed(pr.labels, MERGE_LABEL):
             continue
         labels_check()
         failed_why = standing_sync_request(gh, issue)

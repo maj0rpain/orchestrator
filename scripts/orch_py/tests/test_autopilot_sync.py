@@ -185,3 +185,63 @@ def test_sync_fail_with_an_empty_reason_is_refused_before_any_read(
     assert (run_ap(seed, root, AUTOPILOT, "sync-fail", ""), capsys.readouterr()) == (
         1, ("", "orch: a sync failure needs a reason\n"))
     assert snapshot(store) == before
+
+
+# --- sync-finish and sync-dropped on an approved PR --------------------------------
+# What they make of its approval record is tested on real repositories, in
+# test_autopilot_merge_sync.py.
+
+
+def approved(seed, *prs):
+    """Each of <prs>, a PR of issue #145, open and approved by a label added
+    by hand that no tick has recorded yet."""
+    for pr in prs:
+        seed.pr(pr, "open", "orch/145-sync", "main")
+        seed.pr_labelled(pr, "orch:merge", "ann", "2026-03-01T12:00:00Z")
+
+
+STORED_TIPS = {"branch.orch/145-sync.orchestrator-replaced-tip": "a" * 40,
+               "branch.orch/145-sync.orchestrator-pushed-tip": "b" * 40}
+
+
+def test_sync_dropped_takes_a_label_not_recorded_yet_for_an_approval(
+        root, seed, capsys, syncing, dropped):
+    approved(seed, 200)
+
+    assert (orch_autopilot(seed, checkout(root, local=STORED_TIPS), AUTOPILOT, "sync-dropped",
+                           dropped), capsys.readouterr()) == (0, ("", ""))
+    assert "The PR is approved for merging" in seed.comments_of(145)[0]
+    assert seed.pr_comments_of(200) == []
+
+
+def test_sync_dropped_takes_a_label_added_without_write_access_for_none(
+        root, seed, syncing, dropped):
+    approved(seed, 200)
+    seed.permission("ann", "read")
+
+    assert orch_autopilot(seed, checkout(root, local=STORED_TIPS), AUTOPILOT, "sync-dropped",
+                          dropped) == 0
+    assert seed.comments_of(145) == [dropped_comment("- dropped thing\n", AUTO_WORDING)]
+
+
+@pytest.mark.parametrize("prs, git_answers, reason", [
+    ([200], {"config_read_fails": ("local",)},
+     "could not read the tips its sync pushed: cannot read local git config"),
+    ([200, 201], {}, "it has 2 open PRs labelled orch:merge"),
+], ids=["a config git cannot read", "two approved PRs"])
+def test_sync_finish_that_cannot_tell_what_to_record_warns_and_still_releases(
+        root, seed, capsys, syncing, prs, git_answers, reason):
+    approved(seed, *prs)
+
+    assert (orch_autopilot(seed, checkout(root, **git_answers), AUTOPILOT, "sync-finish"),
+            capsys.readouterr()) == (0, ("", (
+                "orch: the PR of issue #145: %s - an approval it has will be withdrawn\n"
+                % reason)))
+    assert (seed.labels_of(145), seed.claim_held(145)) == (["orch:done"], False)
+
+
+def test_sync_finish_with_no_tips_stored_says_nothing_and_releases(root, seed, capsys, syncing):
+    approved(seed, 200)
+
+    assert (run_ap(seed, root, AUTOPILOT, "sync-finish"), capsys.readouterr()) == (0, ("", ""))
+    assert (seed.pr_comments_of(200), seed.claim_held(145)) == ([], False)

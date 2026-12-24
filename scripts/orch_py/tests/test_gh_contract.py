@@ -1822,24 +1822,26 @@ def test_a_line_that_is_no_open_pr_with_its_body_is_unparsed(line):
 
 def open_mergeability_argv(limit="1000"):
     return ["pr", "list", "--state", "open", "--limit", limit,
-            "--json", "number,headRefName,mergeable,isCrossRepository",
-            "--jq", ".[] | [.number, .headRefName, .mergeable, .isCrossRepository] | tojson"]
+            "--json", "number,headRefName,mergeable,labels,isCrossRepository",
+            "--jq", ".[] | [.number, .headRefName, .mergeable, [.labels[].name],"
+                    " .isCrossRepository] | tojson"]
 
 
-def test_prs_open_mergeability_lists_every_open_pr_s_head_and_mergeability_unfiltered(
+def test_prs_open_mergeability_lists_every_open_pr_s_head_mergeability_and_labels_unfiltered(
         fixture_gh):
-    fixture_gh.reply(open_mergeability_argv(), '[12,"orch/3-x","CONFLICTING",true]\n'
-                                               '[4,"orch/5-y","UNKNOWN",false]\n')
+    fixture_gh.reply(open_mergeability_argv(), '[12,"orch/3-x","CONFLICTING",[],true]\n'
+                                               '[4,"orch/5-y","UNKNOWN",["orch:merge"],false]\n')
     fixture_gh.reply(open_mergeability_argv("7"), "")
 
     assert real_gh(fixture_gh).prs_open_mergeability() == [
-        OpenPr(12, "orch/3-x", "CONFLICTING", True), OpenPr(4, "orch/5-y", "UNKNOWN", False)]
+        OpenPr(12, "orch/3-x", "CONFLICTING", [], True),
+        OpenPr(4, "orch/5-y", "UNKNOWN", ["orch:merge"], False)]
     assert real_gh(fixture_gh, ORCH_ISSUE_LIST_LIMIT="7").prs_open_mergeability() == []
 
 
 def test_an_open_mergeability_line_whose_flag_is_a_string_is_unparsed(fixture_gh):
     fixture_gh.reply(open_mergeability_argv(),
-                     '[4,"orch/5-y","UNKNOWN",false]\n[12,"orch/3-x","MERGEABLE","false"]\n')
+                     '[4,"orch/5-y","UNKNOWN",[],false]\n[12,"orch/3-x","MERGEABLE",[],"false"]\n')
 
     with pytest.raises(Unparsed) as failed:
         real_gh(fixture_gh).prs_open_mergeability()
@@ -1847,7 +1849,8 @@ def test_an_open_mergeability_line_whose_flag_is_a_string_is_unparsed(fixture_gh
 
 
 def test_a_short_line_is_no_open_pr_with_its_mergeability():
-    assert_listing_unparsed('[4,"orch/5-y","UNKNOWN",false]\n[12,"orch/3-x",false]\n', OPEN_PR_LISTING.row)
+    assert_listing_unparsed('[4,"orch/5-y","UNKNOWN",[],false]\n[12,"orch/3-x",[],false]\n',
+                            OPEN_PR_LISTING.row)
 
 
 MERGED_CLOSING_JQ = ('.[] | [.number, .headRefName, (.mergedAt // ""),'
@@ -1985,7 +1988,7 @@ PLAIN_PR_LISTINGS = [
     pytest.param(lambda gh: gh.prs_open_bodies(), open_bodies_argv,
                  '[4,"",false]\n', "the open PRs", id="open bodies"),
     pytest.param(lambda gh: gh.prs_open_mergeability(), open_mergeability_argv,
-                 '[4,"topic","UNKNOWN",false]\n', "the open PRs", id="open mergeability"),
+                 '[4,"topic","UNKNOWN",[],false]\n', "the open PRs", id="open mergeability"),
     pytest.param(lambda gh: gh.prs_merged("topic", "main"),
                  lambda limit: prs_merged_argv("topic", "main", limit),
                  '[4,"abc123",true]\n', "the merged PRs from topic into main", id="merged"),

@@ -348,13 +348,16 @@ def test_a_failed_listing_checks_no_approval_and_the_tick_goes_on(t, capsys):
     t.pr()
     t.label()
     t.seed.pr_mergeable(12, "CONFLICTING")
+    t.pr(issue=8, pr=13)
+    t.seed.pr_mergeable(13, "CONFLICTING")
     t.seed.fail("adapter_prs_open_labelled", "HTTP 502")
 
     assert t.tick() == 0
     assert t.left() == ([LABEL], [])
     assert ("orch: could not list the open PRs labelled orch:merge: HTTP 502 - no approval is"
             " checked this tick\n") in capsys.readouterr().err
-    assert "orch:sync" in t.labels(7)
+    # Sync detection still files a request, but none on the approved PR.
+    assert ("orch:sync" in t.labels(7), "orch:sync" in t.labels(8)) == (False, True)
 
 
 def test_one_pr_that_fails_does_not_keep_the_next_from_its_record(t):

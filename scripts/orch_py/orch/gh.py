@@ -538,12 +538,13 @@ MERGED_PR_CREATED_LISTING = Listing(
 
 class OpenPr(NamedTuple):
     """One PR of the open PRs with their mergeability: its number, its head
-    branch, its mergeability - gh's MERGEABLE, CONFLICTING or UNKNOWN - and
-    whether it comes from a fork (isCrossRepository)."""
+    branch, its mergeability - gh's MERGEABLE, CONFLICTING or UNKNOWN - its
+    labels and whether it comes from a fork (isCrossRepository)."""
 
     number: int
     head: str
     mergeable: str
+    labels: List[str]
     cross_repository: bool
 
 
@@ -552,6 +553,7 @@ OPEN_PR_LISTING = Listing(
     number=number_column("number"),
     head=string_column("headRefName"),
     mergeable=string_column("mergeable"),
+    labels=label_names_column("labels"),
     cross_repository=flag_column("isCrossRepository"),
 )
 

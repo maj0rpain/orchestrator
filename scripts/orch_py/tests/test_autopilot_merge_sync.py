@@ -1,25 +1,30 @@
 """`orch.sh autopilot tick` syncing the approved PR at the head of the merge
-queue with its base: run in-process through autopilot.run on real temporary
-repositories - a main checkout, the issue's side checkout and a bare origin -
-because a fake git cannot show a push or a merge left in progress, against the
-gh fake on a tmp_path store, which reads each PR's head and every comparison
-of two commits from that origin. Each case asserts the tip on origin, the
-approval record, the labels, comments and claims left, and the tick's
-messages."""
+queue with its base, and the end of the sync session it starts on a conflict:
+run in-process through autopilot.run on real temporary repositories - a main
+checkout, the issue's side checkout and a bare origin - because a fake git
+cannot show a push or a merge left in progress, against the gh fake on a
+tmp_path store, which reads each PR's head and every comparison of two commits
+from that origin. Each case asserts the tip on origin, the approval record,
+the labels, comments and claims left, and the messages."""
 from __future__ import annotations
 
 import os
+import shutil
 
 import pytest
 
 from conftest import (base_sha_of, commit_of, committed, exclude_orchestrator, git_identity,
                       git_of, hold_flow, iso, maintenance_off, mark_side, orch_autopilot,
                       origin_main_clone, record_base, run_git, worktree_add)
+from orch import branch
 from orch.branch_record import branch_record
+from orch.cli import run_context
+from orch.common import subshell
 from orch.gh import COMPARE_STATUSES, Commit, Comparison
 from orch.git import Git, GitFailure
 from test_autopilot_merge import LABEL, record_text
 from test_autopilot_merge_queue import HOUR, assert_set_aside, stop_text
+from test_autopilot_questions import text_file
 from test_autopilot_tick import NOW, Children, TickCountingGh, Ticker
 
 NOON = iso(NOW - 6 * 3600)
@@ -155,6 +160,30 @@ class SyncQueue(Ticker):
         self.gh = live(self.store, self.env, sleep=lambda _: None, now=self.clock)
         return orch_autopilot(self.seed, git, self.env, "tick", gh=self.gh, clock=self.clock,
                               starter=self.children)
+
+    def as_session(self, noun, *argv, gh_class=OriginGh):
+        """`orch.sh <noun> <argv>` as a sync session runs it, in the side
+        checkout: its exit code."""
+        live = type("Live", (gh_class,), {"seed": self.seed, "origin": self.origin})
+        gh = live(self.store, self.env, sleep=lambda _: None, now=self.clock)
+        git, env = Git(cwd=str(self.side)), dict(self.env, ORCH_AUTOPILOT="1")
+        if noun == "autopilot":
+            return orch_autopilot(self.seed, git, env, *argv, gh=gh)
+        assert noun == "branch"
+        return subshell(lambda: branch.run(list(argv), run_context(git, env), gh=gh))
+
+    def session_pushes(self):
+        """A tick meets a conflict and starts the sync session, which resolves
+        it and pushes: the tip pushed."""
+        conflicting(self)
+        assert self.tick() == 0
+        committed(self.side, {"work.txt": "both\n"}, "resolved")
+        assert self.as_session("branch", "sync", "--finish") == 0
+        return commit_of(self.side)
+
+    def session_exits(self):
+        """The process of the session's wrapper is gone."""
+        shutil.rmtree(self.proc / str(self.children.started[-1].pid))
 
     def pr_tip(self):
         """The PR's head: origin's FLOW."""
@@ -438,18 +467,201 @@ def test_a_failed_fetch_of_the_branch_is_retried_too(t, capsys):
     assert_approval_stands(t, t.approved_tip)
 
 
-# --- a refused sync ---------------------------------------------------------------
+# --- a conflict --------------------------------------------------------------------
 
 
-def test_a_conflict_sets_the_pr_aside_leaving_its_merge_in_progress(t):
-    theirs = t.advance("work.txt", "theirs\n")
+def conflicting(t):
+    """A commit on origin's main that conflicts with the PR's: its SHA."""
+    return t.advance("work.txt", "theirs\n")
+
+
+@pytest.mark.parametrize("auto_sync", ["true", "false"])
+def test_a_conflict_leaves_its_merge_in_progress_and_starts_a_sync_session_for_it(
+        t, capsys, auto_sync):
+    t.set("auto-sync", auto_sync)
+    theirs = conflicting(t)
 
     assert t.tick() == 0
-    assert_set_aside(t, "it could not be synced with main: merging origin/main into %s hit a"
-                     " conflict - the merge is left in progress; resolve and commit it, then run"
-                     " orch.sh branch sync --finish" % FLOW)
     assert (commit_of(t.side, "MERGE_HEAD"), t.pr_tip()) == (theirs, t.approved_tip)
-    assert t.children.calls == []
+    assert (t.labels(7), t.children.runs()) == (["orch:done", "orch:running", "orch:sync"], ["7"])
+    assert capsys.readouterr() == (
+        "PR #12: syncing it with main hit a conflict - filed a sync request on issue #7\n", "")
+
+    # The queue waits for the session.
+    assert t.tick() == 0
+    assert t.children.runs() == ["7"]
+    assert t.seed.pr_comments_of(12) == [record_text(t.approved_tip)]
+    assert (t.seed.pr_labels_of(12), t.seed.comments_of(7)) == ([LABEL], [])
+
+
+def test_a_sync_request_that_cannot_be_filed_is_filed_by_the_next_tick(t, capsys):
+    theirs = conflicting(t)
+    t.seed.fail_times("adapter_issue_relabel", 1, "HTTP 500")
+
+    assert t.tick() == 0
+    assert_approval_stands(t, t.approved_tip)
+    assert commit_of(t.side, "MERGE_HEAD") == theirs
+    assert capsys.readouterr() == ("", (
+        "orch: PR #12: syncing it with main hit a conflict, but orch:sync could not be added to"
+        " issue #7: HTTP 500 - the next tick tries again\n"))
+
+    assert t.tick() == 0
+    assert commit_of(t.side, "MERGE_HEAD") == theirs
+    assert (t.labels(7), t.children.runs()) == (["orch:done", "orch:running", "orch:sync"], ["7"])
+
+
+# --- the sync session's end ---------------------------------------------------------
+
+
+def test_sync_finish_moves_the_record_to_the_tip_pushed_and_the_pr_is_merged(t, capsys):
+    pushed = t.session_pushes()
+    capsys.readouterr()
+
+    # While the session runs, its push is nobody else's.
+    assert t.tick() == 0
+    assert (t.seed.pr_labels_of(12), t.seed.pr_comments_of(12)) == (
+        [LABEL], [record_text(t.approved_tip)])
+
+    assert (t.as_session("autopilot", "sync-finish"), capsys.readouterr()) == (0, ("", ""))
+    assert t.pr_tip() == pushed
+    assert_approval_stands(t, pushed)
+
+    t.session_exits()
+    assert t.tick() == 0
+    assert t.merged(12) == [True]
+
+
+MERGES = ("The PR is approved for merging: removing needs-human accepts the dropped intents and"
+          " lets the watcher merge it.")
+MAY_MERGE = ("It could not be told whether the PR is approved for merging. If it is, removing"
+             " needs-human also lets the watcher merge it")
+SYNCS_AGAIN = "Once the label is gone, the watcher files a new sync request by itself"
+
+
+@pytest.fixture
+def intents(tmp_path):
+    return text_file(tmp_path, "dropped.txt", "- dropped thing\n")
+
+
+def test_a_dropped_intent_stop_s_label_removed_accepts_the_drops_and_the_pr_is_merged(
+        t, capsys, intents):
+    pushed = t.session_pushes()
+    capsys.readouterr()
+
+    assert (t.as_session("autopilot", "sync-dropped", intents), capsys.readouterr()) == (
+        0, ("", ""))
+    [stop] = t.seed.comments_of(7)
+    assert MERGES in stop and SYNCS_AGAIN not in stop
+    assert t.seed.pr_comments_of(12) == [record_text(pushed)]
+    assert (t.labels(7), t.seed.claim_held(7)) == (["needs-human", "orch:done"], False)
+
+    t.session_exits()
+    assert t.tick() == 0
+    assert (t.merged(12), t.seed.pr_labels_of(12)) == ([False], [LABEL])
+
+    assert t.as_session("autopilot", "resume", "7") == 0
+    assert t.tick() == 0
+    assert t.merged(12) == [True]
+
+
+def test_a_dropped_intent_stop_on_a_pr_no_longer_approved_says_nothing_of_a_merge(t, intents):
+    t.session_pushes()
+    t.seed.pr_labels(12)
+
+    assert t.as_session("autopilot", "sync-dropped", intents) == 0
+    [stop] = t.seed.comments_of(7)
+    assert SYNCS_AGAIN in stop
+    assert MERGES not in stop and MAY_MERGE not in stop
+
+
+@pytest.mark.parametrize("operation, reason", [
+    ("adapter_prs_open_labelled", "could not list the open PRs labelled orch:merge: HTTP 502"),
+    ("adapter_pr_label_added",
+     "could not move its approval record to the synced head: HTTP 502"),
+    ("adapter_pr_comment_edit",
+     "could not move its approval record to the synced head: HTTP 502"),
+], ids=["the listing", "the approval", "the edit"])
+@pytest.mark.parametrize("end", ["sync-finish", "sync-dropped"])
+def test_a_sync_end_that_cannot_move_the_record_warns_ends_as_usual_and_leads_to_a_withdrawal(
+        t, capsys, intents, end, operation, reason):
+    t.session_pushes()
+    capsys.readouterr()
+    t.seed.fail_times(operation, 1, "HTTP 502")
+    argv = [end] if end == "sync-finish" else [end, intents]
+
+    assert (t.as_session("autopilot", *argv), capsys.readouterr()) == (0, ("", (
+        "orch: the PR of issue #7: %s - an approval it has will be withdrawn\n" % reason)))
+    assert t.seed.claim_held(7) is False
+    stops = t.seed.comments_of(7)
+    if end == "sync-dropped":
+        assert MAY_MERGE in stops[0] and SYNCS_AGAIN in stops[0]
+    assert t.labels(7) == (["orch:done"] if end == "sync-finish" else ["needs-human", "orch:done"])
+
+    t.session_exits()
+    assert t.tick() == 0
+    assert t.seed.pr_labels_of(12) == []
+    assert "merge approval is withdrawn" in t.seed.pr_comments_of(12)[-1]
+    assert (t.seed.comments_of(7), t.merged(12)) == (stops, [False])
+
+
+def test_a_push_landing_before_sync_finish_leaves_the_record_at_the_tip_the_session_pushed(t):
+    pushed = t.session_pushes()
+    t.advance("theirs.txt", "theirs\n", FLOW)
+
+    assert t.as_session("autopilot", "sync-finish") == 0
+    assert t.seed.pr_comments_of(12) == [record_text(pushed)]
+
+    t.session_exits()
+    assert t.tick() == 0
+    assert_withdrawn(t)
+
+
+def test_a_session_that_took_in_an_unapproved_commit_leaves_the_record_alone(t, capsys):
+    conflicting(t)
+    assert t.tick() == 0
+    theirs = t.advance("theirs.txt", "theirs\n", FLOW)
+    committed(t.side, {"work.txt": "both\n"}, "resolved")
+    assert t.as_session("branch", "sync", "--finish") == 0
+    assert t.holds(theirs)
+    capsys.readouterr()
+
+    assert (t.as_session("autopilot", "sync-finish"), capsys.readouterr()) == (0, ("", ""))
+    assert_approval_stands(t, t.approved_tip)
+
+    t.session_exits()
+    assert t.tick() == 0
+    assert_withdrawn(t)
+
+
+def test_a_session_that_pushes_and_then_fails_is_stopped_and_then_loses_the_approval(t):
+    t.session_pushes()
+
+    assert t.as_session("autopilot", "sync-fail", "the comment could not be posted") == 0
+    [stop] = t.seed.comments_of(7)
+    assert "Autopilot failed in the sync: the comment could not be posted" in stop
+    assert t.seed.pr_comments_of(12) == [record_text(t.approved_tip)]
+
+    t.session_exits()
+    assert t.tick() == 0
+    assert t.seed.pr_labels_of(12) == []
+    assert "merge approval is withdrawn" in t.seed.pr_comments_of(12)[-1]
+    assert t.labels(7) == ["needs-human", "orch:done", "orch:sync"]
+    assert (t.seed.comments_of(7), t.merged(12)) == ([stop], [False])
+
+
+def test_a_session_that_pushes_and_then_dies_is_stopped_and_then_loses_the_approval(t):
+    t.session_pushes()
+    t.session_exits()
+
+    assert t.tick() == 0
+    [stop] = t.seed.comments_of(7)
+    assert "is gone and the claim was never released" in stop
+    assert t.seed.pr_labels_of(12) == []
+    assert "merge approval is withdrawn" in t.seed.pr_comments_of(12)[-1]
+    assert (t.labels(7), t.seed.claim_held(7)) == (["needs-human", "orch:done", "orch:sync"], False)
+
+
+# --- a refused sync ---------------------------------------------------------------
 
 
 def test_tips_that_cannot_be_stored_leave_nothing_pushed_and_set_the_pr_aside(t):
