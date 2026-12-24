@@ -623,6 +623,20 @@ def test_a_resume_after_a_retire_died_part_way_lists_once_and_retires_the_rest(r
     assert_retired(seed)
 
 
+def test_tickets_follow_with_no_listing_lists_once_and_refuses_an_item_naming_no_sub_issue(
+        root, seed, capsys):
+    d = tickets_dir(root, seed, tickets="@@ recommend apply\n@@ item 1 block 20 by 21 apply\n"
+                                         "@@ item 2 block 99 by 20 apply\n")
+    seed.fail_after("adapter_sub_issues", 1)
+    items = tickets_parse(read_raw(str(d / "tickets.md")), Violations(collect=False))
+
+    with pytest.raises(SystemExit):
+        tickets_follow(fake(seed), items, tickets_answer(items, "recommended"), Round(str(d)),
+                       CLEAN, "sub-issues", "14")
+    assert capsys.readouterr().err == ("orch: tickets.md line 3: ticket item 2: #99 is not a"
+                                       " ticket of #14's breakdown - nothing written\n")
+
+
 # --- a resume of a retire that had hidden the breakdown ---------------------------------------
 
 
@@ -740,6 +754,30 @@ def test_a_resume_whose_tickets_md_is_missing_or_refused_reads_the_live_breakdow
         "\n### Tickets\nNone - no ticket breakdown\n")
 
 
+@pytest.mark.parametrize("answer, code", [("retire", 1), ("recommended", 0)])
+def test_a_resume_whose_ticket_reasons_copy_is_lost_dies_only_when_its_saved_answer_retires(
+        root, seed, store, tmp_path, capsys, answer, code):
+    d = tickets_dir(root, seed)
+    unlink_breakdown(seed)
+    (tmp_path / "treasons").write_text("\n")
+    seed.fail("adapter_issue_body_edit")
+    assert apply(root, seed, d, "recommended", "--tickets", answer,
+                 "--ticket-reasons", str(tmp_path / "treasons")) == 1
+    seed.unfail()
+    capsys.readouterr()
+    copy = str(d / "apply-ticket-reasons.copy")
+    os.remove(copy)
+    before = snapshot(store)
+
+    assert resume(root, seed, d) == code
+    if answer == "retire":
+        assert capsys.readouterr().err == "orch: could not read %s\n" % copy
+        assert snapshot(store) == before
+    else:
+        assert read_raw(str(d / "changelog.md")).endswith(
+            "\n### Tickets\nNone - no ticket breakdown\n")
+
+
 def test_a_resume_whose_retire_is_logged_keeps_it_on_the_label_alone(root, seed, capsys):
     d = tickets_dir(root, seed)
     fetch(d)
@@ -752,17 +790,3 @@ def test_a_resume_whose_retire_is_logged_keeps_it_on_the_label_alone(root, seed,
 
     assert resume(root, seed, d) == 1
     assert "tickets.md not found in" in capsys.readouterr().err
-
-
-def test_tickets_follow_with_no_listing_lists_once_and_refuses_an_item_naming_no_sub_issue(
-        root, seed, capsys):
-    d = tickets_dir(root, seed, tickets="@@ recommend apply\n@@ item 1 block 20 by 21 apply\n"
-                                         "@@ item 2 block 99 by 20 apply\n")
-    seed.fail_after("adapter_sub_issues", 1)
-    items = tickets_parse(read_raw(str(d / "tickets.md")), Violations(collect=False))
-
-    with pytest.raises(SystemExit):
-        tickets_follow(fake(seed), items, tickets_answer(items, "recommended"), Round(str(d)),
-                       CLEAN, "sub-issues", "14")
-    assert capsys.readouterr().err == ("orch: tickets.md line 3: ticket item 2: #99 is not a"
-                                       " ticket of #14's breakdown - nothing written\n")

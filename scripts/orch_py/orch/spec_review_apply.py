@@ -34,13 +34,16 @@ so a log bash wrote before the noun's cutover resumes here.
 The answer is saved (Round.save_answer) before the first write, so `apply
 <dir> --resume --round <k>/<n>` reruns a dead apply with it, skipping the
 writes applied.log records; with the changelog comment landed only the
-round's local tail runs (Round.complete). A resume takes its retire decision
-from applied.log and the saved answer, never from the live breakdown, which
-the retire itself erases: when applied.log records the retire, or the saved
---tickets answer resolves to one against tickets.md, it takes the ticket step
-as a retire and runs the retire unless it is logged. Any other resume, one
-whose tickets.md is missing or refused included, reads the live breakdown as
-a fresh run does.
+round's local tail runs (Round.complete). With an accepted edit, a resume
+takes its retire decision from applied.log and the saved answer, never from
+the live breakdown, which the retire itself erases: when applied.log records
+the retire, or the saved --tickets answer resolves to one against tickets.md,
+it takes the ticket step as a retire and runs the retire unless it is logged.
+It dies when a file that decision needs is lost: a tickets.md that exists but
+cannot be read, or a saved retire's --ticket-reasons copy, missing or
+unreadable. Any other resume with an accepted edit, one whose tickets.md is
+missing or refused included, reads the live breakdown as a fresh run does. A
+resume with no accepted edit takes no ticket step, as a fresh run takes none.
 
 Flow mode, chosen by a missing --issue, takes the issue from one read of the
 Flow state reader and refuses a done flow before any write. Either mode
@@ -383,13 +386,20 @@ def _saved_retire(this_round: Round, options: _Options) -> bool:
     passed _ticket_step before it saved its answer, so a tickets.md that is
     missing, or that _ticket_step refuses, means it took none: no retire, and
     the refusal is dropped. A tickets.md that cannot be read dies, as it says
-    nothing of what the dead run did."""
+    nothing of what the dead run did; so does a retire's --ticket-reasons
+    copy, missing or unreadable."""
     tickets_file = this_round.path(ROUND_TICKETS)
     if not options.ticket_answer or not os.path.isfile(tickets_file):
         return False
     tickets_text = read_existing_or_die(tickets_file)
-    step, _, code = capture(lambda: _ticket_step(tickets_text, options))
-    return code == 0 and step.taken.retire
+    no_reasons = options._replace(ticket_reasons="")
+    step, _, code = capture(lambda: _ticket_step(tickets_text, no_reasons))
+    if code != 0 or not step.taken.retire:
+        return False
+    if options.ticket_reasons:
+        read_existing_or_die(options.ticket_reasons)
+    _, _, code = capture(lambda: _ticket_step(tickets_text, options))
+    return code == 0
 
 
 def _run(options: _Options, this_round: Round, resume: bool, gh_of: Callable[[], object],
