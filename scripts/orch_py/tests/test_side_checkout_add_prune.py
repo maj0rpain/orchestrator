@@ -22,6 +22,7 @@ from conftest import (GITHUB_ORIGIN, CountingGh, CountingGit, ReadCountingGit, S
 from orch import side_checkout
 from orch.branch_record import branch_record_key
 from orch.cli import run_context
+from orch.gh_fake import FakeGh
 from orch.git import FakeGit, GitFailure, Worktree
 
 # The clock the sweep archives and closes at, 2026-06-01T12:00:00Z, and the
@@ -824,6 +825,56 @@ def test_a_flow_whose_state_cannot_be_read_for_the_close_reads_no_issue(capsys, 
     assert outcome(capsys, lambda: side_checkout.side_checkout_close_missed(
         side_run(clone, clone.main), path, "orch/ft-flow")) == (0, "", "")
     assert clone.seed.state_of(610) == "OPEN"
+
+
+NO_PR_NUMBER = "https://github.com/acme/widgets/pull/711"
+
+
+@pytest.mark.parametrize("state,failure,err", [
+    ("open", None, "orch: recorded PR %s of issue #611 is no PR number - the merged-PR close"
+                   " skips it\n" % NO_PR_NUMBER),
+    ("closed", None, ""),
+    ("open", "HTTP 502",
+     "orch: could not read issue #611: HTTP 502 - the merged-PR close skips it\n"),
+], ids=["open", "closed", "unreadable"])
+def test_a_recorded_pr_that_is_no_number_closes_nothing_and_warns_only_for_an_open_issue(
+        capsys, clone, state, failure, err):
+    path = clone.add("np", "orch/np-flow")
+    hold_flow(Path(path), slug="np-flow", phase="done", branch="orch/np-flow", pr=NO_PR_NUMBER,
+              issue=611)
+    clone.seed.issue(611, state)
+    if failure is not None:
+        clone.seed.fail("adapter_issue_state_labels", failure)
+
+    assert outcome(capsys, lambda: side_checkout.side_checkout_close_missed(
+        side_run(clone, clone.main), path, "orch/np-flow")) == (0, "", err)
+    assert clone.seed.state_of(611) == state.upper()
+
+
+class CloseDying(FakeGh):
+    """The gh fake, whose close of issue <n> alone dies."""
+
+    def __init__(self, seed, n):
+        super().__init__(seed.store, {}, sleep=lambda _: None)
+        self.dying = n
+
+    def issue_close(self, n, *args, **kwargs):
+        if n == self.dying:
+            raise SystemExit(1)
+        return super().issue_close(n, *args, **kwargs)
+
+
+def test_a_death_in_one_checkout_s_close_leaves_the_sweep_running(capsys, clone):
+    for name, issue, n in (("da", 612, 712), ("db", 613, 713)):
+        clone.quick(name, issue, n)
+        clone.seed.issue(issue, "open")
+        clone.seed.pr_merged(n, HOUR_AGO, issue)
+
+    code, out, err = prune(capsys, clone, gh=CloseDying(clone.seed, 612))
+    assert (code, err) == (0, "")
+    assert [clone.seed.state_of(n) for n in (612, 613)] == ["OPEN", "CLOSED"]
+    assert out.count("removed side checkout") == 2
+    assert not {"quick/612-da", "quick/613-db"} & set(clone.git.branches)
 
 
 # --- add ---------------------------------------------------------------------------
