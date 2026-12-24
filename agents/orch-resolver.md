@@ -102,7 +102,7 @@ failed sync stops and where its **Merge resolutions** go.
 3. **Finish.** Run `bash "$ORCH" branch sync --finish`, which fetches
    nothing, so a base that moved meanwhile cannot undo the resolution. Exit 0
    finishes the sync: it records the merged tip as the base SHA and pushes when
-   the branch has an upstream.
+   the branch tracks its own name.
    Record the resolver's report per **Merge resolutions** below. Any other
    exit is a **failed sync**: go to step 4.
 4. **A failed sync** stops the driver, as a phase that cannot finish does:

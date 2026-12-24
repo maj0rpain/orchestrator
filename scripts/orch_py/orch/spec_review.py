@@ -253,7 +253,7 @@ def prompt(argv: List[str], gh_of: Callable[[], object], env: Mapping[str, str],
     return 0
 
 
-CHECK_USAGE = "usage: orch.sh spec-review check <dir> [--tickets | --full <n>...]"
+CHECK_USAGE = "usage: orch.sh spec-review check <dir> [[--tickets] [--unattended] | --full <n>...]"
 
 # What a check pass line that saved a view ends with: the instruction to end
 # the turn on one plain-text reply holding the view word for word and the
@@ -490,8 +490,8 @@ def tickets_check(this_round: Round, unattended: bool, env: Mapping[str, str]) -
 
 
 def check(argv: List[str], env: Mapping[str, str]) -> int:
-    """`spec-review check <dir> [--full <n>... | --unattended]`: the round's
-    batch validated as apply would take the all answer, against
+    """`spec-review check <dir> [[--tickets] [--unattended] | --full <n>...]`:
+    the round's batch validated as apply would take the all answer, against
     <dir>/spec.fetched.md when it exists, else <dir>/spec.md. Every violation
     it can stand behind is reported in one run - content violations,
     citation errors, then anchor problems - and exits 1, writing nothing; a
