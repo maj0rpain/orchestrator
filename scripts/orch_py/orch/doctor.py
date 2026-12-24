@@ -1385,9 +1385,10 @@ def check_flow_review_draft(d: Doctor) -> None:
 
 
 def check_flow_handoffs(d: Doctor) -> None:
-    """Pure reuse: what makes a handoff valid lives in handoff_report, and
-    which are due is the phase table's handoffs_due - phase names what runs
-    next, so every earlier phase has already written one."""
+    """Pure reuse: what makes a handoff valid lives in handoff_report_text,
+    reached here through handoff_report, and which are due is the phase
+    table's handoffs_due - phase names what runs next, so every earlier phase
+    has already written one."""
     phase, issue = d.flow["phase"], d.flow["issue"]
     # A phase the table does not hold is due nothing, so the check skips it.
     due = handoffs_due(phase)

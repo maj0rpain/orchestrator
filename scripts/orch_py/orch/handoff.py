@@ -3,15 +3,19 @@ its contract as the bash cmd_handoff had it, the bash module gone at the
 noun's cutover - and the handoff concept the other nouns read: the section
 readers (section_body and section_count, below) - the lines under a heading,
 and how many times a heading stands outside any code fence - and handoff
-validation (handoff_required, host_fallbacks_required, handoff_report,
-handoff_check), pinned by tests/test_handoff_report.py's golden handoffs,
-with the plan's `## Autopilot` block report (autopilot_block_report) and its
-value reader (autopilot_block_values), which the autopilot noun's rounds and
-budget read.
-And the plan comment's post `autopilot start` makes
-(handoff_comment_post_url), its URL answered. The handoffs a step back to a
-phase makes stale, which the redo noun retires, are orch/phases.py's query,
-handoffs_written_from.
+validation (handoff_required, host_fallbacks_required), its rule stated over
+a text (handoff_report_text, handoff_check_text), with the path forms that
+read a file once and call it (handoff_report, handoff_check, and
+handoff_read_checked, which answers the text it checked too), pinned by
+tests/test_handoff_report.py's golden handoffs, with the plan's `## Autopilot`
+block report (autopilot_block_report) and its value reader
+(autopilot_block_values), which the autopilot noun's rounds and budget read.
+And the posts of a handoff as a marked comment, each taking the handoff's
+text, never a path: handoff_comment_post, which `handoff post` and the
+autopilot tick's minimal plan make, and handoff_comment_post_url, the plan
+comment's post `autopilot start` makes, its URL answered. The handoffs a step
+back to a phase makes stale, which the redo noun retires, are orch/phases.py's
+query, handoffs_written_from.
 
 One parser, sections_of, owns how a text becomes headed sections: it splits
 the text into lines once, drops one trailing CR from each - so a comment
@@ -238,29 +242,26 @@ def handoff_required(name: str, state_file: str) -> List[str]:
     return required
 
 
-def handoff_report(path: str, state_file: str, env: Mapping[str, str], name: str = "",
-                   autopilot: str = "") -> Tuple[List[str], int]:
-    """The single statement of what a valid handoff is, as bash's
-    handoff_report was: one line per required section of the handoff at
-    <path>, each `ok <heading>` or `FAIL <problem>`, and status 1 when any
-    failed, else 0.
-    <name> is the handoff file name the sections are looked up by, the
-    file's own basename unless given: an autopilot scratch file is not named
-    as its handoff. The plan's `## Autopilot` block (autopilot_block_report)
-    is checked, and required, in an autopilot session or when <autopilot> is
-    `autopilot`. A name no row consumes is no lines and status 1, after an
-    `orch: unknown handoff file` line on stderr - never a death. The file is
-    read once: one that cannot be read is the one line `FAIL could not read
-    <path>` and status 2, no section or autopilot block checked, while an
-    empty one reports its sections as any other."""
-    base = name or os.path.basename(path)
-    required = _required_sections(base, state_file)
+def _unknown_handoff(name: str) -> Tuple[List[str], int]:
+    """The report of a handoff file name no phase table row consumes: no
+    lines and status 1, after its line on stderr."""
+    warn("unknown handoff file: " + name)
+    return [], 1
+
+
+def handoff_report_text(text: str, state_file: str, env: Mapping[str, str], name: str,
+                        autopilot: str = "") -> Tuple[List[str], int]:
+    """The single statement of what a valid handoff is: one line per
+    required section of the handoff <text>, each `ok <heading>` or `FAIL
+    <problem>`, and status 1 when any failed, else 0.
+    <name> is the handoff file name the sections are looked up by. The
+    plan's `## Autopilot` block (autopilot_block_report) is checked, and
+    required, in an autopilot session or when <autopilot> is `autopilot`. A
+    name no row consumes is no lines and status 1, after an `orch: unknown
+    handoff file` line on stderr - never a death."""
+    required = _required_sections(name, state_file)
     if required is None:
-        warn("unknown handoff file: " + base)
-        return [], 1
-    text = read_raw(path)
-    if text is None:
-        return ["FAIL could not read " + path], 2
+        return _unknown_handoff(name)
     sections = sections_of(text)
     lines = []
     for heading in required:
@@ -272,26 +273,45 @@ def handoff_report(path: str, state_file: str, env: Mapping[str, str], name: str
         else:
             lines.append("ok " + heading)
     failed = any(line.startswith("FAIL ") for line in lines)
-    if base == "01-plan.md" and (autopilot_active(env) or autopilot == "autopilot"):
+    if name == "01-plan.md" and (autopilot_active(env) or autopilot == "autopilot"):
         block, block_failed = autopilot_block_report(sections)
         lines += block
         failed = failed or block_failed == 1
     return lines, 1 if failed else 0
 
 
-def handoff_check(path: str, state_file: str, env: Mapping[str, str], show_ok: str = "",
-                  name: str = "", autopilot: str = "") -> int:
-    """Checks the handoff at <path> and relays the verdict on stdout in the
-    aligned `ok    ` / `FAIL  ` form, as bash's handoff_check did: every
-    FAIL line, and the ok lines too when <show_ok> is `ok`. A missing file
-    is one FAIL line and status 2, as is one that cannot be read
-    (`FAIL  could not read <path>`); an invalid one status 1, a valid one
-    0. It never dies - the status is the verdict. <name> and <autopilot>
-    are handoff_report's."""
-    if not os.path.isfile(path):
-        stdout_write("FAIL  handoff not found: %s\n" % path)
-        return 2
-    lines, status = handoff_report(path, state_file, env, name, autopilot)
+def _file_report(path: str, state_file: str, env: Mapping[str, str], name: str,
+                 autopilot: str) -> Tuple[List[str], int, Optional[str]]:
+    """handoff_report's lines and status, with the text its one read of
+    <path> gave: None when it read none, for an unknown name or a file that
+    cannot be read."""
+    base = name or os.path.basename(path)
+    if handoff_sections(base) is None:
+        lines, status = _unknown_handoff(base)
+        return lines, status, None
+    text = read_raw(path)
+    if text is None:
+        return ["FAIL could not read " + path], 2, None
+    lines, status = handoff_report_text(text, state_file, env, base, autopilot)
+    return lines, status, text
+
+
+def handoff_report(path: str, state_file: str, env: Mapping[str, str], name: str = "",
+                   autopilot: str = "") -> Tuple[List[str], int]:
+    """handoff_report_text's lines and status for the handoff at <path>, as
+    bash's handoff_report gave them. <name> is the file's own basename
+    unless given: an autopilot scratch file is not named as its handoff. The
+    file is read once, after the name is known: one that cannot be read is
+    the one line `FAIL could not read <path>` and status 2, while an empty
+    one reports its sections as any other."""
+    lines, status, _ = _file_report(path, state_file, env, name, autopilot)
+    return lines, status
+
+
+def _report_relay(lines: List[str], show_ok: str) -> None:
+    """Prints a report's <lines> on stdout in the aligned `ok    ` /
+    `FAIL  ` form: every FAIL line, and the ok lines too when <show_ok> is
+    `ok`."""
     shown = []
     for line in lines:
         if line.startswith("ok ") and show_ok == "ok":
@@ -299,7 +319,41 @@ def handoff_check(path: str, state_file: str, env: Mapping[str, str], show_ok: s
         elif line.startswith("FAIL "):
             shown.append("FAIL  %s" % line[5:])
     lines_print(shown)
+
+
+def handoff_check_text(text: str, state_file: str, env: Mapping[str, str], name: str,
+                       show_ok: str = "", autopilot: str = "") -> int:
+    """Checks the handoff <text> and relays handoff_report_text's verdict on
+    stdout (_report_relay): its status, 0 for a valid handoff and 1 for an
+    invalid one or an unknown <name>. It never dies."""
+    lines, status = handoff_report_text(text, state_file, env, name, autopilot)
+    _report_relay(lines, show_ok)
     return status
+
+
+def handoff_read_checked(path: str, state_file: str, env: Mapping[str, str], show_ok: str = "",
+                         name: str = "", autopilot: str = "") -> Tuple[int, Optional[str]]:
+    """Checks the handoff at <path> and relays the verdict on stdout, as
+    handoff_check_text does: its status, and the text its one read gave, so
+    a caller posts the very text that was checked. A missing file is one
+    FAIL line and status 2, as is one that cannot be read (`FAIL  could not
+    read <path>`); an invalid handoff is status 1, a valid one 0. The text
+    is None when none was read: a missing or unreadable file, or an unknown
+    name. It never dies - the status is the verdict. <name> is
+    handoff_report's, <autopilot> handoff_report_text's."""
+    if not os.path.isfile(path):
+        stdout_write("FAIL  handoff not found: %s\n" % path)
+        return 2, None
+    lines, status, text = _file_report(path, state_file, env, name, autopilot)
+    _report_relay(lines, show_ok)
+    return status, text
+
+
+def handoff_check(path: str, state_file: str, env: Mapping[str, str], show_ok: str = "",
+                  name: str = "", autopilot: str = "") -> int:
+    """handoff_read_checked's status, for a caller that needs no text, as
+    bash's handoff_check gave it."""
+    return handoff_read_checked(path, state_file, env, show_ok, name, autopilot)[0]
 
 
 class Readiness(enum.Enum):
@@ -371,34 +425,34 @@ def _post_failed(name: str, issue: str, failed: GhFailed) -> None:
          % (name, issue, gh_reason(failed.stderr)))
 
 
-def handoff_comment_post(gh, issue: str, name: str, path: str) -> bool:
-    """Posts the handoff file at <path>, already validated, silently as a
-    new comment on issue #<issue> under <name>'s marker, as bash's
+def _handoff_comment(name: str, text: str) -> str:
+    """The body of the comment that holds the handoff <text> under <name>'s
+    marker."""
+    return marked_comment_write("handoff", name) + text
+
+
+def handoff_comment_post(gh, issue: str, name: str, text: str) -> bool:
+    """Posts the handoff <text>, already validated, silently as a new comment on issue #<issue> under <name>'s marker, as bash's
     handoff_comment_post did - the newest tagged comment is the handoff,
     so a post never edits an earlier one. False, after `orch: gh could not
     post the <name> handoff on issue #<issue>: <reason>` on stderr, when the
-    post fails. Dies `could not read <path>`, posting nothing, when the file
-    cannot be read."""
-    body = marked_comment_write("handoff", name) + read_existing_or_die(path)
+    post fails."""
     try:
-        gh.issue_comment(recorded_number(issue), body=body)
+        gh.issue_comment(recorded_number(issue), body=_handoff_comment(name, text))
     except GhFailed as failed:
         _post_failed(name, issue, failed)
         return False
     return True
 
 
-def handoff_comment_post_url(gh, issue: str, name: str, path: str) -> Optional[str]:
-    """Posts the handoff file at <path>, already validated, as a new comment
-    on issue #<issue> under <name>'s marker, as bash's
+def handoff_comment_post_url(gh, issue: str, name: str, text: str) -> Optional[str]:
+    """Posts the handoff <text>, already validated, as a new comment on issue #<issue> under <name>'s marker, as bash's
     handoff_comment_post_url did, `autopilot start` its one caller: the
     posted comment's URL, "" where gh printed none. None, after `orch: gh
     could not post the <name> handoff on issue #<issue>: <reason>` on
-    stderr, when the post fails. Dies `could not read <path>`, posting
-    nothing, when the file cannot be read."""
-    body = marked_comment_write("handoff", name) + read_existing_or_die(path)
+    stderr, when the post fails."""
     try:
-        return gh.issue_comment_url(int(issue), body=body)
+        return gh.issue_comment_url(int(issue), body=_handoff_comment(name, text))
     except GhFailed as failed:
         _post_failed(name, issue, failed)
         return None
@@ -726,7 +780,8 @@ def path_verb(argv: List[str], gh_of, env: Mapping[str, str], root: str) -> int:
 def post_verb(argv: List[str], gh_of, env: Mapping[str, str], root: str) -> int:
     """`handoff post <name> <file>`: posts the valid handoff <file> as the
     recorded issue's newest comment tagged <name>; exit 1 when gh refuses
-    it. An invalid one prints its FAIL lines and dies, posting nothing."""
+    it. The file is read once, so the text posted is the text checked. An
+    invalid one prints its FAIL lines and dies, posting nothing."""
     name, path = _args_or_usage(argv, 2, "post <name> <file>")
     _autopilot_only("post", env)
     handoff_name_check(name)
@@ -734,9 +789,10 @@ def post_verb(argv: List[str], gh_of, env: Mapping[str, str], root: str) -> int:
         die("handoff not found: " + path)
     issue = recorded_issue(root, env)
     state_file = flow_state_file(root)
-    if handoff_check(path, state_file, env, name=name + ".md") != 0:
+    status, text = handoff_read_checked(path, state_file, env, name=name + ".md")
+    if status != 0:
         die("handoff %s is not valid - nothing posted" % path)
-    return 0 if handoff_comment_post(gh_of(), issue, name, path) else 1
+    return 0 if handoff_comment_post(gh_of(), issue, name, text) else 1
 
 
 def fetch_verb(argv: List[str], gh_of, env: Mapping[str, str], root: str) -> int:

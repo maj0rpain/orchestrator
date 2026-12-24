@@ -1,6 +1,6 @@
 """The issue noun's read verbs - fetch, comments, labels, ready and next - run
 in-process against the gh adapter's fake on a tmp_path store, each checked by
-its stdout, its exit code, its `orch:` message and the store afterwards."""
+its stdout, its exit code, its `orch:` message and the file it writes."""
 from __future__ import annotations
 
 import pytest
