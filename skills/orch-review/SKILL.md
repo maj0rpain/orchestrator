@@ -197,7 +197,7 @@ alternatives` amendment, and autopilot budget sizing before steps 1-4 and
    `bash "$ORCH" review path` yourself, in the record's shape (step 5): no
    **Findings** - `None - no review ran: the base sync failed` - and
    `Verification` reading `not run - base sync failed`, **Merge resolutions**
-   naming the failure, the resolver's report if one returned, and any merge
+   naming the failure, each resolver's report that returned, and any merge
    left in progress. When the record before this one has a `Not pushed:` line
    under **Fixed this iteration**, copy that line into this record's: the
    failed sync did not push that commit either. Leave that merge for the

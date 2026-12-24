@@ -26,6 +26,7 @@ the brief:
 ```
 Checkout: <absolute path of the checkout or ticket worktree>
 In progress: merge | rebase
+Merging: origin/<base> | origin/<branch>
 Spec issue: #<n>
 Base branch: <name>
 orch.sh: <the path ORCH holds>
@@ -35,9 +36,13 @@ orch.sh: <the path ORCH holds>
   command, read, edit and commit happens inside that path.
 - **In progress** - which operation is stopped on conflicts there: `merge`
   (a base sync's `git merge`) or `rebase`.
-- For a ticket, the `In progress:` line is replaced by one naming the parent
-  branch to rebase onto, and no rebase is in progress yet (`ticket merge`
-  already aborted its own): the resolver starts it.
+- **Merging** - for a merge, what is being merged in: `origin/<base>`, the
+  base branch's tip, or `origin/<branch>`, **origin's copy** of the checkout's
+  own branch - the commits pushed to it that the checkout lacks. The name
+  before the `/` is the branch's own remote, when that is not `origin`.
+- For a ticket, the `In progress:` and `Merging:` lines are replaced by one
+  naming the parent branch to rebase onto, and no rebase is in progress yet
+  (`ticket merge` already aborted its own): the resolver starts it.
 
   ```
   Rebase onto: <parent branch>
@@ -48,7 +53,8 @@ orch.sh: <the path ORCH holds>
   `bash "$ORCH" ticket exists <issue>` prints `sub-issues`: they are
   primary sources too.
 - **Base branch** - the branch the flow or quick implementation forks from;
-  its commits and PRs are the other side of a base sync.
+  its commits and PRs are the other side of a merge of the base, and either
+  side of a merge of origin's copy may carry some too.
 - **orch.sh** - the path of the plugin's `orch.sh`, written `<orch.sh>`
   below. A resumed implementer has it from its own prompt's `orch.sh:` line.
 
@@ -70,16 +76,20 @@ of how a driver runs a base sync and judges the resolver it starts for one.
 failed sync stops and where its **Merge resolutions** go.
 
 1. **Sync.** Run `bash "$ORCH" branch sync` on the branch the change is on.
+   It first takes in what origin's copy of the branch has and the checkout
+   lacks, then merges the base, and pushes. Each `took in <n> commits from
+   origin/<branch>` line it prints, whatever its exit, counts commits taken in.
    - **Exit 0**: synced, or nothing to merge. Nothing was resolved; the
      sync is done.
-   - **Exit 1**: a refusal - a dirty tree, a failed fetch, a detached HEAD,
-     a merge in progress that is not of the base, a branch that is its own
-     base, a branch
-     the plugin did not make, or a failed push. A **failed sync**:
-     go to step 4.
-   - **Exit 3**: a conflict, the merge left in progress - a fresh conflict,
-     or a pending merge of the base that an earlier failed sync left. Go to
-     step 2.
+   - **Exit 1**: a refusal or a failure - a dirty tree, a failed fetch, a
+     detached HEAD, a merge in progress of neither the base nor origin's copy,
+     a branch rewritten on origin, a merge git could not start, a branch that
+     is its own base, a branch the plugin did not make, or a push that failed
+     or ran out of retries because the branch kept moving on origin. A
+     **failed sync**: go to step 4.
+   - **Exit 3**: a conflict with origin's copy or with the base, the merge
+     left in progress - a fresh conflict, or a pending merge of either that an
+     earlier failed sync left. Go to step 2.
 2. **Resolve.** Start a fresh `orch-resolver` per **Starting this agent**
    above, on the `resolver` setting: the caller runs `bash "$ORCH" agent get
    resolver` once, at its run's start, per **Agent settings** in
@@ -89,26 +99,45 @@ failed sync stops and where its **Merge resolutions** go.
    ```
    Checkout: <git rev-parse --show-toplevel>
    In progress: merge
+   Merging: <origin/<base> or origin/<branch>, as the conflict message names it>
    Spec issue: #<issue> [(its tickets are its sub-issues)]
-   Base branch: <the base the conflict message names as origin/<base>>
+   Base branch: <the base, from the same message>
    orch.sh: <the path ORCH holds>
    ```
+
+   The conflict message is the one the exit 3 that led here printed. It names
+   what is being merged right after `merging` or `a merge of`. A message for
+   origin's copy also says `(base branch <base>)`, which fills `Base branch:`;
+   one for the base names it as `origin/<base>`.
 
    `<issue>` is the issue the caller names, its suffix added or left off
    as **Spec issue** above says.
 
    If the resolution **failed**, as **Report** below defines it, that is a
-   **failed sync**: go to step 4.
-3. **Finish.** Run `bash "$ORCH" branch sync --finish`, which fetches
-   nothing, so a base that moved meanwhile cannot undo the resolution. Exit 0
-   finishes the sync: it records the merged tip as the base SHA and pushes when
-   the branch tracks its own name.
-   Record the resolver's report per **Merge resolutions** below. Any other
-   exit is a **failed sync**: go to step 4.
+   **failed sync**: go to step 4. Otherwise record its report per **Merge
+   resolutions** below.
+3. **Finish.** Run `bash "$ORCH" branch sync --finish`, which goes on from
+   the resolved merge. After a merge of origin's copy it runs the rest of the
+   sync, the base merge included. After a merge of the base it does not fetch
+   the base again, so a base that moved meanwhile cannot undo the resolution;
+   it records the merged tip as the base SHA and takes in what origin's copy
+   has new. Either way it pushes when the branch tracks its own name.
+   - **Exit 0**: the sync is done.
+   - **Exit 3**: a further conflict, with origin's copy or with the base, the
+     merge left in progress. Treat it like step 1's: go back to step 2 with a
+     fresh resolver, its prompt filled from this exit's message. A sync gets
+     three resolutions, whichever merges they finish: after the third, a
+     further exit 3 is a **failed sync**, so go to step 4.
+   - **Any other exit** is a **failed sync**: go to step 4.
 4. **A failed sync** stops the driver, as a phase that cannot finish does:
-   name the failure - the refusal's message, or the resolver's report - and
-   leave any merge in progress for the human to finish and run `orch.sh
-   branch sync --finish`, or to `git merge --abort`. Never abort it yourself.
+   name the failure - the command's message, or the resolver's report - and
+   each merge this sync already resolved, with any intent its `Dropped` line
+   names, since a later sync does not report it again. Leave any merge in
+   progress, a conflict past the third resolution included, for the human to
+   finish and run `orch.sh branch sync --finish`, or to `git merge --abort`;
+   the next `branch sync` exits 3 for it. Never abort it yourself. For a
+   branch rewritten on origin, relay both commands the message gives and run
+   neither: which version stands is the human's choice.
 
 ## A driver's ticket resolution
 
@@ -170,8 +199,10 @@ This section is for the driver session too: the one statement of what a
 driver records of its base sync and ticket resolutions, under a **Merge
 resolutions** heading. Each caller says only where the record goes.
 
-- A base sync resolved by a resolver gives the resolver's `Files`,
-  `Dropped` and `Verification` lines, as it returned them.
+- Each merge a resolver resolved in the base sync adds one bullet, in the
+  order they were resolved, naming what was merged in - its prompt's
+  `Merging:` value - and holding the resolver's `Files`, `Dropped` and
+  `Verification` lines, as it returned them.
 - Each resolved ticket conflict adds one bullet naming the ticket and
   holding its report's same three lines.
 - With neither - the base sync exited 0 on its first `branch sync`, and no
@@ -184,7 +215,7 @@ resolutions** heading. Each caller says only where the record goes.
   still writes a record then says what it holds there, as `orch-review`'s
   failed-sync record does. A failed ticket resolution adds no bullet - its
   rebuild carries the ticket (**A driver's ticket resolution** step 4) -
-  and the record keeps the base sync's lines and every other resolved
+  and the record keeps the base sync's bullets and every other resolved
   ticket's bullet.
 
 ## Stdin
@@ -216,26 +247,31 @@ implementer follows it from here.
 1. **See the current state.** `git status` lists the conflicted files and
    whether a merge or a rebase is in progress; in a rebase, note which commit
    is being applied and how many remain. Read each conflicted file's hunks
-   whole: in a merge, "ours" is the branch and "theirs" is what is merged
-   in; in a rebase the roles swap, "ours" being the branch rebased onto.
+   whole: in a merge, "ours" is the branch as the checkout holds it and
+   "theirs" is what is merged in, the base or origin's copy of the branch; in
+   a rebase the roles swap, "ours" being the branch rebased onto.
 2. **Find each side's primary sources and their intent.** For each side of
    every hunk, find the commits that wrote it (`git log` and `git blame` on
    the lines, on each side), then the PRs and issues those commits name:
-   the spec issue, its tickets, and the base branch's commits and PRs. Read
-   them through `bash "<orch.sh>" issue fetch`, against the checkout's
-   `origin` repo. Write down, per hunk, what
-   each side meant - the behaviour it adds, fixes or removes - not just what
-   text it changed.
+   the spec issue, its tickets, and the base branch's commits and PRs. In a
+   merge of origin's copy both sides are work on the same change, and either
+   may also carry base commits merged earlier. Read them through
+   `bash "<orch.sh>" issue fetch`, against the checkout's `origin` repo. Write
+   down, per hunk, what each side meant - the behaviour it adds, fixes or
+   removes - not just what text it changed.
 3. **Resolve each hunk preserving both intents.** Where the two intents fit
    together, write the hunk that does both. Where they clash, pick the one
    matching the merge's goal - a base sync brings the base's changes into
    the branch's work; a ticket rebase lands the ticket on its parent's
    current tip - and name the trade-off: the intent dropped and why, for the
-   report's `Dropped` line.
+   report's `Dropped` line. In a merge of origin's copy the goal is fixed: to
+   keep what the PR already shows. Where the two clash, origin's copy wins and
+   the checkout's intent goes on the `Dropped` line, whether the clashing lines
+   are the change's own or base commits either side carried.
 4. **Invent no new behaviour.** The resolution carries only what the two
    sides already meant. A hunk that would need a design neither side made
-   is resolved to the closer side's intent, and the other is named as
-   dropped.
+   is resolved to the closer side's intent - in a merge of origin's copy, to
+   origin's - and the other is named as dropped.
 5. **Never abort.** Never run `git merge --abort`, `git rebase --abort`,
    `git rebase --skip`, or `git reset` away from the operation you were
    given. A hunk you cannot reconcile is resolved to one side and reported

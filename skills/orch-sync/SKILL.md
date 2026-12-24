@@ -1,16 +1,18 @@
 ---
 name: orch-sync
-description: Run a base sync on demand - bring the current plugin-made branch (a flow's orch/ branch, including a done flow's, or a quick/ branch) up to date with its base branch by merging origin's tip of the base, inside or outside a flow. Starts a resolver on a conflict, corrects the PR body against the diff after a resolved conflict, records its Merge resolutions and the body corrections as one PR comment, and offers a review pass unless an active flow holds the branch. Use when a human runs /orchestrator:sync, or asks to catch a branch or PR up with its base.
+description: Run a base sync on demand - bring the current plugin-made branch (a flow's orch/ branch, including a done flow's, or a quick/ branch) up to date with its base branch by taking in what origin's copy of the branch has new, then merging origin's tip of the base, inside or outside a flow. Starts a resolver on each conflict, corrects the PR body against the diff after a resolved conflict, records its Merge resolutions and the body corrections as one PR comment, and offers a review pass unless an active flow holds the branch. Use when a human runs /orchestrator:sync, or asks to catch a branch or PR up with its base.
 ---
 
 # Orchestrator base sync, on demand
 
 A **base sync** (see `GLOSSARY.md`) brings a branch up to date with its base
-branch: it merges the remote base branch's tip into it, never rebasing, and
-moves its base SHA to that tip. A flow runs one before its PR opens and at
-the start of every review-loop iteration, and a quick implementation before
-its review pass. This skill runs one when a human asks - after the review
-loop marked the PR ready and the base moved again, say. See
+branch: it first takes in any commits origin's copy of the branch has and the
+checkout lacks, then merges the remote base branch's tip into it, never
+rebasing, and moves its base SHA to that tip. A flow runs one before its PR
+opens and at the start of every review-loop iteration, and a quick
+implementation before its review pass. This skill runs one when a
+human asks - after the review loop marked the PR ready and the base moved
+again, say. See
 `docs/adr/0038-a-merge-conflict-is-resolved-not-rebuilt.md`.
 
 ```
@@ -46,26 +48,28 @@ other, the base branch included.
 First read the `resolver` setting, once: `bash "$ORCH" agent get resolver`,
 per **Agent settings** in `docs/host-capabilities.md`. Then follow **A
 driver's base sync** in `agents/orch-resolver.md` (under the plugin root),
-steps 1 to 4, on the current branch, starting any resolver on that setting. The
+steps 1 to 4, on the current branch, starting each resolver on that setting. A
 resolver's issue is the one the branch's name carries - the number after `orch/`
 or `quick/` in `orch/<issue>-…` or `quick/<issue>-…`. On a branch whose name
 carries no issue, it is the issue the human gives: ask for one and wait.
 
 - **Exit 0 on the first `branch sync`** - a clean merge, or nothing to
-  merge: tell the human which, and stop. Nothing more happens: no PR body
-  check, no comment, no review pass. Neither rewrites the branch's own
-  lines, so the PR body stands as it is.
-- **A failed sync** - a refusal, a failed resolution, or a `branch sync
-  --finish` that does not exit 0: relay the failure and stop, as that
+  merge: tell the human which, with any `took in` line it printed, and stop.
+  Nothing more happens: no PR body check, no comment, no review pass. No
+  conflict was resolved, so the PR body stands as it is.
+- **A failed sync** - a refusal, a failed resolution, a push that failed or
+  ran out of retries, a conflict after the third resolution, or any other
+  `branch sync --finish` exit but 0 and 3: relay the failure and stop, as that
   section's step 4 says, leaving any merge in progress for the human. Never
   abort it.
-- **A conflict resolved** - `branch sync --finish` exited 0: the sync
-  stands. Go to step 2.
+- **One or more conflicts resolved** - the last `branch sync --finish` exited
+  0: the sync stands. Tell the human of any `took in` line printed on the way,
+  and go to step 2.
 
 ## 2. Check the PR body and record the Merge resolutions
 
-The resolved merge may have removed or rewritten code the PR body
-describes, so correct the body before recording the merge. First learn
+A resolved merge may have removed or rewritten code the PR body
+describes, so correct the body before recording the merges. First learn
 whether the branch has an open PR: run `bash "$ORCH" pr comments <file>`,
 to a temporary file outside the repo (`mktemp`):
 
@@ -88,16 +92,17 @@ Then write one comment to a temporary file outside the repo (`mktemp`), to
 **Comment shape** in `docs/pr-writing.md` (under the plugin root), which
 owns its skeleton and style; this step adds only the comment's own parts.
 
-- **Lead**: the base tip merged, the conflicts the resolver resolved, and
-  whether the body was corrected.
-- **Summary and Evidence**: the commit is the merge whose conflicts the
-  resolver resolved, the only merge this step is reached for. **Summary**
-  says what the resolution changed. **Evidence** is only the resolver's
-  `Verification` line: its command, then `pass` or `fail`.
+- **Lead**: the base tip merged, each merge whose conflicts a resolver
+  resolved, named by what it merged in (`origin/<branch>` or
+  `origin/<base>`), and whether the body was corrected.
+- **Summary and Evidence**: the commits are the merges whose conflicts a
+  resolver resolved, one or more, the only merges this step is reached for.
+  **Summary** says what each resolution changed. **Evidence** is only each
+  resolver's `Verification` line: its command, then `pass` or `fail`.
 - **Two headings**, in order:
-  - `## Merge resolutions` - the sync's **Merge resolutions**, per
-    **Merge resolutions** in `agents/orch-resolver.md` (under the plugin
-    root);
+  - `## Merge resolutions` - the sync's **Merge resolutions**, one bullet
+    per resolved merge, per **Merge resolutions** in
+    `agents/orch-resolver.md` (under the plugin root);
   - `## PR body` - the check's outcome value.
 
 Post it with `bash "$ORCH" pr comment <file>`:
@@ -144,8 +149,8 @@ call:
 - **Dropped-intent stop** - `bash "$ORCH" autopilot sync-dropped <file>`:
   after the push, removes `orch:sync`, adds `needs-human`, posts a stop
   comment and releases the claim. `<file>` (a `mktemp` file outside the repo)
-  lists each intent the resolver dropped, with a link to the Merge
-  resolutions comment. It asks nothing:
+  lists each intent the sync's resolvers dropped, naming the merge it was
+  dropped in, with a link to the Merge resolutions comment. It asks nothing:
   removing `needs-human` accepts the drops (restore a rejected one on the
   branch first). With `auto-sync` on, the watcher then files a new sync
   request by itself once the PR conflicts with its base, or `orch.sh
@@ -153,23 +158,30 @@ call:
 - **Failure stop** - `bash "$ORCH" autopilot sync-fail "<reason>"`: adds
   `needs-human` with a stop comment naming the reason and **keeps**
   `orch:sync`, so `orch.sh autopilot resume` retries the sync. A retried
-  sync request that finds the previous attempt's base merge still in progress
-  resumes it through the resolver: step 1's `branch sync` exits 3 for it.
+  sync request that finds the previous attempt's merge still in progress, of
+  the base or of origin's copy of the branch, resumes it through a fresh
+  resolver: step 1's `branch sync` exits 3 for it.
 
 Run step 1 as written. Then:
 
 - **Exit 0 on the first `branch sync`** - a clean merge, or nothing to merge
   (`branch sync` pushes a clean merge itself when the branch tracks its own
   name): run **Sync finish**, with no PR body check and no comment.
-- **A failed sync** - the first `branch sync` refused (exit 1: a refused
-  branch, a failed fetch, a dirty tree, a merge in progress that is not of
-  the base), the
-  resolver gave up, or `branch sync --finish` did not exit 0, a rejected
-  push included: run the **Failure stop** with that failure as its reason.
-  Leave any merge in progress; never abort it.
-- **A conflict resolved** - run step 2 unattended (a missing PR skips the
-  check and the comment). Then, when the resolver's report lists dropped
-  intents, run the **Dropped-intent stop**; otherwise **Sync finish**. A
+- **`branch sync --finish` exits 3** - a further conflict, not a failure yet:
+  step 1 starts a fresh resolver for it, up to three resolutions in the sync.
+- **A failed sync** - the first `branch sync` exited 1 (a refused branch, a
+  failed fetch, a dirty tree, a merge in progress of neither the base nor
+  origin's copy, a branch rewritten on origin, a failed push), a resolver gave
+  up, a conflict followed the third resolution, or `branch sync --finish`
+  exited anything but 0 or 3. A push that ran out of retries, because the
+  branch kept moving on origin, is one from either command. Run the **Failure
+  stop** with that failure as its reason, both commands of a rewritten branch's
+  message included, and in it any intent a resolver already dropped in this
+  sync: the retry does not report it again. Leave any merge in progress; never
+  abort it.
+- **One or more conflicts resolved** - run step 2 unattended (a missing PR
+  skips the check and the comment). Then, when any resolver's report lists
+  dropped intents, run the **Dropped-intent stop**; otherwise **Sync finish**. A
   resolver `Verification` line reading `fail` is not a failure: it is
   reported in the Merge resolutions comment, as step 2 says, and the sync
   ends as it otherwise would.
