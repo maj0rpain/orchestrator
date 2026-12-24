@@ -92,9 +92,8 @@ GH_UNREACHABLE = "GitHub is not reachable"
 UNREACHABLE_WORDS = ("dial tcp", "lookup ", "connection refused", "network is unreachable",
                      "imeout")
 PACKAGE_REMEDY = "brew install %s    # or your platform's package manager"
-# The plugin root doctor reports from, three directories above this package,
-# as orch.sh's ORCH_PLUGIN names it: the path the package was loaded by, not
-# resolved through a link.
+# The plugin root doctor reports from, three directories above this package:
+# the path the package was loaded by, not resolved through a link.
 PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.abspath(__file__)))))
 SETUP_REMEDY = "see docs/repo-setup.md under the plugin root"
