@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.106
+
+Inside the orch package, each listing of issues or PRs that `gh issue list` or `gh pr list` answers as records is now declared once, and the fields it asks for, its `--jq` expression and its parser all come from that declaration. What each command asks GitHub, prints and exits with is unchanged.
+
 ## 7.4.105
 
 The repo's dev width hook hashes only the dirty `.md` and `.sh` files around a
