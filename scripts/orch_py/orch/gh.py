@@ -499,6 +499,12 @@ def open_prs_phrase(head: str, base: str) -> str:
     return "the open PRs from " + head + (" into " + base if base else "")
 
 
+def merged_prs_from_phrase(head: str, base: str) -> str:
+    """The merged PRs from <head> into <base>, for a message about a listing
+    of them."""
+    return "the merged PRs from %s into %s" % (head, base)
+
+
 def merged_prs_phrase(base: str, since: str) -> str:
     """The PRs merged into <base>, since <since> where it is not empty, for
     a message about a listing of them."""
@@ -1586,7 +1592,7 @@ class Gh:
              "--json", "number,headRefOid,isCrossRepository",
              "--jq", '.[] | [.number, (.headRefOid // ""), .isCrossRepository] | tojson']
         ), merged_pr_head)
-        pr_list_limit_warn(self.env, len(rows), "the merged PRs from %s into %s" % (head, base),
+        pr_list_limit_warn(self.env, len(rows), merged_prs_from_phrase(head, base),
                            search=False)
         return rows
 
@@ -1603,7 +1609,7 @@ class Gh:
              "--json", "number,createdAt,isCrossRepository",
              "--jq", ".[] | [.number, .createdAt, .isCrossRepository] | tojson"]
         ), merged_pr_created)
-        pr_list_limit_warn(self.env, len(rows), "the merged PRs from %s into %s" % (head, base),
+        pr_list_limit_warn(self.env, len(rows), merged_prs_from_phrase(head, base),
                            search=False)
         return rows
 

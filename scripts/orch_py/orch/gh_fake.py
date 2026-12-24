@@ -1538,7 +1538,7 @@ class FakeGh:
         rows = [MergedPrHead(n, _head_oid(self.store, n), _cross_repository_flag(self.store, n))
                 for n in self._cut(self._merged_from(head, base), search=False)]
         real.pr_list_limit_warn(self.env, len(rows),
-                                "the merged PRs from %s into %s" % (head, base), search=False)
+                                real.merged_prs_from_phrase(head, base), search=False)
         return rows
 
     def prs_merged_created(self, head: str, base: str) -> List[MergedPrCreated]:
@@ -1551,7 +1551,7 @@ class FakeGh:
                                 _cross_repository_flag(self.store, n))
                 for n in self._cut(self._merged_from(head, base), search=False)]
         real.pr_list_limit_warn(self.env, len(rows),
-                                "the merged PRs from %s into %s" % (head, base), search=False)
+                                real.merged_prs_from_phrase(head, base), search=False)
         return rows
 
     def prs_merged_closing(self, base: str, since: str) -> List[MergedPr]:
