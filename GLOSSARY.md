@@ -479,7 +479,8 @@ implementation or a quick autopilot.
 Sending one or more issues to autopilot with no human in the planning: each gets
 an unattended interview, an unattended rewrite, its triage label moved to
 `ready-for-agent` (overriding `ready-for-human`, never `wontfix`), recommended
-Rounds and Budget, and `autopilot start`. Run by
+Rounds and Budget, and `autopilot start`. It may mark its issue as blocked by
+another open issue that its work depends on. Run by
 `/orchestrator:quick-autopilot`, after one confirmation of the issues selected.
 Claude Code only.
 _Avoid_: batch autopilot, auto-plan.

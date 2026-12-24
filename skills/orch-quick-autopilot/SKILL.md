@@ -1,6 +1,6 @@
 ---
 name: orch-quick-autopilot
-description: Send one or more issues to autopilot taking every recommended option - a quick autopilot. Selects the issues with `orch.sh autopilot candidates`, shows them once with their label moves and the skipped ones with reasons, asks the one confirmation, then runs one orch-autopilot-planner subagent per issue, at most 4 at once, and ends with a started, skipped and failed summary. Use when the human runs /orchestrator:quick-autopilot <n>..., --all or --limit <k>. Claude Code only.
+description: Send one or more issues to autopilot taking every recommended option - a quick autopilot. Selects the issues with `orch.sh autopilot candidates`, shows them once with their label moves, the open blockers each waits for and the skipped ones with reasons, asks the one confirmation, then runs one orch-autopilot-planner subagent per issue, at most 4 at once, and ends with a started, skipped and failed summary. Use when the human runs /orchestrator:quick-autopilot <n>..., --all or --limit <k>. Claude Code only.
 ---
 
 # Orchestrator quick autopilot
@@ -37,9 +37,12 @@ Write nothing to any issue before step 2's confirmation.
 ## 2. Confirm, once
 
 Show the eligible issues, each with its planned label move (`none`, `move` or
-`override`; an `override` replaces a human's `ready-for-human` triage), and the
-skipped issues with their reasons. Then ask the one question this skill asks:
-whether to send the eligible issues to autopilot. Recommend yes.
+`override`; an `override` replaces a human's `ready-for-human` triage) and, when
+its line ends in ` waits #<m>,...`, "waits for #<m>,..." beside it, and the
+skipped issues with their reasons. A waiting issue is planned at once like the
+others; only its flow waits, until its last blocker closes. Then ask the one
+question this skill asks: whether to send the eligible issues to autopilot.
+Recommend yes.
 
 With no eligible issue, ask nothing: report the skips and stop. On a no, stop
 with nothing written.
@@ -61,7 +64,10 @@ orch.sh: <the path ORCH holds>
 
 It needs no agent setting: it starts on the session's model and effort. Each
 returns one line: `started`, `skipped <reason>` or `failed <step>: <orch:
-message>`. One issue's failure never stops the batch: go on with the rest.
+message>`. A `started` line goes on, when they apply, with `; waits for
+#<m>,...`, the issue's open blockers, and with `; added #<m>: <reason>` for each
+blocker the planner added to its issue; a `failed` line ends in the same `added`
+parts. One issue's failure never stops the batch: go on with the rest.
 
 ## 4. Summarise
 
@@ -71,5 +77,27 @@ issue found already done names what did the work, and is not closed), and the
 failed with their `orch:` messages. A `failed` line after the label move says
 the label was moved: a later `/orchestrator:quick-autopilot <n>` plans that
 issue again from its interview. Say that the watcher picks the started issues
-up; this skill starts no watcher. When the pool took a fallback tier, add one
-line naming the tier it ended on.
+up, a waiting one once its last blocker closes; this skill starts no watcher.
+When the pool took a fallback tier, add one line naming the tier it ended on.
+
+When any agent's line names a blocker, the summary also lists:
+
+- **Every waiting issue** with its blockers, from the `waits for` parts.
+- **Every added blocker** with the issue it was added to and its reason, from
+  the `added` parts, a failed issue's included. `bash "$ORCH" issue unblock <n>
+  --by <m>` removes a wrong one.
+- **Every blocker nobody has sent to autopilot**, so that no issue waits
+  unnoticed. Once every agent has returned, check each blocker the two lists
+  name. For one in another repository (`<owner>/<name>#<m>`), say only that it
+  is open. For any other:
+  1. `bash "$ORCH" ticket parent <m>`: when it prints a number, the blocker is a
+     ticket, and that parent issue is judged in its place, since tickets carry
+     no phase label. Otherwise the blocker itself is judged.
+  2. `bash "$ORCH" issue labels <issue>` on the judged issue. When it carries no
+     phase label (`orch:spec`, `orch:implement`, `orch:review`, `orch:done`) and
+     was not started in this run, say that nobody has sent the blocker to
+     autopilot, naming the parent when that was judged. A blocker that has
+     closed since holds nothing back: leave it out.
+
+  When a check fails, say that the blocker could not be checked, with the
+  `orch:` message, and go on. Report such a blocker only: never start it.
