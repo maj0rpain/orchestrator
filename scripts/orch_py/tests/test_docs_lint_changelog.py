@@ -11,7 +11,7 @@ import shutil
 import pytest
 
 from conftest import (FOREIGN_PARENT_NONE, answered, committed, fake, git_repo, lines, run_git,
-                      tip, write)
+                      tip, unreadable, write)
 from orch import docs_lint
 from orch.docs_lint.changelog import scan_changelog, scan_changelog_fragments
 from orch.gh_fake import FakeGh
@@ -56,6 +56,26 @@ def test_a_missing_changelog_is_flagged(tmp_path):
     (root / "CHANGELOG.md").unlink()
 
     assert scan_changelog(str(root)) == ["CHANGELOG.md: missing, so it has no ## 3.2.0 entry"]
+
+
+def test_an_unreadable_changelog_is_reported_in_place_of_its_entry(tmp_path, monkeypatch):
+    root = changelog_root(tmp_path, "3.2.0", "## 3.1.0", "", "Old.")
+    unreadable(monkeypatch, str(root / "CHANGELOG.md"))
+
+    assert scan_changelog(str(root)) == [
+        "CHANGELOG.md: could not be read, so its ## 3.2.0 entry is unchecked"]
+
+
+def test_a_changelog_holding_a_nul_byte_draws_the_line_it_draws_without_it(tmp_path):
+    root = changelog_root(tmp_path, "3.2.0", "## 3.1.0", "", "Old.", "\0")
+
+    assert scan_changelog(str(root)) == [
+        "CHANGELOG.md: top entry is '## 3.1.0', not '## 3.2.0'"]
+
+
+def test_an_empty_changelog_has_no_top_entry(tmp_path):
+    assert scan_changelog(str(changelog_root(tmp_path, "3.2.0"))) == [
+        "CHANGELOG.md: top entry is 'none', not '## 3.2.0'"]
 
 
 def test_a_plugin_json_with_no_version_is_flagged_alone(tmp_path):

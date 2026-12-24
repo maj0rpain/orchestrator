@@ -1,5 +1,39 @@
 # Changelog
 
+## 7.5.4
+
+A handoff is posted exactly as it was checked. `orch.sh handoff post` and `orch.sh autopilot start` read their file once and post the text they checked, where they read the file again to post it: a file changed in between was posted unchecked, and one gone unreadable died `could not read <path>` after passing its check. The autopilot tick checks and posts a hand-labelled issue's minimal plan comment from memory, so a full or read-only temp directory no longer fails that step.
+
+## 7.5.3
+
+A docs audit and the Standards reviewer's doc-agreement check no longer raise an ADR that only names something by an old name, or says it is defined in a place it has since left. Before, `/orchestrator:audit-docs` reported each such passage as a decision item on every run, and a change that renamed or moved a skill, command or file could have its PR held in draft over an ADR it did not contradict. A passage the code contradicts in any other way is still put to a human. ADR-0076 records the rule for every ADR, amending ADR-0014, whose exception for old names read as covering only the ADRs before it.
+
+## 7.5.2
+
+The docs linter's rules no longer each write out what to do with a missing or unreadable file. One reader, `judge_files`, gives a rule each file's missing line, its unread line or the lines the rule finds in it. The rules it does not fit read through the per-file reader under it, `read_file`, and five rules that grep a list of files share `matched_findings`. `files_present` is gone. A rule written on these readers cannot pass an unreadable file in silence. No finding line changes for a file that stays on disk while the linter runs.
+
+## 7.5.1
+
+Seven tests no longer start a process to check what an in-process test, or another end-to-end test, asserts as well. The autopilot watch stopped in its sleep, the finding-triage scan's short SHA and `changed` row, and the hook entry's undecodable payload are now asserted in-process; the repeated `orch.sh` and `hooks.json` runs are gone. No behaviour changes (#6275).
+
+## 7.5.0
+
+`orch.sh breakdown state` now prints a word that is true as printed: `sub-issues`, `collapsed`, `partial`, `stale` or `none`, and `complete` no more. When this checkout recorded a published breakdown, the command checks GitHub and prints `stale` if the breakdown is gone or any recorded ticket is no longer linked, as after a `ticket retire` that died partway. `orch.sh breakdown publish` refuses such a stale breakdown and names `ticket retire`, where it printed the numbers of tickets that were gone. The spec phase and quick implementation stop on `stale` and say how to go on, so neither works a half-retired breakdown as if it were whole.
+
+## 7.4.106
+
+Inside the orch package, each listing of issues or PRs that `gh issue list` or `gh pr list` answers as records is now declared once, and the fields it asks for, its `--jq` expression and its parser all come from that declaration. What each command asks GitHub, prints and exits with is unchanged.
+
+## 7.4.105
+
+The repo's dev width hook hashes only the dirty `.md` and `.sh` files around a
+Bash call, not every dirty and untracked file, and starts no hash run when no
+such file is dirty. What it reports is unchanged.
+
+## 7.4.104
+
+The autopilot image's base tools (the base apt packages, `gh`, Claude Code and the Python dev venv) are built once and shared by every project. A project's `EXTRA_APT_PACKAGES` are now installed in a step of their own, on top of the shared layers and before its `EXTRA_BUILD_COMMAND`, so projects with different package lists no longer each build and store a full copy of the base tools, and editing a list reruns only that step and the ones after it. The env file settings, the build commands and the tools in the image are unchanged, and `scripts/autopilot-up.py --fresh` still rebuilds everything for every project. The first build after this update rebuilds the base tools once; layers from before it stay in Docker's build cache until you prune them.
+
 ## 7.4.103
 
 The test suite builds each repeated starting state once: fixtures that rebuilt the same git repository, clone or plugin tree for every test now copy a prebuilt one, or share it where the tests only read it. Only test setup changes; no command's behaviour does.
