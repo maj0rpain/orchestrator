@@ -19,10 +19,12 @@ The binding rule: a run's location is decided once, here. run_context, the one
 maker of a RunContext, defaults the real git adapter and the process's
 environment for a dispatched run and binds the adapter at the checkout root,
 so every git read made through the context runs at that root wherever the
-process runs. The entry shape: every noun's entry is entry(argv, context),
-the arguments after the noun and the run's RunContext, followed by any
-keywords of its own that are not location - slug and help take the context
-and ignore it.
+process runs. A root the run resolved itself is bound with its top level known
+(at_top), so the run reads it once; a handed-in root, which need not be a top
+level, is bound with at. The entry shape: every noun's entry is
+entry(argv, context), the arguments after the noun and the run's RunContext,
+followed by any keywords of its own that are not location - slug and help take
+the context and ignore it.
 """
 from __future__ import annotations
 
@@ -62,11 +64,15 @@ def run_context(git=None, env: Optional[Mapping[str, str]] = None,
     """The run's context: the git adapter <git> (a real one when None) bound
     at <root>, and the environment <env> (os.environ when None). With no
     <root>, it is the checkout root resolved through that adapter and
-    environment, dying as orch.root's checkout_root does outside one."""
+    environment, dying as orch.root's checkout_root does outside one, and the
+    adapter is bound with that root known as its top level. A handed-in
+    <root> need not be a top level, so its adapter looks its own up."""
     git = Git() if git is None else git
     env = os.environ if env is None else env
-    root = checkout_root(git, env) if root is None else root
-    return RunContext(root, git.at(root), env)
+    if root is not None:
+        return RunContext(root, git.at(root), env)
+    resolved = checkout_root(git, env)
+    return RunContext(resolved, git.at_top(resolved), env)
 
 
 # The nouns, each by its row: main hands its entry the arguments after the

@@ -968,6 +968,17 @@ def test_the_end_state_of_a_tree_git_cannot_read_is_not_written(repo, capsys):
     assert capsys.readouterr() == ("", "")
 
 
+def test_the_end_state_of_a_removed_checkout_is_not_written(repo, tmp_path, capsys):
+    side = worktree_add(repo, tmp_path / "side", "-b", "side")
+    record = bash_record(side, "true", main=repo)
+    shutil.rmtree(side)
+
+    verification.write_end_state(verification.RunRecord(str(record)), str(side))
+
+    assert (record / "state-end").exists() is False
+    assert capsys.readouterr() == ("", "")
+
+
 def test_a_run_whose_command_left_the_tree_unreadable_is_delivered_with_its_status(
         repo, capsys):
     code = verify(repo, "run", "printf %s >.git/index; echo done; exit 3" % GARBAGE_INDEX)
