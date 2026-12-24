@@ -8,26 +8,25 @@ only its autopilot directory is read, and nothing is written.
 
 dashboard_data answers one JSON-ready object:
   repos        one entry per autopilot, by project: project, repo (its Repo),
-               url, version, behind (how many releases came after that
-               version, null where that is not known), state (one of the state
-               words below), history
-               (known, or needs-update or broken as a state), written_at and
-               age (when its watcher last wrote and how long ago), pauses
-               (the kind and the end, until, of each), and parts: for each
-               part of the status file its data's age and whether it is old,
-               or null while the part has not been read yet
-  newest       the plugin's newest version, read_at and age (when the changelog
-               it is taken from was read and how long ago), or null before any
-               read has worked
+               version, behind (how many releases came after that version,
+               null where that is not known), state (one of the state words
+               below), history (known, or needs-update or broken as a state),
+               age (since its watcher last wrote), pauses (the kind and the
+               end, until, of each), and parts: for each part of the status
+               file its data's age and whether it is old, or null while the
+               part has not been read yet
+  newest       the plugin's newest version and age (since the changelog it is
+               taken from was read), or null before any read has worked
   usage        the weekly Claude usage, from the newest reading in any
                session log: percent, resets_at and age, the reading's; null
                when no log has one
   running, needs_human, up_next
                the items of all repos mixed, each naming its project and its
                issue, with url, title and phase, and beside them:
-    running      started_at, age and alive as the status file tells them, the
-                 tickets being built, steps, and times, its flow's so far
-                 (orch.dashboard_times' FlowTimes: total, waiting and stages).
+    running      age (since its start) and alive as the status file tells
+                 them, the tickets being built, steps, and times, its flow's so
+                 far (orch.dashboard_times' FlowTimes: total, waiting and
+                 stages).
                  steps are the last ones of its session, the current one last:
                  the tool, null for a message, and the text. times is null for
                  a sync session, whose own time so far is its age, and where
@@ -71,7 +70,7 @@ import re
 import stat
 from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
-from orch.autopilot_session import epoch_iso, iso_epoch
+from orch.autopilot_session import iso_epoch
 from orch.dashboard_logs import (LogFile, LogReader, Step, Usage, log_files,
                                  own_path_check)
 from orch.dashboard_times import DoneFlow, flows_done, running_times, typical_times
@@ -254,10 +253,10 @@ def _repo_entry(volume: Volume, now: float, changelog: Optional[Changelog]) -> D
         age = _age(part["read_at"], now)
         parts[name] = {"age": age, "old": age > FRESH_SECONDS}
     newer = _releases_since(status.version, changelog)
-    return {"project": volume.project, "repo": status.repo, "url": _repo_url(status.repo),
-            "version": status.version, "behind": None if newer is None else len(newer),
+    return {"project": volume.project, "repo": status.repo, "version": status.version,
+            "behind": None if newer is None else len(newer),
             "state": status.state, "history": volume.history.state,
-            "written_at": status.written_at, "age": _age(status.written_at, now), "parts": parts,
+            "age": _age(status.written_at, now), "parts": parts,
             "pauses": [{"kind": _text(pause.get("kind")), "until": _text(pause.get("until"))}
                        for pause in _items(status, PAUSES)]}
 
@@ -284,7 +283,7 @@ def _issue_items(volume: Volume, name: str, now: float) -> List[Dict[str, Any]]:
 def _running_fields(item: Item, volume: Volume, now: float) -> Dict[str, Any]:
     alive, tickets = item.get("alive"), item.get("tickets")
     steps = volume.steps.get(_text(item.get("log")) or "", [])
-    return {"started_at": _text(item.get("started_at")), "age": _age(item.get("started_at"), now),
+    return {"age": _age(item.get("started_at"), now),
             "alive": alive if isinstance(alive, bool) else None,
             "steps": [step._asdict() for step in steps],
             "tickets": [_reference_link(volume.status.repo, "#%s" % ticket)
@@ -362,9 +361,8 @@ def _newest_entry(changelog: Optional[Changelog], now: float) -> Optional[Dict[s
     """The newest release <changelog> lists."""
     if changelog is None:
         return None
-    read_at = epoch_iso(int(changelog.read_at))
-    return {"version": changelog.releases[0].version, "read_at": read_at,
-            "age": _age(read_at, now)}
+    return {"version": changelog.releases[0].version,
+            "age": max(0, int(now) - int(changelog.read_at))}
 
 
 def changelog_data(directory: str, now: float, changelog: Optional[Changelog]) -> Dict[str, Any]:

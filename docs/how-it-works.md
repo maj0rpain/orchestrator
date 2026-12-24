@@ -364,8 +364,9 @@ whether or not a dashboard reads them (see **Dashboard**):
 - **`history.jsonl`**, the history file: a line for each ended session, with its
   issue, phase, start, end and result. The session's own run adds it, and a tick
   adds the line of a session whose process died. The first tick that finds the
-  file missing fills it from the session logs still there, and the tick's hourly
-  housekeeping drops lines older than a year.
+  file missing or not yet filled fills it from the session logs still there,
+  keeping the lines it has, and the tick's hourly housekeeping drops lines older
+  than a year.
 
 A file that cannot be written is warned about. It stops no tick and no session,
 and changes no exit status.

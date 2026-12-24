@@ -108,8 +108,8 @@ def test_a_reporting_autopilot_is_listed_with_its_repo_and_version(machine):
 
     [repo] = machine.data()["repos"]
 
-    assert (repo["project"], repo["repo"], repo["state"]) == ("shop", "acme/shop", "reporting")
-    assert (repo["url"], repo["version"]) == ("https://github.com/acme/shop", "3.1.0")
+    assert (repo["project"], repo["repo"]) == ("shop", "acme/shop")
+    assert (repo["state"], repo["version"]) == ("reporting", "3.1.0")
 
 
 def test_a_status_file_older_than_three_minutes_is_not_reporting(machine):
@@ -119,7 +119,7 @@ def test_a_status_file_older_than_three_minutes_is_not_reporting(machine):
     assert machine.data()["repos"][0]["state"] == "reporting"
     machine.now = NOW + 181
     [repo] = machine.data()["repos"]
-    assert (repo["state"], repo["written_at"], repo["age"]) == ("silent", iso(NOW), 181)
+    assert (repo["state"], repo["age"]) == ("silent", 181)
 
 
 def test_a_missing_or_unknown_status_file_needs_an_update_under_its_projects_name(machine):
@@ -170,15 +170,14 @@ def upcoming(n, **changes):
             "blockers": [], **changes}
 
 
-def test_a_running_issue_shows_its_phase_start_and_tickets_with_links(machine):
+def test_a_running_issue_shows_its_phase_age_and_tickets_with_links(machine):
     machine.status("shop", running=[running(7, tickets=[8])])
 
     [item] = machine.data()["running"]
 
     assert item == {
         "project": "shop", "issue": 7, "url": "https://github.com/acme/shop/issues/7",
-        "title": "Add a cart", "phase": "implement", "started_at": iso(NOW - 600), "age": 600,
-        "alive": True, "steps": [],
+        "title": "Add a cart", "phase": "implement", "age": 600, "alive": True, "steps": [],
         "times": {"total": 600, "waiting": None,
                   "stages": {"spec": None, "implement": 600, "review": None}},
         "tickets": [{"name": "#8", "url": "https://github.com/acme/shop/issues/8"}]}
@@ -274,7 +273,7 @@ def test_a_part_that_is_none_counts_as_left_out(machine):
     data = machine.data()
 
     [repo] = data["repos"]
-    assert (repo["repo"], repo["url"], repo["version"]) == (None, None, None)
+    assert (repo["repo"], repo["version"]) == (None, None)
     assert (repo["parts"]["running"], repo["parts"]["pauses"]) == (None, None)
     assert (data["running"], [item["issue"] for item in data["needs_human"]]) == ([], [2])
     assert data["needs_human"][0]["title"] is None
@@ -309,7 +308,7 @@ def test_markup_in_a_file_is_answered_as_data(machine):
     assert answer.getheader("Content-Type") == "application/json"
     data = json.loads(body)
     assert (data["repos"][0]["repo"], data["running"][0]["title"]) == (markup, markup)
-    assert (data["repos"][0]["url"], data["running"][0]["url"]) == (None, None)
+    assert data["running"][0]["url"] is None
 
 
 # --- a session's steps ----------------------------------------------------------

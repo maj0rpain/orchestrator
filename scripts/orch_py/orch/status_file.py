@@ -55,7 +55,7 @@ from orch.flow_state import now
 from orch.gh import ClaimRow, FlowRow, StateRow
 from orch.issue_timeline import Entry
 from orch.needs_human import Pending, may_need_human, pending_of, pending_unknown
-from orch.standing import host_id, standing_of
+from orch.standing import Standing, host_id, standing_of
 
 FORMAT = 1
 RUNNING, NEEDS_HUMAN, UP_NEXT, PAUSES = "running", "needs_human", "up_next", "pauses"
@@ -107,6 +107,25 @@ def _human_item(row: StateRow, pending: Optional[Pending]) -> Optional[Item]:
     return {"issue": row.number, "title": row.title, "phase": pending.phase,
             "kind": pending.kind, "url": pending.url or row.url,
             "commented_at": pending.commented_at or None}
+
+
+def _human_item_now(row: StateRow, standing: Standing, last_item: Optional[Item],
+                    last_seen_at: Optional[str],
+                    entries_of: Callable[[int], Optional[List[Entry]]],
+                    ) -> Tuple[Optional[Item], Optional[str]]:
+    """The needs_human item of the issue <row>, of <standing>, and its seen
+    time, each None for none. <last_item> and <last_seen_at> are the last
+    file's, which stand where the issue has not changed since. Where
+    <entries_of> cannot read its comments they stand too, but for an item of
+    unknown kind where the last file has none to keep."""
+    if last_seen_at == row.updated_at:
+        return last_item, last_seen_at
+    entries = entries_of(row.number)
+    if entries is not None:
+        return _human_item(row, pending_of(standing, entries)), row.updated_at
+    if last_item is None and (last_seen_at is None or standing.session_phase()):
+        return _human_item(row, pending_unknown(standing)), last_seen_at
+    return last_item, last_seen_at
 
 
 class StatusFile:
@@ -185,15 +204,8 @@ class StatusFile:
             standing = standing_of(row.state, row.labels)
             if not may_need_human(standing):
                 continue
-            item = last_items.get(row.number)
-            seen_at = last_seen.get(str(row.number))
-            if seen_at != row.updated_at:
-                entries = entries_of(row.number)
-                if entries is not None:
-                    item = _human_item(row, pending_of(standing, entries))
-                    seen_at = row.updated_at
-                elif item is None and (seen_at is None or standing.session_phase()):
-                    item = _human_item(row, pending_unknown(standing))
+            item, seen_at = _human_item_now(row, standing, last_items.get(row.number),
+                                            last_seen.get(str(row.number)), entries_of)
             if seen_at is not None:
                 seen[str(row.number)] = seen_at
             if item is not None:

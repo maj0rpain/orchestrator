@@ -10,7 +10,6 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from conftest import iso
 from orch import dashboard_versions
 from orch.agent import default_plugin_root
 from orch.plugin_manifest import plugin_version
@@ -55,7 +54,7 @@ def test_a_repo_is_behind_by_the_releases_since_its_version(machine):
     machine.status("shop", version="3.1.0")
     machine.status("tools", version="3.2.1")
 
-    assert machine.data()["newest"] == {"version": "3.10.0", "read_at": iso(NOW), "age": 0}
+    assert machine.data()["newest"] == {"version": "3.10.0", "age": 0}
     assert behind(machine) == {"blog": 0, "shop": 3, "tools": 1}
 
 
@@ -110,7 +109,7 @@ def test_after_a_failed_read_the_last_version_read_stands_with_its_time(machine,
 
     data = machine.data()
 
-    assert data["newest"] == {"version": "3.10.0", "read_at": iso(NOW), "age": HOUR}
+    assert data["newest"] == {"version": "3.10.0", "age": HOUR}
     assert data["repos"][0]["behind"] == 2
     assert "the plugin's changelog" in capsys.readouterr().err
 
