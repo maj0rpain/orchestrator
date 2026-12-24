@@ -1,5 +1,11 @@
 # Changelog
 
+## 7.4.99
+
+`orch.sh verification stop <checkout>` no longer deletes the result of a run that finished by itself while the call was under way, for example during its wait for the pid of another run still starting. Such a run now keeps its record, so the next `verification run` of the same command on the same tree is delivered its output and status instead of running the command again. A run the call stopped still has its record removed, and a run whose process group survives the KILL still keeps its record and makes the call exit 1.
+
+`orch.sh review ci` reads the required checks and the rules of the base branch it is given, whatever characters its name holds. Both reads wrote the name into the REST path as it was, so for a base branch `release#2` they read the branch `release`, for `rel%65ase` the branch `release` too, a name with any other `%` failed the read, and `gh api` filled in a name holding `{owner}`, `{repo}` or `{branch}`. A base branch that requires checks could then read as requiring none, and a PR could be marked ready as having no CI. The name is now percent-encoded in both paths; one made only of ASCII letters, digits, `.`, `_`, `-`, `~` and `/` is sent as before.
+
 ## 7.4.98
 
 `orch.sh pr update` keeps every `Closes #<issue>` or `Refs #<issue>` line a PR's body opens with, not only the first. Before, a correction to a release PR's body could drop any `Closes` line after the first without a word, and GitHub left those issues open when the PR merged. Now a file that drops, changes, reorders or adds one of those lines is refused, the body stays as it was, and the message names every line the file must open with.
