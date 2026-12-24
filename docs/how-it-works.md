@@ -415,7 +415,8 @@ another name - another repo, a renamed repo's current name, or `owner/name`
 where `REPO` spells out `github.com/owner/name` - is refused, not repaired, and
 kept: set `REPO` to the value the line names to use that clone, or, for a
 different repo, remove the repo volume (`docker compose down -v`) or run a
-separate compose project (`-p <name>`). A clone is reused only once it is known to be finished: the
+separate compose project (`-p <name>`).
+A clone is reused only once it is known to be finished: the
 entrypoint records a finished clone with an `orchestrator-clone-finished` file
 in its `.git`, and a volume cloned before that file existed counts as finished
 when its HEAD names a commit and its `.git` holds an index. A start that finds
