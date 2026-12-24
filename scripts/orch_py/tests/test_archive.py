@@ -44,8 +44,7 @@ def test_archive_in_the_main_checkout_moves_the_flow_in_place(main, monkeypatch,
 
     assert orch_archive(main, monkeypatch) == 0
     assert capsys.readouterr() == (".orchestrator/archive/%s-my-feature\n" % ARCHIVE_STAMP, "")
-    assert sorted(p.name for p in archived(main, "my-feature").iterdir()) == [
-        "handoff", "state.json"]
+    assert files_under(archived(main, "my-feature")) == ["handoff/spec.md", "state.json"]
     assert sorted(p.name for p in (main / ".orchestrator").iterdir()) == [
         "archive", "review-pass"]
 
@@ -109,12 +108,14 @@ def test_archive_handed_a_relative_root_names_the_archive_directory_it_cannot_ma
         main, monkeypatch, capsys):
     done_flow(main, "my-feature")
     block_archive(main)
+    before = (main / ".orchestrator" / "state.json").read_text()
     monkeypatch.chdir(main.parent)
 
     assert died_of(capsys, lambda: archive.run([], run_context(Git(), {}, "main"),
                                                clock=archive_clock)) == (1, "", (
         "orch: could not create the archive directory main/.orchestrator/archive/%s-my-feature"
         " - nothing was archived\n" % ARCHIVE_STAMP))
+    assert (main / ".orchestrator" / "state.json").read_text() == before
 
 
 def test_archive_handed_a_relative_root_through_an_adapter_bound_elsewhere_archives_its_flow(
@@ -295,15 +296,6 @@ def archive_in_place(main):
     return refusal_of(lambda: archive_into_main(main, main))
 
 
-def test_a_main_checkout_s_flow_archives_in_place_under_its_archive_root(main):
-    done_flow(main, "first")
-    checkout = BoundCheckout.at(Git(cwd=str(main)), str(main))
-
-    assert archive_flow(checkout, str(main), archive_clock, home=archive_root(checkout)) == (
-        ".orchestrator/archive/%s-first" % ARCHIVE_STAMP)
-    assert files_under(archived(main, "first")) == ["handoff/spec.md", "state.json"]
-
-
 def test_a_main_checkout_whose_checkouts_cannot_be_read_has_no_archive_root(main):
     # Bound at <main>, a fake with no toplevel of its own reads no top level
     # there, so the checkout's kind cannot be read.
@@ -331,17 +323,6 @@ def test_a_side_checkout_whose_main_checkout_cannot_be_read_has_no_archive_root(
 
     assert refusal_of(lambda: archive_root(BoundCheckout.at(unread, str(sc)))) == (
         "could not read the checkouts - nothing was archived", ())
-
-
-def test_an_archive_directory_that_cannot_be_made_archives_nothing(main):
-    done_flow(main, "first")
-    block_archive(main)
-    before = (main / ".orchestrator" / "state.json").read_text()
-
-    assert archive_in_place(main) == (
-        "could not create the archive directory %s - nothing was archived"
-        % archived(main, "first"), ())
-    assert (main / ".orchestrator" / "state.json").read_text() == before
 
 
 def test_an_orchestrator_directory_that_cannot_be_listed_archives_nothing(main, monkeypatch):
