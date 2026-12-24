@@ -3,11 +3,9 @@ module's run, against real repositories with a real bare origin under
 tmp_path: a base sync's logic is git's merge, merge-base and push, which a
 fake would only restate. Checked through tips, merge parents, git config,
 state.json and what reached the bare origin; each expected message, exit
-code and order of checks is the verb's contract, verbatim. The usage errors
-read no git state, so they run through sync_on_fake instead, on a FakeGit at
-tmp_path whose unseeded current branch presents a detached HEAD. So does the
-refusal of a git config git cannot read, on a FakeGit subclass: a real broken
-config fails an earlier read before the sync reaches its upstream reads."""
+code and order of checks is the verb's contract, verbatim. The refusal of a git
+config git cannot read runs on a FakeGit subclass instead: a real broken config
+fails an earlier read before the sync reaches its upstream reads."""
 from __future__ import annotations
 
 import json

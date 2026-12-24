@@ -1,7 +1,8 @@
-"""`orch.sh repo show [--name|--host]` and the noun's dispatch, called
-in-process through the repo module's run against FakeGit, the SSH lookup an
-SSH form's host goes through stood in: each expected output, message and
-exit code is the noun's contract, verbatim."""
+"""`orch.sh repo show [--name|--host]`, called in-process through the repo
+module's run against FakeGit - or, for a handed checkout read from another
+repository's directory, a real repository - the SSH lookup an SSH form's host
+goes through stood in: each expected output, message and exit code is the
+noun's contract, verbatim."""
 from __future__ import annotations
 
 import pytest

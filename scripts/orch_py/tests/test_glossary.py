@@ -2,9 +2,9 @@
 its parser as pure functions over text: the entry grammar - entry shapes,
 bullets, numbered lists and unbolded terms, `#` ends, trailing blanks, aliases
 and their scoping - terms, show and match against a root GLOSSARY.md, the
-absent and entry-less glossaries, and every misuse, each checked by stdout, the
-exit code and the `orch:` message the bash glossary noun gave; and show_file,
-docs_lint's reader of one entry from any file."""
+absent and entry-less glossaries, and a missing match file, each checked by
+stdout, the exit code and the `orch:` message the bash glossary noun gave; and
+show_file, docs_lint's reader of one entry from any file."""
 from __future__ import annotations
 
 import pytest
