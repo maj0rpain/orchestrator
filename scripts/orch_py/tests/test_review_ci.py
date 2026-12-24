@@ -6,8 +6,8 @@ its sleep advancing its clock, so no test sleeps - each call checked by its
 stdout, stderr, exit code and the files it leaves: the cases of the bash
 review ci, required-scope-asked-no-more-after-none (#5085),
 grace-from-the-push (#475), --no-wait, no-CI-evidence (#476) and review ci
-<pr> sections, and the rate limits met inside it. Cases run again in an autopilot session print what the
-plain one prints."""
+<pr> sections, and the rate limits met inside it. The classification
+interface's cases call it directly."""
 from __future__ import annotations
 
 import os
