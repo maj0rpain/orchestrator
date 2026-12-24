@@ -6,13 +6,11 @@ review's by their sites, quick implementation's steps 1 to 3 run the
 unattended modes (#616), each skill's description and body fit their caps
 (#4054), a side checkout's recorded issue is read, prefilled and in the
 glossary (#874), and orch-interview's Closing holds four route options
-(#1980). Each test asserts only what a rule returns, or what a run of their
-registry checks prints and exits with."""
+(#1980). Each test asserts only what a rule returns."""
 from __future__ import annotations
 
 from conftest import unreadable, write
-from orch.common import read_cache
-from orch.docs_lint.markdown import lint_cache
+from orch.common import run_cache
 from orch.docs_lint.skills import (AUDIT_TESTS_SKILL, AUDIT_TESTS_STEPS, scan_interview_closing,
                                    scan_required_headings, scan_side_checkout_issue,
                                    scan_skill_body_size, scan_skill_description_length,
@@ -85,6 +83,37 @@ def test_scan_skill_steps_passes_seven_steps_in_order_and_wrapped_route(tmp_path
 
     assert scan_skill_steps(str(tmp_path), "audit-tests", AUDIT_TESTS_SKILL,
                             AUDIT_TESTS_STEPS) == []
+
+
+def test_scan_skill_steps_reports_an_unreadable_command_ahead_of_the_skill_s_steps(
+        tmp_path, monkeypatch):
+    command = write(tmp_path, "commands/audit-tests.md", "Wrong route.")
+    write(tmp_path, AUDIT_TESTS_SKILL, *SEVEN_STEPS[:-1])
+    unreadable(monkeypatch, str(command))
+
+    assert scan_skill_steps(str(tmp_path), "audit-tests", AUDIT_TESTS_SKILL,
+                            AUDIT_TESTS_STEPS) == [
+        "commands/audit-tests.md: could not be read, so its route is unchecked",
+        AUDIT_TESTS_SKILL + ": missing required heading: ## 7. Hand off"]
+
+
+def test_scan_skill_steps_spares_a_routing_command_holding_a_nul_byte_as_it_does_without_it(
+        tmp_path):
+    write(tmp_path, "commands/audit-tests.md",
+          "Call the Skill tool with `orchestrator:orch-audit-tests` and follow it.", "\0")
+    write(tmp_path, AUDIT_TESTS_SKILL, *SEVEN_STEPS)
+
+    assert scan_skill_steps(str(tmp_path), "audit-tests", AUDIT_TESTS_SKILL,
+                            AUDIT_TESTS_STEPS) == []
+
+
+def test_scan_skill_steps_flags_an_empty_command_as_routing_nowhere(tmp_path):
+    write(tmp_path, "commands/audit-tests.md", raw="")
+    write(tmp_path, AUDIT_TESTS_SKILL, *SEVEN_STEPS)
+
+    assert scan_skill_steps(str(tmp_path), "audit-tests", AUDIT_TESTS_SKILL,
+                            AUDIT_TESTS_STEPS) == [
+        "commands/audit-tests.md: does not route to orch-audit-tests"]
 
 
 # --- skill reference files (#1147, #1145) -------------------------------------
@@ -223,13 +252,25 @@ def test_an_unreadable_skill_md_is_reported_in_place_of_its_body_size_in_a_lint_
     write(tmp_path, "skills/d/SKILL.md", raw="")
     unreadable(monkeypatch, str(tmp_path / "skills/b/SKILL.md"))
 
-    with read_cache(), lint_cache():
+    with run_cache():
         found = scan_skill_body_size(str(tmp_path))
 
     assert found == [
         "skills/a/SKILL.md: body is 24001 bytes, over 24000",
         "skills/b/SKILL.md: could not be read, so its body is unchecked",
         "skills/c/SKILL.md: body is 24001 bytes, over 24000"]
+
+
+def test_the_body_size_check_holds_a_skill_md_s_first_read_until_the_run_ends(tmp_path):
+    path = write(tmp_path, "skills/a/SKILL.md", B24000)
+    over = ["skills/a/SKILL.md: body is 24001 bytes, over 24000"]
+
+    with run_cache():
+        first = scan_skill_body_size(str(tmp_path))
+        path.write_text("Short.\n")
+        again = scan_skill_body_size(str(tmp_path))
+
+    assert (first, again, scan_skill_body_size(str(tmp_path))) == (over, over, [])
 
 
 def test_a_skill_md_that_is_no_file_sorting_first_still_lets_every_body_be_sized(tmp_path):

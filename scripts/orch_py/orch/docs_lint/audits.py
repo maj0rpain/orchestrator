@@ -8,12 +8,11 @@ section holds the quality rule (#2528). Structure only, never wording
 (ADR-0027)."""
 from __future__ import annotations
 
-import os
 import re
 from typing import List
 
-from orch.docs_lint.markdown import (files_present, flat_lines, md_section, readable_lines,
-                                     step_section, step_section_of, unread_finding)
+from orch.docs_lint.markdown import (flat_lines, judge_files, md_section, step_section,
+                                     step_section_of)
 from orch.docs_lint.skills import AUDIT_CODE_SKILL, AUDIT_DOCS_SKILL, AUDIT_TESTS_SKILL
 from orch.markdown import unfenced_lines
 
@@ -42,21 +41,15 @@ def scan_audit_hunt(root: str) -> List[str]:
     not name agent get auditor, and one per skill that runs an agent sync
     command - a sentence saying it runs none is allowed. A skill that exists
     but cannot be read gets its failed-read finding alone."""
-    found: List[str] = []
-    for skill in AUDIT_SKILLS:
-        path = root + "/" + skill
-        if not os.path.isfile(path):
-            found.append(skill + ": missing")
-            continue
-        lines = readable_lines(path)
-        if lines is None:
-            found.append(unread_finding(skill, "its Hunt step and agent sync runs"))
-            continue
+    def judge(skill: str, lines: List[str]) -> List[str]:
+        found: List[str] = []
         if "agent get auditor" not in step_section_of(lines, "Hunt"):
             found.append(skill + ": the Hunt step does not name agent get auditor")
         if '"$ORCH" agent sync' in flat_lines(lines):
             found.append(skill + ": runs an agent sync command")
-    return found
+        return found
+
+    return judge_files(root, AUDIT_SKILLS, "its Hunt step and agent sync runs", judge)
 
 
 def scan_audit_hunt_run(root: str) -> List[str]:
@@ -64,42 +57,40 @@ def scan_audit_hunt_run(root: str) -> List[str]:
     its Hunt step does not name audit begin and one when it does not name the
     area-<k>.md findings file (ADR-0064). A skill that exists but cannot be
     read gets its failed-read finding alone."""
-    found, present = files_present(root, AUDIT_SKILLS)
-    for skill in present:
-        lines = readable_lines(root + "/" + skill)
-        if lines is None:
-            found.append(unread_finding(skill, "its Hunt step"))
-            continue
+    def judge(skill: str, lines: List[str]) -> List[str]:
+        found: List[str] = []
         section = step_section_of(lines, "Hunt")
         if "audit begin" not in section:
             found.append(skill + ": the Hunt step does not name audit begin")
         if "area-<k>.md" not in section:
             found.append(skill + ": the Hunt step does not name the area-<k>.md findings file")
-    return found
+        return found
+
+    return judge_files(root, AUDIT_SKILLS, "its Hunt step", judge, missing_first=True)
 
 
 def scan_audit_rank_report(root: str) -> List[str]:
     """One line per audit skill missing, then, per present skill, one when
     its Report step does not run audit report and one per category it files
     under that its Rank step does not state in the literal form Category:
-    <c>. The Category: check is structural under ADR-0027: Category: is a
-    field of the ranked-findings body format that orch.sh's audit filing
-    parses (the audit noun, orch/audit.py, dies on a finding without it), the
-    same token reading the linter gives flag names and the closer's labels.
+    <c>. The Category: check is structural under ADR-0027 and ADR-0077:
+    Category: is a field of the ranked-findings body format that orch.sh's
+    audit filing parses (the audit noun, orch/audit.py, dies on a finding
+    without it), the same token reading the linter gives flag names and the
+    closer's labels.
     A skill that exists but cannot be read gets its failed-read finding
     alone."""
-    found, present = files_present(root, AUDIT_SKILLS)
-    for skill in present:
-        lines = readable_lines(root + "/" + skill)
-        if lines is None:
-            found.append(unread_finding(skill, "its Report and Rank steps"))
-            continue
+    def judge(skill: str, lines: List[str]) -> List[str]:
+        found: List[str] = []
         if "audit report" not in step_section_of(lines, "Report"):
             found.append(skill + ": the Report step does not run audit report")
         rank = step_section_of(lines, "Rank")
         found += [skill + ": the Rank step does not state Category: " + category
                   for category in AUDIT_CATEGORIES[skill] if "Category: " + category not in rank]
-    return found
+        return found
+
+    return judge_files(root, AUDIT_SKILLS, "its Report and Rank steps", judge,
+                       missing_first=True)
 
 
 def _opening(lines: List[str]) -> List[str]:
@@ -116,23 +107,15 @@ def scan_quality_rule_home(root: str) -> List[str]:
     lacks the bolded label **The quality rule.** (#2528); a "<file>: missing"
     line for either file absent, and its failed-read line for either file
     that exists but cannot be read."""
-    found: List[str] = []
-    skill = root + "/" + AUDIT_TESTS_SKILL
-    if not os.path.isfile(skill):
-        found.append(AUDIT_TESTS_SKILL + ": missing")
-    else:
-        skill_lines = readable_lines(skill)
-        if skill_lines is None:
-            found.append(unread_finding(AUDIT_TESTS_SKILL, "its opening"))
-        elif TEST_AUDITOR not in flat_lines(_opening(skill_lines)):
-            found.append(AUDIT_TESTS_SKILL + ": the opening does not name " + TEST_AUDITOR)
-    agent = root + "/" + TEST_AUDITOR
-    if not os.path.isfile(agent):
-        found.append(TEST_AUDITOR + ": missing")
-    else:
-        agent_lines = readable_lines(agent)
-        if agent_lines is None:
-            found.append(unread_finding(TEST_AUDITOR, "its ## Brief section"))
-        elif "**The quality rule.**" not in flat_lines(md_section(agent_lines, "## Brief")):
-            found.append(TEST_AUDITOR + ": the Brief section lacks **The quality rule.**")
-    return found
+    def judge_opening(skill: str, lines: List[str]) -> List[str]:
+        if TEST_AUDITOR in flat_lines(_opening(lines)):
+            return []
+        return [skill + ": the opening does not name " + TEST_AUDITOR]
+
+    def judge_brief(agent: str, lines: List[str]) -> List[str]:
+        if "**The quality rule.**" in flat_lines(md_section(lines, "## Brief")):
+            return []
+        return [agent + ": the Brief section lacks **The quality rule.**"]
+
+    return (judge_files(root, (AUDIT_TESTS_SKILL,), "its opening", judge_opening)
+            + judge_files(root, (TEST_AUDITOR,), "its ## Brief section", judge_brief))

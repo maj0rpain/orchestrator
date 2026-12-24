@@ -35,18 +35,6 @@ read <path>`, exit 2, before any GitHub call, where bash had gh fail on it at
 the post; and pr open names and prints a recorded PR in canonical form
 (recorded_number), so state's `007` reads `7`, where bash kept it as written.
 
-The merged-PR backstop (#2477, #2478) lives here alone: PR_CLOSE_GRACE,
-pr_close_missed, its two reads - the merged-PR listing
-(pr_merged_closing_read) and a recorded PR's read (pr_merged_recorded) - and
-the newest-merge pick, behind two entries: close_missed_issues, which
-autopilot's tick calls in process at most once a tick, never once per issue,
-with the issues it may close - answering the ones it closed - and
-close_missed_finish, which
-orch/side_checkout.py's sweep calls in process once per finished checkout,
-each call carrying that checkout's one issue. Each ends whatever its reads
-and closes did, after their warnings; only close_missed_finish's usage error
-dies.
-
 Bash cached the default branch for its process, so pr open's base fallback
 and its issue-line check - and pr publish's recorded base and its check, and
 pr release's base and default branch - share one ask of GitHub; one run here
@@ -70,15 +58,10 @@ from __future__ import annotations
 
 import os
 import re
-import time
-from typing import (Callable, List, Mapping, NamedTuple, Optional, Sequence, Set,
-                    Tuple, TypeVar, Union)
+from typing import List, NamedTuple, Optional, Sequence, Set, Tuple, Union
 
 from orch import comments
-from orch.autopilot_session import iso_epoch
-from orch.base import (CheckoutRun, LookupAdapters, base_branch_into, default_branch,
-                       recorded_base_into)
-from orch.branch import branch_name_flow
+from orch.base import CheckoutRun, base_branch_into, default_branch, recorded_base_into
 from orch.branch_record import branch_record_set
 from orch.checkout import BoundCheckout
 from orch.ci import ci_ready_gate
@@ -88,10 +71,9 @@ from orch.common import (canonical_number, die, file_or_die, file_write_atomic, 
 from orch.flow_state import (STATE_UNREADABLE_MSG, StateUnreadable, flow_base_fallback_into,
                              flow_holding_phase, flow_state_file, recorded_number,
                              require_state_read, require_value, state_write_many)
-from orch.gh import (COMPLETED, GhFailed, ListedPr, MergedPr, MergedPrCreated, OpenPr, Unparsed,
-                     gh_or_die, gh_reason, label_listed, merged_prs_from_phrase,
+from orch.gh import (ListedPr, MergedPrCreated, gh_or_die, label_listed, merged_prs_from_phrase,
                      merged_prs_phrase, open_prs_phrase)
-from orch.git import Git, git_failed, git_push_reason
+from orch.git import git_failed, git_push_reason
 from orch.markdown import unfenced_lines
 from orch.repo import REPO_REMEDY
 from orch.ticket import require_no_open_tickets
@@ -165,213 +147,6 @@ def branch_open_listed(gh, branch: str, code: int) -> Optional[ListedPr]:
     if not kept:
         return None
     return kept[0]
-
-
-# --- the merged-PR close (#2477, #2478) ---------------------------------------
-
-# The grace period, in seconds, after a merge before the backstop closes an
-# issue GitHub left open: GitHub's own close lands within it, so the backstop
-# never races it.
-PR_CLOSE_GRACE = 300
-
-
-_Pr = TypeVar("_Pr", MergedPr, OpenPr)
-
-
-def prs_by_prefix(prs: Sequence[_Pr], prefix: str) -> List[_Pr]:
-    """The adapter's records of <prs>, merged or open, whose head branch
-    starts with <prefix>, in their order; a record with no head branch
-    never matches a non-empty prefix."""
-    return [record for record in prs if record.head.startswith(prefix)]
-
-
-def pr_close_missed(gh, issue: str, merged: MergedPr, default: str, now: float) -> int:
-    """The backstop for GitHub's auto-close (#2477). <issue> is open and its
-    work finished - the caller checked both - and the PR of <merged>, the
-    adapter's record, merged into <default>, the default branch, at its
-    merge time, a UTC timestamp. Closes the issue as completed, with a
-    comment naming the PR and the default branch, when the merge is at
-    least PR_CLOSE_GRACE seconds old at <now>, epoch seconds, and its
-    closing issues - the numbers of its closingIssuesReferences - list
-    <issue>, compared as the digits each is written as. Labels are left as
-    they are.
-    Returns 0 when it closed the issue, 1 on a silent skip, 2 when the close
-    failed, after a warning that skips this issue only, 3 when every other
-    condition held but the merge is inside the grace period (the caller may
-    warn)."""
-    if issue not in [str(closing) for closing in merged.closing]:
-        return 1
-    merged_epoch = iso_epoch(merged.merged_at)
-    if merged_epoch is None:
-        return 1
-    if int(now) - merged_epoch < PR_CLOSE_GRACE:
-        return 3
-    try:
-        gh.issue_close(int(issue), reason=COMPLETED,
-                       comment="Closed by the orchestrator: PR #%d merged into `%s` with"
-                               " `Closes #%s`, but GitHub did not close this issue."
-                               % (merged.number, default, issue))
-    except GhFailed as failed:
-        warn("could not close issue #%s after PR #%d merged: %s"
-             % (issue, merged.number, gh_reason(failed.stderr)))
-        return 2
-    return 0
-
-
-def newest_merge(prs: Sequence[MergedPr]) -> Optional[MergedPr]:
-    """The newest merge among <prs>, the merged PRs the caller picked, or
-    None when none has a merge time, as bash's pr_close_newest picked it:
-    the times (one ISO format) compared as strings, a PR with no merge time
-    never picked, and of equal times the earlier PR winning."""
-    best: Optional[MergedPr] = None
-    for merged in prs:
-        if merged.merged_at and (best is None or merged.merged_at > best.merged_at):
-            best = merged
-    return best
-
-
-def pr_close_newest(gh, issue: str, default: str, prs: Sequence[MergedPr],
-                    now: float) -> Tuple[int, Optional[int]]:
-    """pr_close_missed's status on the newest merge among <prs> - the
-    caller's pick of the merged PRs, the ones that may close <issue> - and
-    that merge's PR number; 1 and None when none has a merge time."""
-    newest = newest_merge(prs)
-    if newest is None:
-        return 1, None
-    return pr_close_missed(gh, issue, newest, default, now), newest.number
-
-
-def merged_prs_read(read: Callable[[], List[MergedPr]], subject: str,
-                    skip: str) -> Optional[List[MergedPr]]:
-    """The MergedPr records <read> - one gh read of the backstop - answers;
-    None after a warning naming <subject>, what it reads, and ending in
-    <skip>, the caller's words for what it gives up, when the read fails or
-    its answer does not parse."""
-    try:
-        return read()
-    except Unparsed:
-        warn("%s could not be read: a malformed line - %s" % (subject, skip))
-    except GhFailed as failed:
-        warn("could not read %s: %s - %s" % (subject, gh_reason(failed.stderr), skip))
-    return None
-
-
-def pr_merged_closing_read(adapters: LookupAdapters, skip: str,
-                           issue: str) -> Optional[Tuple[str, List[MergedPr]]]:
-    """The backstop's listing read, for a finished checkout with no
-    recorded PR and for the tick's backstop: the default branch, then the
-    PRs merged into it since <issue> - the oldest the caller may close - was
-    created,
-    fork PRs dropped (trust_filter_prs), as the adapter's MergedPr
-    records. None after a warning ending in <skip>, the caller's words for
-    what it gives up, when any read fails or the merged PRs do not
-    parse."""
-    default = default_branch(adapters).name
-    try:
-        since = adapters.gh().issue_created_at(int(issue))
-    except GhFailed as failed:
-        warn("could not read the creation time of issue #%s: %s - %s"
-             % (issue, gh_reason(failed.stderr), skip))
-        return None
-    prs = merged_prs_read(lambda: adapters.gh().prs_merged_closing(default, since),
-                          "the merged PRs", skip)
-    if prs is None:
-        return None
-    return default, trust_filter_prs("the merged PRs", prs)
-
-
-def pr_merged_recorded(adapters: LookupAdapters, skip: str, issue: str,
-                       number: str) -> Optional[Tuple[str, List[MergedPr]]]:
-    """The backstop's read for a recorded PR: the default branch, then PR
-    <number> as zero or one MergedPr record - the PR when it merged into
-    the default branch - a fork PR dropped (trust_filter_prs, naming
-    <issue>). None after a warning ending in <skip>, the caller's words for
-    what it gives up, when the read fails or its answer does not parse."""
-    default = default_branch(adapters).name
-    prs = merged_prs_read(lambda: adapters.gh().pr_merged_closing(int(number), default),
-                          "PR #" + number, skip)
-    if prs is None:
-        return None
-    return default, trust_filter_prs("#" + issue, prs)
-
-
-def close_missed_issues(issues: Sequence[str], gh=None, git=None,
-                        env: Optional[Mapping[str, str]] = None,
-                        now: Callable[[], float] = time.time) -> Set[str]:
-    """The tick's merged-PR backstop (#2478), on <issues>, the open
-    orch:done issues not carrying orch:running, oldest first - called
-    in-process by autopilot's tick, once a tick and only with issues to
-    close. Reads the PRs merged into the default branch since the first
-    issue was created - once, and not at all for no issues - and closes
-    each issue whose newest merged PR from `orch/<issue>-` should have
-    closed it. The issues it closed: none when the read fails. A failed
-    read or close warns and skips. The real adapters, the process's
-    environment and clock unless a caller hands in others."""
-    closed: Set[str] = set()
-    if not issues:
-        return closed
-    env = os.environ if env is None else env
-    adapters = LookupAdapters.of(gh, Git() if git is None else git, env)
-    read = pr_merged_closing_read(adapters, "no merged-PR close this tick", issues[0])
-    if read is None:
-        return closed
-    default, prs = read
-    at = now()
-    for issue in issues:
-        picked = prs_by_prefix(prs, branch_name_flow(issue, ""))
-        if pr_close_newest(adapters.gh(), issue, default, picked, at)[0] == 0:
-            closed.add(issue)
-    return closed
-
-
-FINISH_USAGE = "usage: close_missed_finish <issue> <pr> <branch>"
-
-
-def close_missed_finish_read(adapters: LookupAdapters, skip: str, issue: str, number: str,
-                             branch: str) -> Optional[Tuple[str, List[MergedPr]]]:
-    """The finished checkout's read for the backstop: the default branch,
-    then the merged PRs that may close <issue> - recorded PR <number> as
-    pr_merged_recorded reads it, or, with no <number>, the listing read's
-    merges whose head is exactly <branch>. None after the read's warning
-    ending in <skip>, the caller's words for what it gives up."""
-    if number:
-        return pr_merged_recorded(adapters, skip, issue, number)
-    read = pr_merged_closing_read(adapters, skip, issue)
-    if read is None:
-        return None
-    default, prs = read
-    return default, [merged for merged in prs if merged.head == branch]
-
-
-def close_missed_finish(
-    args: List[str],
-    adapters: LookupAdapters,
-    now: Callable[[], float] = time.time,
-) -> None:
-    """Called in-process by side_checkout.py's sweep once per finished
-    checkout whose issue is open: `close_missed_finish <issue> <pr>
-    <branch>`, <pr> the flow's recorded PR or empty. The merged-PR backstop
-    (#2477) closes <issue> through PR <pr>, or, with no <pr>, through the
-    newest merge from <branch>. With <pr> it reads the default branch and
-    that one PR (pr_merged_recorded); with none, the listing read
-    (pr_merged_closing_read): the PRs merged into the default branch since
-    <issue> was created. A merge inside the grace period gets a warning,
-    since no later sweep will see it. A failed read or close warns and
-    never fails the sweep. Read through the sweep's carrier <adapters>, so
-    its default branch is the one the sweep's verdicts read; the process's
-    clock unless a test hands in another."""
-    if len(args) != 3 or not plain_number(args[0]) or not (args[1] == "" or plain_number(args[1])):
-        die(FINISH_USAGE)
-    issue, number, branch = args
-    skip = "no merged-PR close for issue #" + issue
-    read = close_missed_finish_read(adapters, skip, issue, number, branch)
-    if read is None:
-        return
-    default, picked = read
-    status, closed = pr_close_newest(adapters.gh(), issue, default, picked, now())
-    if status == 3:
-        warn("issue #%s is still open: PR #%d merged less than %d minutes ago - GitHub may yet"
-             " close it, and no later sweep will check" % (issue, closed, PR_CLOSE_GRACE // 60))
 
 
 # --- the shared steps ---------------------------------------------------------

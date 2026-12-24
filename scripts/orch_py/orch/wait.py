@@ -10,8 +10,8 @@ text naming the wait, holding two lines: the epoch second of the first call,
 and the seconds slept so far across every call. What has elapsed is the
 larger of that and the wall clock since the first call, in whole seconds, so
 a sub-second interval still advances. Beside it sits its ".limited" mark,
-which forget removes with it. The golden files of tests/wait/ pin its
-reading and advancing of the file (ADR-0067).
+which forget removes with it. tests/test_wait_stored_total.py pins its
+reading and advancing of the file.
 
 A GitHub rate limit met inside a re-callable wait is this module's too: the
 open wait (OpenWait) decides whether a limit wait fits in what is left of

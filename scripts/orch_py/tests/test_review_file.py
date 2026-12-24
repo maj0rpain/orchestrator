@@ -1,11 +1,11 @@
 """`review file`, review.run in-process in a FakeGit checkout under tmp_path
 with its flow state, filing to the gh fake's store: the cases of the bash
 review file section - the finding filed under its labels with its rendered
-body and its number alone printed, every guard in bash's order with nothing
-written to GitHub, the PR's head SHA check, the round trip refusal, the
-labels written only where one read of the repo's labels shows them missing
-or drifted, and a failed label read, label write or issue create. Its usage line and the no-flow refusal
-are test_review_noun.py's."""
+body and its number alone printed, the usage line and the severity, axis,
+title, finding file, location and recorded-PR guards, each with nothing written
+to GitHub, the PR's head SHA check, the round trip refusal, the labels written
+only where one read of the repo's labels shows them missing or drifted, and a
+failed label read, label write or issue create."""
 from __future__ import annotations
 
 import tempfile
