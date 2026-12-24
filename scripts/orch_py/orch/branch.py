@@ -591,7 +591,7 @@ def _finish_sync(sync: BaseSync) -> str:
         die("no merge commit on the first-parent chain of %s - nothing to finish; nothing"
             " was synced" % branch)
     merged = git.second_parent(merge)
-    if merged is not None and git.is_ancestor(merged, origin_base):
+    if on_origin_base(git, merged, base):
         _finish_base_merge(sync, merged)
         return merged
     if copy is not None and merged in _seen_tips(git, copy):
@@ -671,9 +671,9 @@ def _record_base_sha(sync: BaseSync, tip: str) -> None:
 
 def _seen_tips(git, copy: RemoteCopy) -> Set[str]:
     """Every tip this clone has seen <copy> at: its remote-tracking ref's
-    value and that ref's reflog. A reflog that cannot be read is one the
-    clone does not keep."""
-    seen = {sha for sha, _ in git.reflog_dates(copy.ref) or []}
+    value and the tips in that ref's reflog. A reflog that cannot be read is
+    one the clone does not keep."""
+    seen = git.reflog_tips(copy.ref) or set()
     current = git.resolve_commit(copy.ref)
     return seen if current is None else seen | {current}
 

@@ -308,6 +308,25 @@ def test_a_remote_tracking_reflog_reads_newest_first_with_unix_dates_from_both(t
     assert fails_alike(git, "reflog_dates", "refs/remotes/origin/gone") is None
 
 
+def test_a_reflog_s_tips_hold_what_its_oldest_entry_moved_the_ref_from_in_both(tmp_path):
+    git = git_repo(tmp_path)
+    cloned, moved, latest = (committed(tmp_path, {"f.txt": text}, text) for text in "abc")
+    # As git clone does, the ref is made with no entry.
+    run_git(tmp_path, "-c", "core.logAllRefUpdates=false", "update-ref", TOPIC, cloned)
+    for sha in (moved, latest):
+        run_git(tmp_path, "update-ref", TOPIC, sha)
+
+    assert alike(git, "reflog_tips", TOPIC) == {cloned, moved, latest}
+
+
+def test_a_reflog_s_tips_name_nothing_before_the_entry_that_made_the_ref_in_both(tracked, where):
+    root, one, two = tracked
+    git = adapter(root, where)
+
+    assert alike(git, "reflog_tips", TOPIC) == {one, two}
+    assert fails_alike(git, "reflog_tips", "refs/remotes/origin/gone") is None
+
+
 def test_a_full_tree_listing_under_a_path_reads_the_same_from_both_from_any_directory(
         tracked, where):
     root, one, two = tracked

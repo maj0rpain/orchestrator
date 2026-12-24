@@ -393,11 +393,13 @@ orch.sh - deterministic operations for the orchestrator flow
                               progress: resolve it and run --finish again.
                               Exit 1 on any other newest merge or none, a
                               merge in progress, origin's base not resolving
-                              locally, a dirty tree when there is something
-                              to merge, a failed fetch or a branch rewritten
-                              on its remote, nothing recorded or pushed, and
-                              on a merge git could not start, what was merged
-                              and recorded before it standing, not pushed.
+                              locally, a dirty tree (after a merge of the
+                              base, only when the remote's copy has commits
+                              to take in), a failed fetch or a branch
+                              rewritten on its remote, nothing recorded or
+                              pushed, and on a merge git could not start,
+                              what was merged and recorded before it
+                              standing, not pushed.
                               Either form, when its push is rejected because
                               the remote's copy moved meanwhile, takes in what
                               is new there, as above, and pushes again, up to 3

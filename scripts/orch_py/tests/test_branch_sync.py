@@ -490,6 +490,22 @@ def test_a_rewrite_fetched_by_hand_first_is_refused_all_the_same(repo, seed, cap
     assert (commit_of(repo.root), copy_tip(repo)) == (dropped, new)
 
 
+@pytest.mark.parametrize("fetched_by", ["hand", "a first sync"])
+def test_a_rewrite_already_fetched_is_refused_where_the_old_tip_has_no_reflog_entry(
+        repo, seed, capsys, fetched_by):
+    # As after a git clone, or once the entry has expired.
+    tracking(repo)
+    run_git(repo.root, "reflog", "expire", "--expire=all", "refs/remotes/origin/" + FLOW)
+    dropped, new = rewritten(repo)
+    if fetched_by == "hand":
+        run_git(repo.root, "fetch", "-q", "origin")
+    else:
+        sync(capsys, repo, seed)
+
+    assert sync(capsys, repo, seed) == (1, "", rewrite_refusal(dropped, new))
+    assert (commit_of(repo.root), copy_tip(repo)) == (dropped, new)
+
+
 def test_a_rewrite_is_refused_in_a_clone_keeping_no_reflogs_too(repo, seed, capsys):
     # Only the remote-tracking ref's value, before the sync's fetch, tells.
     run_git(repo.root, "config", "core.logAllRefUpdates", "false")

@@ -449,6 +449,21 @@ class Git:
                 entries.append((sha, int(date)))
         return entries
 
+    def reflog_tips(self, ref: str) -> Optional[Set[str]]:
+        """Every commit <ref>'s reflog says it was at, as `merge-base
+        --fork-point` reads it: the SHA each entry set the ref to, and the one
+        the oldest entry moved it from, which has no entry of its own where a
+        clone made the ref or the entry expired. None when the reflog cannot
+        be read - a ref with none included."""
+        entries = self.reflog_dates(ref)
+        if entries is None:
+            return None
+        tips = {sha for sha, _ in entries}
+        # With N entries, @{N} is the oldest one's old value; it names no
+        # commit where that entry created the ref.
+        before_oldest = self.resolve_commit("%s@{%d}" % (ref, len(entries)))
+        return tips if before_oldest is None else tips | {before_oldest}
+
     def tree_names(self, rev: str, path: str) -> Optional[List[str]]:
         """The names `ls-tree --full-tree --name-only <rev> -- <path>` lists -
         <path> read from the top level whatever the directory, so a directory

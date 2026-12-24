@@ -42,6 +42,7 @@ COULD_NOT: Dict[str, Any] = {
     "resolve_commit": None,
     "ref_exists": False,
     "reflog_dates": None,
+    "reflog_tips": None,
     "tree_names": None,
     "fetch_pr_head": GitFailure(1, ""),
     "fetch_branch": GitFailure(1, ""),
