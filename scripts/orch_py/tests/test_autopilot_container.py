@@ -15,11 +15,15 @@ module's own deletions, recorded by wrapping them. Three runs start the entry sc
 process: two end to end, and one that checks the process writes no bytecode."""
 from __future__ import annotations
 
+import atexit
+import functools
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Callable, List, NamedTuple, Optional
 
@@ -30,7 +34,7 @@ from conftest import (chmodded, committed, fixture_ssh, git_repo, plant_raising_
 from orch import autopilot_container, cli, parallel
 from orch.agent import AGENT_ROLES
 from orch.autopilot import AUTOPILOT_SETTING_NAMES
-from orch.common import subshell
+from orch.common import rm_rf, subshell
 from orch.gh_fake import FakeStore
 from orch.git import Git
 
@@ -319,12 +323,30 @@ def refused(container, started):
     return (started.code, orch_lines(started.err), clones(container), container.watched())
 
 
+@functools.lru_cache(maxsize=None)
+def finished_clone_template():
+    """reused's template, a repository with a commit, an index and no origin,
+    built once per process in a directory removed at exit and never changed
+    after: its root. lru_cache keeps only a build that returned, so the call
+    after a failed one starts afresh."""
+    directory = tempfile.mkdtemp(prefix="orch-clone-tpl-")
+    atexit.register(rm_rf, directory)
+    root = Path(directory) / "clone"
+    git_repo(root)
+    committed(root, {"README": "readme\n"}, "first")
+    return root
+
+
 def reused(container, origin=None):
     """The clone directory as a finished clone made before the finished
-    marker: a repository with a commit and an index, with <origin> as its
-    origin when one is given."""
-    git_repo(container.clone, origin)
-    committed(container.clone, {"README": "readme\n"}, "first")
+    marker: a private copy of finished_clone_template, a repository with a
+    commit and an index, with <origin> appended to its config as its origin
+    when one is given."""
+    shutil.copytree(str(finished_clone_template()), str(container.clone), symlinks=True)
+    if origin is not None:
+        with open(str(container.clone / ".git" / "config"), "a", encoding="utf-8") as config:
+            config.write('\n[remote "origin"]\n\turl = %s\n'
+                         '\tfetch = +refs/heads/*:refs/remotes/origin/*\n' % origin)
 
 
 def finished_marker(container):
