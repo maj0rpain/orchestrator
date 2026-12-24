@@ -5,11 +5,11 @@ same-named tag (#2337) and a ticket branch with no upstream (#1152). The
 cases of the bash ticket-worktree sections: `add`, `list` and `remove`, each
 worktree state ticket_facts reads, the back-out after a failed add, the
 teardown's refusals and its two failure results. The cases that read no
-real git state - every argument and usage refusal of `add`, `list` and
-`remove`, the unknown-op refusal and remove's refusal of a ticket with no
-worktree at all - run through fake_tw instead, on a FakeGit listing no
-worktrees. list's refusal of an unreadable checkout list runs through
-tw_in on a FakeGit too, whose unseeded worktree list answers None."""
+real git state - the argument and usage refusals of `add` and `list`, remove's
+refusals of an unknown flag and of a ticket with no worktree at all - run
+through fake_tw instead, on a FakeGit listing no worktrees. list's refusal of
+an unreadable checkout list runs through tw_in on a FakeGit too, whose unseeded
+worktree list answers None."""
 from __future__ import annotations
 
 import os

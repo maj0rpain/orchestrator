@@ -9,13 +9,15 @@ the exact text init prints."""
 from __future__ import annotations
 
 import json
+import shutil
+from pathlib import Path
 
 import pytest
 
 from conftest import (ARCHIVE_STAMP, CLAUDE_DETECTED, GH_502, GITHUB_ORIGIN, PINNED_CLOCK, archived,
                       committed, done_flow, fake, git_repo, hold_flow, labels_doc,
                       orch_review_pass, outcome, refuse, run_git, side_checkout, snapshot,
-                      state_json, worktree_add, write_labels_doc)
+                      state_json, worktree_add, write_labels_doc, wt_path)
 from orch import init
 from orch.cli import run_context
 from orch.gh_fake import FakeGh
@@ -285,15 +287,24 @@ def test_under_autopilot_the_trust_warning_is_skipped(root, seed, capsys):
 
 # --- a done flow, against real repositories ------------------------------------
 
-@pytest.fixture
-def fresh(tmp_path, monkeypatch):
+@pytest.fixture(scope="module")
+def fresh_template(tmp_path_factory):
     """A repository with one commit on main, its orchestrator.base main and
-    no flow, the working directory: its root, resolved."""
-    root = tmp_path.resolve() / "fresh"
+    no flow. Built once for the module, for fresh to copy: its root."""
+    root = tmp_path_factory.mktemp("init") / "fresh"
     git_repo(root)
     committed(root, {"a.txt": "a\n"}, "first")
     run_git(root, "branch", "-M", "main")
     run_git(root, "config", "orchestrator.base", "main")
+    return root
+
+
+@pytest.fixture
+def fresh(tmp_path, monkeypatch, fresh_template):
+    """A copy of <fresh_template> of this test's own, to change, the working
+    directory: its root, resolved."""
+    root = tmp_path.resolve() / "fresh"
+    shutil.copytree(str(fresh_template), str(root), symlinks=True)
     monkeypatch.chdir(root)
     return root
 
@@ -466,7 +477,7 @@ def test_a_done_flow_with_a_ticket_worktree_left_dies_naming_it_left_in_place(
     # Excluded, as the plugin's first run excludes it, so the ticket
     # worktree is no change outside the planning allowlist.
     exclude_of(main).write_text(".orchestrator/\n")
-    t4 = worktree_add(main, main / ".orchestrator" / "worktrees" / "t4", "-b", "first--t4")
+    t4 = worktree_add(main, Path(wt_path(main, 4)), "-b", "first--t4")
     before = state_json(main).read_bytes()
 
     assert real_init(seed, main, "second") == 1

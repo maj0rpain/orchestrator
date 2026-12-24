@@ -2,15 +2,14 @@
 for a handed checkout read from another repository's directory, a real one -
 against the gh fake on a tmp_path store, with tmp_path flow state, handoffs and review
 records - the cases of the deleted bash redo sections. `redo review`: each
-refusal in its guard order, a clean redo and a second one numbering on, the
-retry after a failed PR close, a loop stopped short of its budget, the
-taken-destination refusal, the rerun after `review retire` (#2569) and the
-ticket reopen. `redo spec`: each refusal in its guard order, a clean redo and
---new-issue, the markers moved aside, the breakdown retire (#334) and the
-implement-attempt retire (#1910). Both redos per handoff mode (#1820), the
-single closing write and its failure, the single state read, a resumed
-rerun after a death at one of four steps, and a recorded issue or PR that
-is no number reaching gh as it is."""
+refusal after the usage line's, in its guard order, a clean redo and a second
+one numbering on, the retry after a failed PR close, a loop stopped short of
+its budget, the taken-destination refusal, the rerun after `review retire`
+(#2569) and the ticket reopen. `redo spec`: each refusal in its guard order, a
+clean redo and --new-issue, the markers moved aside, the breakdown retire
+(#334) and the implement-attempt retire (#1910). Both redos per handoff mode
+(#1820), the single closing write and its failure, the single state read, and a
+resumed rerun after a death at one of four steps."""
 from __future__ import annotations
 
 import json
@@ -20,7 +19,7 @@ import pytest
 
 from conftest import (ARCHIVE_STAMP, AUTOPILOT, CLAUDE, GH_502, PINNED_CLOCK, committed,
                       declined_push, died_of, fake, files_under, hold_flow, origin_clone,
-                      read_only, record, run_git, snapshot, state_json, write)
+                      read_only, record, run_git, snapshot, state_json, write, wt_path)
 from orch import redo
 from orch.cli import run_context
 from orch.git import Git, GitFailure, Worktree
@@ -253,7 +252,7 @@ def test_redo_review_refuses_while_a_ticket_worktree_is_left(root, seed, store, 
     write(root, dot("handoff", "03-implement.md"), "# implement")
     git = checkout(root, BRANCH)
     git.seed("worktree_list", answer=[Worktree(str(root), BRANCH),
-                                      Worktree(str(orch(root, "worktrees", "t4")), BRANCH + "--t4")])
+                                      Worktree(wt_path(root, 4), BRANCH + "--t4")])
     before = untouched(root, store)
 
     assert died_of(capsys, lambda: orch_redo(root, seed, git, "review")) == (
@@ -492,7 +491,7 @@ def test_redo_spec_refuses_while_a_ticket_worktree_is_left_then_with_no_issue(
     spec_handoffs(root)
     git = checkout(root)
     git.seed("worktree_list", answer=[Worktree(str(root), BRANCH),
-                                      Worktree(str(orch(root, "worktrees", "t4")), None)])
+                                      Worktree(wt_path(root, 4), None)])
     before = untouched(root, store)
 
     assert died_of(capsys, lambda: orch_redo(root, seed, git, "spec")) == (

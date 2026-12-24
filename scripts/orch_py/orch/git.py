@@ -1074,15 +1074,16 @@ class Git:
 
     # The dev width hook's operation (orch.width_hook).
 
-    def dirty_file_hashes(self) -> Optional[List[Tuple[str, str]]]:
-        """Each dirty or untracked file of the checkout the adapter is bound
-        to, which must be bound at that checkout's top level, as a (hash,
-        path) pair, the path relative to that top level - git status prints
-        it so, and the hash run reads it there - in `git status --porcelain
-        -uall -z`'s order, a rename or copy under
-        its new path, each hash from one `git hash-object --stdin-paths` run,
-        started only when a file is listed: one status and at most one hash
-        run, however many files are dirty. A path that is not a regular readable file
+    def dirty_file_hashes(self, suffixes: Tuple[str, ...]) -> Optional[List[Tuple[str, str]]]:
+        """Each dirty or untracked file whose path ends in one of <suffixes>,
+        in the checkout the adapter is bound to, which must be bound at that
+        checkout's top level, as a (hash, path) pair, the path relative to
+        that top level - git status prints it so, and the hash run reads it
+        there - in `git status --porcelain -uall -z`'s order, a rename or
+        copy under its new path, each hash from one `git hash-object
+        --stdin-paths` run, started only when a file is listed: one status
+        and at most one hash run, however many files are dirty. A path of
+        another suffix is never read; one that is not a regular readable file
         (a deleted one among them), or holds a newline, is left out. Every
         path is C-quoted for the hash run, which reads an unquoted line's
         trailing CR as its line ending. None when the status or the hash run
@@ -1093,6 +1094,8 @@ class Git:
             return None
         paths: List[str] = []
         for path, _ in _status_records(status.stdout):
+            if not path.endswith(suffixes):
+                continue
             full = os.path.join(here, path)
             if "\n" in path or not os.path.isfile(full) or not os.access(full, os.R_OK):
                 continue

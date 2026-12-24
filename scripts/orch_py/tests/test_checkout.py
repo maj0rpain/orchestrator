@@ -1,15 +1,17 @@
 """The checkout concept module's scan, branch reads, in-progress probes,
 ticket-worktree refusal, busy-checkout refusal and discard sequence, against
-real repositories under pytest's temporary directories - most built per test,
-the read-only ones built once for this file: git's worktree semantics are
-git's, so no fake models them - FakeGit stands in only for a git step that
-fails, or to prove a git read is never made.
+real repositories under pytest's temporary directories - most a private copy
+per test of a template built once for this file, the read-only ones built once
+and shared: git's worktree semantics are git's, so no fake models them -
+FakeGit stands in only for a git step that fails, or to prove a git read is
+never made.
 Each failure message is the deleted bash Checkout module's, from its own
 helpers or those deleted with the bash branch noun, or the deleted bash
 ticket-worktree module's, verbatim."""
 from __future__ import annotations
 
 import shutil
+from pathlib import Path
 
 import pytest
 
@@ -29,6 +31,7 @@ from conftest import (
     ticket_t5,
     tip,
     worktree_add,
+    wt_path,
 )
 from orch.archive import archive_root
 from orch.checkout import (
@@ -52,30 +55,40 @@ from orch.ticket_worktree import WORKTREE, ticket_facts
 UNREADABLE = "orch: could not read the checkouts - git worktree list failed\n"
 
 
-def feature_repo(base):
-    """A repository with one commit on orch/1-feature, built at <base>/main,
-    <base> resolved: its root."""
-    root = base / "main"
+@pytest.fixture(scope="module")
+def feature_template(tmp_path_factory):
+    """A repository with one commit on orch/1-feature, built once for this
+    file and never changed after, for feature_repo to copy: its root."""
+    root = tmp_path_factory.mktemp("feature") / "main"
     git_repo(root)
     committed(root, {"a.txt": "a\n"}, "first")
     run_git(root, "checkout", "-qb", "orch/1-feature")
     return root
 
 
+def feature_repo(template, base):
+    """A private copy at <base>/main, <base> resolved, of the repository at
+    <template>, feature_template's or one built on it: its root."""
+    root = base / "main"
+    shutil.copytree(str(template), str(root), symlinks=True)
+    return root
+
+
 @pytest.fixture
-def main(tmp_path):
-    """A repository with one commit on orch/1-feature: its root, resolved."""
-    return feature_repo(tmp_path.resolve())
+def main(feature_template, tmp_path):
+    """A repository with one commit on orch/1-feature, a private copy of
+    feature_template: its root, resolved."""
+    return feature_repo(feature_template, tmp_path.resolve())
 
 
 @pytest.fixture(scope="module")
-def walked(tmp_path_factory):
+def walked(feature_template, tmp_path_factory):
     """A <main> of its own, built once for this file and only read, with every
     kind of checkout beside it: (main, its checkouts by name). Its side
     checkouts' markers are empty (alpha), 012 (padded) and 7 and 8 on two
     lines (two); ticket worktree t9 carries a copied marker 9."""
     base = tmp_path_factory.mktemp("walked").resolve()
-    main = feature_repo(base)
+    main = feature_repo(feature_template, base)
     worktrees = main / ".orchestrator" / "worktrees"
     sides = main / ".orchestrator" / "checkouts"
     side = worktree_add(main, sides / "alpha", "-b", "side-branch")
@@ -84,8 +97,7 @@ def walked(tmp_path_factory):
         "padded": worktree_add(main, sides / "padded", "-b", "padded"),
         "two": worktree_add(main, sides / "two", "-b", "two"),
         "t7": worktree_add(main, worktrees / "t7", "-b", "orch/1-feature--t7"),
-        "t3": worktree_add(main, side / ".orchestrator" / "worktrees" / "t3",
-                           "-b", "side-branch--t3"),
+        "t3": worktree_add(main, Path(wt_path(side, 3)), "-b", "side-branch--t3"),
         "t8": worktree_add(main, worktrees / "t8", "-b", "orch/1-feature--t8"),
         "spaced": worktree_add(main, base / "hand made", "-b", "spaced"),
         "hand": worktree_add(main, base / "hand", "-b", "handmade"),
@@ -278,8 +290,8 @@ def test_a_relative_path_s_in_place_archive_home_is_the_near_checkout(decoyed, m
 def test_a_relative_path_s_ticket_facts_read_the_near_checkout_s_ticket_worktree(
         main, decoyed, monkeypatch):
     _, near, far = decoyed
-    t3 = worktree_add(main, near / "wt" / ".orchestrator" / "worktrees" / "t3", "-b", "wt--t3")
-    git_repo(far / "wt" / ".orchestrator" / "worktrees" / "t3")
+    t3 = worktree_add(main, Path(wt_path(near / "wt", 3)), "-b", "wt--t3")
+    git_repo(Path(wt_path(far / "wt", 3)))
     facts = ticket_facts(near_wt(decoyed, monkeypatch), "3")
 
     assert (facts.root, facts.path, facts.worktree) == ("wt", str(t3), WORKTREE)
@@ -289,18 +301,18 @@ def test_a_relative_path_s_ticket_facts_read_the_near_checkout_s_ticket_worktree
 
 
 @pytest.fixture(scope="module")
-def ticketed(tmp_path_factory):
+def ticketed(feature_template, tmp_path_factory):
     """A <main> of its own, built once for this file and only read, with
     ticket worktrees t4 and t12 under it, a hand-made t0, and a side
     checkout's own t5: (main, side)."""
     base = tmp_path_factory.mktemp("ticketed").resolve()
-    main = feature_repo(base)
+    main = feature_repo(feature_template, base)
     worktrees = main / ".orchestrator" / "worktrees"
     worktree_add(main, worktrees / "t12", "-b", "orch/1-feature--t12")
     worktree_add(main, worktrees / "t4", "-b", "orch/1-feature--t4")
     worktree_add(main, worktrees / "t0", "--detach")
     side = worktree_add(main, base / "side", "-b", "side")
-    worktree_add(main, side / ".orchestrator" / "worktrees" / "t5", "-b", "side--t5")
+    worktree_add(main, Path(wt_path(side, 5)), "-b", "side--t5")
     return main, side
 
 
@@ -543,13 +555,28 @@ def test_a_branch_s_checkout_dies_when_the_checkouts_cannot_be_read(tmp_path, ca
 TICKET = "orch/1-feature--t5"
 
 
-@pytest.fixture
-def stuck(main):
-    """<main> with ticket worktree t5 on TICKET, as ticket_t5 adds it, and
-    a.txt edited one way there and another way in <main>, as conflict_edits
-    makes them: (main, t5)."""
+@pytest.fixture(scope="module")
+def stuck_template(feature_template, tmp_path_factory):
+    """stuck's repository without its ticket worktree, built once for this
+    file and never changed after: a copy of feature_template where a.txt is
+    edited one way on TICKET and another way on orch/1-feature, as ticket_t5
+    and conflict_edits make them, t5 then removed, so no path in a copy
+    points back here: its root."""
+    main = feature_repo(feature_template, tmp_path_factory.mktemp("stuck").resolve())
     wt = ticket_t5(main, TICKET)
     conflict_edits(wt, main, "a.txt")
+    run_git(main, "worktree", "remove", str(wt))
+    return main
+
+
+@pytest.fixture
+def stuck(stuck_template, tmp_path):
+    """A private copy of stuck_template, on orch/1-feature, with ticket
+    worktree t5 added on its existing branch TICKET, the two branches
+    conflicting on a.txt: (main, t5)."""
+    main = feature_repo(stuck_template, tmp_path.resolve())
+    wt = Path(wt_path(main, 5))
+    run_git(main, "worktree", "add", "-q", str(wt), TICKET)
     return main, wt
 
 
@@ -655,8 +682,9 @@ def test_the_discard_sequence_removes_nested_repositories_in_a_ticket_worktree(s
 
 
 def test_the_discard_sequence_removes_nested_repositories_in_a_side_checkout_not_its_worktrees(
-        main, side_root):
-    ticket = worktree_add(main, side_root / ".orchestrator" / "worktrees" / "t3", "-b", "alpha--t3")
+        stuck, side_root):
+    main, _ = stuck
+    ticket = worktree_add(main, Path(wt_path(side_root, 3)), "-b", "alpha--t3")
     (ticket / "a.txt").write_text("in progress\n")
     leave_nested(side_root)
 
@@ -826,7 +854,8 @@ def test_the_flow_branch_discard_names_a_rebase_s_abort_in_an_interactive_main_c
 
 @pytest.mark.parametrize("env", [{}, AUTOPILOT_ONLY], ids=["interactive", "autopilot"])
 def test_the_flow_branch_discard_removes_nested_repositories_in_a_side_checkout(
-        main, side_root, env):
+        stuck, side_root, env):
+    main, _ = stuck
     leave_nested(side_root)
 
     discard_flow_branch_work(bound(main, side_root), env)

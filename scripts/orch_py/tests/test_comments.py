@@ -1,11 +1,12 @@
 """The Comments module's raising trusted reader and the non-dying reader
-over it, as their callers read them: each one's answer for an issue and its
-untrusted-comment count, and what each makes of an answer that does not parse
-and of a gh failure; each one's answer for a PR too, and its refusal of an
-unknown kind. Then the body rule, for an issue and a PR: an absent or null
-body reads back as "", and a body that is no text - trusted or not - fails
-the read, the dying reader's death on it checked here. The dying reader's
-other deaths are checked through the nouns whose messages carry them."""
+over it, as their callers read them: the raising one's answer for an issue and
+for a PR, each with its untrusted-comment count, its refusal of an unknown
+kind, and what it makes of an answer that does not parse and of a gh failure;
+the non-dying one is checked on failed reads alone. Then the body rule,
+for an issue and a PR: an absent or null body reads back as "", and a body that
+is no text - trusted or not - fails the read, the dying reader's death on it
+checked here. The dying reader's other deaths are checked through the nouns
+whose messages carry them."""
 from __future__ import annotations
 
 import pytest

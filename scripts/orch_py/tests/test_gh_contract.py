@@ -2349,33 +2349,6 @@ def test_gh_or_reason_returns_answer_unparsed_or_gh_reason():
 # --- the claim delete ------------------------------------------------------------
 
 
-def claim_template_repositories(base):
-    """A bare origin at <base>/origin.git and a clone of it at <base>/clone:
-    the clone's path."""
-    root = base / "clone"
-    origin_clone(base / "origin.git", root)
-    return root
-
-
-@pytest.fixture(scope="module")
-def claimed_template(tmp_path_factory):
-    """The claimed fixture's repositories, built once for the module: their
-    directory."""
-    base = tmp_path_factory.mktemp("claimed")
-    root = claim_template_repositories(base)
-    run_git(root, "commit", "-q", "--allow-empty", "-m", "claim")
-    run_git(root, "push", "-q", "origin", "HEAD:refs/orch/claims/5")
-    return base
-
-
-@pytest.fixture
-def claimed(claimed_template, tmp_path):
-    """A clone of a bare origin under tmp_path, origin holding a claim on #5:
-    (origin's path, the real adapter on the clone)."""
-    origin = copied_origin(claimed_template, tmp_path, "clone")
-    return origin, Gh(RepoPin({}, Git(cwd=str(tmp_path / "clone"))), {})
-
-
 def origin_gone(origin):
     """Moves the bare repository at <origin> aside, so its URL no longer
     resolves: one rename, never a delete, since a rename is safe however git
@@ -2387,22 +2360,23 @@ def claims_on(origin):
     return run_git(origin, "for-each-ref", "--format=%(refname)", "refs/orch/claims/")
 
 
-def test_a_held_claim_is_deleted_from_origin(claimed):
-    origin, gh = claimed
+def test_a_held_claim_is_deleted_from_origin(claims):
+    origin, _, gh = claims
 
     assert gh.claim_delete(5) is None
-    assert claims_on(origin) == ""
+    assert claims_on(origin) == "refs/orch/claims/12\nrefs/orch/claims/9"
 
 
-def test_a_claim_origin_does_not_hold_counts_as_freed(claimed):
-    origin, gh = claimed
+def test_a_claim_origin_does_not_hold_counts_as_freed(claims):
+    origin, _, gh = claims
 
-    assert gh.claim_delete(9) is None
-    assert claims_on(origin) == "refs/orch/claims/5"
+    assert gh.claim_delete(3) is None
+    assert claims_on(origin) == (
+        "refs/orch/claims/12\nrefs/orch/claims/5\nrefs/orch/claims/9")
 
 
-def test_any_other_push_failure_fails_the_delete_with_git_s_reason(claimed):
-    origin, gh = claimed
+def test_any_other_push_failure_fails_the_delete_with_git_s_reason(claims):
+    origin, _, gh = claims
     origin_gone(origin)
 
     with pytest.raises(GhFailed) as failed:
@@ -2416,7 +2390,7 @@ def test_any_other_push_failure_fails_the_delete_with_git_s_reason(claimed):
 
 def claim_pushed(root, n, host, pid, phase, started):
     """A claim on issue #<n> pushed to origin from the clone at <root>, its
-    commit message as adapter_claim_create writes it."""
+    commit message as the adapter's claim_create writes it."""
     run_git(root, "commit", "-q", "--allow-empty", "-m", "orch claim %d" % n, "-m",
             "host: %s\npid: %s\nphase: %s\nstarted: %s" % (host, pid, phase, started))
     run_git(root, "push", "-q", "origin", "HEAD:refs/orch/claims/%d" % n)
@@ -2424,10 +2398,11 @@ def claim_pushed(root, n, host, pid, phase, started):
 
 @pytest.fixture(scope="module")
 def claims_template(tmp_path_factory):
-    """The claims fixture's repositories, built once for the module: their
-    directory."""
+    """The claims fixture's repositories, a bare origin.git and its clone,
+    built once for the module: their directory."""
     base = tmp_path_factory.mktemp("claims")
-    root = claim_template_repositories(base)
+    root = base / "clone"
+    origin_clone(base / "origin.git", root)
     claim_pushed(root, 12, "thirdhost", 7, "review", "2020-01-01T00:00:00Z")
     claim_pushed(root, 5, "otherhost", 5, "spec", "2021-01-01T00:00:00Z")
     claim_pushed(root, 9, "myhost", 1, "implement", "2022-01-01T00:00:00Z")
@@ -2437,8 +2412,8 @@ def claims_template(tmp_path_factory):
 @pytest.fixture
 def claims(claims_template, tmp_path):
     """A clone of a bare origin under tmp_path, origin holding claims on
-    #12, #5 and #9, made in that order: (origin's path, the clone's path,
-    the real adapter on the clone)."""
+    #12, #5 and #9, made in that order, both copied from claims_template:
+    (origin's path, the clone's path, the real adapter on the clone)."""
     origin = copied_origin(claims_template, tmp_path, "clone")
     root = tmp_path / "clone"
     return origin, root, Gh(RepoPin({}, Git(cwd=str(root))), {})

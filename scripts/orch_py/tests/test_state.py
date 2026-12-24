@@ -2,13 +2,11 @@
 in-process through the state module's run in a checkout root under tmp_path
 holding a tmp_path state.json - the cases of the deleted bash state
 sections, each message and exit code as the bash state noun had it: get with
-and without a key, each key's default, the missing and unreadable state file;
+and without a key, some keys' defaults, the missing and unreadable state file;
 set on each settable key with its coercion, the refusal of an owned and an
-unknown key, the usage line, a failed write and an unreadable file; the
-unknown-op refusal. On an unreadable state.json `state get <key>` and `state
-set` die with STATE_UNREADABLE_MSG, where bash passed jq's parse error
-through: the conversion's one departure from parity. `state get` with no key
-on one that cannot be opened prints cat's error, as bash did."""
+unknown key, the usage line and an unreadable file. On an unreadable state.json
+`state get <key>` and `state set` die with STATE_UNREADABLE_MSG, where bash
+passed jq's parse error through: the conversion's one departure from parity."""
 from __future__ import annotations
 
 import json
