@@ -364,6 +364,11 @@ def claude_bin(tmp_path):
     return path
 
 
+def file_texts(directory):
+    """The text of each file directly in <directory>, by name."""
+    return {path.name: path.read_text(encoding="utf-8") for path in directory.iterdir()}
+
+
 def files_under(path):
     """Every file under <path>, a Path, by its POSIX path relative to it,
     sorted."""

@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.4.90
+
+On Junie, `orch.sh agent set <role> --host junie --model --global`, with the model value forgotten, no longer stores `--global` as the role's model at local scope and writes it into the role's agent copies. A Junie model name may no longer start with a dash, so the call exits 1 with `model --global is not allowed` and changes nothing. A flag already stored as a Junie model is now reported like any other disallowed value: `agent get` refuses it and doctor fails on it, each naming the `orch.sh agent clear` command that removes it, `agent show` marks it invalid, and sync treats the model as `inherit`.
+
+## 7.4.89
+
+`orch.sh doctor` now checks the triage labels the commands really use. When `docs/agents/triage-labels.md` maps only some of the five triage roles, doctor checks each role it leaves out under its canonical name, so a label the repo lacks is reported before a phase dies on it. It ignores a second row for a role, as the commands do, and names a label two roles share once. The "N triage labels documented" line counts the roles the doc gives a label. `docs/agents/triage-labels.md` also now names the right column to edit: the middle one, **Label in our tracker**.
+
 ## 7.4.88
 
 The PR listings now follow the rule the issue listings follow: each asks gh for every row up to the issue-list limit (1000), and warns when it reaches it. Three of them passed gh no limit, so gh's default of 30 cut them before fork PRs were dropped: behind 30 newer fork PRs from a branch of the same name, `orch.sh pr release` missed the last release PR, and listed `Closes` lines for issues from before it, or missed the release PR already open; every `pr` verb that looks up the current branch's open PR, and the finished check of a side checkout with no flow, could miss the PR the same way. A PR listing that reaches the limit now prints `orch: <listing> reached the issue-list limit of <limit> - the oldest past it are missing from this list`, and the command goes on with its exit status unchanged. `pr release` now says `the PRs merged into <base> could not be read` when gh's answer for them does not parse.
