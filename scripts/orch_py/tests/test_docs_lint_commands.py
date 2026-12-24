@@ -43,6 +43,22 @@ def test_an_unreadable_file_is_reported_in_place_of_its_offered_commands(tmp_pat
         "skills/b/SKILL.md: offers /orchestrator:gone, which has no commands/gone.md"]
 
 
+def test_a_file_holding_a_nul_byte_offers_no_command(tmp_path):
+    write(tmp_path, "skills/a/SKILL.md", "Offer `/orchestrator:abort`.", "\0")
+    write(tmp_path, "skills/b/SKILL.md", "Offer `/orchestrator:gone`.")
+
+    assert scan_offered_commands(str(tmp_path)) == [
+        "skills/b/SKILL.md: offers /orchestrator:gone, which has no commands/gone.md"]
+
+
+def test_an_empty_file_offers_no_command(tmp_path):
+    write(tmp_path, "skills/a/SKILL.md", raw="")
+    write(tmp_path, "skills/b/SKILL.md", "Offer `/orchestrator:gone`.")
+
+    assert scan_offered_commands(str(tmp_path)) == [
+        "skills/b/SKILL.md: offers /orchestrator:gone, which has no commands/gone.md"]
+
+
 # --- no command runs orch.sh itself (#127) ------------------------------------
 
 def test_a_command_running_orch_sh_itself_is_flagged_and_a_routing_one_is_spared(tmp_path):
@@ -63,6 +79,20 @@ def test_an_unreadable_command_is_reported_in_place_of_its_orch_sh_runs(tmp_path
     assert scan_command_runs_orch(str(tmp_path)) == [
         "commands/a.md: could not be read, so its orch.sh runs is unchecked",
         "commands/b.md: runs orch.sh itself"]
+
+
+def test_a_command_holding_a_nul_byte_runs_no_orch_sh(tmp_path):
+    write(tmp_path, "commands/a.md", ORCH_LINE, "\0")
+    write(tmp_path, "commands/b.md", ORCH_LINE)
+
+    assert scan_command_runs_orch(str(tmp_path)) == ["commands/b.md: runs orch.sh itself"]
+
+
+def test_an_empty_command_runs_no_orch_sh(tmp_path):
+    write(tmp_path, "commands/a.md", raw="")
+    write(tmp_path, "commands/b.md", ORCH_LINE)
+
+    assert scan_command_runs_orch(str(tmp_path)) == ["commands/b.md: runs orch.sh itself"]
 
 
 # --- every command is a thin route (#127) -------------------------------------
@@ -286,6 +316,23 @@ def test_an_unreadable_file_is_reported_and_the_files_after_it_are_still_checked
     assert scan_unpinned_gh(str(tmp_path)) == [
         "skills/a/SKILL.md: could not be read, so its gh calls is unchecked",
         "skills/b/SKILL.md: gh call without -R: gh pr view <n> --json body"]
+
+
+def test_an_unpinned_call_in_a_file_holding_a_nul_byte_is_flagged_as_it_is_without_it(tmp_path):
+    write(tmp_path, "agents/orch-a.md", "Read it: `gh issue view <n> --json body`.", "\0")
+    write(tmp_path, "skills/orch-x/SKILL.md", "Read it: `gh pr view <n> --json body`.", "\0")
+
+    assert scan_unpinned_gh(str(tmp_path)) == [
+        "agents/orch-a.md: gh call without -R: gh issue view <n> --json body",
+        "skills/orch-x/SKILL.md: gh call without -R: gh pr view <n> --json body"]
+
+
+def test_an_empty_file_holds_no_gh_call(tmp_path):
+    write(tmp_path, "agents/orch-a.md", raw="")
+    write(tmp_path, "skills/orch-x/SKILL.md", "Read it: `gh pr view <n> --json body`.")
+
+    assert scan_unpinned_gh(str(tmp_path)) == [
+        "skills/orch-x/SKILL.md: gh call without -R: gh pr view <n> --json body"]
 
 
 # --- routed nouns and their verbs are in the CLI conventions ------------------

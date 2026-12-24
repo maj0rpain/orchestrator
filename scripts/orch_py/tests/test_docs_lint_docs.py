@@ -57,6 +57,22 @@ def test_an_unreadable_file_is_reported_and_the_files_after_it_are_still_checked
         "skills/orch-b/SKILL.md:1: names missing docs/gone-b.md"]
 
 
+def test_a_file_holding_a_nul_byte_names_no_docs_path(tmp_path):
+    write(tmp_path, "skills/orch-a/SKILL.md", "See `docs/gone-a.md`.", "\0")
+    write(tmp_path, "skills/orch-b/SKILL.md", "See `docs/gone-b.md`.")
+
+    assert scan_docs_paths(str(tmp_path)) == [
+        "skills/orch-b/SKILL.md:1: names missing docs/gone-b.md"]
+
+
+def test_an_empty_file_names_no_docs_path(tmp_path):
+    write(tmp_path, "skills/orch-a/SKILL.md", raw="")
+    write(tmp_path, "skills/orch-b/SKILL.md", "See `docs/gone-b.md`.")
+
+    assert scan_docs_paths(str(tmp_path)) == [
+        "skills/orch-b/SKILL.md:1: names missing docs/gone-b.md"]
+
+
 # --- one driver loop (#901) ---------------------------------------------------
 
 def test_a_loop_step_label_outside_the_doc_and_one_missing_from_it_are_flagged(tmp_path):
