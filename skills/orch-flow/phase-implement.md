@@ -15,19 +15,27 @@ prints `implement`.
    flow's main checkout, where it refuses instead, exit 1, naming the exact
    discard command and touching nothing. Relay that line and tell the human to
    run the command if the changes are not wanted, or commit them, then run
-   `/orchestrator:next` again. When it exits 3, the checkout is a busy
+   `/orchestrator:next` again. When the line goes on to name folders that
+   `git clean` leaves, each holding its own git repository, the command does not
+   remove those: tell the human to remove them by hand before running
+   `/orchestrator:next`. In any other checkout, `branch create` can exit 1 after
+   it has discarded the rest, with `could not discard: git clean left <paths> in
+   <root>` - most often a folder holding its own git repository, in a hand-made
+   worktree. Stop the phase with the state left where it is, relay that line,
+   and tell the human to remove the named paths, then run `/orchestrator:next`
+   again; never remove them yourself. When it exits 3, the checkout is a busy
    checkout - a branch the plugin made that has no PR yet. Stop the
    phase with the state left where it is, relay the busy line it printed, and
    tell the human to switch off the named branch, then run
    `/orchestrator:next` again. The flow's state already exists here, so it is
    never moved to a side checkout.
 
-   **In an autopilot flow** (`bash "$ORCH" autopilot active` exits 0) neither
-   case is offered: an exit 3, or a base missing on origin, is a failure. Ask
-   no question and offer no `base set`; stop the phase with the state left
-   where it is and exit, relaying the line `branch create` printed. The claim
-   stays held, so the watcher labels the issue `needs-human` with a failure
-   comment naming the phase, exit code and log.
+   **In an autopilot flow** (`bash "$ORCH" autopilot active` exits 0) none of
+   these is offered: an exit 3, a base missing on origin, or paths `git clean`
+   left, is a failure. Ask no question and offer no `base set`; stop the phase
+   with the state left where it is and exit, relaying the line `branch create`
+   printed. The claim stays held, so the watcher labels the issue `needs-human`
+   with a failure comment naming the phase, exit code and log.
 3. Build the ticket frontier with the driver loop in `docs/driver-loop.md`
    (under the plugin root): loop steps a-f and its **Dispatching a
    subagent**, bound here as:

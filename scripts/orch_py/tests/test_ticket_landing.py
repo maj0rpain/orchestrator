@@ -25,7 +25,7 @@ import pytest
 
 from conftest import (AUTOPILOT, CLAUDE, GH_502, GITHUB_ORIGIN, RECLAIM_ACTIVE, RECLAIM_DONE,
                       TICKET7, TICKET_PARENT, added, committed, conflicting, died_of, fake,
-                      has_branch, hold_flow, mid_rebase, move_elsewhere, orch_tw, rebasing,
+                      git_repo, has_branch, hold_flow, mid_rebase, move_elsewhere, orch_tw, rebasing,
                       run_git, tip, write, wt_path)
 from orch import ticket
 from orch.cli import run_context
@@ -527,6 +527,46 @@ def test_unreported_worktrees_are_discarded_leaving_their_tickets_open(ticket_re
     assert not any(has_worktree(ticket_repo, n)
                    or has_branch(ticket_repo, "%s--t%s" % (TICKET_PARENT, n)) for n in (7, 8))
     assert (seed.state_of(7), seed.state_of(8)) == ("OPEN", "OPEN")
+
+
+@pytest.mark.parametrize("is_reported, printed, state", [
+    (False, removed(7) + "discarded ticket #7\n", "OPEN"),
+    (True, "merged ticket #7\nclosed ticket #7\n" + removed(7), "CLOSED"),
+], ids=["unreported", "reported-unmerged"])
+def test_a_ticket_worktree_holding_a_nested_repository_is_reclaimed(ticket_repo, seed, capsys,
+                                                                    is_reported, printed, state):
+    reclaim_setup(ticket_repo, seed, capsys, 1)
+    if is_reported:
+        report(ticket_repo, 7)
+    git_repo(Path(wt_path(ticket_repo, 7), "fixture"))
+
+    assert reclaim(seed) == 0
+
+    assert capsys.readouterr() == (printed, "")
+    assert (has_worktree(ticket_repo, 7), seed.state_of(7)) == (False, state)
+    assert (ticket_repo / "t7.txt").exists() is is_reported
+
+
+def test_a_reported_ticket_whose_leftover_outlives_the_discard_is_kept_naming_it(ticket_repo, seed,
+                                                                                 capsys):
+    reclaim_setup(ticket_repo, seed, capsys, 1)
+    report(ticket_repo, 7)
+    wt = wt_path(ticket_repo, 7)
+    # A gitlink on the ticket branch: the discard's reset never reaches into it.
+    nested = Path(wt, "fixture")
+    git_repo(nested)
+    committed(nested, {"f.txt": "one\n"}, "nested")
+    run_git(wt, "add", "fixture")
+    run_git(wt, "commit", "-qm", "gitlink")
+    (nested / "f.txt").write_text("two\n")
+    before = tips(ticket_repo)
+
+    assert died_of(capsys, lambda: reclaim(seed)) == (
+        1, "", "orch: ticket #7: git clean left fixture in %s - remove them yourself, then run"
+        " the command again\n" % wt)
+    assert (tips(ticket_repo), seed.state_of(7)) == (before, "OPEN")
+    assert has_worktree(ticket_repo, 7)
+    assert (ticket_repo / ".orchestrator" / "reports" / "7.md").exists()
 
 
 def test_a_collapsed_breakdown_s_merged_ticket_is_removed_never_closing_the_spec(ticket_repo, seed,

@@ -317,7 +317,10 @@ orch.sh - deterministic operations for the orchestrator flow
                               it exits with git's status, printing no name. A
                               dirty tree or merge/rebase in progress is
                               discarded, or refused with exit 1 in an
-                              interactive main checkout; any other existing
+                              interactive main checkout; exits 1 too, after
+                              discarding the rest, naming any path git clean
+                              left, such as a nested repository in a checkout
+                              the plugin did not make; any other existing
                               branch is refused before anything is discarded
   branch off <name>           create and check out <name> off the base branch
                               in effect, recording that base on the branch
@@ -616,7 +619,11 @@ orch.sh - deterministic operations for the orchestrator flow
                               it (conflict <n>, exit 3), close, remove;
                               otherwise discard it so it is rebuilt. One line
                               per action; a failed write exits 1 naming the
-                              ticket
+                              ticket. Exits 1 too when git clean leaves a path
+                              on the run's branch or in a ticket worktree,
+                              after discarding the rest, naming the path, such
+                              as a nested repository in a checkout the plugin
+                              did not make
   ticket merge <n>            land ticket <n>'s branch on the branch it was
                               forked from: rebase it onto that branch's tip
                               inside its ticket worktree, then fast-forward
@@ -828,7 +835,10 @@ orch.sh - deterministic operations for the orchestrator flow
   review resume               resume a review loop whose session died
                               mid-iteration, spending no budget: discard the
                               flow branch's stray work first (refused in an
-                              interactive main checkout, exit 1), then print
+                              interactive main checkout, exit 1; exit 1 too,
+                              after discarding the rest, naming any path git
+                              clean left, such as a nested repository in a
+                              checkout the plugin did not make), then print
                               rerun <i> after clearing the dead run's
                               reviewer reports, next, or terminate. Exits 1
                               when review terminal says anything but pending

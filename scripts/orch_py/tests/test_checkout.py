@@ -25,6 +25,7 @@ from conftest import (
     record_base,
     run_git,
     run_git_failing,
+    side_checkout,
     ticket_t5,
     tip,
     worktree_add,
@@ -617,6 +618,83 @@ def test_nothing_to_discard_changes_nothing(stuck):
     assert run_git(wt, "log", "-1", "--format=%s") == "ticket edit"
 
 
+# What an untracked nested repository is named, by git's own status.
+NESTED = ("fixture/", "stray/deep/fixture/")
+
+
+def leave_nested(root):
+    """Leaves untracked work in the checkout at <root>: NESTED, one nested
+    repository at the top and one deep inside an untracked folder, and a
+    plain file beside the deep one, stray/plain.txt."""
+    for name in NESTED:
+        git_repo(root / name)
+    (root / "stray" / "plain.txt").write_text("plain\n")
+
+
+def nested_left(root):
+    """Which of NESTED are still on disk in the checkout at <root>."""
+    return tuple(name for name in NESTED if (root / name / ".git").is_dir())
+
+
+@pytest.fixture
+def side_root(stuck):
+    """A side checkout of <stuck>'s repository, on a branch of its own: its
+    root."""
+    main, _ = stuck
+    return side_checkout(main, "alpha")
+
+
+def test_the_discard_sequence_removes_nested_repositories_in_a_ticket_worktree(stuck):
+    main, wt = stuck
+    leave_nested(wt)
+
+    bound(main, wt).discard("ticket #5")
+
+    assert (nested_left(wt), bound(main, wt).tree_status()) == ((), ("", ""))
+
+
+def test_the_discard_sequence_removes_nested_repositories_in_a_side_checkout_not_its_worktrees(
+        main, side_root):
+    ticket = worktree_add(main, side_root / ".orchestrator" / "worktrees" / "t3", "-b", "alpha--t3")
+    (ticket / "a.txt").write_text("in progress\n")
+    leave_nested(side_root)
+
+    bound(main, side_root).discard("could not discard")
+
+    assert (nested_left(side_root), bound(main, side_root).tree_status()) == ((), ("", ""))
+    assert (ticket / "a.txt").read_text() == "in progress\n"
+
+
+def nested_refusal(root):
+    """The discard's refusal for ticket #5 over NESTED left in <root>."""
+    return ("orch: ticket #5: git clean left fixture/, stray/deep/fixture/ in %s - remove them"
+            " yourself, then run the command again\n" % root)
+
+
+def test_the_discard_sequence_dies_naming_the_nested_repositories_left_in_a_hand_made_worktree(
+        stuck, tmp_path, capsys):
+    main, _ = stuck
+    hand = worktree_add(main, tmp_path / "hand", "-b", "handmade")
+    leave_nested(hand)
+
+    assert died_of(capsys, lambda: bound(main, hand).discard("ticket #5")) == (
+        1, "", nested_refusal(hand))
+    assert nested_left(hand) == NESTED
+    assert not (hand / "stray" / "plain.txt").exists()
+
+
+def test_the_discard_sequence_leaves_nested_repositories_where_the_kind_cannot_be_read(
+        stuck, capsys, monkeypatch):
+    main, wt = stuck
+    leave_nested(wt)
+    monkeypatch.setattr(Git, "worktree_list", lambda self: None)
+
+    assert died_of(capsys, lambda: bound(main, wt).discard("ticket #5")) == (
+        1, "", nested_refusal(wt))
+    assert nested_left(wt) == NESTED
+    assert not (wt / "stray" / "plain.txt").exists()
+
+
 # A discard step's failure as git gives it: a status and its stderr.
 REFUSED = GitFailure(128, "fatal: the step's own reason\n")
 
@@ -642,6 +720,22 @@ def test_a_failed_discard_step_prints_git_s_stderr_then_dies_naming_it_and_the_c
     assert died_of(capsys, lambda: checkout.discard("ticket #5")) == (
         1, "", "fatal: the step's own reason\norch: ticket #5: %s failed in %s\n"
         % (step, tmp_path))
+
+
+@pytest.mark.parametrize("reads", [
+    {"status": GitFailure(128, "fatal: index file corrupt\n")},
+    {"status": "?? stray/\n", "dirty_paths": "fatal: index file corrupt"},
+], ids=["status", "dirty-paths"])
+def test_a_tree_that_cannot_be_read_after_the_clean_dies_never_read_as_clean(
+        tmp_path, capsys, reads):
+    git = FakeGit()
+    for name, answer in {"reset_hard": None, "clean": None, **reads}.items():
+        git.at(str(tmp_path)).seed(name, answer=answer)
+    checkout = BoundCheckout.at(git, str(tmp_path))
+
+    assert died_of(capsys, lambda: checkout.discard("ticket #5")) == (
+        1, "", "orch: git status failed - cannot check the working tree: fatal: index file"
+        " corrupt\n")
 
 
 # --- the flow-branch proof -------------------------------------------------------------
@@ -727,6 +821,55 @@ def test_the_flow_branch_discard_names_a_rebase_s_abort_in_an_interactive_main_c
         1, "", "orch: uncommitted or in-progress work on the flow's branch in the main checkout"
         " - discard it yourself (a.txt): git -C \"%s\" rebase --abort;"
         " git -C \"%s\" reset --hard && git -C \"%s\" clean -fd\n" % (main, main, main))
+
+
+@pytest.mark.parametrize("env", [{}, AUTOPILOT_ONLY], ids=["interactive", "autopilot"])
+def test_the_flow_branch_discard_removes_nested_repositories_in_a_side_checkout(
+        main, side_root, env):
+    leave_nested(side_root)
+
+    discard_flow_branch_work(bound(main, side_root), env)
+
+    assert (nested_left(side_root), bound(main, side_root).tree_status()) == ((), ("", ""))
+
+
+def test_the_flow_branch_discard_in_an_autopilot_main_checkout_dies_naming_what_is_left(
+        stuck, capsys):
+    main, _ = stuck
+    git_repo(main / "fixture")
+
+    assert died_of(capsys, lambda: discard_flow_branch_work(
+        bound(main, main), AUTOPILOT_ONLY)) == (
+        1, "", "orch: could not discard: git clean left fixture/ in %s - remove them yourself,"
+        " then run the command again\n" % main)
+    assert (main / "fixture" / ".git").is_dir()
+
+
+def test_the_flow_branch_discard_s_refusal_names_the_nested_repositories_its_commands_leave(
+        stuck, capsys):
+    main, _ = stuck
+    leave_nested(main)
+    before = Git(cwd=str(main)).dirty_paths()
+
+    assert died_of(capsys, lambda: discard_flow_branch_work(bound(main, main), {})) == (
+        1, "", "orch: uncommitted or in-progress work on the flow's branch in the main checkout"
+        " - discard it yourself (fixture/, stray/deep/fixture/, stray/plain.txt):"
+        " git -C \"%s\" reset --hard && git -C \"%s\" clean -fd - git clean leaves fixture/,"
+        " stray/deep/fixture/, each holding its own git repository: remove them by hand\n"
+        % (main, main))
+    assert (nested_left(main), Git(cwd=str(main)).dirty_paths()) == (NESTED, before)
+
+
+def test_the_flow_branch_discard_dies_when_it_cannot_list_the_nested_repositories(
+        stuck, capsys, monkeypatch):
+    main, _ = stuck
+    leave_nested(main)
+    before = Git(cwd=str(main)).dirty_paths()
+    monkeypatch.setattr(Git, "untracked_repositories", lambda self: None)
+
+    assert died_of(capsys, lambda: discard_flow_branch_work(bound(main, main), {})) == (
+        1, "", "orch: could not list the untracked files in %s - nothing was discarded\n" % main)
+    assert (nested_left(main), Git(cwd=str(main)).dirty_paths()) == (NESTED, before)
 
 
 def test_the_flow_branch_discard_with_nothing_to_discard_reads_no_checkout(main):
