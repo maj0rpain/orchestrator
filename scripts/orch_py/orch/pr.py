@@ -85,7 +85,8 @@ from orch.flow_state import (STATE_UNREADABLE_MSG, StateUnreadable, flow_base_fa
                              flow_holding_phase, flow_state_file, recorded_number,
                              require_state_read, require_value, state_write_many)
 from orch.gh import (COMPLETED, GhFailed, MergedPr, MergedPrCreated, OpenPr, Unparsed, gh_or_die,
-                     gh_reason, label_listed)
+                     gh_reason, label_listed, merged_prs_from_phrase, merged_prs_phrase,
+                     open_prs_phrase)
 from orch.git import Git, git_failed, git_push_reason
 from orch.markdown import unfenced_lines
 from orch.repo import REPO_REMEDY
@@ -138,8 +139,9 @@ def branch_open_pr(gh, branch: str, code: int = 1) -> Optional[int]:
     module trusts - its PR filter dropping the fork PRs, with its one line
     when it drops any - or None when the branch has none. A GitHub that
     cannot be read, and a listing that does not parse, die with <code>."""
-    prs = gh_or_die("list the open PRs from " + branch, gh.prs_open, branch, code=code,
-                    unparsed="the open PRs from %s could not be read" % branch)
+    listing = open_prs_phrase(branch, "")
+    prs = gh_or_die("list " + listing, gh.prs_open, branch, code=code,
+                    unparsed=listing + " could not be read")
     kept = trust_filter_prs(branch, prs)
     if not kept:
         return None
@@ -744,11 +746,11 @@ def last_release(cmd: CheckoutRun, base: str, default: str,
     between them, fork PRs dropped (trust_filter_prs), the one with the
     greatest creation time, whatever order gh answers in; None when there is
     none (ADR-0075). <base_into_default> is the caller's "<base> into
-    <default>", which every message names. Dies on a failed read or one that
+    <default>", which the fork-PR line names. Dies on a failed read or one that
     does not parse."""
-    merged = gh_or_die("list the merged PRs from " + base_into_default,
-                       cmd.adapters.gh().prs_merged_created, base, default,
-                       unparsed="the merged PRs from %s could not be read" % base_into_default)
+    listing = merged_prs_from_phrase(base, default)
+    merged = gh_or_die("list " + listing, cmd.adapters.gh().prs_merged_created, base, default,
+                       unparsed=listing + " could not be read")
     kept = trust_filter_prs(base_into_default, merged)
     return max(kept, key=lambda pr: pr.created_at, default=None)
 
@@ -774,9 +776,9 @@ def pr_release(args: List[str], cmd: CheckoutRun) -> Optional[int]:
         die("the base branch is the default branch (%s) - there is nothing to release;"
             " set another with base set" % default)
     base_into_default = "%s into %s" % (base, default)
-    open_prs = gh_or_die("list the open PRs from " + base_into_default, cmd.adapters.gh().prs_open,
-                         base, default,
-                         unparsed="the open PRs from %s could not be read" % base_into_default)
+    open_listing = open_prs_phrase(base, default)
+    open_prs = gh_or_die("list " + open_listing, cmd.adapters.gh().prs_open, base, default,
+                         unparsed=open_listing + " could not be read")
     kept = trust_filter_prs(base, open_prs)
     if kept:
         die("a release PR from %s is already open: #%d" % (base_into_default, kept[0].number))
@@ -784,8 +786,10 @@ def pr_release(args: List[str], cmd: CheckoutRun) -> Optional[int]:
     # Read from the merged PRs' bodies rather than GitHub's closing-issue
     # links: GitHub only links closing keywords on PRs into the default
     # branch, and a Refs line never links at all.
-    bodies = gh_or_die("list the PRs merged into " + base, cmd.adapters.gh().prs_merged_bodies,
-                       base, last.created_at if last else "")
+    merged_listing = merged_prs_phrase(base, "")
+    bodies = gh_or_die("list " + merged_listing, cmd.adapters.gh().prs_merged_bodies,
+                       base, last.created_at if last else "",
+                       unparsed=merged_listing + " could not be read")
     refs = referenced_issues(bodies)
     issues: List[str] = []
     # The listing of open issues leaves pull requests out, so a reference to

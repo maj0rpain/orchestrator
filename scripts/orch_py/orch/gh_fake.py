@@ -1456,18 +1456,29 @@ class FakeGh:
 
     # --- PR operations ---
 
+    def _cut(self, numbers: Iterator[int], search: bool) -> List[int]:
+        """A PR listing's newest-first <numbers> cut at the limit the real
+        listing is cut at (pr_list_limit), the oldest dropped."""
+        return list(numbers)[:real.pr_list_limit(self.env, search)]
+
     def prs_open(self, head: str, base: str = "") -> List[ListedPr]:
         """The open PRs from <head>, into <base> where one is named, newest
         first, as ListedPr records, the flag read by _cross_repository_flag
-        (Unparsed on one stored as neither `true` nor `false`)."""
+        (Unparsed on one stored as neither `true` nor `false`). Cut at the
+        issue-list limit, the oldest dropped, with a warning when the cut is
+        reached."""
         self._failing("adapter_prs_open")
-        return [ListedPr(n, _cross_repository_flag(self.store, n))
-                for n in self._prs_open_from(head, base)]
+        rows = [ListedPr(n, _cross_repository_flag(self.store, n))
+                for n in self._cut(self._prs_open_from(head, base), search=False)]
+        real.pr_list_limit_warn(self.env, len(rows), real.open_prs_phrase(head, base),
+                                search=False)
+        return rows
 
     def _prs_open_from(self, head: str, base: str) -> Iterator[int]:
         """The numbers of the stored open PRs from <head>, into <base> where
-        one is named, newest first - with no fault check, so pr_create's
-        duplicate check never takes prs_open's fault."""
+        one is named, newest first - with no fault check and no cut, so
+        pr_create's duplicate check never takes prs_open's fault or its
+        limit."""
         for n in self._prs("OPEN"):
             if _pr_head(self.store, n) == head and (not base or _pr_base(self.store, n) == base):
                 yield n
@@ -1481,20 +1492,27 @@ class FakeGh:
     def prs_open_bodies(self) -> List[OpenPrBody]:
         """Every open PR, newest first, as OpenPrBody records - the stored
         body with every trailing newline dropped, as the adapter's builder
-        drops them (empty where unset), the flag as prs_open reads it."""
+        drops them (empty where unset), the flag as prs_open reads it. Cut at
+        the issue-list limit, the oldest dropped, with a warning when the cut
+        is reached."""
         self._failing("adapter_prs_open_bodies")
-        return [OpenPrBody(n, (_pr_body(self.store, n) or "").rstrip("\n"),
+        rows = [OpenPrBody(n, (_pr_body(self.store, n) or "").rstrip("\n"),
                            _cross_repository_flag(self.store, n))
-                for n in self._prs("OPEN")]
+                for n in self._cut(self._prs("OPEN"), search=False)]
+        real.pr_list_limit_warn(self.env, len(rows), "the open PRs", search=False)
+        return rows
 
     def prs_open_mergeability(self) -> List[OpenPr]:
         """Every open PR, newest first, as OpenPr records, the mergeable the
         stored mergeable file (UNKNOWN where unset), the flag as prs_open
-        reads it."""
+        reads it. Cut at the issue-list limit, the oldest dropped, with a
+        warning when the cut is reached."""
         self._failing("adapter_prs_open_mergeability")
-        return [OpenPr(n, _pr_head(self.store, n) or "", _mergeable(self.store, n),
+        rows = [OpenPr(n, _pr_head(self.store, n) or "", _mergeable(self.store, n),
                        _cross_repository_flag(self.store, n))
-                for n in self._prs("OPEN")]
+                for n in self._cut(self._prs("OPEN"), search=False)]
+        real.pr_list_limit_warn(self.env, len(rows), "the open PRs", search=False)
+        return rows
 
     def _merged_from(self, head: str, base: str) -> Iterator[int]:
         """The numbers of the stored merged PRs whose stored head is <head>
@@ -1503,39 +1521,52 @@ class FakeGh:
             if _pr_head(self.store, n) == head and _pr_base(self.store, n) == base:
                 yield n
 
+    def _merged_into(self, base: str, since: str) -> Iterator[int]:
+        """The numbers of the stored merged PRs whose stored base is <base>,
+        merged at or after <since>, the stored merged_at (the epoch where
+        unset), newest first; an empty <since> means no bound."""
+        for n in self._prs("MERGED"):
+            if _pr_base(self.store, n) == base and _merged_at(self.store, n) >= since:
+                yield n
+
     def prs_merged(self, head: str, base: str) -> List[MergedPrHead]:
         """The merged PRs from <head> into <base>, newest first, as
         MergedPrHead records, the head SHA as _head_oid reads it, the flag
-        as prs_open reads it."""
+        as prs_open reads it. Cut at the issue-list limit, the oldest
+        dropped, with a warning when the cut is reached."""
         self._failing("adapter_prs_merged")
-        return [MergedPrHead(n, _head_oid(self.store, n), _cross_repository_flag(self.store, n))
-                for n in self._merged_from(head, base)]
+        rows = [MergedPrHead(n, _head_oid(self.store, n), _cross_repository_flag(self.store, n))
+                for n in self._cut(self._merged_from(head, base), search=False)]
+        real.pr_list_limit_warn(self.env, len(rows),
+                                real.merged_prs_from_phrase(head, base), search=False)
+        return rows
 
     def prs_merged_created(self, head: str, base: str) -> List[MergedPrCreated]:
         """The merged PRs from <head> into <base>, newest first, as
         MergedPrCreated records - the stored created_at (the epoch where
-        unset), the flag as prs_open reads it."""
+        unset), the flag as prs_open reads it. Cut at the issue-list limit,
+        the oldest dropped, with a warning when the cut is reached."""
         self._failing("adapter_prs_merged_created")
-        return [MergedPrCreated(n, _pr_created_at(self.store, n),
+        rows = [MergedPrCreated(n, _pr_created_at(self.store, n),
                                 _cross_repository_flag(self.store, n))
-                for n in self._merged_from(head, base)]
+                for n in self._cut(self._merged_from(head, base), search=False)]
+        real.pr_list_limit_warn(self.env, len(rows),
+                                real.merged_prs_from_phrase(head, base), search=False)
+        return rows
 
     def prs_merged_closing(self, base: str, since: str) -> List[MergedPr]:
         """The merged PRs into <base> merged at or after <since>, newest
         first, as MergedPr records - the stored merged_at (the epoch where
         unset), the stored closing numbers as _closing reads them (an empty
         line skipped, Unparsed on one that is not a plain number), the flag
-        as prs_open reads it."""
+        as prs_open reads it. A search, cut at the effective issue-list
+        limit, the oldest dropped, with a warning when the cut is reached."""
         self._failing("adapter_prs_merged_closing")
-        rows = []
-        for n in self._prs("MERGED"):
-            if _pr_base(self.store, n) != base:
-                continue
-            merged_at = _merged_at(self.store, n)
-            if merged_at < since:
-                continue
-            rows.append(MergedPr(n, _pr_head(self.store, n) or "", merged_at,
-                                 _closing(self.store, n), _cross_repository_flag(self.store, n)))
+        rows = [MergedPr(n, _pr_head(self.store, n) or "", _merged_at(self.store, n),
+                         _closing(self.store, n), _cross_repository_flag(self.store, n))
+                for n in self._cut(self._merged_into(base, since), search=True)]
+        real.pr_list_limit_warn(self.env, len(rows), real.merged_prs_phrase(base, since),
+                                search=True)
         return rows
 
     def pr_merged_closing(self, n: int, base: str) -> List[MergedPr]:
@@ -1553,12 +1584,16 @@ class FakeGh:
         """The stored body of every merged PR into <base>, newest first,
         each followed by a newline - merged at or after <since>, the stored
         merged_at (the epoch where unset); an empty <since> means no bound,
-        as the adapter reads it."""
+        as the adapter reads it. Cut at the issue-list limit - the effective
+        one given a <since>, which makes it a search - the oldest dropped,
+        with a warning when the cut is reached."""
         self._failing("adapter_prs_merged_bodies")
-        return "".join((_pr_body(self.store, n) or "") + "\n"
-                       for n in self._prs("MERGED")
-                       if _pr_base(self.store, n) == base
-                       and (not since or _merged_at(self.store, n) >= since))
+        search = bool(since)
+        bodies = [_pr_body(self.store, n) or ""
+                  for n in self._cut(self._merged_into(base, since), search)]
+        real.pr_list_limit_warn(self.env, len(bodies), real.merged_prs_phrase(base, since),
+                                search)
+        return "".join(body + "\n" for body in bodies)
 
     def pr_create(self, base: str, head: str, title: str, body: str,
                   draft: bool = False, labels: Sequence[str] = ()) -> int:
