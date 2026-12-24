@@ -1,5 +1,11 @@
 # Changelog
 
+## 7.4.105
+
+The repo's dev width hook hashes only the dirty `.md` and `.sh` files around a
+Bash call, not every dirty and untracked file, and starts no hash run when no
+such file is dirty. What it reports is unchanged.
+
 ## 7.4.104
 
 The autopilot image's base tools (the base apt packages, `gh`, Claude Code and the Python dev venv) are built once and shared by every project. A project's `EXTRA_APT_PACKAGES` are now installed in a step of their own, on top of the shared layers and before its `EXTRA_BUILD_COMMAND`, so projects with different package lists no longer each build and store a full copy of the base tools, and editing a list reruns only that step and the ones after it. The env file settings, the build commands and the tools in the image are unchanged, and `scripts/autopilot-up.py --fresh` still rebuilds everything for every project. The first build after this update rebuilds the base tools once; layers from before it stay in Docker's build cache until you prune them.
