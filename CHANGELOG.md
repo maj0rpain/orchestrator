@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.91
+
+The repo-development test-value report (`scripts/dev/test_value.py`) no longer lists a test whose production code ran in a child python as a deletion candidate. Its tracer runs only in the pytest process, and the report read "not seen" as "covers nothing of its own", so it listed the one test of the entry point's SIGPIPE path. Such a function is now marked `"unseen_coverage"` in the JSON, counted on an `Unseen coverage:` line, never given `slow_without_unique_cov` and never a candidate; its static smells are still listed and scored. The signals `redundant_sessions` and `file_open_count` and four helper names, which could no longer match any test, are removed.
+
 ## 7.4.90
 
 On Junie, `orch.sh agent set <role> --host junie --model --global`, with the model value forgotten, no longer stores `--global` as the role's model at local scope and writes it into the role's agent copies. A Junie model name may no longer start with a dash, so the call exits 1 with `model --global is not allowed` and changes nothing. A flag already stored as a Junie model is now reported like any other disallowed value: `agent get` refuses it and doctor fails on it, each naming the `orch.sh agent clear` command that removes it, `agent show` marks it invalid, and sync treats the model as `inherit`.
