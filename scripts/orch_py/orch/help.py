@@ -396,8 +396,17 @@ orch.sh - deterministic operations for the orchestrator flow
                               on its remote, nothing recorded or pushed, and
                               on a merge git could not start, what was merged
                               and recorded before it standing, not pushed.
-                              Either form exits 1 on a failed push, the merge
-                              recorded - rerun to push
+                              Either form, when its push is rejected because
+                              the remote's copy moved meanwhile, takes in what
+                              is new there, as above, and pushes again, up to 3
+                              retries, never forcing and never fetching the
+                              base again. Exit 3 on a conflict there; exit 1
+                              when the branch moved on every try, was rewritten
+                              or cannot be fetched, on a dirty tree or a merge
+                              git could not start, and at once, with git's
+                              reason, on a push that failed with nothing new on
+                              the remote - the merges and base SHA recorded,
+                              rerun to push
   branch retire <old> <new>   rename <old> aside to <new>, republishing it on
                               origin and deleting the old remote ref, without
                               force-pushing over anything; records the
