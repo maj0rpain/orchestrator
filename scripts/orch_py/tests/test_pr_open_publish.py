@@ -721,15 +721,6 @@ def test_a_recorded_pr_github_cannot_read_dies_relaying_gh(tmp_path, root, recor
         1, "", "orch: gh could not read PR #50, recorded in state: HTTP 502: Bad Gateway\n")
 
 
-def test_a_recorded_pr_is_checked_with_one_read(tmp_path, root, recorded, seed, capsys):
-    one_combined_read(recorded)
-
-    assert pr_open(tmp_path, recorded, checkout_git(root, FLOW_BRANCH), title="New title") == 0
-
-    assert capsys.readouterr() == ("50\n", "")
-    assert seed.pr_title_of(50) == "New title"
-
-
 def test_a_rejected_push_on_restart_leaves_the_pr_unwritten(tmp_path, root, recorded, seed,
                                                             capsys):
     assert open_outcome(tmp_path, recorded, checkout_git(root, FLOW_BRANCH, rejected=True),
@@ -764,8 +755,9 @@ def test_a_second_failed_label_names_the_label_that_landed(tmp_path, root, recor
         " - already written: the title, the body, the label 'one'\n")
 
 
-def test_a_recorded_pr_is_updated_without_listing_the_branch_s_open_prs(tmp_path, root, recorded,
-                                                                       seed, capsys):
+def test_a_recorded_pr_is_updated_from_one_read_without_listing_the_branch_s_open_prs(
+        tmp_path, root, recorded, seed, capsys):
+    one_combined_read(recorded)
     recorded.fail("adapter_prs_open", GH_502)
 
     assert pr_open(tmp_path, recorded, checkout_git(root, FLOW_BRANCH), title="New title") == 0
@@ -929,8 +921,10 @@ def published_pr(seed):
     return seed.pr_title_of(50), seed.pr_body_of(50), seed.pr_labels_of(50), seed.draft_of(50)
 
 
-def test_publish_updates_the_open_pr_on_its_branch_opening_none(tmp_path, root, published, seed,
-                                                                 capsys):
+def test_publish_updates_the_open_pr_on_its_branch_from_one_listing_and_one_read_opening_none(
+        tmp_path, root, published, seed, capsys):
+    one_combined_read(published)
+    published.fail_after("adapter_prs_open", 1, GH_502)
     git = checkout_git(root, QUICK_BRANCH)
 
     assert orch_pr(published, git, "publish", "16", "New title", body_file(tmp_path), "--label",
@@ -941,17 +935,6 @@ def test_publish_updates_the_open_pr_on_its_branch_opening_none(tmp_path, root, 
     assert published_pr(seed) == (
         "New title", "Closes #16\n\n" + COMPLETE_BODY, ["keep-me", "ci"], False)
     assert not state_json(root).exists()
-
-
-def test_publish_finds_and_checks_the_open_pr_with_one_listing_and_one_read(
-        tmp_path, root, published, seed, capsys):
-    one_combined_read(published)
-    published.fail_after("adapter_prs_open", 1, GH_502)
-
-    assert publish(tmp_path, published, checkout_git(root, QUICK_BRANCH)) == 0
-
-    assert capsys.readouterr() == ("50\n", PUBLISH_FOUND % 50)
-    assert seed.pr_body_of(50) == "Closes #16\n\n" + COMPLETE_BODY
 
 
 @pytest.mark.parametrize("extra", [(), ("--draft",)], ids=["ready", "draft"])

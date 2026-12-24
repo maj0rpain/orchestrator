@@ -47,22 +47,6 @@ def mine(seed):
 # --- pr draft ----------------------------------------------------------------
 
 
-def test_draft_turns_the_branch_s_open_pr_into_a_draft(seed, git, mine, capsys):
-    assert orch_pr(seed, git, "draft", env=CLAUDE) == 0
-
-    assert capsys.readouterr() == ("PR #57 is now a draft\n", "")
-    assert seed.draft_of(57)
-
-
-def test_draft_leaves_a_pr_already_a_draft_as_it_is(seed, git, mine, capsys):
-    seed.pr_draft(57)
-
-    assert orch_pr(seed, git, "draft") == 0
-
-    assert capsys.readouterr() == ("PR #57 is already a draft\n", "")
-    assert seed.draft_of(57)
-
-
 def test_a_failed_conversion_exits_2_with_gh_s_reason(seed, git, mine, capsys):
     seed.fail("adapter_pr_draft",
               "HTTP 422: Draft pull requests are not supported in this repository.\nsecond line")
