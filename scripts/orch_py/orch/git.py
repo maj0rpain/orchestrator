@@ -123,7 +123,8 @@ An operation runs where its adapter is bound, and `at(path)` binds it: the
 adapter in the same environment at <path>, as `git -C <path>` run from its
 own directory, a top-level operation at the bound checkout's top level.
 `at_top(path)` is the bind for a directory the caller has just read as a top
-level: `at`'s adapter, knowing that top level, so it never looks it up.
+level: `at`'s adapter, knowing that top level, so it never looks it up,
+tree_state's own read aside.
 `directory()`, on Git, FakeGit and the fake's view alike, answers an
 adapter's directory by name, normalised textually, which across a `..` after
 a symlink can differ from the one git runs in, and starts no git: the
@@ -136,7 +137,9 @@ There is no generic run: each later noun adds the operations it needs, each
 with a test run against a real repository and against FakeGit, asserting the
 same answers. An operation that takes no path and lists none runs in the
 adapter's own directory, text_hash aside; one whose paths must read the same
-from any directory of the checkout runs at its top level. The scan's, Lines
+from any directory of the checkout runs at its top level, unless its git
+command reads or lists them from there itself, as changed_paths' and
+tree_names' do: those run in the adapter's own directory. The scan's, Lines
 fate's and the lookup's reads answer their "could not" value, never raising,
 on a git failure. The one rule: every command - an operation run only for its
 effect - answers Optional[GitFailure], None when it is done, else git's status
@@ -470,9 +473,10 @@ class Git:
 
     def at_top(self, path: str) -> Git:
         """The adapter at(<path>) answers, its bound directory known as its
-        checkout's top level, so no top-level operation looks it up. Checks
-        nothing: the caller has just read <path> as a top level. An empty
-        <path> on an unbound adapter binds no directory, so none is known."""
+        checkout's top level, so no top-level operation looks it up, save
+        tree_state, which always reads its own. Checks nothing: the caller has
+        just read <path> as a top level. An empty <path> on an unbound adapter
+        binds no directory, so none is known."""
         bound = self.at(path)
         bound._top_level = bound._top_dir = bound.cwd
         return bound

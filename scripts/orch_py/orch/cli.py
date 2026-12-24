@@ -20,7 +20,8 @@ maker of a RunContext, defaults the real git adapter and the process's
 environment for a dispatched run and binds the adapter at the checkout root,
 so every git read made through the context runs at that root wherever the
 process runs. A root the run resolved itself is bound with its top level known
-(at_top), so the run reads it once; a handed-in root, which need not be a top
+(at_top), so the run reads it once, the working-tree state's own read
+(orch.git's tree_state) aside; a handed-in root, which need not be a top
 level, is bound with at. The entry shape: every noun's entry is
 entry(argv, context), the arguments after the noun and the run's RunContext,
 followed by any keywords of its own that are not location - slug and help take
