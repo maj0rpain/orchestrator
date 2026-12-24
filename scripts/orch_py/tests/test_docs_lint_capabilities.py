@@ -5,9 +5,8 @@ agent names a skill by its Claude-scoped name or hardcodes a host ask-tool
 name, and the reference's table, its Agent settings section (#1359), its
 Unverified Junie cells (#2003, #1986) and its fallbacks for opening a report
 (#1309), running a subagent pool (#3118) and starting a fresh subagent as a
-defined agent (#4647) keep their shape. Each test asserts
-only what a rule returns, or what a run of their registry checks prints and
-exits with."""
+defined agent (#4647) keep their shape. Each test asserts only what a rule
+returns."""
 from __future__ import annotations
 
 import pytest

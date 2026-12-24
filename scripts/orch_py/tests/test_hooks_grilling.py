@@ -362,11 +362,11 @@ def test_the_message_names_the_repo_s_own_triage_labels(hook_repo, hook_env, eve
             "`human-only`" in text, "is `ready-for-agent`" in text) == (True, False)
 
 
-# Size matrix (#1980): Claude Code keeps hook context of 10 KB or more out of
-# the conversation. Every host, entry point and flow state, in a repo whose
-# triage labels map to long non-canonical strings, stays under 8,000 bytes
-# (below 10 KB because the plugin root path and the flow slug vary by
-# install).
+# Size limit (#1980): Claude Code keeps hook context of 10 KB or more out of
+# the conversation. A Claude Code load of orch-interview and a Junie plan
+# confirmation, beside a flow with an issue and a long slug, in a repo whose
+# triage labels map to long non-canonical strings, stay under 8,000 bytes
+# (below 10 KB because the plugin root path and the flow slug vary by install).
 LONG = "x" * 60
 SIZE_BUDGET = 8000
 

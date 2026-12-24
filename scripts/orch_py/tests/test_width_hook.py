@@ -5,9 +5,8 @@ directory of its own. The cases are those of the two deleted bash sections,
 the edit width hook's and the bash width hook's, carried over, plus the
 nested-repo case, where the port departs from the bash hook. Each asserts what
 a run leaves - its exit status, its stderr and whether a snapshot is left
-behind - and a few also count the fake's root lookups and listings. The
-registration in .claude/settings.json and the entry script,
-scripts/dev/hook-edit-width.py, are tested end to end."""
+behind. The command .claude/settings.json registers, copied here as COMMAND, is
+run end to end through the entry script, scripts/dev/hook-edit-width.py."""
 from __future__ import annotations
 
 import hashlib
@@ -45,14 +44,11 @@ class Checkouts(FakeGit):
     not a regular readable file or its name holds a newline. A directory in
     two checkouts is in the one given first. Bound with at(path), as the hook
     binds the adapter, it answers toplevel() and dirty_file_hashes() at
-    <path>; it counts those calls, and answers None to the latter while
-    listing_fails."""
+    <path>, and answers None to the latter while listing_fails."""
 
     def __init__(self, *roots):
         super().__init__()
         self.committed = {}
-        self.lookups = 0
-        self.listings = 0
         self.listing_fails = False
         for root in roots:
             self.commit(root)
@@ -83,7 +79,6 @@ class Checkouts(FakeGit):
     def root_of(self, path):
         """The root of the checkout holding directory <path>, else None:
         what toplevel() of the fake bound at <path> answers."""
-        self.lookups += 1
         for root in self.committed:
             if os.path.isdir(path) and (path == root or path.startswith(root + "/")):
                 return root
@@ -92,7 +87,6 @@ class Checkouts(FakeGit):
     def listing(self, root):
         """The dirty files of checkout <root>, as (hash, path) pairs: what
         dirty_file_hashes() of the fake bound at <root> answers."""
-        self.listings += 1
         if self.listing_fails:
             return None
         committed = self.committed[root]
@@ -504,7 +498,7 @@ def test_a_changed_file_under_a_repo_nested_in_the_checkout_is_judged_by_the_sna
         2, past("docs/inner/notes.md", 3))
 
 
-# --- the registration and the entry script ---------------------------------------------
+# --- the registered command and the entry script ------------------------------
 
 
 def run_command(stdin_text, cwd):

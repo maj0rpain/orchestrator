@@ -5,7 +5,7 @@ starts (#1359), each lens agent owns its brief (#177) and its description names
 the skills that run the spec review, every agent is named for its file and
 declares a safe tools: list (ADR-0026), and the closer's Filing section names
 every labelled line of a filed body. Each test asserts only what a rule
-returns, or what a run of their registry checks prints and exits with."""
+returns."""
 from __future__ import annotations
 
 import pytest

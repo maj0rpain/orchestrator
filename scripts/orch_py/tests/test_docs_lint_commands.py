@@ -4,8 +4,7 @@ skill or agent offers has a command file, no command runs orch.sh itself and
 each is a thin route to an orch- skill section that exists (#127), no skill or
 agent calls a sub-issue endpoint (#179), every gh call in one passes -R (#520),
 and every noun orch.sh routes, with its verbs, is in the CLI conventions. Each
-test asserts only what a rule returns, or what a run of their registry checks
-prints and exits with."""
+test asserts only what a rule returns."""
 from __future__ import annotations
 
 from conftest import unreadable, write

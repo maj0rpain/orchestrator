@@ -4,8 +4,7 @@ tmp_path roots: each audit skill's Hand off step files through audit file
 area-<k>.md findings file and runs no agent sync, its Report step runs audit
 report and its Rank step states its categories, and orch-audit-tests' opening
 names the brief that holds the quality rule (#2485, #2528). Each test asserts
-only what a rule returns, or what a run of their registry checks prints and
-exits with."""
+only what a rule returns."""
 from __future__ import annotations
 
 from conftest import write

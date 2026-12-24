@@ -2,8 +2,7 @@
 tmp_path roots - git repos where a rule reads the tracked files, save the one
 in no repository that makes the listing fail: old skill and command names, commands named after a host built-in, old glossary names, the
 skill directories' prefix and name lines, and backticked orch- names that
-resolve. Each test asserts only what a rule returns, or what a run of their
-registry checks prints and exits with."""
+resolve. Each test asserts only what a rule returns."""
 from __future__ import annotations
 
 from conftest import git_repo, unreadable, write, write_files, write_staged

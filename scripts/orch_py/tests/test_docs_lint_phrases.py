@@ -3,8 +3,7 @@ tmp_path roots: each listed file, or section of one, names its phrase, read
 flattened so a phrase wrapped across lines still counts - the rule behind the
 Agent settings, stdin, long-command, autopilot docs, PR-writing, turn-final
 reply, issue labels, branch verification and Zen of Python readers checks.
-Each test asserts only what the rule returns, or what a run of its registry
-checks prints and exits with."""
+Each test asserts only what the rule returns."""
 from __future__ import annotations
 
 from conftest import write

@@ -5,8 +5,7 @@ declines and both reviewer prompts are the seven variables (#418, #1532), a
 standalone pass takes --no-smells (#419, #4524), the test-cost paragraph and
 smells sit where they belong (#1307), the pass lives in its own skill
 (#1138), and the three homes of the spec-named tests rule name Testing
-Decisions (#4516). Each test asserts only what a rule returns, or what a run
-of their registry checks prints and exits with."""
+Decisions (#4516). Each test asserts only what a rule returns."""
 from __future__ import annotations
 
 from conftest import write

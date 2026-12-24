@@ -4,7 +4,7 @@ image, every compose build arg is named in docker/.env.example, the autopilot
 service's CPU and memory limits read ORCH_CPUS and ORCH_MEMORY, every autopilot
 setting's variable is in the env example, and the clone directory is one path
 everywhere (#1497, #1569, #1587, #3103, #3046). Each test asserts only what a
-rule returns, or what a run of their registry checks prints and exits with."""
+rule returns."""
 from __future__ import annotations
 
 import pytest
