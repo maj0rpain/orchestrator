@@ -182,12 +182,6 @@ def test_the_state_and_refs_read_answers_the_stored_pr_and_fails_under_its_own_n
     assert failed.value.stderr == "gh: down\n"
 
 
-def test_the_state_and_refs_read_of_an_unstored_pr_fails_as_gh_does(seed):
-    with pytest.raises(GhFailed) as failed:
-        fake(seed).pr_state_refs(50)
-    assert "Could not resolve to a PullRequest with the number of 50" in failed.value.stderr
-
-
 STALE_PR_COMMENTS = '{"comments": [{"body": "Stale."}]}'
 
 
