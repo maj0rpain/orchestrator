@@ -10,7 +10,7 @@ import pytest
 from conftest import died_of
 from orch import slug
 from orch.cli import run_context
-from orch.git import FakeGit
+from orch.git_fake import FakeGit
 
 
 def run_slug(argv):

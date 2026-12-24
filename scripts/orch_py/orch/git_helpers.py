@@ -4,7 +4,7 @@ keeps them out (exclude_orch_dirs, exclude_line, exclude_missing), the keys
 a git config scope holds, dying where git cannot read it
 (config_scope_read_or_die), and one key's value, dying the same way
 (config_value_or_die). orch.git stays the
-adapter alone, with its fake."""
+adapter alone."""
 from __future__ import annotations
 
 import os

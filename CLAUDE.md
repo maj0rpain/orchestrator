@@ -59,8 +59,9 @@ auto` for xdist), with the dev dependencies of
 `scripts/orch_py/requirements-dev.txt` installed (the image's `/opt/orch-dev`
 venv has them). They use `tmp_path`, `monkeypatch` and the in-process fakes
 (`orch.gh_fake`'s `FakeGh` and `FakeStore`, on the fake store its module
-docstring documents; `orch.git`'s `FakeGit`; `orch.docker_fake`'s `FakeDocker`
-and `DockerStore`), and the planted-command fixtures in `tests/conftest.py`.
+docstring documents; `orch.git_fake`'s `FakeGit`; `orch.docker_fake`'s
+`FakeDocker` and `DockerStore`), and the planted-command fixtures in
+`tests/conftest.py`.
 Run `scripts/test/all.sh` before each commit: it runs the docs linter and the
 whole pytest suite and prints one verdict line, `all.sh: PASS` or `all.sh:
 FAIL (<part>, ...)`. CI runs it on every PR.

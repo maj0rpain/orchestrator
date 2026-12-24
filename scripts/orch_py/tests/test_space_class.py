@@ -4,16 +4,11 @@ from __future__ import annotations
 
 import re
 
-import pytest
-
 from conftest import ASCII_SPACE
 from orch.space_class import SPACE_CLASS
 
 
-# Every ASCII character, each a case named by its code.
-ASCII = [pytest.param(chr(code), id="%#04x" % code) for code in range(128)]
-
-
-@pytest.mark.parametrize("char", ASCII)
-def test_space_class_matches_an_ascii_character_only_when_it_is_whitespace(char):
-    assert bool(re.fullmatch(SPACE_CLASS, char)) == (char in ASCII_SPACE)
+def test_space_class_matches_exactly_the_ascii_whitespace_characters():
+    matched = {char for char in map(chr, range(128))
+               if re.fullmatch(SPACE_CLASS, char)}
+    assert matched == set(ASCII_SPACE)

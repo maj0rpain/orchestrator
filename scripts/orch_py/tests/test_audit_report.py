@@ -8,7 +8,7 @@ import shutil
 
 import pytest
 
-from orch.git import FakeGit
+from orch.git_fake import FakeGit
 from conftest import AUDIT_FIXTURES, CHECKOUT, edit, orch_audit
 
 

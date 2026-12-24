@@ -23,6 +23,17 @@ the #3075 and ADR-0057 amendments stand. Each listing's one parser sits beside
 its `--jq` expression in the adapter, and the fake builds the records directly
 from its store, emulating no jq encoding.
 
+Amended by #6263: a `gh issue list` or `gh pr list` listing that answers
+records is declared once, as a `Listing` under its record class: each column
+named for the record's field, with its GitHub field, its `--jq` projection,
+its check and any conversion. The listing's `--json` list, its `--jq`
+expression and its parser are all derived from that declaration, which
+replaces #4756's parser beside the `--jq` expression for these listings. The
+GraphQL listings and the single-record reads keep a query or `--jq` and a
+parser written by hand. The records #4756 names are examples, not a fixed set:
+`CandidateRow` and `MergedPrCreated` are listing records under the same rule,
+and so is any added later.
+
 orch.sh and doctor.sh reach GitHub only through adapter operations named for
 what their callers need; each owns gh's flags, `--jq` expressions, URL parsing
 and exit-code quirks, and prints plain text. Behaviour tests replace those

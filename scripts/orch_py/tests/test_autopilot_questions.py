@@ -452,6 +452,15 @@ def test_questions_dies_on_a_failed_read_listing_nothing(root, seed, capsys, bre
     assert (run_ap(seed, root, CLAUDE, "questions"), capsys.readouterr()) == (1, ("", message))
 
 
+def test_questions_reads_no_comments_of_an_issue_its_labels_rule_out(root, seed, capsys):
+    seed.issue(18, "open", "needs-human", "ready-for-agent")
+    seed.fail("adapter_issue_comments", GH_502)
+
+    assert (run_ap(seed, root, CLAUDE, "questions"), capsys.readouterr()) == (
+        0, ("nothing pending: no open needs-human issue of an autopilot flow\n", ""))
+    assert seed.comment_reads() == 0
+
+
 # --- resume ---------------------------------------------------------------------
 
 

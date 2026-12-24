@@ -1,8 +1,9 @@
 """The audit noun, which orch.sh hands to the package: its begin
 verb, which makes an audit run's working directory (ADR-0064), its report
 verb, which renders a run directory's ranked file and area files into one
-HTML page, byte for byte as the bash renderer it replaced did (the golden
-files in tests/audit_report/ pin it) save one departure - a zero-padded
+HTML page, byte for byte as the bash renderer it replaced did
+(tests/test_audit_report.py checks parts of the page rendered from the run
+directories in tests/audit_report/) save one departure - a zero-padded
 `@@ top` or `@@ areas` number shows in canonical form (canonical_number), so
 `@@ top 010` links #finding-10 and `@@ areas 03` shows 3 - its file verb,
 which with --run files a run's picked findings from its ranked file, linking
