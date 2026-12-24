@@ -11,7 +11,8 @@ import pytest
 from orch import pr
 from orch.flow_state import STATE_UNREADABLE_MSG
 from orch.cli import run_context
-from orch.git import FakeGit, Git
+from orch.git import Git
+from orch.git_fake import FakeGit
 from orch.repo import REPO_REMEDY
 from conftest import (GH_502, GITHUB_ORIGIN, CLAUDE, fake, git_repo, hold_flow, orch_pr, outcome,
                       run_git, snapshot, write)

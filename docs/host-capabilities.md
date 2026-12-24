@@ -355,9 +355,9 @@ keeps its brief's read-only tools, so every path behaves alike.
 ### Open a report in the browser
 
 Write a Markdown summary in chat instead of opening the HTML report: the
-skill that wrote the report (`orch-audit-tests`) says what the summary
-holds. Still name the HTML file's path, so a human on a machine with a
-browser can open it by hand.
+skill that wrote the report (`orch-audit-docs`, `orch-audit-code` or
+`orch-audit-tests`) says what the summary holds. Still name the HTML file's
+path, so a human on a machine with a browser can open it by hand.
 
 ### Run a long command
 
@@ -392,9 +392,10 @@ looks for the Junie CLI install with a literal
 Some hosts drop the execute bit on the plugin's scripts when they install or
 update it: Junie does, and the first hook to run then fails with `Permission
 denied` (#142). So nothing in the plugin relies on the bit. `hooks/hooks.json`
-runs each hook as `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/orch_py/hook.py"
-<hook>`, and every skill and doc runs `bash "$ORCH" …`, never the script
-alone. `scripts/orch_py/tests/test_hook_entry.py` enforces the hooks rule and
+runs each hook as
+`python3 -S "${CLAUDE_PLUGIN_ROOT}/scripts/orch_py/hook.py" <hook>`, and every
+skill and doc runs `bash "$ORCH" …`, never the script alone.
+`scripts/orch_py/tests/test_hook_entry.py` enforces the hooks rule and
 runs each hook with its scripts at mode 644; the docs lint's
 `scan_orch_bash`, in `orch.docs_lint`'s `orch_sh.py`, enforces the `orch.sh`
 rule.

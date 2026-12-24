@@ -7,17 +7,19 @@ linked, blocked and verified, the save point a resume reads, bash's layout
 included, and every death on and off GitHub - and breakdown state, read from
 the save point and GitHub, with both verbs' argument refusals and the unknown
 op's - each checked by its stdout, its exit code and its `orch:` message, as
-the bash breakdown noun answered, and by the store and save point it left."""
+the bash breakdown noun answered but for a published marker, now checked
+against GitHub, and by the store and save point it left."""
 from __future__ import annotations
 
 import pytest
 
 from conftest import (FOREIGN_BLOCKER, GH_502, git_repo, labels_doc, move_elsewhere, snapshot,
-                      write_labels_doc)
+                      unreadable, write_labels_doc)
 from orch import breakdown
 from orch.cli import run_context
 from orch.gh_fake import FakeGh
-from orch.git import FakeGit, Git
+from orch.git import Git
+from orch.git_fake import FakeGit
 from orch.repo import REPO_REMEDY, RepoPin
 
 # The checkout's origin: a GitHub repo, so the Repo resolves.
@@ -59,48 +61,143 @@ def test_a_spec_with_no_saved_draft_and_no_tickets_has_no_breakdown(root, seed, 
     assert capsys.readouterr() == ("none\n", "")
 
 
-def test_a_spec_with_no_saved_draft_whose_tickets_exist_is_complete(root, seed, capsys):
+def test_a_spec_with_no_saved_draft_whose_tickets_exist_is_sub_issues(root, seed, capsys):
     seed.issue(50, "open")
     seed.issue(60, "open")
     seed.sub_issue(50, 60)
 
     assert orch_breakdown(root, seed, "state", "50") == 0
-    assert capsys.readouterr() == ("complete\n", "")
+    assert capsys.readouterr() == ("sub-issues\n", "")
 
 
-def test_a_collapsed_breakdown_with_no_saved_draft_is_complete(root, seed, capsys):
+COLLAPSED_BODY = "The spec.\n\n## Ticket\n\nBuild it.\n"
+
+
+def test_a_collapsed_breakdown_with_no_saved_draft_is_collapsed(root, seed, capsys):
     seed.issue(50, "open")
-    seed.body(50, "The spec.\n\n## Ticket\n\nBuild it.\n")
+    seed.body(50, COLLAPSED_BODY)
 
     assert orch_breakdown(root, seed, "state", "50") == 0
-    assert capsys.readouterr() == ("complete\n", "")
+    assert capsys.readouterr() == ("collapsed\n", "")
 
 
-@pytest.mark.parametrize("names, answer", [
-    (("draft.md",), "partial\n"),
-    (("draft.md", "published"), "complete\n"),
-])
-def test_state_answers_from_the_save_point_before_any_github_read_or_repo(
-        root, seed, capsys, names, answer):
+def test_a_saved_draft_not_published_is_partial_with_no_github_read_or_repo(root, seed, capsys):
     # An offline store and no remotes: a GitHub read or a Repo resolution
-    # before the save point is consulted would fail the run.
-    save_point(root, 50, *names)
+    # would fail the run.
+    save_point(root, 50, "draft.md")
     seed.offline()
 
     assert orch_breakdown(root, seed, "state", "50", remotes={}) == 0
+    assert capsys.readouterr() == ("partial\n", "")
+
+
+PUBLISHED_NUMBERS = "1 100 created\n1 100 linked\n2 101 created\n2 101 linked\n"
+
+
+def published_save_point(root, numbers=PUBLISHED_NUMBERS, text=""):
+    """Spec #50's save point under <root> as a finished publish left it, its
+    numbers file holding <numbers> and its saved draft <text>: its directory."""
+    directory = save_point(root, 50, "draft.md", "published")
+    (directory / "draft.md").write_text(text)
+    (directory / "numbers").write_text(numbers)
+    return directory
+
+
+def seed_tickets(seed, linked, unlinked=(), state="open"):
+    """Spec #50, open, and in the store the issues <linked>, its sub-issues,
+    and <unlinked>, no sub-issue of it, each in <state>."""
+    seed.issue(50, "open")
+    for n in (*linked, *unlinked):
+        seed.issue(n, state)
+    for n in linked:
+        seed.sub_issue(50, n)
+
+
+@pytest.mark.parametrize("state", ["open", "closed"])
+def test_a_published_breakdown_with_every_ticket_linked_is_sub_issues_in_one_listing_read(
+        root, seed, capsys, state):
+    published_save_point(root)
+    seed_tickets(seed, (100, 101), state=state)
+    seed.fail_after("adapter_sub_issues", 1, GH_502)
+
+    assert orch_breakdown(root, seed, "state", "50") == 0
+    assert capsys.readouterr() == ("sub-issues\n", "")
+
+
+@pytest.mark.parametrize("linked, unlinked, body", [
+    ((), (100, 101), "The spec.\n"),
+    ((), (100, 101), COLLAPSED_BODY),
+    ((101,), (100,), "The spec.\n"),
+], ids=["all-unlinked", "all-unlinked-collapsed-body", "one-unlinked"])
+def test_a_published_breakdown_with_a_recorded_ticket_unlinked_is_stale(
+        root, seed, capsys, linked, unlinked, body):
+    published_save_point(root)
+    seed_tickets(seed, linked, unlinked)
+    seed.body(50, body)
+
+    assert orch_breakdown(root, seed, "state", "50") == 0
+    assert capsys.readouterr() == ("stale\n", "")
+
+
+@pytest.mark.parametrize("linked, body, answer", [
+    ((100,), "The spec.\n", "sub-issues\n"),
+    ((), COLLAPSED_BODY, "collapsed\n"),
+    ((), "The spec.\n", "stale\n"),
+], ids=["linked", "collapsed-body", "neither"])
+def test_a_published_save_point_recording_no_number_answers_what_the_issue_has(
+        root, seed, capsys, linked, body, answer):
+    save_point(root, 50, "draft.md", "published")
+    seed_tickets(seed, linked)
+    seed.body(50, body)
+
+    assert orch_breakdown(root, seed, "state", "50") == 0
     assert capsys.readouterr() == (answer, "")
 
 
-@pytest.mark.parametrize("operation, message", [
+# Each read of spec #50's breakdown, failing, and the message it dies with;
+# the body is read only when the listing is empty.
+UNREADABLE_BREAKDOWN = [
     ("adapter_sub_issues", "orch: gh could not list sub-issues of #50: HTTP 502: Bad Gateway\n"),
     ("adapter_issue_body", "orch: gh could not read issue #50's body: HTTP 502: Bad Gateway\n"),
-])
+]
+
+
+@pytest.mark.parametrize("operation, message", UNREADABLE_BREAKDOWN)
 def test_a_github_state_cannot_read_exits_2_never_none(root, seed, capsys, operation, message):
     seed.issue(50, "open")
     seed.fail(operation, GH_502)
 
     assert orch_breakdown(root, seed, "state", "50") == 2
     assert capsys.readouterr() == ("", message)
+
+
+@pytest.mark.parametrize("operation, message", UNREADABLE_BREAKDOWN)
+def test_a_github_state_cannot_read_behind_a_published_marker_exits_2(
+        root, seed, capsys, operation, message):
+    published_save_point(root)
+    seed_tickets(seed, (), (100, 101))
+    seed.fail(operation, GH_502)
+
+    assert orch_breakdown(root, seed, "state", "50") == 2
+    assert capsys.readouterr() == ("", message)
+
+
+def test_state_with_no_repo_behind_a_published_marker_exits_2_naming_the_remedy(
+        root, seed, capsys):
+    published_save_point(root)
+
+    assert orch_breakdown(root, seed, "state", "50", remotes={}) == 2
+    assert capsys.readouterr() == ("", "orch: %s\n" % REPO_REMEDY)
+
+
+def test_state_with_an_unreadable_numbers_file_behind_a_published_marker_exits_2_naming_it(
+        root, seed, capsys, monkeypatch):
+    numbers = "%s/numbers" % published_save_point(root)
+    seed_tickets(seed, (100, 101))
+    unreadable(monkeypatch, numbers)
+
+    assert orch_breakdown(root, seed, "state", "50") == 2
+    assert capsys.readouterr() == ("", "orch: could not read %s\n" % numbers)
 
 
 def test_state_with_no_repo_and_an_empty_save_point_exits_2_naming_the_remedy(
@@ -140,6 +237,13 @@ Body three.
 @@ end
 """
 
+# The bodies DRAFT's tickets are created with, as #100, #101 and #102.
+FINAL_BODIES = [
+    "Body one.\n\n## Blocked by\n\nNone (can start immediately)\n",
+    "Body two.\n\n## Blocked by\n\n- #100\n",
+    "Body three.\n\n## Blocked by\n\n- #100\n- #101\n",
+]
+
 
 @pytest.fixture
 def spec(seed):
@@ -171,11 +275,7 @@ def test_a_clean_publish_creates_links_and_blocks_every_ticket_in_publishing_ord
     assert [spec.labels_of(n) for n in (100, 101, 102)] == [["ready-for-agent"]] * 3
     assert spec.sub_issues_of(50) == [100, 101, 102]
     assert [spec.blockers_of(n) for n in (100, 101, 102)] == [[], [100], [100, 101]]
-    assert [spec.body_of(n) for n in (100, 101, 102)] == [
-        "Body one.\n\n## Blocked by\n\nNone (can start immediately)\n",
-        "Body two.\n\n## Blocked by\n\n- #100\n",
-        "Body three.\n\n## Blocked by\n\n- #100\n- #101\n",
-    ]
+    assert [spec.body_of(n) for n in (100, 101, 102)] == FINAL_BODIES
 
 
 def test_a_repo_that_renames_ready_for_agent_creates_every_ticket_under_its_label(
@@ -319,6 +419,17 @@ def seed_save_point(root, seed, text, numbers, *created):
     seed.next_issue(max(n for n, *_ in created) + 1)
 
 
+@pytest.fixture
+def second_unlinked(root, spec):
+    """Spec #50's save point as a run that died before linking DRAFT's second
+    ticket left it: #100 created and linked, #101 created only. Its numbers
+    file's text."""
+    numbers = "1 100 created\n1 100 linked\n2 101 created\n"
+    seed_save_point(root, spec, DRAFT, numbers,
+                    (100, "First", True, ()), (101, "Second", False, ()))
+    return numbers
+
+
 def test_a_saved_draft_wins_over_the_draft_given(root, spec, tmp_path, capsys):
     save_point(root, 50)
     (root / ".orchestrator/breakdown/50/draft.md").write_text(DRAFT)
@@ -332,10 +443,7 @@ def test_a_saved_draft_wins_over_the_draft_given(root, spec, tmp_path, capsys):
 
 
 def test_a_resume_links_a_ticket_recorded_created_and_never_creates_it_again(
-        root, spec, tmp_path, capsys):
-    seed_save_point(root, spec, DRAFT, "1 100 created\n1 100 linked\n2 101 created\n",
-                    (100, "First", True, ()), (101, "Second", False, ()))
-
+        root, spec, second_unlinked, capsys):
     assert orch_breakdown(root, spec, "publish", "50", "/nonexistent") == 0
 
     assert capsys.readouterr() == ("100\n101\n102\n", "")
@@ -394,6 +502,81 @@ def test_a_rerun_of_a_published_breakdown_creates_and_writes_nothing(
     assert snapshot(spec.store) == before
 
 
+@pytest.mark.parametrize("numbers, printed", [
+    (PUBLISHED_NUMBERS + "3 102 created\n3 102 linked\n", "100\n101\n102\n"),
+    (PUBLISHED_NUMBERS, "100\n101\n"),
+    (PUBLISHED_NUMBERS + "3 102 created\n", "100\n101\n102\n"),
+], ids=["whole", "position-3-unrecorded", "position-3-last-created"])
+def test_a_rerun_on_a_whole_published_save_point_prints_its_numbers_in_one_listing_read(
+        root, spec, capsys, numbers, printed):
+    directory = published_save_point(root, numbers, DRAFT)
+    seed_tickets(spec, (100, 101, 102))
+    before = snapshot(spec.store), snapshot(directory)
+    spec.fail_after("adapter_sub_issues", 1, GH_502)
+
+    assert orch_breakdown(root, spec, "publish", "50", "/nonexistent") == 0
+
+    assert capsys.readouterr() == (printed, "")
+    spec.unfail()
+    assert (snapshot(spec.store), snapshot(directory)) == before
+
+
+@pytest.mark.parametrize("linked, unlinked", [((), (100, 101)), ((101,), (100,))],
+                         ids=["all-unlinked", "one-unlinked"])
+def test_a_rerun_on_a_stale_published_save_point_is_refused_naming_ticket_retire(
+        root, spec, capsys, linked, unlinked):
+    directory = published_save_point(root, text=DRAFT)
+    seed_tickets(spec, linked, unlinked)
+    before = snapshot(spec.store), snapshot(directory)
+
+    assert orch_breakdown(root, spec, "publish", "50", "/nonexistent") == 1
+
+    assert capsys.readouterr() == (
+        "", "orch: #50's breakdown save point records a published breakdown the issue no longer"
+            " has - run orch.sh ticket retire 50 to finish its retire, then break the issue down"
+            " again\n")
+    assert (snapshot(spec.store), snapshot(directory)) == before
+
+
+@pytest.mark.parametrize("operation, message", UNREADABLE_BREAKDOWN)
+def test_a_rerun_that_cannot_read_the_published_breakdown_exits_1_writing_nothing(
+        root, spec, capsys, operation, message):
+    directory = published_save_point(root, text=DRAFT)
+    seed_tickets(spec, (), (100, 101))
+    before = snapshot(spec.store), snapshot(directory)
+    spec.fail(operation, GH_502)
+
+    assert orch_breakdown(root, spec, "publish", "50", "/nonexistent") == 1
+
+    assert capsys.readouterr() == ("", message)
+    spec.unfail()
+    assert (snapshot(spec.store), snapshot(directory)) == before
+
+
+def test_a_rerun_with_an_unreadable_numbers_file_exits_1_naming_it(
+        root, spec, capsys, monkeypatch):
+    directory = published_save_point(root, text=DRAFT)
+    seed_tickets(spec, (100, 101))
+    before = snapshot(spec.store), snapshot(directory)
+    unreadable(monkeypatch, "%s/numbers" % directory)
+
+    assert orch_breakdown(root, spec, "publish", "50", "/nonexistent") == 1
+
+    assert capsys.readouterr() == ("", "orch: could not read %s/numbers\n" % directory)
+    assert (snapshot(spec.store), snapshot(directory)) == before
+
+
+def test_a_rerun_with_no_repo_exits_1_naming_the_remedy(root, spec, capsys):
+    directory = published_save_point(root, text=DRAFT)
+    seed_tickets(spec, (100, 101))
+    before = snapshot(spec.store), snapshot(directory)
+
+    assert orch_breakdown(root, spec, "publish", "50", "/nonexistent", remotes={}) == 1
+
+    assert capsys.readouterr() == ("", "orch: %s\n" % REPO_REMEDY)
+    assert (snapshot(spec.store), snapshot(directory)) == before
+
+
 def test_a_fresh_publish_reads_no_listing_or_blockers_before_a_link(
         root, spec, tmp_path, capsys):
     # Each of the 3 tickets' read-backs reads the listing and the blockers
@@ -407,6 +590,17 @@ def test_a_fresh_publish_reads_no_listing_or_blockers_before_a_link(
     spec.unfail()
     assert spec.sub_issues_of(50) == [100, 101, 102]
     assert [spec.blockers_of(n) for n in (100, 101, 102)] == [[], [100], [100, 101]]
+
+
+def test_a_fresh_publish_reads_and_edits_no_body(root, spec, tmp_path, capsys):
+    spec.fail("adapter_issue_body", GH_502)
+    spec.fail("adapter_issue_body_edit", GH_502)
+
+    assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, DRAFT)) == 0
+
+    assert capsys.readouterr() == ("100\n101\n102\n", "")
+    spec.unfail()
+    assert [spec.body_of(n) for n in (100, 101, 102)] == FINAL_BODIES
 
 
 def test_a_failed_create_dies_naming_its_position(root, spec, tmp_path, capsys):
@@ -423,42 +617,54 @@ def test_a_failed_create_dies_naming_its_position(root, spec, tmp_path, capsys):
 LINK_FAILED = "orch: ticket %s of the draft (#%s): the link failed\n"
 
 
-@pytest.mark.parametrize("operation, after, k, n, message, numbers", [
-    ("adapter_sub_issue_link", 1, "2", 101,
-     "gh could not link ticket #101 as a sub-issue of #50: HTTP 502: Bad Gateway",
-     "1 100 created\n1 100 linked\n2 101 created\n"),
-    ("adapter_blocker_add", 0, "2", 101,
-     "gh could not add a blocking edge from ticket #101 on #100: HTTP 502: Bad Gateway",
-     "1 100 created\n1 100 linked\n2 101 created\n"),
-    ("adapter_issue_body_edit", 0, "1", 100,
-     "gh could not rewrite ticket #100's ## Blocked by section: HTTP 502: Bad Gateway",
-     "1 100 created\n"),
+@pytest.mark.parametrize("operation, after, message, linked", [
+    ("adapter_sub_issue_link", 1, "link ticket #101 as a sub-issue of #50", [100]),
+    ("adapter_blocker_add", 0, "add a blocking edge from ticket #101 on #100", [100, 101]),
 ])
 def test_a_failed_link_step_dies_with_its_own_message_then_the_link_failed_line(
-        root, spec, tmp_path, capsys, operation, after, k, n, message, numbers):
+        root, spec, tmp_path, capsys, operation, after, message, linked):
     spec.fail_after(operation, after, GH_502)
 
     assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, DRAFT)) == 1
 
-    assert capsys.readouterr() == ("", "orch: %s\n%s" % (message, LINK_FAILED % (k, n)))
-    assert save_point_left(root) == (numbers, False)
+    assert capsys.readouterr() == ("", "orch: gh could not %s: HTTP 502: Bad Gateway\n%s"
+                                       % (message, LINK_FAILED % ("2", 101)))
+    assert save_point_left(root) == ("1 100 created\n1 100 linked\n2 101 created\n", False)
+    spec.unfail()
+    assert spec.body_of(101) == FINAL_BODIES[1]
+    assert (spec.sub_issues_of(50), spec.blockers_of(101)) == (linked, [])
 
 
-def test_a_resumed_ticket_s_failed_pre_read_dies_with_its_own_message_then_the_link_failed_line(
-        root, spec, tmp_path, capsys):
-    numbers = "1 100 created\n1 100 linked\n2 101 created\n"
-    seed_save_point(root, spec, DRAFT, numbers,
-                    (100, "First", True, ()), (101, "Second", False, ()))
-    spec.fail("adapter_blockers", GH_502)
+@pytest.mark.parametrize("held", [
+    "Body two.\n\n## Blocked by\n\n- The ticket \"First\".\n",
+    FINAL_BODIES[1],
+], ids=["draft-body", "final-body"])
+def test_a_resumed_ticket_is_linked_and_blocked_and_ends_with_its_final_body(
+        root, spec, second_unlinked, capsys, held):
+    spec.body(101, held)
+
+    assert orch_breakdown(root, spec, "publish", "50", "/nonexistent") == 0
+
+    assert capsys.readouterr() == ("100\n101\n102\n", "")
+    assert spec.body_of(101) == FINAL_BODIES[1]
+    assert (spec.sub_issues_of(50), spec.blockers_of(101)) == ([100, 101, 102], [100])
+
+
+@pytest.mark.parametrize("operation, message, linked", [
+    ("adapter_blockers", "read ticket #101's blockers", [100]),
+    ("adapter_issue_body_edit", "rewrite ticket #101's ## Blocked by section", [100, 101]),
+], ids=["pre-read", "rewrite"])
+def test_a_resumed_ticket_s_failed_step_dies_with_its_own_message_then_the_link_failed_line(
+        root, spec, second_unlinked, capsys, operation, message, linked):
+    spec.fail(operation, GH_502)
 
     assert orch_breakdown(root, spec, "publish", "50", "/nonexistent") == 1
 
-    assert capsys.readouterr() == (
-        "", "orch: gh could not read ticket #101's blockers: HTTP 502: Bad Gateway\n"
-            + LINK_FAILED % ("2", 101))
-    assert save_point_left(root) == (numbers, False)
+    assert capsys.readouterr() == ("", "orch: gh could not %s: HTTP 502: Bad Gateway\n%s"
+                                       % (message, LINK_FAILED % ("2", 101)))
+    assert save_point_left(root) == (second_unlinked, False)
     spec.unfail()
-    assert spec.sub_issues_of(50) == [100]
+    assert spec.sub_issues_of(50) == linked
 
 
 def test_a_resumed_ticket_that_wants_no_blockers_is_linked_reading_no_blockers_first(

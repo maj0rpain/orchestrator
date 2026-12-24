@@ -95,7 +95,8 @@ the code it disagrees with, its confidence (**certain** or **likely**) and a
 proposed fix. A pattern finding lists every site. **ADR rule**: an ADR is
 never edited or proposed for editing; a contradicted ADR passage is a
 **decision item** for a human, to amend the ADR with a new ADR or change the
-code.
+code. An ADR that names something by a name or place it has since left is not
+contradicted, and is no finding (ADR-0076).
 
 ## 4. Rank
 

@@ -31,8 +31,9 @@ APPLY_COMMAND = 'bash "$ORCH" spec-review apply .orchestrator/spec-review/7 reco
 
 
 def pass_line(kind, view):
-    """check's stderr pass line for <kind>, batch or tickets, naming <view>,
-    ending on spec-review's own NUDGE."""
+    """A pass line of check's shape for <kind>, batch or tickets, in the
+    tickets line's wording for either kind, naming <view> and ending on
+    spec-review's own NUDGE."""
     return ("%s.md passes: 2 items, 3 anchors, each matching once, and the all answer applies"
             " cleanly" % kind) + NUDGE % view
 
@@ -477,23 +478,6 @@ def test_a_transcript_named_through_a_json_escaped_key_is_still_read(armed, leg,
     assert decided(leg(escaped, NO_WAIT))[0] == refused
 
 
-@pytest.mark.parametrize("data, found", [
-    (b"abcd", b"abcd"),
-    (b"xxxxxxabcdxxxxxxxx", b""),
-    (b"xxxxxxxxxxxxxxxxxxxxabc", None),
-], ids=["one-short-chunk", "across-a-boundary", "absent"])
-def test_the_needle_search_finds_a_needle_wherever_the_chunks_cut_it(tmp_path, monkeypatch,
-                                                                     data, found):
-    monkeypatch.setattr(paste_guard, "_SCAN_CHUNK", 8)
-    (tmp_path / "t").write_bytes(data)
-    # A file shorter than one chunk comes back whole, to be scanned from
-    # memory; a longer one answers b"", to be scanned from the file.
-    expected = found if len(data) < 8 or found is None else b""
-
-    with open(tmp_path / "t", "rb") as handle:
-        assert paste_guard._file_contains(handle, b"abcd") == expected
-
-
 @pytest.mark.parametrize("chunk", [16, 1 << 30], ids=["from-the-file", "from-memory"])
 def test_a_transcript_scans_the_same_from_memory_and_from_the_file(
         tmp_path, monkeypatch, views, chunk):
@@ -504,8 +488,11 @@ def test_a_transcript_scans_the_same_from_memory_and_from_the_file(
     armed.path.write_bytes(armed.path.read_bytes().replace(b'{"type": ', b'{"type":\r'))
     assert b"\r" in armed.path.read_bytes()
     pasted = Transcript(tmp_path / "pasted.jsonl", copy_of=armed).text(BATCH_VIEW)
+    # The needle less its last character, so the search reads to the file's end.
+    near_miss = Transcript(tmp_path / "near-miss.jsonl").text("it ends '; it is saved in'")
 
     assert (ask_decision(armed), ask_decision(pasted)) == ("deny", "allow")
+    assert ask_decision(near_miss) == "allow"
 
 
 @pytest.mark.parametrize("name", ["gone", "empty"])
