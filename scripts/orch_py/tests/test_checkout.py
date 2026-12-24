@@ -5,7 +5,7 @@ the read-only ones built once for this file: git's worktree semantics are
 git's, so no fake models them. These run on FakeGit instead: a git step that
 fails, a git read proven never made, the busy-checkout refusal's flow and
 branch signals, the working-tree-status reads, a relative path under an
-unbound adapter, and the detached-HEAD refusal's exit code and suffix.
+unbound fake, and the detached-HEAD refusal's exit code and suffix.
 Each failure message is the deleted bash Checkout module's, from its own
 helpers or those deleted with the bash branch noun, or the deleted bash
 ticket-worktree module's, verbatim."""
