@@ -284,7 +284,8 @@ def test_a_fragment_with_no_prose_is_refused(tmp_path, capsysbinary):
 @pytest.mark.parametrize("k, line, prose", [
     (3, "## Breaking", ("## Breaking", "", "The foo flag is gone.")),
     (4, "## x", ("```", "## x", "```")),
-], ids=["h2", "inside-a-fence"])
+    (4, "## x", ("```", "## x")),
+], ids=["h2", "inside-a-fence", "after-an-unclosed-fence"])
 def test_a_fragment_whose_prose_holds_a_heading_is_refused_naming_its_line(
         tmp_path, capsysbinary, k, line, prose):
     root = beside_a_good_one(tmp_path)
@@ -298,13 +299,6 @@ def test_a_fragment_with_an_unclosed_fence_is_refused_naming_its_opener(tmp_path
     fragment(root, "12.md", "bump: patch", "", "Run this:", "```", "make")
 
     refused(root, capsysbinary, "changelog.d/12.md", open_fence_problem(4))
-
-
-def test_a_heading_after_an_unclosed_fence_is_refused_as_a_heading(tmp_path, capsysbinary):
-    root = beside_a_good_one(tmp_path)
-    fragment(root, "12.md", "bump: patch", "", "```", "## x")
-
-    refused(root, capsysbinary, "changelog.d/12.md", heading_problem(4, "## x"))
 
 
 @pytest.mark.parametrize("name", ["notes.md", "12.txt", ".notes.md"],
