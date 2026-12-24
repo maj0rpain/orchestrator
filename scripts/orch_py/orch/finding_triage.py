@@ -5,7 +5,7 @@ run(argv, context) takes the arguments after `finding-triage`, as orch.sh hands
 them on, and returns the exit code; a usage error, a refusal or a failed gh call
 dies through orch.common.die, every death exit 1. Every verb keeps the bash
 noun's usage lines, the order it checks its arguments in, its stdout and its
-`orch:` messages, with five exceptions. A new bundle reads every member before
+`orch:` messages, with six exceptions. A new bundle reads every member before
 its stricter state and category checks, so of two failing members the later
 one's member check can be the error named. A new bundle reads no member's
 comments, so it prints none of that read's notices - the untrusted-authors
@@ -17,6 +17,9 @@ filed severity's review label, both before it reads the issue's comments,
 where bash went on to write to either. And a new bundle reads its body file
 whole where it checks it, so one that cannot be read dies `could not read
 <path>` before any GitHub call, where bash had gh fail on it at the create.
+And a scan with no finding to print a line for exits 0 before it looks up or
+fetches the default branch, where bash fetched it first and died `could not
+fetch origin/<branch>` when that failed.
 
 The scan reads what became of each finding's lines through a Lines fate
 function it is handed - orch.lines_fate's own unless a test hands in another -
