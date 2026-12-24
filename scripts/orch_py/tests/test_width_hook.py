@@ -3,11 +3,13 @@ run in-process on payloads given as text, against a FakeGit whose checkouts
 are directories under tmp_path, shellcheck injected as a callable and TMPDIR a
 directory of its own. The cases are those of the two deleted bash sections,
 the edit width hook's and the bash width hook's, carried over, plus the
-nested-repo case, where the port departs from the bash hook. Each asserts what
-a run leaves - its exit status, its stderr and whether a snapshot is left
-behind - and a few also count the fake's root lookups and listings. The
-registration in .claude/settings.json and the entry script,
-scripts/dev/hook-edit-width.py, are tested end to end."""
+nested-repo case, where the port departs from the bash hook, and the two
+suffix-filter cases, where a dirty file neither .md nor .sh is left out. Each
+asserts what a run leaves - its exit status, its stderr and whether a snapshot
+is left behind - and the suffix-filter cases also assert the snapshot's
+contents and the paths the fake hashed. The registration in
+.claude/settings.json and the entry script, scripts/dev/hook-edit-width.py, are
+tested end to end."""
 from __future__ import annotations
 
 import hashlib
