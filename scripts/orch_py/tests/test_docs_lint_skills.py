@@ -87,6 +87,37 @@ def test_scan_skill_steps_passes_seven_steps_in_order_and_wrapped_route(tmp_path
                             AUDIT_TESTS_STEPS) == []
 
 
+def test_scan_skill_steps_reports_an_unreadable_command_ahead_of_the_skill_s_steps(
+        tmp_path, monkeypatch):
+    command = write(tmp_path, "commands/audit-tests.md", "Wrong route.")
+    write(tmp_path, AUDIT_TESTS_SKILL, *SEVEN_STEPS[:-1])
+    unreadable(monkeypatch, str(command))
+
+    assert scan_skill_steps(str(tmp_path), "audit-tests", AUDIT_TESTS_SKILL,
+                            AUDIT_TESTS_STEPS) == [
+        "commands/audit-tests.md: could not be read, so its route is unchecked",
+        AUDIT_TESTS_SKILL + ": missing required heading: ## 7. Hand off"]
+
+
+def test_scan_skill_steps_spares_a_routing_command_holding_a_nul_byte_as_it_does_without_it(
+        tmp_path):
+    write(tmp_path, "commands/audit-tests.md",
+          "Call the Skill tool with `orchestrator:orch-audit-tests` and follow it.", "\0")
+    write(tmp_path, AUDIT_TESTS_SKILL, *SEVEN_STEPS)
+
+    assert scan_skill_steps(str(tmp_path), "audit-tests", AUDIT_TESTS_SKILL,
+                            AUDIT_TESTS_STEPS) == []
+
+
+def test_scan_skill_steps_flags_an_empty_command_as_routing_nowhere(tmp_path):
+    write(tmp_path, "commands/audit-tests.md", raw="")
+    write(tmp_path, AUDIT_TESTS_SKILL, *SEVEN_STEPS)
+
+    assert scan_skill_steps(str(tmp_path), "audit-tests", AUDIT_TESTS_SKILL,
+                            AUDIT_TESTS_STEPS) == [
+        "commands/audit-tests.md: does not route to orch-audit-tests"]
+
+
 # --- skill reference files (#1147, #1145) -------------------------------------
 
 def test_a_reference_file_its_skill_md_does_not_name_is_flagged_in_any_skill(tmp_path):

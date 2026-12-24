@@ -598,10 +598,21 @@ orch.sh - deterministic operations for the orchestrator flow
                               that section rewritten, even when its sub-issue
                               link had already landed. The published marker is
                               written last. Prints the numbers in publishing
-                              order
-  breakdown state <parent>    print complete, partial or none; with no draft
-                              saved, ticket exists decides; exits 2 on a
-                              failed read
+                              order. A save point already published writes
+                              nothing: its numbers are printed again, or, when
+                              it is stale (its breakdown gone or only partly
+                              linked), it is refused, exit 1, naming ticket
+                              retire
+  breakdown state <parent>    print one word: sub-issues (a breakdown
+                              published as sub-issues, every ticket the save
+                              point records still linked), collapsed (one
+                              collapsed onto <parent>), partial (a draft saved
+                              but not recorded as fully published), stale (the
+                              save point records a published breakdown
+                              <parent> no longer has whole) or none. partial
+                              alone is answered from the save point, reading
+                              no GitHub; each word exits 0, and a failed read
+                              or misuse exits 2
   ticket block <n> --by N,N,...
                               add a blocking edge on open ticket <n> for every
                               --by sibling (a sub-issue of <n>'s parent; a

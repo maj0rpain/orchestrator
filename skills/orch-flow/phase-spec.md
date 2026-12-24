@@ -128,32 +128,33 @@ prints `spec`.
    completion in its session, and the phase goes on to step 5 there.
 5. Run `bash "$ORCH" breakdown state <spec issue>` first, with the spec issue
    from `bash "$ORCH" state get issue`. It prints one word, and exits 2 when
-   GitHub cannot be read (relay its message and stop).
+   GitHub or the save point cannot be read (relay its message and stop).
 
-   **`complete`** means the issue already has a whole ticket breakdown - as for
-   a blueprint adopted at init, one a step-0c rewrite kept, or one published
-   in full; a default `redo spec` retires the breakdown first, so it never
-   reaches this answer. When a save point is present, `breakdown state`
-   answers it from that save point without reading GitHub, so first check
-   that the breakdown is still there, as quick implementation's step 3 does:
-   run `bash "$ORCH" ticket exists <spec issue>`.
-   - **Exit 0** (it prints `sub-issues` or `collapsed`): skip the breakdown
-     and ask nothing: step 4's spec review may already have reconciled the
-     breakdown with the edits it applied. The word is not kept: the
-     implement phase's step 3 runs `ticket exists` itself.
-   - **Exit 1**: stop, leaving the state where it is. Say that the save
-     point records a published breakdown the spec issue no longer has - a
-     retire that died before removing it - and that
-     `bash "$ORCH" ticket retire <spec issue>` finishes that retire, after
-     which a rerun of the spec phase breaks the issue down again. Never
-     treat it as `none`: `breakdown publish` would resume the stale saved
-     draft and create nothing.
-   - **Any other exit**: GitHub could not be read, or the command was
-     misused. Stop, leaving the state where it is, say what blocked, and
-     offer `/orchestrator:abort`.
+   **`sub-issues`** or **`collapsed`** means the issue already has a whole
+   ticket breakdown - as for a blueprint adopted at init, one a step-0c
+   rewrite kept, or one published in full; a default `redo spec` retires the
+   breakdown first, so it never reaches this answer. Skip the breakdown and
+   ask nothing: step 4's spec review may already have reconciled the
+   breakdown with the edits it applied. The word is not kept: the implement
+   phase's step 3 runs `ticket exists` itself.
 
-   In an autopilot flow these stops ask nothing, as the **Exit 2** stop
-   below does.
+   **`stale`** means the save point records a published breakdown the spec
+   issue no longer has whole: a retire that died partway, or a ticket
+   unlinked by hand. Stop, leaving the state where it is, and never run the
+   retire yourself: it would close the rest of a breakdown the human may mean
+   to keep. Say that the save point records a published breakdown the issue no
+   longer has whole, and name the ways on:
+   - `bash "$ORCH" ticket retire <spec issue>` finishes that retire, closing
+     every ticket still linked, after which a rerun of the spec phase breaks
+     the issue down again.
+   - A human who unlinked a ticket by hand and means to keep the breakdown
+     links it to the issue again instead.
+   - One whose breakdown was retired and published again from another checkout
+     deletes this checkout's old save point,
+     `.orchestrator/breakdown/<spec issue>/`, instead.
+
+   In an autopilot flow this stop asks nothing, as the **Exit 2** stop below
+   does.
 
    **`partial`** means a breakdown was approved and saved but not fully
    published: run `bash "$ORCH" breakdown publish <spec issue> <saved draft>`
@@ -171,8 +172,8 @@ prints `spec`.
    A step-0c rewrite or a step-4 review that retired the breakdown also
    lands here.
 
-   **Exit 2** means GitHub could not be read: stop, leaving the state
-   where it is, say what blocked, and offer `/orchestrator:abort`.
+   **Exit 2** means GitHub or the save point could not be read: stop, leaving
+   the state where it is, say what blocked, and offer `/orchestrator:abort`.
 6. Invoke the `orch-handoff` skill for `02-spec.md`; validate it with
    `bash "$ORCH" handoff validate "$(bash "$ORCH" handoff path implement)"`,
    fixing and re-validating until it passes.

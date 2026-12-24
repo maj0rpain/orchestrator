@@ -16,7 +16,7 @@ from conftest import (CLAUDE, GH_502, GITHUB_ORIGIN, CountingGh, comments_answer
 from orch import pr
 from orch.cli import run_context
 from orch.common import read_raw
-from orch.gh import Unparsed, json_rows, open_pr_body
+from orch.gh import OPEN_PR_BODY_LISTING, Unparsed
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit, Git
 from orch.repo import REPO_REMEDY, RepoPin
@@ -1050,7 +1050,7 @@ def listing(seed, *lines):
 
     class Listed(FakeGh):
         def prs_open_bodies(self):
-            return json_rows("".join(line + "\n" for line in lines), open_pr_body)
+            return OPEN_PR_BODY_LISTING.rows("".join(line + "\n" for line in lines))
 
     return Listed(seed.store, CLAUDE, sleep=lambda _: None)
 

@@ -165,12 +165,17 @@ reports success. Blockers are declared only on the draft's
 `@@ blocked-by` line: publishing replaces whatever stands under that heading
 with one `- #<n>` line per blocking edge, or `None (can start immediately)`.
 It prints the published numbers in
-publishing order. If it fails it names the ticket's draft position and the
-failed read or write, and a rerun on the same parent finishes from the saved
+publishing order. If it fails partway it names the ticket's draft position and
+the failed read or write, and a rerun on the same parent finishes from the saved
 draft, linking a ticket created but never linked rather than creating another,
 adding only the blocking edges it lacks, and rewriting its `## Blocked by`
 section. Never
 publish with an ad hoc `gh` call.
+
+One refusal no rerun finishes: when the save point records a published
+breakdown the parent no longer has whole, `breakdown publish` publishes nothing
+and names `ticket retire`. Stop and relay its message, and never run the retire
+yourself: it closes every ticket still linked, which the human may mean to keep.
 
 When a published ticket's blocking edges are wrong - any number missing or
 extra - repair them in place rather than retiring the breakdown:

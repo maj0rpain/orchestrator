@@ -354,21 +354,24 @@ def ticket_link(gh, parent: str, n: str, want: Sequence[int], *,
         ticket_blocked_by_rewrite(gh, n, want)
 
 
-def ticket_breakdown(gh, parent: str) -> Tuple[Optional[str], List[SubIssue]]:
+def ticket_breakdown(gh, parent: str,
+                     code: int = 2) -> Tuple[Optional[str], List[SubIssue]]:
     """<parent>'s ticket breakdown: (its kind, its sub-issue listing). The
     kind is "sub-issues" when the listing holds any sub-issue, open or
     closed, else "collapsed" when <parent>'s body has the `## Ticket`
     heading outside a code fence, else None; the body is read only when the
     listing is empty. A GitHub it cannot read, a repo it cannot pin, or a
-    parent that is no plain number dies with 2, never 1."""
+    parent that is no plain number dies with <code>: 2 unless the caller
+    fails with another, so a kind of None is never confused with a failure."""
     if not plain_number(parent):
-        die(PARENT_NOT_PLAIN + parent, 2)
+        die(PARENT_NOT_PLAIN + parent, code)
     if not gh.pin():
-        die(REPO_REMEDY, 2)
-    listing = ticket_sub_issues(gh, parent, code=2)
+        die(REPO_REMEDY, code)
+    listing = ticket_sub_issues(gh, parent, code=code)
     if listing:
         return "sub-issues", listing
-    body = gh_or_die("read issue #%s's body" % parent, gh.issue_body, int(parent), code=2)
+    body = gh_or_die("read issue #%s's body" % parent, gh.issue_body, int(parent),
+                     code=code)
     return ("collapsed" if has_ticket_heading(body) else None), listing
 
 
@@ -540,8 +543,8 @@ def ticket_retire(gh, parent: str, root: str, *,
     ticket_report_remove(root, parent)
     issue_body_rewrite(gh, parent, "read issue #%s's body" % parent,
                        "remove the ## Ticket section from #" + parent, strip_ticket_sections)
-    # The save point goes with it, so `breakdown state` never reads a retired
-    # breakdown as complete.
+    # The save point goes with it, so `breakdown state` answers none for a
+    # retired breakdown, never stale.
     BreakdownSavePoint(root, parent).remove()
 
 
