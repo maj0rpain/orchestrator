@@ -1673,6 +1673,21 @@ class CountingGh(FakeGh):
         return super().repo_default_branch(repo)
 
 
+class CloseRaising(FakeGh):
+    """The gh fake on <seed>'s store, whose close of issue <n> alone raises
+    <error>."""
+
+    def __init__(self, seed, n, error):
+        super().__init__(seed.store, {}, sleep=lambda _: None)
+        self.raising = n
+        self.error = error
+
+    def issue_close(self, n, *args, **kwargs):
+        if n == self.raising:
+            raise self.error
+        return super().issue_close(n, *args, **kwargs)
+
+
 # A comment body left out of gh's answer, for comments_answer.
 ABSENT = object()
 
