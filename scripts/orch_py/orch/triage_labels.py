@@ -11,7 +11,7 @@ role table ends is read. A role's first row with a label maps it, and any
 later row for that role is ignored. A role the doc gives no label - or every
 role, where there is no doc - is its own label (ADR-0028: setup is optional).
 The labels doctor expects the repo to carry are those same answers, for the
-five roles.
+five roles - but none for a doc that gives no role a label, or cannot be read.
 """
 from __future__ import annotations
 
