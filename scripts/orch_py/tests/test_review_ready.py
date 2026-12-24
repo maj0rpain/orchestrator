@@ -9,12 +9,13 @@ autopilot session print what the plain one prints."""
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
 from conftest import (AUTOPILOT, CLAUDE, GITHUB_ORIGIN, answered, archive_main, git_repo,
                       hold_flow, mark_side, move_elsewhere, orch_review, read_only, run_git,
-                      side_checkout, snapshot, state_json, worktree_add)
+                      side_checkout, snapshot, state_json, worktree_add, wt_path)
 from orch import review
 from orch.cli import run_context
 from orch.git import Git
@@ -236,7 +237,7 @@ def test_ready_from_another_directory_points_a_side_checkout_at_finish(
 
 
 def test_a_ticket_worktree_carrying_a_copied_marker_gets_no_pointer(main, seed, capsys):
-    marked = worktree_add(main, main / ".orchestrator" / "worktrees" / "t43", "-b", "main--t43")
+    marked = worktree_add(main, Path(wt_path(main, 43)), "-b", "main--t43")
     mark_side(marked)
     reviewing_at(marked, seed, 72)
 

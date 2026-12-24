@@ -1061,7 +1061,7 @@ def ticket_t5(main, ticket):
     added under it on new branch <ticket>: the worktree's path."""
     git_identity(main)
     exclude_orchestrator(main)
-    return worktree_add(main, main / ".orchestrator" / "worktrees" / "t5", "-b", ticket)
+    return worktree_add(main, Path(wt_path(main, 5)), "-b", ticket)
 
 
 def conflict_edits(wt, main, name):

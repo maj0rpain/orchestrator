@@ -10,13 +10,14 @@ from __future__ import annotations
 
 import json
 import shutil
+from pathlib import Path
 
 import pytest
 
 from conftest import (ARCHIVE_STAMP, CLAUDE_DETECTED, GH_502, GITHUB_ORIGIN, PINNED_CLOCK, archived,
                       committed, done_flow, fake, git_repo, hold_flow, labels_doc,
                       orch_review_pass, outcome, refuse, run_git, side_checkout, snapshot,
-                      state_json, worktree_add, write_labels_doc)
+                      state_json, worktree_add, write_labels_doc, wt_path)
 from orch import init
 from orch.cli import run_context
 from orch.gh_fake import FakeGh
@@ -475,7 +476,7 @@ def test_a_done_flow_with_a_ticket_worktree_left_dies_naming_it_left_in_place(
     # Excluded, as the plugin's first run excludes it, so the ticket
     # worktree is no change outside the planning allowlist.
     exclude_of(main).write_text(".orchestrator/\n")
-    t4 = worktree_add(main, main / ".orchestrator" / "worktrees" / "t4", "-b", "first--t4")
+    t4 = worktree_add(main, Path(wt_path(main, 4)), "-b", "first--t4")
     before = state_json(main).read_bytes()
 
     assert real_init(seed, main, "second") == 1

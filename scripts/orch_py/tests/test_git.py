@@ -7,13 +7,14 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 
 from conftest import (GLOBAL_CONFIG, TOP_LEVEL_LOOKUP, CountingGit, ReadCountingGit, committed,
                       conflict_edits, copied_origin, died_of, exclude_orchestrator, git_argv,
                       git_bytes, git_identity, git_repo, origin_clone, run_git, run_git_failing,
-                      tip, worktree_add, wrapped_git, write_staged)
+                      tip, worktree_add, wrapped_git, write_staged, wt_path)
 from orch.checkout import BoundCheckout
 from orch.git import (COULD_NOT, FakeGit, Git, GitFailure, Worktree, cannot_start_refusal,
                       git_push_reason, git_reason)
@@ -1894,7 +1895,7 @@ def test_an_existing_branch_is_checked_out_beside_a_same_named_tag_the_same_from
 def test_a_worktree_is_added_on_an_existing_branch_the_same_from_a_real_repo_and_the_fake(
         forking):
     run_git(forking, "branch", TICKET)
-    path = forking / ".orchestrator" / "worktrees" / "t5"
+    path = Path(wt_path(forking, 5))
 
     assert alike(Git(cwd=str(forking)), "worktree_add", str(path), TICKET) is None
     assert run_git(path, "symbolic-ref", "HEAD") == "refs/heads/" + TICKET
@@ -2011,7 +2012,7 @@ def landing(forked):
     """The forked fixture's clone with TICKET checked out in its ticket
     worktree, added for each test: (the main checkout, the ticket
     worktree)."""
-    wt = forked / ".orchestrator" / "worktrees" / "t5"
+    wt = Path(wt_path(forked, 5))
     run_git(forked, "worktree", "add", "-q", str(wt), TICKET)
     return forked, wt
 

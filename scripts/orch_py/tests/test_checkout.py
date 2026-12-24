@@ -11,6 +11,7 @@ ticket-worktree module's, verbatim."""
 from __future__ import annotations
 
 import shutil
+from pathlib import Path
 
 import pytest
 
@@ -30,6 +31,7 @@ from conftest import (
     ticket_t5,
     tip,
     worktree_add,
+    wt_path,
 )
 from orch.archive import archive_root
 from orch.checkout import (
@@ -94,8 +96,7 @@ def walked(feature_template, tmp_path_factory):
         "padded": worktree_add(main, sides / "padded", "-b", "padded"),
         "two": worktree_add(main, sides / "two", "-b", "two"),
         "t7": worktree_add(main, worktrees / "t7", "-b", "orch/1-feature--t7"),
-        "t3": worktree_add(main, side / ".orchestrator" / "worktrees" / "t3",
-                           "-b", "side-branch--t3"),
+        "t3": worktree_add(main, Path(wt_path(side, 3)), "-b", "side-branch--t3"),
         "t8": worktree_add(main, worktrees / "t8", "-b", "orch/1-feature--t8"),
         "spaced": worktree_add(main, base / "hand made", "-b", "spaced"),
         "hand": worktree_add(main, base / "hand", "-b", "handmade"),
@@ -288,8 +289,8 @@ def test_a_relative_path_s_in_place_archive_home_is_the_near_checkout(decoyed, m
 def test_a_relative_path_s_ticket_facts_read_the_near_checkout_s_ticket_worktree(
         main, decoyed, monkeypatch):
     _, near, far = decoyed
-    t3 = worktree_add(main, near / "wt" / ".orchestrator" / "worktrees" / "t3", "-b", "wt--t3")
-    git_repo(far / "wt" / ".orchestrator" / "worktrees" / "t3")
+    t3 = worktree_add(main, Path(wt_path(near / "wt", 3)), "-b", "wt--t3")
+    git_repo(Path(wt_path(far / "wt", 3)))
     facts = ticket_facts(near_wt(decoyed, monkeypatch), "3")
 
     assert (facts.root, facts.path, facts.worktree) == ("wt", str(t3), WORKTREE)
@@ -310,7 +311,7 @@ def ticketed(feature_template, tmp_path_factory):
     worktree_add(main, worktrees / "t4", "-b", "orch/1-feature--t4")
     worktree_add(main, worktrees / "t0", "--detach")
     side = worktree_add(main, base / "side", "-b", "side")
-    worktree_add(main, side / ".orchestrator" / "worktrees" / "t5", "-b", "side--t5")
+    worktree_add(main, Path(wt_path(side, 5)), "-b", "side--t5")
     return main, side
 
 
@@ -573,7 +574,7 @@ def stuck(stuck_template, tmp_path):
     worktree t5 added on its existing branch TICKET, the two branches
     conflicting on a.txt: (main, t5)."""
     main = feature_repo(stuck_template, tmp_path.resolve())
-    wt = main / ".orchestrator" / "worktrees" / "t5"
+    wt = Path(wt_path(main, 5))
     run_git(main, "worktree", "add", "-q", str(wt), TICKET)
     return main, wt
 
@@ -682,7 +683,7 @@ def test_the_discard_sequence_removes_nested_repositories_in_a_ticket_worktree(s
 def test_the_discard_sequence_removes_nested_repositories_in_a_side_checkout_not_its_worktrees(
         stuck, side_root):
     main, _ = stuck
-    ticket = worktree_add(main, side_root / ".orchestrator" / "worktrees" / "t3", "-b", "alpha--t3")
+    ticket = worktree_add(main, Path(wt_path(side_root, 3)), "-b", "alpha--t3")
     (ticket / "a.txt").write_text("in progress\n")
     leave_nested(side_root)
 
