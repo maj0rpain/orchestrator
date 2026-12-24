@@ -1,5 +1,21 @@
 # Changelog
 
+## 7.5.22
+
+Doctor's installed check on a verification line now looks up and names the real first command word. It reads shell quoting, drops opening parentheses and ends the word at a bash metacharacter, so `PYTEST_ADDOPTS="-q -x" pytest`, `(cd web && npm test)`, `( cd web && npm test )`, `(pytest)`, `make; make test` and a quoted path holding a space are no longer reported as not installed under a name that is no command, and a tool that is really missing is the one named. A line with an unclosed quote is split on whitespace, as before.
+
+## 7.5.21
+
+The test suite waits less. In the `verification` tests, a run that no test lets finish now sleeps until it is stopped instead of polling for a gate file every 5 ms. The test that stops a live run through `orch.sh` blocks for 0.05 s instead of 0.3 s, and the test of a ticket branch that cannot be deleted no longer waits out git's retry of a held ref lock. Nothing the tests check is dropped, and no command changes.
+
+## 7.5.20
+
+Test-only: the autopilot container entrypoint's tests read a whole git config scope in one git process where they read it one key per process, and seed a reused clone's local keys with one append to its config file. Every assertion keeps its expected values. No command's behaviour changes.
+
+## 7.5.19
+
+Drop 25 duplicated test cases: the direct calls to the ticket facts, the ticket and side-checkout teardowns, the archive, the ticket module and the flow state whose behaviour another test, mostly the noun's own, already asserts. The five assertions those covering tests lacked move into them. No behaviour change.
+
 ## 7.5.18
 
 The test suite drops duplicated and vacuous coverage: where two tests set up

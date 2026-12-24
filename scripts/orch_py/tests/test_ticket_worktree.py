@@ -394,6 +394,8 @@ def test_a_branch_whose_worktree_is_gone_is_judged_alone(ticket7_repo, capsys):
 
 def test_a_branch_that_cannot_be_deleted_returns_the_branch_step_s_status(ticket7_repo, capsys):
     wt = wt_path(ticket7_repo, 7)
+    # git fails on the held lock at once, not after its 100 ms retry.
+    run_git(ticket7_repo, "config", "core.filesRefLockTimeout", "0")
     lock_ref(ticket7_repo, TICKET7)
 
     assert teardown_of(ticket7_repo) == ticket_worktree.TICKET_TEARDOWN_BRANCH_FAILED == 11
