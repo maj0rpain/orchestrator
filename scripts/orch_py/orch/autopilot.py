@@ -1084,7 +1084,7 @@ def backstop_line(log: str) -> str:
 
 def cleanup_stale(tick_run: TickRun, claims, labels_check: Callable[[], None]) -> Set[str]:
     """Stale claims released, bash autopilot_cleanup_stale: every claim of
-    <claims> - the tick's one read - held by this clone (its claim identity,
+    <claims> - as read when the tick began - held by this clone (its claim identity,
     standing.host_id) whose process is gone (liveness's to name) is a
     failure stop, quoting its session log's backstop line when it has one,
     and both of the issue's records go with the claim. The tick's

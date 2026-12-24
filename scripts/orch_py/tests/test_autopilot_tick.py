@@ -217,6 +217,11 @@ class Ticker:
             return
         self.put("housekeeping", "%s\n" % text)
 
+    def after(self, seconds):
+        """The clock <seconds> past NOW, no hourly housekeeping due."""
+        self.clock = lambda: NOW + seconds
+        self.stamp(NOW + seconds)
+
     def pause(self, name, epoch):
         self.put(name, iso(epoch) + "\n")
 

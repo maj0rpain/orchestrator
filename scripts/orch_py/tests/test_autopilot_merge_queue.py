@@ -50,11 +50,6 @@ class Queue(Ticker):
         record names no live process."""
         self.put("run/%d.tick" % issue, "999999 1\n")
 
-    def after(self, seconds):
-        """The clock <seconds> past NOW, no hourly housekeeping due."""
-        self.clock = lambda: NOW + seconds
-        self.stamp(NOW + seconds)
-
     def waits(self):
         """The names of the wait files kept."""
         folder = self.path("merge-wait")

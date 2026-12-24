@@ -115,10 +115,16 @@ orch.sh - deterministic operations for the orchestrator flow
                               next tick to take in what origin's copy of its
                               PR branch has new, then merge the base branch
                               into it
-  autopilot sync-finish       close a sync: remove orch:sync, release the claim
+  autopilot sync-finish       close a sync: move the PR's approval record to
+                              the tip the sync pushed, when the approval covers
+                              what the sync built on, then remove orch:sync and
+                              release the claim
   autopilot sync-dropped <file>
                               stop a sync whose resolvers dropped the intents
-                              in <file>: needs-human, not orch:sync
+                              in <file>: move the approval record as
+                              sync-finish does, then needs-human, not
+                              orch:sync, and a comment that says what follows
+                              for an approved PR
   autopilot sync-fail <reason>
                               stop a failed sync, keeping orch:sync
   autopilot tick              one watcher pass: while a GitHub API rate-limit

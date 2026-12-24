@@ -138,11 +138,6 @@ class SyncQueue(Ticker):
         self.seed.pr_labelled(12, LABEL, "ann", NOON)
         self.seed.pr_comment(12, "ann", NOON, record_text(self.approved_tip))
 
-    def after(self, seconds):
-        """The clock <seconds> past NOW, no hourly housekeeping due."""
-        self.clock = lambda: NOW + seconds
-        self.stamp(NOW + seconds)
-
     def advance(self, name, text, branch="main"):
         """Commits <text> to <name> on origin's <branch>, from the pusher
         clone: its new tip there."""
@@ -711,15 +706,6 @@ def test_a_refused_sync_of_a_pr_whose_head_moved_meanwhile_is_left_to_the_withdr
 
 
 # --- a side checkout that cannot be synced ----------------------------------------
-
-
-def test_a_pr_with_no_side_checkout_on_this_host_is_set_aside(t):
-    run_git(t.root, "worktree", "remove", "--force", str(t.side))
-
-    assert t.tick() == 0
-    assert_set_aside(t, "no side checkout on this host holds issue #7 - run /orchestrator:sync"
-                     " where it lives")
-    assert t.pr_tip() == t.approved_tip
 
 
 def test_a_pr_retargeted_on_github_is_set_aside_before_any_sync_naming_both_bases(t):

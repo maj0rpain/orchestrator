@@ -10,7 +10,7 @@ import pytest
 
 from conftest import API_LIMIT, fake, iso, marker_of, orch_autopilot
 from test_autopilot_merge import HEAD, LABEL, OLD_HEAD, record_text
-from test_autopilot_tick import NOW, Ticker
+from test_autopilot_tick import NOW, TickCountingGh, Ticker
 
 # Three moments before the tick, in order, and the tick's own.
 EARLY, NOON, LATE, TICK = (iso(NOW - hours * 3600) for hours in (9, 6, 3, 0))
@@ -262,6 +262,41 @@ def test_no_approval_is_withdrawn_while_a_session_may_be_syncing_the_pr(t, busy)
 
     assert t.tick() == 0
     assert t.left() == ([LABEL], [record_text(OLD_HEAD)])
+
+
+class MeanwhileGh(TickCountingGh):
+    """A GitHub on which <meanwhile> runs once, just after the tick first
+    reads a PR's comments."""
+
+    meanwhile = None
+
+    def pr_comments(self, n):
+        read = super().pr_comments(n)
+        if self.meanwhile is not None:
+            change, self.meanwhile = self.meanwhile, None
+            change()
+        return read
+
+
+def record_moved(t):
+    """The approval record of PR #12 edited to HEAD, as the end of a sync
+    moves it, the claim already released."""
+    [record] = fake(t.seed).pr_comments(12)
+    fake(t.seed).pr_comment_edit(record["url"], record_text(HEAD))
+
+
+@pytest.mark.parametrize("change, recorded", [
+    (lambda t: t.claim(7, host="other-host", phase="merge"), OLD_HEAD),
+    (record_moved, HEAD),
+    (lambda t: t.seed.fail_times("adapter_claim_list", 1, "HTTP 502"), OLD_HEAD),
+], ids=["its claim still held", "its record moved and claim released", "the claims unreadable"])
+def test_no_approval_is_withdrawn_when_another_watcher_syncs_the_pr_within_the_tick(
+        t, change, recorded):
+    outdated(t)
+    syncing = type("Syncing", (MeanwhileGh,), {"meanwhile": staticmethod(lambda: change(t))})
+
+    assert t.tick(gh_class=syncing) == 0
+    assert t.left() == ([LABEL], [record_text(recorded)])
 
 
 def test_a_withdrawal_the_label_outlived_yields_to_an_approval_by_the_command(t):

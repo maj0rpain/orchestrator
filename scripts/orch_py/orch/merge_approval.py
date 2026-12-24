@@ -38,7 +38,7 @@ from orch.issue_timeline import (Entry, timeline_body, timeline_question, timeli
 from orch.marked_comment import marked_comment_info, marked_comment_write
 from orch.merged_close import prs_by_prefix
 from orch.standing import (DONE_STOP_PHASES, STANDING_HUMAN_LABEL, SYNC_DROPPED_OPENING,
-                           PrApproval, Standing, phase_label, standing_read_or_raise,
+                           PrApproval, Standing, claim_of, phase_label, standing_read_or_raise,
                            standing_resume)
 from orch.trust import trust_filter_prs
 
@@ -89,8 +89,8 @@ class Mark(NamedTuple):
 class QueuedPr(NamedTuple):
     """One PR of the merge queue: its <issue>, its <number>, its head
     <branch>, its <base> branch, and its <head> SHA, which its approval covers
-    but where the PR is
-    <busy>: its issue is claimed, running or asked for a sync, so the queue
+    but where the PR is <busy>: its issue is claimed, running or asked for a
+    sync, or its approval record changed while it was judged, so the queue
     waits for it. <human> says the issue waits on the human, so the queue
     passes it over."""
 
@@ -466,9 +466,10 @@ class Approver:
         """Keeps the approval on the PR <listed> honest: a label that cannot
         count is returned, one with no record gets a record of the PR's head,
         and one whose record is not of that head is withdrawn, @mentioning
-        <handle> - but not while its issue is running or among <claimed>, the
-        issues with a claim held, when a sync session may have pushed and not
-        yet updated the record. The Upkeep, naming what did not land, for the
+        <handle> - but not while its issue is running or claimed, when a sync
+        may have pushed and not yet updated the record. <claimed> names the
+        issues with a claim held as the tick began; the claims are read again
+        before a withdrawal. The Upkeep, naming what did not land, for the
         caller to try again, and the PR where it holds an approval. Raises
         GhFailed on a failed read, having written nothing."""
         number = listed.number
@@ -500,6 +501,13 @@ class Approver:
             return Upkeep(unposted) if unposted else Upkeep(queued=queued, new=True)
         if mark.sha == pr.head_oid or session:
             return Upkeep(queued=queued)
+        # Another watcher may have claimed the issue and synced the PR since
+        # <claimed> was read. A claim held now may be that sync's; one released
+        # since the head was read left its record moved, so the record is read
+        # again after the claims.
+        if (claim_of(self.gh.claim_list(), issue) is not None
+                or self.latest_mark(number, added) != mark):
+            return Upkeep(queued=queued._replace(busy=True))
         compared = self.gh.commits_compared(mark.sha, pr.head_oid)
         return Upkeep(self.withdraw(
             number, withdrawn_text(pr.head_oid, mark.sha, compared, handle)))

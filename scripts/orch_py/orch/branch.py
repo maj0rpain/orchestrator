@@ -8,9 +8,11 @@ own discard-rule decision, its death on a fork that made no branch and the
 record fields its restart completes, and
 the noun's run: its dispatch over the six verbs and its create, off, busy,
 base-sha, sync and retire verbs, each with the bash noun's usage line,
-output, exit codes and `orch: ` messages, its bash body gone. A branch's record - its base, base SHA, PR, retirement and
-ticket parent, and the branch kinds read off it - is the Branch record
-module's, which alone spells those keys; the verbs read and write it there.
+output, exit codes and `orch: ` messages, its bash body gone. A branch's
+record - its base, base SHA, PR, retirement, ticket parent and the tips its
+last base sync's push replaced and pushed, and the branch kinds read off it -
+is the Branch record module's, which alone spells those keys; the verbs read
+and write it there.
 """
 from __future__ import annotations
 
@@ -583,7 +585,7 @@ def _push(sync: BaseSync, copy: RemoteCopy, copy_tip: str) -> Optional[PushedTip
     exit 1, what was merged and recorded standing."""
     git = sync.checkout.git
     stands = "%s; rerun %s" % (RECORDED, sync.command)
-    tips = _tips_stored(sync, copy_tip)
+    tips = _tips_stored(sync, copy_tip, stands)
     new = _push_once(sync, copy, stands)
     for _ in range(PUSH_RETRIES):
         if not new:
@@ -592,7 +594,7 @@ def _push(sync: BaseSync, copy: RemoteCopy, copy_tip: str) -> Optional[PushedTip
         _take_in(sync, copy, new, stands)
         # Nothing is left to push only where the copy holds what the push
         # before sent: that push landed, unanswered, and its tips stand.
-        tips = _tips_stored(sync, git.resolve_commit(copy.ref) or "") or tips
+        tips = _tips_stored(sync, _tip_of(git, copy.ref, stands), stands) or tips
         new = _push_once(sync, copy, stands)
     if new:
         die("could not push %s - it kept moving on %s, through %d retries; %s"
@@ -600,13 +602,13 @@ def _push(sync: BaseSync, copy: RemoteCopy, copy_tip: str) -> Optional[PushedTip
     return tips
 
 
-def _tips_stored(sync: BaseSync, replaced: str) -> Optional[PushedTips]:
+def _tips_stored(sync: BaseSync, replaced: str, stands: str) -> Optional[PushedTips]:
     """Stores, in the branch's git config, the tip about to be pushed and the
     remote's tip <replaced> by it, "" for none: those tips, or None, storing
     nothing, where the remote is at that tip already. A write that fails ends
-    the run."""
+    the run, and so does a HEAD that names no commit, saying what <stands>."""
     git = sync.checkout.git
-    pushed = git.resolve_commit("HEAD") or ""
+    pushed = _tip_of(git, "HEAD", stands)
     if pushed == replaced:
         return None
     _exit_unrecorded(branch_record_set(git, sync.branch, replaced_tip=replaced,
@@ -780,17 +782,27 @@ def _seen_tips(git, copy: RemoteCopy) -> Set[str]:
     return seen if current is None else seen | {current}
 
 
+def _tip_of(git, ref: str, stands: str) -> str:
+    """The commit <ref> is at; dies, saying what <stands>, where it names
+    none."""
+    tip = git.resolve_commit(ref)
+    if tip is None:
+        die("%s does not resolve to a commit - %s" % (ref, stands))
+    return tip
+
+
 def _fetched(git, copy: RemoteCopy, stands: str) -> str:
     """Fetches <copy>: the tip it is at. "" only when its remote answers that
     it has no such branch; any other failed fetch dies, exit 4, after git's
-    stderr, saying what <stands>."""
+    stderr, and a fetched tip that does not resolve dies, exit 1, each saying
+    what <stands>."""
     failure = git.fetch_remote_branch(copy.remote, copy.branch)
     if failure is not None and git.remote_has_branch(copy.remote, copy.branch) is False:
         return ""
     if git_failed(failure):
         die("could not fetch %s from %s - %s" % (copy.branch, copy.remote, stands),
             SYNC_UNREACHED)
-    return git.resolve_commit(copy.ref) or ""
+    return _tip_of(git, copy.ref, stands)
 
 
 def _refuse_rewritten(git, copy: RemoteCopy, unpushed: List[str], seen: Set[str],

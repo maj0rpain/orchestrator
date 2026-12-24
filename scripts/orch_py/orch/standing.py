@@ -727,13 +727,15 @@ def dropped_following(issue: str, auto_sync: bool, approval: PrApproval) -> str:
     else:
         next_sync = "To sync again, run `%s`." % sync_now
     if approval is PrApproval.UNKNOWN:
-        next_sync = ("It could not be told whether the PR is approved for merging. If it is,"
+        following = ("It could not be told whether the PR is approved for merging. If it is,"
                      " removing %s also lets the watcher merge it, and restoring an intent"
                      " withdraws the approval, so approve the PR again after that. If it is not,"
                      " nothing is merged. %s" % (STANDING_HUMAN_LABEL, next_sync))
+    else:
+        following = next_sync
     return ("Review the dropped intents; if you accept them, remove %s. To reject one, restore it"
             " on the branch first, then remove the label. The issue no longer carries %s. %s"
-            % (STANDING_HUMAN_LABEL, STANDING_SYNC_LABEL, next_sync))
+            % (STANDING_HUMAN_LABEL, STANDING_SYNC_LABEL, following))
 
 
 def standing_sync_dropped(chain: Chain, intents: str, auto_sync: bool,
