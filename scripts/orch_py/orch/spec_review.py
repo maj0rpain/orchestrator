@@ -16,8 +16,12 @@ taking a turn of its own. A lens is back when its findings file exists: each
 lens writes it last. It is a re-callable command (ADR-0065): a call blocks at
 most ORCH_WAIT_BLOCK seconds, and the total is stored across calls
 (orch/wait.py's StoredTotal) under the key `spec-review wait <resolved dir>
-<lens>...`. How long it lasts and how often it looks are the
-ORCH_SPEC_REVIEW_WAIT_TIMEOUT and ORCH_SPEC_REVIEW_WAIT_INTERVAL knobs.
+<token> <lens>...`, <token> the round token the directory's reset wrote, so a
+total an abandoned wait left never reaches a later round in the same
+directory; a directory with no token, or an empty one, leaves <token> out, and
+one that cannot be read stops the wait. How long it lasts and how often it
+looks are the ORCH_SPEC_REVIEW_WAIT_TIMEOUT and ORCH_SPEC_REVIEW_WAIT_INTERVAL
+knobs.
 
 prompt prints a lens's whole prompt, for the session to pass unchanged: path
 existence is a fact orch.sh hands the lens, never one the lens discovers, so a
@@ -152,9 +156,15 @@ def wait(argv: List[str], env: Mapping[str, str], root: str,
     timeout, interval = _knob(env, WAIT_TIMEOUT), _knob(env, WAIT_INTERVAL)
     require_poll_knobs([(WAIT_TIMEOUT[0], timeout), (WAIT_INTERVAL[0], interval)])
     block = wait_block(env)
-    # The total belongs to this directory and these lenses; it is forgotten
-    # once a call delivers an outcome.
-    key = "spec-review wait %s %s" % (os.path.realpath(this_round.directory), " ".join(lenses))
+    # The total belongs to this round, by its directory and its token, and to
+    # these lenses; it is forgotten once a call delivers an outcome. With no
+    # token, as in a directory no reset made, the directory alone names the
+    # round.
+    words = ["spec-review wait", os.path.realpath(this_round.directory)]
+    token = this_round.token()
+    if token:
+        words.append(token)
+    key = " ".join(words + lenses)
     total = StoredTotal.open("%s/%s" % (root, ORCH_DIR_NAME), key, block,
                              clock=clock, sleep=sleep)
     while True:

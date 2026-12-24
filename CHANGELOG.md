@@ -1,5 +1,39 @@
 # Changelog
 
+## 7.4.83
+
+When git refuses to name the checkout's root, every `orch.sh` command, `doctor` and `help` included, now prints git's own stderr whole above the "not inside a git repository" line. A checkout owned by another user shows git's `safe.directory` remedy, and a malformed git config or a removed working directory shows its real cause. The line itself is unchanged and still last.
+
+## 7.4.82
+
+An autopilot session that fails for its own reason is no longer taken for a
+usage-limit stop because its final reply mentions the usage-limit wording. When
+Claude Code marks the session's result as not an error (`"is_error": false`),
+the reply is left out of the usage-limit search: the issue is labelled
+`needs-human` with a comment quoting the reply, and the reply sets no limit
+pause. A rejecting `rate_limit_event`, a usage-limit message on a plain log
+line and the pause at 90% five-hour usage act as before.
+
+## 7.4.81
+
+`autopilot tick` and `autopilot watch` refuse to start on an `orchestrator.autopilot.rounds` or `orchestrator.autopilot.budget` that is not a positive integer, naming the key and the value, before any GitHub call. Before, the tick claimed each hand-labelled issue with no plan comment first, then stopped it with the needs-human label, so one typo stopped every such issue.
+
+## 7.4.80
+
+A usage limit whose message names its reset as a time of day or a weekday and time (`resets 3pm`, `resets Mon 9am`) no longer pauses the watcher for almost a day or a week when that time passed just before the session log was read: a time that passed less than three hours before the read is now read as passed, so the next tick picks the issue up again. An older one is still read as its next occurrence.
+
+## 7.4.79
+
+`spec-review apply --resume` now finishes a ticket retire that died after it had already hidden the breakdown. The resume takes its retire decision from the saved answer instead of the live breakdown, so it reruns the retire unless `applied.log` records it, removes the breakdown save point, and posts a changelog that says the breakdown was retired. Before, it exited 0 with `None - no ticket breakdown` and left the save point behind.
+
+## 7.4.78
+
+The autopilot container refuses a `REPO` it cannot keep using on its first start, not on every later one. A clone URL, a bare repo name or any other value that is not `owner/name` or `host/owner/name` is refused before anything is cloned, with a line naming the value or the form to set and never echoing a URL. The clone's origin is now confirmed as `REPO` on every start, before the clone is recorded as finished, so a renamed repo's old name or an explicit `github.com/` host is refused at once, and the line names the `REPO` value that keeps the clone.
+
+## 7.4.77
+
+Fix a spec review round failing its lenses as `lenses not back` moments after they started, when an earlier `spec-review wait` on the same round directory had been abandoned. Every reset of a round directory (`spec-review begin`, with or without `--carry`, and `spec round-dir`) now writes a new `round-token` there, and the wait keys its stored total by that token as well as by the directory and the lens names, so a round never counts its timeout from a dead session's first call. A token that exists but cannot be read stops the wait with `could not read <path>`.
+
 ## 7.4.76
 
 Rename `review_terminal`'s local `name` to `in_review_dir`, so it reads as what it holds: the record's path inside the review directory, which may sit under `pre-redo-<n>/`, not a bare file name. No behaviour change.

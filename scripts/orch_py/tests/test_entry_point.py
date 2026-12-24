@@ -189,12 +189,33 @@ def test_a_git_exiting_127_on_its_own_dies_naming_its_first_line_or_its_status(
         1, "", COULD_NOT_START_DEATH % reason)
 
 
+DUBIOUS_OWNERSHIP = (
+    "fatal: detected dubious ownership in repository at '/the/checkout'\n"
+    "To add an exception for this directory, call:\n"
+    "\n"
+    "\tgit config --global --add safe.directory /the/checkout\n")
+
+
+@pytest.mark.parametrize("stderr, shown", [
+    (DUBIOUS_OWNERSHIP, DUBIOUS_OWNERSHIP),
+    ("wrapper: git refused", "wrapper: git refused\n"),
+    ("", ""),
+], ids=["several-lines", "no-final-newline", "empty"])
+def test_a_refused_root_read_shows_gits_stderr_whole_above_the_line(capsys, stderr, shown):
+    git = git_failing_root_read(128, stderr)
+
+    assert died_of(capsys, lambda: cli.main(["help"], git=git, env={})) == (
+        1, "", shown + NOT_IN_A_REPOSITORY % (os.getcwd(), GENERIC_REMEDY))
+
+
 def test_a_root_read_refused_outside_a_checkout_keeps_the_line_and_oldpwd_remedy(capsys):
-    git = git_failing_root_read(128, "fatal: not a git repository\n",
+    refusal = "fatal: not a git repository\n"
+    git = git_failing_root_read(128, refusal,
                                 checkouts={"/came/from": "/came/from"})
 
     assert died_of(capsys, lambda: cli.main(["help"], git=git, env={"OLDPWD": "/came/from"})) == (
-        1, "", NOT_IN_A_REPOSITORY % (os.getcwd(), "the checkout you came from, /came/from,"))
+        1, "", refusal + NOT_IN_A_REPOSITORY % (
+            os.getcwd(), "the checkout you came from, /came/from,"))
 
 
 def test_the_real_adapter_with_no_git_on_path_dies_naming_the_reason(capsys, tmp_path):
@@ -214,20 +235,21 @@ def removed_directory(monkeypatch, tmp_path):
     return str(gone)
 
 
-def test_from_a_removed_directory_names_pwd_or_stand_in_and_oldpwd_checkout(
+def test_from_a_removed_directory_shows_gits_reason_pwd_or_stand_in_and_oldpwd_checkout(
         capsys, monkeypatch, tmp_path):
     checkout = tmp_path / "checkout"
     git_repo(checkout)
     gone = removed_directory(monkeypatch, tmp_path)
+    refusal = Git().toplevel_read().stderr
 
     assert died_of(capsys, lambda: cli.main(["help"], git=Git(), env={"PWD": gone})) == (
-        1, "", NOT_IN_A_REPOSITORY % (gone, GENERIC_REMEDY))
+        1, "", refusal + NOT_IN_A_REPOSITORY % (gone, GENERIC_REMEDY))
     assert died_of(capsys, lambda: cli.main(["help"], git=Git(), env={"PWD": "gone"})) == (
-        1, "", NOT_IN_A_REPOSITORY % ("a deleted directory", GENERIC_REMEDY))
+        1, "", refusal + NOT_IN_A_REPOSITORY % ("a deleted directory", GENERIC_REMEDY))
     assert died_of(capsys, lambda: cli.main(["help"], git=Git(),
                                             env={"PWD": gone, "OLDPWD": str(checkout)})) == (
-        1, "", NOT_IN_A_REPOSITORY % (gone, "the checkout you came from, %s,"
-                                      % os.path.realpath(str(checkout))))
+        1, "", refusal + NOT_IN_A_REPOSITORY % (
+            gone, "the checkout you came from, %s," % os.path.realpath(str(checkout))))
 
 
 def checkout_with_subdirectory(tmp_path):

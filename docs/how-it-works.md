@@ -341,11 +341,12 @@ with that line, takes `auto-sync` as false, and still posts its stop.
 | `effort` | unset: the session's own default; else one of Claude Code's allowed efforts, `low`, `medium`, `high`, `xhigh` or `max`, or `inherit` | The `--effort` the headless phase session runs on. |
 
 `rounds` and `budget` are only the defaults a hand-labelled issue's minimal
-plan comment gets. A flow started at the planning close runs the `Rounds` and
-`Budget` its plan's `## Autopilot` block sizes from the planned scope. Its
-first review loop runs that budget; a loop after a bounded stop runs one the
-driver sizes from what the last loop left, never more than it unless the
-human's reply names one.
+plan comment gets. `autopilot tick` and `autopilot watch` refuse to start on a
+`rounds` or `budget` that is not a positive integer. A flow started at the
+planning close runs the `Rounds` and `Budget` its plan's `## Autopilot` block
+sizes from the planned scope. Its first review loop runs that budget; a loop
+after a bounded stop runs one the driver sizes from what the last loop left,
+never more than it unless the human's reply names one.
 
 `model` and `effort` are validated against the agent setting's Claude Code
 allowed lists; unset or `inherit` passes no flag. The cascade: an agent role
@@ -369,9 +370,13 @@ container is the boundary. Copy `docker/.env.example` to `docker/.env`
 - **`GH_TOKEN`**, used for `gh` and for `git push` over HTTPS. Use a
   fine-grained personal access token scoped to the one repo, with contents,
   issues and pull requests read/write.
-- **`REPO`**, as `owner/name`. The container refuses to start, with an `orch:`
-  line per missing variable in `docker compose logs`, when `REPO`, `GH_TOKEN`
-  or both Claude credentials are missing.
+- **`REPO`**, as `owner/name`, or `host/owner/name` on another GitHub host. The
+  container refuses to start, with an `orch:` line per missing variable in
+  `docker compose logs`, when `REPO`, `GH_TOKEN` or both Claude credentials are
+  missing. A `REPO` of any other form, such as a clone URL or a bare repo name,
+  is refused there too, before anything is cloned: a clone URL's line names the
+  value to set, any other line gives the accepted form, and a URL is never
+  printed, as it may carry a credential.
 - **Optional:** `ORCH_GIT_NAME` and `ORCH_GIT_EMAIL` (commits default to the
   token owner's login and GitHub noreply address); `ORCH_PERMISSION_MODE`
   (default `bypassPermissions`); `ORCH_<NAME>` for every other setting in the
@@ -405,10 +410,14 @@ container is the boundary. Copy `docker/.env.example` to `docker/.env`
   `.env` fixed, writes or clears every key again.
 
 The repo is cloned into a named volume on first start and reused after, so
-side checkouts, flow state and logs survive a restart. A reused clone whose
-origin is not `REPO` is refused, not repaired: remove the repo volume
-(`docker compose down -v`) or run a separate compose project (`-p <name>`) for
-the new repo. A clone is reused only once it is known to be finished: the
+side checkouts, flow state and logs survive a restart. Every start, the first
+included, confirms the clone's origin as `REPO`. A clone whose origin is
+another name - another repo, a renamed repo's current name, or `owner/name`
+where `REPO` spells out `github.com/owner/name` - is refused, not repaired, and
+kept: set `REPO` to the value the line names to use that clone, or, for a
+different repo, remove the repo volume (`docker compose down -v`) or run a
+separate compose project (`-p <name>`).
+A clone is reused only once it is known to be finished: the
 entrypoint records a finished clone with an `orchestrator-clone-finished` file
 in its `.git`, and a volume cloned before that file existed counts as finished
 when its HEAD names a commit and its `.git` holds an index. A start that finds

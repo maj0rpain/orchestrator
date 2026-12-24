@@ -21,7 +21,8 @@ Steps 1 to 4 below run at the start of every round, as **Rounds** says.
    round 1, and `bash "$ORCH" spec-review begin <issue> --carry` on
    rounds 2 and later. It prints the working directory, `<dir>` from here on,
    emptied for this run - except, with `--carry`, for the previous round's
-   `map-implementability.md` and `settled.md`, each kept when it exists.
+   `map-implementability.md` and `settled.md`, each kept when it exists - and
+   holding a new `round-token`, the lens wait's own file.
    If it dies, stop and relay its message - when an active flow holds this
    issue, the message names the command to run instead. This is the review's
    only read of `state.json`, and it goes through `orch.sh`.
