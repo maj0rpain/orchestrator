@@ -1,15 +1,18 @@
 """Lines fate, asked of real repositories: what became of a range of filed
 lines at a ref since the commit that filed them (seam 2). Git's history
 semantics are what the module reads, so a fake would only restate them: each
-history shape is built once, by the module-scoped fixture below, and every
-case asks lines_fate of it through the real git adapter."""
+history shape is built once, by the module-scoped fixture below in one git
+fast-import run, and every case asks lines_fate of it through the real git
+adapter."""
 from __future__ import annotations
+
+import subprocess
 
 import pytest
 
 from orch.git import COULD_NOT, Git
 from orch.lines_fate import lines_fate
-from conftest import committed, git_repo, run_git
+from conftest import git_argv, git_repo
 
 REF = "main"
 
@@ -19,39 +22,79 @@ def lines(prefix, count):
     return ["%s line %d" % (prefix, n) for n in range(1, count + 1)]
 
 
+# The first commit's date, in seconds since the epoch; each later commit is
+# dated one second after the one before it.
+FIRST_DATE = 1_000_000_000
+
+
+def data(text):
+    """<text> as a git fast-import data command, its length in bytes."""
+    return "data %d\n%s\n" % (len(text.encode()), text)
+
+
 class Author:
-    """The repository the history is written in, on its main branch, its
-    objects named by <object_format> when one is given."""
+    """The author of a history for the repository at <root>: each commit is
+    added to a git fast-import stream, and named by its mark there, until
+    write hands git the whole stream. The file lines of every commit are kept
+    by its mark, so an edit reads its old lines from here, never from git."""
 
-    def __init__(self, root, object_format=None):
+    def __init__(self, root):
         self.root = root
-        git_repo(root, object_format=object_format)
-        self.git("checkout", "-q", "-B", "main")
+        git_repo(root)
+        self.stream = []
+        self.files = {}
+        self.main = None
 
-    def git(self, *args):
-        return run_git(self.root, *args)
-
-    def read(self, path):
-        return (self.root / path).read_text().splitlines()
+    def add(self, branch, parent, files, message):
+        """Adds a commit to <branch>: the files of the commit marked <parent>,
+        or none when it is None, with <files>, each a path mapped to its
+        lines, written over them. The new commit's mark."""
+        date = FIRST_DATE + len(self.files)
+        mark = ":%d" % (len(self.files) + 1)
+        self.stream += ["commit refs/heads/%s\n" % branch, "mark %s\n" % mark,
+                        "committer t <t@t> %d +0000\n" % date, data(message)]
+        if parent is not None:
+            self.stream.append("from %s\n" % parent)
+        for path, text in files.items():
+            self.stream += ["M 100644 inline %s\n" % path,
+                            data("".join(line + "\n" for line in text))]
+        kept = {} if parent is None else self.files[parent]
+        self.files[mark] = {**kept, **files}
+        return mark
 
     def commit(self, files, message):
-        """Commits <files>, each a path mapped to its lines, written; the new
-        commit's SHA."""
-        return committed(self.root, {path: "".join(line + "\n" for line in text)
-                                     for path, text in files.items()}, message)
+        """Commits <files>, each a path mapped to its lines, to main; the new
+        commit's mark."""
+        self.main = self.add("main", self.main, files, message)
+        return self.main
 
     def edit(self, path, change, message):
-        """Commits <path>'s lines as <change>, a function of its old lines,
-        makes them; the new commit's SHA."""
-        return self.commit({path: change(self.read(path))}, message)
+        """Commits to main <path>'s lines as <change>, a function of its old
+        lines, makes them; the new commit's mark."""
+        return self.commit({path: change(self.files[self.main][path])}, message)
 
     def branch_head(self, name, base, path, change):
-        """A PR head off <base> editing <path>, on a branch <name> main never
-        merges: its SHA, main checked out again."""
-        self.git("checkout", "-q", "-b", name, base)
-        sha = self.edit(path, change, "the PR's own edit")
-        self.git("checkout", "-q", "main")
-        return sha
+        """A PR head off the commit marked <base>, on a branch <name> main
+        never merges: <path>'s lines as <change> makes them of its lines at
+        <base>, whatever main did to them since. Its mark."""
+        return self.add(name, base, {path: change(self.files[base][path])}, "the PR's own edit")
+
+    def orphan_head(self, name, files, message):
+        """A head with no parent, on a branch <name>, holding <files> alone;
+        its mark."""
+        return self.add(name, None, files, message)
+
+    def write(self):
+        """Writes every commit added to the repository, in one git process
+        that leaves HEAD, the index and the working tree alone: each mark's
+        full SHA. A failed import raises, and so does a commit git gave no
+        SHA."""
+        marks = self.root.with_name("marks")
+        subprocess.run(
+            git_argv(self.root, "fast-import", "--quiet", "--export-marks=%s" % marks),
+            check=True, input="".join(self.stream).encode())
+        written = dict(line.split() for line in marks.read_text().splitlines())
+        return {mark: written[mark] for mark in self.files}
 
 
 def replace(n, *text):
@@ -79,7 +122,8 @@ def insert(n, *text):
 @pytest.fixture(scope="module")
 def history(tmp_path_factory):
     """The history every case is asked of: its Git adapter, and each named
-    commit's full SHA."""
+    commit's full SHA. <sha> holds each commit's mark until the one import at
+    the end writes them all."""
     author = Author(tmp_path_factory.mktemp("lines-fate") / "repo")
     sha = {}
 
@@ -94,10 +138,9 @@ def history(tmp_path_factory):
         "pr11", sha["head"], "src/other.sh", replace(2, "other line 2, on the PR only"))
 
     # A head with no history in common with main.
-    author.git("checkout", "-q", "--orphan", "unrelated")
-    sha["unrelated"] = author.commit(
-        {"src/other.sh": ["other line 1", "an unrelated line", "other line 2"]}, "unrelated")
-    author.git("checkout", "-q", "-f", "main")
+    sha["unrelated"] = author.orphan_head(
+        "unrelated", {"src/other.sh": ["other line 1", "an unrelated line", "other line 2"]},
+        "unrelated")
 
     # Lines shifted down by an insert above them, then fixed, then the file
     # rewritten below them.
@@ -164,7 +207,9 @@ def history(tmp_path_factory):
     author.edit("src/um4.sh", reword(15), "an unrelated edit to um4")
     author.edit("src/um5.sh", reword(15), "an unrelated edit to um5")
     sha["um12_edit"] = author.edit("src/um12.sh", reword(15), "an edit to um12")
-    return Git(cwd=str(author.root)), sha
+
+    written = author.write()
+    return Git(cwd=str(author.root)), {name: written[mark] for name, mark in sha.items()}
 
 
 def ask(history, git, filed, path, start, end):
