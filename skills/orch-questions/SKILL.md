@@ -115,6 +115,8 @@ After the last batch:
     hour, such as when `origin` cannot be reached;
   - this host has no side checkout for the issue, or that checkout is on another
     branch than the PR's or records another base than the PR has on GitHub;
+  - the base's protection blocks the merge, such as over a missing review or a
+    required check that has not reported;
   - GitHub refused the merge: the comment gives its reason.
 
   `resume` has the watcher try the same commit again, so offer it once the cause

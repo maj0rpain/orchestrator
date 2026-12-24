@@ -374,7 +374,8 @@ earlier session has not yet exited is waited for. The step then reads, in order:
    Pending or missing checks are waited for, and so is a mergeability GitHub has
    not computed yet. Failed checks set the PR aside, but not while a newer
    commit on the base still runs its own. Each of these waits has a limit; see
-   below.
+   below. A PR that the base's protection blocks, such as over a missing review,
+   is set aside too, even where the token's owner could merge past it.
 4. **The base's tip once more**, last of all before the merge. When it has
    moved, nothing is merged on this tick, and the next one syncs the PR again.
 
@@ -758,12 +759,13 @@ or accept it, then remove `needs-human`):
   to sync again;
 - a **merge stop**: the merge queue set an approved PR aside, because its checks
   failed, a wait on it ran too long (see **Lifecycle**), it has no checks at
-  all, it could not be synced with its base, or GitHub refused the merge, for
-  example because the repo allows no merge commits. The comment on the issue
-  names the failed or pending checks, says that the queue needs CI, or gives the
-  sync's or GitHub's reason. `orch:merge` stays on the PR, and the queue goes on
-  with the others. Removing the label tries the PR again. When the fix is a new
-  commit on the PR, approve it again with
+  all, it could not be synced with its base, the base's protection blocks its
+  merge, or GitHub refused the merge, for example because the repo allows no
+  merge commits. The comment on the issue names the failed or pending checks,
+  says that the queue needs CI or that the protection blocks the merge, or gives
+  the sync's or GitHub's reason. `orch:merge` stays on the PR, and the queue
+  goes on with the others. Removing the label tries the PR again. When the fix
+  is a new commit on the PR, approve it again with
   `orch.sh autopilot merge <issue>`, which also removes the label.
 
 A merge approval can also come back to you. The watcher then posts one comment

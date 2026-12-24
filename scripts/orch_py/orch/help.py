@@ -140,8 +140,8 @@ orch.sh - deterministic operations for the orchestrator flow
                               in its side checkout when it lacks the base's
                               tip, merges it once its CI is green, or
                               sets it aside with needs-human when its CI failed,
-                              it could not be synced, a wait on it ran too long
-                              or GitHub refused,
+                              it could not be synced, a wait on it ran too long,
+                              the base's protection blocks it or GitHub refused,
                               holding the queue while the base's own CI fails.
                               Then, unless
                               a usage limit pause or an early GitHub pause holds

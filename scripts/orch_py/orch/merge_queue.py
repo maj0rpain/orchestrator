@@ -10,13 +10,14 @@ whose checks have all finished, among the last BASE_COMMITS on the base's
 first-parent chain. A failed one holds the whole queue, so no PR is blamed for
 it. A PR whose head lacks the base's tip is synced first (orch/merge_sync.py).
 Then it reads the PR's counted checks, by `review ci`'s rule, on a head that
-contains that tip. A wait on such a PR has a limit, after which it is set
-aside: the caller times it (orch/merge_wait.py). A turn that ends in a write is
-judged before the claim is taken, so under the claim the caller judges it again
-and acts only on the same Turn, reads the PR once more just before the write
-(still_queued), and before a merge the base's tip last of all (base_tip). A git
-read that fails raises GhFailed with git's reason, as the gh adapter's claim
-reads do, so a failed read is one thing to the caller.
+contains that tip, and whether the base's protection blocks its merge. A wait on
+such a PR has a limit, after which it is set aside: the caller times it
+(orch/merge_wait.py). A turn that ends in a write is judged before the claim is
+taken, so under the claim the caller judges it again and acts only on the same
+Turn, reads the PR once more just before the write (still_queued), and before a
+merge the base's tip last of all (base_tip). A git read that fails raises
+GhFailed with git's reason, as the gh adapter's claim reads do, so a failed
+read is one thing to the caller.
 """
 from __future__ import annotations
 
@@ -40,6 +41,8 @@ WAIT_MAX = 3600
 WAITED_OUT = "an hour after it was up to date with its base, "
 NO_CHECKS = ("it has no checks, and the merge queue needs CI: it merges only what CI has"
              " tested")
+PROTECTED = ("the protection of %s blocks its merge, such as over a missing review or a required"
+             " check that has not reported")
 
 
 class Move(enum.Enum):
@@ -144,9 +147,13 @@ def turn_of(gh, git, pr: QueuedPr, grace: float) -> Turn:
         if base.still_runs:
             return Turn(Move.WAIT_LIMITED, why, WAIT_MAX)
         return Turn(Move.SET_ASIDE, why)
-    if gh.pr_mergeability(pr.number) == "UNKNOWN":
+    mergeability = gh.pr_mergeability(pr.number)
+    if not mergeability.computed:
         return Turn(Move.WAIT_LIMITED,
                     WAITED_OUT + "GitHub has still not computed whether it can be merged", WAIT_MAX)
+    # GitHub would not refuse this merge to an admin the protection exempts.
+    if mergeability.blocked:
+        return Turn(Move.SET_ASIDE, PROTECTED % pr.base)
     return Turn(Move.MERGE, tip=base.tip)
 
 

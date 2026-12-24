@@ -21,7 +21,7 @@ import pytest
 from orch.gh import (ApprovalPr, Authorship, CandidateRow, Check, ClaimRow, ClosingPr, Commit,
                      Comparison, FlowRow, Gh,
                      GhFailed, IssueBlocker, IssueRow, LabelAddition, LabelledBody, LabelledPr,
-                     ListedBlocker, ListedPr, MergeRefusal,
+                     ListedBlocker, ListedPr, Mergeability, MergeRefusal,
                      MergedPr, MergedPrCreated, MergedPrHead, OpenPr, OpenPrBody, Pool,
                      PrStateRefs, StateRow, SubIssue, Unparsed,
                      LABELLED_BODY_LISTING, LISTED_PR_LISTING, MERGED_PR_CREATED_LISTING,
@@ -2313,18 +2313,28 @@ def test_a_merge_that_meets_a_secondary_limit_is_no_refusal_and_is_not_retried(f
     assert (slept, fixture_gh.argvs().count(MERGE)) == ([], 1)
 
 
-MERGEABILITY = ["pr", "view", "12", "--json", "mergeable", "--jq", ".mergeable"]
+MERGEABILITY = ["pr", "view", "12", "--json", "mergeable,mergeStateStatus",
+                "--jq", ".mergeable, .mergeStateStatus"]
 
 
-@pytest.mark.parametrize("word", ["MERGEABLE", "CONFLICTING", "UNKNOWN"])
-def test_a_pr_s_mergeability_is_github_s_word_unknown_while_not_computed_yet(fixture_gh, word):
-    fixture_gh.reply(MERGEABILITY, word + "\n")
+@pytest.mark.parametrize("mergeable, state, computed, blocked", [
+    ("MERGEABLE", "CLEAN", True, False),
+    ("MERGEABLE", "UNSTABLE", True, False),
+    ("MERGEABLE", "BLOCKED", True, True),
+    ("CONFLICTING", "DIRTY", True, False),
+    ("UNKNOWN", "UNKNOWN", False, False),
+    ("MERGEABLE", "UNKNOWN", False, False),
+])
+def test_a_pr_s_mergeability_says_whether_it_is_computed_yet_and_blocked(
+        fixture_gh, mergeable, state, computed, blocked):
+    fixture_gh.reply(MERGEABILITY, "%s\n%s\n" % (mergeable, state))
 
-    assert real_gh(fixture_gh).pr_mergeability(12) == word
+    assert real_gh(fixture_gh).pr_mergeability(12) == Mergeability(computed, blocked)
 
 
-def test_a_mergeability_github_does_not_name_is_unparsed(fixture_gh):
-    fixture_gh.reply(MERGEABILITY, "\n")
+@pytest.mark.parametrize("answer", ["\n", "MERGEABLE\n", "MERGEABLE\nODD\n", "ODD\nCLEAN\n"])
+def test_a_mergeability_github_does_not_name_is_unparsed(fixture_gh, answer):
+    fixture_gh.reply(MERGEABILITY, answer)
 
     with pytest.raises(Unparsed):
         real_gh(fixture_gh).pr_mergeability(12)

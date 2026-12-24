@@ -85,6 +85,11 @@ and 0 is kept:
   prs/<n>/title     the title
   prs/<n>/body      the body, byte for byte; absent, an empty one
   prs/<n>/mergeable MERGEABLE, CONFLICTING or UNKNOWN; absent, UNKNOWN
+  prs/<n>/merge_state
+                    the merge state status, such as BLOCKED where the base
+                    branch's protection blocks the merge; absent, CLEAN. The
+                    fake's merge goes past a BLOCKED one, as GitHub's does for
+                    an admin the protection exempts
   prs/<n>/merged_at the UTC timestamp the PR merged at; absent, the epoch
   prs/<n>/merge_commit
                     the merged PR's merge commit SHA; absent, forty zeros
@@ -288,7 +293,7 @@ from orch.common import (canonical_number, file_lines, file_write, plain_number,
 from orch.gh import (COMPLETED, ApprovalPr, Authorship, CandidateRow, Check, Checks, Commit,
                      Comparison, FlowRow, GhFailed, IssueRow, LabelAddition, LabelledBody,
                      LabelledPr, Limits, ListedPr, MergedPr, MergedPrCreated, MergedPrHead,
-                     MergeRefusal, OpenPr,
+                     Mergeability, MergeRefusal, OpenPr,
                      OpenPrBody, PrStateRefs, StateRow, Unparsed)
 from orch.git import Git
 from orch.repo import owner_name, repo_host
@@ -773,6 +778,17 @@ def _mergeable(store: str, n: int) -> str:
     """PR #n's mergeability in the store at <store>; UNKNOWN where it is
     absent or empty."""
     return read_text(_pr_path(store, n, "mergeable")) or "UNKNOWN"
+
+
+def _merge_state_write(store: str, n: int, state: str) -> None:
+    """PR #n's merge state status in the store at <store>."""
+    file_write(_pr_path(store, n, "merge_state"), state + "\n")
+
+
+def _merge_state(store: str, n: int) -> str:
+    """PR #n's merge state status in the store at <store>; CLEAN where it is
+    absent or empty."""
+    return read_text(_pr_path(store, n, "merge_state")) or "CLEAN"
 
 
 def _merged_at_write(store: str, n: int, merged_at: str) -> None:
@@ -2050,10 +2066,10 @@ class FakeGh:
         stored = [line.split("\t", 1) for line in _lines(_commit_checks_path(self.store, sha))]
         return [Check(bucket, name, "") for bucket, name in stored]
 
-    def pr_mergeability(self, n: int) -> str:
+    def pr_mergeability(self, n: int) -> Mergeability:
         self._failing("adapter_pr_mergeability")
         self._pr_known(n)
-        return _mergeable(self.store, n)
+        return real.mergeability_of(_mergeable(self.store, n), _merge_state(self.store, n))
 
     def pr_merge(self, n: int, sha: str) -> Optional[MergeRefusal]:
         """The stored PR MERGED, now, by the merge commit it holds - refused
@@ -2498,6 +2514,11 @@ class FakeStore:
         """PR #n's mergeability - MERGEABLE, CONFLICTING or UNKNOWN, which a
         PR never seeded reports."""
         _mergeable_write(self.store, n, value)
+
+    def pr_merge_state(self, n: int, state: str) -> None:
+        """PR #n's merge state status, such as BLOCKED; a PR never seeded
+        reports CLEAN."""
+        _merge_state_write(self.store, n, state)
 
     def label_names(self, *names: str) -> None:
         """The repo's labels: exactly <names>, with no colour or

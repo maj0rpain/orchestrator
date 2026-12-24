@@ -466,6 +466,15 @@ class Comparison(NamedTuple):
     commits: List[Commit]
 
 
+class Mergeability(NamedTuple):
+    """What GitHub finds of merging a PR: whether it has <computed> that yet,
+    and whether the base branch's protection has it <blocked>, whoever
+    merges."""
+
+    computed: bool
+    blocked: bool
+
+
 class MergeRefusal(NamedTuple):
     """GitHub's refusal to merge a PR: whether it refused because the PR's
     head is no longer the commit named (<head_moved>), and its <reason>."""
@@ -1018,6 +1027,18 @@ def comparison_page(value: object) -> Comparison:
 # The mergeability words GitHub answers for a PR, UNKNOWN until it has
 # computed one.
 MERGEABILITIES = ("MERGEABLE", "CONFLICTING", "UNKNOWN")
+# The words of its merge state status, UNKNOWN likewise.
+MERGE_STATES = ("BEHIND", "BLOCKED", "CLEAN", "DIRTY", "DRAFT", "HAS_HOOKS", "UNKNOWN",
+                "UNSTABLE")
+
+
+def mergeability_of(mergeable: str, state: str) -> Mergeability:
+    """The Mergeability GitHub's words <mergeable> and <state>, the merge state
+    status, come to. Raises Unparsed on a word it does not name."""
+    if mergeable not in MERGEABILITIES or state not in MERGE_STATES:
+        raise Unparsed("gh answered an unknown mergeability: %r, %r" % (mergeable, state))
+    return Mergeability(computed="UNKNOWN" not in (mergeable, state), blocked=state == "BLOCKED")
+
 
 # GitHub's answer refusing a request, as gh ends its error line; a server
 # error (5xx) or a line with no status is no answer.
@@ -2478,22 +2499,24 @@ class Gh:
         return latest_checks(self._paged_graphql(
             COMMIT_CHECKS_QUERY, COMMIT_CHECKS_JQ, check_row, ["-f", "oid=" + sha]))
 
-    def pr_mergeability(self, n: int) -> str:
-        """Whether GitHub finds the PR mergeable, one of MERGEABILITIES:
-        UNKNOWN while it has not computed it yet. Unparsed on any other
-        answer."""
-        word = self._gh(["pr", "view", str(n), "--json", "mergeable", "--jq", ".mergeable"]
-                        ).rstrip("\n")
-        if word not in MERGEABILITIES:
-            raise Unparsed("gh answered an unknown mergeability: %r" % word)
-        return word
+    def pr_mergeability(self, n: int) -> Mergeability:
+        """The PR's Mergeability, in one read. Unparsed on an answer that
+        does not parse."""
+        lines = _captured_lines(self._gh(
+            ["pr", "view", str(n), "--json", "mergeable,mergeStateStatus",
+             "--jq", ".mergeable, .mergeStateStatus"]
+        ))
+        lines += [""] * (2 - len(lines))
+        return mergeability_of(lines[0], lines[1])
 
     def pr_merge(self, n: int, sha: str) -> Optional[MergeRefusal]:
         """Merges the PR with a merge commit while its head is <sha>, asking
         for no branch deletion: None once it merged, else GitHub's refusal.
-        GhFailed where GitHub gave no answer, so it may have merged. A
-        compound write: a rate limit met is given up on at once, never waited
-        out, since the caller's reads would be old by then."""
+        GhFailed where GitHub gave no answer, so it may have merged. GitHub
+        merges past the base's protection for an admin that it exempts, so the
+        caller reads pr_mergeability's <blocked> first. A compound write: a
+        rate limit met is given up on at once, never waited out, since the
+        caller's reads would be old by then."""
         try:
             self._gh(["api", "--method", "PUT", "repos/{owner}/{repo}/pulls/%d/merge" % n,
                       "-f", "merge_method=merge", "-f", "sha=" + sha], compound=True)

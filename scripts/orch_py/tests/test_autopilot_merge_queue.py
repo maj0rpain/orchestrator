@@ -351,6 +351,17 @@ def test_a_failing_pr_is_set_aside_naming_its_failed_checks_and_the_queue_goes_o
     assert t.merged(13) == [True]
 
 
+def test_a_pr_the_base_s_protection_blocks_is_set_aside_not_merged_past_it(t):
+    t.approved(7, 12)
+    # The fake merges it all the same, as GitHub does for an exempt admin.
+    t.seed.pr_merge_state(12, "BLOCKED")
+
+    assert t.tick() == 0
+    assert t.merged(12) == [False]
+    assert_set_aside(t, "the protection of main blocks its merge, such as over a missing review"
+                     " or a required check that has not reported")
+
+
 def test_a_merge_github_refuses_sets_the_pr_aside_with_its_reason(t):
     refusal = "gh: Merge commits are not allowed on this repository. (HTTP 405)"
     t.approved(7, 12)
