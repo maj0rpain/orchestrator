@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.5.27
+
+Tests: the lines-fate tests write their history with one `git fast-import` run in place of about 168 git processes, and only the history a case reads. The case "lines deleted whole", which repeated "deleted, then the file edited", is gone. No behaviour changes.
+
 ## 7.5.26
 
 `orch.sh finding-triage scan` fetches the default branch only when it has a finding to print a line for. With no filed finding to triage, or with `--pr <n>` and no listed finding from that PR, it now prints nothing and exits 0 right after its listing, where it first looked up and fetched the default branch and died `could not fetch origin/<branch>` when git could not reach the remote. A scan that prints a line still fetches first, and what it prints is unchanged.
