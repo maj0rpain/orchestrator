@@ -214,7 +214,7 @@ def scan_capability_fallback(root: str, capability: str,
     return found
 
 
-# Opening the test audit's report is a host capability: a row in the
+# Opening an audit's report is a host capability: a row in the
 # reference, with a fallback subsection that gives the Markdown summary in its
 # place.
 OPEN_REPORT = "Open a report in the browser"

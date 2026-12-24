@@ -169,7 +169,7 @@ CHECKS = [
     Check("orch-audit-tests has its command and its seven step headings in order",
           skills.scan_skill_steps,
           ("audit-tests", skills.AUDIT_TESTS_SKILL, skills.AUDIT_TESTS_STEPS)),
-    # Opening the test audit's report is a host capability whose fallback
+    # Opening an audit's report is a host capability whose fallback
     # names a Markdown summary in its place.
     Check("docs/host-capabilities.md has a row for opening the report, with the Markdown fallback",
           capabilities.scan_capability_fallback,
