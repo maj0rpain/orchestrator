@@ -323,8 +323,9 @@ skill. If it exits 2, the issue carries `wontfix` or `ready-for-human` and it
 printed which: ask the user whether to override that label; on a yes, rerun it
 with `--override`; on a no, skip the relabel. On any other failure, warn the
 user that `init --issue` will refuse #<n> until it carries `ready-for-agent`.
-In each case, next follow `blockers.md`'s **Writing the agreed blockers**; the
-picked route then runs, unless that section stops it.
+
+Then, on any pick, label moved or not, follow `blockers.md`'s **Writing the
+agreed blockers**; the route runs next, unless that stops it.
 
 Free-text answers. The question takes a free-text answer, which stands in for
 the old label question's answers and for a change of seams:

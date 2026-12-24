@@ -217,17 +217,24 @@ def test_a_lagged_blockers_read_refuses_a_stale_blocker_of_another_repository(se
     assert failed.value.stderr == FOREIGN_BLOCKER % 162
 
 
-def test_issue_blockers_answers_what_the_real_adapter_answers(seed):
-    seed.issue(5, "open")
+def seed_blocked_issue(seed, *labels):
+    """Seeds issue #5, open and carrying <labels>, with the blockers
+    BLOCKER_LISTING and FLOW_LISTING hold for it: #4 open, one closed for each
+    reason, and #12 of another repository."""
+    seed.issue(5, "open", *labels)
     seed.issue(4, "open")
     seed.issue(3, "closed", reason="completed")
     seed.issue(8, "closed", reason="not planned")
     seed.issue(9, "closed", reason="duplicate")
     seed.issue(10, "closed")
-    for n, title in ((4, "Open"), (3, "Done"), (8, "Dropped"), (9, "Twice"), (10, "No reason")):
-        seed.title(n, title)
     seed.blocked_by(5, 4, 3, 8, 9, 10)
     seed.foreign_blocker(5, "other-owner/other-repo", 12)
+
+
+def test_issue_blockers_answers_what_the_real_adapter_answers(seed):
+    seed_blocked_issue(seed)
+    for n, title in ((4, "Open"), (3, "Done"), (8, "Dropped"), (9, "Twice"), (10, "No reason")):
+        seed.title(n, title)
     seed.foreign_issue("other-owner/other-repo", 12, "closed", "Elsewhere", reason="completed")
     seed.foreign_closing_pr("other-owner/other-repo", 12, 13, "trunk", FOREIGN_MERGE)
     for n, state, base in ((50, "merged", "uat"), (51, "merged", "main"), (52, "open", "main")):
@@ -240,15 +247,8 @@ def test_issue_blockers_answers_what_the_real_adapter_answers(seed):
 
 
 def test_the_flow_issue_and_candidate_reads_answer_the_blockers_the_real_adapter_answers(seed):
-    seed.issue(5, "open", "orch:spec")
+    seed_blocked_issue(seed, "orch:spec")
     seed.issue(7, "open", "orch:done", "orch:sync")
-    seed.issue(4, "open")
-    seed.issue(3, "closed", reason="completed")
-    seed.issue(8, "closed", reason="not planned")
-    seed.issue(9, "closed", reason="duplicate")
-    seed.issue(10, "closed")
-    seed.blocked_by(5, 4, 3, 8, 9, 10)
-    seed.foreign_blocker(5, "other-owner/other-repo", 12)
 
     gh = fake(seed)
     assert gh.issues_any_labelled_rows("orch:spec", "orch:sync") == FLOW_LISTING

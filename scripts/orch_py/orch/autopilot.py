@@ -45,7 +45,7 @@ from orch import liveness
 from orch.agent import autopilot_setting_check, default_plugin_root
 from orch.autopilot_session import (LimitPause, autopilot_active, autopilot_dir, early_pause,
                                     epoch_iso, github_pause, iso_epoch, usage_pause)
-from orch.blockers import open_blockers, open_references
+from orch.blockers import open_references
 from orch.branch import branch_name_flow
 from orch.checkout import checkout_has_flow, main_checkout_or_die
 from orch.common import (canonical_number, capture, comment_file_or_die, die, exit_status,
@@ -79,7 +79,7 @@ from orch.standing import (STANDING_HUMAN_LABEL, STANDING_SYNC_LABEL, STANDING_S
                            standing_human_guard, standing_limit_stop, standing_of,
                            standing_open_or_die, standing_read, standing_reenter, standing_resume,
                            standing_start, standing_stop, standing_sync_dropped,
-                           standing_sync_finish, standing_sync_request)
+                           standing_sync_finish, standing_sync_request, startable_standing)
 from orch.triage_labels import TriageLabels
 from orch.trust import (Untrusted, authorship_check, issue_check, trust_filter_prs,
                         trust_read, writer_text)
@@ -1165,8 +1165,8 @@ def flow_ranked(gh) -> List[Tuple[str, str]]:
             % (any_labels_phrase(labels), gh_reason(failed.stderr)))
     ranked = []
     for row in rows:
-        standing = standing_of(row.state, row.labels)
-        if standing.startable(len(open_blockers(row.blockers))):
+        standing = startable_standing(row)
+        if standing is not None:
             phase = standing.session_phase()
             ranked.append((rank(phase), row.number, phase))
     return [(str(n), phase) for _, n, phase in sorted(ranked)]
@@ -1505,9 +1505,8 @@ def tick_verb(ap: Autopilot) -> int:
             row = gh.issue_flow_row(int(issue))
         except GhFailed as failed:
             die("could not read issue #%s: %s" % (issue, gh_reason(failed.stderr)))
-        standing = standing_of(row.state, row.labels)
-        if (not standing.startable(len(open_blockers(row.blockers)))
-                or standing.session_phase() != phase):
+        standing = startable_standing(row)
+        if standing is None or standing.session_phase() != phase:
             continue
         # Before the claim: a check that dies leaves no claim held.
         labels_check()

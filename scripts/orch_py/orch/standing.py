@@ -58,7 +58,7 @@ from orch import comments
 from orch.blockers import open_blockers, open_references, waiting_loop
 from orch.common import die, plain_number, read_raw, stdout_write, text_file_append
 from orch.flow_state import now, phase_write_try, recorded_number
-from orch.gh import ClaimRow, GhFailed, gh_or_die, gh_reason, label_listed
+from orch.gh import ClaimRow, FlowRow, GhFailed, gh_or_die, gh_reason, label_listed
 from orch.handoff import handoff_comment_post_url, handoff_read_checked
 from orch.issue_timeline import (timeline_has_body, timeline_limit_count, timeline_read,
                                  timeline_reentry_count)
@@ -216,11 +216,11 @@ class Standing(NamedTuple):
         return (self.state == "OPEN" and bool(self.phase or self.is_sync())
                 and not self.running and not self.human)
 
-    def startable(self, open_blockers: int) -> bool:
+    def startable(self, open_count: int) -> bool:
         """The Pickup rule on the label half and the issue's count of open
         blockers: pickable, and a sync request, which no blocker holds back,
         or an issue with no open blocker."""
-        return self.pickable() and (self.is_sync() or open_blockers == 0)
+        return self.pickable() and (self.is_sync() or open_count == 0)
 
 
 def standing_of(state: str, labels: Sequence[str]) -> Standing:
@@ -231,6 +231,13 @@ def standing_of(state: str, labels: Sequence[str]) -> Standing:
                     label_listed(labels, STANDING_HUMAN_LABEL),
                     label_listed(labels, STANDING_LIMITED_LABEL),
                     label_listed(labels, STANDING_SYNC_LABEL))
+
+
+def startable_standing(row: FlowRow) -> Optional[Standing]:
+    """The Standing of the flow issue <row>, read from the row with no GitHub
+    call, or None where the Pickup rule starts no session on it."""
+    standing = standing_of(row.state, row.labels)
+    return standing if standing.startable(len(open_blockers(row.blockers))) else None
 
 
 def standing_read_or_raise(gh, issue) -> Standing:

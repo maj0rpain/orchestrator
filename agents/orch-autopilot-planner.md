@@ -79,9 +79,11 @@ step 6 also names each blocker already added, as **Report** shows.
    each open blocker, and each blocker step 6 will add, with its reason.
    Validate it with `bash "$ORCH" handoff validate <file>`.
 6. **Block** (`block`). Only when the plan records blockers to add:
-   `bash "$ORCH" issue block <n> --by <m>[,<m>...]`, naming exactly those. A
-   refusal adds none; when a write fails partway, the blockers listed before the
-   one its message names were added.
+   `bash "$ORCH" issue block <n> --by <m>[,<m>...]`, naming exactly those.
+   When it fails, neither its message nor the `--by` order tells which were
+   added: run `bash "$ORCH" issue blockers <n>` again, and each of those it now
+   lists was added. When the message says `did not verify`, or this read fails,
+   name the rest of them as added too, each reason ending in `(unconfirmed)`.
 7. **Start** (`start`). `bash "$ORCH" autopilot start <n> <plan-file>`. A third
    line it prints, `waits for #<m>,...`, names every open blocker, the added
    ones included.
