@@ -1,7 +1,6 @@
 """orch.sh's issue noun (ADR-0067): the stateless issue ops on an issue
 given its number: the reads (fetch, comments, labels, ready, next and blockers)
-and the writes (update, comment, publish, triage, block, unblock and close);
-and the walk that finds a loop of issues waiting for each other, waiting_loop.
+and the writes (update, comment, publish, triage, block, unblock and close).
 
 run(argv, context) takes the arguments after `issue`, as orch.sh hands them on,
 and the run's context, and returns the exit code; a usage error or a failed gh
@@ -22,10 +21,10 @@ primitive: fold-in choreography belongs in the calling skill's prose.
 from __future__ import annotations
 
 import os
-from collections import deque
-from typing import List, Mapping, Optional, Sequence, Tuple
+from typing import List, Mapping, Optional, Tuple
 
 from orch import audit, comments, marked_comment, standing, trust
+from orch.blockers import own_blockers, reference, waiting_loop
 from orch.common import (
     canonical_number,
     comment_text_or_die,
@@ -43,7 +42,6 @@ from orch.gh import (
     COMPLETED,
     ClosingPr,
     GhFailed,
-    IssueBlocker,
     adapter,
     gh_or_die,
     gh_reason,
@@ -66,57 +64,12 @@ if TYPE_CHECKING:
 OPS = "fetch|update|comment|comments|publish|triage|ready|next|blockers|block|unblock|labels|close"
 
 
-def reference(number: int, foreign: Optional[str]) -> str:
-    """An issue or PR as a blocker's line names it: #<number>, or <foreign>,
-    the <owner>/<name>#<number> of one of another repository."""
-    return foreign or "#%d" % number
-
-
 def closing_prs_field(prs: List[ClosingPr]) -> str:
     """The PRs field of a blocker's line: each merged PR that closed it as
     <reference>:<base branch>:<merge commit>, joined with commas, or - where
     there are none."""
     return ",".join("%s:%s:%s" % (reference(pr.number, pr.foreign), pr.base, pr.merge_commit)
                     for pr in prs) or "-"
-
-
-def own_blockers(gh, n: int) -> List[IssueBlocker]:
-    """Issue #n's blockers in the Repo, one of another repository left out;
-    a failed read raises GhFailed."""
-    return [blocker for blocker in gh.issue_blockers(n) if blocker.foreign is None]
-
-
-def waiting_loop(gh, n: int, blockers: Sequence[int]) -> Optional[str]:
-    """The shortest loop of issues waiting for each other that #n is in when
-    it waits for the open issues <blockers> of the Repo, as `#6 waits for #7,
-    which waits for #6`; None where there is none. It reads the blockers of
-    each issue it reaches once, never #n's, and follows only an open blocker
-    of the Repo."""
-    waited_on_by = {blocker: n for blocker in blockers}
-    unread = deque(blockers)
-    while unread:
-        issue = unread.popleft()
-        rows = gh_or_die("read the blockers of issue #%d" % issue, own_blockers, gh, issue)
-        for blocker in [row.number for row in rows if row.state == "open"]:
-            if blocker == n:
-                return _loop_text(n, issue, waited_on_by)
-            if blocker not in waited_on_by:
-                waited_on_by[blocker] = issue
-                unread.append(blocker)
-    return None
-
-
-def _loop_text(n: int, last: int, waited_on_by: Mapping[int, int]) -> str:
-    """waiting_loop's answer for the loop that <last> closes by waiting for
-    #n, <waited_on_by> naming the issue each other one was reached from."""
-    chain = [n]
-    issue = last
-    while issue != n:
-        chain.append(issue)
-        issue = waited_on_by[issue]
-    chain.append(n)
-    first, *rest = reversed(chain)
-    return "#%d waits for %s" % (first, ", which waits for ".join("#%d" % i for i in rest))
 
 
 def require_issue_number(n: str, usage: str, code: int = 1) -> None:

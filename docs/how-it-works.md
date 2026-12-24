@@ -309,9 +309,14 @@ start` (ADR-0061). The watcher picks either up the same way.
 
 `orch.sh autopilot start <issue> <plan-file>`, run by the planning close's
 autopilot route, refuses a closed issue, one without `ready-for-agent` or one
-with a **phase label** already on it. It posts the **plan comment** and adds
-`orch:spec`, then prints two lines: the plan comment's URL and the phase label
-it added; a failure prints nothing on stdout. The labels then advance
+with a **phase label** already on it. It also refuses an issue in a loop of open
+blockers, issues that wait for each other and so would never start: it names the
+chain (`#6 waits for #7, which waits for #6`) and posts nothing. A blocker in
+another repo is not followed, and a loop made after the start is not detected.
+Otherwise it posts the **plan comment** and adds `orch:spec`, then prints two
+lines: the plan comment's URL and the phase label it added. For a blocked issue
+a third line names its open blockers, `waits for #6519`, joined with commas. A
+failure prints nothing on stdout. The labels then advance
 `orch:spec` -> `orch:implement` -> `orch:review` -> `orch:done`.
 `orch:running` is set while a session works.
 
@@ -685,8 +690,8 @@ tick there with exit 0.
 | --- | --- |
 | `orch.sh autopilot show` | Print the settings, each with its source. |
 | `orch.sh autopilot settings` | Print the setting names, one per line, in the order `show` lists them; reads no config and validates nothing. |
-| `orch.sh autopilot start <issue> <plan-file>` | Post the plan comment and add `orch:spec`; prints the comment's URL and the label added on success, nothing on stdout on a failure. |
-| `orch.sh autopilot candidates [<n>... \| --all \| --limit <k>]` | List, one line per issue, whether a quick autopilot may send it (`eligible none`, `move` or `override`) or why not (`skip <reason>`); writes nothing. |
+| `orch.sh autopilot start <issue> <plan-file>` | Post the plan comment and add `orch:spec`; prints the comment's URL and the label added on success, then `waits for #<m>,...` when the issue has open blockers; nothing on stdout on a failure. Refuses issues that wait for each other, naming the chain, with nothing posted. |
+| `orch.sh autopilot candidates [<n>... \| --all \| --limit <k>]` | List, one line per issue, whether a quick autopilot may send it (`eligible none`, `move` or `override`) or why not (`skip <reason>`). A blocked issue stays eligible, and its line ends in its open blockers (`6522 eligible move waits #6521`). Writes nothing. |
 | `orch.sh autopilot watch [--every <seconds>]` | Run the watcher, a tick every `<seconds>`. |
 | `orch.sh autopilot tick` | Run the watcher once. |
 | `orch.sh autopilot questions` | List the repo's open `needs-human` autopilot issues: issue, kind (`question`, `replied` or `stop`), phase and comment URL. |

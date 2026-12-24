@@ -45,6 +45,7 @@ from orch import liveness
 from orch.agent import autopilot_setting_check, default_plugin_root
 from orch.autopilot_session import (LimitPause, autopilot_active, autopilot_dir, early_pause,
                                     epoch_iso, github_pause, iso_epoch, usage_pause)
+from orch.blockers import open_blockers, open_references
 from orch.branch import branch_name_flow
 from orch.checkout import checkout_has_flow, main_checkout_or_die
 from orch.common import (canonical_number, capture, comment_file_or_die, die, exit_status,
@@ -56,7 +57,7 @@ from orch.flow_state import (flow_state_file, flow_state_get_many, require_state
                              state_write_many)
 from orch.gh import (LABEL_READ_LIMIT, CandidateRow, GhFailed, OpenPr, Pool, Unparsed, adapter_of,
                      any_labels_phrase, claim_ref, gh_die, gh_issue_not_found, gh_or_die,
-                     gh_reason, label_drifted, label_listed, open_blocker_count, pools_parse)
+                     gh_reason, label_drifted, label_listed, pools_parse)
 from orch.git_helpers import config_scope_read_or_die
 from orch.handoff import (AUTOPILOT_HEADING, autopilot_block_values, handoff_check_text,
                           handoff_comment_missing, handoff_comment_post, handoff_required,
@@ -389,14 +390,27 @@ def verdict_from(triage, state: str, labels: List[str],
     return "eligible move"
 
 
+def waits_ending(gh, n: int, row: Optional[CandidateRow]) -> str:
+    """What ends eligible issue #n's line: ` waits ` and its open blockers,
+    joined with commas, or "" with none open. They are read from its listed
+    <row>, or with no row in a read of their own, which dies when it fails."""
+    if row is not None:
+        waits = open_references(row.blockers)
+    else:
+        waits = open_references(gh_or_die("read the blockers of issue #%d" % n,
+                                          gh.issue_blockers, n))
+    return " waits " + waits if waits else ""
+
+
 def candidates_verb(ap: Autopilot, mode: str, limit: int, issues: List[int]) -> int:
     """`autopilot candidates`: one line per issue, `<n> <verdict>` - the
     issues named, in the order named, each read on its own; or with --all
     and --limit <k> every open issue, oldest first, from one listing whose
-    rows carry every field each verdict reads, so no issue is read on its
-    own, --limit keeping the first k eligible lines. Every read comes before
-    the first line is printed, so a failed read leaves no partial list. It
-    writes nothing."""
+    rows carry every field each line reads, so no issue is read on its
+    own, --limit keeping the first k eligible lines. An eligible issue's line
+    ends in ` waits ` and its open blockers, where it has any. Every read
+    comes before the first line is printed, so a failed read leaves no
+    partial list. It writes nothing."""
     gh = ap.gh_of()
     triage = TriageLabels(lambda: ap.root)
     rows: Mapping[int, CandidateRow] = {}
@@ -408,10 +422,13 @@ def candidates_verb(ap: Autopilot, mode: str, limit: int, issues: List[int]) -> 
     for n in issues:
         if mode == "limit" and eligible >= limit:
             break
-        answer = verdict(gh, triage, n, rows.get(n))
+        row = rows.get(n)
+        answer = verdict(gh, triage, n, row)
+        ending = ""
         if answer.startswith("eligible"):
             eligible += 1
-        report.append("%d %s" % (n, answer))
+            ending = waits_ending(gh, n, row)
+        report.append("%d %s%s" % (n, answer, ending))
     lines_print(report)
     return 0
 
@@ -1149,7 +1166,7 @@ def flow_ranked(gh) -> List[Tuple[str, str]]:
     ranked = []
     for row in rows:
         standing = standing_of(row.state, row.labels)
-        if standing.startable(open_blocker_count(row.blockers)):
+        if standing.startable(len(open_blockers(row.blockers))):
             phase = standing.session_phase()
             ranked.append((rank(phase), row.number, phase))
     return [(str(n), phase) for _, n, phase in sorted(ranked)]
@@ -1489,7 +1506,7 @@ def tick_verb(ap: Autopilot) -> int:
         except GhFailed as failed:
             die("could not read issue #%s: %s" % (issue, gh_reason(failed.stderr)))
         standing = standing_of(row.state, row.labels)
-        if (not standing.startable(open_blocker_count(row.blockers))
+        if (not standing.startable(len(open_blockers(row.blockers)))
                 or standing.session_phase() != phase):
             continue
         # Before the claim: a check that dies leaves no claim held.

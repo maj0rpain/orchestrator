@@ -361,35 +361,44 @@ CANDIDATE_ROWS = [
     " nodes { number state labels(first: 100) { nodes { name } } author { login }"
     " authorAssociation editor { login } timelineItems(last: 1, itemTypes:"
     " [RENAMED_TITLE_EVENT]) { nodes { ... on RenamedTitleEvent { actor { login } } } }"
+    " blockedBy(first: 100, orderBy: {field: DEPENDENCY_ADDED_AT, direction: ASC})"
+    " { nodes { number repository { nameWithOwner } state stateReason } }"
     " parent { number repository { nameWithOwner } } } } } }",
     "--jq", '.data.repository | .nameWithOwner as $repository | .issues.nodes[]'
     ' | [.number, .state, [.labels.nodes[].name],'
     ' (.author.login // ""), (.authorAssociation // ""), (.editor.login // ""),'
     ' (.timelineItems.nodes[0].actor.login // ""),'
+    ' $repository, [.blockedBy.nodes[]'
+    ' | [.number, .repository.nameWithOwner, .state, .stateReason]],'
     ' $repository, .parent.number, .parent.repository.nameWithOwner] | tojson',
 ]
 
 
 def candidate_lines(*numbers):
     """The --jq answer for open issues <numbers>, each an owner's, unlabelled,
-    never edited, renamed or parented."""
-    return "".join('[%d,"OPEN",[],"ann","OWNER","","","fork/widgets",null,null]\n' % n
-                   for n in numbers)
+    never edited, renamed, blocked or parented."""
+    return "".join('[%d,"OPEN",[],"ann","OWNER","","","fork/widgets",[],"fork/widgets",null,null]\n'
+                   % n for n in numbers)
 
 
-def test_issues_open_candidate_rows_reads_both_pages_in_order(fixture_gh, capsys):
+def test_issues_open_candidate_rows_reads_both_pages_in_order_each_with_its_blockers(
+        fixture_gh, capsys):
     page_one = ('[7,"OPEN",["ready-for-agent","bug"],"ann","NONE","bob","",'
-                '"fork/widgets",12,"fork/widgets"]\n')
-    page_two = '[9,"OPEN",[],"","OWNER","","cid","fork/widgets",null,null]\n'
+                '"fork/widgets",[[4,"fork/widgets","OPEN",null],'
+                '[3,"fork/widgets","CLOSED","COMPLETED"],[8,"fork/widgets","CLOSED","NOT_PLANNED"],'
+                '[9,"fork/widgets","CLOSED","DUPLICATE"],[10,"fork/widgets","CLOSED",null],'
+                '[12,"other-owner/other-repo","OPEN",null]],"fork/widgets",12,"fork/widgets"]\n')
+    page_two = '[9,"OPEN",[],"","OWNER","","cid","fork/widgets",[],"fork/widgets",null,null]\n'
     fixture_gh.reply(CANDIDATE_ROWS, page_one + "\n" + page_two)
 
     rows = real_gh(fixture_gh).issues_open_candidate_rows()
 
     assert rows == [
         CandidateRow(7, "OPEN", ["ready-for-agent", "bug"], Authorship(
-            author="ann", association="NONE", editor="bob", renamer=""), 12),
+            author="ann", association="NONE", editor="bob", renamer=""), 12,
+            FLOW_LISTING[0].blockers),
         CandidateRow(9, "OPEN", [], Authorship(
-            author="", association="OWNER", editor="", renamer="cid"), None),
+            author="", association="OWNER", editor="", renamer="cid"), None, []),
     ]
     assert all(type(row.authorship) is Authorship for row in rows)
     assert capsys.readouterr().err == ""
@@ -397,7 +406,8 @@ def test_issues_open_candidate_rows_reads_both_pages_in_order(fixture_gh, capsys
 
 def test_a_candidate_listing_whose_labels_are_not_a_list_fails(fixture_gh):
     fixture_gh.reply(CANDIDATE_ROWS,
-                     '[7,"OPEN","bug","ann","OWNER","","","fork/widgets",null,null]\n')
+                     '[7,"OPEN","bug","ann","OWNER","","","fork/widgets",[],"fork/widgets",'
+                     'null,null]\n')
 
     with pytest.raises(Unparsed) as failed:
         real_gh(fixture_gh).issues_open_candidate_rows()
@@ -406,11 +416,15 @@ def test_a_candidate_listing_whose_labels_are_not_a_list_fails(fixture_gh):
 
 @pytest.mark.parametrize("answer", [
     '[7,"OPEN",[],"ann","OWNER","",""]\n',
-    '[true,"OPEN",[],"ann","OWNER","","","fork/widgets",null,null]\n',
-    '[-1,"OPEN",[],"ann","OWNER","","","fork/widgets",null,null]\n',
-    '[7,"OPEN",[],"ann","OWNER","","","fork/widgets",false,"fork/widgets"]\n',
-    '[7,"OPEN",[],"ann","OWNER","","","fork/widgets",-1,"fork/widgets"]\n',
-], ids=["short", "number a boolean", "number negative", "parent a boolean", "parent negative"])
+    '[true,"OPEN",[],"ann","OWNER","","","fork/widgets",[],"fork/widgets",null,null]\n',
+    '[-1,"OPEN",[],"ann","OWNER","","","fork/widgets",[],"fork/widgets",null,null]\n',
+    '[7,"OPEN",[],"ann","OWNER","","","fork/widgets",[],"fork/widgets",false,"fork/widgets"]\n',
+    '[7,"OPEN",[],"ann","OWNER","","","fork/widgets",[],"fork/widgets",-1,"fork/widgets"]\n',
+    '[7,"OPEN",[],"ann","OWNER","","","fork/widgets",null,"fork/widgets",null,null]\n',
+    '[7,"OPEN",[],"ann","OWNER","","","fork/widgets",[[4,"","OPEN",null]],"fork/widgets",null,'
+    'null]\n',
+], ids=["short", "number a boolean", "number negative", "parent a boolean", "parent negative",
+        "no blockers", "no blocker repository"])
 def test_an_answer_that_is_no_candidate_listing_is_unparsed(answer):
     assert_listing_unparsed(answer, candidate_row)
 
@@ -419,7 +433,7 @@ def test_a_single_record_read_answers_its_one_line_s_record():
     record = json_record("\n" + candidate_lines(7), candidate_row)
 
     assert record == (CandidateRow(7, "OPEN", [], Authorship(
-        author="ann", association="OWNER", editor="", renamer=""), None), None)
+        author="ann", association="OWNER", editor="", renamer=""), None, []), None)
 
 
 @pytest.mark.parametrize("answer", [
@@ -483,7 +497,7 @@ PARENTED_LISTINGS = pytest.mark.parametrize("argv, read, fields", [
     (titled_rows_argv(), lambda gh: gh.issues_titled_rows("ready-for-agent"),
      '%d,"OPEN","T",[]'),
     (CANDIDATE_ROWS, lambda gh: gh.issues_open_candidate_rows(),
-     '%d,"OPEN",[],"ann","OWNER","",""'),
+     '%d,"OPEN",[],"ann","OWNER","","","fork/widgets",[]'),
 ], ids=["titled", "candidates"])
 
 

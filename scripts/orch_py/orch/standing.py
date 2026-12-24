@@ -55,6 +55,7 @@ import time
 from typing import (Callable, List, Mapping, NamedTuple, NoReturn, Optional, Sequence, Tuple)
 
 from orch import comments
+from orch.blockers import open_blockers, open_references, waiting_loop
 from orch.common import die, plain_number, read_raw, stdout_write, text_file_append
 from orch.flow_state import now, phase_write_try, recorded_number
 from orch.gh import ClaimRow, GhFailed, gh_or_die, gh_reason, label_listed
@@ -749,8 +750,11 @@ def standing_start(gh, issue: str, plan_file: str, ready: str, state_file: str,
     Autopilot` block required, its FAIL lines on stderr, refusing an invalid
     one. Past them it posts the text it checked as the plan comment, then
     adds the first phase's label - last, so an issue a failed post leaves
-    unlabelled is never picked up - and prints the two lines saying so.
-    <state_file> is the flow state the plan's check reads."""
+    unlabelled is never picked up - and prints the two lines saying so, then,
+    for an issue with an open blocker, a third naming each. An issue in a loop
+    of open blockers, which no watcher would ever start, and a failed blocker
+    read are refused before the post. <state_file> is the flow state the
+    plan's check reads."""
     if not plain_number(issue):
         die("issue must be a plain issue number, got: " + issue)
     if not os.path.isfile(plan_file):
@@ -767,15 +771,25 @@ def standing_start(gh, issue: str, plan_file: str, ready: str, state_file: str,
                                             "autopilot")
     if status != 0:
         die("plan %s is not valid - nothing posted" % plan_file)
+    number = int(issue)
+    blockers = gh_or_die("read the blockers of issue #%d" % number, gh.issue_blockers, number)
+    own_open = [row.number for row in open_blockers(blockers) if row.foreign is None]
+    loop = waiting_loop(gh, number, own_open)
+    if loop is not None:
+        die("these issues wait for each other: %s - nothing posted; remove one of these blockers"
+            " first" % loop)
     url = handoff_comment_post_url(gh, issue, "01-plan", text)
     if url is None:
         raise SystemExit(1)
     first = phase_label(PHASES[0])
     try:
-        gh.issue_relabel(int(issue), add=[first])
+        gh.issue_relabel(number, add=[first])
     except GhFailed as failed:
         die("posted the 01-plan comment on issue #%s but adding %s failed: %s - the issue is"
             " unlabelled, so no watcher picks it up; re-run autopilot start"
             % (issue, first, gh_reason(failed.stderr)))
     stdout_write("posted the plan comment on issue #%s%s\n" % (issue, ": " + url if url else ""))
     stdout_write("added %s to issue #%s\n" % (first, issue))
+    waits = open_references(blockers)
+    if waits:
+        stdout_write("waits for %s\n" % waits)

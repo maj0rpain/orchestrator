@@ -84,14 +84,19 @@ orch.sh - deterministic operations for the orchestrator flow
                               the planning close's last step: refuse a closed
                               issue, one without ready-for-agent or one with a
                               phase label, validate the plan (## Autopilot block included),
-                              post it as the plan handoff comment, then add
-                              orch:spec. On success prints two lines: the
-                              posted comment's URL line and the label
-                              added; a failure prints nothing on stdout
+                              refuse issues that wait for each other (a loop of
+                              open blockers), naming the chain, post the plan as
+                              the plan handoff comment, then add orch:spec. On
+                              success prints two lines: the posted comment's
+                              URL line and the label added; and for a blocked
+                              issue a third, `waits for #<m>[,#<m>...]`, its
+                              open blockers. A failure prints nothing on stdout
   autopilot candidates [<n>... | --all | --limit <k>]
                               one line per issue, `<n> eligible none|move|
                               override` or `<n> skip <reason>`: whether a
-                              quick autopilot may send it; writes nothing
+                              quick autopilot may send it. A blocked issue's
+                              eligible line ends in its open blockers,
+                              ` waits #<m>[,#<m>...]`. Writes nothing
   autopilot sync <issue>      add orch:sync to an orch:done issue, asking the
                               next tick to merge the base branch into its PR
   autopilot sync-finish       close a sync: remove orch:sync, release the claim

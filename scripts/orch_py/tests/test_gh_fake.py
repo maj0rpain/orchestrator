@@ -239,7 +239,7 @@ def test_issue_blockers_answers_what_the_real_adapter_answers(seed):
     assert fake(seed).issue_blockers(5) == BLOCKER_LISTING
 
 
-def test_the_flow_issue_reads_answer_what_the_real_adapter_answers(seed):
+def test_the_flow_issue_and_candidate_reads_answer_the_blockers_the_real_adapter_answers(seed):
     seed.issue(5, "open", "orch:spec")
     seed.issue(7, "open", "orch:done", "orch:sync")
     seed.issue(4, "open")
@@ -253,6 +253,8 @@ def test_the_flow_issue_reads_answer_what_the_real_adapter_answers(seed):
     gh = fake(seed)
     assert gh.issues_any_labelled_rows("orch:spec", "orch:sync") == FLOW_LISTING
     assert [gh.issue_flow_row(n) for n in (5, 7)] == FLOW_LISTING
+    assert {row.number: row.blockers for row in gh.issues_open_candidate_rows()} == {
+        5: FLOW_LISTING[0].blockers, 7: [], 4: []}
 
 
 def test_a_foreign_blocker_seeded_with_no_issue_of_its_own_is_open(seed):

@@ -29,7 +29,9 @@ The arguments are exactly one form: one or more issue numbers, `--all`, or
 `--limit <k>`. With none, or more than one form, stop and say so. Run
 `bash "$ORCH" autopilot candidates <the arguments, unchanged>`. It writes
 nothing, and prints one line per issue: the number, then `eligible <none|move|
-override>` or `skip <reason>`. If it fails, stop and relay its `orch:` message.
+override>` or `skip <reason>`. A blocked issue's eligible line ends in its open
+blockers, ` waits #<m>,...`, which are no part of its label move. If it fails,
+stop and relay its `orch:` message.
 Write nothing to any issue before step 2's confirmation.
 
 ## 2. Confirm, once

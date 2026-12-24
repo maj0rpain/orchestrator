@@ -1245,10 +1245,11 @@ class FakeGh:
 
     def issues_open_candidate_rows(self) -> List[CandidateRow]:
         """The open issues, cut as a labelled listing is, each built from its
-        stored state, labels, authorship and parent."""
+        stored state, labels, authorship, parent and blockers."""
         self._failing("adapter_issues_open_candidate_rows")
         rows = [CandidateRow(number=n, state=_state(self.store, n), labels=_labels(self.store, n),
-                             authorship=self._authorship_of(n), parent=self._parent_of(n))
+                             authorship=self._authorship_of(n), parent=self._parent_of(n),
+                             blockers=self._flow_row(n).blockers)
                 for n in self._labelled_open()]
         real.issue_list_limit_warn(self.env, len(rows), "the open issues")
         return rows

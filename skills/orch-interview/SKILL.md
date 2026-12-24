@@ -413,5 +413,7 @@ state's own machinery, risk weighing above size. Last run `bash "$ORCH"
 autopilot start <issue> <plan-file>`, <issue> being the spec's issue number.
 When a step stops or fails, stop there and report why; the route ends in
 `autopilot start`. A successful start prints two lines, the plan comment's
-(with its URL) and the phase label added: relay both, and say the watcher
-picks the issue up. Make no `gh` call to check the start.
+(with its URL) and the phase label added, and for a blocked issue a third,
+`waits for #<m>,...`, naming its open blockers: relay every line, and say the
+watcher picks the issue up - after a third line, once those blockers are
+closed. Make no `gh` call to check the start.
