@@ -490,12 +490,12 @@ def nonempty_file(path: str) -> bool:
         return False
 
 
-def text_file_write(file: Union[str, int], text: str, unwritten: str) -> None:
-    """Writes <text> to <file> - a path, or an open descriptor it closes -
-    as UTF-8, surrogateescape, so bytes read that way go back as they were.
-    Dies with <unwritten> when it cannot be written."""
+def text_file_write(path: str, text: str, unwritten: str) -> None:
+    """Writes <text> to the file at <path> as UTF-8, surrogateescape, so
+    bytes read that way go back as they were. Dies with <unwritten> when it
+    cannot be written."""
     try:
-        with open(file, "wb") as f:
+        with open(path, "wb") as f:
             f.write(text.encode("utf-8", "surrogateescape"))
     except OSError:
         die(unwritten)
