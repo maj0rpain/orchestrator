@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.5.37
+
+The docs now say what the review loop does in two cases they left out. In an autopilot flow, a review loop started after a bounded stop with something to fix runs at least 2 iterations, even when the plan's budget is 1, unless the human's reply names a budget: the glossary's **Budget** entry and `docs/how-it-works.md` gave only the ceiling. The review phase writes no handoff and records its host fallbacks in the iteration's review record and the loop's terminal PR comment: the glossary's **Host fallback** entry and `CONTRIBUTING.md` said every phase records them in its handoff. No behaviour changes.
+
 ## 7.5.36
 
 A new ADR, ADR-0076, records that a flow's spec review carries round 1's lens setting into every later round, amending ADR-0049 (a flow's spec review runs each round in its own session).
