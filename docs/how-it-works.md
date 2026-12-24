@@ -668,9 +668,31 @@ or accept it, then remove `needs-human`):
   `orch.sh autopilot sync <issue>` syncs now; with it off, run that command
   to sync again.
 
+A merge approval can also come back to you. The watcher then posts one comment
+on the PR and removes `orch:merge`; the issue's labels stay as they are, and
+adding `orch:merge` again approves the PR again.
+
+- **Returned**: the approval cannot count. The PR is not an autopilot flow's,
+  its issue is closed or not at `orch:done`, it is a draft, or the label was
+  added by someone without write access. The comment gives the reason.
+- **Withdrawn**: the PR's head is no longer the approved commit. The comment
+  @mentions the handle and lists the commits the approval does not cover. It
+  says so when the branch was rewritten, and names both commits when GitHub
+  cannot compare them. An issue that waits for you with `needs-human` does not
+  stop this; one that is claimed or at `orch:running` does, until its session
+  ends.
+
 ### Steering
 
 - Relabel the issue one phase back to redo that phase.
+- Approve a finished flow's PR for merging by adding the `orch:merge` label to
+  the PR, or with `orch.sh autopilot merge`. The approval covers one commit,
+  the PR's head when it is recorded in a comment on the PR. The command records
+  it at once. For a label added by hand the next tick does, so a push between
+  the two is approved too. The approval counts only when the person who added
+  the label has write access. Nothing merges an approved PR yet.
+- Withdraw an approval by removing `orch:merge`. When the label is added again,
+  the approval is recorded afresh at the head the PR then has.
 - A session that stops on Claude Code's usage limit pauses new pickups until
   the reset time. A GitHub API rate limit, hit by a tick or a session, pauses
   the whole tick (it does nothing, not even closing merged PRs) until the
@@ -683,7 +705,8 @@ or accept it, then remove `needs-human`):
   acts before any limit is hit: a tick that finds `core` or `graphql` with
   less than `github-reserve` percent of its limit left pauses pickup until
   that pool's reset, cut to an hour from the read when it is further out, its
-  note naming the pool. A failed read of the limits
+  note naming the pool. The tick's checks of merge approvals wait for both
+  GitHub pauses, but not for a usage limit's. A failed read of the limits
   pauses nothing. The session log records how much `core` and `graphql`
   usage the session changed.
 

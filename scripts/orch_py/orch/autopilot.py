@@ -14,9 +14,9 @@ Standing module's transitions, `run`, the session wrapper a tick starts, with
 its session end, the pause files it reads and extends, and the review budget
 record, and `tick` - the pause checks, the claims read and stale cleanup,
 the done read, the merged-PR close through the Merged-PR close module
-in-process, the hourly housekeeping, with the label check, at most once a
-tick, run first there and otherwise before the tick's first label write, sync
-detection, and ranking and Pickup within the Cap and the Sync slots, each run started
+in-process, the upkeep of the merge approvals, the hourly housekeeping, with
+the label check, at most once a tick, run first there and otherwise before
+the tick's first label write, sync detection, and ranking and Pickup within the Cap and the Sync slots, each run started
 detached as `orch.sh autopilot run <issue>` - with the bash noun's
 stdout, exit codes and `orch:` messages, in a plain and an autopilot
 (ORCH_AUTOPILOT=1) session. Two departures. `autopilot run <issue>` reads
@@ -67,7 +67,7 @@ from orch.host import CLAUDE, host_detect, plugin_cmd
 from orch.issue_timeline import (timeline_answers, timeline_body, timeline_handoff,
                                  timeline_question, timeline_read_or_die, timeline_reentered,
                                  timeline_replied, timeline_stop, timeline_url)
-from orch.merge_approval import MERGE_LABEL_ENTRY, Approver, OpenPrs
+from orch.merge_approval import MERGE_LABEL, MERGE_LABEL_ENTRY, Approver, OpenPrs
 from orch.merged_close import close_missed_issues, prs_by_prefix
 from orch.phases import PHASES
 from orch.repo import REPO_REMEDY, RepoPin, owner_name
@@ -1134,6 +1134,33 @@ def close_missed(tick_run: TickRun,
     return [(issue, standing) for issue, standing in table if issue not in closed]
 
 
+def approvals_tend(tick_run: TickRun, held: Set[str]) -> None:
+    """The tick's upkeep of the merge approvals: one listing of the open PRs
+    carrying orch:merge, fork PRs dropped, then Approver.tend on each, <held>
+    naming the issues with a claim held. A failed listing warns and tends
+    none; a PR whose read or write fails is warned of and left for the next
+    tick, and a GitHub pause holding after it ends the upkeep. It adds no
+    label, so it needs no label check."""
+    gh = tick_run.gh
+    try:
+        listed = gh.prs_open_labelled(MERGE_LABEL)
+    except GhFailed as failed:
+        warn("could not list the open PRs labelled %s: %s - no approval is checked this tick"
+             % (MERGE_LABEL, gh_reason(failed.stderr)))
+        return
+    approver, handle = Approver(gh), handle_of(tick_run.ap)
+    for pr in trust_filter_prs("the open PRs labelled " + MERGE_LABEL, listed):
+        try:
+            undone = approver.tend(pr, held, handle)
+        except GhFailed as failed:
+            undone = "could not check its approval: " + gh_reason(failed.stderr)
+        if not undone:
+            continue
+        warn("PR #%d: %s - the next tick tries again" % (pr.number, undone))
+        if github_paused(tick_run):
+            return
+
+
 def sync_detect(gh, table: List[Tuple[str, Standing]],
                 labels_check: Callable[[], None]) -> None:
     """The sync request auto-detection, bash autopilot_sync_detect, from the
@@ -1482,9 +1509,11 @@ def tick_verb(ap: Autopilot) -> int:
     stale claims released from it, one read of the done issues, the
     merged-PR close (which needs no session, so the usage and early pauses
     never hold it), the three limit-pause checks (usage, core, graphql), the
-    hourly housekeeping, sync detection when auto-sync is true, from the
-    done table less the issues the close closed, then Pickup. The label
-    check is no step of its own: one labels_check_once, made here, runs with
+    upkeep of the merge approvals (approvals_tend, which an early pause holds
+    and a usage pause does not; a held usage or early pause ends the tick
+    after it), the hourly housekeeping, sync detection when auto-sync is
+    true, from the done table less the issues the close closed, then Pickup.
+    The label check is no step of its own: one labels_check_once, made here, runs with
     the hourly housekeeping and just before the tick's first label write -
     its first stale stop, its first sync request filed, or its first claim -
     at most once a tick, so a tick that reaches none of them reads no
@@ -1514,8 +1543,8 @@ def tick_verb(ap: Autopilot) -> int:
     already held - now only a claim another watcher took since the claims
     read, a lost race - skips its issue silently; one that fails for
     another reason stops the tick, naming it. The tick ends after stale
-    cleanup, after housekeeping and after any pickup that leave a GitHub
-    pause holding."""
+    cleanup, after the approvals' upkeep, after housekeeping and after any
+    pickup that leave a GitHub pause holding."""
     gate(ap)
     # Exported to every child; the gh adapter's limit handling
     # reads it to record a GitHub limit the tick meets.
@@ -1546,11 +1575,14 @@ def tick_verb(ap: Autopilot) -> int:
     if pause_until(tick_run, github_pause(main)):
         return 0
     table = close_missed(tick_run, done_read(gh))
-    if pause_until(tick_run, usage_pause(main)):
-        return 0
+    usage_paused = pause_until(tick_run, usage_pause(main))
     # A reserve of 0 turns the early pause off, a recorded one included.
-    if reserve > 0 and (pause_until(tick_run, early_pause(main, "core"))
-                        or pause_until(tick_run, early_pause(main, "graphql"))):
+    early_paused = reserve > 0 and (pause_until(tick_run, early_pause(main, "core"))
+                                    or pause_until(tick_run, early_pause(main, "graphql")))
+    # The approvals start no session, so a usage pause does not hold them.
+    if not early_paused and not github_paused(tick_run):
+        approvals_tend(tick_run, held)
+    if usage_paused or early_paused or pause_until(tick_run, github_pause(main)):
         return 0
     housekeeping(tick_run, labels_check)
     if pause_until(tick_run, github_pause(main)):

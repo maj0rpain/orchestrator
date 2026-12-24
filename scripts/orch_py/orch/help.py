@@ -125,9 +125,13 @@ orch.sh - deterministic operations for the orchestrator flow
                               pause holds, the tick does nothing. Otherwise it
                               reads the GitHub quota for the early pause,
                               cleans up this clone's stale claims and closes
-                              the issues of merged PRs. Then, unless a usage
-                              limit pause or an early GitHub pause holds the
-                              tick, it runs the hourly housekeeping (first
+                              the issues of merged PRs. Unless an early GitHub
+                              pause holds the tick, it then records the head of
+                              each PR given orch:merge by hand and takes the
+                              label off, with a comment, where it cannot count
+                              or others have pushed commits since. Then, unless
+                              a usage limit pause or an early GitHub pause holds
+                              the tick, it runs the hourly housekeeping (first
                               checks the nine labels, as the tick does
                               before its first label write - a stale stop,
                               paused or not, a sync request or a claim - at

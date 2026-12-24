@@ -28,13 +28,13 @@ from typing import List, Mapping, NamedTuple, Optional, Sequence, TypeVar
 
 from orch.autopilot_session import autopilot_active
 from orch.common import die, warn
-from orch.gh import (Authorship, GhFailed, ListedPr, MergedPr, MergedPrCreated, MergedPrHead,
-                     OpenPr, OpenPrBody, gh_reason)
+from orch.gh import (Authorship, GhFailed, LabelledPr, ListedPr, MergedPr, MergedPrCreated,
+                     MergedPrHead, OpenPr, OpenPrBody, gh_reason)
 
 ASSOCIATIONS = ("OWNER", "MEMBER", "COLLABORATOR")
 
-PrRecord = TypeVar("PrRecord", ListedPr, OpenPrBody, OpenPr, MergedPrHead, MergedPrCreated,
-                   MergedPr)
+PrRecord = TypeVar("PrRecord", ListedPr, OpenPrBody, OpenPr, LabelledPr, MergedPrHead,
+                   MergedPrCreated, MergedPr)
 
 
 def filter_comments(n: str, comments: List[dict]) -> List[dict]:
@@ -49,7 +49,7 @@ def filter_comments(n: str, comments: List[dict]) -> List[dict]:
 
 
 def trust_filter_prs(subject: str, prs: Sequence[PrRecord]) -> List[PrRecord]:
-    """The gh adapter's PR records - ListedPr, OpenPrBody, OpenPr,
+    """The gh adapter's PR records - ListedPr, OpenPrBody, OpenPr, LabelledPr,
     MergedPrHead, MergedPrCreated or MergedPr - without the fork PRs (cross_repository
     true), in order. <subject> is what the PRs were looked up for - a branch,
     a branch pair, `#<issue>` or a listing: when it dropped any, one `orch:

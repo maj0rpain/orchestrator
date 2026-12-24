@@ -18,9 +18,10 @@ import os
 
 import pytest
 
-from orch.gh import (ApprovalPr, Authorship, CandidateRow, Check, ClaimRow, ClosingPr, FlowRow, Gh,
-                     GhFailed, IssueBlocker, IssueRow, LabelAddition, LabelledBody, ListedBlocker,
-                     ListedPr,
+from orch.gh import (ApprovalPr, Authorship, CandidateRow, Check, ClaimRow, ClosingPr, Commit,
+                     Comparison, FlowRow, Gh,
+                     GhFailed, IssueBlocker, IssueRow, LabelAddition, LabelledBody, LabelledPr,
+                     ListedBlocker, ListedPr,
                      MergedPr, MergedPrCreated, MergedPrHead, OpenPr, OpenPrBody, Pool,
                      PrStateRefs, StateRow, SubIssue, Unparsed,
                      LABELLED_BODY_LISTING, LISTED_PR_LISTING, MERGED_PR_CREATED_LISTING,
@@ -2170,6 +2171,84 @@ def test_a_permission_github_does_not_name_is_unparsed(fixture_gh):
 
     with pytest.raises(Unparsed):
         real_gh(fixture_gh).user_permission("ann")
+
+
+LABELLED_PRS = [
+    "api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
+    "-f", "label=orch:merge",
+    "-f", "query=query($owner: String!, $name: String!, $label: String!, $endCursor: String)"
+    " { repository(owner: $owner, name: $name) { pullRequests(states: OPEN, labels: [$label],"
+    " orderBy: {field: CREATED_AT, direction: ASC}, first: 100, after: $endCursor)"
+    " { pageInfo { hasNextPage endCursor } nodes { number headRefName isCrossRepository } } } }",
+    "--jq", ".data.repository.pullRequests.nodes[]"
+            " | [.number, .headRefName, .isCrossRepository] | tojson"]
+
+
+def test_prs_open_labelled_lists_each_pr_s_head_branch_unfiltered_in_one_request(
+        fixture_gh, capsys):
+    fixture_gh.reply(LABELLED_PRS, '[4,"orch/5-y",false]\n[12,"orch/3-x",true]\n')
+
+    assert real_gh(fixture_gh).prs_open_labelled("orch:merge") == [
+        LabelledPr(4, "orch/5-y", False), LabelledPr(12, "orch/3-x", True)]
+    assert (capsys.readouterr().err, fixture_gh.argvs()) == ("", [LABELLED_PRS])
+
+
+def test_a_labelled_pr_listing_is_cut_at_the_issue_list_limit_with_a_warning(fixture_gh, capsys):
+    fixture_gh.reply(LABELLED_PRS, "".join('[%d,"topic",false]\n' % n for n in (4, 5, 6)))
+
+    rows = real_gh(fixture_gh, ORCH_ISSUE_LIST_LIMIT="2").prs_open_labelled("orch:merge")
+    assert ([row.number for row in rows], capsys.readouterr().err) == (
+        [4, 5], "orch: the open PRs labelled orch:merge reached the issue-list limit of 2 - the"
+                " newest past it are missing from this list\n")
+
+
+@pytest.mark.parametrize("answer", ['[4,"orch/5-y"]\n', '[4,"orch/5-y","false"]\n'])
+def test_an_answer_that_is_no_labelled_pr_is_unparsed(fixture_gh, answer):
+    fixture_gh.reply(LABELLED_PRS, answer)
+
+    with pytest.raises(Unparsed):
+        real_gh(fixture_gh).prs_open_labelled("orch:merge")
+
+
+COMPARE = ["api", "--paginate", "repos/{owner}/{repo}/compare/abc...def?per_page=100", "--jq",
+           '[.status, [.commits[] | [.sha, (.commit.message | split("\n")[0] // "")]]] | tojson']
+
+
+@pytest.mark.parametrize("answer, comparison", [
+    ('["ahead",[["c1","One"],["c2",""]]]\n["ahead",[["c3","Three"]]]\n',
+     Comparison(True, [Commit("c1", "One"), Commit("c2", ""), Commit("c3", "Three")])),
+    ('["identical",[]]\n', Comparison(True, [])),
+    ('["behind",[]]\n', Comparison(False, [])),
+    ('["diverged",[["c1","One"]]]\n', Comparison(False, [Commit("c1", "One")])),
+], ids=["ahead, over two pages", "identical", "behind", "diverged"])
+def test_commits_compared_gives_what_the_head_has_and_whether_it_contains_the_base(
+        fixture_gh, answer, comparison):
+    fixture_gh.reply(COMPARE, answer)
+
+    assert real_gh(fixture_gh).commits_compared("abc", "def") == comparison
+
+
+def test_two_commits_github_finds_no_comparison_of_have_none(fixture_gh):
+    fixture_gh.reply(COMPARE, stderr="gh: No common ancestor between abc and def. (HTTP 404)\n", exit=1)
+
+    assert real_gh(fixture_gh).commits_compared("abc", "def") is None
+
+
+def test_a_comparison_that_fails_another_way_is_a_failed_read(fixture_gh):
+    fixture_gh.reply(COMPARE, stderr="gh: Bad Gateway (HTTP 502)\n", exit=1)
+
+    with pytest.raises(GhFailed) as failed:
+        real_gh(fixture_gh).commits_compared("abc", "def")
+    assert failed.value.stderr == "gh: Bad Gateway (HTTP 502)\n"
+
+
+@pytest.mark.parametrize("answer", ["", '["sideways",[]]\n', '["ahead",[["c1"]]]\n'],
+                         ids=["no answer", "an unknown status", "a commit with no subject"])
+def test_an_answer_that_is_no_comparison_is_unparsed(fixture_gh, answer):
+    fixture_gh.reply(COMPARE, answer)
+
+    with pytest.raises(Unparsed):
+        real_gh(fixture_gh).commits_compared("abc", "def")
 
 
 # --- the CI-evidence reads ---------------------------------------------------

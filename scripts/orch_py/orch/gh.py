@@ -440,6 +440,31 @@ class ApprovalPr(NamedTuple):
     labels: List[str]
 
 
+class LabelledPr(NamedTuple):
+    """One PR of the open PRs carrying a label: its number, its head branch
+    and whether it comes from a fork (isCrossRepository)."""
+
+    number: int
+    head: str
+    cross_repository: bool
+
+
+class Commit(NamedTuple):
+    """One commit of a comparison: its SHA and its message's first line."""
+
+    sha: str
+    subject: str
+
+
+class Comparison(NamedTuple):
+    """A head compared with a base commit: whether the head contains the
+    base, and the commits the head has and the base does not, in GitHub's
+    order."""
+
+    contains: bool
+    commits: List[Commit]
+
+
 class LabelAddition(NamedTuple):
     """One adding of a label: the login of who added it - "" for a deleted
     user - and when, a UTC timestamp."""
@@ -767,8 +792,9 @@ WRITE_PERMISSIONS = ("admin", "write")
 # --- answers, split into lines and records ---------------------------------
 
 # GitHub's search returns at most this many rows, whatever --limit asks for.
-# The paged GraphQL listings, issues_open_candidate_rows, issues_titled_rows
-# and issues_any_labelled_rows, are no search, but cut at it too.
+# The paged GraphQL listings, issues_open_candidate_rows, issues_titled_rows,
+# issues_any_labelled_rows and prs_open_labelled, are no search, but cut at it
+# too.
 ISSUE_SEARCH_CAP = 1000
 LISTING_UNPARSED = "gh answered a listing that does not parse"
 
@@ -937,6 +963,44 @@ def approval_pr(value: object) -> ApprovalPr:
     that is not one, one with no head SHA included."""
     return ApprovalPr(*_json_fields(
         value, _json_string, _json_flag, _json_filled_string, _json_string, _json_strings))
+
+
+# The GraphQL query and --jq behind prs_open_labelled: the open PRs carrying the
+# label passed as $label, oldest first, 100 a page, on CANDIDATE_ROWS_QUERY's
+# pattern. No search, whose index trails a label's adding.
+LABELLED_PRS_QUERY = (
+    "query($owner: String!, $name: String!, $label: String!, $endCursor: String)"
+    " { repository(owner: $owner, name: $name) { pullRequests(states: OPEN, labels: [$label],"
+    " orderBy: {field: CREATED_AT, direction: ASC}, first: 100, after: $endCursor)"
+    " { pageInfo { hasNextPage endCursor } nodes { number headRefName isCrossRepository } } } }"
+)
+LABELLED_PRS_JQ = (
+    ".data.repository.pullRequests.nodes[]"
+    " | [.number, .headRefName, .isCrossRepository] | tojson"
+)
+
+
+def labelled_pr(value: object) -> LabelledPr:
+    """One decoded LABELLED_PRS_JQ array as its LabelledPr. Raises Unparsed
+    "gh answered a listing that does not parse" on a value that is not
+    one."""
+    return LabelledPr(*_json_fields(value, _json_number, _json_string, _json_flag))
+
+
+# A head's status against a base in GitHub's comparison, and whether the head
+# then contains the base.
+COMPARE_STATUSES = {"ahead": True, "identical": True, "behind": False, "diverged": False}
+
+
+def comparison_page(value: object) -> Comparison:
+    """One decoded [status, [[SHA, subject], ...]] array, a page of
+    commits_compared's answer, as its Comparison. Raises Unparsed "gh
+    answered a listing that does not parse" on a value that is not one."""
+    status, commits = _json_fields(value, _json_string, _json_list)
+    if status not in COMPARE_STATUSES:
+        raise Unparsed(LISTING_UNPARSED)
+    return Comparison(COMPARE_STATUSES[status], [
+        Commit(*_json_fields(commit, _json_filled_string, _json_string)) for commit in commits])
 
 
 def label_event(value: object) -> Tuple[str, LabelAddition]:
@@ -2086,6 +2150,17 @@ class Gh:
         pr_list_limit_warn(self.env, len(rows), "the open PRs", search=False)
         return rows
 
+    def prs_open_labelled(self, label: str) -> List[LabelledPr]:
+        """The open PRs carrying <label>, oldest first and cut at the
+        issue-list limit - the lesser of it and GitHub's search cap, the
+        newest dropped - as LabelledPr records (Unparsed on a line that does
+        not parse), unfiltered: trust_filter_prs drops the fork PRs. One
+        paged GraphQL read, warning when the cut is reached."""
+        rows = self._paged_graphql_cut(LABELLED_PRS_QUERY, LABELLED_PRS_JQ, labelled_pr,
+                                       ["label=" + label])
+        issue_list_limit_warn(self.env, len(rows), "the open PRs labelled " + label)
+        return rows
+
     def prs_merged(self, head: str, base: str) -> List[MergedPrHead]:
         """The PRs from <head> merged into <base>, newest first, as
         MergedPrHead records, a head SHA GitHub sends as null read as ""
@@ -2254,6 +2329,26 @@ class Gh:
         if permission not in USER_PERMISSIONS:
             raise Unparsed("gh answered an unknown permission: %r" % permission)
         return permission
+
+    def commits_compared(self, base: str, head: str) -> Optional[Comparison]:
+        """The commit <head> compared with the commit <base>, read from every
+        page; None where GitHub has no comparison of the two - a commit it no
+        longer holds, or no common ancestor - which it answers as an HTTP
+        404. Unparsed on an answer that does not parse."""
+        try:
+            answer = self._gh(
+                ["api", "--paginate", "repos/{owner}/{repo}/compare/%s...%s?per_page=100"
+                 % (quote(base, safe=""), quote(head, safe="")),
+                 "--jq", '[.status, [.commits[] | [.sha, (.commit.message | split("\n")[0]'
+                         ' // "")]]] | tojson'])
+        except GhFailed as failed:
+            if "HTTP 404" in failed.stderr:
+                return None
+            raise
+        pages = json_rows(answer, comparison_page)
+        if not pages:
+            raise Unparsed(LISTING_UNPARSED)
+        return Comparison(pages[0].contains, [commit for page in pages for commit in page.commits])
 
     def pr_diff(self, n: int) -> str:
         """The PR's diff, as gh prints it."""

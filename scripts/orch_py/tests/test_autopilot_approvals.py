@@ -1,0 +1,392 @@
+"""`orch.sh autopilot tick` keeping merge approvals honest: the approval
+record of a label added by hand, the approvals returned and withdrawn, and the
+pauses that hold that work - run in-process through autopilot.run on the tick
+fixture of test_autopilot_tick.py, against the gh fake on a tmp_path store,
+whose clock stamps what a tick writes. Each case asserts the labels and
+comments left on the PR and its issue, and the tick's messages."""
+from __future__ import annotations
+
+import pytest
+
+from conftest import API_LIMIT, fake, iso, marker_of, orch_autopilot
+from test_autopilot_merge import HEAD, LABEL, OLD_HEAD, record_text
+from test_autopilot_tick import NOW, Ticker
+
+# Three moments before the tick, in order, and the tick's own.
+EARLY, NOON, LATE, TICK = (iso(NOW - hours * 3600) for hours in (9, 6, 3, 0))
+
+
+class Approvals(Ticker):
+    """The tick fixture, its writes stamped TICK, with one autopilot PR, #12
+    of issue #7 at HEAD, in reach of its helpers."""
+
+    def pr(self, *labels, issue=7, pr=12):
+        """Issue #issue open at orch:done, carrying <labels> too, and its
+        open PR #pr at HEAD."""
+        self.seed.issue(issue, "open", "orch:done", *labels)
+        self.seed.pr(pr, "open", "orch/%d-widget" % issue, "main")
+        self.seed.pr_head(pr, HEAD)
+
+    def label(self, at=NOON, login="ann", pr=12):
+        """The approval label added to PR #pr by <login> at <at>."""
+        self.seed.pr_labelled(pr, LABEL, login, at)
+
+    def left(self, pr=12):
+        """PR #pr's labels and comments."""
+        return self.seed.pr_labels_of(pr), self.seed.pr_comments_of(pr)
+
+
+@pytest.fixture
+def t(tmp_path, seed, proc, claude_bin, monkeypatch):
+    # The tick enters the main checkout: the case's directory is restored
+    # after it.
+    monkeypatch.chdir(tmp_path)
+    seed.clock(TICK)
+    return Approvals(tmp_path, seed, proc, claude_bin)
+
+
+# --- the record of a label added by hand ---------------------------------------------
+
+
+@pytest.mark.parametrize("labels", [(), ("needs-human",), ("orch:running",)])
+def test_the_first_tick_to_see_a_hand_added_label_records_the_pr_s_head(t, capsys, labels):
+    t.pr(*labels)
+    t.label()
+
+    assert t.tick() == 0
+    assert t.left() == ([LABEL], [record_text(HEAD)])
+    assert capsys.readouterr().err == ""
+
+    assert t.tick() == 0
+    assert t.left() == ([LABEL], [record_text(HEAD)])
+
+
+def test_a_record_that_cannot_be_posted_is_posted_by_the_next_tick_at_the_head_of_then(
+        t, capsys):
+    t.pr()
+    t.label()
+    t.seed.fail_times("adapter_pr_comment", 1, "HTTP 502")
+
+    assert t.tick() == 0
+    assert t.left() == ([LABEL], [])
+    assert capsys.readouterr().err == (
+        "orch: PR #12: could not post its approval record: HTTP 502 - the next tick tries"
+        " again\n")
+
+    t.seed.pr_head(12, OLD_HEAD)
+    assert t.tick() == 0
+    assert t.left() == ([LABEL], [record_text(OLD_HEAD)])
+
+
+# --- a label that cannot count ---------------------------------------------------------
+
+
+def returned_text(reason):
+    """The whole comment returning an approval of the PR at HEAD."""
+    return (marker_of("withdrawal", HEAD) + "\nThis PR's merge approval cannot count: %s. The"
+            " watcher removes the `orch:merge` label.\n\nTo approve the PR once that has changed,"
+            " add the label again. It counts only when someone with write access adds it.\n"
+            % reason)
+
+
+NOT_A_FLOW_S = "the PR is not an autopilot flow's"
+
+
+@pytest.mark.parametrize("change, reason", [
+    (lambda t: t.seed.pr(12, "open", "topic", "main"), NOT_A_FLOW_S),
+    (lambda t: t.seed.pr(12, "open", "quick/7-widget", "main"), NOT_A_FLOW_S),
+    (lambda t: t.seed.issue(7, "closed", "orch:done"), "the issue is closed"),
+    (lambda t: t.seed.issue(7, "open", "orch:review", "orch:running"),
+     "the issue is not at orch:done"),
+    (lambda t: t.seed.pr_draft(12), "the PR is a draft"),
+    (lambda t: t.seed.permission("ann", "read"),
+     "the label was added by someone without write access"),
+], ids=["another branch's PR", "a quick implementation's PR", "a closed issue",
+        "an issue not at orch:done", "a draft", "added without write access"])
+def test_a_label_that_cannot_count_is_returned_with_the_reason(t, capsys, change, reason):
+    t.pr()
+    change(t)
+    t.seed.pr_head(12, HEAD)
+    t.label()
+
+    assert t.tick() == 0
+    assert t.left() == ([], [returned_text(reason)])
+    assert capsys.readouterr().err == ""
+
+
+def test_a_recorded_approval_is_returned_once_its_pr_turns_into_a_draft(t):
+    t.pr()
+    t.label()
+    assert t.tick() == 0
+    t.seed.pr_draft(12)
+
+    assert t.tick() == 0
+    assert t.left() == ([], [record_text(HEAD), returned_text("the PR is a draft")])
+
+
+def test_a_fork_s_pr_is_ignored(t, capsys):
+    t.pr()
+    t.label()
+    t.seed.pr_cross(12)
+
+    assert t.tick() == 0
+    assert t.left() == ([LABEL], [])
+    assert "orch: ignored 1 PR(s) from forks for the open PRs labelled orch:merge\n" in (
+        capsys.readouterr().err)
+
+
+# --- a return or withdrawal whose writes fail --------------------------------------------
+
+
+def test_a_failed_comment_leaves_the_label_on_for_the_next_tick(t, capsys):
+    t.pr()
+    t.label()
+    t.seed.pr_draft(12)
+    t.seed.fail_times("adapter_pr_comment", 1, "HTTP 502")
+
+    assert t.tick() == 0
+    assert t.left() == ([LABEL], [])
+    assert capsys.readouterr().err == (
+        "orch: PR #12: could not post its withdrawal: HTTP 502 - the next tick tries again\n")
+
+    assert t.tick() == 0
+    assert t.left() == ([], [returned_text("the PR is a draft")])
+
+
+def test_a_failed_label_removal_is_finished_by_the_next_tick_with_no_second_comment(t, capsys):
+    t.pr()
+    t.label()
+    t.seed.pr_draft(12)
+    t.seed.fail_times("adapter_pr_label_remove", 1, "HTTP 502")
+
+    assert t.tick() == 0
+    assert t.left() == ([LABEL], [returned_text("the PR is a draft")])
+    assert capsys.readouterr().err == (
+        "orch: PR #12: could not remove orch:merge: HTTP 502 - the next tick tries again\n")
+
+    # Neither a PR that could be approved by now nor its new head revives it.
+    fake(t.seed).pr_ready(12)
+    t.seed.pr_head(12, OLD_HEAD)
+    assert t.tick() == 0
+    assert t.left() == ([], [returned_text("the PR is a draft")])
+
+
+# --- an approval whose PR gained commits ---------------------------------------------------
+
+
+AGAIN = ("\n\nTo approve the PR again, at the head it then has, add the `orch:merge` label"
+         " again.\n")
+UNCOVERED = "\n\nThe commits that the approval does not cover:\n\n```text\n%s```"
+AHEAD = ("@o This PR's merge approval is withdrawn: it covers %s, and the PR has gained commits"
+         " since." % OLD_HEAD)
+REWRITTEN = ("@o This PR's merge approval is withdrawn: it covers %s, which the PR's head no"
+             " longer contains, so the branch was rewritten." % OLD_HEAD)
+UNCOMPARED = ("@o This PR's merge approval is withdrawn: it covers %s, the PR's head is now %s, and"
+              " GitHub cannot compare the two." % (OLD_HEAD, HEAD))
+FIX = ("c" * 40, "Fix `the` widget for @ann")
+MORE = (HEAD, "More widgets")
+FIX_LINE, MORE_LINE = ("%s %s\n" % commit for commit in (FIX, MORE))
+
+
+def withdrawn_text(reason):
+    """The whole comment withdrawing the approval of the PR at HEAD."""
+    return marker_of("withdrawal", HEAD) + "\n" + reason + AGAIN
+
+
+def outdated(t, *labels, status="ahead", commits=(FIX, MORE)):
+    """PR #12 approved at OLD_HEAD and now at HEAD, its issue carrying
+    <labels> too, GitHub comparing the two as <status> with <commits>."""
+    t.set("handle", "o")
+    t.pr(*labels)
+    t.label()
+    t.seed.pr_comment(12, "ann", NOON, record_text(OLD_HEAD))
+    if status:
+        t.seed.compared(OLD_HEAD, HEAD, status, *commits)
+
+
+@pytest.mark.parametrize("status, commits, reason", [
+    ("ahead", (FIX, MORE), AHEAD + UNCOVERED % (FIX_LINE + MORE_LINE)),
+    ("diverged", (MORE,), REWRITTEN + UNCOVERED % MORE_LINE),
+    ("behind", (), REWRITTEN),
+    (None, (), UNCOMPARED),
+], ids=["new commits", "a rewritten branch", "a branch reset to an older commit",
+        "no comparison"])
+def test_an_approval_that_does_not_cover_the_pr_s_head_is_withdrawn(
+        t, capsys, status, commits, reason):
+    outdated(t, status=status, commits=commits)
+
+    assert t.tick() == 0
+    assert t.left() == ([], [record_text(OLD_HEAD), withdrawn_text(reason)])
+    assert capsys.readouterr().err == ""
+
+
+def test_a_withdrawal_mentions_the_repo_s_owner_when_no_handle_is_set(t):
+    outdated(t)
+    t.git.config_unset("local", "orchestrator.autopilot.handle")
+
+    assert t.tick() == 0
+    assert "\n@acme This PR's merge approval is withdrawn" in t.left()[1][1]
+
+
+def test_a_withdrawal_under_needs_human_leaves_that_label_as_it_is(t):
+    outdated(t, "needs-human")
+
+    assert t.tick() == 0
+    assert t.left()[0] == []
+    assert t.labels(7) == ["needs-human", "orch:done"]
+
+
+def test_a_withdrawal_of_very_many_commits_lists_the_last_250_and_counts_the_rest(t):
+    outdated(t, commits=[("%040d" % n, "x" * 5000) for n in range(1, 301)])
+
+    assert t.tick() == 0
+    posted = t.left()[1][1]
+    assert [line.split()[0] for line in posted.splitlines() if line.startswith("0")] == [
+        "%040d" % n for n in range(51, 301)]
+    assert "\n\n50 earlier ones are not listed.\n\n" in posted
+    # GitHub refuses a longer comment.
+    assert len(posted) < 65536
+
+
+@pytest.mark.parametrize("busy", [
+    lambda t: t.seed.labels(7, "orch:done", "orch:running"),
+    lambda t: t.claim(7, host="other-host", phase="sync"),
+    lambda t: t.claim(7, phase="sync", live=True),
+], ids=["running", "claimed by another watcher", "claimed by this one"])
+def test_no_approval_is_withdrawn_while_a_session_may_be_syncing_the_pr(t, busy):
+    outdated(t)
+    busy(t)
+
+    assert t.tick() == 0
+    assert t.left() == ([LABEL], [record_text(OLD_HEAD)])
+
+
+def test_a_withdrawal_the_label_outlived_yields_to_an_approval_by_the_command(t):
+    outdated(t)
+    t.seed.fail_times("adapter_pr_label_remove", 1, "HTTP 502")
+    assert t.tick() == 0
+    before = t.left()[1]
+
+    assert orch_autopilot(t.seed, t.git, t.env, "merge", "7") == 0
+    assert t.tick() == 0
+    assert t.left() == ([LABEL], before + [record_text(HEAD)])
+
+
+# --- which record counts --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("at, author", [(EARLY, "ann"), (LATE, "eve")],
+                         ids=["older than the label", "from a trusted author with read access"])
+def test_a_record_that_does_not_count_is_followed_by_the_tick_s_own(t, at, author):
+    t.pr()
+    t.seed.permission("eve", "read")
+    t.label()
+    t.seed.pr_comment(12, author, at, record_text(OLD_HEAD))
+
+    assert t.tick() == 0
+    assert t.left() == ([LABEL], [record_text(OLD_HEAD), record_text(HEAD)])
+
+
+@pytest.mark.parametrize("at", [NOON, LATE], ids=["in the label's second", "after the label"])
+def test_a_record_that_counts_and_covers_the_head_is_left_alone(t, at):
+    t.pr()
+    t.label()
+    t.seed.pr_comment(12, "ann", at, record_text(HEAD))
+
+    assert t.tick() == 0
+    assert t.left() == ([LABEL], [record_text(HEAD)])
+
+
+def test_a_label_added_again_after_a_withdrawal_is_recorded_afresh(t):
+    outdated(t)
+    t.seed.clock(LATE)
+    assert t.tick() == 0
+    withdrawn = t.left()[1]
+    t.label(at=TICK)
+    t.seed.clock(TICK)
+
+    assert t.tick() == 0
+    assert t.left() == ([LABEL], withdrawn + [record_text(HEAD)])
+
+
+# --- failed reads and the pauses ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize("operation", [
+    "adapter_pr_for_approval", "adapter_pr_label_added", "adapter_issue_state_labels",
+    "adapter_pr_comments", "adapter_user_permission", "adapter_commits_compared",
+])
+def test_a_failed_read_leaves_the_pr_for_the_next_tick_and_changes_nothing(
+        t, capsys, operation):
+    outdated(t)
+    t.seed.fail_times(operation, 1, "HTTP 502")
+
+    assert t.tick() == 0
+    assert t.left() == ([LABEL], [record_text(OLD_HEAD)])
+    assert capsys.readouterr().err == (
+        "orch: PR #12: could not check its approval: HTTP 502 - the next tick tries again\n")
+
+    assert t.tick() == 0
+    assert t.left()[0] == []
+
+
+def test_a_label_no_event_accounts_for_is_left_for_the_next_tick(t, capsys):
+    t.pr()
+    t.seed.pr_labels(12, LABEL)
+
+    assert t.tick() == 0
+    assert t.left() == ([LABEL], [])
+    assert capsys.readouterr().err == (
+        "orch: PR #12: could not check its approval: no event says who added orch:merge - the"
+        " next tick tries again\n")
+
+
+def test_a_failed_listing_checks_no_approval_and_the_tick_goes_on(t, capsys):
+    t.pr()
+    t.label()
+    t.seed.pr_mergeable(12, "CONFLICTING")
+    t.seed.fail("adapter_prs_open_labelled", "HTTP 502")
+
+    assert t.tick() == 0
+    assert t.left() == ([LABEL], [])
+    assert ("orch: could not list the open PRs labelled orch:merge: HTTP 502 - no approval is"
+            " checked this tick\n") in capsys.readouterr().err
+    assert "orch:sync" in t.labels(7)
+
+
+def test_one_pr_that_fails_does_not_keep_the_next_from_its_record(t):
+    t.pr()
+    t.label()
+    t.pr(issue=8, pr=13)
+    t.label(pr=13)
+    t.seed.fail_times("adapter_pr_comment", 1, "HTTP 502")
+
+    assert t.tick() == 0
+    assert (t.left(), t.left(13)) == (([LABEL], []), ([LABEL], [record_text(HEAD)]))
+
+
+@pytest.mark.parametrize("name, recorded", [
+    ("limit", True), ("github-limit", False), ("github-early-core", False),
+    ("github-early-graphql", False),
+])
+def test_of_the_pauses_only_a_usage_limit_s_does_not_hold_the_approvals(t, name, recorded):
+    t.pr()
+    t.label()
+    t.pause(name, NOW + 600)
+
+    assert t.tick() == 0
+    assert t.left()[1] == ([record_text(HEAD)] if recorded else [])
+
+
+def test_a_github_limit_met_on_one_pr_ends_the_tick_before_the_next(t, capsys):
+    t.pr()
+    t.label()
+    t.pr(issue=8, pr=13)
+    t.label(pr=13)
+    t.seed.fail_times("adapter_pr_for_approval", 1, API_LIMIT + "\n")
+    t.stamp(None)
+
+    assert t.tick() == 0
+    assert t.left(13) == ([LABEL], [])
+    assert t.text("housekeeping") is None
+    assert "orch: GitHub API rate limit: the tick does nothing until" in capsys.readouterr().err

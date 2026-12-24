@@ -4,8 +4,11 @@ the watcher's label check and `autopilot merge` make exist, and the approval
 record, a marked comment on the PR naming the head it covers. It holds which
 issue and PR a number names (target_of), whether that PR can be approved and
 whether it already is (Approver.judge), the rule by which a record counts
-(Approver.recorded_head), and the approval itself (Approver.approve). The
-autopilot noun's `merge` and `merge-candidates` are its callers.
+(Approver.latest_mark), the approval itself (Approver.approve), and the
+watcher's upkeep of it (Approver.tend): the record of a label added by hand,
+and the withdrawal comment and label removal by which an approval that cannot
+count is returned and one whose PR gained commits is withdrawn. The autopilot
+noun's `merge`, `merge-candidates` and `tick` are its callers.
 
 The label counts when whoever last added it has write access. A record counts
 when its author has write access, it is no older than that adding, and it is
@@ -17,17 +20,17 @@ run.
 from __future__ import annotations
 
 import re
-from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
+from typing import Container, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 from orch import comments
 from orch.branch import branch_name_flow
 from orch.branch_record import branch_issue_of
 from orch.ci import ci_counted_probe
-from orch.gh import (WRITE_PERMISSIONS, ApprovalPr, GhFailed, LabelAddition, OpenPr, Unparsed,
-                     gh_issue_not_found, gh_reason, label_listed)
+from orch.gh import (WRITE_PERMISSIONS, ApprovalPr, Commit, Comparison, GhFailed, LabelAddition,
+                     LabelledPr, OpenPr, Unparsed, gh_issue_not_found, gh_reason, label_listed)
 from orch.issue_timeline import (Entry, timeline_body, timeline_question, timeline_read_or_raise,
                                  timeline_stop)
-from orch.marked_comment import marked_comment_info, marked_comment_write
+from orch.marked_comment import MarkedInfo, marked_comment_info, marked_comment_write
 from orch.merged_close import prs_by_prefix
 from orch.standing import (STANDING_HUMAN_LABEL, STANDING_SYNC_PHASE, SYNC_DROPPED_OPENING,
                            Standing, phase_label, standing_read_or_raise, standing_resume)
@@ -38,6 +41,14 @@ from orch.trust import trust_filter_prs
 # Standing labels.
 MERGE_LABEL = "orch:merge"
 MERGE_LABEL_ENTRY = (MERGE_LABEL, "1a7f37", "Approved: the watcher merges this PR")
+
+# Why no approval counts on a PR whose head branch is no flow's.
+NOT_A_FLOW_S = "the PR is not an autopilot flow's"
+
+# The most commits a withdrawal lists, and the most characters of a commit's
+# subject: GitHub refuses a comment over 65536 characters.
+COMMITS_LISTED_MAX = 250
+SUBJECT_MAX = 100
 
 # The comment id a comment's URL ends in.
 _COMMENT_ID = re.compile(r"#issuecomment-([0-9]+)$")
@@ -95,7 +106,7 @@ def target_of(gh, prs: OpenPrs, number: int) -> Target:
             return Target(None, number, "the PR comes from a fork")
         issue = flow_issue_of(named.head)
         if issue is None:
-            return Target(None, number, "the PR is not an autopilot flow's")
+            return Target(None, number, NOT_A_FLOW_S)
         return Target(issue, number)
     matching = prs.of_issue(number)
     if len(matching) == 1:
@@ -179,6 +190,60 @@ def record_text(sha: str) -> str:
             % (marked_comment_write("approval", sha), sha, MERGE_LABEL))
 
 
+def withdrawal_text(sha: str, reason: str, again: str) -> str:
+    """The text of the withdrawal comment on a PR at the head <sha>, its
+    marker line first: <reason>, why the approval goes, then <again>, how to
+    approve the PR again."""
+    return "%s%s\n\n%s\n" % (marked_comment_write("withdrawal", sha), reason, again)
+
+
+def returned_text(sha: str, reason: str) -> str:
+    """The withdrawal comment returning an approval that cannot count,
+    <reason> saying why, on a PR at the head <sha>."""
+    return withdrawal_text(
+        sha,
+        "This PR's merge approval cannot count: %s. The watcher removes the `%s` label."
+        % (reason, MERGE_LABEL),
+        "To approve the PR once that has changed, add the label again. It counts only when"
+        " someone with write access adds it.")
+
+
+def commits_text(commits: Sequence[Commit]) -> str:
+    """The paragraphs listing <commits>, the newest COMMITS_LISTED_MAX of
+    them, with the blank line before; "" for none. They stand in a code
+    block, each on one line with its subject cut, so no subject mentions a
+    user or an issue."""
+    if not commits:
+        return ""
+    listed = commits[-COMMITS_LISTED_MAX:]
+    lines = ["%s %s\n" % (commit.sha, " ".join(commit.subject.split())[:SUBJECT_MAX])
+             for commit in listed]
+    text = "\n\nThe commits that the approval does not cover:\n\n```text\n%s```" % "".join(lines)
+    unlisted = len(commits) - len(listed)
+    if unlisted:
+        text += "\n\n%d earlier ones are not listed." % unlisted
+    return text
+
+
+def withdrawn_text(sha: str, recorded: str, compared: Optional[Comparison], handle: str) -> str:
+    """The withdrawal comment of an approval that covers the head <recorded>,
+    on a PR now at the head <sha>, @mentioning <handle>. <compared> is the
+    head compared with the recorded one, None where GitHub cannot."""
+    if compared is None:
+        why = "the PR's head is now %s, and GitHub cannot compare the two." % sha
+    elif compared.contains:
+        why = "and the PR has gained commits since."
+    else:
+        why = "which the PR's head no longer contains, so the branch was rewritten."
+    commits = [] if compared is None else compared.commits
+    return withdrawal_text(
+        sha,
+        "@%s This PR's merge approval is withdrawn: it covers %s, %s%s"
+        % (handle, recorded, why, commits_text(commits)),
+        "To approve the PR again, at the head it then has, add the `%s` label again."
+        % MERGE_LABEL)
+
+
 class Approver:
     """Judges and approves PRs through the gh adapter <gh>, keeping whether
     each user it asked about has write access."""
@@ -196,21 +261,24 @@ class Approver:
             self._writers[login] = self.gh.user_permission(login) in WRITE_PERMISSIONS
         return self._writers[login]
 
-    def recorded_head(self, pr: int, added: LabelAddition) -> str:
-        """The head named by the approval record that counts on PR #<pr>,
-        whose label was last added as <added>; "" where none counts."""
+    def latest_mark(self, pr: int, added: LabelAddition) -> Optional[MarkedInfo]:
+        """The marked comment that decides on PR #<pr>, whose label was last
+        added as <added>: the newest of its withdrawals and of its approval
+        records by someone with write access, none older than that adding;
+        None where there is none. An `approval` is then the record that
+        counts, and its argument the head it covers."""
         marked = [(comment, marked_comment_info(comment))
                   for comment in comments.trusted_or_raise(self.gh, str(pr), "pr")]
         relevant = [(comment, info) for comment, info in marked
                     if info.kind in ("approval", "withdrawal")]
         for comment, info in sorted(relevant, key=lambda row: comment_order(row[0]),
                                     reverse=True):
-            if info.kind == "withdrawal" or comment["createdAt"] < added.at:
-                # Every record left is older, so none of them counts either.
-                return ""
-            if self.writer(comment["author"] or ""):
-                return info.arg
-        return ""
+            if comment["createdAt"] < added.at:
+                # Every comment left is older still.
+                return None
+            if info.kind == "withdrawal" or self.writer(comment["author"] or ""):
+                return info
+        return None
 
     def judge(self, target: Target, skip_human: bool) -> Judgement:
         """The Judgement on <target>, refusing any issue carrying needs-human
@@ -238,7 +306,9 @@ class Approver:
             if added is None or not self.writer(added.login):
                 label_void = True
             else:
-                approved = self.recorded_head(target.pr, added) == pr.head_oid
+                mark = self.latest_mark(target.pr, added)
+                approved = (mark is not None and mark.kind == "approval"
+                            and mark.arg == pr.head_oid)
         return Judgement("", pr.head_oid, approved, label_void, standing.human, drops)
 
     def candidate_row(self, prs: OpenPrs, number: int, every: bool) -> str:
@@ -272,10 +342,8 @@ class Approver:
             self.gh.pr_label_add(pr, MERGE_LABEL)
         except GhFailed as failed:
             return "could not add %s: %s" % (MERGE_LABEL, gh_reason(failed.stderr))
-        try:
-            self.gh.pr_comment(pr, record_text(judgement.head))
-        except GhFailed as failed:
-            unposted = "could not post the approval record: " + gh_reason(failed.stderr)
+        unposted = self.comment(pr, "the approval record", record_text(judgement.head))
+        if unposted:
             reason = self.label_remove(pr)
             if reason:
                 return "%s; %s is still on: it could not be removed: %s" % (
@@ -289,6 +357,63 @@ class Approver:
             self.gh.pr_label_remove(pr, MERGE_LABEL)
         except GhFailed as failed:
             return gh_reason(failed.stderr)
+        return ""
+
+    def tend(self, listed: LabelledPr, claimed: Container[str], handle: str) -> str:
+        """Keeps the approval on the PR <listed> honest: a label that cannot
+        count is returned, one with no record gets a record of the PR's head,
+        and one whose record is not of that head is withdrawn, @mentioning
+        <handle> - but not while its issue is running or among <claimed>, the
+        issues with a claim held, when a sync session may have pushed and not
+        yet updated the record. "" where that needed no write or its writes
+        landed, else what did not land, for the caller to try again. Raises
+        GhFailed on a failed read, having written nothing."""
+        number = listed.number
+        pr = self.gh.pr_for_approval(number)
+        if pr.state != "OPEN" or not label_listed(pr.labels, MERGE_LABEL):
+            return ""
+        added = self.gh.pr_label_added(number, MERGE_LABEL)
+        if added is None:
+            raise Unparsed("no event says who added " + MERGE_LABEL)
+        issue = flow_issue_of(listed.head)
+        # Read after the head and before the record: a sync session that
+        # pushed that head is then either still running or done with the
+        # record.
+        standing = None if issue is None else standing_read_or_raise(self.gh, issue)
+        mark = self.latest_mark(number, added)
+        if mark is not None and mark.kind == "withdrawal":
+            # An earlier tick posted it and could not remove the label.
+            return self.label_off(number)
+        refusal = NOT_A_FLOW_S if standing is None else state_refusal(standing, pr)
+        if not refusal and not self.writer(added.login):
+            refusal = "the label was added by someone without write access"
+        if refusal:
+            return self.withdraw(number, returned_text(pr.head_oid, refusal))
+        if mark is None:
+            return self.comment(number, "its approval record", record_text(pr.head_oid))
+        if mark.arg == pr.head_oid or standing.running or str(issue) in claimed:
+            return ""
+        compared = self.gh.commits_compared(mark.arg, pr.head_oid)
+        return self.withdraw(number, withdrawn_text(pr.head_oid, mark.arg, compared, handle))
+
+    def withdraw(self, pr: int, text: str) -> str:
+        """Posts the withdrawal comment <text> on PR #<pr>, then takes the
+        label off, which stays on where the comment did not land: "" or what
+        did not land."""
+        return self.comment(pr, "its withdrawal", text) or self.label_off(pr)
+
+    def label_off(self, pr: int) -> str:
+        """label_remove, its reason naming the label: "" or what failed."""
+        reason = self.label_remove(pr)
+        return "could not remove %s: %s" % (MERGE_LABEL, reason) if reason else ""
+
+    def comment(self, pr: int, what: str, text: str) -> str:
+        """Posts <text>, which is <what>, on PR #<pr>: "" or why it could
+        not."""
+        try:
+            self.gh.pr_comment(pr, text)
+        except GhFailed as failed:
+            return "could not post %s: %s" % (what, gh_reason(failed.stderr))
         return ""
 
     def approve(self, prs: OpenPrs, number: int, every: bool) -> Outcome:

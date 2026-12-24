@@ -186,6 +186,12 @@ and 0 is kept:
                     it
   held              the pid of the last process a hold/<operation> fifo
                     parked
+  compares/<base>...<head>
+                    the head commit compared with the base commit: GitHub's
+                    status word (ahead, identical, behind or diverged) on the
+                    first line, then one "<SHA><TAB><subject>" a line for each
+                    commit the head has and the base does not; absent, GitHub
+                    cannot compare the two
   permissions/<login>
                     the user's permission on the repo: admin, write, read or
                     none; absent, write
@@ -276,10 +282,10 @@ from typing import Callable, Dict, Iterator, List, Mapping, Optional, Sequence, 
 from orch import gh as real
 from orch.common import (canonical_number, file_lines, file_write, plain_number, read_raw,
                          read_text, rm_f_or_raise, rm_rf_or_raise, stderr_write, trim)
-from orch.gh import (COMPLETED, ApprovalPr, Authorship, CandidateRow, Check, Checks, FlowRow,
-                     GhFailed, IssueRow, LabelAddition, LabelledBody, Limits, ListedPr, MergedPr,
-                     MergedPrCreated, MergedPrHead, OpenPr, OpenPrBody, PrStateRefs, StateRow,
-                     Unparsed)
+from orch.gh import (COMPLETED, ApprovalPr, Authorship, CandidateRow, Check, Checks, Commit,
+                     Comparison, FlowRow, GhFailed, IssueRow, LabelAddition, LabelledBody,
+                     LabelledPr, Limits, ListedPr, MergedPr, MergedPrCreated, MergedPrHead, OpenPr,
+                     OpenPrBody, PrStateRefs, StateRow, Unparsed)
 from orch.git import Git
 from orch.repo import owner_name, repo_host
 
@@ -664,6 +670,12 @@ def _pr_label_additions(store: str, n: int) -> List[Tuple[str, LabelAddition]]:
         if change == "added":
             additions.append((label, LabelAddition(login, at)))
     return additions
+
+
+def _compare_path(store: str, base: str, head: str) -> str:
+    """The path of the comparison of the commit <head> with the commit <base>
+    in the store at <store>."""
+    return _store_path(store, "compares", "%s...%s" % (base, head))
 
 
 def _draft_write(store: str, n: int) -> None:
@@ -1768,6 +1780,19 @@ class FakeGh:
         real.pr_list_limit_warn(self.env, len(rows), "the open PRs", search=False)
         return rows
 
+    def prs_open_labelled(self, label: str) -> List[LabelledPr]:
+        """The open PRs carrying <label>, oldest first, the flag as prs_open
+        reads it. Cut at the search limit, the newest dropped, with a warning
+        when the cut is reached."""
+        self._failing("adapter_prs_open_labelled")
+        limit = real.effective_issue_list_limit(self.env)
+        listed = [n for n in self._prs("OPEN")
+                  if real.label_listed(_pr_labels(self.store, n), label)]
+        rows = [LabelledPr(n, _pr_head(self.store, n) or "", _cross_repository_flag(self.store, n))
+                for n in sorted(listed)[:limit]]
+        real.issue_list_limit_warn(self.env, len(rows), "the open PRs labelled " + label)
+        return rows
+
     def _merged_from(self, head: str, base: str) -> Iterator[int]:
         """The numbers of the stored merged PRs whose stored head is <head>
         and whose stored base is <base>, newest first."""
@@ -1982,6 +2007,16 @@ class FakeGh:
     def user_permission(self, login: str) -> str:
         self._failing("adapter_user_permission")
         return read_text(_store_path(self.store, "permissions", login)) or "write"
+
+    def commits_compared(self, base: str, head: str) -> Optional[Comparison]:
+        """The comparison stored of the two; None where none is."""
+        self._failing("adapter_commits_compared")
+        stored = _lines(_compare_path(self.store, base, head))
+        if not stored:
+            return None
+        commits = [line.split("\t", 1) for line in stored[1:]]
+        return Comparison(real.COMPARE_STATUSES[stored[0]],
+                          [Commit(sha, subject) for sha, subject in commits])
 
     def pr_diff(self, n: int) -> str:
         self._failing("adapter_pr_diff")
@@ -2265,6 +2300,14 @@ class FakeStore:
     def permission(self, login: str, permission: str) -> None:
         """The user's permission on the repo: admin, write, read or none."""
         file_write(_store_path(self.store, "permissions", login), permission + "\n")
+
+    def compared(self, base: str, head: str, status: str, *commits: Tuple[str, str]) -> None:
+        """The commit <head> compared with the commit <base>: GitHub's
+        <status> word, ahead, identical, behind or diverged, and the
+        <commits>, each a (SHA, subject), the head has and the base does
+        not."""
+        file_write(_compare_path(self.store, base, head),
+                   "".join(line + "\n" for line in (status, *map("\t".join, commits))))
 
     def clock(self, at: str) -> None:
         """The UTC timestamp every later comment and PR label change the
