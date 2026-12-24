@@ -661,6 +661,20 @@ def subshell(call: Callable[[], Optional[int]]) -> int:
     return 0 if answer is None else answer
 
 
+def step_reason(err: str) -> str:
+    """A failed step's reason from its stderr <err>: its last `orch: ` line,
+    kept whole, else its last non-empty line, else "the step gave no
+    reason". Every other line goes on to stderr - bash
+    autopilot_pickup_reason."""
+    lines = lines_of(err)
+    picks = [i for i, line in enumerate(lines) if line.startswith("orch: ")] or [
+        i for i, line in enumerate(lines) if line]
+    if not picks:
+        return "the step gave no reason"
+    stderr_write("".join(line + "\n" for i, line in enumerate(lines) if i != picks[-1]))
+    return lines[picks[-1]]
+
+
 def err_line(err: str) -> str:
     """A captured error's first line, everything through its first `orch: `
     dropped, for quoting inside a message of our own."""

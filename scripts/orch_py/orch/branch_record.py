@@ -22,14 +22,18 @@ _RECORD_KEYS = r"^branch\..*\.orchestrator-"
 
 class BranchRecord(NamedTuple):
     """What <branch> records: its base and base SHA, the PR opened for it
-    and the ticket parent it was forked from, each None when unrecorded, and
-    whether a redo retired it."""
+    and the ticket parent it was forked from, each None when unrecorded,
+    whether a redo retired it, and the tips a base sync stored for its last
+    push - the remote's tip replaced and the tip pushed - each None when
+    unrecorded."""
     branch: str
     base: Optional[str] = None
     base_sha: Optional[str] = None
     pr: Optional[str] = None
     ticket_parent: Optional[str] = None
     retired: bool = False
+    replaced_tip: Optional[str] = None
+    pushed_tip: Optional[str] = None
 
     @property
     def kind(self) -> str:
@@ -55,8 +59,10 @@ class BranchRecord(NamedTuple):
 
 
 # The fields a record writes, in the order branch_record_set writes them:
-# base before base SHA, then the PR, the ticket parent and the retired mark.
-_FIELDS = ("base", "base_sha", "pr", "ticket_parent", "retired")
+# base before base SHA, then a push's tips, the PR, the ticket parent and the
+# retired mark. The replaced tip goes before the pushed one, so a write that
+# fails between them never leaves a pushed tip that was not pushed.
+_FIELDS = ("base", "base_sha", "replaced_tip", "pushed_tip", "pr", "ticket_parent", "retired")
 
 
 def branch_issue_of(name: str) -> Optional[str]:
@@ -95,7 +101,8 @@ class BranchRecords(NamedTuple):
             return value or None
 
         return BranchRecord(branch, base=recorded("base"), base_sha=recorded("base_sha"),
-                            pr=recorded("pr"), ticket_parent=recorded("ticket_parent"),
+                            replaced_tip=recorded("replaced_tip"),
+                            pushed_tip=recorded("pushed_tip"), pr=recorded("pr"), ticket_parent=recorded("ticket_parent"),
                             retired=recorded("retired") == "true")
 
 

@@ -1758,6 +1758,10 @@ def test_pr_diff_is_the_diff_as_gh_prints_it(fixture_gh):
     (lambda gh: gh.pr_draft(4), ["pr", "ready", "4", "--undo"], b""),
     (lambda gh: gh.pr_comment(4, "## Body\r\n\ntext\n\n"),
      ["pr", "comment", "4", "--body-file", "-"], b"## Body\r\n\ntext\n\n"),
+    (lambda gh: gh.pr_comment_edit("https://github.com/o/r/pull/4#issuecomment-912",
+                                   "## Body\r\n\ntext\n\n"),
+     ["api", "--method", "PATCH", "repos/{owner}/{repo}/issues/comments/912", "-F", "body=@-"],
+     b"## Body\r\n\ntext\n\n"),
     (lambda gh: gh.pr_body_edit(4, "## Body\r\n\ntext\n\n"),
      ["pr", "edit", "4", "--body-file", "-"], b"## Body\r\n\ntext\n\n"),
     (lambda gh: gh.pr_title_edit(4, "A title"), ["pr", "edit", "4", "--title", "A title"], b""),
@@ -1765,7 +1769,8 @@ def test_pr_diff_is_the_diff_as_gh_prints_it(fixture_gh):
      ["pr", "edit", "4", "--add-label", "Needs Human"], b""),
     (lambda gh: gh.pr_label_remove(4, "Needs Human"),
      ["pr", "edit", "4", "--remove-label", "Needs Human"], b""),
-], ids=["ready", "draft", "comment", "body-edit", "title-edit", "label-add", "label-remove"])
+], ids=["ready", "draft", "comment", "comment-edit", "body-edit", "title-edit", "label-add",
+        "label-remove"])
 def test_a_pr_write_hands_gh_its_one_argv_and_answers_nothing(fixture_gh, call, write, sent):
     fixture_gh.reply(write, "https://github.com/fork/widgets/pull/4\n")
 

@@ -374,7 +374,7 @@ moving its base SHA to that tip. When the branch is already on the remote, it
 first takes in any commits the remote's copy has and the checkout lacks. A
 conflict is resolved by what each side meant, never by picking a side. It runs
 before the change is first reviewed, at the start of every review-loop
-iteration, on demand, and on a sync request.
+iteration, on demand, on a sync request, and before a merge queue merge.
 _Avoid_: rebase, update branch.
 
 **Resolver**:

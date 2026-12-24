@@ -21,10 +21,11 @@ while it stood, and read it here the way its jq expression did, so an error
 body GitHub answers with is read too. The claim list, the claim create and the claim delete are the
 three operations the real adapter makes through git rather than gh, as the
 bash adapter's were: a claim is a ref on origin.
-The seven body-taking writes - the issue create, the issue body edit, the
-issue comment and its URL-answering twin, the PR create, the PR comment and
-the PR body edit - take the body as text, and the adapter alone decides how
-it reaches gh: on gh's standard input, read by `--body-file -`. A caller
+The eight body-taking writes - the issue create, the issue body edit, the
+issue comment and its URL-answering twin, the PR create, the PR comment, its
+edit and the PR body edit - take the body as text, and the adapter alone decides
+how it reaches gh: on gh's standard input, read by `--body-file -`, or by gh
+api's `-F body=@-` for the comment edit. A caller
 makes no file for a body.
 
 The real adapter, Gh, reproduces the bash gh adapter's guard: every call is
@@ -1020,6 +1021,19 @@ MERGEABILITIES = ("MERGEABLE", "CONFLICTING", "UNKNOWN")
 _REFUSED = re.compile(r"\(HTTP (?P<status>4[0-9][0-9])\)")
 # The status refusing a merge whose head is not the commit named.
 HEAD_MOVED_STATUS = "409"
+
+
+# The comment id a comment's URL ends in.
+_COMMENT_ID = re.compile(r"#issuecomment-([0-9]+)$")
+
+
+def comment_id(url: Optional[str]) -> int:
+    """The id of the comment at <url>, as a comments read gives it. Raises
+    Unparsed on one that ends in none."""
+    found = _COMMENT_ID.search(url or "")
+    if found is None:
+        raise Unparsed("a comment's URL names no comment id: %r" % url)
+    return int(found.group(1))
 
 
 def merge_refusal(failed: GhFailed) -> MergeRefusal:
@@ -2498,6 +2512,13 @@ class Gh:
     def pr_comment(self, n: int, body: str) -> None:
         """Posts the text <body> as a comment on the PR."""
         self._gh(["pr", "comment", str(n), *_STDIN_BODY], body=body)
+
+    def pr_comment_edit(self, url: str, body: str) -> None:
+        """Replaces the text of the PR comment at <url>, as pr_comments gives
+        it, with <body>, in place. Unparsed on a URL naming no comment."""
+        self._gh(["api", "--method", "PATCH",
+                  "repos/{owner}/{repo}/issues/comments/%d" % comment_id(url),
+                  "-F", "body=@-"], body=body)
 
     def pr_body_edit(self, n: int, body: str) -> None:
         """Replaces the PR's body with the text <body>."""

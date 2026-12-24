@@ -24,7 +24,8 @@ from orch.checkout import (BUSY_SIGNALS, BoundCheckout, checkout_busy, discard_f
 from orch.common import die, stdout_write
 from orch.flow_state import (flow_base_fallback_into, flow_state_file, require_state_read,
                              require_value, state_write_many, state_write_many_try)
-from orch.git import exit_on_failure, git_failed, git_push_reason
+from orch.git import (GitFailure, exit_on_failure, git_failed, git_push_reason,
+                      git_push_unanswered)
 from orch.git_helpers import config_value_or_die
 
 TYPE_CHECKING = False
@@ -407,6 +408,11 @@ PUSH_RETRIES = 3
 NOTHING_SYNCED = "nothing was synced"
 RECORDED = "the merges and base SHA are recorded"
 
+# The exits of a sync that a caller tells apart: a conflict, its merge left in
+# progress, and an origin it could not reach, which a rerun may.
+SYNC_CONFLICT = 3
+SYNC_UNREACHED = 4
+
 
 class RemoteCopy(NamedTuple):
     """The remote's copy of <branch>: the branch as it stands on <remote>,
@@ -424,6 +430,41 @@ class RemoteCopy(NamedTuple):
     def ref(self) -> str:
         """Its remote-tracking ref."""
         return "refs/remotes/" + self.name
+
+
+class SyncTarget(NamedTuple):
+    """What a sync of a checkout acts on: the <branch> it is on, that branch's
+    <base>, and the state.json of the flow holding the branch (None when none
+    does)."""
+
+    branch: str
+    base: str
+    held_state: Optional[str]
+
+
+class PushedTips(NamedTuple):
+    """The tips of one push of a synced branch: the remote's tip it
+    <replaced>, as last fetched, "" where the remote had no such branch, and
+    the tip it <pushed>."""
+
+    replaced: str
+    pushed: str
+
+
+class Merged(NamedTuple):
+    """A sync up to its push: the base's <tip> it recorded, and the tip the
+    remote's copy was last fetched at, <copy_tip>, "" for none."""
+
+    tip: str
+    copy_tip: str
+
+
+class Synced(NamedTuple):
+    """A finished sync: the base's <tip> it recorded, and the tips of the push
+    it made, None where it had nothing to push."""
+
+    tip: str
+    pushed: Optional[PushedTips]
 
 
 class BaseSync(NamedTuple):
@@ -462,10 +503,15 @@ def sync_verb(argv: List[str], cmd: CheckoutRun) -> int:
     its remote's copy has and the checkout lacks, printing their number as
     soon as they are in. The branch is the one the flow of the checkout at
     cmd.checkout.directory holds, its base the flow's (through the flow base fallback, read through
-    cmd.adapters), else one whose git config records a base. Exit 3
+    cmd.adapters), else one whose git config records a base. Just before each
+    push with something to push, the tip pushed and the remote's tip it
+    replaces are stored in the branch's git config; where they cannot be,
+    nothing is pushed. Exit 3
     is a conflict with the remote's copy or the base, or a pending merge of
     either a failed sync left, the merge left in progress for a resolver, with
-    only what was taken in before a base conflict moved. A refusal before the
+    only what was taken in before a base conflict moved. Exit 4 is an origin
+    not reached, on a fetch or a push it did not answer, unless that push is
+    found to have landed; a rerun pushes what was merged. A refusal before the
     first merge is exit 1 with nothing moved, a branch rewritten on its remote
     and a git config git cannot read among them (its upstream read through
     config_value_or_die before the merge). Two exits 1 come after something
@@ -479,6 +525,16 @@ def sync_verb(argv: List[str], cmd: CheckoutRun) -> int:
     joined = " ".join(argv)
     if joined not in ("", "--finish"):
         die("usage: orch.sh branch sync [--finish]")
+    target = sync_target(cmd)
+    synced = base_sync(cmd, target, finish=joined == "--finish")
+    stdout_write("%s synced with origin/%s at %s\n" % (target.branch, target.base, synced.tip))
+    return 0
+
+
+def sync_target(cmd: CheckoutRun) -> SyncTarget:
+    """What `branch sync` acts on in the checkout of <cmd>. Dies on a detached
+    HEAD, an unreadable state.json, a branch the plugin did not make and one
+    that is its own base."""
     git, env = cmd.git, cmd.env
     branch = cmd.checkout.branch_or_die(suffix=" - nothing was synced")
     state_file = flow_state_file(cmd.checkout.directory)
@@ -496,6 +552,14 @@ def sync_verb(argv: List[str], cmd: CheckoutRun) -> int:
         base = record.base or ""
     if branch == base:
         die("%s is its own base branch - nothing was synced" % branch)
+    return SyncTarget(branch, base, state_file if held else None)
+
+
+def base_sync(cmd: CheckoutRun, target: SyncTarget, finish: bool) -> Synced:
+    """The sync of <target> in the checkout of <cmd>, as sync_verb documents
+    it, with --finish where <finish>. Prints the taken-in lines; dies as the
+    verb does."""
+    git, branch = cmd.git, target.branch
     # Read before anything moves, so a config git cannot read dies with
     # nothing merged, recorded or pushed.
     upstream = config_value_or_die(git, "branch.%s.merge" % branch)
@@ -503,56 +567,79 @@ def sync_verb(argv: List[str], cmd: CheckoutRun) -> int:
     # Its own upstream only: a branch made before branch create and branch off
     # passed --no-track (#1152) may still track its base until its first push.
     copy = RemoteCopy(remote, branch) if upstream == "refs/heads/" + branch else None
-    sync = BaseSync(cmd.checkout, branch, base, copy, state_file if held else None,
-                    joined == "--finish")
-    tip = _finish_sync(sync) if sync.finish else _start_sync(sync)
-    if copy is not None:
-        _push(sync, copy)
-    stdout_write("%s synced with origin/%s at %s\n" % (branch, base, tip))
-    return 0
+    sync = BaseSync(cmd.checkout, branch, target.base, copy, target.held_state, finish)
+    merged = _finish_sync(sync) if finish else _start_sync(sync)
+    pushed = None if copy is None else _push(sync, copy, merged.copy_tip)
+    return Synced(merged.tip, pushed)
 
 
-def _push(sync: BaseSync, copy: RemoteCopy) -> None:
-    """Pushes the synced branch to <copy>, never forced. While the push is
-    rejected because <copy> moved, takes in what is new there and pushes
-    again, up to PUSH_RETRIES times; the base is not fetched again. Exit 3 on
-    a conflict with <copy>, the merge left in progress; every other failure
-    is exit 1, what was merged and recorded standing."""
+def _push(sync: BaseSync, copy: RemoteCopy, copy_tip: str) -> Optional[PushedTips]:
+    """Pushes the synced branch to <copy>, last fetched at <copy_tip>, never
+    forced: the tips of the push that landed, None where there was nothing to
+    push. While the push is rejected because <copy> moved, takes in what is
+    new there and pushes again, up to PUSH_RETRIES times; the base is not
+    fetched again. Exit 3 on a conflict with <copy>, the merge left in
+    progress; exit 4 where the remote did not answer; every other failure is
+    exit 1, what was merged and recorded standing."""
+    git = sync.checkout.git
     stands = "%s; rerun %s" % (RECORDED, sync.command)
+    tips = _tips_stored(sync, copy_tip)
     new = _push_once(sync, copy, stands)
     for _ in range(PUSH_RETRIES):
         if not new:
-            return
+            return tips
         _require_clean(sync, stands)
         _take_in(sync, copy, new, stands)
+        # Nothing is left to push only where the copy holds what the push
+        # before sent: that push landed, unanswered, and its tips stand.
+        tips = _tips_stored(sync, git.resolve_commit(copy.ref) or "") or tips
         new = _push_once(sync, copy, stands)
     if new:
         die("could not push %s - it kept moving on %s, through %d retries; %s"
             % (sync.branch, copy.remote, PUSH_RETRIES, stands))
+    return tips
+
+
+def _tips_stored(sync: BaseSync, replaced: str) -> Optional[PushedTips]:
+    """Stores, in the branch's git config, the tip about to be pushed and the
+    remote's tip <replaced> by it, "" for none: those tips, or None, storing
+    nothing, where the remote is at that tip already. A write that fails ends
+    the run."""
+    git = sync.checkout.git
+    pushed = git.resolve_commit("HEAD") or ""
+    if pushed == replaced:
+        return None
+    _exit_unrecorded(branch_record_set(git, sync.branch, replaced_tip=replaced,
+                                       pushed_tip=pushed))
+    return PushedTips(replaced, pushed)
 
 
 def _push_once(sync: BaseSync, copy: RemoteCopy, stands: str) -> List[str]:
-    """One push of the branch to <copy>: [] when it landed, else the commits
-    <copy>, fetched again, has and the checkout lacks, newest first. Dies
+    """One push of the branch to <copy>: [] when it landed, one the remote did
+    not answer included when <copy>, fetched again, is at the pushed tip;
+    else the commits <copy> has and the checkout lacks, newest first. Dies
     with git's reason when it has none, so that something else failed the
-    push, and on a failed fetch, saying what <stands>, or a rewritten
-    <copy>."""
+    push - exit 4 where the remote did not answer - and on a failed fetch,
+    saying what <stands>, or a rewritten <copy>."""
     git, branch = sync.checkout.git, sync.branch
     failure = git.push(copy.remote, "refs/heads/%s:refs/heads/%s" % (branch, branch))
     if failure is None:
         return []
     reason = git_push_reason(failure.stderr)
+    unanswered = git_push_unanswered(failure.stderr)
     # Whatever the reason: a move after the push began is a [remote rejected].
     seen = _seen_tips(git, copy)
-    fetched = _fetched(git, copy, "the push failed (%s); %s" % (reason, stands))
-    new = _commits_to_take_in(git, copy, seen, RECORDED) if fetched else []
+    copy_tip = _fetched(git, copy, "the push failed (%s); %s" % (reason, stands))
+    if unanswered and copy_tip == git.resolve_commit("HEAD"):
+        return []
+    new = _commits_to_take_in(git, copy, seen, RECORDED) if copy_tip else []
     if not new:
         die("could not push %s - the merge and base SHA are recorded; rerun %s to push: %s"
-            % (branch, sync.command, reason))
+            % (branch, sync.command, reason), SYNC_UNREACHED if unanswered else 1)
     return new
 
 
-def _start_sync(sync: BaseSync) -> str:
+def _start_sync(sync: BaseSync) -> Merged:
     """A plain sync up to its push: the base tip merged and recorded. Exit 3
     on a pending merge of the remote's copy or the base, nothing fetched;
     dies on any other merge in progress."""
@@ -563,16 +650,16 @@ def _start_sync(sync: BaseSync) -> str:
     if on_origin_base(git, merge_head, base):
         die("a merge of origin/%s into %s is pending resolution - the merge is left in"
             " progress; resolve and commit it, then run orch.sh branch sync --finish"
-            % (base, branch), 3)
+            % (base, branch), SYNC_CONFLICT)
     if copy is not None and merge_head in _seen_tips(git, copy):
         die("a merge of %s into %s (base branch %s) is pending resolution - the merge is"
             " left in progress; resolve and commit it, then run orch.sh branch sync --finish"
-            % (copy.name, branch, base), 3)
+            % (copy.name, branch, base), SYNC_CONFLICT)
     die("a merge is in progress on %s - commit it (or git merge --abort), then rerun %s"
         % (branch, sync.command))
 
 
-def _finish_sync(sync: BaseSync) -> str:
+def _finish_sync(sync: BaseSync) -> Merged:
     """--finish up to its push: the base tip recorded. It goes by the second
     parent of the newest merge on HEAD's first-parent chain, fix commits
     above it accepted, searched only among the branch's own commits - those
@@ -594,8 +681,7 @@ def _finish_sync(sync: BaseSync) -> str:
             " was synced" % branch)
     merged = git.second_parent(merge)
     if on_origin_base(git, merged, base):
-        _finish_base_merge(sync, merged)
-        return merged
+        return Merged(merged, _finish_base_merge(sync, merged))
     if copy is not None and merged in _seen_tips(git, copy):
         return _sync_both(sync)
     unseen = "" if copy is None else ", nor a tip this clone has seen %s at" % copy.name
@@ -603,29 +689,33 @@ def _finish_sync(sync: BaseSync) -> str:
         " finish; nothing was synced" % (branch, base, unseen))
 
 
-def _finish_base_merge(sync: BaseSync, tip: str) -> None:
+def _finish_base_merge(sync: BaseSync, tip: str) -> str:
     """Finishes a resolved merge of the base's <tip>: records it, then takes
-    in what the remote's copy has new. The base is not fetched, so one that
-    moved meanwhile cannot undo the resolution. The copy is, first: a failed
-    fetch, a rewritten copy, or a dirty tree with commits to take in dies
-    with nothing recorded. Exit 3 on a conflict with the copy."""
+    in what the remote's copy has new, and answers the tip that copy was
+    fetched at, "" for none. The base is not fetched, so one that moved
+    meanwhile cannot undo the resolution. The copy is, first: a failed fetch,
+    a rewritten copy, or a dirty tree with commits to take in dies with
+    nothing recorded. Exit 3 on a conflict with the copy."""
     git, copy = sync.checkout.git, sync.copy
     if copy is None:
         _record_base_sha(sync, tip)
-        return
+        return ""
     seen = _seen_tips(git, copy)
-    new = _new_on_copy(git, copy, sync.base, seen) if _fetched(git, copy, sync.unmoved) else []
+    copy_tip = _fetched(git, copy, sync.unmoved)
+    new = _new_on_copy(git, copy, sync.base, seen) if copy_tip else []
     if new:
         _require_clean(sync, NOTHING_SYNCED)
     _record_base_sha(sync, tip)
     if new:
         _take_in(sync, copy, new, "the resolved merge and base SHA stand; rerun " + sync.command)
+    return copy_tip
 
 
-def _sync_both(sync: BaseSync) -> str:
+def _sync_both(sync: BaseSync) -> Merged:
     """Takes in the remote's copy, then merges and records origin's tip of
-    the base: that tip. Both are fetched before either is merged. Exit 3 on a
-    conflict with either, the merge left in progress; dies on a dirty tree, a
+    the base. Both are fetched before either is merged. Exit 3 on a
+    conflict with either, the merge left in progress; exit 4 on a failed fetch,
+    but of a base origin says it has not; dies on a dirty tree, a
     rewritten copy, and, after git's stderr, a failed fetch or a merge git
     could not start, saying what stands."""
     git, branch, base, copy = sync.checkout.git, sync.branch, sync.base, sync.copy
@@ -633,10 +723,13 @@ def _sync_both(sync: BaseSync) -> str:
     # Read before the fetch moves the ref: a clone keeping no reflogs knows
     # only this value.
     seen = set() if copy is None else _seen_tips(git, copy)
-    copy_fetched = copy is not None and _fetched(git, copy, sync.unmoved)
+    copy_tip = "" if copy is None else _fetched(git, copy, sync.unmoved)
     if git_failed(git.fetch_branch(base)):
-        die("could not fetch %s from origin - %s" % (base, sync.unmoved))
-    new = _new_on_copy(git, copy, base, seen) if copy_fetched else []
+        # An origin that answers it has no such branch was reached.
+        gone = git.origin_has_branch(base) is False
+        die("could not fetch %s from origin - %s" % (base, sync.unmoved),
+            1 if gone else SYNC_UNREACHED)
+    new = _new_on_copy(git, copy, base, seen) if copy_tip else []
     if new:
         _take_in(sync, copy, new, _standing(sync, seen, False) or NOTHING_SYNCED)
     tip = git.resolve_commit("refs/remotes/origin/" + base) or ""
@@ -645,13 +738,13 @@ def _sync_both(sync: BaseSync) -> str:
     if failure is not None and sync.checkout.merging():
         die("merging origin/%s into %s hit a conflict - the merge is left in progress;"
             " resolve and commit it, then run orch.sh branch sync --finish"
-            % (base, branch), 3)
+            % (base, branch), SYNC_CONFLICT)
     if git_failed(failure):
         stands = _standing(sync, seen, bool(new))
         die("git could not merge origin/%s into %s%s"
             % (base, branch, " - " + stands if stands else ""))
     _record_base_sha(sync, tip)
-    return tip
+    return Merged(tip, copy_tip)
 
 
 def _require_clean(sync: BaseSync, stands: str) -> None:
@@ -664,9 +757,18 @@ def _require_clean(sync: BaseSync, stands: str) -> None:
 def _record_base_sha(sync: BaseSync, tip: str) -> None:
     """Records <tip> as the branch's base SHA, in its git config and in the
     state of the flow holding it."""
-    exit_on_failure(branch_record_set(sync.checkout.git, sync.branch, base_sha=tip))
+    _exit_unrecorded(branch_record_set(sync.checkout.git, sync.branch, base_sha=tip))
     if sync.held_state is not None:
         state_write_many(sync.held_state, {"base_sha": tip})
+
+
+def _exit_unrecorded(failure: Optional[GitFailure]) -> None:
+    """exit_on_failure for a write of the branch's record that a <failure>
+    ended, but exit 1 where git's status is one a sync's caller would take
+    for a conflict or an unreached origin."""
+    if failure is not None and failure.code in (SYNC_CONFLICT, SYNC_UNREACHED):
+        failure = failure._replace(code=1)
+    exit_on_failure(failure)
 
 
 def _seen_tips(git, copy: RemoteCopy) -> Set[str]:
@@ -678,16 +780,17 @@ def _seen_tips(git, copy: RemoteCopy) -> Set[str]:
     return seen if current is None else seen | {current}
 
 
-def _fetched(git, copy: RemoteCopy, stands: str) -> bool:
-    """Fetches <copy>: whether it is there. False only when its remote
-    answers that it has no such branch; any other failed fetch dies, after
-    git's stderr, saying what <stands>."""
+def _fetched(git, copy: RemoteCopy, stands: str) -> str:
+    """Fetches <copy>: the tip it is at. "" only when its remote answers that
+    it has no such branch; any other failed fetch dies, exit 4, after git's
+    stderr, saying what <stands>."""
     failure = git.fetch_remote_branch(copy.remote, copy.branch)
     if failure is not None and git.remote_has_branch(copy.remote, copy.branch) is False:
-        return False
+        return ""
     if git_failed(failure):
-        die("could not fetch %s from %s - %s" % (copy.branch, copy.remote, stands))
-    return True
+        die("could not fetch %s from %s - %s" % (copy.branch, copy.remote, stands),
+            SYNC_UNREACHED)
+    return git.resolve_commit(copy.ref) or ""
 
 
 def _refuse_rewritten(git, copy: RemoteCopy, unpushed: List[str], seen: Set[str],
@@ -797,7 +900,7 @@ def _take_in(sync: BaseSync, copy: RemoteCopy, new: List[str], stands: str) -> N
     if failure is not None and sync.checkout.merging():
         die("merging %s into %s (base branch %s) hit a conflict - the merge is left in"
             " progress; resolve and commit it, then run orch.sh branch sync --finish"
-            % (copy.name, copy.branch, sync.base), 3)
+            % (copy.name, copy.branch, sync.base), SYNC_CONFLICT)
     if git_failed(failure):
         die("git could not merge %s into %s - %s" % (copy.name, copy.branch, stands))
     _print_taken_in(len(new), copy)

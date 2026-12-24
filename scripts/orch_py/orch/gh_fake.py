@@ -1021,11 +1021,17 @@ def _comment_write(directory: str, author: str, created: str, association: str,
                    body: str) -> None:
     """A comment after any <directory> holds: the next number's directory,
     with its author, created, association and body files."""
-    comment = os.path.join(directory, str(len(_numbered(directory)) + 1))
+    k = str(len(_numbered(directory)) + 1)
+    comment = os.path.join(directory, k)
     file_write(os.path.join(comment, "author"), author + "\n")
     file_write(os.path.join(comment, "created"), created + "\n")
     file_write(os.path.join(comment, "association"), association + "\n")
-    file_write(os.path.join(comment, "body"), body)
+    _comment_body_write(directory, k, body)
+
+
+def _comment_body_write(directory: str, k: str, body: str) -> None:
+    """The body of the <k>-th comment under <directory>."""
+    file_write(os.path.join(directory, k, "body"), body)
 
 
 def _comments(n: int, directory: str) -> List[dict]:
@@ -1966,6 +1972,17 @@ class FakeGh:
         self._failing("adapter_pr_comment")
         self._pr_known(n)
         self._comment_append(_pr_comments_path(self.store, n), body)
+
+    def pr_comment_edit(self, url: str, body: str) -> None:
+        """The stored comment's body replaced: the PR and the comment are the
+        numbers <url>, which _comments gives each, holds."""
+        self._failing("adapter_pr_comment_edit")
+        k = real.comment_id(url)
+        n = int(url.split("#", 1)[0].rsplit("/", 1)[1])
+        directory = _pr_comments_path(self.store, n)
+        if str(k) not in _numbered(directory):
+            raise GhFailed("gh: Not Found (HTTP 404)\n")
+        _comment_body_write(directory, str(k), body)
 
     def pr_body_edit(self, n: int, body: str) -> None:
         self._failing("adapter_pr_body_edit")

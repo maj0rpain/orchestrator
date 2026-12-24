@@ -169,7 +169,7 @@ Run step 1 as written. Then:
   name): run **Sync finish**, with no PR body check and no comment.
 - **`branch sync --finish` exits 3** - a further conflict, not a failure yet:
   step 1 starts a fresh resolver for it, up to three resolutions in the sync.
-- **A failed sync** - the first `branch sync` exited 1 (a refused branch, a
+- **A failed sync** - the first `branch sync` exited 1 or 4 (a refused branch, a
   failed fetch, a dirty tree, a merge in progress of neither the base nor
   origin's copy, a branch rewritten on origin, a failed push), a resolver gave
   up, a conflict followed the third resolution, or `branch sync --finish`

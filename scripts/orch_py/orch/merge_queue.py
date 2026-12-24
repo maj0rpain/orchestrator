@@ -1,15 +1,16 @@
 """The Merge queue module, a concept module with no noun: the PRs holding a
 merge approval, as the watcher works through them, one at a time per base
 branch, oldest issue first. It holds the PR whose turn it is on each base
-(queue_fronts), and what that turn comes to (turn_of): the PR waits, is merged
-or is set aside. It only reads; the autopilot noun's `tick` takes the claim and
+(queue_fronts), and what that turn comes to (turn_of): the PR waits, is synced
+with its base, is merged or is set aside. It only reads; the autopilot noun's `tick` takes the claim and
 makes the writes.
 
 A turn reads the base branch's own CI first: every check on the newest commit
 whose checks have all finished, among the last BASE_COMMITS on the base's
 first-parent chain. A failed one holds the whole queue, so no PR is blamed for
-it. Then it reads the PR's counted checks, by `review ci`'s rule, on a head that
-contains the base's tip. A wait on such a PR has a limit, after which it is set
+it. A PR whose head lacks the base's tip is synced first (orch/merge_sync.py).
+Then it reads the PR's counted checks, by `review ci`'s rule, on a head that
+contains that tip. A wait on such a PR has a limit, after which it is set
 aside: the caller times it (orch/merge_wait.py). A PR about to be set aside is read once more under the
 claim (still_queued), since it may have changed since it was judged. A git read
 that fails raises GhFailed with git's reason, as the gh adapter's claim reads
@@ -32,7 +33,7 @@ from orch.standing import standing_read_or_raise
 BASE_COMMITS = 20
 
 # The longest a PR up to date with its base is waited for, in seconds, but for
-# one with no checks.
+# one with no checks, and the longest its syncs may fail to reach origin.
 WAIT_MAX = 3600
 WAITED_OUT = "an hour after it was up to date with its base, "
 NO_CHECKS = ("it has no checks, and the merge queue needs CI: it merges only what CI has"
@@ -41,9 +42,11 @@ NO_CHECKS = ("it has no checks, and the merge queue needs CI: it merges only wha
 
 class Move(enum.Enum):
     """What a PR's turn comes to: it waits for a later tick, it waits for a
-    limited time and is then set aside, it is merged, or it is set aside."""
+    limited time and is then set aside, it is synced with its base, it is
+    merged, or it is set aside."""
     WAIT = enum.auto()
     WAIT_LIMITED = enum.auto()
+    SYNC = enum.auto()
     MERGE = enum.auto()
     SET_ASIDE = enum.auto()
 
@@ -115,8 +118,9 @@ def turn_of(gh, git, pr: QueuedPr, grace: float) -> Turn:
         return Turn(Move.WAIT, "the merge queue of %s waits: its CI fails at %s: %s"
                     % (pr.base, base.judged, ", ".join(base.failed)))
     compared = gh.commits_compared(base.tip, pr.head)
+    # Commits GitHub cannot compare are the sync's to judge.
     if compared is None or not compared.contains:
-        return Turn(Move.WAIT)
+        return Turn(Move.SYNC)
     checks = ci_counted(gh, pr.number)
     verdict = ci_classify(checks, "")
     if verdict.word == VERDICT_NONE:

@@ -4,7 +4,8 @@ the watcher's label check and `autopilot merge` make exist, and the approval
 record, a marked comment on the PR naming the head it covers. It holds which
 issue and PR a number names (target_of), whether that PR can be approved and
 whether it already is (Approver.judge), the rule by which a record counts
-(Approver.latest_mark), the approval itself (Approver.approve), and the
+(Approver.latest_mark), the approval itself (Approver.approve), the move of a
+record to the tip a sync pushed (Approver.extend), and the
 watcher's upkeep of it (Approver.tend): the record of a label added by hand,
 and the withdrawal comment and label removal by which an approval that cannot
 count is returned and one whose PR gained commits is withdrawn. That upkeep
@@ -21,18 +22,18 @@ run.
 """
 from __future__ import annotations
 
-import re
 from typing import Container, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 from orch import comments
-from orch.branch import branch_name_flow
+from orch.branch import PushedTips, branch_name_flow
 from orch.branch_record import branch_issue_of
 from orch.ci import ci_counted_probe
 from orch.gh import (WRITE_PERMISSIONS, ApprovalPr, Commit, Comparison, GhFailed, LabelAddition,
-                     LabelledPr, OpenPr, Unparsed, gh_issue_not_found, gh_reason, label_listed)
+                     LabelledPr, OpenPr, Unparsed, comment_id, gh_issue_not_found, gh_reason,
+                     label_listed)
 from orch.issue_timeline import (Entry, timeline_body, timeline_question, timeline_read_or_raise,
                                  timeline_stop)
-from orch.marked_comment import MarkedInfo, marked_comment_info, marked_comment_write
+from orch.marked_comment import marked_comment_info, marked_comment_write
 from orch.merged_close import prs_by_prefix
 from orch.standing import (DONE_STOP_PHASES, STANDING_HUMAN_LABEL, SYNC_DROPPED_OPENING,
                            Standing, phase_label, standing_read_or_raise, standing_resume)
@@ -51,9 +52,6 @@ NOT_A_FLOW_S = "the PR is not an autopilot flow's"
 # subject: GitHub refuses a comment over 65536 characters.
 COMMITS_LISTED_MAX = 250
 SUBJECT_MAX = 100
-
-# The comment id a comment's URL ends in.
-_COMMENT_ID = re.compile(r"#issuecomment-([0-9]+)$")
 
 
 class Target(NamedTuple):
@@ -76,15 +74,26 @@ class Target(NamedTuple):
         return " ".join(parts)
 
 
+class Mark(NamedTuple):
+    """One marked comment on a PR, at <url>: its <kind>, `approval` or
+    `withdrawal`, and the head <sha> it names."""
+
+    kind: str
+    sha: str
+    url: str
+
+
 class QueuedPr(NamedTuple):
-    """One PR of the merge queue: its <issue>, its <number>, its <base>
-    branch, and its <head> SHA, which its approval covers but where the PR is
+    """One PR of the merge queue: its <issue>, its <number>, its head
+    <branch>, its <base> branch, and its <head> SHA, which its approval covers
+    but where the PR is
     <busy>: its issue is claimed, running or asked for a sync, so the queue
     waits for it. <human> says the issue waits on the human, so the queue
     passes it over."""
 
     issue: int
     number: int
+    branch: str
     base: str
     head: str
     human: bool
@@ -204,10 +213,9 @@ def done_stop(entries: List[Entry]) -> Optional[int]:
 def comment_order(comment: dict) -> Tuple[str, int]:
     """Where <comment> stands among a PR's comments: its creation time, then
     its id, which its URL ends in. Raises Unparsed on one lacking either."""
-    comment_id = _COMMENT_ID.search(comment["url"] or "")
-    if comment_id is None or not comment["createdAt"]:
-        raise Unparsed("a PR comment has no creation time or id")
-    return comment["createdAt"], int(comment_id.group(1))
+    if not comment["createdAt"]:
+        raise Unparsed("a PR comment has no creation time")
+    return comment["createdAt"], comment_id(comment["url"])
 
 
 def record_text(sha: str) -> str:
@@ -290,12 +298,12 @@ class Approver:
             self._writers[login] = self.gh.user_permission(login) in WRITE_PERMISSIONS
         return self._writers[login]
 
-    def latest_mark(self, pr: int, added: LabelAddition) -> Optional[MarkedInfo]:
+    def latest_mark(self, pr: int, added: LabelAddition) -> Optional[Mark]:
         """The marked comment that decides on PR #<pr>, whose label was last
         added as <added>: the newest of its withdrawals and of its approval
         records by someone with write access, none older than that adding;
         None where there is none. An `approval` is then the record that
-        counts, and its argument the head it covers."""
+        counts, and its SHA the head it covers."""
         marked = [(comment, marked_comment_info(comment))
                   for comment in comments.trusted_or_raise(self.gh, str(pr), "pr")]
         relevant = [(comment, info) for comment, info in marked
@@ -306,8 +314,26 @@ class Approver:
                 # Every comment left is older still.
                 return None
             if info.kind == "withdrawal" or self.writer(comment["author"] or ""):
-                return info
+                return Mark(info.kind, info.arg, comment["url"])
         return None
+
+    def extend(self, pr: int, tips: PushedTips, git) -> str:
+        """Moves the approval record of PR #<pr>, edited in place, to the tip a
+        sync pushed, one of <tips>, where the approval covers all that sync
+        built on: the recorded SHA is or contains the tip replaced, and the
+        pushed one contains it, as the git adapter <git> finds them. Any other
+        record is left alone. "" or what did not land."""
+        try:
+            added = self.gh.pr_label_added(pr, MERGE_LABEL)
+            mark = None if added is None else self.latest_mark(pr, added)
+            if (mark is not None and mark.kind == "approval"
+                    and git.is_ancestor(tips.replaced, mark.sha)
+                    and git.is_ancestor(mark.sha, tips.pushed)):
+                self.gh.pr_comment_edit(mark.url, record_text(tips.pushed))
+        except GhFailed as failed:
+            return ("could not move its approval record to the synced head: "
+                    + gh_reason(failed.stderr))
+        return ""
 
     def judge(self, target: Target, skip_human: bool) -> Judgement:
         """The Judgement on <target>, refusing any issue carrying needs-human
@@ -338,7 +364,7 @@ class Approver:
             else:
                 mark = self.latest_mark(target.pr, added)
                 approved = (mark is not None and mark.kind == "approval"
-                            and mark.arg == pr.head_oid)
+                            and mark.sha == pr.head_oid)
         return Judgement("", pr.head_oid, approved, label_void, standing.human, drops)
 
     def candidate_row(self, prs: OpenPrs, number: int, every: bool) -> str:
@@ -420,16 +446,16 @@ class Approver:
         if refusal:
             return Upkeep(self.withdraw(number, returned_text(pr.head_oid, refusal)))
         session = standing.running or str(issue) in claimed
-        queued = QueuedPr(issue, number, pr.base, pr.head_oid, standing.human,
+        queued = QueuedPr(issue, number, listed.head, pr.base, pr.head_oid, standing.human,
                           busy=session or standing.sync)
         if mark is None:
             unposted = self.comment(number, "its approval record", record_text(pr.head_oid))
             return Upkeep(unposted) if unposted else Upkeep(queued=queued, new=True)
-        if mark.arg == pr.head_oid or session:
+        if mark.sha == pr.head_oid or session:
             return Upkeep(queued=queued)
-        compared = self.gh.commits_compared(mark.arg, pr.head_oid)
+        compared = self.gh.commits_compared(mark.sha, pr.head_oid)
         return Upkeep(self.withdraw(
-            number, withdrawn_text(pr.head_oid, mark.arg, compared, handle)))
+            number, withdrawn_text(pr.head_oid, mark.sha, compared, handle)))
 
     def withdraw(self, pr: int, text: str) -> str:
         """Posts the withdrawal comment <text> on PR #<pr>, then takes the

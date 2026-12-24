@@ -225,7 +225,7 @@ branch that gathers a multi-ticket project:
 | `orch.sh base set <branch> --flow` | Correct the active flow's own base branch instead, leaving the checkout setting alone. Only while the flow has no branch: before `branch create`, or after a redo retires it. Stores the name as given. Refuses an invalid branch name or one `origin` does not have. |
 | `orch.sh base show` | Print the base branch in effect and its source: `set`, or `default`. A git config git cannot read is refused with `cannot read git config`, never read as unset. |
 | `orch.sh base clear` | Go back to the default branch. Succeeds when nothing was set, save that a git config git cannot read fails it with `cannot read git config` after the unset, which is kept; fails with git's status and stderr when git cannot remove the setting. |
-| `orch.sh branch sync` | Bring the current plugin-made branch up to date with its base branch: merge `origin`'s tip of the base into it (never a rebase, never the local base), record that tip as its base SHA, and push with a plain push when the branch tracks its own name. Such a branch first takes in the commits its remote's copy has and the checkout lacks, by a fast-forward or a merge, and prints `took in <n> commits from origin/<branch>`. A push rejected because the branch moved meanwhile takes in what is new and pushes again, up to 3 retries; nothing is ever force-pushed. Exit 3 on a conflict with the remote's copy or the base, or a pending merge of either, the merge left in progress for a resolver; exit 1 on a refusal or a failure, a branch rewritten on its remote included: the message gives the command to keep either version. `--finish`, after the conflict is committed, goes on from that merge: after one of the remote's copy it runs the rest of the sync, fetching both; after one of the base it does not fetch the base again, records the merge's second parent as the base SHA, and takes in what the remote's copy has new. It then pushes under the same condition, and exits 3 again on a further conflict. |
+| `orch.sh branch sync` | Bring the current plugin-made branch up to date with its base branch: merge `origin`'s tip of the base into it (never a rebase, never the local base), record that tip as its base SHA, and push with a plain push when the branch tracks its own name. Such a branch first takes in the commits its remote's copy has and the checkout lacks, by a fast-forward or a merge, and prints `took in <n> commits from origin/<branch>`. A push rejected because the branch moved meanwhile takes in what is new and pushes again, up to 3 retries; nothing is ever force-pushed. Exit 3 on a conflict with the remote's copy or the base, or a pending merge of either, the merge left in progress for a resolver; exit 4 when the remote could not be reached, on a fetch or on a push it did not answer, unless that push is found to have landed; exit 1 on any other refusal or failure, a branch rewritten on its remote included: the message gives the command to keep either version. Just before each push it stores the tip it pushes and the remote tip that push replaces in the branch's git config; when it cannot, it pushes nothing. `--finish`, after the conflict is committed, goes on from that merge: after one of the remote's copy it runs the rest of the sync, fetching both; after one of the base it does not fetch the base again, records the merge's second parent as the base SHA, and takes in what the remote's copy has new. It then pushes under the same condition, and exits 3 again on a further conflict. |
 | `orch.sh pr release [--force] <title> <body-file>` | Open the **release PR**: a non-draft PR from the base branch into the default branch. Its body starts with one `Closes #N` line per still-open issue that a PR merged into the base branch since the last release PR was opened refers to (`Refs`, `Closes`, `Fixes` or `Resolves #N`, anywhere in the body); the last release PR is the newest-opened merged PR from the base branch into the default branch, fork PRs left out, and with none every PR merged into the base branch counts (ADR-0075). Refuses on the default branch, while a release PR is already open, and with nothing to close unless `--force`, naming the release PR that bounded the list. Pushes nothing. |
 
 `/orchestrator:health` reports the base branch in effect, and FAILs when the
@@ -368,16 +368,15 @@ earlier session has not yet exited is waited for. The step then reads, in order:
    there, required or not, holds that base's queue, with one line per tick in
    the watcher's log, until a newer commit is green or the check passes on a
    re-run. A base with no finished checks holds nothing.
-2. **Whether the PR contains the base's tip.** One that does not waits: the
-   queue does not sync it yet, so run `orch.sh autopilot sync <issue>` and
-   approve the PR again afterwards.
+2. **Whether the PR contains the base's tip.** One that does not is synced with
+   its base, and the step ends there; see below.
 3. **The PR's checks**: the required ones where there are any, else all of them.
    Pending or missing checks are waited for, and so is a mergeability GitHub has
    not computed yet. Failed checks set the PR aside, but not while a newer
    commit on the base still runs its own. Each of these waits has a limit; see
    below.
 4. **The base's tip once more.** When it has moved, nothing is merged on this
-   tick.
+   tick, and the next one syncs the PR again.
 
 A PR that passes is merged with a merge commit, at exactly the commit that was
 tested; the repo's own setting decides whether its branch is deleted. The step
@@ -385,9 +384,26 @@ takes the issue's claim just before it writes and releases it at once. A read
 that fails, or a merge GitHub did not answer, changes nothing: the next tick
 looks again.
 
-No wait on a PR's checks or mergeability holds the queue forever. Once a wait
-has lasted too long, the PR is set aside (see **When it needs you**) and the
-queue goes on:
+The sync is `orch.sh branch sync`, run by the tick itself in the issue's side
+checkout: it starts no session, and `auto-sync` does not turn it off. A clean
+merge is pushed, and the approval record on the PR is moved to the pushed
+commit, so the approval stands and the next ticks wait for CI on that commit.
+The record is moved only when the approval covers everything the sync built on.
+Commits that somebody pushed without a new approval are taken in but not
+covered, so the next tick withdraws the approval, as it does when the record
+could not be moved (see **When it needs you**).
+
+A sync that cannot reach `origin`, on a fetch or on a push that got no answer,
+is run again by the next ticks. Any other failure sets the PR aside with its
+reason: a conflict, whose merge is left in progress in the side checkout, a
+dirty side checkout, or a branch rewritten on `origin`. The PR is also set
+aside, before any sync, when this host has no side checkout for the issue, when
+that checkout is on another branch than the PR's, or when the PR's base on
+GitHub is not the base the flow there records.
+
+No wait on a PR's checks, mergeability or syncs holds the queue forever. Once a
+wait has lasted too long, the PR is set aside (see **When it needs you**) and
+the queue goes on:
 
 | Waiting for | Longest wait |
 | --- | --- |
@@ -395,11 +411,13 @@ queue goes on:
 | the base's running checks, when the PR's own failed | one hour |
 | a mergeability GitHub has not computed | one hour |
 | a first check on a PR that has none | `review ci`'s grace, 60 seconds |
+| a sync that reaches `origin` | one hour from the first that did not |
 
 The grace is never skipped here, even in a repo that shows no sign of CI, and
-`ORCH_CI_GRACE` in the watcher's environment changes it. The waits share one
-clock per PR and head commit, started by the first tick that has to wait on that
-head once it is up to date with its base. The clock is a file under
+`ORCH_CI_GRACE` in the watcher's environment changes it. The waits but the last
+share one clock per PR and head commit, started by the first tick that has to
+wait on that head once it is up to date with its base; the wait for a sync has
+one of its own. Each clock is a file under
 `.orchestrator/autopilot/merge-wait/` in the main checkout. It is removed when
 the PR is merged, set aside or no longer approved, so removing `needs-human`
 starts a fresh wait. Losing the file only starts the wait again. One that
@@ -725,9 +743,12 @@ or accept it, then remove `needs-human`):
   to sync again;
 - a **merge stop**: the merge queue set an approved PR aside, because its checks
   failed, a wait on it ran too long (see **Lifecycle**), it has no checks at
-  all, or GitHub refused the merge, for example because the repo allows no merge
-  commits. The comment on the issue names the failed or pending checks, says
-  that the queue needs CI, or gives GitHub's reason. `orch:merge` stays on the
+  all, it could not be synced with its base, or GitHub refused the merge, for
+  example because the repo allows no merge commits. The comment on the issue
+  names the failed or pending checks, says that the queue needs CI, or gives the
+  sync's or GitHub's reason. After a conflict, finish the merge left in the side
+  checkout first, for example with `/orchestrator:sync` there, and approve the
+  PR again. `orch:merge` stays on the
   PR, and the queue goes on with the others. Removing the label tries the PR
   again. When the fix is a new commit on the PR, approve it again with
   `orch.sh autopilot merge <issue>`, which also removes the label.

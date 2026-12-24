@@ -112,17 +112,18 @@ def test_a_base_that_moves_within_the_tick_means_no_merge_on_that_tick(t, capsys
     assert (t.merged(12), t.seed.claim_held(7)) == ([False], False)
     assert capsys.readouterr().err == ""
 
-    # The next tick finds the PR behind its base, and waits.
+    # The next tick finds the PR behind its base: a sync, which has no side
+    # checkout here, and no merge.
     assert t.tick() == 0
-    assert t.merged(12) == [False]
+    assert_set_aside(t, "no side checkout on this host holds issue #7 - run /orchestrator:sync"
+                     " where it lives")
 
 
 @pytest.mark.parametrize("change", [
-    lambda t: t.seed.compared(TIP, head_of(12), "diverged"),
     lambda t: t.seed.checks(12, "all", "pending"),
     lambda t: t.seed.checks(12, "all", "none"),
     lambda t: t.seed.pr_mergeable(12, "UNKNOWN"),
-], ids=["behind its base", "pending checks", "no checks", "a mergeability not computed yet"])
+], ids=["pending checks", "no checks", "a mergeability not computed yet"])
 def test_a_pr_not_ready_to_merge_waits_with_no_claim_and_no_word(t, capsys, change):
     t.approved(7, 12)
     change(t)
