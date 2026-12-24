@@ -209,10 +209,11 @@ class FindingTriage:
 
     def apply(self, args: List[str]) -> int:
         """`apply <issue> <outcome> [--category <bug|enhancement>]
-        --comment-file <file>`: finding triage's one write to GitHub. Dies,
-        before it reads the issue's comments or writes anything, unless the
-        issue is open and carries a filed severity's review label - scan's
-        checks, made by the same helpers. Posts the comment under the AI
+        --comment-file <file>`: finding triage's write to GitHub on one
+        finding; bundle is its other write. Dies, before it reads the issue's
+        comments or writes anything, unless the issue is open and carries a
+        filed severity's review label - scan's checks, made by the same
+        helpers. Posts the comment under the AI
         disclaimer (skipped when an identical trusted comment is already on
         the issue, so a re-run after a failed relabel or close posts it
         once), removes every triage-role label the

@@ -14,7 +14,7 @@ from conftest import (UNATTENDED_TAIL, assert_check_passes as assert_passes,
                       assert_check_refused as assert_refused, nudge, orch_issue,
                       orch_spec_review, refused_lines as refused, rewrite_lines, write)
 
-USAGE = "usage: orch.sh spec-review check <dir> [--tickets | --full <n>...]"
+USAGE = "usage: orch.sh spec-review check <dir> [[--tickets] [--unattended] | --full <n>...]"
 
 SRC_BODY = """# Spec
 
