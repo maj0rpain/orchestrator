@@ -423,7 +423,7 @@ run and stop.
   per worker in place of running `git init` per test, so a test repository
   holds no sample hooks, and its config sets `core.trustctime = false` and
   `core.checkStat = minimal`, so a copied checkout reads clean; `fixture_gh`
-  is a fixture gh, a POSIX shell script, answering by exact argv and
+  is a fixture gh, a `/bin/sh` script, answering by exact argv and
   recording each call's standard input beside its argv, for the real gh
   adapter's contract tests (ADR-0033).
 

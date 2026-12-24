@@ -2057,12 +2057,15 @@ def edit(path, old, new):
     path.write_text(text.replace(old, new), encoding="utf-8")
 
 
-# Pure POSIX /bin/sh fixture gh: logs GH_REPO, GH_HOST and argv as NUL-delimited
-# records to calls.log, numbers the call from the seq counter, then sources
-# replies.sh which matches exact argv via shell builtins and emits the
-# registered stdout/stderr/exit with zero Python startup overhead. A matched
-# reply, unless registered unread, and an unmatched call first copy the call's
-# standard input to stdin/<k>, k the call's place in calls.log from 0.
+# /bin/sh fixture gh, POSIX but for one -ef file test: logs GH_REPO, GH_HOST and
+# argv as NUL-delimited records to calls.log, numbers the call from the seq
+# counter, then sources replies.sh which matches exact argv via shell builtins
+# and emits the registered stdout/stderr/exit with zero Python startup overhead.
+# A matched reply, unless registered unread, and an unmatched call first copy
+# the call's standard input to stdin/<k>, k the call's place in calls.log from
+# 0. The copy starts cat only when there may be input: the null device gets an
+# empty file and no process. A shell that answers -ef false, or does not know
+# it, falls back to cat.
 FIXTURE_GH_SH = r'''#!/bin/sh
 ROOT=${0%/bin/gh}
 _n=0
@@ -2073,14 +2076,17 @@ _in="$ROOT/stdin/$_n"
   printf '%s\0%s\0%s\0' "${GH_REPO+S}${GH_REPO-}" "${GH_HOST+S}${GH_HOST-}" "$#"
   for _a in "$@"; do printf '%s\0' "$_a"; done
 } >>"$ROOT/calls.log"
+_copy_input() {
+  if [ /dev/stdin -ef /dev/null ] 2>/dev/null; then : >"$_in"; else cat >"$_in"; fi
+}
 . "$ROOT/replies.sh"
-cat >"$_in"
+_copy_input
 printf 'fixture gh: no reply for: %s\n' "$*" >&2
 exit 127
 '''
 
 # The reply step that copies a call's standard input to its stdin/<k> file.
-FIXTURE_GH_READ = 'cat >"$_in"; '
+FIXTURE_GH_READ = "_copy_input; "
 
 
 def _sh_emit(root: Path, tag: str, text: str, fd_suffix: str) -> str:
