@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.5.17
+
+ADR-0077 settles which strings the plugin's docs linter may require a file or section to name: only a token, a string whose spelling something else fixes, such as a command, a config key, a file path or a glossary term. It amends ADR-0027. The linter's three checks that required a phrase are gone, and its rule is renamed the names-a-token rule. Nothing a user runs changes.
+
 ## 7.5.16
 
 The tests that check what a hook call or a module import loads share fresh Python interpreters instead of starting one each: eighteen checks now run in five. Every case is still checked, and a failure names the case that failed. This changes only the tests; the plugin behaves as before.
