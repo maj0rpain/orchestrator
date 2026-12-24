@@ -738,7 +738,7 @@ def test_a_merge_of_the_remote_s_copy_git_could_not_start_exits_1_moving_nothing
     assert copy_tip(repo, "fork") == theirs
 
 
-def test_a_base_merge_git_could_not_start_keeps_the_commits_taken_in_and_pushes_nothing(
+def test_a_base_merge_git_could_not_start_keeps_a_fast_forward_never_calling_it_unpushed(
         moved_on, seed, capsys, monkeypatch):
     repo, _ = moved_on
     tracking(repo, "fork")
@@ -752,7 +752,7 @@ def test_a_base_merge_git_could_not_start_keeps_the_commits_taken_in_and_pushes_
 
     assert (code, out) == (1, took_in("1 commit", "fork"))
     assert err.endswith("\norch: git could not merge origin/main into %s - what was taken in from"
-                        " fork/%s stands, not pushed; rerun orch.sh branch sync\n" % (FLOW, FLOW))
+                        " fork/%s stands; rerun orch.sh branch sync\n" % (FLOW, FLOW))
     assert not merging(repo.root)
     assert (commit_of(repo.root), base_sha_of(repo.root, FLOW)) == (theirs, sha_before)
     assert copy_tip(repo, "fork") == theirs
@@ -1309,7 +1309,7 @@ def test_a_branch_moving_on_every_try_stops_after_3_retries_and_a_rerun_starts_a
 
     assert sync_while(capsys, repo, seed, moves, *argv) == (1, took_in("1 commit") * 3, (
         "orch: could not push %s - it kept moving on origin, through 3 retries; the merges and"
-        " base SHA are recorded, not pushed; rerun %s\n" % (FLOW, command)))
+        " base SHA are recorded; rerun %s\n" % (FLOW, command)))
     # The first push and 3 retries; the last move is not taken in.
     theirs = commit_of(repo.pusher)
     assert (len(moves), copy_tip(repo)) == (1, theirs)
@@ -1319,6 +1319,17 @@ def test_a_branch_moving_on_every_try_stops_after_3_retries_and_a_rerun_starts_a
     assert sync_while(capsys, repo, seed, moves, *argv) == (
         0, took_in("1 commit") * 5 + synced(FLOW, main_tip), "")
     assert landed(repo, theirs) and landed(repo, commit_of(repo.pusher))
+
+
+def test_a_checkout_only_behind_on_every_try_is_never_said_to_hold_anything_unpushed(
+        repo, seed, capsys):
+    tracking(repo)
+
+    assert sync_while(capsys, repo, seed, moves_on_every_try(repo)) == (1, took_in("1 commit") * 3, (
+        "orch: could not push %s - it kept moving on origin, through 3 retries; the merges and"
+        " base SHA are recorded; rerun orch.sh branch sync\n" % FLOW))
+    # Fast-forwarded each time: a commit origin's FLOW already holds.
+    assert commit_of(repo.root) == commit_of(repo.pusher, "HEAD^")
 
 
 def test_a_push_rejected_for_another_reason_uses_no_retry_the_merge_and_base_sha_standing(
@@ -1357,7 +1368,7 @@ def test_the_base_moving_during_a_sync_uses_no_retry_and_waits_for_a_later_sync(
 # --- a retry that cannot go on ---------------------------------------------------------
 
 
-STANDS = "the merges and base SHA are recorded, not pushed"
+STANDS = "the merges and base SHA are recorded"
 
 
 def stopped_at_a_retry(capsys, moved_on, seed, move):

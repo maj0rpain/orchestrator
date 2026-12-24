@@ -399,7 +399,7 @@ orch.sh - deterministic operations for the orchestrator flow
                               rewritten on its remote, nothing recorded or
                               pushed, and on a merge git could not start,
                               what was merged and recorded before it
-                              standing, not pushed.
+                              standing.
                               Either form, when its push is rejected because
                               the remote's copy moved meanwhile, takes in what
                               is new there, as above, and pushes again, up to 3

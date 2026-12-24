@@ -402,9 +402,10 @@ def on_origin_base(git, sha: Optional[str], base: str) -> bool:
 PUSH_RETRIES = 3
 
 # What a failure leaves, before a sync has moved anything and once it has
-# recorded the base SHA.
+# recorded the base SHA. The second does not say whether anything is unpushed:
+# a checkout only fast-forwarded holds nothing the remote's copy lacks.
 NOTHING_SYNCED = "nothing was synced"
-RECORDED_UNPUSHED = "the merges and base SHA are recorded, not pushed"
+RECORDED = "the merges and base SHA are recorded"
 
 
 class RemoteCopy(NamedTuple):
@@ -517,7 +518,7 @@ def _push(sync: BaseSync, copy: RemoteCopy) -> None:
     again, up to PUSH_RETRIES times; the base is not fetched again. Exit 3 on
     a conflict with <copy>, the merge left in progress; every other failure
     is exit 1, what was merged and recorded standing."""
-    stands = "%s; rerun %s" % (RECORDED_UNPUSHED, sync.command)
+    stands = "%s; rerun %s" % (RECORDED, sync.command)
     new = _push_once(sync, copy, stands)
     for _ in range(PUSH_RETRIES):
         if not new:
@@ -544,7 +545,7 @@ def _push_once(sync: BaseSync, copy: RemoteCopy, stands: str) -> List[str]:
     # Whatever the reason: a move after the push began is a [remote rejected].
     seen = _seen_tips(git, copy)
     fetched = _fetched(git, copy, "the push failed (%s); %s" % (reason, stands))
-    new = _commits_to_take_in(git, copy, seen, RECORDED_UNPUSHED) if fetched else []
+    new = _commits_to_take_in(git, copy, seen, RECORDED) if fetched else []
     if not new:
         die("could not push %s - the merge and base SHA are recorded; rerun %s to push: %s"
             % (branch, sync.command, reason))
@@ -733,11 +734,12 @@ def _unpushed_merges(git, copy: RemoteCopy, base: str, seen: Set[str]) -> Option
 
 
 def _standing(sync: BaseSync, seen: Set[str], took_in: bool) -> str:
-    """What stands, not pushed, when git cannot start a merge, and what to
-    rerun: what this run <took_in> from the remote's copy, a fast-forward
-    included, and the merges on the branch the copy lacks, an earlier call's
-    among them. "" when nothing does. <seen> holds the tips the copy was seen
-    at before this run's fetch."""
+    """What stands when git cannot start a merge, and what to rerun: what this
+    run <took_in> from the remote's copy, a fast-forward included, and the
+    merges on the branch the copy lacks, an earlier call's among them. Only
+    such a merge is called not pushed: a fast-forward leaves nothing the copy
+    lacks. "" when nothing stands. <seen> holds the tips the copy was seen at
+    before this run's fetch."""
     git, copy = sync.checkout.git, sync.copy
     if copy is None:
         return ""
@@ -747,8 +749,9 @@ def _standing(sync: BaseSync, seen: Set[str], took_in: bool) -> str:
     sources = ([copy.name] if took_in else []) + [merge.source for merge in merges]
     if not sources:
         return ""
-    return ("what was taken in from %s stands, not pushed; rerun %s"
-            % (" and ".join(dict.fromkeys(sources)), sync.command))
+    unpushed = ", not pushed" if merges else ""
+    return ("what was taken in from %s stands%s; rerun %s"
+            % (" and ".join(dict.fromkeys(sources)), unpushed, sync.command))
 
 
 def _print_unpushed_take_ins(git, copy: RemoteCopy, base: str, seen: Set[str]) -> None:
