@@ -317,7 +317,10 @@ orch.sh - deterministic operations for the orchestrator flow
                               it exits with git's status, printing no name. A
                               dirty tree or merge/rebase in progress is
                               discarded, or refused with exit 1 in an
-                              interactive main checkout; any other existing
+                              interactive main checkout; exits 1 too, after
+                              discarding the rest, naming any path git clean
+                              left, such as a nested repository in a checkout
+                              the plugin did not make; any other existing
                               branch is refused before anything is discarded
   branch off <name>           create and check out <name> off the base branch
                               in effect, recording that base on the branch
@@ -819,7 +822,10 @@ orch.sh - deterministic operations for the orchestrator flow
   review resume               resume a review loop whose session died
                               mid-iteration, spending no budget: discard the
                               flow branch's stray work first (refused in an
-                              interactive main checkout, exit 1), then print
+                              interactive main checkout, exit 1; exit 1 too,
+                              after discarding the rest, naming any path git
+                              clean left, such as a nested repository in a
+                              checkout the plugin did not make), then print
                               rerun <i> after clearing the dead run's
                               reviewer reports, next, or terminate. Exits 1
                               when review terminal says anything but pending

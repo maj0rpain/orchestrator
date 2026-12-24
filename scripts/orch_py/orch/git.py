@@ -90,8 +90,8 @@ Each operation is named for what its callers need, as the gh adapter's are
 - merge_in_progress, merge_abort, reset_hard and clean: the discard
   sequence;
 - status: the clean-tree check (orch.checkout's BoundCheckout.tree_status
-  and require_clean), which the side-checkout verdict reads, and
-  autopilot-up (orch.autopilot_up);
+  and require_clean), which the side-checkout verdict reads, the discard
+  sequence's check after its clean, and autopilot-up (orch.autopilot_up);
 - short_head: autopilot-up;
 - config_regexp: the agent and autopilot nouns' scoped config and the
   branch records (orch.branch_record), through orch.git_helpers'

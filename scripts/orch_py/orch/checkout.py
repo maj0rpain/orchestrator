@@ -196,10 +196,7 @@ class BoundCheckout:
             die("%s: git reset --hard failed in %s" % (who, self.root))
         if git_failed(self.git.clean(nested=self.kind() in PLUGIN_MADE_KINDS)):
             die("%s: git clean failed in %s" % (who, self.root))
-        status, why = self.tree_status()
-        if status is None:
-            die(why)
-        if status:
+        if self.tree_status_or_die():
             die("%s: git clean left %s in %s - remove them yourself, then run the command again"
                 % (who, list_join(self.dirty_paths_or_die()), self.root))
 
@@ -224,15 +221,21 @@ class BoundCheckout:
             return None, TREE_UNREADABLE + git_reason(status.stderr)
         return status, ""
 
+    def tree_status_or_die(self) -> str:
+        """tree_status's text, empty when the working tree is clean; dies with
+        tree_status's own line when git status cannot run, never reading that
+        as a clean tree."""
+        status, why = self.tree_status()
+        if status is None:
+            die(why)
+        return status
+
     def require_clean(self, dirty: str) -> None:
         """As bash's require_clean_tree was: returns when the working tree is
         clean (tree_status). Dies with <dirty> when it is dirty, and with
         tree_status's own line when git status cannot run: that must refuse,
         never read as a clean tree."""
-        status, why = self.tree_status()
-        if status is None:
-            die(why)
-        if status:
+        if self.tree_status_or_die():
             die(dirty)
 
 

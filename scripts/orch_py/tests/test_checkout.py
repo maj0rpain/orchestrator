@@ -25,6 +25,7 @@ from conftest import (
     record_base,
     run_git,
     run_git_failing,
+    side_checkout,
     ticket_t5,
     tip,
     worktree_add,
@@ -640,9 +641,7 @@ def side(stuck):
     """A side checkout of <stuck>'s repository, on a branch of its own: its
     root."""
     main, _ = stuck
-    path = worktree_add(main, main / ".orchestrator" / "checkouts" / "alpha", "-b", "side")
-    mark_side(path)
-    return path
+    return side_checkout(main, "alpha")
 
 
 def test_the_discard_sequence_removes_nested_repositories_in_a_ticket_worktree(stuck):
@@ -656,7 +655,7 @@ def test_the_discard_sequence_removes_nested_repositories_in_a_ticket_worktree(s
 
 def test_the_discard_sequence_removes_nested_repositories_in_a_side_checkout_not_its_worktrees(
         main, side):
-    ticket = worktree_add(main, side / ".orchestrator" / "worktrees" / "t3", "-b", "side--t3")
+    ticket = worktree_add(main, side / ".orchestrator" / "worktrees" / "t3", "-b", "alpha--t3")
     (ticket / "a.txt").write_text("in progress\n")
     leave_nested(side)
 

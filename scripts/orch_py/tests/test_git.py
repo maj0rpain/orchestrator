@@ -1063,8 +1063,8 @@ def test_the_untracked_nested_repositories_read_the_same_from_a_real_repo_and_th
         "fixture/", "stray/deep/fixture/"]
 
 
-def test_a_tree_with_no_untracked_nested_repository_lists_none(worked):
-    assert alike(Git(cwd=str(worked)), "untracked_repositories") == []
+def test_a_tree_with_no_untracked_nested_repository_lists_none(read_only_worked):
+    assert alike(Git(cwd=str(read_only_worked)), "untracked_repositories") == []
 
 
 def test_outside_a_repository_there_is_no_untracked_repository_list(tmp_path):
