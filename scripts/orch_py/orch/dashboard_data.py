@@ -7,37 +7,58 @@ only its autopilot directory is read, and nothing is written.
 
 dashboard_data answers one JSON-ready object:
   repos        one entry per autopilot, by project: project, repo (its Repo),
-               url, version, state (one of the state words below), written_at
-               and age (when its watcher last wrote and how long ago), pauses
+               url, version, state (one of the state words below), history
+               (known, or needs-update or broken as a state), written_at and
+               age (when its watcher last wrote and how long ago), pauses
                (the kind and the end, until, of each), and parts: for each
                part of the status file its data's age and whether it is old,
                or null while the part has not been read yet
   running, needs_human, up_next
                the items of all repos mixed, each naming its project and its
                issue, with url, title and phase, and beside them:
-    running      started_at, age and alive as the status file tells them, and
-                 the tickets being built. The longest running comes first
+    running      started_at, age and alive as the status file tells them, the
+                 tickets being built, and times, its flow's so far
+                 (orch.dashboard_times' FlowTimes: total, waiting and stages).
+                 times is null for a sync session, whose own time so far is
+                 its age, and where the history or the start is not known.
+                 The longest running comes first
     needs_human  kind, comment_url and age, the time it has waited. The
                  longest waiting comes first
     up_next      reason, and blockers. Every repo's first comes before any
                  repo's second, so each keeps its own order
+  done         each flow that became done in the last 24 hours, the newest
+               first: project, issue, url, title, age (since it was done) and
+               times, as a running one's
+  other_sessions
+               every other session that ended in that time, the newest first:
+               project, issue, url, title, age (since its end), phase, result
+               (orch.history's word) and time, how long it ran
+  typical_times
+               one entry per repo whose history is known, by project: project,
+               flows (how many became done in the last 30 days) and times: the
+               median and slow (what the slowest tenth exceeds) of each stage
+               and of the total, null for a stage no flow had; times is null
+               for too few flows
 A ticket or a blocker is a name and a url. Every age is in seconds, and a value
 a file does not tell, or tells in a shape that is none, is null. All text is
 the files' own, never markup: showing it as text is the page's part.
 
 A file that is missing, broken or of a format not known costs only its own
-autopilot's data.
+autopilot's data, and a history file only what is taken from it.
 """
 from __future__ import annotations
 
+import functools
 import itertools
 import json
 import os
 import re
 import stat
-from typing import Any, Dict, List, Mapping, NamedTuple, Optional
+from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 from orch.autopilot_session import iso_epoch
+from orch.dashboard_times import DoneFlow, flows_done, running_times, typical_times
+from orch.history import UNKNOWN, HistoryLine, history_lines, history_path
 from orch.repo import PRINTABLE_NAME_PATTERN, repo_host
 from orch.status_file import (FORMAT, NEEDS_HUMAN, PARTS, PAUSES, RUNNING, UP_NEXT, Item, Part,
                               parts_of, status_path)
@@ -47,8 +68,17 @@ from orch.status_file import (FORMAT, NEEDS_HUMAN, PARTS, PAUSES, RUNNING, UP_NE
 # plugin needs an update; the file cannot be read as one.
 REPORTING, SILENT, NEEDS_UPDATE, BROKEN = "reporting", "silent", "needs-update", "broken"
 
+# What a history file is where it can be used, one not written yet included.
+KNOWN = "known"
+
 # How old a status file, or a part's data, may be before the page says so.
 FRESH_SECONDS = 180
+
+# How far back the lists of done flows and of other ended sessions go.
+RECENT_SECONDS = 24 * 60 * 60
+
+# How far back the flows that typical times are taken from became done.
+TYPICAL_SECONDS = 30 * 24 * 60 * 60
 
 # An issue as orch.blockers' reference names it: #<n>, or <owner>/<name>#<n>.
 REFERENCE = re.compile("(?P<repo>%s)?#(?P<number>[0-9]+)" % PRINTABLE_NAME_PATTERN)
@@ -64,6 +94,23 @@ class Status(NamedTuple):
     repo: Optional[str] = None
     version: Optional[str] = None
     parts: Mapping[str, Part] = {}
+
+
+class History(NamedTuple):
+    """What an autopilot's history file tells: its <state>, KNOWN, or
+    NEEDS_UPDATE or BROKEN as a status file's, and its <lines>, empty where
+    the file cannot be used."""
+
+    state: str
+    lines: Sequence[HistoryLine] = ()
+
+
+class Volume(NamedTuple):
+    """What the files of <project>'s autopilot tell."""
+
+    project: str
+    status: Status
+    history: History
 
 
 def _text(value: object) -> Optional[str]:
@@ -108,11 +155,10 @@ def _reference_link(repo: Optional[str], name: str) -> Dict[str, Optional[str]]:
 # --- reading a volume -----------------------------------------------------------
 
 
-def _status_bytes(volume: str) -> bytes:
-    """The status file of the clone at <volume>. An OSError where it cannot be
-    read, and where it is no regular file in the volume's own autopilot
-    directory: a link could lead to any other file."""
-    path = status_path(volume)
+def _own_text(volume: str, path: str) -> str:
+    """The text of the file <path> of the clone at <volume>. An OSError where
+    it cannot be read, and where it is no regular file in the volume's own
+    autopilot directory: a link could lead to any other file."""
     own = os.path.join(os.path.realpath(volume), os.path.relpath(path, volume))
     if os.path.realpath(path) != own:
         raise OSError("%s is a link" % path)
@@ -120,13 +166,13 @@ def _status_bytes(volume: str) -> bytes:
     if not stat.S_ISREG(os.stat(path).st_mode):
         raise OSError("%s is no regular file" % path)
     with open(path, "rb") as f:
-        return f.read()
+        return f.read().decode("utf-8", "replace")
 
 
 def _status_read(volume: str, now: float) -> Status:
     """What the status file of the clone at <volume> tells at <now>."""
     try:
-        status = json.loads(_status_bytes(volume).decode("utf-8", "replace"))
+        status = json.loads(_own_text(volume, status_path(volume)))
     except (FileNotFoundError, NotADirectoryError):
         return Status(NEEDS_UPDATE)
     except (OSError, ValueError, RecursionError):
@@ -145,6 +191,23 @@ def _status_read(volume: str, now: float) -> Status:
                   _text(status.get("repo")), _text(status.get("version")), parts)
 
 
+# A history of a year is long and changes only when a session ends, while every
+# open page asks six times a minute.
+_history_lines = functools.lru_cache(maxsize=32)(history_lines)
+
+
+def _history_read(volume: str) -> History:
+    """What the history file of the clone at <volume> tells."""
+    try:
+        lines = _history_lines(_own_text(volume, history_path(volume)))
+    except (FileNotFoundError, NotADirectoryError):
+        return History(KNOWN)
+    except OSError:
+        # The page shows the state.
+        return History(BROKEN)
+    return History(NEEDS_UPDATE) if lines is None else History(KNOWN, lines)
+
+
 def _projects(directory: str) -> List[str]:
     """The compose projects whose volumes stand under <directory>, by name;
     none where there is no such directory."""
@@ -158,15 +221,16 @@ def _projects(directory: str) -> List[str]:
 # --- what the page shows --------------------------------------------------------
 
 
-def _repo_entry(project: str, status: Status, now: float) -> Dict[str, Any]:
-    """The entry of <project>'s autopilot among the repos."""
+def _repo_entry(volume: Volume, now: float) -> Dict[str, Any]:
+    """The entry of <volume>'s autopilot among the repos."""
+    status = volume.status
     parts: Dict[str, Optional[Dict[str, Any]]] = dict.fromkeys(PARTS)
     for name, part in status.parts.items():
         age = _age(part["read_at"], now)
         parts[name] = {"age": age, "old": age > FRESH_SECONDS}
-    return {"project": project, "repo": status.repo, "url": _repo_url(status.repo),
-            "version": status.version, "state": status.state, "written_at": status.written_at,
-            "age": _age(status.written_at, now), "parts": parts,
+    return {"project": volume.project, "repo": status.repo, "url": _repo_url(status.repo),
+            "version": status.version, "state": status.state, "history": volume.history.state,
+            "written_at": status.written_at, "age": _age(status.written_at, now), "parts": parts,
             "pauses": [{"kind": _text(pause.get("kind")), "until": _text(pause.get("until"))}
                        for pause in _items(status, PAUSES)]}
 
@@ -198,6 +262,19 @@ def _running_fields(item: Item, repo: Optional[str], now: float) -> Dict[str, An
                         for ticket in (tickets if isinstance(tickets, list) else [])]}
 
 
+def _running_items(volume: Volume, now: float) -> List[Dict[str, Any]]:
+    """The running issues of <volume>, each with its flow's times so far."""
+    items = _issue_items(volume.project, volume.status, RUNNING, now)
+    for item in items:
+        times = None
+        if item["age"] is not None and volume.history.state == KNOWN:
+            times = running_times(volume.history.lines, HistoryLine(
+                item["issue"], None, item["phase"] or "", int(now) - item["age"], int(now),
+                UNKNOWN))
+        item["times"] = times and times._asdict()
+    return items
+
+
 def _needs_human_fields(item: Item, repo: Optional[str], now: float) -> Dict[str, Any]:
     url = _text(item.get("url")) or ""
     return {"kind": _text(item.get("kind")), "age": _age(item.get("commented_at"), now),
@@ -216,6 +293,36 @@ OWN_FIELDS = {RUNNING: _running_fields, NEEDS_HUMAN: _needs_human_fields,
               UP_NEXT: _up_next_fields}
 
 
+def _ended_items(volume: Volume, flows: Sequence[DoneFlow],
+                 now: float) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """What <volume>'s history tells of the last 24 hours: those of its done
+    <flows> that became done then, and every other session that ended then."""
+    oldest = int(now) - RECENT_SECONDS
+    titles = {line.issue: line.title for line in volume.history.lines if line.title}
+
+    def shown(issue: int, end: int) -> Dict[str, Any]:
+        return {"project": volume.project, "issue": issue,
+                "url": _issue_url(volume.status.repo, issue), "title": titles.get(issue),
+                "age": max(0, int(now) - end)}
+
+    recent = [flow for flow in flows if flow.done_at >= oldest]
+    counted = {session for flow in recent for session in flow.sessions}
+    done = [{**shown(flow.issue, flow.done_at), "times": flow.times._asdict()} for flow in recent]
+    others = [{**shown(line.issue, line.end), "phase": line.phase, "result": line.result,
+               "time": line.end - line.start}
+              for line in volume.history.lines if line.end >= oldest and line not in counted]
+    return done, others
+
+
+def _typical_entry(volume: Volume, flows: Sequence[DoneFlow], now: float) -> Dict[str, Any]:
+    """The typical times of <volume>'s repo, from its done <flows>."""
+    recent = [flow for flow in flows if flow.done_at >= int(now) - TYPICAL_SECONDS]
+    times = typical_times(recent)
+    return {"project": volume.project, "flows": len(recent),
+            "times": times and {name: typical and typical._asdict()
+                                for name, typical in times.items()}}
+
+
 def _oldest_first(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """<items> by age, the oldest first and those of no known age last."""
     return sorted(items, key=lambda item: -1 if item["age"] is None else item["age"], reverse=True)
@@ -224,15 +331,30 @@ def _oldest_first(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 def dashboard_data(directory: str, now: float) -> Dict[str, Any]:
     """What the page shows at <now> of the volumes under <directory>, as the
     module's docstring says."""
-    statuses = {project: _status_read(os.path.join(directory, project), now)
-                for project in _projects(directory)}
+    volumes = []
+    for project in _projects(directory):
+        path = os.path.join(directory, project)
+        volumes.append(Volume(project, _status_read(path, now), _history_read(path)))
 
     def by_repo(name: str) -> List[List[Dict[str, Any]]]:
-        return [_issue_items(project, status, name, now) for project, status in statuses.items()]
+        return [_issue_items(volume.project, volume.status, name, now) for volume in volumes]
 
+    running = [_running_items(volume, now) for volume in volumes]
+    done, others, typical = [], [], []
+    for volume in volumes:
+        if volume.history.state != KNOWN:
+            continue
+        flows = flows_done(volume.history.lines)
+        repo_done, repo_others = _ended_items(volume, flows, now)
+        done += repo_done
+        others += repo_others
+        typical.append(_typical_entry(volume, flows, now))
     ranks = itertools.zip_longest(*by_repo(UP_NEXT))
     return {
-        "repos": [_repo_entry(project, status, now) for project, status in statuses.items()],
-        RUNNING: _oldest_first(list(itertools.chain(*by_repo(RUNNING)))),
+        "repos": [_repo_entry(volume, now) for volume in volumes],
+        RUNNING: _oldest_first(list(itertools.chain(*running))),
         NEEDS_HUMAN: _oldest_first(list(itertools.chain(*by_repo(NEEDS_HUMAN)))),
-        UP_NEXT: [item for item in itertools.chain(*ranks) if item is not None]}
+        UP_NEXT: [item for item in itertools.chain(*ranks) if item is not None],
+        "done": sorted(done, key=lambda item: item["age"]),
+        "other_sessions": sorted(others, key=lambda item: item["age"]),
+        "typical_times": typical}

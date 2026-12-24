@@ -8,6 +8,9 @@
   --link: #0b5cad;
   --alarm: #b3261e;
   --alarm-card: #fdeceb;
+  --spec: #2f6fde;
+  --implement: #c77700;
+  --review: #8a4fc7;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -20,6 +23,9 @@
     --link: #7ab7f5;
     --alarm: #ff8a80;
     --alarm-card: #3a1f1e;
+    --spec: #6ea0f5;
+    --implement: #e5a03c;
+    --review: #ba8cec;
   }
 }
 
@@ -45,6 +51,12 @@ h1 {
 h2 {
   margin: 1.5rem 0 0.5rem;
   font-size: 1.05rem;
+}
+
+h3 {
+  margin: 1rem 0 0.5rem;
+  color: var(--quiet);
+  font-size: 0.95rem;
 }
 
 ul {
@@ -122,4 +134,69 @@ li.note {
   padding: 0.6rem 0.8rem;
   border: 1px solid var(--alarm);
   border-radius: 0.5rem;
+}
+
+.stages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1rem 1rem;
+  font-size: 0.9rem;
+}
+
+.stage::before {
+  content: "";
+  display: inline-block;
+  width: 0.6rem;
+  height: 0.6rem;
+  margin-right: 0.35rem;
+  border-radius: 0.15rem;
+}
+
+.bar {
+  display: flex;
+  height: 0.6rem;
+  margin: 0.35rem 0;
+}
+
+.stage.spec::before,
+.bar .spec {
+  background: var(--spec);
+}
+
+.stage.implement::before,
+.bar .implement {
+  background: var(--implement);
+}
+
+.stage.review::before,
+.bar .review {
+  background: var(--review);
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+caption {
+  padding-bottom: 0.3rem;
+  font-weight: 600;
+  text-align: left;
+}
+
+th,
+td {
+  padding: 0.15rem 0;
+  text-align: right;
+}
+
+th {
+  color: var(--quiet);
+  font-size: 0.9rem;
+  font-weight: 400;
+}
+
+th:first-child,
+td:first-child {
+  text-align: left;
 }

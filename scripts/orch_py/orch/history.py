@@ -6,7 +6,8 @@ filled from the session logs is its format line, `{"format": 1}`; a file
 without one is still to be filled, so history_add never writes one itself, and
 a file whose format line names another number is left as it is. A line that
 does not parse, one cut short among them, is no line: every reader skips it,
-and a whole rewrite drops it. history_fill fills the file, once, from the
+and a whole rewrite drops it. history_lines reads a file's text for a reader
+outside the clone. history_fill fills the file, once, from the
 session logs' names and last changes, opening none; history_prune drops the
 lines older than a year.
 
@@ -26,7 +27,7 @@ from typing import (Any, Callable, Dict, Iterable, Iterator, List, Mapping, Name
                     Set, Tuple)
 
 from orch import liveness
-from orch.autopilot_session import autopilot_dir, epoch_iso
+from orch.autopilot_session import autopilot_dir, epoch_iso, iso_epoch
 from orch.common import file_write_atomic, lines_of
 from orch.phases import PHASES
 
@@ -133,7 +134,8 @@ def _json_object(text: str) -> dict:
     none, a line cut short among them."""
     try:
         value = json.loads(text)
-    except ValueError:
+    except (ValueError, RecursionError):
+        # A line nested too deep is a RecursionError.
         return {}
     return value if isinstance(value, dict) else {}
 
@@ -154,6 +156,26 @@ def _held_lines(text: str) -> List[HeldLine]:
         if isinstance(issue, int) and all(isinstance(value, str) for value in (phase, start, end)):
             held.append(HeldLine(line, Session(issue, phase, start), end))
     return held
+
+
+def history_lines(text: str) -> Optional[Tuple[HistoryLine, ...]]:
+    """The ended sessions the history file's <text> tells of, in its order;
+    None where its format line names a format not known. A line whose times
+    are none, or end before they start, is skipped as one cut short is. A
+    title or a result that is no text is None or unknown."""
+    if _format_of(text) not in (None, HISTORY_FORMAT):
+        return None
+    lines = []
+    for held in _held_lines(text):
+        start, end = iso_epoch(held.session.start), iso_epoch(held.end)
+        if start is None or end is None or end < start:
+            continue
+        fields = _json_object(held.text)
+        title, result = fields.get("title"), fields.get("result")
+        lines.append(HistoryLine(held.session.issue, title if isinstance(title, str) else None,
+                                 held.session.phase, start, end,
+                                 result if isinstance(result, str) else UNKNOWN))
+    return tuple(lines)
 
 
 def _session_of(line: HistoryLine) -> Session:

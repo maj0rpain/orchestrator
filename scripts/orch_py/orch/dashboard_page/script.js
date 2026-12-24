@@ -12,6 +12,10 @@ const STATES = {
   "needs-update": () => "needs an update",
   "broken": () => "its status file cannot be read",
 };
+const STATES_OF_HISTORY = {
+  "needs-update": "needs an update",
+  "broken": "its history cannot be read",
+};
 const PAUSES = { usage: "usage pause", github: "GitHub pause", early: "early GitHub pause" };
 const KINDS = {
   question: "asks a question",
@@ -25,10 +29,21 @@ const REASONS = {
   "pause": "held by a pause",
   "ending": "an earlier session is still ending",
 };
+const RESULTS = {
+  finished: "finished",
+  continues: "goes on in another session",
+  asked: "asked you",
+  failed: "failed",
+  limited: "stopped at a limit",
+  unknown: "result unknown",
+};
+const STAGES = ["spec", "implement", "review"];
 const EMPTY = {
   needs_human: "Nothing needs you.",
   running: "Nothing is running.",
   up_next: "Nothing is waiting to start.",
+  done: "No flow became done.",
+  other_sessions: "No other session ended.",
 };
 const DETAILS = { needs_human: needsHumanDetails, running: runningDetails, up_next: upNextDetails };
 
@@ -59,6 +74,10 @@ function clockTime(date) {
   return date.toLocaleString([], { weekday: "short", day: "numeric", month: "short", ...time });
 }
 
+function waitingText({ waiting }) {
+  return waiting === null ? "" : `, of which ${duration(waiting)} waiting`;
+}
+
 function repoName(repo) {
   return repo.repo ?? repo.project;
 }
@@ -79,6 +98,11 @@ function link(text, url) {
   return made;
 }
 
+function phaseText(item) {
+  if (item.phase === "sync") return "sync session";
+  return item.phase ?? "phase unknown";
+}
+
 // The links to <references>, with a comma between two.
 function links(references) {
   return references.flatMap(({ name, url }, at) => [...(at ? [", "] : []), link(name, url)]);
@@ -91,6 +115,30 @@ function note(text) {
 // One quiet line of <parts>, each a list of an element's children.
 function quietLine(parts) {
   return element("p", "quiet", ...parts.flatMap((part, at) => (at ? [" · ", ...part] : part)));
+}
+
+// The stages of <times> side by side, each with its time.
+function stagesRow(times) {
+  return element("div", "stages", ...STAGES.map((stage) => {
+    const time = times.stages[stage];
+    return element("span", `stage ${stage}`, `${stage} ${time === null ? "–" : duration(time)}`);
+  }));
+}
+
+function stagesSum(times) {
+  return STAGES.reduce((sum, stage) => sum + (times.stages[stage] ?? 0), 0);
+}
+
+// The stages of <times> as one bar, as wide as the section where they took
+// <longest> seconds together. The row of stages says the same in words.
+function stagesBar(times, longest) {
+  const bar = element("div", "bar", ...STAGES.map((stage) => {
+    const part = element("span", stage);
+    part.style.width = `${(100 * (times.stages[stage] ?? 0)) / Math.max(longest, 1)}%`;
+    return part;
+  }));
+  bar.setAttribute("aria-hidden", "true");
+  return bar;
 }
 
 // --- the sections ------------------------------------------------------------
@@ -110,11 +158,17 @@ function hasStatus(repo) {
   return repo.state === "reporting" || repo.state === "silent";
 }
 
+function stateText(repo) {
+  const state = STATES[repo.state](repo);
+  if (repo.history === "known" || repo.history === repo.state) return state;
+  return `${state}, ${STATES_OF_HISTORY[repo.history]}`;
+}
+
 function repoEntry(repo) {
   const isChosen = repo.project === chosen;
   const button = element("button", "",
     element("span", "name", repoName(repo)),
-    element("span", "state", STATES[repo.state](repo)));
+    element("span", "state", stateText(repo)));
   button.type = "button";
   button.dataset.project = repo.project;
   button.setAttribute("aria-pressed", String(isChosen));
@@ -138,7 +192,10 @@ function needsHumanDetails(item) {
 
 function runningDetails(item) {
   const details = [];
-  if (item.age !== null) details.push([`started ${ago(item.age)}`]);
+  if (item.times !== null) {
+    details.push([`${duration(item.times.total)} so far${waitingText(item.times)}`]);
+  }
+  if (item.age !== null) details.push([`session started ${ago(item.age)}`]);
   if (item.tickets.length) details.push(["building ", ...links(item.tickets)]);
   if (item.alive === false) details.push(["its process is not running"]);
   return details;
@@ -149,11 +206,70 @@ function upNextDetails(item) {
   return [item.blockers.length ? [`${reason} `, ...links(item.blockers)] : [reason]];
 }
 
-function itemEntry(section, item, repo) {
+function issueLine(item) {
   const title = item.title === null ? [] : [" ", item.title];
+  return element("p", "", link(`#${item.issue}`, item.url), ...title);
+}
+
+function itemEntry(section, item, repo) {
+  const entry = element("li", "", issueLine(item),
+    quietLine([[repoName(repo)], [phaseText(item)], ...DETAILS[section](item)]));
+  if (section === "running" && item.times !== null) entry.append(stagesRow(item.times));
+  return entry;
+}
+
+function doneEntry(item, repo, longest) {
   return element("li", "",
-    element("p", "", link(`#${item.issue}`, item.url), ...title),
-    quietLine([[repoName(repo)], [item.phase ?? "phase unknown"], ...DETAILS[section](item)]));
+    issueLine(item),
+    quietLine([[repoName(repo)], [`${duration(item.times.total)}${waitingText(item.times)}`],
+      [`done ${ago(item.age)}`]]),
+    stagesBar(item.times, longest),
+    stagesRow(item.times));
+}
+
+function sessionEntry(item, repo) {
+  return element("li", "",
+    issueLine(item),
+    quietLine([[repoName(repo)], [phaseText(item)], [RESULTS[item.result] ?? RESULTS.unknown],
+      [`ran ${duration(item.time)}`], [`ended ${ago(item.age)}`]]));
+}
+
+function typicalEntry({ flows, times }, repo) {
+  if (times === null) {
+    return note(`${repoName(repo)}: not enough flows yet, ${flows} done in the last 30 days`);
+  }
+  const row = (tag, ...texts) => element("tr", "",
+    ...texts.map((text) => element(tag, "", text)));
+  const rows = [...STAGES, "total"].map((name) => {
+    const typical = times[name];
+    const values = typical === null
+      ? ["–", "–"] : [duration(typical.median), duration(typical.slow)];
+    return row("td", name, ...values);
+  });
+  return element("li", "", element("table", "",
+    element("caption", "", `${repoName(repo)}, ${flows} flows in the last 30 days`),
+    row("th", "", "median", "slowest tenth exceeds"), ...rows));
+}
+
+// Which of <repos> have no history to show anything of, and why.
+function historyNotes(repos) {
+  return repos.filter((repo) => repo.history !== "known")
+    .map((repo) => note(`${repoName(repo)}: ${STATES_OF_HISTORY[repo.history]}`));
+}
+
+function showHistory(repos, repoOf, isShown) {
+  const [done, others, typical] = [data.done, data.other_sessions, data.typical_times]
+    .map((items) => items.filter(isShown));
+  const longest = Math.max(...done.map((item) => stagesSum(item.times)));
+  // With no history known, nothing says that there was nothing.
+  const isKnown = !repos.length || repos.some((repo) => repo.history === "known");
+  const emptyNote = (section, items) => (items.length || !isKnown ? [] : [note(EMPTY[section])]);
+  fill("done", [...done.map((item) => doneEntry(item, repoOf(item), longest)),
+    ...emptyNote("done", done), ...historyNotes(repos)]);
+  fill("other_sessions", [...others.map((item) => sessionEntry(item, repoOf(item))),
+    ...emptyNote("other_sessions", others), ...historyNotes(repos)]);
+  fill("typical_times", [...typical.map((item) => typicalEntry(item, repoOf(item))),
+    ...(repos.length ? [] : [note("There are no done flows.")]), ...historyNotes(repos)]);
 }
 
 // What <section> says of the data behind it: which of <repos> have none yet,
@@ -182,13 +298,15 @@ function show() {
 
   fill("repos", data.repos.length
     ? data.repos.map(repoEntry) : [note("There are no autopilots on this machine.")]);
+  const repoOf = ({ project }) => byProject.get(project);
   const isShown = ({ project }) => chosen === null || project === chosen;
   for (const section of Object.keys(DETAILS)) {
     const items = data[section].filter(isShown);
     fill(section, [
-      ...items.map((item) => itemEntry(section, item, byProject.get(item.project))),
+      ...items.map((item) => itemEntry(section, item, repoOf(item))),
       ...sectionNotes(section, data.repos.filter(isShown), !items.length)]);
   }
+  showHistory(data.repos.filter(isShown), repoOf, isShown);
   document.getElementById("sections").hidden = false;
 
   // The entries are new elements: the button that had the focus gets it back.

@@ -155,6 +155,8 @@ def test_a_running_issue_shows_its_phase_start_and_tickets_with_links(machine):
         "project": "shop", "issue": 7, "url": "https://github.com/acme/shop/issues/7",
         "title": "Add a cart", "phase": "implement", "started_at": iso(NOW - 600), "age": 600,
         "alive": True,
+        "times": {"total": 600, "waiting": None,
+                  "stages": {"spec": None, "implement": 600, "review": None}},
         "tickets": [{"name": "#8", "url": "https://github.com/acme/shop/issues/8"}]}
 
 
@@ -377,7 +379,8 @@ def test_the_sections_stand_in_order(machine):
     _, body = machine.ask("/")
 
     assert re.findall("<h2[^>]*>([^<]*)</h2>", body.decode()) == [
-        "Repos", "Needs you", "Running now", "Up next"]
+        "Repos", "Needs you", "Running now", "Up next", "Done in the last 24 hours",
+        "Typical times"]
 
 
 def test_the_page_can_be_added_to_a_home_screen(machine):
