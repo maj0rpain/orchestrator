@@ -9,6 +9,7 @@ the exact text init prints."""
 from __future__ import annotations
 
 import json
+import shutil
 
 import pytest
 
@@ -284,15 +285,24 @@ def test_under_autopilot_the_trust_warning_is_skipped(root, seed, capsys):
 
 # --- a done flow, against real repositories ------------------------------------
 
-@pytest.fixture
-def fresh(tmp_path, monkeypatch):
+@pytest.fixture(scope="module")
+def fresh_template(tmp_path_factory):
     """A repository with one commit on main, its orchestrator.base main and
-    no flow, the working directory: its root, resolved."""
-    root = tmp_path.resolve() / "fresh"
+    no flow. Built once for the module, for fresh to copy: its root."""
+    root = tmp_path_factory.mktemp("init") / "fresh"
     git_repo(root)
     committed(root, {"a.txt": "a\n"}, "first")
     run_git(root, "branch", "-M", "main")
     run_git(root, "config", "orchestrator.base", "main")
+    return root
+
+
+@pytest.fixture
+def fresh(tmp_path, monkeypatch, fresh_template):
+    """A copy of <fresh_template> of this test's own, to change, the working
+    directory: its root, resolved."""
+    root = tmp_path.resolve() / "fresh"
+    shutil.copytree(str(fresh_template), str(root), symlinks=True)
     monkeypatch.chdir(root)
     return root
 
