@@ -186,9 +186,13 @@ REPO_FORM = "it must be owner/name or host/owner/name"
     ({"REPO": "me:token@github.com/me/app"}, "REPO is a URL - " + REPO_FORM),
     ({"REPO": "https://github.com/me/token@app"}, "REPO is a URL - " + REPO_FORM),
     ({"REPO": "token@github.com/me/app"}, "REPO is a URL - " + REPO_FORM),
+    ({"REPO": "https://github.com/me/app?token=x"}, "REPO is a URL - " + REPO_FORM),
+    ({"REPO": "https://github.com/me/app.git?token=x"}, "REPO is a URL - " + REPO_FORM),
+    ({"REPO": "https://github.com/me/app#token"}, "REPO is a URL - " + REPO_FORM),
 ], ids=["empty-repo", "empty-gh-token", "empty-claude-credentials", "bare-repo-name",
         "https-url-with-a-credential", "scp-like-url", "url-on-another-host", "unparsed-url",
-        "url-whose-name-is-no-repo", "at-sign-and-no-colon"])
+        "url-whose-name-is-no-repo", "at-sign-and-no-colon", "url-with-a-query",
+        "git-url-with-a-query", "url-with-a-fragment"])
 def test_a_missing_empty_or_malformed_variable_refuses_before_gh_or_orch_runs(
         container, capsys, tmp_path, monkeypatch, changes, want):
     # An ssh that answers another hostname: a REPO's host is taken as written.

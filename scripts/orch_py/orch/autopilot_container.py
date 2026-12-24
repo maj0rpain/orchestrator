@@ -96,6 +96,10 @@ PARALLEL_VARIABLE = "ORCH_PARALLEL"
 # The names REPO may be: owner/name or host/owner/name, no segment empty or
 # holding whitespace, `:` or `@`.
 REPO_NAME_PATTERN = r"[^/\s:@]+(/[^/\s:@]+){1,2}"
+# The parsed names a clone URL's refusal may print: REPO_NAME_PATTERN's shape,
+# each segment only characters a GitHub host, owner or repo name can hold, so
+# a URL's query or fragment, which may carry a credential, is never printed.
+PRINTABLE_NAME_PATTERN = r"[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+){1,2}"
 # What a refused REPO's line ends with where it cannot name the value to set.
 REPO_FORM = "it must be owner/name or host/owner/name"
 
@@ -162,7 +166,8 @@ def _repo_refusal(repo: str) -> Optional[str]:
     """What is wrong with <repo>, the REPO given, or None for a name of
     REPO_NAME_PATTERN's form. A value holding a `:` or an `@` counts as a URL
     and is never echoed, as it may carry a credential; a clone URL's refusal
-    names the value to set, an SSH form's host as written, so no ssh runs."""
+    names the value to set where that is of PRINTABLE_NAME_PATTERN's form, an
+    SSH form's host as written, so no ssh runs."""
     if not repo:
         return "REPO is not set"
     if re.fullmatch(REPO_NAME_PATTERN, repo):
@@ -170,7 +175,7 @@ def _repo_refusal(repo: str) -> Optional[str]:
     if ":" not in repo and "@" not in repo:
         return "REPO is %s - %s" % (repo, REPO_FORM)
     name = repo_from_url(repo, lookup=lambda host: host)
-    if name is not None and re.fullmatch(REPO_NAME_PATTERN, name):
+    if name is not None and re.fullmatch(PRINTABLE_NAME_PATTERN, name):
         return "REPO is a clone URL - set it to " + name
     return "REPO is a URL - " + REPO_FORM
 
