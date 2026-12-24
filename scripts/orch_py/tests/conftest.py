@@ -43,7 +43,7 @@ from orch.archive import ArchiveRefused
 from orch.branch_record import branch_record_key
 from orch.cli import run_context
 from orch.common import read_bytes_opt, read_raw, rm_rf
-from orch.gh import LABEL_READ_LIMIT, ClosingPr, IssueBlocker
+from orch.gh import LABEL_READ_LIMIT, ClosingPr, FlowRow, IssueBlocker, ListedBlocker
 from orch.gh_fake import FakeGh, FakeStore
 # gh's primary-limit wording, named in the fake, for the tests that import it from here.
 from orch.gh_fake import API_LIMIT  # noqa: F401
@@ -1729,6 +1729,17 @@ BLOCKER_LISTING = [
     IssueBlocker(10, None, "completed", "No reason", []),
     IssueBlocker(12, "other-owner/other-repo#12", "completed", "Elsewhere", [
         ClosingPr(13, "other-owner/other-repo#13", "trunk", FOREIGN_MERGE)]),
+]
+# What the listing of the open flow issues answers for #5, at spec and blocked by
+# issues of its own repo and one of another, and #7, a sync request blocked by
+# none: the real adapter's, and the fake's on a store seeded alike.
+FLOW_LISTING = [
+    FlowRow(5, "OPEN", ["orch:spec"], [
+        ListedBlocker(4, None, "open"), ListedBlocker(3, None, "completed"),
+        ListedBlocker(8, None, "not-planned"), ListedBlocker(9, None, "duplicate"),
+        ListedBlocker(10, None, "completed"),
+        ListedBlocker(12, "other-owner/other-repo#12", "open")]),
+    FlowRow(7, "OPEN", ["orch:done", "orch:sync"], []),
 ]
 
 

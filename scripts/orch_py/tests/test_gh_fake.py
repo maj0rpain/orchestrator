@@ -5,8 +5,8 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import (BLOCKER_LISTING, FOREIGN_BLOCKER, FOREIGN_MERGE, MAIN_MERGE, UAT_MERGE,
-                      blocker_line, fake)
+from conftest import (BLOCKER_LISTING, FLOW_LISTING, FOREIGN_BLOCKER, FOREIGN_MERGE,
+                      MAIN_MERGE, UAT_MERGE, blocker_line, fake)
 from orch.gh import GhFailed, IssueBlocker, ListedPr, PrStateRefs, Unparsed
 from orch.gh_fake import FakeGh
 
@@ -239,6 +239,22 @@ def test_issue_blockers_answers_what_the_real_adapter_answers(seed):
     assert fake(seed).issue_blockers(5) == BLOCKER_LISTING
 
 
+def test_the_flow_issue_reads_answer_what_the_real_adapter_answers(seed):
+    seed.issue(5, "open", "orch:spec")
+    seed.issue(7, "open", "orch:done", "orch:sync")
+    seed.issue(4, "open")
+    seed.issue(3, "closed", reason="completed")
+    seed.issue(8, "closed", reason="not planned")
+    seed.issue(9, "closed", reason="duplicate")
+    seed.issue(10, "closed")
+    seed.blocked_by(5, 4, 3, 8, 9, 10)
+    seed.foreign_blocker(5, "other-owner/other-repo", 12)
+
+    gh = fake(seed)
+    assert gh.issues_any_labelled_rows("orch:spec", "orch:sync") == FLOW_LISTING
+    assert [gh.issue_flow_row(n) for n in (5, 7)] == FLOW_LISTING
+
+
 def test_a_foreign_blocker_seeded_with_no_issue_of_its_own_is_open(seed):
     seed.issue(5, "open")
     seed.foreign_blocker(5, "other-owner/other-repo", 12)
@@ -247,9 +263,11 @@ def test_a_foreign_blocker_seeded_with_no_issue_of_its_own_is_open(seed):
         IssueBlocker(12, "other-owner/other-repo#12", "open", "", [])]
 
 
-def test_the_blockers_read_of_an_unstored_issue_fails_as_gh_does(seed):
+@pytest.mark.parametrize("read", [FakeGh.issue_blockers, FakeGh.issue_flow_row],
+                         ids=["blockers", "flow row"])
+def test_a_read_of_an_unstored_issue_s_blockers_fails_as_gh_does(seed, read):
     with pytest.raises(GhFailed):
-        fake(seed).issue_blockers(163)
+        read(fake(seed), 163)
 
 
 def test_a_pr_create_whose_head_already_has_an_open_pr_into_the_base_fails_as_gh_does(seed):

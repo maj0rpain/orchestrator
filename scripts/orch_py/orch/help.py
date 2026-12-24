@@ -122,7 +122,8 @@ orch.sh - deterministic operations for the orchestrator flow
                               first, then the phase furthest along, oldest
                               first within each; a phase issue below the cap, a
                               sync request below the cap plus the sync slots,
-                              half the cap rounded down), makes or reuses its
+                              half the cap rounded down; a phase issue with an
+                              open blocker waits), makes or reuses its
                               side checkout (a phase issue only) and starts
                               `autopilot run` detached. Claude Code only;
                               needs orchestrator.autopilot.permission-mode

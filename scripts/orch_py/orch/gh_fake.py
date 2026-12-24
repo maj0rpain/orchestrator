@@ -142,14 +142,16 @@ and 0 is kept:
                     seeded: foreign links, held apart from blocked_by/<n>.
                     Each blocker listing skips an empty line; blockers and
                     blockers_states refuse the first of the others, and
-                    issue_blockers lists them after #n's own blockers; the
+                    issue_blockers, issues_any_labelled_rows and
+                    issue_flow_row list them after #n's own blockers; the
                     open-blocker counts ignore them, which claims nothing
                     about GitHub's own count, and no other operation reads
                     or writes them
   foreign_issues/<owner>/<name>/<n>/{state,title,reason}
                     issue #n of another repository, its files as an issue's,
-                    read by issue_blockers alone; absent, it is open with an
-                    empty title
+                    read by issue_blockers, and its state and reason by
+                    issues_any_labelled_rows and issue_flow_row; absent, it
+                    is open with an empty title
   foreign_issues/<owner>/<name>/<n>/closing_prs
                     the merged PRs of its own repository that closed it, one
                     "<pr><TAB><base branch><TAB><merge commit>" per line;
@@ -263,9 +265,9 @@ from typing import Callable, Dict, Iterator, List, Mapping, Optional, Sequence, 
 from orch import gh as real
 from orch.common import (canonical_number, file_lines, file_write, plain_number, read_raw,
                          read_text, rm_f_or_raise, rm_rf_or_raise, stderr_write, trim)
-from orch.gh import (COMPLETED, Authorship, CandidateRow, Check, Checks, GhFailed, IssueRow,
-                     LabelledBody, Limits, ListedPr, MergedPr, MergedPrCreated, MergedPrHead, OpenPr,
-                     OpenPrBody, PrStateRefs, StateRow, Unparsed)
+from orch.gh import (COMPLETED, Authorship, CandidateRow, Check, Checks, FlowRow, GhFailed,
+                     IssueRow, LabelledBody, Limits, ListedPr, MergedPr, MergedPrCreated,
+                     MergedPrHead, OpenPr, OpenPrBody, PrStateRefs, StateRow, Unparsed)
 from orch.git import Git
 from orch.repo import owner_name, repo_host
 
@@ -1233,17 +1235,13 @@ class FakeGh:
         real.labelled_limit_warn(self.env, len(rows), label)
         return rows
 
-    def _state_rows(self, operation: str, labels: Sequence[str],
-                    match: Callable[..., bool] = all) -> List[StateRow]:
-        """The state listing <operation> answers: the open issues carrying
-        every one of <labels> - with <match> any, any of them - or its stale
-        answer while it lags."""
-        self._failing(operation)
-        stale = self._lagging(operation)
-        if stale is not None:
-            return real.STATE_ROW_LISTING.rows(stale)
-        return [StateRow(n, _state(self.store, n), _labels(self.store, n))
-                for n in self._labelled_open(*labels, match=match)]
+    def _flow_row(self, n: int) -> FlowRow:
+        """Issue #n as a tick reads it, built by the real adapter's builder
+        from the facts the store holds, each blocker's cut to the number,
+        repository, state and reason a FLOW_ROW_JQ row carries."""
+        blockers = [facts[:4] for facts in self._blockers_facts(n)]
+        return real.flow_row([n, _state(self.store, n), _labels(self.store, n),
+                              self._repo_name(), blockers])
 
     def issues_open_candidate_rows(self) -> List[CandidateRow]:
         """The open issues, cut as a labelled listing is, each built from its
@@ -1256,14 +1254,30 @@ class FakeGh:
         return rows
 
     def issues_labelled_rows(self, *labels: str) -> List[StateRow]:
-        rows = self._state_rows("adapter_issues_labelled_rows", labels)
+        self._failing("adapter_issues_labelled_rows")
+        stale = self._lagging("adapter_issues_labelled_rows")
+        if stale is not None:
+            rows = real.STATE_ROW_LISTING.rows(stale)
+        else:
+            rows = [StateRow(n, _state(self.store, n), _labels(self.store, n))
+                    for n in self._labelled_open(*labels)]
         real.labelled_limit_warn(self.env, len(rows), *labels)
         return rows
 
-    def issues_any_labelled_rows(self, *labels: str) -> List[StateRow]:
-        rows = self._state_rows("adapter_issues_any_labelled_rows", labels, any)
+    def issues_any_labelled_rows(self, *labels: str) -> List[FlowRow]:
+        self._failing("adapter_issues_any_labelled_rows")
+        stale = self._lagging("adapter_issues_any_labelled_rows")
+        if stale is not None:
+            rows = real.json_rows(stale, real.flow_row)
+        else:
+            rows = [self._flow_row(n) for n in self._labelled_open(*labels, match=any)]
         real.any_labelled_limit_warn(self.env, len(rows), *labels)
         return rows
+
+    def issue_flow_row(self, n: int) -> FlowRow:
+        self._failing("adapter_issue_flow_row")
+        self._known(n)
+        return self._flow_row(n)
 
     def issues_open_titles(self) -> List[Tuple[int, str]]:
         self._failing("adapter_issues_open_titles")
@@ -1616,10 +1630,15 @@ class FakeGh:
             return real.json_rows(stale, real.issue_blocker)
         self._known(n)
         own = self._repo_name()
-        facts = [self._blocker_facts(own, b) for b in _blockers(self.store, n)]
-        facts += [self._foreign_blocker_facts(blocker)
-                  for blocker in _foreign_blockers(self.store, n)]
-        return [real.issue_blocker([own, *blocker]) for blocker in facts]
+        return [real.issue_blocker([own, *facts]) for facts in self._blockers_facts(n)]
+
+    def _blockers_facts(self, n: int) -> List[list]:
+        """The facts of #n's stored blockers, then of its stored ones of other
+        repositories, each as _blocker_facts answers it."""
+        own = self._repo_name()
+        return ([self._blocker_facts(own, b) for b in _blockers(self.store, n)]
+                + [self._foreign_blocker_facts(blocker)
+                   for blocker in _foreign_blockers(self.store, n)])
 
     def _blocker_facts(self, own: str, n: int) -> list:
         """Issue #n of the store's repo <own> as an ISSUE_BLOCKERS_JQ row
@@ -2121,7 +2140,7 @@ class FakeStore:
     def foreign_issue(self, repo: str, n: int, state: str, title: str, reason: str = "") -> None:
         """Issue #n of <repo>, an owner/name other than the store's repo, open
         or closed, titled <title>, with the close reason <reason> where one is
-        given: what issue_blockers reads a foreign blocker as."""
+        given: what a foreign blocker is read as."""
         for field, value in (("state", state.upper()), ("title", title), ("reason", reason)):
             file_write(_foreign_issue_path(self.store, repo, n, field), value + "\n")
 

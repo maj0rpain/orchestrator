@@ -316,6 +316,16 @@ session, started in the same clone, has not yet exited is left for a later
 tick, even with its claim released: the tick neither reads nor claims it, and
 it takes no place under the cap.
 
+A **waiting issue** is one whose phase is held back by an open **blocker**: an
+issue GitHub shows it as blocked by, in this repo or another. The watcher starts
+none of its phases while any blocker is open - a retry after a limit stop and an
+automatic re-entry included - and picks it up on the next tick after the last
+one closes, whatever the reason it closed for. It takes no place under the cap
+and holds up no other issue. The tick says nothing about it: GitHub's own
+"Blocked" marker shows the wait. A blocker never holds back a sync request, and
+one added while a session runs lets that session finish and holds the next
+phase. To release a waiting issue early, remove the dependency on GitHub.
+
 ### Setup
 
 Each key is `orchestrator.autopilot.<name>`, read from local git config, then
@@ -579,8 +589,8 @@ line:
 Run `orch.sh autopilot watch [--every <seconds>]` (60 seconds by default), or
 have a scheduler (cron or similar) call `orch.sh autopilot tick`. The **pickup
 rule**: open, neither `orch:running` nor `needs-human`, and either a phase
-label other than `orch:done` or `orch:done` with a sync request, while no limit
-pause holds.
+label other than `orch:done` with no open blocker, or `orch:done` with a sync
+request, while no limit pause holds.
 
 ### When it needs you
 
@@ -644,7 +654,7 @@ or accept it, then remove `needs-human`):
 
 A human may give an issue a phase label by hand instead of using the planning
 close. Its plan comment is the minimal one, and its body is reviewed as it
-stands.
+stands. With an open blocker it waits like any other issue.
 
 ### Autopilot and doctor
 

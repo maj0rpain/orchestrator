@@ -266,12 +266,12 @@ and posts the reply.
 
 **Pickup rule**:
 The rule a watcher picks issues by: open, neither `orch:running` nor
-`needs-human`, and either a phase label other than `orch:done` or `orch:done`
-with a sync request, while no limit pause holds. An issue waits while a
-session the same clone started for it has not yet exited, even with its claim
-released. A tick takes pickable issues by rank - sync requests first, then the
-review, implement and spec phases, the phase furthest along first - and oldest
-issue first within a rank.
+`needs-human`, and either a phase label other than `orch:done` with no open
+blocker, or `orch:done` with a sync request, while no limit pause holds. An
+issue is not picked while a session the same clone started for it has not yet
+exited, even with its claim released. A tick takes pickable issues by rank -
+sync requests first, then the review, implement and spec phases, the phase
+furthest along first - and oldest issue first within a rank.
 
 **Pickup**:
 A watcher taking one claimed issue to a running session: its issue-trust
@@ -491,6 +491,11 @@ done is skipped, never closed.
 An issue that another issue is marked as blocked by on GitHub. It holds that
 issue back while it is open, and is done once it is closed, for whatever
 reason.
+
+**Waiting issue**:
+An autopilot flow's issue with an open blocker, at a phase label other than
+`orch:done`, with no session running. The watcher starts none of its phases
+until every blocker is closed. It takes no place under the cap.
 
 **Blocking edge**:
 A native GitHub dependency recording that one ticket of a breakdown cannot

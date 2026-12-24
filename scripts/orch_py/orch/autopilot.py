@@ -56,7 +56,7 @@ from orch.flow_state import (flow_state_file, flow_state_get_many, require_state
                              state_write_many)
 from orch.gh import (LABEL_READ_LIMIT, CandidateRow, GhFailed, OpenPr, Pool, Unparsed, adapter_of,
                      any_labels_phrase, claim_ref, gh_die, gh_issue_not_found, gh_or_die,
-                     gh_reason, label_drifted, label_listed, pools_parse)
+                     gh_reason, label_drifted, label_listed, open_blocker_count, pools_parse)
 from orch.git_helpers import config_scope_read_or_die
 from orch.handoff import (AUTOPILOT_HEADING, autopilot_block_values, handoff_check_text,
                           handoff_comment_missing, handoff_comment_post, handoff_required,
@@ -1144,10 +1144,10 @@ def rank(phase: str) -> int:
 def flow_ranked(gh) -> List[Tuple[str, str]]:
     """The tick's one listing of its flow issues, bash autopilot_flow_ranked:
     the open issues carrying any live phase label (every phase but done) or
-    orch:sync, listed once, each row's Standing read from the row with no
-    per-issue read, the unpickable dropped and the rest ranked - (issue,
-    session phase word) by rank, then oldest first. Dies when the listing
-    fails."""
+    orch:sync, listed once, each row's Standing and open blockers read from
+    the row with no per-issue read, the unpickable and the waiting dropped
+    and the rest ranked - (issue, session phase word) by rank, then oldest
+    first. Dies when the listing fails."""
     labels = [phase_label(p) for p in PHASES if p != "done"] + [STANDING_SYNC_LABEL]
     try:
         rows = gh.issues_any_labelled_rows(*labels)
@@ -1157,7 +1157,7 @@ def flow_ranked(gh) -> List[Tuple[str, str]]:
     ranked = []
     for row in rows:
         standing = standing_of(row.state, row.labels)
-        if standing.pickable():
+        if standing.startable(open_blocker_count(row.blockers)):
             phase = standing.session_phase()
             ranked.append((rank(phase), row.number, phase))
     return [(str(n), phase) for _, n, phase in sorted(ranked)]
@@ -1404,7 +1404,8 @@ def tick_verb(ap: Autopilot) -> int:
     the hourly housekeeping and just before the tick's first label write -
     its first stale stop, its first sync request filed, or its first claim -
     at most once a tick, so a tick that reaches none of them reads no
-    labels. One listing of the flow issues ranks them (flow_ranked); a phase
+    labels. One listing of the flow issues ranks them, those waiting on an
+    open blocker dropped before the cap is looked at (flow_ranked); a phase
     is claimed while the claim count is below the cap, a sync request while
     it is below the cap plus the sync slots (half the cap, rounded down),
     and the first phase issue the cap leaves no room for ends the loop. The
@@ -1420,11 +1421,12 @@ def tick_verb(ap: Autopilot) -> int:
     session, which may outlive its release - is skipped silently before the
     direct read, costing no GitHub call, no claim and no place under the
     cap. Each other ranked issue the cap leaves room for is read once,
-    directly, just before its claim: one no longer pickable, or at another
-    phase than its row, is skipped silently, and the pickup acts on that
-    read's limited flag; the label check runs after that read and before
-    the claim, so a check that dies leaves no claim held. A failed read
-    stops the tick, naming it. A claim create that origin rejects as
+    directly, just before its claim, its blockers in the same read: one no
+    longer pickable, at another phase than its row, or waiting on an open
+    blocker, is skipped silently, and the pickup acts on that read's limited
+    flag; the label check runs after that read and before the claim, so a
+    check that dies leaves no claim held. A failed read stops the tick,
+    naming it. A claim create that origin rejects as
     already held - now only a claim another watcher took since the claims
     read, a lost race - skips its issue silently; one that fails for
     another reason stops the tick, naming it. The tick ends after stale
@@ -1488,12 +1490,15 @@ def tick_verb(ap: Autopilot) -> int:
         if liveness.run_alive(main, issue, ap.env):
             continue
         # The listing may be served late: the issue itself is read, once,
-        # before the claim. One no longer pickable, or at another phase, is
-        # skipped.
-        standing, reason = standing_read(gh, int(issue))
-        if standing is None:
-            die("could not read issue #%s: %s" % (issue, reason))
-        if not standing.pickable() or standing.session_phase() != phase:
+        # before the claim. One no longer pickable, at another phase, or
+        # with an open blocker holding it back, is skipped.
+        try:
+            row = gh.issue_flow_row(int(issue))
+        except GhFailed as failed:
+            die("could not read issue #%s: %s" % (issue, gh_reason(failed.stderr)))
+        standing = standing_of(row.state, row.labels)
+        if (not standing.startable(open_blocker_count(row.blockers))
+                or standing.session_phase() != phase):
             continue
         # Before the claim: a check that dies leaves no claim held.
         labels_check()

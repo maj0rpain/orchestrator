@@ -363,6 +363,34 @@ class IssueBlocker(NamedTuple):
     closing_prs: List[ClosingPr]
 
 
+class ListedBlocker(NamedTuple):
+    """One issue a FlowRow's issue is blocked by, a foreign one included: its
+    number, the <owner>/<name>#<n> of one of another repository than the Repo,
+    or None, and its state word, as IssueBlocker's."""
+
+    number: int
+    foreign: Optional[str]
+    state: str
+
+
+class FlowRow(NamedTuple):
+    """One flow issue as a tick reads it, listed or on its own: its number,
+    its state as GitHub answered it (never assumed from the listing's
+    open-only filter), its labels and the issues it is blocked by, open or
+    closed, in GitHub's order."""
+
+    number: int
+    state: str
+    labels: List[str]
+    blockers: List[ListedBlocker]
+
+
+def open_blocker_count(blockers: Sequence[ListedBlocker]) -> int:
+    """How many of <blockers> are open, foreign ones included: the one count
+    that holds an issue back."""
+    return sum(1 for blocker in blockers if blocker.state == "open")
+
+
 class ParentLink(NamedTuple):
     """An issue's parent as a read of the issue answers it: its number, or
     None where the issue has none or a foreign one, and the
@@ -708,8 +736,8 @@ def label_drifted(have: Sequence[Tuple[str, str, str]], name: str, colour: str,
 # --- answers, split into lines and records ---------------------------------
 
 # GitHub's search returns at most this many rows, whatever --limit asks for.
-# The paged GraphQL listings, issues_open_candidate_rows and
-# issues_titled_rows, are no search, but cut at it too.
+# The paged GraphQL listings, issues_open_candidate_rows, issues_titled_rows
+# and issues_any_labelled_rows, are no search, but cut at it too.
 ISSUE_SEARCH_CAP = 1000
 LISTING_UNPARSED = "gh answered a listing that does not parse"
 
@@ -968,6 +996,58 @@ def issue_blocker(value: object) -> IssueBlocker:
     return IssueBlocker(number, foreign_end(own, repository, number),
                         _blocker_state_word(state, reason), title,
                         [_closing_pr(own, pr) for pr in closing_prs])
+
+
+# A flow issue as its GraphQL reads take it: the query's selection and the --jq
+# that writes one issue as a JSON array, FlowRow's facts as GitHub gives them,
+# the queried repository's name before the blockers, each an array of its own.
+# 100 blockers are every one: GitHub allows an issue 50.
+FLOW_ROW_SELECTION = (
+    "number state labels(first: 100) { nodes { name } } blockedBy(first: 100,"
+    " orderBy: {field: DEPENDENCY_ADDED_AT, direction: ASC})"
+    " { nodes { number repository { nameWithOwner } state stateReason } }"
+)
+FLOW_ROW_JQ = (
+    "[.number, .state, [.labels.nodes[].name], $repository, [.blockedBy.nodes[]"
+    " | [.number, .repository.nameWithOwner, .state, .stateReason]]] | tojson"
+)
+# The GraphQL query and --jq behind issues_any_labelled_rows: the open issues
+# carrying any label of $labels, matched in any letter case, oldest first, 100 a
+# page.
+FLOW_ROWS_QUERY = (
+    "query($owner: String!, $name: String!, $labels: [String!], $endCursor: String)"
+    " { repository(owner: $owner, name: $name) { nameWithOwner"
+    " issues(states: OPEN, labels: $labels,"
+    " orderBy: {field: CREATED_AT, direction: ASC}, first: 100, after: $endCursor)"
+    " { pageInfo { hasNextPage endCursor } nodes { " + FLOW_ROW_SELECTION + " } } } }"
+)
+FLOW_ROWS_JQ = LISTED_ISSUES_JQ + " | " + FLOW_ROW_JQ
+# The GraphQL query and --jq behind issue_flow_row: one issue, open or closed.
+ISSUE_FLOW_ROW_QUERY = (
+    "query($owner: String!, $name: String!, $number: Int!)"
+    " { repository(owner: $owner, name: $name) { nameWithOwner issue(number: $number)"
+    " { " + FLOW_ROW_SELECTION + " } } }"
+)
+ISSUE_FLOW_ROW_JQ = ".data.repository | .nameWithOwner as $repository | .issue | " + FLOW_ROW_JQ
+
+
+def _listed_blocker(own: str, value: object) -> ListedBlocker:
+    """One decoded [number, repository, state, close reason] array of a
+    FLOW_ROW_JQ row as its ListedBlocker, <own> the queried repository's name.
+    Raises Unparsed "gh answered a listing that does not parse" on a value
+    that is not one."""
+    number, repository, state, reason = _json_fields(
+        value, _json_number, _json_filled_string, _json_string, _json_string_or_null)
+    return ListedBlocker(number, foreign_end(own, repository, number),
+                         _blocker_state_word(state, reason))
+
+
+def flow_row(value: object) -> FlowRow:
+    """One decoded FLOW_ROW_JQ array as its FlowRow. Raises Unparsed "gh
+    answered a listing that does not parse" on a value that is not one."""
+    number, state, labels, own, blockers = _json_fields(
+        value, _json_number, _json_string, _json_strings, _json_filled_string, _json_list)
+    return FlowRow(number, state, labels, [_listed_blocker(own, blocker) for blocker in blockers])
 
 
 # The GraphQL query and --jq behind issues_open_candidate_rows: the open issues,
@@ -1661,23 +1741,28 @@ class Gh:
              "--jq", "[.title, [.labels[].name]] | tojson"]
         ), field_labels)
 
-    def _paged_graphql_rows(self, query: str, jq: str,
-                            build: Callable[[object], Tuple[ParentedRow, Optional[str]]],
-                            variables: Sequence[str],
-                            warner: Callable[[int], None]) -> List[ParentedRow]:
-        """The rows <build> makes, each beside its issue's foreign parent, of
-        the paged GraphQL read of <query>, filtered by <jq>, with the owner
-        and name variables and then each name=value string of <variables>,
-        passed raw (-f), before the query; oldest first and cut at the
-        effective issue-list limit, the newest dropped. Warns of each foreign
-        parent left in the cut listing, then calls <warner> with its row
-        count."""
+    def _paged_graphql_cut(self, query: str, jq: str, build: Callable[[object], T],
+                           variables: Sequence[str]) -> List[T]:
+        """What <build> makes of each row of the paged GraphQL read of
+        <query>, filtered by <jq>, with the owner and name variables and then
+        each name=value string of <variables>, passed raw (-f), before the
+        query; oldest first and cut at the effective issue-list limit, the
+        newest dropped."""
         raw_variable_args = [token for variable in variables for token in ("-f", variable)]
         parsed = json_rows(self._gh(
             ["api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
              *raw_variable_args, "-f", "query=" + query, "--jq", jq]
         ), build)
-        rows = foreign_parents_warned(parsed[:effective_issue_list_limit(self.env)])
+        return parsed[:effective_issue_list_limit(self.env)]
+
+    def _paged_graphql_rows(self, query: str, jq: str,
+                            build: Callable[[object], Tuple[ParentedRow, Optional[str]]],
+                            variables: Sequence[str],
+                            warner: Callable[[int], None]) -> List[ParentedRow]:
+        """The rows of _paged_graphql_cut's listing, <build> making each
+        beside its issue's foreign parent. Warns of each foreign parent left
+        in the cut listing, then calls <warner> with its row count."""
+        rows = foreign_parents_warned(self._paged_graphql_cut(query, jq, build, variables))
         warner(len(rows))
         return rows
 
@@ -1691,20 +1776,6 @@ class Gh:
         return self._paged_graphql_rows(
             TITLED_ROWS_QUERY, TITLED_ROWS_JQ, issue_row, ["label=" + label],
             lambda count: labelled_limit_warn(self.env, count, label))
-
-    def _state_rows(self, labels: Sequence[str], search: str = "") -> List[StateRow]:
-        """The open issues carrying every one of <labels> - every open issue
-        with none named - and matching the search term <search>, if any,
-        oldest first and cut at the issue-list limit (the newest dropped),
-        with their state and labels."""
-        args = ["issue", "list", "--state", "open"]
-        for label in labels:
-            args += ["--label", label]
-        query = (search + " " if search else "") + "sort:created-asc"
-        return STATE_ROW_LISTING.rows(self._gh(
-            args + ["--search", query, "--limit", str(issue_list_limit(self.env)),
-                    *STATE_ROW_LISTING.args]
-        ))
 
     def issues_open_candidate_rows(self) -> List[CandidateRow]:
         """Every open issue, oldest first and cut at the issue-list limit -
@@ -1722,18 +1793,35 @@ class Gh:
         """The open issues carrying every label named, oldest first and cut
         at the issue-list limit (the newest dropped), with their state and
         labels, warning, naming the labels, when the cut is reached."""
-        rows = self._state_rows(labels)
+        args = ["issue", "list", "--state", "open"]
+        for label in labels:
+            args += ["--label", label]
+        rows = STATE_ROW_LISTING.rows(self._gh(
+            args + ["--search", "sort:created-asc", "--limit", str(issue_list_limit(self.env)),
+                    *STATE_ROW_LISTING.args]
+        ))
         labelled_limit_warn(self.env, len(rows), *labels)
         return rows
 
-    def issues_any_labelled_rows(self, *labels: str) -> List[StateRow]:
+    def issues_any_labelled_rows(self, *labels: str) -> List[FlowRow]:
         """The open issues carrying any of the labels named, oldest first and
-        cut at the issue-list limit (the newest dropped), one cut across all,
-        with their state and labels, warning, naming the labels joined by
-        "or", when the cut is reached."""
-        rows = self._state_rows((), "label:" + ",".join('"%s"' % label for label in labels))
+        cut at the issue-list limit - the lesser of it and GitHub's search
+        cap, the newest dropped - one cut across all, each with its state,
+        labels and blockers, in one paged GraphQL read. Warns, naming the
+        labels joined by "or", when the cut is reached."""
+        rows = self._paged_graphql_cut(FLOW_ROWS_QUERY, FLOW_ROWS_JQ, flow_row,
+                                       ["labels[]=" + label for label in labels])
         any_labelled_limit_warn(self.env, len(rows), *labels)
         return rows
+
+    def issue_flow_row(self, n: int) -> FlowRow:
+        """Issue #n, open or closed, with its state, labels and blockers, as
+        issues_any_labelled_rows lists it, in one GraphQL read."""
+        return json_record(self._gh(
+            ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}",
+             "-F", "number=%d" % n, "-f", "query=" + ISSUE_FLOW_ROW_QUERY,
+             "--jq", ISSUE_FLOW_ROW_JQ]
+        ), flow_row)
 
     def issues_open_titles(self) -> List[Tuple[int, str]]:
         """Every open issue, pull requests left out, as its number and title,

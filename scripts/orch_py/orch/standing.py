@@ -215,6 +215,12 @@ class Standing(NamedTuple):
         return (self.state == "OPEN" and bool(self.phase or self.is_sync())
                 and not self.running and not self.human)
 
+    def startable(self, open_blockers: int) -> bool:
+        """The Pickup rule on the label half and the issue's count of open
+        blockers: pickable, and a sync request, which no blocker holds back,
+        or an issue with no open blocker."""
+        return self.pickable() and (self.is_sync() or open_blockers == 0)
+
 
 def standing_of(state: str, labels: Sequence[str]) -> Standing:
     """The label half of Standing from a <state> and <labels>, with no

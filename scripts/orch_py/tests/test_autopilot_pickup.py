@@ -1,9 +1,9 @@
 """`orch.sh autopilot tick`, its second half - ranking and Pickup within
 the Cap and the Sync slots, the direct read before each claim, the label
 check after that read and before the claim, a failed one creating no claim,
-and Pickup's steps in order (the trust check, the side checkout, init, the
-plan comment, the recorded phase, redo) up to the detached start of
-`autopilot run` - run in-process through autopilot.run on the tick fixture
+the issues waiting on an open blocker, and Pickup's steps in order (the
+trust check, the side checkout, init, the plan comment, the recorded phase,
+redo) up to the detached start of `autopilot run` - run in-process through autopilot.run on the tick fixture
 of test_autopilot_tick: a FakeGit main checkout under tmp_path, the gh fake
 on a tmp_path store, a fixed clock, and the fake starter standing in for
 the init, redo and run children. Each case asserts what the tick leaves
@@ -314,9 +314,9 @@ class ReadCounting(TickCountingGh):
         self.reads = []
         self.flow_reads = 0
 
-    def issue_state_labels(self, n):
+    def issue_flow_row(self, n):
         self.reads.append(n)
-        return super().issue_state_labels(n)
+        return super().issue_flow_row(n)
 
     def issues_any_labelled_rows(self, *labels):
         self.flow_reads += 1
@@ -358,7 +358,7 @@ def test_a_sync_request_in_a_free_sync_slot_is_read_and_the_phase_past_the_cap_n
 def test_a_row_served_late_whose_issue_is_no_longer_pickable_there_is_skipped_silently(
         p, capsys, state, labels):
     p.issue(47, "Late 47")
-    p.seed.lag("adapter_issues_any_labelled_rows", 1, '[47,"OPEN",["orch:spec","ready-for-agent"]]')
+    p.seed.lag("adapter_issues_any_labelled_rows", 1, '[47,"OPEN",["orch:spec","ready-for-agent"],"acme/widgets",[]]')
     p.seed.issue(47, state, *labels)
 
     assert p.tick() == 0
@@ -369,7 +369,7 @@ def test_a_row_served_late_whose_issue_is_no_longer_pickable_there_is_skipped_si
 
 def test_the_pickup_acts_on_the_direct_read_s_limited_flag_not_the_row_s(p):
     p.issue(48, "Limited 48", "orch:limited", *READY_SPEC)
-    p.seed.lag("adapter_issues_any_labelled_rows", 1, '[48,"OPEN",["orch:spec","ready-for-agent"]]')
+    p.seed.lag("adapter_issues_any_labelled_rows", 1, '[48,"OPEN",["orch:spec","ready-for-agent"],"acme/widgets",[]]')
 
     assert p.tick() == 0
     assert p.runs() == ["48"]
@@ -378,7 +378,7 @@ def test_the_pickup_acts_on_the_direct_read_s_limited_flag_not_the_row_s(p):
 
 def test_a_failed_direct_read_stops_the_tick_and_makes_no_claim(p, capsys):
     p.issue(49, "Read 49")
-    p.seed.fail("adapter_issue_state_labels", "HTTP 502")
+    p.seed.fail("adapter_issue_flow_row", "HTTP 502")
 
     assert p.tick() == 1
     assert capsys.readouterr().err.endswith("orch: could not read issue #49: HTTP 502\n")
@@ -393,6 +393,121 @@ def test_a_failed_flow_listing_fails_the_tick_naming_the_labels(p, capsys):
     assert capsys.readouterr().err.endswith(
         "orch: could not list the issues labelled orch:spec or orch:implement or orch:review or"
         " orch:sync: HTTP 502\n")
+    assert p.seed.claim_held(7) is False
+
+
+# --- waiting issues -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("phase", ["spec", "implement", "review"])
+def test_an_issue_with_an_open_blocker_starts_no_phase_and_nothing_is_said_of_it(
+        p, capsys, phase):
+    p.flowing(47, phase, "orch:" + phase, "ready-for-agent")
+    p.seed.issue(46, "open")
+    p.seed.blocked_by(47, 46)
+    before = p.labels(47), p.seed.comments_of(47)
+
+    assert p.tick() == 0
+    assert (p.runs(), p.seed.claim_held(47)) == ([], False)
+    assert (p.labels(47), p.seed.comments_of(47)) == before
+    assert "47" not in "".join(capsys.readouterr())
+
+
+@pytest.mark.parametrize("reason", ["completed", "not planned", "duplicate", ""])
+def test_a_waiting_issue_starts_on_the_tick_after_its_last_blocker_closes(p, reason):
+    p.issue(47, "Waiting 47")
+    p.seed.issue(45, "open")
+    p.seed.issue(46, "open")
+    p.seed.blocked_by(47, 45, 46)
+
+    p.seed.issue(45, "closed", reason=reason)
+    assert p.tick() == 0
+    assert p.runs() == []
+
+    p.seed.issue(46, "closed", reason=reason)
+    assert p.tick() == 0
+    assert p.runs() == ["47"]
+
+
+def test_a_waiting_issue_ranked_first_takes_no_place_under_the_cap_and_costs_no_read(p):
+    p.issue(46, "Blocker 46", "needs-triage")
+    p.issue(47, "Waiting 47", "orch:review", "ready-for-agent")
+    p.issue(48, "Next 48")
+    p.seed.blocked_by(47, 46)
+    p.set("cap", "1")
+
+    assert p.tick(gh_class=ReadCounting) == 0
+    assert (p.runs(), p.gh.flow_reads, p.gh.reads) == (["48"], 1, [48])
+
+
+def test_an_open_blocker_of_another_repository_holds_an_issue_until_it_closes(p):
+    p.issue(47, "Waiting 47")
+    p.seed.foreign_blocker(47, "other-owner/other-repo", 12)
+
+    assert p.tick() == 0
+    assert p.runs() == []
+
+    p.seed.foreign_issue("other-owner/other-repo", 12, "closed", "Elsewhere", reason="completed")
+    assert p.tick() == 0
+    assert p.runs() == ["47"]
+
+
+def test_a_blocked_issue_stopped_on_a_limit_is_not_retried(p):
+    p.flowing(47, "implement", "orch:implement", "orch:limited", "ready-for-agent")
+    p.seed.issue(46, "open")
+    p.seed.blocked_by(47, 46)
+    p.pause("limit", NOW_PAST)
+
+    assert p.tick() == 0
+    assert (p.runs(), p.seed.claim_held(47)) == ([], False)
+    assert p.labels(47) == ["orch:implement", "orch:limited", "ready-for-agent"]
+
+
+def test_a_blocked_issue_whose_review_loop_re_entered_starts_no_other_loop(p):
+    from orch.marked_comment import marked_comment_write
+
+    p.flowing(47, "review", "orch:review", "ready-for-agent")
+    p.seed.comment(47, "fake-gh", "2026-01-02T00:00:00Z",
+                   marked_comment_write("reentry", "review") + "open blocking\n")
+    p.seed.issue(46, "open")
+    p.seed.blocked_by(47, 46)
+
+    assert p.tick() == 0
+    assert (p.runs(), p.seed.claim_held(47)) == ([], False)
+
+
+def test_a_sync_request_on_a_blocked_done_issue_runs(p):
+    p.side("sync-47", 47, "done")
+    p.seed.issue(47, "open", "orch:done", "orch:sync")
+    p.seed.issue(46, "open")
+    p.seed.blocked_by(47, 46)
+
+    assert p.tick() == 0
+    assert p.runs() == ["47"]
+
+
+def test_a_blocker_added_while_a_session_runs_leaves_the_session_alone(p):
+    p.issue(47, "Running 47")
+    assert p.tick() == 0
+    p.seed.issue(46, "open")
+    p.seed.blocked_by(47, 46)
+    before = p.labels(47), p.seed.comments_of(47)
+
+    assert p.tick() == 0
+    assert (p.labels(47), p.seed.comments_of(47)) == before
+    assert (p.seed.claim_held(47), p.runs()) == (True, ["47"])
+
+
+def test_a_blocker_only_the_direct_read_shows_stops_the_claim_silently(p, capsys):
+    p.issue(47, "Late 47")
+    p.seed.issue(46, "open")
+    p.seed.blocked_by(47, 46)
+    p.seed.lag("adapter_issues_any_labelled_rows", 1,
+               '[47,"OPEN",["orch:spec","ready-for-agent"],"acme/widgets",[]]')
+
+    assert p.tick(gh_class=ReadCounting) == 0
+    assert (p.gh.reads, p.children.calls, p.seed.claim_held(47)) == ([47], [], False)
+    assert "47" not in "".join(capsys.readouterr())
 
 
 # --- an issue whose claim the tick's claims read lists ------------------------------
@@ -408,7 +523,7 @@ def test_an_issue_another_claim_identity_holds_is_not_read_claimed_or_started(p,
     assert "7" not in "".join(capsys.readouterr())
 
 
-@pytest.mark.parametrize("failing", ["adapter_issue_state_labels", "adapter_claim_create"])
+@pytest.mark.parametrize("failing", ["adapter_issue_flow_row", "adapter_claim_create"])
 def test_a_held_issue_whose_direct_read_or_claim_create_would_fail_does_not_stop_the_tick(
         p, failing):
     p.issue(7, "Held 7")
@@ -454,7 +569,7 @@ def test_an_issue_whose_stale_claim_the_tick_released_is_read_directly_and_not_c
         p, capsys):
     p.issue(7, "Released 7")
     p.claim(7)
-    p.seed.lag("adapter_issues_any_labelled_rows", 1, '[7,"OPEN",["orch:spec","ready-for-agent"]]')
+    p.seed.lag("adapter_issues_any_labelled_rows", 1, '[7,"OPEN",["orch:spec","ready-for-agent"],"acme/widgets",[]]')
 
     assert p.tick(gh_class=ReadCounting) == 0
     assert (p.gh.reads, p.seed.claim_held(7), p.runs()) == ([7], False, [])
