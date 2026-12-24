@@ -4,10 +4,11 @@
 `claude` runner against a tmp_path git checkout, `claude_runner` in-process
 on real children with a scripted Wakeup, `_stop` in-process on a real child in
 a session of its own with os.killpg made to find the group gone or refuse the
-TERM, and `measure` and `run` end to end through scripts/dev/lens-bench.py from
-a tmp_path copy of the checkout. Every case of the bash lens bench's suite
-carries over, and every golden report in lens_bench/ is the output the deleted
-bash lens bench gave on its directory.
+TERM, and end to end through scripts/dev/lens-bench.py: `run` through the entry
+copied into a tmp_path git checkout beside a link to this tree's
+scripts/orch_py, `measure` through this tree's own entry. Every case of the
+bash lens bench's suite carries over, and every golden report in lens_bench/ is
+the output the deleted bash lens bench gave on its directory.
 Each `measure` and `run` test asserts only what a run leaves: its stdout,
 stderr and exit status, the output directory, the worktree list, the
 temporary directory, and the INT and TERM handlers left in place after it - or
