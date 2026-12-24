@@ -7,7 +7,7 @@ returns, or what a run of their registry checks prints and exits with."""
 from __future__ import annotations
 
 import pytest
-from conftest import unreadable, write
+from conftest import lines, unreadable, write
 from orch.docs_lint.docs import (scan_docs_paths, scan_driver_loop, scan_layout_map,
                                  scan_repo_verification)
 
@@ -112,6 +112,20 @@ def test_an_unreadable_file_is_reported_before_the_label_groups(tmp_path, monkey
         "skills/orch-b/SKILL.md: could not be read, so its driver loop step labels is unchecked",
         "docs/driver-loop.md: missing loop step label **c. Fill the free slots.**",
         "skills/orch-a/SKILL.md:3: driver loop step label outside docs/driver-loop.md"]
+
+
+@pytest.mark.parametrize("lineless", [
+    lines("- **a. Entry check.** List.", "\0"), "",
+], ids=["a NUL byte beside a label", "empty"])
+def test_a_file_grep_prints_no_line_of_draws_no_driver_loop_line(tmp_path, lineless):
+    write(tmp_path, "docs/driver-loop.md", "- **a. Entry check.**", "- **b. Pick the path.**",
+          "- **c. Fill the free slots.**", "- **d. As each report returns**",
+          "- **e. On a merge conflict**", "- **f. Verify the combined branch**")
+    write(tmp_path, "skills/orch-a/SKILL.md", raw=lineless)
+    write(tmp_path, "skills/orch-b/SKILL.md", "- **a. Entry check.** List.")
+
+    assert scan_driver_loop(str(tmp_path)) == [
+        "skills/orch-b/SKILL.md:1: driver loop step label outside docs/driver-loop.md"]
 
 
 # --- docs/ in the Layout map (#1008) ------------------------------------------

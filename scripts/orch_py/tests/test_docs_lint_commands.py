@@ -144,6 +144,41 @@ def test_only_a_commands_first_route_is_judged(tmp_path):
     assert scan_command_routes(str(tmp_path)) == []
 
 
+def test_an_unreadable_routed_skill_is_reported_in_place_of_each_routed_section_alone(
+        tmp_path, monkeypatch):
+    routes_root(tmp_path)
+    unreadable(monkeypatch, str(tmp_path / "skills/orch-y/SKILL.md"))
+
+    assert scan_command_routes(str(tmp_path)) == [
+        "skills/orch-y/SKILL.md: could not be read, so commands/deep.md's routed section"
+        " is unchecked",
+        "commands/doctor.md: routes to a missing orch-flow section: Doctor",
+        "commands/none.md: routes to no orch- skill",
+        "skills/orch-y/SKILL.md: could not be read, so commands/solo.md's routed section"
+        " is unchecked",
+        "commands/w.md: routes to a missing skill: orch-w"]
+
+
+def test_a_routed_skill_holding_a_nul_byte_still_has_its_sections(tmp_path):
+    routes_root(tmp_path)
+    write(tmp_path, "skills/orch-y/SKILL.md", "## Solo run", "", "\0")
+
+    assert scan_command_routes(str(tmp_path)) == [
+        "commands/deep.md: routes to a missing orch-y section: Deep run",
+        "commands/doctor.md: routes to a missing orch-flow section: Doctor",
+        "commands/none.md: routes to no orch- skill",
+        "commands/w.md: routes to a missing skill: orch-w"]
+
+
+def test_an_empty_routed_skill_has_no_routed_section(tmp_path):
+    write(tmp_path, "skills/orch-y/SKILL.md")
+    write(tmp_path, "commands/solo.md",
+          "Invoke `orchestrator:orch-y` and follow its **Solo run** section.")
+
+    assert scan_command_routes(str(tmp_path)) == [
+        "commands/solo.md: routes to a missing orch-y section: Solo run"]
+
+
 # --- sub-issue endpoints (#179) -----------------------------------------------
 
 def test_an_agent_or_skill_calling_a_sub_issue_endpoint_is_flagged_and_ticket_parent_is_not(
