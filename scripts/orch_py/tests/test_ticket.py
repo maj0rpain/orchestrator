@@ -10,7 +10,7 @@ import os
 
 import pytest
 
-from conftest import GH_502, died_of, fake, snapshot
+from conftest import GH_502, died_of, fake, snapshot, sub_issue_line
 from orch.gh import SubIssue
 from orch.repo import REPO_REMEDY
 from orch.ticket import (blocked_by_section_numbers, has_ticket_heading,
@@ -339,7 +339,7 @@ def test_edge_preconditions_handed_half_the_listing_raise_before_any_read(seed, 
 
 @pytest.mark.parametrize("n, prepare", [
     ("805", lambda seed: seed.issue(805, "closed")),
-    ("802", lambda seed: seed.lag("adapter_sub_issues", 1, "801\tOPEN\t0\t")),
+    ("802", lambda seed: seed.lag("adapter_sub_issues", 1, sub_issue_line(96, 801, "OPEN", "0"))),
 ])
 def test_a_ticket_its_parent_s_listing_lacks_is_no_sub_issue(seed, capsys, n, prepare):
     breakdown(seed, 801, 802)

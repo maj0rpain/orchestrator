@@ -611,28 +611,71 @@ def test_blockers_states_lists_each_blocker_and_its_state(fixture_gh):
 
 SUB_ISSUES = ["api", "--paginate", "repos/{owner}/{repo}/issues/5/sub_issues", "--jq",
               '.[] | "\\(.number)\\t\\(.state | ascii_upcase)\\t'
-              '\\(.issue_dependencies_summary.blocked_by // "")\\t\\(.state_reason // "")"']
+              '\\(.issue_dependencies_summary.blocked_by // "")\\t\\(.state_reason // "")\\t'
+              '\\(.repository_url // "")\\t\\(.parent_issue_url // "")"']
+API = "https://api.github.com/repos/"
+GHE_API = "https://ghe.example.com/api/v3/repos/"
+# The two URLs a sub-issue row of the pinned repo's own ends in.
+LOCAL_LINK = "\t%sfork/widgets\t%sfork/widgets/issues/5" % (API, API)
 
 
 def test_sub_issues_lists_each_with_its_state_open_blocker_count_or_none_and_close_reason(
-        fixture_gh):
-    fixture_gh.reply(SUB_ISSUES, "11\tOPEN\t2\t\n12\tCLOSED\t\tnot_planned\n"
-                                 "13\tCLOSED\t0\tcompleted\n14\tOPEN\t0\treopened\n")
+        fixture_gh, capsys):
+    fixture_gh.reply(SUB_ISSUES, "".join(row + LOCAL_LINK + "\n" for row in (
+        "11\tOPEN\t2\t", "12\tCLOSED\t\tnot_planned", "13\tCLOSED\t0\tcompleted",
+        "14\tOPEN\t0\treopened")))
 
     assert real_gh(fixture_gh).sub_issues(5) == [
         SubIssue(11, "OPEN", 2, ""), SubIssue(12, "CLOSED", None, "not_planned"),
         SubIssue(13, "CLOSED", 0, "completed"), SubIssue(14, "OPEN", 0, "reopened")]
+    assert (capsys.readouterr().err, fixture_gh.argvs()) == ("", [SUB_ISSUES])
 
 
-@pytest.mark.parametrize("answer", ["x\tOPEN\t0\t\n", "11\n", "11\tCLOSED\t0\n",
-                                    "11\tCLOSED\t0\tcompleted\tx\n", "11\tOPEN\tx\t\n"])
+@pytest.mark.parametrize("api", [API, GHE_API], ids=["github", "enterprise"])
+def test_a_sub_issue_of_another_repository_is_left_out_with_a_warning_naming_both_ends(
+        fixture_gh, capsys, api):
+    fixture_gh.reply(SUB_ISSUES, "".join(
+        "%d\tOPEN\t0\t\t%s%s\t%sfork/widgets/issues/5\n" % (n, api, repo, api)
+        for n, repo in ((12, "other-owner/other-repo"), (11, "fork/widgets"),
+                        (13, "other-owner/widgets"))))
+
+    assert real_gh(fixture_gh).sub_issues(5) == [SubIssue(11, "OPEN", 0, "")]
+    assert capsys.readouterr().err == (
+        "orch: #5's sub-issue other-owner/other-repo#12 is an issue of another repository"
+        " - left out\n"
+        "orch: #5's sub-issue other-owner/widgets#13 is an issue of another repository"
+        " - left out\n")
+
+
+@pytest.mark.parametrize("repository, parent", [
+    ("Fork/Widgets", "fork/widgets"),
+    # The checkout's origin still names the repo by its old name.
+    ("fork/gadgets", "fork/gadgets"),
+], ids=["letter-case", "renamed"])
+def test_a_sub_issue_of_the_parent_s_own_repository_is_local_however_the_pin_spells_it(
+        fixture_gh, capsys, repository, parent):
+    fixture_gh.reply(SUB_ISSUES, "11\tOPEN\t0\t\t%s%s\t%s%s/issues/5\n"
+                     % (API, repository, API, parent))
+
+    assert real_gh(fixture_gh).sub_issues(5) == [SubIssue(11, "OPEN", 0, "")]
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("answer", [
+    "x\tOPEN\t0\t" + LOCAL_LINK, "11", "11\tCLOSED\t0\tcompleted",
+    "11\tCLOSED\t0\tcompleted\tx" + LOCAL_LINK, "11\tOPEN\tx\t" + LOCAL_LINK,
+    # A row lacking its own repository, its parent's, or a name in either.
+    "11\tOPEN\t0\t\t\t%sfork/widgets/issues/5" % API,
+    "11\tOPEN\t0\t\t%sfork/widgets\t" % API,
+    "11\tOPEN\t0\t\t%sfork\t%sfork/widgets/issues/5" % (API, API),
+    "11\tOPEN\t0\t\t%sfork/widgets\thttps://api.github.com/issues/5" % API,
+])
 def test_a_sub_issue_listing_that_does_not_parse_fails(fixture_gh, answer):
-    fixture_gh.reply(SUB_ISSUES, answer)
+    fixture_gh.reply(SUB_ISSUES, answer + "\n")
 
     with pytest.raises(Unparsed) as failed:
         real_gh(fixture_gh).sub_issues(5)
-    assert failed.value.stderr == ("gh answered a sub-issue that does not parse: "
-                                   + answer.rstrip("\n"))
+    assert failed.value.stderr == "gh answered a sub-issue that does not parse: " + answer
 
 
 BLOCKERS = ["api", "--paginate", "repos/{owner}/{repo}/issues/5/dependencies/blocked_by",

@@ -63,7 +63,7 @@ from orch.autopilot_session import epoch_iso, github_limit_record
 from orch.common import die, lines_of, message_line, plain_number, warn
 from orch.git import NO_GIT_REASON, Git, git_push_reason
 from orch.jq import JqUnreadable, jq_alternative, jq_field, jq_tostring
-from orch.repo import REPO_REMEDY, RepoPin
+from orch.repo import REPO_REMEDY, RepoPin, api_url_repo, same_repo
 
 T = TypeVar("T")
 
@@ -74,9 +74,11 @@ ISSUE_JSON_JQ = "{number, title, body, labels: [.labels[].name]}"
 # A parent's sub-issues as sub_issues reads them, the bash adapter's jq.
 # GitHub can leave the dependency summary off an issue; its blocker field is then
 # empty rather than a count. The close reason is GitHub's state_reason as given,
-# empty where it gives none.
+# empty where it gives none. The last two fields are the sub-issue's repository
+# URL and its parent's issue URL, whose repositories tell a foreign link.
 SUB_ISSUES_JQ = ('.[] | "\\(.number)\\t\\(.state | ascii_upcase)\\t'
-                 '\\(.issue_dependencies_summary.blocked_by // "")\\t\\(.state_reason // "")"')
+                 '\\(.issue_dependencies_summary.blocked_by // "")\\t\\(.state_reason // "")\\t'
+                 '\\(.repository_url // "")\\t\\(.parent_issue_url // "")"')
 
 # An issue's authorship as the trust rule reads it - its author's login and
 # authorAssociation, its body's last editor and its title's latest renamer -
@@ -683,20 +685,42 @@ def parse_numbered_lines(text: str) -> List[Tuple[int, str]]:
     return rows
 
 
-def parse_sub_issues(text: str) -> List[SubIssue]:
-    """<number><TAB><state><TAB><open blockers><TAB><close reason> lines, the
-    count empty where GitHub gave no dependency summary and the reason, passed
+def foreign_sub_issue_warn(parent: int, child: str) -> None:
+    """Warns that a listing of #parent's sub-issues left out <child>, the
+    <owner>/<name>#<n> of an issue of another repository."""
+    warn("#%d's sub-issue %s is an issue of another repository - left out" % (parent, child))
+
+
+def parse_sub_issues(text: str, parent: int) -> List[SubIssue]:
+    """#parent's SUB_ISSUES_JQ lines - number, state, open blockers, close
+    reason, the sub-issue's repository URL and its parent's issue URL,
+    tab-separated - as the sub-issues of the parent's own repository. One of
+    another repository, a foreign link, is left out, warning. The count is
+    empty where GitHub gave no dependency summary and the reason, passed
     through unchecked, empty where GitHub gave none; Unparsed on a line that
-    is not one - any field count but four included, so drift in the query is
-    caught rather than read as no reason."""
+    is not one - any field count but six included, so drift in the query is
+    caught rather than read as no reason, and a URL naming no repository,
+    which is never read as local."""
     rows = []
+    foreign = []
     for line in _captured_lines(text):
+        unparsed = Unparsed("gh answered a sub-issue that does not parse: " + line)
         fields = line.split("\t")
-        if (len(fields) != 4 or not plain_number(fields[0])
-                or not (fields[2] == "" or plain_number(fields[2]))):
-            raise Unparsed("gh answered a sub-issue that does not parse: " + line)
-        number, state, blockers, reason = fields
-        rows.append(SubIssue(int(number), state, int(blockers) if blockers else None, reason))
+        if len(fields) != 6:
+            raise unparsed
+        number, state, blockers, reason, repository_url, parent_url = fields
+        repository = api_url_repo(repository_url)
+        parent_repository = api_url_repo(parent_url)
+        if (not plain_number(number) or not (blockers == "" or plain_number(blockers))
+                or repository is None or parent_repository is None):
+            raise unparsed
+        if same_repo(repository, parent_repository):
+            rows.append(SubIssue(int(number), state, int(blockers) if blockers else None,
+                                 reason))
+        else:
+            foreign.append("%s#%s" % (repository, number))
+    for child in foreign:
+        foreign_sub_issue_warn(parent, child)
     return rows
 
 
@@ -1904,12 +1928,13 @@ class Gh:
         return int(count)
 
     def sub_issues(self, parent: int) -> List[SubIssue]:
-        """Every sub-issue of the parent, open or closed, in the order GitHub
-        published them; none for a parent with none."""
+        """Every sub-issue of the parent in the parent's own repository, open
+        or closed, in the order GitHub published them; none for a parent with
+        none. One of another repository is left out, warning."""
         return parse_sub_issues(self._gh(
             ["api", "--paginate", "repos/{owner}/{repo}/issues/%d/sub_issues" % parent,
              "--jq", SUB_ISSUES_JQ]
-        ))
+        ), parent)
 
     def blockers(self, n: int) -> List[int]:
         """The issues #n is blocked by, open or closed, in GitHub's order."""

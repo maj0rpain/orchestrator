@@ -32,6 +32,8 @@ settled answers raw files keyed by layout path, as conftest's snapshot
 does - every file the store holds with its contents, but the fault
 injection and the read-side bookkeeping the layout below names, and
 skipping a hold/<operation> fifo.
+Its link seeders are sub_issue and blocked_by, between the store's own issues,
+and foreign_sub_issue, a parent's sub-issue in another repository.
 
 Every per-issue and per-PR field, and the edge, claim and repo-label files,
 is reached through one module-level helper - a reader/writer pair, with a
@@ -111,6 +113,13 @@ and 0 is kept:
                     order they were linked. The sub-issue listings and the
                     parent lookups skip an empty line and raise Unparsed on
                     one that is not a plain number
+  foreign_subs/<parent>
+                    the parent's sub-issues in other repositories, one
+                    "<owner>/<name>#<n>" per line, in the order they were
+                    seeded: foreign links, held apart from subs/<parent>. The
+                    sub-issue listing skips an empty line and leaves each of
+                    the others out, warning as the real one does; no other
+                    operation reads or writes them
   blocked_by/<n>    the issues #n is blocked by, one number per line, in the
                     order the edges were added. The blocker listings and the
                     open-blocker counts skip an empty line and raise Unparsed
@@ -825,6 +834,18 @@ def _sub_issues(store: str, parent: int) -> List[int]:
     return _stored_numbers(_sub_issues_path(store, parent), parent, "sub-issue")
 
 
+def _foreign_subs_path(store: str, parent: int) -> str:
+    """The path of the list of #parent's sub-issues in other repositories in
+    the store at <store>."""
+    return _store_path(store, "foreign_subs", parent)
+
+
+def _foreign_subs(store: str, parent: int) -> List[str]:
+    """#parent's sub-issues in other repositories in the store at <store>,
+    each an <owner>/<name>#<n>, in seeded order; none where it lists none."""
+    return _lines(_foreign_subs_path(store, parent))
+
+
 def _repo_labels_path(store: str) -> str:
     """The path of the repo's labels file in the store at <store>."""
     return _store_path(store, "labels")
@@ -1401,15 +1422,19 @@ class FakeGh:
         its count of open blockers and its stored close reason in GitHub's
         state_reason spelling - not planned as not_planned, completed and
         duplicate as they are, "" where it has none, as for every open
-        issue."""
+        issue. A stored one of another repository is left out, warning as the
+        real adapter does."""
         self._failing("adapter_sub_issues")
         stale = self._lagging("adapter_sub_issues")
         if stale is not None:
-            return real.parse_sub_issues(stale)
+            return real.parse_sub_issues(stale, parent)
         self._known(parent)
-        return [real.SubIssue(n, _state(self.store, n), self._open_count(n),
+        rows = [real.SubIssue(n, _state(self.store, n), self._open_count(n),
                               _state_reason(self.store, n))
                 for n in _sub_issues(self.store, parent)]
+        for child in _foreign_subs(self.store, parent):
+            real.foreign_sub_issue_warn(parent, child)
+        return rows
 
     def blockers(self, n: int) -> List[int]:
         self._failing("adapter_blockers")
@@ -1858,6 +1883,11 @@ class FakeStore:
     def sub_issue(self, parent: int, child: int) -> None:
         """Issue #child a sub-issue of #parent."""
         file_write(_sub_issues_path(self.store, parent), "%d\n" % child, append=True)
+
+    def foreign_sub_issue(self, parent: int, repo: str, n: int) -> None:
+        """Issue #n of <repo>, an owner/name other than the store's repo, a
+        sub-issue of #parent."""
+        file_write(_foreign_subs_path(self.store, parent), "%s#%d\n" % (repo, n), append=True)
 
     def blocked_by(self, n: int, *blockers: int) -> None:
         """Issue #n blocked by the issues named, in that order; none named, an
