@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.93
+
+An issue in a repo named `pull`, or under an owner whose login is `pull`, no longer reads as a pull request. The read of an issue's state looked for `/pull/` anywhere in its URL, which every issue's URL holds there; it now looks for `/pull/<number>` at the URL's end. In such a repo `orch.sh ticket reclaim` now closes a ticket that is still open, where it silently left it open, and closing a bundle's member as a duplicate no longer reports `member #<n> did not read back as closed` for a member it did close. A pull request's number still reads as a pull request in every repo.
+
 ## 7.4.92
 
 A changelog fragment with a code fence it never closes is refused, on the PR by the docs linter's fragment rule and on `main` by `scripts/version-bump.py` before it writes anything, both naming the line that opens the fence. Before, such a fragment passed every check, and the release turned every older `CHANGELOG.md` entry into one code block. Every fragment refused before keeps its message.
