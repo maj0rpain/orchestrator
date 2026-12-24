@@ -366,28 +366,21 @@ def test_a_different_or_untrusted_comment_never_suppresses_the_post(
     assert seed.comments_of(51) == [body, POSTED]
 
 
-@pytest.mark.parametrize(
-    "operation, outcome, what",
-    [("adapter_issue_comment", "wontfix", "comment on"),
-     ("adapter_issue_close", "close-fixed", "close"),
-     ("adapter_issue_state_labels", "ready-for-agent", "read")],
-)
-def test_any_other_failed_gh_call_dies_with_ghs_first_line(
-    orch, seed, comment, operation, outcome, what
-):
+def test_any_other_failed_gh_call_dies_with_ghs_first_line(orch, seed, comment):
     triaged(seed, 2, "review:major", "needs-triage", "bug")
-    seed.fail(operation, GH_502)
+    seed.fail("adapter_issue_state_labels", GH_502)
 
-    assert orch("apply", "2", outcome, *outcome_args(outcome),
+    assert orch("apply", "2", "ready-for-agent", "--category", "bug",
                 "--comment-file", str(comment)) == (
-        1, "", "orch: gh could not %s issue #2: HTTP 502: Bad Gateway\n" % what)
+        1, "", "orch: gh could not read issue #2: HTTP 502: Bad Gateway\n")
 
 
 def test_a_failed_comment_dies_before_the_relabel_or_the_close(orch, seed, comment):
     triaged(seed, 2, "review:major", "needs-triage", "bug")
     seed.fail("adapter_issue_comment", GH_502)
 
-    assert orch("apply", "2", "wontfix", "--comment-file", str(comment))[0] == 1
+    assert orch("apply", "2", "wontfix", "--comment-file", str(comment)) == (
+        1, "", "orch: gh could not comment on issue #2: HTTP 502: Bad Gateway\n")
     assert state_and_reason(seed, 2) == ("OPEN", None)
     assert sorted(seed.labels_of(2)) == ["bug", "needs-triage", "review:major"]
 

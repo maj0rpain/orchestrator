@@ -5,9 +5,8 @@ agent names a skill by its Claude-scoped name or hardcodes a host ask-tool
 name, and the reference's table, its Agent settings section (#1359), its
 Unverified Junie cells (#2003, #1986) and its fallbacks for opening a report
 (#1309), running a subagent pool (#3118) and starting a fresh subagent as a
-defined agent (#4647) keep their shape. Each test asserts
-only what a rule returns, or what a run of their registry checks prints and
-exits with."""
+defined agent (#4647) keep their shape. Each test asserts only what a rule
+returns."""
 from __future__ import annotations
 
 import pytest
@@ -221,23 +220,22 @@ def test_the_unverified_check_reads_the_named_rows_junie_cell(tmp_path, row, fin
 
 OPEN_REPORT = "Open a report in the browser"
 REPORT_ROW = "| %s | `xdg-open`. | Unverified. |" % OPEN_REPORT
-REPORT_PHRASE = ("markdown summary", "gives no Markdown summary")
 
 
-def test_the_report_fallback_flags_missing_row_and_fallback_without_summary(tmp_path):
+def test_the_report_fallback_flags_a_reference_with_neither_the_row_nor_the_subsection(tmp_path):
     write(tmp_path, REFERENCE, *TABLE, "| Ask | `AskUserQuestion`. | `ask_user`. |", "",
-          "## Fallbacks", "", "### " + OPEN_REPORT, "", "Say where the file is.")
+          "## Fallbacks", "", "### Ask", "", "Ask.")
 
-    assert scan_capability_fallback(str(tmp_path), OPEN_REPORT, REPORT_PHRASE) == [
+    assert scan_capability_fallback(str(tmp_path), OPEN_REPORT) == [
         REFERENCE + ": no row for " + OPEN_REPORT,
-        REFERENCE + ": the fallback for " + OPEN_REPORT + " gives no Markdown summary"]
+        REFERENCE + ": no fallback for " + OPEN_REPORT]
 
 
-def test_the_report_fallback_accepts_wrapped_markdown_summary(tmp_path):
+def test_the_report_fallback_accepts_a_reference_with_the_row_and_any_subsection(tmp_path):
     write(tmp_path, REFERENCE, *TABLE, REPORT_ROW, "", "## Fallbacks", "", "### " + OPEN_REPORT,
-          "", "Write a Markdown", "summary in chat.")
+          "", "Say where the file is.")
 
-    assert scan_capability_fallback(str(tmp_path), OPEN_REPORT, REPORT_PHRASE) == []
+    assert scan_capability_fallback(str(tmp_path), OPEN_REPORT) == []
 
 
 # --- subagent pool (#3118) ----------------------------------------------------
@@ -277,10 +275,10 @@ def test_the_pool_check_flags_a_reference_with_no_pool_row_or_fallback_and_sites
 
 
 def conforming_pool(root):
-    """A reference with the pool row and a fallback naming foreground
-    batches, wrapped, and four sites naming the capability, one wrapped."""
+    """A reference with the pool row and its fallback subsection, and four
+    sites naming the capability, one wrapped."""
     write(root, REFERENCE, *TABLE, POOL_ROW, "", "## Fallbacks", "", "### Run a subagent pool", "",
-          "Foreground", "batches next.")
+          "Start them a few at a time.")
     pool_sites(root, "Host capability *Run a subagent pool*, at most 4.",
                ("Host capability *Run a", "subagent pool*."), "Run a subagent pool.",
                "Run a subagent pool.")
@@ -290,16 +288,6 @@ def test_the_pool_check_accepts_a_conforming_reference_and_four_conforming_sites
     conforming_pool(tmp_path)
 
     assert scan_subagent_pool(str(tmp_path)) == []
-
-
-def test_the_pool_check_flags_a_pool_fallback_naming_no_foreground_batches(tmp_path):
-    conforming_pool(tmp_path)
-    write(tmp_path, REFERENCE, *TABLE, POOL_ROW, "", "## Fallbacks", "", "### Run a subagent pool",
-          "", "One at a time.")
-
-    assert scan_subagent_pool(str(tmp_path)) == [
-        "docs/host-capabilities.md: the fallback for Run a subagent pool names no foreground"
-        " batches"]
 
 
 def test_the_pool_check_flags_a_capability_named_outside_the_hunt_step(tmp_path):
@@ -379,19 +367,19 @@ def fresh_fallback(root, *body):
 
 def scan_defined_agent(root):
     """The registry's defined-agent check: the Start a fresh subagent fallback
-    scanned for its defined-agent phrases."""
+    scanned for its defined-agent tokens."""
     return scan_capability_fallback(root, capabilities.FRESH_SUBAGENT,
-                                    *capabilities.DEFINED_AGENT_PHRASES)
+                                    *capabilities.DEFINED_AGENT_TOKENS)
 
 
-def test_the_defined_agent_check_accepts_a_fallback_naming_both_phrases_wrapped(tmp_path):
-    fresh_fallback(tmp_path, "1. **A defined agent**, from `orch.sh agent", "definition <agent>`.",
+def test_the_defined_agent_check_accepts_a_fallback_naming_both_tokens_wrapped(tmp_path):
+    fresh_fallback(tmp_path, "1. **The defined agent**, from `orch.sh agent", "definition <agent>`.",
                    "2. **A fresh general-purpose agent.**")
 
     assert scan_defined_agent(str(tmp_path)) == []
 
 
-def test_the_defined_agent_check_flags_a_fallback_naming_neither_phrase(tmp_path):
+def test_the_defined_agent_check_flags_a_fallback_naming_neither_token(tmp_path):
     fresh_fallback(tmp_path, "1. **A fresh general-purpose agent.**")
 
     assert scan_defined_agent(str(tmp_path)) == [

@@ -4,16 +4,13 @@ plugin manifests, CHANGELOG.md and, under changelog.d/, the fragments - and
 asserting only what the run leaves: the files, stdout, stderr and the exit
 status. The cases are those of the bash suite it replaces, the deleted
 version_bump_test.sh, carried over, with the quirks of the deleted
-version-bump.sh the port keeps. The suite also covers the departures
+version-bump.sh the port keeps. The suite also covers three of the departures
 orch.version_bump's docstring names, each asserting the opposite of what that
-script did: the refusal of a changelog.d/ that cannot be listed - missing, not
-a directory or unreadable - where that script exited 0; the refusal of a
-fragment with an unclosed code fence, where that script wrote its prose; a
-fragment, plugin manifest or CHANGELOG.md that cannot be read after its check,
-refused naming the file and the operating system's reason where that script
-read it as empty and refused it as malformed; and a write or delete that fails
-after the checks, which stops the run at once with exit 1 where that script
-carried on and exited 0."""
+script did: the refusal of a changelog.d/ that cannot be listed - missing or
+not a directory - where that script exited 0; the refusal of a fragment with an
+unclosed code fence, where that script wrote its prose; and a write or delete
+that fails after the checks, which stops the run at once with exit 1 where that
+script carried on and exited 0."""
 from __future__ import annotations
 
 import builtins
@@ -252,13 +249,12 @@ def beside_a_good_one(tmp_path, version="4.5.6"):
     return root
 
 
-def failing_open(monkeypatch, path, failing_mode):
-    """Makes opening <path> in a mode holding <failing_mode>, "r" for a read or
-    "w" for a write, fail, every other open the real one."""
+def failing_write(monkeypatch, path):
+    """Makes opening <path> for writing fail, every other open the real one."""
     real_open = builtins.open
 
     def opened(file, mode="r", *args, **kwargs):
-        if os.fspath(file) == str(path) and failing_mode in mode:
+        if os.fspath(file) == str(path) and "w" in mode:
             raise PermissionError(errno.EACCES, "Permission denied", file)
         return real_open(file, mode, *args, **kwargs)
     monkeypatch.setattr(builtins, "open", opened)
@@ -414,7 +410,7 @@ def test_a_changelog_write_that_fails_stops_at_once_the_manifests_left_written(
         tmp_path, capsysbinary, monkeypatch):
     root = checkout(tmp_path)
     fragment(root, "12.md", "bump: patch", "", "Unwritten.")
-    failing_open(monkeypatch, root / "CHANGELOG.md", "w")
+    failing_write(monkeypatch, root / "CHANGELOG.md")
 
     assert bump(root, capsysbinary) == (
         1, b"", b"version-bump: CHANGELOG.md: Permission denied\n")

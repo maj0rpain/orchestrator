@@ -5,9 +5,9 @@ validation (handoff_required, host_fallbacks_required), its rule stated over
 a text (handoff_report_text, handoff_check_text), with the path forms that
 read a file once and call it (handoff_report, handoff_check, and
 handoff_read_checked, which answers the text it checked too), pinned by
-tests/test_handoff_report.py's golden handoffs, with the plan's `## Autopilot`
-block report (autopilot_block_report) and its value reader
-(autopilot_block_values), which the autopilot noun's rounds and budget read.
+tests/test_handoff_report.py, with the plan's `## Autopilot` block report
+(autopilot_block_report) and its value reader (autopilot_block_values), which
+the autopilot noun's rounds and budget read.
 And the posts of a handoff as a marked comment, each taking the handoff's
 text, never a path: handoff_comment_post, which `handoff post` and the
 autopilot tick's minimal plan make, and handoff_comment_post_url, the plan

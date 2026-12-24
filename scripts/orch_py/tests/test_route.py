@@ -13,7 +13,8 @@ import pytest
 from conftest import died_of, git_repo
 from orch import route
 from orch.cli import run_context
-from orch.git import FakeGit, Git
+from orch.git import Git
+from orch.git_fake import FakeGit
 
 KEY = "orchestrator.route"
 

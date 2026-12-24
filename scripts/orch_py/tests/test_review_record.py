@@ -9,7 +9,7 @@ import pytest
 from conftest import hold_flow, record
 from orch import review_record
 from orch.checkout import BoundCheckout
-from orch.git import FakeGit
+from orch.git_fake import FakeGit
 from orch.review_record import redo_midway, review_terminal
 
 def handle(root):

@@ -311,7 +311,10 @@ directory is gone, tell the user to close this session.
   runs in a side checkout (see **Starting in a side checkout**).
 - **Never merge.** The flow opens a draft PR and stops. Merging is the user's.
 - **Never edit `.orchestrator/state.json` by hand; the phase moves only through
-  `phase advance`, `review ready`, and redo, and `issue`, `budget`, and
-  `flake_rerun_used` change only through `orch.sh state set`.**
+  `phase advance`, `review ready`, and redo. `issue`, `budget`, and
+  `flake_rerun_used` are the only keys a session sets itself, always through
+  `orch.sh state set`; `orch.sh` also writes them: `init --issue` and
+  `redo spec --new-issue` write `issue`, `autopilot run` writes `budget`, and
+  `review begin` renews `flake_rerun_used` at a loop's first iteration.**
 - If a phase cannot finish, leave the state where it is, say what blocked it,
   and offer `/orchestrator:abort` (which archives rather than deletes).

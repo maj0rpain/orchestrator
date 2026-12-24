@@ -11,7 +11,8 @@ import pytest
 
 from orch import review_pass
 from orch.cli import run_context
-from orch.git import FakeGit, Git
+from orch.git import Git
+from orch.git_fake import FakeGit
 from conftest import (CLAUDE_DETECTED, GITHUB_ORIGIN, fake, flow_state, git_repo,
                       orch_review_pass, outcome, record_base, run_git, state_json)
 
@@ -42,6 +43,10 @@ def checkout_git(root, branch=BRANCH, base="trunk"):
 
 def pass_dir(root, branch=BRANCH):
     return root / ".orchestrator" / "review-pass" / branch
+
+
+def exclude_of(root):
+    return root / ".git" / "info" / "exclude"
 
 
 def begin(seed, git, *args, env=None):
@@ -134,6 +139,7 @@ def test_an_active_flow_holding_the_issue_refuses_it_naming_the_next_phase_comma
     assert capsys.readouterr() == ("", review_loop_refusal(12, phase, next_cmd))
     assert state_json(root).read_bytes() == before
     assert not pass_dir(root).exists()
+    assert not exclude_of(root).exists()
 
 
 def test_an_active_flow_holding_the_branch_under_another_issue_names_its_own_issue(
@@ -197,22 +203,10 @@ def test_with_no_state_file_begin_works_and_writes_none(root, seed, capsys):
 # --- the writes ----------------------------------------------------------------
 
 
-def exclude_of(root):
-    return root / ".git" / "info" / "exclude"
-
-
 def test_begin_excludes_the_plugin_s_directories(root, seed, capsys):
     assert begin(seed, checkout_git(root), "12") == 0
 
     assert exclude_of(root).read_text() == ".orchestrator/\n.scratch/\n"
-
-
-def test_a_hold_refusal_writes_no_exclude_line(root, seed, capsys):
-    flow_state(root, "review", 12, BRANCH)
-
-    assert begin(seed, checkout_git(root), "12") == 1
-
-    assert not exclude_of(root).exists()
 
 
 def test_begin_from_another_directory_numbers_and_excludes_in_the_handed_checkout(

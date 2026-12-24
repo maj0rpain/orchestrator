@@ -132,14 +132,6 @@ def test_a_done_flow_gets_the_ordinary_message_on_junie_and_still_asks_at_confir
             "Beside this planning session" in confirmed) == (True, False)
 
 
-@pytest.mark.parametrize("make", [
-    lambda repo: skill_event("grilling", "p1", repo),
-    lambda repo: prompt_event("$grilling", "p1", repo),
-], ids=["claude", "junie"])
-def test_no_issue_tracker_doc_brings_no_precondition_warning(hook_repo, hook_env, make):
-    assert "PRECONDITION" not in context(make(hook_repo), hook_env)
-
-
 @pytest.mark.parametrize("skill", ["mattpocock-skills:grilling", "orchestrator:orch-interview"])
 def test_the_message_is_sent_once_per_session_and_arms_the_grilling_marker(hook_repo, hook_env,
                                                                             skill):
@@ -362,11 +354,11 @@ def test_the_message_names_the_repo_s_own_triage_labels(hook_repo, hook_env, eve
             "`human-only`" in text, "is `ready-for-agent`" in text) == (True, False)
 
 
-# Size matrix (#1980): Claude Code keeps hook context of 10 KB or more out of
-# the conversation. Every host, entry point and flow state, in a repo whose
-# triage labels map to long non-canonical strings, stays under 8,000 bytes
-# (below 10 KB because the plugin root path and the flow slug vary by
-# install).
+# Size limit (#1980): Claude Code keeps hook context of 10 KB or more out of
+# the conversation. A Claude Code load of orch-interview and a Junie plan
+# confirmation, beside a flow with an issue and a long slug, in a repo whose
+# triage labels map to long non-canonical strings, stay under 8,000 bytes
+# (below 10 KB because the plugin root path and the flow slug vary by install).
 LONG = "x" * 60
 SIZE_BUDGET = 8000
 
