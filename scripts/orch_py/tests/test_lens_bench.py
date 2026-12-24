@@ -1,23 +1,18 @@
 """The lens benchmark, orch.lens_bench, the port of the bash lens bench:
 `measure` run in-process on the hand-built output directories in lens_bench/
 (and tmp_path copies of them with a file changed), `run` in-process with a fake
-`claude` runner against a tmp_path git checkout, `claude_runner` in-process
-on real children with a scripted Wakeup, `_stop` in-process on a real child in
-a session of its own with os.killpg made to find the group gone or refuse the
-TERM, and `measure` and `run` end to end through scripts/dev/lens-bench.py from
-a tmp_path copy of the checkout. Every case of the bash lens bench's suite
-carries over, and every golden report in lens_bench/ is the output the deleted
-bash lens bench gave on its directory.
-Each `measure` and `run` test asserts only what a run leaves: its stdout,
-stderr and exit status, the output directory, the worktree list, the
-temporary directory, and the INT and TERM handlers left in place after it - or
-the stop handler's raise that `run` passes on. The one exception is the probe
-at cleanup's start: the test of a stop raised as the leave ignores the first
-signal also asserts the INT and TERM handlers and the blocked set as each
-scratch cleanup starts, while the run is still in progress. Each `claude_runner` and `_stop`
-test asserts only what claude's run or its stop leaves: its exit status or
-returncode, its process group's sleep gone, or the refused TERM's raised
-message."""
+`claude` runner against a tmp_path git checkout, `claude_runner` in-process,
+on a stop with a scripted Wakeup and otherwise with the real one, `run` end to
+end through scripts/dev/lens-bench.py from a tmp_path copy of the checkout, and
+`measure` end to end through the repo's own entry on a tmp_path copy of a
+fixture directory.
+The `measure` tests assert its stdout, stderr and exit status. Between them
+the `run` tests assert what a run leaves - its stdout, stderr and exit
+status, the output directory, the worktree list and the temporary directory -
+and how claude was started: its arguments, its working directory and the
+commit checked out there. The `claude_runner` tests assert claude's exit
+status when nothing stops it and, on a stop, that `_Signalled` is raised with
+claude's returncode the TERM's and its process group's sleep gone."""
 from __future__ import annotations
 
 import io
@@ -387,8 +382,7 @@ class FakeClaude:
     session id. Its <fail>th call exits 3, its <refused>th raises the
     refusal of a TERM claude's process group did not take (REFUSED_TERM), as
     claude_runner passes it on, its <lost>th leaves no transcript, and with
-    <only> it leaves one transcript whose meta names another agent. With <numeric> its session id is the call's number, a JSON
-    number, not session-<n>."""
+    <only> it leaves one transcript whose meta names another agent."""
 
     def __init__(self, config, fail=0, refused=0, lost=0, only=False):
         self.config = config
