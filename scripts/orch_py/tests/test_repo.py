@@ -2,11 +2,9 @@
 host goes through."""
 from __future__ import annotations
 
-import stat
-
 import pytest
 
-from conftest import CountingGit
+from conftest import CountingGit, fixture_ssh
 from orch.git import FakeGit
 from orch.repo import RepoPin, repo_from_url, ssh_host
 
@@ -68,15 +66,6 @@ def test_the_pin_reads_origin_once_across_its_resolve_and_a_later_origin_url_rea
     assert (pin.resolve().name, pin.origin_url()) == (
         "fork/widgets", "https://github.com/fork/widgets.git")
     assert git.by_method["origin_url"] == 1
-
-
-def fixture_ssh(tmp_path, monkeypatch, script):
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    ssh = bin_dir / "ssh"
-    ssh.write_text("#!/bin/sh\n" + script)
-    ssh.chmod(ssh.stat().st_mode | stat.S_IXUSR)
-    monkeypatch.setenv("PATH", "%s:/usr/bin:/bin" % bin_dir)
 
 
 def test_ssh_host_reads_the_hostname_ssh_resolves(tmp_path, monkeypatch):

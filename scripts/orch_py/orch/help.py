@@ -854,15 +854,17 @@ orch.sh - deterministic operations for the orchestrator flow
   spec round-dir <k>/<n>      make a flow's spec review round k of n ready
                               and print its directory, .orchestrator/
                               spec-rounds/<k>/: emptied (created when
-                              missing); on round 1 every other round's
+                              missing) but for a new round-token, the lens
+                              wait's own file; on round 1 every other round's
                               directory deleted; on a later round round
                               k-1's agent-lens (round 1's lens setting),
                               map-implementability.md and settled.md
                               copied in, each when it exists. Then write
                               handoff/spec-round naming the flow's issue, k
-                              and n - a failed write prints no path.
-                              Idempotent. Refuses a malformed <k>/<n>, k past
-                              n, and as spec pause does
+                              and n - a failed write prints no path. Run
+                              again, it gives the same but for a new
+                              round-token. Refuses a malformed <k>/<n>, k
+                              past n, and as spec pause does
   spec round                  print the round a resumed spec review runs
                               next, from handoff/spec-round: "<k> <n>" - k+1
                               once round k's directory holds round-complete -
@@ -883,7 +885,9 @@ orch.sh - deterministic operations for the orchestrator flow
                               .orchestrator/spec-review/<n>/ and print its
                               path. --carry, on rounds 2 and later, keeps
                               its map-implementability.md and settled.md
-                              through the wipe, each when it exists.
+                              through the wipe, each when it exists. Either
+                              way the directory then holds a new round-token,
+                              the lens wait's own file.
                               Reads state.json only to compare, and never
                               writes it
   spec-review check <dir> [--tickets | --full <n>...]
@@ -944,8 +948,12 @@ orch.sh - deterministic operations for the orchestrator flow
                               (default 570): still waiting, nothing on stdout,
                               "orch: still running" on stderr, exit 75 - run
                               it again; the total counts from the first call,
-                              per directory and lenses, forgotten once an
-                              outcome is delivered
+                              per round and lenses, the round known by its
+                              directory and the round-token its reset wrote,
+                              forgotten once an outcome is delivered. A
+                              directory with no round-token, or an empty one,
+                              counts per directory and lenses; one that cannot
+                              be read exits 1 naming it
   spec-review prompt <dir> <lens>
                               print <lens>'s whole prompt, for the session
                               to pass unchanged: one "<label>: <path>" line

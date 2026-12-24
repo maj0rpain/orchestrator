@@ -15,26 +15,10 @@ import os
 import pytest
 
 from conftest import (AUTOPILOT, GH_502, GITHUB_ORIGIN, fake, flow_state, git_repo,
-                      move_elsewhere, snapshot, write, write_files)
+                      move_elsewhere, orch_spec, reset_round_files, snapshot, write, write_files)
 from orch import audit, spec
 from orch.cli import run_context
-from orch.gh_fake import FakeGh
 from orch.git import FakeGit, Git
-
-
-def orch_spec(root, seed, *argv, env=None, git=None):
-    """`orch.sh spec <argv>` in-process, in a context made at the checkout at
-    <root> (a FakeGit's toplevel unless <git> is given), under <env> (empty
-    when None),
-    with the gh fake on <seed>'s store: its exit code, a SystemExit's
-    included."""
-    env = {} if env is None else env
-    gh = FakeGh(seed.store, env, sleep=lambda _: None)
-    try:
-        context = run_context(git or FakeGit(toplevel=str(root)), env, str(root))
-        return spec.run(list(argv), context, gh=gh)
-    except SystemExit as died:
-        return died.code
 
 
 # --- the noun's top-level refusal ---------------------------------------------
@@ -318,13 +302,13 @@ def round_marker(root):
     return root / ".orchestrator" / "handoff" / "spec-round"
 
 
-def test_round_dir_prints_round_k_s_directory_created_empty_after_writing_the_marker(
+def test_round_dir_prints_round_k_s_directory_created_after_writing_the_marker(
         root, seed, capsys):
     flow_state(root, "spec", 21)
 
     assert orch_spec(root, seed, "round-dir", "1/2") == 0
     assert capsys.readouterr() == ("%s/1/\n" % rounds_of(root), "")
-    assert os.listdir(str(rounds_of(root) / "1")) == []
+    assert reset_round_files(rounds_of(root) / "1") == {}
     assert round_marker(root).read_text() == "21 1 2\n"
 
 
@@ -334,7 +318,7 @@ def test_round_dir_empties_a_populated_round_directory(root, seed):
                                         "sub/x": "stale\n"})
 
     assert orch_spec(root, seed, "round-dir", "1/2") == 0
-    assert os.listdir(str(rounds_of(root) / "1")) == []
+    assert reset_round_files(rounds_of(root) / "1") == {}
 
 
 def test_round_dir_1_deletes_every_other_round_s_directory(root, seed):
@@ -360,7 +344,7 @@ def test_a_later_round_dir_copies_in_the_lens_setting_code_map_and_settled_file(
 
     assert orch_spec(root, seed, "round-dir", "2/2") == 0
     assert capsys.readouterr() == ("%s/2/\n" % rounds_of(root), "")
-    assert snapshot(rounds_of(root) / "2") == {
+    assert reset_round_files(rounds_of(root) / "2") == {
         "agent-lens": b"model opus\neffort high\n", "map-implementability.md": b"the code map\n",
         "settled.md": b"round 1 changelog\n"}
     assert snapshot(rounds_of(root) / "1") == {
@@ -375,16 +359,26 @@ def test_a_later_round_dir_copies_each_carried_file_only_when_it_exists(root, se
     write_files(rounds_of(root) / "3", {"changelog.md": "round 3\n"})
 
     assert orch_spec(root, seed, "round-dir", "2/3") == 0
-    assert snapshot(rounds_of(root) / "2") == {left: b"kept\n"}
+    assert reset_round_files(rounds_of(root) / "2") == {left: b"kept\n"}
     assert snapshot(rounds_of(root) / "3") == {"changelog.md": b"round 3\n"}
 
 
-def test_a_later_round_dir_with_nothing_to_carry_leaves_its_directory_empty(root, seed, capsys):
+def test_a_later_round_dir_with_nothing_to_carry_holds_only_its_round_token(root, seed, capsys):
     flow_state(root, "spec", 21)
 
     assert orch_spec(root, seed, "round-dir", "3/3") == 0
     assert capsys.readouterr() == ("%s/3/\n" % rounds_of(root), "")
-    assert os.listdir(str(rounds_of(root) / "3")) == []
+    assert reset_round_files(rounds_of(root) / "3") == {}
+
+
+def test_a_later_round_dir_holds_a_round_token_of_its_own(root, seed):
+    flow_state(root, "spec", 21)
+
+    assert orch_spec(root, seed, "round-dir", "1/2") == 0
+    assert orch_spec(root, seed, "round-dir", "2/2") == 0
+
+    first, second = ((rounds_of(root) / k / "round-token").read_text() for k in ("1", "2"))
+    assert first != second
 
 
 def round_files(root):
@@ -436,14 +430,17 @@ def test_round_dir_refuses_outside_an_active_spec_phase_touching_nothing(
     assert round_files(root) == before
 
 
-def test_round_dir_run_twice_gives_the_same_result(root, seed, capsys):
+def test_round_dir_run_twice_gives_the_same_result_but_the_round_token(root, seed, capsys):
     flow_state(root, "spec", 21)
     write_files(rounds_of(root) / "1", ROUND_1)
 
     assert orch_spec(root, seed, "round-dir", "2/3") == 0
-    first = capsys.readouterr(), round_files(root)
+    first = capsys.readouterr(), reset_round_files(rounds_of(root) / "2")
     assert orch_spec(root, seed, "round-dir", "2/3") == 0
-    assert (capsys.readouterr(), round_files(root)) == first
+    assert (capsys.readouterr(), reset_round_files(rounds_of(root) / "2")) == first
+    assert snapshot(rounds_of(root) / "1") == {
+        name: text.encode() for name, text in ROUND_1.items()}
+    assert round_marker(root).read_text() == "21 2 3\n"
 
 
 # --- round ---------------------------------------------------------------------

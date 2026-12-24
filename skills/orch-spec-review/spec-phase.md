@@ -71,10 +71,11 @@ directory: each round reads the body the previous round published.
 
 `<dir>` is what `bash "$ORCH" spec round-dir <k>/<n>` prints, run first for
 round k of n: `.orchestrator/spec-rounds/<k>/`. It makes the directory
-ready - emptied, every other round's directory deleted on round 1, and
-round k-1's `agent-lens`, `map-implementability.md` and `settled.md` copied
-in on later rounds, each when it exists - and writes the round marker, so a
-session that fails after the round resumes from it. This is how the lens
+ready - emptied but for a new `round-token`, the lens wait's own file, every
+other round's directory deleted on round 1, and round k-1's `agent-lens`,
+`map-implementability.md` and `settled.md` copied in on later rounds, each
+when it exists - and writes the round marker, so a session that fails after
+the round resumes from it. This is how the lens
 setting, the code map and the settled file carry over in a flow, across
 sessions too. A failure stops the
 phase exactly as a failed body fetch does.

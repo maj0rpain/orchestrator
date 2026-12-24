@@ -8,7 +8,11 @@ and the one GitHub write that records itself. Round.given makes it from a
 verb's <dir> argument, its trailing slash dropped and the directory checked.
 It names the round's files too: each fixed round file is a constant here,
 the lens and ticket files have accessors, Round.require checks a round file
-is there and Round.ticket_numbers lists the ticket files. The session files,
+is there, Round.token reads the round token and Round.ticket_numbers lists the
+ticket files. The round token, `round-token`, is a random value every reset
+writes anew, last: it names the one round working in a directory that later
+rounds reuse, and the lens wait keys its stored total by it. It is never
+carried to the next round. The session files,
 spec.md and ticket-<t>.md, follow its fetched-copy rule: Round.take_base
 takes a session file's fetched copy, and Round.base_file answers the base a
 batch is checked against, that copy once taken. What acts on the rounds
@@ -58,13 +62,14 @@ import enum
 import glob
 import os
 import re
+import secrets
 import shlex
 from typing import Callable, List, Sequence, Tuple
 
 from orch.common import (ORCH_DIR_NAME, capture, copy_or_die, die, err_line, lines_of,
                          mkdir_p_or_die, nonempty_file, plain_positive_number, read_or_die,
-                         read_raw, rm_f_or_die,
-                         rm_rf_or_die, text_file_append, text_file_write)
+                         read_raw, read_text_or_die, rm_f_or_die, rm_rf_or_die, text_file_append,
+                         text_file_write)
 
 # The empty file Round.complete writes in a round's directory, as its last
 # local step but the answer's clearing: a round counts as complete only when
@@ -97,6 +102,11 @@ ROUND_VIEW = "view.md"
 ROUND_CHANGELOG = "changelog.md"
 ROUND_GLOSSARY = "glossary.md"
 ROUND_MAP = "map-implementability.md"
+# The round token, one round's own random value, written by dir_reset: the lens
+# wait keys its stored total by it, so a total an abandoned wait left is never
+# found by a later round in the same directory. No ROUND_CARRIED entry: it is
+# never handed on.
+ROUND_TOKEN = "round-token"
 # The parameterised round files, as Round.lens_file and Round.ticket_file
 # fill them: a lens's findings, and an open ticket's body as fetched (a
 # session file).
@@ -207,10 +217,10 @@ class Round:
     fundamental.md, settled.md's append, round-complete, applied.log and the
     session files' fetched copies - the round-file paths and names (path,
     lens_file, ticket_file, fetched_file, base_file), the required-file
-    check (require), the ticket files' numbers and the fetched-copy rule
-    (take_base, base_file). Round.given makes one from a verb's <dir>
-    argument. The callers write the other round files themselves, at the
-    paths Round.path builds."""
+    check (require), the round token's read (token), the ticket files' numbers
+    and the fetched-copy rule (take_base, base_file). Round.given makes one
+    from a verb's <dir> argument. The callers write the other round files
+    themselves, at the paths Round.path builds."""
 
     def __init__(self, directory: str) -> None:
         self.directory = directory
@@ -247,6 +257,13 @@ class Round:
         """The name of ticket #<t>'s session file in the round directory,
         `ticket-<t>.md`; Round.path makes it a path."""
         return _TICKET_FILE % t
+
+    def token(self) -> str:
+        """The round token dir_reset wrote; "" when the directory holds none
+        or an empty one - no reset made it, or one died writing the token.
+        Dies `could not read <path>` when the token exists but cannot be
+        read, so it is never taken for a missing one."""
+        return read_text_or_die(self.path(ROUND_TOKEN)) or ""
 
     def ticket_numbers(self) -> List[str]:
         """The numbers of the round's ticket files, in the order of their
@@ -454,15 +471,16 @@ def dir_reset(directory: str, carry: bool = False) -> None:
     spec_round_dir_reset's messages. With <carry>, every entry of an
     existing <directory> but the code map and the settled file is deleted in
     place, keeping what a round hands the next; without it <directory> is
-    removed whole. Either way it is then created when missing. Dies naming
-    the directory when it cannot, where bash's rm, find or mkdir gave its
-    own error."""
+    removed whole. Either way it is then created when missing, and a new
+    round token is written last. Dies naming the directory when it cannot,
+    where bash's rm, find or mkdir gave its own error."""
     unreset = "could not reset the round directory %s" % directory
     if carry and os.path.isdir(directory):
         entries_rm_or_die(directory, ROUND_CARRIED, unreset)
     else:
         rm_rf_or_die(directory, unreset)
     mkdir_p_or_die(directory, unreset)
+    text_file_write(Round(directory).path(ROUND_TOKEN), secrets.token_hex(20) + "\n", unreset)
 
 
 def count_parse(arg: str) -> Tuple[int, int]:
