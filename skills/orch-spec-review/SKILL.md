@@ -71,8 +71,9 @@ that breaks the issue down: see `spec-phase.md`.
   takes a fresh working directory and fetches the body and comments again:
   the standalone entry re-runs its steps from `spec-review begin <issue>`,
   which empties the directory but for the code map and the settled file it
-  keeps on rounds 2 and later. Nothing is lost: the previous round has already
-  published.
+  keeps on rounds 2 and later, and leaves a new `round-token` in it: the lens
+  wait's own file, no input of the review. Nothing is lost: the previous round
+  has already published.
 - **The code map and the settled file carry over.** The Implementability
   lens's code map, `map-implementability.md`, and the settled file,
   `settled.md`, are the files a round hands the next: the standalone entry
