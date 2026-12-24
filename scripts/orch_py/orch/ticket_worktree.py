@@ -206,11 +206,12 @@ def ticket_worktree_teardown(checkout: BoundCheckout, facts: TicketFacts,
     none itself. The branch it
     deletes is always the ticket's own, never one the worktree merely has
     checked out (that one is left in place). <discard> first discards the
-    work in the worktree under the label "ticket #<n>". <unmerged> aborts a
-    rebase in progress there and skips the merged check of the ticket
-    branch, which otherwise runs before anything is removed. A dirty
-    worktree is refused and nothing is ever forced; the worktree is then
-    removed and the ticket branch deleted with -D (the merged check, when it
+    work in the worktree under the label "ticket #<n>". <unmerged> aborts an
+    am in progress there, then a rebase in progress, and skips the merged
+    check of the ticket branch, which otherwise runs before anything is
+    removed. The am's abort runs alone, so uncommitted edits git refuses it
+    over are kept and the teardown dies. A dirty worktree is refused and
+    nothing is ever forced; the worktree is then removed and the ticket branch deleted with -D (the merged check, when it
     applies, already proved it merged into its forked-from branch, where -d
     would judge it against this checkout's HEAD). A refusal before anything
     is removed dies. A failed removal step prints its message and returns its
@@ -229,6 +230,8 @@ def ticket_worktree_teardown(checkout: BoundCheckout, facts: TicketFacts,
         worktree = BoundCheckout.at(git, path)
         if discard:
             worktree.discard("ticket #" + facts.n)
+        if unmerged and worktree.am_in_progress() and git_failed(worktree.git.am_abort()):
+            die("could not abort the git am in progress in ticket worktree %s" % path)
         if unmerged and worktree.rebasing() and git_failed(worktree.git.rebase_abort()):
             die("could not abort the rebase in progress in ticket worktree %s" % path)
         worktree.require_clean("ticket worktree %s is dirty - commit or discard its changes"

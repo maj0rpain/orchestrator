@@ -4,9 +4,10 @@ bash review begin, path, terminal, resume and retire sections, the usage lines
 of `path`, `retire`, `ci` and `rerun`, and the one state read `terminal` and
 `resume` make. Resume's cases that rest on git's worktree and discard semantics
 run in a real repository instead: its first rerun, its dirty tree refused and
-discarded, its rebase, its side checkout, its off-branch refusals and its
-runs from another directory. Its refusals of a loop that is not pending or
-interrupted, and its mid-redo rerun, next and terminate, stay on FakeGit.
+discarded, its rebase, its stopped git am, its side checkout, its off-branch
+refusals and its runs from another directory. Its refusals of a loop that is
+not pending or interrupted, and its mid-redo rerun, next and terminate, stay on
+FakeGit.
 Most of resume's discard cases, and its refusals off the flow's branch, run in
 an autopilot session."""
 from __future__ import annotations
@@ -16,10 +17,10 @@ import shutil
 
 import pytest
 
-from conftest import (AUTOPILOT, PINNED_CLOCK, CLAUDE, TICKET_PARENT, FakeClock, answered,
-                      committed, fake, hold_flow, move_elsewhere, orch_review, outcome,
-                      rebasing, record, record_base, refuse, run_git, run_git_failing,
-                      state_json, worktree_add, write)
+from conftest import (AUTOPILOT, PINNED_CLOCK, CLAUDE, TICKET_PARENT, FakeClock, am_stopped,
+                      answered, committed, fake, hold_flow, interactive_refusal, move_elsewhere,
+                      orch_review, outcome, rebasing, record, record_base, refuse, run_git,
+                      run_git_failing, state_json, stopped_am, tip, worktree_add, write)
 from orch import review
 from orch.cli import run_context
 from orch.git import Git
@@ -410,9 +411,7 @@ def test_a_dirty_tree_in_an_interactive_main_checkout_is_refused_touching_nothin
     before = facts(resuming)
 
     assert answered(capsys, orch_resume(seed, resuming)) == (
-        1, "", "orch: uncommitted or in-progress work on the flow's branch in the main checkout -"
-        " discard it yourself (README.md): git -C \"%s\" reset --hard && git -C \"%s\" clean -fd\n"
-        % (resuming, resuming))
+        1, "", interactive_refusal(resuming, "README.md"))
     assert facts(resuming) == before
 
 
@@ -436,6 +435,15 @@ def test_a_rebase_in_progress_on_the_flow_s_branch_is_its_branch_and_discarded(r
     assert capsys.readouterr() == ("rerun 2\n", "")
     assert not rebasing(str(resuming))
     assert run_git(resuming, "branch", "--show-current") == TICKET_PARENT
+
+
+def test_a_clean_tree_am_on_the_flow_s_branch_under_autopilot_is_discarded_then_reruns(
+        resuming, capsys, seed):
+    before = stopped_am(resuming, "feature.txt")
+
+    assert orch_resume(seed, resuming, AUTOPILOT) == 0
+    assert capsys.readouterr() == ("rerun 2\n", "")
+    assert (am_stopped(resuming), tip(resuming, TICKET_PARENT)) == (False, before)
 
 
 @pytest.mark.parametrize("how, recorded, message", [

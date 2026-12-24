@@ -12,10 +12,11 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (GLOBAL_CONFIG, TOP_LEVEL_LOOKUP, CountingGit, ReadCountingGit, committed,
-                      conflict_edits, copied_origin, died_of, exclude_orchestrator, fresh_loaded,
-                      git_argv, git_bytes, git_identity, git_repo, origin_clone, run_git,
-                      run_git_failing, tip, worktree_add, wrapped_git, write_staged, wt_path)
+from conftest import (GLOBAL_CONFIG, TOP_LEVEL_LOOKUP, CountingGit, ReadCountingGit, am_stopped,
+                      commit_of, committed, conflict_edits, copied_origin, died_of,
+                      exclude_orchestrator, fresh_loaded, git_argv, git_bytes, git_identity,
+                      git_repo, origin_clone, run_git, run_git_failing, stopped_am, tip,
+                      worktree_add, wrapped_git, write_staged, wt_path)
 from orch.checkout import BoundCheckout
 from orch.git import Git, GitFailure, Worktree, cannot_start_refusal, git_push_reason, git_reason
 from orch.git_fake import COULD_NOT, FakeGit
@@ -439,6 +440,8 @@ MOVED_COMMANDS = (
     "reset_hard",
     "clean",
     "rebase_abort",
+    "am_abort",
+    "checkout_force",
     "fetch_branch",
     "worktree_force_remove",
     "worktree_prune",
@@ -2113,6 +2116,34 @@ def test_a_merge_in_progress_is_seen_and_aborted_the_same_from_a_real_repo_and_t
     assert alike(git, "merge_abort") is None
     assert fails_alike(git, "merge_in_progress") is False
     assert command_fails_alike(git, "merge_abort").stderr.startswith("fatal: ")
+
+
+def test_a_stopped_am_is_aborted_the_same_from_a_real_repo_and_the_fake(landing):
+    _, wt = landing
+    before = stopped_am(wt, "a.txt")
+    git = Git().at(str(wt))
+
+    assert alike(git, "am_abort") is None
+    assert (am_stopped(wt), commit_of(wt)) == (False, before)
+    assert command_fails_alike(git, "am_abort").stderr
+
+
+def test_a_forced_checkout_drops_tracked_edits_keeping_orig_head_the_same_from_both(landing):
+    _, wt = landing
+    run_git(wt, "update-ref", "ORIG_HEAD", "HEAD~1")
+    before = commit_of(wt), run_git(wt, "rev-parse", "ORIG_HEAD")
+    (wt / "b.txt").write_text("edited\n")
+    (wt / "new.txt").write_text("new\n")
+    git = Git().at(str(wt))
+
+    assert alike(git, "checkout_force") is None
+    assert git.status() == "?? new.txt\n"
+    assert (commit_of(wt), run_git(wt, "rev-parse", "ORIG_HEAD")) == before
+
+
+def test_a_forced_checkout_git_refuses_fails_the_same_from_both(tmp_path):
+    assert command_fails_alike(Git().at(str(tmp_path)), "checkout_force").stderr.startswith(
+        "fatal: ")
 
 
 def test_a_hard_reset_and_a_clean_discard_tracked_then_untracked_work_the_same_from_both(

@@ -214,14 +214,14 @@ def discard_create_work(checkout: BoundCheckout, env: Mapping[str, str], name: s
     discard_flow_branch_work. On any other branch -
     foreign, or plugin-made but not the flow's, a rebase in progress naming
     the branch it rebases - it discards nothing: with no work to discard it
-    returns, so the caller goes on, and with any it dies, exit 1, naming that
-    branch."""
+    returns, so the caller goes on, and with any - a stopped `git am` that
+    left the tree clean included - it dies, exit 1, naming that branch."""
     branch = checkout.branch_or_rebasing()
     if branch is None or branch == name:
         discard_flow_branch_work(checkout, env)
         return
-    merging, rebasing, dirty = checkout.work_to_discard()
-    if merging or rebasing or dirty:
+    merging, rebasing, am_stopped, dirty = checkout.work_to_discard()
+    if merging or rebasing or am_stopped or dirty:
         die("branch create: the current branch %s is not the flow's branch %s - nothing was"
             " discarded" % (branch, name))
 

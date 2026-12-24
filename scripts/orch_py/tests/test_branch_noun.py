@@ -4,13 +4,13 @@ base-sha and retire against real repositories with a real origin under
 tmp_path, since base-sha's fallback is git's merge-base and retire's moves are
 git's own ref naming beside same-named tags, which a fake would only restate -
 as are create's and off's full-ref naming beside same-named tags, git's own
-refusal of a clashing checkout, and create, off and busy for a handed checkout
-read from another repository's directory. Three base-sha cases rest on no git
-semantics, so they run on a fake at ROOT instead: its fallback with no recorded
-SHA, on ReadCountingGit to count its reads of the branch's record, and its
-refusals of a detached HEAD and of a base neither on origin nor local, on
-FakeGit. Each expected message, exit code and order of checks is the noun's
-contract, verbatim."""
+refusal of a clashing checkout, create over a stopped `git am`, and create, off
+and busy for a handed checkout read from another repository's directory. Three
+base-sha cases rest on no git semantics, so they run on a fake at ROOT instead:
+its fallback with no recorded SHA, on ReadCountingGit to count its reads of the
+branch's record, and its refusals of a detached HEAD and of a base neither on
+origin nor local, on FakeGit. Each expected message, exit code and order of
+checks is the noun's contract, verbatim."""
 from __future__ import annotations
 
 import contextlib
@@ -19,9 +19,10 @@ import json
 import pytest
 
 from conftest import (AUTOPILOT_ONLY, GITHUB_ORIGIN, CountingGh, CountingGit, ReadCountingGit,
-                      commit_of, committed, copied_origin, exclude_orchestrator, fake, git_of,
-                      hold_flow, orch_branch_from_elsewhere, origin_main_clone, outcome,
-                      read_only, record_base, run_git, state_json, tip)
+                      am_stopped, commit_of, committed, copied_origin, exclude_orchestrator, fake,
+                      git_identity, git_of, hold_flow, interactive_refusal,
+                      orch_branch_from_elsewhere, origin_main_clone, outcome, read_only, record_base,
+                      run_git, state_json, stopped_am, tip, write)
 from orch import branch as module
 from orch.branch_record import branch_record_key
 from orch.cli import run_context
@@ -319,7 +320,8 @@ def flowing(tmp_path, on="main", recorded_branch=None, base="main", issue=11, ph
     git.checkouts[root] = root
     git.seed("worktree_list", answer=[Worktree(root, on)] if main else [
         Worktree("/elsewhere/main", "main"), Worktree(root, on)])
-    for step in ("merge_abort", "rebase_abort", "reset_hard", "clean"):
+    for step in ("merge_abort", "checkout_force", "am_abort", "rebase_abort", "reset_hard",
+                 "clean"):
         git.at(root).seed(step, answer=None)
     git.at(root).seed("status", answer="")
     git.at(root).seed("untracked_repositories", answer=[])
@@ -350,14 +352,6 @@ def untouched(tmp_path, git):
     """What a create that writes nothing must leave as it was: the
     state.json's text and what facts reads."""
     return (state_json(tmp_path).read_text(),) + facts(git)
-
-
-def interactive_refusal(tmp_path, dirty, merging=""):
-    """The flow-branch discard's refusal in an interactive main checkout at
-    tmp_path, naming <dirty> and the abort command <merging> names."""
-    return ("orch: uncommitted or in-progress work on the flow's branch in the main checkout -"
-            " discard it yourself (%s): %sgit -C \"%s\" reset --hard && git -C \"%s\" clean -fd\n"
-            % (dirty, merging, tmp_path, tmp_path))
 
 
 def foreign_refusal(branch):
@@ -627,6 +621,17 @@ def test_a_restart_s_failed_discard_step_dies_naming_it(tmp_path, seed, capsys):
         "orch: could not discard: git reset --hard failed in %s\n" % tmp_path))
 
 
+def test_a_restart_s_failed_am_abort_dies_naming_it(tmp_path, seed, capsys):
+    git = restarting(tmp_path, on=FLOW)
+    write(tmp_path / ".git", "HEAD", "ref: refs/heads/" + FLOW)
+    write(tmp_path / ".git", "rebase-apply/applying")
+    git.at(str(tmp_path)).seed("am_abort", answer=GitFailure(128, "fatal: am refused\n"))
+
+    assert create(capsys, seed, git, env=AUTOPILOT_ONLY) == (1, "", (
+        "fatal: am refused\n"
+        "orch: could not discard: git am --abort failed in %s\n" % tmp_path))
+
+
 def test_a_restart_on_a_dirty_branch_not_the_flow_s_dies_discarding_nothing(
         tmp_path, seed, capsys):
     git = restarting(tmp_path, on="human-scratch", dirty=["README.md", "untracked.txt"])
@@ -860,7 +865,7 @@ def test_create_with_no_issue_recorded_is_refused_writing_nothing(tmp_path, seed
     assert untouched(tmp_path, git) == before
 
 
-# Real repositories: the full-ref naming, and git's refusal of a checkout.
+# Real repositories: the full-ref naming, git's refusal of a checkout, and a stopped `git am`.
 
 
 @pytest.mark.parametrize("kind", ["tag", "branch"])
@@ -917,6 +922,42 @@ def test_a_restart_whose_checkout_git_refuses_dies_with_git_s_message_after_it(
     assert err.endswith("orch: could not check out %s\n" % FLOW)
     assert (run_git(root, "branch", "--show-current"),
             (root / "docs" / "agents" / "plan.md").read_text()) == ("main", "mine\n")
+
+
+def restarting_with_an_am(root, on):
+    """The repository at <root> with flow feat's branch FLOW made and
+    recorded, and a `git am` stopped with a clean tree on branch <on>, made
+    when it is not FLOW: the commit <on> named before the am. git's identity
+    is set there, for the abort the code under test runs."""
+    git_identity(root)
+    run_git(root, "branch", FLOW)
+    record_base(root, FLOW, base="main", sha=tip(root, FLOW))
+    hold_flow(root, slug="feat", phase="implement", issue=11, branch=FLOW, base="main")
+    exclude_orchestrator(root)
+    run_git(root, "checkout", "-q", *([on] if on == FLOW else ["-b", on]))
+    return stopped_am(root, "a.txt")
+
+
+def test_create_on_a_branch_not_the_flow_s_with_a_clean_tree_am_dies_discarding_nothing(
+        off_repo, seed, capsys):
+    root, _, _ = off_repo
+    restarting_with_an_am(root, "human-scratch")
+    before = commit_of(root)
+
+    assert orch(capsys, "create", git=Git(cwd=str(root)), gh=fake(seed), env=AUTOPILOT_ONLY) == (
+        1, "", foreign_refusal("human-scratch"))
+    assert (am_stopped(root), tip(root, "human-scratch")) == (True, before)
+
+
+def test_a_restart_on_the_flow_s_branch_under_autopilot_discards_a_clean_tree_am(
+        off_repo, seed, capsys):
+    root, _, _ = off_repo
+    before = restarting_with_an_am(root, FLOW)
+
+    assert orch(capsys, "create", git=Git(cwd=str(root)), gh=fake(seed), env=AUTOPILOT_ONLY) == (
+        0, FLOW + "\n", "")
+    assert (am_stopped(root), tip(root, FLOW), run_git(root, "branch", "--show-current")) == (
+        False, before, FLOW)
 
 
 # --- busy ------------------------------------------------------------------------------

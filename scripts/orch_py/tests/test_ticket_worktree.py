@@ -21,9 +21,10 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (TICKET7, TICKET_PARENT, added, committed, died_of, files_under, git_of,
-                      has_branch, lock_ref, mid_rebase, move_elsewhere, no_worktrees, orch_tw,
-                      rebasing, run_git, run_git_failing, tip, worktree_add, wt_path)
+from conftest import (TICKET7, TICKET_PARENT, added, am_stopped, committed, died_of, files_under,
+                      git_of, has_branch, lock_ref, mid_rebase, move_elsewhere, no_worktrees,
+                      orch_tw, rebasing, run_git, run_git_failing, stopped_am, tip, worktree_add,
+                      wt_path)
 from orch import ticket_worktree
 from orch.checkout import BoundCheckout
 from orch.cli import run_context
@@ -388,6 +389,43 @@ def test_remove_unmerged_aborts_a_mid_rebase_worktree_s_rebase_then_removes_it(t
     assert orch_tw("remove", "7", "--unmerged") == 0
 
     assert not os.path.exists(wt) and not has_branch(ticket7_repo, TICKET7)
+
+
+def test_remove_unmerged_ends_an_am_that_left_conflicted_paths_then_removes_it(ticket7_repo):
+    wt = wt_path(ticket7_repo, 7)
+    stopped_am(wt, "feature.txt", "-3")
+    assert run_git(wt, "status", "--porcelain") != ""
+
+    assert orch_tw("remove", "7", "--unmerged") == 0
+
+    assert not os.path.exists(wt) and not has_branch(ticket7_repo, TICKET7)
+
+
+def test_remove_unmerged_ends_an_am_and_the_rebase_it_is_stopped_in_then_removes_it(ticket7_repo):
+    wt = wt_path(ticket7_repo, 7)
+    mid_rebase(ticket7_repo, wt)
+    run_git(wt, "reset", "-q", "--hard")
+    stopped_am(wt, "feature.txt")
+    assert rebasing(wt)
+
+    assert orch_tw("remove", "7", "--unmerged") == 0
+
+    assert not os.path.exists(wt) and not has_branch(ticket7_repo, TICKET7)
+
+
+def test_remove_unmerged_dies_when_git_refuses_the_am_s_abort_keeping_the_edits(ticket7_repo,
+                                                                                capsys):
+    # An unstaged edit stands where the abort would rewind feature.txt.
+    wt = wt_path(ticket7_repo, 7)
+    stopped_am(wt, "README.md", applied={"feature.txt": "patched\n"})
+    Path(wt, "feature.txt").write_text("edited since\n")
+
+    code, out, err = died_of(capsys, lambda: orch_tw("remove", "7", "--unmerged"))
+
+    assert (code, out) == (1, "")
+    assert err.endswith("orch: could not abort the git am in progress in ticket worktree %s\n" % wt)
+    assert am_stopped(wt) and has_branch(ticket7_repo, TICKET7)
+    assert Path(wt, "feature.txt").read_text() == "edited since\n"
 
 
 def test_discard_of_a_merged_branch_takes_it_without_unmerged(ticket7_repo):
