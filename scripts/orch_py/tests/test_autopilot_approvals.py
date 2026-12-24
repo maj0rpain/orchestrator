@@ -278,6 +278,11 @@ class MeanwhileGh(TickCountingGh):
         return read
 
 
+def meanwhile(change):
+    """A MeanwhileGh whose <meanwhile> is <change>."""
+    return type("Meanwhile", (MeanwhileGh,), {"meanwhile": staticmethod(change)})
+
+
 def record_moved(t):
     """The approval record of PR #12 edited to HEAD, as the end of a sync
     moves it, the claim already released."""
@@ -293,9 +298,8 @@ def record_moved(t):
 def test_no_approval_is_withdrawn_when_another_watcher_syncs_the_pr_within_the_tick(
         t, change, recorded):
     outdated(t)
-    syncing = type("Syncing", (MeanwhileGh,), {"meanwhile": staticmethod(lambda: change(t))})
 
-    assert t.tick(gh_class=syncing) == 0
+    assert t.tick(gh_class=meanwhile(lambda: change(t))) == 0
     assert t.left() == ([LABEL], [record_text(recorded)])
 
 
@@ -370,9 +374,8 @@ def test_no_approval_is_returned_for_a_reason_gone_since_the_tick_read_it(t, bef
     t.pr()
     t.label(login="eve")
     before(t)
-    changing = type("Changing", (MeanwhileGh,), {"meanwhile": staticmethod(lambda: change(t))})
 
-    assert t.tick(gh_class=changing) == 0
+    assert t.tick(gh_class=meanwhile(lambda: change(t))) == 0
     assert t.left() == ([LABEL], [])
 
 
@@ -386,9 +389,8 @@ def test_an_approval_by_the_command_as_the_tick_finishes_a_withdrawal_stands(t):
     t.seed.fail_times("adapter_pr_label_remove", 1, "HTTP 502")
     assert t.tick() == 0
     before = t.left()[1]
-    approving = type("Approving", (MeanwhileGh,), {"meanwhile": staticmethod(lambda: approve(t))})
 
-    assert t.tick(gh_class=approving) == 0
+    assert t.tick(gh_class=meanwhile(lambda: approve(t))) == 0
     assert t.left() == ([LABEL], before + [record_text(HEAD)])
 
 

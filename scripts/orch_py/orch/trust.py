@@ -1,9 +1,9 @@
 """The Trust module, its one copy since the bash one went, kept to what the
-issue, init, pr, side-checkout and autopilot nouns and the Comments module
-use: the Trusted comment filter, the fork-PR filter, the attended reads'
-trusted-issue warning, `issue fetch --trusted`'s refusal, and the issue trust
-rule, issue check and writer text autopilot's pickup trust step and candidates
-verdict read.
+issue, init, pr, side-checkout and autopilot nouns and the Comments, Merged-PR
+close and Merge approval modules use: the Trusted comment filter, the fork-PR
+filter, the attended reads' trusted-issue warning, `issue fetch --trusted`'s
+refusal, and the issue trust rule, issue check and writer text autopilot's
+pickup trust step and candidates verdict read.
 
 The issue trust rule has one copy, authorship_check: a pure rule over an
 issue's Authorship record, the gh adapter's - its author's login and

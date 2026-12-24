@@ -68,8 +68,8 @@ def tip_of(origin, branch):
 
 class SyncGit(Git):
     """The real adapter, the pushes and config writes it is asked for run
-    through a case's <push> and <config_set>, class attributes, where it gives
-    any."""
+    through a case's <push_through> and <config_set_through>, class attributes,
+    where it gives any."""
 
     push_through = config_set_through = None
 

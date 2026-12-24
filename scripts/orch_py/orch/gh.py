@@ -610,8 +610,9 @@ class ClaimRow(NamedTuple):
 
 
 class Check(NamedTuple):
-    """One check of a PR: its bucket - pass, fail, pending, skipping or
-    cancel - its name and its link, "" for a check that has none."""
+    """One check of a PR or a commit: its bucket - pass, fail, pending,
+    skipping or cancel - its name and its link, "" for a check that has
+    none."""
 
     bucket: str
     name: str

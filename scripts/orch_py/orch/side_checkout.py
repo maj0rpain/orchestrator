@@ -10,9 +10,9 @@ where a flow is archived, are orch.archive's.
 The autopilot noun reaches add, with the name a picked-up issue's side checkout
 is made under, the finished sweep (prune), whose merged-PR close calls the
 Merged-PR close module's close_missed_finish (orch/merged_close.py)
-in-process, and the side checkout an issue's marker records. A side
-checkout is a worktree the plugin makes under the main
-checkout's .orchestrator/checkouts/; the marker in the worktree's own git
+in-process, and the side checkout an issue's marker records, which the Merge
+sync module (orch/merge_sync.py) looks up too. A side checkout is a worktree
+the plugin makes under the main checkout's .orchestrator/checkouts/; the marker in the worktree's own git
 folder - which git deletes with the worktree - is what makes it one, never a
 flow's state file, since a hand-made worktree can hold a flow too.
 The verbs run as the bash noun ran them, save four departures. First, an

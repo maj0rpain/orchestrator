@@ -4,6 +4,9 @@ is marked ready, and the wait `review ci` makes. The review noun's `review ci`
 parses its arguments and builds the call (CiCall) and hands it to ci_once or
 ci_wait; its `review rerun`, `review ci-log` and `review ready`, and the pr
 noun's `pr ready`, read the rest here, and doctor's CI check reads ci_probe.
+The merge queue reads here too: the Merge queue module the counted checks of a
+PR and their classification, the Merge approval module one look at them
+(ci_counted_probe), and autopilot's tick the grace (ci_grace_or_die).
 
 `review ci [--no-wait] [<pr>]` waits on the flow's PR or the one given: the
 grace counted from the push, read from the head's remote-tracking reflog
@@ -42,7 +45,8 @@ from orch.wait import Guard, StoredTotal, still_running, wait_block
 # The indent of a classification's detail lines, like doctor's remedies.
 CI_DETAIL_INDENT = "      "
 # The buckets of a failed or cancelled check: what ci_classify calls failing,
-# and what review rerun and review ci-log act on.
+# what review rerun and review ci-log act on, and what the Merge queue module
+# picks a base branch commit's failed checks by.
 FAILING_BUCKETS = ("fail", "cancel")
 
 # The five verdict words, printed as they are: every Verdict carries one.
