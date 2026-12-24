@@ -47,6 +47,12 @@ BAD_INTEGER = ("orch: orchestrator.autopilot.%s is %s - it must be a positive in
 NOW_PAST = NOW - 60
 
 
+def ready_spec_line(n):
+    """The line gh prints for open issue #n of acme/widgets, ready for agent
+    at spec and blocked by none, in FLOW_ROW_JQ's fields."""
+    return '[%d,"OPEN",["orch:spec","ready-for-agent"],"acme/widgets",[]]' % n
+
+
 class Picker(Ticker):
     """The tick fixture, with issues a pickup can make a side checkout for
     and side checkouts already holding a flow."""
@@ -358,7 +364,7 @@ def test_a_sync_request_in_a_free_sync_slot_is_read_and_the_phase_past_the_cap_n
 def test_a_row_served_late_whose_issue_is_no_longer_pickable_there_is_skipped_silently(
         p, capsys, state, labels):
     p.issue(47, "Late 47")
-    p.seed.lag("adapter_issues_any_labelled_rows", 1, '[47,"OPEN",["orch:spec","ready-for-agent"],"acme/widgets",[]]')
+    p.seed.lag("adapter_issues_any_labelled_rows", 1, ready_spec_line(47))
     p.seed.issue(47, state, *labels)
 
     assert p.tick() == 0
@@ -369,7 +375,7 @@ def test_a_row_served_late_whose_issue_is_no_longer_pickable_there_is_skipped_si
 
 def test_the_pickup_acts_on_the_direct_read_s_limited_flag_not_the_row_s(p):
     p.issue(48, "Limited 48", "orch:limited", *READY_SPEC)
-    p.seed.lag("adapter_issues_any_labelled_rows", 1, '[48,"OPEN",["orch:spec","ready-for-agent"],"acme/widgets",[]]')
+    p.seed.lag("adapter_issues_any_labelled_rows", 1, ready_spec_line(48))
 
     assert p.tick() == 0
     assert p.runs() == ["48"]
@@ -502,8 +508,7 @@ def test_a_blocker_only_the_direct_read_shows_stops_the_claim_silently(p, capsys
     p.issue(47, "Late 47")
     p.seed.issue(46, "open")
     p.seed.blocked_by(47, 46)
-    p.seed.lag("adapter_issues_any_labelled_rows", 1,
-               '[47,"OPEN",["orch:spec","ready-for-agent"],"acme/widgets",[]]')
+    p.seed.lag("adapter_issues_any_labelled_rows", 1, ready_spec_line(47))
 
     assert p.tick(gh_class=ReadCounting) == 0
     assert (p.gh.reads, p.children.calls, p.seed.claim_held(47)) == ([47], [], False)
@@ -569,7 +574,7 @@ def test_an_issue_whose_stale_claim_the_tick_released_is_read_directly_and_not_c
         p, capsys):
     p.issue(7, "Released 7")
     p.claim(7)
-    p.seed.lag("adapter_issues_any_labelled_rows", 1, '[7,"OPEN",["orch:spec","ready-for-agent"],"acme/widgets",[]]')
+    p.seed.lag("adapter_issues_any_labelled_rows", 1, ready_spec_line(7))
 
     assert p.tick(gh_class=ReadCounting) == 0
     assert (p.gh.reads, p.seed.claim_held(7), p.runs()) == ([7], False, [])

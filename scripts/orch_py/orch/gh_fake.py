@@ -142,16 +142,16 @@ and 0 is kept:
                     seeded: foreign links, held apart from blocked_by/<n>.
                     Each blocker listing skips an empty line; blockers and
                     blockers_states refuse the first of the others, and
-                    issue_blockers, issues_any_labelled_rows and
-                    issue_flow_row list them after #n's own blockers; the
-                    open-blocker counts ignore them, which claims nothing
-                    about GitHub's own count, and no other operation reads
-                    or writes them
+                    issue_blockers, issues_any_labelled_rows,
+                    issues_open_candidate_rows and issue_flow_row list them
+                    after #n's own blockers; the open-blocker counts ignore
+                    them, which claims nothing about GitHub's own count, and
+                    no other operation reads or writes them
   foreign_issues/<owner>/<name>/<n>/{state,title,reason}
                     issue #n of another repository, its files as an issue's,
                     read by issue_blockers, and its state and reason by
-                    issues_any_labelled_rows and issue_flow_row; absent, it
-                    is open with an empty title
+                    issues_any_labelled_rows, issues_open_candidate_rows and
+                    issue_flow_row; absent, it is open with an empty title
   foreign_issues/<owner>/<name>/<n>/closing_prs
                     the merged PRs of its own repository that closed it, one
                     "<pr><TAB><base branch><TAB><merge commit>" per line;

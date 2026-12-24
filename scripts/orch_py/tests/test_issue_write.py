@@ -1,7 +1,7 @@
-"""The issue noun's write verbs - update, comment, publish, triage and close -
-run in-process against the gh fake on a tmp_path store: each checked by its
-stdout, its exit code, its `orch:` message and the GitHub state the store
-holds afterwards."""
+"""The issue noun's write verbs - update, comment, publish, triage, close, block
+and unblock - run in-process against the gh fake on a tmp_path store: each
+checked by its stdout, its exit code, its `orch:` message and the GitHub state
+the store holds afterwards."""
 from __future__ import annotations
 
 from pathlib import Path
