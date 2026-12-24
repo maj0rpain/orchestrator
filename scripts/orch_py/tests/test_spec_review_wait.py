@@ -2,7 +2,9 @@
 FakeClock - its sleep advancing its clock, so no test sleeps - with the
 round directory and the orchestrator directory's wait/ folder under
 tmp_path, each call checked by its stdout, its exit code, its `orch:` lines
-and the stored total it leaves - as the bash spec-review wait answered."""
+and the stored total it leaves - as the bash spec-review wait answered, but
+for the round token, which bash's wait never read: the total it keys and the
+refusal when it cannot be read."""
 from __future__ import annotations
 
 import os

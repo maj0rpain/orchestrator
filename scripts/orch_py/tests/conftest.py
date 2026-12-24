@@ -1893,8 +1893,11 @@ def orch_spec(root, seed, *argv, env=None, git=None):
 def reset_round_files(directory):
     """The snapshot of the round directory <directory>, a Path, as a reset
     left it, without its round token - checked to be there and to be 40
-    hexadecimal digits and a newline, as its value is random."""
+    hexadecimal digits and a newline, as its value is random. Every entry of
+    <directory> is checked to be in the snapshot, which misses an empty
+    subdirectory left behind."""
     files = snapshot(directory)
+    assert set(os.listdir(directory)) == {Path(name).parts[0] for name in files}
     assert re.fullmatch(rb"[0-9a-f]{40}\n", files.pop("round-token", b"no round token"))
     return files
 
