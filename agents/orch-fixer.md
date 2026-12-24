@@ -371,7 +371,8 @@ its own `Not checked - <why>` value, for when the check did not run.
 
 **An unpushed commit.** When the site's push was rejected because the branch
 moved on origin, the check still runs against the local diff, since the next
-base sync pushes the commit. Below the outcome, whatever it is, add the line
+base sync, or the human, pushes the commit. Below the outcome, whatever it is,
+add the line
 `The PR does not have <sha> yet: its body may describe that commit.`
 
 ## The record
@@ -428,6 +429,7 @@ Not pushed: <fix commit SHA> - the branch moved on origin; the next base sync pu
 ## CI
 
 <review ci's answer, its detail lines, and any flake rerun spent>
+The PR's head on GitHub lacks <sha>, which is not pushed.   (only when a fix commit is still unpushed)
 
 ## Filed
 
