@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.5.24
+
+The tests of the autopilot container's entrypoint start the container fewer times: an earlier start's state is written by hand, a start ends at the step under test, and starts that repeated each other are merged. Every case they asserted is still asserted. No behaviour changes.
+
 ## 7.5.23
 
 The tests of the ticket noun's `close`, `merge` and `reclaim` and of the ticket-worktree noun start fewer git processes. A test that only needs ticket 7's ticket worktree as its starting state now copies a prebuilt repository that already holds it, made once per test process by the real `ticket-worktree add 7`, and a test that only needs a landed ticket lands it with one fast-forward in place of a whole `ticket merge`. The tests of `add` and of `ticket merge` still run the real verbs. No behaviour change.
