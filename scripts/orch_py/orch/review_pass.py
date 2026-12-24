@@ -171,14 +171,14 @@ def known_items(argv: List[str], gh, checkout: BoundCheckout) -> int:
     pr = current_open_pr(gh, checkout, code=1)
     if pr is not None:
         body = gh_or_die("read the body of PR #%d" % pr, gh.pr_body, pr)
-        text = comments.rendered(gh, "read the comments of PR #%d" % pr, str(pr), kind="pr")
+        pr_comments = comments.trusted(gh, "read the comments of PR #%d" % pr, str(pr), kind="pr")
         if not devfile:
             deviations += section_entries_append(body, "## Deviations")
         declined += section_entries_append(body, "## Review", "declined")
-        for comment in comments.split(text):
-            if has_headings(comment, *REVIEW_PASS_HEADINGS):
-                declined += section_entries_append(comment, "## Review", "declined")
-            rulings += section_entries_append(comment, "## Spec rulings", "spec ruling")
+        for comment in pr_comments:
+            if has_headings(comment["body"], *REVIEW_PASS_HEADINGS):
+                declined += section_entries_append(comment["body"], "## Review", "declined")
+            rulings += section_entries_append(comment["body"], "## Spec rulings", "spec ruling")
     if devfile:
         deviations += text_entries_append(devtext)
     issue_comments = comments.trusted(gh, "read the comments of issue #" + issue, issue)

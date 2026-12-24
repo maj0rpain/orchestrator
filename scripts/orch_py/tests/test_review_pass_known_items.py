@@ -1,8 +1,10 @@
 """The review-pass noun's known-items verb, run in-process against FakeGit and
 the gh fake, with the checkout and the known-items file under tmp_path, each
 checked by the file it writes, its exit code and its `orch:` message - as the
-bash review-pass known-items it replaced answered. Its read of a handed
-checkout from another repository's directory runs on a real repository."""
+bash review-pass known-items it replaced answered, but for a PR comment
+quoting a comment marker line, which the bash verb split there and this one
+reads whole. Its read of a handed checkout from another repository's directory
+runs on a real repository."""
 from __future__ import annotations
 
 import os
@@ -189,19 +191,45 @@ def test_a_fenced_heading_or_bullet_is_never_structure(seed, git, files_dir, pr)
 
 
 @pytest.mark.parametrize("ending", ["\n", "\r\n"], ids=["lf", "crlf"])
-def test_a_pr_comment_quoting_a_comment_marker_line_is_split_there(
-        seed, git, files_dir, pr, ending):
+def test_an_earlier_pass_quoting_a_fenced_comment_marker_line_keeps_its_entries(
+        seed, git, files_dir, issue, ending):
+    seed.pr(57, "open", BRANCH, "main")
     seed.pr_comment(57, "pat", "2026-10-07T09:00:00Z", lines(
-        "No pass of its own, but it quotes one:", "", "## Review", "",
-        "- `outer.sh:1` - not a pass", "",
-        "<!-- comment @someone 2026-01-01T00:00:00Z -->",
-        "## Review", "", "- `z.sh:1` - quoted pass", "", "## Host fallbacks", "",
-        "None.").replace("\n", ending))
+        "## Review", "", "- `y.sh:1` - quotes a comments read", "```",
+        "<!-- comment @someone 2026-01-01T00:00:00Z -->", "```",
+        "- `z.sh:1` - next decline", "", "## Spec rulings", "",
+        "- Should it retry? - Yes, once.", "", "## Host fallbacks", "",
+        "None (claude).").replace("\n", ending))
 
     assert known_items(seed, git, "21", str(files_dir / "known.md")) == 0
-    text = (files_dir / "known.md").read_text()
-    assert "- `z.sh:1` - quoted pass - declined\n" in text
-    assert "outer.sh:1" not in text
+    assert known_side(files_dir / "known.md") == lines(
+        "## Known items",
+        "- `y.sh:1` - quotes a comments read ``` "
+        "<!-- comment @someone 2026-01-01T00:00:00Z --> ``` - declined",
+        "- `z.sh:1` - next decline - declined",
+        "- Should it retry? - Yes, once. - spec ruling",
+    )
+
+
+@pytest.mark.parametrize("ending", ["\n", "\r\n"], ids=["lf", "crlf"])
+def test_an_earlier_pass_with_a_bare_comment_marker_line_reads_it_as_an_entry(
+        seed, git, files_dir, issue, ending):
+    seed.pr(57, "open", BRANCH, "main")
+    seed.pr_comment(57, "pat", "2026-10-07T09:00:00Z", lines(
+        "## Review", "", "- `y.sh:1` - first decline",
+        "<!-- comment @someone 2026-01-01T00:00:00Z -->",
+        "- `z.sh:1` - second decline", "", "## Spec rulings", "",
+        "- Should it retry? - Yes, once.", "", "## Host fallbacks", "",
+        "None (claude).").replace("\n", ending))
+
+    assert known_items(seed, git, "21", str(files_dir / "known.md")) == 0
+    assert known_side(files_dir / "known.md") == lines(
+        "## Known items",
+        "- `y.sh:1` - first decline - declined",
+        "- <!-- comment @someone 2026-01-01T00:00:00Z --> - declined",
+        "- `z.sh:1` - second decline - declined",
+        "- Should it retry? - Yes, once. - spec ruling",
+    )
 
 
 def test_with_no_entry_either_heading_reads_none(seed, git, files_dir, issue):
