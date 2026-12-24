@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.5.3
+
+A docs audit and the Standards reviewer's doc-agreement check no longer raise an ADR that only names something by an old name, or says it is defined in a place it has since left. Before, `/orchestrator:audit-docs` reported each such passage as a decision item on every run, and a change that renamed or moved a skill, command or file could have its PR held in draft over an ADR it did not contradict. A passage the code contradicts in any other way is still put to a human. ADR-0076 records the rule for every ADR, amending ADR-0014, whose exception for old names read as covering only the ADRs before it.
+
 ## 7.5.2
 
 The docs linter's rules no longer each write out what to do with a missing or unreadable file. One reader, `judge_files`, gives a rule each file's missing line, its unread line or the lines the rule finds in it. The rules it does not fit read through the per-file reader under it, `read_file`, and five rules that grep a list of files share `matched_findings`. `files_present` is gone. A rule written on these readers cannot pass an unreadable file in silence. No finding line changes for a file that stays on disk while the linter runs.
