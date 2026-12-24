@@ -1,10 +1,13 @@
 """The docs linter's shared readers, orch.docs_lint.markdown, in process on
 tmp_path files: the Markdown section reader and its first-block form, the
-numbered-step reader, the skill listers, the files-present reader and the whitespace-flattening
-helper, each reading a file as awk, grep, sed and tr read one, and the grep
-line reader and grep -n matcher telling a file that exists but cannot be read
-apart from one grep prints no line of. The markdown section reader's
-self-tests live here."""
+numbered-step reader, the skill listers, the files-present reader and the
+whitespace-flattening helper, each reading a file as awk, grep, sed and tr read
+one, and the grep line reader and grep -n matcher telling a file that exists but
+cannot be read apart from one grep prints no line of. Then the run cache they
+share with the readable-lines reader and the glob, tree and walk listers: a
+first read or listing, an unreadable file's None included, held as each
+caller's own copy until the run ends, and a nested run starting empty. The
+markdown section reader's self-tests live here."""
 from __future__ import annotations
 
 import contextlib
