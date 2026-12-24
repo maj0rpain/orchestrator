@@ -18,10 +18,10 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (ARCHIVE_STAMP, GITHUB_ORIGIN, archive_clock, archive_main, archived,
-                      block_archive, done_flow, exclude_orchestrator, fake, has_branch, hold_flow,
-                      mark_side, move_elsewhere, opens_tally, origin_main_clone, outcome, pause_of,
-                      run_git, side_checkout, uat_default_clone, worktree_add, wt_path)
+from conftest import (ARCHIVE_STAMP, GITHUB_ORIGIN, add_origin, archive_clock, archive_main,
+                      archived, block_archive, done_flow, exclude_orchestrator, fake, has_branch,
+                      hold_flow, mark_side, move_elsewhere, opens_tally, origin_main_clone, outcome,
+                      pause_of, run_git, side_checkout, uat_default_clone, worktree_add, wt_path)
 from orch import side_checkout as module
 from orch.cli import run_context
 from orch.gh_fake import API_LIMIT
@@ -191,7 +191,7 @@ def test_add_from_another_directory_adds_the_side_checkout_under_the_handed_chec
 
 def test_prune_from_another_directory_sweeps_the_handed_checkout_s_side_checkouts(
         capsys, monkeypatch, main, tmp_path, seed):
-    run_git(main, "remote", "add", "origin", GITHUB_ORIGIN["origin"])
+    add_origin(main, GITHUB_ORIGIN["origin"])
     qk = worktree_add(main, main / ".orchestrator" / "checkouts" / "qk", "-b", "quick/7-qk")
     mark_side(qk)
     seed.default_branch("main\n")

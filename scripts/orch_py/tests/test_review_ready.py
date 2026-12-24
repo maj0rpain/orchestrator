@@ -13,8 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (AUTOPILOT, CLAUDE, GITHUB_ORIGIN, answered, archive_main, git_repo,
-                      hold_flow, mark_side, move_elsewhere, orch_review, read_only, run_git,
+from conftest import (AUTOPILOT, CLAUDE, GITHUB_ORIGIN, add_origin, answered, archive_main,
+                      git_repo, hold_flow, mark_side, move_elsewhere, orch_review, read_only,
                       side_checkout, snapshot, state_json, worktree_add, wt_path)
 from orch import review
 from orch.cli import run_context
@@ -198,7 +198,7 @@ POINTER = ("orch: this is a side checkout - once PR #%d merges, run /orchestrato
 def main(tmp_path):
     """A repository with one commit and its origin on GitHub: its root."""
     path = archive_main(tmp_path)
-    run_git(path, "remote", "add", "origin", GITHUB_ORIGIN["origin"])
+    add_origin(path, GITHUB_ORIGIN["origin"])
     return path
 
 

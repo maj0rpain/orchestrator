@@ -1982,10 +1982,10 @@ def test_a_dirty_worktree_is_force_removed_then_pruned_the_same_from_both(forkin
 
 
 @pytest.fixture(scope="module")
-def landing_template(forking_template, tmp_path_factory):
+def forked_template(forking_template, tmp_path_factory):
     """The forked fixture's repositories, built once for the module on a copy
     of forking_template, with no worktree: their directory."""
-    base = tmp_path_factory.mktemp("landing")
+    base = tmp_path_factory.mktemp("forked")
     copied_origin(forking_template, base, "forking")
     root = base / "forking"
     git_identity(root)
@@ -1998,12 +1998,12 @@ def landing_template(forking_template, tmp_path_factory):
 
 
 @pytest.fixture
-def forked(landing_template, tmp_path):
+def forked(forked_template, tmp_path):
     """The forking fixture's clone with git's identity set, .orchestrator/
     kept out of git status, TICKET forked from PARENT and one commit on each
     since, PARENT checked out and TICKET in no worktree - a private copy of
-    landing_template: its root, resolved."""
-    copied_origin(landing_template, tmp_path, "forking")
+    forked_template: its root, resolved."""
+    copied_origin(forked_template, tmp_path, "forking")
     return tmp_path.resolve() / "forking"
 
 
