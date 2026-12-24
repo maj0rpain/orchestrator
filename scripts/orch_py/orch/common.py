@@ -21,8 +21,11 @@ every run:
 - the file reads: read_text (as bash's $(<file) gives it), read_raw,
   read_bytes, read_bytes_opt, file_lines and nonempty_file, the dying reads
   read_or_die, read_existing_or_die, read_text_or_die, file_or_die,
-  comment_file_or_die and comment_text_or_die, and read_cache, a run-scoped
-  cache of them;
+  comment_file_or_die and comment_text_or_die;
+- the run cache: run_cache, which starts and ends one, and run_memo, the
+  helper every reader cached in it calls - read_bytes_opt, read_raw and
+  file_lines here, the docs linter's readers and listers in its markdown
+  module;
 - the file writes: file_write, file_write_atomic, text_file_write,
   text_file_append, copy_or_die (bash's cp) and mkdir_p_or_die (bash's
   mkdir -p);
@@ -281,78 +284,62 @@ def file_write_atomic(path: str, text: str, make_directory: bool = True) -> bool
     return True
 
 
-# Active run-scoped file read caches (bytes, raw text, lines), populated only
-# inside `with read_cache():` (e.g. a single docs_lint run). None otherwise, so
-# normal commands never retain stale reads across mutations.
-_READ_CACHE: Optional[Tuple[Dict[bytes, Optional[bytes]], Dict[bytes, Optional[str]],
-                            Dict[bytes, List[str]]]] = None
+# The active run cache, each bucket's answers by key; None with no run cache
+# active. Only run_cache and run_memo touch it.
+_RUN_CACHE: Optional[Dict[str, Dict[Any, Any]]] = None
 
 
-class _ReadCacheContext:
-    """Context manager enabling a run-scoped cache for read_bytes, read_raw and
-    file_lines. Nested entries preserve the outer cache on exit."""
+class run_cache:
+    """Context manager starting a run cache, which holds every answer run_memo
+    is asked for until the block ends, normally or by an exception. One nested
+    in another starts empty, and the outer one is back when it ends. For a
+    read-only scan, as its answers outlive a change on disk: orch.docs_lint.cli's
+    _walk, the docs linter's walk of its checks, is the only production code
+    that enters it, so every other command reads the disk on each call."""
 
-    def __init__(self) -> None:
-        self._prev = None
-
-    def __enter__(self) -> "_ReadCacheContext":
-        global _READ_CACHE
-        self._prev = _READ_CACHE
-        _READ_CACHE = ({}, {}, {})
-        return self
+    def __enter__(self) -> None:
+        global _RUN_CACHE
+        self._outer = _RUN_CACHE
+        _RUN_CACHE = {}
 
     def __exit__(self, *exc) -> None:
-        global _READ_CACHE
-        _READ_CACHE = self._prev
+        global _RUN_CACHE
+        _RUN_CACHE = self._outer
 
 
-def read_cache() -> _ReadCacheContext:
-    """Returns a context manager that caches read_bytes, read_raw and
-    file_lines for the duration of a read-only scan."""
-    return _ReadCacheContext()
+def run_memo(bucket: str, key: Any, compute: Callable[[], Any]) -> Any:
+    """What <compute> answers, computed once per <key> of <bucket> in a run
+    cache, a None answer included, and on every call with none active. Each
+    reader names a bucket of its own. The stored answer itself is given, so a
+    reader that answers a list hands out a copy."""
+    if _RUN_CACHE is None:
+        return compute()
+    answers = _RUN_CACHE.setdefault(bucket, {})
+    if key not in answers:
+        answers[key] = compute()
+    return answers[key]
 
 
 def read_bytes_opt(path: Union[str, bytes]) -> Optional[bytes]:
-    """The file's raw bytes, or None on OSError; cached when read_cache() is
-    active."""
-    cache = _READ_CACHE
-    if cache is not None:
-        key = os.fsencode(path)
-        bytes_cache = cache[0]
-        if key in bytes_cache:
-            return bytes_cache[key]
+    """The file's raw bytes, or None on OSError; read once in a run cache."""
+    def read() -> Optional[bytes]:
         try:
             with open(path, "rb") as f:
-                data: Optional[bytes] = f.read()
+                return f.read()
         except OSError:
-            data = None
-        bytes_cache[key] = data
-        return data
-    try:
-        with open(path, "rb") as f:
-            return f.read()
-    except OSError:
-        return None
+            return None
+
+    return run_memo("read_bytes_opt", os.fsencode(path), read)
 
 
 def read_raw(path: str) -> Optional[str]:
     """The file's whole text, decoded as UTF-8 with surrogateescape so bytes
     that are not UTF-8 survive; None when it cannot be read."""
-    cache = _READ_CACHE
-    if cache is not None:
-        key = os.fsencode(path)
-        raw_cache = cache[1]
-        if key in raw_cache:
-            return raw_cache[key]
+    def decode() -> Optional[str]:
         data = read_bytes_opt(path)
-        text = None if data is None else data.decode("utf-8", "surrogateescape")
-        raw_cache[key] = text
-        return text
-    try:
-        with open(path, "rb") as f:
-            return f.read().decode("utf-8", "surrogateescape")
-    except OSError:
-        return None
+        return None if data is None else data.decode("utf-8", "surrogateescape")
+
+    return run_memo("read_raw", os.fsencode(path), decode)
 
 
 def read_or_die(path: str) -> str:
@@ -427,17 +414,8 @@ def read_bytes(path: Union[str, bytes]) -> bytes:
 def file_lines(path: str) -> List[str]:
     """The lines of the file at <path> as bash's `read -r` loop reads them,
     a last line with no newline included; none when it cannot be read."""
-    cache = _READ_CACHE
-    if cache is not None:
-        key = os.fsencode(path)
-        lines_cache = cache[2]
-        cached = lines_cache.get(key)
-        if cached is not None:
-            return list(cached)
-        lines = lines_of(read_raw(path) or "")
-        lines_cache[key] = lines
-        return list(lines)
-    return lines_of(read_raw(path) or "")
+    return list(run_memo("file_lines", os.fsencode(path),
+                         lambda: lines_of(read_raw(path) or "")))
 
 
 def read_text(path: str) -> Optional[str]:

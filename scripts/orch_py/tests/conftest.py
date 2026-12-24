@@ -1712,7 +1712,7 @@ RAW_READERS = ("orch.common", "orch.docs_lint.markdown", "orch.finding_triage", 
                "orch.triage_labels")
 
 # The modules whose bytes read unreadable blocks: orch.common's, the one its
-# read_bytes and a cached read_raw look up, and each module that imports
+# read_bytes and read_raw look up, and each module that imports
 # read_bytes_opt by name for a read a test makes unreadable.
 BYTES_READERS = ("orch.common", "orch.docs_lint.skills", "orch.lens_bench")
 

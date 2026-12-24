@@ -7,16 +7,18 @@ apart from one grep prints no line of. The markdown section reader's
 self-tests live here."""
 from __future__ import annotations
 
+import contextlib
+import os
 import re
 
 import pytest
 
 from conftest import unreadable, write
-from orch.common import file_lines, read_cache
-from orch.docs_lint.markdown import (file_text, files_present, flat_text, lint_cache,
-                                     matching_lines, md_section, md_section_first_block,
-                                     skill_entry_files, skill_top_files, step_section,
-                                     text_lines)
+from orch.common import file_lines, run_cache
+from orch.docs_lint.markdown import (file_text, files_present, flat_text, matching_lines,
+                                     md_section, md_section_first_block, readable_lines,
+                                     skill_entry_files, skill_top_files, sorted_glob, step_section,
+                                     text_lines, tree_files, walked_files)
 
 DOC = ("# Doc", "", "## Brief  ", "", "Body.", "", "### Detail", "", "Deeper.", "",
        "## Next", "", "Other.", "", "## Empty", "# Top")
@@ -183,7 +185,7 @@ def test_matching_lines_given_needles_skips_a_file_and_a_line_holding_none(tmp_p
 def test_a_lint_run_s_caches_hold_a_file_s_first_read_and_end_with_the_run(tmp_path):
     path = write(tmp_path, "a.md", "one")
 
-    with read_cache(), lint_cache():
+    with run_cache():
         first = (file_lines(str(path)), text_lines(str(path)))
         first[0].append("the caller's own copy")
         path.write_text("two\n")
@@ -230,15 +232,150 @@ def test_matching_lines_yields_the_unreadable_item_at_its_place_and_nothing_for_
         ("unread.md", 0, None), ("readable.md", 1, "hit")]
 
 
+@pytest.mark.parametrize("pattern, needles", [
+    (re.compile("hit"), ("hit",)),
+    (re.compile("hit"), ()),
+    (re.compile(r"\Ahit"), ()),
+], ids=["needles", "whole-file-precheck", "no-precheck"])
+def test_matching_lines_reads_each_file_once_so_a_later_failed_read_loses_no_line(
+        tmp_path, monkeypatch, pattern, needles):
+    write(tmp_path, "a.md", "hit", "miss")
+    texts = iter(["hit\nmiss\n"])
+    monkeypatch.setattr("orch.docs_lint.markdown.read_raw", lambda path: next(texts, None))
+
+    assert list(matching_lines(str(tmp_path), ["a.md"], pattern, needles=needles)) == [
+        ("a.md", 1, "hit")]
+
+
 def test_a_lint_run_s_caches_give_an_unreadable_file_and_a_binary_or_empty_one_the_same_answer_twice(
         grep_files):
     root, _ = grep_files
     paths = ["unread.md", "binary.md", "empty.md"]
 
-    with read_cache(), lint_cache():
+    with run_cache():
         first = ([text_lines(root + "/" + path) for path in paths],
                  list(matching_lines(root, paths, re.compile("hit"), needles=("hit",))))
         again = ([text_lines(root + "/" + path) for path in paths],
                  list(matching_lines(root, paths, re.compile("hit"), needles=("hit",))))
 
     assert first == again == ([None, [], []], [("unread.md", 0, None)])
+
+
+@pytest.mark.parametrize("raises", [False, True], ids=["inner-ends", "inner-raises"])
+def test_a_nested_run_cache_starts_empty_and_gives_the_outer_one_back_when_it_ends(
+        tmp_path, raises):
+    path = write(tmp_path, "a.md", "one")
+    leaving = pytest.raises(RuntimeError) if raises else contextlib.nullcontext()
+
+    with run_cache():
+        text_lines(str(path))
+        path.write_text("two\n")
+        with leaving, run_cache():
+            inner = text_lines(str(path))
+            if raises:
+                raise RuntimeError("the inner run broke")
+        outer = text_lines(str(path))
+
+    assert (inner, outer, text_lines(str(path))) == (["two"], ["one"], ["two"])
+
+
+def test_text_lines_hands_each_caller_in_a_run_its_own_copy(tmp_path):
+    path = write(tmp_path, "a.md", "one")
+
+    with run_cache():
+        text_lines(str(path)).append("the caller's own line")
+        again = text_lines(str(path))
+
+    assert again == ["one"]
+
+
+def test_an_unreadable_file_stays_unreadable_for_the_run_though_it_becomes_readable(
+        tmp_path, monkeypatch):
+    path = write(tmp_path, "a.md", "hit")
+    blocked = unreadable(monkeypatch, str(path))
+
+    def answers():
+        return (text_lines(str(path)),
+                list(matching_lines(str(tmp_path), ["a.md"], re.compile("hit"))))
+
+    with run_cache():
+        first = answers()
+        blocked.clear()
+        again = answers()
+
+    assert first == again == (None, [("a.md", 0, None)])
+    assert answers() == (["hit"], [("a.md", 1, "hit")])
+
+
+def test_readable_lines_holds_a_file_s_first_read_until_the_run_ends(tmp_path):
+    path = write(tmp_path, "a.md", "one")
+
+    with run_cache():
+        first = readable_lines(str(path))
+        path.write_text("two\n")
+        again = readable_lines(str(path))
+
+    assert (first, again, readable_lines(str(path))) == (["one"], ["one"], ["two"])
+
+
+def base_names(paths):
+    """The base name of each of <paths>, in their order."""
+    return [os.path.basename(path) for path in paths]
+
+
+@pytest.mark.parametrize("lister, args", [
+    (sorted_glob, ("docs/*.md",)),
+    (tree_files, (("docs",), ".md")),
+    (walked_files, ("docs",)),
+], ids=["sorted_glob", "tree_files", "walked_files"])
+def test_a_lister_holds_its_first_listing_as_its_own_copy_until_the_run_ends(
+        tmp_path, lister, args):
+    write(tmp_path, "docs/a.md", "x")
+
+    with run_cache():
+        first = lister(str(tmp_path), *args)
+        first.append("the caller's own path")
+        write(tmp_path, "docs/b.md", "x")
+        again = lister(str(tmp_path), *args)
+
+    assert base_names(again) == ["a.md"]
+    assert base_names(lister(str(tmp_path), *args)) == ["a.md", "b.md"]
+
+
+@pytest.fixture
+def two_trees(tmp_path):
+    """A folder holding two roots: one, with a Markdown file, a symbolic link
+    to it and a text file in docs/ and a Markdown file in skills/; and two,
+    with one Markdown file in docs/."""
+    write(tmp_path, "one/docs/a.md", "x")
+    (tmp_path / "one/docs/link.md").symlink_to(tmp_path / "one/docs/a.md")
+    write(tmp_path, "one/docs/b.txt", "x")
+    write(tmp_path, "one/skills/c.md", "x")
+    write(tmp_path, "two/docs/d.md", "x")
+    return tmp_path
+
+
+# Each case is two calls differing in the one argument its id names, the root
+# first in each, and the base names each call lists.
+@pytest.mark.parametrize("lister, calls, listed", [
+    (sorted_glob, [("one", "docs/*.md"), ("two", "docs/*.md")], [["a.md", "link.md"], ["d.md"]]),
+    (sorted_glob, [("one", "docs/*.md"), ("one", "skills/*.md")],
+     [["a.md", "link.md"], ["c.md"]]),
+    (tree_files, [("one", ("docs",), ".md", True), ("two", ("docs",), ".md", True)],
+     [["a.md", "link.md"], ["d.md"]]),
+    (tree_files, [("one", ("docs",), ".md", True), ("one", ("skills",), ".md", True)],
+     [["a.md", "link.md"], ["c.md"]]),
+    (tree_files, [("one", ("docs",), ".md", True), ("one", ("docs",), ".txt", True)],
+     [["a.md", "link.md"], ["b.txt"]]),
+    (tree_files, [("one", ("docs",), ".md", True), ("one", ("docs",), ".md", False)],
+     [["a.md", "link.md"], ["a.md"]]),
+    (walked_files, [("one", "docs"), ("two", "docs")], [["a.md", "b.txt"], ["d.md"]]),
+    (walked_files, [("one", "docs"), ("one", "skills")], [["a.md", "b.txt"], ["c.md"]]),
+], ids=["sorted_glob-root", "sorted_glob-pattern", "tree_files-root", "tree_files-places",
+        "tree_files-suffix", "tree_files-links", "walked_files-root", "walked_files-path"])
+def test_two_calls_of_a_lister_in_a_run_that_differ_in_one_argument_each_get_their_own_answer(
+        two_trees, lister, calls, listed):
+    with run_cache():
+        found = [base_names(lister(str(two_trees / root), *args)) for root, *args in calls]
+
+    assert found == listed

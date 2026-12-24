@@ -17,9 +17,9 @@ import glob
 import functools
 import os
 import re
-from typing import Dict, Iterable, Iterator, List, Optional, Pattern, Sequence, Tuple
+from typing import Iterable, Iterator, List, Optional, Pattern, Sequence, Tuple
 
-from orch.common import SPACE, file_lines, lines_of, read_raw
+from orch.common import SPACE, file_lines, lines_of, read_raw, run_memo
 from orch.markdown import FENCE_DELIMITER, fenced, frontmatter_end, unfenced_lines
 from orch.space_class import SPACE_CLASS
 
@@ -27,42 +27,6 @@ _HEADING = re.compile("(#+)" + SPACE_CLASS)
 
 
 _FLAT_RUN = re.compile("[ \t\n]+")
-
-# Run-scoped caches activated only inside `with lint_cache():` (docs_lint._walk).
-_LINT_CACHE: Optional[Dict[str, dict]] = None
-
-
-class _LintCacheContext:
-    """Context manager enabling run-scoped caches for docs_lint markdown/walk
-    helpers; nested entries restore the outer cache on exit."""
-
-    def __init__(self) -> None:
-        self._prev = None
-
-    def __enter__(self) -> "_LintCacheContext":
-        global _LINT_CACHE
-        self._prev = _LINT_CACHE
-        _LINT_CACHE = {
-            "text_lines": {},
-            "text_str": {},
-            "flat": {},
-            "glob": {},
-            "tree": {},
-            "walk": {},
-            "fenced": {},
-        }
-        return self
-
-    def __exit__(self, *exc) -> None:
-        global _LINT_CACHE
-        _LINT_CACHE = self._prev
-
-
-def lint_cache() -> _LintCacheContext:
-    """Returns a context manager that caches docs_lint directory walks and
-    derived text views for the duration of a single lint run."""
-    return _LintCacheContext()
-
 
 # What a pattern may hold that lets it match a line read alone and miss the
 # same line in its file's whole text: the text's own ends, and what can fail
@@ -86,19 +50,13 @@ def _grep_text(path: str) -> Optional[str]:
     NUL byte, an empty file, and a path that is no file on disk - one
     missing, or a dangling symbolic link - none of which grep prints a line
     of; None for a file on disk whose read fails."""
-    cache = _LINT_CACHE
-    if cache is not None:
-        text_cache = cache["text_str"]
-        if path in text_cache:
-            return text_cache[path]
-    raw = read_raw(path)
-    if raw is None:
-        text = None if os.path.isfile(path) else ""
-    else:
-        text = "" if "\0" in raw else raw
-    if cache is not None:
-        cache["text_str"][path] = text
-    return text
+    def read() -> Optional[str]:
+        raw = read_raw(path)
+        if raw is None:
+            return None if os.path.isfile(path) else ""
+        return "" if "\0" in raw else raw
+
+    return run_memo("_grep_text", path, read)
 
 
 def file_text(path: str) -> str:
@@ -127,19 +85,12 @@ def text_lines(path: str) -> Optional[List[str]]:
     it is a file on disk that cannot be read, so a caller tells it apart from
     a file grep prints no line of - one holding a NUL byte, an empty file, a
     path missing from disk or a dangling symbolic link - which gives none."""
-    cache = _LINT_CACHE
-    if cache is not None:
-        lines_cache = cache["text_lines"]
-        if path in lines_cache:
-            cached = lines_cache[path]
-            return None if cached is None else list(cached)
-    text = _grep_text(path)
-    lines = None if text is None else lines_of(text)
-    if cache is not None:
-        lines_cache[path] = lines
-        if lines is not None:
-            return list(lines)
-    return lines
+    def split() -> Optional[List[str]]:
+        text = _grep_text(path)
+        return None if text is None else lines_of(text)
+
+    lines = run_memo("text_lines", path, split)
+    return None if lines is None else list(lines)
 
 
 def matching_lines(root: str, paths: Iterable[str],
@@ -153,21 +104,15 @@ def matching_lines(root: str, paths: Iterable[str],
     place, needles or no; a file grep prints no line of yields nothing."""
     precheck = _multiline_precheck(pattern.pattern, pattern.flags)
     for path in paths:
-        full = os.path.join(root, path)
-        if needles or precheck is not None:
-            text = _grep_text(full)
-            if text is None:
-                yield path, 0, None
-                continue
-            if needles and not any(needle in text for needle in needles):
-                continue
-            if precheck is not None and not precheck.search(text):
-                continue
-        lines = text_lines(full)
-        if lines is None:
+        text = _grep_text(os.path.join(root, path))
+        if text is None:
             yield path, 0, None
             continue
-        for number, line in enumerate(lines, 1):
+        if needles and not any(needle in text for needle in needles):
+            continue
+        if precheck is not None and not precheck.search(text):
+            continue
+        for number, line in enumerate(lines_of(text), 1):
             if needles and not any(needle in line for needle in needles):
                 continue
             if pattern.search(line):
@@ -184,16 +129,7 @@ def flat_text(text: str) -> str:
     one space, as `tr -s ' \\t\\n'` flattens it: other whitespace is kept, and
     a final newline leaves a final space. A line list's text is each line
     followed by a newline."""
-    cache = _LINT_CACHE
-    if cache is not None:
-        flat_cache = cache["flat"]
-        cached = flat_cache.get(text)
-        if cached is not None:
-            return cached
-        result = _FLAT_RUN.sub(" ", text)
-        flat_cache[text] = result
-        return result
-    return _FLAT_RUN.sub(" ", text)
+    return run_memo("flat_text", text, lambda: _FLAT_RUN.sub(" ", text))
 
 
 def flat_lines(lines: Optional[List[str]]) -> str:
@@ -280,19 +216,11 @@ def skill_entry_files(root: str) -> List[str]:
 def sorted_glob(root: str, pattern: str) -> List[str]:
     """The paths <root>/<pattern> globs to, in byte order (the C locale's
     glob order)."""
-    cache = _LINT_CACHE
-    if cache is not None:
-        key = (root, pattern)
-        glob_cache = cache["glob"]
-        cached = glob_cache.get(key)
-        if cached is not None:
-            return list(cached)
-        result = sorted(glob.glob(glob.escape(root) + "/" + pattern),
-                        key=lambda path: path.encode("utf-8", "surrogateescape"))
-        glob_cache[key] = result
-        return list(result)
-    return sorted(glob.glob(glob.escape(root) + "/" + pattern),
-                  key=lambda path: path.encode("utf-8", "surrogateescape"))
+    def listed() -> List[str]:
+        return sorted(glob.glob(glob.escape(root) + "/" + pattern),
+                      key=lambda path: path.encode("utf-8", "surrogateescape"))
+
+    return list(run_memo("sorted_glob", (root, pattern), listed))
 
 
 def agent_files(root: str) -> List[str]:
@@ -319,24 +247,16 @@ def tree_files(root: str, places: Sequence[str], suffix: str = "",
     find lists them through sort. A symbolic link to a file is listed unless
     <links> is False, as `find -type f` leaves it out; a link to a directory
     is never descended into."""
-    cache = _LINT_CACHE
-    if cache is not None:
-        key = (root, tuple(places), suffix, links)
-        tree_cache = cache["tree"]
-        cached = tree_cache.get(key)
-        if cached is not None:
-            return list(cached)
-    found: List[str] = []
-    for place in places:
-        for folder, _, names in os.walk(root + "/" + place):
-            paths = (folder + "/" + name for name in names if name.endswith(suffix))
-            found += [path for path in paths
-                      if os.path.isfile(path) and (links or not os.path.islink(path))]
-    result = sorted(found, key=lambda path: path.encode("utf-8", "surrogateescape"))
-    if cache is not None:
-        cache["tree"][key] = result
-        return list(result)
-    return result
+    def listed() -> List[str]:
+        found: List[str] = []
+        for place in places:
+            for folder, _, names in os.walk(root + "/" + place):
+                paths = (folder + "/" + name for name in names if name.endswith(suffix))
+                found += [path for path in paths
+                          if os.path.isfile(path) and (links or not os.path.islink(path))]
+        return sorted(found, key=lambda path: path.encode("utf-8", "surrogateescape"))
+
+    return list(run_memo("tree_files", (root, tuple(places), suffix, links), listed))
 
 
 def skill_and_agent_tree_files(root: str) -> List[str]:
@@ -350,24 +270,17 @@ def walked_files(root: str, path: str) -> List[str]:
     under <root> as "<path>/...": <path> itself when it is a file, else every
     file beneath it, in byte order within each directory, never following a
     symbolic link met on the way; none when <path> is absent."""
-    cache = _LINT_CACHE
-    if cache is not None:
-        key = (root, path)
-        walk_cache = cache["walk"]
-        cached = walk_cache.get(key)
-        if cached is not None:
-            return list(cached)
-    full = os.path.join(root, path)
-    if os.path.isfile(full):
-        result = [path]
-    elif not os.path.isdir(full):
-        result = []
-    else:
-        files: List[str] = []
+    def walked() -> List[str]:
+        full = os.path.join(root, path)
+        if os.path.isfile(full):
+            return [path]
+        if not os.path.isdir(full):
+            return []
         try:
             entries = sorted(os.scandir(full), key=lambda entry: os.fsencode(entry.name))
         except OSError:
-            entries = []
+            return []
+        files: List[str] = []
         for entry in entries:
             if entry.is_symlink():
                 continue
@@ -375,11 +288,9 @@ def walked_files(root: str, path: str) -> List[str]:
                 files += walked_files(root, path + "/" + entry.name)
             elif entry.is_file():
                 files.append(path + "/" + entry.name)
-        result = files
-    if cache is not None:
-        cache["walk"][key] = result
-        return list(result)
-    return result
+        return files
+
+    return list(run_memo("walked_files", (root, path), walked))
 
 
 def skill_description(path: str) -> str:
