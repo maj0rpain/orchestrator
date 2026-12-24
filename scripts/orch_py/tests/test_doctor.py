@@ -697,9 +697,12 @@ def test_a_documented_label_missing_from_the_repo_fails_with_its_create_command(
     assert repo_config(run).startswith("\n".join([
         "repo config",
         "ok    3 triage labels documented in docs/agents/triage-labels.md",
-        "FAIL  triage labels missing from the repo: needs info, agent go",
+        "FAIL  triage labels missing from the repo: needs info, agent go, ready-for-human,"
+        " wontfix",
         INDENT + 'gh label create "needs info"',
         INDENT + 'gh label create "agent go"',
+        INDENT + 'gh label create "ready-for-human"',
+        INDENT + 'gh label create "wontfix"',
     ]) + "\n")
     assert run.code == 1
 
@@ -716,9 +719,46 @@ def test_with_no_labels_doc_the_canonical_names_are_checked(capsys, seed, tmp_pa
     assert run.out.count("gh label create") == 4
 
 
+def test_a_role_the_labels_doc_leaves_out_is_checked_under_its_canonical_name(
+        capsys, seed, tmp_path):
+    healthy(seed)
+    seed.label_names("bug")
+    write_labels_doc(tmp_path, labels_doc(("needs-triage", "bug")))
+
+    run = orch_doctor(capsys, seed, tmp_path)
+
+    assert repo_config(run).startswith("\n".join([
+        "repo config",
+        "ok    1 triage labels documented in docs/agents/triage-labels.md",
+        "FAIL  triage labels missing from the repo: needs-info, ready-for-agent,"
+        " ready-for-human, wontfix",
+        INDENT + 'gh label create "needs-info"',
+        INDENT + 'gh label create "ready-for-agent"',
+        INDENT + 'gh label create "ready-for-human"',
+        INDENT + 'gh label create "wontfix"',
+        "ok    ",
+    ]))
+    assert run.code == 1
+
+
+def test_a_second_row_for_a_role_is_neither_reported_missing_nor_counted(capsys, seed, tmp_path):
+    healthy(seed)
+    seed.label_names("bug", *TRIAGE_ROLES[1:])
+    write_labels_doc(tmp_path, labels_doc(("needs-triage", "bug"), ("needs-triage", "triage me")))
+
+    run = orch_doctor(capsys, seed, tmp_path)
+
+    assert repo_config(run).startswith("\n".join([
+        "repo config",
+        "ok    1 triage labels documented in docs/agents/triage-labels.md",
+        "ok    every triage label exists on the repo",
+    ]) + "\n")
+
+
 def test_a_triage_label_the_repo_holds_in_another_casing_exists(capsys, seed, tmp_path):
     healthy(seed)
-    seed.label_names("Needs-Triage", "READY-for-agent")
+    seed.label_names("Needs-Triage", "READY-for-agent", "needs-info", "ready-for-human",
+                     "wontfix")
     write_labels_doc(tmp_path, labels_doc(("needs-triage", "needs-triage"),
                                           ("ready-for-agent", "ready-for-agent")))
 
@@ -728,10 +768,15 @@ def test_a_triage_label_the_repo_holds_in_another_casing_exists(capsys, seed, tm
     assert run.code == 0
 
 
+@pytest.mark.parametrize("doc, blocked", [
+    ("# Triage Labels\n\nThis repo does not use a table.\n", []),
+    (labels_doc(("needs-triage", "needs-triage")), [LABELS_DOC]),
+], ids=["no-table", "unreadable"])
 def test_a_labels_doc_that_lists_no_labels_fails_once_and_asks_github_nothing(
-        capsys, seed, tmp_path):
+        capsys, seed, tmp_path, monkeypatch, doc, blocked):
     healthy(seed)
-    write_labels_doc(tmp_path, "# Triage Labels\n\nThis repo does not use a table.\n")
+    write_labels_doc(tmp_path, doc)
+    unreadable(monkeypatch, *(str(tmp_path / path) for path in blocked))
 
     run = orch_doctor(capsys, seed, tmp_path, gh_class=GhReads)
 
