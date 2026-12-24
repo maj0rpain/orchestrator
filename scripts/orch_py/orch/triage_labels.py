@@ -85,7 +85,7 @@ def role_label(mapping: Mapping[str, str], role: str) -> str:
 
 class ExpectedLabels(NamedTuple):
     """The labels a checkout is expected to carry, and how many of the
-    canonical roles its doc gives one."""
+    canonical roles its doc gives one - all five where there is no doc."""
 
     names: List[str]
     documented: int

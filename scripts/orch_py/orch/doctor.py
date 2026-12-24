@@ -150,9 +150,9 @@ class Doctor:
             lambda: self.git.branch_exists(self.flow["branch"]))
         # The local memos.
         # The labels the root is expected to carry, and how many roles its doc
-        # gives one, as expected_labels answers them, read and parsed at most
-        # once per run: the labels-doc and labels-exist checks take that one
-        # answer.
+        # gives one - all five where there is no doc - as expected_labels
+        # answers them, read and parsed at most once per run: the labels-doc
+        # and labels-exist checks take that one answer.
         self.labels: Callable[[], ExpectedLabels] = functools.cache(
             lambda: expected_labels(self.root))
         # The clone's worktree list as the git adapter's worktree_list
