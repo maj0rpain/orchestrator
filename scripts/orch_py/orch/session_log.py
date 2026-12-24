@@ -28,6 +28,16 @@ RESETS_PATTERN = re.compile(r"resets\s+(([a-z]{3})[a-z]*\s+)?([0-9]{1,2})(:([0-9
 
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 
+# How long ago, in seconds, a `resets <time>` may have passed and still be read
+# as passed, not as its next occurrence: 3 hours. It covers the gap between the
+# limit message and the read of its log - the 2 hours print mode may wait for
+# background tasks (autopilot's AUTOPILOT_BG_WAIT_MS) plus the wrapper's own
+# steps - and stays far below the 19 hours at which a five-hour limit's bare
+# time of day could mean tomorrow.
+JUST_PASSED_WINDOW = 3 * 3600
+
+DAY_SECONDS = 86400
+
 # The longest final reply quoted, in characters, before it is cut with "…".
 REPLY_MAX = 500
 
@@ -48,12 +58,26 @@ class SessionLog(NamedTuple):
 NOT_LIMITED = SessionLog(False, None, None, "")
 
 
+def _at_clock(moment: int, wanted: int) -> int:
+    """<moment>, in epoch seconds, moved to the local time of day <wanted>, in
+    seconds since midnight: a clock change between now and then shifts a
+    moment counted in 86400-second days off it."""
+    clock = time.localtime(moment)
+    shift = wanted - (clock.tm_hour * 3600 + clock.tm_min * 60 + clock.tm_sec)
+    if shift > DAY_SECONDS // 2:
+        shift -= DAY_SECONDS
+    if shift < -DAY_SECONDS // 2:
+        shift += DAY_SECONDS
+    return moment + shift
+
+
 def resets_epoch(text: str, now: float) -> Optional[int]:
-    """The next moment, in local time and as epoch seconds, of the `resets
+    """The moment, in local time and as epoch seconds, of the `resets
     [<weekday>] <h>[:<mm>]<am|pm>` time in <text>, such as "resets 3pm" or
-    "resets Mon 9am", seen from <now>; None when <text> holds none. A time
-    already past today is the same time tomorrow, or, with a weekday, a week
-    on at most."""
+    "resets Mon 9am", seen from <now>; None when <text> holds none. The
+    latest occurrence at or before <now> is the answer when it is less than
+    JUST_PASSED_WINDOW before it, a time in the past; else the next one is,
+    a day after it, or a week with a weekday."""
     found = RESETS_PATTERN.search(text.lower())
     if not found:
         return None
@@ -67,25 +91,22 @@ def resets_epoch(text: str, now: float) -> Optional[int]:
     now_epoch = int(now)
     local = time.localtime(now_epoch)
     since = local.tm_hour * 3600 + local.tm_min * 60 + local.tm_sec
-    target = now_epoch - since + h * 3600 + m * 60
+    wanted = h * 3600 + m * 60
+    days_since = 0
+    period = DAY_SECONDS
     if day:
         if day not in DAYS:
             return None
-        ahead = (DAYS.index(day) - local.tm_wday + 7) % 7
-        target += ahead * 86400
-        if target <= now_epoch:
-            target += 7 * 86400
-    elif target <= now_epoch:
-        target += 86400
-    # A clock change between now and then shifts the hour: pull the target
-    # back to the wanted local time of day.
-    clock = time.localtime(target)
-    shift = h * 3600 + m * 60 - (clock.tm_hour * 3600 + clock.tm_min * 60 + clock.tm_sec)
-    if shift > 43200:
-        shift -= 86400
-    if shift < -43200:
-        shift += 86400
-    return target + shift
+        days_since = (local.tm_wday - DAYS.index(day)) % 7
+        period = 7 * DAY_SECONDS
+    on_its_day = now_epoch - since + wanted - days_since * DAY_SECONDS
+    # Still ahead on its own day: the latest one passed is a period earlier.
+    still_ahead = _at_clock(on_its_day, wanted) > now_epoch
+    latest = on_its_day - period if still_ahead else on_its_day
+    passed = _at_clock(latest, wanted)
+    if now_epoch - passed < JUST_PASSED_WINDOW:
+        return passed
+    return _at_clock(latest + period, wanted)
 
 
 def _number(value: Any) -> bool:

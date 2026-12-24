@@ -16,7 +16,9 @@ refusals and failed steps, limited issues, the trust check, sync requests,
 pickup rank and sync slots, a pickup that meets a GitHub limit, and
 contained stops. Beside the lost claims, the skip of a held issue - one
 whose claim the tick's claims read lists and its stale cleanup did not
-release - with no direct read and no claim attempt."""
+release - with no direct read and no claim attempt. And the gate's refusal of
+a bad rounds or budget, before any claim, with the order it names bad
+settings in."""
 from __future__ import annotations
 
 import json
@@ -36,6 +38,10 @@ from test_standing import LosingGh
 
 READY_SPEC = ["orch:spec", "ready-for-agent"]
 HUMAN_SPEC = ["needs-human", "orch:spec", "ready-for-agent"]
+# The refusal of an autopilot setting that is not a positive integer, given
+# its name, its value and its name again.
+BAD_INTEGER = ("orch: orchestrator.autopilot.%s is %s - it must be a positive integer"
+               " (git config orchestrator.autopilot.%s <n>)\n")
 # A limit pause that has passed.
 NOW_PAST = NOW - 60
 
@@ -593,6 +599,42 @@ def test_a_hand_labelled_issue_gets_a_side_checkout_its_flow_and_the_minimal_pla
     assert p.labels(7) == ["orch:running", "orch:spec", "ready-for-agent"]
     assert p.runs() == ["7"]
     assert "no finished side checkouts\n" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("name,value", [("rounds", "two"), ("budget", "0")])
+def test_a_bad_rounds_or_budget_dies_before_any_github_call_leaving_the_issue_untouched(
+        p, capsys, name, value):
+    p.issue(7, "Add the widget")
+    p.set(name, value)
+
+    assert p.tick() == 1
+    assert capsys.readouterr() == ("", BAD_INTEGER % (name, value, name))
+    assert p.gh.claim_reads == 0
+    assert (p.seed.claim_held(7), p.labels(7), p.seed.comments_of(7)) == (False, READY_SPEC, [])
+    assert not os.path.exists("%s/.orchestrator/checkouts/add-the-widget" % p.main)
+
+
+@pytest.mark.parametrize("bad,named", [
+    ({"budget": "0", "rounds": "two", "effort": "huge"}, "effort is huge"),
+    ({"budget": "0", "rounds": "two"}, "rounds is two"),
+], ids=["effort-first", "rounds-before-budget"])
+def test_of_several_bad_settings_the_tick_names_the_first_it_checks(p, capsys, bad, named):
+    for name, value in bad.items():
+        p.set(name, value)
+
+    assert p.tick() == 1
+    err = capsys.readouterr().err
+    assert err.startswith("orch: orchestrator.autopilot.%s - " % named)
+    assert err.count("\n") == 1
+
+
+def test_the_minimal_plan_gives_the_repo_s_own_rounds_and_budget(p):
+    p.issue(7, "Add the widget")
+    p.set("rounds", "4")
+    p.set("budget", "5")
+
+    assert p.tick() == 0
+    assert "## Autopilot\n\nRounds: 4\nBudget: 5\n" in p.seed.comments_of(7)[-1]
 
 
 def test_a_plan_comment_the_issue_already_has_is_not_posted_again(p):

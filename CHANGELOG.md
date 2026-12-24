@@ -1,5 +1,17 @@
 # Changelog
 
+## 7.4.81
+
+`autopilot tick` and `autopilot watch` refuse to start on an `orchestrator.autopilot.rounds` or `orchestrator.autopilot.budget` that is not a positive integer, naming the key and the value, before any GitHub call. Before, the tick claimed each hand-labelled issue with no plan comment first, then stopped it with the needs-human label, so one typo stopped every such issue.
+
+## 7.4.80
+
+A usage limit whose message names its reset as a time of day or a weekday and time (`resets 3pm`, `resets Mon 9am`) no longer pauses the watcher for almost a day or a week when that time passed just before the session log was read: a time that passed less than three hours before the read is now read as passed, so the next tick picks the issue up again. An older one is still read as its next occurrence.
+
+## 7.4.79
+
+`spec-review apply --resume` now finishes a ticket retire that died after it had already hidden the breakdown. The resume takes its retire decision from the saved answer instead of the live breakdown, so it reruns the retire unless `applied.log` records it, removes the breakdown save point, and posts a changelog that says the breakdown was retired. Before, it exited 0 with `None - no ticket breakdown` and left the save point behind.
+
 ## 7.4.78
 
 The autopilot container refuses a `REPO` it cannot keep using on its first start, not on every later one. A clone URL, a bare repo name or any other value that is not `owner/name` or `host/owner/name` is refused before anything is cloned, with a line naming the value or the form to set and never echoing a URL. The clone's origin is now confirmed as `REPO` on every start, before the clone is recorded as finished, so a renamed repo's old name or an explicit `github.com/` host is refused at once, and the line names the `REPO` value that keeps the clone.
