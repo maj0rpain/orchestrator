@@ -99,6 +99,11 @@ checkout - the save point, which a fresh session re-posts when the human removes
   items that could not be built, or a CI failure that needs a decision (per
   **CI failure judgement** in `termination.md`).
 
+An unpushed fix commit (**An unpushed fix commit** in `termination.md`) is
+neither: `question.md` names it and says that the next base sync pushes it,
+and the stop's other reasons alone classify the stop. A re-entry's first base
+sync pushes it.
+
 A stop with any human reason runs
 `bash "$ORCH" autopilot ask review .orchestrator/review/question.md`, which
 posts it as a question comment, labels the issue `needs-human` and releases the

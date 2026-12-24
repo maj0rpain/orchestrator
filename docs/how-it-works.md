@@ -204,7 +204,7 @@ root `GLOSSARY.md` and `docs/adr`, each listed in
 | `/orchestrator:audit-tests [<direction>]` | Audit the repo's test suite, read-only: scope git hot spots or a direction you name, time each test (each test file when the scope is large) once and sequentially, partition it into areas (confirming above 8), hunt each in a read-only `orch-test-auditor` subagent (at most 4 at once), rank the candidates by measured cost saved, show them in an HTML report (a Markdown summary in chat where the host cannot open it), and hand the ones you pick to the planning interview, to `orch.sh audit file` (`enhancement`), or both. |
 | `/orchestrator:spec-review <issue> [--rounds <n>]` | Review any spec issue on demand, outside a flow: a standalone spec review, of 1 round unless `--rounds` gives another count. |
 | `/orchestrator:review-pass <issue> [--no-smells]` | Review the current branch against an issue on demand, outside a flow: a standalone review pass. Drops findings an earlier pass on the branch's open PR already declined, and shows the Standards reviewer's smell-baseline and Zen of Python findings unless `--no-smells` is given, which leaves them out and reports only how many. Fixes what it agrees with, and posts what it declines - and what it dropped as previously declined - on that PR. |
-| `/orchestrator:sync` | Run a **base sync** on demand, on any plugin-made branch, inside or outside a flow - a done flow's included: merge `origin`'s tip of its base branch in with `orch.sh branch sync`, never rebasing. A conflict is resolved by a fresh `orch-resolver`, the PR body corrected against the merged diff, and its **Merge resolutions** and the body corrections posted as one PR comment; then, unless an active flow holds the branch, it asks whether to run a review pass against the branch's issue (from its name, or asked for when the name carries none). |
+| `/orchestrator:sync` | Run a **base sync** on demand, on any plugin-made branch, inside or outside a flow - a done flow's included: with `orch.sh branch sync`, take in any commits `origin`'s copy of the branch has and the checkout lacks, then merge `origin`'s tip of its base branch in, never rebasing. Each conflict, with either, is resolved by a fresh `orch-resolver`, up to three in one sync; between the two copies of the branch, `origin`'s wins where both cannot be kept, and what was dropped is reported. After a resolved conflict the PR body is corrected against the merged diff, and the **Merge resolutions**, one per resolved merge, and the body corrections are posted as one PR comment; then, unless an active flow holds the branch, it asks whether to run a review pass against the branch's issue (from its name, or asked for when the name carries none). |
 | `/orchestrator:interview` | Start a planning session: an interview that reaches a shared understanding, then asks how to carry it forward. Asking for the next issue picks it by the Next issue rule. |
 | `/orchestrator:quick-autopilot <n>... \| --all \| --limit <k>` | Send issues to autopilot taking every recommended option - a quick autopilot. `orch.sh autopilot candidates` selects the issues; one confirmation shows each with its label move (`none`, `move`, `override`) and the open blockers it waits for, and the skipped ones with reasons; then one `orch-autopilot-planner` subagent per issue, at most 4 at once, runs an unattended interview, the label move, an unattended rewrite, a plan, `issue block` for a blocker the work depends on, and `autopilot start`. Ends with a started, skipped and failed summary, which also lists each waiting issue with its blockers, each blocker added with its reason, and the blockers nobody has sent to autopilot. Claude Code only. |
 | `/orchestrator:quick-implement [<issue>] [--side]` | Start a quick implementation, the route with no flow: with an issue number, that issue is its linked issue; with none, it finds or publishes one. `--side` asks for a side checkout up front; one is also made, without asking, when this checkout is a busy checkout. |
@@ -224,7 +224,7 @@ branch that gathers a multi-ticket project:
 | `orch.sh base set <branch> --flow` | Correct the active flow's own base branch instead, leaving the checkout setting alone. Only while the flow has no branch: before `branch create`, or after a redo retires it. Stores the name as given. Refuses an invalid branch name or one `origin` does not have. |
 | `orch.sh base show` | Print the base branch in effect and its source: `set`, or `default`. A git config git cannot read is refused with `cannot read git config`, never read as unset. |
 | `orch.sh base clear` | Go back to the default branch. Succeeds when nothing was set, save that a git config git cannot read fails it with `cannot read git config` after the unset, which is kept; fails with git's status and stderr when git cannot remove the setting. |
-| `orch.sh branch sync` | Bring the current plugin-made branch up to date with its base branch: merge `origin`'s tip of the base into it (never a rebase, never the local base), record that tip as its base SHA, and push with a plain push when the branch tracks its own name. Exit 3 on a conflict or a pending merge of the base, the merge left in progress for a resolver; exit 1 on a refusal. `--finish`, after the conflict is committed, finishes the sync without fetching: it records the merge's second parent as the base SHA and pushes under the same condition. |
+| `orch.sh branch sync` | Bring the current plugin-made branch up to date with its base branch: merge `origin`'s tip of the base into it (never a rebase, never the local base), record that tip as its base SHA, and push with a plain push when the branch tracks its own name. Such a branch first takes in the commits its remote's copy has and the checkout lacks, by a fast-forward or a merge, and prints `took in <n> commits from origin/<branch>`. A push rejected because the branch moved meanwhile takes in what is new and pushes again, up to 3 retries; nothing is ever force-pushed. Exit 3 on a conflict with the remote's copy or the base, or a pending merge of either, the merge left in progress for a resolver; exit 1 on a refusal or a failure, a branch rewritten on its remote included: the message gives the command to keep either version. `--finish`, after the conflict is committed, goes on from that merge: after one of the remote's copy it runs the rest of the sync, fetching both; after one of the base it does not fetch the base again, records the merge's second parent as the base SHA, and takes in what the remote's copy has new. It then pushes under the same condition, and exits 3 again on a further conflict. |
 | `orch.sh pr release [--force] <title> <body-file>` | Open the **release PR**: a non-draft PR from the base branch into the default branch. Its body starts with one `Closes #N` line per still-open issue that a PR merged into the base branch since the last release PR was opened refers to (`Refs`, `Closes`, `Fixes` or `Resolves #N`, anywhere in the body); the last release PR is the newest-opened merged PR from the base branch into the default branch, fork PRs left out, and with none every PR merged into the base branch counts (ADR-0075). Refuses on the default branch, while a release PR is already open, and with nothing to close unless `--force`, naming the release PR that bounded the list. Pushes nothing. |
 
 `/orchestrator:health` reports the base branch in effect, and FAILs when the
@@ -357,7 +357,7 @@ phase. To release a waiting issue early, remove the dependency on GitHub.
 Each key is `orchestrator.autopilot.<name>`, read from local git config, then
 global git config. A scope git cannot read stops the command with
 `cannot read <scope> git config`, never taking a default in its place -
-save `autopilot sync-dropped`, whose merge is already pushed: it warns
+save `autopilot sync-dropped`, whose sync is already pushed: it warns
 with that line, takes `auto-sync` as false, and still posts its stop.
 `orch.sh autopilot` has no `set` verb, so set one with
 `git config orchestrator.autopilot.<name> <value>`, or
@@ -649,8 +649,18 @@ or accept it, then remove `needs-human`):
 - a sync refusal; removing the label lets the refused phase be picked up
   again;
 - a sync session's own failure, which keeps `orch:sync`; removing the label
-  retries the sync;
-- a dropped intent after a pushed merge: the sync's resolver dropped an
+  retries the sync. Commits pushed to the PR branch by someone else are taken
+  in and are no failure by themselves. What can still fail is a merge in
+  progress of some other branch, a dirty tree, a failed fetch, a merge git
+  could not start, a push git rejects for another reason (permissions, branch
+  protection, a hook), a conflict a resolver could not settle or a fourth
+  one in the same sync, a branch that kept moving on `origin` through every
+  retry, and a branch rewritten on `origin`. For a rewritten branch, first run
+  one of the two commands the comment gives, in the side checkout, to keep
+  either version: until then every retry stops the same way. A merge of the
+  base or of `origin`'s copy left in progress is resumed by the retry; commit
+  or abort any other one first;
+- a dropped intent after a pushed sync: a resolver of the sync dropped an
   intent. Removing the label accepts the drops (restore a rejected one on the
   branch first) and runs nothing; with `auto-sync` on, the watcher then files
   a new sync request by itself once the PR conflicts with its base, and

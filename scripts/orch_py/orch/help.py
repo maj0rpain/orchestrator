@@ -98,10 +98,12 @@ orch.sh - deterministic operations for the orchestrator flow
                               eligible line ends in its open blockers,
                               ` waits #<m>[,#<m>...]`. Writes nothing
   autopilot sync <issue>      add orch:sync to an orch:done issue, asking the
-                              next tick to merge the base branch into its PR
+                              next tick to take in what origin's copy of its
+                              PR branch has new, then merge the base branch
+                              into it
   autopilot sync-finish       close a sync: remove orch:sync, release the claim
   autopilot sync-dropped <file>
-                              stop a sync whose resolver dropped the intents
+                              stop a sync whose resolvers dropped the intents
                               in <file>: needs-human, not orch:sync
   autopilot sync-fail <reason>
                               stop a failed sync, keeping orch:sync
@@ -362,25 +364,59 @@ orch.sh - deterministic operations for the orchestrator flow
                               the local base), record that tip as its base
                               SHA (branch config, and state when this
                               checkout's flow holds it), and push when it
-                              tracks its own name. Exit 3 on a conflict, or on
-                              a pending merge of origin's base a failed
-                              sync left (nothing fetched), the merge left
-                              in progress; exit 1 on a dirty
-                              tree, failed fetch, detached HEAD, a merge
-                              in progress that is not of the base, a branch
-                              that is its own base, or a branch the plugin
-                              did not make, nothing moved.
-                              --finish finishes a resolved conflict without
-                              fetching: the newest merge on HEAD's
+                              tracks its own name. Such a branch first takes
+                              in the commits its own remote's copy has and
+                              the checkout lacks, by a fast-forward or a
+                              merge; once in, their number is printed, "took
+                              in <n> commit(s) from <remote>/<branch>", and
+                              again on each rerun until a merge of them is on
+                              the remote. Exit 3 on a conflict with the
+                              remote's copy or the base, or on a pending
+                              merge of either a failed sync left (nothing
+                              fetched), the merge left in progress; exit 1 on
+                              a dirty tree, failed fetch, detached HEAD, a
+                              merge in progress of neither, a branch
+                              rewritten on its remote (the message gives the
+                              command to keep either version), a merge git
+                              could not start, a branch that is its own base,
+                              or a branch the plugin did not make, nothing
+                              moved but commits already taken in before a
+                              base merge that could not start.
+                              --finish goes on from a resolved and committed
+                              conflict, by the newest merge on HEAD's
                               first-parent chain, searched only among commits
                               not on origin's base, with only single-parent
-                              fix commits above it, must have its second
-                              parent on origin's base, no merge in
-                              progress and origin's base resolving locally,
-                              else exit 1; it records that parent
-                              as the base SHA and pushes under the same
-                              condition. Exit 1 on a failed push, the merge
-                              recorded - rerun to push
+                              fix commits above it. Its second parent is on
+                              origin's base: the base is not fetched; that
+                              parent is recorded as the base SHA, and what
+                              the remote's copy has new is fetched first and
+                              taken in after. Or it is a tip this clone has
+                              seen the remote's copy at: the sync is run as
+                              above, both fetched. Then it pushes under the
+                              same condition, printing the same lines. Exit 3
+                              on a new conflict, with the remote's copy or,
+                              in the second case, the base, the merge left in
+                              progress: resolve it and run --finish again.
+                              Exit 1 on any other newest merge or none, a
+                              merge in progress, origin's base not resolving
+                              locally, a dirty tree (after a merge of the
+                              base, only when the remote's copy has commits
+                              to take in), a failed fetch or a branch
+                              rewritten on its remote, nothing recorded or
+                              pushed, and on a merge git could not start,
+                              what was merged and recorded before it
+                              standing.
+                              Either form, when its push is rejected because
+                              the remote's copy moved meanwhile, takes in what
+                              is new there, as above, and pushes again, up to 3
+                              retries, never forcing and never fetching the
+                              base again. Exit 3 on a conflict there; exit 1
+                              when the branch moved on every try, was rewritten
+                              or cannot be fetched, on a dirty tree or a merge
+                              git could not start, and at once, with git's
+                              reason, on a push that failed with nothing new on
+                              the remote - the merges and base SHA recorded,
+                              rerun to push
   branch retire <old> <new>   rename <old> aside to <new>, republishing it on
                               origin and deleting the old remote ref, without
                               force-pushing over anything; records the

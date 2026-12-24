@@ -107,16 +107,25 @@ entry.
    by path. A fixer that fixed nothing makes no commit.
 4. **Push**, only if step 3 made a commit. `git push`. CI is the driver's
    to wait on, at termination.
+   When the push fails, git's own output says why; fetch nothing to find out.
+   A `[rejected]` line ending in `(fetch first)` or `(non-fast-forward)` means
+   the **branch moved** on origin. Keep the commit, run no fetch, merge,
+   rebase or force-push, and carry on with step 5: the next base sync takes in
+   origin's commits and pushes yours. It is not a finding and does not fail
+   the iteration; the record and your return say the commit is not pushed. Any
+   other failure, `[remote rejected]` included, is not a moved branch, and
+   this paragraph does not apply to it.
 5. **Check the PR body against the diff**, only if step 3 made a commit,
-   per **Checking the PR body** below. With no commit the diff did not
-   change, so skip this step: the record's **PR body** reads `Not checked -
-   no commit`. The check adds no commit: a body edit is a GitHub edit, and
-   corrects what the PR claims rather than reporting on the loop, so the
-   closer still posts the loop's one PR comment. A failed check is not a
+   pushed or not, per **Checking the PR body** below. With no commit the diff
+   did not change, so skip this step: the record's **PR body** reads `Not
+   checked - no commit`. The check adds no commit: a body edit is a GitHub
+   edit, and corrects what the PR claims rather than reporting on the loop, so
+   the closer still posts the loop's one PR comment. A failed check is not a
    finding: the loop goes on, and the record's **PR body** says so.
 6. **Write the record** to the record path - see **The record**.
 7. **Return** about five lines: what was fixed, the commit SHA (or `no
-   commit`), each could-not-fix finding with its severity and why, and, if
+   commit`), followed by `not pushed: the branch moved on origin` when step 4
+   found that, each could-not-fix finding with its severity and why, and, if
    step 5 corrected the PR body, that it did - or, if step 5 ended `Not
    updated`, that the PR body was not updated, and why.
 
@@ -306,7 +315,10 @@ follows it, and so does every other step that changes `git diff <base
 SHA>..HEAD` while the PR is open: `orch-sync` after a resolved conflict, a
 clean review-loop iteration whose base sync resolved one, and a standalone
 review pass after its fix commit. Each runs it unattended, and records what
-it corrected rather than asking whether to. Quick implementation's step 7
+it corrected rather than asking whether to. The one exception is a base sync
+that took in commits from origin's copy of the branch with no conflict: it can
+change that local diff, but runs no check, because those commits were already
+in the PR, so the PR's own diff did not change. Quick implementation's step 7
 checks its local body file by step 2 and the done rule before the PR opens, with
 no `pr fetch` or `pr update`.
 
@@ -357,6 +369,12 @@ heading as one of:
 Never list a correction as made unless it reached GitHub. A site adds only
 its own `Not checked - <why>` value, for when the check did not run.
 
+**An unpushed commit.** When the site's push was rejected because the branch
+moved on origin, the check still runs against the local diff, since the next
+base sync, or the human, pushes the commit. Below the outcome, whatever it is,
+add the line
+`The PR does not have <sha> yet: its body may describe that commit.`
+
 ## The record
 
 The record is the iteration's durable account: humans read it after the fact,
@@ -386,6 +404,8 @@ locally: <why>.">
 
 - <severity>: <claim> - <fix commit SHA>
 
+Not pushed: <fix commit SHA> - the branch moved on origin; the next base sync pushes it.   (only when step 4 found that)
+
 ## Evidence
 
 - <test name> - <one-line red failure>
@@ -409,6 +429,7 @@ locally: <why>.">
 ## CI
 
 <review ci's answer, its detail lines, and any flake rerun spent>
+The PR's head on GitHub lacks <sha>, which is not pushed.   (only when a fix commit is still unpushed)
 
 ## Filed
 
@@ -434,6 +455,10 @@ be filed** bullet with a `Sites:` list (see **Pattern findings**).
 A reviewer whose report went missing twice is
 listed there as that axis's **missing look**. The fix SHAs listed here are
 what later iterations of this loop blame against.
+
+**Fixed this iteration** ends with the template's `Not pushed:` line only when
+step 4's push was rejected because the branch moved. The driver reads it at
+termination.
 
 **Verification** names the inner command step 2 ran (the ticket
 verification, else the `Full verification:` line, else the handed command).

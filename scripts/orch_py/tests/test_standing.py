@@ -380,7 +380,7 @@ def test_the_dropped_intent_stop_swaps_orch_sync_for_needs_human_and_lists_the_i
     assert (sorted(seed.labels_of(141)), seed.claim_held(141)) == (
         ["needs-human", "orch:done"], False)
     assert seed.comments_of(141) == [
-        marker_of("failure", "sync") + "\nThe sync pushed its merge, but its resolver dropped"
+        marker_of("failure", "sync") + "\nThe sync was pushed, but its resolvers dropped"
         " these intents:\n\n- keep the cache flag (see https://x/y#c1)\n\nNo reply is needed."
         " Review the dropped intents; if you accept them, remove needs-human. To reject one,"
         " restore it on the branch first, then remove the label. The issue no longer carries"

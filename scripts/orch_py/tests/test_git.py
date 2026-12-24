@@ -308,6 +308,25 @@ def test_a_remote_tracking_reflog_reads_newest_first_with_unix_dates_from_both(t
     assert fails_alike(git, "reflog_dates", "refs/remotes/origin/gone") is None
 
 
+def test_a_reflog_s_tips_hold_what_its_oldest_entry_moved_the_ref_from_in_both(tmp_path):
+    git = git_repo(tmp_path)
+    cloned, moved, latest = (committed(tmp_path, {"f.txt": text}, text) for text in "abc")
+    # As git clone does, the ref is made with no entry.
+    run_git(tmp_path, "-c", "core.logAllRefUpdates=false", "update-ref", TOPIC, cloned)
+    for sha in (moved, latest):
+        run_git(tmp_path, "update-ref", TOPIC, sha)
+
+    assert alike(git, "reflog_tips", TOPIC) == {cloned, moved, latest}
+
+
+def test_a_reflog_s_tips_name_nothing_before_the_entry_that_made_the_ref_in_both(tracked, where):
+    root, one, two = tracked
+    git = adapter(root, where)
+
+    assert alike(git, "reflog_tips", TOPIC) == {one, two}
+    assert fails_alike(git, "reflog_tips", "refs/remotes/origin/gone") is None
+
+
 def test_a_full_tree_listing_under_a_path_reads_the_same_from_both_from_any_directory(
         tracked, where):
     root, one, two = tracked
@@ -2226,6 +2245,43 @@ def test_a_commit_s_second_parent_reads_the_same_from_both(forked):
     assert alike(git, "second_parent", run_git(forked, "rev-parse", "HEAD")) == tip(forked, TICKET)
     assert fails_alike(git, "second_parent", run_git(forked, "rev-parse", "HEAD^1")) is None
     assert fails_alike(git, "second_parent", "nosuch") is None
+
+
+def test_the_commits_and_merges_one_side_lacks_read_newest_first_the_same_from_both(forked):
+    git = Git(cwd=str(forked))
+    before, ticket = tip(forked, PARENT), tip(forked, TICKET)
+    run_git(forked, "merge", "-q", "--no-edit", "refs/heads/" + TICKET)
+    merge = run_git(forked, "rev-parse", "HEAD")
+    fix = committed(forked, {"fix.txt": "fix\n"}, "a fix above the merge")
+
+    assert alike(git, "commits_not_on", "HEAD", before)[:2] == [fix, merge]
+    assert ticket in alike(git, "commits_not_on", "HEAD", before)
+    assert alike(git, "commits_not_on", before, "HEAD") == []
+    assert alike(git, "merges_not_on", "HEAD", before) == [merge]
+    assert alike(git, "merges_not_on", "HEAD", merge) == []
+
+
+@pytest.mark.parametrize("name", ["commits_not_on", "merges_not_on"])
+def test_commits_git_cannot_compare_read_as_none_never_as_no_commits(forked, name):
+    assert fails_alike(Git(cwd=str(forked)), name, "HEAD", "nosuch") is None
+
+
+def test_a_branch_is_fetched_from_and_asked_of_the_remote_named_the_same_from_both(
+        retiring, tmp_path):
+    git = Git(cwd=str(retiring))
+    fork = tmp_path / "fork.git"
+    run_git(retiring, "init", "-q", "--bare", str(fork))
+    run_git(retiring, "remote", "add", "fork", str(fork))
+    run_git(retiring, "push", "-q", str(fork), "main:refs/heads/only-there")
+
+    assert alike(git, "fetch_remote_branch", "fork", "only-there") is None
+    assert run_git(retiring, "rev-parse", "refs/remotes/fork/only-there") == tip(retiring, "main")
+    assert alike(git, "remote_has_branch", "fork", "only-there") is True
+    assert alike(git, "remote_has_branch", "origin", "only-there") is False
+    refused = alike(git, "fetch_remote_branch", "origin", "only-there")
+    assert refused.code != 0 and refused.stderr.startswith("fatal: ")
+    run_git(retiring, "remote", "set-url", "fork", str(tmp_path / "nowhere"))
+    assert fails_alike(git, "remote_has_branch", "fork", "only-there") is None
 
 
 def test_there_is_no_newest_merge_where_git_cannot_read_the_chain(tmp_path):

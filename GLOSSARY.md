@@ -152,10 +152,10 @@ recorded as a label on its issue, its handoffs are issue comments, and its
 questions reach the human as issue comments. It stops for the human only on a
 fundamental item, a bounded stop that is not an automatic re-entry (a spec
 question the review loop meets among them), a refusal (an untrusted issue
-among them), a failure, or an intent a
-sync request's resolver dropped; a session cut off by a usage limit or a GitHub
-API rate limit is waited out instead, as a limited issue, short of the third
-such stop in a row of one phase, or of one issue's sync requests.
+among them), a failure, or an intent a resolver of a sync request dropped; a
+session cut off by a usage limit or a GitHub API rate limit is waited out
+instead, as a limited issue, short of the third such stop in a row of one
+phase, or of one issue's sync requests.
 _Avoid_: auto flow, headless flow.
 
 **Watcher**:
@@ -179,8 +179,8 @@ The `orch:` label on an issue that records an autopilot flow's phase.
 **Sync request**:
 The `orch:sync` label on an open autopilot issue at `orch:done`, asking a
 watcher for one base sync of its branch. A human or the watcher adds it; the
-sync session removes it once the sync lands, or when its resolver dropped an
-intent.
+sync session removes it once the sync lands, or when a resolver of it
+dropped an intent.
 _Avoid_: resync label.
 
 **Standing**:
@@ -342,9 +342,11 @@ _Avoid_: target branch, integration branch (as the general term).
 **Base sync**:
 Bringing a flow's or quick implementation's branch up to date with its base
 branch: merging the remote base branch's tip into it, never rebasing, and
-moving its base SHA to that tip. A conflict is resolved by what each side
-meant, never by picking a side. It runs before the change is first reviewed,
-at the start of every review-loop iteration, on demand, and on a sync request.
+moving its base SHA to that tip. When the branch is already on the remote, it
+first takes in any commits the remote's copy has and the checkout lacks. A
+conflict is resolved by what each side meant, never by picking a side. It runs
+before the change is first reviewed, at the start of every review-loop
+iteration, on demand, and on a sync request.
 _Avoid_: rebase, update branch.
 
 **Resolver**:

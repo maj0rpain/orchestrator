@@ -197,10 +197,12 @@ alternatives` amendment, and autopilot budget sizing before steps 1-4 and
    `bash "$ORCH" review path` yourself, in the record's shape (step 5): no
    **Findings** - `None - no review ran: the base sync failed` - and
    `Verification` reading `not run - base sync failed`, **Merge resolutions**
-   naming the failure, the resolver's report if one returned, and any merge
-   left in progress. Leave that merge for the human, and go to
-   **Termination**: its terminal state is a bounded stop whose reason names
-   the unresolved merge, or the refusal.
+   naming the failure, each resolver's report that returned, and any merge
+   left in progress. When the record before this one has a `Not pushed:` line
+   under **Fixed this iteration**, copy that line into this record's: the
+   failed sync did not push that commit either. Leave that merge for the
+   human, and go to **Termination**: its terminal state is a bounded stop
+   whose reason names the unresolved merge, or the refusal.
 3. **Build the known items**, after the base sync and before anyone looks:
 
    ```
@@ -259,12 +261,14 @@ alternatives` amendment, and autopilot budget sizing before steps 1-4 and
    **Clean-iteration record** in `triage.md`, then go to step 1.
 6. Otherwise start the **fixer** - see **The fixer** - and wait for it. Of the
    five or so lines it returns, keep two things for the rest of the loop:
-   its commit SHA, for later iterations' loop-authored-lines check, and any
-   blocking finding it could not fix, which is now **open blocking** and goes
-   into the next iteration's triage. A major or nit it could not fix needs
-   nothing from you: its record lists it as waiting to be filed, and the
-   closer files it - a major listed with the rule `spec question` still holds
-   the PR out of **Ready**.
+   its commit SHA, for later iterations' loop-authored-lines check (one it
+   reports as not pushed counts the same: the branch moved on origin, and the
+   next iteration's base sync takes in origin's commits, pushes it, and has
+   both reviewed), and any blocking finding it could not fix, which is now
+   **open blocking** and goes into the next iteration's triage. A major or nit
+   it could not fix needs nothing from you: its record lists it as waiting to
+   be filed, and the closer files it - a major listed with the rule `spec
+   question` still holds the PR out of **Ready**.
 7. Go to step 1. Nothing found ends the loop early; only the budget does,
    a failed base sync at step 2, or known items step 3 could not build. A
    **clean iteration** - nothing to fix, so no fixer - is the cheap case, and
