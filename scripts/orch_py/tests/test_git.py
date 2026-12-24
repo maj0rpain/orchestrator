@@ -66,8 +66,12 @@ def test_a_missing_directory_bound_to_has_no_toplevel(tmp_path):
     assert FakeGit().at(str(path)).toplevel() is None
 
 
-# --- the top level follows the process's directory ---------------------------
-# Only the real adapter caches its top level, so these run against it alone.
+# --- the adapter follows the process's directory -----------------------------
+# Only the real adapter runs in a directory and caches its top level, so these
+# run against it alone. The path_exists_at test reads the cached top level
+# across a change of directory, and the deleted-directory test asks for a top
+# level where there is none; the others call config_value and is_branch_name,
+# which run in the adapter's own directory and never look the top level up.
 
 
 @pytest.fixture
@@ -931,7 +935,7 @@ def test_the_tree_state_names_an_unhashable_untracked_file_with_an_empty_hash(tm
 def test_the_tree_state_hashes_its_untracked_files_in_one_run_plus_one_per_unhashable_file(
         tmp_path):
     root = untracked_tree(tmp_path, ["a.txt", "b-dangling", "c.txt"])
-    git, log = wrapped_git(tmp_path, 'exec "$REAL" "$@"', cwd=root)
+    git, log = wrapped_git(tmp_path, cwd=root)
 
     git.tree_state()
 
@@ -979,7 +983,7 @@ def test_a_failed_listing_or_final_hash_fails_the_tree_state(tmp_path, run, fail
 
 
 def test_outside_a_repository_the_tree_state_is_the_top_level_read_s_failure(tmp_path):
-    git, log = wrapped_git(tmp_path, 'exec "$REAL" "$@"', cwd=tmp_path)
+    git, log = wrapped_git(tmp_path, cwd=tmp_path)
     failure = alike(git, "tree_state")
 
     assert isinstance(failure, GitFailure)
@@ -1159,7 +1163,7 @@ def test_a_name_holding_a_newline_or_an_unreadable_file_is_left_out(tmp_path):
 
 
 def test_one_status_and_one_hash_run_list_any_number_of_dirty_files(edited, tmp_path):
-    git, log = wrapped_git(tmp_path, 'exec "$REAL" "$@"')
+    git, log = wrapped_git(tmp_path)
 
     assert len(git.at(str(edited)).dirty_file_hashes()) == 3
     assert log.read_text() == "status --porcelain\nhash-object --stdin-paths\n"
@@ -1169,7 +1173,7 @@ def test_a_clean_tree_lists_nothing_with_no_hash_run(tmp_path):
     root = tmp_path / "clean"
     git_repo(root)
     committed(root, {"a.md": "a\n"}, "first")
-    git, log = wrapped_git(tmp_path, 'exec "$REAL" "$@"')
+    git, log = wrapped_git(tmp_path)
 
     assert git.at(str(root)).dirty_file_hashes() == []
     assert log.read_text() == "status --porcelain\n"

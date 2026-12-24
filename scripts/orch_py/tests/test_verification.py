@@ -969,11 +969,11 @@ def test_the_end_state_of_a_tree_git_cannot_read_is_not_written(repo, capsys):
 
 
 def test_the_end_state_of_a_removed_checkout_is_not_written(repo, tmp_path, capsys):
-    side = worktree_add(repo, tmp_path / "side", "-b", "side")
-    record = bash_record(side, "true", main=repo)
-    shutil.rmtree(side)
+    removed = worktree_add(repo, tmp_path / "side", "-b", "side")
+    record = bash_record(removed, "true", main=repo)
+    shutil.rmtree(removed)
 
-    verification.write_end_state(verification.RunRecord(str(record)), str(side))
+    verification.write_end_state(verification.RunRecord(str(record)), str(removed))
 
     assert (record / "state-end").exists() is False
     assert capsys.readouterr() == ("", "")

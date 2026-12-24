@@ -853,8 +853,10 @@ class Git:
             return None
         return [name for name in listed.split("\0") if name.endswith("/")]
 
-    # The verification noun's operations, each run at the top level. On a git
-    # failure tree_state answers git's status and stderr, text_hash None.
+    # The verification noun's operations: tree_state and text_hash run at the
+    # top level, config_value in the adapter's own directory. On a git failure
+    # tree_state and config_value answer git's status and stderr, text_hash
+    # None.
 
     def tree_state(self) -> Union[str, GitFailure]:
         """The working-tree state, as the bash verification noun hashed it, so
@@ -1082,8 +1084,8 @@ class Git:
         tree = self._run(["hash-object", "-t", "tree", "--stdin"], data=b"")
         if tree.returncode != 0:
             return None
-        return self._output(["commit-tree", tree.stdout.decode().strip(), "-m", subject,
-                             "-m", body]) or None
+        return self._line(["commit-tree", tree.stdout.decode().strip(), "-m", subject,
+                           "-m", body])
 
     def push_new_ref(self, remote: str, commit: str, ref: str) -> Optional[GitFailure]:
         """`git push --force-with-lease=<ref>: <remote> <commit>:<ref>`: the
@@ -1117,9 +1119,8 @@ class Git:
     def branch_upstream(self, name: str) -> Optional[str]:
         """The full ref branch <name> tracks; None when it tracks none, or
         there is no such branch."""
-        return self._output(
-            ["rev-parse", "--symbolic-full-name", "--verify", "--quiet", name + "@{upstream}"]
-        ) or None
+        return self._line(
+            ["rev-parse", "--symbolic-full-name", "--verify", "--quiet", name + "@{upstream}"])
 
     # Branch retire's operations (orch.branch).
 
@@ -1266,13 +1267,13 @@ class Git:
         bounded to commits not on <exclude>, so <exclude>'s own merges are
         never found. None when there is no such merge, or git cannot read
         the chain."""
-        return self._output(["rev-list", "--first-parent", "--min-parents=2", "-1", rev,
-                             "^" + exclude]) or None
+        return self._line(["rev-list", "--first-parent", "--min-parents=2", "-1", rev,
+                           "^" + exclude])
 
     def second_parent(self, commit: str) -> Optional[str]:
         """The full SHA of <commit>'s second parent; None when it has none,
         or names no commit."""
-        return self._output(["rev-parse", "--verify", "--quiet", commit + "^2^{commit}"]) or None
+        return self._line(["rev-parse", "--verify", "--quiet", commit + "^2^{commit}"])
 
     # The dev width hook's operation (orch.width_hook).
 
