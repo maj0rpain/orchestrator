@@ -86,6 +86,20 @@ class Mark(NamedTuple):
     url: str
 
 
+class Seen(NamedTuple):
+    """The approval on one PR as one reading found it, all that the upkeep
+    judges it by: the PR's <number>, the <issue> of its flow, None for no
+    flow's, the PR itself, <pr>, the latest adding of its label, <added>, the
+    issue's <standing>, None with no issue, and the <mark> that decides."""
+
+    number: int
+    issue: Optional[int]
+    pr: ApprovalPr
+    added: LabelAddition
+    standing: Optional[Standing]
+    mark: Optional[Mark]
+
+
 class QueuedPr(NamedTuple):
     """One PR of the merge queue: its <issue>, its <number>, its head
     <branch>, its <base> branch, and its <head> SHA, which its approval covers
@@ -472,73 +486,96 @@ class Approver:
         and one whose record is not of that head is withdrawn, @mentioning
         <handle> - but not while its issue is running or claimed, when a sync
         may have pushed and not yet updated the record. <claimed> names the
-        issues with a claim held as the tick began; the claims and the record
-        are read again before a withdrawal, and the PR before any comment, one
-        that changed being left for the next tick to judge. The Upkeep, naming
-        what did not land, for the caller to try again, and the PR where it
-        holds an approval. Raises GhFailed on a failed read, having written
-        nothing."""
-        number = listed.number
-        pr = self.gh.pr_for_approval(number)
-        if pr.state != "OPEN" or not label_listed(pr.labels, MERGE_LABEL):
-            return Upkeep()
-        added = self.gh.pr_label_added(number, MERGE_LABEL)
-        if added is None:
-            raise Unparsed("no event says who added " + MERGE_LABEL)
+        issues with a claim held as the tick began. All that decided a write
+        is read again just before it: before a comment the whole approval
+        (changed), and the claims too before a withdrawal; before the label
+        goes, whether an approval given since stands (label_off). What changed
+        is left for the next tick to judge. The Upkeep, naming what did not
+        land, for the caller to try again, and the PR where it holds an
+        approval. Raises GhFailed on a failed read, having written nothing."""
         issue = flow_issue_of(listed.head)
-        # Read after the head and before the record: a sync session that
-        # pushed that head is then either still running or done with the
-        # record.
-        standing = None if issue is None else standing_read_or_raise(self.gh, issue)
-        mark = self.latest_mark(number, added)
+        seen = self.approval_read(listed.number, issue)
+        if seen is None:
+            return Upkeep()
+        pr, standing, mark = seen.pr, seen.standing, seen.mark
         if mark is not None and mark.kind == "withdrawal":
             # An earlier tick posted it and could not remove the label.
-            return Upkeep(self.label_off(number))
+            return Upkeep(self.label_off(seen))
         refusal = NOT_A_FLOW_S if standing is None else state_refusal(standing, pr)
-        if not refusal and not self.writer(added.login):
+        if not refusal and not self.writer(seen.added.login):
             refusal = "the label was added by someone without write access"
         if refusal:
-            if self.changed(number, pr):
+            if self.changed(seen):
                 return Upkeep()
-            return Upkeep(self.withdraw(number, returned_text(pr.head_oid, refusal)))
+            return Upkeep(self.withdraw(seen, returned_text(pr.head_oid, refusal)))
         session = standing.running or str(issue) in claimed
-        queued = QueuedPr(issue, number, listed.head, pr.base, pr.head_oid, standing.human,
+        queued = QueuedPr(issue, seen.number, listed.head, pr.base, pr.head_oid, standing.human,
                           busy=session or standing.sync)
         if mark is None:
-            if self.changed(number, pr):
+            if self.changed(seen):
                 return Upkeep()
-            unposted = self.comment(number, "its approval record", record_text(pr.head_oid))
+            unposted = self.comment(seen.number, "its approval record", record_text(pr.head_oid))
             return Upkeep(unposted) if unposted else Upkeep(queued=queued, new=True)
         if mark.sha == pr.head_oid or session:
             return Upkeep(queued=queued)
+        compared = self.gh.commits_compared(mark.sha, pr.head_oid)
         # Another watcher may have claimed the issue and synced the PR since
         # <claimed> was read. A claim held now may be that sync's; one already
         # released left the head and the record moved, so both are read again
         # after the claims.
-        if (claim_of(self.gh.claim_list(), issue) is not None
-                or self.latest_mark(number, added) != mark
-                or self.changed(number, pr)):
+        if claim_of(self.gh.claim_list(), issue) is not None or self.changed(seen):
             return Upkeep(queued=queued._replace(busy=True))
-        compared = self.gh.commits_compared(mark.sha, pr.head_oid)
         return Upkeep(self.withdraw(
-            number, withdrawn_text(pr.head_oid, mark.sha, compared, handle)))
+            seen, withdrawn_text(pr.head_oid, mark.sha, compared, handle)))
 
-    def changed(self, number: int, judged: ApprovalPr) -> bool:
-        """Whether PR #<number> is no longer as it was read, <judged>: a human
-        or another watcher may have merged it, and so closed its issue, or
-        changed it since. Raises GhFailed on a failed read."""
-        return self.gh.pr_for_approval(number) != judged
+    def approval_read(self, number: int, issue: Optional[int]) -> Optional[Seen]:
+        """The approval on PR #<number> of flow issue #<issue>, None for no
+        flow's, as it is now; None where the PR is not open or does not carry
+        the label. Raises GhFailed on a failed read."""
+        pr = self.gh.pr_for_approval(number)
+        if pr.state != "OPEN" or not label_listed(pr.labels, MERGE_LABEL):
+            return None
+        added = self.gh.pr_label_added(number, MERGE_LABEL)
+        if added is None:
+            raise Unparsed("no event says who added " + MERGE_LABEL)
+        # Read after the head and before the record: a sync session that
+        # pushed that head is then either still running or done with the
+        # record.
+        standing = None if issue is None else standing_read_or_raise(self.gh, issue)
+        return Seen(number, issue, pr, added, standing, self.latest_mark(number, added))
 
-    def withdraw(self, pr: int, text: str) -> str:
-        """Posts the withdrawal comment <text> on PR #<pr>, then takes the
-        label off, which stays on where the comment did not land: "" or what
-        did not land."""
-        return self.comment(pr, "its withdrawal", text) or self.label_off(pr)
+    def changed(self, seen: Seen) -> bool:
+        """Whether anything the approval <seen> was judged by is no longer as
+        it was read: a human or another watcher may have merged the PR, given
+        the approval again or moved the issue on since. Raises GhFailed on a
+        failed read."""
+        return self.approval_read(seen.number, seen.issue) != seen
 
-    def label_off(self, pr: int) -> str:
-        """label_remove, its reason naming the label: "" or what failed."""
-        reason = self.label_remove(pr)
-        return "could not remove %s: %s" % (MERGE_LABEL, reason) if reason else ""
+    def approved_since(self, seen: Seen) -> bool:
+        """Whether the PR of <seen> was approved again since that was read, by
+        the label added again or by a record newer than any withdrawal. Raises
+        GhFailed on a failed read."""
+        added = self.gh.pr_label_added(seen.number, MERGE_LABEL)
+        if added is None or added != seen.added:
+            return True
+        mark = self.latest_mark(seen.number, added)
+        return mark is not None and mark.kind == "approval" and mark != seen.mark
+
+    def withdraw(self, seen: Seen, text: str) -> str:
+        """Posts the withdrawal comment <text> on the PR of <seen>, then takes
+        the label off, which stays on where the comment did not land: "" or
+        what did not land."""
+        return self.comment(seen.number, "its withdrawal", text) or self.label_off(seen)
+
+    def label_off(self, seen: Seen) -> str:
+        """Takes the label off the PR of <seen>, whose withdrawal is posted,
+        but not from under an approval given since: "" or what failed."""
+        try:
+            if not self.approved_since(seen):
+                self.gh.pr_label_remove(seen.number, MERGE_LABEL)
+        except GhFailed as failed:
+            return "could not remove %s: %s" % (MERGE_LABEL, gh_reason(failed.stderr))
+        return ""
 
     def comment(self, pr: int, what: str, text: str) -> str:
         """Posts <text>, which is <what>, on PR #<pr>: "" or why it could

@@ -121,10 +121,11 @@ def changing(change):
     lambda t: t.seed.pr_draft(12),
     lambda t: t.seed.pr_labelled(12, LABEL, "eve", NOON),
     lambda t: t.seed.pr_comment(12, "ann", iso(NOW), withdrawal_text(head_of(12), "why", "again")),
+    lambda t: t.seed.checks(12, "all", "failing"),
 ], ids=["its approval withdrawn", "its issue set to wait on the human", "retargeted",
         "its issue asked for a sync", "its issue running", "its issue no longer done",
         "its issue closed", "turned into a draft", "its label added without write access",
-        "its withdrawal posted, the label still on"])
+        "its withdrawal posted, the label still on", "its checks run again and failed"])
 def test_a_green_pr_that_changed_since_it_was_judged_is_not_merged(t, capsys, change):
     t.approved(7, 12)
     t.seed.permission("eve", "read")
@@ -149,6 +150,24 @@ def test_a_base_that_moves_within_the_tick_means_no_merge_on_that_tick(t, capsys
     assert t.tick() == 0
     assert_set_aside(t, "no side checkout on this host holds issue #7 - run /orchestrator:sync"
                      " where it lives")
+
+
+def test_a_base_that_moves_as_the_pr_is_read_again_under_the_claim_means_no_merge(t, capsys):
+    t.approved(7, 12)
+
+    class Moving(TickCountingGh):
+        """A GitHub on which the base moves once the tick, holding the claim,
+        has read the PR's comments."""
+
+        def pr_comments(self, n):
+            read = super().pr_comments(n)
+            if t.seed.claim_held(7):
+                t.base(OLDER, TIP)
+            return read
+
+    assert t.tick(gh_class=Moving) == 0
+    assert (t.merged(12), t.seed.comments_of(7), t.seed.claim_held(7)) == ([False], [], False)
+    assert capsys.readouterr() == ("", "")
 
 
 @pytest.mark.parametrize("change", [
@@ -346,8 +365,9 @@ def test_a_merge_github_refuses_sets_the_pr_aside_with_its_reason(t):
     lambda t: t.seed.pr_labels(12),
     lambda t: t.seed.labels(7, "orch:done", "needs-human"),
     lambda t: t.seed.pr(12, "merged", "orch/7-widget", "main"),
+    lambda t: t.seed.checks(12, "all", "green"),
 ], ids=["pushed to", "its approval withdrawn", "set aside by another watcher",
-        "merged by another watcher"])
+        "merged by another watcher", "its checks run again and green"])
 def test_a_pr_that_changed_since_it_was_judged_is_not_set_aside(t, change):
     failing(t)
 

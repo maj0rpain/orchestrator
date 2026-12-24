@@ -355,13 +355,67 @@ def test_no_approval_is_withdrawn_when_the_pr_merges_after_the_tick_read_it(t):
     assert t.left() == ([LABEL], [record_text(OLD_HEAD)])
 
 
+def label_added_again(t):
+    """PR #12's label taken off and added again by ann, who has write
+    access."""
+    t.seed.pr_labels(12)
+    t.label(at=LATE)
+
+
+@pytest.mark.parametrize("before, change", [
+    (lambda t: t.seed.permission("eve", "read"), label_added_again),
+    (lambda t: t.seed.labels(7, "orch:review"), lambda t: t.seed.labels(7, "orch:done")),
+], ids=["added again by someone with write access", "its issue done by now"])
+def test_no_approval_is_returned_for_a_reason_gone_since_the_tick_read_it(t, before, change):
+    t.pr()
+    t.label(login="eve")
+    before(t)
+    changing = type("Changing", (MeanwhileGh,), {"meanwhile": staticmethod(lambda: change(t))})
+
+    assert t.tick(gh_class=changing) == 0
+    assert t.left() == ([LABEL], [])
+
+
+def approve(t):
+    """PR #12 approved by the command."""
+    assert orch_autopilot(t.seed, t.git, t.env, "merge", "7") == 0
+
+
+def test_an_approval_by_the_command_as_the_tick_finishes_a_withdrawal_stands(t):
+    outdated(t)
+    t.seed.fail_times("adapter_pr_label_remove", 1, "HTTP 502")
+    assert t.tick() == 0
+    before = t.left()[1]
+    approving = type("Approving", (MeanwhileGh,), {"meanwhile": staticmethod(lambda: approve(t))})
+
+    assert t.tick(gh_class=approving) == 0
+    assert t.left() == ([LABEL], before + [record_text(HEAD)])
+
+
+def test_an_approval_by_the_command_just_after_the_withdrawal_comment_stands(t):
+    outdated(t)
+
+    class Approving(TickCountingGh):
+        """A GitHub on which the PR is approved again as soon as the tick's
+        comment is posted."""
+
+        def pr_comment(self, n, text):
+            super().pr_comment(n, text)
+            approve(t)
+
+    assert t.tick(gh_class=Approving) == 0
+    assert t.left() == ([LABEL], [
+        record_text(OLD_HEAD), withdrawn_text(AHEAD + UNCOVERED % (FIX_LINE + MORE_LINE)),
+        record_text(HEAD)])
+
+
 def test_a_withdrawal_the_label_outlived_yields_to_an_approval_by_the_command(t):
     outdated(t)
     t.seed.fail_times("adapter_pr_label_remove", 1, "HTTP 502")
     assert t.tick() == 0
     before = t.left()[1]
 
-    assert orch_autopilot(t.seed, t.git, t.env, "merge", "7") == 0
+    approve(t)
     assert t.tick() == 0
     assert t.left() == ([LABEL], before + [record_text(HEAD)])
 

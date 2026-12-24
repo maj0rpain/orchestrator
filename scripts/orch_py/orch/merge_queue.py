@@ -2,8 +2,8 @@
 merge approval, as the watcher works through them, one at a time per base
 branch, oldest issue first. It holds the PR whose turn it is on each base
 (queue_fronts), and what that turn comes to (turn_of): the PR waits, is synced
-with its base, is merged or is set aside. It only reads; the autopilot noun's `tick` takes the claim and
-makes the writes.
+with its base, is merged or is set aside. It only reads; the autopilot noun's
+`tick` takes the claim and makes the writes.
 
 A turn reads the base branch's own CI first: every check on the newest commit
 whose checks have all finished, among the last BASE_COMMITS on the base's
@@ -11,11 +11,12 @@ first-parent chain. A failed one holds the whole queue, so no PR is blamed for
 it. A PR whose head lacks the base's tip is synced first (orch/merge_sync.py).
 Then it reads the PR's counted checks, by `review ci`'s rule, on a head that
 contains that tip. A wait on such a PR has a limit, after which it is set
-aside: the caller times it (orch/merge_wait.py). A PR about to be synced, merged
-or set aside is read once more under the claim (still_queued), since it may
-have changed since it was judged. A git read that fails raises GhFailed with
-git's reason, as the gh adapter's claim reads do, so a failed read is one thing
-to the caller.
+aside: the caller times it (orch/merge_wait.py). A turn that ends in a write is
+judged before the claim is taken, so under the claim the caller judges it again
+and acts only on the same Turn, reads the PR once more just before the write
+(still_queued), and before a merge the base's tip last of all (base_tip). A git
+read that fails raises GhFailed with git's reason, as the gh adapter's claim
+reads do, so a failed read is one thing to the caller.
 """
 from __future__ import annotations
 
@@ -53,13 +54,15 @@ class Move(enum.Enum):
 
 
 class Turn(NamedTuple):
-    """One PR's turn: its <move>, and why - for a wait the line to log, ""
-    where it needs none, and for a limited one why the PR is set aside once
-    it has lasted <limit> seconds."""
+    """One PR's turn: its <move>, and why - for a wait the line to log, and
+    for a limited one why the PR is set aside once it has lasted <limit>
+    seconds. For a merge, <tip> is the base's tip that the PR was tested
+    on."""
 
     move: Move
     why: str = ""
     limit: float = 0
+    tip: str = ""
 
 
 class BaseCi(NamedTuple):
@@ -94,6 +97,12 @@ def base_chain(git, base: str, count: int) -> List[str]:
     if not chain:
         raise GhFailed("git could not list the commits of " + base)
     return chain
+
+
+def base_tip(git, base: str) -> str:
+    """The tip of the branch <base> on origin, fetched now. Raises GhFailed
+    where git cannot read it."""
+    return base_chain(git, base, 1)[0]
 
 
 def base_ci_read(gh, git, base: str) -> BaseCi:
@@ -138,9 +147,7 @@ def turn_of(gh, git, pr: QueuedPr, grace: float) -> Turn:
     if gh.pr_mergeability(pr.number) == "UNKNOWN":
         return Turn(Move.WAIT_LIMITED,
                     WAITED_OUT + "GitHub has still not computed whether it can be merged", WAIT_MAX)
-    if base_chain(git, pr.base, 1)[0] != base.tip:
-        return Turn(Move.WAIT)
-    return Turn(Move.MERGE)
+    return Turn(Move.MERGE, tip=base.tip)
 
 
 def still_queued(gh, approver: Approver, pr: QueuedPr) -> bool:

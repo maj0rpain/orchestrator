@@ -375,14 +375,15 @@ earlier session has not yet exited is waited for. The step then reads, in order:
    not computed yet. Failed checks set the PR aside, but not while a newer
    commit on the base still runs its own. Each of these waits has a limit; see
    below.
-4. **The base's tip once more.** When it has moved, nothing is merged on this
-   tick, and the next one syncs the PR again.
+4. **The base's tip once more**, last of all before the merge. When it has
+   moved, nothing is merged on this tick, and the next one syncs the PR again.
 
 A PR that passes is merged with a merge commit, at exactly the commit that was
 tested; the repo's own setting decides whether its branch is deleted. The step
 takes the issue's claim just before it writes and releases it at once. Under the
-claim it reads the PR and the issue once more: when the label was removed,
-`needs-human` was added, or the PR's head or base changed, it writes nothing. A
+claim it makes all these reads once more, and reads the PR and the issue again:
+when a check's result changed, the label was removed, `needs-human` was added,
+or the PR's head or base changed, it writes nothing. A
 read that fails, or a merge GitHub did not answer, changes nothing: the next
 tick looks again.
 

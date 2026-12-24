@@ -71,7 +71,7 @@ from orch.issue_timeline import (timeline_answers, timeline_body, timeline_hando
                                  timeline_replied, timeline_stop, timeline_url)
 from orch.merge_approval import (MERGE_LABEL, MERGE_LABEL_ENTRY, Approver, OpenPrs, QueuedPr,
                                  Upkeep)
-from orch.merge_queue import WAIT_MAX, Move, queue_fronts, still_queued, turn_of
+from orch.merge_queue import WAIT_MAX, Move, base_tip, queue_fronts, still_queued, turn_of
 from orch.merge_sync import SyncEnd, queue_sync
 from orch.merge_wait import ON_PR, ON_SYNC, wait_end, wait_over, waits_end_but
 from orch.merged_close import close_missed_issues
@@ -1234,24 +1234,27 @@ def merge_claim_release(tick_run: TickRun, issue: str) -> bool:
     return True
 
 
-def merge_still_due(tick_run: TickRun, approver: Approver, pr: QueuedPr, write: str) -> bool:
-    """Whether <pr>, read again under the claim on its issue, is still as
-    <approver> judged it (still_queued), so that the step may do its <write>.
-    False, warned of, where a read fails."""
+def merge_still_due(pr: QueuedPr, step: str, holds: Callable[[], bool]) -> bool:
+    """Whether what the step on <pr> rests on still <holds>, as that reads it
+    again under the claim on its issue, so that the tick may do <step>. False,
+    warned of, where a read fails."""
     try:
-        return still_queued(tick_run.gh, approver, pr)
+        return holds()
     except GhFailed as failed:
         warn("PR #%d: could not %s: %s - the next tick tries again"
-             % (pr.number, write, gh_reason(failed.stderr)))
+             % (pr.number, step, gh_reason(failed.stderr)))
         return False
 
 
-def merge_try(tick_run: TickRun, approver: Approver, pr: QueuedPr) -> str:
-    """Merges <pr> at its approved head, where <approver> finds it still due
-    (merge_still_due): why to set it aside where GitHub refuses it, else "". A
-    head that moved is left to the approvals' upkeep, and a call with no answer
-    to the next tick, which finds the PR merged or not."""
-    if not merge_still_due(tick_run, approver, pr, "merge it"):
+def merge_try(tick_run: TickRun, approver: Approver, pr: QueuedPr, tip: str) -> str:
+    """Merges <pr> at its approved head, where <approver> finds it still
+    queued and, read last of all, its base's tip is still <tip>, the one it was
+    tested on (merge_still_due): why to set it aside where GitHub refuses it,
+    else "". A head that moved is left to the approvals' upkeep, and a call
+    with no answer to the next tick, which finds the PR merged or not."""
+    if not merge_still_due(pr, "merge it", lambda: (
+            still_queued(tick_run.gh, approver, pr)
+            and base_tip(tick_run.ap.git, pr.base) == tip)):
         return ""
     try:
         refusal = tick_run.gh.pr_merge(pr.number, pr.head)
@@ -1290,7 +1293,8 @@ def merge_sync(tick_run: TickRun, approver: Approver, pr: QueuedPr) -> str:
     for WAIT_MAX seconds each one was left to a later tick, else "". A conflict
     files a sync request. A record that could not be moved is warned of: the
     approval is then withdrawn, by the next tick."""
-    if not merge_still_due(tick_run, approver, pr, "sync it with " + pr.base):
+    if not merge_still_due(pr, "sync it with " + pr.base,
+                           lambda: still_queued(tick_run.gh, approver, pr)):
         return ""
     ap, main = tick_run.ap, tick_run.main
     sync = queue_sync(tick_run.gh, ap.git, ap.pin, ap.env, pr)
@@ -1321,7 +1325,8 @@ def merge_set_aside(tick_run: TickRun, approver: Approver, pr: QueuedPr, why: st
     next tick, its claim only released. Whether the claim is released; an
     unfinished stop keeps it for stale cleanup."""
     issue = str(pr.issue)
-    if not merge_still_due(tick_run, approver, pr, "set it aside"):
+    if not merge_still_due(pr, "set it aside",
+                           lambda: still_queued(tick_run.gh, approver, pr)):
         return merge_claim_release(tick_run, issue)
     detail = "PR #%d is set aside from the merge queue: %s" % (pr.number, why)
     if not stop_contained(tick_run, issue, "the next tick tries again", "failure",
@@ -1342,7 +1347,8 @@ def merge_step(tick_run: TickRun, approver: Approver, pr: QueuedPr, grace: float
     lacks its base's tip is synced, <approver> moving its record. Only a step that
     writes takes the claim, after the tick's <labels_check>, so a check that
     dies leaves none held; a claim another watcher holds ends the step
-    silently, and one that cannot be created warns."""
+    silently, and one that cannot be created warns. Under the claim the turn is
+    judged again, and one that comes out otherwise is left to the next tick."""
     ap, main, gh = tick_run.ap, tick_run.main, tick_run.gh
     issue = str(pr.issue)
     if pr.busy or liveness.run_alive(main, issue, ap.env):
@@ -1354,8 +1360,7 @@ def merge_step(tick_run: TickRun, approver: Approver, pr: QueuedPr, grace: float
              % (pr.number, gh_reason(failed.stderr), pr.base))
         return False
     if turn.move is Move.WAIT:
-        if turn.why:
-            warn(turn.why)
+        warn(turn.why)
         return False
     if turn.move is Move.WAIT_LIMITED and not wait_over(main, pr.number, pr.head, ON_PR,
                                                         turn.limit, int(ap.clock())):
@@ -1370,10 +1375,13 @@ def merge_step(tick_run: TickRun, approver: Approver, pr: QueuedPr, grace: float
              % (issue, pr.number, reason))
         return False
     liveness.tick_begin(main, issue, pid, ap.env)
+    if not merge_still_due(pr, "judge its turn again",
+                           lambda: turn_of(gh, ap.git, pr, grace) == turn):
+        return not merge_claim_release(tick_run, issue)
     if turn.move is Move.SYNC:
         why = merge_sync(tick_run, approver, pr)
     elif turn.move is Move.MERGE:
-        why = merge_try(tick_run, approver, pr)
+        why = merge_try(tick_run, approver, pr, turn.tip)
     else:
         why = turn.why
     if why:
