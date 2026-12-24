@@ -44,6 +44,7 @@ plugins. Invoke skills directly by name:
 - `/orch-flow` to start or continue a flow
 - `/orch-quick-implement` for a quick implementation
 - `/orch-spec-review` or `/orch-review-pass` for standalone reviews
+- `/orch-merge` to approve autopilot PRs for merging
 
 For a fresh session between flow phases, run `/clear` (alias `/new`) and then
 ask for the next phase with `/orch-flow`.
