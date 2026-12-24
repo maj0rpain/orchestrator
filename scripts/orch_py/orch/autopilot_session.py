@@ -3,9 +3,9 @@ concept every noun reads. Whether this is an autopilot session, where a
 clone's autopilot files live, the UTC timestamps the pause files hold, every
 Limit pause as one LimitPause value per kind - usage_pause, github_pause and
 early_pause, each holding its file's path, whether the hour cap applies, and
-its held line's wording and stream, with its held read, put, cap and extend,
-the hour cap stated once in the module - and the GitHub limit record the gh
-adapter's limit handling makes in an autopilot process: the GitHub limit
+its held line's wording and stream, with its held read, ends, put, cap and
+extend, the hour cap stated once in the module - and the GitHub limit record the
+gh adapter's limit handling makes in an autopilot process: the GitHub limit
 pause under the main checkout and a session's hit file, in the format and at
 the path the bash gh adapter's limit record wrote them (pinned by
 tests/test_github_limit_record.py and tests/test_autopilot_session.py,
@@ -138,6 +138,19 @@ class LimitPause(namedtuple("LimitPause", ("path", "capped", "wording", "stderr"
         log_warn(log, "autopilot run: could not write the %slimit file %s" % (
             self.prefix + " " if self.prefix else "", self.path))
 
+    def _text(self) -> Optional[str]:
+        """The pause file's text, None where there is none; dies `could not
+        read <path>` when it exists but cannot be read."""
+        return read_text_or_die(self.path) if os.path.isfile(self.path) else None
+
+    def ends(self, now: float) -> Optional[str]:
+        """The reset the pause holds until at <now>, cut as held cuts it,
+        None when it holds nothing - held's answer for a caller that only
+        looks: the file is left as it is and nothing is said. Dies as held
+        does."""
+        epoch = iso_epoch(self._text() or "") or 0
+        return epoch_iso(self.cap(epoch, now)) if epoch > now else None
+
     def held(self, now: float) -> Optional[str]:
         """Whether the pause holds pickup at <now>, bash
         autopilot_pause_until's read: while its reset is ahead, the reset as
@@ -150,9 +163,7 @@ class LimitPause(namedtuple("LimitPause", ("path", "capped", "wording", "stderr"
         removed; one that exists but cannot be read dies `could not read
         <path>`, kept, never read as a passed reset - unlike one whose text
         reads but does not parse, removed as passed."""
-        if not os.path.isfile(self.path):
-            return None
-        shown = read_text_or_die(self.path)
+        shown = self._text()
         if shown is None:
             return None
         epoch = iso_epoch(shown) or 0

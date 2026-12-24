@@ -17,7 +17,8 @@ the done read, the merged-PR close through the Merged-PR close module
 in-process, the hourly housekeeping, with the label check, at most once a
 tick, run first there and otherwise before the tick's first label write, sync
 detection, and ranking and Pickup within the Cap and the Sync slots, each run started
-detached as `orch.sh autopilot run <issue>` - with the bash noun's
+detached as `orch.sh autopilot run <issue>`, and the status file
+(orch.status_file) it writes at its start and end - with the bash noun's
 stdout, exit codes and `orch:` messages, in a plain and an autopilot
 (ORCH_AUTOPILOT=1) session. Two departures. `autopilot run <issue>` reads
 its issue in canonical form
@@ -56,9 +57,10 @@ from orch.common import (canonical_number, capture, comment_file_or_die, die, ex
 from orch.filed_finding import finding_untriaged
 from orch.flow_state import (flow_state_file, flow_state_get_many, require_state_exists,
                              state_write_many)
-from orch.gh import (LABEL_READ_LIMIT, CandidateRow, ClaimRow, GhFailed, OpenPr, Pool, Unparsed,
-                     adapter_of, any_labels_phrase, claim_ref, gh_die, gh_issue_not_found,
-                     gh_or_die, gh_reason, label_drifted, label_listed, pools_parse)
+from orch.gh import (LABEL_READ_LIMIT, CandidateRow, ClaimRow, FlowRow, GhFailed, OpenPr, Pool,
+                     StateRow, Unparsed, adapter_of, any_labels_phrase, claim_ref,
+                     gh_die, gh_issue_not_found, gh_or_die, gh_reason, label_drifted,
+                     label_listed, pools_parse)
 from orch.git_helpers import config_scope_read_or_die
 from orch.handoff import (AUTOPILOT_HEADING, autopilot_block_values, handoff_check_text,
                           handoff_comment_missing, handoff_comment_post, handoff_required,
@@ -69,6 +71,7 @@ from orch.issue_timeline import (timeline_answers, timeline_body, timeline_hando
                                  timeline_replied, timeline_stop, timeline_url)
 from orch.merged_close import close_missed_issues, prs_by_prefix
 from orch.phases import PHASES
+from orch.plugin_manifest import plugin_version
 from orch.repo import REPO_REMEDY, RepoPin, owner_name
 from orch.session_log import log_append, log_warn, session_log_read
 from orch.side_checkout import (SideCheckoutRun, finished_sweep, side_checkout_add,
@@ -81,6 +84,7 @@ from orch.standing import (STANDING_HUMAN_LABEL, STANDING_SYNC_LABEL, STANDING_S
                            standing_open_or_die, standing_read, standing_reenter, standing_resume,
                            standing_start, standing_stop, standing_sync_dropped,
                            standing_sync_finish, standing_sync_request, startable_standing)
+from orch.status_file import StatusFile
 from orch.triage_labels import TriageLabels
 from orch.trust import (Untrusted, authorship_check, issue_check, trust_filter_prs,
                         trust_read, writer_text)
@@ -1048,20 +1052,23 @@ def cleanup_stale(tick_run: TickRun, claims, labels_check: Callable[[], None]) -
     return released
 
 
-def done_read(gh) -> List[Tuple[str, Standing]]:
+def done_read(gh) -> List[StateRow]:
     """The tick's one read of the open orch:done issues, bash
-    autopilot_done_read: the done table from the listed rows, with no
-    per-issue read - `(<issue>, <standing>)` for each issue whose row reads
-    OPEN and still at orch:done, oldest first, <standing> the Standing its
-    row gives. A failed listing warns once and gives none; it does not stop
-    the tick."""
+    autopilot_done_read: the listed rows. A failed listing warns once and
+    gives none; it does not stop the tick."""
     label = phase_label("done")
     try:
-        rows = gh.issues_labelled_rows(label)
+        return gh.issues_labelled_rows(label)
     except GhFailed as failed:
         warn("could not list the issues labelled %s: %s - no merged-PR close or sync detection"
              " this tick" % (label, gh_reason(failed.stderr)))
         return []
+
+
+def done_table(rows: List[StateRow]) -> List[Tuple[str, Standing]]:
+    """The done table from done_read's <rows>, with no per-issue read -
+    `(<issue>, <standing>)` for each issue whose row reads OPEN and still at
+    orch:done, oldest first, <standing> the Standing its row gives."""
     table = []
     for row in rows:
         standing = standing_of(row.state, row.labels)
@@ -1181,19 +1188,23 @@ def rank(phase: str) -> int:
     return len(live) - live.index(phase) if phase in live else len(live) + 1
 
 
-def flow_ranked(gh) -> List[Tuple[str, str]]:
-    """The tick's one listing of its flow issues, bash autopilot_flow_ranked:
-    the open issues carrying any live phase label (every phase but done) or
-    orch:sync, listed once, each row's Standing and open blockers read from
-    the row with no per-issue read, the unpickable and the waiting dropped
-    and the rest ranked - (issue, session phase word) by rank, then oldest
-    first. Dies when the listing fails."""
+def flow_read(gh) -> List[FlowRow]:
+    """The tick's one listing of its flow issues: the open issues carrying
+    any live phase label (every phase but done) or orch:sync. Dies when the
+    listing fails."""
     labels = [phase_label(p) for p in PHASES if p != "done"] + [STANDING_SYNC_LABEL]
     try:
-        rows = gh.issues_any_labelled_rows(*labels)
+        return gh.issues_any_labelled_rows(*labels)
     except GhFailed as failed:
         die("could not list the issues labelled %s: %s"
             % (any_labels_phrase(labels), gh_reason(failed.stderr)))
+
+
+def flow_ranked(rows: List[FlowRow]) -> List[Tuple[str, str]]:
+    """flow_read's <rows> ranked, bash autopilot_flow_ranked: each row's
+    Standing and open blockers read from the row with no per-issue read, the
+    unpickable and the waiting dropped and the rest ranked - (issue, session
+    phase word) by rank, then oldest first."""
     ranked = []
     for row in rows:
         standing = startable_standing(row)
@@ -1201,6 +1212,18 @@ def flow_ranked(gh) -> List[Tuple[str, str]]:
             phase = standing.session_phase()
             ranked.append((rank(phase), row.number, phase))
     return [(str(n), phase) for _, n, phase in sorted(ranked)]
+
+
+def flow_blocked(rows: List[FlowRow]) -> List[Tuple[FlowRow, str]]:
+    """The waiting issues flow_ranked drops from <rows>: each row the Pickup
+    rule would start but for an open blocker, with its session phase word,
+    oldest first."""
+    blocked = []
+    for row in sorted(rows, key=lambda row: row.number):
+        standing = standing_of(row.state, row.labels)
+        if standing.pickable() and startable_standing(row) is None:
+            blocked.append((row, standing.session_phase()))
+    return blocked
 
 
 class PickupStop(Exception):
@@ -1402,7 +1425,7 @@ def spawn_run(tick_run: TickRun, issue: str) -> None:
         child.wait()
 
 
-def pickup(tick_run: TickRun, issue: str, phase: str, limited: bool) -> None:
+def pickup(tick_run: TickRun, issue: str, phase: str, limited: bool) -> bool:
     """Steps 2 to 5 of a tick for the claimed issue #<issue>, bash
     autopilot_pickup. A refusal or a failed step ends in one stop and the
     tick goes on; a stop that cannot land is contained (stop_contained) and
@@ -1412,7 +1435,9 @@ def pickup(tick_run: TickRun, issue: str, phase: str, limited: bool) -> None:
     counted); if that fails the claim stays held for stale cleanup. A GitHub
     pause file that exists but cannot be read dies `could not read <path>`
     at that check after a failed step (github_paused): no stop, the claim
-    held and the tick ended. Past every step, the run starts."""
+    held and the tick ended. Past every step, the run starts. Whether the
+    claim is still held once it returns: not once a stop has landed or the
+    claim ref is deleted."""
     try:
         pickup_steps(tick_run, issue, phase, limited)
     except PickupStop as stop:
@@ -1422,11 +1447,38 @@ def pickup(tick_run: TickRun, issue: str, phase: str, limited: bool) -> None:
             except GhFailed:
                 warn("could not delete the claim ref on issue #%s; it stays held for stale"
                      " cleanup" % issue)
-            return
-        stop_contained(tick_run, issue, "%s: %s; a later tick's stale cleanup stops it"
-                       % (stop.kind, stop.text), stop.kind, phase, stop.text)
-        return
+                return True
+            return False
+        return not stop_contained(
+            tick_run, issue, "%s: %s; a later tick's stale cleanup stops it"
+            % (stop.kind, stop.text), stop.kind, phase, stop.text)
     spawn_run(tick_run, issue)
+    return True
+
+
+# --- one pass -------------------------------------------------------------------
+
+
+def pauses_held(ap: Autopilot, main: str) -> List[Tuple[str, str]]:
+    """The kind (usage, github or early) and the end of each Limit pause that
+    holds under the main checkout <main>, changing and saying nothing. Dies
+    as LimitPause.ends does, and on a github-reserve out of range."""
+    pauses = [("usage", usage_pause(main)), ("github", github_pause(main))]
+    # A reserve of 0 turns the early pause off, a recorded one included.
+    if int(ap.setting("github-reserve")[0]) > 0:
+        pauses += [("early", early_pause(main, pool)) for pool in ("core", "graphql")]
+    ends = [(kind, pause.ends(ap.clock())) for kind, pause in pauses]
+    return [(kind, end) for kind, end in ends if end is not None]
+
+
+def status_file_of(ap: Autopilot, main: str, cap: int, slots: int) -> StatusFile:
+    """This tick's status file under the main checkout <main>, for a tick
+    with the cap <cap> and <slots> sync slots."""
+    repo = ap.pin.resolve()
+    head = {"repo": None if repo is None else repo.name,
+            "version": plugin_version(default_plugin_root()) or None,
+            "cap": cap, "sync_slots": slots}
+    return StatusFile(main, ap.git, ap.env, ap.clock, head)
 
 
 def tick_verb(ap: Autopilot) -> int:
@@ -1471,7 +1523,9 @@ def tick_verb(ap: Autopilot) -> int:
     read, a lost race - skips its issue silently; one that fails for
     another reason stops the tick, naming it. The tick ends after stale
     cleanup, after housekeeping and after any pickup that leave a GitHub
-    pause holding."""
+    pause holding. The status file (orch.status_file) is written before all
+    that and once it is over, a tick a pause ended early included, but not
+    by one that dies; nothing about it stops the tick."""
     gate(ap)
     # Exported to every child; the gh adapter's limit handling
     # reads it to record a GitHub limit the tick meets.
@@ -1484,38 +1538,58 @@ def tick_verb(ap: Autopilot) -> int:
         os.chdir(main)
     except OSError:
         die("could not enter the main checkout " + main)
-    # Making the adapter makes no GitHub call: while the pause below holds,
+    # The sync slots: half the cap, rounded down.
+    slots = cap // 2
+    status = status_file_of(ap, main, cap, slots)
+    status.begin()
+    # Making the adapter makes no GitHub call: while a GitHub pause holds,
     # the tick still makes none.
-    tick_run = tick_run_of(ap, main)
-    gh = tick_run.gh
+    paused = tick_pass(tick_run_of(ap, main), cap, slots, auto_sync == "true", status)
+    status.end(paused, lambda: pauses_held(ap, main))
+    return 0
+
+
+def tick_pass(tick_run: TickRun, cap: int, slots: int, auto_sync: bool,
+              status: StatusFile) -> bool:
+    """tick_verb's steps from the GitHub limit pause check on, telling
+    <status> what they read and do. Whether a Limit pause ended them
+    early."""
+    ap, main, gh = tick_run.ap, tick_run.main, tick_run.gh
     if pause_until(tick_run, github_pause(main)):
-        return 0
+        return True
     reserve = int(ap.setting("github-reserve")[0])
     github_early(tick_run, reserve)
     labels_check = labels_check_once(gh)
     claims = claims_read_or_die(gh)
+    status.claims_read(claims)
     # The held issues are the read's claims less those cleanup released: a
     # claim create on any of them is rejected by origin, whoever holds it.
     released = cleanup_stale(tick_run, claims, labels_check)
+    status.claims_released(released)
     held = {claim.issue for claim in claims} - released
     count = len(held)
     if pause_until(tick_run, github_pause(main)):
-        return 0
-    table = close_missed(tick_run, done_read(gh))
+        return True
+    done_rows = done_read(gh)
+    status.titles_read(done_rows)
+    table = close_missed(tick_run, done_table(done_rows))
     if pause_until(tick_run, usage_pause(main)):
-        return 0
+        return True
     # A reserve of 0 turns the early pause off, a recorded one included.
     if reserve > 0 and (pause_until(tick_run, early_pause(main, "core"))
                         or pause_until(tick_run, early_pause(main, "graphql"))):
-        return 0
+        return True
     housekeeping(tick_run, labels_check)
     if pause_until(tick_run, github_pause(main)):
-        return 0
-    if auto_sync == "true":
+        return True
+    if auto_sync:
         sync_detect(gh, table, labels_check)
-    slots = cap // 2
+    flow_rows = flow_read(gh)
+    ranked = flow_ranked(flow_rows)
+    status.titles_read(flow_rows)
+    status.flow_listed(ranked, flow_blocked(flow_rows))
     pid = os.getpid()
-    for issue, phase in flow_ranked(gh):
+    for issue, phase in ranked:
         sync = phase == STANDING_SYNC_PHASE
         if count >= (cap + slots if sync else cap):
             if sync:
@@ -1528,6 +1602,7 @@ def tick_verb(ap: Autopilot) -> int:
         # The wrapper an earlier tick of this clone started for the issue
         # may outlive its release: the issue waits for it, silently.
         if liveness.run_alive(main, issue, ap.env):
+            status.session_ending(issue)
             continue
         # The listing may be served late: the issue itself is read, once,
         # before the claim. One no longer pickable, at another phase, or
@@ -1538,20 +1613,29 @@ def tick_verb(ap: Autopilot) -> int:
             die("could not read issue #%s: %s" % (issue, gh_reason(failed.stderr)))
         standing = startable_standing(row)
         if standing is None or standing.session_phase() != phase:
+            status.passed_over(issue)
             continue
         # Before the claim: a check that dies leaves no claim held.
         labels_check()
+        claim = ClaimRow(issue, host_id(ap.env, main), str(pid), phase,
+                         epoch_iso(int(ap.clock())))
         code, reason = standing_claim(gh, issue, phase, pid, ap.env, main, ap.clock)
         if code == 2:
+            status.passed_over(issue)
             continue
         if code:
             die("could not claim issue #%s: %s - the tick stops" % (issue, reason))
         liveness.tick_begin(main, issue, pid, ap.env)
         count += 1
-        pickup(tick_run, issue, phase, standing.limited)
+        claim_kept = pickup(tick_run, issue, phase, standing.limited)
+        if claim_kept:
+            status.claim_taken(claim)
         if pause_until(tick_run, github_pause(main)):
-            return 0
-    return 0
+            # A pickup that met the limit gave its claim back: the issue is
+            # still next, held back by the pause.
+            return True
+        status.passed_over(issue)
+    return False
 
 
 # --- run ------------------------------------------------------------------------

@@ -34,7 +34,7 @@ import subprocess
 import time
 from typing import BinaryIO, Callable, Mapping, Optional, Tuple
 
-from orch.autopilot_session import autopilot_dir
+from orch.autopilot_session import autopilot_dir, iso_epoch
 from orch.common import (DIR_STAMP_FORMAT, DIR_STAMP_PATTERN, dir_stamp, die, file_write,
                          file_write_atomic, mkdir_p_or_die, plain_number, read_raw, read_text,
                          read_text_or_die, rm_f, rm_f_or_raise, warn)
@@ -310,6 +310,18 @@ def latest_log(main: str, issue: str, phase: str = "") -> str:
     if not stamped:
         return ""
     return "%s/%s" % (logs_dir(main), max(stamped)[1])
+
+
+def claim_log(main: str, issue: str, phase: str, claimed: str) -> str:
+    """The log of the session whose claim on issue <issue> at <phase> was
+    taken at <claimed>, a UTC timestamp: latest_log, unless its stamp is
+    earlier, which makes it an earlier session's; "" when there is none yet.
+    Only the names are read."""
+    log = latest_log(main, issue, phase)
+    taken, started = iso_epoch(claimed), log_start(log)
+    if taken is not None and (started is None or started < taken):
+        return ""
+    return log
 
 
 # How old a session log must be to be pruned: 14 days, a fixed constant and
