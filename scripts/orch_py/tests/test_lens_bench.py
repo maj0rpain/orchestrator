@@ -87,23 +87,16 @@ def test_each_run_gets_a_row_a_split_message_counting_as_one_turn_and_no_row_for
     assert lines[:3] == ["## %s" % (FIXTURES / "with-baseline"), "",
                          "Lens implementability, revision "
                          "0123456789abcdef0123456789abcdef01234567, model claude-opus-5-5"]
-    assert [line for line in lines if line.startswith("| run-") and "/5 |" in line] == [
-        "| run-1 | 3 | 3468 | 2 2 0 | 3 2 | 11 | 18 2 7 4 11 | 3/5 |",
-        "| run-2 | 2 | 300 | 1 0 | - | 3 | 5 5 1 | 2/5 |",
-        "| run-3 | 1 | 2000 | 0 | - | - | - | 0/5 |"]
-
-
-def test_coverage_counts_each_baseline_line_s_first_location_by_the_overlap_rule(capsys):
+    assert "Baseline map: 5 locations" in lines
     # with-baseline/map.md: a.sh:10 (old format), a.sh:20-30, a.sh:40-45,
     # b.sh:5-8, and c.sh:100 followed by an ignored c.sh:200. run-1 merges
     # a.sh:10 and a.sh:20-30, splits a.sh:40-45, has b.sh's range in d.sh and
     # overlaps only c.sh:200; run-2 misses a.sh:10 by a line, meets b.sh:5-8
     # at one line and gives c.sh:100 as c.sh:100-100; run-3 has no map.
-    lines = report(capsys, str(FIXTURES / "with-baseline"))
-
-    assert "Baseline map: 5 locations" in lines
-    assert [line.rsplit(" | ", 2)[-2:] for line in lines if line.endswith("/5 |")][:3] == [
-        ["18 2 7 4 11", "3/5 |"], ["5 5 1", "2/5 |"], ["-", "0/5 |"]]
+    assert [line for line in lines if line.startswith("| run-") and "/5 |" in line] == [
+        "| run-1 | 3 | 3468 | 2 2 0 | 3 2 | 11 | 18 2 7 4 11 | 3/5 |",
+        "| run-2 | 2 | 300 | 1 0 | - | 3 | 5 5 1 | 2/5 |",
+        "| run-3 | 1 | 2000 | 0 | - | - | - | 0/5 |"]
 
 
 def test_the_summary_gives_mean_median_min_and_max_a_run_with_no_map_covering_0(capsys):
@@ -452,13 +445,6 @@ def test_run_collects_each_run_s_transcript_and_map_beside_what_it_records(bench
     assert (out / "run-1" / "map.md").read_text() == "a.sh:1-3 found\n"
     assert (bench.worktrees(), bench.leftovers()) == (1, [])
 
-
-def test_run_starts_claude_from_the_snapshot_worktree_with_the_definition_as_lens_new(
-        bench, capfd):
-    claude = FakeClaude(bench.config)
-
-    assert bench_run(bench, capfd, "implementability", "--definition", bench.definition,
-                     "--out", str(bench.outs / "runs"), "-n", "1", runner=claude)[0] == 0
     prompt = claude.arg_after("-p").split("\n")
     call = claude.calls[0]
     assert (call["cwd"], call["head"]) == (prompt[3], bench.snapshot)

@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import pytest
 
-from orch.git import COULD_NOT, Git
+from orch.git import Git
+from orch.git_fake import COULD_NOT
 from orch.lines_fate import lines_fate
 from conftest import committed, git_repo, run_git
 

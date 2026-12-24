@@ -12,10 +12,11 @@ from collections import Counter
 
 import pytest
 
-from conftest import died_of, file_texts, fresh_loaded, git_repo
+from conftest import STEP_ROWS, died_of, file_texts, fresh_loaded, git_repo
 from orch import agent, junie_session
 from orch.cli import run_context
-from orch.git import FakeGit, Git
+from orch.git import Git
+from orch.git_fake import FakeGit
 from orch.root import checkout_root
 
 # What a refused Junie model is told to be, written out rather than read from
@@ -2769,17 +2770,20 @@ def test_doctor_fails_naming_an_untranslatable_plugin_agent_and_carries_on(
     ] + antigravity_drift(copies_dir, missing_copies(others))
 
 
-# --- import cost, each in a fresh interpreter ---------------------------------
+# --- import cost, both modules in one fresh interpreter -----------------------
+
+# The agent module goes first; the autopilot module imports it anyway. json
+# and typing are not watched after the autopilot module, which imports them
+# itself.
+IMPORT_COST = STEP_ROWS + """
+report_step("orch.agent", import_step, "orch.agent",
+            ["json", "dataclasses", "pathlib", "typing", "orch.junie_session"])
+report_step("orch.autopilot", import_step, "orch.autopilot",
+            ["dataclasses", "pathlib", "orch.junie_session"])
+"""
 
 
-def test_importing_the_agent_module_leaves_json_dataclasses_pathlib_typing_and_junie_unloaded():
-    watched = ("json", "dataclasses", "pathlib", "typing", "orch.junie_session")
+def test_importing_the_agent_and_autopilot_modules_leaves_slow_imports_and_junie_unloaded():
+    printed, _ = fresh_loaded(IMPORT_COST, watched=())
 
-    assert fresh_loaded("import orch.agent\n", watched=watched) == ("", [])
-
-
-def test_importing_the_autopilot_module_leaves_dataclasses_pathlib_and_junie_unloaded():
-    # json and typing are not watched: the autopilot module imports them itself.
-    watched = ("dataclasses", "pathlib", "orch.junie_session")
-
-    assert fresh_loaded("import orch.autopilot\n", watched=watched) == ("", [])
+    assert printed.splitlines() == ["orch.agent: loaded []", "orch.autopilot: loaded []"]
