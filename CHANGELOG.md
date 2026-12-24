@@ -1,5 +1,29 @@
 # Changelog
 
+## 7.5.10
+
+23 duplicated tests, most of them copies that only ran a verb from another directory, were folded into the fuller tests beside them, each of which keeps every assertion of the copy it replaces. This changes the test suite only: no behaviour changes.
+
+## 7.5.9
+
+The verification tests start a real run only where a run's lifetime is under test: a run that is only a test's starting state is planted as a record, and a run sequence two tests walked through is walked through once. No behaviour change.
+
+## 7.5.8
+
+The rule that names an autopilot setting's env variable, `ORCH_<NAME>`, now has one home, `orch.autopilot`'s `setting_variable`. The autopilot container's entrypoint, the docs linter's env-example check and the container tests each spelled it on their own, so a change to one could leave the linter passing on a variable the container never reads. The entrypoint also reads the setting names and the agent roles straight from the code that owns them, where each container start ran `autopilot settings` and `agent roles` to list them. Every variable keeps its name and its effect, and both commands still print their lists.
+
+## 7.5.7
+
+A run of the docs linter now has one cache where it had two. `run_cache()` in `orch.common` starts it, and one helper, `run_memo`, does the lookup and the store that nine cached readers each wrote out by hand. The linter's line matcher, `matching_lines`, also reads each file once, so a caller outside a lint run can no longer be given a file as unreadable after its first read succeeded. What a lint run prints, and what every `orch.sh` command does, is unchanged.
+
+## 7.5.6
+
+`/orchestrator:finish`, and every other run of the finished sweep, now warns `recorded PR <value> of issue #<n> is no PR number - the merged-PR close skips it` when a finished flow's state records a PR that is no plain number and its issue is still open, where it printed an internal usage line that named neither. As before, the issue stays open and the sweep goes on. A recorded PR written with leading zeros is named without them in the warnings about its read. The code that closes an issue GitHub left open after its PR merged now lives in a module of its own, `scripts/orch_py/orch/merged_close.py`; what it closes and skips is unchanged.
+
+## 7.5.5
+
+`breakdown publish` and `ticket publish` now create each ticket with its final body, its `## Blocked by` section already written from its blockers. Before, a ticket was created with the body handed in, which was then read back from GitHub and, whenever that section differed, edited, so a breakdown of N tickets spent up to 2N `gh` calls on text the verb already had, and a failure of either call failed the publish. The sub-issue link and the blocking edges are still read back. A ticket an earlier `breakdown publish` run created but never recorded as linked still has its section rewritten on the rerun. A `ticket publish` that fails after the create now leaves the ticket with its final body, so its section may name blockers it has no blocking edges for; `ticket next` reads only the edges.
+
 ## 7.5.4
 
 A handoff is posted exactly as it was checked. `orch.sh handoff post` and `orch.sh autopilot start` read their file once and post the text they checked, where they read the file again to post it: a file changed in between was posted unchecked, and one gone unreadable died `could not read <path>` after passing its check. The autopilot tick checks and posts a hand-labelled issue's minimal plan comment from memory, so a full or read-only temp directory no longer fails that step.

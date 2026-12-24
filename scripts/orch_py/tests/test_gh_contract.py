@@ -899,6 +899,39 @@ def test_a_link_or_edge_write_whose_api_id_read_fails_makes_no_write(fixture_gh)
     assert fixture_gh.argvs() == [api_id_argv(7)]
 
 
+def test_the_writes_of_one_adapter_read_each_issue_s_api_id_once(fixture_gh):
+    link_eight = LINK[:-1] + ["sub_issue_id=9008"]
+    fixture_gh.reply(api_id_argv(7), "9007\n")
+    fixture_gh.reply(api_id_argv(8), "9008\n")
+    for write in (LINK, link_eight, BLOCKER_ADD, BLOCKER_REMOVE, UNLINK):
+        fixture_gh.reply(write, "{}\n")
+    gh = real_gh(fixture_gh)
+
+    gh.sub_issue_link(5, 7)
+    gh.sub_issue_link(5, 8)
+    gh.blocker_add(5, 7)
+    gh.blocker_remove(5, 7)
+    gh.sub_issue_unlink(5, 7)
+
+    assert fixture_gh.argvs() == [
+        api_id_argv(7), LINK, api_id_argv(8), link_eight, BLOCKER_ADD, BLOCKER_REMOVE, UNLINK]
+
+
+def test_an_api_id_read_that_failed_is_asked_again_by_the_next_write(fixture_gh):
+    fixture_gh.reply(api_id_argv(7), stderr="HTTP 502: Bad Gateway\n", exit=1,
+                     then=[("9007\n", "", 0)])
+    fixture_gh.reply(BLOCKER_ADD, "{}\n")
+    gh = real_gh(fixture_gh)
+
+    with pytest.raises(GhFailed) as failed:
+        gh.sub_issue_link(5, 7)
+    assert failed.value.stderr == "HTTP 502: Bad Gateway\n"
+    assert fixture_gh.argvs() == [api_id_argv(7)]
+
+    gh.blocker_add(5, 7)
+    assert fixture_gh.argvs() == [api_id_argv(7), api_id_argv(7), BLOCKER_ADD]
+
+
 OPEN_TITLES = ["api", "--paginate", "repos/{owner}/{repo}/issues?state=open&per_page=100",
                "--jq", '.[] | select(has("pull_request") | not) | "\\(.number)\\t\\(.title)"']
 

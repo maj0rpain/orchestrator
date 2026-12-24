@@ -236,6 +236,13 @@ Body three.
 @@ end
 """
 
+# The bodies DRAFT's tickets are created with, as #100, #101 and #102.
+FINAL_BODIES = [
+    "Body one.\n\n## Blocked by\n\nNone (can start immediately)\n",
+    "Body two.\n\n## Blocked by\n\n- #100\n",
+    "Body three.\n\n## Blocked by\n\n- #100\n- #101\n",
+]
+
 
 @pytest.fixture
 def spec(seed):
@@ -267,11 +274,7 @@ def test_a_clean_publish_creates_links_and_blocks_every_ticket_in_publishing_ord
     assert [spec.labels_of(n) for n in (100, 101, 102)] == [["ready-for-agent"]] * 3
     assert spec.sub_issues_of(50) == [100, 101, 102]
     assert [spec.blockers_of(n) for n in (100, 101, 102)] == [[], [100], [100, 101]]
-    assert [spec.body_of(n) for n in (100, 101, 102)] == [
-        "Body one.\n\n## Blocked by\n\nNone (can start immediately)\n",
-        "Body two.\n\n## Blocked by\n\n- #100\n",
-        "Body three.\n\n## Blocked by\n\n- #100\n- #101\n",
-    ]
+    assert [spec.body_of(n) for n in (100, 101, 102)] == FINAL_BODIES
 
 
 def test_a_repo_that_renames_ready_for_agent_creates_every_ticket_under_its_label(
@@ -415,6 +418,17 @@ def seed_save_point(root, seed, text, numbers, *created):
     seed.next_issue(max(n for n, *_ in created) + 1)
 
 
+@pytest.fixture
+def second_unlinked(root, spec):
+    """Spec #50's save point as a run that died before linking DRAFT's second
+    ticket left it: #100 created and linked, #101 created only. Its numbers
+    file's text."""
+    numbers = "1 100 created\n1 100 linked\n2 101 created\n"
+    seed_save_point(root, spec, DRAFT, numbers,
+                    (100, "First", True, ()), (101, "Second", False, ()))
+    return numbers
+
+
 def test_a_saved_draft_wins_over_the_draft_given(root, spec, tmp_path, capsys):
     save_point(root, 50)
     (root / ".orchestrator/breakdown/50/draft.md").write_text(DRAFT)
@@ -428,10 +442,7 @@ def test_a_saved_draft_wins_over_the_draft_given(root, spec, tmp_path, capsys):
 
 
 def test_a_resume_links_a_ticket_recorded_created_and_never_creates_it_again(
-        root, spec, tmp_path, capsys):
-    seed_save_point(root, spec, DRAFT, "1 100 created\n1 100 linked\n2 101 created\n",
-                    (100, "First", True, ()), (101, "Second", False, ()))
-
+        root, spec, second_unlinked, capsys):
     assert orch_breakdown(root, spec, "publish", "50", "/nonexistent") == 0
 
     assert capsys.readouterr() == ("100\n101\n102\n", "")
@@ -580,6 +591,17 @@ def test_a_fresh_publish_reads_no_listing_or_blockers_before_a_link(
     assert [spec.blockers_of(n) for n in (100, 101, 102)] == [[], [100], [100, 101]]
 
 
+def test_a_fresh_publish_reads_and_edits_no_body(root, spec, tmp_path, capsys):
+    spec.fail("adapter_issue_body", GH_502)
+    spec.fail("adapter_issue_body_edit", GH_502)
+
+    assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, DRAFT)) == 0
+
+    assert capsys.readouterr() == ("100\n101\n102\n", "")
+    spec.unfail()
+    assert [spec.body_of(n) for n in (100, 101, 102)] == FINAL_BODIES
+
+
 def test_a_failed_create_dies_naming_its_position(root, spec, tmp_path, capsys):
     spec.fail("adapter_issue_create", GH_502)
 
@@ -594,42 +616,54 @@ def test_a_failed_create_dies_naming_its_position(root, spec, tmp_path, capsys):
 LINK_FAILED = "orch: ticket %s of the draft (#%s): the link failed\n"
 
 
-@pytest.mark.parametrize("operation, after, k, n, message, numbers", [
-    ("adapter_sub_issue_link", 1, "2", 101,
-     "gh could not link ticket #101 as a sub-issue of #50: HTTP 502: Bad Gateway",
-     "1 100 created\n1 100 linked\n2 101 created\n"),
-    ("adapter_blocker_add", 0, "2", 101,
-     "gh could not add a blocking edge from ticket #101 on #100: HTTP 502: Bad Gateway",
-     "1 100 created\n1 100 linked\n2 101 created\n"),
-    ("adapter_issue_body_edit", 0, "1", 100,
-     "gh could not rewrite ticket #100's ## Blocked by section: HTTP 502: Bad Gateway",
-     "1 100 created\n"),
+@pytest.mark.parametrize("operation, after, message, linked", [
+    ("adapter_sub_issue_link", 1, "link ticket #101 as a sub-issue of #50", [100]),
+    ("adapter_blocker_add", 0, "add a blocking edge from ticket #101 on #100", [100, 101]),
 ])
 def test_a_failed_link_step_dies_with_its_own_message_then_the_link_failed_line(
-        root, spec, tmp_path, capsys, operation, after, k, n, message, numbers):
+        root, spec, tmp_path, capsys, operation, after, message, linked):
     spec.fail_after(operation, after, GH_502)
 
     assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, DRAFT)) == 1
 
-    assert capsys.readouterr() == ("", "orch: %s\n%s" % (message, LINK_FAILED % (k, n)))
-    assert save_point_left(root) == (numbers, False)
+    assert capsys.readouterr() == ("", "orch: gh could not %s: HTTP 502: Bad Gateway\n%s"
+                                       % (message, LINK_FAILED % ("2", 101)))
+    assert save_point_left(root) == ("1 100 created\n1 100 linked\n2 101 created\n", False)
+    spec.unfail()
+    assert spec.body_of(101) == FINAL_BODIES[1]
+    assert (spec.sub_issues_of(50), spec.blockers_of(101)) == (linked, [])
 
 
-def test_a_resumed_ticket_s_failed_pre_read_dies_with_its_own_message_then_the_link_failed_line(
-        root, spec, tmp_path, capsys):
-    numbers = "1 100 created\n1 100 linked\n2 101 created\n"
-    seed_save_point(root, spec, DRAFT, numbers,
-                    (100, "First", True, ()), (101, "Second", False, ()))
-    spec.fail("adapter_blockers", GH_502)
+@pytest.mark.parametrize("held", [
+    "Body two.\n\n## Blocked by\n\n- The ticket \"First\".\n",
+    FINAL_BODIES[1],
+], ids=["draft-body", "final-body"])
+def test_a_resumed_ticket_is_linked_and_blocked_and_ends_with_its_final_body(
+        root, spec, second_unlinked, capsys, held):
+    spec.body(101, held)
+
+    assert orch_breakdown(root, spec, "publish", "50", "/nonexistent") == 0
+
+    assert capsys.readouterr() == ("100\n101\n102\n", "")
+    assert spec.body_of(101) == FINAL_BODIES[1]
+    assert (spec.sub_issues_of(50), spec.blockers_of(101)) == ([100, 101, 102], [100])
+
+
+@pytest.mark.parametrize("operation, message, linked", [
+    ("adapter_blockers", "read ticket #101's blockers", [100]),
+    ("adapter_issue_body_edit", "rewrite ticket #101's ## Blocked by section", [100, 101]),
+], ids=["pre-read", "rewrite"])
+def test_a_resumed_ticket_s_failed_step_dies_with_its_own_message_then_the_link_failed_line(
+        root, spec, second_unlinked, capsys, operation, message, linked):
+    spec.fail(operation, GH_502)
 
     assert orch_breakdown(root, spec, "publish", "50", "/nonexistent") == 1
 
-    assert capsys.readouterr() == (
-        "", "orch: gh could not read ticket #101's blockers: HTTP 502: Bad Gateway\n"
-            + LINK_FAILED % ("2", 101))
-    assert save_point_left(root) == (numbers, False)
+    assert capsys.readouterr() == ("", "orch: gh could not %s: HTTP 502: Bad Gateway\n%s"
+                                       % (message, LINK_FAILED % ("2", 101)))
+    assert save_point_left(root) == (second_unlinked, False)
     spec.unfail()
-    assert spec.sub_issues_of(50) == [100]
+    assert spec.sub_issues_of(50) == linked
 
 
 def test_a_resumed_ticket_that_wants_no_blockers_is_linked_reading_no_blockers_first(
