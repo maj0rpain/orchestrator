@@ -1,9 +1,14 @@
 """The review noun's entry, review.run, in-process in a FakeGit checkout
-under tmp_path with tmp_path flow state and review records - or, for resume,
-in a real repository - the cases of the bash review begin, path, terminal,
-resume and retire sections, the unknown-op refusal and every usage line, the
-no-repo exit, and the one state read each verb makes. Each verb has a case
-run again in an autopilot session, printing what the plain one prints."""
+under tmp_path with tmp_path flow state and review records: the cases of the
+bash review begin, path, terminal, resume and retire sections, the unknown-op
+refusal and every usage line, the no-repo exit, and the one state read each
+verb makes. Resume's cases that rest on git's worktree and discard semantics
+run in a real repository instead: its first rerun, its dirty tree refused and
+discarded, its rebase, its side checkout, its off-branch refusals and its
+runs from another directory. Its refusals of a loop that is not pending or
+interrupted, and its mid-redo rerun, next and terminate, stay on FakeGit.
+Each verb has a case run again in an autopilot session, printing what the
+plain one prints."""
 from __future__ import annotations
 
 import json
@@ -17,7 +22,7 @@ from conftest import (AUTOPILOT, PINNED_CLOCK, CLAUDE, TICKET_PARENT, FakeClock,
                       state_json, worktree_add, write)
 from orch import review
 from orch.cli import run_context
-from orch.git import Git
+from orch.git import FakeGit, Git
 from orch.git_helpers import exclude_orch_dirs
 
 
@@ -286,17 +291,30 @@ def test_retire_refuses_what_is_not_a_redo_number(root, capsys, seed):
 # --- review resume (ADR-0054) -------------------------------------------------
 
 
+def dead_run(root):
+    """What a run that died in iteration 2 leaves in the checkout at <root>:
+    a flow on TICKET_PARENT at iteration 2 of budget 5, iteration 1's record
+    and iteration 2's two reviewer reports."""
+    flow(root, branch=TICKET_PARENT, iteration=2, budget=5)
+    record(root, 1, raw="## Findings\nNone\n")
+    records(root, "iteration-02-spec.md", "iteration-02-standards.md")
+
+
 @pytest.fixture
 def resuming(ticket_repo):
     """ticket_repo, the working directory, with .orchestrator/ git-excluded
-    as a real flow's is, holding a flow on TICKET_PARENT at iteration 2 of
-    budget 5, iteration 1's record and iteration 2's two reviewer reports
-    left by a dead run: its root."""
+    as a real flow's is, holding what dead_run leaves: its root."""
     exclude_orch_dirs(Git())
-    flow(ticket_repo, branch=TICKET_PARENT, iteration=2, budget=5)
-    record(ticket_repo, 1, raw="## Findings\nNone\n")
-    records(ticket_repo, "iteration-02-spec.md", "iteration-02-standards.md")
+    dead_run(ticket_repo)
     return ticket_repo
+
+
+def clean_on(root, branch):
+    """A FakeGit checkout at <root> on <branch>, its tree clean."""
+    git = FakeGit(toplevel=str(root))
+    git.seed("current_branch", answer=branch)
+    git.seed("dirty_paths", answer=[])
+    return git
 
 
 def orch_resume(seed, root, env=None):
@@ -305,11 +323,15 @@ def orch_resume(seed, root, env=None):
     return orch_review(seed, root, "resume", env=env, git=Git())
 
 
+def flow_files(root):
+    """The state file's text and the review directory's files."""
+    return state_json(root).read_text(), review_files(root)
+
+
 def facts(root):
     """What a refused resume leaves as it was: the state file, the review
     directory and the tree's status."""
-    return state_json(root).read_text(), review_files(root), run_git(root, "status",
-                                                                     "--porcelain")
+    return flow_files(root) + (run_git(root, "status", "--porcelain"),)
 
 
 def test_resume_with_no_record_clears_the_dead_run_s_reports_and_reruns_it(resuming, capsys,
@@ -322,38 +344,41 @@ def test_resume_with_no_record_clears_the_dead_run_s_reports_and_reruns_it(resum
     assert state_json(resuming).read_text() == before
 
 
-def test_resume_mid_redo_reruns_an_iteration_whose_flat_record_is_gone(resuming, capsys, seed,
+def test_resume_mid_redo_reruns_an_iteration_whose_flat_record_is_gone(root, capsys, seed,
                                                                          handed_state):
+    dead_run(root)
     redo_branch = TICKET_PARENT + "-redo-1"
-    run_git(resuming, "checkout", "-q", "-b", redo_branch)
-    flow(resuming, slug="feature", issue=5, branch=redo_branch, redo_count=1, iteration=2,
-         budget=5)
-    record(resuming, 2, raw="## Findings\nNone\n", under="pre-redo-1")
+    flow(root, slug="feature", issue=5, branch=redo_branch, redo_count=1, iteration=2, budget=5)
+    record(root, 2, raw="## Findings\nNone\n", under="pre-redo-1")
 
-    assert orch_resume(seed, resuming) == 0
+    assert orch_review(seed, root, "resume", git=clean_on(root, redo_branch)) == 0
     assert capsys.readouterr() == ("rerun 2\n", "")
 
 
-def test_resume_with_a_record_short_of_the_budget_goes_on_to_the_next(resuming, capsys, seed):
-    record(resuming, 2, raw="## Findings\nNone\n")
-    before = state_json(resuming).read_text()
+def test_resume_with_a_record_short_of_the_budget_goes_on_to_the_next(root, capsys, seed):
+    dead_run(root)
+    record(root, 2, raw="## Findings\nNone\n")
+    before = state_json(root).read_text()
 
-    assert orch_resume(seed, resuming) == 0
+    assert orch_review(seed, root, "resume", git=clean_on(root, TICKET_PARENT)) == 0
     assert capsys.readouterr() == ("next\n", "")
-    assert "iteration-02-spec.md" in review_files(resuming)
-    assert state_json(resuming).read_text() == before
+    assert "iteration-02-spec.md" in review_files(root)
+    assert state_json(root).read_text() == before
 
 
-def test_resume_with_a_record_at_the_budget_terminates(resuming, capsys, seed):
-    flow(resuming, branch=TICKET_PARENT, iteration=2, budget=2)
-    record(resuming, 2, raw="## Findings\nNone\n")
-    before = state_json(resuming).read_text()
+def test_resume_with_a_record_at_the_budget_terminates(root, capsys, seed):
+    dead_run(root)
+    flow(root, branch=TICKET_PARENT, iteration=2, budget=2)
+    record(root, 2, raw="## Findings\nNone\n")
+    before = state_json(root).read_text()
 
-    assert orch_resume(seed, resuming) == 0
+    assert orch_review(seed, root, "resume", git=clean_on(root, TICKET_PARENT)) == 0
     assert capsys.readouterr() == ("terminate\n", "")
-    assert state_json(resuming).read_text() == before
+    assert state_json(root).read_text() == before
 
 
+# These two seed nothing in git: a resume that asked it anything before
+# refusing would find no current branch and die with another message.
 @pytest.mark.parametrize("iteration, text, word", [
     (0, None, "none"),
     (2, "## Terminal state\nready\n", "ready"),
@@ -361,26 +386,27 @@ def test_resume_with_a_record_at_the_budget_terminates(resuming, capsys, seed):
     (2, "## Terminal state\nstopped\n", "malformed"),
 ], ids=["none", "ready", "stop", "malformed"])
 def test_resume_refuses_a_loop_that_is_not_pending_or_interrupted_touching_nothing(
-        resuming, capsys, iteration, text, word, seed):
-    flow(resuming, branch=TICKET_PARENT, iteration=iteration, budget=5)
+        root, capsys, iteration, text, word, seed):
+    dead_run(root)
+    flow(root, branch=TICKET_PARENT, iteration=iteration, budget=5)
     if text is not None:
-        record(resuming, 2, raw=text)
-    (resuming / "README.md").write_text("hand edit\n")
-    before = facts(resuming)
+        record(root, 2, raw=text)
+    before = flow_files(root)
 
-    assert answered(capsys, orch_resume(seed, resuming)) == (
+    assert answered(capsys, orch_review(seed, root, "resume")) == (
         1, "", "orch: nothing to resume: review terminal says %s\n" % word)
-    assert facts(resuming) == before
+    assert flow_files(root) == before
 
 
-def test_resume_refuses_an_unreadable_record_touching_nothing(resuming, capsys, seed):
-    shutil.rmtree(str(review_dir(resuming)))
-    review_dir(resuming).write_text("a file\n")
-    before = state_json(resuming).read_text()
+def test_resume_refuses_an_unreadable_record_touching_nothing(root, capsys, seed):
+    dead_run(root)
+    shutil.rmtree(str(review_dir(root)))
+    review_dir(root).write_text("a file\n")
+    before = state_json(root).read_text()
 
-    assert answered(capsys, orch_resume(seed, resuming)) == (
+    assert answered(capsys, orch_review(seed, root, "resume")) == (
         1, "", "orch: nothing to resume: review terminal says unreadable\n")
-    assert state_json(resuming).read_text() == before
+    assert state_json(root).read_text() == before
 
 
 def test_a_dirty_tree_in_an_interactive_main_checkout_is_refused_touching_nothing(resuming,

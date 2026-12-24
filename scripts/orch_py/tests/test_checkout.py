@@ -2,8 +2,10 @@
 ticket-worktree refusal, busy-checkout refusal and discard sequence, against
 real repositories under pytest's temporary directories - most built per test,
 the read-only ones built once for this file: git's worktree semantics are
-git's, so no fake models them - FakeGit stands in only for a git step that
-fails, or to prove a git read is never made.
+git's, so no fake models them. These run on FakeGit instead: a git step that
+fails, a git read proven never made, the busy-checkout refusal's flow and
+branch signals, the working-tree-status reads, a relative path under an
+unbound adapter, and the detached-HEAD refusal's exit code and suffix.
 Each failure message is the deleted bash Checkout module's, from its own
 helpers or those deleted with the bash branch noun, or the deleted bash
 ticket-worktree module's, verbatim."""
@@ -368,55 +370,65 @@ def test_a_handle_in_no_checkout_answers_no_kind(tmp_path):
 # --- the busy-checkout refusal --------------------------------------------------------
 
 
-def refused(capsys, main, *signals):
-    return died_of(capsys, lambda: refuse_busy_checkout(
-        bound(main, main), CLAUDE_DETECTED, *signals))
+def on_feature(root, **record):
+    """The handle for the checkout at <root>, over a FakeGit there on
+    orch/1-feature, whose branch record holds <record> (each key's - spelled
+    _)."""
+    git = FakeGit(toplevel=str(root), local_config={
+        "branch.orch/1-feature." + key.replace("_", "-"): value
+        for key, value in record.items()})
+    git.seed("current_branch", answer="orch/1-feature")
+    return BoundCheckout.at(git, str(root))
+
+
+def refused(capsys, checkout, *signals):
+    """What refuse_busy_checkout of the handle <checkout> on <signals> dies
+    with: (exit code, stdout, stderr)."""
+    return died_of(capsys, lambda: refuse_busy_checkout(checkout, CLAUDE_DETECTED, *signals))
 
 
 @pytest.mark.parametrize("phase", ["spec", "implement", "review"])
-def test_a_flow_mid_pipeline_is_busy_exit_3(main, capsys, phase):
-    hold_flow(main, slug="foo", phase=phase)
+def test_a_flow_mid_pipeline_is_busy_exit_3(tmp_path, capsys, phase):
+    hold_flow(tmp_path, slug="foo", phase=phase)
 
-    assert refused(capsys, main, "flow", "branch") == (3, "", (
+    assert refused(capsys, on_feature(tmp_path), "flow", "branch") == (3, "", (
         "orch: busy: a flow is mid-pipeline (slug: foo, phase: %s)\n"
         "     One flow at a time - finish it, or run /orchestrator:abort.\n" % phase))
 
 
-def test_a_flow_whose_state_cannot_be_read_is_busy_exit_3(main, capsys):
-    hold_flow(main)
-    (main / ".orchestrator" / "state.json").write_text("[]\n")
+def test_a_flow_whose_state_cannot_be_read_is_busy_exit_3(tmp_path, capsys):
+    hold_flow(tmp_path).write_text("[]\n")
 
-    assert refused(capsys, main, "flow") == (3, "", (
+    assert refused(capsys, on_feature(tmp_path), "flow") == (3, "", (
         "orch: busy: a flow's state.json cannot be read\n"
         "     Run orch.sh doctor --flow, or /orchestrator:abort.\n"))
 
 
-def test_a_done_flow_is_no_refusal(main):
-    hold_flow(main, slug="foo", phase="done")
+def test_a_done_flow_is_no_refusal(tmp_path):
+    hold_flow(tmp_path, slug="foo", phase="done")
 
     assert refuse_busy_checkout(
-        bound(main, main), CLAUDE_DETECTED, "flow", "branch") is None
+        on_feature(tmp_path), CLAUDE_DETECTED, "flow", "branch") is None
 
 
-def test_a_plugin_made_branch_with_no_pr_is_busy_exit_3(main, capsys):
-    run_git(main, "config", "branch.orch/1-feature.orchestrator-base", "main")
+def test_a_plugin_made_branch_with_no_pr_is_busy_exit_3(tmp_path, capsys):
+    checkout = on_feature(tmp_path, orchestrator_base="main")
 
-    assert refused(capsys, main, "flow", "branch") == (3, "", (
+    assert refused(capsys, checkout, "flow", "branch") == (3, "", (
         "orch: busy: branch orch/1-feature has no PR yet\n"
         "     Open its PR, or switch off it.\n"))
 
 
 @pytest.mark.parametrize("key, value", [
-    ("orchestrator-pr", "41"),
-    ("orchestrator-retired", "true"),
-    ("orchestrator-ticket-parent", "orch/1-main"),
+    ("orchestrator_pr", "41"),
+    ("orchestrator_retired", "true"),
+    ("orchestrator_ticket_parent", "orch/1-main"),
 ], ids=["with-a-pr", "retired-by-a-redo", "ticket-branch"])
-def test_a_plugin_made_branch_with_a_pr_retired_or_a_ticket_s_is_no_refusal(main, key, value):
-    run_git(main, "config", "branch.orch/1-feature.orchestrator-base", "main")
-    run_git(main, "config", "branch.orch/1-feature." + key, value)
+def test_a_plugin_made_branch_with_a_pr_retired_or_a_ticket_s_is_no_refusal(
+        tmp_path, key, value):
+    checkout = on_feature(tmp_path, orchestrator_base="main", **{key: value})
 
-    assert refuse_busy_checkout(
-        bound(main, main), CLAUDE_DETECTED, "flow", "branch") is None
+    assert refuse_busy_checkout(checkout, CLAUDE_DETECTED, "flow", "branch") is None
 
 
 def test_a_branch_whose_config_cannot_be_read_dies_rather_than_read_as_free(tmp_path, capsys):
@@ -429,21 +441,20 @@ def test_a_branch_whose_config_cannot_be_read_dies_rather_than_read_as_free(tmp_
             1, "", "orch: cannot read local git config\n")
 
 
-def test_a_foreign_branch_or_detached_head_is_no_refusal(main):
-    checkout = bound(main, main)
-    foreign = refuse_busy_checkout(checkout, CLAUDE_DETECTED, "flow", "branch")
-    run_git(main, "checkout", "-q", "--detach")
+def test_a_foreign_branch_or_detached_head_is_no_refusal(tmp_path):
+    foreign = on_feature(tmp_path)
+    # An unseeded current_branch answers None, which is a detached HEAD.
+    detached = BoundCheckout.at(FakeGit(toplevel=str(tmp_path)), str(tmp_path))
 
-    assert (foreign, refuse_busy_checkout(checkout, CLAUDE_DETECTED, "flow", "branch")) == \
-        (None, None)
+    assert refuse_busy_checkout(foreign, CLAUDE_DETECTED, "flow", "branch") is None
+    assert refuse_busy_checkout(detached, CLAUDE_DETECTED, "flow", "branch") is None
 
 
-def test_only_the_signals_named_are_checked(main):
-    hold_flow(main, slug="foo", phase="implement")
-    run_git(main, "config", "branch.orch/1-feature.orchestrator-base", "main")
+def test_only_the_signals_named_are_checked(tmp_path):
+    hold_flow(tmp_path, slug="foo", phase="implement")
+    checkout = on_feature(tmp_path, orchestrator_base="main")
 
-    assert refuse_busy_checkout(bound(main, main),
-                                CLAUDE_DETECTED) is None
+    assert refuse_busy_checkout(checkout, CLAUDE_DETECTED) is None
 
 
 def test_a_tree_dirty_outside_the_allowlist_is_busy_on_the_tree_signal_exit_3(main, capsys):
@@ -452,7 +463,7 @@ def test_a_tree_dirty_outside_the_allowlist_is_busy_on_the_tree_signal_exit_3(ma
     (main / "docs" / "agents").mkdir()
     (main / "docs" / "agents" / "note.md").write_text("planned\n")
 
-    assert refused(capsys, main, "flow", "branch", "tree") == (3, "", (
+    assert refused(capsys, bound(main, main), "flow", "branch", "tree") == (3, "", (
         "orch: busy: the working tree has changes outside the planning allowlist: a.txt\n"
         "     Commit, stash, or discard these changes.\n"))
 
