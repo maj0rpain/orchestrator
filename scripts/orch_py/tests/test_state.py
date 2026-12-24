@@ -19,7 +19,7 @@ import pytest
 from conftest import CLAUDE, PINNED_CLOCK, PINNED_STAMP, hold_flow, outcome, state_json, write
 from orch import state
 from orch.cli import run_context
-from orch.git import FakeGit
+from orch.git_fake import FakeGit
 
 NO_FLOW = ("orch: no active flow (.orchestrator/state.json not found). Run /orchestrator:start"
            " first.\n")

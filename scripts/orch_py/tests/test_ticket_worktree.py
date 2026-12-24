@@ -24,7 +24,8 @@ from conftest import (TICKET7, TICKET_PARENT, added, committed, died_of, git_of,
 from orch import ticket_worktree
 from orch.checkout import BoundCheckout
 from orch.cli import run_context
-from orch.git import FakeGit, Git, GitFailure
+from orch.git import Git, GitFailure
+from orch.git_fake import FakeGit
 
 
 def context_at(root, git=None):

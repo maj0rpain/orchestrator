@@ -13,7 +13,8 @@ import pytest
 from conftest import (ARCHIVE_STAMP, archive_clock, archive_main, committed, died_of, done_flow,
                       fake, origin_clone, refusal_of, run_git, side_checkout, worktree_add)
 from orch.checkout import BoundCheckout
-from orch.git import FakeGit, Git
+from orch.git import Git
+from orch.git_fake import FakeGit
 from orch.side_checkout import (
     SideCheckoutRun,
     side_checkout_add,

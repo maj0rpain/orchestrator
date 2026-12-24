@@ -25,7 +25,8 @@ from conftest import (ARCHIVE_STAMP, GITHUB_ORIGIN, archive_clock, archive_main,
 from orch import side_checkout as module
 from orch.cli import run_context
 from orch.gh_fake import API_LIMIT
-from orch.git import FakeGit, Git
+from orch.git import Git
+from orch.git_fake import FakeGit
 
 
 @pytest.fixture

@@ -24,7 +24,7 @@ from conftest import (OTHER_STOP, PROC_START as START, SIGNALS, STOPS, Interrupt
                       orch_autopilot, proc_add, raise_interrupted, raised_before,
                       stop_raised_once_set)
 from orch import autopilot
-from orch.git import FakeGit
+from orch.git_fake import FakeGit
 from test_autopilot_pickup import BAD_INTEGER
 
 ORIGIN = "https://github.com/o/r.git"

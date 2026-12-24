@@ -22,7 +22,8 @@ from conftest import (GITHUB_ORIGIN, CountingGh, CountingGit, ReadCountingGit, S
 from orch import side_checkout
 from orch.branch_record import branch_record_key
 from orch.cli import run_context
-from orch.git import FakeGit, GitFailure, Worktree
+from orch.git import GitFailure, Worktree
+from orch.git_fake import FakeGit
 
 # The clock the sweep archives and closes at, 2026-06-01T12:00:00Z, and the
 # stamp of an archive directory made then.

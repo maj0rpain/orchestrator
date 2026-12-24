@@ -11,7 +11,8 @@ from conftest import (AUTOPILOT_ONLY, committed, declined_push, died_of, git_rep
                       run_git)
 from orch.branch import branch_retire, discard_own_branch_work
 from orch.checkout import BoundCheckout
-from orch.git import FakeGit, Git
+from orch.git import Git
+from orch.git_fake import FakeGit
 
 B = "orch/12-foo"
 

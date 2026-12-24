@@ -13,7 +13,8 @@ from conftest import (FOREIGN_PARENT_NONE, answered, committed, fake, git_repo, 
 from orch import docs_lint
 from orch.docs_lint.changelog import scan_changelog, scan_changelog_fragments
 from orch.gh_fake import FakeGh
-from orch.git import FakeGit, Git, GitFailure
+from orch.git import Git, GitFailure
+from orch.git_fake import FakeGit
 from orch.repo import RepoPin
 
 MANIFESTS = (".claude-plugin/plugin.json", ".antigravity-plugin/plugin.json")

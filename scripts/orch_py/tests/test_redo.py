@@ -23,7 +23,8 @@ from conftest import (ARCHIVE_STAMP, AUTOPILOT, CLAUDE, GH_502, PINNED_CLOCK, co
                       read_only, record, run_git, snapshot, state_json, write)
 from orch import redo
 from orch.cli import run_context
-from orch.git import FakeGit, Git, GitFailure, Worktree
+from orch.git import Git, GitFailure, Worktree
+from orch.git_fake import FakeGit
 from orch.review_record import MALFORMED_SHAPE
 
 ISSUE, SLUG, PR = 21, "redotest", 30

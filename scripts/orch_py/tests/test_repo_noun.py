@@ -9,7 +9,8 @@ import pytest
 from conftest import git_repo, outcome, run_git
 from orch import repo as module
 from orch.cli import run_context
-from orch.git import FakeGit, Git
+from orch.git import Git
+from orch.git_fake import FakeGit
 from orch.repo import RepoPin
 
 ROOT = "/nonexistent/checkout"

@@ -11,12 +11,12 @@ import subprocess
 import pytest
 
 from conftest import (GLOBAL_CONFIG, TOP_LEVEL_LOOKUP, CountingGit, ReadCountingGit, committed,
-                      conflict_edits, copied_origin, died_of, git_argv, git_bytes, git_identity,
-                      git_repo, origin_clone, run_git, run_git_failing, ticket_t5, tip,
-                      worktree_add, wrapped_git, write_staged)
+                      conflict_edits, copied_origin, died_of, fresh_loaded, git_argv, git_bytes,
+                      git_identity, git_repo, origin_clone, run_git, run_git_failing, ticket_t5,
+                      tip, worktree_add, wrapped_git, write_staged)
 from orch.checkout import BoundCheckout
-from orch.git import (COULD_NOT, FakeGit, Git, GitFailure, Worktree, cannot_start_refusal,
-                      git_push_reason, git_reason)
+from orch.git import Git, GitFailure, Worktree, cannot_start_refusal, git_push_reason, git_reason
+from orch.git_fake import COULD_NOT, FakeGit
 from orch.wait import blob_hash
 
 ORIGIN = "https://github.com/fork/widgets.git"
@@ -2663,3 +2663,15 @@ def test_no_operation_names_a_location_but_path_exists_at_s_revision():
 
     assert (located(dir(Git)), located(dir(FakeGit)), located(COULD_NOT)) == (
         {"path_exists_at"},) * 3
+
+
+# Imports the git adapter module and prints which of the fake's names it has.
+FAKE_NAMES_ON_THE_ADAPTER = """
+import orch.git
+print([name for name in ("FakeGit", "COULD_NOT") if hasattr(orch.git, name)])
+"""
+
+
+def test_importing_the_adapter_leaves_the_fake_unloaded_and_brings_none_of_its_names():
+    assert fresh_loaded(FAKE_NAMES_ON_THE_ADAPTER, watched=("orch.git", "orch.git_fake")) == (
+        "[]\n", ["orch.git"])

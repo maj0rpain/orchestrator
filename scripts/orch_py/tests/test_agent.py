@@ -15,7 +15,8 @@ import pytest
 from conftest import died_of, file_texts, fresh_loaded, git_repo
 from orch import agent, junie_session
 from orch.cli import run_context
-from orch.git import FakeGit, Git
+from orch.git import Git
+from orch.git_fake import FakeGit
 from orch.root import checkout_root
 
 # What a refused Junie model is told to be, written out rather than read from

@@ -16,7 +16,8 @@ import pytest
 
 from orch import audit
 from orch.cli import run_context
-from orch.git import FakeGit, Git
+from orch.git import Git
+from orch.git_fake import FakeGit
 from orch.help import HELP
 from conftest import (
     AUDIT_FIXTURES, AUDIT_USAGE, GH_502, committed, edit, fake, git_repo, labels_doc, orch_audit,

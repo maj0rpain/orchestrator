@@ -13,7 +13,7 @@ from orch import pr
 from orch.base import LookupAdapters
 from orch.gh import GhFailed, MergedPr
 from orch.gh_fake import FakeGh
-from orch.git import FakeGit
+from orch.git_fake import FakeGit
 
 
 def merged_pr(number, merged_at, *closing):

@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from conftest import CountingGit, fixture_ssh
-from orch.git import FakeGit
+from orch.git_fake import FakeGit
 from orch.repo import RepoPin, repo_from_url, ssh_host
 
 

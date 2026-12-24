@@ -9,7 +9,8 @@ import pytest
 from conftest import committed, died_of, git_repo, run_git, worktree_add, write_staged
 from orch import planning_allowlist
 from orch.checkout import BoundCheckout
-from orch.git import FakeGit, Git
+from orch.git import Git
+from orch.git_fake import FakeGit
 
 
 @pytest.mark.parametrize("path, expected", [
