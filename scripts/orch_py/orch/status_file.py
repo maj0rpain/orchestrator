@@ -85,17 +85,22 @@ def _is_part(value: object) -> bool:
                for item in value["items"])
 
 
+def parts_of(status: Mapping[str, object]) -> Dict[str, Part]:
+    """The parts <status>, a status file's object, holds, without any that is
+    not one."""
+    return {name: status[name] for name in PARTS if _is_part(status.get(name))}
+
+
 def parts_read(main: str) -> Dict[str, Part]:
     """The parts of the last status file under <main>; none when it is
-    missing, cannot be read, does not parse or has another format, and
-    without any part that is not one."""
+    missing, cannot be read, does not parse or has another format."""
     try:
         last = json.loads(read_raw(status_path(main)) or "")
     except ValueError:
         return {}
     if not isinstance(last, dict) or last.get("format") != FORMAT:
         return {}
-    return {name: last[name] for name in PARTS if _is_part(last.get(name))}
+    return parts_of(last)
 
 
 def _human_item(row: StateRow, pending: Optional[Pending]) -> Optional[Item]:
