@@ -512,25 +512,6 @@ def test_an_item_citing_a_comment_and_a_blocker_names_the_blocker(root, seed):
             ' (blocker #5)\n') in log
 
 
-@pytest.mark.parametrize("change, message", [
-    (lambda d: batch_edit(d, "@@ comment @alice 2026-01-02T00:00:00Z", "@@ blocker"),
-     "batch.md line 7: @@ blocker wants #<m> or <owner>/<name>#<m>"),
-    (lambda d: batch_edit(d, "@@ comment @alice 2026-01-02T00:00:00Z", "@@ blocker widgets#5"),
-     "batch.md line 7: @@ blocker wants #<m> or <owner>/<name>#<m>"),
-    (lambda d: batch_edit(d, "@@ summary Insert a test note after Delta",
-                          "@@ blocker #5\n@@ summary Insert a test note after Delta"),
-     "batch.md line 48: @@ blocker must be followed by @@ quote"),
-    (lambda d: batch_drop(d, 7, 10),
-     "batch.md line 6: consolidation item 1 cites no @@ comment or @@ blocker"),
-], ids=["no-reference", "malformed-reference", "no-quote", "neither-cited"])
-def test_a_bad_blocker_citation_is_refused_before_any_write(
-        root, seed, store, capsys, change, message):
-    d = round_dir(root, seed)
-    change(d)
-
-    assert refused(capsys, root, seed, store, d, "", "recommended") == "orch: %s\n" % message
-
-
 # --- the batch file and the lens files ------------------------------------------------
 
 

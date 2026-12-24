@@ -1,5 +1,5 @@
 """orch.sh's ticket noun (ADR-0067), and the ticket concept
-the spec-review, breakdown, phase and redo nouns reach: a breakdown's
+the spec-review, breakdown, issue, phase and redo nouns reach: a breakdown's
 sub-issue listing (ticket_sub_issues) and the state of one ticket in it; the
 reads and rewrites of a body's markdown - the numbers a ticket's `## Blocked
 by` section lists, that section rewritten, and the `## Ticket` heading a

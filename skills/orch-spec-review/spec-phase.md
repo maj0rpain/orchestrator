@@ -137,13 +137,20 @@ again, since the phase then starts over at round 1.
 
    Never fetch the body of a blocker in another repository
    (`<owner>/<name>#<m>`): it too is judged from its line and the code alone.
-4. Read the changes of each merged PR it lists from git: `git diff <merge
-   commit>^1 <merge commit>`. When the PR is a **release PR**, one that carried
-   another base branch into the default one, read only the merges inside it
-   that name the blocker: in `git log <merge commit>^1..<merge commit>`, those
-   from a branch `orch/<m>-` or `quick/<m>-`, or with `#<m>` as a whole number
-   in the message. When none does, or when a merge commit is still missing
-   after the fetch, judge the code on the base alone.
+4. Read the changes of each merged PR it lists from git. When its merge commit
+   is still missing after the fetch, as that of a PR in another repository
+   (`<owner>/<name>#<PR>`) is, judge the code on the base alone. Otherwise
+   fetch the PR's own head and diff from there, `<PR>` without its `#`: `git
+   fetch origin refs/pull/<PR>/head && git diff <merge commit>^1...FETCH_HEAD`,
+   with three dots. Never diff the merge commit itself: after a "Rebase and
+   merge" it is only the PR's last commit.
+
+   When the PR is a **release PR**, one that carried another base branch into
+   the default one, read only the merges inside it that name the blocker: after
+   the same fetch, in `git log <merge commit>^1..FETCH_HEAD`, those from a
+   branch `orch/<m>-` or `quick/<m>-`, or with `#<m>` as a whole number in the
+   message, each read with `git diff <merge>^1 <merge>`. When none does, judge
+   the code on the base alone.
 5. Compare them with `<dir>/spec.md`, and draft one consolidation item for each
    edit the spec needs: names and interfaces as they were really built, work
    the blocker already did, and assumptions that no longer hold. Whether
@@ -160,10 +167,10 @@ flow the items are applied as recommended, except the fundamental ones: see
 **In an autopilot flow**. An issue's tickets follow the accepted edits through
 the usual ticket question.
 
-A failed `issue blockers`, a failed fetch of the base, a trust check that could
-not be made, or any other failed read of a blocker stops the phase exactly as a
-failed body fetch does. Two cases alone go on: the refusal of an issue found
-untrusted, and a merge commit missing after the fetch.
+A failed `issue blockers`, a failed fetch of the base or of a PR's head, a trust
+check that could not be made, or any other failed read of a blocker stops the
+phase exactly as a failed body fetch does. Two cases alone go on: the refusal of
+an issue found untrusted, and a merge commit missing after the fetch.
 
 ## The Fidelity lens
 
