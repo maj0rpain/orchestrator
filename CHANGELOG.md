@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.4.87
+
+A side checkout whose folder was deleted by hand no longer makes every later autopilot pickup of its issue fail. git keeps its record of such a worktree and refuses to add another at its path, so each pickup chose the same name again and failed with `could not add side checkout <path>`. A pickup now takes the next free name (`<slug>-<issue>`, then `<slug>-<issue>-2` and so on), and a worktree list git cannot read there is a failed side-checkout add step. `orch.sh side-checkout add <slug>` at such a path now says that the folder is gone, that git still records a worktree there, and that `git worktree remove <path>` or `git worktree prune` clears the record. The plugin never clears one itself.
+
 ## 7.4.86
 
 A restarted phase no longer passes over an untracked folder holding its own git repository, such as a test fixture made with `git init`, which `git clean -fd` leaves while still exiting 0. In a ticket worktree or a side checkout, both made by the plugin, the discard now removes it, so `ticket reclaim`, `branch create`'s restart and `review resume` recover unattended. In any other checkout it is left in place, and the discard dies, exit 1, with `git clean left <paths> in <root> - remove them yourself, then run the command again`; it dies the same way over anything else that outlives it, such as a dirty submodule. In an interactive flow's main checkout, where nothing is discarded, the refusal now also names the folders its printed commands leave, to be removed by hand.

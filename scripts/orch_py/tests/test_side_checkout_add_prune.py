@@ -4,10 +4,15 @@ autopilot reaches - on a FakeGit checkout at tmp_path and the gh fake on its
 store: their stdout, stderr and status, and what they leave on disk and on
 the fake. Each message is the one the bash side-checkout noun gave, verbatim,
 and the cases are those its bash add, prune, covered-tip, fork-PR, merged-PR
-close and default-branch sections checked."""
+close and default-branch sections checked - save, on both counts, the stale
+record of a worktree whose folder was deleted by hand: add's refusal of its
+path, and the cases for it and for the worktree list add and the name choice
+read to find it, have no bash original (orch.side_checkout's third departure
+from bash)."""
 from __future__ import annotations
 
 import os
+import shutil
 from pathlib import Path
 
 import pytest
@@ -25,6 +30,8 @@ NOW = 1780315200.0
 STAMP = "20260601-120000"
 HOUR_AGO = "2026-06-01T11:00:00Z"
 MINUTE_AGO = "2026-06-01T11:59:00Z"
+# The death of a verb that cannot read git's worktree list.
+UNREADABLE = "orch: could not read the checkouts - git worktree list failed\n"
 
 
 def clone_git(tmp_path, cls=FakeGit, **kwargs):
@@ -100,6 +107,13 @@ class Clone(SideCheckouts):
         path = linked_worktree(self.tmp_path, self.tmp_path / "beside" / name)
         self.worktrees.append(Worktree(path, None))
         hold_flow(Path(path), **state)
+        return path
+
+    def stale(self, name):
+        """A stale record of side checkout <name>: git lists its worktree,
+        whose folder was deleted by hand. Its path."""
+        path = "%s/.orchestrator/checkouts/%s" % (self.main, name)
+        self.worktrees.append(Worktree(path, None))
         return path
 
     def archived(self, slug):
@@ -871,12 +885,96 @@ def test_add_refuses_a_bad_command_line_before_any_sweep_or_worktree(capsys, add
     assert "quick/13-q" in adding.git.branches
 
 
+class RecordingGit(FakeGit):
+    """The FakeGit, keeping in <asked> each fetch and each worktree add,
+    removal and prune it was asked for: the operation's name, then its
+    arguments."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.asked = []
+
+    def fetch_branch(self, branch):
+        self.asked.append(("fetch_branch", branch))
+        return super().fetch_branch(branch)
+
+    def worktree_add_detached(self, path, ref):
+        self.asked.append(("worktree_add_detached", path, ref))
+        return super().worktree_add_detached(path, ref)
+
+    def worktree_remove(self, path):
+        self.asked.append(("worktree_remove", path))
+        return super().worktree_remove(path)
+
+    def worktree_prune(self):
+        self.asked.append(("worktree_prune",))
+        return super().worktree_prune()
+
+
 def test_add_refuses_a_path_that_exists(capsys, adding):
     path, _ = adding.addable("stray")
     os.makedirs(path)
 
     assert add(capsys, adding, "stray") == (
         1, "", "no finished side checkouts\norch: side checkout %s already exists\n" % path)
+
+
+def test_add_refuses_the_path_of_a_live_side_checkout_as_one_that_exists(capsys, adding):
+    adding.addable("live")
+    path = adding.quick("live", 14, 52, state="open")
+
+    code, out, err = add(capsys, adding, "live")
+    assert (code, out) == (1, "")
+    assert err.endswith("orch: side checkout %s already exists\n" % path)
+
+
+def test_add_refuses_a_path_git_still_records_a_deleted_worktree_at_naming_the_remedies(
+        capsys, tmp_path, seed):
+    recording = Adding(tmp_path, seed, cls=RecordingGit)
+    recording.addable("gone")
+    path = recording.stale("gone")
+
+    assert add(capsys, recording, "gone") == (
+        1, "", "no finished side checkouts\n"
+        "orch: side checkout %s is gone from disk, but git still records a worktree there -"
+        " run git worktree remove %s, or git worktree prune, then add it again\n" % (path, path))
+    assert recording.git.asked == []
+    assert not (tmp_path / "git-dir" / "info" / "exclude").exists()
+
+
+def test_add_dies_when_the_worktree_list_cannot_be_read_fetching_and_adding_nothing(
+        capsys, tmp_path, seed):
+    recording = Adding(tmp_path, seed, cls=RecordingGit)
+    recording.addable("unlisted")
+    recording.git.seed("worktree_list", answer=None)
+
+    assert add(capsys, recording, "unlisted") == (
+        1, "", "orch: could not read the checkouts - nothing was removed\n"
+        "orch: the finished sweep failed - carrying on with add\n" + UNREADABLE)
+    assert recording.git.asked == []
+
+
+class RemovingGit(FakeGit):
+    """The FakeGit whose worktree removal, where it goes through, takes the
+    folder and its worktree-list entry with it, as git's does."""
+
+    def worktree_remove(self, path):
+        refused = super().worktree_remove(path)
+        if refused is None:
+            shutil.rmtree(path)
+            self.seed("worktree_list",
+                      answer=[listed for listed in self.worktree_list() if listed.path != path])
+        return refused
+
+
+def test_add_reuses_the_slug_of_a_finished_side_checkout_its_own_sweep_removed(
+        capsys, tmp_path, seed):
+    removing = Adding(tmp_path, seed, cls=RemovingGit)
+    removing.quick("again", 15, 53)
+    path, _ = removing.addable("again")
+
+    assert add(capsys, removing, "again") == (
+        0, path + "\n", "removed side checkout %s\ndeleted branch quick/15-again\n" % path)
 
 
 def test_add_dies_when_the_base_branch_cannot_be_fetched_passing_git_s_error_on(
@@ -904,18 +1002,6 @@ def test_add_dies_when_git_refuses_the_worktree_passing_git_s_error_on(capsys, a
     assert err.endswith("fatal: invalid reference\norch: could not add side checkout %s\n" % path)
 
 
-class RecordingGit(FakeGit):
-    """The FakeGit, keeping each worktree it was asked to remove."""
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.removed = []
-
-    def worktree_remove(self, path):
-        self.removed.append(path)
-        return super().worktree_remove(path)
-
-
 @pytest.mark.parametrize("breaks", ["no-git-folder", "unwritable"])
 def test_a_marker_that_cannot_be_written_takes_the_fresh_worktree_back_out(
         capsys, tmp_path, seed, breaks):
@@ -930,7 +1016,8 @@ def test_a_marker_that_cannot_be_written_takes_the_fresh_worktree_back_out(
     assert (code, out) == (1, "")
     assert err.endswith("orch: could not write the side-checkout marker - removed %s again\n"
                         % path)
-    assert recording.git.removed == [path]
+    removals = [asked for asked in recording.git.asked if asked[0] == "worktree_remove"]
+    assert removals == [("worktree_remove", path)]
 
 
 # --- the side checkout's name for a picked-up issue -----------------------------
@@ -954,19 +1041,43 @@ def test_the_short_slug_is_whole_words_of_at_most_40_characters(title, slug):
     (("fix-gadget", "fix-gadget-31"), "fix-gadget-31-2"),
 ], ids=["free", "slug-taken", "issue-name-taken"])
 def test_a_clash_moves_on_to_the_issue_numbered_name_then_its_counted_ones(
-        tmp_path, taken, name):
+        clone, tmp_path, taken, name):
     for entry in taken:
         (tmp_path / ".orchestrator" / "checkouts" / entry).mkdir(parents=True)
 
-    assert side_checkout.side_checkout_free_slug(str(tmp_path), "Fix gadget", "31") == name
+    assert side_checkout.side_checkout_free_slug(clone.git, clone.main, "Fix gadget", "31") == name
 
 
-def test_a_plain_file_in_the_side_checkouts_directory_counts_as_a_clash(tmp_path):
+@pytest.mark.parametrize("on_disk,stale,name", [
+    ((), ("fix-gadget",), "fix-gadget-31"),
+    (("fix-gadget",), ("fix-gadget-31",), "fix-gadget-31-2"),
+], ids=["slug-stale", "issue-name-stale"])
+def test_a_name_git_still_records_a_deleted_worktree_at_counts_as_a_clash_and_is_not_cleared(
+        tmp_path, seed, on_disk, stale, name):
+    recording = Clone(tmp_path, seed, cls=RecordingGit)
+    for entry in on_disk:
+        (tmp_path / ".orchestrator" / "checkouts" / entry).mkdir(parents=True)
+    for entry in stale:
+        recording.stale(entry)
+
+    assert side_checkout.side_checkout_free_slug(
+        recording.git, recording.main, "Fix gadget", "31") == name
+    assert recording.git.asked == []
+
+
+def test_a_worktree_list_that_cannot_be_read_kills_the_name_choice(capsys, clone):
+    clone.git.seed("worktree_list", answer=None)
+
+    assert outcome(capsys, lambda: side_checkout.side_checkout_free_slug(
+        clone.git, clone.main, "Fix gadget", "31")) == (1, "", UNREADABLE)
+
+
+def test_a_plain_file_in_the_side_checkouts_directory_counts_as_a_clash(clone, tmp_path):
     (tmp_path / ".orchestrator" / "checkouts" / "fix-sprocket").mkdir(parents=True)
     (tmp_path / ".orchestrator" / "checkouts" / "fix-sprocket-33").write_text("")
 
-    assert side_checkout.side_checkout_free_slug(str(tmp_path), "Fix sprocket", "33") \
-        == "fix-sprocket-33-2"
+    assert side_checkout.side_checkout_free_slug(
+        clone.git, clone.main, "Fix sprocket", "33") == "fix-sprocket-33-2"
 
 
 # --- the lookups ---------------------------------------------------------------------
