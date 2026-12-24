@@ -748,13 +748,15 @@ class Git:
     ) -> Optional[List[str]]:
         """The newest commit of <ref> not in <since> to touch any of the
         <ranges>, (start, end) line ranges of <path> at <ref>, alone in its
-        list: `log --no-show-signature -1 -L <start>,<end>:<path>...`, so no
-        signature line comes first whatever the user's `log.showSignature`.
+        list: `log --no-show-signature -1 -L <start>,<end>:<path>... <ref>
+        ^<since> --`, so no signature line comes first whatever the user's
+        `log.showSignature`, and a file named as <ref> is never taken for it.
         Empty when none did, or its first line is no full SHA-1 name; None
         when the log cannot run, as for a range past the file's end."""
         follow = [arg for start, end in ranges for arg in ("-L", "%d,%d:%s" % (start, end, path))]
         text = self._text_at_top(
-            ["log", "--no-show-signature", "-1", "--format=%H", *follow, ref, "^" + since]
+            ["log", "--no-show-signature", "-1", "--format=%H", *follow, ref, "^" + since,
+             "--"]
         )
         if text is None:
             return None
@@ -823,10 +825,11 @@ class Git:
     def tree_state(self) -> Union[str, GitFailure]:
         """The working-tree state, as the bash verification noun hashed it, so
         a record a bash runner left still matches: the object name of a text
-        holding what `rev-parse HEAD` prints, `none` after it when it fails (an
-        unborn branch, where it prints HEAD), the tracked files' changes
-        against HEAD, staged or not - against the index only when `rev-parse
-        HEAD` failed, never in place of a diff against HEAD that failed -
+        holding what `rev-parse HEAD` prints, `none` after it when it fails, the
+        tracked files' changes against HEAD, staged or not - against the index
+        only when `rev-parse HEAD` prints HEAD, no commit's name (an unborn
+        branch, where it fails, or exits 0 when the top level holds a file
+        named HEAD), never in place of a diff against HEAD that failed -
         as git's own binary diff of the files' bytes, never an external tool's
         or a textconv driver's output (`--no-ext-diff --no-textconv`), and a
         line per untracked file git does not ignore, by its object name, empty
@@ -843,8 +846,9 @@ class Git:
         head = named_head.stdout + (b"" if named_head.returncode == 0 else b"none\n")
         text = b"head " + head.rstrip(b"\n") + b"\n"
         patch_flags = ["--binary", "--no-ext-diff", "--no-textconv"]
-        against = ["HEAD"] if named_head.returncode == 0 else []
-        diff = self._run_at_top(["diff", *against, *patch_flags])
+        # The closing -- keeps HEAD a revision beside a file of that name.
+        against = [] if named_head.stdout.strip() == b"HEAD" else ["HEAD"]
+        diff = self._run_at_top(["diff", *against, *patch_flags, "--"])
         diff_failure = _run_failure(diff)
         if diff_failure is not None:
             return diff_failure
@@ -1227,13 +1231,14 @@ class Git:
     def newest_merge_commit(self, rev: str, exclude: str) -> Optional[str]:
         """The newest merge commit on <rev>'s first-parent chain, <rev>
         itself included, that is not already on <exclude>, as `rev-list
-        --first-parent --min-parents=2 -1 <rev> ^<exclude>` finds it:
+        --first-parent --min-parents=2 -1 <rev> ^<exclude> --` finds it,
+        a file named as <rev> never taken for it:
         single-parent commits above it are passed over, and the search is
         bounded to commits not on <exclude>, so <exclude>'s own merges are
         never found. None when there is no such merge, or git cannot read
         the chain."""
         return self._output(["rev-list", "--first-parent", "--min-parents=2", "-1", rev,
-                             "^" + exclude]) or None
+                             "^" + exclude, "--"]) or None
 
     def second_parent(self, commit: str) -> Optional[str]:
         """The full SHA of <commit>'s second parent; None when it has none,

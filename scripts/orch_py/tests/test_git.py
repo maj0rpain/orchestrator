@@ -673,6 +673,16 @@ def test_the_newest_commit_touching_lines_is_found_under_log_show_signature(sign
         == commits[:1]
 
 
+def test_the_newest_commit_touching_lines_is_found_beside_a_file_named_head(tmp_path):
+    root = tmp_path / "named-head"
+    git_repo(root)
+    base = committed(root, {"HEAD": "a file\n", "f.txt": "f\n"}, "first")
+    newest = committed(root, {"f.txt": "edited\n"}, "second")
+
+    assert alike(Git(cwd=str(root)), "newest_lines_commit", "HEAD", base, "f.txt",
+                 [(1, 1)]) == [newest]
+
+
 def test_a_renamed_file_s_commit_list_holds_only_its_current_path_s_under_log_follow(
         tmp_path):
     root = tmp_path / "renamed"
@@ -797,6 +807,37 @@ def test_an_unborn_branch_s_tree_state_is_the_object_name_of_no_head_and_the_ind
     root = a_tracked_file(tmp_path, "unborn")
     (root / "f.txt").write_text("edited\n")
     text = b"head HEAD\nnone\n" + git_bytes(root, "diff", "--binary")
+
+    assert Git(cwd=str(root)).tree_state() == \
+        blob_hash(text.decode("utf-8", "surrogateescape"))
+
+
+def test_the_tree_state_of_a_tree_holding_a_file_named_head_is_read_against_the_head_commit(
+        tmp_path):
+    root = tmp_path / "born"
+    git_repo(root)
+    head = committed(root, {"HEAD": "a file\n", "f.txt": "f\n"}, "first")
+    write_staged(root, {"f.txt": "staged\n"})
+    (root / "f.txt").write_text("edited\n")
+    text = b"head %s\n" % head.encode() + git_bytes(root, "diff", "--binary", head)
+
+    assert Git(cwd=str(root)).tree_state() == \
+        blob_hash(text.decode("utf-8", "surrogateescape"))
+
+
+@pytest.mark.parametrize("tracked", [True, False], ids=["tracked", "untracked"])
+def test_an_unborn_branch_s_tree_state_beside_a_file_named_head_holds_the_index_diff(
+        tmp_path, tracked):
+    """`rev-parse HEAD` exits 0 there, printing HEAD, so no `none` line
+    follows it."""
+    root = a_tracked_file(tmp_path, "unborn")
+    (root / "HEAD").write_text("a file\n")
+    untracked = b"untracked HEAD %s\n" % run_git(root, "hash-object", "HEAD").encode()
+    if tracked:
+        run_git(root, "add", "HEAD")
+        untracked = b""
+    (root / "f.txt").write_text("edited\n")
+    text = b"head HEAD\n" + git_bytes(root, "diff", "--binary") + untracked
 
     assert Git(cwd=str(root)).tree_state() == \
         blob_hash(text.decode("utf-8", "surrogateescape"))
@@ -2060,6 +2101,16 @@ def test_the_newest_merge_on_the_first_parent_chain_is_found_under_fix_commits(l
     # A merge at or below the excluded ref is passed over.
     assert alike(git, "newest_merge_commit", "HEAD", merge) is None
     assert alike(git, "newest_merge_commit", "HEAD", "HEAD") is None
+
+
+def test_the_newest_merge_is_found_beside_a_file_named_head(landing):
+    main, _ = landing
+    before = tip(main, PARENT)
+    run_git(main, "merge", "-q", "--no-edit", "refs/heads/" + TICKET)
+    merge = run_git(main, "rev-parse", "HEAD")
+    (main / "HEAD").write_text("a file\n")
+
+    assert alike(Git(cwd=str(main)), "newest_merge_commit", "HEAD", before) == merge
 
 
 def test_a_commit_s_second_parent_reads_the_same_from_both(landing):
