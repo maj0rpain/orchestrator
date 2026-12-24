@@ -519,7 +519,7 @@ def test_redo_spec_retires_a_sub_issue_breakdown_closing_each_ticket(root, seed,
 
     assert seed.sub_issues_of(50) == []
     assert [seed.state_of(n) for n in (900, 901, 902)] == ["CLOSED"] * 3
-    # A closed ticket's comment is posted from a file, so it ends in a newline.
+    # A closed ticket's comment is posted with a newline appended.
     assert [seed.comments_of(n) for n in (900, 901, 902)] == [
         [RETIRED], [RETIRED + "\n"], [RETIRED]]
     assert seed.reason_of(900) == "not planned"
