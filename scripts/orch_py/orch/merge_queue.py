@@ -20,10 +20,10 @@ contains that tip, and whether the base's protection blocks its merge. A wait on
 such a PR has a limit, after which it is set aside: the caller times it
 (orch/merge_wait.py). A turn that ends in a write is judged before the claim is
 taken, so under the claim the caller judges it again and acts only on the same
-Turn, reads the PR once more just before the write (still_queued), and before a
-merge the base's tip last of all (base_tip). A git read that fails raises
-GhFailed with git's reason, as the gh adapter's claim reads do, so a failed
-read is one thing to the caller.
+Turn, reads the PR once more just before the write (Approver.still_queued, in
+orch/merge_approval.py), and before a merge the base's tip last of all
+(base_tip). A git read that fails raises GhFailed with git's reason, as the gh
+adapter's claim reads do, so a failed read is one thing to the caller.
 """
 from __future__ import annotations
 
@@ -32,10 +32,9 @@ from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Union
 
 from orch.ci import (FAILING_BUCKETS, PENDING_BUCKETS, VERDICT_FAILING, VERDICT_NONE,
                      VERDICT_PENDING, checks_in, ci_classify, ci_counted)
-from orch.gh import CommitCheck, GhFailed, label_listed
+from orch.gh import CommitCheck, GhFailed
 from orch.git import git_reason
-from orch.merge_approval import MERGE_LABEL, Approver, QueuedPr, state_refusal
-from orch.standing import standing_read_or_raise
+from orch.merge_approval import QueuedPr
 
 # How many commits of a base branch's first-parent chain are searched for one
 # whose checks have all finished, or that is being rerun.
@@ -254,22 +253,3 @@ def turn_of(gh, bases: BaseReadings, pr: QueuedPr, grace: float, fix: bool) -> T
     if mergeability.blocked:
         return Turn(Move.SET_ASIDE, PROTECTED % pr.base)
     return Turn(Move.MERGE, tip=base.tip)
-
-
-def still_queued(gh, approver: Approver, pr: QueuedPr) -> bool:
-    """Whether <pr>, the front of its base's queue, is still as it was judged:
-    at that head and into that base, its approval, as <approver> finds it,
-    still counting there, and its issue neither waiting on the human nor
-    running nor asked for a sync. The caller holds the issue's claim, so no
-    other watcher does. Raises GhFailed on a failed read."""
-    current = gh.pr_for_approval(pr.number)
-    if (current.head_oid != pr.head or current.base != pr.base
-            or not label_listed(current.labels, MERGE_LABEL)):
-        return False
-    # The record is read last, as Approver.tend does: a sync session that
-    # ended before the issue was read is done with it.
-    standing = standing_read_or_raise(gh, pr.issue)
-    if state_refusal(standing, current) or standing.human or standing.running or standing.sync:
-        return False
-    approved, _ = approver.label_judged(pr.number, pr.head)
-    return approved

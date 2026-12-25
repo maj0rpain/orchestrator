@@ -95,7 +95,7 @@ from orch.marked_comment import marked_comment_write
 from orch.merge_approval import (MERGE_LABEL, MERGE_LABEL_ENTRY, Approver, OpenPrs,
                                  OpenPrsReading, QueuedPr, Upkeep)
 from orch.merge_queue import (WAIT_MAX, WAIT_MAX_WORDS, BaseCi, BaseReadings, Move, base_tip,
-                              queue_fronts, still_queued, turn_of)
+                              queue_fronts, turn_of)
 from orch.merge_sync import SyncEnd, SyncPr, queue_sync
 from orch.merge_wait import (ON_PR, ON_RECOVERY, ON_SYNC, QUEUE_WAITS, RECOVERY_WAITS, WaitOn,
                              wait_end, wait_started_and_over, waits_end_but)
@@ -1737,8 +1737,7 @@ def merge_try(tick_run: TickRun, approver: Approver, readings: TickReadings, pr:
     with no answer to the next tick, which finds the PR merged or not. Either
     a merge or a call with no answer drops from <readings> what it changes."""
     if not still_due("PR #%d" % pr.number, "merge it", lambda: (
-            still_queued(tick_run.gh, approver, pr)
-            and base_tip(tick_run.ap.git, pr.base) == tip)):
+            approver.still_queued(pr) and base_tip(tick_run.ap.git, pr.base) == tip)):
         return ""
     try:
         refusal = tick_run.gh.pr_merge(pr.number, pr.head)
@@ -1792,7 +1791,7 @@ def merge_sync(tick_run: TickRun, approver: Approver, pr: QueuedPr) -> str:
     files a sync request. A record that could not be moved is warned of: the
     approval is then withdrawn, by the next tick."""
     if not still_due("PR #%d" % pr.number, "sync it with " + pr.base,
-                     lambda: still_queued(tick_run.gh, approver, pr)):
+                     lambda: approver.still_queued(pr)):
         return ""
     ap = tick_run.ap
     issue = str(pr.issue)
@@ -1820,7 +1819,7 @@ def merge_set_aside(tick_run: TickRun, approver: Approver, pr: QueuedPr, why: st
     unfinished stop keeps it for stale cleanup."""
     issue = str(pr.issue)
     if not still_due("PR #%d" % pr.number, "set it aside",
-                     lambda: still_queued(tick_run.gh, approver, pr)):
+                     lambda: approver.still_queued(pr)):
         return step_claim_release(tick_run, issue, STANDING_MERGE_PHASE)
     detail = "PR #%d is set aside from the merge queue: %s" % (pr.number, why)
     if not step_stop(tick_run, issue, OpeningStop("failure", STANDING_MERGE_PHASE, detail)):
