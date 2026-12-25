@@ -192,6 +192,11 @@ class Ticker:
         config."""
         self.git.config_set("local", "orchestrator.autopilot." + name, value)
 
+    def unwatched(self):
+        """The tick's watch over the bases' CI off, so that every read and
+        message of a base is another step's."""
+        self.set("base-breakage", "off")
+
     def base(self, *shas, name="main"):
         """The base branch <name> on origin, its first-parent chain <shas>,
         newest first."""
@@ -388,11 +393,12 @@ def test_a_usage_limit_passed_unparsed_or_empty_is_removed_and_pauses_nothing(t,
     assert t.text("limit") is None
 
 
-def test_a_bad_cap_dies_before_any_github_call(t, capsys):
-    t.set("cap", "0")
+@pytest.mark.parametrize("name, value", [("cap", "0"), ("base-breakage", "on")])
+def test_a_bad_setting_dies_before_any_github_call(t, capsys, name, value):
+    t.set(name, value)
 
     assert t.tick() == 1
-    assert "orchestrator.autopilot.cap is 0" in capsys.readouterr().err
+    assert "orchestrator.autopilot.%s is %s" % (name, value) in capsys.readouterr().err
     assert t.gh.claim_reads == 0
 
 
@@ -1058,6 +1064,7 @@ def test_a_failed_label_check_before_a_sync_request_stops_the_tick_adding_no_orc
 
 
 def test_open_prs_are_listed_only_when_a_done_issue_can_take_a_sync_request(t, capsys):
+    t.unwatched()
     done_prs_unsyncable(t)
     t.seed.pr(199, "open", "orch/99-widget", "main")
     t.seed.pr_cross(199)

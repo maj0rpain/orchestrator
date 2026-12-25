@@ -10,9 +10,10 @@ whose checks have all finished, among the last BASE_COMMITS on the base's
 first-parent chain. A failed one holds the whole queue, so no PR is blamed for
 it. A newer commit that is being rerun is judged instead, and counts as failing
 until the rerun has finished: an older green commit says nothing of it.
-Sync detection and pickup judge by that CI too, and take over the turns'
-newest reading of it (BaseReadings). A PR whose head lacks the base's tip is
-synced first (orch/merge_sync.py). Then it reads the PR's counted checks, by `review ci`'s rule, on a head that
+The watch over the bases (orch/base_breakage.py), sync detection and pickup
+judge by that CI too, and share the tick's newest reading of it (BaseReadings).
+A PR whose head lacks the base's tip is synced first (orch/merge_sync.py). Then
+it reads the PR's counted checks, by `review ci`'s rule, on a head that
 contains that tip, and whether the base's protection blocks its merge. A wait on
 such a PR has a limit, after which it is set aside: the caller times it
 (orch/merge_wait.py). A turn that ends in a write is judged before the claim is
@@ -25,7 +26,7 @@ read is one thing to the caller.
 from __future__ import annotations
 
 import enum
-from typing import Dict, List, NamedTuple, Sequence, Union
+from typing import Dict, List, NamedTuple, Optional, Sequence, Union
 
 from orch.ci import (FAILING_BUCKETS, PENDING_BUCKETS, VERDICT_FAILING, VERDICT_NONE,
                      VERDICT_PENDING, checks_in, ci_classify, ci_counted)
@@ -142,9 +143,24 @@ def base_tip(git, base: str) -> str:
     return base_chain(git, base, 1)[0]
 
 
+def was_rerun(check: CommitCheck) -> bool:
+    """Whether the Actions run behind <check> was rerun, whoever asked for it."""
+    return check.attempt is not None and check.attempt > 1
+
+
 def being_rerun(check: CommitCheck) -> bool:
     """Whether <check> is unfinished in an Actions run that was rerun."""
-    return check.bucket in PENDING_BUCKETS and check.attempt is not None and check.attempt > 1
+    return check.bucket in PENDING_BUCKETS and was_rerun(check)
+
+
+def failed_checks(checks: Sequence[CommitCheck]) -> Optional[List[CommitCheck]]:
+    """The failed ones of a base commit's <checks>, those being rerun among
+    them, none where it is green; None where it cannot be judged: it has no
+    checks, or it still runs some and is not being rerun."""
+    rerunning = any(map(being_rerun, checks))
+    if not checks or (checks_in(checks, PENDING_BUCKETS) and not rerunning):
+        return None
+    return [check for check in checks if being_rerun(check) or check.bucket in FAILING_BUCKETS]
 
 
 def base_ci_read(gh, git, base: str) -> BaseCi:
@@ -153,21 +169,19 @@ def base_ci_read(gh, git, base: str) -> BaseCi:
     still_runs = False
     for sha in commits.shas:
         checks = commits.checks(sha)
-        if any(map(being_rerun, checks)):
-            failed = [check.name for check in checks
-                      if being_rerun(check) or check.bucket in FAILING_BUCKETS]
-            return BaseCi(commits, sha, failed, still_runs)
-        if checks_in(checks, PENDING_BUCKETS):
+        failed = failed_checks(checks)
+        if failed is not None:
+            return BaseCi(commits, sha, [check.name for check in failed], still_runs)
+        if checks:
             still_runs = True
-        elif checks:
-            return BaseCi(commits, sha, checks_in(checks, FAILING_BUCKETS), still_runs)
     return BaseCi(commits, "", [], still_runs)
 
 
 class BaseReadings:
     """One tick's newest reading of each base branch's CI (base_ci_read),
-    through the gh adapter <gh> and the git adapter <git>: the merge queue
-    reads afresh, and sync detection and pickup take over what it read. A
+    through the gh adapter <gh> and the git adapter <git>: the watch over the
+    bases reads first, the merge queue reads afresh, and sync detection and
+    pickup take over what they read. A
     failed read is kept too, so no base is read again for each PR into it."""
 
     def __init__(self, gh, git) -> None:

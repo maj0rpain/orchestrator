@@ -218,6 +218,7 @@ def moved_on(t, sha):
 
 
 def test_a_stopped_commit_is_not_looked_at_again_and_a_new_failing_one_is_stopped(t, capsys):
+    t.unwatched()
     failing(t)
     assert t.tick() == 0
     t.seed.labels(7, "orch:done")

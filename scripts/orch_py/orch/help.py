@@ -72,8 +72,9 @@ orch.sh - deterministic operations for the orchestrator flow
                               (no default), .cap (3), .handle (the repo's
                               owner), .rounds (2), .budget (3), .model and
                               .effort (no default; the agent setting's Claude
-                              Code values or inherit), .auto-sync (true) and
-                              .github-reserve (20).
+                              Code values or inherit), .auto-sync (true),
+                              .github-reserve (20) and .base-breakage (off,
+                              file or fix; file).
                               Dies naming the key and value when one is out
                               of range
   autopilot active            exit 0 in an autopilot session (ORCH_AUTOPILOT=1),
@@ -133,10 +134,15 @@ orch.sh - deterministic operations for the orchestrator flow
                               it reads the GitHub quota for the early pause,
                               cleans up this clone's stale claims and closes
                               the issues of merged PRs. Unless an early GitHub
-                              pause holds the tick, it then records the head of
-                              each PR given orch:merge by hand and takes the
-                              label off, with a comment, where it cannot count
-                              or others have pushed commits since; and per base
+                              pause holds the tick, it then reads the CI of
+                              the base branch in effect and of the base of each
+                              flow's open PR and reruns the failed GitHub
+                              Actions jobs of a failing one, once until it is
+                              green again (not with base-breakage off); then it
+                              records the head of each PR given orch:merge by
+                              hand and takes the label off, with a comment,
+                              where it cannot count or others have pushed
+                              commits since; and per base
                               branch it takes the oldest approved PR, syncs it
                               in its side checkout when it lacks the base's
                               tip, merges it once its CI is green, or

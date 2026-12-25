@@ -162,7 +162,8 @@ _Avoid_: auto flow, headless flow.
 The process that starts each autopilot flow's next phase, or its sync on a sync
 request, in that flow's side checkout, within the repo's cap and its sync slots,
 that works through the merge queue, and that follows up on a failing PR of a
-flow at `done` with a base notice, a recovery sync or a `ci` stop.
+flow at `done` with a base notice, a recovery sync or a `ci` stop. It also
+reruns the failed checks of a failing base branch once.
 
 **Status file**:
 The file a watcher rewrites on every tick with what it saw and did: what runs,
@@ -941,13 +942,19 @@ failing.
 The one permitted re-run of a failing CI check on the theory that it failed for
 reasons unrelated to the change. The allowance belongs to the review loop,
 not to the iteration: one per loop, spent or not, renewed when the next loop
-begins. None is spent on an inherited failure.
+begins. None is spent on an inherited failure. The watcher's one rerun of a
+failing base branch's checks is not one, and spends none.
 
 **Inherited failure**:
 A failing CI check on a PR whose cause is on its base branch, not in its change.
 The PR waits while the base is failing and is then synced again. It asks nothing
 of the human, unless it ends the third bounded stop in a row.
 _Avoid_: upstream failure, unrelated failure.
+
+**Failing stretch**:
+The failing commits of a base branch, among its newest, since its last green
+one. The watcher reruns the failed checks once per failing stretch.
+_Avoid_: red streak.
 
 **Required check**:
 A CI check that must pass before a change can land. Where branch protection

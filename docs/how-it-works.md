@@ -381,8 +381,9 @@ oldest issue first, unless the PR is approved for merging or its issue is at
 `orch:running`, `orch:sync` or `needs-human`. It reads the PR's CI with its
 mergeability. Only for a PR that conflicts with its base or is failing does it
 read the base branch's CI too, by the merge queue's rule below and at most once
-per tick, held pickups included: it takes over what the merge queue read, and
-reads again only when the queue has merged into that base since. A PR is failing
+per tick, held pickups included: it takes over what the tick read before, for
+the base branch reruns or the merge queue below, and reads again only when the
+queue has merged into that base since. A PR is failing
 when a required check failed or was cancelled, or any check where none is
 required.
 
@@ -436,6 +437,25 @@ go on with no limit.
 
 A read that fails, or a notice that cannot be posted, is warned about in the
 log and tried again by the next tick.
+
+The watcher also watches the CI of the base branches it works with: the repo's
+configured one and the base of every open PR from a flow's branch
+(`orch/<issue>-...`). Each is judged on its own, by the merge queue's rule
+below. When one is failing, the tick reruns the failed jobs of every GitHub
+Actions run behind the failed checks, on the newest failing commit. If they
+pass, the base is green again and the merge queue goes on by itself.
+
+It does so once per **failing stretch**, the failing commits since the last
+green one, so ten failing merges in a row get one rerun. Once a run in the
+stretch has been rerun, by the watcher or by you, no run on another commit is.
+On that commit, each tick asks again for a run that is still at its first
+attempt: one GitHub refused or did not answer, or one you left out of your own
+rerun. When the rerun passes but a newer commit has failed meanwhile, that
+commit gets a rerun of its own. A check outside GitHub Actions cannot be rerun.
+
+Each rerun, refusal and failed read is named in the watcher's log. This needs no
+session, so a usage limit does not hold it; a pause for GitHub's API limits
+does. The `base-breakage` setting turns it off.
 
 The watcher also works through the **merge queue**: the PRs of finished flows
 that you approved for merging (see **Steering**). A tick checks the approvals
@@ -563,6 +583,7 @@ with that line, takes `auto-sync` as false, and still posts its stop.
 | `model` | unset: the session's own default; else one of Claude Code's allowed models, `sonnet`, `opus`, `haiku` or `fable`, or `inherit` | The `--model` the headless phase session runs on. |
 | `auto-sync` | `true`: one of `true`, `false` | Turns the tick's look at the PRs of flows at `done` on or off: the sync request on a PR that conflicts with its base, held while the base's CI is failing, the base notice on a failing PR meanwhile, the recovery sync of a failing PR once its base is not failing, the `sync` stop when that sync is refused or does not get through for an hour, and the `ci` stop on a PR that still fails on a base that does not. It skips PRs approved for merging: the merge queue syncs each in its turn, whatever this is set to. |
 | `github-reserve` | 20: an integer from 0 to 99 | Percent of GitHub's `core` or `graphql` API limit that must be left for the tick to pick anything up; below it, pickup is paused until that pool's reset, never more than an hour ahead. 0 turns the early pause off. |
+| `base-breakage` | `file`: one of `off`, `file`, `fix` | What the tick does when the CI of a base branch it watches fails (see **Lifecycle**). `file` and `fix` rerun its failed GitHub Actions jobs once per failing stretch, and act alike so far. `off` reads no base branch's CI for this and reruns nothing. |
 | `effort` | unset: the session's own default; else one of Claude Code's allowed efforts, `low`, `medium`, `high`, `xhigh` or `max`, or `inherit` | The `--effort` the headless phase session runs on. |
 
 `rounds` and `budget` are only the defaults a hand-labelled issue's minimal
@@ -594,8 +615,10 @@ container is the boundary. Copy `docker/.env.example` to `docker/.env`
   setup-token`, bills to a Claude subscription; `ANTHROPIC_API_KEY` bills to
   API usage.
 - **`GH_TOKEN`**, used for `gh` and for `git push` over HTTPS. Use a
-  fine-grained personal access token scoped to the one repo, with contents,
-  issues and pull requests read/write. Merging approved PRs needs that contents
+  fine-grained personal access token scoped to the one repo, with actions,
+  contents, issues and pull requests read/write. Rerunning a failing base
+  branch's jobs needs the actions permission; without it GitHub refuses the
+  rerun, and the watcher's log says so. Merging approved PRs needs the contents
   permission. A PR that the base branch's protection blocks is never merged,
   even where the token's owner is exempt from it. A PR that changes workflow
   files needs workflows read/write too; without it GitHub refuses the merge and
@@ -795,9 +818,10 @@ line it prints first.
 Without Docker, run scheduled one-shot ticks of `orch.sh autopilot tick`
 instead of a watcher process. This gives no isolation: headless sessions run
 with your files, credentials and settings, so pick the permission mode with
-that in mind. A systemd user unit and timer (`~/.config/systemd/user/`),
-with `<repo>` your clone and `<orch.sh>` its path, as `autopilot-tick.service`
-and `autopilot-tick.timer`:
+that in mind. A fine-grained token that `gh` uses there needs the permissions
+listed for `GH_TOKEN` above. A systemd user unit and timer
+(`~/.config/systemd/user/`), with `<repo>` your clone and `<orch.sh>` its path,
+as `autopilot-tick.service` and `autopilot-tick.timer`:
 
 ```ini
 [Service]
@@ -1021,8 +1045,8 @@ or accept it, then remove `needs-human`):
   PR with its base. The comment on the issue names the PR, the failed checks and
   the base commit the PR was tested with, and says that this commit passed its
   CI, that the base runs none, or that the commit's CI is not known. The watcher
-  stops at most once for the same head commit and reruns no check itself: push a
-  fix, or rerun the checks on GitHub when they look flaky, then remove the
+  stops at most once for the same head commit and reruns no check of a PR: push
+  a fix, or rerun the checks on GitHub when they look flaky, then remove the
   label.
 
 A merge approval can also come back to you. The watcher then posts one comment
@@ -1065,8 +1089,9 @@ adding `orch:merge` again approves the PR again.
   reset. The early GitHub pause acts before any limit is hit: a tick that finds
   `core` or `graphql` with less than `github-reserve` percent of its limit left
   pauses pickup until that pool's reset, cut to an hour from the read when it is
-  further out, its note naming the pool. The tick's checks of merge approvals
-  and the merge queue wait for both GitHub pauses, but not for a usage limit's.
+  further out, its note naming the pool. The tick's rerun of a failing base
+  branch's jobs, its checks of merge approvals and the merge queue wait for both
+  GitHub pauses, but not for a usage limit's.
   A failed read of the limits pauses nothing. The session log records how much
   `core` and `graphql` usage the session changed.
 

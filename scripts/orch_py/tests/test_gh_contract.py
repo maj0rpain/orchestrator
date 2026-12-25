@@ -2641,6 +2641,43 @@ def test_run_rerun_reruns_the_run_s_failed_jobs_and_answers_nothing(fixture_gh):
     assert fixture_gh.argvs() == [["run", "rerun", "4242", "--failed"]]
 
 
+RERUN_FAILED = ["api", "--method", "POST",
+                "repos/{owner}/{repo}/actions/runs/4242/rerun-failed-jobs"]
+
+
+def test_a_rerun_of_a_run_s_failed_jobs_that_github_accepts_answers_no_refusal(fixture_gh):
+    fixture_gh.reply(RERUN_FAILED, "{}")
+
+    assert real_gh(fixture_gh).run_rerun_failed_jobs(4242) is None
+    assert fixture_gh.argvs() == [RERUN_FAILED]
+
+
+@pytest.mark.parametrize("refusal", [
+    "gh: Resource not accessible by personal access token (HTTP 403)",
+    "gh: Not Found (HTTP 404)",
+], ids=["a token without the permission", "a run that is gone"])
+def test_a_rerun_github_refuses_answers_why(fixture_gh, refusal):
+    fixture_gh.reply(RERUN_FAILED, '{"message":"no"}', stderr=refusal + "\n", exit=1)
+
+    assert real_gh(fixture_gh).run_rerun_failed_jobs(4242) == refusal
+
+
+@pytest.mark.parametrize("stderr, reason", [
+    ("gh: Bad Gateway (HTTP 502)\n", "gh: Bad Gateway (HTTP 502)\n"),
+    ('Post "https://api.github.com/repos/o/r/actions": EOF\n',
+     'Post "https://api.github.com/repos/o/r/actions": EOF\n'),
+    ("gh: API rate limit exceeded for user ID 1. (HTTP 403)\n",
+     "orch: GitHub API rate limit reached"),
+], ids=["a server error", "a lost connection", "a rate limit"])
+def test_a_rerun_with_no_answer_from_github_is_a_failed_call_and_no_refusal(
+        fixture_gh, stderr, reason):
+    fixture_gh.reply(RERUN_FAILED, stderr=stderr, exit=1)
+
+    with pytest.raises(GhFailed) as failed:
+        real_gh(fixture_gh).run_rerun_failed_jobs(4242)
+    assert failed.value.stderr.startswith(reason)
+
+
 def test_job_failed_log_is_the_failed_steps_log_as_gh_prints_it(fixture_gh):
     fixture_gh.reply(["run", "view", "--job", "77", "--log-failed"],
                      "build\tstep\tline one\r\nline two\n\n")

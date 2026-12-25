@@ -149,11 +149,17 @@ class OpenPrs:
         """The PRs of flow issue #<issue>, by their head branch."""
         return prs_by_prefix(self.own, branch_name_flow(str(issue), ""))
 
+    def flow_bases(self) -> List[str]:
+        """The base branches of the flows' PRs, by their head branch, each
+        once."""
+        return list(dict.fromkeys(pr.base for pr in self.own if flow_issue_of(pr.head)))
+
 
 class OpenPrsReading:
     """One tick's one listing of the repo's open PRs through the gh adapter
-    <gh>, made when the first PR is asked for: sync detection and pickup share
-    it. A failed listing is kept too, so none is made again for each issue."""
+    <gh>, made when the first PR is asked for: the watch over the bases, sync
+    detection and pickup share it. A failed listing is kept too, so none is made
+    again for each issue."""
 
     def __init__(self, gh) -> None:
         self._gh = gh
@@ -162,11 +168,24 @@ class OpenPrsReading:
     def of_issue(self, issue: int) -> List[OpenPr]:
         """The open PRs of flow issue #<issue>. Raises GhFailed where the
         listing failed."""
+        return self._prs().of_issue(issue)
+
+    def flow_bases(self) -> List[str]:
+        """The base branches of the flows' open PRs, each once. Raises
+        GhFailed where the listing failed."""
+        return self._prs().flow_bases()
+
+    def pr_merged(self) -> None:
+        """Drops the listing, one of whose PRs the tick may just have
+        merged."""
+        self._answer = None
+
+    def _prs(self) -> OpenPrs:
         if self._answer is None:
             self._answer = self._listed()
         if isinstance(self._answer, GhFailed):
             raise self._answer
-        return self._answer.of_issue(issue)
+        return self._answer
 
     def _listed(self) -> Union[OpenPrs, GhFailed]:
         try:

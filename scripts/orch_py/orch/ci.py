@@ -36,7 +36,8 @@ from __future__ import annotations
 import re
 from typing import Callable, List, Mapping, NamedTuple, Optional, Sequence, Tuple, Union
 
-from orch.common import ORCH_DIR_NAME, die, is_number, lines_print, require_poll_knobs, warn
+from orch.common import (ORCH_DIR_NAME, die, is_number, lines_print, plain_number,
+                         require_poll_knobs, warn)
 from orch.flow_state import recorded_number
 from orch.gh import Check, CommitCheck, GhFailed, gh_reason
 from orch.wait import Guard, StoredTotal, still_running, wait_block
@@ -57,6 +58,17 @@ def checks_in(checks: Sequence[Union[Check, CommitCheck]], buckets: Sequence[str
     """The names of the <checks>, a PR's or a commit's, in one of
     <buckets>."""
     return [check.name for check in checks if check.bucket in buckets]
+
+
+# Where an Actions run's id starts in a check's link.
+RUNS_SEGMENT = "/actions/runs/"
+
+
+def linked_run(link: str) -> str:
+    """The id of the Actions run a check's <link> names; "" where it names
+    none."""
+    run = link.rpartition(RUNS_SEGMENT)[2].partition("/")[0]
+    return run if RUNS_SEGMENT in link and plain_number(run) else ""
 
 
 def ci_names_block(names: Sequence[str]) -> str:

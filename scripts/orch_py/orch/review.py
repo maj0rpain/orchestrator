@@ -49,7 +49,8 @@ from orch.common import (canonical_number, die, int_as_test_reads, lines_print, 
 from orch.base_ci import base_ci_verdict
 from orch.branch import discard_own_branch_work
 from orch.checkout import BoundCheckout
-from orch.ci import FAILING_BUCKETS, CiCall, ci_counted, ci_once, ci_ready_gate, ci_wait
+from orch.ci import (FAILING_BUCKETS, RUNS_SEGMENT, CiCall, ci_counted, ci_once, ci_ready_gate,
+                     ci_wait, linked_run)
 from orch.filed_finding import (FILED_AXES, FILED_SEVERITIES, FindingBody, category_for_axis,
                                 category_label, filing_labels_ready,
                                 finding_body_parse, finding_body_render, finding_flags_parse,
@@ -464,8 +465,7 @@ def _standards(args: List[str], call: ReviewCall) -> None:
 
 # --- review rerun and review ci-log ---------------------------------------------
 
-# Where an Actions run's id starts in a check's link, and where a job's does.
-RUNS_SEGMENT = "/actions/runs/"
+# Where an Actions job's id starts in a check's link.
 JOB_SEGMENT = "/job/"
 # A link to an Actions run: the segment, then a digit; and to one of its jobs.
 RUN_LINK = re.compile(re.escape(RUNS_SEGMENT) + "[0-9]")
@@ -552,8 +552,8 @@ def _rerun(args: List[str], call: ReviewCall) -> Optional[int]:
                  % (check.name, pr))
             unrerunnable = True
             continue
-        run_id = check.link.rpartition(RUNS_SEGMENT)[2].partition("/")[0]
-        if not plain_number(run_id):
+        run_id = linked_run(check.link)
+        if not run_id:
             warn("check %s on PR #%s links no Actions run id - nothing to rerun"
                  % (check.name, pr))
             unrerunnable = True

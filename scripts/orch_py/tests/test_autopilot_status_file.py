@@ -224,6 +224,7 @@ def test_an_issue_the_questions_verb_does_not_list_is_left_out(p):
 
 
 def test_only_a_changed_issue_s_comments_are_read_again(p):
+    p.unwatched()
     needing(p, 11, "Asked eleven")
     p.seed.comment(11, "o", ASKED, question_of("spec"))
     needing(p, 12, "Bare twelve")
@@ -733,6 +734,7 @@ def test_a_file_that_cannot_be_written_is_warned_of_and_the_tick_goes_on(
 
 
 def test_with_no_issue_that_needs_the_human_a_tick_makes_one_read_for_the_file(p):
+    p.unwatched()
     busy_tick(p)
 
     assert p.tick(gh_class=OperationsGh) == 0

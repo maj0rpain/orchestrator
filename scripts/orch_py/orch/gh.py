@@ -1110,14 +1110,27 @@ def comment_id(url: Optional[str]) -> int:
     return int(found.group(1))
 
 
-def merge_refusal(failed: GhFailed) -> MergeRefusal:
-    """The MergeRefusal the <failed> merge call carries. Raises <failed>
-    itself where GitHub gave no answer, so whether the PR merged is not
-    known."""
+def refusal_status(failed: GhFailed) -> str:
+    """The client error status GitHub refused the <failed> call with. Raises
+    <failed> itself where GitHub gave no answer, so whether the call did
+    anything is not known."""
     refused = _REFUSED.search(failed.stderr)
     if refused is None:
         raise failed
-    return MergeRefusal(refused.group("status") == HEAD_MOVED_STATUS, gh_reason(failed.stderr))
+    return refused.group("status")
+
+
+def merge_refusal(failed: GhFailed) -> MergeRefusal:
+    """The MergeRefusal the <failed> merge call carries. Raises <failed>
+    where GitHub gave no answer (refusal_status)."""
+    return MergeRefusal(refusal_status(failed) == HEAD_MOVED_STATUS, gh_reason(failed.stderr))
+
+
+def rerun_refusal(failed: GhFailed) -> str:
+    """Why GitHub refused the <failed> rerun call. Raises <failed> where
+    GitHub gave no answer (refusal_status)."""
+    refusal_status(failed)
+    return gh_reason(failed.stderr)
 
 
 # The GraphQL query and --jq behind commit_checks: every check run and commit
@@ -2744,6 +2757,18 @@ class Gh:
         """Reruns the failed jobs of Actions run <run>. The id is always
         given: `gh run rerun` with none opens a prompt."""
         self._gh(["run", "rerun", str(run), "--failed"])
+
+    def run_rerun_failed_jobs(self, run: int) -> Optional[str]:
+        """Reruns the failed jobs of Actions run <run>, as run_rerun does,
+        telling a refusal apart: None once GitHub accepted it, else its reason
+        for refusing. GhFailed where GitHub gave no answer. Through `gh api`,
+        since `gh run rerun` words a 403 without its status."""
+        try:
+            self._gh(["api", "--method", "POST",
+                      "repos/{owner}/{repo}/actions/runs/%d/rerun-failed-jobs" % run])
+        except GhFailed as failed:
+            return rerun_refusal(failed)
+        return None
 
     def job_failed_log(self, job: int) -> str:
         """The failed steps' log of Actions job <job>, as gh prints it."""

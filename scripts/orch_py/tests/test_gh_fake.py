@@ -411,12 +411,15 @@ def test_a_commit_s_check_run_again_counts_by_its_latest_start_and_keeps_its_sui
     triggered, rerun = "2026-01-02T00:00:00Z", "2026-01-03T00:00:00Z"
     seed.commit_checks("a" * 40, SeededCheck("pass", "suite", rerun, triggered, "2"),
                        SeededCheck("fail", "suite", triggered, triggered), ("skipping", "lint"),
-                       SeededCheck("pass", "deploy", triggered, triggered, ""))
+                       SeededCheck("pass", "deploy", triggered, triggered, ""),
+                       SeededCheck("fail", "docs", run="4242"))
 
     assert fake(seed).commit_checks("a" * 40) == [
         CommitCheck("pass", "suite", "", triggered, triggered, 2),
         CommitCheck("skipping", "lint", "", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z", 1),
-        CommitCheck("pass", "deploy", "", triggered, triggered, None)]
+        CommitCheck("pass", "deploy", "", triggered, triggered, None),
+        CommitCheck("fail", "docs", "https://github.com/acme/widgets/actions/runs/4242/job/1",
+                    "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z", 1)]
 
 
 def test_a_user_has_write_access_unless_seeded_otherwise(seed):
@@ -435,6 +438,18 @@ def test_a_merge_is_refused_on_a_pr_that_is_not_open_or_at_another_head(seed):
     assert fake(seed).pr_merge(9, "a" * 40) is None
     assert seed.pr_state_of(9) == "MERGED"
     assert fake(seed).pr_merge(9, "a" * 40).head_moved is False
+
+
+def test_a_rerun_of_failed_jobs_is_stored_and_a_seeded_client_error_refuses_it(seed):
+    assert fake(seed).run_rerun_failed_jobs(4242) is None
+    assert seed.reruns() == ["4242"]
+
+    seed.fail("adapter_run_rerun_failed_jobs", "gh: Forbidden (HTTP 403)")
+    assert fake(seed).run_rerun_failed_jobs(4343) == "gh: Forbidden (HTTP 403)"
+    seed.fail("adapter_run_rerun_failed_jobs", "gh: Bad Gateway (HTTP 502)")
+    with pytest.raises(GhFailed):
+        fake(seed).run_rerun_failed_jobs(4343)
+    assert seed.reruns() == ["4242"]
 
 
 def test_the_approval_read_answers_the_stored_pr(seed):

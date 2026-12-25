@@ -203,6 +203,7 @@ def test_a_pr_that_sync_detection_does_not_act_on_gets_no_notice_and_no_line(t, 
 
 
 def test_a_failed_check_that_is_not_required_is_no_failing_pr_and_its_base_is_not_read(t, capsys):
+    t.unwatched()
     t.pr(7, 12)
     t.seed.checks(12, "required", "green")
     t.seed.commit_checks(TIP, FAILED)
@@ -250,6 +251,7 @@ class CountingGh(TickCountingGh):
 
 
 def test_with_no_failing_or_conflicting_pr_neither_checks_nor_base_are_read(t):
+    t.unwatched()
     t.pr(7, 12, checks="green")
     t.pr(8, 13, "UNKNOWN", "pending")
     t.pr(9, 14, checks="none")
@@ -270,6 +272,7 @@ def test_the_prs_on_one_base_share_one_reading_of_its_ci(t):
 
 
 def test_the_merge_queue_s_reading_of_the_base_is_taken_over(t, capsys):
+    t.unwatched()
     t.approved(6, 11)
     t.pr(7, 12)
     t.seed.commit_checks(TIP, FAILED)
@@ -281,6 +284,7 @@ def test_the_merge_queue_s_reading_of_the_base_is_taken_over(t, capsys):
 
 @pytest.mark.parametrize("answered", [True, False], ids=["merged", "merged with no answer"])
 def test_a_base_the_queue_merged_into_is_read_again_and_its_new_tip_counts(t, answered):
+    t.unwatched()
     class Merging(CountingGh):
         """A GitHub on which a merge moves main to NEWEST, a commit that
         fails its CI."""
@@ -327,6 +331,7 @@ def test_a_failed_read_warns_and_changes_nothing(t, capsys, break_read, reason):
 
 
 def test_a_conflicting_pr_whose_base_cannot_be_read_gets_no_sync_request(t, capsys):
+    t.unwatched()
     t.pr(7, 12, "CONFLICTING")
     t.pr(8, 13, "CONFLICTING")
     t.seed.fail("adapter_commit_checks", "HTTP 502")

@@ -661,6 +661,7 @@ def test_wait_files_that_cannot_be_listed_are_warned_of_and_the_queue_goes_on(t,
     "adapter_prs_open_labelled", "adapter_pr_for_approval", "adapter_commit_checks",
     "adapter_commits_compared", "adapter_pr_checks"])
 def test_a_failed_read_neither_starts_nor_ends_a_wait(t, operation):
+    t.unwatched()
     t.approved(7, 12)
     t.seed.checks(12, "all", "pending")
     t.seed.fail_times(operation, 1, "HTTP 502")
@@ -757,6 +758,7 @@ def test_an_unanswered_merge_that_did_not_land_is_made_by_the_next_tick(t, capsy
 ], ids=["the fetch", "the base's commits", "the base's checks", "the comparison",
         "the PR's checks", "the mergeability"])
 def test_a_failed_read_changes_nothing_and_logs_one_line(t, capsys, fail, reason):
+    t.unwatched()
     t.approved(7, 12)
     fail(t)
     before = t.seed.settled()

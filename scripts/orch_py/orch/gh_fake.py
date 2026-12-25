@@ -203,11 +203,12 @@ and 0 is kept:
                     cannot compare the two
   commit_checks/<SHA>
                     the runs of the commit's checks, one "<bucket><TAB>
-                    <name><TAB><started><TAB><created><TAB><attempt>" a
-                    line: when the run started, when its check suite was
-                    created and its Actions run's attempt number, empty
-                    outside Actions, a rerun being one more line with a later
-                    start; absent, none
+                    <name><TAB><started><TAB><created><TAB><attempt><TAB>
+                    <run>" a line: when the run started, when its check suite
+                    was created, its Actions run's attempt number, empty
+                    outside Actions, and the id of the Actions run its link
+                    names, empty for no link, a rerun being one more line with
+                    a later start; absent, none
   permissions/<login>
                     the user's permission on the repo: admin, write, read or
                     none; absent, write
@@ -339,14 +340,16 @@ BUCKET_STATES = {"pass": "SUCCESS", "skipping": "SKIPPED", "fail": "FAILURE",
 class SeededCheck(NamedTuple):
     """One run of a commit's check as FakeStore's commit_checks seeds it: its
     bucket, its name, when it <started>, when its check suite was
-    <created>, which a rerun keeps, and its Actions run's <attempt> number, ""
-    for a check outside Actions."""
+    <created>, which a rerun keeps, its Actions run's <attempt> number, ""
+    for a check outside Actions, and the id of the Actions <run> its link
+    names, "" for no link."""
 
     bucket: str
     name: str
     started: str = "2026-01-01T00:00:00Z"
     created: str = "2026-01-01T00:00:00Z"
     attempt: str = "1"
+    run: str = ""
 
 
 # gh's line where a PR has no checks.
@@ -2139,15 +2142,17 @@ class FakeGh:
                           [Commit(sha, subject) for sha, subject in commits])
 
     def commit_checks(self, sha: str) -> List[CommitCheck]:
-        """The checks stored of the commit, each by its latest run, none
-        with a link."""
+        """The checks stored of the commit, each by its latest run, its link
+        that of the Actions run it names."""
         self._failing("adapter_commit_checks")
         stored = [SeededCheck(*line.split("\t"))
                   for line in _lines(_commit_checks_path(self.store, sha))]
         return real.latest_checks([
-            real.CheckRow("", run.name, run.started, run.created, BUCKET_STATES[run.bucket], "",
-                          int(run.attempt) if run.attempt else None)
-            for run in stored])
+            real.CheckRow("", check.name, check.started, check.created,
+                          BUCKET_STATES[check.bucket],
+                          "%s/%s/job/1" % (_RUNS, check.run) if check.run else "",
+                          int(check.attempt) if check.attempt else None)
+            for check in stored])
 
     def pr_mergeability(self, n: int) -> Mergeability:
         self._failing("adapter_pr_mergeability")
@@ -2269,6 +2274,19 @@ class FakeGh:
     def run_rerun(self, run: int) -> None:
         """The run appended to reruns."""
         self._failing("adapter_run_rerun")
+        self._rerun_append(run)
+
+    def run_rerun_failed_jobs(self, run: int) -> Optional[str]:
+        """The run appended to reruns, the commit_checks left as seeded. A
+        seeded failure is gh's answer, read as the real operation reads it."""
+        try:
+            self._failing("adapter_run_rerun_failed_jobs")
+        except GhFailed as failed:
+            return real.rerun_refusal(failed)
+        self._rerun_append(run)
+        return None
+
+    def _rerun_append(self, run: int) -> None:
         file_write(_store_path(self.store, "reruns"), "%d\n" % run, append=True)
 
     def job_failed_log(self, job: int) -> str:
