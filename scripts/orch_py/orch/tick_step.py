@@ -36,7 +36,8 @@ class TickRun(NamedTuple):
     """What the tick and run helpers share: the run's Autopilot <ap>, the
     main checkout <main> its verb resolved, and the gh adapter <gh> - the
     one every ap.gh_of() call answers, its GitHub limit record set on <main>
-    by autopilot.tick_run_of, which tick_verb and run_verb each call once."""
+    by autopilot.tick_run_of, which tick_verb, queue_tick_verb and run_verb
+    each call at most once."""
 
     ap: Autopilot
     main: str

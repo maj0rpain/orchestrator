@@ -10,7 +10,10 @@ merge queue still counts (Approver.still_queued), the approval itself
 tick's own sync (Approver.extend) or a sync session's (Approver.extend_synced),
 and the watcher's upkeep of it (Approver.tend): the record of a label added by hand,
 and the withdrawal comment and label removal by which an approval that cannot
-count is returned and one whose PR gained commits is withdrawn. That upkeep
+count is returned and one whose PR gained commits is withdrawn. The upkeep
+judges every approval from one listing of the PRs (Approver.labelled_prs) and one
+read of their issues (Approver.standings), and reads a PR alone only where those
+two do not show that its approval stands, so before every write. It
 also answers which PRs hold an approval (QueuedPr), the merge queue the Merge
 queue module (orch/merge_queue.py) works on. The autopilot noun's `merge`,
 `merge-candidates`, `tick`, `sync-finish` and `sync-dropped` are its callers,
@@ -25,7 +28,8 @@ run.
 """
 from __future__ import annotations
 
-from typing import Container, Dict, List, NamedTuple, Optional, Sequence, Tuple, Union
+from typing import (Container, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple,
+                    Union)
 
 from orch import comments
 from orch.branch import PushedTips, branch_name_flow
@@ -41,8 +45,8 @@ from orch.markdown import code_block
 from orch.marked_comment import marked_comment_info, marked_comment_write
 from orch.merged_close import prs_by_prefix
 from orch.standing import (DONE_STOP_PHASES, STANDING_HUMAN_LABEL, SYNC_DROPPED_OPENING,
-                           PrApproval, Standing, claim_of, phase_label, standing_read_or_raise,
-                           standing_resume)
+                           PrApproval, Standing, claim_of, phase_label, standing_of,
+                           standing_read_or_raise, standing_resume)
 from orch.trust import trust_filter_prs
 
 # The label that approves a PR for merging, as a label check makes it exist:
@@ -109,7 +113,8 @@ class QueuedPr(NamedTuple):
     but where the PR is <busy>: its issue is claimed, running or asked for a
     sync, or it or its approval record changed while it was judged, so the
     queue waits for it. <human> says the issue waits on the human, so the
-    queue passes it over."""
+    queue passes it over, and <syncing> that it is asked for a sync or a sync
+    session of it runs."""
 
     issue: int
     number: int
@@ -118,6 +123,7 @@ class QueuedPr(NamedTuple):
     head: str
     human: bool
     busy: bool
+    syncing: bool
 
 
 class Upkeep(NamedTuple):
@@ -357,6 +363,21 @@ def withdrawn_text(sha: str, recorded: str, compared: Optional[Comparison], hand
         % MERGE_LABEL)
 
 
+def in_session(seen: Seen, claimed: Container[str]) -> bool:
+    """Whether a session of the issue of <seen> may be syncing the PR: the
+    issue is running, or among <claimed>, the issues with a claim held."""
+    return seen.standing.running or str(seen.issue) in claimed
+
+
+def queued_of(seen: Seen, branch: str, claimed: Container[str]) -> QueuedPr:
+    """The PR of <seen>, from the head <branch>, as the merge queue takes
+    it."""
+    return QueuedPr(seen.issue, seen.number, branch, seen.pr.base, seen.pr.head_oid,
+                    seen.standing.human, busy=in_session(seen, claimed) or seen.standing.sync,
+                    # The only session of an issue at orch:done is a sync's.
+                    syncing=seen.standing.sync or seen.standing.running)
+
+
 class Approver:
     """Judges and approves PRs through the gh adapter <gh>, keeping whether
     each user it asked about has write access."""
@@ -380,8 +401,13 @@ class Approver:
         records by someone with write access, none older than that adding;
         None where there is none. An `approval` is then the record that
         counts, and its SHA the head it covers."""
-        marked = [(comment, marked_comment_info(comment))
-                  for comment in comments.trusted_or_raise(self.gh, str(pr), "pr")]
+        return self.latest_mark_among(comments.trusted_or_raise(self.gh, str(pr), "pr"), added)
+
+    def latest_mark_among(self, trusted: Sequence[dict], added: LabelAddition) -> Optional[Mark]:
+        """latest_mark's answer from <trusted>, the PR's trusted comments. Of
+        the newest ones alone a mark found is the one that decides, but None
+        does not say that no older one does."""
+        marked = [(comment, marked_comment_info(comment)) for comment in trusted]
         relevant = [(comment, info) for comment, info in marked
                     if info.kind in ("approval", "withdrawal")]
         for comment, info in sorted(relevant, key=lambda row: comment_order(row[0]),
@@ -426,6 +452,15 @@ class Approver:
         Raises GhFailed on a failed read."""
         return trust_filter_prs("the open PRs labelled " + MERGE_LABEL,
                                 self.gh.prs_open_labelled(MERGE_LABEL))
+
+    def standings(self, labelled: Sequence[LabelledPr]) -> Dict[int, Standing]:
+        """The Standing of the issue of each flow's PR of <labelled>, by the
+        issue's number, in one read; an issue GitHub does not answer for is left
+        out. Raises GhFailed on a failed read."""
+        flows = (flow_issue_of(pr.head) for pr in labelled)
+        issues = list(dict.fromkeys(issue for issue in flows if issue is not None))
+        return {issue: standing_of(state, labels)
+                for issue, (state, labels) in self.gh.issues_state_labels(issues).items()}
 
     def extend_synced(self, issue: int, git) -> Extension:
         """extend, for the sync session of issue #<issue> as it ends: on that
@@ -553,37 +588,70 @@ class Approver:
             return gh_reason(failed.stderr)
         return ""
 
-    def tend(self, listed: LabelledPr, claimed: Container[str], handle: str) -> Upkeep:
+    def tend(self, listed: LabelledPr, standings: Mapping[int, Standing],
+             claimed: Container[str], handle: str) -> Upkeep:
         """Keeps the approval on the PR <listed> honest: a label that cannot
         count is returned (return_refused), one with no record gets a record of
         the PR's head (record_hand_added), and one whose record is not of that
         head is withdrawn, @mentioning <handle> (withdraw_outdated) - but not
         while its issue is running or claimed, when a sync may have pushed and
         not yet updated the record. <claimed> names the issues with a claim
-        held as the tick began. The Upkeep, naming what did not land, for the
-        caller to try again, and the PR where it holds an approval. Raises
-        GhFailed on a failed read, having written nothing."""
+        held as the tick began. An approval that stands by the listing and its
+        issue among <standings> costs no read of its own; every other is judged
+        by single reads of the PR, so that no write rests on the listing. The
+        Upkeep, naming what did not land, for the caller to try again, and the
+        PR where it holds an approval. Raises GhFailed on a failed read, having
+        written nothing."""
         issue = flow_issue_of(listed.head)
+        listed_seen = self.approval_listed(listed, issue, standings)
+        if listed_seen is not None and self.stands(listed_seen, claimed):
+            return Upkeep(queued=queued_of(listed_seen, listed.head, claimed))
         seen = self.approval_read(listed.number, issue)
         if seen is None:
             return Upkeep()
-        pr, standing, mark = seen.pr, seen.standing, seen.mark
-        if mark is not None and mark.kind == "withdrawal":
+        if seen.mark is not None and seen.mark.kind == "withdrawal":
             # An earlier tick posted it and could not remove the label.
             return Upkeep(self.label_off(seen))
-        refusal = NOT_A_FLOW_S if standing is None else state_refusal(standing, pr)
-        if not refusal and not self.writer(seen.added.login):
-            refusal = "the label was added by someone without write access"
+        refusal = self.refusal(seen)
         if refusal:
             return self.return_refused(seen, refusal)
-        session = standing.running or str(issue) in claimed
-        queued = QueuedPr(issue, seen.number, listed.head, pr.base, pr.head_oid, standing.human,
-                          busy=session or standing.sync)
-        if mark is None:
+        queued = queued_of(seen, listed.head, claimed)
+        if seen.mark is None:
             return self.record_hand_added(seen, queued)
-        if mark.sha == pr.head_oid or session:
+        if self.stands(seen, claimed):
             return Upkeep(queued=queued)
         return self.withdraw_outdated(seen, queued, handle)
+
+    def approval_listed(self, listed: LabelledPr, issue: Optional[int],
+                        standings: Mapping[int, Standing]) -> Optional[Seen]:
+        """The approval on the PR <listed> of flow issue #<issue>, None for no
+        flow's, as the listing and <standings> found it; None where they do not
+        answer for it. Its mark is None too where the one that decides may be
+        older than the comments listed."""
+        if listed.added is None or issue not in standings:
+            return None
+        trusted = comments.trusted_among(str(listed.number), listed.comments)
+        return Seen(listed.number, issue, listed.pr, listed.added, standings[issue],
+                    self.latest_mark_among(trusted, listed.added))
+
+    def refusal(self, seen: Seen) -> str:
+        """Why the approval <seen> cannot count, whatever its record; "" where
+        it can. Raises GhFailed on a failed read."""
+        if seen.standing is None:
+            return NOT_A_FLOW_S
+        refusal = state_refusal(seen.standing, seen.pr)
+        if not refusal and not self.writer(seen.added.login):
+            return "the label was added by someone without write access"
+        return refusal
+
+    def stands(self, seen: Seen, claimed: Container[str]) -> bool:
+        """Whether the approval <seen> needs no write: it can count, and its
+        record is of the PR's head, or may yet be moved there by a session of
+        its issue, as <claimed> and the issue tell. Raises GhFailed on a failed
+        read."""
+        if seen.mark is None or seen.mark.kind != "approval" or self.refusal(seen):
+            return False
+        return seen.mark.sha == seen.pr.head_oid or in_session(seen, claimed)
 
     def return_refused(self, seen: Seen, refusal: str) -> Upkeep:
         """Returns the approval <seen>, which cannot count for <refusal>: its

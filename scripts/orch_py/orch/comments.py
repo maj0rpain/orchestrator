@@ -1,8 +1,9 @@
 """The Comments module, holding what the issue, finding-triage, review-pass
 and pr nouns, the issue timeline, the Merge approval module and the ticket
 module's `ticket retire` (run by spec-review apply) use: the one reader of an
-issue's or a PR's trusted comments, which raises where it fails, and the two
-forms that wrap it - a dying one and one that hands its failure back - the
+issue's or a PR's trusted comments, which raises where it fails, the two
+forms that wrap it - a dying one and one that hands its failure back - its
+answer from comments a listing already read (trusted_among), the
 rendered shape every comments read writes, and the rendered read.
 
 The adapter answers gh's raw comment objects; here they are normalised to
@@ -64,8 +65,15 @@ def trusted_or_raise(gh, n: str, kind: str = "issue") -> List[dict]:
     if kind not in KINDS:
         raise ValueError("comments: unknown kind: %s (want issue|pr)" % kind)
     read = gh.issue_comments if kind == "issue" else gh.pr_comments
-    comments = normalised(read(recorded_number(n)))
-    kept = trust.filter_comments(n, comments)
+    return trusted_among(n, read(recorded_number(n)))
+
+
+def trusted_among(n: str, comments: List[object]) -> List[dict]:
+    """The trusted ones of <comments>, issue or PR <n>'s as gh answers them,
+    in trusted_or_raise's shape, for a caller that has read them: Unparsed on
+    a comment, author or body of the wrong type. The trust filter's line names
+    #<n>."""
+    kept = trust.filter_comments(n, normalised(comments))
     for comment in kept:
         del comment["authorAssociation"]
     return kept

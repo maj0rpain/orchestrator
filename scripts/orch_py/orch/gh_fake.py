@@ -229,7 +229,8 @@ and 0 is kept:
                     spaced, pending, none, empty or boom - consumed one
                     per call, the last repeating; absent, no checks. The
                     listing of open PRs gives each PR's checks as the script
-                    for all answers its next call, consuming none
+                    for all answers its next call, and the look at a PR as both
+                    scripts do, consuming none
   checks/<n>/<scope>.n
                     how many calls the script has answered
                     (this cursor, comment_reads, prs/<n>/evidence_reads and
@@ -301,7 +302,8 @@ import socket
 import stat
 import time
 import zlib
-from typing import Callable, Dict, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Tuple
+from typing import (Callable, Dict, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Tuple,
+                    Union)
 
 from orch import gh as real
 from orch.autopilot_session import epoch_iso
@@ -310,8 +312,8 @@ from orch.common import (canonical_number, file_lines, file_write, plain_number,
 from orch.gh import (COMPLETED, ApprovalPr, AuthoredIssue, Authorship, CandidateRow,
                      Check, Checks, Commit, CommitCheck, Comparison, FlowRow, GhFailed, IssueRow,
                      LabelAddition, LabelledBody, LabelledPr, Limits, ListedPr, MergedPr,
-                     MergedPrCreated, MergedPrHead, Mergeability, MergeRefusal, OpenPr,
-                     OpenPrBody, PrStateRefs, StateRow, Unparsed)
+                     MergedPrCreated, MergedPrHead, Mergeability, Merged, MergeRefusal, OpenPr,
+                     OpenPrBody, PrLook, PrStateRefs, StateRow, Unparsed)
 from orch.git import Git
 from orch.repo import owner_name, repo_host
 
@@ -988,6 +990,12 @@ def _checks_answer(store: str, n: int, scope: str) -> Optional[str]:
     return (answers[i] if i < len(answers) else "") or (answers[-1] if answers else "")
 
 
+def _checks_next(store: str, n: int, scope: str) -> List[Check]:
+    """The checks of PR #n that its script for <scope> answers the next call,
+    in the store at <store>, moving nothing; none for boom, or no script."""
+    return CHECKS_ANSWERS.get(_checks_answer(store, n, scope), [])
+
+
 def _checks_reads_path(store: str, n: int) -> str:
     """The path of PR #n's checks-read log in the store at <store>, one
     line per read."""
@@ -1129,6 +1137,13 @@ def _comment_write(directory: str, author: str, created: str, association: str,
 def _comment_body_write(directory: str, k: str, body: str) -> None:
     """The body of the <k>-th comment under <directory>."""
     file_write(os.path.join(directory, k, "body"), body)
+
+
+def _approval_pr(store: str, n: int) -> ApprovalPr:
+    """PR #n in the store at <store> as a merge approval reads it."""
+    return ApprovalPr(state=_pr_state(store, n), draft=_draft(store, n),
+                      head_oid=_head_oid(store, n), base=_pr_base(store, n) or "",
+                      labels=_pr_labels(store, n))
 
 
 def _comments(n: int, directory: str) -> List[dict]:
@@ -1375,6 +1390,15 @@ class FakeGh:
             return real.json_record(stale, real.field_labels)
         self._known(n)
         return _state(self.store, n), _labels(self.store, n)
+
+    def issues_state_labels(self, numbers: Sequence[int]) -> Dict[int, Tuple[str, List[str]]]:
+        """The stored state and labels of each issue of <numbers> the store
+        holds as an issue."""
+        if not numbers:
+            return {}
+        self._failing("adapter_issues_state_labels")
+        return {n: (_state(self.store, n), _labels(self.store, n)) for n in numbers
+                if os.path.isdir(_issue_path(self.store, n)) and not _pull(self.store, n)}
 
     def issue_state_labels_body(self, n: int) -> Tuple[str, List[str], str]:
         self._failing("adapter_issue_state_labels_body")
@@ -1920,8 +1944,7 @@ class FakeGh:
         rows = [OpenPr(n, _pr_head(self.store, n) or "", _pr_base(self.store, n) or "",
                        _head_oid(self.store, n), _mergeable(self.store, n),
                        _pr_labels(self.store, n),
-                       tuple(check.bucket for check in
-                             CHECKS_ANSWERS.get(_checks_answer(self.store, n, "all"), [])),
+                       tuple(check.bucket for check in _checks_next(self.store, n, "all")),
                        _cross_repository_flag(self.store, n))
                 for n in self._cut(self._prs("OPEN"), search=False)]
         real.pr_list_limit_warn(self.env, len(rows), "the open PRs", search=False)
@@ -1929,16 +1952,25 @@ class FakeGh:
 
     def prs_open_labelled(self, label: str) -> List[LabelledPr]:
         """The open PRs carrying <label>, oldest first, the flag as prs_open
-        reads it. Cut at the search limit, the newest dropped, with a warning
-        when the cut is reached."""
+        reads it, the PR as pr_for_approval does, and the label's adding and the
+        comments from as many of the newest as the real listing asks for. Cut at the search limit, the newest dropped, with a
+        warning when the cut is reached."""
         self._failing("adapter_prs_open_labelled")
         limit = real.effective_issue_list_limit(self.env)
         listed = [n for n in self._prs("OPEN")
                   if real.label_listed(_pr_labels(self.store, n), label)]
-        rows = [LabelledPr(n, _pr_head(self.store, n) or "", _cross_repository_flag(self.store, n))
-                for n in sorted(listed)[:limit]]
+        rows = [self._labelled_pr(n, label) for n in sorted(listed)[:limit]]
         real.issue_list_limit_warn(self.env, len(rows), "the open PRs labelled " + label)
         return rows
+
+    def _labelled_pr(self, n: int, label: str) -> LabelledPr:
+        """The stored PR #n as the listing of the PRs carrying <label> gives
+        it."""
+        additions = _pr_label_additions(self.store, n)[-real.LISTED_LABEL_EVENTS:]
+        comments = _comments(n, _pr_comments_path(self.store, n))[-real.LISTED_COMMENTS:]
+        return LabelledPr(n, _pr_head(self.store, n) or "", _cross_repository_flag(self.store, n),
+                          _approval_pr(self.store, n), real.latest_addition(additions, label),
+                          comments)
 
     def _merged_from(self, head: str, base: str) -> Iterator[int]:
         """The numbers of the stored merged PRs whose stored head is <head>
@@ -2156,9 +2188,7 @@ class FakeGh:
         labels."""
         self._failing("adapter_pr_for_approval")
         self._pr_known(n)
-        return ApprovalPr(state=_pr_state(self.store, n), draft=_draft(self.store, n),
-                          head_oid=_head_oid(self.store, n), base=_pr_base(self.store, n) or "",
-                          labels=_pr_labels(self.store, n))
+        return _approval_pr(self.store, n)
 
     def pr_label_added(self, n: int, label: str) -> Optional[LabelAddition]:
         self._failing("adapter_pr_label_added")
@@ -2204,7 +2234,17 @@ class FakeGh:
         self._pr_known(n)
         return real.mergeability_of(_mergeable(self.store, n), _merge_state(self.store, n))
 
-    def pr_merge(self, n: int, sha: str) -> Optional[MergeRefusal]:
+    def pr_look(self, n: int) -> PrLook:
+        """The stored PR as pr_for_approval and pr_mergeability answer it, and
+        for each scope the checks its next pr_checks would, consuming none."""
+        self._failing("adapter_pr_look")
+        self._pr_known(n)
+        pr = _approval_pr(self.store, n)
+        return PrLook(pr.state, pr.head_oid, pr.labels,
+                      real.mergeability_of(_mergeable(self.store, n), _merge_state(self.store, n)),
+                      _checks_next(self.store, n, "required"), _checks_next(self.store, n, "all"))
+
+    def pr_merge(self, n: int, sha: str) -> Union[Merged, MergeRefusal]:
         """The stored PR MERGED, now, by the merge commit it holds - refused
         where it is not open, or its head is not <sha>. A seeded failure is
         gh's answer, read as the real operation reads it."""
@@ -2220,7 +2260,7 @@ class FakeGh:
             return real.merge_refusal(failed)
         _pr_state_write(self.store, n, "MERGED")
         _merged_at_write(self.store, n, self._stamp())
-        return None
+        return Merged(_merge_commit(self.store, n))
 
     def pr_diff(self, n: int) -> str:
         self._failing("adapter_pr_diff")
