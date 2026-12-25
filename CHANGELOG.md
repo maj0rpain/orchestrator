@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.13.0
+
+The autopilot image also holds Python 3.9, the oldest version the plugin supports, and `scripts/test/all.sh` runs the test suite on it too (#6780). A session now sees a failure that only Python 3.9 has before it pushes, instead of leaving it to CI. In the container, `all.sh` runs the docs linter, the suite on the default Python, then the suite on the `/opt/orch-dev-3.9` venv, and its verdict names that last part `pytest-3.9`. Without that venv nothing changes. `ORCH_TEST_PYTEST_VENV_MIN` names another directory for it, and set but empty it leaves the part out. Python 3.9 is not on the image's `PATH`, and the image grows by about 117 MB. Rebuild the image to get it (`scripts/autopilot-up.py`).
+
 ## 7.12.0
 
 The top of the dashboard is much smaller, so "Needs you" and "Running now" show as soon as the page opens (#6776). Each repo is one small button in a row that wraps, with a mark for its state, its short name and only what is not normal, such as "7 behind" or how long its watcher has not reported. Tapping a repo narrows the page to it, as before, and now opens one card with its details and the newest plugin version. The weekly usage is one line, which shows the age of its reading only when that is more than an hour.
