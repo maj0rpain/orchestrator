@@ -19,7 +19,7 @@ as they are in the save point's numbers file.
 
 Every verb keeps the bash noun's arguments, usage lines, stdout, `orch:`
 messages and exit codes: publish dies with 1, state with 2, an unknown op with
-1. Seven departures stand. One is those canonical positions, and the parent
+1. Eight departures stand. One is those canonical positions, and the parent
 number read the same way: where bash kept them as written, a draft
 with `@@ blocked-by 01` against `@@ ticket 1` now publishes, one with `@@ ticket 1` and
 `@@ ticket 01` dies as a position that appears twice, and a resume finds a
@@ -58,8 +58,11 @@ failed`. The seventh is the code fence: a line that opens with an inline span in
 three backticks opens none, so a `## Ticket` heading or a `## Blocked by`
 section below it is found, where bash read all below it as fenced; and a body
 whose last fence never closes has it closed before a `## Blocked by` section is
-appended, where bash appended the section inside the fence. What a gh failure's
-reason says apart from bash, orch/autopilot.py names.
+appended, where bash appended the section inside the fence. The eighth is a Repo
+that does not resolve, met by publish at its first unlinked ticket: it dies with
+the remedy alone, where bash printed the failed gh call and the draft ticket's
+failed create or link above it. What a gh failure's reason says apart from bash,
+orch/autopilot.py names.
 """
 from __future__ import annotations
 

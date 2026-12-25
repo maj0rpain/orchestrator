@@ -815,9 +815,9 @@ def issue_verb(argv: Sequence[str], git) -> int:
 
 def remove_verb(argv: Sequence[str], git, root: str, clock: Callable[[], float]) -> int:
     """`side-checkout remove <slug>`, as the bash noun ran it, save how it
-    counts untracked files, archives a flow, refuses over ticket worktrees and
-    words git's refusal, each as side_checkout_add's docstring says of its
-    sweep, but that a refused archive showed its whole message in bash too:
+    counts untracked files, archives a flow and words git's refusal, each as
+    side_checkout_add's docstring says of its sweep; a refused archive, and a
+    refusal over ticket worktrees, showed its whole message in bash too. It
     removes side checkout <slug> by hand, never with force, through the main
     checkout. Every refusal runs before anything moves, in this order: the
     usage, an unknown slug (no worktree has <main-root>/.orchestrator/
