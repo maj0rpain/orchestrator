@@ -1113,9 +1113,10 @@ def state_labels_title(value: object) -> Tuple[str, List[str], str]:
 
 
 def approval_pr(value: object) -> ApprovalPr:
-    """One decoded array of pr_for_approval's answer as its ApprovalPr.
-    Raises Unparsed "gh answered a listing that does not parse" on a value
-    that is not one, one with no head SHA included."""
+    """One decoded [state, draft, head SHA, base, [labels]] array, as
+    pr_for_approval's answer is and a LABELLED_PRS_JQ row holds, as its
+    ApprovalPr. Raises Unparsed "gh answered a listing that does not parse" on
+    a value that is not one, one with no head SHA included."""
     return ApprovalPr(*_json_fields(
         value, _json_string, _json_flag, _json_filled_string, _json_string, _json_strings))
 
@@ -1392,10 +1393,11 @@ def check_bucket(state: str) -> str:
 
 
 class CheckRow(NamedTuple):
-    """One line of commit_checks's answer: what the check comes from, its
-    name, when it started and when its check suite, or the commit status, was
-    created, each "" where GitHub gives no time, its state, its link and its
-    Actions run's attempt number, None for a check outside Actions."""
+    """One run of a check, or one commit status, as commit_checks and pr_look
+    read it (CHECK_ROW_JQ): what the check comes from, its name, when it
+    started and when its check suite, or the commit status, was created, each
+    "" where GitHub gives no time, its state, its link and its Actions run's
+    attempt number, None for a check outside Actions."""
 
     source: str
     name: str
@@ -1407,9 +1409,9 @@ class CheckRow(NamedTuple):
 
 
 def check_row(value: object) -> CheckRow:
-    """One decoded COMMIT_CHECKS_JQ array as its CheckRow. Raises Unparsed
-    "gh answered a listing that does not parse" on a value that is not
-    one."""
+    """One decoded CHECK_ROW_JQ array, a COMMIT_CHECKS_JQ line or a check of
+    a PR_LOOK_JQ page, as its CheckRow. Raises Unparsed "gh answered a listing
+    that does not parse" on a value that is not one."""
     # Every field but the last, the attempt number, is a string.
     strings = [_json_string] * (len(CheckRow._fields) - 1)
     return CheckRow(*_json_fields(value, *strings, _json_number_or_null))
@@ -1464,9 +1466,10 @@ def pr_look_page(value: object) -> PrLookPage:
 
 
 def label_event(value: object) -> Tuple[str, LabelAddition]:
-    """One decoded [label, login, time] array of pr_label_added's answer as
-    the label's name and its LabelAddition. Raises Unparsed "gh answered a
-    listing that does not parse" on a value that is not one."""
+    """One decoded [label, login, time] array, of pr_label_added's answer or
+    a LABELLED_PRS_JQ row, as the label's name and its LabelAddition. Raises
+    Unparsed "gh answered a listing that does not parse" on a value that is
+    not one."""
     name, login, at = _json_fields(value, _json_string, _json_string, _json_filled_string)
     return name, LabelAddition(login, at)
 

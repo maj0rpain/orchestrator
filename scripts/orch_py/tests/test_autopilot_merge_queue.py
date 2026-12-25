@@ -15,7 +15,7 @@ import os
 import pytest
 
 from conftest import API_LIMIT, iso, marker_of, orch_autopilot, unreadable
-from orch.gh import Check, Gh, GhFailed, Merged
+from orch.gh import Check, GhFailed, Merged
 from orch.gh_fake import SeededCheck
 from orch.git import GitFailure
 from orch.merge_approval import withdrawal_text
@@ -295,26 +295,17 @@ def test_choosing_the_turn_makes_no_github_call(t):
     t.set("auto-sync", "false")
     t.approved(9, 11)
     t.seed.checks(11, "all", "pending")
-    calls = []
-
-    class Recording(TickCountingGh):
-        """A GitHub that records the name of each operation called on it."""
-
-        def __getattribute__(self, name):
-            if hasattr(Gh, name):
-                calls.append(name)
-            return super().__getattribute__(name)
 
     def calls_after_the_approvals():
-        calls.clear()
-        assert t.tick(gh_class=Recording) == 0
+        assert t.tick(gh_class=OperationsGh) == 0
+        calls = t.gh.operations
         # The last read of the last PR's approval; a permission is read once.
         last = max(place for place, name in enumerate(calls)
-                   if name in ("pr_comments", "user_permission"))
+                   if name in ("adapter_pr_comments", "adapter_user_permission"))
         return calls[last + 1:]
 
     alone = calls_after_the_approvals()
-    assert "commits_compared" in alone
+    assert "adapter_commits_compared" in alone
     t.behind(7, 12)
     t.behind(8, 13)
     assert calls_after_the_approvals() == alone

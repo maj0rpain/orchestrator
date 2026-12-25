@@ -186,6 +186,16 @@ class SyncRepos(Ticker):
         """The head of <flow>'s PR: origin's branch of it."""
         return tip_of(self.origin, flow.branch)
 
+    def approved(self, flow):
+        """Issue #<flow.issue> at orch:done and the PR of <flow> into its base,
+        green and mergeable, approved at its head."""
+        self.seed.issue(flow.issue, "open", "orch:done")
+        self.seed.pr(flow.pr, "open", flow.branch, flow.base)
+        self.seed.checks(flow.pr, "all", "green")
+        self.seed.pr_mergeable(flow.pr, "MERGEABLE")
+        self.seed.pr_labelled(flow.pr, LABEL, "ann", NOON)
+        self.seed.pr_comment(flow.pr, "ann", NOON, record_text(self.pr_tip(flow)))
+
     def holds(self, sha, tip=None):
         """Whether the PR's head, or <tip>, contains <sha>."""
         return git_of(self.origin, "merge-base", sha, tip or self.pr_tip()) == sha
@@ -204,17 +214,7 @@ class SyncQueue(SyncRepos):
         super().__init__(template, base, seed, proc, claude_bin)
         self.side = self.root / WIDGET.side
         self.approved_tip = self.pr_tip()
-        seed.issue(7, "open", "orch:done")
-        self.approved("main")
-
-    def approved(self, base):
-        """PR #12 from FLOW into <base>, green and mergeable, approved at the
-        head it was pushed at."""
-        self.seed.pr(12, "open", FLOW, base)
-        self.seed.checks(12, "all", "green")
-        self.seed.pr_mergeable(12, "MERGEABLE")
-        self.seed.pr_labelled(12, LABEL, "ann", NOON)
-        self.seed.pr_comment(12, "ann", NOON, record_text(self.approved_tip))
+        self.approved(WIDGET)
 
     def as_session(self, noun, *argv):
         """`orch.sh <noun> <argv>` as a sync session runs it, in the side
@@ -380,29 +380,19 @@ class TurnQueue(SyncRepos):
 
     flows = (FIRST, *LATER)
 
-    def approve(self, flow):
-        """The PR of <flow>, behind its base and green, approved at its
-        head."""
-        self.seed.issue(flow.issue, "open", "orch:done")
-        self.seed.pr(flow.pr, "open", flow.branch, flow.base)
-        self.seed.checks(flow.pr, "all", "green")
-        self.seed.pr_mergeable(flow.pr, "MERGEABLE")
-        self.seed.pr_labelled(flow.pr, LABEL, "ann", NOON)
-        self.seed.pr_comment(flow.pr, "ann", NOON, record_text(self.pr_tip(flow)))
-
 
 def test_a_pr_just_synced_is_merged_first_though_older_issues_prs_are_approved_meanwhile(
         three_flows, tmp_path, seed, proc, claude_bin, monkeypatch):
     monkeypatch.chdir(tmp_path)
     t = TurnQueue(three_flows, tmp_path / "repos", seed, proc, claude_bin)
-    t.approve(FIRST)
+    t.approved(FIRST)
     assert t.tick() == 0
     assert t.holds(t.main_tip, t.pr_tip(FIRST))
 
     t.seed.checks(FIRST.pr, "all", "pending")
     unsynced = [t.pr_tip(flow) for flow in LATER]
     for flow in LATER:
-        t.approve(flow)
+        t.approved(flow)
         assert t.tick() == 0
         assert [t.pr_tip(later) for later in LATER] == unsynced
 
@@ -818,7 +808,7 @@ def test_a_refused_sync_of_a_pr_whose_head_moved_meanwhile_is_left_to_the_withdr
 def test_a_pr_retargeted_on_github_is_set_aside_before_any_sync_naming_both_bases(t):
     run_git(t.pusher, "push", "-q", "origin", "refs/remotes/origin/main:refs/heads/uat")
     t.advance("uat.txt", "uat\n", "uat")
-    t.approved("uat")
+    t.approved(WIDGET._replace(base="uat"))
     before = commit_of(t.side)
 
     assert t.tick() == 0

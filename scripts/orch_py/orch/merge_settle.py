@@ -19,9 +19,9 @@ from typing import NamedTuple, Optional
 from urllib.parse import quote
 
 from orch.autopilot_session import autopilot_dir
+from orch.base_ci import base_tip
 from orch.common import file_write_atomic, read_text, warn
 from orch.gh import GhFailed, gh_reason
-from orch.merge_queue import base_tip
 
 # The longest a base branch is given to settle after a merge, in seconds.
 SETTLE_MAX = 30

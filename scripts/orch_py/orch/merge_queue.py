@@ -21,15 +21,16 @@ such a PR has a limit, after which it is set aside: the caller times it
 taken, so under the claim the caller judges it again and acts only on the same
 Turn, reads the PR once more just before the write (Approver.still_queued, in
 orch/merge_approval.py), and before a merge the base's tip last of all
-(base_tip). A git read that fails raises GhFailed with git's reason, as the gh
-adapter's claim reads do, so a failed read is one thing to the caller.
+(base_tip, in orch/base_ci.py). A git read that fails raises GhFailed with git's
+reason, as the gh adapter's claim reads do, so a failed read is one thing to the
+caller.
 """
 from __future__ import annotations
 
 import enum
 from typing import Callable, Dict, List, NamedTuple, Optional, Sequence
 
-from orch.base_ci import BaseReadings, base_chain
+from orch.base_ci import BaseReadings
 from orch.ci import (PENDING_BUCKETS, VERDICT_FAILING, VERDICT_NONE, VERDICT_PENDING, checks_in,
                      ci_classify, ci_counted)
 from orch.gh import GhFailed
@@ -115,12 +116,6 @@ def known_tip(bases: BaseReadings, base: str) -> Optional[str]:
     except GhFailed:
         # The turn reads the base afresh, and warns where that fails too.
         return None
-
-
-def base_tip(git, base: str) -> str:
-    """The tip of the branch <base> on origin, fetched now. Raises GhFailed
-    where git cannot read it."""
-    return base_chain(git, base, 1)[0]
 
 
 def turn_of(gh, bases: BaseReadings, pr: QueuedPr, grace: float, fix: bool) -> Turn:

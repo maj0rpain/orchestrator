@@ -18,10 +18,11 @@ from __future__ import annotations
 from typing import Callable, List, NamedTuple, Set
 
 from orch import liveness
+from orch.base_ci import base_tip
 from orch.common import stdout_write, warn
 from orch.gh import GhFailed, Merged, gh_reason
 from orch.merge_approval import Approver, QueuedPr
-from orch.merge_queue import Move, base_tip, queue_fronts, turn_of
+from orch.merge_queue import Move, queue_fronts, turn_of
 from orch.merge_settle import LastMerge, base_settled, settle_start
 from orch.merge_sync import SyncEnd, SyncPr, queue_sync
 from orch.merge_wait import ON_PR, ON_SYNC, wait_end, wait_started_and_over

@@ -177,19 +177,19 @@ concept modules with no noun - the Checkout module (`orch/checkout.py`), the
 Trust module (`orch/trust.py`), and the Filed finding, Liveness, Session log,
 Standing, Blockers, Comments, Issue timeline, Marked comment, Base notice,
 Merge approval, Merge queue, CI stop, Base CI, Base breakage, Breakage issue,
-Breakage end, Merge step, Merge settle, Merge sync, Merge wait, Tick step and
-Autopilot session modules (`orch/filed_finding.py`, `orch/liveness.py`,
+Breakage end, Merge step, Merge settle, Merge sync, Merge wait, Queue look, Tick
+step and Autopilot session modules (`orch/filed_finding.py`, `orch/liveness.py`,
 `orch/session_log.py`, `orch/standing.py`, `orch/blockers.py`,
 `orch/comments.py`, `orch/issue_timeline.py`, `orch/marked_comment.py`,
 `orch/base_notice.py`, `orch/merge_approval.py`, `orch/merge_queue.py`,
 `orch/ci_stop.py`, `orch/base_ci.py`, `orch/base_breakage.py`,
 `orch/breakage_issue.py`, `orch/breakage_end.py`, `orch/merge_step.py`,
 `orch/merge_settle.py`, `orch/merge_sync.py`, `orch/merge_wait.py`,
-`orch/tick_step.py`, `orch/autopilot_session.py`) - are Python modules only.
-The hooks are Python too: `scripts/orch_py/hook.py` runs the `orch.hooks`
-package, which reads the Flow state, triage-label, planning allowlist, Autopilot
-session and host modules the nouns read, each the one definition, with no bash
-copy.
+`orch/queue_look.py`, `orch/tick_step.py`, `orch/autopilot_session.py`) - are
+Python modules only. The hooks are Python too: `scripts/orch_py/hook.py` runs
+the `orch.hooks` package, which reads the Flow state, triage-label, planning
+allowlist, Autopilot session and host modules the nouns read, each the one
+definition, with no bash copy.
 
 **Line width** is 80 columns: no covered line is longer than 80. It covers
 every `*.md` under `skills/`, `agents/`, `commands/` and `docs/`, the root

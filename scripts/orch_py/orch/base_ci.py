@@ -85,6 +85,12 @@ def base_chain(git, base: str, count: int) -> List[str]:
     return chain
 
 
+def base_tip(git, base: str) -> str:
+    """The tip of the branch <base> on origin, fetched now. Raises GhFailed
+    where git cannot read it."""
+    return base_chain(git, base, 1)[0]
+
+
 def was_rerun(check: CommitCheck) -> bool:
     """Whether the Actions run behind <check> was rerun, whoever asked for it."""
     return check.attempt is not None and check.attempt > 1
@@ -159,7 +165,7 @@ class BaseReadings:
         reading = self._newest.get(base)
         if isinstance(reading, BaseCi):
             return reading.tip
-        return base_chain(self._git, base, 1)[0]
+        return base_tip(self._git, base)
 
     def tip_moved(self, base: str) -> None:
         """Drops the reading of the branch <base>, which the tick may just
