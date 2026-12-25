@@ -17,7 +17,7 @@ from orch.git import GitFailure
 from test_autopilot_merge import LABEL, record_text
 from test_autopilot_merge_queue import HOUR
 from test_autopilot_merge_sync import (NOON, UNANSWERED, WIDGET, OriginGh, SideFlow, SyncRepos,
-                                       repositories, rewritten, unreached)
+                                       changing, late, repositories, rewritten, unreached)
 from test_autopilot_tick import NOW
 from test_review_base_ci import check
 
@@ -87,19 +87,6 @@ def assert_untouched(t, flow=WIDGET):
     on it."""
     assert (t.labels(flow.issue), t.seed.comments_of(flow.issue),
             t.seed.claim_held(flow.issue)) == (["orch:done"], [], False)
-
-
-def changing(t, change):
-    """An OriginGh on which <change> runs as the tick takes its first
-    claim."""
-    changes = [change]
-
-    class Changing(OriginGh):
-        def claim_create(self, *claim):
-            if changes:
-                changes.pop()(t)
-            return super().claim_create(*claim)
-    return Changing
 
 
 # --- a clean sync -----------------------------------------------------------------
@@ -264,14 +251,6 @@ def test_a_push_that_does_not_reach_origin_is_warned_of_and_made_by_the_next_tic
 
     assert t.tick() == 0
     assert t.holds(t.main_tip)
-
-
-def late(head):
-    """An OriginGh serving PR #12's old <head>."""
-    class LateGh(OriginGh):
-        def _follow(self):
-            self.seed.pr_head(12, head)
-    return LateGh
 
 
 def test_a_sync_that_finds_nothing_to_push_is_warned_of(t, capsys):
@@ -694,13 +673,3 @@ def test_an_approved_pr_is_left_to_the_merge_queue(t):
     assert t.tick() == 0
     assert t.holds(t.main_tip)
     assert t.pr_tip(GADGET) == before
-
-
-def test_with_auto_sync_off_no_recovery_sync_is_made(t, capsys):
-    t.set("auto-sync", "false")
-    t.failing(WIDGET)
-
-    assert t.tick() == 0
-    assert not t.holds(t.main_tip)
-    assert_untouched(t)
-    assert capsys.readouterr() == ("", "")

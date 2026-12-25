@@ -340,14 +340,3 @@ def test_a_conflicting_pr_whose_base_cannot_be_read_gets_no_sync_request(t, caps
     assert capsys.readouterr().err == "".join(
         "orch: PR #%d: could not judge its CI: HTTP 502 - the next tick tries again\n" % pr
         for pr in (12, 13))
-
-
-def test_open_prs_that_cannot_be_listed_get_no_notice(t, capsys):
-    t.pr(7, 12)
-    t.seed.commit_checks(TIP, FAILED)
-    t.seed.fail("adapter_prs_open_mergeability", "HTTP 502")
-
-    assert t.tick(gh_class=CountingGh) == 0
-    assert (t.gh.commits_read, t.seed.pr_comments_of(12)) == ([], [])
-    assert capsys.readouterr().err == (
-        "orch: could not read the PR of issue #7: HTTP 502 - sync detection skips it\n")

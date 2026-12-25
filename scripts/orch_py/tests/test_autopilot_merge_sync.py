@@ -87,6 +87,27 @@ class OriginGh(TickCountingGh):
         return Comparison(COMPARE_STATUSES[status], [Commit(sha, "a commit") for sha in ahead])
 
 
+def late(head):
+    """An OriginGh serving PR #12's old <head>."""
+    class LateGh(OriginGh):
+        def _follow(self):
+            self.seed.pr_head(12, head)
+    return LateGh
+
+
+def changing(t, change):
+    """An OriginGh on which <change> runs as the tick takes its first
+    claim."""
+    changes = [change]
+
+    class Changing(OriginGh):
+        def claim_create(self, *claim):
+            if changes:
+                changes.pop()(t)
+            return super().claim_create(*claim)
+    return Changing
+
+
 def tip_of(origin, branch):
     """The tip of <branch> in the repository at <origin>."""
     return git_of(origin, "rev-parse", "refs/heads/" + branch)
@@ -317,14 +338,7 @@ def test_a_pr_behind_its_base_is_synced_with_no_session_and_merged_on_the_next_t
 
 
 def test_a_pr_whose_approval_is_withdrawn_as_its_step_begins_is_not_synced(t):
-    class Withdrawing(OriginGh):
-        """A GitHub on which the label is removed as the claim is taken."""
-
-        def claim_create(self, *claim):
-            self.seed.pr_labels(12)
-            return super().claim_create(*claim)
-
-    assert t.tick(gh_class=Withdrawing) == 0
+    assert t.tick(gh_class=changing(t, lambda t: t.seed.pr_labels(12))) == 0
     assert (t.pr_tip(), t.seed.claim_held(7)) == (t.approved_tip, False)
 
 
@@ -408,15 +422,7 @@ def test_a_commit_an_earlier_call_took_in_and_failed_to_push_is_not_covered_eith
     taking_in(t, push=lambda: GitFailure(128, CUT_OFF + "\n"))
     # The PR branch is at the unapproved commit; its listing still says the
     # approved one, so the next tick syncs before it can withdraw.
-    behind = t.approved_tip
-
-    class LateGh(OriginGh):
-        """A GitHub serving the PR's old head."""
-
-        def _follow(self):
-            self.seed.pr_head(12, behind)
-
-    assert t.tick(gh_class=LateGh) == 0
+    assert t.tick(gh_class=late(t.approved_tip)) == 0
     assert t.holds(t.main_tip)
     assert t.seed.pr_comments_of(12) == [record_text(t.approved_tip)]
 
