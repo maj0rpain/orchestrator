@@ -716,6 +716,18 @@ def test_the_newest_commit_touching_lines_is_found_under_log_show_signature(sign
         == commits[:1]
 
 
+def test_the_newest_commit_touching_lines_is_found_beside_a_file_named_like_the_revision(
+        tmp_path):
+    root = tmp_path / "named"
+    git_repo(root)
+    base = committed(root, {"f.txt": "1\n2\n"}, "first")
+    touching = committed(root, {"f.txt": "1\n20\n"}, "second")
+    committed(root, {"HEAD": "a file\n"}, "add a file named HEAD")
+
+    assert alike(Git(cwd=str(root)), "newest_lines_commit", "HEAD", base, "f.txt", [(2, 2)]) \
+        == [touching]
+
+
 def test_a_renamed_file_s_commit_list_holds_only_its_current_path_s_under_log_follow(
         tmp_path):
     root = tmp_path / "renamed"
@@ -749,6 +761,14 @@ def test_origin_head_s_branch_reads_the_same_from_a_real_repo_and_the_fake(
 
     assert alike(adapter(root, where), "origin_head_branch") == "main"
     assert fails_alike(adapter(plain, where), "origin_head_branch") is None
+
+
+def test_origin_head_s_branch_keeps_the_no_break_space_its_name_ends_in(tmp_path):
+    root = tmp_path / "named"
+    git_repo(root)
+    run_git(root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/foo\u00a0")
+
+    assert alike(Git(cwd=str(root)), "origin_head_branch") == "foo\u00a0"
 
 
 @pytest.mark.parametrize("name, valid", [("feature/x-1", True), ("a..b", False)])
@@ -1053,6 +1073,22 @@ def test_config_value_reads_local_over_global_trims_and_treats_blank_as_none(con
         ("orchestrator.unset", None),
     ):
         assert [git.config_value(key) for git in (real, fake)] == [want, want]
+
+
+@pytest.mark.parametrize("raw, want", [
+    ("refs/heads/foo\u00a0", "refs/heads/foo\u00a0"),
+    ("\u00a0", "\u00a0"),
+    ("\tworktree\t", "worktree"),
+    (" \t ", None),
+], ids=["ending-in-a-no-break-space", "a-no-break-space-alone", "padded-by-tabs",
+        "spaces-and-tabs-only"])
+def test_config_value_trims_ascii_whitespace_only_the_same_from_both(config_env, raw, want):
+    root, _, real = config_env
+    run_git(root, "config", "--local", "orchestrator.key", raw)
+    # Not seeded: a seeded answer is returned before the fake's own trim.
+    fake = FakeGit(local_config={"orchestrator.key": raw})
+
+    assert [git.config_value("orchestrator.key") for git in (real, fake)] == [want, want]
 
 
 @pytest.mark.parametrize("scopes, config_file", [
@@ -1965,6 +2001,12 @@ def test_a_file_is_shown_at_a_revision_as_bytes_the_same_from_both(forking, tmp_
     assert FakeGit().at(str(forking)).show("HEAD:nope.txt") == GitFailure(1, "")
 
 
+def test_a_file_is_shown_at_a_revision_beside_a_file_named_like_the_revision_and_path(forking):
+    (forking / "HEAD:a.txt").write_text("another file\n")
+
+    assert alike(Git(cwd=str(forking)), "show", "HEAD:a.txt") == b"a\n"
+
+
 def test_a_dirty_worktree_is_force_removed_then_pruned_the_same_from_both(forking, tmp_path):
     path = tmp_path / "spare"
     run_git(forking, "worktree", "add", "-q", "--detach", str(path), "HEAD")
@@ -2236,6 +2278,15 @@ def test_the_newest_merge_on_the_first_parent_chain_is_found_under_fix_commits(f
     # A merge at or below the excluded ref is passed over.
     assert alike(git, "newest_merge_commit", "HEAD", merge) is None
     assert alike(git, "newest_merge_commit", "HEAD", "HEAD") is None
+
+
+def test_the_newest_merge_is_found_beside_a_file_named_like_the_revision(forked):
+    before = tip(forked, PARENT)
+    run_git(forked, "merge", "-q", "--no-edit", "refs/heads/" + TICKET)
+    merge = tip(forked, PARENT)
+    (forked / "HEAD").write_text("a file\n")
+
+    assert alike(Git(cwd=str(forked)), "newest_merge_commit", "HEAD", before) == merge
 
 
 def test_a_commit_s_second_parent_reads_the_same_from_both(forked):
