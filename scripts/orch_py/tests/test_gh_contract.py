@@ -1996,11 +1996,16 @@ def test_a_short_line_is_no_open_pr_with_its_mergeability():
 
 
 MERGED_CLOSING_JQ = ('.[] | [.number, .headRefName, (.mergedAt // ""),'
-                     ' [.closingIssuesReferences[].number], .isCrossRepository,'
-                     ' (.mergeCommit.oid // "")] | tojson')
+                     ' [.closingIssuesReferences[]'
+                     ' | [.number, .repository.owner.login, .repository.name]],'
+                     ' .isCrossRepository, (.mergeCommit.oid // "")] | tojson')
 
 
 MERGED_CLOSING_SINCE = "2026-03-01T00:00:00Z"
+# The closing references a merged-PR read's --jq answers for a PR closing the
+# Repo's own #5, and its #5 and #7.
+OWN_5 = '[[5,"fork","widgets"]]'
+OWN_5_AND_7 = '[[5,"fork","widgets"],[7,"fork","widgets"]]'
 
 
 def merged_closing_argv(limit="1000"):
@@ -2020,8 +2025,8 @@ def merged_closing(fixture_gh, answer):
 
 
 def test_prs_merged_closing_lists_the_prs_merged_into_the_base_since_a_time(fixture_gh):
-    answer = ('[9,"orch/5-x","2026-03-02T00:00:00Z",[5,7],false,"abc123"]\n'
-              '[8,"quick/6-y","2026-03-01T00:00:00Z",[],true,"abc123"]\n')
+    answer = ('[9,"orch/5-x","2026-03-02T00:00:00Z",%s,false,"abc123"]\n' % OWN_5_AND_7
+              + '[8,"quick/6-y","2026-03-01T00:00:00Z",[],true,"abc123"]\n')
     assert merged_closing(fixture_gh, answer) == [
         MergedPr(9, "orch/5-x", "2026-03-02T00:00:00Z", (5, 7), False, "abc123"),
         MergedPr(8, "quick/6-y", "2026-03-01T00:00:00Z", (), True, "abc123"),
@@ -2029,7 +2034,7 @@ def test_prs_merged_closing_lists_the_prs_merged_into_the_base_since_a_time(fixt
 
 
 def test_prs_merged_closing_reads_a_merge_time_github_sends_as_null_as_empty(fixture_gh):
-    assert merged_closing(fixture_gh, '[9,"orch/5-x","",[5],false,"abc123"]\n') == [
+    assert merged_closing(fixture_gh, '[9,"orch/5-x","",%s,false,"abc123"]\n' % OWN_5) == [
         MergedPr(9, "orch/5-x", "", (5,), False, "abc123")]
 
 
@@ -2041,8 +2046,8 @@ def test_a_merged_closing_line_whose_closing_issues_are_not_a_list_is_unparsed(f
 
 
 @pytest.mark.parametrize("line", [
-    '[9,"orch/5-x","2026-03-02T00:00:00Z",[5,7]]',
-    '[9,"orch/5-x","2026-03-02T00:00:00Z",[5,"7"],false,"abc123"]',
+    '[9,"orch/5-x","2026-03-02T00:00:00Z",%s]' % OWN_5_AND_7,
+    '[9,"orch/5-x","2026-03-02T00:00:00Z",[["7","fork","widgets"]],false,"abc123"]',
 ], ids=["short", "closing issue a string"])
 def test_a_line_that_is_no_merged_pr_with_its_closing_issues_is_unparsed(line):
     assert_listing_unparsed('[8,"quick/6-y","2026-03-01T00:00:00Z",[],false,"abc123"]\n%s\n'
@@ -2053,8 +2058,9 @@ MERGED_ONE_ARGV = ["pr", "view", "9",
                    "--json", "number,headRefName,baseRefName,mergedAt,closingIssuesReferences,"
                              "isCrossRepository,mergeCommit",
                    "--jq", '[.number, .headRefName, .baseRefName, (.mergedAt // ""),'
-                           ' [.closingIssuesReferences[].number], .isCrossRepository,'
-                           ' (.mergeCommit.oid // "")] | tojson']
+                           ' [.closingIssuesReferences[]'
+                           ' | [.number, .repository.owner.login, .repository.name]],'
+                           ' .isCrossRepository, (.mergeCommit.oid // "")] | tojson']
 
 
 def merged_one(fixture_gh, answer):
@@ -2064,14 +2070,14 @@ def merged_one(fixture_gh, answer):
 
 
 def test_pr_merged_closing_reads_one_pr_merged_into_the_base(fixture_gh):
-    answer = '[9,"orch/5-x","main","2026-03-02T00:00:00Z",[5,7],true,"abc123"]\n'
+    answer = '[9,"orch/5-x","main","2026-03-02T00:00:00Z",%s,true,"abc123"]\n' % OWN_5_AND_7
     assert merged_one(fixture_gh, answer) == [
         MergedPr(9, "orch/5-x", "2026-03-02T00:00:00Z", (5, 7), True, "abc123")]
 
 
 @pytest.mark.parametrize("answer", [
-    '[9,"orch/5-x","release","2026-03-02T00:00:00Z",[5],false,"abc123"]\n',
-    '[9,"orch/5-x","main","",[5],false,"abc123"]\n',
+    '[9,"orch/5-x","release","2026-03-02T00:00:00Z",%s,false,"abc123"]\n' % OWN_5,
+    '[9,"orch/5-x","main","",%s,false,"abc123"]\n' % OWN_5,
 ], ids=["another-base", "empty-merge-time"])
 def test_a_pr_not_merged_into_the_base_is_no_merged_pr(fixture_gh, answer):
     assert merged_one(fixture_gh, answer) == []
@@ -2079,15 +2085,89 @@ def test_a_pr_not_merged_into_the_base_is_no_merged_pr(fixture_gh, answer):
 
 @pytest.mark.parametrize("answer", [
     "",
-    '[9,"orch/5-x","main","2026-03-02T00:00:00Z",[5],false,"abc123"]\n'
-    '[9,"orch/5-x","main","2026-03-02T00:00:00Z",[5],false,"abc123"]\n',
-    '[9,"orch/5-x",null,"2026-03-02T00:00:00Z",[5],false,"abc123"]\n',
-    '[9,"orch/5-x","main","2026-03-02T00:00:00Z",[5],"false","abc123"]\n',
+    '[9,"orch/5-x","main","2026-03-02T00:00:00Z",%s,false,"abc123"]\n' % OWN_5
+    + '[9,"orch/5-x","main","2026-03-02T00:00:00Z",%s,false,"abc123"]\n' % OWN_5,
+    '[9,"orch/5-x",null,"2026-03-02T00:00:00Z",%s,false,"abc123"]\n' % OWN_5,
+    '[9,"orch/5-x","main","2026-03-02T00:00:00Z",%s,"false","abc123"]\n' % OWN_5,
 ], ids=["empty", "two lines", "base null", "flag a string"])
 def test_a_merged_one_answer_that_does_not_parse_is_unparsed(fixture_gh, answer):
     with pytest.raises(Unparsed) as failed:
         merged_one(fixture_gh, answer)
     assert failed.value.stderr == LISTING_UNPARSED
+
+
+# Each merged-PR read of a PR's closing issues: its argv, its read, and the
+# answer its --jq gives for PR #9, %s the closing references.
+MERGED_CLOSING_READS = pytest.mark.parametrize("argv, read, answer", [
+    (merged_closing_argv(), lambda gh: gh.prs_merged_closing("main", MERGED_CLOSING_SINCE),
+     '[9,"orch/5-x","2026-03-02T00:00:00Z",%s,false,"abc123"]\n'),
+    (MERGED_ONE_ARGV, lambda gh: gh.pr_merged_closing(9, "main"),
+     '[9,"orch/5-x","main","2026-03-02T00:00:00Z",%s,false,"abc123"]\n'),
+], ids=["listing", "one PR"])
+
+
+@MERGED_CLOSING_READS
+@pytest.mark.parametrize("references, closing", [
+    ('[[40,"other-owner","other-repo"],[5,"fork","widgets"]]', (5,)),
+    ('[[40,"other-owner","widgets"]]', ()),
+], ids=["beside the Repo's own", "alone"])
+def test_a_merged_pr_s_closing_issue_of_another_repository_is_left_out_silently(
+        fixture_gh, capsys, argv, read, answer, references, closing):
+    fixture_gh.reply(argv, answer % references)
+    fixture_gh.reply(REPO_NAME, "fork/widgets\n")
+
+    assert [pr.closing for pr in read(real_gh(fixture_gh))] == [closing]
+    assert capsys.readouterr().err == ""
+
+
+@MERGED_CLOSING_READS
+def test_a_closing_issue_under_another_letter_case_of_the_repo_s_name_stays_in_one_request(
+        fixture_gh, argv, read, answer):
+    fixture_gh.reply(argv, answer % '[[5,"Fork","Widgets"]]')
+
+    assert [pr.closing for pr in read(real_gh(fixture_gh))] == [(5,)]
+    assert fixture_gh.argvs() == [argv]
+
+
+@MERGED_CLOSING_READS
+def test_a_repo_pinned_under_its_old_name_reads_its_name_once_and_keeps_its_closing_issues(
+        fixture_gh, argv, read, answer):
+    fixture_gh.reply(argv, answer % '[[5,"Fork","Gadgets"],[7,"Fork","Gadgets"]]')
+    fixture_gh.reply(REPO_NAME, "fork/gadgets\n")
+    gh = real_gh(fixture_gh)
+
+    assert [pr.closing for pr in read(gh)] == [(5, 7)]
+    assert [pr.closing for pr in read(gh)] == [(5, 7)]
+    assert fixture_gh.argvs() == [argv, REPO_NAME, argv]
+
+
+@MERGED_CLOSING_READS
+@pytest.mark.parametrize("missing", ["null", '""'], ids=["null", "empty"])
+@pytest.mark.parametrize("reference", [
+    "[40,{0},{0}]", '[40,{0},"widgets"]', '[40,"fork",{0}]',
+], ids=["no repository", "no owner login", "no repository name"])
+def test_a_closing_issue_of_no_known_repository_is_unparsed(
+        fixture_gh, argv, read, answer, reference, missing):
+    fixture_gh.reply(argv, answer % ("[%s]" % reference.format(missing)))
+
+    with pytest.raises(Unparsed) as failed:
+        read(real_gh(fixture_gh))
+    assert failed.value.stderr == LISTING_UNPARSED
+
+
+@MERGED_CLOSING_READS
+@pytest.mark.parametrize("name_reply, reason", [
+    ({"stderr": "gh: Not Found (HTTP 404)\n", "exit": 1}, "gh: Not Found (HTTP 404)\n"),
+    ({"stdout": "null\n"}, "gh answered a repo name that is no owner/name: null"),
+], ids=["failed", "no owner/name"])
+def test_a_merged_pr_read_that_cannot_learn_the_repo_s_name_fails(
+        fixture_gh, argv, read, answer, name_reply, reason):
+    fixture_gh.reply(argv, answer % '[[40,"other-owner","other-repo"]]')
+    fixture_gh.reply(REPO_NAME, **name_reply)
+
+    with pytest.raises(GhFailed) as failed:
+        read(real_gh(fixture_gh))
+    assert failed.value.stderr == reason
 
 
 def merged_bodies_argv(base, since="", limit="1000"):
