@@ -15,12 +15,11 @@ request verbs `sync`, `sync-finish`, `sync-dropped` and `sync-fail`, over the
 Standing module's transitions, `run`, the session wrapper a tick starts, with
 its session end, the pause files it reads and extends and the review budget
 record, and `tick` - the pause checks, the claims read and stale cleanup, the
-done read, the merged-PR close through the Merged-PR close module in-process,
-the label check, the hourly housekeeping, sync detection's sync requests, and
-ranking and Pickup within the Cap and the Sync slots, each run started
-detached as `orch.sh autopilot run <issue>`. Each keeps the bash noun's stdout,
-exit codes and `orch:` messages, in a plain and an autopilot
-(ORCH_AUTOPILOT=1) session, save the departures below.
+done read, the merged-PR close, the label check, the hourly housekeeping, sync
+detection's sync requests, and ranking and Pickup within the Cap and the Sync
+slots, each run started detached as `orch.sh autopilot run <issue>`. Each keeps
+the bash noun's stdout, exit codes and `orch:` messages, in a plain and an
+autopilot (ORCH_AUTOPILOT=1) session, save the departures below.
 
 What the bash noun never had, so no parity is claimed for it: `merge` and
 `merge-candidates`, over the Merge approval module; the tick's watch over the

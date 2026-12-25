@@ -16,12 +16,12 @@ position written 01 is position 1, where bash kept it as written; an
 unreadable numbers file is refused, where bash read it as empty; a ticket just
 created, its final body given at the create, is linked with no listing or
 blockers read first and its body neither read nor edited after, and a resumed
-one has both reads made before its link, where bash, for every ticket, read the
-listing before the link and, when it was to have any, the blockers after it, and
-rewrote the body; a resumed ticket with a blocker of another repository is
-refused, where bash took the blocker's number as one of this repo's; and publish
-with no Repo that resolves prints the remedy alone, where bash printed the
-failed create above it."""
+one has the listing and, when it is to have any, its blockers read before its
+link, where bash, for every ticket, read the listing before the link and, when
+it was to have any, the blockers after it, and rewrote the body; a resumed
+ticket with a blocker of another repository is refused, where bash took the
+blocker's number as one of this repo's; and publish with no Repo that resolves
+prints the remedy alone, where bash printed the failed create above it."""
 from __future__ import annotations
 
 import pytest

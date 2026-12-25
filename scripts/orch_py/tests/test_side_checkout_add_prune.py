@@ -15,12 +15,13 @@ the worktree list add and the name choice read to find it. The fourth is the
 merged-PR close's warning of a recorded PR that is no plain number, and its
 case. Nor have the other cases added since the port a bash original. Among them
 are those of later changes to the refusals: a git config that cannot be read; a
-flow-less side checkout kept for the ticket worktrees under it; the lines
-naming each ticket worktree left, new in every refusal of the sweep over them -
-a side checkout's flow's archive, the main checkout's, and the flow-less
-removal - where bash gave a refusal's first line alone; a removal or a branch
-delete git refused giving no reason; and git's own error above add's refusal
-when the base branch cannot be fetched, which bash dropped. And among them are
+flow-less side checkout kept for the ticket worktrees under it, its refusal
+naming each one, where bash refused nothing and removed it with them; the lines
+naming each ticket worktree left in the sweep's two refused archives, a side
+checkout's flow's and the main checkout's, where bash gave a refusal's first
+line alone; a removal or a branch delete git refused giving no reason; and git's
+own error above add's refusal when the base branch cannot be fetched, which bash
+dropped. And among them are
 those that count reads: a finished flow's PR read once, where bash read it
 twice; the base setting read once for a whole sweep and the add it runs in,
 where bash read it again wherever it was needed; the branch records read once
