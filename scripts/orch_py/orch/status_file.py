@@ -194,7 +194,7 @@ def _is_work(item: Item) -> bool:
     """Whether <item> tells of the work under way on a base what its readers rely
     on."""
     return (all(isinstance(item.get(name), str) for name in ("base", "state", "since"))
-            and isinstance(item.get("batch_pr"), (int, type(None)))
+            and "batch_pr" in item and isinstance(item["batch_pr"], (int, type(None)))
             and isinstance(item.get("splitting"), bool)
             and isinstance(item.get("failing"), list)
             and all(isinstance(name, str) for name in item["failing"])
@@ -317,10 +317,11 @@ class StatusFile:
         self.stopped: Set[int] = set()
         # What the merge queue's steps tell of each base branch, the last file's work
         # under way by base, the title of each PR of the queue it or the approvals name,
-        # and the bases of the listed PRs whose approval could not be checked.
+        # and the listed PRs whose approval could not be checked, with their bases.
         self.base_works: Dict[str, BaseWork] = {}
         self.last_work: Dict[str, Item] = {}
         self.pr_titles: Dict[int, Optional[str]] = {}
+        self.unchecked_prs: Set[int] = set()
         self.unchecked_bases: Set[str] = set()
         # Whether each PR of the queue that was judged on it conflicts with its base.
         self.base_conflicts: Dict[int, bool] = {}
@@ -466,6 +467,7 @@ class StatusFile:
             is_last_batch = batch_pr is not None and last_batches.get(item["base"]) == batch_pr
             item.update(in_batch=is_last_batch and last_item["in_batch"], batch_pr=batch_pr,
                         left_out=last_item["left_out"] if is_last_batch else None, reason=None)
+        self.unchecked_prs = {item["pr"] for item in items if item["pr"] in unchecked}
         self.unchecked_bases = {item["base"] for item in items if item["pr"] in unchecked}
         self.base_conflicts = {item["pr"]: item["reason"] in CONFLICTS
                                for item in last["approved"] if item["pr"] in unchecked}
@@ -541,9 +543,11 @@ class StatusFile:
     def batch_built(self, base: str, number: int, prs: Sequence[QueuedPr],
                     left_out: Mapping[int, LeftOut]) -> None:
         """The watcher opened the batch PR #<number> of <base>, which holds <prs>.
-        <left_out> says why it holds none of the others, by number."""
+        <left_out> says why it holds none of the others, by number, but for those whose
+        approval could not be checked, which the build was never offered."""
+        reasons = {**dict.fromkeys(self.unchecked_prs, LeftOut.UNREAD), **left_out}
         for item in self._approved_on(base):
-            why = left_out.get(item["pr"])
+            why = reasons.get(item["pr"])
             item.update(batch_pr=number, left_out=why and why.value)
         self.batch_open(base, number, prs)
 

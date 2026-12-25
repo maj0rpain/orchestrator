@@ -448,7 +448,8 @@ def test_a_merge_queue_that_is_none_costs_only_itself(machine, queue):
     *({"work": [item]} for item in (
         works(None), works("ci", base=None), works("ci", since=None), works("ci", since=5),
         works("ci", batch_pr="20"), works("ci", splitting=None), works("ci", failing=[3]),
-        works("ci", prs=None), works("ci", prs=[{"issue": 7}]))),
+        works("ci", prs=None), works("ci", prs=[{"issue": 7}]),
+        without(works("ci"), "batch_pr"))),
     *({"unapproved": listed} for listed in (
         [], {"items": []}, {"read_at": iso(NOW), "items": [{"issue": 7}]})),
 ], ids=["read time", "work", "approved",
@@ -458,6 +459,7 @@ def test_a_merge_queue_that_is_none_costs_only_itself(machine, queue):
         "no reason at all",
         "the state of the work", "its base branch", "no start", "its start", "its batch",
         "whether a batch is split", "its failed checks", "its PRs", "one of its PRs",
+        "no batch at all",
         "unapproved", "unapproved with no read time", "an unapproved with no PR"])
 def test_a_merge_queue_of_a_wrong_shape_costs_only_itself(machine, change):
     queue_put(machine, "shop", **change)

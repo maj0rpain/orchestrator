@@ -13,7 +13,7 @@ from orch.git import GitFailure
 from test_autopilot_batch_landing import unanswered
 from test_autopilot_batch_split import suspects, t  # noqa: F401
 from test_autopilot_breakage_exemption import repairs
-from test_autopilot_merge_batch import under_test
+from test_autopilot_merge_batch import newer_comments, under_test
 from test_autopilot_merge_queue import FAILED, LOOK, TIP
 from test_autopilot_status_file import OperationsGh, status
 from test_autopilot_status_merges import unchecked
@@ -70,6 +70,25 @@ def test_a_pr_that_could_not_be_read_says_so(t):
 
     assert t.tick() == 0
     assert reasons(t) == {12: "unread", 13: None, 14: None}
+
+
+def test_a_pr_whose_approval_could_not_be_checked_as_the_batch_was_built_says_so(t):
+    t.set("merge-batch", "1")
+    t.three()
+    t.behind(10, 15)
+    t.claim(7, host="other-host", phase="sync")
+    assert t.tick() == 0
+    assert (t.batches(), sorted(reasons(t))) == ([], [12, 13, 14, 15])
+    newer_comments(t, 13)
+    t.seed.fail_times("adapter_pr_label_added", 1, "HTTP 502")
+    t.set("merge-batch", "20")
+
+    assert t.tick() == 0
+    assert [entry["pr"] for entry in listed(t) if entry["in_batch"]] == [14, 15]
+    assert reasons(t) == {12: "session", 13: "unread", 14: None, 15: None}
+    # The approval reads again, and the batch is still open.
+    assert t.tick() == 0
+    assert reasons(t) == {12: "session", 13: "unread", 14: None, 15: None}
 
 
 def test_a_pr_that_landed_since_the_approvals_were_read_says_so(t):
