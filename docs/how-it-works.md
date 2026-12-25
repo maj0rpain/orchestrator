@@ -247,7 +247,9 @@ one you set is gone from `origin`.
 A PR into a base branch other than the default says `Refs #N` rather than
 `Closes #N`, because GitHub only closes issues on merges into the default
 branch. `/orchestrator:release` closes them: the model writes the release
-PR's title and summary, and `orch.sh pr release` writes the `Closes` lines.
+PR's title and summary, and `orch.sh pr release` writes the `Closes` lines. The
+issue of a **base breakage** is the exception: the watcher closes it once its
+PR has merged into the base branch (see **Lifecycle**).
 
 ## Agent settings
 

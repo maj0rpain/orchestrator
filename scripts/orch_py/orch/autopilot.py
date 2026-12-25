@@ -35,8 +35,9 @@ its issue in canonical form
 leading zeros, where bash kept them as written. The gate `tick` and `watch`
 start with also checks the `rounds` and `budget` settings, where bash checked
 no setting past the permission mode, model and effort. The orch.sh children it
-starts: the watch's fresh `orch.sh autopilot tick` per tick, a tick's init and
-redo in a side checkout, its runs, and a run's `verification stop`.
+starts: the watch's fresh `orch.sh autopilot tick` per tick, a tick's init,
+`base set --flow` and redo in a side checkout, its runs, and a run's
+`verification stop`.
 """
 from __future__ import annotations
 
@@ -2705,7 +2706,7 @@ def tick_verb(ap: Autopilot) -> int:
     directly, just before its claim, its blockers in the same read: one no
     longer pickable, at another phase than its row, or waiting on an open
     blocker, is skipped silently, and the pickup acts on that read's limited
-    flag. A review whose PR is failing while its base is too, and one whose CI
+    flag and labels. A review whose PR is failing while its base is too, and one whose CI
     cannot be read, is then passed over with one line, taking no claim and no
     place under the cap (review_held, on the same readings); the label check
     runs after that and before the claim, so a check that dies leaves no claim
