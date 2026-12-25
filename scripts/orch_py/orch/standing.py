@@ -14,7 +14,7 @@ finish, sync dropped, limit stop, claim release, the pause a spec review round
 makes and a finished phase's close (standing_finish, with its label move),
 which the phase noun's finish runs for phase advance and for review ready.
 Each keeps the writes, order and messages of the bash standing_ function it
-was ported from, save eight departures; label_verdict, standing_pause,
+was ported from, save nine departures; label_verdict, standing_pause,
 standing_finish and standing_move_label had no bash copy left before
 standing.sh went. First, start refuses a closed issue, whose state bash never
 checked. Second, start reads the blockers of the issue before it posts, and
@@ -33,9 +33,13 @@ knew no approval; and its ending under auto-sync has the next sync request wait
 until the base's CI is not failing, unless the PR repairs the base's breakage,
 where bash's named the conflict alone. Seventh, a line that cannot be written to
 a landed record ends the attempt, where bash went on. Eighth, a comment goes to
-gh as text, so bash's deaths over a temp file for one are gone. The bash module
-never had the `merge`, `ci` and `base` phase words, the stops made under them
-and their wording, or a landed record's `opened` line, the opening stop.
+gh as text, so bash's deaths over a temp file for one are gone. Ninth, a death
+over a comments read whose answer does not parse ends in `its comments did not
+parse`, where bash's ended in `the comments could not be read`. What start's
+report on its plan and a gh failure's reason say apart from bash,
+orch/autopilot.py names. The bash module never had the `merge`, `ci` and `base`
+phase words, the stops made under them and their wording, or a landed record's
+`opened` line, the opening stop.
 
 A phase label, `orch:<phase>`, records an autopilot flow's phase on its
 issue. PHASES is the flow's phases in order, read from the phases module

@@ -38,42 +38,54 @@ drop of its lines older than a year; and the status file (orch.status_file) a
 tick writes at its start and end, with the needs-human issues read for it
 alone.
 
-Twenty-three departures. The settings and the arguments: (1) `run <issue>` reads
-its issue in canonical form (canonical_number), so the messages and paths
-naming it give it without leading zeros, where bash kept them as written. (2)
-The gate `tick` and `watch` start with also checks the `rounds` and `budget`
-settings, where bash checked no setting past the permission mode, model and
-effort. (3) `settings` and `show` list a tenth setting, base-breakage, and a
-tick refuses a bad one, or a bad CI grace knob, before any GitHub call, where
-bash listed nine and read neither. (4) A git config scope git cannot read is
-refused, where bash read it as holding nothing. (5) The unknown-op refusal
-names `merge` and `merge-candidates` too, where bash had neither.
+Twenty-six departures. The settings and the arguments: (1) `run <issue>` reads
+its issue in canonical form (canonical_number), so the messages and paths naming
+it give it without leading zeros, where bash kept them as written. (2) The gate
+`tick` and `watch` start with also checks the `rounds` and `budget` settings,
+where bash checked no setting past the permission mode, model and effort. (3)
+`settings` and `show` list a tenth setting, base-breakage, and a tick refuses a
+bad one, or a bad CI grace knob, before any GitHub call, where bash listed nine
+and read neither. (4) A git config scope git cannot read is refused, where bash
+read it as holding nothing. (5) The unknown-op refusal names `merge` and
+`merge-candidates` too, where bash had neither.
 
 The verbs: (6) `start` refuses a closed issue, an issue in a loop of open
 blockers and a failed blocker read, each before the post, and prints a third
-line, `waits for ` and each open blocker, for an issue that has one, where
-bash checked neither the issue's state nor its blockers and printed two.
-(7) An eligible `candidates` line ends in ` waits ` and the issue's open
-blockers, where bash's ended at the verdict. (8) `questions` also lists an
-issue at orch:done stopped by the merge queue, over its PR's CI or over its
-green base, where bash listed one stopped by a sync alone, and it skips an
-issue of no flow before it reads its comments, where bash read them, a failed
-read ending the verb. (9) `reply` refuses a file of whitespace alone, or one
-that is no text, where bash refused an empty one alone. (10) `sync-finish`
-and `sync-dropped` first move the PR's merge approval to the pushed commit,
-warning when that fails, where bash knew no approval. (11) `watch` holds its
-pidfile by a lock, so its refusal may name no pid and a failed lock is a death
-of its own, where bash went by the pidfile's record alone; and a tick that
-refuses TERM is a death naming its pid, where bash ignored it.
+line, `waits for ` and each open blocker, for an issue that has one, where bash
+checked neither the issue's state nor its blockers and printed two. (7) An
+eligible `candidates` line ends in ` waits ` and the issue's open blockers,
+where bash's ended at the verdict; a named issue's blockers take a read of their
+own, whose failure is a death bash did not have; `--all` and `--limit` take each
+issue's authorship, parent and blockers from the one listing, so bash's deaths
+over the trust check or the parent read of a listed issue are gone; and a parent
+in another repository is warned of and counts as none, where bash skipped its
+issue as a ticket. (8) `questions` also lists an issue at orch:done stopped by
+the merge queue, over its PR's CI or over its green base, where bash listed one
+stopped by a sync alone, and it skips an issue of no flow before it reads its
+comments, where bash read them, a failed read ending the verb. (9) `reply`
+refuses a file of whitespace alone, or one that is no text, where bash refused
+an empty one alone, and one that cannot be read before any GitHub read, where
+bash met that at the post. (10) `sync-finish` and `sync-dropped` first move the
+PR's merge approval to the pushed commit, warning when that fails, where bash
+knew no approval. (11) `watch` holds its pidfile by a lock, so its refusal may
+name no pid and a failed lock is a death of its own, where bash went by the
+pidfile's record alone; and a tick that refuses TERM is a death naming its pid,
+where bash ignored it. A pidfile that cannot be written, like a run record `run`
+cannot write, ends the verb with an `orch:` line naming the file, where bash
+showed the shell's own error.
 
 The records and the pauses: (12) a claim is told as this clone's by its claim
-identity, where bash went by the hostname, and an issue's tick record names
-the run once it is started, where bash's went on naming the tick. (13) A pause
-or hit file that exists but cannot be read is a death, the file kept, where
-bash took a pause as passed and a hit as none. (14) The GitHub pause's line
-says the tick still writes its status file, where bash said it does nothing;
-and a held usage pause ends the tick after the early pauses are looked at, so
-both can be named, where bash's tick ended at the first. (15) A usage limit's
+identity, where bash went by the hostname, and an issue's tick record names the
+run once it is started, where bash's went on naming the tick. (13) A pause or
+hit file that exists but cannot be read is a death, the file kept, where bash
+took a pause as passed and a hit as none. (14) The GitHub pause's line says the
+tick still writes its status file, where bash said it does nothing; and a held
+usage pause ends the tick after the early pauses are looked at, so both can be
+named, where bash's tick ended at the first. A GitHub pause that sync detection
+meets stops it at the next PR and ends the tick there, with the pause's line and
+exit 0, where bash's went through the rest of its table and on to the ranking;
+and one met in the done read or the merged-PR close ends the tick before the
+housekeeping, where bash next looked for one after it. (15) A usage limit's
 `resets <time>` that has only just passed is read as passed, where bash took the
 next such time. (16) A session's last reply that its log marks as not an error
 is not searched for a usage limit's message, so a session whose reply only
@@ -82,24 +94,46 @@ limit stop of it. (17) The label check runs at most once a tick, first in the
 housekeeping and otherwise before the tick's first label write or claim, and has
 more labels to ensure, where bash ran it on every unpaused tick. (18) A tick's
 stop keeps its landed record across ticks, so a retry goes on from the first
-write that did not land, where bash's began again. (19) The backstop line of a
-run whose launcher could not be started ends in `no session ran`, where bash's
-did not say so. (20) The plan comment that `rounds`, `budget` and Pickup's
-minimal plan step read or write, and the stderr of a step run in-process, are
-held in memory, so the deaths and failed steps bash had over a temp file for one
-are gone; the stop chain's state and a child step's stderr still take one.
+write that did not land, where bash's began again; a stop taken up again ends as
+the stop that opened the record, so stale cleanup finishes Pickup's stop as
+Pickup's, where bash made one of its own; and a record that cannot be made is
+warned of, the stop running without one. (19) The backstop line of a run whose
+launcher could not be started ends in `no session ran`, where bash's did not say
+so. (20) The plan comment that `rounds`, `budget` and Pickup's minimal plan step
+read or write, the stderr of a step run in-process, gh's output and the text of
+a comment are held in memory, so the deaths and failed steps bash had over a
+temp file for one are gone; the stop chain's state and a child step's stderr
+still take one.
 
-The tick's choices: (21) sync detection requests no sync while the base's CI is
-failing, unless the PR is the fix of that breakage, nor for a PR approved for
-merging, where bash requested one for every conflicting PR. (22) The ranking
-puts a base breakage's issue before every other, where bash ranked sync requests
-first, then by phase and age. (23) Pickup leaves unstarted, unclaimed, an issue
-waiting on an open blocker, a sync request aside, one whose earlier run in this
-clone is still alive, and a review whose PR and its base are both failing,
-unless the PR is the fix of that breakage, or whose CI cannot be read, where
-bash claimed each; and it passes over an issue a claim already holds with no
-direct read, where bash read it and tried the claim, a failure of either but a
-lost race ending the tick. The departures of the modules these run through are
+The tick's choices: (21) sync detection requests no sync while the base's CI
+cannot be read, nor while it is failing, unless the PR is the fix of that
+breakage, nor for a PR approved for merging, where bash requested one for every
+conflicting PR; and it lists the open PRs only when an issue at orch:done could
+take a step, and not again when the tick has listed them, where bash listed them
+whenever an issue was at orch:done. (22) The ranking puts a base breakage's
+issue before every other, where bash ranked sync requests first, then by phase
+and age. (23) Pickup leaves unstarted, unclaimed, an issue waiting on an open
+blocker, a sync request aside, one whose earlier run in this clone is still
+alive, and a review whose PR and its base are both failing, unless the PR is the
+fix of that breakage, or whose CI cannot be read, where bash claimed each; and
+it passes over an issue a claim already holds with no direct read, where bash
+read it and tried the claim, a failure of either but a lost race ending the
+tick.
+
+What the reads under them answer: (24) a plan with CRLF line ends, in a comment
+or in `start`'s file, reads as its LF twin, and a line that opens with an inline
+span in three backticks opens no code fence, where bash found no section in the
+one and read all below the other as fenced; and `start` reports a plan it cannot
+read in one FAIL line, `could not read <path>`, where bash reported each section
+missing. (25) A gh that cannot be started is reported as `gh could not be
+started (<why>); run orch.sh doctor`, where bash gave the shell's error; the
+rate-limit line in an autopilot process names the reset the pause records, an
+hour ahead at most, where bash's named the one it read; a PR listing cut at the
+issue-list limit is warned of, where bash said nothing; and an issue read whose
+answer does not parse is a failed read, where bash took its lines as they came.
+(26) Stale cleanup's stop names, as the session's log, only a file named in full
+as one, `<issue>-<phase>-<stamp>.log`, where bash took any
+`<issue>-<phase>-*.log`. The departures of the modules these run through are
 named there: the Standing module's in orch/standing.py, and those of Pickup's
 side checkout and the housekeeping's sweep in orch/side_checkout.py.
 
