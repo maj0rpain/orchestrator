@@ -96,8 +96,9 @@ class Placed(NamedTuple):
 def queue_order(git, bases: BaseReadings, queued: Sequence[QueuedPr],
                 goes_first: Callable[[QueuedPr], bool]) -> Dict[str, List[Placed]]:
     """The queue of each base branch in its order: by Place, then the oldest
-    issue's first, passing over each PR whose issue waits on the human. <goes_first> picks the fix of a failing base. Whether a PR is up to
-    date is read from the clone by <git>, on the tips <bases> knows, with no
+    issue's first, passing over each PR whose issue waits on the human.
+    <goes_first> picks the fix of a failing base. Whether a PR is up to date is
+    read from the clone by <git>, on the tips <bases> knows, with no
     GitHub call; one whose head the clone does not hold counts as not up to
     date, which only affects the order, since turn_of judges it afresh."""
     candidates = [pr for pr in queued if not pr.human]

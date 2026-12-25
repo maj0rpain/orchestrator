@@ -44,8 +44,8 @@ it give it without leading zeros, where bash kept them as written. (2) The gate
 where bash checked no setting past the permission mode, model and effort. (3)
 `settings` and `show` list a tenth and an eleventh setting, base-breakage and
 merge-batch, and a tick refuses a bad one, or a bad CI grace knob, before any
-GitHub call, where bash listed nine and read none of these. (4) A git config scope git cannot read is refused, where bash
-read it as holding nothing. (5) The unknown-op refusal names `merge` and
+GitHub call, where bash listed nine and read none of these. (4) A git config
+scope git cannot read is refused, where bash read it as holding nothing. (5) The unknown-op refusal names `merge` and
 `merge-candidates` too, where bash had neither.
 
 The verbs: (6) `start` refuses a closed issue, an issue in a loop of open

@@ -5,13 +5,14 @@ steps share, on the PRs its upkeep of the merge approvals found approved, and
 hands what they left to look at before the next tick to the Queue look module
 (orch/queue_look.py).
 
-On each base, in the order of its queue (queue_order, in orch/merge_queue.py),
-the first of these that there is has the turn: the fix of the failing base, alone;
-the batch PR this clone has open; a PR up to date with its base whose turn has
-begun, alone; a new merge batch; and the first PR, alone. While the batch PR of
+On each base the first of these that there is has the turn: the fix of the failing
+base, alone; the batch PR this clone has open; a PR up to date with its base whose
+turn has begun, alone; a new merge batch; and one PR, alone. Between equals the
+oldest issue's goes first, and a batch takes the PRs in that order. While the batch PR of
 another clone is open nothing is done there. A PR whose conflict a session is
-resolving keeps no turn. With the setting merge-batch at 1 the first PR of the
-order has the turn alone, one whose sync is going on included. The steps on one
+resolving keeps no turn. With the setting merge-batch at 1 the first PR in the
+order of the queue (queue_order, in orch/merge_queue.py) has the turn alone, one
+whose sync is going on included. The steps on one
 PR are the Merge step module's (orch/merge_step.py), those on a batch the Batch
 step module's (orch/batch_step.py). This module imports autopilot.py, which
 imports it, for type checking only, never at run time.
@@ -116,7 +117,8 @@ def _base_step(run: QueueRun, base: str, order: List[Placed], listed: Optional[O
         return _alone(run, order[0].pr)
     if batch is not None:
         return batch_turn(run, batch, [placed.pr for placed in order])
-    free = [placed for placed in order if not placed.pr.syncing]
+    free = sorted((placed for placed in order if not placed.pr.syncing),
+                  key=lambda placed: (placed.pr.issue, placed.pr.number))
     begun = next((placed.pr for placed in free if _turn_begun(run, placed)), None)
     if begun is not None:
         return _alone(run, begun)

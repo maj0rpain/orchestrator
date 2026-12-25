@@ -211,13 +211,24 @@ other new commit withdraws the approval.
 _Avoid_: approving review, auto-merge.
 
 **Merge queue**:
-The PRs holding a merge approval, merged one at a time per base branch, each
-after a base sync and green CI on the result. A PR up to date with its base goes
-first, then one whose sync is going on, then the oldest issue's. One whose issue
-carries `needs-human` stays in the queue and is passed over. The plugin's own,
-not GitHub's feature of that name. While the base branch is failing it takes
-only the approved PR of that base's base breakage.
+The PRs holding a merge approval, merged per base branch in merge batches, or
+alone where no batch can be built, each time after green CI on the result with
+the base's newest commit in it. A PR up to date with its base whose turn has
+begun, the queue having synced it to its head or waited on it there, is finished
+first; otherwise the oldest issue's goes first. One with a conflict is resolved
+beside the queue, or in its own turn where PRs go one at a time, and one whose
+issue carries `needs-human` is passed over. The plugin's own, not GitHub's
+feature of that name. While the base branch is failing it takes only the
+approved PR of that base's base breakage.
 _Avoid_: merge train.
+
+**Merge batch**:
+Approved PRs of one base branch that the watcher has combined to test and merge
+together, in a temporary PR of its own, the batch PR. It holds each PR at the
+head its merge approval covers and needs no approval itself. The PRs of one that
+failed, also after a rerun where one is possible, are its suspects until the one
+at fault is found; meanwhile no other PR of that base is batched.
+_Avoid_: merge train, bundle.
 
 **Merge stop**:
 The failure stop, with the phase word `merge`, by which the watcher sets aside a
@@ -377,10 +388,10 @@ limit or a GitHub quota below its reserve does.
 
 **Cap**:
 The most autopilot sessions a repo runs at once, sync slots aside, counted as
-the claim refs on origin, the brief claim of a merge queue step, a recovery
-sync, a `ci` stop or a base stop among them. It is soft: watchers acting in the
-same instant can overshoot it. A sync request may also take a sync slot beyond
-it.
+the claim refs on origin, the brief claims of a merge queue step (one for each
+PR of a merge batch), a recovery sync, a `ci` stop or a base stop among them. It
+is soft: watchers acting in the same instant can overshoot it. A sync request
+may also take a sync slot beyond it.
 
 **Sync slots**:
 The sessions beyond the cap, half the cap rounded down, that only sync requests

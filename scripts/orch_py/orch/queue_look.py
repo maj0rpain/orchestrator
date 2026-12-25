@@ -7,15 +7,15 @@ and at each of those bases, with a git fetch alone (base_settled, in
 orch/merge_settle.py), and runs the queue part of a tick once a look finds a
 wait over (look_ends_wait) or a base settled.
 
-What there is to look at is kept in the look record of this clone,
-<autopilot dir>/queue-look: per base branch the PR waited for, a batch PR or one
-whose turn it is alone, the base branches
-yet to settle, and the PRs that are done with until the next tick, each at the
-head it was looked at for. It says what to look at and never whose turn it is. A
-tick removes it as it starts and writes it as it ends; the child removes it
-before it looks and writes it as it ends. So nothing is looked at after either
-of them died. autopilot.py's `tick` does both, and the Merge step and
-Batch step modules (orch/merge_step.py, orch/batch_step.py) find the PRs waited for and the bases yet to settle.
+What there is to look at is kept in the look record of this clone, <autopilot
+dir>/queue-look: per base branch the PR waited for, a batch PR or one whose turn
+it is alone, the base branches yet to settle, and the PRs that are done with
+until the next tick, each at the head it was looked at for. It says what to look
+at and never whose turn it is. A tick removes it as it starts and writes it as
+it ends; the child removes it before it looks and writes it as it ends. So
+nothing is looked at after either of them died. autopilot.py's `tick` does both,
+and the Merge step and Batch step modules (orch/merge_step.py,
+orch/batch_step.py) find the PRs waited for and the bases yet to settle.
 """
 from __future__ import annotations
 

@@ -140,8 +140,8 @@ def front_sync(run: QueueRun, pr: QueuedPr) -> str:
 
 def sync_free(run: QueueRun, base: str) -> bool:
     """Whether the branch <base> has settled since the last merge into it
-    (base_settled), so that a PR may be synced with it, or a batch built on it. <run> leaves it to look
-    at while it has not, and no longer once it has."""
+    (base_settled), so that a PR may be synced with it, or a batch built on it.
+    <run> leaves it to look at while it has not, and no longer once it has."""
     tick_run = run.tick_run
     if base_settled(tick_run.ap.git, tick_run.main, base, int(tick_run.ap.clock())):
         run.left.settling.discard(base)

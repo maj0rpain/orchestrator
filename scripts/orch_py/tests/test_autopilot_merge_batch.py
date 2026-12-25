@@ -301,7 +301,7 @@ def test_an_up_to_date_pr_whose_turn_has_not_begun_joins_a_batch(t):
 
     assert t.tick() == 0
     [batch] = t.batches()
-    assert (t.held(batch), t.merged(14)) == ([14, 12, 13], [False])
+    assert (t.held(batch), t.merged(14)) == ([12, 13, 14], [False])
 
 
 def test_a_lost_wait_file_only_lets_the_pr_join_a_batch(t):
@@ -311,7 +311,7 @@ def test_a_lost_wait_file_only_lets_the_pr_join_a_batch(t):
 
     assert t.tick() == 0
     [batch] = t.batches()
-    assert (t.held(batch), t.merged(14)) == ([14, 12, 13], [False])
+    assert (t.held(batch), t.merged(14)) == ([12, 13, 14], [False])
 
 
 @pytest.mark.parametrize("label", ["orch:sync", "orch:running"])
@@ -367,6 +367,16 @@ def test_a_pr_left_out_has_its_turn_alone_once_no_batch_can_be_built(t, change):
 
     assert t.tick() == 0
     assert t.batches() == []
+    assert_sync_was_due(t)
+
+
+def test_with_no_batch_the_oldest_issue_s_pr_goes_before_one_up_to_date_with_no_turn_begun(t):
+    t.behind(7, 12)
+    t.seed.checks(12, "all", "failing")
+    t.approved(8, 13)
+
+    assert t.tick() == 0
+    assert (t.batches(), t.merged(13)) == ([], [False])
     assert_sync_was_due(t)
 
 

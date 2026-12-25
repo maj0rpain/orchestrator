@@ -1,14 +1,15 @@
-"""The Merge wait module, a concept module with no noun: how long the merge
-queue has waited on a PR, and how long a PR's recovery sync has not got through.
-A wait start is the tick's clock when a tick first had to wait on a PR whose
-head is up to date with its base, or when the queue's sync pushed that head. So
-it also tells that the PR's turn has begun at that head (wait_since). It is kept in a wait file of this clone,
-<autopilot dir>/merge-wait/<pr>-<head SHA>, holding epoch seconds, so each head
-has its own; for a batch PR in <autopilot dir>/batch-wait, by the same names. The first of a head's syncs that a later tick is to finish starts a
-wait of its own, on the syncs, in the file of that name ending in -sync, and for
-a recovery sync in <autopilot dir>/recovery-wait/<pr>-<head SHA>, a folder of its
-own, since the merge queue ends every wait in its folder on a PR it does not
-hold.
+"""The Merge wait module, a concept module with no noun: how long the merge queue
+has waited on a PR, and how long a PR's recovery sync has not got through. A
+wait start is the tick's clock when a tick first had to wait on a PR whose head
+is up to date with its base, or when the queue's sync pushed that head. So it
+also tells that the PR's turn has begun at that head (wait_since). It is kept in
+a wait file of this clone, <autopilot dir>/merge-wait/<pr>-<head SHA>, holding
+epoch seconds, so each head has its own; for a batch PR in <autopilot
+dir>/batch-wait, by the same names. The first of a head's syncs that a later
+tick is to finish starts a wait of its own, on the syncs, in the file of that
+name ending in -sync, and for a recovery sync in <autopilot
+dir>/recovery-wait/<pr>-<head SHA>, a folder of its own, since the merge queue
+ends every wait in its folder on a PR it does not hold.
 
 A step of the tick starts a wait and asks whether it is over in one call
 (wait_started_and_over): the merge queue's (orch/merge_step.py) on a PR, the
