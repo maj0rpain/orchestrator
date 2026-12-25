@@ -698,7 +698,7 @@ def test_a_closed_ticket_s_merged_branch_with_no_worktree_is_deleted_discarding_
         ticket7_repo, seed, capsys):
     reclaim_setup(ticket7_repo, seed, capsys, 1)
     report(ticket7_repo, 7)
-    merged(seed, capsys, 7)
+    assert orch_ticket(seed, "merge", "7") == 0
     assert orch_ticket(seed, "close", "7") == 0
     branch_alone(ticket7_repo)
 
