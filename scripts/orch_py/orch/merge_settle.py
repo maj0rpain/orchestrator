@@ -5,7 +5,8 @@ run is not wasted.
 
 The Merge step module (orch/merge_step.py) records each merge it makes
 (settle_start), and asks before a sync whether the base has settled
-(base_settled). The last merge into each base branch is kept in a settle file of
+(base_settled); `autopilot tick --queue` asks it of each base the look record
+(orch/queue_look.py) says has yet to settle. The last merge into each base branch is kept in a settle file of
 this clone, <autopilot dir>/merge-settle/<base, percent-encoded>, holding its
 epoch seconds and the merge commit. A file that is lost, does not read as such a
 record or is dated in the future means no wait: a PR synced too early only needs
@@ -72,7 +73,7 @@ def base_settled(git, main: str, base: str, at: int) -> bool:
     try:
         tip = base_tip(git, base)
     except GhFailed as failed:
-        warn("could not tell whether %s has settled since the last merge: %s - the next tick"
+        warn("could not tell whether %s has settled since the last merge: %s - the next step"
              " tries again" % (base, gh_reason(failed.stderr)))
         return False
     return tip != merge.commit and git.is_ancestor(merge.commit, tip)

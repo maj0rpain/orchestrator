@@ -914,6 +914,10 @@ def test_a_merge_github_did_not_answer_holds_no_sync(t):
     assert_sync_was_due(t)
 
 
+NOT_FETCHED = ("orch: could not tell whether main has settled since the last merge: could not fetch"
+               " main: fatal: no route - the next step tries again\n")
+
+
 def test_a_base_that_cannot_be_fetched_is_warned_of_and_has_not_settled(t, capsys):
     merged_before_the_next(t)
     released(t)
@@ -930,9 +934,7 @@ def test_a_base_that_cannot_be_fetched_is_warned_of_and_has_not_settled(t, capsy
     t.after(29)
     assert t.tick(gh_class=Unreached) == 0
     assert t.seed.comments_of(7) == []
-    assert capsys.readouterr().err == (
-        "orch: could not tell whether main has settled since the last merge: could not"
-        " fetch main: fatal: no route - the next tick tries again\n")
+    assert capsys.readouterr().err == NOT_FETCHED
 
 
 def test_a_wait_that_is_over_needs_no_fetch_of_the_base(t):
@@ -1359,9 +1361,11 @@ def test_a_child_that_died_leaves_nothing_to_look_at(t):
 
 
 @pytest.mark.parametrize("text", [
-    None, "", "soon\n", "[]\n", '{"waited": {"main": [12]}, "done": []}\n',
-    '{"waited": {"main": ["12", "abc"]}, "done": []}\n', '{"waited": {}}\n',
-], ids=["lost", "empty", "no JSON", "no record", "no head", "no number", "cut"])
+    None, "", "soon\n", "[]\n", '{"waited": {}, "settling": ["main"]}\n',
+    '{"waited": {"main": [12]}, "settling": ["main"], "done": []}\n',
+    '{"waited": {"main": ["12", "abc"]}, "settling": ["main"], "done": []}\n',
+    '{"waited": {}, "settling": [12], "done": []}\n',
+], ids=["lost", "empty", "no JSON", "no record", "cut", "no head", "no number", "no base"])
 def test_with_a_look_record_that_does_not_read_nothing_is_looked_at(t, capsys, text):
     waiting(t)
     os.remove(t.path(LOOK_RECORD))
@@ -1535,6 +1539,161 @@ def test_a_github_limit_met_after_a_look_that_found_a_wait_over_holds_the_queue_
     # The pause over, its reading has started no queue part yet.
     assert QUEUE_PART in between(t, HOUR + 1)
     assert t.merged(12) == [True]
+
+
+def test_after_a_merge_the_first_run_to_find_the_base_settled_syncs_the_next_pr(t, capsys):
+    merged_before_the_next(t)
+    capsys.readouterr()
+    assert between(t) == []
+    assert (t.seed.comments_of(7), capsys.readouterr()) == ([], ("", ""))
+
+    released(t)
+    assert QUEUE_PART in between(t, 29)
+    assert_sync_was_due(t)
+
+
+def merged_with_none_next(t):
+    """The same merge as merged_before_the_next's, with no other PR approved."""
+    t.approved(8, 13)
+    t.seed.pr_merge_commit(13, MERGE_COMMIT)
+    assert t.tick() == 0
+    assert t.merged(13) == [True]
+    main_at(t, MERGE_COMMIT, TIP)
+
+
+def test_a_pr_approved_after_the_merge_is_synced_once_the_base_has_settled(t):
+    merged_with_none_next(t)
+    t.behind(7, 12)
+    main_at(t, MERGE_COMMIT, TIP)
+
+    assert between(t) == []
+    assert QUEUE_PART in between(t, 30)
+    assert_sync_was_due(t)
+
+
+def test_one_merge_starts_the_queue_part_once(t):
+    merged_with_none_next(t)
+    released(t)
+
+    assert QUEUE_PART in between(t)
+    assert between(t, 30) == []
+
+
+def test_after_a_merge_by_the_queue_part_too_the_next_pr_is_synced_once_settled(t):
+    t.behind(7, 12)
+    t.approved(8, 13)
+    t.seed.checks(13, "all", "pending")
+    t.seed.pr_merge_commit(13, MERGE_COMMIT)
+    assert t.tick() == 0
+    t.seed.checks(13, "all", "green")
+    between(t)
+    assert t.merged(12, 13) == [False, True]
+
+    main_at(t, MERGE_COMMIT, TIP)
+    assert between(t, 30) == []
+    assert QUEUE_PART in between(t, 45)
+    assert_sync_was_due(t)
+
+
+def test_a_failed_fetch_of_a_settling_base_is_warned_of_and_tried_again_by_the_next_run(t, capsys):
+    merged_before_the_next(t)
+    released(t)
+    t.git.seed("fetch_branch", "main", answer=GitFailure(128, "fatal: no route\n"))
+    capsys.readouterr()
+
+    assert between(t, 14) == []
+    assert (t.seed.comments_of(7), capsys.readouterr().err) == ([], NOT_FETCHED)
+
+    t.git.seed("fetch_branch", "main", answer=None)
+    assert QUEUE_PART in between(t, 29)
+    assert_sync_was_due(t)
+
+
+def test_a_queue_part_for_another_base_leaves_a_settling_base_to_settle(t):
+    t.base(OLDER, name="uat")
+    t.approved(9, 14, base="uat", tip=OLDER)
+    t.seed.checks(14, "all", "pending")
+    merged_before_the_next(t)
+    t.seed.checks(14, "all", "green")
+
+    assert QUEUE_PART in between(t)
+    assert (t.merged(14), t.seed.comments_of(7)) == ([True], [])
+
+    released(t)
+    assert QUEUE_PART in between(t, 29)
+    assert_sync_was_due(t)
+
+
+def test_a_base_that_settles_during_another_base_s_queue_part_starts_none_of_its_own(t):
+    t.base(OLDER, name="uat")
+    t.approved(9, 14, base="uat", tip=OLDER)
+    t.seed.checks(14, "all", "pending")
+    merged_before_the_next(t)
+    t.seed.checks(14, "all", "failing")
+
+    class Releasing(OperationsGh):
+        """A GitHub on which the release commit lands as the queue part starts."""
+
+        def prs_open_labelled(self, label):
+            released(t)
+            return super().prs_open_labelled(label)
+
+    assert QUEUE_PART in between(t, gh_class=Releasing)
+    assert_sync_was_due(t)
+    assert between(t, 30) == []
+
+
+@pytest.mark.parametrize("change", [
+    lambda t: None,
+    lambda t: t.seed.labels(7, "orch:done", "orch:running"),
+    lambda t: t.seed.fail_times(QUEUE_PART, 1, "HTTP 502"),
+    lambda t: os.remove(t.path(LOOK_RECORD)),
+], ids=["the next PR held", "the next PR busy", "the approvals unread", "the look record lost"])
+def test_a_tick_before_the_base_has_settled_leaves_it_to_settle(t, change):
+    merged_before_the_next(t)
+    t.full()
+    change(t)
+    t.after(10)
+    assert t.tick() == 0
+    t.seed.labels(7, "orch:done")
+
+    released(t)
+    assert QUEUE_PART in between(t, 25)
+    assert_sync_was_due(t)
+
+
+def test_a_tick_that_finds_the_base_settled_leaves_no_queue_part_to_run(t):
+    merged_before_the_next(t)
+    released(t)
+    t.after(10)
+    assert t.tick() == 0
+    assert_sync_was_due(t)
+
+    assert between(t, 25) == []
+
+
+@pytest.mark.parametrize("name", ["github-limit", "github-early-core"])
+def test_a_tick_a_github_pause_held_leaves_no_base_to_settle(t, name):
+    merged_before_the_next(t)
+    t.pause(name, NOW + 20)
+    t.after(10)
+    assert t.tick() == 0
+
+    released(t)
+    assert between(t, 25) == []
+
+
+def test_a_github_limit_a_look_meets_leaves_a_settled_base_to_the_next_run(t):
+    t.base(OLDER, name="uat")
+    t.approved(9, 14, base="uat", tip=OLDER)
+    t.seed.checks(14, "all", "pending")
+    merged_before_the_next(t)
+    released(t)
+    t.seed.fail_times(LOOK, 1, API_LIMIT + "\n")
+
+    assert between(t) == [LOOK]
+    assert QUEUE_PART in between(t, HOUR + 1)
+    assert_sync_was_due(t)
 
 
 def test_between_ticks_only_the_queue_part_of_a_tick_runs(t):

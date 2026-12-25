@@ -630,11 +630,12 @@ After the watcher has merged a PR into a base branch, that base is given time to
 settle, so that the next PR is not synced, and its CI not run, just before a
 release commit lands: no PR of the queue is synced with that base until its
 newest commit is one that came after the merge, or 30 seconds have passed since
-the merge. In a repo where nothing is pushed after a merge, or where GitHub's
-answer named no merge commit, the 30 seconds always pass; they are not a
-setting. The queues of other base branches go on. When the base cannot be
-fetched, the watcher's log says so and the base counts as not settled until the
-30 seconds are over. The last merge into each base is kept in a file under
+the merge. The first tick, or run between two ticks (see below), that finds the
+base settled syncs the next PR. In a repo where nothing is pushed after a merge,
+or where GitHub's answer named no merge commit, the 30 seconds always pass; they
+are not a setting. The queues of other base branches go on. When the base cannot
+be fetched, the watcher's log says so and the base counts as not settled until
+the 30 seconds are over. The last merge into each base is kept in a file under
 `.orchestrator/autopilot/merge-settle/` in the main checkout. A file that is
 lost or dated in the future, one that cannot be written, which the log names,
 and a merge GitHub did not answer all mean no wait: the next PR may then need a
@@ -691,10 +692,20 @@ lost `orch:merge`, the run checks the approvals and takes the queue's steps at
 once, as a tick does, and does nothing else of a tick. A PR whose look failed,
 or whose look started this, is not looked at again at that head before the next
 tick. A pause for GitHub's API limits holds the looks; a usage limit does not.
-What there is to look at is kept in `.orchestrator/autopilot/queue-look` in the
-main checkout. Losing that file only means that no PR is looked at before the
-next tick, and one that cannot be written or removed is named in the log. Where
-a scheduler runs the ticks instead of `autopilot watch`, there are no such
+
+After a merge, the same command also looks whether the base has settled, with a
+`git fetch` and no GitHub API call. The first run that finds it settled checks
+the approvals and takes the queue's steps, once for that merge, so the next PR
+is synced without waiting for a tick. This holds also when no PR was waited for
+on that base. Until then nothing is synced with the base, and a fetch that fails
+is named in the log and tried again by the next run.
+
+What there is to look at, the PRs waited for and the bases that have yet to
+settle, is kept in `.orchestrator/autopilot/queue-look` in the main checkout.
+Losing that file only means that nothing is looked at before the next tick, and
+one that cannot be written or removed is named in the log.
+
+Where a scheduler runs the ticks instead of `autopilot watch`, there are no such
 looks: the next tick does it all (see **Running it**).
 
 The watcher also writes two files into its clone's `.orchestrator/autopilot/`,
@@ -1011,13 +1022,14 @@ have a scheduler (cron or similar) call `orch.sh autopilot tick`.
 
 `autopilot watch` waits `<seconds>` from the end of one tick to the start of the
 next. In that pause it starts `orch.sh autopilot tick --queue` every 15 seconds,
-which looks at the PRs the merge queue waits for (see **Lifecycle**). It never
-runs two at once, nor one beside a tick: one that takes longer than the pause
-delays the next tick until it has ended. One that fails is named in the
-watcher's log and the watch goes on. The 15 seconds are not a setting, and with
-`--every` at 15 or below there are no looks. A scheduler that runs the ticks
-gets none either, so there the queue moves only on a tick. Stopping the watch
-also stops the tick or the look it is running.
+which looks at the PRs the merge queue waits for and at the bases yet to settle
+after a merge (see **Lifecycle**). It never runs two at once, nor one beside a
+tick: one that takes longer than the pause delays the next tick until it has
+ended. One that fails is named in the watcher's log and the watch goes on. The
+15 seconds are not a setting, and with `--every` at 15 or below there are no
+looks. A scheduler that runs the ticks gets none either, so there the queue
+moves only on a tick. Stopping the watch also stops the tick or the look it is
+running.
 
 The **pickup rule**: open, neither `orch:running` nor `needs-human`, and either
 a phase label other than `orch:done` with no open blocker, or `orch:done` with a
@@ -1324,7 +1336,7 @@ tick there with exit 0.
 | `orch.sh autopilot candidates [<n>... \| --all \| --limit <k>]` | List, one line per issue, whether a quick autopilot may send it (`eligible none`, `move` or `override`) or why not (`skip <reason>`). A blocked issue stays eligible, and its line ends in its open blockers (`6522 eligible move waits #6521`). Writes nothing. |
 | `orch.sh autopilot watch [--every <seconds>]` | Run the watcher, a tick every `<seconds>`, with `tick --queue` every 15 seconds between two ticks. |
 | `orch.sh autopilot tick` | Run the watcher once. |
-| `orch.sh autopilot tick --queue` | Between two ticks, look at the approved PRs the last tick left waiting for their CI or mergeability, and run the merge queue alone where one is ready, failed or changed. Makes no GitHub call when none is waiting. |
+| `orch.sh autopilot tick --queue` | Between two ticks, look at the approved PRs the last tick left waiting for their CI or mergeability, and with a `git fetch` at the base branches that have yet to settle after a merge, and run the merge queue alone where a PR is ready, failed or changed, or a base has settled. Makes no GitHub call when no PR is waiting and no base has settled. |
 | `orch.sh autopilot questions` | List the repo's open `needs-human` autopilot issues: issue, kind (`question`, `replied` or `stop`), phase (`sync`, `merge` or `ci` for a stop at `orch:done`, `base` for a base stop at any phase) and comment URL. |
 | `orch.sh autopilot reply <issue> <file>` | Post `<file>` as a comment, then remove `needs-human`; refused unless the label is on and no reply follows the newest question (a re-entry comment is no reply). |
 | `orch.sh autopilot resume <issue>` | Remove `needs-human` from the issue, nothing else. |

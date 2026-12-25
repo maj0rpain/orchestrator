@@ -208,6 +208,7 @@ from orch.issue_timeline import (Entry, timeline_answers, timeline_body, timelin
 from orch.marked_comment import marked_comment_write
 from orch.merge_approval import (MERGE_LABEL, MERGE_LABEL_ENTRY, Approver, OpenPrs,
                                  OpenPrsReading, QueuedPr, Upkeep)
+from orch.merge_settle import base_settled
 from orch.merge_step import QueueRun, queue_steps
 from orch.merge_sync import SyncEnd, SyncPr, queue_sync
 from orch.merge_wait import ON_RECOVERY, QUEUE_WAITS, RECOVERY_WAITS, waits_end_but
@@ -1789,20 +1790,20 @@ def approvals_tend(tick_run: TickRun, approver: Approver,
 
 
 def queue_part(tick_run: TickRun, readings: TickReadings, held: Set[str], grace: float,
-               labels_check: Callable[[], None], waited: Dict[str, WaitedPr]) -> Set[str]:
+               labels_check: Callable[[], None], left: LookRecord) -> Set[str]:
     """The tick's queue part: the upkeep of the merge approvals
     (approvals_tend), <held> naming the issues with a claim held, then the merge
     queue's steps on the PRs it found approved (queue_steps), on the tick's
     <readings>, with the <grace> of a PR with no checks and the <labels_check>
-    of a step's claim. The steps leave in <waited>, by base branch, the PRs they
-    wait for. Where the upkeep failed, or a GitHub pause holds after it, no step
-    is taken and <waited> stays as it was. The issues whose claim a step left
-    held."""
+    of a step's claim. The steps put in <left> the PRs they wait for and the
+    bases yet to settle. Where the upkeep failed, or a GitHub pause holds after
+    it, no step is taken and <left> stays as it was. The issues whose claim a
+    step left held."""
     approver = Approver(tick_run.gh)
     queued = approvals_tend(tick_run, approver, held)
     if queued is None or github_paused(tick_run):
         return set()
-    return queue_steps(QueueRun(tick_run, approver, readings, grace, labels_check, waited), queued)
+    return queue_steps(QueueRun(tick_run, approver, readings, grace, labels_check, left), queued)
 
 
 def pr_failed(gh, pr: OpenPr) -> Tuple[str, ...]:
@@ -2656,19 +2657,21 @@ def tick_verb(ap: Autopilot) -> int:
     pause ended early included, but not by one that dies; nothing about it stops
     the tick. The look record (orch/queue_look.py), which `tick --queue` reads, is
     removed as the tick starts and written once it is over, but not by one that
-    dies or leaves a GitHub pause holding."""
+    dies or leaves a GitHub or early pause holding; a base it says has yet to
+    settle stays in it until a step finds the base settled."""
     settings, main = tick_set_up(ap)
     status = status_file_of(ap, main, settings.cap, settings.slots)
     status.begin()
-    # What the last tick or child left to look at is judged afresh by this one.
+    # The PRs the last tick or child left to look at are judged afresh by this one;
+    # a base goes on settling until a step finds that it has.
+    left = LookRecord({}, look_record_read(main).settling, [])
     look_record_remove(main)
     # Making the adapter makes no GitHub call: while a GitHub pause holds,
     # the tick still makes none.
     tick_run = tick_run_of(ap, main)
-    waited: Dict[str, WaitedPr] = {}
-    paused = tick_pass(tick_run, settings, status, waited)
+    paused = tick_pass(tick_run, settings, status, left)
     if not github_paused(tick_run):
-        look_record_write(main, LookRecord(waited, []))
+        look_record_write(main, left)
     status.end(paused, lambda: pauses_held(ap, main))
     return 0
 
@@ -2697,30 +2700,34 @@ def tick_set_up(ap: Autopilot) -> Tuple[TickSettings, str]:
 
 def queue_tick_verb(ap: Autopilot) -> int:
     """`autopilot tick --queue`, run between two ticks: looks once at each PR
-    the look record (orch/queue_look.py) says the merge queue waits for, and
-    where a look finds the wait over runs the queue part of a tick at once, and
-    nothing else of one. The GitHub limit pause and the early pauses hold it,
-    silently, with the record left as it is; a usage pause does not. With
-    nothing to look at it makes no GitHub call. Else it removes the record
-    before it looks and writes it again as it ends, so one that dies leaves
-    nothing to look at. A PR whose look failed, or started the queue part, is
-    done with until the next tick, whatever the queue part says of it. It leaves
-    the status file alone."""
+    the look record (orch/queue_look.py) says the merge queue waits for, and at
+    each base branch it says has yet to settle after a merge, and where a look
+    finds the wait over or a base settled runs the queue part of a tick at once,
+    and nothing else of one. The GitHub limit pause and the early pauses hold
+    it, silently, with the record left as it is; a usage pause does not. With no
+    PR to look at and no base settled it makes no GitHub call. With anything to
+    look at it removes the record before it looks and writes it again as it
+    ends, so one that dies leaves nothing to look at. A PR whose look failed, or
+    started the queue part, is done with until the next tick, whatever the queue
+    part says of it, and a base found settled starts it once. It leaves the
+    status file alone."""
     settings, main = tick_set_up(ap)
     if any(kind != "usage" for kind, _ in pauses_held(ap, main)):
         return 0
     record = look_record_read(main)
-    if not record.waited or not look_record_remove(main):
+    if not (record.waited or record.settling) or not look_record_remove(main):
         return 0
+    now = int(ap.clock())
+    settled_bases = {base for base in record.settling if base_settled(ap.git, main, base, now)}
     tick_run = tick_run_of(ap, main)
     ended, failed = looks_made(tick_run, list(record.waited.values()))
-    done = record.done + failed
-    waited = dict(record.waited)
-    if ended and not github_paused(tick_run):
-        done += ended
-        queue_part_alone(tick_run, settings.grace, waited)
-    look_record_write(main, LookRecord(
-        {base: pr for base, pr in waited.items() if pr not in done}, done))
+    left = LookRecord(dict(record.waited), set(record.settling), record.done + failed)
+    if (ended or settled_bases) and not github_paused(tick_run):
+        left.done.extend(ended)
+        left.settling.difference_update(settled_bases)
+        queue_part_alone(tick_run, settings.grace, left)
+    still_waited = {base: pr for base, pr in left.waited.items() if pr not in left.done}
+    look_record_write(main, left._replace(waited=still_waited))
     return 0
 
 
@@ -2746,8 +2753,8 @@ def looks_made(tick_run: TickRun,
     return ended, failed
 
 
-def queue_part_alone(tick_run: TickRun, grace: float, waited: Dict[str, WaitedPr]) -> None:
-    """queue_part with no tick around it, <grace> and <waited> as there: on the
+def queue_part_alone(tick_run: TickRun, grace: float, left: LookRecord) -> None:
+    """queue_part with no tick around it, <grace> and <left> as there: on the
     claims and the readings it needs, read now. A claim a step leaves held is the
     next tick's stale cleanup's."""
     held = {claim.issue for claim in claims_read_or_die(tick_run.gh)}
@@ -2758,7 +2765,7 @@ def queue_part_alone(tick_run: TickRun, grace: float, waited: Dict[str, WaitedPr
     except GhFailed as failed:
         warn("could not list the open issues labelled %s: %s - no PR is taken for the fix of a"
              " failing base" % (BROKEN_LABEL, gh_reason(failed.stderr)))
-    queue_part(tick_run, readings, held, grace, labels_check_once(tick_run.gh), waited)
+    queue_part(tick_run, readings, held, grace, labels_check_once(tick_run.gh), left)
 
 
 def held_claims_record(tick_run: TickRun, status: StatusFile, held: Set[str], left: Set[str],
@@ -2785,10 +2792,10 @@ class TickSettings(NamedTuple):
 
 
 def tick_pass(tick_run: TickRun, settings: TickSettings, status: StatusFile,
-              waited: Dict[str, WaitedPr]) -> bool:
+              left: LookRecord) -> bool:
     """tick_verb's steps from the GitHub limit pause check on, by <settings>,
-    telling <status> what they read and do, and putting in <waited> the PRs the
-    merge queue waits for (queue_part). Whether a Limit pause ended them
+    telling <status> what they read and do, and putting in <left> what the
+    merge queue leaves to look at (queue_part). Whether a Limit pause ended them
     early."""
     ap, main, gh = tick_run.ap, tick_run.main, tick_run.gh
     if pause_until(tick_run, github_pause(main)):
@@ -2822,8 +2829,11 @@ def tick_pass(tick_run: TickRun, settings: TickSettings, status: StatusFile,
         held_claims_record(tick_run, status, held, watched.held, STANDING_BASE_PHASE)
         # A stop put needs-human on the issue after the done table was read.
         table = [row for row in table if row[0] not in watched.stopped]
-    if not early_paused and not github_paused(tick_run):
-        merging = queue_part(tick_run, readings, held, settings.grace, labels_check, waited)
+    if early_paused:
+        # This pause ends the tick early, which leaves nothing to look at.
+        left.settling.clear()
+    elif not github_paused(tick_run):
+        merging = queue_part(tick_run, readings, held, settings.grace, labels_check, left)
         held_claims_record(tick_run, status, held, merging, STANDING_MERGE_PHASE)
     if usage_paused or early_paused or pause_until(tick_run, github_pause(main)):
         return True

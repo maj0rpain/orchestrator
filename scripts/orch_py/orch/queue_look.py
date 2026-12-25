@@ -1,23 +1,25 @@
 """The Queue look module, a concept module with no noun: the merge queue looked
 at between two ticks. A tick leaves behind which PR each base branch's turn
 waits for with nothing but its CI, or GitHub's computing of its mergeability,
-still missing; `autopilot tick --queue` looks at each of those PRs, one GitHub
-request each, and runs the queue part of a tick once a look finds the wait over
-(look_ends_wait).
+still missing, and which base branches have yet to settle after a merge;
+`autopilot tick --queue` looks at each of those PRs, one GitHub request each,
+and at each of those bases, with a git fetch alone (base_settled, in
+orch/merge_settle.py), and runs the queue part of a tick once a look finds a
+wait over (look_ends_wait) or a base settled.
 
 What there is to look at is kept in the look record of this clone,
-<autopilot dir>/queue-look: per base branch the PR waited for, and the PRs that
-are done with until the next tick, each at the head it was looked at for. It
-says what to look at and never whose turn it is. A tick removes it as it starts
-and writes it as it ends; the child removes it before it looks and writes it as
-it ends. So nothing is looked at after either of them died. autopilot.py's
-`tick` does both, and the Merge step module (orch/merge_step.py) finds the PRs
-waited for.
+<autopilot dir>/queue-look: per base branch the PR waited for, the base branches
+yet to settle, and the PRs that are done with until the next tick, each at the
+head it was looked at for. It says what to look at and never whose turn it is. A
+tick removes it as it starts and writes it as it ends; the child removes it
+before it looks and writes it as it ends. So nothing is looked at after either
+of them died. autopilot.py's `tick` does both, and the Merge step module
+(orch/merge_step.py) finds the PRs waited for and the bases yet to settle.
 """
 from __future__ import annotations
 
 import json
-from typing import Dict, List, NamedTuple
+from typing import Dict, List, NamedTuple, Set
 
 from orch.autopilot_session import autopilot_dir
 from orch.ci import VERDICT_FAILING, VERDICT_GREEN, ci_look_classify
@@ -35,10 +37,12 @@ class WaitedPr(NamedTuple):
 
 
 class LookRecord(NamedTuple):
-    """What a tick or a child left for the next child: the PR <waited> for on
-    each base branch, and the PRs <done> with until the next tick."""
+    """What a tick or a child leaves for the next child: the PR <waited> for on
+    each base branch, the base branches yet to settle after a merge, <settling>,
+    and the PRs <done> with until the next tick."""
 
     waited: Dict[str, WaitedPr]
+    settling: Set[str]
     done: List[WaitedPr]
 
 
@@ -56,15 +60,24 @@ def _waited_pr(value: object) -> WaitedPr:
     return WaitedPr(number, head)
 
 
+def _base_name(value: object) -> str:
+    """One base branch of the record. Raises ValueError on a value that is not
+    one."""
+    if not isinstance(value, str):
+        raise ValueError("no base branch: %r" % (value,))
+    return value
+
+
 def look_record_read(main: str) -> LookRecord:
     """The look record under <main>. One that is lost or cannot be read holds
     nothing, silently: it costs only the looks before the next tick."""
     try:
         kept = json.loads(read_text(look_record_path(main)) or "")
         return LookRecord({base: _waited_pr(pr) for base, pr in kept["waited"].items()},
+                          {_base_name(base) for base in kept["settling"]},
                           [_waited_pr(pr) for pr in kept["done"]])
     except (ValueError, RecursionError, KeyError, TypeError, AttributeError):
-        return LookRecord({}, [])
+        return LookRecord({}, set(), [])
 
 
 def look_record_remove(main: str) -> bool:
@@ -82,10 +95,11 @@ def look_record_remove(main: str) -> bool:
 def look_record_write(main: str, record: LookRecord) -> None:
     """Writes <record> under <main>, but for one that holds nothing. One that
     cannot be written is warned of."""
-    if not record.waited and not record.done:
+    if not any(record):
         return
     path = look_record_path(main)
-    if not file_write_atomic(path, json.dumps(record._asdict()) + "\n"):
+    kept = {"waited": record.waited, "settling": sorted(record.settling), "done": record.done}
+    if not file_write_atomic(path, json.dumps(kept) + "\n"):
         warn("could not write the look record %s: the merge queue's PRs are not looked at before"
              " the next tick" % path)
 

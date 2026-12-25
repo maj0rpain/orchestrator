@@ -221,11 +221,13 @@ orch.sh - deterministic operations for the orchestrator flow
   autopilot tick --queue      the merge queue alone, between two ticks: look
                               once, with one GitHub request each, at the PRs
                               the last tick left waiting for their CI or their
-                              mergeability, and where the checks have finished
-                              or the PR has changed, check the merge approvals
-                              and take the queue's steps as a tick does; no
-                              GitHub call with none waiting or while a GitHub
-                              pause holds
+                              mergeability, and with a git fetch at the base
+                              branches yet to settle after a merge, and where
+                              the checks have finished, the PR has changed or a
+                              base has settled, check the merge approvals and
+                              take the queue's steps as a tick does; no GitHub
+                              call with no PR waiting and no base settled, or
+                              while a GitHub pause holds
   autopilot watch [--every <seconds>]
                               repeat tick (default 60 s) until interrupted,
                               with tick --queue every 15 s between two ticks;
