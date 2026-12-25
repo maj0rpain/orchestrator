@@ -1,24 +1,32 @@
-"""The side-checkout concept module's add, finished sweep (prune) and
-lookups - the verbs `orch.sh side-checkout add` and `prune` run, and Python
-autopilot reaches - on a FakeGit checkout at tmp_path and the gh fake on its
-store: their stdout, stderr and status, and what they leave on disk and on
-the fake. Each message is the one the bash side-checkout noun gave, verbatim,
-and the cases are those its bash add, prune, covered-tip, fork-PR, merged-PR
-close and default-branch sections checked - save, on both counts, three of
-orch.side_checkout's departures from bash, which have no bash original. The
-second is the sweep's branch test: a finished flow's checkout on another
-branch or on none is skipped as not on the flow's branch, and its cases. The
-third is the stale record of a worktree whose folder was deleted by hand:
-add's refusal of its path, and the cases for it and for the worktree list add
-and the name choice read to find it. The fourth is the merged-PR close's
-warning of a recorded PR that is no plain number, and its case. Nor have the
-cases of later changes to the refusals a bash original: a git config that
-cannot be read; a flow-less side checkout kept for the ticket worktrees under
-it; the lines naming each ticket worktree left, new in every refusal of the
-sweep over them - a side checkout's flow's archive, the main checkout's, and
-the flow-less removal - where bash gave a refusal's first line alone; a removal
-or a branch delete git refused giving no reason; and git's own error above
-add's refusal when the base branch cannot be fetched, which bash dropped."""
+"""The side-checkout concept module's add, finished sweep (prune) and lookups -
+the verbs `orch.sh side-checkout add` and `prune` run, and Python autopilot
+reaches - on a FakeGit checkout at tmp_path and the gh fake on its store: their
+stdout, stderr and status, and what they leave on disk and on the fake. Each
+message is the one the bash side-checkout noun gave, verbatim, and the cases it
+was ported with are those its bash add, prune, covered-tip, fork-PR, merged-PR
+close, marker-issue and default-branch sections checked, with the bash
+autopilot section's on the name a picked-up issue's side checkout is made under
+- save, on both counts, three of orch.side_checkout's departures from bash,
+which have no bash original. The second is the sweep's branch test: a finished
+flow's checkout on another branch or on none is skipped as not on the flow's
+branch, and its cases. The third is the stale record of a worktree whose folder
+was deleted by hand: add's refusal of its path, and the cases for it and for
+the worktree list add and the name choice read to find it. The fourth is the
+merged-PR close's warning of a recorded PR that is no plain number, and its
+case. Nor have the other cases added since the port a bash original. Among them
+are those of later changes to the refusals: a git config that cannot be read; a
+flow-less side checkout kept for the ticket worktrees under it; the lines
+naming each ticket worktree left, new in every refusal of the sweep over them -
+a side checkout's flow's archive, the main checkout's, and the flow-less
+removal - where bash gave a refusal's first line alone; a removal or a branch
+delete git refused giving no reason; and git's own error above add's refusal
+when the base branch cannot be fetched, which bash dropped. And among them are
+those that count reads: a finished flow's PR read once, where bash read it
+twice; the base setting read once for a whole sweep and the add it runs in,
+where bash read it again wherever it was needed; the branch records read once
+for a whole sweep, where bash read each branch's own, and not at all where
+every side checkout holds a flow; and each side checkout's git pointer opened
+once by the lookup of an issue's side checkout."""
 from __future__ import annotations
 
 import os
