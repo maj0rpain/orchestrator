@@ -318,8 +318,8 @@ mid-redo rerun, `next` and `terminate`, run on `FakeGit`. So are doctor's
 checks that read git's worktrees and history, in a real repository.
 So are the branch noun's cases where git's merge, merge-base, ref-naming and
 checkout semantics are the behaviour under test - `branch sync` but for the
-refusals named below, the merge queue's syncs, which run it, `branch
-base-sha`'s reads of the recorded and merge-base SHAs, and
+refusals named below, the merge queue's syncs and the recovery syncs, which run
+it, `branch base-sha`'s reads of the recorded and merge-base SHAs, and
 `create`'s, `off`'s and `retire`'s full-ref naming beside tags and branches
 named like their refs, the checkouts of `create` and `off` that git refuses
 over an edit, and `create` over a stopped `git am`; five of sync's refusals

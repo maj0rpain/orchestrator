@@ -443,6 +443,16 @@ def approved_before_the_claim(t):
     t.seed.pr_labels(12)
 
 
+def approved_before_the_stop(t):
+    def approved_then_unreached(land):
+        t.seed.pr_labels(12, LABEL)
+        return unreached(land)
+
+    t.after(HOUR)
+    assert t.tick(push_through=staticmethod(approved_then_unreached)) == 0
+    t.seed.pr_labels(12)
+
+
 def auto_sync_off_for_a_tick(t):
     t.set("auto-sync", "false")
     assert t.tick() == 0
@@ -471,7 +481,8 @@ def a_conflict(t):
 
 @pytest.mark.parametrize("between", [
     base_failing_for_a_tick, pr_running_for_a_tick, waiting_on_the_human_for_a_tick,
-    approved_before_the_claim, auto_sync_off_for_a_tick, a_refusal, a_conflict])
+    approved_before_the_claim, approved_before_the_stop, auto_sync_off_for_a_tick, a_refusal,
+    a_conflict])
 def test_the_hour_starts_anew_at_the_same_head_after_a_tick_that_ended_it(t, between):
     t.failing(WIDGET)
     head = t.pr_tip()

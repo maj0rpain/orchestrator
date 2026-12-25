@@ -1581,6 +1581,16 @@ class SyncDetection(NamedTuple):
     waiting: Set[Tuple[int, str]]
 
 
+def still_acted_on(detection: SyncDetection, issue: str, pr: OpenPr) -> bool:
+    """Whether <pr> of issue #<issue> is still_detected, read again under the
+    claim. One that is not has any wait on its recovery syncs in <detection>
+    ended; a failed read raises GhFailed and leaves that wait."""
+    detected = still_detected(detection.tick_run.gh, issue, pr)
+    if not detected:
+        detection.waiting.discard((pr.number, pr.head_oid))
+    return detected
+
+
 def ci_step(detection: SyncDetection, issue: str, pr: OpenPr, step: str,
             act: Callable[[], bool]) -> bool:
     """Runs <act>, <detection>'s <step> on the failing <pr> of issue #<issue>,
@@ -1588,22 +1598,15 @@ def ci_step(detection: SyncDetection, issue: str, pr: OpenPr, step: str,
     <act> answers. <step> says what the tick does, its %s the PR. The label
     check runs before the claim. It waits, silently, while an earlier session of
     the issue in this clone has not yet exited or another watcher holds the
-    claim, and a PR no longer due (still_detected) under the claim is left for
+    claim, and a PR no longer due (still_acted_on) under the claim is left for
     the next tick, any wait on its recovery syncs over."""
     tick_run = detection.tick_run
-
-    def still_acted_on() -> bool:
-        detected = still_detected(tick_run.gh, issue, pr)
-        if not detected:
-            detection.waiting.discard((pr.number, pr.head_oid))
-        return detected
-
     if liveness.run_alive(tick_run.main, issue, tick_run.ap.env):
         return False
     detection.labels_check()
     if not step_claim(tick_run, issue, STANDING_CI_PHASE, step % ("PR #%d" % pr.number)):
         return False
-    if not still_due(pr.number, step % "it", still_acted_on):
+    if not still_due(pr.number, step % "it", lambda: still_acted_on(detection, issue, pr)):
         return not step_claim_release(tick_run, issue, STANDING_CI_PHASE)
     return act()
 
@@ -1612,11 +1615,11 @@ def recovery_sync_stop(detection: SyncDetection, issue: str, pr: OpenPr, why: st
     """Makes the `sync` stop on issue #<issue>, the recovery sync of whose
     failing <pr> was not made for <why>, under the claim ci_step took: a failure
     stop with the phase word sync, which adds no orch:sync. A PR no longer due
-    (still_detected) is left for the next tick, its claim only released. Whether
-    the claim stays held."""
+    (still_acted_on) is left for the next tick, its claim released and the wait on
+    its recovery syncs over. Whether the claim stays held."""
     tick_run = detection.tick_run
     if not still_due(pr.number, "stop it over its sync",
-                     lambda: still_detected(tick_run.gh, issue, pr)):
+                     lambda: still_acted_on(detection, issue, pr)):
         return not step_claim_release(tick_run, issue, STANDING_CI_PHASE)
     detail = "the recovery sync of the failing PR #%d was not made: %s" % (pr.number, why)
     if not step_stop(tick_run, issue, OpeningStop("failure", STANDING_SYNC_PHASE, detail)):
