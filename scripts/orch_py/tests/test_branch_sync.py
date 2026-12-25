@@ -824,8 +824,7 @@ def resolved_template(repo_template, tmp_path_factory):
     repo = copied_repo(repo_template, base)
     unasked = FakeStore(str(tmp_path_factory.mktemp("resolved_store")))
     tracking(repo)
-    theirs = clashing(repo)
-    stopped_unseen(repo, unasked)
+    theirs = conflicted(repo, unasked)
     return base, resolve(repo), theirs
 
 
