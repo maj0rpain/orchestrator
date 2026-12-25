@@ -25,6 +25,7 @@ from typing import List, NamedTuple, Optional, Sequence, Tuple
 
 from orch.common import SPACE, die, file_or_die, trim
 from orch.gh import LABEL_READ_LIMIT, GhFailed, gh_or_die, label_drifted, label_listed
+from orch.markdown import fence_closer
 from orch.space_class import SPACE_CLASS
 from orch.triage_labels import TriageLabels
 
@@ -254,14 +255,17 @@ def finding_location_check(location: str) -> None:
 
 def finding_body_render(finding: str, fields: FindingBody) -> str:
     """A filed finding's issue body: the finding text <finding>, its NULs
-    and trailing newlines dropped as bash's $(cat) drops them, a blank line,
+    and trailing newlines dropped as bash's $(cat) drops them, a line closing
+    a code fence it leaves open (fence_closer's, ending in LF), a blank line,
     then each labelled line of <fields> followed by a blank line, so GitHub
     shows each as its own paragraph - the spec question's only when there is
     one. Its pr_number goes unused: the PR line carries the URL alone. The
     labelled lines are the closer's, byte for byte, so a body filed before
     rendering existed parses as one rendered now does."""
+    text = finding.replace("\0", "").rstrip("\n")
+    closer = fence_closer(text.split("\n"))
     axis = fields.axis.lower()
-    parts = [finding.replace("\0", "").rstrip("\n"),
+    parts = [text + "\n" + closer if closer else text,
              "**Axis:** " + axis[:1].upper() + axis[1:],
              "**Severity:** %s - %s" % (fields.severity, fields.reason),
              "**Location:** `%s:%s` at %s" % (fields.file, fields.line, fields.sha),

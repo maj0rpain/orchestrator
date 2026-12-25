@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import add_origin, git_repo, outcome
+from conftest import git_repo, outcome
 from orch import repo as module
 from orch.cli import run_context
 from orch.git import Git
@@ -66,8 +66,7 @@ def test_show_from_another_directory_names_the_handed_checkout_s_origin(
         tmp_path, capsys, elsewhere):
     # The process's repository has no origin.
     root = tmp_path / "checkout"
-    git_repo(root)
-    add_origin(root, WIDGETS)
+    git_repo(root, WIDGETS)
 
     assert outcome(capsys, lambda: module.run(
         ["show"], run_context(Git(), {}, str(root)))) == (0, "acme/widgets (origin)\n", "")

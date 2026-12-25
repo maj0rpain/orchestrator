@@ -3,6 +3,7 @@ message, the docs lint's Junie planning snippet check and the flow-start
 check read: its matcher, and the dirty-path scan the flow-start check refuses
 with."""
 from __future__ import annotations
+
 from pathlib import Path
 
 import pytest

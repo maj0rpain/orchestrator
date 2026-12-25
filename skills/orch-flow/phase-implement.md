@@ -127,7 +127,9 @@ prints `implement`.
      sync moved it.
    Then validate it: `bash "$ORCH" handoff validate "$(bash "$ORCH" handoff path
    review)"`, fixing and re-validating until it passes.
-7. `bash "$ORCH" phase advance`. It validates `03-implement.md` again and checks
-   the branch, base SHA, and PR are recorded before recording the review phase;
-   on a FAIL the phase stays at implement - fix what it names and run it again.
+7. `bash "$ORCH" phase advance`. It validates `03-implement.md` again,
+   checks the branch, base SHA, PR and issue are recorded, and refuses while the
+   spec issue has an open ticket or its tickets cannot be read, before recording
+   the review phase; on a FAIL or a refusal the phase stays at implement - fix
+   what it names and run it again.
    Relay its output (see **Printing the boundary**).

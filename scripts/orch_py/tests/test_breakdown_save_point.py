@@ -4,7 +4,7 @@ answer and the `orch:` messages they die with."""
 from __future__ import annotations
 
 from conftest import died_of, unreadable
-from orch.breakdown_save_point import BreakdownSavePoint
+from orch.breakdown_save_point import BreakdownSavePoint, SavePointState
 
 
 def directory_of(root, parent=50):
@@ -41,7 +41,7 @@ def test_a_saved_draft_reads_back_and_the_save_point_says_partial(root):
     save_point.save_draft("@@ ticket 1 First\nx\n@@ end\n")
 
     assert (save_point.draft(), save_point.state()) == ("@@ ticket 1 First\nx\n@@ end\n",
-                                                        "partial")
+                                                        SavePointState.PARTIAL)
     assert sorted(path.name for path in directory_of(root).iterdir()) == ["draft.md"]
 
 
@@ -120,7 +120,7 @@ def test_a_published_save_point_says_published(root):
 
     save_point.mark_published()
 
-    assert save_point.state() == "published"
+    assert save_point.state() == SavePointState.PUBLISHED
 
 
 def test_a_published_marker_that_cannot_be_written_dies_naming_it(root, capsys):

@@ -101,10 +101,12 @@ and 0 is kept:
                     the UTC timestamp the PR was opened at; absent, the
                     epoch. pr release's newest-opened merged release PR
                     bounds its merged-bodies read at it
-  prs/<n>/closing   the issue numbers the PR's closingIssuesReferences lists,
-                    one per line; absent, none. The merged-PR listing skips
-                    an empty line and raises Unparsed on one that is not a
-                    plain number
+  prs/<n>/closing   the numbers of the Repo's own issues the PR's
+                    closingIssuesReferences lists, one per line; absent,
+                    none. The store holds no reference to an issue of
+                    another repository, which the real adapter leaves out.
+                    The merged-PR listing skips an empty line and raises
+                    Unparsed on one that is not a plain number
   prs/<n>/draft     present, the PR is a draft
   prs/<n>/labels    the PR's label names, one per line
   prs/<n>/label_events
@@ -1730,13 +1732,14 @@ class FakeGh:
         self._failing("adapter_sub_issues")
         stale = self._lagging("adapter_sub_issues")
         if stale is not None:
-            return real.parse_sub_issues(stale, parent)
-        self._known(parent)
-        rows = [real.SubIssue(n, _state(self.store, n), self._open_count(n),
-                              _state_reason(self.store, n))
-                for n in _sub_issues(self.store, parent)]
-        for child in _foreign_subs(self.store, parent):
-            real.foreign_sub_issue_warn(parent, child)
+            rows, foreign = real.parse_sub_issues(stale)
+        else:
+            self._known(parent)
+            rows = [real.SubIssue(n, _state(self.store, n), self._open_count(n),
+                                  _state_reason(self.store, n))
+                    for n in _sub_issues(self.store, parent)]
+            foreign = _foreign_subs(self.store, parent)
+        real.foreign_sub_issues_warn(parent, foreign)
         return rows
 
     def _local_blockers(self, n: int) -> List[int]:

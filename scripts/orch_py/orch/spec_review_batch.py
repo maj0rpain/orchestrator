@@ -1,7 +1,17 @@
 """A spec-review round's batch file, <dir>/batch.md, and the lens findings
 files it cites, <dir>/lens-<lens>.md: their parse and the validation check
 and apply share, copied from the bash spec-review module, gone since the
-noun's cutover, with its messages and its order of checks.
+noun's cutover, with its messages and its order of checks, save four
+departures. Two are refusals reworded for the `@@ blocker` line: a
+consolidation item with neither citation `cites no @@ comment or @@ blocker`,
+where bash said `cites no @@ comment`, and a stray quote `must follow @@
+comment or @@ blocker`, where bash said `must follow @@ comment`. The third is
+a batch, lens or reasons file that exists but cannot be read, refused by its
+path, where bash left it to the shell's own error. The fourth is an anchor
+that matches at two overlapping places, refused as matching more than one,
+where bash counted it once and took it. The `@@ blocker` line itself, with the
+refusals of its malformed reference and its missing quote, is one the bash
+batch never had.
 
 The batch's grammar is the `@@` lines: the `@@ lens` lines first, then one
 entry per item - its findings, comments, blockers and quotes, its summary and
