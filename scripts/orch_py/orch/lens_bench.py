@@ -661,8 +661,8 @@ def _opens_fence(text: str) -> bool:
     CommonMark refuses a backtick in a backtick fence's info string."""
     if not _FENCE.match(text):
         return False
-    run = _FENCE_RUN.match(text).group()
-    return run[0] == "~" or "`" not in text[len(run):]
+    fence = _FENCE_RUN.match(text).group()
+    return fence[0] == "~" or "`" not in text[len(fence):]
 
 
 def _run_end(text: str, at: int) -> int:

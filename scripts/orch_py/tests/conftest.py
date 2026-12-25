@@ -872,39 +872,39 @@ AGY_WRITE_TOOLS = ("write_file", "edit_file", "replace_file_content",
                    "multi_replace_file_content", "write_to_file")
 
 
-def agy_event(event, conversation, root=None, **more):
+def agy_event(event, conversation, root_id=None, **more):
     """An Antigravity hook payload of hook event <event> from conversation
-    <conversation>, its rootConversationId <root> - <conversation> itself
+    <conversation>, its rootConversationId <root_id> - <conversation> itself
     when None, a root session's - with <more>'s camelCase fields added."""
     fields = {"hookEventName": event, "conversationId": conversation,
-              "rootConversationId": conversation if root is None else root}
+              "rootConversationId": conversation if root_id is None else root_id}
     fields.update(more)
     return json.dumps(fields)
 
 
-def agy_prompt(prompt, conversation, cwd=None, invocation=0, root=None):
+def agy_prompt(prompt, conversation, cwd=None, invocation=0, root_id=None):
     """An agy PreInvocation payload of model call <invocation> of a turn
     whose prompt is <prompt>, its cwd <cwd> (none when None)."""
     fields = {"invocationNum": invocation, "lastUserInput": prompt}
     if cwd is not None:
         fields["cwd"] = str(cwd)
-    return agy_event("PreInvocation", conversation, root, **fields)
+    return agy_event("PreInvocation", conversation, root_id, **fields)
 
 
-def agy_tool_call(event, conversation, tool, args, root=None, cwd=None, **more):
+def agy_tool_call(event, conversation, tool, args, root_id=None, cwd=None, **more):
     """An agy <event> payload of a <tool> call with arguments <args>, its
     cwd <cwd> (none when None), with <more>'s camelCase fields added."""
     fields = {"toolCall": {"name": tool, "args": args}}
     if cwd is not None:
         fields["cwd"] = str(cwd)
     fields.update(more)
-    return agy_event(event, conversation, root, **fields)
+    return agy_event(event, conversation, root_id, **fields)
 
 
-def agy_read(path, conversation, cwd=None, root=None, tool="read_file"):
+def agy_read(path, conversation, cwd=None, root_id=None, tool="read_file"):
     """An agy PostToolUse payload of a <tool> call on <path>, its cwd <cwd>
     (none when None)."""
-    return agy_tool_call("PostToolUse", conversation, tool, {"Path": str(path)}, root, cwd)
+    return agy_tool_call("PostToolUse", conversation, tool, {"Path": str(path)}, root_id, cwd)
 
 
 def claude_prompt_event(prompt, session, cwd):
@@ -2446,7 +2446,7 @@ exit 127
 FIXTURE_GH_READ = "_copy_input; "
 
 
-def _sh_emit(root: Path, tag: str, text: str, fd_suffix: str) -> str:
+def _sh_emit(folder: Path, tag: str, text: str, fd_suffix: str) -> str:
     """Shell snippet printing <text> byte-for-byte (with <fd_suffix> like '' or
     '>&2'): uses inline `printf '%s'` for short NUL-free strings (zero forks)
     and falls back to a pre-written file + `cat` otherwise."""
@@ -2454,7 +2454,7 @@ def _sh_emit(root: Path, tag: str, text: str, fd_suffix: str) -> str:
         return ""
     if "\x00" not in text and len(text) <= 8192:
         return "printf '%%s' %s%s; " % (shlex.quote(text), fd_suffix)
-    ans_dir = root / "ans"
+    ans_dir = folder / "ans"
     ans_dir.mkdir(exist_ok=True)
     dest = ans_dir / tag
     dest.write_bytes(text.encode("utf-8"))
@@ -2462,20 +2462,20 @@ def _sh_emit(root: Path, tag: str, text: str, fd_suffix: str) -> str:
 
 
 class FixtureGh:
-    """A fixture `gh` in <root>/bin, for the real gh adapter's contract tests
+    """A fixture `gh` in <folder>/bin, for the real gh adapter's contract tests
     (ADR-0033): it answers by exact argv the replies registered with reply().
     path() is a PATH with it first; calls() is every call made, in order, as
     (GH_REPO, GH_HOST, argv), None for an unset variable; inputs() is every
     call's argv beside the bytes it read from its standard input."""
 
-    def __init__(self, root):
-        self.root = root
-        (root / "bin").mkdir()
-        (root / "stdin").mkdir()
+    def __init__(self, folder):
+        self.folder = folder
+        (folder / "bin").mkdir()
+        (folder / "stdin").mkdir()
         self._replies = []
         self._save()
-        (root / "calls.log").write_bytes(b"")
-        gh = root / "bin" / "gh"
+        (folder / "calls.log").write_bytes(b"")
+        gh = folder / "bin" / "gh"
         gh.write_text(FIXTURE_GH_SH)
         gh.chmod(gh.stat().st_mode | stat.S_IXUSR)
 
@@ -2494,13 +2494,13 @@ class FixtureGh:
                 body = (
                     "  "
                     + read
-                    + _sh_emit(self.root, "r%d_0.out" % idx, ans["stdout"], "")
-                    + _sh_emit(self.root, "r%d_0.err" % idx, ans["stderr"], " >&2")
+                    + _sh_emit(self.folder, "r%d_0.out" % idx, ans["stdout"], "")
+                    + _sh_emit(self.folder, "r%d_0.err" % idx, ans["stderr"], " >&2")
                     + "exit %d\n" % ans["exit"]
                 )
             else:
                 key = hashlib.sha256("\0".join(argv).encode("utf-8")).hexdigest()[:16]
-                cnt = shlex.quote(str(self.root / ("cnt_" + key)))
+                cnt = shlex.quote(str(self.folder / ("cnt_" + key)))
                 cases = []
                 last_k = len(answers) - 1
                 for k, ans in enumerate(answers):
@@ -2509,8 +2509,8 @@ class FixtureGh:
                         "    %s) %s%sexit %d ;;\n"
                         % (
                             pat,
-                            _sh_emit(self.root, "r%d_%d.out" % (idx, k), ans["stdout"], ""),
-                            _sh_emit(self.root, "r%d_%d.err" % (idx, k), ans["stderr"], " >&2"),
+                            _sh_emit(self.folder, "r%d_%d.out" % (idx, k), ans["stdout"], ""),
+                            _sh_emit(self.folder, "r%d_%d.err" % (idx, k), ans["stderr"], " >&2"),
                             ans["exit"],
                         )
                     )
@@ -2525,7 +2525,7 @@ class FixtureGh:
             script_lines.append(head + body)
         if script_lines:
             script_lines.append("fi\n")
-        (self.root / "replies.sh").write_text("".join(script_lines), encoding="utf-8")
+        (self.folder / "replies.sh").write_text("".join(script_lines), encoding="utf-8")
 
     def reply(self, argv, stdout="", stderr="", exit=0, then=(), unread=False):
         """Registers the answer to <argv>, then each answer in <then>, a
@@ -2539,7 +2539,7 @@ class FixtureGh:
         self._save()
 
     def calls(self):
-        raw = (self.root / "calls.log").read_bytes()
+        raw = (self.folder / "calls.log").read_bytes()
         if not raw:
             return []
         fields = raw.split(b"\0")
@@ -2567,13 +2567,13 @@ class FixtureGh:
     def _input(self, k):
         """The bytes call <k> read from its standard input, None when it
         read none."""
-        path = self.root / "stdin" / str(k)
+        path = self.folder / "stdin" / str(k)
         if not path.exists():
             return None
         return path.read_bytes()
 
     def path(self):
-        return "%s%s%s" % (self.root / "bin", os.pathsep, os.environ["PATH"])
+        return "%s%s%s" % (self.folder / "bin", os.pathsep, os.environ["PATH"])
 
 
 @pytest.fixture

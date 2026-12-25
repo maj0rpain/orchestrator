@@ -182,7 +182,7 @@ def test_the_phase_redo_rule_steps_back_only_from_review_and_implement(labelled,
 # --- the Pickup rule and the sync-request reads -----------------------------------
 
 
-@pytest.mark.parametrize("state, labels, pickable", [
+@pytest.mark.parametrize("issue_state, labels, pickable", [
     ("open", ("orch:spec",), True),
     ("open", ("orch:spec", "orch:running"), False),
     ("open", ("orch:spec", "needs-human"), False),
@@ -192,8 +192,8 @@ def test_the_phase_redo_rule_steps_back_only_from_review_and_implement(labelled,
     ("open", ("orch:done", "orch:sync"), True),
 ], ids=["a live phase", "running", "waiting on the human", "closed", "done alone", "limited",
         "a sync request"])
-def test_the_label_half_of_the_pickup_rule(seed, state, labels, pickable):
-    seed.issue(10, state, *labels)
+def test_the_label_half_of_the_pickup_rule(seed, issue_state, labels, pickable):
+    seed.issue(10, issue_state, *labels)
 
     assert standing_read(fake(seed), 10)[0].pickable() is pickable
 

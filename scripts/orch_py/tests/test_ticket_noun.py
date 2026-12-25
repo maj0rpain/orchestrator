@@ -508,9 +508,9 @@ def test_publish_writes_the_draft_s_blocked_by_section_from_its_blockers(
 # --- ticket exists ----------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("parent, code, printed", [
+@pytest.mark.parametrize("number, code, printed", [
     ("96", 0, "sub-issues\n"), ("98", 0, "collapsed\n"), ("99", 1, "")])
-def test_exists_prints_the_breakdown_s_kind_or_exits_1_for_none(root, seed, capsys, parent, code,
+def test_exists_prints_the_breakdown_s_kind_or_exits_1_for_none(root, seed, capsys, number, code,
                                                                 printed):
     for n in (96, 98, 99, 800):
         seed.issue(n, "open")
@@ -518,7 +518,7 @@ def test_exists_prints_the_breakdown_s_kind_or_exits_1_for_none(root, seed, caps
     seed.body(98, "The spec.\n\n## Ticket\n\nBuild it.\n")
     seed.body(99, "The spec, no breakdown yet.")
 
-    assert orch_ticket(root, seed, "exists", parent) == code
+    assert orch_ticket(root, seed, "exists", number) == code
 
     assert capsys.readouterr() == (printed, "")
 
