@@ -103,8 +103,8 @@ After the last batch:
   (read with `bash "$ORCH" issue comments <issue> <file>`; its URL is on the
   listing line), including the detail it holds, the session log path when it
   names one. Offer to run `bash "$ORCH" autopilot resume <issue>`, which lets
-  the watcher retry the phase, confirmed per issue. A `merge` or `ci` stop has
-  its own rule for when to offer it, below.
+  the watcher retry the phase, confirmed per issue. A `merge`, `ci` or `base`
+  stop has its own rule for when to offer it, below.
 - A `stop` whose phase is `merge` is a **merge stop**: the watcher set the
   issue's approved PR aside, and the comment gives the reason:
   - its checks failed, or were still pending after an hour: the comment names
@@ -133,6 +133,13 @@ After the last batch:
   head commit again, so `resume` alone starts nothing: offer it once the PR has
   a new commit, or once the checks, when they looked flaky, were rerun on GitHub
   and passed.
+- A `stop` whose phase is `base` is a **base stop**: the issue is for a base
+  breakage, and its base branch is green again while work on the fix has
+  started. The comment names the green commit. Ask the human which it is:
+  - carry on with the work: run `bash "$ORCH" autopilot resume <issue>`. The
+    watcher then goes on where the flow stands, and does not make this stop
+    again;
+  - end the work: the human closes the issue on GitHub. Do not run `resume`.
 - For each `stop` issue whose URL field is empty, there is no stop comment
   to show - for example, its stop's relabel landed but its comment post
   failed. Say so, show the phase alone, and still offer `bash "$ORCH"

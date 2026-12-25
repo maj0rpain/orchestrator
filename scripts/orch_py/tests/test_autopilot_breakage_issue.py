@@ -479,7 +479,7 @@ def test_a_failed_listing_leaves_every_base_and_the_tick_goes_on(t, capsys):
     assert "adapter_issues_any_labelled_rows" in t.gh.operations
     assert capsys.readouterr().err == (
         "orch: could not list the open issues labelled base-broken: HTTP 502 - no failing base"
-        " branch is rerun and no issue is filed this tick\n")
+        " branch is rerun and no issue is filed, closed or stopped this tick\n")
 
     assert t.tick() == 0
     assert (t.filed(), t.seed.reruns()) == ([FILED], ["43"])

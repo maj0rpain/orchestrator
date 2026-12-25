@@ -26,6 +26,12 @@ def repairs(t, issue, base="main", commit=TIP):
     t.seed.body(issue, "<!-- orch:base-broken %s %s -->\n@ann It broke.\n" % (base, commit))
 
 
+def planned(t, issue):
+    """Work on issue #<issue> has started: its plan comment is posted."""
+    t.seed.comment(issue, "fake-gh", "2026-01-01T00:00:00Z",
+                   marker_of("handoff", "01-plan") + "\nthe plan\n")
+
+
 @pytest.fixture
 def make(tmp_path, seed, proc, claude_bin, monkeypatch):
     """Makes a tick fixture of the class it is given, main failing at TIP."""
@@ -117,10 +123,12 @@ def test_once_the_base_is_green_the_fix_waits_its_turn_behind_an_older_issue(q):
     q.approved(7, 12)
     q.approved(9, 14)
     repairs(q, 9)
+    planned(q, 9)
     q.seed.commit_checks(TIP, PASSED)
 
     assert q.tick() == 0
     assert q.merged(12, 14) == [True, False]
+    assert q.labels(9) == ["base-broken", "orch:done"]
 
 
 def test_after_a_failed_listing_of_the_breakage_issues_the_queue_holds_the_fix_too(q):
@@ -173,10 +181,10 @@ FIX_STOP = (
     % (head_of(14), head_of(14)))
 
 
-def assert_fix_stopped(d):
-    """Issue #9 carries one `ci` stop with the fix's own text, its PR no
-    comment, and its claim is released."""
-    [stop] = d.seed.comments_of(9)
+def assert_fix_stopped(d, earlier=0):
+    """Issue #9 carries one `ci` stop with the fix's own text after its
+    <earlier> comments, its PR no comment, and its claim is released."""
+    [stop] = d.seed.comments_of(9)[earlier:]
     assert stop.startswith(FIX_STOP)
     assert (d.labels(9), d.seed.claim_held(9)) == (
         ["base-broken", "needs-human", "orch:done"], False)
@@ -197,9 +205,13 @@ def test_a_failing_fix_tested_with_a_base_commit_not_green_gets_the_ci_stop(d, b
     fix_failing(d)
     d.seed.commit_checks(TIP, check(bucket, "suite", 0))
     d.holds(14, TIP, merged=TIP, tip=OLDER)
+    # The base is green again, and the human carries on with the work after its
+    # base stop.
+    planned(d, 9)
+    d.seed.comment(9, "fake-gh", "2026-01-02T00:00:00Z", marker_of("failure", "base") + "\n@ann\n")
 
     assert d.tick() == 0
-    assert_fix_stopped(d)
+    assert_fix_stopped(d, earlier=2)
 
 
 def test_a_failing_fix_not_synced_with_its_failing_base_gets_a_recovery_sync(d):

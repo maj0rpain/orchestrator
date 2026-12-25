@@ -115,6 +115,11 @@ def timeline_stop(entries: List[Entry]) -> Optional[int]:
     return _newest(entries, ("refusal", "failure"))
 
 
+def timeline_failed(entries: List[Entry], phase: str) -> bool:
+    """Whether the issue has a failure stop comment of <phase>."""
+    return _newest(entries, ("failure",), phase) is not None
+
+
 def timeline_ci_stop_head(entries: List[Entry]) -> str:
     """The PR head SHA the issue's newest `ci` stop names; "" when it has no
     such stop, or that one names none."""

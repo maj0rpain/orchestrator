@@ -116,7 +116,8 @@ def is_fix_among(issues: Sequence[BreakageIssue], issue: Optional[int], base: st
 
 class OpenBreakages:
     """One tick's one listing of the open issues of base breakages through the
-    gh adapter <gh>, made when first asked for, with those the tick files since.
+    gh adapter <gh>, made when first asked for, with those the tick files since
+    and without those it closes.
     A failed listing is kept too: no PR is then known as a fix in that tick."""
 
     def __init__(self, gh) -> None:
@@ -147,6 +148,11 @@ class OpenBreakages:
         """Adds the <issue> the tick just filed. Raises GhFailed where the
         listing failed."""
         self.listed().append(issue)
+
+    def closed(self, issue: BreakageIssue) -> None:
+        """Drops the <issue> the tick just closed, leaving a list already handed
+        out as it is. Raises GhFailed where the listing failed."""
+        self._answer = [other for other in self.listed() if other.number != issue.number]
 
     def of_base(self, base: str) -> Optional[BreakageIssue]:
         """The oldest open issue for the branch <base>, None for none. Raises

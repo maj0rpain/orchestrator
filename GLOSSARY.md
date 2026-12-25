@@ -163,8 +163,8 @@ The process that starts each autopilot flow's next phase, or its sync on a sync
 request, in that flow's side checkout, within the repo's cap and its sync slots,
 that works through the merge queue, and that follows up on a failing PR of a
 flow at `done` with a base notice, a recovery sync or a `ci` stop. It also
-reruns the failed checks of a failing base branch once, and files the issue of a
-base breakage.
+reruns the failed checks of a failing base branch once, and files and closes the
+issue of a base breakage.
 
 **Status file**:
 The file a watcher rewrites on every tick with what it saw and did: what runs,
@@ -178,8 +178,8 @@ _Avoid_: host (for the machine), monitor.
 
 **Claim**:
 A watcher's exclusive hold on one issue's next phase, sync request, merge queue
-step, recovery sync or `ci` stop - a ref on origin that only one watcher can
-create.
+step, recovery sync, `ci` stop or base stop - a ref on origin that only one
+watcher can create.
 _Avoid_: lock (unqualified).
 
 **Claim identity**:
@@ -375,9 +375,10 @@ limit or a GitHub quota below its reserve does.
 
 **Cap**:
 The most autopilot sessions a repo runs at once, sync slots aside, counted as
-the claim refs on origin, the brief claim of a merge queue step, a recovery sync
-or a `ci` stop among them. It is soft: watchers acting in the same instant can
-overshoot it. A sync request may also take a sync slot beyond it.
+the claim refs on origin, the brief claim of a merge queue step, a recovery
+sync, a `ci` stop or a base stop among them. It is soft: watchers acting in the
+same instant can overshoot it. A sync request may also take a sync slot beyond
+it.
 
 **Sync slots**:
 The sessions beyond the cap, half the cap rounded down, that only sync requests
@@ -440,7 +441,8 @@ branch since the last release PR was opened. Those issues stay open until it
 merges: a PR into a non-default base branch refers to its issue rather than
 closing it, because the work has not landed yet. Which issues it closes is
 read from what merged into the base branch since then, never remembered by a
-human.
+human. The issue of a base breakage is closed earlier, once its PR has merged
+into the base branch.
 
 **Doctor**:
 A diagnostic surface a maintainer or agent can run at any time, via the
@@ -971,6 +973,12 @@ _Avoid_: broken build, red main.
 The failing commits of a base branch, among its newest, since its last green
 one. The watcher reruns the failed checks once per failing stretch.
 _Avoid_: red streak.
+
+**Base stop**:
+The failure stop, with the phase word `base`, on the issue of a base breakage
+whose base branch is green again while work on the fix has started:
+`needs-human` and a stop comment, made once per issue.
+_Avoid_: green stop.
 
 **Required check**:
 A CI check that must pass before a change can land. Where branch protection

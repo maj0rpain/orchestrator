@@ -503,12 +503,33 @@ base that issue names, is not held by the breakage it repairs:
   it gets a recovery sync, or the `ci` stop once it is synced, and never a base
   notice.
 
-Each rerun, refusal, filed issue and failed read is named in the watcher's log,
-and the next tick tries again what failed. When the open `base-broken` issues
-cannot be listed, the tick reruns and files nothing for any base, posts no base
-notice, and holds the PR that repairs a base like any other. None of this
-needs a session, so a usage limit does not hold it; a pause for GitHub's API
-limits does. The `base-breakage` setting turns it off.
+An open `base-broken` issue ends by itself. On each tick the first of these that
+holds counts:
+
+- **Its PR has been merged** into the base branch the issue names. On the
+  default branch GitHub closes the issue, or the tick's close of merged PRs
+  does. On any other base the tick closes it as completed, also while that base
+  is failing, with a comment naming the PR and the base. It does not wait for
+  the release PR, since an open issue would keep the next breakage from being
+  filed.
+- **The base is green and no work has started**: the issue has no plan comment,
+  no claim and no `orch:running`. The tick closes it as completed, with a
+  comment naming the green commit.
+- **The base is green and work has started**: once no session is running, the
+  tick makes a **base stop** and asks you (see **When it needs you**), once per
+  issue. It makes none when the PR is approved for merging.
+
+On a base that is neither green nor failing, since none of the commits read has
+finished its checks, only the first can hold.
+
+Each rerun, refusal, filed or closed issue and failed read is named in the
+watcher's log, and the next tick tries again what failed. When a close failed,
+its comment may then stand on the issue twice. When the open `base-broken`
+issues cannot be listed, the tick reruns, files, closes and stops nothing for
+any base, posts no base notice, and holds the PR that repairs a base like any
+other. None of this needs a session, so a usage limit does not hold it; a pause
+for GitHub's API limits does. With the `base-breakage` setting at `off` nothing
+is rerun or filed, and an issue that is still open ends as above.
 
 Autopilot starts on the fix once the issue has `orch:spec`, from `fix` or added
 by you. It goes before all other autopilot work, but still needs a place under
@@ -647,7 +668,7 @@ with that line, takes `auto-sync` as false, and still posts its stop.
 | `model` | unset: the session's own default; else one of Claude Code's allowed models, `sonnet`, `opus`, `haiku` or `fable`, or `inherit` | The `--model` the headless phase session runs on. |
 | `auto-sync` | `true`: one of `true`, `false` | Turns the tick's look at the PRs of flows at `done` on or off: the sync request on a PR that conflicts with its base, held while the base's CI is failing, the base notice on a failing PR meanwhile, the recovery sync of a failing PR once its base is not failing, the `sync` stop when that sync is refused or does not get through for an hour, and the `ci` stop on a PR that still fails on a base that does not. It skips PRs approved for merging: the merge queue syncs each in its turn, whatever this is set to. |
 | `github-reserve` | 20: an integer from 0 to 99 | Percent of GitHub's `core` or `graphql` API limit that must be left for the tick to pick anything up; below it, pickup is paused until that pool's reset, never more than an hour ahead. 0 turns the early pause off. |
-| `base-breakage` | `file`: one of `off`, `file`, `fix` | What the tick does when the CI of a base branch it watches fails (see **Lifecycle**). `file` reruns its failed GitHub Actions jobs once per failing stretch and files one issue labelled `base-broken` when that does not help. `fix` does the same and gives the issue `orch:spec`, so that autopilot starts on it at once. `off` reruns and files nothing, and reads a base branch's CI for this only while a `base-broken` issue for it is open. |
+| `base-breakage` | `file`: one of `off`, `file`, `fix` | What the tick does when the CI of a base branch it watches fails (see **Lifecycle**). `file` reruns its failed GitHub Actions jobs once per failing stretch and files one issue labelled `base-broken` when that does not help. `fix` does the same and gives the issue `orch:spec`, so that autopilot starts on it at once. `off` reruns and files nothing, and reads a base branch's CI for this only while a `base-broken` issue for it is open, which it still closes or stops once the base is green. |
 | `effort` | unset: the session's own default; else one of Claude Code's allowed efforts, `low`, `medium`, `high`, `xhigh` or `max`, or `inherit` | The `--effort` the headless phase session runs on. |
 
 `rounds` and `budget` are only the defaults a hand-labelled issue's minimal
@@ -1114,12 +1135,21 @@ or accept it, then remove `needs-human`):
   of account. The watcher
   stops at most once for the same head commit and reruns no check of a PR: push
   a fix, or rerun the checks on GitHub when they look flaky, then remove the
-  label.
+  label;
+- a **base stop**: the base branch of an open `base-broken` issue is green
+  again, and work on the fix has started. The comment on the issue names the
+  green commit. Close the issue to end the work, or remove the label to carry on
+  with it. At `done`, approving the PR for merging with
+  `orch.sh autopilot merge <issue>` removes the label too. The watcher stops
+  once per issue, and not while a session runs or when the PR is approved for
+  merging already.
 
 A **base breakage** comes to you as an issue of its own, labelled `base-broken`:
 the CI of a base branch fails, and one rerun did not help (see **Lifecycle**).
 Add `orch:spec` to it to have autopilot prepare the fix, before its other work,
 unless `base-breakage` is `fix`, which adds it already, or fix the base by hand.
+Once the base is green, the watcher closes the issue when no work on it has
+started, and otherwise makes a base stop.
 
 A merge approval can also come back to you. The watcher then posts one comment
 on the PR and removes `orch:merge`; the issue's labels stay as they are, and
@@ -1163,9 +1193,9 @@ adding `orch:merge` again approves the PR again.
   `core` or `graphql` with less than `github-reserve` percent of its limit left
   pauses pickup until that pool's reset, cut to an hour from the read when it is
   further out, its note naming the pool. The tick's rerun of a failing base
-  branch's jobs, the issue it files for a base breakage, its checks of merge
-  approvals and the merge queue wait for both GitHub pauses, but not for a usage
-  limit's.
+  branch's jobs, the issue it files, closes or stops for a base breakage, its
+  checks of merge approvals and the merge queue wait for both GitHub pauses, but
+  not for a usage limit's.
   A failed read of the limits pauses nothing. The session log records how much
   `core` and `graphql` usage the session changed.
 
@@ -1200,10 +1230,10 @@ tick there with exit 0.
 | `orch.sh autopilot candidates [<n>... \| --all \| --limit <k>]` | List, one line per issue, whether a quick autopilot may send it (`eligible none`, `move` or `override`) or why not (`skip <reason>`). A blocked issue stays eligible, and its line ends in its open blockers (`6522 eligible move waits #6521`). Writes nothing. |
 | `orch.sh autopilot watch [--every <seconds>]` | Run the watcher, a tick every `<seconds>`. |
 | `orch.sh autopilot tick` | Run the watcher once. |
-| `orch.sh autopilot questions` | List the repo's open `needs-human` autopilot issues: issue, kind (`question`, `replied` or `stop`), phase (`sync`, `merge` or `ci` for a stop at `orch:done`) and comment URL. |
+| `orch.sh autopilot questions` | List the repo's open `needs-human` autopilot issues: issue, kind (`question`, `replied` or `stop`), phase (`sync`, `merge` or `ci` for a stop at `orch:done`, `base` for a base stop at any phase) and comment URL. |
 | `orch.sh autopilot reply <issue> <file>` | Post `<file>` as a comment, then remove `needs-human`; refused unless the label is on and no reply follows the newest question (a re-entry comment is no reply). |
 | `orch.sh autopilot resume <issue>` | Remove `needs-human` from the issue, nothing else. |
-| `orch.sh autopilot merge (<n>... \| --all)` | Approve autopilot PRs for merging, each `<n>` an issue or a PR number, `--all` every eligible PR of an `orch:done` issue without `needs-human`: add `orch:merge` to the PR, post the approval record naming its head, and remove a `needs-human` a merge, sync or `ci` stop left. One line per PR; a PR that cannot be approved is refused with its reason, and exits 1 without stopping the others. |
+| `orch.sh autopilot merge (<n>... \| --all)` | Approve autopilot PRs for merging, each `<n>` an issue or a PR number, `--all` every eligible PR of an `orch:done` issue without `needs-human`: add `orch:merge` to the PR, post the approval record naming its head, and remove a `needs-human` a merge, sync, `ci` or base stop left. One line per PR; a PR that cannot be approved is refused with its reason, and exits 1 without stopping the others. |
 | `orch.sh autopilot merge-candidates [<n>... \| --all]` | List, one tab-separated line per PR, the issue, the PR, `eligible`, `approved` or `skip <reason>`, and the CI verdict. With no argument, every `orch:done` issue's. Writes nothing. |
 | `orch.sh autopilot sync <issue>` | Add `orch:sync` to an `orch:done` issue, asking the next tick to sync its PR with the base branch. |
 

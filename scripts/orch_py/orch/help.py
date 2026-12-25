@@ -104,7 +104,7 @@ orch.sh - deterministic operations for the orchestrator flow
                               an orch:done issue without needs-human: add
                               orch:merge to the PR, post the approval record
                               naming its head, and remove a needs-human a
-                              merge, sync or ci stop left. One line per PR;
+                              merge, sync, ci or base stop left. One line per PR;
                               exit 1 when one was refused or failed, the others
                               approved all the same
   autopilot merge-candidates [<n>... | --all]
@@ -144,7 +144,13 @@ orch.sh - deterministic operations for the orchestrator flow
                               failing commit, the PRs merged since the last
                               green one and the end of the log (with
                               base-breakage fix, orch:spec too; with off it
-                              reruns and files nothing); then it
+                              reruns and files nothing). It closes an open
+                              base-broken issue once its PR was merged into a
+                              base other than the default branch, or once the
+                              base is green and no work on it has started; when
+                              work has, it stops the issue once with
+                              needs-human, after its session has ended and
+                              unless its PR has orch:merge. Then it
                               records the head of each PR given orch:merge by
                               hand and takes the label off, with a comment,
                               where it cannot count or others have pushed
