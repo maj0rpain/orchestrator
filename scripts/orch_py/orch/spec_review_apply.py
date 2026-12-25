@@ -22,9 +22,10 @@ parser's, reworded for the `@@ blocker` line: a consolidation item `cites no
 @@ comment or @@ blocker`, and a `@@ quote` `must follow @@ comment or @@
 blocker`, where bash named the `@@ comment` alone.
 
-The ten things it does: a round file or a reasons file that exists but cannot
-be read is refused by its path, where bash left it to the shell's own error, or
-took applied.log as recording nothing; an anchor that matches at two
+The ten things it does: a batch, lens, tickets.md or reasons file, or an
+applied.log, that exists but cannot be read is refused by its path, where bash
+left the others to the shell's own error and took applied.log as recording
+nothing; an anchor that matches at two
 overlapping places is refused, where bash took it; --issue and each issue
 number in tickets.md - an `@@ item`'s ticket, its `by` number, an `@@ closed`
 number - are read in canonical form, 012 as 12, where bash kept each as
