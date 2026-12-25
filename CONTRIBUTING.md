@@ -257,6 +257,10 @@ bump: minor
 `orch.sh widget frob` frobs the widget (#123): ...
 ```
 
+The one PR not held to one fragment is a batch PR, which the watcher opens from
+a branch of this repo named `orch-batch/...` to merge several approved PRs
+together: it adds any number, none included, those of the PRs it holds.
+
 Two PRs never touch the same fragment, so PRs open at the same time never
 conflict on `plugin.json` or `CHANGELOG.md`. On every push to `main`, the
 version-bump Action (`.github/workflows/version-bump.yml`) runs `python3
@@ -274,8 +278,9 @@ CI enforces the rule through its own workflow, `.github/workflows/fragment.yml`,
 which runs the fragment rule through `docs_lint.py --base-rules` (the
 registry's one base check, `orch.docs_lint`'s `changelog.py`), and reruns
 on a PR's body and label edits: a PR to `main` adds exactly one
-well-formed fragment, and never changes `version`, adds a `## ` heading to
-`CHANGELOG.md`, or modifies or deletes an existing fragment or `.gitkeep`;
+well-formed fragment (a batch PR any number, each held to the same rules), and
+never changes `version`, adds a `## ` heading to `CHANGELOG.md`, or modifies or
+deletes an existing fragment or `.gitkeep`;
 the fragment's issue is no sub-issue of an issue of this repo, its parent
 looked up through the `orch.gh` adapter and named when it has one - a parent in
 another repository is none, and only warned of; and each manifest at HEAD passes
@@ -289,7 +294,11 @@ own PR is a known false positive, cleared by detaching it from its parent on
 GitHub. A pure CI or repo-hygiene PR carries the `no-version-bump` label,
 which waives the fragment and ships no version bump: such a PR adds no file
 under `changelog.d/` but `.gitkeep`, each file it adds flagged. The other
-rules still hold, the manifest check included.
+rules still hold, the manifest check included. The workflow hands the rule the
+PR's branch, the repo that holds it and the repo the PR is into in
+`PR_HEAD_REF`, `PR_HEAD_REPO` and `PR_BASE_REPO`; the rule alone decides from
+them whether it is a batch PR, and where one is missing, or the branch is a
+fork's, the PR adds exactly one fragment.
 
 **The pytest fakes.** Each test uses `tmp_path` and `monkeypatch`, and an
 in-process test hands a noun's entry `(argv, context, ...)`: a run context

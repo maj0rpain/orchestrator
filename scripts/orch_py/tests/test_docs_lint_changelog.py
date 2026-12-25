@@ -172,9 +172,9 @@ def gh(seed):
     return fake(seed)
 
 
-def fragments(repo, gh, base="main", no_bump=""):
+def fragments(repo, gh, base="main", no_bump="", batch=False):
     """The fragment rule's findings for <repo> against <base>."""
-    return scan_changelog_fragments(str(repo), base, no_bump, gh)
+    return scan_changelog_fragments(str(repo), base, no_bump, batch, gh)
 
 
 def commit(repo, files):
@@ -194,18 +194,17 @@ def test_a_pr_with_no_new_fragment_is_flagged(repo, gh):
         "changelog.d/: no changelog fragment added; add one, changelog.d/<issue>.md"]
 
 
-def test_a_pr_adding_two_fragments_is_flagged_naming_both(repo, gh):
-    commit(repo, dict(fragment("12.md", "bump: minor", "", "A feature."),
-                      **fragment("13.md", "bump: patch", "", "A fix.")))
-
-    assert fragments(repo, gh) == [
+def test_a_pr_adding_two_fragments_is_flagged_naming_both(two_fragments, gh):
+    assert fragments(two_fragments, gh) == [
         "changelog.d/: 2 changelog fragments added, not one: changelog.d/12.md changelog.d/13.md"]
 
 
-def test_a_malformed_fragment_is_flagged_with_the_version_bump_script_s_message(repo, gh):
+@pytest.mark.parametrize("batch", [False, True], ids=["one PR", "a merge batch's PR"])
+def test_a_malformed_fragment_is_flagged_with_the_version_bump_script_s_message(
+        repo, gh, batch):
     commit(repo, fragment("12.md", "bump: patch", "", "## Breaking", "", "The foo flag is gone."))
 
-    assert fragments(repo, gh) == [
+    assert fragments(repo, gh, batch=batch) == [
         "changelog.d/12.md: line 3 is a heading ('## Breaking'); its prose holds no heading,"
         " since the release adds the entry's one ## heading"]
 
@@ -396,6 +395,50 @@ def test_a_failed_parent_lookup_is_flagged(well_named, gh, seed):
     assert fragments(well_named, gh) == [LOOKUP_FAILED]
 
 
+@pytest.fixture(scope="module")
+def two_fragments(tmp_path_factory, repo_template):
+    """A copy of <repo_template> whose PR adds the well-formed fragments
+    changelog.d/12.md and changelog.d/13.md, built once per module and shared
+    in place, never written to: its root."""
+    root = copied(repo_template, tmp_path_factory.mktemp("two-fragments"))
+    commit(root, dict(fragment("12.md", "bump: minor", "", "A feature."),
+                      **fragment("13.md", "bump: patch", "", "A fix.")))
+    return root
+
+
+def test_a_merge_batch_s_pr_with_no_new_fragment_is_spared(repo, gh):
+    commit(repo, {"notes.md": "Notes.\n"})
+
+    assert fragments(repo, gh, batch=True) == []
+
+
+def test_each_fragment_of_a_merge_batch_s_pr_is_judged(repo, gh, seed):
+    seed.issue(10, "open")
+    seed.sub_issue(10, 13)
+    commit(repo, dict(fragment("12.md", "bump: big", "", "A feature."),
+                      **fragment("13.md", "bump: patch", "", "A fix."),
+                      **fragment("notes.md", "Notes.")))
+
+    malformed, *others = fragments(repo, gh, batch=True)
+
+    assert malformed.startswith("changelog.d/12.md: ")
+    assert others == [
+        "changelog.d/13.md: #13 is a sub-issue of #10; name the fragment for the PR's issue,"
+        " never a ticket",
+        "changelog.d/notes.md: not named <issue>.md, <issue> all digits"]
+
+
+def test_a_merge_batch_s_pr_changing_a_fragment_a_version_or_the_changelog_is_flagged(repo, gh):
+    commit(repo, {"changelog.d/7.md": "bump: patch\n\nReworded.\n",
+                  MANIFESTS[0]: manifest("4.5.7"),
+                  "CHANGELOG.md": "## 4.5.7\n\n" + (repo / "CHANGELOG.md").read_text()})
+
+    assert fragments(repo, gh, batch=True) == [
+        "changelog.d/7.md: an existing fragment is modified",
+        MANIFESTS[0] + ": version changed from 4.5.6 to 4.5.7" + BUMPED_BY_HAND,
+        "CHANGELOG.md: ## 4.5.7 added; the version-bump Action adds the entry on merge"]
+
+
 def adds_no_fragment(path):
     """The fragment rule's finding for <path>, added by a no-version-bump PR."""
     return path + ": a no-version-bump PR adds no fragment; remove the file or the label"
@@ -582,3 +625,47 @@ def test_base_rules_honours_no_version_bump(repo, lint_env, capsys, monkeypatch)
 
     assert answered(capsys, docs_lint.main(["--base-rules"], str(repo))) == (
         0, "  ok   %s\n\n1 passed, 0 failed\n" % FRAGMENT_LABEL, "")
+
+
+THIS_REPO = "o/r"
+
+
+def pr_event(monkeypatch, store, head_ref, head_repo=THIS_REPO, base_repo=THIS_REPO):
+    """The environment the fragment workflow gives a run on the PR from
+    <head_ref> of <head_repo> into <base_repo>, a value of None left unset;
+    the adapter's fake reads <store>."""
+    monkeypatch.setenv("CHANGELOG_BASE", "main")
+    monkeypatch.setenv("ORCH_GH_FAKE_STORE", str(store))
+    monkeypatch.setenv("GH_REPO", THIS_REPO)
+    for name, value in (("PR_HEAD_REF", head_ref), ("PR_HEAD_REPO", head_repo),
+                        ("PR_BASE_REPO", base_repo)):
+        if value is not None:
+            monkeypatch.setenv(name, value)
+
+
+def test_base_rules_passes_several_fragments_on_a_batch_branch_of_this_repo(
+        two_fragments, gh, lint_env, capsys, store, monkeypatch):
+    pr_event(monkeypatch, store, "orch-batch/main")
+
+    assert answered(capsys, docs_lint.main(["--base-rules"], str(two_fragments))) == (
+        0, "  ok   %s\n\n1 passed, 0 failed\n" % FRAGMENT_LABEL, "")
+
+
+@pytest.mark.parametrize("event", [
+    {"head_ref": "orch/12-a-feature"},
+    {"head_ref": "feature/orch-batch/main"},
+    {"head_ref": "orch-batch/main", "head_repo": "someone/r"},
+    {"head_ref": "orch-batch/main", "head_repo": "", "base_repo": ""},
+    {"head_ref": None},
+    {"head_ref": "orch-batch/main", "head_repo": None},
+    {"head_ref": "orch-batch/main", "base_repo": None},
+    {"head_ref": "orch-batch/main", "head_repo": None, "base_repo": None},
+], ids=["another branch", "the name further in", "a fork's branch", "empty repos",
+        "no branch given", "no head repo given", "no base repo given", "no repo given"])
+def test_base_rules_flags_several_fragments_on_any_other_pr(
+        two_fragments, lint_env, capsys, store, monkeypatch, event):
+    pr_event(monkeypatch, store, **event)
+
+    assert answered(capsys, docs_lint.main(["--base-rules"], str(two_fragments))) == (
+        1, "  FAIL %s\n     changelog.d/: 2 changelog fragments added, not one:"
+           " changelog.d/12.md changelog.d/13.md\n\n0 passed, 1 failed\n" % FRAGMENT_LABEL, "")

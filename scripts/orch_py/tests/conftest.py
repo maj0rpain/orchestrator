@@ -1995,16 +1995,21 @@ def answered(capsys, code):
     return code, out, err
 
 
+# The variables that change what a docs linter run does or prints: quiet, and
+# those the fragment workflow gives it.
+LINT_VARIABLES = ("ORCH_TEST_QUIET", "CHANGELOG_BASE", "NO_VERSION_BUMP", "PR_HEAD_REF",
+                  "PR_HEAD_REPO", "PR_BASE_REPO")
+
+
 @pytest.fixture
 def lint_env(tmp_path, monkeypatch):
-    """The environment of a docs linter run: quiet off and neither fragment
-    switch, CHANGELOG_BASE or NO_VERSION_BUMP, set; and, as plain isolation
+    """The environment of a docs linter run: none of LINT_VARIABLES set; and, as plain isolation
     for the run, TMPDIR its own empty directory, tmp_path/tmp, which it
     returns."""
     path = tmp_path / "tmp"
     path.mkdir()
     monkeypatch.setenv("TMPDIR", str(path))
-    for name in ("ORCH_TEST_QUIET", "CHANGELOG_BASE", "NO_VERSION_BUMP"):
+    for name in LINT_VARIABLES:
         monkeypatch.delenv(name, raising=False)
     return path
 

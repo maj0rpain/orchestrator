@@ -55,7 +55,13 @@ jobs:
       # Runs the fragment rule (--base-rules), never the whole docs lint,
       # which the suite workflow runs. GH_TOKEN is for the fragment rule, whose gh api call reads the
       # fragment's issue to check it is no sub-issue of an issue of this repo.
+      # The PR_ values are the event's, for the rule alone to tell a merge
+      # batch's PR from, which adds any number of fragments. A branch's name is
+      # its author's to choose, so it is never written into a script.
       - name: Check the changelog fragment
         env:
           GH_TOKEN: ${{ github.token }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_BASE_REPO: ${{ github.event.pull_request.base.repo.full_name }}
         run: scripts/test/docs_lint.py --base-rules

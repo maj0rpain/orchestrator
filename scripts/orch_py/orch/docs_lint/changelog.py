@@ -6,19 +6,22 @@ agree with CHANGELOG.md's top entry.
 The CHANGELOG rule runs in the full run only; the fragment rule runs against
 the real root only when CHANGELOG_BASE holds main's commit, and waives its
 one-fragment part when NO_VERSION_BUMP is set, a labelled PR then adding no
-file under changelog.d/ but .gitkeep. Whatever NO_VERSION_BUMP is, the
+file under changelog.d/ but .gitkeep. A merge batch's PR, from a branch of
+this repo named orch-batch/..., adds any number of fragments, none included:
+one for each PR it holds that has one. Whatever NO_VERSION_BUMP is, the
 fragment rule judges each plugin manifest at HEAD by the version-bump
 module's own check of its version line, so the PR refuses what
 scripts/version-bump.py would refuse on main. The workflow's "Read main's
 commit" step (.github/workflows/fragment.yml) sets both, and its check step
 runs the fragment rule (--base-rules) with the GH_TOKEN its parent lookup
-reads issues with."""
+reads issues with, and with the event's PR_HEAD_REF, PR_HEAD_REPO and
+PR_BASE_REPO, which tell a batch PR here, never in the workflow."""
 from __future__ import annotations
 
 import os
 import re
 from collections import Counter
-from typing import List, NamedTuple, Optional, Tuple, Union
+from typing import List, Mapping, NamedTuple, Optional, Tuple, Union
 
 from orch.common import SPACE, file_lines, lines_of
 from orch.docs_lint.checks import Check, Run, nothing
@@ -32,6 +35,8 @@ from orch.version_bump import (ANTIGRAVITY_JSON, CHANGELOG, FRAGMENT_NAME, FRAGM
 
 _VERSION = re.compile(SPACE_CLASS + '*"version"' + SPACE_CLASS + '*:' + SPACE_CLASS + '*"([^"]*)"')
 _NOT_BLANK = re.compile("[^" + re.escape(SPACE) + "]")
+# What the name of a merge batch's branch starts with, its base following.
+_BATCH_BRANCH = "orch-batch/"
 
 
 def version_field(lines: List[str]) -> str:
@@ -186,13 +191,23 @@ def _headings(lines: List[str]) -> Counter:
     return Counter(line for _, line in unfenced_lines(lines) if line.startswith("## "))
 
 
+def _judged(git: Git, root: str, added: str, gh) -> List[str]:
+    """The findings on the one added file <added> itself: its name, then its
+    form and its issue's parent, looked up through <gh>."""
+    if not (os.path.dirname(added) == FRAGMENTS
+            and FRAGMENT_NAME.fullmatch(os.path.basename(added))):
+        return [added + ": not named <issue>.md, <issue> all digits"]
+    return _well_formed(git, root, added) + _parent_named(added, gh)
+
+
 def _fragments(git: Git, root: str, changes: List[Tuple[str, str]], no_bump: str,
-               gh) -> List[str]:
+               batch: bool, gh) -> List[str]:
     """The fragment checks on the diff's <changes> under changelog.d/, as
     (status, path): no fragment the merge-base holds is modified or deleted,
     nor changelog.d/.gitkeep changed; and, unless <no_bump> is non-empty,
-    exactly one fragment is added, well named, well formed and named for no
-    sub-issue of the repo's (its parent looked up through <gh>). With
+    exactly one fragment is added - any number, none included, when <batch> -
+    each well named, well formed and named for no sub-issue of the repo's
+    (its parent looked up through <gh>). With
     <no_bump> non-empty, no file but changelog.d/.gitkeep is added: each added file is flagged,
     in the diff's order, whatever it holds, with no other check of it, since
     version-bump.py would refuse it or gather it into a bump on main."""
@@ -209,24 +224,22 @@ def _fragments(git: Git, root: str, changes: List[Tuple[str, str]], no_bump: str
     if no_bump:
         return found + ["%s: a no-version-bump PR adds no fragment; remove the file or the label"
                         % path for path in added]
-    if not added:
-        found.append(FRAGMENTS + "/: no changelog fragment added; add one,"
-                     " changelog.d/<issue>.md")
-    elif len(added) > 1:
-        found.append("%s/: %d changelog fragments added, not one: %s" % (
-            FRAGMENTS, len(added), " ".join(added)))
-    elif not (os.path.dirname(added[0]) == FRAGMENTS
-              and FRAGMENT_NAME.fullmatch(os.path.basename(added[0]))):
-        found.append(added[0] + ": not named <issue>.md, <issue> all digits")
-    else:
-        found += _well_formed(git, root, added[0])
-        found += _parent_named(added[0], gh)
+    if not added and not batch:
+        return found + [FRAGMENTS + "/: no changelog fragment added; add one,"
+                        " changelog.d/<issue>.md"]
+    if len(added) > 1 and not batch:
+        return found + ["%s/: %d changelog fragments added, not one: %s" % (
+            FRAGMENTS, len(added), " ".join(added))]
+    for path in added:
+        found += _judged(git, root, path, gh)
     return found
 
 
-def scan_changelog_fragments(root: str, base: str, no_bump: str, gh) -> List[str]:
+def scan_changelog_fragments(root: str, base: str, no_bump: str, batch: bool,
+                             gh) -> List[str]:
     """The repo at <root>'s HEAD, against its merge-base with <base>. Unless
-    <no_bump> is non-empty, it adds exactly one file under changelog.d/, named
+    <no_bump> is non-empty, it adds exactly one file under changelog.d/ - any
+    number, none included, when it is a merge batch's PR, <batch> - each named
     <digits>.md, well-formed as scripts/version-bump.py reads it (judged by
     the version-bump module from its bytes at HEAD), and named for no
     sub-issue of the repo's (its parent looked up through the gh adapter
@@ -256,7 +269,7 @@ def scan_changelog_fragments(root: str, base: str, no_bump: str, gh) -> List[str
         found = [FRAGMENTS + "/: git could not diff it against the merge-base, so its fragments"
                  " are unchecked"]
     else:
-        found = _fragments(git, root, changes, no_bump, gh)
+        found = _fragments(git, root, changes, no_bump, batch, gh)
     plugin = _versions(git, root, merge_base, PLUGIN_JSON)
     found += plugin.refused
     if plugin.unread:
@@ -290,14 +303,25 @@ def scan_changelog_fragments(root: str, base: str, no_bump: str, gh) -> List[str
     return found
 
 
+def _batch_pr(env: Mapping[str, str]) -> bool:
+    """Whether <env> says the PR is a merge batch's: from an orch-batch/...
+    branch (PR_HEAD_REF) that the repo it is into (PR_BASE_REPO) holds itself
+    (PR_HEAD_REPO), since anyone can name a fork's branch so. No when a value
+    is missing or empty, as the head's repo is once its fork is deleted."""
+    head_repo = env.get("PR_HEAD_REPO", "")
+    return (env.get("PR_HEAD_REF", "").startswith(_BATCH_BRANCH)
+            and head_repo != "" and head_repo == env.get("PR_BASE_REPO", ""))
+
+
 def fragment_check(run: Run) -> Check:
     """The fragment rule's check: the PR against CHANGELOG_BASE, honouring
-    NO_VERSION_BUMP, and its parent lookup through the gh adapter of the
-    root's checkout; or, with CHANGELOG_BASE unset, a pass naming the skip.
-    The full run and the --base-rules run both make it."""
+    NO_VERSION_BUMP and a merge batch's PR (_batch_pr), and its parent lookup
+    through the gh adapter of the root's checkout; or, with CHANGELOG_BASE
+    unset, a pass naming the skip. The full run and the --base-rules run both make it."""
     if "CHANGELOG_BASE" not in run.env:
         return Check("the changelog fragment rule skipped (CHANGELOG_BASE unset)", nothing)
     return Check("the PR adds one changelog fragment and bumps nothing by hand",
                  scan_changelog_fragments,
                  (run.env["CHANGELOG_BASE"], run.env.get("NO_VERSION_BUMP", ""),
+                  _batch_pr(run.env),
                   adapter(run.env, cwd=run.root)))
