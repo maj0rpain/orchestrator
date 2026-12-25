@@ -23,7 +23,7 @@ from orch.merge_queue import Move, base_tip, queue_fronts, turn_of
 from orch.merge_sync import SyncEnd, SyncPr, queue_sync
 from orch.merge_wait import ON_PR, ON_SYNC, wait_end, wait_started_and_over
 from orch.standing import STANDING_MERGE_PHASE, OpeningStop
-from orch.tick_step import (TickRun, conflict_left_request, github_paused, step_claim,
+from orch.tick_step import (TickRun, github_paused, hit_conflict_sync_request, step_claim,
                             step_claim_release, step_stop, still_due, sync_unfinished)
 
 TYPE_CHECKING = False
@@ -91,7 +91,7 @@ def front_sync(run: QueueRun, pr: QueuedPr) -> str:
     if sync.end is SyncEnd.REFUSED:
         return sync.why
     if sync.end is SyncEnd.CONFLICT:
-        conflict_left_request(tick_run.gh, issue, pr.number, pr.base)
+        hit_conflict_sync_request(tick_run.gh, issue, pr.number, pr.base)
         return ""
     if sync.end is SyncEnd.RETRY:
         return sync_unfinished(tick_run, pr.number, pr.head, pr.base, ON_SYNC, sync.why)
