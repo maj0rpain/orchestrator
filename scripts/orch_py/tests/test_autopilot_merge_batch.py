@@ -224,10 +224,10 @@ def body_of(t, base, keyword):
         " merges this PR once its checks are green. Nobody needs to approve it or to act on"
         " it.\n\n"
         "- #12 at %s: `Widget 12`\n"
-        "- #13 at %s: ``Fixes #1 @ann ` --\u200b``\n\n"
+        "- #13 at %s: ``Fixes #\u200b1 @ann ` -->``\n\n"
         "%s #7\n%s #8\n"
         % (commit, head_of(12), head_of(13), base, commit, head_of(12), head_of(13), keyword,
-           keyword)).replace("\u200b", ">")
+           keyword))
 
 
 def two_titled(t):

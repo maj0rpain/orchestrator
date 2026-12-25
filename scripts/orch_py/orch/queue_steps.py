@@ -8,8 +8,8 @@ hands what they left to look at before the next tick to the Queue look module
 On each base the first of these that there is has the turn: this clone's batch PR
 where its batch is to be given up; a batch branch with no open batch PR, which
 holds the base until it is deleted; the fix of the failing base, alone; the batch
-PR this clone has open; the first half of the suspects of a batch that failed,
-as a batch or alone; a PR up to date with its base whose turn has begun, alone;
+PR this clone has open; a PR up to date with its base whose turn has begun, alone;
+the first half of the suspects of a batch that failed, as a batch or alone;
 a new merge batch; and one PR, alone. Between equals the oldest issue's goes first,
 and a batch takes the PRs in that order. While the batch PR of another clone is
 open nothing is done there. A PR that conflicts with the base's newest commit gets
@@ -216,13 +216,13 @@ def _base_step(run: QueueRun, base: str, queue: List[Placed], listed: Optional[O
         return batch_turn(run, batch, queued)
     if one_at_a_time or first.place is Place.FIX:
         return _alone(run, first.pr)
-    if suspects:
-        return _suspects_step(run, base, suspects, queued)
     free = sorted((placed for placed in order if not placed.pr.syncing),
                   key=lambda placed: (placed.pr.issue, placed.pr.number))
     begun = next((placed.pr for placed in free if _turn_begun(run, placed)), None)
     if begun is not None:
         return _alone(run, begun)
+    if suspects:
+        return _suspects_step(run, base, suspects, queued)
     if not free or batch_build(run, base, [placed.pr for placed in free]):
         return set()
     return _alone(run, free[0].pr)

@@ -554,6 +554,19 @@ def test_the_first_suspect_has_its_turn_alone_where_no_batch_of_the_half_can_be_
     assert (t.built, t.merged(11, 12, 13)) == ([[11, 12, 13, 14]], [True, False, False])
 
 
+def test_a_suspect_whose_turn_alone_has_begun_is_finished_before_a_batch_of_the_half(t):
+    suspects(t, 11, 12, 13, 14)
+    for pr in (11, 12):
+        t.seed.checks(pr, "all", "pending")
+    t.ticks(1)
+    assert t.merged(11, 12) == [False, False]
+
+    for pr in (11, 12):
+        t.seed.checks(pr, "all", "green")
+    t.ticks(1)
+    assert (t.built, t.merged(11, 12)) == ([[11, 12, 13, 14]], [True, False])
+
+
 def test_a_suspect_that_was_merged_is_none_also_while_github_shows_it_open(t):
     suspects(t, 11, 12, 13, 14)
     t.ticks(2)

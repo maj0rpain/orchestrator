@@ -575,10 +575,10 @@ batch**. On each base branch the turn goes to the first of these that there is:
 1. the PR of the base's open `base-broken` issue, alone, while the base is
    failing;
 2. the batch PR that is open;
-3. the first half of the suspects, while there are any: the PRs of a batch that
-   failed (see below);
-4. a PR that contains the base's newest commit and whose own turn has begun,
+3. a PR that contains the base's newest commit and whose own turn has begun,
    alone: the queue has synced it to its present head or waited on it there;
+4. the first half of the suspects, while there are any: the PRs of a batch that
+   failed (see below);
 5. a new batch, when at least two PRs qualify for one;
 6. one PR, alone.
 

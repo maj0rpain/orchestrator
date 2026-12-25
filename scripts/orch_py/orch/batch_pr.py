@@ -8,8 +8,9 @@ and whose it is, so a restarted watcher goes on with the batch. The Batch step
 module (orch/batch_step.py) opens, judges, merges and closes the PR.
 
 The record is a hidden comment on the body's first line. Everything a PR's title
-could forge stands after it, as inline code, so that no title closes an issue or
-mentions anybody.
+could forge stands after it, as inline code in which no `#` is followed by a
+number (_title_code), so that no title closes an issue, here or in the release PR,
+or mentions anybody.
 """
 from __future__ import annotations
 
@@ -23,6 +24,8 @@ from orch.merge_approval import QueuedPr
 
 # The kind of the marked comment, naming the batch PR, that gives its batch up.
 GIVEN_UP_KIND = "given-up"
+# Shows as nothing on GitHub, and is neither a digit nor a blank.
+_ZERO_WIDTH_SPACE = "\u200b"
 _RECORD = re.compile(r"<!-- orch:merge-batch (?P<record>\{.*\}) -->")
 
 
@@ -72,11 +75,18 @@ def batch_body(clone: str, base: str, commit: str, prs: Sequence[QueuedPr], clos
         " It merges this PR once its checks are green. Nobody needs to approve it or to act"
         " on it." % (len(prs), code_span(base), commit),
         "",
-        *("- #%d at %s: %s" % (pr.number, pr.head, code_span(pr.title)) for pr in prs),
+        *("- #%d at %s: %s" % (pr.number, pr.head, _title_code(pr.title)) for pr in prs),
         "",
         *("%s #%d" % (keyword, issue) for issue in dict.fromkeys(pr.issue for pr in prs)),
     ]
     return "\n".join(lines) + "\n"
+
+
+def _title_code(title: str) -> str:
+    """The PR title <title> as inline code that refers to no issue. `pr release`
+    reads the references in the bodies of merged PRs, in inline code too
+    (referenced_issues, in orch/pr.py), so each `#` is cut off from its number."""
+    return code_span(title.replace("#", "#" + _ZERO_WIDTH_SPACE))
 
 
 def _record_line(record: BatchRecord) -> str:
