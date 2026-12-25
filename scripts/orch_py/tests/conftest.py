@@ -1987,10 +1987,20 @@ def lint_env(tmp_path, monkeypatch):
     return path
 
 
+def wait_dir(root):
+    """The wait folder's path under the checkout root <root>."""
+    return root / ".orchestrator" / "wait"
+
+
+def waits(root):
+    """The names the wait folder holds, sorted; none where it is absent."""
+    return sorted(os.listdir(str(wait_dir(root)))) if wait_dir(root).is_dir() else []
+
+
 def unmakeable_wait_folder(root):
     """<root>'s wait folder path taken by a file, so it cannot be made."""
     (root / ".orchestrator").mkdir()
-    (root / ".orchestrator" / "wait").write_text("a file\n")
+    wait_dir(root).write_text("a file\n")
 
 
 @pytest.fixture
