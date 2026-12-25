@@ -169,11 +169,20 @@ def clashing(repo):
     return advance(repo, "clash.txt", "theirs\n")
 
 
-def conflicted(capsys, repo, seed):
+def stopped_unseen(repo, seed):
+    """`orch.sh branch sync` in the checkout, which must stop on a conflict,
+    its output discarded: a template can be built while a test's capsys is
+    active, and that test asserts its own output alone."""
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        exit_code = subshell(lambda: run_sync(repo, seed))
+    assert exit_code == 3
+
+
+def conflicted(repo, seed):
     """FLOW and origin's main clash, and a sync stops on the conflict:
     origin's tip."""
     theirs = clashing(repo)
-    assert sync(capsys, repo, seed)[0] == 3
+    stopped_unseen(repo, seed)
     return theirs
 
 
@@ -600,7 +609,7 @@ def test_a_conflict_exits_3_leaving_the_merge_in_progress_and_nothing_else_moved
 
 
 def test_a_pending_base_merge_exits_3_again_fetching_and_moving_nothing(repo, seed, capsys):
-    conflicted(capsys, repo, seed)
+    conflicted(repo, seed)
     merge_head = commit_of(repo.root, "MERGE_HEAD")
     fetched = commit_of(repo.root, "refs/remotes/origin/main")
     tree = git_of(repo.root, "status", "--porcelain")
@@ -794,23 +803,14 @@ def resolve(repo):
     return commit_of(repo.root)
 
 
-def resolved(capsys, repo, seed):
+def resolved(repo, seed):
     """A conflict's merge resolved and committed, FLOW tracking origin's
     FLOW, built on <repo> as it stands - for a test starting from another
     history than resolved_repo's: (the merge commit, origin's main tip it
     merged)."""
     tracking(repo)
-    theirs = conflicted(capsys, repo, seed)
+    theirs = conflicted(repo, seed)
     return resolve(repo), theirs
-
-
-def stopped_unseen(repo, seed):
-    """`orch.sh branch sync` in the checkout, which must stop on a conflict,
-    its output discarded: a template can be built while a test's capsys is
-    active, and that test asserts its own output alone."""
-    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-        exit_code = subshell(lambda: run_sync(repo, seed))
-    assert exit_code == 3
 
 
 @pytest.fixture(scope="module")
@@ -890,7 +890,7 @@ def test_finish_on_a_merge_whose_second_parent_is_not_on_origin_s_base_is_refuse
 
 
 def test_finish_while_a_merge_is_in_progress_is_refused(repo, seed, capsys):
-    conflicted(capsys, repo, seed)
+    conflicted(repo, seed)
     sha_before = base_sha_of(repo.root, FLOW)
 
     assert sync(capsys, repo, seed, "--finish") == (1, "", FINISH_MERGING)
@@ -962,7 +962,7 @@ def test_finish_never_takes_a_merge_in_the_base_s_history_for_the_branch_s_own(
 def test_finish_over_a_merge_in_the_base_s_history_records_the_sync_merge_s_second_parent(
         repo, seed, capsys):
     over_a_base_merge(repo)
-    merge, theirs = resolved(capsys, repo, seed)
+    merge, theirs = resolved(repo, seed)
 
     assert sync(capsys, repo, seed, "--finish") == (0, synced(FLOW, theirs), "")
     assert (base_sha_of(repo.root, FLOW), state_sha(repo.root)) == (theirs, theirs)
@@ -977,7 +977,7 @@ def test_finish_after_an_aborted_later_sync_re_records_the_earlier_sync_merge(
     # aborts its merge.
     committed(repo.root, {"clash.txt": "ours again\n"}, "clash: ours again")
     advance(repo, "clash.txt", "theirs again\n")
-    assert sync(capsys, repo, seed)[0] == 3
+    stopped_unseen(repo, seed)
     run_git(repo.root, "merge", "--abort")
 
     assert sync(capsys, repo, seed, "--finish") == (0, synced(FLOW, theirs), "")
