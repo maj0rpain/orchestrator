@@ -1791,19 +1791,12 @@ def ready_to_sync(root, branch):
     return git
 
 
-def sync_through(capsys, seed, git, root):
-    """`orch.sh branch sync` in the checkout at <root> through the fake
-    <git>: (exit, stdout, stderr)."""
-    return outcome(capsys, lambda: module.run(
-        ["sync"], run_context(git, {}, str(root)), gh=fake(seed)))
-
-
 def test_a_detached_head_is_refused_saying_nothing_was_synced(tmp_path, seed, capsys):
     hold_bsync(tmp_path, "b0")
     git = ready_to_sync(tmp_path, FLOW)
     git.at(str(tmp_path)).seed("current_branch", answer=None)
 
-    assert sync_through(capsys, seed, git, tmp_path) == (
+    assert sync_on(capsys, git, seed) == (
         1, "", "orch: not on a branch (detached HEAD) - nothing was synced\n")
     assert git.sent == []
 
@@ -1812,10 +1805,10 @@ def test_a_branch_recording_no_base_is_refused_even_with_a_base_setting(tmp_path
     hold_bsync(tmp_path, "b0")
     git = ready_to_sync(tmp_path, "feature/hand-made")
     git.config_unset("local", "branch.feature/hand-made.orchestrator-base")
-    bare = sync_through(capsys, seed, git, tmp_path)
+    bare = sync_on(capsys, git, seed)
     git.config_set("local", "orchestrator.base", "main")
 
-    assert (bare, sync_through(capsys, seed, git, tmp_path)) == (
+    assert (bare, sync_on(capsys, git, seed)) == (
         (1, "", NOT_MADE % "feature/hand-made"),) * 2
     assert (git.sent, branch_record(git, "feature/hand-made").base_sha) == ([], "b0")
 
@@ -1824,7 +1817,7 @@ def test_a_branch_recorded_as_its_own_base_is_refused(tmp_path, seed, capsys):
     hold_bsync(tmp_path, "b0")
     git = ready_to_sync(tmp_path, "main")
 
-    assert sync_through(capsys, seed, git, tmp_path) == (
+    assert sync_on(capsys, git, seed) == (
         1, "", "orch: main is its own base branch - nothing was synced\n")
     assert (git.sent, branch_record(git, "main").base_sha) == ([], "b0")
 
@@ -1835,7 +1828,7 @@ def test_a_ticket_branch_is_refused_as_no_plugin_made_branch_to_sync(tmp_path, s
     git.config_unset("local", "branch.feature/ticketed.orchestrator-base")
     git.config_set("local", "branch.feature/ticketed.orchestrator-ticket-parent", "main")
 
-    assert sync_through(capsys, seed, git, tmp_path) == (1, "", NOT_MADE % "feature/ticketed")
+    assert sync_on(capsys, git, seed) == (1, "", NOT_MADE % "feature/ticketed")
     assert git.sent == []
 
 
@@ -1843,7 +1836,7 @@ def test_an_unreadable_state_json_is_refused(tmp_path, seed, capsys):
     write(tmp_path, ".orchestrator/state.json", raw="{ not json\n")
     git = ready_to_sync(tmp_path, FLOW)
 
-    assert sync_through(capsys, seed, git, tmp_path) == (
+    assert sync_on(capsys, git, seed) == (
         1, "", "orch: state.json cannot be read - run orch.sh doctor --flow\n")
     assert git.sent == []
 
@@ -1857,7 +1850,7 @@ def test_a_git_config_git_cannot_read_is_refused_merging_recording_and_pushing_n
     git = ready_to_sync(tmp_path, FLOW)
     git.config_read_fails.add("global")
 
-    assert sync_through(capsys, seed, git, tmp_path) == (
+    assert sync_on(capsys, git, seed) == (
         1, "", "orch: cannot read git config\n")
     assert (git.sent, branch_record(git, FLOW).base_sha) == ([], "b0")
     assert state_json(tmp_path).read_text() == state_before

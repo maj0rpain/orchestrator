@@ -785,7 +785,8 @@ def _seen_tips(sync: BaseSync) -> Set[str]:
     """Every tip this clone has seen the remote's copy at, none where the
     branch tracks none: its remote-tracking ref's value and the tips in that
     ref's reflog. A reflog that cannot be read is one the clone does not keep:
-    it knows only the ref's value, so this is read before a fetch moves it."""
+    only the ref's value is known then, so a run's first read comes before its
+    fetch moves the ref."""
     git, copy = sync.checkout.git, sync.copy
     if copy is None:
         return set()
@@ -890,6 +891,7 @@ def _unpushed_merges(sync: BaseSync, copy: RemoteCopy, seen: Set[str]) -> Option
     merges = git.merges_not_on("HEAD", copy.ref)
     if merges is None:
         return None
+    # <seen> was read before the fetch: this read adds the tip it fetched.
     seen_by_now = seen | _seen_tips(sync)
     unpushed = []
     for merge in merges:
