@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.10.4
+
+Separate `from pathlib import Path` from the `__future__` import by a blank line in the planning allowlist's and the status noun's test modules, as every other module does. Test-only, with no behaviour change.
+
 ## 7.10.3
 
 The markdown module's two plain section-reader tests are now parametrized: the `section_spans` table takes the heading as a parameter and holds the level-one heading case as a row, and the test of the difference kept between `section_spans` and `section_body` is a table of one row. Every case keeps its input and its expected answer. Test-only; no behaviour change.
