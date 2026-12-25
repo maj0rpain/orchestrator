@@ -10,8 +10,10 @@ import pytest
 
 from orch.gh import (LABELLED_BODY_LISTING, LISTED_PR_LISTING, MERGED_PR_CREATED_LISTING,
                      MERGED_PR_HEAD_LISTING, MERGED_PR_LISTING, OPEN_PR_BODY_LISTING,
-                     OPEN_PR_LISTING, STATE_ROW_LISTING, Listing, Unparsed, flag_column,
-                     number_column, string_column)
+                     OPEN_PR_LISTING, STATE_ROW_LISTING, Listing, flag_column, number_column,
+                     string_column)
+
+from conftest import assert_listing_unparsed
 
 
 class Sample(NamedTuple):
@@ -48,7 +50,8 @@ OPEN_BODIES = [12, "Refs #3", False]
 MERGEABILITY = [12, "orch/3-x", "MERGEABLE", ["orch:merge"], False]
 MERGED_HEAD = [61, "abc123", False]
 MERGED_CREATED = [61, "2026-03-02T00:00:00Z", False]
-MERGED_CLOSING = [9, "orch/5-x", "2026-03-02T00:00:00Z", [5, 7], False, "abc123"]
+MERGED_CLOSING = [9, "orch/5-x", "2026-03-02T00:00:00Z",
+                  [[5, "fork", "widgets"], [7, "fork", "widgets"]], False, "abc123"]
 
 
 @pytest.mark.parametrize("listing, fields", [
@@ -94,6 +97,4 @@ def test_a_line_with_one_field_wrongly_typed_is_unparsed(listing, fields, place,
 
 def assert_unparsed(listing, malformed):
     """<listing> refuses the line holding <malformed>."""
-    with pytest.raises(Unparsed) as failed:
-        listing.rows(json.dumps(malformed) + "\n")
-    assert failed.value.stderr == "gh answered a listing that does not parse"
+    assert_listing_unparsed(lambda: listing.rows(json.dumps(malformed) + "\n"))

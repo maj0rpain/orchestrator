@@ -75,8 +75,9 @@ STATE_KEYS = (
     ("branch", "", "null", "branch create records it"),
     ("pr", "", "null", "pr open records it"),
     ("base_sha", "", "null", "branch create records it"),
-    # Null until the review loop asks a human for one; review begin reads null
-    # as the default.
+    # Null until the review loop asks a human for one, or autopilot run records
+    # the plan's before a first-loop review session; review begin reads null as
+    # the default.
     ("budget", "", "null", "-"),
     ("iteration", "0", "0", "review begin counts it"),
     # Seeded at flow level, because redo and a re-entry leave it alone and a

@@ -1,6 +1,7 @@
 """orch.sh's phase noun (ADR-0067): `phase advance`, which leaves the
-current phase once the handoff it writes for the next one is valid and the
-state the next one needs is recorded, and `phase boundary`, the block that
+current phase once the handoff it writes for the next one is valid, the state
+the next one needs is recorded and, leaving implement, the spec issue's
+tickets can be read and none is open, and `phase boundary`, the block that
 ends a phase's session. Beside them finish, the finished phase's close,
 which phase advance runs and review ready calls in process.
 

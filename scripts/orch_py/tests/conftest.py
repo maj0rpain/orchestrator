@@ -44,7 +44,8 @@ from orch.branch_record import branch_record_key
 from orch.breakage_issue import MARKER as BREAKAGE_MARKER
 from orch.cli import run_context
 from orch.common import read_bytes_opt, read_raw, rm_rf
-from orch.gh import LABEL_READ_LIMIT, ClosingPr, FlowRow, IssueBlocker, ListedBlocker
+from orch.gh import (LABEL_READ_LIMIT, ClosingPr, FlowRow, IssueBlocker, ListedBlocker,
+                     Unparsed)
 from orch.gh_fake import FakeGh, FakeStore
 # gh's primary-limit wording, named in the fake, for the tests that import it from here.
 from orch.gh_fake import API_LIMIT  # noqa: F401
@@ -574,7 +575,7 @@ def new_template():
 
 
 @functools.lru_cache(maxsize=None)
-def _git_template(bare: bool = False, object_format=None, branch=None) -> str:
+def _git_template(bare: bool = False, branch=None) -> str:
     """A fresh git init repository, built once per process for each distinct
     call and never changed after, for shutil.copytree to copy in place of a
     `git init` per test, git's background maintenance off in it so no
@@ -586,8 +587,6 @@ def _git_template(bare: bool = False, object_format=None, branch=None) -> str:
         args.append("--bare")
     if branch:
         args += ["-b", branch]
-    if object_format:
-        args.append("--object-format=" + object_format)
     args.append(dest)
     subprocess.run(args, check=True, stdin=subprocess.DEVNULL)
     git_root = dest if bare else os.path.join(dest, ".git")
@@ -596,8 +595,7 @@ def _git_template(bare: bool = False, object_format=None, branch=None) -> str:
     os.makedirs(os.path.join(git_root, "hooks"), exist_ok=True)
     open(os.path.join(info_dir, "exclude"), "ab").close()
     if not bare:
-        with open(os.path.join(git_root, "config"), "a", encoding="utf-8") as fh:
-            fh.write("\n[core]\n\ttrustctime = false\n\tcheckStat = minimal\n")
+        append_git_config(Path(dest), "\n[core]\n\ttrustctime = false\n\tcheckStat = minimal\n")
     maintenance_off(dest)
     return dest
 
@@ -620,6 +618,14 @@ def _resolve_git_dir(root: Path) -> Path | None:
     return None
 
 
+def _required_git_dir(root: Path) -> Path:
+    """The git directory of <root>, as _resolve_git_dir finds it: one it
+    cannot resolve fails the test, naming <root>."""
+    gitdir = _resolve_git_dir(root)
+    assert gitdir is not None, "no git dir in %s" % root
+    return gitdir
+
+
 def _resolve_common_dir(gitdir: Path) -> Path:
     common = gitdir / "commondir"
     if common.is_file():
@@ -632,9 +638,7 @@ def _resolve_common_dir(gitdir: Path) -> Path:
 
 def append_git_config(repository: Path, block: str) -> None:
     """Appends a raw git-config snippet to <repository>'s common config."""
-    gitdir = _resolve_git_dir(repository)
-    assert gitdir is not None, "no git dir in %s" % repository
-    cfg = _resolve_common_dir(gitdir) / "config"
+    cfg = _resolve_common_dir(_required_git_dir(repository)) / "config"
     with open(str(cfg), "a", encoding="utf-8", errors="surrogateescape") as fh:
         fh.write(block)
 
@@ -669,12 +673,11 @@ def add_origin(root, origin):
     )
 
 
-def git_repo(path, origin=None, object_format=None):
+def git_repo(path, origin=None):
     """A fresh repository at <path>, with <origin> as its origin remote when
-    one is given, its objects named by <object_format> (sha1 or sha256) when
-    one is given, else git's default: its Git adapter."""
+    one is given: its Git adapter."""
     target = Path(path)
-    tpl = _git_template(bare=False, object_format=object_format)
+    tpl = _git_template(bare=False)
     shutil.copytree(tpl, str(target), symlinks=True, dirs_exist_ok=True)
     if origin is not None:
         add_origin(target, origin)
@@ -685,11 +688,11 @@ def git_repo(path, origin=None, object_format=None):
 TOP_LEVEL_LOOKUP = "rev-parse --show-toplevel"
 
 
-def wrapped_git(tmp_path, hash_run='exec "$REAL" "$@"', cwd=None):
+def wrapped_git(tmp_path, other_runs='exec "$REAL" "$@"', cwd=None):
     """An adapter in <cwd> whose environment puts a `git` wrapper first on
     PATH: it logs each run's subcommand and first argument after any
     leading `-C <dir>` to <tmp_path>/git.log, passes `status` through to the
-    real git, and runs the sh line <hash_run> for any other, "$REAL" naming
+    real git, and runs the sh line <other_runs> for any other, "$REAL" naming
     the real git, which it hands the run on to by default: the adapter and the
     log's path."""
     wrapper = tmp_path / "wrap" / "git"
@@ -701,7 +704,7 @@ def wrapped_git(tmp_path, hash_run='exec "$REAL" "$@"', cwd=None):
         'run="$1 $2"; if [ "$1" = -C ]; then run="$3 $4"; fi\n'
         'printf "%%s\\n" "$run" >>"%s"\n'
         'if [ "${run%% *}" = status ]; then exec "$REAL" "$@"; fi\n'
-        "%s\n" % (shutil.which("git"), log, hash_run))
+        "%s\n" % (shutil.which("git"), log, other_runs))
     wrapper.chmod(0o755)
     env = dict(os.environ, PATH=str(wrapper.parent) + os.pathsep + os.environ["PATH"])
     return Git(cwd=None if cwd is None else str(cwd), env=env), log
@@ -868,39 +871,39 @@ AGY_WRITE_TOOLS = ("write_file", "edit_file", "replace_file_content",
                    "multi_replace_file_content", "write_to_file")
 
 
-def agy_event(event, conversation, root=None, **more):
+def agy_event(event, conversation, root_id=None, **more):
     """An Antigravity hook payload of hook event <event> from conversation
-    <conversation>, its rootConversationId <root> - <conversation> itself
+    <conversation>, its rootConversationId <root_id> - <conversation> itself
     when None, a root session's - with <more>'s camelCase fields added."""
     fields = {"hookEventName": event, "conversationId": conversation,
-              "rootConversationId": conversation if root is None else root}
+              "rootConversationId": conversation if root_id is None else root_id}
     fields.update(more)
     return json.dumps(fields)
 
 
-def agy_prompt(prompt, conversation, cwd=None, invocation=0, root=None):
+def agy_prompt(prompt, conversation, cwd=None, invocation=0, root_id=None):
     """An agy PreInvocation payload of model call <invocation> of a turn
     whose prompt is <prompt>, its cwd <cwd> (none when None)."""
     fields = {"invocationNum": invocation, "lastUserInput": prompt}
     if cwd is not None:
         fields["cwd"] = str(cwd)
-    return agy_event("PreInvocation", conversation, root, **fields)
+    return agy_event("PreInvocation", conversation, root_id, **fields)
 
 
-def agy_tool_call(event, conversation, tool, args, root=None, cwd=None, **more):
+def agy_tool_call(event, conversation, tool, args, root_id=None, cwd=None, **more):
     """An agy <event> payload of a <tool> call with arguments <args>, its
     cwd <cwd> (none when None), with <more>'s camelCase fields added."""
     fields = {"toolCall": {"name": tool, "args": args}}
     if cwd is not None:
         fields["cwd"] = str(cwd)
     fields.update(more)
-    return agy_event(event, conversation, root, **fields)
+    return agy_event(event, conversation, root_id, **fields)
 
 
-def agy_read(path, conversation, cwd=None, root=None, tool="read_file"):
+def agy_read(path, conversation, cwd=None, root_id=None, tool="read_file"):
     """An agy PostToolUse payload of a <tool> call on <path>, its cwd <cwd>
     (none when None)."""
-    return agy_tool_call("PostToolUse", conversation, tool, {"Path": str(path)}, root, cwd)
+    return agy_tool_call("PostToolUse", conversation, tool, {"Path": str(path)}, root_id, cwd)
 
 
 def claude_prompt_event(prompt, session, cwd):
@@ -1023,7 +1026,6 @@ def relink_worktrees(copied, template):
     reads and writes those files itself. A path outside <template>, a
     relative one and a worktree whose .git file is gone each raise."""
     old_root, new_root = Path(template).resolve(), Path(copied).resolve()
-    key = "gitdir: "
 
     def moved(path):
         return new_root / Path(path).relative_to(old_root)
@@ -1032,10 +1034,9 @@ def relink_worktrees(copied, template):
         gitdir_file = worktree_record / "gitdir"
         old_dotgit = gitdir_file.read_text(encoding="utf-8", errors="surrogateescape").rstrip("\n")
         dotgit = moved(old_dotgit)
-        pointer = dotgit.read_text(encoding="utf-8", errors="surrogateescape").rstrip("\n")
-        assert pointer.startswith(key), "no gitdir: line in %s" % dotgit
+        old_gitdir = _required_git_dir(dotgit.parent)
         gitdir_file.write_text("%s\n" % dotgit, encoding="utf-8", errors="surrogateescape")
-        dotgit.write_text("%s%s\n" % (key, moved(pointer[len(key):])),
+        dotgit.write_text("gitdir: %s\n" % moved(old_gitdir),
                           encoding="utf-8", errors="surrogateescape")
 
 
@@ -1076,6 +1077,49 @@ def declined_push(ref_line):
     among git's lines."""
     return GitFailure(1, "To origin\n %s\nerror: failed to push some refs to 'origin'\n"
                       % ref_line)
+
+
+# git's stderr for a push whose connection to the remote is cut off.
+CUT_OFF = "fatal: the remote end hung up unexpectedly"
+
+
+def unanswered_push(lands, stderr=CUT_OFF + "\n"):
+    """An InterceptingGit's push hook for a push the remote never answers:
+    git reports it as failed with <stderr>, having landed first where
+    <lands>."""
+    def unanswered(land):
+        if lands:
+            assert land() is None
+        return GitFailure(128, stderr)
+    return unanswered
+
+
+class InterceptingGit(Git):
+    """The real adapter with a case's hooks, held by every adapter bound from
+    it too, around what it is asked for. <push_through>(land) is called for
+    each push and gives its answer; land() makes the real push and returns
+    its answer. <config_set_through>(key) is called for each config write: a
+    GitFailure it returns is the write's answer, None lets the real write
+    through."""
+
+    def __init__(self, cwd, push_through=None, config_set_through=None):
+        super().__init__(cwd=cwd)
+        self.push_through = push_through
+        self.config_set_through = config_set_through
+
+    def at(self, path):
+        return InterceptingGit(super().at(path).cwd, self.push_through, self.config_set_through)
+
+    def push(self, remote, refspec):
+        land = functools.partial(super().push, remote, refspec)
+        return land() if self.push_through is None else self.push_through(land)
+
+    def config_set(self, scope, key, value):
+        if self.config_set_through is not None:
+            failure = self.config_set_through(key)
+            if failure is not None:
+                return failure
+        return super().config_set(scope, key, value)
 
 
 def git_identity(root):
@@ -1715,12 +1759,13 @@ def main_checkout_lookups(monkeypatch, git):
     return lookups
 
 
-def sub_issue_line(parent, n, state, blockers="", reason=""):
-    """The line gh prints for #parent's sub-issue #n, both of acme/widgets,
-    in SUB_ISSUES_JQ's fields: its state, its open-blocker count and its
-    close reason."""
-    repo = "https://api.github.com/repos/acme/widgets"
-    return "\t".join((str(n), state, blockers, reason, repo, "%s/issues/%d" % (repo, parent)))
+def sub_issue_line(parent, n, state, blockers="", reason="", repo="acme/widgets"):
+    """The line gh prints for sub-issue #n of <repo> under #parent of
+    acme/widgets, in SUB_ISSUES_JQ's fields: its state, its open-blocker
+    count and its close reason."""
+    repos = "https://api.github.com/repos/"
+    return "\t".join((str(n), state, blockers, reason, repos + repo,
+                      "%sacme/widgets/issues/%d" % (repos, parent)))
 
 
 def blocker_line(n, state, repo="acme/widgets"):
@@ -1806,6 +1851,20 @@ def writes_gh(seed):
     """The label-write recording gh fake on <seed>'s store, its retries
     never sleeping."""
     return LabelWritesGh(seed.store, {}, sleep=lambda _: None)
+
+
+def seed_foreign_12(seed):
+    """Around issue #12, which the caller has seeded in its own state: spec
+    issue #40's breakdown - open ticket #41 and the foreign sub-issue
+    other-owner/other-repo#12 - beside the unrelated local #12, commented on,
+    a sub-issue of open #30 and blocked by open #31."""
+    for n in (30, 31, 40, 41):
+        seed.issue(n, "open")
+    seed.comment(12, "ann", "2026-01-01T00:00:00Z", "Unrelated.")
+    seed.sub_issue(30, 12)
+    seed.blocked_by(12, 31)
+    seed.sub_issue(40, 41)
+    seed.foreign_sub_issue(40, "other-owner/other-repo", 12)
 
 
 def seed_full_label_page(seed):
@@ -1927,10 +1986,20 @@ def lint_env(tmp_path, monkeypatch):
     return path
 
 
+def wait_dir(root):
+    """The wait folder's path under the checkout root <root>."""
+    return root / ".orchestrator" / "wait"
+
+
+def waits(root):
+    """The names the wait folder holds, sorted; none where it is absent."""
+    return sorted(os.listdir(str(wait_dir(root)))) if wait_dir(root).is_dir() else []
+
+
 def unmakeable_wait_folder(root):
     """<root>'s wait folder path taken by a file, so it cannot be made."""
     (root / ".orchestrator").mkdir()
-    (root / ".orchestrator" / "wait").write_text("a file\n")
+    wait_dir(root).write_text("a file\n")
 
 
 @pytest.fixture
@@ -1959,6 +2028,17 @@ def refusal_of(call):
     with pytest.raises(ArchiveRefused) as refused:
         call()
     return refused.value.reason, refused.value.details
+
+
+# The gh adapter's refusal of an answer that is no listing or record it reads.
+LISTING_UNPARSED = "gh answered a listing that does not parse"
+
+
+def assert_listing_unparsed(read):
+    """<read> must raise Unparsed, its stderr LISTING_UNPARSED alone."""
+    with pytest.raises(Unparsed) as failed:
+        read()
+    assert failed.value.stderr == LISTING_UNPARSED
 
 
 # The modules whose raw read unreadable blocks: orch.common's, the one
@@ -2189,6 +2269,10 @@ def orch_review(seed, root, *argv, env=None, git=None, clock=None, gh=None, rela
 GITHUB_LIMIT_LINE = (
     "orch: GitHub API rate limit reached - it resets at %s. An autopilot session ends its"
     " turn now and does not retry; the watcher picks the work up after the reset.")
+# The warning that a PR listing reached the issue-list limit: %s for the
+# listing's name, %d for the limit.
+PR_LIMIT_WARNING = ("orch: %s reached the issue-list limit of %d - the oldest past it are"
+                    " missing from this list\n")
 
 
 @pytest.fixture
@@ -2361,7 +2445,7 @@ exit 127
 FIXTURE_GH_READ = "_copy_input; "
 
 
-def _sh_emit(root: Path, tag: str, text: str, fd_suffix: str) -> str:
+def _sh_emit(folder: Path, tag: str, text: str, fd_suffix: str) -> str:
     """Shell snippet printing <text> byte-for-byte (with <fd_suffix> like '' or
     '>&2'): uses inline `printf '%s'` for short NUL-free strings (zero forks)
     and falls back to a pre-written file + `cat` otherwise."""
@@ -2369,7 +2453,7 @@ def _sh_emit(root: Path, tag: str, text: str, fd_suffix: str) -> str:
         return ""
     if "\x00" not in text and len(text) <= 8192:
         return "printf '%%s' %s%s; " % (shlex.quote(text), fd_suffix)
-    ans_dir = root / "ans"
+    ans_dir = folder / "ans"
     ans_dir.mkdir(exist_ok=True)
     dest = ans_dir / tag
     dest.write_bytes(text.encode("utf-8"))
@@ -2377,20 +2461,20 @@ def _sh_emit(root: Path, tag: str, text: str, fd_suffix: str) -> str:
 
 
 class FixtureGh:
-    """A fixture `gh` in <root>/bin, for the real gh adapter's contract tests
+    """A fixture `gh` in <folder>/bin, for the real gh adapter's contract tests
     (ADR-0033): it answers by exact argv the replies registered with reply().
     path() is a PATH with it first; calls() is every call made, in order, as
     (GH_REPO, GH_HOST, argv), None for an unset variable; inputs() is every
     call's argv beside the bytes it read from its standard input."""
 
-    def __init__(self, root):
-        self.root = root
-        (root / "bin").mkdir()
-        (root / "stdin").mkdir()
+    def __init__(self, folder):
+        self.folder = folder
+        (folder / "bin").mkdir()
+        (folder / "stdin").mkdir()
         self._replies = []
         self._save()
-        (root / "calls.log").write_bytes(b"")
-        gh = root / "bin" / "gh"
+        (folder / "calls.log").write_bytes(b"")
+        gh = folder / "bin" / "gh"
         gh.write_text(FIXTURE_GH_SH)
         gh.chmod(gh.stat().st_mode | stat.S_IXUSR)
 
@@ -2409,13 +2493,13 @@ class FixtureGh:
                 body = (
                     "  "
                     + read
-                    + _sh_emit(self.root, "r%d_0.out" % idx, ans["stdout"], "")
-                    + _sh_emit(self.root, "r%d_0.err" % idx, ans["stderr"], " >&2")
+                    + _sh_emit(self.folder, "r%d_0.out" % idx, ans["stdout"], "")
+                    + _sh_emit(self.folder, "r%d_0.err" % idx, ans["stderr"], " >&2")
                     + "exit %d\n" % ans["exit"]
                 )
             else:
                 key = hashlib.sha256("\0".join(argv).encode("utf-8")).hexdigest()[:16]
-                cnt = shlex.quote(str(self.root / ("cnt_" + key)))
+                cnt = shlex.quote(str(self.folder / ("cnt_" + key)))
                 cases = []
                 last_k = len(answers) - 1
                 for k, ans in enumerate(answers):
@@ -2424,8 +2508,8 @@ class FixtureGh:
                         "    %s) %s%sexit %d ;;\n"
                         % (
                             pat,
-                            _sh_emit(self.root, "r%d_%d.out" % (idx, k), ans["stdout"], ""),
-                            _sh_emit(self.root, "r%d_%d.err" % (idx, k), ans["stderr"], " >&2"),
+                            _sh_emit(self.folder, "r%d_%d.out" % (idx, k), ans["stdout"], ""),
+                            _sh_emit(self.folder, "r%d_%d.err" % (idx, k), ans["stderr"], " >&2"),
                             ans["exit"],
                         )
                     )
@@ -2440,7 +2524,7 @@ class FixtureGh:
             script_lines.append(head + body)
         if script_lines:
             script_lines.append("fi\n")
-        (self.root / "replies.sh").write_text("".join(script_lines), encoding="utf-8")
+        (self.folder / "replies.sh").write_text("".join(script_lines), encoding="utf-8")
 
     def reply(self, argv, stdout="", stderr="", exit=0, then=(), unread=False):
         """Registers the answer to <argv>, then each answer in <then>, a
@@ -2454,7 +2538,7 @@ class FixtureGh:
         self._save()
 
     def calls(self):
-        raw = (self.root / "calls.log").read_bytes()
+        raw = (self.folder / "calls.log").read_bytes()
         if not raw:
             return []
         fields = raw.split(b"\0")
@@ -2482,13 +2566,13 @@ class FixtureGh:
     def _input(self, k):
         """The bytes call <k> read from its standard input, None when it
         read none."""
-        path = self.root / "stdin" / str(k)
+        path = self.folder / "stdin" / str(k)
         if not path.exists():
             return None
         return path.read_bytes()
 
     def path(self):
-        return "%s%s%s" % (self.root / "bin", os.pathsep, os.environ["PATH"])
+        return "%s%s%s" % (self.folder / "bin", os.pathsep, os.environ["PATH"])
 
 
 @pytest.fixture

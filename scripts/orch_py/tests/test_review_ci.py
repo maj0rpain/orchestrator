@@ -10,13 +10,11 @@ grace-from-the-push (#475), --no-wait, no-CI-evidence (#476) and review ci
 interface's cases call it directly."""
 from __future__ import annotations
 
-import os
-
 import pytest
 
 from conftest import (CLAUDE, GITHUB_LIMIT_LINE, GITHUB_ORIGIN, NOW, FakeClock,
                       answered, committed, fake, git_repo, hold_flow, move_elsewhere,
-                      orch_review, pause_of, snapshot)
+                      orch_review, pause_of, snapshot, wait_dir, waits)
 from orch import review, wait
 from orch.ci import CiCall, Verdict, ci_classify, ci_ready_gate
 from orch.gh import Check
@@ -66,15 +64,6 @@ def flow(bare_flow, seed):
     the grace."""
     seed.check_run("main")
     return bare_flow
-
-
-def wait_dir(root):
-    return root / ".orchestrator" / "wait"
-
-
-def waits(root):
-    """The names the wait store holds, sorted; none where it is absent."""
-    return sorted(os.listdir(str(wait_dir(root)))) if wait_dir(root).is_dir() else []
 
 
 def key_of(text):

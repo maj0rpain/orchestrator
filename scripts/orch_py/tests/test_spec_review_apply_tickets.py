@@ -128,6 +128,12 @@ def ticket_refused(capsys, root, seed, store, d, *args, env=None):
     return err
 
 
+def died_applying(capsys, root, seed, d):
+    """The apply of <d> with every recommended edit dies: its stderr."""
+    assert apply(root, seed, d, "recommended", "--tickets", "recommended") == 1
+    return capsys.readouterr().err
+
+
 # --- the pause --------------------------------------------------------------------------
 
 
@@ -556,8 +562,7 @@ def test_a_failed_read_inside_a_ticket_write_stops_apply_too(root, seed, capsys)
     # The ticket text write reads nothing; the blockers read is the edges'.
     seed.fail("adapter_blockers")
 
-    assert apply(root, seed, d, "recommended", "--tickets", "recommended") == 1
-    err = capsys.readouterr().err
+    err = died_applying(capsys, root, seed, d)
     assert err.startswith("orch: could not write unblock #21 by #20: gh could not ")
     assert "already landed: ticket #20's body;" in err
 
@@ -588,8 +593,7 @@ def test_an_edge_on_a_ticket_with_a_blocker_of_another_repository_stops_apply_ti
     seed.foreign_blocker(20, "other-owner/other-repo", 12)
     edited = T20.replace("Build alpha.", "Build alpha prime.")
 
-    assert apply(root, seed, d, "recommended", "--tickets", "recommended") == 1
-    assert capsys.readouterr().err == (
+    assert died_applying(capsys, root, seed, d) == (
         "orch: could not write block #20 by #22: gh could not read ticket #20's blockers: %s"
         " - already landed: ticket #20's body; %s/changelog.md is kept, and the review stops"
         " here\n" % (FOREIGN_BLOCKER % 20, d))
@@ -702,12 +706,6 @@ TWO_BLOCKS = ("@@ recommend apply\n@@ item 1 block 20 by 21 apply\n"
 TWO_BLOCKS_LABELS = "block #20 by #21\nblock #20 by #22\n"
 
 
-def died_applying(capsys, root, seed, d):
-    """The apply of <d> with every recommended edit dies: its stderr."""
-    assert apply(root, seed, d, "recommended", "--tickets", "recommended") == 1
-    return capsys.readouterr().err
-
-
 def fail_edge_writes(seed):
     """Every later edge write fails, an addition or a removal."""
     seed.fail("adapter_blocker_add")
@@ -716,14 +714,15 @@ def fail_edge_writes(seed):
 
 @pytest.fixture
 def unrecorded(monkeypatch):
-    """A context in which no write to applied.log lands."""
-    def append(path, text, unappended):
-        if os.path.basename(path) == "applied.log":
-            die(unappended)
-        text_file_append(path, text, unappended)
-
+    """unrecorded(*labels): a context in which the applied.log record of
+    exactly those labels, the labels of one write, does not land."""
     @contextlib.contextmanager
-    def patched():
+    def patched(*labels):
+        def append(path, text, unappended):
+            if text == "\n".join(labels):
+                die(unappended)
+            text_file_append(path, text, unappended)
+
         with monkeypatch.context() as patch:
             patch.setattr(spec_round, "text_file_append", append)
             yield
@@ -783,7 +782,7 @@ def test_a_landed_group_applied_log_missed_is_named_whole_and_recorded_by_the_re
         root, seed, capsys, unrecorded):
     d = edges_dir(root, seed, TWO_BLOCKS)
 
-    with unrecorded():
+    with unrecorded("block #20 by #21", "block #20 by #22"):
         assert died_applying(capsys, root, seed, d) == (
             "orch: block #20 by #21; block #20 by #22 landed, but %s/applied.log could not"
             " record it\n" % d)
@@ -797,7 +796,7 @@ def test_a_landed_group_applied_log_missed_is_named_whole_and_recorded_by_the_re
 def test_one_landed_edge_applied_log_missed_is_named_alone(root, seed, capsys, unrecorded):
     d = edges_dir(root, seed, "@@ recommend apply\n@@ item 1 block 20 by 21 apply\n")
 
-    with unrecorded():
+    with unrecorded("block #20 by #21"):
         assert died_applying(capsys, root, seed, d) == (
             "orch: block #20 by #21 landed, but %s/applied.log could not record it\n" % d)
 
@@ -832,7 +831,7 @@ def test_a_partly_recorded_group_applied_log_misses_names_only_the_edges_it_wrot
         root, seed, capsys, unrecorded, partly_recorded):
     d = partly_recorded
 
-    with unrecorded():
+    with unrecorded("block #20 by #23", "block #20 by #22"):
         assert resume(root, seed, d) == 1
     assert capsys.readouterr().err == (
         "orch: block #20 by #23; block #20 by #22 landed, but %s/applied.log could not record"
@@ -976,17 +975,11 @@ def test_a_resume_finishes_a_collapsed_retire_that_died_after_its_ticket_cut(roo
 
 
 def test_a_resume_records_a_landed_retire_applied_log_missed_and_repeats_no_write(
-        root, seed, monkeypatch):
+        root, seed, unrecorded):
     d = tickets_dir(root, seed)
     fetch(d)
 
-    def append(path, text, unappended):
-        if text == label_retire("14"):
-            die(unappended)
-        text_file_append(path, text, unappended)
-
-    with monkeypatch.context() as patched:
-        patched.setattr(spec_round, "text_file_append", append)
+    with unrecorded(label_retire("14")):
         assert apply(root, seed, d, "recommended", "--tickets", "retire") == 1
     assert_retired(seed)
     assert read_raw(str(d / "applied.log")) == "the body of issue #14\n"
@@ -997,22 +990,22 @@ def test_a_resume_records_a_landed_retire_applied_log_missed_and_repeats_no_writ
     assert [len(seed.comments_of(n)) for n in (20, 21, 22)] == [1, 1, 1]
 
 
-def dead_retire_of_no_breakdown(root, seed, tickets, *flags):
-    """A round whose apply --tickets retire found #14's breakdown already
+def dead_apply_of_no_breakdown(root, seed, tickets, answer, *flags):
+    """A round whose apply --tickets <answer> found #14's breakdown already
     gone and died on the body write; no tickets.md when <tickets> is None."""
     d = tickets_dir(root, seed, tickets=tickets or "")
     if tickets is None:
         os.remove(str(d / "tickets.md"))
     unlink_breakdown(seed)
     seed.fail("adapter_issue_body_edit")
-    assert apply(root, seed, d, "recommended", "--tickets", "retire", *flags) == 1
+    assert apply(root, seed, d, "recommended", "--tickets", answer, *flags) == 1
     seed.unfail()
     return d
 
 
 def test_a_resume_of_a_dead_retire_that_found_no_breakdown_takes_the_retire(root, seed):
     save_point = published_save_point(root)
-    d = dead_retire_of_no_breakdown(root, seed, TICKETS)
+    d = dead_apply_of_no_breakdown(root, seed, TICKETS, "retire")
 
     assert resume(root, seed, d) == 0
     assert read_raw(str(d / "applied.log")) == RETIRE_WRITES
@@ -1031,7 +1024,7 @@ def test_a_resume_whose_tickets_md_is_missing_or_refused_reads_the_live_breakdow
     if reasons is not None:
         (tmp_path / "treasons").write_text(reasons)
         flags = ["--ticket-reasons", str(tmp_path / "treasons")]
-    d = dead_retire_of_no_breakdown(root, seed, tickets, *flags)
+    d = dead_apply_of_no_breakdown(root, seed, tickets, "retire", *flags)
 
     assert resume(root, seed, d) == 0
     assert read_raw(str(d / "applied.log")) == (
@@ -1043,13 +1036,9 @@ def test_a_resume_whose_tickets_md_is_missing_or_refused_reads_the_live_breakdow
 @pytest.mark.parametrize("answer, code", [("retire", 1), ("recommended", 0)])
 def test_a_resume_whose_ticket_reasons_copy_is_lost_dies_only_when_its_saved_answer_retires(
         root, seed, store, tmp_path, capsys, answer, code):
-    d = tickets_dir(root, seed)
-    unlink_breakdown(seed)
     (tmp_path / "treasons").write_text("\n")
-    seed.fail("adapter_issue_body_edit")
-    assert apply(root, seed, d, "recommended", "--tickets", answer,
-                 "--ticket-reasons", str(tmp_path / "treasons")) == 1
-    seed.unfail()
+    d = dead_apply_of_no_breakdown(root, seed, TICKETS, answer,
+                                   "--ticket-reasons", str(tmp_path / "treasons"))
     capsys.readouterr()
     copy = str(d / "apply-ticket-reasons.copy")
     os.remove(copy)

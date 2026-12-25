@@ -1,43 +1,154 @@
 """orch.sh's autopilot noun (ADR-0067). orch.sh hands the noun to the
-package, and the bash autopilot module is gone: each helper is named for its
-bash one without the `autopilot_` prefix, its bash name noted as `bash
-<name>`, and keeps its messages and its order of steps.
+package, and the bash autopilot module is gone: each helper ported from it is
+named for its bash one without the `autopilot_` prefix, its bash name noted as
+`bash <name>`, and keeps its messages and its order of steps, save the
+departures below.
 run(argv, context) takes the arguments after `autopilot`, as orch.sh hands them
-on, and the run's context, and returns the exit code; every error dies through orch.common.die. It
-dispatches every verb, refusing an unknown op and each verb's arguments with
-bash's messages, and runs them all - `settings`, `show`, `active`, `rounds`,
-`budget`, `start`, `candidates`, `merge` and `merge-candidates` over the Merge
-approval module, `watch`, the question, reply and re-entry verbs
+on, and the run's context, and returns the exit code; every error dies through
+orch.common.die. It dispatches every verb, refusing an unknown op and each
+verb's arguments, and runs them all.
+
+What the bash noun had: `settings`, `show`, `active`, `rounds`, `budget`,
+`start`, `candidates`, `watch`, the question, reply and re-entry verbs
 `questions`, `reply`, `resume`, `ask`, `answer` and `reenter`, and the Sync
 request verbs `sync`, `sync-finish`, `sync-dropped` and `sync-fail`, over the
 Standing module's transitions, `run`, the session wrapper a tick starts, with
-its session end, the pause files it reads and extends, the line it adds to the
-history file, and the review budget record, and `tick` - the pause checks, the
-claims read and stale cleanup, with a dead session's line in that file,
-the done read, the merged-PR close through the Merged-PR close module
-in-process, the one rerun of a failing base branch's failed jobs, which the
-Base breakage module judges, the issue filed when that does not help, which
-the Breakage issue module writes, and that issue's close or `base` stop, which
-the Breakage end module judges, the upkeep of the merge approvals, the merge
-queue's steps, which the Merge queue module judges, the Merge sync module syncs and the Merge wait
-module times, the hourly housekeeping, which drops that file's lines older than
-a year, with the label check, at most once a tick, run first there and
-otherwise before the tick's first label write, sync detection, whose recovery
-syncs the Merge sync module makes too, that file's one fill from the session
-logs, and ranking and Pickup within the Cap and the Sync slots, each run started
-detached as `orch.sh autopilot run <issue>`, and the status file
-(orch.status_file) it writes at its start and end, the needs-human issues
-read for it alone - with the bash noun's
-stdout, exit codes and `orch:` messages, in a plain and an autopilot
-(ORCH_AUTOPILOT=1) session. Two departures. `autopilot run <issue>` reads
-its issue in canonical form
-(canonical_number), so the messages and paths naming it give it without
-leading zeros, where bash kept them as written. The gate `tick` and `watch`
-start with also checks the `rounds` and `budget` settings, where bash checked
-no setting past the permission mode, model and effort. The orch.sh children it
-starts: the watch's fresh `orch.sh autopilot tick` per tick, a tick's init,
-`base set --flow` and redo in a side checkout, its runs, and a run's
-`verification stop`.
+its session end, the pause files it reads and extends and the review budget
+record, and `tick` - the pause checks, the claims read and stale cleanup, the
+done read, the merged-PR close, the label check, the hourly housekeeping, sync
+detection's sync requests, and ranking and Pickup within the Cap and the Sync
+slots, each run started detached as `orch.sh autopilot run <issue>`. Each keeps
+the bash noun's stdout, exit codes and `orch:` messages, in a plain and an
+autopilot (ORCH_AUTOPILOT=1) session, save the departures below.
+
+What the bash noun never had, so no parity is claimed for it: `merge` and
+`merge-candidates`, over the Merge approval module; the tick's watch over the
+base branches - the one rerun of a failing one's failed jobs, which the Base
+breakage module judges, the issue filed when that does not help, which the
+Breakage issue module writes, and that issue's close or `base` stop, which the
+Breakage end module judges - and Pickup's own base and plan for such an issue;
+the upkeep of the merge approvals; the merge queue's steps, which the Merge step
+module takes; sync detection's recovery syncs, which the Merge sync module makes,
+its `ci` and `sync` stops and its base notice; the release with no stop of a
+dead step's claim; the history file, with the line `run` and stale cleanup add
+for an ended session, its one fill from the session logs and the housekeeping's
+drop of its lines older than a year; and the status file (orch.status_file) a
+tick writes at its start and end, with the needs-human issues read for it
+alone.
+
+Twenty-six departures. The settings and the arguments: (1) `run <issue>` reads
+its issue in canonical form (canonical_number), so the messages and paths naming
+it give it without leading zeros, where bash kept them as written. (2) The gate
+`tick` and `watch` start with also checks the `rounds` and `budget` settings,
+where bash checked no setting past the permission mode, model and effort. (3)
+`settings` and `show` list a tenth setting, base-breakage, and a tick refuses a
+bad one, or a bad CI grace knob, before any GitHub call, where bash listed nine
+and read neither. (4) A git config scope git cannot read is refused, where bash
+read it as holding nothing. (5) The unknown-op refusal names `merge` and
+`merge-candidates` too, where bash had neither.
+
+The verbs: (6) `start` refuses a closed issue, an issue in a loop of open
+blockers and a failed blocker read, each before the post, and prints a third
+line, `waits for ` and each open blocker, for an issue that has one, where bash
+checked neither the issue's state nor its blockers and printed two; and it reads
+the plan file once and posts the text it checked, where bash read the file again
+for the post, so a file changed since the check was posted unchecked, and one
+gone or unreadable by then left a plan comment with no plan in it. (7) An
+eligible `candidates` line ends in ` waits ` and the issue's open blockers,
+where bash's ended at the verdict; a named issue's blockers take a read of their
+own, whose failure is a death bash did not have; `--all` and `--limit` take each
+issue's authorship, parent and blockers from the one listing, so bash's deaths
+over the trust check or the parent read of a listed issue are gone; and a parent
+in another repository is warned of and counts as none, where bash skipped its
+issue as a ticket. (8) `questions` also lists an issue at orch:done stopped by
+the merge queue, over its PR's CI or over its green base, where bash listed one
+stopped by a sync alone, and it skips an issue of no flow before it reads its
+comments, where bash read them, a failed read ending the verb. (9) `reply`
+refuses a file of whitespace alone, or one that is no text, where bash refused
+an empty one alone, and one that cannot be read before any GitHub read, and
+posts the text it read then, where bash left the file to gh at the post. (10)
+`sync-finish` and `sync-dropped` first move the PR's merge approval to the
+pushed commit, warning when that fails, where bash knew no approval. (11)
+`watch` holds its pidfile by a lock, so its refusal may name no pid and a failed
+lock is a death of its own, where bash went by the pidfile's record alone; and a
+tick that refuses TERM is a death naming its pid, where bash ignored it. A
+pidfile that cannot be written, like a run record `run` cannot write, ends the
+verb with an `orch:` line naming the file, where bash showed the shell's own
+error.
+
+The records and the pauses: (12) a claim is told as this clone's by its claim
+identity, where bash went by the hostname alone (ORCH_HOST_ID replaces either),
+and an issue's tick record names the run once it is started, where bash's went
+on naming the tick. (13) A pause or hit file that exists but cannot be read is a
+death, the file kept, where bash took a pause as passed and a hit as none. (14)
+The GitHub pause's line says the tick still writes its status file, where bash
+said it does nothing; and a held usage pause ends the tick after the early
+pauses are looked at, so both can be named, where bash's tick ended at the
+first. A GitHub pause that sync detection meets stops it at the next PR and ends
+the tick there, with the pause's line and exit 0, where bash's went through the
+rest of its table and on to the ranking; and one met in the done read or the
+merged-PR close ends the tick before the housekeeping, where bash next looked
+for one after it. (15) A usage limit's `resets <time>` that has only just passed
+is read as passed, where bash took the next such time. (16) A session's last
+reply that its log marks as not an error is not searched for a usage limit's
+message, so a session whose reply only quotes one gets a failure stop, where
+bash searched every last reply and made a limit stop of it. (17) The label check
+runs at most once a tick, first in the housekeeping and otherwise before the
+tick's first label write or claim, and has more labels to ensure, where bash ran
+it on every unpaused tick. (18) A tick's stop keeps its landed record across
+ticks, so a retry goes on from the first write that did not land, where bash's
+began again; a stop taken up again ends as the stop that opened the record, so
+stale cleanup finishes Pickup's stop as Pickup's, where bash made one of its
+own; and a record that cannot be made is warned of, the stop running without
+one. (19) The backstop line of a run whose launcher could not be started ends in
+`no session ran`, where bash's did not say so. (20) The plan comment that
+`rounds`, `budget` and Pickup's minimal plan step read or write, the stderr of a
+step run in-process, gh's output and the text of a comment are held in memory,
+so the deaths and failed steps bash had over a temp file for one are gone; the
+stop chain's state and a child step's stderr still take one.
+
+The tick's choices: (21) sync detection requests no sync while the base's CI
+cannot be read, nor while it is failing, unless the PR is the fix of that
+breakage, nor for a PR approved for merging, where bash requested one for every
+conflicting PR; and it lists the open PRs only when an issue at orch:done could
+take a step, and not again when the tick has listed them, where bash listed them
+whenever an issue was at orch:done. (22) The ranking puts a base breakage's
+issue before every other, where bash ranked sync requests first, then by phase
+and age. (23) Pickup leaves unstarted, unclaimed, an issue waiting on an open
+blocker, a sync request aside, one whose earlier run in this clone is still
+alive, and a review whose PR and its base are both failing, unless the PR is the
+fix of that breakage, or whose CI cannot be read, where bash claimed each; and
+it passes over an issue a claim already holds with no direct read, where bash
+read it and tried the claim, a failure of either but a lost race ending the
+tick.
+
+What the reads under them answer: (24) a plan with CRLF line ends, in a comment
+or in `start`'s file, reads as its LF twin, and a line that opens with an inline
+span in three backticks opens no code fence, where bash found no section in the
+one and read all below the other as fenced; and `start` reports a plan it cannot
+read in one FAIL line, `could not read <path>`, where bash gave FAIL lines for
+every section. In a checkout whose flow state.json exists but cannot be read,
+`start` refuses a plan with no `## Host fallbacks` section and Pickup's minimal
+plan carries one, where bash took that state for a flow's from before 1.0.0 and
+required none. (25) A gh that cannot be started is reported as `gh could not be
+started (<why>); run orch.sh doctor`, where bash gave the shell's error; the
+rate-limit line in an autopilot process names the reset the pause records, an
+hour ahead at most, where bash's named the one it read; a PR listing cut at the
+issue-list limit is warned of, where bash said nothing; and an issue read whose
+answer does not parse is a failed read, where bash took its lines as they came.
+(26) Stale cleanup's stop names, as the session's log, only a file named in full
+as one, `<issue>-<phase>-<stamp>.log`, where bash took any
+`<issue>-<phase>-*.log`. The departures of the modules these run through are
+named there: the Standing module's in orch/standing.py, and those of Pickup's
+side checkout and the housekeeping's sweep in orch/side_checkout.py.
+
+The helpers that the tick's several kinds of step share are held by the Tick
+step module (orch/tick_step.py), those ported from bash among them; their
+departures are named here.
+
+The orch.sh children it starts: the watch's fresh `orch.sh autopilot tick` per
+tick, a tick's init, `base set --flow` and redo in a side checkout, its runs,
+and a run's `verification stop`.
 """
 from __future__ import annotations
 
@@ -79,10 +190,10 @@ from orch.common import (canonical_number, capture, capture_quiet, comment_file_
 from orch.filed_finding import filing_labels_ready, finding_untriaged, ready_label
 from orch.flow_state import (flow_state_file, flow_state_get_many, require_state_exists,
                              state_write_many)
-from orch.gh import (COMPLETED, LABEL_READ_LIMIT, CandidateRow, ClaimRow, FlowRow, GhFailed,
-                     OpenPr, Pool, StateRow, adapter_of, any_labels_phrase, claim_ref, gh_die,
-                     gh_issue_not_found, gh_or_die, gh_reason, label_drifted, label_listed,
-                     pools_parse)
+from orch.gh import (COMPLETED, LABEL_READ_LIMIT, POOL_NAMES, CandidateRow, ClaimRow, FlowRow,
+                     GhFailed, OpenPr, Pool, StateRow, adapter_of, any_labels_phrase, claim_ref,
+                     gh_die, gh_issue_not_found, gh_or_die, gh_reason, label_drifted,
+                     label_listed, pools_parse)
 from orch.git_helpers import config_scope_read_or_die
 from orch.handoff import (AUTOPILOT_HEADING, autopilot_block_values, handoff_check_text,
                           handoff_comment_missing, handoff_comment_post, handoff_required,
@@ -94,11 +205,10 @@ from orch.issue_timeline import (Entry, timeline_answers, timeline_body, timelin
 from orch.marked_comment import marked_comment_write
 from orch.merge_approval import (MERGE_LABEL, MERGE_LABEL_ENTRY, Approver, OpenPrs,
                                  OpenPrsReading, QueuedPr, Upkeep)
-from orch.merge_queue import (WAIT_MAX, WAIT_MAX_WORDS, BaseCi, BaseReadings, Move, base_tip,
-                              queue_fronts, still_queued, turn_of)
+from orch.merge_queue import BaseCi, BaseReadings
+from orch.merge_step import QueueRun, queue_steps
 from orch.merge_sync import SyncEnd, SyncPr, queue_sync
-from orch.merge_wait import (ON_PR, ON_RECOVERY, ON_SYNC, QUEUE_WAITS, RECOVERY_WAITS, WaitOn,
-                             wait_end, wait_over, waits_end_but)
+from orch.merge_wait import ON_RECOVERY, QUEUE_WAITS, RECOVERY_WAITS, waits_end_but
 from orch.merged_close import close_missed_issues
 from orch.needs_human import may_need_human, pending_of
 from orch.phases import PHASES, STAGES
@@ -120,6 +230,9 @@ from orch.standing import (STANDING_BASE_PHASE, STANDING_CI_PHASE, STANDING_HUMA
                            standing_start, standing_stop, standing_sync_dropped,
                            standing_sync_finish, standing_sync_request, startable_standing)
 from orch.status_file import StatusFile
+from orch.tick_step import (TickRun, claim_now, conflict_left_request, github_paused, step_claim,
+                            step_claim_release, step_stop, still_due, stop_contained,
+                            sync_unfinished)
 from orch.triage_labels import TriageLabels
 from orch.trust import Untrusted, authorship_check, issue_check, trust_read, writer_text
 from orch.wakeup import STOP_SIGNALS, Wakeup, do_nothing, held_steps
@@ -922,15 +1035,7 @@ def watch_verb(ap: Autopilot, every: int) -> int:
 # --- the pause files read -------------------------------------------------------
 
 
-def github_paused(tick_run: "TickRun") -> bool:
-    """Whether a GitHub pause holds under the run's main checkout at the
-    run's clock, saying nothing but the warning of a pause it cut, bash
-    autopilot_github_paused. A pause file that exists but cannot be read
-    dies `could not read <path>` (LimitPause.held)."""
-    return github_pause(tick_run.main).held(tick_run.ap.clock()) is not None
-
-
-def github_pause_wait(tick_run: "TickRun", wait: float = 0) -> None:
+def github_pause_wait(tick_run: TickRun, wait: float = 0) -> None:
     """Sleeps until a GitHub pause that holds under the run's main checkout
     has passed, else <wait> seconds; ORCH_GH_LIMIT_WAIT, the guard's test
     knob, replaces the wait either way. A pause file that exists but cannot
@@ -949,17 +1054,6 @@ def github_pause_wait(tick_run: "TickRun", wait: float = 0) -> None:
 
 
 # --- tick -----------------------------------------------------------------------
-
-
-class TickRun(NamedTuple):
-    """What the tick and run helpers share: the run's Autopilot <ap>, the
-    main checkout <main> its verb resolved, and the gh adapter <gh> - the
-    one every ap.gh_of() call answers, its GitHub limit record set on <main>
-    by tick_run_of, which tick_verb and run_verb each call once."""
-
-    ap: Autopilot
-    main: str
-    gh: Any
 
 
 def tick_run_of(ap: Autopilot, main: str) -> TickRun:
@@ -1010,7 +1104,7 @@ def github_early(tick_run: TickRun, reserve: int) -> None:
     pools = pools_read(tick_run.gh)
     now = tick_run.ap.clock()
     for pool in pools:
-        if pool.name not in ("core", "graphql"):
+        if pool.name not in POOL_NAMES:
             continue
         if pool.limit <= 0 or pool.remaining * 100 >= reserve * pool.limit or pool.reset <= now:
             continue
@@ -1058,41 +1152,6 @@ def labels_check_once(gh) -> Callable[[], None]:
         checked = True
 
     return check
-
-
-def stop_contained(tick_run: TickRun, issue: str, tail: str, opening: OpeningStop) -> bool:
-    """The tick's one way to run a stop, bash autopilot_stop_contained: a
-    single standing_stop attempt, a death inside it ending the stop and not
-    the tick (the next tick is the retry). The stop's own failure line
-    reaches stderr; when it fails, warns "could not stop issue #<issue> -
-    its claim stays held; <tail>" and is False. The stop's Chain is built on
-    the run's one gh adapter, its landed record the issue's stop record
-    (liveness.stop_path), so a later tick's retry resumes from the first
-    write that did not land: the record is removed when the stop lands and
-    kept when it fails. A resumed record is finished as its opening stop
-    (Chain.opening_stop), whoever resumes it: the caller's <opening> is
-    used, and recorded, only for a record that holds no
-    readable one, so a stop pickup opened lands as pickup's stop when stale
-    cleanup finishes it. A record that cannot be made (stop_record_make)
-    warns "could not write the stop record for issue #<issue> - the stop
-    runs with no landed record" first, and the stop runs with none, as the
-    caller's stop."""
-    record = liveness.stop_path(tick_run.main, issue)
-    if not liveness.stop_record_make(tick_run.main, issue):
-        warn("could not write the stop record for issue #%s - the stop runs with no landed"
-             " record" % issue)
-        record = ""
-    chain = Chain(tick_run.gh, issue, state_file=record)
-
-    def attempt() -> None:
-        stop = chain.opening_stop(opening)
-        standing_stop(chain, stop.kind, stop.phase, stop.detail, stop.head)
-
-    if subshell(attempt) == 0:
-        liveness.stop_forget(tick_run.main, issue)
-        return True
-    warn("could not stop issue #%s - its claim stays held; %s" % (issue, tail))
-    return False
 
 
 def stop_opened(tick_run: TickRun, issue: str) -> bool:
@@ -1672,239 +1731,6 @@ def approvals_tend(tick_run: TickRun, approver: Approver, held: Set[str]) -> Lis
     return queued
 
 
-def step_claim(tick_run: TickRun, issue: str, phase: str, step: str) -> bool:
-    """Takes the claim on issue #<issue> with the phase word <phase>, one of
-    STEP_PHASES, for the tick to do <step> under it. False, silently where
-    another watcher holds the claim, else warned of."""
-    ap, main = tick_run.ap, tick_run.main
-    pid = os.getpid()
-    code, reason = standing_claim(tick_run.gh, issue, phase, pid, ap.env, main, ap.clock)
-    if code == 2:
-        return False
-    if code:
-        warn("could not claim issue #%s to %s: %s - the next tick tries again"
-             % (issue, step, reason))
-        return False
-    liveness.tick_begin(main, issue, pid, ap.env)
-    return True
-
-
-def step_claim_release(tick_run: TickRun, issue: str, phase: str) -> bool:
-    """Releases the claim a step of the tick took on issue #<issue> with the
-    phase word <phase>, with no label and no comment, and removes the issue's
-    records. False, warned of, where the claim stays held for the next tick's
-    stale cleanup."""
-    try:
-        tick_run.gh.claim_delete(int(issue))
-    except GhFailed as failed:
-        warn("could not release the %s claim on issue #%s: %s - the next tick tries again"
-             % (phase, issue, gh_reason(failed.stderr)))
-        return False
-    liveness.issue_forget(tick_run.main, issue)
-    liveness.stop_forget(tick_run.main, issue)
-    return True
-
-
-def step_stop(tick_run: TickRun, issue: str, opening: OpeningStop) -> bool:
-    """Stops issue #<issue> as <opening> says, under the claim a step of the
-    tick took on it, which the stop releases, and removes the issue's records.
-    False, warned of, where the stop is unfinished: it keeps the claim for the
-    next tick's stale cleanup, which finishes it."""
-    if not stop_contained(tick_run, issue, "the next tick tries again", opening):
-        return False
-    liveness.issue_forget(tick_run.main, issue)
-    return True
-
-
-def still_due(what: str, step: str, holds: Callable[[], bool]) -> bool:
-    """Whether what the step on <what>, a PR or an issue as a message names it,
-    rests on still <holds>, as that reads it again under the claim on the issue,
-    so that the tick may do <step>. False, warned of, where a read fails."""
-    try:
-        return holds()
-    except GhFailed as failed:
-        warn("%s: could not %s: %s - the next tick tries again"
-             % (what, step, gh_reason(failed.stderr)))
-        return False
-
-
-def merge_try(tick_run: TickRun, approver: Approver, readings: TickReadings, pr: QueuedPr,
-              tip: str) -> str:
-    """Merges <pr> at its approved head, where <approver> finds it still
-    queued and, read last of all, its base's tip is still <tip>, the one it was
-    tested on (still_due): why to set it aside where GitHub refuses it,
-    else "". A head that moved is left to the approvals' upkeep, and a call
-    with no answer to the next tick, which finds the PR merged or not. Either
-    a merge or a call with no answer drops from <readings> what it changes."""
-    if not still_due("PR #%d" % pr.number, "merge it", lambda: (
-            still_queued(tick_run.gh, approver, pr)
-            and base_tip(tick_run.ap.git, pr.base) == tip)):
-        return ""
-    try:
-        refusal = tick_run.gh.pr_merge(pr.number, pr.head)
-    except GhFailed as failed:
-        readings.merged_into(pr.base)
-        warn("PR #%d: GitHub did not answer its merge: %s - the next tick finds whether it merged"
-             % (pr.number, gh_reason(failed.stderr)))
-        return ""
-    if refusal is None:
-        readings.merged_into(pr.base)
-        stdout_write("PR #%d: merged into %s at %s\n" % (pr.number, pr.base, pr.head))
-        wait_end(tick_run.main, pr.number, pr.head)
-        return ""
-    if refusal.head_moved:
-        warn("PR #%d: not merged: its head is no longer %s" % (pr.number, pr.head))
-        return ""
-    return "GitHub refused to merge it: " + refusal.reason
-
-
-def merge_sync_request(gh, issue: str, pr: int, base: str) -> None:
-    """Files the sync request on issue #<issue>, the tick's sync of whose PR
-    #<pr> with <base> stopped on a conflict, for the merge queue whatever the
-    auto-sync setting: its sync session resumes the merge left in progress. One
-    that cannot be filed is warned of, and the next tick files it: its sync
-    stops on the same merge, or sync detection finds the PR conflicting."""
-    conflict = "PR #%d: syncing it with %s hit a conflict" % (pr, base)
-    unfiled = standing_sync_request(gh, issue)
-    if unfiled:
-        warn("%s, but %s could not be added to issue #%s: %s - the next tick tries again"
-             % (conflict, STANDING_SYNC_LABEL, issue, unfiled))
-        return
-    stdout_write("%s - filed a sync request on issue #%s\n" % (conflict, issue))
-
-
-def sync_unfinished(tick_run: TickRun, pr: int, head: str, base: str, on: WaitOn, why: str) -> str:
-    """What the sync of PR #<pr> at <head> with <base>, left to a later tick for
-    <why>, comes to: why to give it up once the wait <on> such syncs has lasted
-    WAIT_MAX seconds, else "", with a warning."""
-    if wait_over(tick_run.main, pr, head, on, WAIT_MAX, int(tick_run.ap.clock())):
-        return "for %s it could not be synced with %s; the last reason: %s" % (
-            WAIT_MAX_WORDS, base, why)
-    warn("PR #%d: not synced with %s: %s - the next tick tries again" % (pr, base, why))
-    return ""
-
-
-def merge_sync(tick_run: TickRun, approver: Approver, pr: QueuedPr) -> str:
-    """Syncs <pr> with its base, under the claim on its issue and where it is
-    still due (still_due), and has <approver> move the approval record to
-    the tip pushed: why to set the PR aside where the sync is refused, or where
-    for WAIT_MAX seconds each one was left to a later tick, else "". A conflict
-    files a sync request. A record that could not be moved is warned of: the
-    approval is then withdrawn, by the next tick."""
-    if not still_due("PR #%d" % pr.number, "sync it with " + pr.base,
-                     lambda: still_queued(tick_run.gh, approver, pr)):
-        return ""
-    ap = tick_run.ap
-    issue = str(pr.issue)
-    sync = queue_sync(tick_run.gh, ap.git, ap.pin, ap.env, SyncPr(issue, pr.branch, pr.base))
-    if sync.end is SyncEnd.REFUSED:
-        return sync.why
-    if sync.end is SyncEnd.CONFLICT:
-        merge_sync_request(tick_run.gh, issue, pr.number, pr.base)
-        return ""
-    if sync.end is SyncEnd.RETRY:
-        return sync_unfinished(tick_run, pr.number, pr.head, pr.base, ON_SYNC, sync.why)
-    stdout_write("PR #%d: synced with %s, its head now %s\n"
-                 % (pr.number, pr.base, sync.pushed.pushed))
-    extension = approver.extend(pr.number, sync.pushed, ap.git)
-    if extension.undone:
-        warn("PR #%d: %s - the approval will be withdrawn" % (pr.number, extension.undone))
-    return ""
-
-
-def merge_set_aside(tick_run: TickRun, approver: Approver, pr: QueuedPr, why: str) -> bool:
-    """Sets <pr> aside for <why>, under the claim on its issue: the merge
-    stop, a failure stop with the phase word merge, the approval left on the
-    PR. A PR <approver> finds no longer due (still_due) is left for the
-    next tick, its claim only released. Whether the claim is released; an
-    unfinished stop keeps it for stale cleanup."""
-    issue = str(pr.issue)
-    if not still_due("PR #%d" % pr.number, "set it aside",
-                     lambda: still_queued(tick_run.gh, approver, pr)):
-        return step_claim_release(tick_run, issue, STANDING_MERGE_PHASE)
-    detail = "PR #%d is set aside from the merge queue: %s" % (pr.number, why)
-    if not step_stop(tick_run, issue, OpeningStop("failure", STANDING_MERGE_PHASE, detail)):
-        return False
-    wait_end(tick_run.main, pr.number, pr.head)
-    return True
-
-
-def merge_step(tick_run: TickRun, approver: Approver, readings: TickReadings, pr: QueuedPr,
-               grace: float, labels_check: Callable[[], None]) -> bool:
-    """The merge queue's one step on its front <pr> for that PR's base
-    branch: whether the claim it took stays held. It waits, silently, while
-    the PR is busy or an earlier session of its issue in this clone has not
-    yet exited, and a failed read waits with one line. A limited wait that is
-    over sets the PR aside, <grace> the limit of one with no checks; the base's
-    CI is read through <readings>, and a failing one does not hold its fix. A PR
-    that lacks its base's tip is synced, <approver> moving its record. Only a
-    step that writes takes the claim, after the tick's <labels_check>, so a
-    check that dies leaves none held; a claim another watcher holds ends the step
-    silently, and one that cannot be created warns. Under the claim the turn is
-    judged again, and one that comes out otherwise is left to the next tick."""
-    ap, main, gh = tick_run.ap, tick_run.main, tick_run.gh
-    issue = str(pr.issue)
-    if pr.busy or liveness.run_alive(main, issue, ap.env):
-        return False
-    fix = readings.breakages.is_fix(pr.issue, pr.base)
-    try:
-        turn = turn_of(gh, readings.bases, pr, grace, fix)
-    except GhFailed as failed:
-        warn("PR #%d: could not judge its turn: %s - the merge queue of %s waits for the next tick"
-             % (pr.number, gh_reason(failed.stderr), pr.base))
-        return False
-    if turn.move is Move.WAIT:
-        warn(turn.why)
-        return False
-    if turn.move is Move.WAIT_LIMITED and not wait_over(main, pr.number, pr.head, ON_PR,
-                                                        turn.limit, int(ap.clock())):
-        return False
-    labels_check()
-    if not step_claim(tick_run, issue, STANDING_MERGE_PHASE, "merge PR #%d" % pr.number):
-        return False
-    if not still_due("PR #%d" % pr.number, "judge its turn again",
-                     lambda: turn_of(gh, readings.bases, pr, grace, fix) == turn):
-        return not step_claim_release(tick_run, issue, STANDING_MERGE_PHASE)
-    if turn.move is Move.SYNC:
-        why = merge_sync(tick_run, approver, pr)
-    elif turn.move is Move.MERGE:
-        why = merge_try(tick_run, approver, readings, pr, turn.tip)
-    else:
-        why = turn.why
-    if why:
-        return not merge_set_aside(tick_run, approver, pr, why)
-    return not step_claim_release(tick_run, issue, STANDING_MERGE_PHASE)
-
-
-def fix_goes_first(readings: TickReadings, pr: QueuedPr) -> bool:
-    """Whether <pr> goes before the older issues' PRs into its base: it is the
-    fix of that base's breakage, and by <readings> the base is failing now."""
-    if not readings.breakages.is_fix(pr.issue, pr.base):
-        return False
-    try:
-        return bool(readings.bases.newest(pr.base).failed)
-    except GhFailed:
-        # The watch over the bases has warned of it, and the turn reads it afresh.
-        return False
-
-
-def merge_queue_run(tick_run: TickRun, approver: Approver, readings: TickReadings,
-                    queued: List[QueuedPr], grace: float,
-                    labels_check: Callable[[], None]) -> Set[str]:
-    """The tick's steps of the merge queue, at most one per base branch, on
-    the PRs <queued> that <approver> found approved, their bases' CI read
-    through <readings>, a failing one's fix first (fix_goes_first), each PR with
-    no checks waited for <grace> seconds: the issues whose claim a step left
-    held. A GitHub pause holding after a step ends them."""
-    held: Set[str] = set()
-    for pr in queue_fronts(queued, lambda pr: fix_goes_first(readings, pr)):
-        if merge_step(tick_run, approver, readings, pr, grace, labels_check):
-            held.add(str(pr.issue))
-        if github_paused(tick_run):
-            break
-    return held
-
-
 def pr_failed(gh, pr: OpenPr) -> Tuple[str, ...]:
     """The failed checks of the open <pr> by `review ci`'s rule for counted
     checks, which are read only where its listing shows a failed check; none
@@ -2057,10 +1883,10 @@ def recovery_sync(detection: SyncDetection, issue: str, pr: OpenPr) -> bool:
     if given_up:
         return recovery_sync_stop(detection, issue, pr, given_up)
     if sync.end is SyncEnd.CONFLICT:
-        merge_sync_request(tick_run.gh, issue, pr.number, pr.base)
+        conflict_left_request(tick_run.gh, issue, pr.number, pr.base)
     elif sync.end is SyncEnd.PUSHED:
         stdout_write("PR #%d: synced with %s, its head now %s\n"
-                     % (pr.number, pr.base, sync.pushed.pushed))
+                     % (pr.number, pr.base, sync.tips.pushed))
     return not step_claim_release(tick_run, issue, STANDING_CI_PHASE)
 
 
@@ -2631,7 +2457,7 @@ def early_pauses(main: str, reserve: int) -> List[LimitPause]:
     turns the early pause off, a recorded one included."""
     if reserve <= 0:
         return []
-    return [early_pause(main, pool) for pool in ("core", "graphql")]
+    return [early_pause(main, pool) for pool in POOL_NAMES]
 
 
 def pauses_held(ap: Autopilot, main: str) -> List[Tuple[str, str]]:
@@ -2670,8 +2496,8 @@ def tick_verb(ap: Autopilot) -> int:
     of its breakage, and closes or stops an open one that is a duplicate, whose
     fix was merged or whose base is green; with base-breakage off it does only the latter), the
     upkeep of the merge approvals (approvals_tend, which reads the claims afresh before it withdraws one) and the merge queue's steps on the
-    PRs it found approved (merge_queue_run, at most one per base branch), all
-    three held by an early pause and not by a usage pause (a held usage or early
+    PRs it found approved (queue_steps, in merge_step.py, at most one per base
+    branch), all three held by an early pause and not by a usage pause (a held usage or early
     pause ends the tick after them), the hourly housekeeping, sync detection
     when auto-sync is true, from the done table less the issues the close closed
     and on the tick's newest readings of the open PRs and the bases' CI, with the
@@ -2745,14 +2571,6 @@ def tick_verb(ap: Autopilot) -> int:
     return 0
 
 
-def claim_now(tick_run: TickRun, issue: str, phase: str) -> ClaimRow:
-    """The claim this tick takes now on issue #<issue> with the phase word
-    <phase>, as the claims read would list it."""
-    ap = tick_run.ap
-    return ClaimRow(issue, host_id(ap.env, tick_run.main), str(os.getpid()), phase,
-                    epoch_iso(int(ap.clock())))
-
-
 def claims_left_held(tick_run: TickRun, status: StatusFile, held: Set[str], left: Set[str],
                      phase: str) -> None:
     """Add to <held> the issues <left>, each with a claim at the phase word
@@ -2816,8 +2634,8 @@ def tick_pass(tick_run: TickRun, settings: TickSettings, status: StatusFile) -> 
         approver = Approver(gh)
         queued = approvals_tend(tick_run, approver, held)
         if not github_paused(tick_run):
-            merging = merge_queue_run(tick_run, approver, readings, queued, settings.grace,
-                                      labels_check)
+            queue_run = QueueRun(tick_run, approver, readings, settings.grace, labels_check)
+            merging = queue_steps(queue_run, queued)
             claims_left_held(tick_run, status, held, merging, STANDING_MERGE_PHASE)
     if usage_paused or early_paused or pause_until(tick_run, github_pause(main)):
         return True
@@ -2873,7 +2691,7 @@ def tick_pass(tick_run: TickRun, settings: TickSettings, status: StatusFile) -> 
         # Before the claim: a check that dies leaves no claim held.
         labels_check()
         claim = claim_now(tick_run, issue, phase)
-        code, reason = standing_claim(gh, issue, phase, pid, ap.env, main, ap.clock)
+        code, reason = standing_claim(gh, claim)
         if code == 2:
             status.passed_over(issue)
             continue
@@ -3037,7 +2855,7 @@ def github_usage(before: List[Pool], after: List[Pool]) -> Optional[str]:
         return None
 
     parts = []
-    for name in ("core", "graphql"):
+    for name in POOL_NAMES:
         was, now = used(before, name), used(after, name)
         if was is None or now is None:
             return None
@@ -3284,7 +3102,7 @@ def run_session(tick_run: TickRun, side: str, issue: str, recorded: str, mode: s
             "--strict-mcp-config", "--exclude-dynamic-system-prompt-sections",
             "--append-system-prompt", AUTOPILOT_SYSTEM_PROMPT,
             "--output-format", "stream-json", "--verbose"]
-    session, rc = None, 1
+    session = None
     try:
         with open(log, "wb") as out:
             session, rc = child_start(ap, argv, cwd=side, env=session_env,
@@ -3293,7 +3111,9 @@ def run_session(tick_run: TickRun, side: str, issue: str, recorded: str, mode: s
             if session is not None:
                 rc = exit_status(session.wait())
     except OSError:
-        pass
+        # A log that cannot be opened counts as exit code 1 with no session
+        # started; an error once one has started, as exit code 1 of that session.
+        rc = 1
     ended = None
     if session is not None:
         ended = history.HistoryLine(int(issue), title, phase, liveness.log_start(log),
