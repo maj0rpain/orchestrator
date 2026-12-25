@@ -35,6 +35,7 @@ from orch.gh import (WRITE_PERMISSIONS, ApprovalPr, Commit, Comparison, GhFailed
                      label_listed)
 from orch.issue_timeline import (Entry, timeline_body, timeline_question, timeline_read_or_raise,
                                  timeline_stop)
+from orch.markdown import code_block
 from orch.marked_comment import marked_comment_info, marked_comment_write
 from orch.merged_close import prs_by_prefix
 from orch.standing import (DONE_STOP_PHASES, STANDING_HUMAN_LABEL, SYNC_DROPPED_OPENING,
@@ -325,9 +326,10 @@ def commits_text(commits: Sequence[Commit]) -> str:
     if not commits:
         return ""
     listed = commits[-COMMITS_LISTED_MAX:]
-    lines = ["%s %s\n" % (commit.sha, " ".join(commit.subject.split())[:SUBJECT_MAX])
+    lines = ["%s %s" % (commit.sha, " ".join(commit.subject.split())[:SUBJECT_MAX])
              for commit in listed]
-    text = "\n\nThe commits that the approval does not cover:\n\n```text\n%s```" % "".join(lines)
+    text = ("\n\nThe commits that the approval does not cover:\n\n%s"
+            % code_block(lines, "text"))
     unlisted = len(commits) - len(listed)
     if unlisted:
         text += "\n\n%d earlier ones are not listed." % unlisted

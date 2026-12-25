@@ -80,8 +80,9 @@ STANDING_SYNC_PHASE = "sync"
 # The phase word of a merge queue step: of its claim, and of the merge stop
 # that sets a PR aside.
 STANDING_MERGE_PHASE = "merge"
-# The phase word of the stop over a PR failing on a base that is not, and of the
-# claim it, or a recovery sync, is made under.
+# The phase word of the stop over a PR failing on a base that is not, or over the
+# failing fix of its base's breakage, and of the claim it, or a recovery sync, is
+# made under.
 STANDING_CI_PHASE = "ci"
 # The phase word of the stop on a base breakage's issue whose base is green again
 # with work on the fix started, and of the claim it is made under.

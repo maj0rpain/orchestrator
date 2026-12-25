@@ -129,10 +129,14 @@ After the last batch:
 - A `stop` whose phase is `ci` is a **CI stop**: the issue's PR fails its checks
   although its base branch does not, so the failure is the PR's own, or comes
   from combining the PR with its base. The comment names the failed checks and
-  the base commit the PR was tested with. The watcher does not look at the same
-  head commit again, so `resume` alone starts nothing: offer it once the PR has
-  a new commit, or once the checks, when they looked flaky, were rerun on GitHub
-  and passed.
+  the base commit the PR was tested with. The PR that is the fix for its base
+  branch's breakage gets this stop also while that base is failing: its comment
+  says that it is the fix and that the base's CI was left out of account, and
+  names no base commit. The failed checks are then not repaired yet, or fail
+  because of the PR itself; do not tell the human that the base is fine. The
+  watcher does not look at the same head commit again, so `resume` alone starts
+  nothing: offer it once the PR has a new commit, or once the checks, when they
+  looked flaky, were rerun on GitHub and passed.
 - A `stop` whose phase is `base` is a **base stop**: the issue is for a base
   breakage, and its base branch is green again while work on the fix has
   started. The comment names the green commit. Ask the human which it is:

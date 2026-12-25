@@ -13,6 +13,7 @@ from typing import Sequence
 from orch.base_ci import ci_commit
 from orch.ci import ci_names_block
 from orch.gh import OpenPr
+from orch.markdown import code_span
 from orch.merge_queue import BaseCi
 
 
@@ -31,16 +32,16 @@ def ci_stop_detail(pr: OpenPr, base: BaseCi, tested_with: str, failed: Sequence[
         base_words = ("It contains the base commit %s, whose CI is not known: neither it nor"
                       " an older one among the base branch's newest commits has checks."
                       % tested_with)
-    return ("PR #%d fails its checks at %s, though its base branch `%s` does not fail its own: the"
+    return ("PR #%d fails its checks at %s, though its base branch %s does not fail its own: the"
             " failure is the PR's own, or comes from combining the PR with its base. %s\n\nThe"
             " checks that failed:\n\n%s"
-            % (pr.number, pr.head_oid, pr.base, base_words, ci_names_block(failed)))
+            % (pr.number, pr.head_oid, code_span(pr.base), base_words, ci_names_block(failed)))
 
 
 def fix_ci_stop_detail(pr: OpenPr, failed: Sequence[str]) -> str:
     """The detail of the `ci` stop over the open <pr>, the fix of its base
     branch's breakage, whose counted checks <failed> failed."""
     return ("PR #%d fails its checks at %s. It is the fix for the breakage of its base branch"
-            " `%s`, so the CI of that branch was left out of account: the checks named here either"
+            " %s, so the CI of that branch was left out of account: the checks named here either"
             " are not repaired yet or fail because of the PR itself.\n\nThe checks that failed:"
-            "\n\n%s" % (pr.number, pr.head_oid, pr.base, ci_names_block(failed)))
+            "\n\n%s" % (pr.number, pr.head_oid, code_span(pr.base), ci_names_block(failed)))

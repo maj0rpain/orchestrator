@@ -175,8 +175,9 @@ orch.sh - deterministic operations for the orchestrator flow
                               the tick, it runs the hourly housekeeping (first
                               checks the ten labels, as the tick does
                               before its first label write - a stale stop,
-                              paused or not, a sync request or a claim, the
-                              merge queue's and a recovery sync's included -
+                              paused or not, a breakage's issue filed, a sync
+                              request or a claim, the merge queue's, a recovery
+                              sync's and a ci or base stop's included -
                               at most once a tick; then deletes session logs
                               older than 14 days and drops history file lines
                               older than a year, then the finished sweep
