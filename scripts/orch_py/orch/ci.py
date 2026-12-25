@@ -251,12 +251,17 @@ def ci_knob(env: Mapping[str, str], knob: Tuple[str, str]) -> str:
     return env.get(name, "") or default
 
 
-def ci_grace_or_die(env: Mapping[str, str], code: int = 1) -> float:
-    """`review ci`'s grace in seconds, as <env> sets it. Dies, exit <code>,
-    on one that is no number."""
-    grace = ci_knob(env, CI_GRACE)
+def require_grace_number(grace: str, code: int) -> None:
+    """Dies, exit <code>, when <grace>, the grace as text, is no number."""
     if not is_number(grace):
         die("%s is not a number: %s" % (CI_GRACE[0], grace), code)
+
+
+def ci_grace_or_die(env: Mapping[str, str], code: int = 1) -> float:
+    """`review ci`'s grace in seconds, as <env> sets it. Dies, exit <code>,
+    on one that is no number (require_grace_number)."""
+    grace = ci_knob(env, CI_GRACE)
+    require_grace_number(grace, code)
     return float(grace)
 
 
@@ -450,8 +455,8 @@ def ci_once(call: CiCall, clock: Callable[[], float]) -> int:
     repeats. It reads no total, never sleeps and writes no state, wait file
     or guard; where the loop would sleep it prints `pending`. A rate limit
     is given up on at once. The push age counts from this call's start.
-    Dies, exit 2, on a grace that is no number."""
-    ci_grace_or_die(call.env, 2)
+    Dies, exit 2, when the call's grace is no number."""
+    require_grace_number(call.grace, 2)
     call.gh.limits.no_wait = True
     start = int(clock())
     call.refs_read()

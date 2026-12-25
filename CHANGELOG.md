@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.10.18
+
+`review ci --no-wait` checks the very grace it goes on to wait by, rather than reading `ORCH_CI_GRACE` a second time only to check it (#6605). Nothing changes in use: a grace that is no number is refused with the same message and exit code.
+
 ## 7.10.17
 
 In the hook entry's tests, the in-process setup of a `session_start` run (`TMPDIR`, the payload on stdin and the call of the entry's `main`) is written once, as the helper `run_session_start`, and the undecodable-payload test and the ignored-word test both call it. Both keep their names, payloads and assertions. Test-only; no behaviour change.
