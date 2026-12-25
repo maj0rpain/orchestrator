@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.10.15
+
+`autopilot-up` no longer reads its exit status off the outcome word it prints (#6384). Inside the script, the step that ups a built project now says whether the project failed in a field of its own, so rewording a printed outcome cannot change the exit status. Every summary line and every exit status is as it was.
+
 ## 7.10.14
 
 The issue tracker doc's three listing recipes, "List issues", "List external PRs for triage" and the wayfinder's "Frontier query", now pass `--limit 1000`, so an agent that runs "List issues" or the "Frontier query" no longer misses the rows past `gh`'s default of 30 (#6361). "List external PRs for triage" still fails as written, as it did before: `gh pr list --json` offers no `authorAssociation` field. The doc's Conventions section says once what a listing of 1000 rows means: the list may be incomplete, and the reader says so and narrows it before relying on it.
