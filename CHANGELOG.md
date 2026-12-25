@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.10.23
+
+The verification noun's tests share or name their repeated shapes: one helper makes the refusal call both FakeGit refusal tests make, one constant names the pid text of a dead runner, and the test of a stop by any path form is named for the records it removes. The marker that skips a test where `/proc` is missing moves to the shared conftest, and the two `autopilot-up` tests that spelled it out use it. Test-only; no behaviour change.
+
 ## 7.10.22
 
 The tests build every ticket worktree path under a `Path` root with a shared helper (#6653). The new `wt_dir` returns the path as a `Path`, and `wt_path` returns the same path as a string, so no caller wraps `wt_path`'s result back into a `Path`. The checkout tests' fixtures no longer spell a real ticket's path by hand, and their `feature_repo` is now `copied_main`, since it copies whichever template it is given. What each test checks is unchanged.
