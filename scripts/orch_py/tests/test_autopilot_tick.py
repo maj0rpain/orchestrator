@@ -25,8 +25,8 @@ from pathlib import Path
 import pytest
 
 from conftest import (API_LIMIT, PROC_START as START, LabelWritesGh, hold_flow, iso,
-                      main_checkout_lookups, orch_autopilot, proc_add, seed_full_label_page,
-                      unreadable)
+                      main_checkout_lookups, marker_of, orch_autopilot, proc_add,
+                      seed_full_label_page, unreadable)
 from orch import autopilot, liveness, standing
 from orch.breakage_issue import BROKEN_LABEL_ENTRY
 from orch.common import file_write, read_raw
@@ -300,6 +300,11 @@ class Ticker:
         slept = []
         autopilot.github_pause_wait(self.tick_run_on(env, slept.append), wait)
         return slept
+
+    def planned(self, n):
+        """Work on issue #n has started: its plan comment is posted."""
+        self.seed.comment(n, "fake-gh", "2026-01-01T12:00:00Z",
+                          marker_of("handoff", "01-plan") + "\nthe plan\n")
 
     def labels(self, n):
         return sorted(self.seed.labels_of(n))

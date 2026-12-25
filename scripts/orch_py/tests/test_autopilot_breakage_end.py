@@ -11,7 +11,7 @@ import json
 
 import pytest
 
-from conftest import API_LIMIT, iso, marker_of, orch_autopilot
+from conftest import API_LIMIT, iso, orch_autopilot
 from orch.gh import GhFailed
 from test_autopilot_base_breakage import failed
 from test_autopilot_breakage_fix import Fixing
@@ -38,7 +38,7 @@ class Ending(Fixing):
         """The open issue #n of a breakage of <base>, now green, its plan
         comment posted: at orch:spec, or carrying <labels>."""
         self.breakage(n, *labels, base=base)
-        self.seed.comment(n, "fake-gh", NOON, marker_of("handoff", "01-plan") + "\nthe plan\n")
+        self.planned(n)
         self.ci(PASSED, base=base)
 
     def merged_fix(self, n=50, pr=12, base="main", closing=()):

@@ -26,12 +26,6 @@ def repairs(t, issue, base="main", commit=TIP):
     t.seed.body(issue, "<!-- orch:base-broken %s %s -->\n@ann It broke.\n" % (base, commit))
 
 
-def planned(t, issue):
-    """Work on issue #<issue> has started: its plan comment is posted."""
-    t.seed.comment(issue, "fake-gh", "2026-01-01T00:00:00Z",
-                   marker_of("handoff", "01-plan") + "\nthe plan\n")
-
-
 @pytest.fixture
 def make(tmp_path, seed, proc, claude_bin, monkeypatch):
     """Makes a tick fixture of the class it is given, main failing at TIP."""
@@ -123,7 +117,7 @@ def test_once_the_base_is_green_the_fix_waits_its_turn_behind_an_older_issue(q):
     q.approved(7, 12)
     q.approved(9, 14)
     repairs(q, 9)
-    planned(q, 9)
+    q.planned(9)
     q.seed.commit_checks(TIP, PASSED)
 
     assert q.tick() == 0
@@ -207,7 +201,7 @@ def test_a_failing_fix_tested_with_a_base_commit_not_green_gets_the_ci_stop(d, b
     d.holds(14, TIP, merged=TIP, tip=OLDER)
     # The base is green again, and the human carries on with the work after its
     # base stop.
-    planned(d, 9)
+    d.planned(9)
     d.seed.comment(9, "fake-gh", "2026-01-02T00:00:00Z", marker_of("failure", "base") + "\n@ann\n")
 
     assert d.tick() == 0

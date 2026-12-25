@@ -204,9 +204,9 @@ def failed_logs(gh, checks: Sequence[CommitCheck]) -> FailedLogs:
     lines: List[str] = []
     # The shortest first, so that what a short log leaves goes to the others.
     logs.sort(key=len)
-    for i, log in enumerate(logs):
+    for i, job_lines in enumerate(logs):
         share = (LOG_LINES - len(lines)) // (len(logs) - i)
-        lines += log[max(0, len(log) - share):]
+        lines += job_lines[max(0, len(job_lines) - share):]
     return FailedLogs(lines, missing)
 
 

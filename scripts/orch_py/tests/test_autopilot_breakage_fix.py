@@ -11,9 +11,9 @@ from pathlib import Path
 
 import pytest
 
-from conftest import hold_flow, marker_of
+from conftest import hold_flow
 from test_autopilot_breakage_issue import FILED, LISTING, Broken, breakage_issue
-from test_autopilot_merge_queue import NOON, TIP
+from test_autopilot_merge_queue import TIP
 from test_autopilot_pickup import READY_SPEC, Picker
 
 FIX_PLAN = "## Autopilot\n\nRounds: 1\nBudget: 3\n"
@@ -89,7 +89,7 @@ def test_a_breakage_goes_before_sync_requests_and_every_phase_the_oldest_breakag
     f.seed.labels(52, "base-broken", "orch:review", "ready-for-agent")
     f.side("breakage-52", 52, "review")
     # Work on it has started, so it is not closed as a duplicate of the other.
-    f.seed.comment(52, "fake-gh", NOON, marker_of("handoff", "01-plan") + "\nthe plan\n")
+    f.planned(52)
 
     assert f.tick() == 0
     assert f.runs() == ["50", "51", "52", "31", "22"]
