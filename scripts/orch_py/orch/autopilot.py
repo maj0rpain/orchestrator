@@ -2376,8 +2376,9 @@ def pickup_trust(gh, issue: str) -> None:
 def pickup_side_add(tick_run: TickRun, issue: str) -> str:
     """The side checkout added for issue #<issue>, which has none: its
     title read, then side-checkout add under the first free name of its
-    short slug (side_checkout_free_slug) - one neither on disk nor at a path
-    git's worktree list still records - add's report passed on to stderr.
+    short slug (side_checkout_free_slug) - one with nothing there, or whose
+    worktree, left by a pickup that died adding it, add finishes - add's
+    report passed on to stderr.
     The name is chosen inside the step too, so a worktree list that cannot
     be read fails the step, never the tick. Its path."""
     detail = "step side-checkout add failed"

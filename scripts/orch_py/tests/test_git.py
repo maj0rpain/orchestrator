@@ -464,6 +464,7 @@ MOVED_COMMANDS = (
     "worktree_force_remove",
     "worktree_prune",
     "worktree_add_detached",
+    "worktree_unlock",
     "fetch_pr_head",
     "push",
     "push_new_ref",
@@ -1590,6 +1591,16 @@ def test_a_local_branch_exists_the_same_from_a_real_repo_and_the_fake(retiring):
         assert (git.branch_exists(name), fake.branch_exists(name)) == (exists, exists)
 
 
+def test_the_local_branches_list_the_same_from_a_real_repo_and_the_fake(retiring, tmp_path):
+    git, fake = Git(cwd=str(retiring)), retiring_fake()
+    run_git(retiring, "tag", "tag-only")
+
+    for adapter_ in (git, fake):
+        assert adapter_.branch_create("deep/er--t7", "HEAD") is None
+        assert adapter_.local_branches() == ["deep/er--t7", "gone", "main"]
+    assert Git(cwd=str(tmp_path)).local_branches() is None
+
+
 def test_a_rename_moves_the_branch_and_its_upstream_the_same_from_a_real_repo_and_the_fake(
         retiring):
     git, fake = Git(cwd=str(retiring)), retiring_fake()
@@ -2011,6 +2022,16 @@ def test_a_detached_worktree_is_added_at_a_ref_the_same_from_a_real_repo_and_the
     assert command_fails_alike(Git(cwd=str(elsewhere)).at(str(forking)),
                                "worktree_add_detached", str(path),
                                "HEAD").stderr.startswith("fatal: ")
+
+
+def test_a_locked_worktree_is_unlocked_the_same_from_a_real_repo_and_the_fake(forking, tmp_path):
+    path = tmp_path / "locked"
+    run_git(forking, "worktree", "add", "-q", "--detach", "--lock", str(path), "HEAD")
+    git = Git(cwd=str(tmp_path)).at(str(forking))
+
+    assert alike(git, "worktree_unlock", str(path)) is None
+    assert "locked" not in run_git(forking, "worktree", "list", "--porcelain").split()
+    assert command_fails_alike(git, "worktree_unlock", str(path)).stderr.startswith("fatal: ")
 
 
 # --- the lens bench's operations, run where the adapter is bound -----------------

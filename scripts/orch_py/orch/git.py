@@ -850,7 +850,8 @@ class Git:
         return {"true": True, "false": False}.get(answer or "")
 
     # A worktree's removal - the side checkout's teardown and the ticket
-    # worktree's - and side-checkout add's detached worktree.
+    # worktree's - and side-checkout add's detached worktree, and its unlock
+    # of one a killed add left.
 
     def worktree_remove(self, path: str) -> Optional[GitFailure]:
         """`worktree remove <path>`, never with force: None when the worktree
@@ -863,6 +864,12 @@ class Git:
         on no branch, at the commit <ref> names. None when it was added, else
         git's status and stderr."""
         return self._failure(["worktree", "add", "-q", "--detach", path, ref])
+
+    def worktree_unlock(self, path: str) -> Optional[GitFailure]:
+        """`worktree unlock <path>`: None when git no longer holds the
+        worktree there locked, else git's status and stderr - one that was
+        not locked included."""
+        return self._failure(["worktree", "unlock", path])
 
     # The root read with git's refusal kept - root resolution's (orch.root),
     # the lens bench's (orch.lens_bench) and the width reader's (orch.width)
@@ -1074,7 +1081,8 @@ class Git:
         leaving the branch checked out."""
         return self._failure(["checkout", "-q", name])
 
-    # The ticket nouns' operations: a ticket branch made and deleted.
+    # The ticket nouns' operations: a ticket branch made and deleted, and the
+    # local branches reclaim picks a run's ticket branches from.
 
     def branch_create(self, name: str, start: str) -> Optional[GitFailure]:
         """`git branch -q --no-track <name> <start>`: a new local branch at
@@ -1087,6 +1095,16 @@ class Git:
         not, its config section with it. None when it is gone, else git's
         status and stderr."""
         return self._failure(["branch", "-q", "-D", name])
+
+    def local_branches(self) -> Optional[List[str]]:
+        """Every local branch's name, its refs/heads/ taken off, sorted by
+        name - one for-each-ref; None when it fails."""
+        prefix = "refs/heads/"
+        run = self._run(["for-each-ref", "--format=%(refname)", prefix])
+        if run.returncode != 0:
+            return None
+        refs = lines_of(run.stdout.decode("utf-8", "surrogateescape"))
+        return [ref[len(prefix):] for ref in refs]
 
     def worktree_add(self, path: str, branch: str) -> Optional[GitFailure]:
         """`git worktree add -q <path> <branch>`: checks existing branch

@@ -15,7 +15,13 @@ sync module (orch/merge_sync.py) looks up too. A side checkout is a worktree
 the plugin makes under the main checkout's .orchestrator/checkouts/; the marker in the worktree's own git
 folder - which git deletes with the worktree - is what makes it one, never a
 flow's state file, since a hand-made worktree can hold a flow too.
-The verbs run as the bash noun ran them, save four departures. First, an
+Before it makes a worktree, add writes an add record, a file under the
+clone's common git directory, and holds its lock until it ends: so the next
+add of the name can tell a worktree a killed or failed add left without its
+marker, an unfinished add, and finishes it (unfinished_add). The name choice
+for a picked-up issue counts such a worktree's name as free where add would
+finish it (_add_would_take).
+The verbs run as the bash noun ran them, save five departures. First, an
 issue number is read in canonical form (canonical_number), so `add --issue
 012` writes 12 into the marker, `list` and `issue` print a marker an older
 version wrote as 012 as 12, and the side checkout for issue 12 is found by a
@@ -26,14 +32,18 @@ branch or on none (a detached HEAD, or a rebase under way), and doctor does
 not warn about it as a finished side checkout left standing, where bash
 judged it by its flow and tip_covered alone, whatever branch it was on.
 Third, a side checkout's name is taken while git still records a worktree at
-its path, its folder deleted by hand or not: the name for a picked-up issue
-moves on past it, and add refuses it, naming the commands that clear the
-record, where bash read the disk alone and left git to refuse the path.
+its path, its folder deleted by hand or not, save a worktree add would finish
+(the fifth departure): the name for a picked-up issue moves on past it, and
+add refuses it, naming the commands that clear the record of one whose folder
+is gone, where bash read the disk alone and left git to refuse the path.
 Fourth, the merged-PR close (side_checkout_close_missed) reads a flow's
 recorded PR as a number: one that is no plain number, on an open issue, is
 warned of by its value and its issue, where bash printed
 close_missed_finish's usage line, and one written with leading zeros is named
 without them in the warnings about its read, where bash kept it as written.
+Fifth, add finishes an unfinished add, where bash refused its path, and
+refuses a name another run is still adding; the name for a picked-up issue
+follows it in both.
 """
 from __future__ import annotations
 
@@ -42,25 +52,28 @@ import os
 import sys
 import time
 from contextlib import contextmanager, redirect_stdout
-from typing import Callable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Tuple
+from typing import (Callable, Iterator, List, Mapping, NamedTuple, NoReturn, Optional, Sequence,
+                    Tuple)
 
 from orch.archive import (ArchiveRefused, archive_flow, archive_refusal_dies,
                           archive_refuse_ticket_worktrees)
 from orch.base import LookupAdapters, base_in_effect, base_of_record, base_setting, default_branch
 from orch.branch_record import BranchRecords, branch_issue_of, branch_records
-from orch.checkout import (SIDE_CHECKOUT_MARKER, BoundCheckout, Checkout, checkout_has_flow,
-                           checkout_holding, checkout_kind, checkouts, checkouts_or_die,
-                           main_checkout_or_die, side_checkout_marked,
+from orch.checkout import (CHECKOUTS_UNREADABLE, SIDE_CHECKOUT_MARKER, BoundCheckout, Checkout,
+                           checkout_has_flow, checkout_holding, checkout_kind, checkouts,
+                           checkouts_or_die, main_checkout_or_die, side_checkout_marked,
                            side_checkout_marker, side_checkout_marker_issue_in,
                            worktree_list_or_die)
 from orch.common import (ORCH_DIR_NAME, canonical_number, capture, die, file_write_atomic,
-                         plain_number, refusal_text, state_word, stdout_write, subshell,
-                         warn)
+                         plain_number, refusal_text, rm_f_or_raise, state_word, stdout_write,
+                         subshell, warn)
+from orch.file_lock import LockTry, file_lock_try
 from orch.flow_state import flow_state_file, flow_state_get_many, recorded_number
 from orch.gh import GhFailed, Unparsed, gh_reason, merged_prs_from_phrase
-from orch.git import Git, git_failed, git_reason
+from orch.git import Git, Worktree, git_failed, git_reason
 from orch.git_helpers import exclude_orch_dirs
 from orch.host import plugin_cmd
+from orch.liveness import clone_orchestrator_dir
 from orch.merged_close import close_missed_finish
 from orch.slug import normalize_slug
 from orch.trust import trust_filter_prs
@@ -138,18 +151,21 @@ def side_checkout_free_slug(git, main_root: str, title: str, issue: str) -> str:
     """The name the side checkout for issue <issue>, titled <title>, is made
     under in the main checkout at <main_root>: its short slug, else
     <slug>-<issue>, else <slug>-<issue>-2, -3 and so on, the first that is
-    free. A name is taken when the side checkouts directory has an entry of
-    that name, a plain file included, or when the git adapter <git>'s
-    worktree list, read once, holds its path, compared as text: git still
-    records a worktree whose folder was deleted by hand, and refuses to add
-    another there. That stale record is never cleared. Dies when the
-    checkouts cannot be read."""
+    free. A name is free when nothing is there, or when what is there is an
+    unfinished add that add would finish (_add_would_take, which asks what
+    add asks). It is taken by any other entry of that name in the side
+    checkouts directory, a plain file included; by a path the git adapter
+    <git>'s worktree list, read once, still holds, compared as text, its
+    folder deleted by hand; by a running add, its worktree made or not; and
+    by an add record whose lock cannot be tried. Nothing is written or
+    deleted: a stale add record, like git's own of a deleted worktree, stays
+    as it was. Dies when the checkouts cannot be read."""
     directory = side_checkouts_dir(main_root)
-    listed = {worktree.path for worktree in worktree_list_or_die(git)}
+    worktrees = worktree_list_or_die(git)
 
     def taken(name: str) -> bool:
-        path = "%s/%s" % (directory, name)
-        return os.path.exists(path) or path in listed
+        return not _add_would_take(git, "%s/%s" % (directory, name), _add_record(git, name),
+                                   worktrees)
 
     slug = short_slug(title)
     if not taken(slug):
@@ -669,15 +685,245 @@ def finished_sweep(side_run: SideCheckoutRun, carrying_on: str = "",
         warn("the finished sweep failed - carrying on" + carrying_on)
 
 
+# An add's record: `side-checkout add` writes one before it makes the worktree
+# and holds its lock until the add ends, so a worktree left without the marker
+# at the path of a record nobody holds is one a dead add left, for the next add
+# of that name to finish.
+
+
+def _add_record(git, slug: str) -> str:
+    """The path of the add record of side checkout <slug>: an empty file of
+    that name, in a folder of its own under the common git directory the git
+    adapter <git> reads, which every checkout of the clone shares."""
+    return "%s/side-checkout-adds/%s" % (clone_orchestrator_dir(git), slug)
+
+
+def _add_record_take(record: str, path: str, make: bool) -> Optional[LockTry]:
+    """The add record <record> of the side checkout at <path>, held by its
+    lock, for the caller to close; made when absent and <make>, None when
+    absent and not. Dies, leaving any record there, while a running add holds
+    it, and naming the file when it cannot be written or locked."""
+    try:
+        if make:
+            os.makedirs(os.path.dirname(record), exist_ok=True)
+        tried = file_lock_try(record, make)
+    except OSError:
+        die("could not write %s - no side checkout was made" % record)
+    if tried is None or tried.refused is None:
+        return tried
+    tried.file.close()
+    if isinstance(tried.refused, BlockingIOError):
+        die("another run is still adding side checkout %s - wait for it to end" % path)
+    die("could not lock %s - no side checkout was made" % record)
+
+
+def _add_record_drop(record: str) -> None:
+    """Deletes the add record <record>, whose lock the caller holds; one that
+    cannot be deleted is warned of, for the next add to find stale."""
+    try:
+        rm_f_or_raise(record)
+    except OSError:
+        warn("could not delete %s - the next add of this side checkout clears it" % record)
+
+
+def _standing(worktrees: Sequence[Worktree], path: str) -> Optional[Worktree]:
+    """The entry of the worktree list <worktrees> at <path>, where that
+    worktree stands on disk; None where it does not, or there is none."""
+    # Without its own .git file git would read the checkout around the folder.
+    if not os.path.isfile(path + "/.git"):
+        return None
+    return next((worktree for worktree in worktrees if worktree.path == path), None)
+
+
+class UnfinishedAdd(NamedTuple):
+    """The worktree <side> a dead add left without its marker, and why add
+    will not finish it, <untidy>: "" when its tree is clean, so add will."""
+
+    side: BoundCheckout
+    untidy: str
+
+
+def unfinished_add(git, path: str, worktrees: Sequence[Worktree]) -> Optional[UnfinishedAdd]:
+    """The unfinished add at <path>, where an add record nobody holds names
+    it: a worktree that the git adapter <git>'s list <worktrees> holds there,
+    standing on disk, on no branch and without the marker; None when what is
+    there, if anything, is not one. The one check for an unfinished add that
+    add would finish. It writes nothing."""
+    worktree = _standing(worktrees, path)
+    if worktree is None or worktree.branch is not None:
+        return None
+    side = BoundCheckout.at(git, path)
+    if side_checkout_marker(side) is not None:
+        return None
+    status, unread = side.tree_status()
+    return UnfinishedAdd(side, "it holds uncommitted changes or untracked files" if status
+                         else unread)
+
+
+def _clearing(path: str) -> str:
+    """The commands that clear the worktree at <path>, forced twice since git
+    may still hold its own lock on it."""
+    return ("run git worktree remove --force --force %s to discard it, then add it again"
+            % path)
+
+
+def _unfinished_add_finish(main: BoundCheckout, left: UnfinishedAdd, record: str,
+                           issue: str) -> None:
+    """Makes the unfinished add <left> a side checkout recording <issue>,
+    through the main checkout <main>, and deletes its add record <record>,
+    whose lock the caller holds. Dies where its tree is not clean or not
+    readable, git will not unlock it or the marker cannot be written, the
+    worktree and the record left as they stand."""
+    path = left.side.root
+    if left.untidy:
+        die("the worktree an earlier add left at %s cannot be finished: %s - %s"
+            % (path, left.untidy, _clearing(path)))
+    gitdir = left.side.git_dir()
+    # git locks a worktree while it makes one, and a killed git leaves it so.
+    if gitdir is not None and os.path.exists(gitdir + "/locked"):
+        refused = main.git.worktree_unlock(path)
+        if refused is not None:
+            die("could not unlock the worktree an earlier add left at %s: %s - run git worktree"
+                " unlock %s, then add it again" % (path, git_reason(refused.stderr), path))
+    if gitdir is None or not _marker_written(gitdir, issue):
+        die("could not write the side-checkout marker in the worktree an earlier add left at %s"
+            " - it was left as it stands, run the command again to finish it" % path)
+    _add_record_drop(record)
+
+
+def _path_refusal(path: str, worktrees: Optional[Sequence[Worktree]]) -> str:
+    """Why no side checkout can be made at <path>, with no add record to
+    read: something is there, or git's worktree list <worktrees> still holds
+    it, compared as text, or is None, unreadable; "" when one can."""
+    if os.path.exists(path):
+        return "side checkout %s already exists" % path
+    if worktrees is None:
+        return CHECKOUTS_UNREADABLE
+    if any(worktree.path == path for worktree in worktrees):
+        return ("side checkout %s is gone from disk, but git still records a worktree there -"
+                " run git worktree remove %s, or git worktree prune, then add it again"
+                % (path, path))
+    return ""
+
+
+def _add_would_take(git, path: str, record: str, worktrees: Sequence[Worktree]) -> bool:
+    """Whether add would make or finish the side checkout at <path>, by what
+    stands there now, the git adapter <git>'s worktree list <worktrees> and
+    the add record <record>, whose lock is held only for the look. It asks
+    what add asks (unfinished_add, _path_refusal), and writes and deletes
+    nothing. No while a running add holds the record, or where its lock
+    cannot be tried."""
+    try:
+        found = file_lock_try(record, make=False)
+    except OSError:
+        if os.path.lexists(record):
+            return False
+        # The records' folder is what cannot be read, which no other name
+        # would get past: add dies naming it.
+        found = None
+    if found is None:
+        return not _path_refusal(path, worktrees)
+    with found.file:
+        if found.refused is not None:
+            return False
+        left = unfinished_add(git, path, worktrees)
+        if left is None:
+            return not _path_refusal(path, worktrees)
+        return not left.untidy
+
+
+def _left_finished(main: BoundCheckout, path: str, record: str, issue: str) -> bool:
+    """Whether the add record <record> named an unfinished add at <path>, now
+    finished (_unfinished_add_finish); a stale record is deleted."""
+    found = _add_record_take(record, path, make=False)
+    if found is None:
+        return False
+    with found.file:
+        left = unfinished_add(main.git, path, worktree_list_or_die(main.git))
+        if left is None:
+            _add_record_drop(record)
+            return False
+        _unfinished_add_finish(main, left, record, issue)
+        return True
+
+
+def _failed_add_dies(git, path: str, record: str) -> NoReturn:
+    """Dies of a `git worktree add` at <path> that failed, git's error shown
+    already. git can fail with the worktree made, as when a post-checkout hook
+    fails: the message then says what comes next and the add record <record>
+    stays, as it does where the git adapter <git> cannot read the worktree
+    list. With nothing made the record is deleted."""
+    failed = "could not add side checkout " + path
+    worktrees = git.worktree_list()
+    if worktrees is None:
+        die(failed)
+    made = _standing(worktrees, path)
+    if made is None:
+        _add_record_drop(record)
+        die(failed)
+    stopped = failed + ": git failed after making the worktree"
+    left = unfinished_add(git, path, worktrees)
+    untidy = "it is on branch %s" % made.branch if left is None else left.untidy
+    if untidy:
+        die("%s, and %s - %s" % (stopped, untidy, _clearing(path)))
+    die(stopped + " - run the command again to finish it")
+
+
+def _worktree_made(main: BoundCheckout, path: str, base: str, record: str, issue: str) -> None:
+    """Makes the side checkout at <path>, where nothing stands, at
+    origin/<base>, recording <issue>, through the main checkout <main>, and
+    deletes its add record <record>, whose lock the caller holds. A failed
+    marker write takes the fresh worktree back out; where git refuses that,
+    the worktree and the record stay."""
+    if git_failed(main.git.worktree_add_detached(path, "refs/remotes/origin/" + base)):
+        _failed_add_dies(main.git, path, record)
+    gitdir = BoundCheckout.at(main.git, path).git_dir()
+    if gitdir is None or not _marker_written(gitdir, issue):
+        # A freshly added worktree holds nothing of anyone's, so no force is
+        # needed.
+        refused = main.git.worktree_remove(path)
+        if refused is not None:
+            die("could not write the side-checkout marker, and git would not remove the new"
+                " worktree: %s - it is still at %s, run the command again for what comes next"
+                % (git_reason(refused.stderr), path))
+        _add_record_drop(record)
+        die("could not write the side-checkout marker - removed %s again" % path)
+    _add_record_drop(record)
+
+
+def _fresh_add(main: BoundCheckout, path: str, base: str, record: str, issue: str) -> None:
+    """Fetches <base> and makes the side checkout at <path> under its add
+    record <record>. The path is looked at again once the record is held,
+    since another add of the name can have finished, or died, in between: one
+    that died after making the worktree is finished here."""
+    exclude_orch_dirs(main.git)
+    if git_failed(main.git.fetch_branch(base)):
+        die("could not fetch base branch %s from origin - no side checkout was made" % base)
+    held = _add_record_take(record, path, make=True)
+    with held.file:
+        # A record this add just made says nothing of what was there before it.
+        left = (None if held.made
+                else unfinished_add(main.git, path, worktree_list_or_die(main.git)))
+        if left is not None:
+            _unfinished_add_finish(main, left, record, issue)
+            return
+        refusal = _path_refusal(path, main.git.worktree_list())
+        if refusal:
+            _add_record_drop(record)
+            die(refusal)
+        _worktree_made(main, path, base, record, issue)
+
+
 def side_checkout_add(argv: Sequence[str], side_run: SideCheckoutRun) -> str:
     """`side-checkout add <slug> [--issue N]`, as the bash noun ran it, save
-    the module docstring's four departures: the first, --issue's number
+    the module docstring's five departures: the first, --issue's number
     written into the marker in canonical form; the second, its sweep leaving
     standing a flow checkout off its flow's branch; the third, a name git
-    still records a worktree at refused; and the fourth, how its sweep's
-    merged-PR close reads a recorded PR. Beyond those four, a git config that
-    cannot be read stops add or its sweep, where bash read the base setting
-    or the branch's record as unset; a failed fetch of the base branch shows
+    still records a worktree at refused; the fourth, how its sweep's
+    merged-PR close reads a recorded PR; and the fifth, an unfinished add
+    finished and a name another run is still adding refused. Beyond those
+    five, a git config that cannot be read stops add or its sweep, where bash
+    read the base setting or the branch's record as unset; a failed fetch of the base branch shows
     git's own error above add's refusal, where bash dropped it; and with no
     Repo that resolves, a sweep that must ask GitHub fails with the remedy and
     add goes on to make the side checkout, where bash's add died with the
@@ -703,19 +949,27 @@ def side_checkout_add(argv: Sequence[str], side_run: SideCheckoutRun) -> str:
     failure's reason says apart from bash, in the sweep and its merged-PR
     close, and how the close's issue read takes an answer that does not parse,
     orch/autopilot.py names. What it does: the finished sweep first, its report
-    on stderr, a failed one warned of and never stopping add; then a worktree under the main checkout's side
-    checkouts directory, on no branch at origin/<base>, the base branch in
-    effect, freshly fetched - git refuses one branch in two worktrees, and the
-    main checkout usually holds the base - carrying the ownership marker, with
-    --issue's number written into it, so a session opened there picks up the
-    quick implementation's issue. Prints the new path, alone, on stdout, and
-    gives it. After the sweep, and before anything is written or fetched, a
-    path that exists on disk is refused, and so is one gone from disk that
-    git's worktree list, read at the main checkout, still holds, compared as
-    text: that stale record is never cleared, the refusal naming the commands
-    that clear it. Dies there too when the list cannot be read. A bad command
-    line or a failed fetch dies before any worktree exists; a failed marker
-    write takes the fresh worktree back out."""
+    on stderr, a failed one warned of and never stopping add; then a worktree
+    under the main checkout's side checkouts directory, on no branch
+    at origin/<base>, the base branch in effect, freshly fetched - git refuses
+    one branch in two worktrees, and the main checkout usually holds the base -
+    carrying the ownership marker, with --issue's number written into it, so a
+    session opened there picks up the quick implementation's issue. Prints the
+    path, alone, on stdout, and gives it. After the sweep comes the name's
+    add record: a running add's is refused, an unfinished add's worktree
+    becomes the side checkout, nothing fetched, or is refused where its tree
+    is not clean, and a stale one is deleted (_left_finished). Then, before
+    anything is written or fetched, a path that exists on disk is refused, and
+    so is one gone from disk that git's worktree list, read at the main
+    checkout, still holds, compared as text: that stale record is never
+    cleared, the refusal naming the commands that clear it. Dies there too when
+    the list cannot be read. A bad command line or a failed fetch dies before
+    any worktree or add record exists. The record is written just before the
+    worktree is made and deleted once the marker is written (_fresh_add); a
+    failed marker write takes the fresh worktree back out, and the record
+    with it, unless git refuses to remove it, when both stay (_worktree_made),
+    as both do when an unfinished add's marker cannot be written
+    (_unfinished_add_finish)."""
     if not argv or not argv[0]:
         die(ADD_USAGE)
     slug, rest, issue = argv[0], list(argv[1:]), ""
@@ -740,26 +994,15 @@ def side_checkout_add(argv: Sequence[str], side_run: SideCheckoutRun) -> str:
     finished_sweep(side_run, " with add", reads)
     with _in_main_checkout(main_root):
         path = "%s/%s" % (side_checkouts_dir(main_root), slug)
-        if os.path.exists(path):
-            die("side checkout %s already exists" % path)
         # The sweep may have removed the checkout the command ran in, so add
         # reads at the main checkout it stands in.
         main = BoundCheckout.at(git, main_root)
-        if any(worktree.path == path for worktree in worktree_list_or_die(main.git)):
-            die("side checkout %s is gone from disk, but git still records a worktree there -"
-                " run git worktree remove %s, or git worktree prune, then add it again"
-                % (path, path))
-        exclude_orch_dirs(main.git)
-        if git_failed(main.git.fetch_branch(base)):
-            die("could not fetch base branch %s from origin - no side checkout was made" % base)
-        if git_failed(main.git.worktree_add_detached(path, "refs/remotes/origin/" + base)):
-            die("could not add side checkout " + path)
-        gitdir = BoundCheckout.at(git, path).git_dir()
-        if gitdir is None or not _marker_written(gitdir, issue):
-            # A freshly added worktree holds nothing of anyone's, so no force
-            # is needed.
-            main.git.worktree_remove(path)
-            die("could not write the side-checkout marker - removed %s again" % path)
+        record = _add_record(main.git, slug)
+        if not _left_finished(main, path, record, issue):
+            refusal = _path_refusal(path, main.git.worktree_list())
+            if refusal:
+                die(refusal)
+            _fresh_add(main, path, base, record, issue)
     stdout_write(path + "\n")
     return path
 

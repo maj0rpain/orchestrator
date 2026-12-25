@@ -36,8 +36,9 @@ caller's numbered steps.
   recorded branch for its issue, or a `branch off`-made `quick/<the
   issue>-<slug>` with no flow - and otherwise recovers
   what a dead run left (ADR-0054) - a merged ticket closed, an unmerged
-  ticket with a saved report merged and closed, any other leftover discarded
-  so its ticket is rebuilt - and prints one line per action (a collapsed
+  ticket with a saved report and its worktree merged and closed, any other
+  leftover, a ticket branch left with no worktree included, discarded so its
+  ticket is rebuilt - and prints one line per action (a collapsed
   breakdown's ticket that already landed prints `ticket #<the issue> already
   landed`). Exit 3 means a
   saved ticket's merge conflicted (`conflict <n>`): resolve it as loop step e

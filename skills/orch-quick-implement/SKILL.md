@@ -400,10 +400,8 @@ session records only that any rewrite ran here.
    issue's number: the side checkout records it, so the session opened there
    picks it up (step 1). It first sweeps finished side
    checkouts and reports them; a failed sweep is reported and `add` carries
-   on. Its last line of output is the side checkout's path. If `add` fails -
-   a side checkout with that slug already exists under `checkouts/`, its
-   folder is gone but git still records a worktree there, or the base branch
-   cannot be fetched - relay its message and stop.
+   on. Its last line of output is the side checkout's path. If `add` fails,
+   whatever the reason, relay its message and stop.
 3. Print the one command that opens a session in the side checkout. On
    Claude Code it is `cd <path> && claude "/orchestrator:quick-implement
    <issue>"`, with the linked issue's number: the session opens with the

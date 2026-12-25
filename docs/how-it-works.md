@@ -130,9 +130,9 @@ A collapsed breakdown, a cap of 1, or a host that cannot start a background
 subagent builds one ticket at a time, each in its own ticket worktree
 (ADR-0055); a collapsed breakdown's ticket builds in `t<spec issue>`, merged
 and never closed. The driver saves each returned report but a stop report.
-Leftover ticket worktrees from an interrupted run are reclaimed by
-`orch.sh ticket reclaim` at the next implement phase (ADR-0054);
-`doctor --flow` still reports them.
+Leftover ticket worktrees and ticket branches from an interrupted run are
+reclaimed by `orch.sh ticket reclaim` at the next implement phase (ADR-0054);
+`doctor --flow` still reports the worktrees.
 
 #### Parallel cap
 
@@ -1642,12 +1642,15 @@ human's request for a side checkout.
 
 `orch.sh side-checkout add <slug> --issue N` makes a side checkout for a
 quick implementation and records `N`, its issue, in the side checkout's
-ownership marker; without `--issue` the marker records nothing. Run inside a
-checkout, `orch.sh side-checkout issue` prints the recorded issue, and exits 1,
-printing nothing,
-in a checkout that is not a side checkout or records none, so a session
-opened there picks the issue up without being told. `side-checkout list`
-appends `quick #N` to each side checkout that records one.
+ownership marker; without `--issue` the marker records nothing. Run again
+after a killed or failed `add` left its worktree without the marker, it
+completes that side checkout, recording the rerun's `--issue`; one holding
+uncommitted changes or untracked files is refused, with the commands that clear
+it. Run inside a checkout, `orch.sh side-checkout issue` prints the recorded
+issue, and exits 1, printing nothing, in a checkout that is not a side checkout
+or records none, so a session opened there picks the issue up without being
+told. `side-checkout list` appends `quick #N` to each side checkout that records
+one.
 
 `/clear` (and Junie's `/new`) resets the once-per-session marker: a
 `SessionStart` hook on source `clear`, `hook.py session_start`, deletes the
