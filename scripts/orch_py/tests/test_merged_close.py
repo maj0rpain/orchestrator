@@ -19,7 +19,7 @@ from orch.merged_close import Close
 def merged_pr(number, merged_at, *closing):
     """A same-repository MergedPr from branch h, as the adapter answers it:
     PR #<number> merged at <merged_at>, closing <closing>."""
-    return MergedPr(number, "h", merged_at, closing, False)
+    return MergedPr(number, "h", merged_at, closing, False, "")
 
 
 # --- the newest-merge pick (#3074) ----------------------------------------------------

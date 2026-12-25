@@ -35,6 +35,7 @@ from orch.gh import (WRITE_PERMISSIONS, ApprovalPr, Commit, Comparison, GhFailed
                      label_listed)
 from orch.issue_timeline import (Entry, timeline_body, timeline_question, timeline_read_or_raise,
                                  timeline_stop)
+from orch.markdown import code_block
 from orch.marked_comment import marked_comment_info, marked_comment_write
 from orch.merged_close import prs_by_prefix
 from orch.standing import (DONE_STOP_PHASES, STANDING_HUMAN_LABEL, SYNC_DROPPED_OPENING,
@@ -149,11 +150,17 @@ class OpenPrs:
         """The PRs of flow issue #<issue>, by their head branch."""
         return prs_by_prefix(self.own, branch_name_flow(str(issue), ""))
 
+    def flow_bases(self) -> List[str]:
+        """The base branches of the flows' PRs, by their head branch, each
+        once."""
+        return list(dict.fromkeys(pr.base for pr in self.own if flow_issue_of(pr.head)))
+
 
 class OpenPrsReading:
     """One tick's one listing of the repo's open PRs through the gh adapter
-    <gh>, made when the first PR is asked for: sync detection and pickup share
-    it. A failed listing is kept too, so none is made again for each issue."""
+    <gh>, made when the first PR is asked for: the watch over the bases, sync
+    detection and pickup share it. A failed listing is kept too, so none is made
+    again for each issue."""
 
     def __init__(self, gh) -> None:
         self._gh = gh
@@ -162,11 +169,24 @@ class OpenPrsReading:
     def of_issue(self, issue: int) -> List[OpenPr]:
         """The open PRs of flow issue #<issue>. Raises GhFailed where the
         listing failed."""
+        return self._prs().of_issue(issue)
+
+    def flow_bases(self) -> List[str]:
+        """The base branches of the flows' open PRs, each once. Raises
+        GhFailed where the listing failed."""
+        return self._prs().flow_bases()
+
+    def pr_merged(self) -> None:
+        """Drops the listing, one of whose PRs the tick may just have
+        merged."""
+        self._answer = None
+
+    def _prs(self) -> OpenPrs:
         if self._answer is None:
             self._answer = self._listed()
         if isinstance(self._answer, GhFailed):
             raise self._answer
-        return self._answer.of_issue(issue)
+        return self._answer
 
     def _listed(self) -> Union[OpenPrs, GhFailed]:
         try:
@@ -254,8 +274,8 @@ def state_refusal(standing: Standing, pr: ApprovalPr) -> str:
 
 
 def done_stop(entries: List[Entry]) -> Optional[int]:
-    """The index of the issue's latest stop where that is a merge, sync or `ci`
-    stop with no newer question comment, so an approval may lift needs-human;
+    """The index of the issue's latest stop where that is a merge, sync, `ci`
+    or `base` stop with no newer question comment, so an approval may lift needs-human;
     else None."""
     stop, question = timeline_stop(entries), timeline_question(entries)
     if stop is None or entries[stop].info.arg not in DONE_STOP_PHASES:
@@ -306,9 +326,10 @@ def commits_text(commits: Sequence[Commit]) -> str:
     if not commits:
         return ""
     listed = commits[-COMMITS_LISTED_MAX:]
-    lines = ["%s %s\n" % (commit.sha, " ".join(commit.subject.split())[:SUBJECT_MAX])
+    lines = ["%s %s" % (commit.sha, " ".join(commit.subject.split())[:SUBJECT_MAX])
              for commit in listed]
-    text = "\n\nThe commits that the approval does not cover:\n\n```text\n%s```" % "".join(lines)
+    text = ("\n\nThe commits that the approval does not cover:\n\n%s"
+            % code_block(lines, "text"))
     unlisted = len(commits) - len(listed)
     if unlisted:
         text += "\n\n%d earlier ones are not listed." % unlisted
@@ -446,7 +467,7 @@ class Approver:
             entries = timeline_read_or_raise(self.gh, str(target.issue))
             stop = done_stop(entries)
             if stop is None:
-                return Judgement("%s on the issue is not from a merge, sync or ci stop"
+                return Judgement("%s on the issue is not from a merge, sync, ci or base stop"
                                  % STANDING_HUMAN_LABEL)
             drops = timeline_body(entries, stop).startswith(SYNC_DROPPED_OPENING)
         approved = label_void = False

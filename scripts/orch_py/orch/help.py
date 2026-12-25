@@ -72,8 +72,9 @@ orch.sh - deterministic operations for the orchestrator flow
                               (no default), .cap (3), .handle (the repo's
                               owner), .rounds (2), .budget (3), .model and
                               .effort (no default; the agent setting's Claude
-                              Code values or inherit), .auto-sync (true) and
-                              .github-reserve (20).
+                              Code values or inherit), .auto-sync (true),
+                              .github-reserve (20) and .base-breakage (off,
+                              file or fix; file).
                               Dies naming the key and value when one is out
                               of range
   autopilot active            exit 0 in an autopilot session (ORCH_AUTOPILOT=1),
@@ -103,7 +104,7 @@ orch.sh - deterministic operations for the orchestrator flow
                               an orch:done issue without needs-human: add
                               orch:merge to the PR, post the approval record
                               naming its head, and remove a needs-human a
-                              merge, sync or ci stop left. One line per PR;
+                              merge, sync, ci or base stop left. One line per PR;
                               exit 1 when one was refused or failed, the others
                               approved all the same
   autopilot merge-candidates [<n>... | --all]
@@ -133,24 +134,50 @@ orch.sh - deterministic operations for the orchestrator flow
                               it reads the GitHub quota for the early pause,
                               cleans up this clone's stale claims and closes
                               the issues of merged PRs. Unless an early GitHub
-                              pause holds the tick, it then records the head of
-                              each PR given orch:merge by hand and takes the
-                              label off, with a comment, where it cannot count
-                              or others have pushed commits since; and per base
+                              pause holds the tick, it then reads the CI of
+                              the base branch in effect and of the base of each
+                              flow's open PR and open base-broken issue, reruns
+                              the failed GitHub Actions jobs of a failing one,
+                              once until it is green again, and when that does
+                              not help files one issue labelled base-broken: the
+                              failed checks, what the rerun did, the first
+                              failing commit, the PRs merged since the last
+                              green one and the end of the log (with
+                              base-breakage fix, orch:spec too; with off it
+                              reruns and files nothing). Once a human closed
+                              that issue, it reruns and files nothing for the
+                              base until it has been green again; from the merge
+                              of the issue's own PR on it judges the base
+                              afresh. It closes the newer of two open
+                              base-broken issues of one base as a duplicate of
+                              the older when no work on it has started. It
+                              closes an open base-broken issue once its PR was
+                              merged into a base other than the default branch,
+                              or once the base is green and no work on it has
+                              started; when work has, it stops the issue once
+                              with needs-human, after its session has ended and
+                              unless its PR has orch:merge. Then it
+                              records the head of each PR given orch:merge by
+                              hand and takes the label off, with a comment,
+                              where it cannot count or others have pushed
+                              commits since; and per base
                               branch it takes the oldest approved PR, syncs it
                               in its side checkout when it lacks the base's
                               tip, merges it once its CI is green, or
                               sets it aside with needs-human when its CI failed,
                               it could not be synced, a wait on it ran too long,
                               the base's protection blocks it or GitHub refused,
-                              holding the queue while the base's own CI fails.
+                              holding the queue while the base's own CI fails,
+                              save for the PR of that base's open base-broken
+                              issue, the fix, which then goes first.
                               Then, unless
                               a usage limit pause or an early GitHub pause holds
                               the tick, it runs the hourly housekeeping (first
-                              checks the nine labels, as the tick does
+                              checks the ten labels, as the tick does
                               before its first label write - a stale stop,
-                              paused or not, a sync request or a claim, the
-                              merge queue's and a recovery sync's included -
+                              paused or not, a breakage's issue filed, a sync
+                              request or a claim, the merge queue's, a recovery
+                              sync's and a ci or base stop's included -
                               at most once a tick; then deletes session logs
                               older than 14 days and drops history file lines
                               older than a year, then the finished sweep
@@ -161,8 +188,10 @@ orch.sh - deterministic operations for the orchestrator flow
                               auto-sync is on) and labels them orch:sync,
                               or, while the CI of the PR's base branch fails,
                               files none and posts one base notice per head
-                              commit on a failing PR; once the base is not
-                              failing, it syncs such a PR in its side
+                              commit on a failing PR, linking the open
+                              base-broken issue of that base; once the base is
+                              not failing, and for the fix also while it is,
+                              it syncs such a PR in its side
                               checkout, one per base branch, and one that
                               still fails when synced is stopped with
                               needs-human, once per head commit; one whose
@@ -172,15 +201,19 @@ orch.sh - deterministic operations for the orchestrator flow
                               removed;
                               leaving approved PRs to the merge queue, then
                               claims each open
-                              phase-labelled or orch:sync issue (sync requests
-                              first, then the phase furthest along, oldest
+                              phase-labelled or orch:sync issue (an open
+                              base-broken issue first, then sync requests, then
+                              the phase furthest along, oldest
                               first within each; a phase issue below the cap, a
                               sync request below the cap plus the sync slots,
                               half the cap rounded down; a phase issue with an
                               open blocker waits, and so does a review while
                               the CI of its PR and of the PR's base branch both
-                              fail), makes or reuses its
-                              side checkout (a phase issue only) and starts
+                              fail, unless that PR is the fix), makes or
+                              reuses its side checkout (a phase issue only),
+                              records the
+                              base branch a base-broken issue names on its flow
+                              and starts
                               `autopilot run` detached. Claude Code only;
                               needs orchestrator.autopilot.permission-mode
   autopilot watch [--every <seconds>]
@@ -974,10 +1007,12 @@ orch.sh - deterministic operations for the orchestrator flow
   review base-ci              print what the base branch's CI says for the
                               flow's PR, in one look that never waits and
                               writes nothing: unreachable, with the reason;
-                              failing, where the base is failing now, or the
-                              base commit the PR contains or the one its
-                              failed checks were tested with is; none, where
-                              none of the base's last 20 commits has a check;
+                              green, where the PR is that of the base's open
+                              base-broken issue; failing, where the base is
+                              failing now or being rerun, or the base commit the PR contains or
+                              the one its failed checks were tested with is;
+                              none, where none of the base's last 20 commits
+                              has a check;
                               running, where one of those two still runs some;
                               or green. On failing and running the first
                               detail line is the base commit's SHA, then its

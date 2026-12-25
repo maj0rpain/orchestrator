@@ -8,9 +8,14 @@ with its base, is merged or is set aside. It only reads; the autopilot noun's
 A turn reads the base branch's own CI first: every check on the newest commit
 whose checks have all finished, among the last BASE_COMMITS on the base's
 first-parent chain. A failed one holds the whole queue, so no PR is blamed for
-it. Sync detection and pickup judge by that CI too, and take over the turns'
-newest reading of it (BaseReadings). A PR whose head lacks the base's tip is
-synced first (orch/merge_sync.py). Then it reads the PR's counted checks, by `review ci`'s rule, on a head that
+it. Only the fix, the PR that repairs that base breakage, is not held: it goes
+first, and its base's CI is left out of account. A newer commit that is being
+rerun is judged instead, and counts as failing until the rerun has finished: an
+older green commit says nothing of it.
+The watch over the bases (orch/base_breakage.py), sync detection and pickup
+judge by that CI too, and share the tick's newest reading of it (BaseReadings).
+A PR whose head lacks the base's tip is synced first (orch/merge_sync.py). Then
+it reads the PR's counted checks, by `review ci`'s rule, on a head that
 contains that tip, and whether the base's protection blocks its merge. A wait on
 such a PR has a limit, after which it is set aside: the caller times it
 (orch/merge_wait.py). A turn that ends in a write is judged before the claim is
@@ -23,7 +28,7 @@ read is one thing to the caller.
 from __future__ import annotations
 
 import enum
-from typing import Dict, List, NamedTuple, Sequence, Union
+from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Union
 
 from orch.ci import (FAILING_BUCKETS, PENDING_BUCKETS, VERDICT_FAILING, VERDICT_NONE,
                      VERDICT_PENDING, checks_in, ci_classify, ci_counted)
@@ -33,7 +38,7 @@ from orch.merge_approval import MERGE_LABEL, Approver, QueuedPr, state_refusal
 from orch.standing import standing_read_or_raise
 
 # How many commits of a base branch's first-parent chain are searched for one
-# whose checks have all finished.
+# whose checks have all finished, or that is being rerun.
 BASE_COMMITS = 20
 
 # The longest a PR up to date with its base is waited for, in seconds, but for
@@ -91,8 +96,9 @@ class BaseCommits:
 
 class BaseCi(NamedTuple):
     """A base branch's own CI: its newest <commits>; the one <judged>, the
-    newest whose checks have all finished, "" for none; the names of the
-    <failed> checks there; and whether a newer commit <still_runs> some."""
+    newest whose checks have all finished or that is being rerun, "" for none;
+    the names of the <failed> checks there, those being rerun among them; and
+    whether a newer commit <still_runs> some."""
 
     commits: BaseCommits
     judged: str
@@ -110,11 +116,13 @@ class BaseCi(NamedTuple):
         return not self.judged and not self.still_runs
 
 
-def queue_fronts(queued: Sequence[QueuedPr]) -> List[QueuedPr]:
+def queue_fronts(queued: Sequence[QueuedPr],
+                 goes_first: Callable[[QueuedPr], bool]) -> List[QueuedPr]:
     """The PR whose turn it is on each base branch: the one of the oldest
-    issue, passing over each whose issue waits on the human."""
+    issue, those that <goes_first> picks before the others, passing over each
+    whose issue waits on the human."""
     fronts: Dict[str, QueuedPr] = {}
-    for pr in sorted(queued, key=lambda pr: (pr.issue, pr.number)):
+    for pr in sorted(queued, key=lambda pr: (not goes_first(pr), pr.issue, pr.number)):
         if not pr.human:
             fronts.setdefault(pr.base, pr)
     return list(fronts.values())
@@ -139,23 +147,45 @@ def base_tip(git, base: str) -> str:
     return base_chain(git, base, 1)[0]
 
 
+def was_rerun(check: CommitCheck) -> bool:
+    """Whether the Actions run behind <check> was rerun, whoever asked for it."""
+    return check.attempt is not None and check.attempt > 1
+
+
+def being_rerun(check: CommitCheck) -> bool:
+    """Whether <check> is unfinished in an Actions run that was rerun."""
+    return check.bucket in PENDING_BUCKETS and was_rerun(check)
+
+
+def failed_checks(checks: Sequence[CommitCheck]) -> Optional[List[CommitCheck]]:
+    """The failed ones of a base commit's <checks>, those being rerun among
+    them, none where it is green; None where it cannot be judged: it has no
+    checks, or it still runs some and is not being rerun."""
+    rerunning = any(map(being_rerun, checks))
+    if not checks or (checks_in(checks, PENDING_BUCKETS) and not rerunning):
+        return None
+    return [check for check in checks if being_rerun(check) or check.bucket in FAILING_BUCKETS]
+
+
 def base_ci_read(gh, git, base: str) -> BaseCi:
     """The BaseCi of the branch <base>. Raises GhFailed on a failed read."""
     commits = BaseCommits(gh, base_chain(git, base, BASE_COMMITS))
     still_runs = False
     for sha in commits.shas:
         checks = commits.checks(sha)
-        if checks_in(checks, PENDING_BUCKETS):
+        failed = failed_checks(checks)
+        if failed is not None:
+            return BaseCi(commits, sha, [check.name for check in failed], still_runs)
+        if checks:
             still_runs = True
-        elif checks:
-            return BaseCi(commits, sha, checks_in(checks, FAILING_BUCKETS), still_runs)
     return BaseCi(commits, "", [], still_runs)
 
 
 class BaseReadings:
     """One tick's newest reading of each base branch's CI (base_ci_read),
-    through the gh adapter <gh> and the git adapter <git>: the merge queue
-    reads afresh, and sync detection and pickup take over what it read. A
+    through the gh adapter <gh> and the git adapter <git>: the watch over the
+    bases reads first, the merge queue reads afresh, and sync detection and
+    pickup take over what they read. A
     failed read is kept too, so no base is read again for each PR into it."""
 
     def __init__(self, gh, git) -> None:
@@ -190,13 +220,13 @@ class BaseReadings:
         self._newest.pop(base, None)
 
 
-def turn_of(gh, bases: BaseReadings, pr: QueuedPr, grace: float) -> Turn:
+def turn_of(gh, bases: BaseReadings, pr: QueuedPr, grace: float, fix: bool) -> Turn:
     """What the turn of <pr>, the front of its base's queue, comes to on this
     tick, its base read afresh through <bases>, <grace> the seconds a PR with
-    no checks is waited for. Writes nothing; raises GhFailed on a failed
-    read."""
+    no checks is waited for. For the <fix> of its base's breakage that base
+    counts as green. Writes nothing; raises GhFailed on a failed read."""
     base = bases.read(pr.base)
-    if base.failed:
+    if base.failed and not fix:
         return Turn(Move.WAIT, "the merge queue of %s waits: its CI fails at %s: %s"
                     % (pr.base, base.judged, ", ".join(base.failed)))
     compared = gh.commits_compared(base.tip, pr.head)
@@ -213,7 +243,7 @@ def turn_of(gh, bases: BaseReadings, pr: QueuedPr, grace: float) -> Turn:
                     WAIT_MAX)
     if verdict.word == VERDICT_FAILING:
         why = "its checks failed: " + ", ".join(verdict.details)
-        if base.still_runs:
+        if base.still_runs and not fix:
             return Turn(Move.WAIT_LIMITED, why, WAIT_MAX)
         return Turn(Move.SET_ASIDE, why)
     mergeability = gh.pr_mergeability(pr.number)

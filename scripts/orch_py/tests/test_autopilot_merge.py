@@ -172,12 +172,13 @@ def test_approving_after_a_merge_sync_or_ci_stop_removes_needs_human(seed, merge
     (), (QUESTION,), (SYNC_FAILURE, QUESTION),
     (SYNC_FAILURE, marker_of("failure", "review") + "\nAutopilot failed in the review phase\n"),
 ], ids=["no stop", "a question", "a question after a sync stop", "a later phase's stop"])
-def test_a_needs_human_from_anything_but_a_merge_sync_or_ci_stop_is_refused(seed, merge, bodies):
+def test_a_needs_human_from_anything_but_a_merge_sync_ci_or_base_stop_is_refused(seed, merge, bodies):
     waiting(seed, *bodies)
     before = seed.labels_of(7)
 
     assert merge("7") == (
-        1, "#7 PR #12: refused: needs-human on the issue is not from a merge, sync or ci stop\n", "")
+        1, "#7 PR #12: refused: needs-human on the issue is not from a merge, sync, ci or base"
+           " stop\n", "")
     assert (seed.labels_of(7), seed.pr_labels_of(12), seed.pr_comments_of(12)) == (before, [], [])
 
 
@@ -400,7 +401,8 @@ def test_merge_candidates_answers_each_number_as_merge_would_take_it(seed, candi
 
     assert candidates("12", "8", "14", "10", "99") == (0, rows(
         ("7", "12", "eligible", "none"),
-        ("8", "13", "skip needs-human on the issue is not from a merge, sync or ci stop", "none"),
+        ("8", "13", "skip needs-human on the issue is not from a merge, sync, ci or base stop",
+         "none"),
         ("-", "14", "skip the PR is not open", "none"),
         ("10", "-", "skip no open PR from a branch starting orch/10-", "-"),
         ("99", "-", "skip no issue or PR has that number", "-"),

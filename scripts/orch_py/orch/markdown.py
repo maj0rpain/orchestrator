@@ -13,9 +13,13 @@ reads as its LF twin. They keep two end rules, which differ on purpose:
   every `## ` heading's Section from one parse. A section ends only at the
   next `## ` heading, so a `# ` line inside it is part of its body.
 - section_spans answers where each section under one `#` or `##` heading
-  starts and ends. A section ends at the next `#` or `##` heading."""
+  starts and ends. A section ends at the next `#` or `##` heading.
+
+And the two writers of text others chose, as code that no backtick in it can
+end: code_span and code_block."""
 from __future__ import annotations
 
+import re
 from collections import namedtuple
 
 from orch.common import lines_of, trim, without_cr
@@ -209,3 +213,25 @@ def frontmatter_end(lines: Sequence[str]) -> int:
     if not lines or lines[0] != "---":
         return 0
     return next((i for i in range(1, len(lines)) if lines[i] == "---"), len(lines))
+
+
+def _longest_backticks(text: str) -> int:
+    """How long the longest run of backticks in <text> is."""
+    return max(map(len, re.findall("`+", text)), default=0)
+
+
+def code_span(text: str) -> str:
+    """<text> as inline code on one line, so that nothing in it is read as
+    markdown or @mentions anybody."""
+    line = " ".join(text.split())
+    ticks = "`" * (_longest_backticks(line) + 1)
+    pad = " " if line.startswith("`") or line.endswith("`") else ""
+    return ticks + pad + line + pad + ticks
+
+
+def code_block(lines: Sequence[str], info: str = "") -> str:
+    """<lines> as a code block that none of them can close, its opener's info
+    string <info>."""
+    text = "".join(line + "\n" for line in lines)
+    fence = "`" * max(3, _longest_backticks(text) + 1)
+    return "%s%s\n%s%s" % (fence, info, text, fence)

@@ -80,14 +80,19 @@ STANDING_SYNC_PHASE = "sync"
 # The phase word of a merge queue step: of its claim, and of the merge stop
 # that sets a PR aside.
 STANDING_MERGE_PHASE = "merge"
-# The phase word of the stop over a PR failing on a base that is not, and of the
-# claim it, or a recovery sync, is made under.
+# The phase word of the stop over a PR failing on a base that is not, or over the
+# failing fix of its base's breakage, and of the claim it, or a recovery sync, is
+# made under.
 STANDING_CI_PHASE = "ci"
-# The phase words of the stops that leave an issue at orch:done.
-DONE_STOP_PHASES = (STANDING_SYNC_PHASE, STANDING_MERGE_PHASE, STANDING_CI_PHASE)
+# The phase word of the stop on a base breakage's issue whose base is green again
+# with work on the fix started, and of the claim it is made under.
+STANDING_BASE_PHASE = "base"
+# The phase words of the stops an issue may get at orch:done.
+DONE_STOP_PHASES = (STANDING_SYNC_PHASE, STANDING_MERGE_PHASE, STANDING_CI_PHASE,
+                    STANDING_BASE_PHASE)
 # The phase words of the claims a tick takes for one step of its own, starting no
 # session.
-STEP_PHASES = (STANDING_MERGE_PHASE, STANDING_CI_PHASE)
+STEP_PHASES = (STANDING_MERGE_PHASE, STANDING_CI_PHASE, STANDING_BASE_PHASE)
 
 
 def phase_label(phase: str) -> str:
@@ -695,7 +700,8 @@ def standing_stop(chain: Chain, kind: str, phase: str, detail: str, head: str = 
     """Ends a phase that will not run (<kind> refusal) or did not finish
     (failure): adds needs-human and removes orch:limited, comments - the
     hidden marker line, naming the PR's <head> on a `ci` stop, then the phase
-    and <detail> - then releases the claim. The marker is written first: a
+    and <detail>, or on a `base` stop, after which nothing failed, <detail>
+    alone - then releases the claim. The marker is written first: a
     refusal of the writer dies before any write."""
     marker = marked_comment_write(kind, phase, head)
     what = phase_text(phase)
@@ -703,6 +709,8 @@ def standing_stop(chain: Chain, kind: str, phase: str, detail: str, head: str = 
         text = ("%sAutopilot refused to run %s: %s\n\nThe issue is labelled %s. Remove the label"
                 " once this is settled and the watcher picks %s up again.\n"
                 % (marker, what, detail, STANDING_HUMAN_LABEL, what))
+    elif phase == STANDING_BASE_PHASE:
+        text = "%s%s\n" % (marker, detail)
     else:
         text = "%sAutopilot failed in %s: %s\n\n%s\n" % (
             marker, what, detail, failure_closing(phase, head))
@@ -743,8 +751,9 @@ def dropped_following(issue: str, auto_sync: bool, approval: PrApproval) -> str:
     sync_now = "orch.sh autopilot sync %s" % issue
     if auto_sync:
         next_sync = ("Once the label is gone, the watcher files a new sync request by itself"
-                     " once the PR conflicts with its base and the base's CI is not failing; or"
-                     " run `%s` to sync now."
+                     " once the PR conflicts with its base and the base's CI is not failing (a PR"
+                     " that repairs the base's breakage does not wait for that CI); or run `%s` to"
+                     " sync now."
                      % sync_now)
     else:
         next_sync = "To sync again, run `%s`." % sync_now

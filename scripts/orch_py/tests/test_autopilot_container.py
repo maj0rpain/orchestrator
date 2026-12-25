@@ -848,14 +848,14 @@ def test_each_setting_variable_given_is_written(container, capsys):
     start(container, capsys, ORCH_PERMISSION_MODE="acceptEdits", ORCH_CAP="3",
           ORCH_HANDLE="maj0rpain", ORCH_ROUNDS="5", ORCH_BUDGET="12", ORCH_MODEL="opus",
           ORCH_EFFORT="high", ORCH_AUTO_SYNC="false", ORCH_GITHUB_RESERVE="0",
-          ORCH_PARALLEL="1")
+          ORCH_BASE_BREAKAGE="fix", ORCH_PARALLEL="1")
 
     config = container.scope_config("global")
     assert {name: config.get("orchestrator.autopilot." + name)
             for name in AUTOPILOT_SETTING_NAMES} == {
         "permission-mode": "acceptEdits", "cap": "3", "handle": "maj0rpain", "rounds": "5",
         "budget": "12", "model": "opus", "effort": "high", "auto-sync": "false",
-        "github-reserve": "0"}
+        "github-reserve": "0", "base-breakage": "fix"}
     assert (config.get("orchestrator.parallel"), parallel_show(container, capsys)) == ("1", "1\n")
 
 

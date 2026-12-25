@@ -3,7 +3,7 @@ with its marked_comment_info, and the queries answered from it with no gh
 call - the live handoff and the body a comment holds, which the handoff
 module's comment adapter reads, and the question, reply, stop, limit-stop and
 re-entry queries the Standing module, the Needs-human module, the Merge approval
-module and the autopilot noun read.
+module, the Breakage end module and the autopilot noun read.
 
 A reply is any comment after the newest question comment but a re-entry
 comment; a stop is a refusal or a failure comment, never a limit stop. Only
@@ -113,6 +113,11 @@ def timeline_stop(entries: List[Entry]) -> Optional[int]:
     """The index of the latest stop - the newest refusal or failure
     comment; None when there is none."""
     return _newest(entries, ("refusal", "failure"))
+
+
+def timeline_failed(entries: List[Entry], phase: str) -> bool:
+    """Whether the issue has a failure stop comment of <phase>."""
+    return _newest(entries, ("failure",), phase) is not None
 
 
 def timeline_ci_stop_head(entries: List[Entry]) -> str:
