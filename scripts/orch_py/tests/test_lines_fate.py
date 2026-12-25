@@ -122,32 +122,33 @@ def insert(n, *text):
 
 @pytest.fixture(scope="module")
 def history(tmp_path_factory):
-    """The history every case is asked of: its Git adapter, and each named
-    commit's full SHA. <sha> holds each commit's mark until the one import at
-    the end writes them all."""
+    """The history every case is asked of: its Git adapter, and a mapping of
+    each commit's name to its full SHA. That mapping is made from <marks>,
+    which holds each name's mark, once the one import at the end has written
+    every commit."""
     author = Author(tmp_path_factory.mktemp("lines-fate") / "repo")
-    sha = {}
+    marks = {}
 
     # The reviewed code, then a fix of one line and a reword of another.
-    sha["head"] = author.commit(
+    marks["head"] = author.commit(
         {"src/app.sh": lines("app", 12), "src/other.sh": lines("other", 4)}, "reviewed")
-    sha["fix"] = author.edit("src/app.sh", replace(3, "app line 3, fixed"), "fix line 3")
-    sha["reword"] = author.edit("src/app.sh", reword(11), "reword line 11")
+    marks["fix"] = author.edit("src/app.sh", replace(3, "app line 3, fixed"), "fix line 3")
+    marks["reword"] = author.edit("src/app.sh", reword(11), "reword line 11")
 
     # A PR head that edited a line and never reached main.
-    sha["unmerged"] = author.branch_head(
-        "pr11", sha["head"], "src/other.sh", replace(2, "other line 2, on the PR only"))
+    marks["unmerged"] = author.branch_head(
+        "pr11", marks["head"], "src/other.sh", replace(2, "other line 2, on the PR only"))
 
     # A head with no history in common with main.
-    sha["unrelated"] = author.orphan_head(
+    marks["unrelated"] = author.orphan_head(
         "unrelated", {"src/other.sh": ["other line 1", "an unrelated line", "other line 2"]},
         "unrelated")
 
     # Lines shifted down by an insert above them, then fixed, then the file
     # rewritten below them.
-    sha["big"] = author.commit({"src/big.sh": lines("big", 300)}, "a big file")
+    marks["big"] = author.commit({"src/big.sh": lines("big", 300)}, "a big file")
     author.edit("src/big.sh", insert(1, *lines("inserted", 5)), "insert five on top")
-    sha["shifted_fix"] = author.edit(
+    marks["shifted_fix"] = author.edit(
         "src/big.sh", replace(15, "big line 10, fixed"), "fix the shifted line")
     author.edit("src/big.sh", lambda old: old[:199] + [line + ", bulk" for line in old[199:]],
                 "rewrite everything below")
@@ -155,35 +156,36 @@ def history(tmp_path_factory):
     # Lines main later deleted outright, one file per case, each deleted by
     # its own commit.
     names = ("end", "middle", "later", "two", "squashed", "split")
-    sha["filed"] = author.commit(
+    marks["filed"] = author.commit(
         {"src/del_%s.sh" % name: lines(name, 30) for name in names}, "the deletions' code")
     # This deletion stays the first commit after "filed", so that a reverse
     # blame of the lines names "filed" itself: lines_fate then answers whether
     # that commit reaches main from what it already knows, a path no other
     # case of a commit on main takes.
-    sha["end"] = author.edit("src/del_end.sh", delete((18, 25)), "delete the range's end")
-    sha["middle"] = author.edit("src/del_middle.sh", delete((14, 16)), "delete its middle")
-    sha["later_del"] = author.edit("src/del_later.sh", delete((8, 12)), "delete, then edit")
-    sha["later_edit"] = author.edit("src/del_later.sh", reword(1), "a later, unrelated edit")
+    marks["end"] = author.edit("src/del_end.sh", delete((18, 25)), "delete the range's end")
+    marks["middle"] = author.edit("src/del_middle.sh", delete((14, 16)), "delete its middle")
+    marks["later_del"] = author.edit("src/del_later.sh", delete((8, 12)), "delete, then edit")
+    marks["later_edit"] = author.edit("src/del_later.sh", reword(1), "a later, unrelated edit")
     author.edit("src/del_two.sh", delete((18, 20)), "delete the range's end first")
-    sha["two"] = author.edit("src/del_two.sh", delete((10, 12)), "then delete its start")
+    marks["two"] = author.edit("src/del_two.sh", delete((10, 12)), "then delete its start")
     # PR heads off the filed commit, each squash-merged onto main as the same
     # edit, whose lines main then deletes.
     for name in ("squashed", "split"):
         path, pr_line = "src/del_%s.sh" % name, "%s pr line" % name
-        sha[name + "_head"] = author.branch_head(
-            "pr-" + name, sha["filed"], path, insert(1, pr_line))
+        marks[name + "_head"] = author.branch_head(
+            "pr-" + name, marks["filed"], path, insert(1, pr_line))
         author.edit(path, insert(1, pr_line), "the PR, squash-merged")
-    sha["squashed"] = author.edit("src/del_squashed.sh", delete((9, 13)), "delete squashed")
+    marks["squashed"] = author.edit("src/del_squashed.sh", delete((9, 13)), "delete squashed")
     author.edit("src/del_squashed.sh", reword(26), "a later edit to the squashed file")
-    sha["split"] = author.edit("src/del_split.sh", delete((9, 10), (12, 13)), "in two hunks")
+    marks["split"] = author.edit("src/del_split.sh", delete((9, 10), (12, 13)), "in two hunks")
     # A PR head adding lines, squash-merged onto main as the same edit; main
     # then deletes the added lines, and a later commit edits the file again.
-    sha["added_base"] = author.commit({"src/added.sh": lines("added", 20)}, "the code a PR adds to")
+    marks["added_base"] = author.commit(
+        {"src/added.sh": lines("added", 20)}, "the code a PR adds to")
     add = insert(6, "pr added a", "pr added b", "pr added c")
-    sha["added_head"] = author.branch_head("pr-added", sha["added_base"], "src/added.sh", add)
+    marks["added_head"] = author.branch_head("pr-added", marks["added_base"], "src/added.sh", add)
     author.edit("src/added.sh", add, "the adding PR, squash-merged")
-    sha["added_del"] = author.edit("src/added.sh", delete((6, 8)), "delete the added lines")
+    marks["added_del"] = author.edit("src/added.sh", delete((6, 8)), "delete the added lines")
     author.edit("src/added.sh", reword(15), "a later edit to the added file")
 
     # PR heads that never merged, off one base: the filed lines decide, never
@@ -194,23 +196,23 @@ def history(tmp_path_factory):
         5: lambda old: old[:7] + ["pr above", old[7], old[8], "pr below"] + old[9:],
         12: replace(2, "pr replaced"),
     }
-    sha["unm_base"] = author.commit(
+    marks["unm_base"] = author.commit(
         dict({"src/um%d.sh" % n: lines("um%d" % n, 20) for n in pr_edits},
              **{"src/mb.sh": lines("mb", 30)}), "the code the unmerged PRs edit")
-    sha["mb_head"] = author.branch_head(
-        "mbpr", sha["unm_base"], "src/mb.sh", replace(1, "pr replaced"))
-    sha["mb_del"] = author.edit("src/mb.sh", delete((8, 12)), "delete mb's lines")
+    marks["mb_head"] = author.branch_head(
+        "mbpr", marks["unm_base"], "src/mb.sh", replace(1, "pr replaced"))
+    marks["mb_del"] = author.edit("src/mb.sh", delete((8, 12)), "delete mb's lines")
     for n, change in pr_edits.items():
-        sha["um%d" % n] = author.branch_head(
-            "unm%d" % n, sha["unm_base"], "src/um%d.sh" % n, change)
+        marks["um%d" % n] = author.branch_head(
+            "unm%d" % n, marks["unm_base"], "src/um%d.sh" % n, change)
     author.edit("src/um2.sh", reword(15), "an unrelated edit to um2")
-    sha["um4_del"] = author.edit("src/um4.sh", delete((8, 9)), "delete um4's lines")
+    marks["um4_del"] = author.edit("src/um4.sh", delete((8, 9)), "delete um4's lines")
     author.edit("src/um4.sh", reword(15), "an unrelated edit to um4")
     author.edit("src/um5.sh", reword(15), "an unrelated edit to um5")
-    sha["um12_edit"] = author.edit("src/um12.sh", reword(15), "an edit to um12")
+    marks["um12_edit"] = author.edit("src/um12.sh", reword(15), "an edit to um12")
 
     written = author.write()
-    return Git(cwd=str(author.root)), {name: written[mark] for name, mark in sha.items()}
+    return Git(cwd=str(author.root)), {name: written[mark] for name, mark in marks.items()}
 
 
 def ask(history, git, filed, path, start, end):
