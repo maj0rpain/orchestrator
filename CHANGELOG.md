@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.10.2
+
+An issue filed by `orch.sh review file` or `orch.sh audit file` no longer shows the plugin's own lines as code when the text before them leaves a code fence open (#6349). Both commands now close such a fence with a matching line before they write the severity, location, PR, audited commit or next field. An audit field that begins with a code block gets its label alone on a line and the block below it, so the block shows as written. A body with no open fence, and no field beginning with one, is unchanged, and issues already filed stay as they are.
+
 ## 7.10.1
 
 A failed `orch.sh branch sync` now says what the branch holds (#6636). A rerun over merges an earlier sync could not push names them and says "not pushed" when a fetch fails, the working tree is dirty, the branch was rewritten on its remote or git cannot compare the two, instead of "nothing was synced". Under `--finish`, the same failures say that the resolved merge stands, named by its source while the remote lacks it. A base merge git could not start where nothing stands now ends "nothing was synced". Exit codes, the `took in` lines and the conflict lines are unchanged.
