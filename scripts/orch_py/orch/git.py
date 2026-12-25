@@ -335,10 +335,11 @@ class Git:
         return run.stdout.decode("utf-8", "surrogateescape").rstrip("\n")
 
     def _line(self, args: List[str]) -> Optional[str]:
-        """The one line a `git` run prints, stripped; None when it fails or
-        prints nothing."""
+        """The one line a `git` run prints, its ASCII whitespace trimmed: a
+        ref's name may end in non-ASCII whitespace, never in ASCII. None when
+        it fails or nothing is left."""
         output = self._output(args)
-        return (output.strip() or None) if output is not None else None
+        return (trim(output) or None) if output is not None else None
 
     def _top(self) -> Optional[str]:
         """The top level of the checkout the adapter runs in: None outside a
@@ -594,13 +595,15 @@ class Git:
     ) -> Optional[List[str]]:
         """The newest commit of <ref> not in <since> to touch any of the
         <ranges>, (start, end) line ranges of <path> at <ref>, alone in its
-        list: `log --no-show-signature -1 -L <start>,<end>:<path>...`, so no
-        signature line comes first whatever the user's `log.showSignature`.
+        list: `log --no-show-signature -1 -L <start>,<end>:<path>... <ref>
+        ^<since> --`, so no signature line comes first whatever the user's
+        `log.showSignature`, and a file named like <ref> is not taken for it.
         Empty when none did, or its first line is no full SHA-1 name; None
         when the log cannot run, as for a range past the file's end."""
         follow = [arg for start, end in ranges for arg in ("-L", "%d,%d:%s" % (start, end, path))]
         text = self._text_at_top(
-            ["log", "--no-show-signature", "-1", "--format=%H", *follow, ref, "^" + since]
+            ["log", "--no-show-signature", "-1", "--format=%H", *follow, ref, "^" + since,
+             "--"]
         )
         if text is None:
             return None
@@ -685,12 +688,15 @@ class Git:
 
     def tree_state(self) -> Union[str, GitFailure]:
         """The working-tree state, as the bash verification noun hashed it, so
-        a record a bash runner left still matches: the object name of a text
-        holding what `rev-parse HEAD` prints, `none` after it when it fails, the
-        tracked files' changes against HEAD, staged or not - against the index
-        only when `rev-parse HEAD` prints HEAD, no commit's name (an unborn
-        branch, or one whose ref file is corrupt or unreadable, taken for
-        unborn: it fails there, or exits 0 when the top level holds a file
+        a record a bash runner left still matches, except on a branch with a
+        commit, holding staged edits and a top-level file named HEAD: its state
+        is read against the commit, not the index as the bash noun read it. The
+        state is the object name of a text holding what `rev-parse HEAD`
+        prints, `none` after it when it fails, the tracked files' changes
+        against HEAD, staged or not - against the index only when
+        `rev-parse HEAD` prints HEAD, no commit's name (an unborn branch, or
+        one whose ref file is corrupt or unreadable, taken for unborn: it
+        fails there, or exits 0 when the top level holds a file
         named HEAD), never in place of a diff against HEAD that failed -
         as git's own binary diff of the files' bytes, never an external tool's
         or a textconv driver's output (`--no-ext-diff --no-textconv`), and a
@@ -760,16 +766,18 @@ class Git:
 
     def config_value(self, key: str) -> Union[str, None, GitFailure]:
         """The value `git config --get` reads for <key> across every scope,
-        trimmed; None when the key is unset (git's exit 1) or its value is
-        blank, and git's status and stderr for any other exit, such as a
-        config git cannot read - never read as an unset key."""
+        its ASCII whitespace trimmed: a branch's name, which some keys hold,
+        may end in non-ASCII whitespace. None when the key is unset (git's
+        exit 1) or its value is blank, and git's status and stderr for any
+        other exit, such as a config git cannot read - never read as an unset
+        key."""
         run = self._run(["config", "--get", key])
         if run.returncode == _CONFIG_GET_UNSET:
             return None
         failure = _run_failure(run)
         if failure is not None:
             return failure
-        return run.stdout.decode("utf-8", "surrogateescape").strip() or None
+        return trim(run.stdout.decode("utf-8", "surrogateescape")) or None
 
     # The checkout scan's operations (orch.checkout): the list, the main
     # checkout read from it, and a checkout's branch and git folder.
@@ -855,9 +863,9 @@ class Git:
         return output.decode("utf-8", "surrogateescape").rstrip("\n")
 
     def show(self, spec: str) -> Union[bytes, GitFailure]:
-        """`git show <spec>`: what it prints, as bytes; else git's status and
-        stderr."""
-        return self._output_or_failure(["show", spec])
+        """`git show <spec> --`, so a file named like <spec> is not taken for
+        it: what it prints, as bytes; else git's status and stderr."""
+        return self._output_or_failure(["show", spec, "--"])
 
     def worktree_force_remove(self, path: str) -> Optional[GitFailure]:
         """`git worktree remove --force <path>`: None when the worktree
@@ -945,8 +953,6 @@ class Git:
     def branch_upstream(self, name: str) -> Optional[str]:
         """The full ref branch <name> tracks; None when it tracks none, or
         there is no such branch."""
-        # Not _line: its strip would drop the non-ASCII whitespace a ref's name
-        # may end in.
         return self._output(
             ["rev-parse", "--symbolic-full-name", "--verify", "--quiet", name + "@{upstream}"]
         ) or None
@@ -1098,13 +1104,13 @@ class Git:
     def newest_merge_commit(self, rev: str, exclude: str) -> Optional[str]:
         """The newest merge commit on <rev>'s first-parent chain, <rev>
         itself included, that is not already on <exclude>, as `rev-list
-        --first-parent --min-parents=2 -1 <rev> ^<exclude>` finds it:
-        single-parent commits above it are passed over, and the search is
-        bounded to commits not on <exclude>, so <exclude>'s own merges are
-        never found. None when there is no such merge, or git cannot read
-        the chain."""
+        --first-parent --min-parents=2 -1 <rev> ^<exclude> --` finds it:
+        single-parent commits above it are passed over, the search is bounded
+        to commits not on <exclude>, so <exclude>'s own merges are never
+        found, and a file named like <rev> is not taken for it. None when
+        there is no such merge, or git cannot read the chain."""
         return self._line(["rev-list", "--first-parent", "--min-parents=2", "-1", rev,
-                           "^" + exclude])
+                           "^" + exclude, "--"])
 
     def commits_not_on(self, rev: str, exclude: str) -> Optional[List[str]]:
         """The commits <rev> reaches and <exclude> does not, newest first, no
