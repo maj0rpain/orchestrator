@@ -48,7 +48,8 @@ OPEN_BODIES = [12, "Refs #3", False]
 MERGEABILITY = [12, "orch/3-x", "MERGEABLE", ["orch:merge"], False]
 MERGED_HEAD = [61, "abc123", False]
 MERGED_CREATED = [61, "2026-03-02T00:00:00Z", False]
-MERGED_CLOSING = [9, "orch/5-x", "2026-03-02T00:00:00Z", [5, 7], False, "abc123"]
+MERGED_CLOSING = [9, "orch/5-x", "2026-03-02T00:00:00Z",
+                  [[5, "fork", "widgets"], [7, "fork", "widgets"]], False, "abc123"]
 
 
 @pytest.mark.parametrize("listing, fields", [
