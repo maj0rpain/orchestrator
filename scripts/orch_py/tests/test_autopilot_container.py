@@ -271,6 +271,8 @@ def test_a_failing_credential_helper_setup_refuses_before_orch_runs(container, c
 
 
 def test_both_identity_variables_override_and_skip_the_token_owner_read(container, capsys):
+    # The failing clone only ends the start early: step 3 has written the identity
+    # by then, and the start's result is not what is under test.
     container.seed.clone_fails("leftover")
 
     start(container, capsys, ORCH_GIT_NAME="Bot", ORCH_GIT_EMAIL="bot@example.com")
@@ -285,6 +287,8 @@ def test_both_identity_variables_override_and_skip_the_token_owner_read(containe
     ({"ORCH_GIT_EMAIL": "bot@example.com"}, ("octo", "bot@example.com")),
 ], ids=["name-alone", "email-alone"])
 def test_each_identity_variable_falls_back_on_its_own(container, capsys, changes, identity):
+    # The failing clone only ends the start early: step 3 has written the identity
+    # by then, and the start's result is not what is under test.
     container.seed.clone_fails("leftover")
 
     start(container, capsys, **changes)
@@ -317,6 +321,8 @@ def test_a_token_owner_with_no_login_or_id_refuses(container, capsys, answer):
 
 
 def test_an_empty_permission_mode_defaults_to_bypass_permissions(container, capsys):
+    # The failing clone only ends the start early: step 4 has written the permission
+    # mode by then, and the start's result is not what is under test.
     container.seed.clone_fails("leftover")
 
     start(container, capsys, ORCH_PERMISSION_MODE="")
@@ -386,9 +392,16 @@ def finished_marker(container):
     return container.clone / ".git" / "orchestrator-clone-finished"
 
 
-def test_a_marked_clone_with_no_commit_and_no_index_is_reused(container, capsys):
+def marked(container):
+    """The clone directory as a marked clone of REPO made by hand: a fresh
+    repository with REPO's origin and the finished marker, with no commit and
+    no index."""
     git_repo(container.clone, REPO_ORIGIN)
     finished_marker(container).write_text("")
+
+
+def test_a_marked_clone_with_no_commit_and_no_index_is_reused(container, capsys):
+    marked(container)
 
     started = start(container, capsys)
 
@@ -441,9 +454,7 @@ def test_an_unfinished_clone_is_warned_about_emptied_and_cloned_again(container,
 
 def test_an_older_finished_clone_is_reused_with_its_files_kept_and_gains_the_marker(
         container, capsys):
-    reused(container, REPO_ORIGIN)
-    host_id_file(container).parent.mkdir(parents=True)
-    host_id_file(container).write_text("autopilot-0123456789ab\n")
+    reused_with_host_id(container, "autopilot-0123456789ab\n")
 
     started = start(container, capsys)
 
@@ -748,14 +759,12 @@ def test_a_repo_on_another_github_host_starts_the_watcher(container, capsys):
 
 
 def test_a_marked_clone_is_refused_for_another_repo_with_its_marker_kept(container, capsys):
-    start(container, capsys)
-    first_watched = container.watched()
+    marked(container)
 
-    second = start(container, capsys, REPO="owner/new-repo")
+    started = start(container, capsys, REPO="owner/new-repo")
 
-    assert refused(container, second) == (
-        1, [mismatch_line(container, REPO, "owner/new-repo")],
-        ["repo clone %s %s" % (REPO, container.clone)], first_watched)
+    assert refused(container, started) == (
+        1, [mismatch_line(container, REPO, "owner/new-repo")], [], [])
     assert finished_marker(container).is_file()
 
 
@@ -1023,10 +1032,16 @@ def host_id_file(container):
     return container.clone / ".orchestrator" / "autopilot" / "host-id"
 
 
-def test_an_empty_host_id_file_is_written_again(container, capsys):
+def reused_with_host_id(container, text):
+    """The clone directory as a reused clone of REPO whose host-id file holds
+    <text>."""
     reused(container, REPO_ORIGIN)
     host_id_file(container).parent.mkdir(parents=True)
-    host_id_file(container).write_text("")
+    host_id_file(container).write_text(text)
+
+
+def test_an_empty_host_id_file_is_written_again(container, capsys):
+    reused_with_host_id(container, "")
 
     start(container, capsys)
 
@@ -1045,9 +1060,7 @@ def test_a_host_id_file_that_cannot_be_written_is_refused(container, capsys, tmp
 
 
 def test_a_host_id_file_holding_only_a_newline_is_refused_as_empty(container, capsys):
-    reused(container, REPO_ORIGIN)
-    host_id_file(container).parent.mkdir(parents=True)
-    host_id_file(container).write_text("\n")
+    reused_with_host_id(container, "\n")
 
     started = start(container, capsys)
 
@@ -1057,9 +1070,7 @@ def test_a_host_id_file_holding_only_a_newline_is_refused_as_empty(container, ca
 
 def test_a_host_id_file_unreadable_at_its_read_is_refused_as_unread(container, capsys,
                                                                     monkeypatch):
-    reused(container, REPO_ORIGIN)
-    host_id_file(container).parent.mkdir(parents=True)
-    host_id_file(container).write_text("autopilot-0123456789ab\n")
+    reused_with_host_id(container, "autopilot-0123456789ab\n")
     unreadable(monkeypatch, str(host_id_file(container)))
 
     started = start(container, capsys)
