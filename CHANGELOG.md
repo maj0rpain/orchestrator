@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.10.8
+
+The tests of `orch.sh autopilot tick` share one set of helpers. The fake-git and the real-repository tick fixtures run one setup step, any tick fixture can write the record of a tick that is gone and list a folder's files, one `changing` serves both kinds of test, and the fixtures seed a base branch's commit chain by the package's own `BASE_COMMITS`. Two parameters no caller passed are gone, and so is one real-repository test whose behaviour a cheaper test already asserts. Test-only; no behaviour change.
+
 ## 7.10.7
 
 The merge queue's steps are easier to read and to change (#6638). They move out of the autopilot module into a Merge step module, `orch.merge_step`, built on a new Tick step module, `orch.tick_step`, that holds the helpers every kind of step of the watcher's tick shares. Setting a PR aside now answers as every other step does, whether the claim stays held; the function that starts a wait says so in its name; and each case of the upkeep of a merge approval that posts a comment is a method of its own. Nothing the watcher does, reads, writes or prints changes.
