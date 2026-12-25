@@ -61,6 +61,12 @@ Worktree.__doc__ = (
     the branch checked out there, None on a detached HEAD."""
 )
 
+RefCommit = namedtuple("RefCommit", ("ref", "commit", "at"))
+RefCommit.__doc__ = (
+    """One ref by its full name, the SHA of the commit it names, and the epoch
+    that commit was made <at>."""
+)
+
 GitFailure = namedtuple("GitFailure", ("code", "stderr"))
 GitFailure.__doc__ = (
     """A `git` run that failed: its exit status, and what it printed on
@@ -966,6 +972,18 @@ class Git:
         # Each ref's record is `<ref>\0<message>\0\n`: the newline opens the
         # next ref's field.
         return [(fields[k].lstrip("\n"), fields[k + 1]) for k in range(0, len(fields) - 1, 2)]
+
+    # The merge queue's listing of the batch branches (orch.batch_step).
+
+    def refs_commits(self, prefix: str) -> Optional[List[RefCommit]]:
+        """The RefCommit of every ref under <prefix>, by name; None when git
+        cannot list them. One that names no commit is left out."""
+        lines = self._output(["for-each-ref", "--format=%(refname) %(objectname)"
+                              " %(committerdate:unix)", prefix])
+        if lines is None:
+            return None
+        rows = (line.split(" ") for line in lines_of(lines))
+        return [RefCommit(ref, commit, int(at)) for ref, commit, at in rows if at]
 
     # Doctor's flow-upstream check's operation (orch.doctor).
 

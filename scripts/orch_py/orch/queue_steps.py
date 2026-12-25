@@ -5,25 +5,29 @@ steps share, on the PRs its upkeep of the merge approvals found approved, and
 hands what they left to look at before the next tick to the Queue look module
 (orch/queue_look.py).
 
-On each base the first of these that there is has the turn: the fix of the failing
-base, alone; the batch PR this clone has open; a PR up to date with its base whose
-turn has begun, alone; a new merge batch; and one PR, alone. Between equals the
-oldest issue's goes first, and a batch takes the PRs in that order. While the batch PR of
-another clone is open nothing is done there. A PR whose conflict a session is
-resolving keeps no turn. With the setting merge-batch at 1 the first PR in the
-order of the queue (queue_order, in orch/merge_queue.py) has the turn alone, one
-whose sync is going on included. The steps on one
-PR are the Merge step module's (orch/merge_step.py), those on a batch the Batch
-step module's (orch/batch_step.py). This module imports autopilot.py, which
+On each base the first of these that there is has the turn: this clone's batch PR
+where its batch is to be given up; a batch branch with no open batch PR, which
+holds the base until it is deleted; the fix of the failing base, alone; the batch
+PR this clone has open; a PR up to date with its base whose turn has begun, alone;
+a new merge batch; and one PR, alone. Between equals the oldest issue's goes first,
+and a batch takes the PRs in that order. While the batch PR of another clone is
+open nothing is done there. A PR whose conflict a session is resolving keeps no
+turn. With the setting merge-batch at 1 a batch PR of this clone still open is given
+up, and else the first PR in the order of the queue (queue_order, in
+orch/merge_queue.py) has the turn alone, one whose sync is going on included. The
+steps on one PR are the Merge step module's (orch/merge_step.py), those on a batch
+the Batch step module's (orch/batch_step.py). This module imports autopilot.py, which
 imports it, for type checking only, never at run time.
 """
 from __future__ import annotations
 
-from typing import List, Mapping, Optional, Set
+from typing import List, Optional, Set
 
-from orch.batch_step import batch_build, batch_read, batch_turn
+from orch.batch_step import (batch_branches, batch_build, batch_ended, batch_read, batch_turn,
+                             leftover_cleared)
 from orch.common import warn
 from orch.gh import GhFailed, OpenPr, gh_reason
+from orch.git import RefCommit
 from orch.merge_approval import QueuedPr
 from orch.merge_queue import Place, Placed, queue_order
 from orch.merge_step import QueueRun, front_step
@@ -52,28 +56,26 @@ def fix_goes_first(readings: TickReadings, pr: QueuedPr) -> bool:
 def queue_steps(run: QueueRun, queued: List[QueuedPr]) -> Set[str]:
     """The tick's steps of the merge queue, at most one per base branch, on
     the PRs <queued> that <run>'s approver found approved, a failing base's fix
-    first (fix_goes_first): the issues whose claim a step left held. The PRs
-    <run> leaves waited for are then those these steps found. A GitHub pause
-    holding after a step ends them. Where the listing of the open PRs that tells
-    the batch PRs fails, no step is taken."""
+    first (fix_goes_first): the issues whose claim a step left held. A base with a
+    batch branch has a step also where none of its PRs is queued. The PRs <run>
+    leaves waited for are then those these steps found. A GitHub pause holding after
+    a step ends them. Where the batch branches, or the open PRs where there is such a
+    branch, cannot be listed, no step is taken."""
     held: Set[str] = set()
     run.left.waited.clear()
     queues = queue_order(run.tick_run.ap.git, run.readings.bases, queued,
                          lambda pr: fix_goes_first(run.readings, pr))
-    batches: Mapping[str, OpenPr] = {}
-    if queues and run.batch_limit > 1:
-        try:
-            batches = {pr.base: pr for pr in run.readings.prs.of_batches()}
-        except GhFailed as failed:
-            warn("could not list the open PRs: %s - the merge queue waits for the next tick"
-                 % gh_reason(failed.stderr))
-            return held
-        waits_end_but(run.tick_run.main, BATCH_WAITS, {pr.number for pr in batches.values()}, ())
-    for base, order in queues.items():
-        if run.batch_limit == 1:
-            held |= _alone(run, order[0].pr)
-        else:
-            held |= _base_step(run, base, order, batches.get(base))
+    try:
+        branches = batch_branches(run.tick_run.ap.git)
+        # GitHub closes a PR whose branch is gone, so without a batch branch none is open.
+        batches = {pr.base: pr for pr in run.readings.prs.of_batches()} if branches else {}
+    except GhFailed as failed:
+        warn("could not list the merge batches: %s - the merge queue waits for the next tick"
+             % gh_reason(failed.stderr))
+        return held
+    waits_end_but(run.tick_run.main, BATCH_WAITS, {pr.number for pr in batches.values()}, ())
+    for base in dict.fromkeys([*queues, *branches]):
+        held |= _base_step(run, base, queues.get(base, []), batches.get(base), branches.get(base))
         if github_paused(run.tick_run):
             break
     return held
@@ -95,10 +97,11 @@ def _turn_begun(run: QueueRun, placed: Placed) -> bool:
         int(tick_run.ap.clock())) is not None
 
 
-def _base_step(run: QueueRun, base: str, order: List[Placed], listed: Optional[OpenPr]) -> Set[str]:
-    """The step on <base>, whose queue is <order> and whose open PR from its batch
-    branch is <listed>, None for none, by the module's rule of whose turn it is:
-    the issues whose claim it left held."""
+def _base_step(run: QueueRun, base: str, order: List[Placed], listed: Optional[OpenPr],
+               branch: Optional[RefCommit]) -> Set[str]:
+    """The step on <base>, whose queue is <order>, whose batch branch on origin is
+    <branch> and whose open PR from it is <listed>, each None for none, by the
+    module's rule of whose turn it is: the issues whose claim it left held."""
     batch = None
     if listed is not None:
         try:
@@ -113,7 +116,13 @@ def _base_step(run: QueueRun, base: str, order: List[Placed], listed: Optional[O
             warn("the merge queue of %s waits: PR #%d is the merge batch of another clone, %s"
                  % (base, batch.pr.number, batch.record.clone))
             return set()
-    if order[0].place is Place.FIX:
+        if batch_ended(run, batch, [placed.pr for placed in order]):
+            return set()
+    elif branch is not None and not leftover_cleared(run, base, branch):
+        return set()
+    if not order:
+        return set()
+    if run.batch_limit == 1 or order[0].place is Place.FIX:
         return _alone(run, order[0].pr)
     if batch is not None:
         return batch_turn(run, batch, [placed.pr for placed in order])

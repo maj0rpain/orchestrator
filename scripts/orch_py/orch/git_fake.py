@@ -80,6 +80,7 @@ COULD_NOT: Dict[str, Any] = {
     "push_new_refs": GitFailure(1, ""),
     "fetch_prune": GitFailure(1, ""),
     "refs_contents": None,
+    "refs_commits": None,
     "origin_has_branch": None,
     "remote_has_branch": None,
     "push_set_upstream": GitFailure(1, ""),

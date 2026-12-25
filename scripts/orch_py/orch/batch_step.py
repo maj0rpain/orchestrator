@@ -1,8 +1,10 @@
 """The Batch step module, a concept module with no noun: the merge queue's steps
 on a merge batch. It builds one of the PRs that qualify, pushes its branch and
-opens its PR (batch_build), reads the batch PR open on a base (batch_read), and
-takes that PR's turn: it waits, or merges it at the batch commit under the claims
-on the issues of all its PRs (batch_turn).
+opens its PR (batch_build), reads the batch PR open on a base (batch_read), gives
+the batch up once what it rests on has changed (batch_ended), and takes that PR's
+turn: it waits, or merges it at the batch commit under the claims on the issues of
+all its PRs (batch_turn). It also deletes a batch branch left with no open batch PR
+(leftover_cleared), as a watcher that died after its push leaves one.
 
 The push that creates the branch is what makes a batch the only one on its base:
 origin refuses a second watcher's. The commit is put together by the Merge batch
@@ -11,27 +13,35 @@ module (orch/merge_batch.py), the PR written and read back by the Batch PR modul
 (orch/merge_queue.py). Which of these steps a base takes the Queue steps module
 (orch/queue_steps.py) chooses.
 
+Giving a batch up is one operation, whatever the reason (_give_up): a comment on
+its PR that says why, then the close, then the delete of its branch. A caller for
+whom something follows from it records that before the call. A batch PR that has
+the comment is given up for good, so a later tick only finishes the close and the
+delete.
+
 A batch PR that cannot be merged is left open, with one line a tick that says why:
-nothing it holds is merged, and the queue of its base waits until the PR is closed
-and its branch deleted.
+nothing it holds is merged, and the queue of its base waits until the PR is closed.
 """
 from __future__ import annotations
 
-from typing import Iterator, List, NamedTuple, Optional, Sequence, Set
+from typing import Dict, Iterator, List, NamedTuple, Optional, Sequence, Set, Tuple
 
-from orch import liveness
+from orch import comments, liveness
 from orch.base import LookupAdapters, default_branch
 from orch.base_ci import base_tip, pr_head_fetched
 from orch.batch_landing import Landing, landing_drop, landing_pay, landing_start
-from orch.batch_pr import BatchPr, BatchRecord, batch_body, batch_record, batch_title
-from orch.branch import branch_name_batch
+from orch.batch_pr import (GIVEN_UP_KIND, BatchPr, BatchRecord, batch_body, batch_record,
+                           batch_title, given_up_text)
+from orch.branch import BATCH_BRANCH_PREFIX, branch_name_batch
 from orch.ci import VERDICT_GREEN, ci_look_classify
 from orch.common import stdout_write, warn
 from orch.gh import GhFailed, gh_reason
-from orch.git import git_push_reason, git_push_ref_held, git_push_unanswered
+from orch.git import (RefCommit, git_push_reason, git_push_ref_held, git_push_unanswered,
+                      git_reason)
+from orch.markdown import code_span
 from orch.merge_approval import QueuedPr
 from orch.merge_batch import combined
-from orch.merge_queue import Move, Turn, turn_of
+from orch.merge_queue import LANDED, Move, Turn, known_tip, turn_of
 from orch.merge_step import QueueRun, merge_at_head, sync_free
 from orch.merge_wait import ON_BATCH, wait_started_and_over
 from orch.queue_look import WaitedPr
@@ -43,14 +53,21 @@ BATCH_MIN = 2
 # Where a change to a workflow file is, whose push GitHub refuses to a token
 # without the permission for it.
 WORKFLOWS = ".github/workflows"
+# How old the commit of a batch branch with no open batch PR has to be before the
+# branch is deleted, in seconds: time for another watcher to open its PR.
+LEFTOVER_AGE = 600
+# Where the clone keeps origin's batch branches.
+BATCH_REFS = "refs/remotes/origin/" + BATCH_BRANCH_PREFIX.rstrip("/")
 
 
 class OpenBatch(NamedTuple):
-    """The batch PR open on a base branch, as it was read: the <pr> and the
-    <record> its body opens with."""
+    """The batch PR open on a base branch, as it was read: the <pr>, the
+    <record> its body opens with, and whether a comment on it says that the batch
+    is <given_up>."""
 
     pr: BatchPr
     record: BatchRecord
+    given_up: bool
 
 
 def batch_read(run: QueueRun, number: int, base: str) -> Optional[OpenBatch]:
@@ -58,13 +75,57 @@ def batch_read(run: QueueRun, number: int, base: str) -> Optional[OpenBatch]:
     branch of <base> in this repo, is now; None where it is no batch PR of <base>:
     it is not open or into another branch, its body opens with no record, or its
     author has no write access. Raises GhFailed on a failed read."""
-    seen = run.tick_run.gh.pr_authored(number)
+    gh = run.tick_run.gh
+    seen = gh.pr_authored(number)
     record = batch_record(seen.body)
     if (seen.state, seen.base) != ("OPEN", base) or record is None:
         return None
     if not run.approver.writer(seen.author):
         return None
-    return OpenBatch(BatchPr(number, base, seen.head_oid), record)
+    given_up = comments.marked_posted(gh, number, GIVEN_UP_KIND, str(number))
+    return OpenBatch(BatchPr(number, base, seen.head_oid), record, given_up)
+
+
+# --- the batch branches ---------------------------------------------------------
+
+
+def batch_branches(git) -> Dict[str, RefCommit]:
+    """The batch branches on origin, fetched now, by the base branch each is for.
+    Raises GhFailed where git cannot tell."""
+    failure = git.fetch_prune("origin", "+refs/heads/%s*:%s/*" % (BATCH_BRANCH_PREFIX, BATCH_REFS))
+    if failure is not None:
+        raise GhFailed("could not fetch the batch branches: " + git_reason(failure.stderr))
+    branches = git.refs_commits(BATCH_REFS)
+    if branches is None:
+        raise GhFailed("git could not list the batch branches")
+    return {branch.ref[len(BATCH_REFS) + 1:]: branch for branch in branches}
+
+
+def leftover_cleared(run: QueueRun, base: str, branch: RefCommit) -> bool:
+    """Whether origin's <branch>, the batch branch of <base>, which has no open
+    batch PR, is deleted: at once where its commit is in <base>, else once that
+    commit is LEFTOVER_AGE seconds old. One that is there still is warned of."""
+    git = run.tick_run.ap.git
+    tip = known_tip(run.readings.bases, base)
+    merged = tip is not None and git.is_ancestor(branch.commit, tip)
+    if not merged and run.tick_run.ap.clock() - branch.at < LEFTOVER_AGE:
+        warn("the merge queue of %s waits: origin has the branch %s with no batch PR open for it,"
+             " and its commit is not yet ten minutes old" % (base, branch_name_batch(base)))
+        return False
+    return _branch_delete(git, base, branch.commit)
+
+
+def _branch_delete(git, base: str, commit: str) -> bool:
+    """Deletes the batch branch of <base> from origin, only at <commit>, the one it
+    was seen at. Whether it is gone, as also where GitHub deleted it itself; one that
+    is still there is warned of."""
+    branch = branch_name_batch(base)
+    failure = git.remote_delete_seen("origin", "refs/heads/" + branch, commit)
+    if failure is None or git.origin_has_branch(branch) is False:
+        return True
+    warn("could not delete the batch branch %s: %s - a later tick tries again"
+         % (branch, git_push_reason(failure.stderr)))
+    return False
 
 
 # --- building one ---------------------------------------------------------------
@@ -170,14 +231,101 @@ def _batch_open(run: QueueRun, base: str, commit: str, taken: List[QueuedPr]) ->
     try:
         number = tick_run.gh.pr_create(base, branch, batch_title(base, len(taken)), body)
     except GhFailed as failed:
-        warn("could not open the batch PR of %s from %s: %s - the merge queue of %s waits until"
-             " there is one or the branch is deleted"
-             % (base, branch, gh_reason(failed.stderr), base))
+        warn("could not open the batch PR of %s from %s: %s - the next tick finds whether there is"
+             " one" % (base, branch, gh_reason(failed.stderr)))
         return True
     stdout_write("PR #%d: opened to test and merge %d approved PRs into %s together: %s\n"
                  % (number, len(taken), base, ", ".join("#%d" % pr.number for pr in taken)))
     run.left.waited[base] = WaitedPr(number, commit, batch=True)
     return True
+
+
+# --- giving a batch up ----------------------------------------------------------
+
+
+def _base_moved(base: str) -> str:
+    """Why a batch is given up once <base> has moved."""
+    return "%s has commits it was not tested with" % code_span(base)
+
+
+def _free_by_head(queued: Sequence[QueuedPr]) -> Dict[Tuple[int, str], QueuedPr]:
+    """Those of <queued> that no sync is due or going on for, by number and
+    head."""
+    return {(pr.number, pr.head): pr for pr in queued if not pr.syncing}
+
+
+def _batch_changed(run: QueueRun, batch: OpenBatch, queued: Sequence[QueuedPr]) -> str:
+    """Why the <batch> is to be given up, <queued> being its base's queue; "" where
+    all it rests on still holds, as far as the clone and the queue tell. A PR of it
+    that is not free in the queue is read on its own, so that a failed read of the
+    upkeep is not taken for a change. Raises GhFailed on a failed read."""
+    pr, record = batch.pr, batch.record
+    if run.batch_limit == 1:
+        return "the setting `merge-batch` is 1, which turns batches off"
+    if pr.head != record.commit:
+        return "its head is no longer the batch commit " + record.commit
+    if run.tick_run.ap.git.ancestry(run.readings.bases.tip(pr.base), pr.head) is False:
+        return _base_moved(pr.base)
+    free = _free_by_head(queued)
+    changes = []
+    for held in record.prs:
+        if (held.number, held.head) not in free:
+            left = run.approver.left_queue(held.issue, held.number, held.head, pr.base)
+            if left:
+                changes.append("PR #%d: %s" % (held.number, left))
+    return "; ".join(changes)
+
+
+def batch_ended(run: QueueRun, batch: OpenBatch, queued: Sequence[QueuedPr]) -> bool:
+    """Gives the <batch> of this clone up where something it rests on has changed,
+    <queued> being its base's queue, and finishes the end of one given up already.
+    Whether the step on its base is over with that, as it also is, with one line,
+    where the base has the batch already and GitHub has yet to show its PR as
+    merged, and where a failed read leaves open whether something changed."""
+    pr = batch.pr
+    try:
+        landed = run.readings.bases.holds(pr.base, pr.head)
+        why = "" if landed or batch.given_up else _batch_changed(run, batch, queued)
+    except GhFailed as failed:
+        warn("PR #%d: could not read whether this merge batch still holds: %s - the merge queue"
+             " of %s waits for the next tick" % (pr.number, gh_reason(failed.stderr), pr.base))
+        return True
+    if landed:
+        warn(LANDED % (pr.base, pr.number))
+        return True
+    if batch.given_up:
+        _batch_close(run, pr)
+        return True
+    if why:
+        _give_up(run, pr, why)
+    return bool(why)
+
+
+def _give_up(run: QueueRun, batch: BatchPr, why: str) -> None:
+    """Gives <batch> up for <why>: the comment that says so, then the close and the
+    delete (_batch_close). Without that comment, warned of, nothing is closed: the
+    next tick finds the comment after all, or judges the batch again."""
+    try:
+        run.tick_run.gh.pr_comment(batch.number, given_up_text(batch.number, why))
+    except GhFailed as failed:
+        warn("PR #%d: could not say why this merge batch is given up: %s - the next tick judges it"
+             " again" % (batch.number, gh_reason(failed.stderr)))
+        return
+    stdout_write("PR #%d: gave this merge batch up: %s\n" % (batch.number, why))
+    _batch_close(run, batch)
+
+
+def _batch_close(run: QueueRun, batch: BatchPr) -> None:
+    """Closes <batch>, which is given up, then deletes its branch. A close that
+    fails is warned of and leaves the branch."""
+    tick_run = run.tick_run
+    try:
+        tick_run.gh.pr_close(batch.number)
+    except GhFailed as failed:
+        warn("PR #%d: could not close this merge batch: %s - the next tick tries again"
+             % (batch.number, gh_reason(failed.stderr)))
+        return
+    _branch_delete(tick_run.ap.git, batch.base, batch.head)
 
 
 # --- the batch PR's turn --------------------------------------------------------
@@ -187,29 +335,21 @@ def _left_open(batch: BatchPr, why: str) -> None:
     """Says that <batch> is not merged for <why>, and what lets the queue of its
     base go on."""
     warn("PR #%d: this merge batch is not merged: %s - the merge queue of %s waits until the PR"
-         " is closed and its branch %s deleted"
-         % (batch.number, why, batch.base, branch_name_batch(batch.base)))
+         " is closed" % (batch.number, why, batch.base))
 
 
 def batch_turn(run: QueueRun, batch: OpenBatch, queued: Sequence[QueuedPr]) -> Set[str]:
     """The merge queue's step on the <batch> of this clone, the open PR its base's
-    queue waits for, <queued> being that queue: the issues whose claim it left
-    held. The PR is judged as any PR is (turn_of), but only at the commit its
-    record names, and only while each PR it holds is still in the queue at the
-    head taken and none is syncing; it waits, silently, while an issue of theirs
-    is claimed."""
-    pr, record = batch
-    if pr.head != record.commit:
-        _left_open(pr, "its head is no longer the batch commit " + record.commit)
-        return set()
-    by_head = {(one.number, one.head): one for one in queued if not one.syncing}
-    changed = [held for held in record.prs if held not in by_head]
-    if changed:
-        _left_open(pr, "no longer free in the merge queue at the head it holds: "
-                   + ", ".join("PR #%d" % held.number for held in changed))
-        return set()
-    prs = [by_head[held] for held in record.prs]
-    if any(_in_session(run, one) for one in prs):
+    queue waits for, which has not ended (batch_ended), <queued> being that queue:
+    the issues whose claim it left held. The PR is judged as any PR is (turn_of),
+    and the batch given up where its base has moved since. It waits, silently, while
+    the issue of a PR it holds is claimed, and while the upkeep of the approvals
+    could not tell of one that it is in the queue."""
+    pr = batch.pr
+    free = _free_by_head(queued)
+    prs = [free[held.number, held.head] for held in batch.record.prs
+           if (held.number, held.head) in free]
+    if len(prs) < len(batch.record.prs) or any(_in_session(run, one) for one in prs):
         return set()
     tick_run = run.tick_run
     try:
@@ -223,7 +363,7 @@ def batch_turn(run: QueueRun, batch: OpenBatch, queued: Sequence[QueuedPr]) -> S
     if turn.move is Move.WAIT:
         warn(turn.why)
     elif turn.move is Move.SYNC:
-        _left_open(pr, "%s has commits it was not tested with" % pr.base)
+        _give_up(run, pr, _base_moved(pr.base))
     elif turn.move is Move.SET_ASIDE:
         _left_open(pr, turn.why)
     elif wait_started_and_over(tick_run.main, pr.number, pr.head, ON_BATCH, turn.limit,
@@ -279,22 +419,10 @@ def _merge_claimed(run: QueueRun, batch: OpenBatch, prs: Sequence[QueuedPr],
     landing = landing_start(main, pr, [one.number for one in prs], int(run.tick_run.ap.clock()))
     end = merge_at_head(run, pr)
     if end.merged:
-        _branch_delete(git, pr)
+        _branch_delete(git, pr.base, pr.head)
         return landing
     if not end.unanswered:
         landing_drop(main, pr.number)
     if end.refusal:
         _left_open(pr, end.refusal)
     return None
-
-
-def _branch_delete(git, batch: BatchPr) -> None:
-    """Deletes the branch of the merged <batch> from origin, only at the commit
-    merged. One that is still there is warned of; GitHub may have deleted it
-    itself."""
-    branch = branch_name_batch(batch.base)
-    failure = git.remote_delete_seen("origin", "refs/heads/" + branch, batch.head)
-    if failure is not None and git.origin_has_branch(branch) is not False:
-        warn("PR #%d: could not delete its branch %s: %s - no merge batch of %s can be built"
-             " while it is there"
-             % (batch.number, branch, git_push_reason(failure.stderr), batch.base))

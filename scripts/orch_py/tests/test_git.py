@@ -17,7 +17,7 @@ from conftest import (GLOBAL_CONFIG, TOP_LEVEL_LOOKUP, CountingGit, ReadCounting
                       git_identity, git_repo, origin_clone, run_git, run_git_failing, stopped_am,
                       tip, worktree_add, wrapped_git, write_staged, wt_dir)
 from orch.checkout import BoundCheckout
-from orch.git import (Git, GitFailure, Worktree, cannot_start_refusal, git_push_reason,
+from orch.git import (Git, GitFailure, RefCommit, Worktree, cannot_start_refusal, git_push_reason,
                       git_push_ref_held, git_reason)
 from orch.git_fake import COULD_NOT, FakeGit
 from orch.wait import blob_hash
@@ -1539,6 +1539,18 @@ def test_a_pruning_fetch_answers_none_or_git_s_failure_from_a_real_repo_and_the_
     assert alike(git, "fetch_prune", "origin", refspec) is None
     failure = command_fails_alike(git, "fetch_prune", "nope", refspec)
     assert failure.stderr.startswith("fatal: ")
+
+
+def test_each_ref_s_commit_and_its_time_read_the_same_from_a_real_repo_and_the_fake(retiring):
+    git = Git(cwd=str(retiring))
+    run_git(retiring, "update-ref", "refs/remotes/origin/orch-batch/release/1", "gone")
+    run_git(retiring, "update-ref", "refs/remotes/origin/orch-batches", "gone")
+    at = int(run_git(retiring, "log", "-1", "--format=%ct", "gone"))
+
+    assert alike(git, "refs_commits", "refs/remotes/origin/orch-batch") == [
+        RefCommit("refs/remotes/origin/orch-batch/release/1", git.resolve_commit("gone"), at)]
+    assert alike(git, "refs_commits", "refs/none") == []
+    assert fails_alike(Git(cwd=str(retiring.parent)), "refs_commits", "refs/heads") is None
 
 
 # --- branch retire's operations ----------------------------------------------------

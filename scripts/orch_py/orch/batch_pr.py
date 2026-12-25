@@ -1,9 +1,10 @@
 """The Batch PR module, a concept module with no noun: the temporary PR of a
 merge batch, as the watcher writes it and reads it back - its title
-(batch_title), its body (batch_body) and the batch record that body opens with
-(BatchRecord, batch_record). The record is all that says what the batch holds
+(batch_title), its body (batch_body), the batch record that body opens with
+(BatchRecord, batch_record), and the comment that gives the batch up for good
+(given_up_text). The record is all that says what the batch holds
 and whose it is, so a restarted watcher goes on with the batch. The Batch step
-module (orch/batch_step.py) opens, judges and merges the PR.
+module (orch/batch_step.py) opens, judges, merges and closes the PR.
 
 The record is a hidden comment on the body's first line. Everything a PR's title
 could forge stands after it, as inline code, so that no title closes an issue or
@@ -16,8 +17,11 @@ import re
 from typing import List, NamedTuple, Optional, Sequence
 
 from orch.markdown import code_span
+from orch.marked_comment import marked_comment_write
 from orch.merge_approval import QueuedPr
 
+# The kind of the marked comment, naming the batch PR, that gives its batch up.
+GIVEN_UP_KIND = "given-up"
 _RECORD = re.compile(r"<!-- orch:merge-batch (?P<record>\{.*\}) -->")
 
 
@@ -31,8 +35,10 @@ class BatchPr(NamedTuple):
 
 
 class BatchedPr(NamedTuple):
-    """One PR a merge batch holds: its <number>, and the <head> SHA taken."""
+    """One PR a merge batch holds: the <issue> of its flow, its <number>, and the
+    <head> SHA taken."""
 
+    issue: int
     number: int
     head: str
 
@@ -59,7 +65,8 @@ def batch_body(clone: str, base: str, commit: str, prs: Sequence[QueuedPr], clos
     refers to it."""
     keyword = "Closes" if closes else "Refs"
     lines = [
-        _record_line(BatchRecord(clone, commit, [BatchedPr(pr.number, pr.head) for pr in prs])),
+        _record_line(BatchRecord(clone, commit,
+                                 [BatchedPr(pr.issue, pr.number, pr.head) for pr in prs])),
         "The watcher made this merge batch: %d approved PRs into %s, tested together at %s."
         " It merges this PR once its checks are green. Nobody needs to approve it or to act"
         " on it." % (len(prs), code_span(base), commit),
@@ -86,11 +93,19 @@ def batch_record(body: str) -> Optional[BatchRecord]:
     try:
         kept = json.loads(marker.group("record"))
         clone, commit = kept["clone"], kept["commit"]
-        prs = [BatchedPr(number, head) for number, head in kept["prs"]]
+        prs = [BatchedPr(issue, number, head) for issue, number, head in kept["prs"]]
     except (ValueError, RecursionError, KeyError, TypeError):
         return None
     if not all(isinstance(text, str) for text in (clone, commit, *(pr.head for pr in prs))):
         return None
-    if not prs or not all(type(pr.number) is int for pr in prs):
+    if not prs or not all(type(n) is int for pr in prs for n in (pr.issue, pr.number)):
         return None
     return BatchRecord(clone, commit, prs)
+
+
+def given_up_text(number: int, why: str) -> str:
+    """The comment that gives the merge batch of the batch PR #<number> up for
+    <why>, its marker line first."""
+    return ("%sThe watcher gives this merge batch up: %s.\n\nIt closes this PR without merging it,"
+            " and deletes its branch. The PRs in it that are still approved stay in the merge"
+            " queue.\n" % (marked_comment_write(GIVEN_UP_KIND, str(number)), why))

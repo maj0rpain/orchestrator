@@ -160,8 +160,14 @@ def test_nothing_is_posted_while_a_batch_pr_in_its_base_does_not_show_as_merged(
             raise GhFailed("HTTP 502\n")
 
     assert t.tick(gh_class=Late) == 0
+    capsys.readouterr()
     assert t.tick() == 0
     assert [t.notes(pr) for pr in (12, 13, 14)] == [[]] * 3
+    # A batch its base has already is not given up, though that has moved.
+    assert (t.seed.pr_state_of(batch), t.seed.pr_comments_of(batch)) == ("OPEN", [])
+    assert capsys.readouterr().err == (
+        "orch: the merge queue of main waits: it has the head of PR #%d, which GitHub does not"
+        " show as merged yet\n" % batch)
 
     t.seed.pr(batch, "merged", "orch-batch/main", "main")
     t.seed.pr_head(batch, commit)

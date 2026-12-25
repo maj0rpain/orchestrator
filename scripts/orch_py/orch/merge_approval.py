@@ -5,7 +5,8 @@ record, a marked comment on the PR naming the head it covers. It holds which
 issue and PR a number names (target_of), whether that PR can be approved and
 whether it already is (Approver.judge), the rule by which a record counts
 (Approver.latest_mark), whether the approval of the PR whose turn it is in the
-merge queue still counts (Approver.still_queued), the approval itself
+merge queue still counts (Approver.still_queued), why a PR is no longer in that
+queue as it was judged (Approver.left_queue), the approval itself
 (Approver.approve), the move of a record to the tip a sync pushed, by the
 tick's own sync (Approver.extend) or a sync session's (Approver.extend_synced),
 and the watcher's upkeep of it (Approver.tend): the record of a label added by hand,
@@ -45,9 +46,10 @@ from orch.issue_timeline import (Entry, timeline_body, timeline_question, timeli
 from orch.markdown import code_block
 from orch.marked_comment import marked_comment_info, marked_comment_write
 from orch.merged_close import prs_by_prefix
-from orch.standing import (DONE_STOP_PHASES, STANDING_HUMAN_LABEL, SYNC_DROPPED_OPENING,
-                           PrApproval, Standing, claim_of, phase_label, standing_of,
-                           standing_read_or_raise, standing_resume)
+from orch.standing import (DONE_STOP_PHASES, STANDING_HUMAN_LABEL, STANDING_RUNNING_LABEL,
+                           STANDING_SYNC_LABEL, SYNC_DROPPED_OPENING, PrApproval, Standing,
+                           claim_of, phase_label, standing_of, standing_read_or_raise,
+                           standing_resume)
 from orch.trust import trust_filter_prs
 
 # The label that approves a PR for merging, as a label check makes it exist:
@@ -535,21 +537,35 @@ class Approver:
 
     def still_queued(self, pr: QueuedPr) -> bool:
         """Whether <pr>, the front of its base's queue, is still as it was
-        judged: at that head and into that base, its approval still counting
-        there, and its issue neither waiting on the human nor running nor
-        asked for a sync. The caller holds the issue's claim, so no other
+        judged (left_queue). The caller holds the issue's claim, so no other
         watcher does. Raises GhFailed on a failed read."""
-        current = self.gh.pr_for_approval(pr.number)
-        if (current.head_oid != pr.head or current.base != pr.base
-                or not label_listed(current.labels, MERGE_LABEL)):
-            return False
+        return not self.left_queue(pr.issue, pr.number, pr.head, pr.base)
+
+    def left_queue(self, issue: int, pr: int, head: str, base: str) -> str:
+        """Why PR #<pr> of issue #<issue> is no longer in the merge queue of <base>
+        at <head>; "" where it is: at that head and into that base, its approval
+        counting there, and its issue neither waiting on the human nor running nor
+        asked for a sync. Raises GhFailed on a failed read."""
+        current = self.gh.pr_for_approval(pr)
+        if current.head_oid != head:
+            return "its head is no longer " + head
+        if current.base != base:
+            return "it is no longer into " + base
+        if not label_listed(current.labels, MERGE_LABEL):
+            return "its merge approval is withdrawn"
         # The record is read last, as approval_read does: a sync session that
         # ended before the issue was read is done with it.
-        standing = standing_read_or_raise(self.gh, pr.issue)
-        if state_refusal(standing, current) or standing.human or standing.running or standing.sync:
-            return False
-        approved, _ = self.label_judged(pr.number, pr.head)
-        return approved
+        standing = standing_read_or_raise(self.gh, issue)
+        refusal = state_refusal(standing, current)
+        if refusal:
+            return refusal
+        for label, carried in ((STANDING_HUMAN_LABEL, standing.human),
+                               (STANDING_RUNNING_LABEL, standing.running),
+                               (STANDING_SYNC_LABEL, standing.sync)):
+            if carried:
+                return "the issue carries " + label
+        approved, _ = self.label_judged(pr, head)
+        return "" if approved else "its merge approval no longer counts"
 
     def candidate_row(self, prs: OpenPrs, number: int, every: bool) -> str:
         """What <number> names among the open PRs <prs>, as one tab-separated

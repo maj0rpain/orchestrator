@@ -440,6 +440,20 @@ def test_a_batch_branch_holds_each_approved_head_and_goes_once_its_pr_is_merged(
     assert run_git(turns.root, "status", "--porcelain=v2", "--branch") == where
 
 
+def test_a_batch_branch_left_over_is_deleted_from_origin_once_its_commit_is_in_the_base(
+        three_flows, tmp_path, seed, proc, claude_bin, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    turns = TurnQueue(three_flows, tmp_path / "repos", seed, proc, claude_bin)
+    run_git(turns.origin, "branch", "orch-batch/main", "main")
+    run_git(turns.origin, "branch", "orch-batch/release/1", turns.pr_tip(FIRST))
+    turns.clock = lambda: int(run_git(turns.origin, "log", "-1", "--format=%ct",
+                                      "orch-batch/release/1"))
+
+    assert turns.tick(gh_class=BatchGh) == 0
+    assert git_of(turns.origin, "for-each-ref", "--format=%(refname)",
+                  "refs/heads/orch-batch") == "refs/heads/orch-batch/release/1"
+
+
 def test_a_pr_the_queue_has_just_synced_is_finished_before_any_batch(
         three_flows, tmp_path, seed, proc, claude_bin, monkeypatch):
     monkeypatch.chdir(tmp_path)

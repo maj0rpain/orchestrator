@@ -10,8 +10,9 @@ kind, argument and retired tag (marked_comment_info, as the bash jq
 prelude's was), which the issue timeline reads the handoff comments by, and
 the Merge approval module a PR's approval and withdrawal comments, the
 Base notice module a PR's base notices, the Breakage end module the comment a
-tick closes a duplicate issue with, and the Batch landing module the comments on
-the PRs of a merged batch.
+tick closes a duplicate issue with, the Batch landing module the comments on the
+PRs of a merged batch, and the Batch PR module the comment that gives a merge
+batch up.
 
 No other marked kind can open with the heading or with `Spec ruling:`, so
 recognising the opening alone is enough there.
@@ -34,7 +35,7 @@ _SPEC_REVIEW_LINE = re.compile(re.escape(SPEC_REVIEW_OPENING) + r"[ \t]*")
 # legacy openings of a refusal and a failure stop comment.
 MARKED_COMMENT_KINDS = ("question", "limited", "reentry", "handoff", "refusal", "failure",
                         "approval", "withdrawal", "base-notice", "duplicate", "batch-merged",
-                        "batch-closed")
+                        "batch-closed", "given-up")
 MARKED_COMMENT_RETIRABLE = "handoff"
 MARKED_COMMENT_CAUSED = "limited"
 MARKED_COMMENT_CAUSES = ("github",)

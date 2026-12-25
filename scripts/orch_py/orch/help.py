@@ -166,9 +166,10 @@ orch.sh - deterministic operations for the orchestrator flow
                               merge-batch of them, opens one batch PR for them
                               and merges it once its CI is green, which each
                               PR in it is told in a comment, one GitHub still
-                              shows open ten minutes later being closed; or,
-                              where no
-                              batch can be built or merge-batch is 1, it takes
+                              shows open ten minutes later being closed, or
+                              closes it when one of them or the base has
+                              changed; or, where no batch can be built or
+                              merge-batch is 1, it takes
                               one approved PR, syncs it
                               in its side checkout when it lacks the base's
                               tip and the base has settled since the watcher's

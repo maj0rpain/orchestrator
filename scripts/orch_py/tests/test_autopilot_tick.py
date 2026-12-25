@@ -186,6 +186,10 @@ class Ticker:
             "orchestrator.autopilot.permission-mode": "acceptEdits"})
         self.set_up(self.clone.git, self.clone.main, seed, proc, claude_bin)
         self.base("1" * 40)
+        # Origin holds no branch of a merge batch.
+        self.git.seed("fetch_prune", "origin",
+                      "+refs/heads/orch-batch/*:refs/remotes/origin/orch-batch/*", answer=None)
+        self.git.seed("refs_commits", "refs/remotes/origin/orch-batch", answer=[])
 
     def set_up(self, git, main, seed, proc, claude_bin):
         """Everything of the fixture that needs no fake git, on the git

@@ -636,18 +636,39 @@ not answer the merge, nothing is posted until it shows the batch PR as merged,
 and the file is dropped when the merge was refused or did not happen. Losing the
 file costs only the comments and closes still missing.
 
-A batch PR that cannot be merged is left open, and the watcher's log says why on
-every tick. This happens when its checks fail or take too long, the base moved,
-the protection blocks it, GitHub refuses the merge, somebody pushed to its
-branch, or one of its PRs lost its approval, changed or waits for you. Nothing
-of it is merged, and the queue of that base waits. Close the batch PR and delete
-its branch to have the queue go on with a new batch. The base also waits while
-the branch is there with no batch PR open, and while the batch PR of another
-clone's watcher is open. If that clone is gone for good, close the PR and delete
-the branch.
+A batch is **given up** when something it rests on changes before the merge:
 
-With `merge-batch` at 1 no batch is built or looked at, and each PR has its turn
-alone. The turn then goes to the PR of the base's open `base-broken` issue while
+- one of its PRs loses its approval, gets a new commit or is closed, or its
+  issue is set to `needs-human` or `orch:sync` or starts to run;
+- the base has moved;
+- somebody pushed to the batch branch, so the head of the batch PR is no longer
+  the commit its body names;
+- `merge-batch` is set to 1.
+
+A tick then posts a comment on the batch PR that says why, closes it without
+merging it, and deletes its branch. This comes before any other step on that
+base, also while the base is failing. The next tick builds a new batch, without
+a PR that no longer qualifies. A batch PR with that comment is given up for
+good: when the close fails, the next tick closes it, with no second comment.
+When the comment cannot be posted, nothing is closed, and the next tick judges
+the batch again. A change that cannot be read gives nothing up; the base waits
+for the next tick.
+
+A batch branch on `origin` with no open batch PR is a leftover, of a watcher
+that stopped before it opened the PR, of a delete that failed, or of a batch PR
+you closed. The watcher deletes it at once when its commit is in the base, else
+once that commit is ten minutes old, and only while the branch is still at the
+commit it saw. Until then no PR of that base is merged or synced.
+
+A batch PR that cannot be merged although nothing changed is left open, and the
+watcher's log says why on every tick. This happens when its checks fail or take
+too long, the protection blocks it, or GitHub refuses the merge. Nothing of it
+is merged, and the queue of that base waits. Close the batch PR to have the
+queue go on with a new batch. The base also waits while the batch PR of another
+clone's watcher is open. If that clone is gone for good, close that PR too.
+
+With `merge-batch` at 1 no batch is built, and each PR has its turn alone. The
+turn then goes to the PR of the base's open `base-broken` issue while
 the base is failing, then to a PR that contains the base's newest commit, then
 to one whose issue is at `orch:sync` or has a sync session running, then to any
 other. A PR whose head commit the clone does not have counts as not up to date.
@@ -668,7 +689,7 @@ waited for. One at `orch:running` or `orch:sync` is waited for only with
    held.
 2. **Whether the PR contains the base's tip.** One that does not is synced with
    its base, once that base has settled after a merge, and the step ends there;
-   see below. A batch PR is never synced.
+   see below. A batch PR is never synced: its batch is given up.
 3. **The PR's checks**: the required ones where there are any, else all of them.
    Pending or missing checks are waited for, and so is a mergeability GitHub has
    not computed yet. Failed checks set the PR aside, but not while a newer
@@ -826,7 +847,7 @@ with that line, takes `auto-sync` as false, and still posts its stop.
 | `budget` | 3 | Review loop iterations. |
 | `model` | unset: the session's own default; else one of Claude Code's allowed models, `sonnet`, `opus`, `haiku` or `fable`, or `inherit` | The `--model` the headless phase session runs on. |
 | `auto-sync` | `true`: one of `true`, `false` | Turns the tick's look at the PRs of flows at `done` on or off: the sync request on a PR that conflicts with its base, held while the base's CI is failing, the base notice on a failing PR meanwhile, the recovery sync of a failing PR once its base is not failing, the `sync` stop when that sync is refused or does not get through for an hour, and the `ci` stop on a PR that still fails on a base that does not. The PR that repairs a base breakage gets the sync request, the recovery sync and the `ci` stop also while its base is failing, and no base notice (see **Lifecycle**). It skips PRs approved for merging: the merge queue tests them in batches or syncs each in its turn, whatever this is set to. |
-| `merge-batch` | 20: an integer from 1 to 100 | The most approved PRs the merge queue tests and merges together in one batch PR (see **Lifecycle**). 1 turns batches off: the queue then merges one PR at a time. Use it in a repo whose checks or branch protection reject a batch PR. |
+| `merge-batch` | 20: an integer from 1 to 100 | The most approved PRs the merge queue tests and merges together in one batch PR (see **Lifecycle**). 1 turns batches off: the queue then merges one PR at a time, and a batch PR still open is given up. Use it in a repo whose checks or branch protection reject a batch PR. |
 | `github-reserve` | 20: an integer from 0 to 99 | Percent of GitHub's `core` or `graphql` API limit that must be left for the tick to pick anything up; below it, pickup is paused until that pool's reset, never more than an hour ahead. 0 turns the early pause off. |
 | `base-breakage` | `file`: one of `off`, `file`, `fix` | What the tick does when the CI of a base branch it watches fails (see **Lifecycle**). `file` reruns its failed GitHub Actions jobs once per failing stretch and files one issue labelled `base-broken` when that does not help. `fix` does the same and gives the issue `orch:spec`, so that autopilot starts on it at once. `off` reruns and files nothing, and reads a base branch's CI for this only while a `base-broken` issue for it is open, which it still closes or stops once the base is green. |
 | `effort` | unset: the session's own default; else one of Claude Code's allowed efforts, `low`, `medium`, `high`, `xhigh` or `max`, or `inherit` | The `--effort` the headless phase session runs on. |

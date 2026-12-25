@@ -1,6 +1,7 @@
 """`orch.sh autopilot tick` testing and merging approved PRs together: which PRs
 it puts in a merge batch and which PR goes before one, the batch PR it opens,
-follows and merges, whose batch PR counts, and the claims its merge takes - run
+follows and merges, whose batch PR counts, what gives a batch up and how a later
+tick finishes that, the batch branches left over, and the claims its merge takes - run
 in-process through autopilot.run on the merge queue's tick fixture, against the
 gh fake on a tmp_path store and a git fake that keeps the batch branches origin
 holds and what each batch commit merged. The batch branch on a real origin is
@@ -15,7 +16,8 @@ import pytest
 from conftest import iso
 from orch.autopilot_session import autopilot_dir
 from orch.common import rm_rf_or_raise
-from orch.git import GitFailure
+from orch.gh import GhFailed
+from orch.git import GitFailure, RefCommit
 from orch.git_fake import FakeGit
 from orch.merge_approval import returned_text
 from test_autopilot_breakage_exemption import repairs
@@ -27,16 +29,31 @@ from test_autopilot_status_file import OperationsGh
 from test_autopilot_tick import NOW, TickCountingGh, head_of
 
 BATCH_BRANCH = "refs/heads/orch-batch/main"
+# How old the commit of a batch branch with no open PR has to be, in seconds.
+BRANCH_AGE = 600
+LEFT_ALONE = ("orch: the merge queue of main waits: origin has the branch orch-batch/main with no"
+              " batch PR open for it, and its commit is not yet ten minutes old\n")
 
 
 class BatchGit(FakeGit):
-    """The git fake with the refs origin holds, <origin>, the heads each batch
-    commit merged, <merged>, the pairs of heads that <conflict>, and the
-    workflow files each head changes, <workflows>."""
+    """The git fake with the refs origin holds, <origin>, those the last fetch
+    saw there, <fetched>, the epoch each batch commit was <made>, NOW for any
+    other, the heads each merged, <merged>, the pairs of heads that <conflict>,
+    and the workflow files each head changes, <workflows>. Its time is <clock>'s."""
 
-    def set_up(self):
+    def set_up(self, clock):
         self.origin, self.merged, self.conflict, self.workflows = {}, {}, set(), {}
+        self.fetched, self.made, self.clock = {}, {}, clock
         return self
+
+    def fetch_prune(self, remote, refspec):
+        self.fetched = dict(self.origin)
+        return None
+
+    def refs_commits(self, prefix):
+        return [RefCommit(ref.replace("refs/heads", "refs/remotes/origin"), commit,
+                          self.made.get(commit, NOW))
+                for ref, commit in self.fetched.items()]
 
     def has_commit(self, sha):
         return True
@@ -58,6 +75,7 @@ class BatchGit(FakeGit):
     def merge_commit(self, tree, onto, head, subject):
         commit = hashlib.sha1((onto + head).encode()).hexdigest()
         self.merged[commit] = self.merged.get(onto, []) + [head]
+        self.made[commit] = self.clock()
         return commit
 
     def push_new_ref(self, remote, commit, ref):
@@ -87,7 +105,7 @@ class Batches(Queue):
     def __init__(self, tmp_path, seed, proc, claude_bin):
         super().__init__(tmp_path, seed, proc, claude_bin)
         self.git.__class__ = BatchGit
-        self.git.set_up()
+        self.git.set_up(lambda: self.clock())
         self.git.config_unset("local", "orchestrator.autopilot.merge-batch")
         self.git.seed("is_branch_name", "main", answer=True)
 
@@ -199,8 +217,8 @@ def body_of(t, base, keyword):
     [batch] = t.batches()
     commit = t.head(batch)
     return batch, (
-        '<!-- orch:merge-batch {"clone": "this-host", "commit": "%s", "prs": [[12, "%s"],'
-        ' [13, "%s"]]} -->\n'
+        '<!-- orch:merge-batch {"clone": "this-host", "commit": "%s", "prs": [[7, 12, "%s"],'
+        ' [8, 13, "%s"]]} -->\n'
         "The watcher made this merge batch: 2 approved PRs into `%s`, tested together at %s. It"
         " merges this PR once its checks are green. Nobody needs to approve it or to act on"
         " it.\n\n"
@@ -441,15 +459,13 @@ def test_an_opening_that_fails_leaves_the_base_alone_while_the_branch_is_there(t
 
     assert t.tick() == 0
     assert capsys.readouterr().err == (
-        "orch: could not open the batch PR of main from orch-batch/main: HTTP 502 - the merge"
-        " queue of main waits until there is one or the branch is deleted\n")
+        "orch: could not open the batch PR of main from orch-batch/main: HTTP 502 - the next tick"
+        " finds whether there is one\n")
     assert t.tick() == 0
     assert (t.batches(), t.merged(12, 13, 14)) == ([], [False] * 3)
-    assert capsys.readouterr().err == (
-        "orch: the merge queue of main waits: origin already has the branch orch-batch/main, with"
-        " no batch PR found open for it\n")
+    assert capsys.readouterr().err == LEFT_ALONE
 
-    t.git.origin.clear()
+    t.after(BRANCH_AGE)
     assert t.tick() == 0
     assert t.held(t.batches()[0]) == [12, 13, 14]
 
@@ -543,13 +559,27 @@ def test_a_watcher_leaves_the_batch_pr_of_another_clone_and_its_base_alone(t, ca
     assert [t.held(another) for another in t.batches() if another != batch] == [[12, 13, 14]]
 
 
-def test_a_second_watcher_that_loses_the_push_opens_no_batch_pr(t):
+def pushed_after_the_fetch(t, commit):
+    """Another watcher or a person puts the batch branch at <commit> once the tick
+    has fetched the batch branches."""
+    fetch = t.git.fetch_prune
+
+    def fetched_then_pushed(*what):
+        fetch(*what)
+        t.git.origin[BATCH_BRANCH] = commit
+    t.git.fetch_prune = fetched_then_pushed
+
+
+def test_a_second_watcher_that_loses_the_push_opens_no_batch_pr(t, capsys):
     t.three()
-    t.git.origin[BATCH_BRANCH] = OLDEST
+    pushed_after_the_fetch(t, OLDEST)
 
     assert t.tick() == 0
     assert (t.batches(), t.git.origin) == ([], {BATCH_BRANCH: OLDEST})
     assert t.labels(7) == ["orch:done"]
+    assert capsys.readouterr().err == (
+        "orch: the merge queue of main waits: origin already has the branch orch-batch/main, with"
+        " no batch PR found open for it\n")
 
 
 @pytest.mark.parametrize("change", [
@@ -589,16 +619,29 @@ def test_orch_merge_on_a_batch_pr_is_taken_off_and_the_batch_goes_on(t):
     assert t.merged(batch) == [True]
 
 
-# --- a batch PR that is not merged ------------------------------------------------
+# --- giving a batch up ------------------------------------------------------------
 
 
-def left_open(batch, why):
-    """The line on the batch PR #<batch> that stays open for <why>."""
-    return ("orch: PR #%d: this merge batch is not merged: %s - the merge queue of main waits"
-            " until the PR is closed and its branch orch-batch/main deleted\n" % (batch, why))
+def given_up(t, batch, why):
+    """The comment that gives the batch PR #<batch> up for <why>."""
+    return ("<!-- orch:given-up %d -->\n"
+            "The watcher gives this merge batch up: %s.\n\n"
+            "It closes this PR without merging it, and deletes its branch. The PRs in it that are"
+            " still approved stay in the merge queue.\n" % (batch, why))
+
+
+def assert_given_up(t, batch, why):
+    """The batch PR #<batch> is closed unmerged with the one comment for <why>, its
+    branch is gone and no claim is left."""
+    assert t.seed.pr_state_of(batch) == "CLOSED"
+    assert t.seed.pr_comments_of(batch) == [given_up(t, batch, why)]
+    assert t.git.origin == {}
+    assert_none_claimed(t)
 
 
 def pushed_to(t, batch):
+    """A commit of somebody else on the batch branch."""
+    t.git.origin[BATCH_BRANCH] = OLDEST
     t.seed.pr_head(batch, OLDEST)
     t.seed.compared(TIP, OLDEST, "ahead")
 
@@ -608,35 +651,348 @@ def moved(t, batch):
     t.seed.compared(OLDER, t.head(batch), "diverged")
 
 
-LEAVES = "no longer free in the merge queue at the head it holds: PR #13"
+def new_commit(t, batch):
+    t.seed.pr_head(13, OLDEST)
+    t.seed.compared(head_of(13), OLDEST, "ahead", (OLDEST, "More widgets"))
+
+
+def closed(t, batch):
+    t.seed.pr(13, "closed", "orch/8-widget", "main")
+    t.seed.pr_head(13, head_of(13))
+    t.seed.pr_labels(13, LABEL)
+
+
+def labelled(*labels):
+    """The change that gives issue #8 of PR #13 <labels> beside orch:done."""
+    return lambda t, batch: t.seed.labels(8, "orch:done", *labels)
+
+
+BASE_MOVED = "`main` has commits it was not tested with"
 
 
 @pytest.mark.parametrize("change, why", [
-    (pushed_to, "its head is no longer the batch commit %(commit)s"),
-    (moved, "main has commits it was not tested with"),
-    (lambda t, batch: t.seed.checks(batch, "all", "failing"), "its checks failed: build"),
-    (lambda t, batch: t.seed.pr_merge_state(batch, "BLOCKED"),
-     "the protection of main blocks its merge, such as over a missing review or a required check"
-     " that has not reported"),
-    (lambda t, batch: t.seed.pr_labels(13), LEAVES),
-    (lambda t, batch: t.seed.labels(8, "orch:done", "needs-human"), LEAVES),
-    (lambda t, batch: t.seed.labels(8, "orch:done", "orch:sync"), LEAVES),
-    (lambda t, batch: t.seed.pr(13, "closed", "orch/8-widget", "main"), LEAVES),
-], ids=["pushed to", "the base moved", "its checks failed", "blocked by the protection",
-        "an approval withdrawn", "an issue waiting on the human", "an issue asked for a sync",
-        "a PR of it closed"])
-def test_a_batch_that_changed_or_failed_is_left_open_and_merges_nothing(t, capsys, change, why):
+    (new_commit, "PR #13: its head is no longer %s" % head_of(13)),
+    (lambda t, batch: t.seed.pr_labels(13), "PR #13: its merge approval is withdrawn"),
+    (closed, "PR #13: the PR is not open"),
+    (labelled("needs-human"), "PR #13: the issue carries needs-human"),
+    (labelled("orch:sync"), "PR #13: the issue carries orch:sync"),
+    (labelled("orch:running"), "PR #13: the issue carries orch:running"),
+], ids=["a new commit", "its label removed", "closed", "needs-human", "orch:sync", "running"])
+def test_a_change_on_one_pr_gives_the_batch_up_and_the_next_is_built_without_it(
+        t, capsys, change, why):
     t.full()
     batch = under_test(t)
-    commit = t.head(batch)
     t.green(batch)
     change(t, batch)
     capsys.readouterr()
 
     assert t.tick() == 0
-    assert (t.batches(), t.merged(12, 14, batch)) == ([batch], [False] * 3)
-    assert t.seed.pr_state_of(13) != "MERGED"
-    assert capsys.readouterr().err == left_open(batch, why % {"commit": commit})
+    assert t.batches() == [batch]
+    assert "MERGED" not in [t.seed.pr_state_of(pr) for pr in (12, 13, 14)]
+    assert_given_up(t, batch, why)
+    out, err = capsys.readouterr()
+    assert (out.endswith("PR #%d: gave this merge batch up: %s\n" % (batch, why)), err) == (
+        True, "")
+
+    assert t.tick() == 0
+    [_, following] = t.batches()
+    assert t.held(following) == [12, 14]
+
+
+def test_every_pr_that_changed_is_named_and_a_batch_with_none_left_is_given_up_too(t):
+    batch = under_test(t)
+    closed(t, batch)
+    t.seed.pr_labels(12)
+    t.seed.pr_labels(14)
+
+    assert t.tick() == 0
+    assert_given_up(t, batch, "PR #12: its merge approval is withdrawn; PR #13: the PR is not open;"
+                              " PR #14: its merge approval is withdrawn")
+
+
+def test_a_base_that_moved_gives_the_batch_up_and_the_next_is_built_on_its_new_tip(t):
+    batch = under_test(t)
+    t.green(batch)
+    moved(t, batch)
+
+    assert t.tick() == 0
+    assert_given_up(t, batch, BASE_MOVED)
+    assert t.merged(12, 13, 14) == [False] * 3
+
+    assert t.tick() == 0
+    assert t.held(t.batches()[-1]) == [12, 13, 14]
+
+
+def test_a_base_that_moved_to_a_failing_commit_gives_the_batch_up_too(t):
+    t.unwatched()
+    batch = under_test(t)
+    moved(t, batch)
+    t.git.seed("ancestry", OLDER, t.head(batch), answer=False)
+    t.seed.commit_checks(OLDER, FAILED)
+
+    assert t.tick() == 0
+    assert_given_up(t, batch, BASE_MOVED)
+
+
+def test_a_commit_somebody_pushed_to_the_batch_branch_gives_the_batch_up_and_is_never_merged(t):
+    batch = under_test(t)
+    commit = t.head(batch)
+    t.green(batch)
+    pushed_to(t, batch)
+
+    assert t.tick() == 0
+    assert_given_up(t, batch, "its head is no longer the batch commit " + commit)
+
+    assert t.tick() == 0
+    assert t.merged(12, 13, 14, batch) == [False] * 4
+    assert t.held(t.batches()[-1]) == [12, 13, 14]
+
+
+def test_merge_batch_set_to_1_gives_the_batch_up_and_the_prs_go_one_at_a_time(t):
+    batch = under_test(t)
+    t.green(batch)
+    t.set("merge-batch", "1")
+
+    assert t.tick() == 0
+    assert_given_up(t, batch, "the setting `merge-batch` is 1, which turns batches off")
+    assert t.merged(12, 13, 14) == [False] * 3
+
+    assert t.tick() == 0
+    assert t.batches() == [batch]
+    assert_sync_was_due(t)
+
+
+def test_merge_batch_at_1_leaves_the_batch_pr_of_another_clone_alone(t):
+    batch = under_test(t)
+    t.set("merge-batch", "1")
+    t.env["ORCH_HOST_ID"] = "other-host"
+
+    assert t.tick() == 0
+    assert (t.seed.pr_state_of(batch), t.seed.pr_comments_of(batch)) == ("OPEN", [])
+    assert t.labels(7) == ["orch:done"]
+
+
+def test_a_change_that_cannot_be_read_keeps_the_batch(t, capsys):
+    batch = under_test(t)
+    t.seed.pr_labels(13)
+    capsys.readouterr()
+    t.seed.fail_times("adapter_pr_for_approval", 1, "HTTP 502")
+
+    assert t.tick() == 0
+    assert (t.seed.pr_state_of(batch), t.seed.pr_comments_of(batch)) == ("OPEN", [])
+    assert capsys.readouterr().err == (
+        "orch: PR #%d: could not read whether this merge batch still holds: HTTP 502 - the merge"
+        " queue of main waits for the next tick\n" % batch)
+
+
+def test_a_pr_whose_approval_could_not_be_checked_gives_no_batch_up(t, capsys):
+    batch = under_test(t)
+    t.green(batch)
+    # Too many newer comments for the listing to tell, so the PR is read alone.
+    for _ in range(20):
+        t.seed.pr_comment(13, "ann", iso(NOW), "Nice.")
+    t.seed.fail_times("adapter_pr_label_added", 1, "HTTP 502")
+    capsys.readouterr()
+
+    assert t.tick() == 0
+    assert t.merged(batch) == [False]
+    assert (t.seed.pr_state_of(batch), t.seed.pr_comments_of(batch)) == ("OPEN", [])
+    assert capsys.readouterr().err == (
+        "orch: PR #13: could not check its approval: HTTP 502 - the next tick tries again\n")
+
+    assert t.tick() == 0
+    assert t.merged(12, 13, 14, batch) == [True] * 4
+
+
+def test_a_close_that_fails_is_made_by_the_next_tick_with_no_second_comment(t, capsys):
+    batch = under_test(t)
+    t.seed.pr_labels(13)
+    capsys.readouterr()
+    t.seed.fail_times("adapter_pr_close", 1, "HTTP 502")
+
+    assert t.tick() == 0
+    assert (t.seed.pr_state_of(batch), list(t.git.origin)) == ("OPEN", [BATCH_BRANCH])
+    assert capsys.readouterr().err == (
+        "orch: PR #%d: could not close this merge batch: HTTP 502 - the next tick tries again\n"
+        % batch)
+
+    # Given up for good, whatever its PRs are now.
+    t.approved(8, 13)
+    t.green(batch)
+    assert t.tick() == 0
+    assert_given_up(t, batch, "PR #13: its merge approval is withdrawn")
+    assert t.merged(12, 13, 14) == [False] * 3
+
+
+def undeletable(t):
+    """Origin deletes no branch until the answer, a call, is made."""
+    delete = t.git.remote_delete_seen
+    t.git.remote_delete_seen = lambda *branch: GitFailure(1, "fatal: no route\n")
+
+    def deletable():
+        t.git.remote_delete_seen = delete
+    return deletable
+
+
+UNDELETED = ("orch: could not delete the batch branch orch-batch/main: fatal: no route - a later"
+             " tick tries again\n")
+
+
+def test_a_delete_that_fails_is_made_by_the_next_tick_with_no_second_comment(t, capsys):
+    batch = under_test(t)
+    t.seed.pr_labels(13)
+    t.after(BRANCH_AGE)
+    capsys.readouterr()
+    deletable = undeletable(t)
+
+    assert t.tick() == 0
+    assert (t.seed.pr_state_of(batch), list(t.git.origin)) == ("CLOSED", [BATCH_BRANCH])
+    assert capsys.readouterr().err == UNDELETED
+
+    deletable()
+    assert t.tick() == 0
+    assert len(t.seed.pr_comments_of(batch)) == 1
+    assert t.held(t.batches()[-1]) == [12, 14]
+
+
+def test_a_closing_comment_that_fails_leaves_the_pr_open_and_the_next_tick_closes_it(t, capsys):
+    batch = under_test(t)
+    t.seed.pr_labels(13)
+    capsys.readouterr()
+    t.seed.fail_times("adapter_pr_comment", 1, "HTTP 502")
+
+    assert t.tick() == 0
+    assert (t.seed.pr_state_of(batch), t.seed.pr_comments_of(batch)) == ("OPEN", [])
+    assert capsys.readouterr() == ("", (
+        "orch: PR #%d: could not say why this merge batch is given up: HTTP 502 - the next tick"
+        " judges it again\n" % batch))
+
+    assert t.tick() == 0
+    assert_given_up(t, batch, "PR #13: its merge approval is withdrawn")
+
+
+def test_a_batch_whose_closing_comment_failed_is_judged_again(t):
+    batch = under_test(t)
+    t.seed.labels(8, "orch:done", "needs-human")
+    t.seed.fail_times("adapter_pr_comment", 1, "HTTP 502")
+    assert t.tick() == 0
+
+    t.seed.labels(8, "orch:done")
+    t.green(batch)
+    assert t.tick() == 0
+    assert t.merged(12, 13, 14, batch) == [True] * 4
+
+
+def test_a_closing_comment_with_no_answer_is_found_by_the_next_tick(t):
+    batch = under_test(t)
+    t.seed.pr_labels(13)
+
+    class Unanswered(TickCountingGh):
+        """A GitHub that takes a comment and does not say so."""
+
+        def pr_comment(self, n, body):
+            super().pr_comment(n, body)
+            raise GhFailed("HTTP 502")
+
+    assert t.tick(gh_class=Unanswered) == 0
+    assert t.seed.pr_state_of(batch) == "OPEN"
+    assert t.tick() == 0
+    assert_given_up(t, batch, "PR #13: its merge approval is withdrawn")
+
+
+def test_a_closing_comment_by_someone_untrusted_gives_no_batch_up(t):
+    batch = under_test(t)
+    t.seed.pr_comment(batch, "eve", NOON, given_up(t, batch, "I say so"), association="NONE")
+    t.green(batch)
+
+    assert t.tick() == 0
+    assert t.merged(batch) == [True]
+
+
+# --- a batch branch left over -----------------------------------------------------
+
+
+def test_a_batch_branch_with_no_open_pr_is_deleted_once_its_commit_is_ten_minutes_old(t, capsys):
+    t.three()
+    t.git.origin[BATCH_BRANCH] = OLDEST
+
+    t.after(BRANCH_AGE - 1)
+    assert t.tick() == 0
+    assert (t.batches(), t.git.origin) == ([], {BATCH_BRANCH: OLDEST})
+    assert t.labels(7) == ["orch:done"]
+    assert capsys.readouterr() == ("", LEFT_ALONE)
+
+    t.after(BRANCH_AGE)
+    assert t.tick() == 0
+    [batch] = t.batches()
+    assert (t.held(batch), t.git.origin) == ([12, 13, 14], {BATCH_BRANCH: t.head(batch)})
+    assert capsys.readouterr().err == ""
+
+
+def test_a_batch_branch_whose_commit_is_in_the_base_is_deleted_at_once(t):
+    t.git.origin[BATCH_BRANCH] = OLDEST
+    t.git.seed("is_ancestor", OLDEST, TIP, answer=True)
+
+    assert t.tick() == 0
+    assert t.git.origin == {}
+
+
+def test_a_leftover_branch_that_moved_since_it_was_seen_is_not_deleted(t, capsys):
+    t.three()
+    t.git.origin[BATCH_BRANCH] = OLDEST
+    t.after(BRANCH_AGE)
+    pushed_after_the_fetch(t, OLDER)
+
+    assert t.tick() == 0
+    assert (t.batches(), t.git.origin) == ([], {BATCH_BRANCH: OLDER})
+    assert capsys.readouterr().err.startswith(
+        "orch: could not delete the batch branch orch-batch/main: ")
+
+
+def test_the_branch_of_a_batch_given_up_that_moved_since_it_was_seen_is_not_deleted(t):
+    batch = under_test(t)
+    t.seed.pr_labels(13)
+    t.git.origin[BATCH_BRANCH] = OLDEST
+
+    assert t.tick() == 0
+    assert (t.seed.pr_state_of(batch), t.git.origin) == ("CLOSED", {BATCH_BRANCH: OLDEST})
+
+
+def test_batch_branches_that_cannot_be_listed_hold_the_queue_until_the_next_tick(t, capsys):
+    t.three()
+    t.git.fetch_prune = lambda *what: GitFailure(1, "fatal: no route\n")
+
+    assert t.tick() == 0
+    assert (t.batches(), t.labels(7)) == ([], ["orch:done"])
+    assert capsys.readouterr().err == (
+        "orch: could not list the merge batches: could not fetch the batch branches: fatal: no"
+        " route - the merge queue waits for the next tick\n")
+
+
+# --- a batch PR that is not merged ------------------------------------------------
+
+
+def left_open(batch, why):
+    """The line on the batch PR #<batch> that stays open for <why>."""
+    return ("orch: PR #%d: this merge batch is not merged: %s - the merge queue of main waits"
+            " until the PR is closed\n" % (batch, why))
+
+
+@pytest.mark.parametrize("change, why", [
+    (lambda t, batch: t.seed.checks(batch, "all", "failing"), "its checks failed: build"),
+    (lambda t, batch: t.seed.pr_merge_state(batch, "BLOCKED"),
+     "the protection of main blocks its merge, such as over a missing review or a required check"
+     " that has not reported"),
+], ids=["its checks failed", "blocked by the protection"])
+def test_a_batch_that_failed_is_left_open_and_merges_nothing(t, capsys, change, why):
+    batch = under_test(t)
+    t.green(batch)
+    change(t, batch)
+    capsys.readouterr()
+
+    assert t.tick() == 0
+    assert (t.batches(), t.merged(12, 13, 14, batch)) == ([batch], [False] * 4)
+    assert capsys.readouterr().err == left_open(batch, why)
 
 
 def test_a_batch_pr_whose_checks_never_finish_is_left_open_after_an_hour(t, capsys):
@@ -743,11 +1099,11 @@ def test_claims_that_cannot_be_pushed_are_warned_of_and_the_batch_is_kept(t, cap
 
 @pytest.mark.parametrize("change", [
     lambda t, batch: t.seed.pr_labels(13),
-    lambda t, batch: t.seed.pr_head(13, OLDEST),
-    lambda t, batch: t.seed.pr(13, "closed", "orch/8-widget", "main"),
-    lambda t, batch: t.seed.labels(8, "orch:done", "needs-human"),
-    lambda t, batch: t.seed.labels(8, "orch:done", "orch:sync"),
-    lambda t, batch: t.seed.labels(8, "orch:done", "orch:running"),
+    new_commit,
+    closed,
+    labelled("needs-human"),
+    labelled("orch:sync"),
+    labelled("orch:running"),
     lambda t, batch: t.base(OLDER, TIP),
     pushed_to,
     lambda t, batch: t.seed.checks(batch, "all", "failing"),
@@ -809,15 +1165,18 @@ def test_a_claim_that_cannot_be_released_holds_back_none_of_the_others(t, capsys
 # --- the branch after the merge ---------------------------------------------------
 
 
-def test_a_batch_branch_that_cannot_be_deleted_is_warned_of(t, capsys):
+def test_a_merged_batch_s_branch_that_cannot_be_deleted_is_deleted_by_the_next_tick(t, capsys):
     batch = ready(t, capsys)
-    t.git.remote_delete_seen = lambda *delete: GitFailure(1, "fatal: no route\n")
+    deletable = undeletable(t)
 
     assert t.tick() == 0
-    assert t.merged(batch) == [True]
-    assert capsys.readouterr().err == (
-        "orch: PR #%d: could not delete its branch orch-batch/main: fatal: no route - no merge"
-        " batch of main can be built while it is there\n" % batch)
+    assert (t.merged(batch), list(t.git.origin)) == ([True], [BATCH_BRANCH])
+    assert capsys.readouterr().err == UNDELETED
+
+    t.git.seed("is_ancestor", t.head(batch), TIP, answer=True)
+    deletable()
+    assert t.tick() == 0
+    assert t.git.origin == {}
 
 
 def test_a_batch_branch_github_deleted_itself_is_not_warned_of(t, capsys):

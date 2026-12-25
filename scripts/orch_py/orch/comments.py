@@ -1,9 +1,9 @@
 """The Comments module, holding what the issue, finding-triage, review-pass
-and pr nouns, the issue timeline, the Merge approval, Base notice and Batch
-landing modules and the ticket module's `ticket retire` (run by spec-review
-apply) use: the one reader of an issue's or a PR's trusted comments, which
-raises where it fails, the two forms that wrap it - a dying one and one that
-hands its failure back - its answer from comments a listing already read
+and pr nouns, the issue timeline, the Merge approval, Base notice, Batch
+landing and Batch step modules and the ticket module's `ticket retire` (run by
+spec-review apply) use: the one reader of an issue's or a PR's trusted comments,
+which raises where it fails, the two forms that wrap it - a dying one and one
+that hands its failure back - its answer from comments a listing already read
 (trusted_among), whether a PR has a marked comment (marked_posted), the rendered
 shape every comments read writes, and the rendered read.
 
