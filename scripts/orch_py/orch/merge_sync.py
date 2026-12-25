@@ -4,8 +4,8 @@ PR at the front of the merge queue and for a recovery sync alike. It is `branch
 sync` run in-process, starting no session (queue_sync), once the side checkout
 is found to hold that PR's branch and to record the base GitHub gives the PR. It
 writes to git alone: the autopilot noun's `tick` holds the claim, and by what
-the sync came to files a sync request, and for the merge queue moves the
-approval record or sets the PR aside.
+the sync came to files a sync request, stops the issue, and for the merge queue
+moves the approval record.
 """
 from __future__ import annotations
 

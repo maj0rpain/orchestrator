@@ -165,7 +165,9 @@ orch.sh - deterministic operations for the orchestrator flow
                               failing, it syncs such a PR in its side
                               checkout, one per base branch, and one that
                               still fails when synced is stopped with
-                              needs-human, once per head commit;
+                              needs-human, once per head commit, as is one
+                              whose sync is refused or does not get through
+                              for an hour;
                               leaving approved PRs to the merge queue, then
                               claims each open
                               phase-labelled or orch:sync issue (sync requests

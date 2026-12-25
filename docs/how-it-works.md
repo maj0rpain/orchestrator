@@ -411,18 +411,28 @@ issue's side checkout, as the merge queue's sync below is. A clean merge is
 pushed, never by force, and starts no session: CI runs on the result, and a
 later tick looks at the PR again. A conflict leaves the merge in progress in the
 side checkout, and the tick files a sync request, whose session settles it. A
-sync that is refused, cannot reach `origin` or finds nothing to push is named in
-the log and tried again by the next tick. The tick takes the issue's claim for
-the sync or the `ci` stop alone, and reads the PR and its issue once more under
-it: when the PR's head or base moved, it was approved for merging, or its issue
-is no longer one the tick looks at, the PR is left for the next tick. A PR whose
-earlier session has not yet exited is waited for.
+sync that cannot reach `origin` or finds nothing to push is named in the log and
+tried again by the next tick. A sync that is refused, or an hour in which every
+sync came to one of those two, makes a **`sync` stop** on the issue, with the
+reason and no `orch:sync` (see **When it needs you**). The tick takes the
+issue's claim for the sync or the stop alone, and reads the PR and its issue
+once more under it: when the PR's head or base moved, it was approved for
+merging, or its issue is no longer one the tick looks at, the PR is left for the
+next tick. A PR whose earlier session has not yet exited is waited for.
 
 A tick makes at most one recovery sync per base branch, whatever that sync comes
 to, so after a breakage the red PRs are synced over the following ticks and
 their CI runs do not all start at once. A PR passed over before its sync begins,
 such as one that waits, gets a `ci` stop or has its claim held by another
 watcher, does not use that sync up, and the tick goes on to the next one.
+
+The hour is kept per PR and head commit, in a file under
+`.orchestrator/autopilot/recovery-wait/` in the main checkout. It ends when a
+sync pushes, conflicts or is refused, with the `sync` stop, and on a tick that
+finds the PR no longer due for a recovery sync or `auto-sync` off, so a later
+sync that does not get through starts a new one. A file that cannot be written
+or removed is named in the watcher's log; while it cannot be written, the syncs
+go on with no limit.
 
 A read that fails, or a notice that cannot be posted, is warned about in the
 log and tried again by the next tick.
@@ -548,7 +558,7 @@ with that line, takes `auto-sync` as false, and still posts its stop.
 | `rounds` | 2 | Spec review rounds. |
 | `budget` | 3 | Review loop iterations. |
 | `model` | unset: the session's own default; else one of Claude Code's allowed models, `sonnet`, `opus`, `haiku` or `fable`, or `inherit` | The `--model` the headless phase session runs on. |
-| `auto-sync` | `true`: one of `true`, `false` | Turns the tick's look at the PRs of flows at `done` on or off: the sync request on a PR that conflicts with its base, held while the base's CI is failing, the base notice on a failing PR meanwhile, the recovery sync of a failing PR once its base is not failing, and the `ci` stop on a PR that still fails on a base that does not. It skips PRs approved for merging: the merge queue syncs each in its turn, whatever this is set to. |
+| `auto-sync` | `true`: one of `true`, `false` | Turns the tick's look at the PRs of flows at `done` on or off: the sync request on a PR that conflicts with its base, held while the base's CI is failing, the base notice on a failing PR meanwhile, the recovery sync of a failing PR once its base is not failing, the `sync` stop when that sync is refused or does not get through for an hour, and the `ci` stop on a PR that still fails on a base that does not. It skips PRs approved for merging: the merge queue syncs each in its turn, whatever this is set to. |
 | `github-reserve` | 20: an integer from 0 to 99 | Percent of GitHub's `core` or `graphql` API limit that must be left for the tick to pick anything up; below it, pickup is paused until that pool's reset, never more than an hour ahead. 0 turns the early pause off. |
 | `effort` | unset: the session's own default; else one of Claude Code's allowed efforts, `low`, `medium`, `high`, `xhigh` or `max`, or `inherit` | The `--effort` the headless phase session runs on. |
 
@@ -975,6 +985,14 @@ or accept it, then remove `needs-human`):
   either version: until then every retry stops the same way. A merge of the
   base or of `origin`'s copy left in progress is resumed by the retry; commit
   or abort any other one first;
+- a recovery sync that was not made: the watcher's own sync of a failing PR of a
+  flow at `done` (see **Lifecycle**) was refused, for one of the reasons above
+  or because this host has no side checkout for the issue, or that checkout is
+  on another branch than the PR's or records another base; or for an hour no try
+  got through, such as when `origin` cannot be reached. This `sync` stop has no
+  `orch:sync`, since no session was asked for, and its comment gives the reason.
+  Removing the label has the next tick try the sync again, at the same head
+  commit too, for as long as the PR is due for one;
 - a dropped intent after a pushed sync: a resolver of the sync dropped an
   intent. Removing the label accepts the drops (restore a rejected one on the
   branch first). A PR approved for merging then goes on in the merge queue and

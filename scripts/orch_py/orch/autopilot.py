@@ -84,7 +84,8 @@ from orch.merge_approval import (MERGE_LABEL, MERGE_LABEL_ENTRY, Approver, OpenP
 from orch.merge_queue import (WAIT_MAX, WAIT_MAX_WORDS, BaseCi, BaseReadings, Move, base_tip,
                               queue_fronts, still_queued, turn_of)
 from orch.merge_sync import SyncEnd, SyncPr, queue_sync
-from orch.merge_wait import ON_PR, ON_SYNC, wait_end, wait_over, waits_end_but
+from orch.merge_wait import (ON_PR, ON_RECOVERY, ON_SYNC, QUEUE_WAITS, RECOVERY_WAITS, WaitOn,
+                             wait_end, wait_over, waits_end_but)
 from orch.merged_close import close_missed_issues
 from orch.needs_human import may_need_human, pending_of
 from orch.phases import PHASES, STAGES
@@ -1121,10 +1122,10 @@ def cleanup_stale(tick_run: TickRun, claims, labels_check: Callable[[], None]) -
     record pickup opened is finished as pickup's stop and not as this
     failure (stop_contained). The claim of a merge queue step, of a recovery
     sync or of a `ci` stop is only released, with no stop, unless its stop
-    record holds an opening stop, a setting aside or a `ci` stop to finish. A
-    GitHub pause holding after a stop that failed ends the cleanup early; a
-    GitHub pause file that exists but cannot be read dies `could not read
-    <path>` there (github_paused), ending the tick with the claim held. Other claim identities' claims - another clone's or another
+    record holds an opening stop to finish: a setting aside, a `ci` stop or a
+    recovery sync's `sync` stop. A GitHub pause holding after a stop that failed
+    ends the cleanup early; a GitHub pause file that exists but cannot be read
+    dies `could not read <path>` there (github_paused), ending the tick with the claim held. Other claim identities' claims - another clone's or another
     machine's - are never touched. The dead session's line (dead_session)
     is added to the history file before its stop, one that cannot be written
     warned about and changing nothing else; a later tick's cleanup finds
@@ -1283,7 +1284,7 @@ def approvals_tend(tick_run: TickRun, approver: Approver, held: Set[str]) -> Lis
         warn("PR #%d: %s - the next tick tries again" % (pr.number, upkeep.undone))
         if github_paused(tick_run):
             break
-    waits_end_but(tick_run.main, unread, waiting)
+    waits_end_but(tick_run.main, QUEUE_WAITS, unread, waiting)
     return queued
 
 
@@ -1317,6 +1318,17 @@ def step_claim_release(tick_run: TickRun, issue: str, phase: str) -> bool:
         return False
     liveness.issue_forget(tick_run.main, issue)
     liveness.stop_forget(tick_run.main, issue)
+    return True
+
+
+def step_stop(tick_run: TickRun, issue: str, opening: OpeningStop) -> bool:
+    """Stops issue #<issue> as <opening> says, under the claim a step of the
+    tick took on it, which the stop releases, and removes the issue's records.
+    False, warned of, where the stop is unfinished: it keeps the claim for the
+    next tick's stale cleanup, which finishes it."""
+    if not stop_contained(tick_run, issue, "the next tick tries again", opening):
+        return False
+    liveness.issue_forget(tick_run.main, issue)
     return True
 
 
@@ -1377,6 +1389,17 @@ def merge_sync_request(gh, issue: str, pr: int, base: str) -> None:
     stdout_write("%s - filed a sync request on issue #%s\n" % (conflict, issue))
 
 
+def sync_unfinished(tick_run: TickRun, pr: int, head: str, base: str, on: WaitOn, why: str) -> str:
+    """What the sync of PR #<pr> at <head> with <base>, left to a later tick for
+    <why>, comes to: why to give it up once the wait <on> such syncs has lasted
+    WAIT_MAX seconds, else "", with a warning."""
+    if wait_over(tick_run.main, pr, head, on, WAIT_MAX, int(tick_run.ap.clock())):
+        return "for %s it could not be synced with %s; the last reason: %s" % (
+            WAIT_MAX_WORDS, base, why)
+    warn("PR #%d: not synced with %s: %s - the next tick tries again" % (pr, base, why))
+    return ""
+
+
 def merge_sync(tick_run: TickRun, approver: Approver, pr: QueuedPr) -> str:
     """Syncs <pr> with its base, under the claim on its issue and where it is
     still due (still_due), and has <approver> move the approval record to
@@ -1387,7 +1410,7 @@ def merge_sync(tick_run: TickRun, approver: Approver, pr: QueuedPr) -> str:
     if not still_due(pr.number, "sync it with " + pr.base,
                      lambda: still_queued(tick_run.gh, approver, pr)):
         return ""
-    ap, main = tick_run.ap, tick_run.main
+    ap = tick_run.ap
     issue = str(pr.issue)
     sync = queue_sync(tick_run.gh, ap.git, ap.pin, ap.env, SyncPr(issue, pr.branch, pr.base))
     if sync.end is SyncEnd.REFUSED:
@@ -1396,12 +1419,7 @@ def merge_sync(tick_run: TickRun, approver: Approver, pr: QueuedPr) -> str:
         merge_sync_request(tick_run.gh, issue, pr.number, pr.base)
         return ""
     if sync.end is SyncEnd.RETRY:
-        if wait_over(main, pr.number, pr.head, ON_SYNC, WAIT_MAX, int(ap.clock())):
-            return "for %s it could not be synced with %s; the last reason: %s" % (
-                WAIT_MAX_WORDS, pr.base, sync.why)
-        warn("PR #%d: not synced with %s: %s - the next tick tries again"
-             % (pr.number, pr.base, sync.why))
-        return ""
+        return sync_unfinished(tick_run, pr.number, pr.head, pr.base, ON_SYNC, sync.why)
     stdout_write("PR #%d: synced with %s, its head now %s\n"
                  % (pr.number, pr.base, sync.pushed.pushed))
     extension = approver.extend(pr.number, sync.pushed, ap.git)
@@ -1421,10 +1439,8 @@ def merge_set_aside(tick_run: TickRun, approver: Approver, pr: QueuedPr, why: st
                      lambda: still_queued(tick_run.gh, approver, pr)):
         return step_claim_release(tick_run, issue, STANDING_MERGE_PHASE)
     detail = "PR #%d is set aside from the merge queue: %s" % (pr.number, why)
-    if not stop_contained(tick_run, issue, "the next tick tries again",
-                          OpeningStop("failure", STANDING_MERGE_PHASE, detail)):
+    if not step_stop(tick_run, issue, OpeningStop("failure", STANDING_MERGE_PHASE, detail)):
         return False
-    liveness.issue_forget(tick_run.main, issue)
     wait_end(tick_run.main, pr.number, pr.head)
     return True
 
@@ -1553,13 +1569,16 @@ def still_finished(gh, issue: str, pr: OpenPr) -> bool:
 class SyncDetection(NamedTuple):
     """What the steps of one tick's sync detection share: the <tick_run>; the
     readings of the bases' CI, <bases>; the tick's <labels_check>, run just
-    before each label write or the claim ahead of it; and the base branches the
-    tick has made its one recovery sync on, <synced>."""
+    before each label write or the claim ahead of it; the base branches the
+    tick has made its one recovery sync on, <synced>; and the (PR, head SHA)
+    pairs still due for one, <waiting>, whose wait on their recovery syncs goes
+    on."""
 
     tick_run: TickRun
     bases: BaseReadings
     labels_check: Callable[[], None]
     synced: Set[str]
+    waiting: Set[Tuple[int, str]]
 
 
 def ci_step(detection: SyncDetection, issue: str, pr: OpenPr, step: str,
@@ -1570,27 +1589,39 @@ def ci_step(detection: SyncDetection, issue: str, pr: OpenPr, step: str,
     check runs before the claim. It waits, silently, while an earlier session of
     the issue in this clone has not yet exited or another watcher holds the
     claim, and a PR no longer due (still_finished) under the claim is left for
-    the next tick."""
+    the next tick, any wait on its recovery syncs over."""
     tick_run = detection.tick_run
+
+    def still_acted_on() -> bool:
+        finished = still_finished(tick_run.gh, issue, pr)
+        if not finished:
+            detection.waiting.discard((pr.number, pr.head_oid))
+        return finished
+
     if liveness.run_alive(tick_run.main, issue, tick_run.ap.env):
         return False
     detection.labels_check()
     if not step_claim(tick_run, issue, STANDING_CI_PHASE, step % ("PR #%d" % pr.number)):
         return False
-    if not still_due(pr.number, step % "it", lambda: still_finished(tick_run.gh, issue, pr)):
+    if not still_due(pr.number, step % "it", still_acted_on):
         return not step_claim_release(tick_run, issue, STANDING_CI_PHASE)
     return act()
 
 
-def ci_stop(tick_run: TickRun, issue: str, pr: OpenPr, detail: str) -> bool:
-    """Makes the `ci` stop on issue #<issue> over its failing <pr>, under the
-    claim ci_step took: a failure stop saying <detail>, with the phase word ci
-    and the PR's head. Whether the claim stays held: an unfinished stop keeps it
-    for stale cleanup."""
-    if not stop_contained(tick_run, issue, "the next tick tries again",
-                          OpeningStop("failure", STANDING_CI_PHASE, detail, pr.head_oid)):
+def recovery_sync_stop(detection: SyncDetection, issue: str, pr: OpenPr, why: str) -> bool:
+    """Makes the `sync` stop on issue #<issue>, the recovery sync of whose
+    failing <pr> was not made for <why>, under the claim ci_step took: a failure
+    stop with the phase word sync, which adds no orch:sync. A PR no longer due
+    (still_finished) is left for the next tick, its claim only released. Whether
+    the claim stays held."""
+    tick_run = detection.tick_run
+    if not still_due(pr.number, "stop it over its sync",
+                     lambda: still_finished(tick_run.gh, issue, pr)):
+        return not step_claim_release(tick_run, issue, STANDING_CI_PHASE)
+    detail = "the recovery sync of the failing PR #%d was not made: %s" % (pr.number, why)
+    if not step_stop(tick_run, issue, OpeningStop("failure", STANDING_SYNC_PHASE, detail)):
         return True
-    liveness.issue_forget(tick_run.main, issue)
+    detection.waiting.discard((pr.number, pr.head_oid))
     return False
 
 
@@ -1598,22 +1629,27 @@ def recovery_sync(detection: SyncDetection, issue: str, pr: OpenPr) -> bool:
     """Makes the recovery sync of <pr>, the failing PR of issue #<issue>, under
     the claim ci_step took: whether that claim stays held. It uses up the
     tick's one recovery sync on the PR's base, whatever it comes to. A conflict
-    files a sync request; a sync that is refused, does not reach origin or finds
-    nothing to push is warned of, and the next tick tries it again."""
+    files a sync request, and a refused sync makes the `sync` stop. One that does
+    not reach origin or finds nothing to push is warned of and tried again by the
+    next tick, until for WAIT_MAX seconds each one came to that: then it makes
+    the `sync` stop too. Any other end ends that wait."""
     tick_run = detection.tick_run
     ap = tick_run.ap
     detection.synced.add(pr.base)
     sync = queue_sync(tick_run.gh, ap.git, ap.pin, ap.env, SyncPr(issue, pr.head, pr.base))
-    if sync.end is SyncEnd.PUSHED:
+    if sync.end is SyncEnd.RETRY:
+        given_up = sync_unfinished(tick_run, pr.number, pr.head_oid, pr.base, ON_RECOVERY,
+                                   sync.why)
+    else:
+        given_up = sync.why if sync.end is SyncEnd.REFUSED else ""
+        detection.waiting.discard((pr.number, pr.head_oid))
+    if given_up:
+        return recovery_sync_stop(detection, issue, pr, given_up)
+    if sync.end is SyncEnd.CONFLICT:
+        merge_sync_request(tick_run.gh, issue, pr.number, pr.base)
+    elif sync.end is SyncEnd.PUSHED:
         stdout_write("PR #%d: synced with %s, its head now %s\n"
                      % (pr.number, pr.base, sync.pushed.pushed))
-    elif sync.end is SyncEnd.CONFLICT:
-        merge_sync_request(tick_run.gh, issue, pr.number, pr.base)
-    elif sync.end is SyncEnd.REFUSED:
-        warn("PR #%d: %s - the next tick tries again" % (pr.number, sync.why))
-    else:
-        warn("PR #%d: not synced with %s: %s - the next tick tries again"
-             % (pr.number, pr.base, sync.why))
     return not step_claim_release(tick_run, issue, STANDING_CI_PHASE)
 
 
@@ -1621,6 +1657,7 @@ def recovery_sync_step(detection: SyncDetection, issue: str, pr: OpenPr) -> bool
     """<detection>'s step on the failing <pr> of issue #<issue>, due for a
     recovery sync: whether a claim it took stays held. A PR whose base the tick
     has made its one recovery sync on is left, silently, for the next tick."""
+    detection.waiting.add((pr.number, pr.head_oid))
     if pr.base in detection.synced:
         return False
     return ci_step(detection, issue, pr, "sync %s with its base",
@@ -1686,8 +1723,9 @@ def failing_pr_step(detection: SyncDetection, issue: str, pr: OpenPr,
              % (pr.number, pr.base, verdict.details[0], ", ".join(verdict.details[1:])))
         return False
     detail = ci_stop_detail(pr, base, two.tested_with, failed)
+    opening = OpeningStop("failure", STANDING_CI_PHASE, detail, pr.head_oid)
     return ci_step(detection, issue, pr, "stop %s over its CI",
-                   lambda: ci_stop(tick_run, issue, pr, detail))
+                   lambda: not step_stop(tick_run, issue, opening))
 
 
 def done_pr_step(detection: SyncDetection, issue: str, pr: OpenPr) -> bool:
@@ -1705,48 +1743,63 @@ def done_pr_step(detection: SyncDetection, issue: str, pr: OpenPr) -> bool:
     return failing_pr_step(detection, issue, pr, failed)
 
 
-def sync_detect(tick_run: TickRun, prs: OpenPrsReading, bases: BaseReadings,
-                table: List[Tuple[str, Standing]], labels_check: Callable[[], None]) -> Set[str]:
-    """Sync detection, bash autopilot_sync_detect, from the done <table>'s
-    `(<issue>, <standing>)` pairs. Only the issues detects_sync takes are looked
-    at. When the table holds such an issue, reads the repo's open PRs through
-    <prs>, fork PRs dropped, then takes done_pr_step on the one open
-    same-repository PR (head branch `orch/<issue>-`) of every such issue, but on
-    none approved for merging, which the merge queue handles: a sync request on
-    a conflicting one, a recovery sync, at most one per base branch, or a `ci`
-    stop on a failing one, or, by its base's CI in <bases>, a wait. The tick's
-    <labels_check> runs just before each such request and each claim, its death
-    ending the tick with no orch:sync added and no claim taken. When the table holds no such issue, reads nothing. An issue
-    with no such PR is skipped silently, one with several warned about; a failed
-    read or write warns and skips that issue only. A GitHub pause holding after
-    a step ends them. The issues whose claim a step left held."""
-    detection = SyncDetection(tick_run, bases, labels_check, set())
-    held: Set[str] = set()
-    eligible = [issue for issue, standing in table if detects_sync(standing)]
-    for issue in eligible:
+def detection_prs(prs: OpenPrsReading,
+                  issues: List[str]) -> Optional[List[Tuple[str, OpenPr]]]:
+    """The PRs sync detection takes a step on, each with its issue: the one open
+    same-repository PR (head branch `orch/<issue>-`) of each of <issues>, but
+    none approved for merging, which the merge queue handles. An issue with no
+    such PR is skipped silently, one with several warned about. None where <prs>
+    could not be listed, warned of for each issue."""
+    found: List[Tuple[str, OpenPr]] = []
+    listed = True
+    for issue in issues:
         try:
             matching = prs.of_issue(int(issue))
         except GhFailed as failed:
             warn("could not read the PR of issue #%s: %s - sync detection skips it"
                  % (issue, gh_reason(failed.stderr)))
-            continue
-        if not matching:
+            listed = False
             continue
         if len(matching) > 1:
             warn("issue #%s has %d open PRs from a branch starting %s - sync detection skips it"
                  % (issue, len(matching), branch_name_flow(issue, "")))
-            continue
-        pr = matching[0]
-        if label_listed(pr.labels, MERGE_LABEL):
-            continue
+        elif matching and not label_listed(matching[0].labels, MERGE_LABEL):
+            found.append((issue, matching[0]))
+    return found if listed else None
+
+
+def sync_detect(tick_run: TickRun, prs: OpenPrsReading, bases: BaseReadings,
+                table: List[Tuple[str, Standing]], labels_check: Callable[[], None]) -> Set[str]:
+    """Sync detection, bash autopilot_sync_detect, from the done <table>'s
+    `(<issue>, <standing>)` pairs. Only the issues detects_sync takes are looked
+    at. When the table holds such an issue, reads the repo's open PRs through
+    <prs>, fork PRs dropped, then takes done_pr_step on the PR of every such
+    issue (detection_prs): a sync request on a conflicting one, a recovery sync,
+    at most one per base branch, or a `ci` or `sync` stop on a failing one, or,
+    by its base's CI in <bases>, a wait. The tick's <labels_check> runs just
+    before each such request and each claim, its death ending the tick with no
+    orch:sync added and no claim taken. When the table holds no such issue,
+    reads nothing. A failed read or write warns and skips that issue only. A
+    GitHub pause holding after a step ends them. Then it ends the wait on the
+    recovery syncs of every PR no longer due for one, keeping those of PRs it
+    could not judge. The issues whose claim a step left held."""
+    detection = SyncDetection(tick_run, bases, labels_check, set(), set())
+    held: Set[str] = set()
+    found = detection_prs(prs, [issue for issue, standing in table if detects_sync(standing)])
+    if found is None:
+        return held
+    unread = {pr.number for _, pr in found}
+    for issue, pr in found:
         try:
             if done_pr_step(detection, issue, pr):
                 held.add(issue)
+            unread.remove(pr.number)
         except GhFailed as failed:
             warn("PR #%d: could not judge its CI: %s - the next tick tries again"
                  % (pr.number, gh_reason(failed.stderr)))
         if github_paused(tick_run):
             break
+    waits_end_but(tick_run.main, RECOVERY_WAITS, unread, detection.waiting)
     return held
 
 
@@ -2147,7 +2200,7 @@ def tick_verb(ap: Autopilot) -> int:
     and a usage pause does not (a held usage or early pause ends the tick after
     them), the hourly housekeeping, sync detection when auto-sync is true, from
     the done table less the issues the close closed and on the merge queue's
-    newest readings of the bases' CI, with the recovery syncs and the `ci` stops it
+    newest readings of the bases' CI, with the recovery syncs and the stops it
     makes, then Pickup.
     The label check is no step of its own: one labels_check_once, made here, runs with
     the hourly housekeeping and just before the tick's first label write -
@@ -2276,6 +2329,9 @@ def tick_pass(tick_run: TickRun, cap: int, slots: int, auto_sync: bool, grace: f
         held |= stopping
         if pause_until(tick_run, github_pause(main)):
             return True
+    else:
+        # No PR is one to sync, so no wait on a recovery sync goes on.
+        waits_end_but(main, RECOVERY_WAITS, (), ())
     count = len(held)
     flow_rows = flow_read(gh)
     ranked = flow_ranked(flow_rows)
