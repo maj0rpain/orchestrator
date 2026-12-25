@@ -221,11 +221,16 @@ def test_text_lines_gives_none_for_an_unreadable_file_and_no_lines_for_one_grep_
         [], [], None, [], [], ["hit"]]
 
 
-@pytest.mark.parametrize("pattern, needles", [
+# A test run once for each precheck of a file's text - by needles, by the
+# pattern over the whole text, and none - as pattern and needles.
+PRECHECKS = pytest.mark.parametrize("pattern, needles", [
     (re.compile("hit"), ("hit",)),
     (re.compile("hit"), ()),
     (re.compile(r"\Ahit"), ()),
 ], ids=["needles", "whole-file-precheck", "no-precheck"])
+
+
+@PRECHECKS
 def test_matching_lines_yields_the_unreadable_item_at_its_place_and_nothing_for_unprinted_files(
         grep_files, pattern, needles):
     root, paths = grep_files
@@ -234,11 +239,7 @@ def test_matching_lines_yields_the_unreadable_item_at_its_place_and_nothing_for_
         ("unread.md", 0, None), ("readable.md", 1, "hit")]
 
 
-@pytest.mark.parametrize("pattern, needles", [
-    (re.compile("hit"), ("hit",)),
-    (re.compile("hit"), ()),
-    (re.compile(r"\Ahit"), ()),
-], ids=["needles", "whole-file-precheck", "no-precheck"])
+@PRECHECKS
 def test_matching_lines_reads_each_file_once_so_a_later_failed_read_loses_no_line(
         tmp_path, monkeypatch, pattern, needles):
     write(tmp_path, "a.md", "hit", "miss")
