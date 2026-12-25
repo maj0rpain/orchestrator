@@ -1,8 +1,9 @@
 """scripts/test/all.sh, the full verification, end to end: run as a
-subprocess against a planted python - in a venv the venv override names, or
-first on PATH - that records each call and answers it, asserting only what
-all.sh prints, how it exits, the calls it made and what it leaves under
-TMPDIR."""
+subprocess against a planted default python - in the venv
+ORCH_TEST_PYTEST_VENV names, or first on PATH - and, in some tests, a second
+one for the minimum version, in the venv ORCH_TEST_PYTEST_VENV_MIN names. Each
+records its calls and answers them; the tests assert only what all.sh prints,
+how it exits, the calls it made and what it leaves under TMPDIR."""
 from __future__ import annotations
 
 import os
