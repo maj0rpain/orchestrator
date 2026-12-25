@@ -23,7 +23,8 @@ from orch.gh_fake import FakeGh
 from orch.repo import RepoPin
 from orch.standing import (Chain, PrApproval, standing_ask, standing_finish, standing_pause,
                            standing_stop, standing_sync_dropped, standing_sync_finish)
-from test_autopilot_run import LAUNCHER, NOW, R2, hit, ndjson_with, w  # noqa: F401 - w is a fixture
+from test_autopilot_run import (HUMAN, LAUNCHER, NOW, R2, hit, ndjson_with,  # noqa: F401
+                                w)  # w is a fixture
 from test_autopilot_tick import NOW as TICK_NOW, t  # noqa: F401 - t is a fixture
 
 
@@ -215,6 +216,43 @@ def test_a_run_that_starts_no_session_adds_no_line(w, prevent):
     assert w.run() == 0
     assert w.seed.claim_held(7) is False
     assert history(w) is None
+
+
+# --- a session's start or wait that raises ------------------------------------------
+
+
+def log_not_openable(w):
+    os.makedirs(w.path("logs", "7-spec-%s.log" % dir_stamp(w.clock)))
+
+
+def wait_raises(w):
+    starter = w.starter
+
+    def failing_wait():
+        raise OSError("the wait failed")
+
+    def starting(argv, **how):
+        child = starter(argv, **how)
+        if argv[0] == LAUNCHER:
+            child.wait = failing_wait
+        return child
+    w.starter = starting
+
+
+@pytest.mark.parametrize("breaking,sessions,added", [
+    (log_not_openable, 0, None), (wait_raises, 1, line("failed", title="")),
+], ids=["log-not-openable", "wait-raises"])
+def test_a_session_whose_start_or_wait_raises_is_stopped_with_exit_code_1(
+        w, breaking, sessions, added):
+    starter = w.starter
+    breaking(w)
+
+    assert w.run() == 0
+    assert w.labels() == HUMAN
+    assert ("Autopilot failed in the spec phase: the session exited with code 1; log: %s\n"
+            % w.log_path()) in w.last_comment()
+    assert len(starter.sessions()) == sessions
+    assert history(w) == added
 
 
 # --- the file a line goes into -------------------------------------------------------

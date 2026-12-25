@@ -262,22 +262,20 @@ def test_a_main_checkout_path_with_non_utf8_bytes_hashes_its_raw_bytes():
     assert host_id({}, main) == socket.gethostname() + "-" + digest[:8]
 
 
-@pytest.mark.parametrize("env, host", [
-    ({"ORCH_HOST_ID": "autopilot-abc123"}, "autopilot-abc123"),
-    ({"ORCH_HOST_ID": ""}, ROOT_CLONE_ID),
-], ids=["ORCH_HOST_ID", "the clone's identity when it is empty"])
-def test_a_claim_taken_records_the_claim_identity_the_phase_and_the_start(seed, env, host):
-    assert standing_claim(fake(seed), "30", "spec", 1, env, "/", lambda: PINNED_CLOCK) == (0, "")
-    assert claim_of(claims_read_or_die(fake(seed)), 30) == ClaimRow(
-        "30", host, "1", "spec", "2026-01-02T03:04:05Z")
+def test_a_claim_taken_is_on_origin_with_exactly_its_row_s_fields(seed):
+    claim = ClaimRow("30", "autopilot-abc123", "1", "spec", "2026-01-02T03:04:05Z")
+
+    assert standing_claim(fake(seed), claim) == (0, "")
+    assert claim_of(claims_read_or_die(fake(seed)), 30) == claim
 
 
 def test_a_claim_on_a_held_issue_loses_the_race_and_any_other_failure_names_the_reason(seed):
     seed.claim(30)
+    claim = ClaimRow("30", "this-host", "2", "review", "2026-01-02T03:04:05Z")
 
-    assert standing_claim(fake(seed), "30", "review", 2, {}, "/") == (2, "")
+    assert standing_claim(fake(seed), claim) == (2, "")
     seed.fail("adapter_claim_create", "HTTP 500")
-    assert standing_claim(fake(seed), "32", "spec", 1, {}, "/") == (1, "HTTP 500")
+    assert standing_claim(fake(seed), claim._replace(issue="32")) == (1, "HTTP 500")
 
 
 # --- the single writes ------------------------------------------------------------

@@ -58,7 +58,7 @@ from typing import (Callable, List, Mapping, NamedTuple, NoReturn, Optional, Seq
 from orch import comments
 from orch.blockers import open_blockers, open_references, waiting_loop
 from orch.common import die, plain_number, read_raw, stdout_write, text_file_append
-from orch.flow_state import now, phase_write_try, recorded_number
+from orch.flow_state import phase_write_try, recorded_number
 from orch.gh import ClaimRow, FlowRow, GhFailed, gh_or_die, gh_reason, label_listed
 from orch.handoff import handoff_comment_post_url, handoff_read_checked
 from orch.issue_timeline import (timeline_has_body, timeline_limit_count, timeline_read,
@@ -334,14 +334,13 @@ def claim_of(claims: Sequence[ClaimRow], issue) -> Optional[ClaimRow]:
     return next((claim for claim in claims if claim.issue == str(issue)), None)
 
 
-def standing_claim(gh, issue, phase: str, pid: int, env: Mapping[str, str], main: str,
-                   clock: Callable[[], float] = time.time) -> Tuple[int, str]:
-    """Creates the claim on issue <issue> at <phase> for <pid>, recording
-    the claim identity of the clone whose main checkout is <main> and the
-    time <clock> reads - bash standing_claim: (0, "") taken, (2, "") a lost
-    race, (1, the reason) any other failure."""
+def standing_claim(gh, claim: ClaimRow) -> Tuple[int, str]:
+    """Creates <claim> on origin, exactly its fields - bash standing_claim:
+    (0, "") taken, (2, "") a lost race, (1, the reason) any other
+    failure."""
     try:
-        taken = gh.claim_create(int(issue), phase, pid, host_id(env, main), now(clock))
+        taken = gh.claim_create(int(claim.issue), claim.phase, int(claim.pid), claim.host,
+                                claim.started)
     except GhFailed as failed:
         return 1, gh_reason(failed.stderr)
     return (0, "") if taken else (2, "")

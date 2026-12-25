@@ -79,10 +79,10 @@ from orch.common import (canonical_number, capture, capture_quiet, comment_file_
 from orch.filed_finding import filing_labels_ready, finding_untriaged, ready_label
 from orch.flow_state import (flow_state_file, flow_state_get_many, require_state_exists,
                              state_write_many)
-from orch.gh import (COMPLETED, LABEL_READ_LIMIT, CandidateRow, ClaimRow, FlowRow, GhFailed,
-                     OpenPr, Pool, StateRow, adapter_of, any_labels_phrase, claim_ref, gh_die,
-                     gh_issue_not_found, gh_or_die, gh_reason, label_drifted, label_listed,
-                     pools_parse)
+from orch.gh import (COMPLETED, LABEL_READ_LIMIT, POOL_NAMES, CandidateRow, ClaimRow, FlowRow,
+                     GhFailed, OpenPr, Pool, StateRow, adapter_of, any_labels_phrase, claim_ref,
+                     gh_die, gh_issue_not_found, gh_or_die, gh_reason, label_drifted,
+                     label_listed, pools_parse)
 from orch.git_helpers import config_scope_read_or_die
 from orch.handoff import (AUTOPILOT_HEADING, autopilot_block_values, handoff_check_text,
                           handoff_comment_missing, handoff_comment_post, handoff_required,
@@ -1010,7 +1010,7 @@ def github_early(tick_run: TickRun, reserve: int) -> None:
     pools = pools_read(tick_run.gh)
     now = tick_run.ap.clock()
     for pool in pools:
-        if pool.name not in ("core", "graphql"):
+        if pool.name not in POOL_NAMES:
             continue
         if pool.limit <= 0 or pool.remaining * 100 >= reserve * pool.limit or pool.reset <= now:
             continue
@@ -1676,16 +1676,14 @@ def step_claim(tick_run: TickRun, issue: str, phase: str, step: str) -> bool:
     """Takes the claim on issue #<issue> with the phase word <phase>, one of
     STEP_PHASES, for the tick to do <step> under it. False, silently where
     another watcher holds the claim, else warned of."""
-    ap, main = tick_run.ap, tick_run.main
-    pid = os.getpid()
-    code, reason = standing_claim(tick_run.gh, issue, phase, pid, ap.env, main, ap.clock)
+    code, reason = standing_claim(tick_run.gh, claim_now(tick_run, issue, phase))
     if code == 2:
         return False
     if code:
         warn("could not claim issue #%s to %s: %s - the next tick tries again"
              % (issue, step, reason))
         return False
-    liveness.tick_begin(main, issue, pid, ap.env)
+    liveness.tick_begin(tick_run.main, issue, os.getpid(), tick_run.ap.env)
     return True
 
 
@@ -2631,7 +2629,7 @@ def early_pauses(main: str, reserve: int) -> List[LimitPause]:
     turns the early pause off, a recorded one included."""
     if reserve <= 0:
         return []
-    return [early_pause(main, pool) for pool in ("core", "graphql")]
+    return [early_pause(main, pool) for pool in POOL_NAMES]
 
 
 def pauses_held(ap: Autopilot, main: str) -> List[Tuple[str, str]]:
@@ -2873,7 +2871,7 @@ def tick_pass(tick_run: TickRun, settings: TickSettings, status: StatusFile) -> 
         # Before the claim: a check that dies leaves no claim held.
         labels_check()
         claim = claim_now(tick_run, issue, phase)
-        code, reason = standing_claim(gh, issue, phase, pid, ap.env, main, ap.clock)
+        code, reason = standing_claim(gh, claim)
         if code == 2:
             status.passed_over(issue)
             continue
@@ -3037,7 +3035,7 @@ def github_usage(before: List[Pool], after: List[Pool]) -> Optional[str]:
         return None
 
     parts = []
-    for name in ("core", "graphql"):
+    for name in POOL_NAMES:
         was, now = used(before, name), used(after, name)
         if was is None or now is None:
             return None
@@ -3284,7 +3282,7 @@ def run_session(tick_run: TickRun, side: str, issue: str, recorded: str, mode: s
             "--strict-mcp-config", "--exclude-dynamic-system-prompt-sections",
             "--append-system-prompt", AUTOPILOT_SYSTEM_PROMPT,
             "--output-format", "stream-json", "--verbose"]
-    session, rc = None, 1
+    session = None
     try:
         with open(log, "wb") as out:
             session, rc = child_start(ap, argv, cwd=side, env=session_env,
@@ -3293,7 +3291,9 @@ def run_session(tick_run: TickRun, side: str, issue: str, recorded: str, mode: s
             if session is not None:
                 rc = exit_status(session.wait())
     except OSError:
-        pass
+        # A log that cannot be opened counts as exit code 1 with no session
+        # started; an error once one has started, as exit code 1 of that session.
+        rc = 1
     ended = None
     if session is not None:
         ended = history.HistoryLine(int(issue), title, phase, liveness.log_start(log),
