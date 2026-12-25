@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.10.3
+
+The markdown module's two plain section-reader tests are now parametrized: the `section_spans` table takes the heading as a parameter and holds the level-one heading case as a row, and the test of the difference kept between `section_spans` and `section_body` is a table of one row. Every case keeps its input and its expected answer. Test-only; no behaviour change.
+
 ## 7.10.2
 
 An issue filed by `orch.sh review file` or `orch.sh audit file` no longer shows the plugin's own lines as code when the text before them leaves a code fence open (#6349). Both commands now close such a fence with a matching line before they write the severity, location, PR, audited commit or next field. An audit field that begins with a code block gets its label alone on a line and the block below it, so the block shows as written. A body with no open fence, and no field beginning with one, is unchanged, and issues already filed stay as they are.
