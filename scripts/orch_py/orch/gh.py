@@ -995,6 +995,14 @@ def _captured_lines(text: str) -> List[str]:
     return lines_of(text.rstrip("\n"))
 
 
+def _padded_lines(text: str, count: int) -> List[str]:
+    """The _captured_lines of an answer, padded with "" up to <count>, so a
+    field its dropped trailing newlines left out reads as empty. A longer
+    answer is returned whole."""
+    lines = _captured_lines(text)
+    return lines + [""] * (count - len(lines))
+
+
 def _json_lines(text: str) -> List[object]:
     """The non-empty lines of a JSON-lines answer, each decoded. Raises
     Unparsed "gh answered a listing that does not parse" on a line that is
@@ -1176,19 +1184,6 @@ _REFUSED = re.compile(r"\(HTTP (?P<status>4[0-9][0-9])\)")
 HEAD_MOVED_STATUS = "409"
 
 
-# The comment id a comment's URL ends in.
-_COMMENT_ID = re.compile(r"#issuecomment-([0-9]+)$")
-
-
-def comment_id(url: Optional[str]) -> int:
-    """The id of the comment at <url>, as a comments read gives it. Raises
-    Unparsed on one that ends in none."""
-    found = _COMMENT_ID.search(url or "")
-    if found is None:
-        raise Unparsed("a comment's URL names no comment id: %r" % url)
-    return int(found.group(1))
-
-
 def refusal_status(failed: GhFailed) -> str:
     """The client error status GitHub refused the <failed> call with. Raises
     <failed> itself where GitHub gave no answer, so whether the call did
@@ -1210,6 +1205,19 @@ def refusal_reason(failed: GhFailed) -> str:
     no answer (refusal_status)."""
     refusal_status(failed)
     return gh_reason(failed.stderr)
+
+
+# The comment id a comment's URL ends in.
+_COMMENT_ID = re.compile(r"#issuecomment-([0-9]+)$")
+
+
+def comment_id(url: Optional[str]) -> int:
+    """The id of the comment at <url>, as a comments read gives it. Raises
+    Unparsed on one that ends in none."""
+    found = _COMMENT_ID.search(url or "")
+    if found is None:
+        raise Unparsed("a comment's URL names no comment id: %r" % url)
+    return int(found.group(1))
 
 
 # The GraphQL query and --jq behind commit_checks: every check run and commit
@@ -2152,12 +2160,11 @@ class Gh:
     def issue_authorship(self, n: int) -> Authorship:
         """The issue's Authorship, in one GraphQL read, for the Trust
         module."""
-        lines = _captured_lines(self._gh(
+        lines = _padded_lines(self._gh(
             ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}",
              "-F", "number=%d" % n, "-f", "query=" + ISSUE_AUTHORSHIP_QUERY,
              "--jq", ISSUE_AUTHORSHIP_JQ]
-        ))
-        lines += [""] * (len(Authorship._fields) - len(lines))
+        ), len(Authorship._fields))
         return Authorship(author=lines[0], association=lines[1], editor=lines[2],
                           renamer=lines[3])
 
@@ -2641,40 +2648,36 @@ class Gh:
     def pr_refs(self, n: int) -> Tuple[str, str, str]:
         """The PR's head SHA, head branch and base branch, each "" where
         GitHub leaves it unset."""
-        lines = _captured_lines(self._gh(
+        lines = _padded_lines(self._gh(
             ["pr", "view", str(n), "--json", "headRefOid,headRefName,baseRefName",
              "--jq", '(.headRefOid // ""), (.headRefName // ""), (.baseRefName // "")']
-        ))
-        lines += [""] * (3 - len(lines))
+        ), 3)
         return lines[0], lines[1], lines[2]
 
     def pr_url_head(self, n: int) -> Tuple[str, str]:
         """The PR's canonical URL and its remote head SHA, each "" where
         GitHub leaves it unset."""
-        lines = _captured_lines(self._gh(
+        lines = _padded_lines(self._gh(
             ["pr", "view", str(n), "--json", "url,headRefOid",
              "--jq", '(.url // ""), (.headRefOid // "")']
-        ))
-        lines += [""] * (2 - len(lines))
+        ), 2)
         return lines[0], lines[1]
 
     def pr_state_draft(self, n: int) -> Tuple[str, bool]:
         """The PR's state - OPEN, CLOSED or MERGED - and whether it is a
         draft: only gh's "true" is one."""
-        lines = _captured_lines(self._gh(["pr", "view", str(n), "--json", "state,isDraft",
-                                          "--jq", ".state, .isDraft"]))
-        lines += [""] * (2 - len(lines))
+        lines = _padded_lines(self._gh(["pr", "view", str(n), "--json", "state,isDraft",
+                                        "--jq", ".state, .isDraft"]), 2)
         return lines[0], lines[1] == "true"
 
     def pr_state_refs(self, n: int) -> PrStateRefs:
         """The PR's state, draft flag - only gh's "true" is a draft - head
         SHA, head branch and base branch, in one read."""
-        lines = _captured_lines(self._gh(
+        lines = _padded_lines(self._gh(
             ["pr", "view", str(n), "--json", "state,isDraft,headRefOid,headRefName,baseRefName",
              "--jq", '.state, .isDraft, (.headRefOid // ""), (.headRefName // ""),'
                      ' (.baseRefName // "")']
-        ))
-        lines += [""] * (5 - len(lines))
+        ), 5)
         return PrStateRefs(state=lines[0], draft=lines[1] == "true", head_oid=lines[2],
                            head=lines[3], base=lines[4])
 
@@ -2754,11 +2757,10 @@ class Gh:
     def pr_mergeability(self, n: int) -> Mergeability:
         """The PR's Mergeability, in one read. Unparsed on an answer that
         does not parse."""
-        lines = _captured_lines(self._gh(
+        lines = _padded_lines(self._gh(
             ["pr", "view", str(n), "--json", "mergeable,mergeStateStatus",
              "--jq", ".mergeable, .mergeStateStatus"]
-        ))
-        lines += [""] * (2 - len(lines))
+        ), 2)
         return mergeability_of(lines[0], lines[1])
 
     def pr_merge(self, n: int, sha: str) -> Optional[MergeRefusal]:
