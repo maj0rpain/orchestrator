@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.10.5
+
+The lines-fate tests' `history` fixture calls the local that holds each commit's fast-import mark `marks`, where it was called `sha`, and its docstring says that the returned mapping of names to SHAs is made from it. Test-only change; no behaviour change.
+
 ## 7.10.4
 
 Separate `from pathlib import Path` from the `__future__` import by a blank line in the planning allowlist's and the status noun's test modules, as every other module does. Test-only, with no behaviour change.
