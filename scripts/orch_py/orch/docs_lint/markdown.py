@@ -10,7 +10,8 @@ file-tree walk, the grep -r walk, the root-relative path, a skill file's
 frontmatter description, its name: line and its body, the numbered-step
 reader, the checked-file line reader and its failed-read finding, the
 per-file reader read_file, which tells a missing file, an unread one and what
-was read apart, judge_files, which gives a rule each file's missing line,
+was read apart, skill_md_lines, the lines of the SKILL.md beside a skill
+file, judge_files, which gives a rule each file's missing line,
 unread line or judged lines, and the whitespace-flattening helpers. Each
 reads a file as awk, find, grep, sed and tr read one: lines split on newlines
 alone, and whitespace POSIX [[:space:]] (orch.common's SPACE) unless a reader
@@ -121,6 +122,17 @@ def read_file(root: str, path: str,
         return NotRead.MISSING
     value = reader(full)
     return NotRead.UNREAD if value is None else value
+
+
+def skill_md_lines(root: str, path: str) -> Optional[List[str]]:
+    """The lines of the SKILL.md in the directory of <path>, a file relative
+    to <root>: none when there is no such file on disk, None when it is one
+    that cannot be read. A rule judging <path> by it gives no finding on
+    None: the SKILL.md's own unread finding stands for both files."""
+    lines = read_file(root, os.path.dirname(path) + "/SKILL.md")
+    if lines is NotRead.UNREAD:
+        return None
+    return [] if lines is NotRead.MISSING else lines
 
 
 def judge_files(root: str, paths: Iterable[str], what: str,
