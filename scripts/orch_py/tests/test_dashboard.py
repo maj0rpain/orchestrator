@@ -637,14 +637,17 @@ def test_the_sections_stand_in_order(machine):
     _, body = machine.ask("/")
 
     assert re.findall("<h2[^>]*>([^<]*)</h2>", body.decode()) == [
-        "Repos", "Usage", "Needs you", "Running now", "Up next", "Done in the last 24 hours",
+        "Repos", "Needs you", "Running now", "Up next", "Done in the last 24 hours",
         "Typical times"]
 
 
 def test_the_page_has_a_place_for_the_newest_version_and_its_own_at_the_foot(machine):
     page = machine.ask("/")[1].decode()
 
-    assert page.index("Repos") < page.index('id="newest"') < page.index('id="needs_human"')
+    places = re.findall('id="(repos|chosen_repo|newest|usage|needs_human)"', page)
+    assert places == ["repos", "chosen_repo", "newest", "usage", "needs_human"]
+    card = page[page.index('id="chosen_repo"'):page.index('id="usage"')]
+    assert card.index('id="newest"') < card.index("</section>")
     assert page.index("</main>") < page.index('<footer id="dashboard_version"')
 
 
