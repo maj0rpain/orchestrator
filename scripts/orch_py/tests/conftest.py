@@ -1860,6 +1860,17 @@ def seed_full_label_page(seed):
         seed.label("filler-%d" % i, "ffffff", "")
 
 
+class RealGit(Git):
+    """The real adapter for a test to subclass: bound elsewhere, it stays the
+    subclass it is."""
+
+    def at(self, path):
+        return type(self)(super().at(path).cwd)
+
+    def at_top(self, path):
+        return self.at(path)
+
+
 class CountingGit:
     """<git>, a FakeGit, counting every method call made on it or on an
     adapter bound from it: <calls> all of them, <by_method> each adapter
