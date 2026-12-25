@@ -305,10 +305,10 @@ from orch import gh as real
 from orch.autopilot_session import epoch_iso
 from orch.common import (canonical_number, file_lines, file_write, plain_number, read_raw,
                          read_text, rm_f_or_raise, rm_rf_or_raise, stderr_write, trim)
-from orch.gh import (COMPLETED, ApprovalPr, AuthoredIssue, Authorship, CandidateRow, Check, Checks,
-                     Commit, CommitCheck, Comparison, FlowRow, GhFailed, IssueRow, LabelAddition,
-                     LabelledBody, LabelledPr, Limits, ListedPr, MergedPr, MergedPrCreated, MergedPrHead,
-                     Mergeability, MergeRefusal, OpenPr,
+from orch.gh import (COMPLETED, AnyStateIssue, ApprovalPr, AuthoredIssue, Authorship, CandidateRow,
+                     Check, Checks, Commit, CommitCheck, Comparison, FlowRow, GhFailed, IssueRow,
+                     LabelAddition, LabelledBody, LabelledPr, Limits, ListedPr, MergedPr,
+                     MergedPrCreated, MergedPrHead, Mergeability, MergeRefusal, OpenPr,
                      OpenPrBody, PrStateRefs, StateRow, Unparsed)
 from orch.git import Git
 from orch.repo import owner_name, repo_host
@@ -1475,6 +1475,15 @@ class FakeGh:
         real.labelled_limit_warn(self.env, len(rows), label)
         return rows
 
+    def issues_labelled_any_state(self, label: str) -> List[AnyStateIssue]:
+        self._failing("adapter_issues_labelled_any_state")
+        labelled = [n for n in reversed(_canonical_numbers(_store_path(self.store, "issues")))
+                    if not _pull(self.store, n)
+                    and real.label_listed(_labels(self.store, n), label)]
+        return [real.any_state_issue([n, _state(self.store, n), self._graphql_reason(n),
+                                      *self._authorship_of(n), _body(self.store, n) or ""])
+                for n in labelled[:real.effective_issue_list_limit(self.env)]]
+
     def issue_create(self, title: str, body: str, labels: Sequence[str]) -> int:
         self._failing("adapter_issue_create")
         n = self._next_number()
@@ -1827,8 +1836,12 @@ class FakeGh:
         closing_prs = [[pr, own, _pr_base(self.store, pr), _merge_commit(self.store, pr)]
                        for pr in _canonical_numbers(_store_path(self.store, "prs"))
                        if _pr_state(self.store, pr) == "MERGED" and n in _closing(self.store, pr)]
-        return [n, own, _state(self.store, n), _state_reason(self.store, n).upper() or None,
+        return [n, own, _state(self.store, n), self._graphql_reason(n),
                 _title(self.store, n) or "", closing_prs]
+
+    def _graphql_reason(self, n: int) -> Optional[str]:
+        """Issue #n's close reason as GraphQL's stateReason spells it."""
+        return _state_reason(self.store, n).upper() or None
 
     def _foreign_blocker_facts(self, blocker: str) -> list:
         """<blocker>, the <owner>/<name>#<n> of an issue of another
@@ -1970,7 +1983,8 @@ class FakeGh:
         limit, the oldest dropped, with a warning when the cut is reached."""
         self._failing("adapter_prs_merged_closing")
         rows = [MergedPr(n, _pr_head(self.store, n) or "", _merged_at(self.store, n),
-                         _closing(self.store, n), _cross_repository_flag(self.store, n))
+                         _closing(self.store, n), _cross_repository_flag(self.store, n),
+                         _merge_commit(self.store, n))
                 for n in self._cut(self._merged_into(base, since), search=True)]
         real.pr_list_limit_warn(self.env, len(rows), real.merged_prs_phrase(base, since),
                                 search=True)
@@ -1985,7 +1999,8 @@ class FakeGh:
         if _pr_state(self.store, n) != "MERGED" or _pr_base(self.store, n) != base:
             return []
         return [MergedPr(n, _pr_head(self.store, n) or "", _merged_at(self.store, n),
-                         _closing(self.store, n), _cross_repository_flag(self.store, n))]
+                         _closing(self.store, n), _cross_repository_flag(self.store, n),
+                         _merge_commit(self.store, n))]
 
     def prs_merged_bodies(self, base: str, since: str) -> str:
         """The stored body of every merged PR into <base>, newest first,

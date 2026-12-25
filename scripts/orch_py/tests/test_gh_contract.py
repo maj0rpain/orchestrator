@@ -18,8 +18,8 @@ import os
 
 import pytest
 
-from orch.gh import (ApprovalPr, AuthoredIssue, Authorship, CandidateRow, Check, ClaimRow,
-                     ClosingPr, Commit, CommitCheck, Comparison, FlowRow, Gh,
+from orch.gh import (AnyStateIssue, ApprovalPr, AuthoredIssue, Authorship, CandidateRow, Check,
+                     ClaimRow, ClosingPr, Commit, CommitCheck, Comparison, FlowRow, Gh,
                      GhFailed, IssueBlocker, IssueRow, LabelAddition, LabelledBody, LabelledPr,
                      ListedBlocker, ListedPr, Mergeability, MergeRefusal,
                      MergedPr, MergedPrCreated, MergedPrHead, OpenPr, OpenPrBody, Pool,
@@ -457,6 +457,49 @@ def test_a_base_broken_listing_that_fails_or_does_not_parse_is_never_an_empty_on
     fixture_gh.reply(AUTHORED_ISSUES, '[7,"ann","OWNER"]\n')
     with pytest.raises(Unparsed):
         real_gh(fixture_gh).issues_labelled_authored("base-broken")
+
+
+ANY_STATE_ISSUES = [
+    "api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
+    "-f", "label=base-broken",
+    "-f", "query=query($owner: String!, $name: String!, $label: String!, $endCursor: String)"
+    " { repository(owner: $owner, name: $name) { issues(states: [OPEN, CLOSED], labels: [$label],"
+    " orderBy: {field: CREATED_AT, direction: DESC}, first: 100, after: $endCursor)"
+    " { pageInfo { hasNextPage endCursor } nodes { number state stateReason"
+    " author { login } authorAssociation editor { login } timelineItems(last: 1,"
+    " itemTypes: [RENAMED_TITLE_EVENT]) { nodes { ... on RenamedTitleEvent {"
+    " actor { login } } } } body } } } }",
+    "--jq", ".data.repository.issues.nodes[] | [.number, .state, .stateReason,"
+            ' (.author.login // ""), (.authorAssociation // ""), (.editor.login // ""),'
+            ' (.timelineItems.nodes[0].actor.login // ""), .body] | tojson']
+
+
+def test_the_base_broken_issues_are_listed_newest_first_the_closed_ones_with_their_reason(
+        fixture_gh, capsys):
+    fixture_gh.reply(ANY_STATE_ISSUES,
+                     '[9,"OPEN","REOPENED","ann","OWNER","","","one\\r\\ntwo"]\n'
+                     '[8,"CLOSED","DUPLICATE","eve","NONE","bob","cid",""]\n'
+                     '[7,"CLOSED","NOT_PLANNED","ann","OWNER","","",""]\n'
+                     '[6,"CLOSED","COMPLETED","ann","OWNER","","",""]\n')
+
+    ann = Authorship("ann", "OWNER", "", "")
+    assert real_gh(fixture_gh).issues_labelled_any_state("base-broken") == [
+        AnyStateIssue(9, "open", ann, "one\r\ntwo"),
+        AnyStateIssue(8, "duplicate", Authorship("eve", "NONE", "bob", "cid"), ""),
+        AnyStateIssue(7, "not-planned", ann, ""),
+        AnyStateIssue(6, "completed", ann, "")]
+    assert (capsys.readouterr().err, fixture_gh.argvs()) == ("", [ANY_STATE_ISSUES])
+
+
+def test_a_listing_with_closed_issues_that_fails_or_does_not_parse_is_never_an_empty_one(
+        fixture_gh):
+    fixture_gh.reply(ANY_STATE_ISSUES, stderr="gh: Bad Gateway (HTTP 502)\n", exit=1)
+    with pytest.raises(GhFailed):
+        real_gh(fixture_gh).issues_labelled_any_state("base-broken")
+
+    fixture_gh.reply(ANY_STATE_ISSUES, '[7,"CLOSED","LOST","ann","OWNER","","",""]\n')
+    with pytest.raises(Unparsed):
+        real_gh(fixture_gh).issues_labelled_any_state("base-broken")
 
 
 def test_issues_open_candidate_rows_reads_both_pages_in_order_each_with_its_blockers(
@@ -1952,7 +1995,8 @@ def test_a_short_line_is_no_open_pr_with_its_mergeability():
 
 
 MERGED_CLOSING_JQ = ('.[] | [.number, .headRefName, (.mergedAt // ""),'
-                     ' [.closingIssuesReferences[].number], .isCrossRepository] | tojson')
+                     ' [.closingIssuesReferences[].number], .isCrossRepository,'
+                     ' (.mergeCommit.oid // "")] | tojson')
 
 
 MERGED_CLOSING_SINCE = "2026-03-01T00:00:00Z"
@@ -1962,7 +2006,8 @@ def merged_closing_argv(limit="1000"):
     return ["pr", "list", "--base", "main", "--state", "merged",
             "--search", "merged:>=%s sort:created-desc" % MERGED_CLOSING_SINCE,
             "--limit", limit,
-            "--json", "number,headRefName,mergedAt,closingIssuesReferences,isCrossRepository",
+            "--json", "number,headRefName,mergedAt,closingIssuesReferences,isCrossRepository,"
+                      "mergeCommit",
             "--jq", MERGED_CLOSING_JQ]
 
 
@@ -1974,38 +2019,41 @@ def merged_closing(fixture_gh, answer):
 
 
 def test_prs_merged_closing_lists_the_prs_merged_into_the_base_since_a_time(fixture_gh):
-    assert merged_closing(fixture_gh, '[9,"orch/5-x","2026-03-02T00:00:00Z",[5,7],false]\n'
-                                      '[8,"quick/6-y","2026-03-01T00:00:00Z",[],true]\n') == [
-        MergedPr(9, "orch/5-x", "2026-03-02T00:00:00Z", (5, 7), False),
-        MergedPr(8, "quick/6-y", "2026-03-01T00:00:00Z", (), True),
+    answer = ('[9,"orch/5-x","2026-03-02T00:00:00Z",[5,7],false,"abc123"]\n'
+              '[8,"quick/6-y","2026-03-01T00:00:00Z",[],true,"abc123"]\n')
+    assert merged_closing(fixture_gh, answer) == [
+        MergedPr(9, "orch/5-x", "2026-03-02T00:00:00Z", (5, 7), False, "abc123"),
+        MergedPr(8, "quick/6-y", "2026-03-01T00:00:00Z", (), True, "abc123"),
     ]
 
 
 def test_prs_merged_closing_reads_a_merge_time_github_sends_as_null_as_empty(fixture_gh):
-    assert merged_closing(fixture_gh, '[9,"orch/5-x","",[5],false]\n') == [
-        MergedPr(9, "orch/5-x", "", (5,), False)]
+    assert merged_closing(fixture_gh, '[9,"orch/5-x","",[5],false,"abc123"]\n') == [
+        MergedPr(9, "orch/5-x", "", (5,), False, "abc123")]
 
 
 def test_a_merged_closing_line_whose_closing_issues_are_not_a_list_is_unparsed(fixture_gh):
     with pytest.raises(Unparsed) as failed:
-        merged_closing(fixture_gh, '[8,"quick/6-y","2026-03-01T00:00:00Z",[],false]\n'
-                                   '[9,"orch/5-x","2026-03-02T00:00:00Z",5,false]\n')
+        merged_closing(fixture_gh, '[8,"quick/6-y","2026-03-01T00:00:00Z",[],false,"abc123"]\n'
+                                   '[9,"orch/5-x","2026-03-02T00:00:00Z",5,false,"abc123"]\n')
     assert failed.value.stderr == LISTING_UNPARSED
 
 
 @pytest.mark.parametrize("line", [
     '[9,"orch/5-x","2026-03-02T00:00:00Z",[5,7]]',
-    '[9,"orch/5-x","2026-03-02T00:00:00Z",[5,"7"],false]',
+    '[9,"orch/5-x","2026-03-02T00:00:00Z",[5,"7"],false,"abc123"]',
 ], ids=["short", "closing issue a string"])
 def test_a_line_that_is_no_merged_pr_with_its_closing_issues_is_unparsed(line):
-    assert_listing_unparsed('[8,"quick/6-y","2026-03-01T00:00:00Z",[],false]\n%s\n' % line, MERGED_PR_LISTING.row)
+    assert_listing_unparsed('[8,"quick/6-y","2026-03-01T00:00:00Z",[],false,"abc123"]\n%s\n'
+                            % line, MERGED_PR_LISTING.row)
 
 
 MERGED_ONE_ARGV = ["pr", "view", "9",
                    "--json", "number,headRefName,baseRefName,mergedAt,closingIssuesReferences,"
-                             "isCrossRepository",
+                             "isCrossRepository,mergeCommit",
                    "--jq", '[.number, .headRefName, .baseRefName, (.mergedAt // ""),'
-                           ' [.closingIssuesReferences[].number], .isCrossRepository] | tojson']
+                           ' [.closingIssuesReferences[].number], .isCrossRepository,'
+                           ' (.mergeCommit.oid // "")] | tojson']
 
 
 def merged_one(fixture_gh, answer):
@@ -2015,13 +2063,14 @@ def merged_one(fixture_gh, answer):
 
 
 def test_pr_merged_closing_reads_one_pr_merged_into_the_base(fixture_gh):
-    assert merged_one(fixture_gh, '[9,"orch/5-x","main","2026-03-02T00:00:00Z",[5,7],true]\n') == [
-        MergedPr(9, "orch/5-x", "2026-03-02T00:00:00Z", (5, 7), True)]
+    answer = '[9,"orch/5-x","main","2026-03-02T00:00:00Z",[5,7],true,"abc123"]\n'
+    assert merged_one(fixture_gh, answer) == [
+        MergedPr(9, "orch/5-x", "2026-03-02T00:00:00Z", (5, 7), True, "abc123")]
 
 
 @pytest.mark.parametrize("answer", [
-    '[9,"orch/5-x","release","2026-03-02T00:00:00Z",[5],false]\n',
-    '[9,"orch/5-x","main","",[5],false]\n',
+    '[9,"orch/5-x","release","2026-03-02T00:00:00Z",[5],false,"abc123"]\n',
+    '[9,"orch/5-x","main","",[5],false,"abc123"]\n',
 ], ids=["another-base", "empty-merge-time"])
 def test_a_pr_not_merged_into_the_base_is_no_merged_pr(fixture_gh, answer):
     assert merged_one(fixture_gh, answer) == []
@@ -2029,10 +2078,10 @@ def test_a_pr_not_merged_into_the_base_is_no_merged_pr(fixture_gh, answer):
 
 @pytest.mark.parametrize("answer", [
     "",
-    '[9,"orch/5-x","main","2026-03-02T00:00:00Z",[5],false]\n'
-    '[9,"orch/5-x","main","2026-03-02T00:00:00Z",[5],false]\n',
-    '[9,"orch/5-x",null,"2026-03-02T00:00:00Z",[5],false]\n',
-    '[9,"orch/5-x","main","2026-03-02T00:00:00Z",[5],"false"]\n',
+    '[9,"orch/5-x","main","2026-03-02T00:00:00Z",[5],false,"abc123"]\n'
+    '[9,"orch/5-x","main","2026-03-02T00:00:00Z",[5],false,"abc123"]\n',
+    '[9,"orch/5-x",null,"2026-03-02T00:00:00Z",[5],false,"abc123"]\n',
+    '[9,"orch/5-x","main","2026-03-02T00:00:00Z",[5],"false","abc123"]\n',
 ], ids=["empty", "two lines", "base null", "flag a string"])
 def test_a_merged_one_answer_that_does_not_parse_is_unparsed(fixture_gh, answer):
     with pytest.raises(Unparsed) as failed:
@@ -2101,7 +2150,7 @@ PLAIN_PR_LISTINGS = [
 SEARCH_PR_LISTINGS = [
     pytest.param(lambda gh: gh.prs_merged_closing("main", MERGED_CLOSING_SINCE),
                  merged_closing_argv,
-                 '[4,"topic","2026-03-02T00:00:00Z",[],false]\n',
+                 '[4,"topic","2026-03-02T00:00:00Z",[],false,"abc123"]\n',
                  "the PRs merged into main since 2026-03-01T00:00:00Z", id="merged closing"),
     pytest.param(lambda gh: gh.prs_merged_bodies("main", MERGED_CLOSING_SINCE).splitlines(),
                  lambda limit: merged_bodies_argv("main", MERGED_CLOSING_SINCE, limit),
