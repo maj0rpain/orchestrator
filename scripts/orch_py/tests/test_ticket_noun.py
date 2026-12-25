@@ -26,7 +26,8 @@ import pytest
 from conftest import (AUTOPILOT, CLAUDE, FOREIGN_BLOCKER, FOREIGN_LEFT_OUT, FOREIGN_PARENT_NONE,
                       GH_502, RECLAIM_ACTIVE, RECLAIM_DONE, TICKET_PARENT,
                       CloseReasonsRecorded, died_of, fake, hold_flow, labels_doc, no_worktrees,
-                      snapshot, sub_issue_line, unreadable, write_labels_doc, wt_path)
+                      seed_foreign_12, snapshot, sub_issue_line, unreadable, write_labels_doc,
+                      wt_path)
 from orch import ticket
 from orch.cli import run_context
 from orch.git_fake import FakeGit
@@ -107,6 +108,17 @@ def test_next_and_list_leave_out_a_sub_issue_of_another_repository_naming_it(
     assert orch_ticket(root, seed, "list", "90") == 0
     assert capsys.readouterr() == (
         "452 open\n450 open\n451 open\n453 closed\n454 open\n", FOREIGN_LEFT_OUT % 90)
+
+
+def test_list_leaves_a_sub_issue_of_another_repository_out_of_a_lagged_listing_naming_it(
+        root, seed, capsys, published):
+    seed.lag("adapter_sub_issues", 1, "\n".join((
+        sub_issue_line(90, 12, "OPEN", "0", repo="other-owner/other-repo"),
+        sub_issue_line(90, 452, "OPEN", "0"))))
+
+    assert orch_ticket(root, seed, "list", "90") == 0
+
+    assert capsys.readouterr() == ("452 open\n", FOREIGN_LEFT_OUT % 90)
 
 
 def test_next_lists_an_open_ticket_whose_only_blocker_is_of_another_repository(
@@ -496,9 +508,9 @@ def test_publish_writes_the_draft_s_blocked_by_section_from_its_blockers(
 # --- ticket exists ----------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("parent, code, printed", [
+@pytest.mark.parametrize("number, code, printed", [
     ("96", 0, "sub-issues\n"), ("98", 0, "collapsed\n"), ("99", 1, "")])
-def test_exists_prints_the_breakdown_s_kind_or_exits_1_for_none(root, seed, capsys, parent, code,
+def test_exists_prints_the_breakdown_s_kind_or_exits_1_for_none(root, seed, capsys, number, code,
                                                                 printed):
     for n in (96, 98, 99, 800):
         seed.issue(n, "open")
@@ -506,7 +518,7 @@ def test_exists_prints_the_breakdown_s_kind_or_exits_1_for_none(root, seed, caps
     seed.body(98, "The spec.\n\n## Ticket\n\nBuild it.\n")
     seed.body(99, "The spec, no breakdown yet.")
 
-    assert orch_ticket(root, seed, "exists", parent) == code
+    assert orch_ticket(root, seed, "exists", number) == code
 
     assert capsys.readouterr() == (printed, "")
 
@@ -660,20 +672,12 @@ def test_reset_through_the_noun_reopens_the_completed_and_drops_their_reports(ro
 
 @pytest.fixture
 def local_12(root, seed):
-    """Spec issue #40's breakdown - open ticket #41 and the foreign sub-issue
-    other-owner/other-repo#12 - beside the unrelated local #12, closed as
-    completed, a commented-on sub-issue of #30 blocked by #31. #12 and #41
-    each have a saved report. Answers a call reading all of the local #12:
-    its state and close reason, comments, parent's sub-issues, blockers and
-    report."""
-    for n in (30, 31, 40, 41):
-        seed.issue(n, "open")
+    """seed_foreign_12's scenario, the local #12 closed as completed. #12 and
+    #41 each have a saved report. Answers a call reading all of the local
+    #12: its state and close reason, comments, parent's sub-issues, blockers
+    and report."""
     seed.issue(12, "closed", reason="completed")
-    seed.comment(12, "ann", "2026-01-01T00:00:00Z", "Unrelated.")
-    seed.sub_issue(30, 12)
-    seed.blocked_by(12, 31)
-    seed.sub_issue(40, 41)
-    seed.foreign_sub_issue(40, "other-owner/other-repo", 12)
+    seed_foreign_12(seed)
     reports = root / ".orchestrator" / "reports"
     reports.mkdir(parents=True)
     for n in (12, 41):

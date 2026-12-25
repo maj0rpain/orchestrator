@@ -8,7 +8,10 @@ the labels, comments and claim on the store, the pause files, the run record
 and the session log. Ported from the bash sections that held run: autopilot
 tick and run, autopilot session end, the budget and the final reply, a
 start-up read that meets a GitHub limit, the session log's GitHub usage
-line, the sync request's session, and the Session log module's reads."""
+line, the sync request's session, and the Session log module's reads - save the
+cases of orch.autopilot's departures from bash, which have no bash original,
+among them those of a last reply marked not an error, left out of the
+usage-limit search."""
 from __future__ import annotations
 
 import json

@@ -355,16 +355,17 @@ def ticket_exists(gh, parent: str) -> Optional[str]:
 
 def ticket_edge_preconditions(gh, n: str, by: Sequence[int], *, parent: Optional[str] = None,
                               listing: Optional[Sequence[SubIssue]] = None) -> None:
-    """Dies, before any write, unless ticket <n> is a sub-issue, is open,
-    and every <by> issue is its sibling - checked in that order, against
-    one sub-issue listing of <n>'s parent. A caller holding that listing
-    hands <parent> and <listing>, and no GitHub read is made; else two
-    are: <n>'s parent, then its listing. A closed blocker is allowed. The
-    pair is checked here: one without the other is a ValueError, raised
-    before any GitHub read."""
+    """Dies, before any write, unless ticket <n> is a sub-issue of an issue
+    of this repo, is open, and every <by> issue is its sibling - checked in
+    that order, against one sub-issue listing of <n>'s parent. A caller
+    holding that listing hands <parent> and <listing>, and no GitHub read is
+    made; else two are: <n>'s parent, then its listing. A closed blocker is
+    allowed. The pair is checked here: one without the other is a
+    ValueError, raised before any GitHub read."""
     if (parent is None) != (listing is None):
         raise ValueError("ticket_edge_preconditions takes parent and listing both or neither")
-    no_ticket = "#%s is not a sub-issue, so it is no ticket of a breakdown" % n
+    no_ticket = ("#%s is not a sub-issue of an issue of this repo, so it is no ticket of a breakdown"
+                 % n)
     if listing is None:
         found = gh_or_die("read issue #%s's parent" % n, gh.issue_parent, int(n))
         if found is None:

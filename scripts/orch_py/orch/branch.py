@@ -466,11 +466,11 @@ class Merged(NamedTuple):
 
 
 class Synced(NamedTuple):
-    """A finished sync: the base's <tip> it recorded, and the tips of the push
+    """A finished sync: the base's <tip> it recorded, and the <tips> of the push
     it made, None where it had nothing to push."""
 
     tip: str
-    pushed: Optional[PushedTips]
+    tips: Optional[PushedTips]
 
 
 class BaseSync(NamedTuple):
@@ -572,8 +572,8 @@ def base_sync(cmd: CheckoutRun, target: SyncTarget, finish: bool) -> Synced:
     copy = RemoteCopy(remote, branch) if upstream == "refs/heads/" + branch else None
     sync = BaseSync(cmd.checkout, branch, target.base, copy, target.held_state, finish)
     merged = _finish_sync(sync) if finish else _start_sync(sync)
-    pushed = None if copy is None else _push(sync, copy, merged.copy_tip)
-    return Synced(merged.tip, pushed)
+    tips = None if copy is None else _push(sync, copy, merged.copy_tip)
+    return Synced(merged.tip, tips)
 
 
 def _push(sync: BaseSync, copy: RemoteCopy, copy_tip: str) -> Optional[PushedTips]:

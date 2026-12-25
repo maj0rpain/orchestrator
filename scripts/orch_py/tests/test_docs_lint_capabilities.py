@@ -6,8 +6,10 @@ name, and the reference's table, its Agent settings section (#1359), its
 Unverified Junie cells (#2003, #1986) and its fallbacks for opening a report
 (#1309), running a subagent pool (#3118) and starting a fresh subagent as a
 defined agent (#4647) keep their shape. Each test asserts only what a rule
-returns."""
+returns, but for the one that the fallback rule's type hints resolve (#6425)."""
 from __future__ import annotations
+
+import typing
 
 import pytest
 
@@ -236,6 +238,12 @@ def test_the_report_fallback_accepts_a_reference_with_the_row_and_any_subsection
           "", "Say where the file is.")
 
     assert scan_capability_fallback(str(tmp_path), OPEN_REPORT) == []
+
+
+def test_the_fallback_rules_type_hints_resolve():
+    hints = typing.get_type_hints(scan_capability_fallback)
+
+    assert hints["tokens"] == typing.Tuple[str, str]
 
 
 # --- subagent pool (#3118) ----------------------------------------------------
