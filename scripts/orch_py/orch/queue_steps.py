@@ -145,14 +145,15 @@ def _conflicts_sent_off(run: QueueRun, base: str, order: List[Placed]) -> List[P
         return order
     conflicting = [placed for placed in order
                    if not placed.pr.busy and _conflicts_with_base(run, tip, placed.pr)]
+    sent_off = conflicting
     if conflicting and base_failing(run, base):
-        conflicting = [placed for placed in conflicting
-                       if run.readings.breakages.is_fix(placed.pr.issue, base)]
-    for placed in conflicting:
+        sent_off = [placed for placed in conflicting
+                    if run.readings.breakages.is_fix(placed.pr.issue, base)]
+    for placed in sent_off:
         _conflict_request(run, placed.pr)
         if github_paused(run.tick_run):
             break
-    return [placed for placed in order if placed not in conflicting]
+    return [placed for placed in order if placed not in sent_off]
 
 
 def _suspects_step(run: QueueRun, base: str, suspects: Sequence[BatchedPr],

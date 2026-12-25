@@ -57,7 +57,8 @@ from orch.merge_approval import QueuedPr
 from orch.merge_batch import combined
 from orch.merge_queue import LANDED, WAIT_MAX, Move, Turn, known_tip, turn_of
 from orch.merge_step import QueueRun, merge_at_head, pr_in_session, sync_free, turn_unjudged
-from orch.merge_wait import ON_BATCH, ON_RERUN, wait_since, wait_start, wait_started_and_over
+from orch.merge_wait import (ON_BATCH, ON_RERUN, on_rerun_of, wait_since, wait_start,
+                             wait_started_and_over)
 from orch.queue_look import WaitedPr
 from orch.standing import STANDING_MERGE_PHASE, host_id
 from orch.tick_step import failed_jobs_rerun, step_claim_release, step_claims, still_due
@@ -496,26 +497,30 @@ def _rerun_awaited(run: QueueRun, batch: BatchPr, failed: Sequence[CommitCheck],
     no run that one of the <unfinished> checks is still of, and may take <run>'s
     grace to show a rerun it accepted, or longer, up to the wait limit, where it then
     refuses another. The wait limit starts again with the rerun. False where nothing
-    can be rerun."""
+    can be rerun, so also where GitHub refuses each of these runs and accepted a rerun
+    of none of them before, whatever it accepted of the batch's other runs."""
     runs = actions_runs(failed)
     if not runs:
         return False
     if runs.keys() & actions_runs(unfinished).keys():
         return not _wait_over(run, batch, WAIT_MAX)
     main, now = run.tick_run.main, int(run.tick_run.ap.clock())
-    asked = wait_since(main, batch.number, batch.head, ON_RERUN, now)
-    if asked is not None and now - asked < run.grace:
+    asked = [wait_since(main, batch.number, batch.head, on_rerun_of(failed_run), now)
+             for failed_run in runs]
+    accepted_before = [since for since in asked if since is not None]
+    if any(now - since < run.grace for since in accepted_before):
         return True
     reruns = failed_jobs_rerun(
         run.tick_run, "PR #%d: this merge batch fails at %s" % (batch.number, batch.head),
         list(runs))
     if reruns.accepted:
-        wait_start(main, batch.number, batch.head, ON_RERUN, now)
+        for on in (ON_RERUN, *map(on_rerun_of, reruns.accepted)):
+            wait_start(main, batch.number, batch.head, on, now)
         run.left.waited[batch.base] = WaitedPr(batch.number, batch.head, batch=True)
     if reruns.accepted or reruns.unanswered:
         return True
     # A rerun accepted before may be why GitHub refuses this one: its run is in progress.
-    return asked is not None and not _wait_over(run, batch, WAIT_MAX)
+    return bool(accepted_before) and not _wait_over(run, batch, WAIT_MAX)
 
 
 def _batch_merge(run: QueueRun, batch: OpenBatch, prs: Sequence[QueuedPr],

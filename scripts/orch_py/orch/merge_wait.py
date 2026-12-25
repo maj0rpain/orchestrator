@@ -6,10 +6,11 @@ also tells that the PR's turn has begun at that head (wait_since). It is kept in
 a wait file of this clone, <autopilot dir>/merge-wait/<pr>-<head SHA>, holding
 epoch seconds, so each head has its own; for a batch PR in <autopilot
 dir>/batch-wait, by the same names, where the rerun of a failed batch's jobs starts
-its wait afresh, in the file of that name ending in -rerun. The first of a head's syncs that a later
-tick is to finish starts a wait of its own, on the syncs, in the file of that
-name ending in -sync, and for a recovery sync in <autopilot
-dir>/recovery-wait/<pr>-<head SHA>, a folder of its own, since the merge queue
+its wait afresh, in the file of that name ending in -rerun, and each Actions run
+whose rerun GitHub accepted has one of its own, ending in -rerun-<run>. The first
+of a head's syncs that a later tick is to finish starts a wait of its own, on the
+syncs, in the file of that name ending in -sync, and for a recovery sync in
+<autopilot dir>/recovery-wait/<pr>-<head SHA>, a folder of its own, since the merge queue
 ends every wait in its folder on a PR it does not hold.
 
 A step of the tick starts a wait and asks whether it is over in one call
@@ -54,8 +55,16 @@ ON_SYNC = WaitOn(QUEUE_WAITS, "-sync")
 ON_BATCH = WaitOn(BATCH_WAITS, "")
 ON_RERUN = WaitOn(BATCH_WAITS, "-rerun")
 ON_RECOVERY = WaitOn(RECOVERY_WAITS, "")
+
+
+def on_rerun_of(run: int) -> WaitOn:
+    """The wait on a batch PR since GitHub accepted the rerun of the failed jobs of its
+    Actions run <run>."""
+    return WaitOn(BATCH_WAITS, "%s-%d" % (ON_RERUN.suffix, run))
+
+
 # A wait file's name; anything else in a folder is left alone.
-WAIT_NAME = re.compile(r"(?P<pr>[0-9]+)-(?P<head>[0-9a-f]+)(?:%s|%s)?"
+WAIT_NAME = re.compile(r"(?P<pr>[0-9]+)-(?P<head>[0-9a-f]+)(?:%s|%s(?:-[0-9]+)?)?"
                        % (ON_SYNC.suffix, ON_RERUN.suffix))
 
 

@@ -728,12 +728,13 @@ Where no batch can be built of a half, such as when two of its PRs conflict on a
 base that has moved, its first PR has its turn alone.
 
 While there are suspects, no other PR of that base is batched or merged, but for
-the PR of its open `base-broken` issue while the base is failing. A suspect that
-changes in one of the ways that give a batch up is no longer one, whether it is
-in the batch, has its turn alone or waits in the other half. The same holds for
-one set aside for another reason than its checks. The queue's own sync of a
-suspect is no such change. The others stay suspects in their order, and once
-none is left the PRs of the base are batched as before.
+the PR of its open `base-broken` issue while the base is failing, and a PR up to
+date with the base whose own turn has begun, which is finished first. A suspect
+that changes in one of the ways that give a batch up is no longer one, whether
+it is in the batch, has its turn alone or waits in the other half. The same
+holds for one set aside for another reason than its checks. The queue's own sync
+of a suspect is no such change. The others stay suspects in their order, and
+once none is left the PRs of the base are batched as before.
 
 The suspects of each base are kept in `.orchestrator/autopilot/batch-suspects`
 in the main checkout. Losing the file only means that a full batch is tried

@@ -21,7 +21,7 @@ which of the others; `autopilot run` uses the run and the pause too.
 from __future__ import annotations
 
 import os
-from typing import Any, Callable, Dict, NamedTuple, Optional, Sequence
+from typing import Any, Callable, Dict, List, NamedTuple, Optional, Sequence
 
 from orch import liveness
 from orch.autopilot_session import epoch_iso, github_pause
@@ -171,11 +171,11 @@ def still_due(what: str, step: str, holds: Callable[[], bool]) -> Optional[bool]
 
 
 class Reruns(NamedTuple):
-    """What asking GitHub to rerun Actions runs came to: whether it <accepted>
-    one; whether one is <unanswered>, or was not asked for since a GitHub pause
-    holds; and each run it <refused>, with its reason."""
+    """What asking GitHub to rerun Actions runs came to: the runs it <accepted>;
+    whether one is <unanswered>, or was not asked for since a GitHub pause holds; and
+    each run it <refused>, with its reason."""
 
-    accepted: bool
+    accepted: List[int]
     unanswered: bool
     refused: Dict[int, str]
 
@@ -184,7 +184,8 @@ def failed_jobs_rerun(tick_run: TickRun, fails: str, runs: Sequence[int]) -> Rer
     """Asks GitHub to rerun the failed jobs of each of the Actions <runs>, for what
     <fails>, as a message opens. A run refused or not answered is warned of. A
     GitHub pause holding after a call ends the calls."""
-    accepted = unanswered = False
+    accepted: List[int] = []
+    unanswered = False
     refused: Dict[int, str] = {}
     for run in runs:
         try:
@@ -198,7 +199,7 @@ def failed_jobs_rerun(tick_run: TickRun, fails: str, runs: Sequence[int]) -> Rer
             continue
         if refusal is None:
             stdout_write("%s: reran the failed jobs of Actions run %d\n" % (fails, run))
-            accepted = True
+            accepted.append(run)
         else:
             warn("%s: GitHub refused to rerun the failed jobs of Actions run %d: %s"
                  % (fails, run, refusal))

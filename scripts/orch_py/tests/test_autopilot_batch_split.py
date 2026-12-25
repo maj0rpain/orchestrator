@@ -23,6 +23,8 @@ from test_autopilot_tick import NOW, TickCountingGh, head_of
 RERUN = "adapter_run_rerun_failed_jobs"
 # The run of the failed check "build", as the gh fake's checks link it.
 RUN = "4242"
+# The run of the check "test", where that failed too.
+OTHER_RUN = "4343"
 
 
 class Splits(Batches):
@@ -220,6 +222,37 @@ def test_a_rerun_not_shown_yet_whose_repeat_is_refused_is_waited_for_up_to_the_l
     assert_given_up(t, batch, "its checks failed: build")
 
 
+BOTH_FAILED = [build("fail"), SeededCheck("fail", "test", attempt="1", run=OTHER_RUN)]
+OTHER_PASSED = [build("fail"), SeededCheck("pass", "test", attempt="2", run=OTHER_RUN)]
+
+
+def test_a_batch_is_split_once_its_accepted_rerun_is_over_where_another_run_s_was_refused(t):
+    batch = under_test(t)
+    answers(t, batch, "tworuns", *BOTH_FAILED)
+    refused(t)
+    assert t.tick() == 0
+    assert t.seed.reruns() == [OTHER_RUN]
+    assert_going_on(t, batch)
+
+    answers(t, batch, "failing", *OTHER_PASSED)
+    refused(t)
+    assert t.tick() == 0
+    assert_given_up(t, batch, "its checks failed: build")
+
+
+def test_an_accepted_rerun_not_shown_yet_is_waited_for_where_another_run_s_is_over(t):
+    batch = under_test(t)
+    answers(t, batch, "tworuns", *BOTH_FAILED)
+    assert t.tick() == 0
+    assert t.seed.reruns() == [RUN, OTHER_RUN]
+
+    answers(t, batch, "failing", *OTHER_PASSED)
+    t.after(HOUR - 1)
+    refused(t)
+    assert t.tick() == 0
+    assert_going_on(t, batch)
+
+
 def test_a_failed_check_whose_run_is_not_over_is_waited_for(t, capsys):
     # GitHub refuses to rerun a run in progress, here for a check that is not required.
     batch = under_test(t)
@@ -262,7 +295,7 @@ def test_a_failed_batch_with_checks_still_pending_is_neither_rerun_nor_split(t, 
 @pytest.mark.parametrize("answer, checks, names", [
     ("failing", [build("pending", 2)], "build"),
     ("failing", [build("pass", 2)], "build"),
-    ("tworuns", [build("pending", 2), SeededCheck("fail", "test", attempt="2", run="4343")],
+    ("tworuns", [build("pending", 2), SeededCheck("fail", "test", attempt="2", run=OTHER_RUN)],
      "build, test"),
 ], ids=["it runs", "it passed", "it runs beside a check that failed again"])
 def test_a_rerun_that_shows_only_on_the_commit_yet_is_waited_for_up_to_the_limit(
