@@ -53,7 +53,8 @@ def pending_of(standing: Standing, entries: List[Entry]) -> Optional[Pending]:
         else:
             return None
     if question is not None and (stop is None or question > stop):
-        kind, index = REPLIED if timeline_replied(entries) else QUESTION, question
+        kind = REPLIED if timeline_replied(entries) else QUESTION
+        index = question
     elif stop is not None:
         kind, index = STOP, stop
     else:
