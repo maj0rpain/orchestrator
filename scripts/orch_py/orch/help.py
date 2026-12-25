@@ -869,7 +869,14 @@ orch.sh - deterministic operations for the orchestrator flow
                               that already exists, and one whose folder is
                               gone while git still records a worktree there,
                               naming the commands that clear the record; a
-                              failed fetch or marker write leaves no worktree
+                              failed fetch or marker write leaves no worktree.
+                              Run again after a killed or failed run that left
+                              its worktree, it finishes that worktree with this
+                              run's --issue, fetching nothing, and prints its
+                              path; one with uncommitted changes or untracked
+                              files, or whose status cannot be read, is
+                              refused, naming the commands that clear it, and
+                              so is a name another run is still adding
   side-checkout list          print <slug> <path> and then its flow
                               (flow <slug> <phase> #<issue>), its branch
                               (branch <name>), or (no branch), for each side

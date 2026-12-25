@@ -1069,6 +1069,7 @@ def test_a_marker_that_cannot_be_written_takes_the_fresh_worktree_back_out(
         capsys, tmp_path, seed, breaks):
     recording = Adding(tmp_path, seed, cls=RecordingGit)
     path, marker = recording.addable("nomarker")
+    recording.git.at(recording.main).seed("worktree_remove", path, answer=None)
     if breaks == "no-git-folder":
         recording.git.at(path).seed("absolute_git_dir", answer=None)
     else:

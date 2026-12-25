@@ -1369,12 +1369,15 @@ human's request for a side checkout.
 
 `orch.sh side-checkout add <slug> --issue N` makes a side checkout for a
 quick implementation and records `N`, its issue, in the side checkout's
-ownership marker; without `--issue` the marker records nothing. Run inside a
-checkout, `orch.sh side-checkout issue` prints the recorded issue, and exits 1,
-printing nothing,
-in a checkout that is not a side checkout or records none, so a session
-opened there picks the issue up without being told. `side-checkout list`
-appends `quick #N` to each side checkout that records one.
+ownership marker; without `--issue` the marker records nothing. Run again
+after a killed or failed `add` left its worktree without the marker, it
+completes that side checkout, recording the rerun's `--issue`; one holding
+uncommitted changes or untracked files is refused, with the commands that clear
+it. Run inside a checkout, `orch.sh side-checkout issue` prints the recorded
+issue, and exits 1, printing nothing, in a checkout that is not a side checkout
+or records none, so a session opened there picks the issue up without being
+told. `side-checkout list` appends `quick #N` to each side checkout that records
+one.
 
 `/clear` (and Junie's `/new`) resets the once-per-session marker: a
 `SessionStart` hook on source `clear`, `hook.py session_start`, deletes the

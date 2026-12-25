@@ -465,6 +465,7 @@ MOVED_COMMANDS = (
     "worktree_force_remove",
     "worktree_prune",
     "worktree_add_detached",
+    "worktree_unlock",
     "fetch_pr_head",
     "push",
     "push_new_ref",
@@ -1939,6 +1940,16 @@ def test_a_detached_worktree_is_added_at_a_ref_the_same_from_a_real_repo_and_the
     assert command_fails_alike(Git(cwd=str(elsewhere)).at(str(forking)),
                                "worktree_add_detached", str(path),
                                "HEAD").stderr.startswith("fatal: ")
+
+
+def test_a_locked_worktree_is_unlocked_the_same_from_a_real_repo_and_the_fake(forking, tmp_path):
+    path = tmp_path / "locked"
+    run_git(forking, "worktree", "add", "-q", "--detach", "--lock", str(path), "HEAD")
+    git = Git(cwd=str(tmp_path)).at(str(forking))
+
+    assert alike(git, "worktree_unlock", str(path)) is None
+    assert "locked" not in run_git(forking, "worktree", "list", "--porcelain").split()
+    assert command_fails_alike(git, "worktree_unlock", str(path)).stderr.startswith("fatal: ")
 
 
 # --- the lens bench's operations, run where the adapter is bound -----------------

@@ -84,6 +84,7 @@ COULD_NOT: Dict[str, Any] = {
     "remote_delete": GitFailure(1, ""),
     "worktree_remove": GitFailure(1, ""),
     "worktree_add_detached": GitFailure(1, ""),
+    "worktree_unlock": GitFailure(1, ""),
     "toplevel_read": GitFailure(1, ""),
     "show": GitFailure(1, ""),
     "worktree_force_remove": GitFailure(1, ""),

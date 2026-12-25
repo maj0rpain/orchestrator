@@ -826,7 +826,8 @@ class Git:
         return {"true": True, "false": False}.get(answer or "")
 
     # A worktree's removal - the side checkout's teardown and the ticket
-    # worktree's - and side-checkout add's detached worktree.
+    # worktree's - and side-checkout add's detached worktree, and its unlock
+    # of one a killed add left.
 
     def worktree_remove(self, path: str) -> Optional[GitFailure]:
         """`worktree remove <path>`, never with force: None when the worktree
@@ -839,6 +840,12 @@ class Git:
         on no branch, at the commit <ref> names. None when it was added, else
         git's status and stderr."""
         return self._failure(["worktree", "add", "-q", "--detach", path, ref])
+
+    def worktree_unlock(self, path: str) -> Optional[GitFailure]:
+        """`worktree unlock <path>`: None when git no longer holds the
+        worktree there locked, else git's status and stderr - one that was
+        not locked included."""
+        return self._failure(["worktree", "unlock", path])
 
     # The root read with git's refusal kept - root resolution's (orch.root),
     # the lens bench's (orch.lens_bench) and the width reader's (orch.width)
