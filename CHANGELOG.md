@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.10.22
+
+The tests build every ticket worktree path under a `Path` root with a shared helper (#6653). The new `wt_dir` returns the path as a `Path`, and `wt_path` returns the same path as a string, so no caller wraps `wt_path`'s result back into a `Path`. The checkout tests' fixtures no longer spell a real ticket's path by hand, and their `feature_repo` is now `copied_main`, since it copies whichever template it is given. What each test checks is unchanged.
+
 ## 7.10.21
 
 The discard rule's code says each thing once, with no change in behaviour (#6652). The work to discard is one `WorkToDiscard` record with a single `any` answer, which the flow-branch discard and `orch.sh branch create` both ask, and one helper holds the message of a failed discard step. A `branch create` test that repeated two others is gone, and the tests share one setup of an am stopped inside a rebase.

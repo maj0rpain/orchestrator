@@ -13,7 +13,6 @@ ticket-worktree module's, verbatim."""
 from __future__ import annotations
 
 import shutil
-from pathlib import Path
 
 import pytest
 
@@ -39,6 +38,7 @@ from conftest import (
     tip,
     worktree_add,
     write,
+    wt_dir,
     wt_path,
 )
 from orch.archive import archive_root
@@ -66,7 +66,7 @@ UNREADABLE = "orch: could not read the checkouts - git worktree list failed\n"
 @pytest.fixture(scope="module")
 def feature_template(tmp_path_factory):
     """A repository with one commit on orch/1-feature, built once for this
-    file and never changed after, for feature_repo to copy: its root."""
+    file and never changed after, for copied_main to copy: its root."""
     root = tmp_path_factory.mktemp("feature") / "main"
     git_repo(root)
     committed(root, {"a.txt": "a\n"}, "first")
@@ -74,7 +74,7 @@ def feature_template(tmp_path_factory):
     return root
 
 
-def feature_repo(template, base):
+def copied_main(template, base):
     """A private copy at <base>/main, <base> resolved, of the repository at
     <template>, feature_template's or one built on it: its root."""
     root = base / "main"
@@ -86,7 +86,7 @@ def feature_repo(template, base):
 def main(feature_template, tmp_path):
     """A repository with one commit on orch/1-feature, a private copy of
     feature_template: its root, resolved."""
-    return feature_repo(feature_template, tmp_path.resolve())
+    return copied_main(feature_template, tmp_path.resolve())
 
 
 @pytest.fixture(scope="module")
@@ -96,7 +96,7 @@ def walked(feature_template, tmp_path_factory):
     checkouts' markers are empty (alpha), 012 (padded) and 7 and 8 on two
     lines (two); ticket worktree t9 carries a copied marker 9."""
     base = tmp_path_factory.mktemp("walked").resolve()
-    main = feature_repo(feature_template, base)
+    main = copied_main(feature_template, base)
     worktrees = main / ".orchestrator" / "worktrees"
     sides = main / ".orchestrator" / "checkouts"
     side = worktree_add(main, sides / "alpha", "-b", "side-branch")
@@ -104,17 +104,18 @@ def walked(feature_template, tmp_path_factory):
         "side": side,
         "padded": worktree_add(main, sides / "padded", "-b", "padded"),
         "two": worktree_add(main, sides / "two", "-b", "two"),
-        "t7": worktree_add(main, worktrees / "t7", "-b", "orch/1-feature--t7"),
-        "t3": worktree_add(main, Path(wt_path(side, 3)), "-b", "side-branch--t3"),
-        "t8": worktree_add(main, worktrees / "t8", "-b", "orch/1-feature--t8"),
+        "t7": worktree_add(main, wt_dir(main, 7), "-b", "orch/1-feature--t7"),
+        "t3": worktree_add(main, wt_dir(side, 3), "-b", "side-branch--t3"),
+        "t8": worktree_add(main, wt_dir(main, 8), "-b", "orch/1-feature--t8"),
         "spaced": worktree_add(main, base / "hand made", "-b", "spaced"),
         "hand": worktree_add(main, base / "hand", "-b", "handmade"),
         "flowed": worktree_add(main, base / "flowed", "-b", "flowed"),
         "detached": worktree_add(main, base / "detached", "--detach"),
         "gone": worktree_add(main, base / "gone", "-b", "gone"),
     }
-    for name in ("t0", "t01", "tfoo", "t9"):
+    for name in ("t0", "t01", "tfoo"):
         made[name] = worktree_add(main, worktrees / name, "--detach")
+    made["t9"] = worktree_add(main, wt_dir(main, 9), "--detach")
     mark_side(side)
     mark_side(made["padded"], "012\n")
     mark_side(made["two"], "7\n8\n")
@@ -298,8 +299,8 @@ def test_a_relative_path_s_in_place_archive_home_is_the_near_checkout(decoyed, m
 def test_a_relative_path_s_ticket_facts_read_the_near_checkout_s_ticket_worktree(
         main, decoyed, monkeypatch):
     _, near, far = decoyed
-    t3 = worktree_add(main, Path(wt_path(near / "wt", 3)), "-b", "wt--t3")
-    git_repo(Path(wt_path(far / "wt", 3)))
+    t3 = worktree_add(main, wt_dir(near / "wt", 3), "-b", "wt--t3")
+    git_repo(wt_dir(far / "wt", 3))
     facts = ticket_facts(near_wt(decoyed, monkeypatch), "3")
 
     assert (facts.root, facts.path, facts.worktree) == ("wt", str(t3), WORKTREE)
@@ -314,27 +315,25 @@ def ticketed(feature_template, tmp_path_factory):
     ticket worktrees t4 and t12 under it, a hand-made t0, and a side
     checkout's own t5: (main, side)."""
     base = tmp_path_factory.mktemp("ticketed").resolve()
-    main = feature_repo(feature_template, base)
+    main = copied_main(feature_template, base)
     worktrees = main / ".orchestrator" / "worktrees"
-    worktree_add(main, worktrees / "t12", "-b", "orch/1-feature--t12")
-    worktree_add(main, worktrees / "t4", "-b", "orch/1-feature--t4")
+    worktree_add(main, wt_dir(main, 12), "-b", "orch/1-feature--t12")
+    worktree_add(main, wt_dir(main, 4), "-b", "orch/1-feature--t4")
     worktree_add(main, worktrees / "t0", "--detach")
     side = worktree_add(main, base / "side", "-b", "side")
-    worktree_add(main, Path(wt_path(side, 5)), "-b", "side--t5")
+    worktree_add(main, wt_dir(side, 5), "-b", "side--t5")
     return main, side
 
 
 def test_the_ticket_worktrees_under_a_checkout_are_its_own(ticketed):
     main, side = ticketed
-    worktrees = str(main / ".orchestrator" / "worktrees")
 
     assert sorted(ticket_worktrees_under(Git(cwd=str(main)), str(main))) == [
-        ("12", worktrees + "/t12"), ("4", worktrees + "/t4")]
+        ("12", wt_path(main, 12)), ("4", wt_path(main, 4))]
 
 
 def test_the_ticket_worktree_refusal_names_each_left_and_its_remove_command(ticketed, capsys):
     main, _ = ticketed
-    worktrees = str(main / ".orchestrator" / "worktrees")
 
     code, out, err = died_of(capsys, lambda: refuse_ticket_worktrees(
         Git(cwd=str(main)), str(main), "a redo would strand their unmerged ticket work"))
@@ -343,10 +342,10 @@ def test_the_ticket_worktree_refusal_names_each_left_and_its_remove_command(tick
     assert err == (
         "orch: ticket worktrees are left under %s - a redo would strand their unmerged"
         " ticket work:\n"
-        "       %s/t12 (orch.sh ticket-worktree remove 12)\n"
-        "       %s/t4 (orch.sh ticket-worktree remove 4)\n"
+        "       %s (orch.sh ticket-worktree remove 12)\n"
+        "       %s (orch.sh ticket-worktree remove 4)\n"
         "     Remove each with orch.sh ticket-worktree remove <n> first.\n"
-        % (main, worktrees, worktrees))
+        % (main, wt_path(main, 12), wt_path(main, 4)))
 
 
 def test_no_ticket_worktree_left_is_no_refusal(main):
@@ -579,7 +578,7 @@ def stuck_template(feature_template, tmp_path_factory):
     edited one way on TICKET and another way on orch/1-feature, as ticket_t5
     and conflict_edits make them, t5 then removed, so no path in a copy
     points back here: its root."""
-    main = feature_repo(feature_template, tmp_path_factory.mktemp("stuck").resolve())
+    main = copied_main(feature_template, tmp_path_factory.mktemp("stuck").resolve())
     wt = ticket_t5(main, TICKET)
     conflict_edits(wt, main, "a.txt")
     run_git(main, "worktree", "remove", str(wt))
@@ -591,8 +590,8 @@ def stuck(stuck_template, tmp_path):
     """A private copy of stuck_template, on orch/1-feature, with ticket
     worktree t5 added on its existing branch TICKET, the two branches
     conflicting on a.txt: (main, t5)."""
-    main = feature_repo(stuck_template, tmp_path.resolve())
-    wt = Path(wt_path(main, 5))
+    main = copied_main(stuck_template, tmp_path.resolve())
+    wt = wt_dir(main, 5)
     run_git(main, "worktree", "add", "-q", str(wt), TICKET)
     return main, wt
 
@@ -797,7 +796,7 @@ def test_the_discard_sequence_removes_nested_repositories_in_a_ticket_worktree(s
 def test_the_discard_sequence_removes_nested_repositories_in_a_side_checkout_not_its_worktrees(
         stuck, side_root):
     main, _ = stuck
-    ticket = worktree_add(main, Path(wt_path(side_root, 3)), "-b", "alpha--t3")
+    ticket = worktree_add(main, wt_dir(side_root, 3), "-b", "alpha--t3")
     (ticket / "a.txt").write_text("in progress\n")
     leave_nested(side_root)
 

@@ -19,7 +19,6 @@ import subprocess
 import sys
 import threading
 import time
-from pathlib import Path
 
 import pytest
 
@@ -38,7 +37,7 @@ from conftest import (
     verification_store,
     worktree_add,
     write,
-    wt_path,
+    wt_dir,
 )
 from orch import verification
 from orch.cli import run_context
@@ -335,7 +334,7 @@ def side_checkout(repo, path):
     """A side checkout of <repo> made at <path>, a resolved Path, and its
     ticket worktree t5: their roots."""
     worktree_add(repo, path, "-b", "side")
-    ticket = worktree_add(repo, Path(wt_path(path, 5)), "-b", "t5")
+    ticket = worktree_add(repo, wt_dir(path, 5), "-b", "t5")
     return path, ticket
 
 
