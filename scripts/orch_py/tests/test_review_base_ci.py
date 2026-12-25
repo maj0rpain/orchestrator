@@ -106,6 +106,15 @@ def test_a_base_is_green_while_a_commit_newer_than_the_pr_s_two_still_runs_check
     assert flow.base_ci(capsys) == (0, "green\n", "")
 
 
+def test_a_base_being_rerun_is_failing_whatever_its_first_attempt_came_to(flow, capsys):
+    flow.base(TIP, OLDER, contained=OLDER)
+    flow.seed.commit_checks(TIP, check("pass", "lint", 5),
+                            check("pending", "suite", 5, 9)._replace(attempt="2"))
+    flow.seed.commit_checks(OLDER, check("pass", "suite", 0))
+
+    assert flow.base_ci(capsys) == (1, words("failing", TIP, "suite"), "")
+
+
 # --- the commit the PR was tested with --------------------------------------------
 
 
@@ -253,6 +262,17 @@ def test_a_commit_with_any_check_still_running_is_running_whatever_the_others_ca
     flow.pr_failed(15)
 
     assert flow.base_ci(capsys) == (0, words("running", TIP, "suite", "container"), "")
+
+
+def test_the_commit_a_pr_was_tested_with_is_running_while_it_is_rerun(flow, capsys):
+    flow.base(TIP, NEWER, OLDER, contained=OLDER)
+    flow.seed.commit_checks(TIP, check("pass", "suite", 20))
+    flow.seed.commit_checks(NEWER, check("fail", "lint", 10),
+                            check("pending", "suite", 10, 30)._replace(attempt="2"))
+    flow.seed.commit_checks(OLDER, check("pass", "suite", 0))
+    flow.pr_failed(15)
+
+    assert flow.base_ci(capsys) == (0, words("running", NEWER, "suite"), "")
 
 
 def test_a_failing_commit_of_the_two_is_told_before_a_running_one(flow, capsys):

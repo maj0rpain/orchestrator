@@ -15,6 +15,7 @@ import pytest
 
 from conftest import API_LIMIT, iso, marker_of, orch_autopilot
 from orch.gh import GhFailed
+from orch.gh_fake import SeededCheck
 from orch.git import GitFailure
 from orch.merge_approval import withdrawal_text
 from test_autopilot_merge import LABEL, record_text
@@ -302,6 +303,43 @@ def test_a_held_base_resumes_once_a_newer_commit_is_green_and_holds_no_other_bas
 def test_a_base_whose_checks_all_still_run_does_not_hold_its_queue(t):
     t.approved(7, 12)
     t.seed.commit_checks(TIP, RUNNING)
+
+    assert t.tick() == 0
+    assert t.merged(12) == [True]
+
+
+RERUNNING = SeededCheck("pending", "suite", attempt="2")
+
+
+@pytest.mark.parametrize("others, named", [
+    # Of the checks that did not pass, the one unfinished at its first attempt
+    # is not named.
+    ([PASSED, CANCELLED, ("pending", "nightly")], "suite, lint"),
+    ([PASSED], "suite"),
+], ids=["a failing base", "a green base a human reruns"])
+def test_a_base_being_rerun_holds_its_queue_until_the_rerun_has_passed(t, capsys, others, named):
+    t.approved(7, 12)
+    t.base(TIP, OLDER)
+    t.seed.commit_checks(TIP, RERUNNING, *others)
+    t.seed.commit_checks(OLDER, PASSED)
+    before = t.seed.settled()
+
+    assert t.tick(gh_class=Claimless) == 0
+    assert t.seed.settled() == before
+    assert capsys.readouterr().err == (
+        "orch: the merge queue of main waits: its CI fails at %s: %s\n" % (TIP, named))
+
+    t.seed.commit_checks(TIP, PASSED, SeededCheck("pass", "suite", attempt="2"))
+    assert t.tick() == 0
+    assert t.merged(12) == [True]
+
+
+def test_a_base_whose_unfinished_check_is_outside_actions_is_not_being_rerun(t):
+    t.approved(7, 12)
+    t.base(TIP, OLDER)
+    t.seed.commit_checks(TIP, SeededCheck("pending", "deploy", attempt=""),
+                         SeededCheck("fail", "suite", attempt="2"))
+    t.seed.commit_checks(OLDER, PASSED)
 
     assert t.tick() == 0
     assert t.merged(12) == [True]

@@ -203,9 +203,11 @@ and 0 is kept:
                     cannot compare the two
   commit_checks/<SHA>
                     the runs of the commit's checks, one "<bucket><TAB>
-                    <name><TAB><started><TAB><created>" a line: when the run
-                    started and when its check suite was created, a rerun
-                    being one more line with a later start; absent, none
+                    <name><TAB><started><TAB><created><TAB><attempt>" a
+                    line: when the run started, when its check suite was
+                    created and its Actions run's attempt number, empty
+                    outside Actions, a rerun being one more line with a later
+                    start; absent, none
   permissions/<login>
                     the user's permission on the repo: admin, write, read or
                     none; absent, write
@@ -336,13 +338,15 @@ BUCKET_STATES = {"pass": "SUCCESS", "skipping": "SKIPPED", "fail": "FAILURE",
 
 class SeededCheck(NamedTuple):
     """One run of a commit's check as FakeStore's commit_checks seeds it: its
-    bucket, its name, when it <started> and when its check suite was
-    <created>, which a rerun keeps."""
+    bucket, its name, when it <started>, when its check suite was
+    <created>, which a rerun keeps, and its Actions run's <attempt> number, ""
+    for a check outside Actions."""
 
     bucket: str
     name: str
     started: str = "2026-01-01T00:00:00Z"
     created: str = "2026-01-01T00:00:00Z"
+    attempt: str = "1"
 
 
 # gh's line where a PR has no checks.
@@ -2141,7 +2145,8 @@ class FakeGh:
         stored = [SeededCheck(*line.split("\t"))
                   for line in _lines(_commit_checks_path(self.store, sha))]
         return real.latest_checks([
-            real.CheckRow("", run.name, run.started, run.created, BUCKET_STATES[run.bucket], "")
+            real.CheckRow("", run.name, run.started, run.created, BUCKET_STATES[run.bucket], "",
+                          int(run.attempt) if run.attempt else None)
             for run in stored])
 
     def pr_mergeability(self, n: int) -> Mergeability:

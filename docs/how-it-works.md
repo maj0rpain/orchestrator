@@ -451,7 +451,10 @@ earlier session has not yet exited is waited for. The step then reads, in order:
    among the last 20 of its first-parent history. A failed or cancelled check
    there, required or not, holds that base's queue, with one line per tick in
    the watcher's log, until a newer commit is green or the check passes on a
-   re-run. A base with no finished checks holds nothing.
+   re-run. A newer commit whose checks are being re-run in GitHub Actions is
+   read instead and counts as failing until the re-run has finished, also when
+   its first run was green. A base with neither finished checks nor a re-run
+   going on holds nothing.
 2. **Whether the PR contains the base's tip.** One that does not is synced with
    its base, and the step ends there; see below.
 3. **The PR's checks**: the required ones where there are any, else all of them.

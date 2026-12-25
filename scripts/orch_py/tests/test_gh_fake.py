@@ -409,12 +409,14 @@ def test_a_pr_label_removal_of_a_label_the_pr_lacks_changes_nothing(seed):
 
 def test_a_commit_s_check_run_again_counts_by_its_latest_start_and_keeps_its_suite_time(seed):
     triggered, rerun = "2026-01-02T00:00:00Z", "2026-01-03T00:00:00Z"
-    seed.commit_checks("a" * 40, SeededCheck("pass", "suite", rerun, triggered),
-                       SeededCheck("fail", "suite", triggered, triggered), ("skipping", "lint"))
+    seed.commit_checks("a" * 40, SeededCheck("pass", "suite", rerun, triggered, "2"),
+                       SeededCheck("fail", "suite", triggered, triggered), ("skipping", "lint"),
+                       SeededCheck("pass", "deploy", triggered, triggered, ""))
 
     assert fake(seed).commit_checks("a" * 40) == [
-        CommitCheck("pass", "suite", "", triggered, triggered),
-        CommitCheck("skipping", "lint", "", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z")]
+        CommitCheck("pass", "suite", "", triggered, triggered, 2),
+        CommitCheck("skipping", "lint", "", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z", 1),
+        CommitCheck("pass", "deploy", "", triggered, triggered, None)]
 
 
 def test_a_user_has_write_access_unless_seeded_otherwise(seed):

@@ -2401,25 +2401,27 @@ COMMIT_CHECKS = [
     " statusCheckRollup { contexts(first: 100, after: $endCursor) {"
     " pageInfo { hasNextPage endCursor } nodes { __typename"
     " ... on CheckRun { name status conclusion startedAt detailsUrl"
-    " checkSuite { createdAt workflowRun { event workflow { name } } } }"
+    " checkSuite { createdAt workflowRun { event runAttempt workflow { name } } } }"
     " ... on StatusContext { context state createdAt targetUrl } } } } } } } }",
     "--jq", '.data.repository.object'
             ' | if . == null then error("GitHub holds no such commit") else . end'
             " | .statusCheckRollup.contexts.nodes[]?"
             ' | if .__typename == "StatusContext"'
-            ' then ["status", .context, .createdAt // "", .createdAt // "", .state, .targetUrl // ""]'
+            ' then ["status", .context, .createdAt // "", .createdAt // "", .state,'
+            ' .targetUrl // "", null]'
             ' else [([.checkSuite.workflowRun.workflow.name, .checkSuite.workflowRun.event]'
             ' | tojson), .name, .startedAt // "", .checkSuite.createdAt // "",'
             ' (if .status == "COMPLETED" then .conclusion else .status end) // "",'
-            ' .detailsUrl // ""] end | tojson']
+            ' .detailsUrl // "", .checkSuite.workflowRun.runAttempt] end | tojson']
 
 
 TRIGGERED = "2026-01-01T00:00:00Z"
 
 
-def check_line(name, state, started=TRIGGERED, source="ci push", created=TRIGGERED):
+def check_line(name, state, started=TRIGGERED, source="ci push", created=TRIGGERED, attempt=1):
     """One check as COMMIT_CHECKS's jq prints it."""
-    return json.dumps([source, name, started, created, state, "https://ci/" + name]) + "\n"
+    return json.dumps(
+        [source, name, started, created, state, "https://ci/" + name, attempt]) + "\n"
 
 
 @pytest.mark.parametrize("state, bucket", [
@@ -2432,7 +2434,7 @@ def test_a_commit_s_check_goes_in_the_bucket_gh_puts_a_pr_s_check_in(fixture_gh,
     fixture_gh.reply(COMMIT_CHECKS, check_line("build", state))
 
     assert real_gh(fixture_gh).commit_checks(SHA) == [
-        CommitCheck(bucket, "build", "https://ci/build", TRIGGERED, TRIGGERED)]
+        CommitCheck(bucket, "build", "https://ci/build", TRIGGERED, TRIGGERED, 1)]
 
 
 def test_a_commit_s_check_run_again_counts_by_its_latest_run_alone(fixture_gh):
@@ -2450,7 +2452,16 @@ def test_a_commit_s_check_run_again_keeps_the_time_its_suite_was_created(fixture
                      + check_line("build", "SUCCESS", started=rerun))
 
     assert real_gh(fixture_gh).commit_checks(SHA) == [
-        CommitCheck("pass", "build", "https://ci/build", TRIGGERED, TRIGGERED)]
+        CommitCheck("pass", "build", "https://ci/build", TRIGGERED, TRIGGERED, 1)]
+
+
+def test_a_commit_s_check_has_its_actions_run_s_attempt_and_one_outside_actions_has_none(
+        fixture_gh):
+    fixture_gh.reply(COMMIT_CHECKS, check_line("build", "IN_PROGRESS", attempt=2)
+                     + check_line("deploy", "SUCCESS", source="status", attempt=None))
+
+    assert [(check.name, check.attempt) for check in real_gh(fixture_gh).commit_checks(SHA)] == [
+        ("build", 2), ("deploy", None)]
 
 
 def test_a_commit_with_no_checks_answers_none(fixture_gh):

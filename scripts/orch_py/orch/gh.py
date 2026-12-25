@@ -657,13 +657,16 @@ class CommitCheck(NamedTuple):
     that run's check suite was <created>, or the commit status itself - when a
     push or a PR triggered it, which a rerun keeps. <first_created> is the
     earliest such time among all the check's runs, before <created> where it
-    was triggered more than once. Each is "" where GitHub gives no time."""
+    was triggered more than once. Each is "" where GitHub gives no time.
+    <attempt> is the attempt number of the Actions run behind it, above 1 once
+    that run was rerun, None for a check outside Actions."""
 
     bucket: str
     name: str
     link: str
     created: str
     first_created: str
+    attempt: Optional[int]
 
 
 class Checks(list):
@@ -1120,15 +1123,15 @@ def merge_refusal(failed: GhFailed) -> MergeRefusal:
 # The GraphQL query and --jq behind commit_checks: every check run and commit
 # status of the commit $oid, 100 a page. A line is what the check comes from -
 # its workflow and event, or "status" - then its name, when it started, when its
-# check suite was created, a commit status's own time for both, its state and
-# its link.
+# check suite was created, a commit status's own time for both, its state, its
+# link and its Actions run's attempt number, null for a check outside Actions.
 COMMIT_CHECKS_QUERY = (
     "query($owner: String!, $name: String!, $oid: GitObjectID!, $endCursor: String)"
     " { repository(owner: $owner, name: $name) { object(oid: $oid) { ... on Commit {"
     " statusCheckRollup { contexts(first: 100, after: $endCursor) {"
     " pageInfo { hasNextPage endCursor } nodes { __typename"
     " ... on CheckRun { name status conclusion startedAt detailsUrl"
-    " checkSuite { createdAt workflowRun { event workflow { name } } } }"
+    " checkSuite { createdAt workflowRun { event runAttempt workflow { name } } } }"
     " ... on StatusContext { context state createdAt targetUrl } } } } } } } }"
 )
 COMMIT_CHECKS_JQ = (
@@ -1136,11 +1139,12 @@ COMMIT_CHECKS_JQ = (
     ' | if . == null then error("GitHub holds no such commit") else . end'
     " | .statusCheckRollup.contexts.nodes[]?"
     ' | if .__typename == "StatusContext"'
-    ' then ["status", .context, .createdAt // "", .createdAt // "", .state, .targetUrl // ""]'
+    ' then ["status", .context, .createdAt // "", .createdAt // "", .state,'
+    ' .targetUrl // "", null]'
     " else [([.checkSuite.workflowRun.workflow.name, .checkSuite.workflowRun.event]"
     ' | tojson), .name, .startedAt // "", .checkSuite.createdAt // "",'
     ' (if .status == "COMPLETED" then .conclusion else .status end) // "",'
-    ' .detailsUrl // ""] end | tojson'
+    ' .detailsUrl // "", .checkSuite.workflowRun.runAttempt] end | tojson'
 )
 
 # The bucket gh pr checks puts a finished check in, by its state; a check in
@@ -1160,7 +1164,8 @@ def check_bucket(state: str) -> str:
 class CheckRow(NamedTuple):
     """One line of commit_checks's answer: what the check comes from, its
     name, when it started and when its check suite, or the commit status, was
-    created, each "" where GitHub gives no time, its state and its link."""
+    created, each "" where GitHub gives no time, its state, its link and its
+    Actions run's attempt number, None for a check outside Actions."""
 
     source: str
     name: str
@@ -1168,13 +1173,16 @@ class CheckRow(NamedTuple):
     created: str
     state: str
     link: str
+    attempt: Optional[int]
 
 
 def check_row(value: object) -> CheckRow:
     """One decoded COMMIT_CHECKS_JQ array as its CheckRow. Raises Unparsed
     "gh answered a listing that does not parse" on a value that is not
     one."""
-    return CheckRow(*_json_fields(value, *[_json_string] * len(CheckRow._fields)))
+    # Every field but the last, the attempt number, is a string.
+    strings = [_json_string] * (len(CheckRow._fields) - 1)
+    return CheckRow(*_json_fields(value, *strings, _json_number_or_null))
 
 
 def latest_checks(rows: Sequence[CheckRow]) -> List[CommitCheck]:
@@ -1191,7 +1199,7 @@ def latest_checks(rows: Sequence[CheckRow]) -> List[CommitCheck]:
         if row.created:
             first_created[key] = min(row.created, first_created.get(key, row.created))
     return [CommitCheck(check_bucket(row.state), row.name, row.link, row.created,
-                        first_created.get(key, ""))
+                        first_created.get(key, ""), row.attempt)
             for key, row in latest.items()]
 
 
@@ -2563,8 +2571,9 @@ class Gh:
     def commit_checks(self, sha: str) -> List[CommitCheck]:
         """The checks of the commit <sha>, its check runs and its commit
         statuses, each by its latest run, in the bucket gh pr checks puts it
-        in and with the times it was triggered, read from every page; none for
-        a commit with none. Unparsed on an answer that does not parse."""
+        in, with the times it was triggered and its Actions run's attempt
+        number, read from every page; none for a commit with none. Unparsed
+        on an answer that does not parse."""
         return latest_checks(self._paged_graphql(
             COMMIT_CHECKS_QUERY, COMMIT_CHECKS_JQ, check_row, ["-f", "oid=" + sha]))
 

@@ -974,10 +974,11 @@ orch.sh - deterministic operations for the orchestrator flow
   review base-ci              print what the base branch's CI says for the
                               flow's PR, in one look that never waits and
                               writes nothing: unreachable, with the reason;
-                              failing, where the base is failing now, or the
-                              base commit the PR contains or the one its
-                              failed checks were tested with is; none, where
-                              none of the base's last 20 commits has a check;
+                              failing, where the base is failing now or being
+                              rerun, or the base commit the PR contains or
+                              the one its failed checks were tested with is;
+                              none, where none of the base's last 20 commits
+                              has a check;
                               running, where one of those two still runs some;
                               or green. On failing and running the first
                               detail line is the base commit's SHA, then its

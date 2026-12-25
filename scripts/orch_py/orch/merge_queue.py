@@ -8,7 +8,9 @@ with its base, is merged or is set aside. It only reads; the autopilot noun's
 A turn reads the base branch's own CI first: every check on the newest commit
 whose checks have all finished, among the last BASE_COMMITS on the base's
 first-parent chain. A failed one holds the whole queue, so no PR is blamed for
-it. Sync detection and pickup judge by that CI too, and take over the turns'
+it. A newer commit that is being rerun is judged instead, and counts as failing
+until the rerun has finished: an older green commit says nothing of it.
+Sync detection and pickup judge by that CI too, and take over the turns'
 newest reading of it (BaseReadings). A PR whose head lacks the base's tip is
 synced first (orch/merge_sync.py). Then it reads the PR's counted checks, by `review ci`'s rule, on a head that
 contains that tip, and whether the base's protection blocks its merge. A wait on
@@ -33,7 +35,7 @@ from orch.merge_approval import MERGE_LABEL, Approver, QueuedPr, state_refusal
 from orch.standing import standing_read_or_raise
 
 # How many commits of a base branch's first-parent chain are searched for one
-# whose checks have all finished.
+# whose checks have all finished, or that is being rerun.
 BASE_COMMITS = 20
 
 # The longest a PR up to date with its base is waited for, in seconds, but for
@@ -91,8 +93,9 @@ class BaseCommits:
 
 class BaseCi(NamedTuple):
     """A base branch's own CI: its newest <commits>; the one <judged>, the
-    newest whose checks have all finished, "" for none; the names of the
-    <failed> checks there; and whether a newer commit <still_runs> some."""
+    newest whose checks have all finished or that is being rerun, "" for none;
+    the names of the <failed> checks there, those being rerun among them; and
+    whether a newer commit <still_runs> some."""
 
     commits: BaseCommits
     judged: str
@@ -139,12 +142,21 @@ def base_tip(git, base: str) -> str:
     return base_chain(git, base, 1)[0]
 
 
+def being_rerun(check: CommitCheck) -> bool:
+    """Whether <check> is unfinished in an Actions run that was rerun."""
+    return check.bucket in PENDING_BUCKETS and check.attempt is not None and check.attempt > 1
+
+
 def base_ci_read(gh, git, base: str) -> BaseCi:
     """The BaseCi of the branch <base>. Raises GhFailed on a failed read."""
     commits = BaseCommits(gh, base_chain(git, base, BASE_COMMITS))
     still_runs = False
     for sha in commits.shas:
         checks = commits.checks(sha)
+        if any(map(being_rerun, checks)):
+            failed = [check.name for check in checks
+                      if being_rerun(check) or check.bucket in FAILING_BUCKETS]
+            return BaseCi(commits, sha, failed, still_runs)
         if checks_in(checks, PENDING_BUCKETS):
             still_runs = True
         elif checks:

@@ -106,7 +106,7 @@ def ci_commit(commits: BaseCommits, sha: str) -> Optional[str]:
 
 def commit_ci(commits: BaseCommits, sha: str) -> Verdict:
     """The CI of the base commit <sha>: running while any check of the commit
-    it is read from still runs, else failing where one failed or was
+    it is read from still runs, in a rerun too, else failing where one failed or was
     cancelled, the details that commit and those checks; else green, as it is
     where none of <commits> at or before <sha> has checks."""
     judged = ci_commit(commits, sha)
