@@ -1829,11 +1829,13 @@ def test_pr_state_draft_reads_the_state_and_whether_it_is_a_draft(fixture_gh):
     fixture_gh.reply(state_draft_argv(4), "OPEN\ntrue\n")
     fixture_gh.reply(state_draft_argv(5), "MERGED\nfalse\n")
     fixture_gh.reply(state_draft_argv(6), "CLOSED\nnull\n")
+    fixture_gh.reply(state_draft_argv(7), "OPEN\n")
     gh = real_gh(fixture_gh)
 
     assert gh.pr_state_draft(4) == ("OPEN", True)
     assert gh.pr_state_draft(5) == ("MERGED", False)
     assert gh.pr_state_draft(6) == ("CLOSED", False)
+    assert gh.pr_state_draft(7) == ("OPEN", False)
 
 
 def state_refs_argv(number):
