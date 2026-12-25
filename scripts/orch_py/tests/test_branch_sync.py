@@ -16,16 +16,17 @@ from typing import NamedTuple
 
 import pytest
 
-from conftest import (base_sha_of, commit_of, committed, copied_origin,
+from conftest import (advance_remote, base_sha_of, commit_of, committed, copied_origin,
                       exclude_orchestrator, fake, git_identity, git_of, hold_flow,
-                      maintenance_off, orch_branch_from_elsewhere, origin_main_clone,
-                      outcome, record_base, run_git, run_git_failing, state_json, tip, write)
+                      maintenance_off, on_remote_tip, orch_branch_from_elsewhere,
+                      origin_main_clone, outcome, record_base, run_git, run_git_failing,
+                      state_json, tip, write)
 from orch import branch as module
 from orch.branch_record import branch_record
 from orch.cli import run_context
 from orch.common import subshell
 from orch.gh_fake import FakeStore
-from orch.git import Git
+from orch.git import Git, GitFailure
 from orch.git_fake import FakeGit
 
 FLOW = "orch/11-bsync"
@@ -115,19 +116,10 @@ def moved_on(moved_on_template, tmp_path):
     return copied_repo(template, tmp_path), new_tip
 
 
-def on_remote_tip(clone, branch, remote="origin"):
-    """<clone> put on <branch>, at <remote>'s current tip of it."""
-    run_git(clone, "fetch", "-q", remote)
-    run_git(clone, "checkout", "-q", "-B", branch, "refs/remotes/%s/%s" % (remote, branch))
-
-
 def advance(repo, name, text, branch="main", remote="origin"):
     """Commits <text> to <name> on <remote>'s <branch>, from the pusher clone:
     its new tip there."""
-    on_remote_tip(repo.pusher, branch, remote)
-    sha = committed(repo.pusher, {name: text}, "%s: %s" % (branch, name))
-    run_git(repo.pusher, "push", "-q", remote, "HEAD:refs/heads/" + branch)
-    return sha
+    return advance_remote(repo.pusher, name, text, branch, remote)
 
 
 def run_sync(repo, seed, *argv):
@@ -423,7 +415,7 @@ def test_a_failed_fetch_of_the_branch_is_refused_moving_nothing(moved_on, seed, 
 
     code, out, err = sync(capsys, repo, seed)
 
-    assert (code, out) == (1, "")
+    assert (code, out) == (4, "")
     assert err.startswith("fatal: '%s' does not appear to be a git repository\n" % missing)
     assert err.endswith("\norch: could not fetch %s from fork - nothing was synced\n" % FLOW)
     assert (commit_of(repo.root), base_sha_of(repo.root, FLOW)) == (before, sha_before)
@@ -440,7 +432,7 @@ def test_a_failed_fetch_of_the_base_takes_in_none_of_the_branch_s_new_commits(
 
     code, out, err = sync(capsys, repo, seed)
 
-    assert (code, out) == (1, "")
+    assert (code, out) == (4, "")
     assert err.endswith("\norch: could not fetch main from origin - nothing was synced\n")
     assert (commit_of(repo.root), copy_tip(repo, "fork")) == (before, theirs)
 
@@ -1067,7 +1059,7 @@ def test_finish_after_the_remote_s_copy_keeps_the_merge_when_the_base_cannot_be_
 
     code, out, err = sync(capsys, repo, seed, "--finish")
 
-    assert (code, out, err.endswith(COULD_NOT_FETCH % ("main", "origin"))) == (1, "", True)
+    assert (code, out, err.endswith(COULD_NOT_FETCH % ("main", "origin"))) == (4, "", True)
     assert (commit_of(repo.root), commit_of(repo.root, "HEAD^2")) == (merge, theirs)
     assert (base_sha_of(repo.root, FLOW), copy_tip(repo, "fork")) == (sha_before, newer)
 
@@ -1150,7 +1142,7 @@ def test_finish_refuses_a_failed_fetch_of_the_branch_recording_and_pushing_nothi
 
     code, out, err = sync(capsys, repo, seed, "--finish")
 
-    assert (code, out, err.endswith(COULD_NOT_FETCH % (FLOW, "origin"))) == (1, "", True)
+    assert (code, out, err.endswith(COULD_NOT_FETCH % (FLOW, "origin"))) == (4, "", True)
     assert (commit_of(repo.root), base_sha_of(repo.root, FLOW)) == (merge, sha_before)
     assert origin_tip(repo, FLOW) == pushed
 
@@ -1420,7 +1412,7 @@ def test_a_failed_fetch_of_the_branch_at_a_retry_names_the_push_s_failure_too(
 
     code, out, err = stopped_at_a_retry(capsys, moved_on, seed, move)
 
-    assert (code, out) == (1, "")
+    assert (code, out) == (4, "")
     # git pads the rejected ref's line to its table's width.
     assert " ".join(err.split()).endswith(
         " orch: could not fetch %s from fork - the push failed (! [rejected] %s -> %s (fetch"
@@ -1487,7 +1479,7 @@ def test_a_failed_fetch_is_refused_with_git_s_stderr_never_merging_the_local_bas
     run_git(repo.root, "config", "remote.origin.url", str(missing))
 
     code, out, err = sync(capsys, repo, seed)
-    assert (code, out) == (1, "")
+    assert (code, out) == (4, "")
     assert err.startswith("fatal: '%s' does not appear to be a git repository\n" % missing)
     assert err.endswith("\norch: could not fetch main from origin - nothing was synced\n")
     assert (commit_of(repo.root), base_sha_of(repo.root, FLOW)) == (before, sha_before)
@@ -1642,3 +1634,158 @@ def test_a_git_config_git_cannot_read_is_refused_merging_recording_and_pushing_n
         1, "", "orch: cannot read git config\n")
     assert (git.sent, branch_record(git, FLOW).base_sha) == ([], "b0")
     assert state_json(tmp_path).read_text() == state_before
+
+
+# --- the tips a push stores, and a push or fetch origin does not answer -----------------
+
+
+def stored_tips(repo):
+    """The (replaced, pushed) tips the last push stored in FLOW's git config."""
+    record = branch_record(Git(cwd=str(repo.root)), FLOW)
+    return record.replaced_tip, record.pushed_tip
+
+
+def test_a_push_stores_the_tip_it_pushes_and_the_one_it_replaces_a_sync_with_none_leaves_them(
+        moved_on, seed, capsys):
+    repo, _ = moved_on
+    tracking(repo)
+    before = copy_tip(repo)
+
+    assert sync(capsys, repo, seed)[0] == 0
+    assert stored_tips(repo) == (before, copy_tip(repo))
+
+    assert sync(capsys, repo, seed)[0] == 0
+    assert stored_tips(repo) == (before, copy_tip(repo))
+
+
+def test_a_retried_push_stores_the_tip_that_moved_in_as_the_one_it_replaces(
+        moved_on, seed, capsys):
+    repo, _ = moved_on
+    tracking(repo)
+    moves = [lambda: advance(repo, "theirs.txt", "theirs\n", FLOW)]
+
+    assert sync_while(capsys, repo, seed, moves)[0] == 0
+    assert stored_tips(repo) == (commit_of(repo.pusher), copy_tip(repo))
+
+
+def test_a_push_making_the_branch_again_on_its_remote_stores_no_tip_replaced(
+        moved_on, seed, capsys):
+    repo, _ = moved_on
+    tracking(repo)
+    run_git(repo.origin, "update-ref", "-d", "refs/heads/" + FLOW)
+
+    assert sync(capsys, repo, seed)[0] == 0
+    assert stored_tips(repo) == (None, copy_tip(repo))
+
+
+class UnwritableGit(Git):
+    """The real adapter in whose config no key ending in <key> can be
+    written, git's status <code> the answer."""
+
+    key, code = "", 255
+
+    def at(self, path):
+        return type(self)(super().at(path).cwd)
+
+    def at_top(self, path):
+        return self.at(path)
+
+    def config_set(self, scope, key, value):
+        if key.endswith(self.key):
+            return GitFailure(self.code, "error: could not write config file\n")
+        return super().config_set(scope, key, value)
+
+
+@pytest.mark.parametrize("key, code, ends", [
+    ("replaced-tip", 255, 255),
+    ("pushed-tip", 255, 255),
+    ("base-sha", 255, 255),
+    # Git's own statuses 3 and 4 are never taken for a conflict or an
+    # unreached origin.
+    ("pushed-tip", 4, 1),
+    ("base-sha", 3, 1),
+])
+def test_a_push_whose_tips_cannot_be_stored_is_not_made(moved_on, seed, capsys, key, code, ends):
+    repo, _ = moved_on
+    tracking(repo)
+    before = copy_tip(repo)
+    git = type("Unwritable", (UnwritableGit,), {"key": key, "code": code})(str(repo.root))
+
+    assert outcome(capsys, lambda: module.run(["sync"], run_context(git, {}), gh=fake(seed))) == (
+        ends, "", "error: could not write config file\n")
+    assert copy_tip(repo) == before
+
+
+class UnansweredGit(MovingGit):
+    """MovingGit whose pushes git reports as failed with <stderr>, having
+    reached the remote first where <lands>."""
+
+    lands = True
+    stderr = "fatal: the remote end hung up unexpectedly\n"
+
+    def at(self, path):
+        return type(self)(super().at(path).cwd, self.moves)
+
+    def push(self, remote, refspec):
+        if self.lands:
+            assert super().push(remote, refspec) is None
+        return GitFailure(128, self.stderr)
+
+
+def sync_unanswered(capsys, repo, seed, **how):
+    """`orch.sh branch sync` in the checkout on an UnansweredGit with <how>
+    its class attributes: (exit, stdout, stderr)."""
+    git = type("Unanswered", (UnansweredGit,), how)(str(repo.root), [])
+    return outcome(capsys, lambda: module.run(["sync"], run_context(git, {}), gh=fake(seed)))
+
+
+# A remote that took the pack and never reported the ref's status.
+NO_REPORT = " ! [remote failure]      a -> a (remote failed to report status)\n"
+
+
+@pytest.mark.parametrize("stderr", [UnansweredGit.stderr, NO_REPORT], ids=["cut off", "no report"])
+def test_a_push_with_no_answer_that_landed_ends_the_sync_as_a_success(
+        moved_on, seed, capsys, stderr):
+    repo, main_tip = moved_on
+    tracking(repo)
+
+    assert sync_unanswered(capsys, repo, seed, stderr=stderr) == (0, synced(FLOW, main_tip), "")
+    assert copy_tip(repo) == commit_of(repo.root)
+
+
+@pytest.mark.parametrize("stderr", [UnansweredGit.stderr, NO_REPORT], ids=["cut off", "no report"])
+def test_a_push_with_no_answer_that_did_not_land_exits_4_and_a_rerun_pushes(
+        moved_on, seed, capsys, stderr):
+    repo, main_tip = moved_on
+    tracking(repo)
+    before = copy_tip(repo)
+
+    assert sync_unanswered(capsys, repo, seed, lands=False, stderr=stderr) == (4, "", (
+        "orch: could not push %s - the merge and base SHA are recorded; rerun orch.sh branch sync"
+        " to push: %s\n" % (FLOW, stderr.strip())))
+    assert copy_tip(repo) == before
+
+    assert sync(capsys, repo, seed) == (0, synced(FLOW, main_tip), "")
+    assert copy_tip(repo) == commit_of(repo.root)
+    assert stored_tips(repo) == (before, copy_tip(repo))
+
+
+def test_a_push_a_local_hook_refuses_is_no_unanswered_one(moved_on, seed, capsys):
+    repo, _ = moved_on
+    tracking(repo)
+    hook = repo.root / ".git" / "hooks" / "pre-push"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text("#!/bin/sh\nexit 1\n")
+    hook.chmod(0o755)
+
+    assert sync(capsys, repo, seed)[0] == 1
+
+
+def test_a_base_origin_no_longer_has_is_a_refusal_not_an_unreached_origin(repo, seed, capsys):
+    tracking(repo)
+    run_git(repo.origin, "branch", "-m", "main", "trunk")
+
+    code, _, err = sync(capsys, repo, seed)
+
+    assert code == 1
+    assert err.endswith("orch: could not fetch main from origin - nothing was synced\n")

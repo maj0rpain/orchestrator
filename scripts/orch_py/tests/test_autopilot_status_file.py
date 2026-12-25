@@ -155,9 +155,10 @@ class OperationsGh(TickCountingGh):
 
 
 # What a tick that starts nothing asks GitHub for: the claims, the done and the
-# needs-human issues, and the flow issues.
+# needs-human issues, the PRs approved for merging, and the flow issues.
 IDLE_OPERATIONS = ["adapter_claim_list", "adapter_issues_labelled_rows",
-                   "adapter_issues_labelled_rows", "adapter_issues_any_labelled_rows"]
+                   "adapter_issues_labelled_rows", "adapter_prs_open_labelled",
+                   "adapter_issues_any_labelled_rows"]
 
 
 # --- needs the human ----------------------------------------------------------------
@@ -190,6 +191,8 @@ def test_needs_human_lists_each_question_reply_and_stop_with_its_comment(p):
     p.seed.comment(13, "o", ANSWERED, marker_of("failure", "review") + "\nx")
     needing(p, 14, "Failed sync fourteen", "orch:done")
     p.seed.comment(14, "o", ASKED, marker_of("failure", "sync") + "\nx")
+    needing(p, 15, "Set aside fifteen", "orch:done")
+    p.seed.comment(15, "o", ASKED, marker_of("failure", "merge") + "\nx")
 
     assert p.tick() == 0
     assert status(p)["needs_human"]["read_at"] == iso(NOW)
@@ -197,7 +200,8 @@ def test_needs_human_lists_each_question_reply_and_stop_with_its_comment(p):
         human_item(11, "Asked eleven", "spec", "question", url_of(11, 1), ASKED),
         human_item(12, "Answered twelve", "implement", "replied", url_of(12, 1), ASKED),
         human_item(13, "Stopped thirteen", "review", "stop", url_of(13, 2), ANSWERED),
-        human_item(14, "Failed sync fourteen", "sync", "stop", url_of(14, 1), ASKED)]
+        human_item(14, "Failed sync fourteen", "sync", "stop", url_of(14, 1), ASKED),
+        human_item(15, "Set aside fifteen", "merge", "stop", url_of(15, 1), ASKED)]
 
 
 def test_a_stop_with_no_comment_links_to_its_issue_and_has_no_time(p):
@@ -381,16 +385,19 @@ def test_under_a_usage_and_an_early_pause_no_read_is_made_for_the_file(p):
     assert p.gh.operations == ["adapter_claim_list", "adapter_issues_labelled_rows"]
 
 
-def test_an_early_pause_file_that_cannot_be_read_ends_no_tick_a_usage_pause_holds(
+def test_an_early_pause_file_that_cannot_be_read_ends_the_tick_before_the_merge_queue(
         p, capsys, monkeypatch):
+    # A usage pause does not hold the merge queue, so the tick needs to know
+    # whether an early pause does.
     p.pause("limit", NOW + 600)
     p.pause("github-early-core", NOW + 600)
     unreadable(monkeypatch, p.path("github-early-core"))
 
-    assert p.tick() == 0
+    assert p.tick() == 1
     assert "needs_human" not in status(p)
-    assert ("orch: the status file keeps its last needs-human issues: could not read %s\n"
-            % p.path("github-early-core")) in capsys.readouterr().err
+    assert capsys.readouterr().err == (
+        "orch: the status file keeps its last needs-human issues: could not read {0}\n"
+        "orch: could not read {0}\n".format(p.path("github-early-core")))
 
 
 def test_a_done_read_that_meets_a_github_limit_leaves_no_read_for_the_file(p):

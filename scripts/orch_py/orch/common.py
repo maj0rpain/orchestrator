@@ -38,8 +38,10 @@ every run:
   prints it; and the dir stamp: dir_stamp, a directory name's UTC stamp, with
   DIR_STAMP_FORMAT, its time format, and DIR_STAMP_PATTERN, its shape;
 - the call helpers: capture (bash's capture of a call's stderr and death),
-  subshell (the status a call ends with, as bash's subshell gives it), and
-  the exit helpers exit_status and died_status;
+  capture_quiet (the same with the call's stdout dropped),
+  subshell (the status a call ends with, as bash's subshell gives it),
+  step_reason (a failed step's reason, from its stderr), and the exit
+  helpers exit_status and died_status;
 - ORCH_DIR_NAME, the orchestrator's directory name, and UTC_STAMP_FORMAT, the
   UTC stamp the plugin writes.
 
@@ -653,6 +655,15 @@ def capture(call: Callable[[], Any]) -> Tuple[Any, str, int]:
     return answer, err.getvalue(), 0
 
 
+def capture_quiet(call: Callable[[], Any]) -> Tuple[Any, str, int]:
+    """capture's answer for <call>, its stdout dropped."""
+    import io
+    from contextlib import redirect_stdout
+
+    with redirect_stdout(io.StringIO()):
+        return capture(call)
+
+
 def exit_status(code: int) -> int:
     """A waited command's exit status as bash's $? gives it: 128 plus the
     signal for one a signal ended."""
@@ -677,6 +688,20 @@ def subshell(call: Callable[[], Optional[int]]) -> int:
     except SystemExit as died:
         return died_status(died)
     return 0 if answer is None else answer
+
+
+def step_reason(err: str) -> str:
+    """A failed step's reason from its stderr <err>: its last `orch: ` line,
+    kept whole, else its last non-empty line, else "the step gave no
+    reason". Every other line goes on to stderr - bash
+    autopilot_pickup_reason."""
+    lines = lines_of(err)
+    picks = [i for i, line in enumerate(lines) if line.startswith("orch: ")] or [
+        i for i, line in enumerate(lines) if line]
+    if not picks:
+        return "the step gave no reason"
+    stderr_write("".join(line + "\n" for i, line in enumerate(lines) if i != picks[-1]))
+    return lines[picks[-1]]
 
 
 def err_line(err: str) -> str:

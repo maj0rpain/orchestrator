@@ -139,28 +139,44 @@ one pass, never a review loop. On a no, stop.
 
 Taken when `bash "$ORCH" autopilot active` exits 0: a watcher started this
 session on a **sync request** (see `GLOSSARY.md`), headless, in the done flow's
-side checkout. No human reads it, so ask no question and run no review pass:
+side checkout. When the merge queue filed the request, that checkout already
+holds the conflicting merge in progress, and step 1's `branch sync` exits 3 for
+it. No human reads the session, so ask no question and run no review pass:
 step 3 never runs. The issue is the one the branch's name carries, and the
 session ends in exactly one of three transitions, each an `orch.sh autopilot`
 call:
 
-- **Sync finish** - `bash "$ORCH" autopilot sync-finish`: removes `orch:sync`
-  and releases the claim. `orch:done` stays and no phase is recorded.
+- **Sync finish** - `bash "$ORCH" autopilot sync-finish`: moves the approval
+  record of an approved PR, as below, then removes `orch:sync` and releases the
+  claim. `orch:done` stays and no phase is recorded.
 - **Dropped-intent stop** - `bash "$ORCH" autopilot sync-dropped <file>`:
-  after the push, removes `orch:sync`, adds `needs-human`, posts a stop
-  comment and releases the claim. `<file>` (a `mktemp` file outside the repo)
-  lists each intent the sync's resolvers dropped, naming the merge it was
-  dropped in, with a link to the Merge resolutions comment. It asks nothing:
+  after the push, moves the approval record, as below, removes `orch:sync`,
+  adds `needs-human`, posts a stop comment and releases the claim. `<file>`
+  (a `mktemp` file outside the repo) lists each intent the sync's resolvers
+  dropped, naming the merge it was dropped in, with a link to the Merge
+  resolutions comment. It asks nothing:
   removing `needs-human` accepts the drops (restore a rejected one on the
-  branch first). With `auto-sync` on, the watcher then files a new sync
-  request by itself once the PR conflicts with its base, or `orch.sh
-  autopilot sync <issue>` syncs now; with it off, that command syncs again.
+  branch first). On a PR approved for merging, that also lets the watcher merge
+  it, and the comment says so. On any other PR nothing is merged: with
+  `auto-sync` on, the watcher files a new sync request by itself once the PR
+  conflicts with its base, or `orch.sh autopilot sync <issue>` syncs now; with
+  it off, that command syncs again. The command writes the comment that fits.
 - **Failure stop** - `bash "$ORCH" autopilot sync-fail "<reason>"`: adds
   `needs-human` with a stop comment naming the reason and **keeps**
   `orch:sync`, so `orch.sh autopilot resume` retries the sync. A retried
   sync request that finds the previous attempt's merge still in progress, of
   the base or of origin's copy of the branch, resumes it through a fresh
   resolver: step 1's `branch sync` exits 3 for it.
+
+A **merge approval** (see `GLOSSARY.md`) covers one commit, which its approval
+record on the PR names. Sync finish and the Dropped-intent stop move that record
+to the tip this sync pushed, before they release the claim, so the approval
+stands. They leave it alone when the sync took in commits the approval does not
+cover; the watcher then withdraws the approval. An `orch:` warning that the
+record could not be moved needs nothing from you: the transition still lands
+when its exit is 0, and the approval is withdrawn. The Failure stop never moves
+the record, so an approval is also withdrawn when a sync that had pushed ends
+there. Never edit the record or `orch:merge` yourself.
 
 Run step 1 as written. Then:
 
@@ -169,7 +185,7 @@ Run step 1 as written. Then:
   name): run **Sync finish**, with no PR body check and no comment.
 - **`branch sync --finish` exits 3** - a further conflict, not a failure yet:
   step 1 starts a fresh resolver for it, up to three resolutions in the sync.
-- **A failed sync** - the first `branch sync` exited 1 (a refused branch, a
+- **A failed sync** - the first `branch sync` exited 1 or 4 (a refused branch, a
   failed fetch, a dirty tree, a merge in progress of neither the base nor
   origin's copy, a branch rewritten on origin, a failed push), a resolver gave
   up, a conflict followed the third resolution, or `branch sync --finish`

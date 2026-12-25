@@ -4,10 +4,12 @@ still running.
 
 It owns the main checkout's autopilot run/ layout (run/<issue>.pid, the run
 record; run/<issue>.tick, the tick record: the tick's from the claim until
-the tick starts the run, then the run's until its run record replaces it;
-run/<issue>.hit, the hit file: the reset of a GitHub API rate limit a
-session hit; and run/<issue>.stop, the stop record: the landed record of a tick's stop, kept
-across ticks so a retried stop resumes), the record format,
+the tick starts the run, then the run's until its run record replaces it, or,
+for a merge queue step, which starts no run, the tick's until the step
+releases its claim; run/<issue>.hit, the hit file: the reset of a GitHub API
+rate limit a session hit; and run/<issue>.stop, the stop record: the landed
+record of a tick's stop, kept across ticks so a retried stop resumes), the
+record format,
 `<pid> <start-time>`, which the deleted bash liveness.sh wrote too, and the
 start-time reader: field 22 of /proc/<pid>/stat under ORCH_PROC_DIR (default
 /proc) on a host with /proc, else `ps -o lstart=`, its words joined by `_`. A
@@ -15,15 +17,16 @@ record is alive while its pid runs with the start time it records; a
 bare-pid or malformed one is stale. It answers whether an issue's claim is
 alive (issue_alive, its run record, else its tick record) and whether the
 wrapper this clone started for an issue still runs (run_alive, its run record
-alone), which the tick asks before it picks the issue up. It owns too the
-watch pidfile, under the clone's git common directory, holding its watch's
-record and held by the watch lock - an exclusive flock on it, which its watch keeps for its whole
-life and only the holder of which removes it - and the session log naming
+alone), which the tick asks before it picks the issue up and before a merge
+queue step on the issue's PR. It owns too the watch pidfile, under the clone's
+git common directory, holding its watch's record and held by the watch lock -
+an exclusive flock on it, which its watch keeps for its whole life and only
+the holder of which removes it - and the session log naming
 (logs/<issue>-<phase>-<stamp>.log), the session's start as that name gives it
 (log_start), every logged session by name and last change alone
-(logged_sessions), and its retention: a session log last modified more than 14 days
-ago is deleted (logs_prune). A session writes the hit file only at the path
-the wrapper hands it.
+(logged_sessions), and its retention: a session log last modified more than 14
+days ago is deleted (logs_prune). A session writes the hit file only at the
+path the wrapper hands it.
 """
 from __future__ import annotations
 

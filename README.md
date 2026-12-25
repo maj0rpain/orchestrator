@@ -148,6 +148,7 @@ Each flow phase runs in its own fresh session. The step-by-step detail is in
 | `/orchestrator:release [--force]` | Open the release PR from the base branch into the default branch. |
 | `/orchestrator:finding-triage [--all] [<issue> \| --pr <n>] \| --bundle` | Triage the review loop's filed findings, or bundle them. |
 | `/orchestrator:questions` | Gather the pending autopilot questions, put them to you with a second recommendation, and post your replies. |
+| `/orchestrator:merge [<n>... \| --all]` | List the autopilot PRs ready to merge with their CI state, ask once which to approve, and approve those; the watcher merges them. |
 | `/orchestrator:audit-docs [<direction>]` | Audit the repo's documentation against its code and report where they disagree; picked findings go to the planning interview or are filed as issues. |
 | `/orchestrator:audit-code [<direction>]` | Audit the repo's source code for latent bugs, inefficiencies and architecture worth deepening; picked findings go to the planning interview or are filed as issues. |
 | `/orchestrator:audit-tests [<direction>]` | Audit the repo's test suite for refactors that cut its cost without testing less; picked candidates go to the planning interview or are filed as issues. |

@@ -97,14 +97,34 @@ orch.sh - deterministic operations for the orchestrator flow
                               quick autopilot may send it. A blocked issue's
                               eligible line ends in its open blockers,
                               ` waits #<m>[,#<m>...]`. Writes nothing
+  autopilot merge (<n>... | --all)
+                              approve autopilot PRs for merging, each <n> an
+                              issue or a PR number, --all every eligible PR of
+                              an orch:done issue without needs-human: add
+                              orch:merge to the PR, post the approval record
+                              naming its head, and remove a needs-human a
+                              merge or sync stop left. One line per PR; exit 1 when one was
+                              refused or failed, the others approved all the
+                              same
+  autopilot merge-candidates [<n>... | --all]
+                              one tab-separated line per PR, every orch:done
+                              issue's unless named: issue, PR, `eligible`,
+                              `approved` or `skip <reason>`, and the CI verdict
+                              (`-` where there is none). Writes nothing
   autopilot sync <issue>      add orch:sync to an orch:done issue, asking the
                               next tick to take in what origin's copy of its
                               PR branch has new, then merge the base branch
                               into it
-  autopilot sync-finish       close a sync: remove orch:sync, release the claim
+  autopilot sync-finish       close a sync: move the PR's approval record to
+                              the tip the sync pushed, when the approval covers
+                              what the sync built on, then remove orch:sync and
+                              release the claim
   autopilot sync-dropped <file>
                               stop a sync whose resolvers dropped the intents
-                              in <file>: needs-human, not orch:sync
+                              in <file>: move the approval record as
+                              sync-finish does, then needs-human, not
+                              orch:sync, and a comment that says what follows
+                              for an approved PR
   autopilot sync-fail <reason>
                               stop a failed sync, keeping orch:sync
   autopilot tick              one watcher pass, writing the status file at its
@@ -112,12 +132,25 @@ orch.sh - deterministic operations for the orchestrator flow
                               pause holds, the tick does nothing else. Otherwise
                               it reads the GitHub quota for the early pause,
                               cleans up this clone's stale claims and closes
-                              the issues of merged PRs. Then, unless a usage
-                              limit pause or an early GitHub pause holds the
-                              tick, it runs the hourly housekeeping (first
-                              checks the eight labels, as the tick does
+                              the issues of merged PRs. Unless an early GitHub
+                              pause holds the tick, it then records the head of
+                              each PR given orch:merge by hand and takes the
+                              label off, with a comment, where it cannot count
+                              or others have pushed commits since; and per base
+                              branch it takes the oldest approved PR, syncs it
+                              in its side checkout when it lacks the base's
+                              tip, merges it once its CI is green, or
+                              sets it aside with needs-human when its CI failed,
+                              it could not be synced, a wait on it ran too long,
+                              the base's protection blocks it or GitHub refused,
+                              holding the queue while the base's own CI fails.
+                              Then, unless
+                              a usage limit pause or an early GitHub pause holds
+                              the tick, it runs the hourly housekeeping (first
+                              checks the nine labels, as the tick does
                               before its first label write - a stale stop,
-                              paused or not, a sync request or a claim - at
+                              paused or not, a sync request or a claim, the
+                              merge queue's included - at
                               most once a tick; then deletes session logs
                               older than 14 days and drops history file lines
                               older than a year, then the finished sweep
@@ -125,7 +158,8 @@ orch.sh - deterministic operations for the orchestrator flow
                               GitHub rate limit hit there ends the tick before
                               pickup), detects
                               done issues whose PR needs a sync (when
-                              auto-sync is on) and labels them orch:sync, then
+                              auto-sync is on) and labels them orch:sync,
+                              leaving approved PRs to the merge queue, then
                               claims each open
                               phase-labelled or orch:sync issue (sync requests
                               first, then the phase furthest along, oldest
@@ -375,8 +409,10 @@ orch.sh - deterministic operations for the orchestrator flow
                               the remote. Exit 3 on a conflict with the
                               remote's copy or the base, or on a pending
                               merge of either a failed sync left (nothing
-                              fetched), the merge left in progress; exit 1 on
-                              a dirty tree, failed fetch, detached HEAD, a
+                              fetched), the merge left in progress; exit 4
+                              when the remote could not be reached, on a fetch
+                              or a push it did not answer and that did not
+                              land; exit 1 on a dirty tree, detached HEAD, a
                               merge in progress of neither, a branch
                               rewritten on its remote (the message gives the
                               command to keep either version), a merge git
@@ -403,22 +439,26 @@ orch.sh - deterministic operations for the orchestrator flow
                               merge in progress, origin's base not resolving
                               locally, a dirty tree (after a merge of the
                               base, only when the remote's copy has commits
-                              to take in), a failed fetch or a branch
+                              to take in) or a branch
                               rewritten on its remote, nothing recorded or
                               pushed, and on a merge git could not start,
                               what was merged and recorded before it
-                              standing.
+                              standing; exit 4 on a failed fetch.
                               Either form, when its push is rejected because
                               the remote's copy moved meanwhile, takes in what
                               is new there, as above, and pushes again, up to 3
                               retries, never forcing and never fetching the
                               base again. Exit 3 on a conflict there; exit 1
-                              when the branch moved on every try, was rewritten
-                              or cannot be fetched, on a dirty tree or a merge
+                              when the branch moved on every try or was
+                              rewritten, on a dirty tree or a merge
                               git could not start, and at once, with git's
                               reason, on a push that failed with nothing new on
-                              the remote - the merges and base SHA recorded,
-                              rerun to push
+                              the remote; exit 4 when the branch cannot be
+                              fetched or the push got no answer - the merges
+                              and base SHA recorded, rerun to push. The tip
+                              each push sends and the remote tip it replaces
+                              are stored in the branch's git config first; when
+                              they cannot be, nothing is pushed
   branch retire <old> <new>   rename <old> aside to <new>, republishing it on
                               origin and deleting the old remote ref, without
                               force-pushing over anything; records the

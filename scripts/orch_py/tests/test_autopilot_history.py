@@ -21,8 +21,8 @@ from orch.common import dir_stamp
 from orch.flow_state import flow_state_file
 from orch.gh_fake import FakeGh
 from orch.repo import RepoPin
-from orch.standing import (Chain, standing_ask, standing_finish, standing_pause, standing_stop,
-                           standing_sync_dropped, standing_sync_finish)
+from orch.standing import (Chain, PrApproval, standing_ask, standing_finish, standing_pause,
+                           standing_stop, standing_sync_dropped, standing_sync_finish)
 from test_autopilot_run import LAUNCHER, NOW, R2, hit, ndjson_with, w  # noqa: F401 - w is a fixture
 from test_autopilot_tick import NOW as TICK_NOW, t  # noqa: F401 - t is a fixture
 
@@ -102,7 +102,8 @@ def test_a_phase_session_that_released_its_claim_has_its_result_from_the_issue_s
 @pytest.mark.parametrize("transition,result", [
     (standing_sync_finish, "finished"),
     (lambda chain: chain.release(), "continues"),
-    (lambda chain: standing_sync_dropped(chain, "- an intent", True), "asked"),
+    (lambda chain: standing_sync_dropped(chain, "- an intent", True, PrApproval.NONE),
+     "asked"),
     (lambda chain: standing_stop(chain, "failure", "sync", "no merge"), "failed"),
 ], ids=["sync-finish", "released-alone", "sync-dropped", "sync-fail"])
 def test_a_sync_session_that_released_its_claim_has_its_result_from_the_issue_s_labels(

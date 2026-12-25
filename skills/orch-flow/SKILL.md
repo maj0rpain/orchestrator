@@ -318,7 +318,8 @@ directory is gone, tell the user to close this session.
   next phase must not inherit.
 - **One flow at a time.** `init` enforces it, per checkout. A second feature
   runs in a side checkout (see **Starting in a side checkout**).
-- **Never merge.** The flow opens a draft PR and stops. Merging is the user's.
+- **Never merge.** The flow opens a draft PR and stops. The user merges it, or
+  approves an autopilot flow's PR for the watcher to merge.
 - **Never edit `.orchestrator/state.json` by hand; the phase moves only through
   `phase advance`, `review ready`, and redo. `issue`, `budget`, and
   `flake_rerun_used` are the only keys a session sets itself, always through

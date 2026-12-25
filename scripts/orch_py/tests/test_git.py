@@ -2266,6 +2266,21 @@ def test_commits_git_cannot_compare_read_as_none_never_as_no_commits(forked, nam
     assert fails_alike(Git(cwd=str(forked)), name, "HEAD", "nosuch") is None
 
 
+def test_a_first_parent_chain_passes_over_what_a_merge_brought_in_and_stops_at_the_count(
+        forked):
+    git = Git(cwd=str(forked))
+    before = run_git(forked, "rev-parse", "HEAD")
+    run_git(forked, "checkout", "-q", "-b", "chain-ticket")
+    run_git(forked, "commit", "-q", "--allow-empty", "-m", "ticket")
+    run_git(forked, "checkout", "-q", "-")
+    run_git(forked, "merge", "-q", "--no-ff", "-m", "merge ticket", "chain-ticket")
+    merge = run_git(forked, "rev-parse", "HEAD")
+
+    assert alike(git, "first_parent_commits", "HEAD", 2) == [merge, before]
+    assert alike(git, "first_parent_commits", "HEAD", 1) == [merge]
+    assert fails_alike(git, "first_parent_commits", "nosuch", 2) is None
+
+
 def test_a_branch_is_fetched_from_and_asked_of_the_remote_named_the_same_from_both(
         retiring, tmp_path):
     git = Git(cwd=str(retiring))

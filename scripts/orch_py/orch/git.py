@@ -111,6 +111,22 @@ def git_push_reason(stderr: str) -> str:
     return "; ".join(bangs) or fatal or first or NO_GIT_REASON
 
 
+# How git push opens the line of a ref whose status the remote never reported.
+_NO_REPORT = " ! [remote failure]"
+
+
+def git_push_unanswered(stderr: str) -> bool:
+    """Whether a failed git push's <stderr> says the remote gave no answer, so
+    the push may have landed: a ref whose status it never reported, or no
+    ` ! ` ref line at all beside a fatal: one, as a lost connection leaves. A
+    local hook that stops the push prints neither."""
+    lines = stderr.split("\n")
+    if any(line.startswith(_NO_REPORT) for line in lines):
+        return True
+    return (not any(line.startswith(" ! ") for line in lines)
+            and any(line.startswith("fatal:") for line in lines))
+
+
 def git_reason(stderr: str) -> str:
     """The reason a failed git run's <stderr> gives, on one line: its first
     non-empty line, trimmed - for a git that cannot start, the adapter's
@@ -1101,6 +1117,11 @@ class Git:
         included, that <exclude> does not reach, newest first. None when git
         cannot compare the two."""
         return self._commit_list(["--first-parent", "--min-parents=2", rev, "^" + exclude])
+
+    def first_parent_commits(self, rev: str, count: int) -> Optional[List[str]]:
+        """The first <count> commits of <rev>'s first-parent chain, <rev>
+        itself first, newest first. None when git cannot read it."""
+        return self._commit_list(["--first-parent", "--max-count=%d" % count, rev])
 
     def _commit_list(self, args: List[str]) -> Optional[List[str]]:
         """The commits `rev-list <args> --` prints; None when it fails."""

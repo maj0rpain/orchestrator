@@ -20,7 +20,7 @@ from conftest import (PINNED_CLOCK, comments_answer, died_of, fake, hold_flow, m
                       read_only, snapshot)
 from orch.gh import ClaimRow, GhFailed
 from orch.gh_fake import FakeGh
-from orch.standing import (Chain, NotedStop, Standing, claim_of, claims_read,
+from orch.standing import (Chain, NotedStop, PrApproval, Standing, claim_of, claims_read,
                            claims_read_or_die, host_id, phase_labels_in, redo_phase,
                            standing_ask, standing_begin,
                            standing_claim, standing_claim_release, standing_finish,
@@ -375,7 +375,8 @@ def test_the_dropped_intent_stop_swaps_orch_sync_for_needs_human_and_lists_the_i
         seed, chain_of, auto_sync, following):
     tr_seed(seed, 141, "orch:done", "orch:sync", "orch:running")
 
-    standing_sync_dropped(chain_of(141), "- keep the cache flag (see https://x/y#c1)", auto_sync)
+    standing_sync_dropped(chain_of(141), "- keep the cache flag (see https://x/y#c1)", auto_sync,
+                          PrApproval.NONE)
 
     assert (sorted(seed.labels_of(141)), seed.claim_held(141)) == (
         ["needs-human", "orch:done"], False)
@@ -385,6 +386,31 @@ def test_the_dropped_intent_stop_swaps_orch_sync_for_needs_human_and_lists_the_i
         " Review the dropped intents; if you accept them, remove needs-human. To reject one,"
         " restore it on the branch first, then remove the label. The issue no longer carries"
         " orch:sync. " + following + "\n"]
+
+
+@pytest.mark.parametrize("approval, following", [
+    (PrApproval.GIVEN,
+     "The PR is approved for merging: removing needs-human accepts the dropped intents and lets"
+     " the watcher merge it. To reject one, restore it on the branch first, then approve the PR"
+     " again with `orch.sh autopilot merge 141`, which also removes the label: a new commit"
+     " withdraws the approval. The issue no longer carries orch:sync."),
+    (PrApproval.UNKNOWN,
+     "Review the dropped intents; if you accept them, remove needs-human. To reject one, restore"
+     " it on the branch first, then remove the label. The issue no longer carries orch:sync. It"
+     " could not be told whether the PR is approved for merging. If it is, removing needs-human"
+     " also lets the watcher merge it, and restoring an intent withdraws the approval, so approve"
+     " the PR again after that. If it is not, nothing is merged. To sync again, run"
+     " `orch.sh autopilot sync 141`."),
+], ids=["approved", "not known"])
+def test_the_dropped_intent_stop_says_what_removing_needs_human_does_to_an_approved_pr(
+        seed, chain_of, approval, following):
+    tr_seed(seed, 141, "orch:done", "orch:sync", "orch:running")
+
+    standing_sync_dropped(chain_of(141), "- a flag", False, approval)
+
+    assert seed.comments_of(141) == [
+        marker_of("failure", "sync") + "\nThe sync was pushed, but its resolvers dropped"
+        " these intents:\n\n- a flag\n\nNo reply is needed. " + following + "\n"]
 
 
 def test_a_failure_stop_of_a_sync_keeps_orch_sync_and_names_the_sync(seed, chain_of):

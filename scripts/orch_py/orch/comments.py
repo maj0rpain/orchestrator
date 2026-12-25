@@ -1,9 +1,9 @@
 """The Comments module, holding what the issue, finding-triage, review-pass
-and pr nouns, the issue timeline and the ticket module's `ticket retire` (run
-by spec-review apply) use: the one reader of an issue's or a PR's trusted
-comments, which raises where it fails, and the two forms that wrap it - a
-dying one and one that hands its failure back - the rendered shape every
-comments read writes, and the rendered read.
+and pr nouns, the issue timeline, the Merge approval module and the ticket
+module's `ticket retire` (run by spec-review apply) use: the one reader of an
+issue's or a PR's trusted comments, which raises where it fails, and the two
+forms that wrap it - a dying one and one that hands its failure back - the
+rendered shape every comments read writes, and the rendered read.
 
 The adapter answers gh's raw comment objects; here they are normalised to
 {author, createdAt, body, url}, the author its login, and the untrusted ones

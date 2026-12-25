@@ -81,7 +81,7 @@ failed sync stops and where its **Merge resolutions** go.
    origin/<branch>` line it prints, whatever its exit, counts commits taken in.
    - **Exit 0**: synced, or nothing to merge. Nothing was resolved; the
      sync is done.
-   - **Exit 1**: a refusal or a failure - a dirty tree, a failed fetch, a
+   - **Exit 1 or 4**: a refusal or a failure - a dirty tree, a failed fetch, a
      detached HEAD, a merge in progress of neither the base nor origin's copy,
      a branch rewritten on origin, a merge git could not start, a branch that
      is its own base, a branch the plugin did not make, or a push that failed

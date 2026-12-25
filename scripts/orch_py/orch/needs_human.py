@@ -8,7 +8,7 @@ from typing import List, NamedTuple, Optional
 
 from orch.issue_timeline import (Entry, timeline_question, timeline_replied, timeline_stop,
                                  timeline_url)
-from orch.standing import STANDING_SYNC_PHASE, Standing
+from orch.standing import DONE_STOP_PHASES, STANDING_SYNC_PHASE, Standing
 
 # What the issue waits for: an answer, needs-human's removal after a reply, or
 # a look at a stop - or, while its comments could not be read, one of them.
@@ -37,22 +37,29 @@ def pending_of(standing: Standing, entries: List[Entry]) -> Optional[Pending]:
     """What the needs-human issue at <standing>, one may_need_human takes,
     waits for by its trusted comments <entries>. The newer of its newest
     question comment and its latest stop decides the kind; with neither, it
-    is a stop with no comment. None for a done issue no sync stopped: it
-    carries no orch:sync, which a failed sync keeps, and its latest stop is
-    no sync's."""
+    is a stop with no comment. None for a done issue neither a sync nor the
+    merge queue stopped: it carries no orch:sync, which a failed sync keeps,
+    and its latest stop is neither's."""
     question, stop = timeline_question(entries), timeline_stop(entries)
-    sync_stopped = stop is not None and entries[stop].info.arg == STANDING_SYNC_PHASE
-    if not standing.phase and not standing.is_sync() and not sync_stopped:
-        return None
+    stop_phase = entries[stop].info.arg if stop is not None else ""
+    # Whatever phase the comment names, a done issue waits for its sync or its
+    # merge.
+    done_phase = ""
+    if not standing.phase:
+        if stop_phase in DONE_STOP_PHASES:
+            done_phase = stop_phase
+        elif standing.is_sync():
+            done_phase = STANDING_SYNC_PHASE
+        else:
+            return None
     if question is not None and (stop is None or question > stop):
         kind, index = REPLIED if timeline_replied(entries) else QUESTION, question
     elif stop is not None:
         kind, index = STOP, stop
     else:
-        return Pending(STOP, standing.phase or STANDING_SYNC_PHASE, "", "")
-    # Whatever phase the comment names, a done issue waits for its sync.
-    phase = entries[index].info.arg or "" if standing.phase else STANDING_SYNC_PHASE
-    return Pending(kind, phase, timeline_url(entries, index),
+        return Pending(STOP, standing.phase or done_phase, "", "")
+    return Pending(kind, done_phase or entries[index].info.arg or "",
+                   timeline_url(entries, index),
                    entries[index].comment.get("createdAt") or "")
 
 

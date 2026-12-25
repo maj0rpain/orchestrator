@@ -1,0 +1,624 @@
+"""The Merge approval module, a concept module with no noun: the approval of
+an autopilot flow's PR for merging - the `orch:merge` label on the PR, which
+the watcher's label check and `autopilot merge` make exist, and the approval
+record, a marked comment on the PR naming the head it covers. It holds which
+issue and PR a number names (target_of), whether that PR can be approved and
+whether it already is (Approver.judge), the rule by which a record counts
+(Approver.latest_mark), the approval itself (Approver.approve), the move of a
+record to the tip a sync pushed, by the tick's own sync (Approver.extend) or a
+sync session's (Approver.extend_synced), and the
+watcher's upkeep of it (Approver.tend): the record of a label added by hand,
+and the withdrawal comment and label removal by which an approval that cannot
+count is returned and one whose PR gained commits is withdrawn. That upkeep
+also answers which PRs hold an approval (QueuedPr), the merge queue the Merge
+queue module (orch/merge_queue.py) works on. The autopilot noun's `merge`,
+`merge-candidates`, `tick`, `sync-finish` and `sync-dropped` are its callers.
+
+The label counts when whoever last added it has write access. A record counts
+when its author has write access, it is no older than that adding, and it is
+later than any withdrawal; the newest that counts holds. GitHub's times are
+whole seconds: a record of the label's own second counts, and of two comments
+of one second the higher id is the later. No permission is read twice in a
+run.
+"""
+from __future__ import annotations
+
+from typing import Container, Dict, List, NamedTuple, Optional, Sequence, Tuple
+
+from orch import comments
+from orch.branch import PushedTips, branch_name_flow
+from orch.branch_record import branch_issue_of, branch_record
+from orch.ci import ci_counted_probe
+from orch.common import capture, err_line
+from orch.gh import (WRITE_PERMISSIONS, ApprovalPr, Commit, Comparison, GhFailed, LabelAddition,
+                     LabelledPr, OpenPr, Unparsed, comment_id, gh_issue_not_found, gh_reason,
+                     label_listed)
+from orch.issue_timeline import (Entry, timeline_body, timeline_question, timeline_read_or_raise,
+                                 timeline_stop)
+from orch.marked_comment import marked_comment_info, marked_comment_write
+from orch.merged_close import prs_by_prefix
+from orch.standing import (DONE_STOP_PHASES, STANDING_HUMAN_LABEL, SYNC_DROPPED_OPENING,
+                           PrApproval, Standing, claim_of, phase_label, standing_read_or_raise,
+                           standing_resume)
+from orch.trust import trust_filter_prs
+
+# The label that approves a PR for merging, as a label check makes it exist:
+# its name, colour and description. It lives on the PR, so it is none of the
+# Standing labels.
+MERGE_LABEL = "orch:merge"
+MERGE_LABEL_ENTRY = (MERGE_LABEL, "1a7f37", "Approved: the watcher merges this PR")
+
+# Why no approval counts on a PR whose head branch is no flow's.
+NOT_A_FLOW_S = "the PR is not an autopilot flow's"
+
+# The most commits a withdrawal lists, and the most characters of a commit's
+# subject: GitHub refuses a comment over 65536 characters.
+COMMITS_LISTED_MAX = 250
+SUBJECT_MAX = 100
+
+
+class Target(NamedTuple):
+    """What a number names: the flow's issue and its open PR, or, with a
+    <refusal>, why it names no PR to approve, whichever of the two is known
+    beside it."""
+
+    issue: Optional[int]
+    pr: Optional[int]
+    refusal: str = ""
+
+    def name(self) -> str:
+        """The target as a report line opens: `#<issue> PR #<pr>`, or the one
+        of them that is known."""
+        parts = []
+        if self.issue is not None:
+            parts.append("#%d" % self.issue)
+        if self.pr is not None:
+            parts.append("PR #%d" % self.pr)
+        return " ".join(parts)
+
+
+class Mark(NamedTuple):
+    """One marked comment on a PR, at <url>: its <kind>, `approval` or
+    `withdrawal`, and the head <sha> it names."""
+
+    kind: str
+    sha: str
+    url: str
+
+
+class Seen(NamedTuple):
+    """The approval on one PR as one reading found it, all that the upkeep
+    judges it by: the PR's <number>, the <issue> of its flow, None for no
+    flow's, the PR itself, <pr>, the latest adding of its label, <added>, the
+    issue's <standing>, None with no issue, and the <mark> that decides."""
+
+    number: int
+    issue: Optional[int]
+    pr: ApprovalPr
+    added: LabelAddition
+    standing: Optional[Standing]
+    mark: Optional[Mark]
+
+
+class QueuedPr(NamedTuple):
+    """One PR of the merge queue: its <issue>, its <number>, its head
+    <branch>, its <base> branch, and its <head> SHA, which its approval covers
+    but where the PR is <busy>: its issue is claimed, running or asked for a
+    sync, or it or its approval record changed while it was judged, so the
+    queue waits for it. <human> says the issue waits on the human, so the
+    queue passes it over."""
+
+    issue: int
+    number: int
+    branch: str
+    base: str
+    head: str
+    human: bool
+    busy: bool
+
+
+class Upkeep(NamedTuple):
+    """What the upkeep of one approval came to: what did not land,
+    <undone>, "" for nothing; the PR as <queued>, None where it is not in
+    the merge queue; and whether its approval is <new>, recorded just now, so
+    that no earlier wait on the PR is this approval's."""
+
+    undone: str = ""
+    queued: Optional[QueuedPr] = None
+    new: bool = False
+
+
+class Extension(NamedTuple):
+    """What the end of a sync made of the PR's merge approval: whether the PR
+    is approved now, <approval>, and what did not land, <undone>, "" for
+    nothing."""
+
+    approval: PrApproval
+    undone: str = ""
+
+
+class OpenPrs:
+    """One listing of the repo's open PRs, <listed>: all of them, and <own>,
+    those from a branch of this repo."""
+
+    def __init__(self, listed: Sequence[OpenPr]) -> None:
+        self.listed = listed
+        self.own = trust_filter_prs("the open PRs", listed)
+
+    def of_issue(self, issue: int) -> List[OpenPr]:
+        """The PRs of flow issue #<issue>, by their head branch."""
+        return prs_by_prefix(self.own, branch_name_flow(str(issue), ""))
+
+
+def flow_issue_of(head: str) -> Optional[int]:
+    """The issue the head branch <head> of a flow's PR names; None for a
+    branch that is no flow's, a quick implementation's among them."""
+    issue = branch_issue_of(head)
+    if issue is None or not head.startswith(branch_name_flow(issue, "")):
+        return None
+    return int(issue)
+
+
+def target_of(gh, prs: OpenPrs, number: int) -> Target:
+    """The Target <number>, an issue's or a PR's, names among the open PRs
+    <prs>. Raises GhFailed where a number that is no open PR's and no issue's
+    with one cannot be read."""
+    named = next((pr for pr in prs.listed if pr.number == number), None)
+    if named is not None:
+        if named.cross_repository:
+            return Target(None, number, "the PR comes from a fork")
+        issue = flow_issue_of(named.head)
+        if issue is None:
+            return Target(None, number, NOT_A_FLOW_S)
+        return Target(issue, number)
+    matching = prs.of_issue(number)
+    if len(matching) == 1:
+        return Target(number, matching[0].number)
+    prefix = branch_name_flow(str(number), "")
+    if matching:
+        return Target(number, None, "%d open PRs from a branch starting %s"
+                      % (len(matching), prefix))
+    try:
+        state = gh.issue_state(number)
+    except GhFailed as failed:
+        if gh_issue_not_found(failed.stderr):
+            return Target(number, None, "no issue or PR has that number")
+        raise
+    if state == "PULL":
+        return Target(None, number, "the PR is not open")
+    return Target(number, None, "no open PR from a branch starting " + prefix)
+
+
+class Judgement(NamedTuple):
+    """Whether a PR can be approved: <refusal>, why it cannot, or "". Where
+    it can: its <head> SHA; whether it is <approved> there already; whether
+    the label it carries was added by someone whose adding cannot count
+    (<label_void>); whether approving it removes needs-human (<human>), and
+    whether that accepts dropped intents (<drops>)."""
+
+    refusal: str
+    head: str = ""
+    approved: bool = False
+    label_void: bool = False
+    human: bool = False
+    drops: bool = False
+
+
+class Outcome(NamedTuple):
+    """What approving one number did: its report <line>, and whether it
+    <failed>, a refusal of a number the caller named included."""
+
+    line: str
+    failed: bool
+
+
+def state_refusal(standing: Standing, pr: ApprovalPr) -> str:
+    """Why no approval counts on <pr> of an issue at <standing>, whoever
+    gives it; "" where one can."""
+    if standing.state != "OPEN":
+        return "the issue is closed"
+    if not standing.is_done():
+        return "the issue is not at " + phase_label("done")
+    if pr.state != "OPEN":
+        return "the PR is not open"
+    if pr.draft:
+        return "the PR is a draft"
+    return ""
+
+
+def done_stop(entries: List[Entry]) -> Optional[int]:
+    """The index of the issue's latest stop where that is a merge or a sync
+    stop with no newer question comment, so an approval may lift needs-human;
+    else None."""
+    stop, question = timeline_stop(entries), timeline_question(entries)
+    if stop is None or entries[stop].info.arg not in DONE_STOP_PHASES:
+        return None
+    return None if question is not None and question > stop else stop
+
+
+def comment_order(comment: dict) -> Tuple[str, int]:
+    """Where <comment> stands among a PR's comments: its creation time, then
+    its id, which its URL ends in. Raises Unparsed on one lacking either."""
+    if not comment["createdAt"]:
+        raise Unparsed("a PR comment has no creation time")
+    return comment["createdAt"], comment_id(comment["url"])
+
+
+def record_text(sha: str) -> str:
+    """The text of an approval record of the head <sha>, its marker line
+    first."""
+    return ("%sApproved for merging at %s.\n\nThe watcher will merge this PR once it is up to"
+            " date with its base branch and its checks are green. Removing the `%s` label"
+            " withdraws the approval.\n"
+            % (marked_comment_write("approval", sha), sha, MERGE_LABEL))
+
+
+def withdrawal_text(sha: str, reason: str, again: str) -> str:
+    """The text of the withdrawal comment on a PR at the head <sha>, its
+    marker line first: <reason>, why the approval goes, then <again>, how to
+    approve the PR again."""
+    return "%s%s\n\n%s\n" % (marked_comment_write("withdrawal", sha), reason, again)
+
+
+def returned_text(sha: str, reason: str) -> str:
+    """The withdrawal comment returning an approval that cannot count,
+    <reason> saying why, on a PR at the head <sha>."""
+    return withdrawal_text(
+        sha,
+        "This PR's merge approval cannot count: %s. The watcher removes the `%s` label."
+        % (reason, MERGE_LABEL),
+        "To approve the PR once that has changed, add the label again. It counts only when"
+        " someone with write access adds it.")
+
+
+def commits_text(commits: Sequence[Commit]) -> str:
+    """The paragraphs listing <commits>, the newest COMMITS_LISTED_MAX of
+    them, with the blank line before; "" for none. They stand in a code
+    block, each on one line with its subject cut, so no subject mentions a
+    user or an issue."""
+    if not commits:
+        return ""
+    listed = commits[-COMMITS_LISTED_MAX:]
+    lines = ["%s %s\n" % (commit.sha, " ".join(commit.subject.split())[:SUBJECT_MAX])
+             for commit in listed]
+    text = "\n\nThe commits that the approval does not cover:\n\n```text\n%s```" % "".join(lines)
+    unlisted = len(commits) - len(listed)
+    if unlisted:
+        text += "\n\n%d earlier ones are not listed." % unlisted
+    return text
+
+
+def withdrawn_text(sha: str, recorded: str, compared: Optional[Comparison], handle: str) -> str:
+    """The withdrawal comment of an approval that covers the head <recorded>,
+    on a PR now at the head <sha>, @mentioning <handle>. <compared> is the
+    head compared with the recorded one, None where GitHub cannot."""
+    if compared is None:
+        why = "the PR's head is now %s, and GitHub cannot compare the two." % sha
+    elif compared.contains:
+        why = "and the PR has gained commits since."
+    else:
+        why = "which the PR's head no longer contains, so the branch was rewritten."
+    commits = [] if compared is None else compared.commits
+    return withdrawal_text(
+        sha,
+        "@%s This PR's merge approval is withdrawn: it covers %s, %s%s"
+        % (handle, recorded, why, commits_text(commits)),
+        "To approve the PR again, at the head it then has, add the `%s` label again."
+        % MERGE_LABEL)
+
+
+class Approver:
+    """Judges and approves PRs through the gh adapter <gh>, keeping whether
+    each user it asked about has write access."""
+
+    def __init__(self, gh) -> None:
+        self.gh = gh
+        self._writers: Dict[str, bool] = {}
+
+    def writer(self, login: str) -> bool:
+        """Whether <login>, "" for a deleted user, has write access or
+        higher."""
+        if not login:
+            return False
+        if login not in self._writers:
+            self._writers[login] = self.gh.user_permission(login) in WRITE_PERMISSIONS
+        return self._writers[login]
+
+    def latest_mark(self, pr: int, added: LabelAddition) -> Optional[Mark]:
+        """The marked comment that decides on PR #<pr>, whose label was last
+        added as <added>: the newest of its withdrawals and of its approval
+        records by someone with write access, none older than that adding;
+        None where there is none. An `approval` is then the record that
+        counts, and its SHA the head it covers."""
+        marked = [(comment, marked_comment_info(comment))
+                  for comment in comments.trusted_or_raise(self.gh, str(pr), "pr")]
+        relevant = [(comment, info) for comment, info in marked
+                    if info.kind in ("approval", "withdrawal")]
+        for comment, info in sorted(relevant, key=lambda row: comment_order(row[0]),
+                                    reverse=True):
+            if comment["createdAt"] < added.at:
+                # Every comment left is older still.
+                return None
+            if info.kind == "withdrawal" or self.writer(comment["author"] or ""):
+                return Mark(info.kind, info.arg, comment["url"])
+        return None
+
+    def extend(self, pr: int, tips: PushedTips, git) -> Extension:
+        """Moves the approval record of PR #<pr>, edited in place, to the tip a
+        sync pushed, one of <tips>, where the approval covers all that sync
+        built on: the recorded SHA is or contains the tip replaced, and the
+        pushed one contains it, as the git adapter <git> finds them. Any other
+        record is left alone, and whether it covers the PR's head is then the
+        next tick's to tell."""
+        try:
+            added = self.gh.pr_label_added(pr, MERGE_LABEL)
+            if added is None or not self.writer(added.login):
+                return Extension(PrApproval.NONE)
+            mark = self.latest_mark(pr, added)
+            if mark is None:
+                # The next tick records the approval, at the head of then.
+                return Extension(PrApproval.GIVEN)
+            if mark.kind == "withdrawal":
+                return Extension(PrApproval.NONE)
+            if not (git.is_ancestor(tips.replaced, mark.sha)
+                    and git.is_ancestor(mark.sha, tips.pushed)):
+                return Extension(PrApproval.UNKNOWN)
+            if mark.sha != tips.pushed:
+                self.gh.pr_comment_edit(mark.url, record_text(tips.pushed))
+        except GhFailed as failed:
+            return Extension(PrApproval.UNKNOWN,
+                             "could not move its approval record to the synced head: "
+                             + gh_reason(failed.stderr))
+        return Extension(PrApproval.GIVEN)
+
+    def labelled_prs(self) -> List[LabelledPr]:
+        """The open PRs carrying the label, in one listing, fork PRs dropped.
+        Raises GhFailed on a failed read."""
+        return trust_filter_prs("the open PRs labelled " + MERGE_LABEL,
+                                self.gh.prs_open_labelled(MERGE_LABEL))
+
+    def extend_synced(self, issue: int, git) -> Extension:
+        """extend, for the sync session of issue #<issue> as it ends: on that
+        issue's open PR carrying the label, by the tips `branch sync` stored
+        at the session's last push, read through the git adapter <git>. With
+        no tips stored, nothing was pushed and the record stays."""
+        try:
+            labelled = self.labelled_prs()
+        except GhFailed as failed:
+            return Extension(PrApproval.UNKNOWN, "could not list the open PRs labelled %s: %s"
+                             % (MERGE_LABEL, gh_reason(failed.stderr)))
+        prs = [pr for pr in labelled if flow_issue_of(pr.head) == issue]
+        if not prs:
+            return Extension(PrApproval.NONE)
+        if len(prs) > 1:
+            return Extension(PrApproval.UNKNOWN,
+                             "it has %d open PRs labelled %s" % (len(prs), MERGE_LABEL))
+        record, err, code = capture(lambda: branch_record(git, prs[0].head))
+        if code:
+            return Extension(PrApproval.UNKNOWN,
+                             "could not read the tips its sync pushed: " + err_line(err))
+        if record.replaced_tip is None or record.pushed_tip is None:
+            return Extension(PrApproval.UNKNOWN)
+        return self.extend(prs[0].number, PushedTips(record.replaced_tip, record.pushed_tip), git)
+
+    def judge(self, target: Target, skip_human: bool) -> Judgement:
+        """The Judgement on <target>, refusing any issue carrying needs-human
+        where <skip_human>. Writes nothing; raises GhFailed on a failed
+        read."""
+        if target.refusal:
+            return Judgement(target.refusal)
+        standing = standing_read_or_raise(self.gh, target.issue)
+        pr = self.gh.pr_for_approval(target.pr)
+        refusal = state_refusal(standing, pr)
+        if refusal:
+            return Judgement(refusal)
+        drops = False
+        if standing.human:
+            if skip_human:
+                return Judgement("the issue carries " + STANDING_HUMAN_LABEL)
+            entries = timeline_read_or_raise(self.gh, str(target.issue))
+            stop = done_stop(entries)
+            if stop is None:
+                return Judgement("%s on the issue is not from a merge or sync stop"
+                                 % STANDING_HUMAN_LABEL)
+            drops = timeline_body(entries, stop).startswith(SYNC_DROPPED_OPENING)
+        approved = label_void = False
+        if label_listed(pr.labels, MERGE_LABEL):
+            approved, label_void = self.label_judged(target.pr, pr.head_oid)
+        return Judgement("", pr.head_oid, approved, label_void, standing.human, drops)
+
+    def label_judged(self, pr: int, head: str) -> Tuple[bool, bool]:
+        """Of the label PR #<pr> carries: whether it approves the PR at <head>,
+        and whether it is void, added by someone whose adding cannot count.
+        Raises GhFailed on a failed read."""
+        added = self.gh.pr_label_added(pr, MERGE_LABEL)
+        if added is None or not self.writer(added.login):
+            return False, True
+        mark = self.latest_mark(pr, added)
+        return mark is not None and mark.kind == "approval" and mark.sha == head, False
+
+    def candidate_row(self, prs: OpenPrs, number: int, every: bool) -> str:
+        """What <number> names among the open PRs <prs>, as one tab-separated
+        row: the issue, the PR, `eligible`, `approved` or `skip <reason>` as
+        approve would take it, <every> as there, and the PR's CI verdict word
+        by `review ci`'s rule, `-` standing for an issue, PR or verdict there
+        is none of. Writes nothing; raises GhFailed on a failed read, but for
+        the checks', whose verdict is `unreachable`."""
+        target = target_of(self.gh, prs, number)
+        judgement = self.judge(target, skip_human=every)
+        if judgement.refusal:
+            verdict = "skip " + judgement.refusal
+        else:
+            verdict = "approved" if judgement.approved else "eligible"
+        ci = "-" if target.pr is None else ci_counted_probe(self.gh, target.pr).word
+        issue, pr = ("-" if n is None else str(n) for n in (target.issue, target.pr))
+        return "\t".join((issue, pr, verdict, ci))
+
+    def record(self, pr: int, judgement: Judgement) -> str:
+        """Adds the label to PR #<pr>, then posts the approval record of the
+        judged head: "" where both landed, else why not. A label whose adding
+        cannot count is taken off first, since adding it again would change
+        nothing. A record that cannot be posted takes the label off again."""
+        if judgement.label_void:
+            reason = self.label_remove(pr)
+            if reason:
+                return "could not remove the %s added without write access: %s" % (
+                    MERGE_LABEL, reason)
+        try:
+            self.gh.pr_label_add(pr, MERGE_LABEL)
+        except GhFailed as failed:
+            return "could not add %s: %s" % (MERGE_LABEL, gh_reason(failed.stderr))
+        unposted = self.comment(pr, "the approval record", record_text(judgement.head))
+        if unposted:
+            reason = self.label_remove(pr)
+            if reason:
+                return "%s; %s is still on: it could not be removed: %s" % (
+                    unposted, MERGE_LABEL, reason)
+            return "%s; %s was taken off again" % (unposted, MERGE_LABEL)
+        return ""
+
+    def label_remove(self, pr: int) -> str:
+        """Takes the label off PR #<pr>: "" or the reason it could not."""
+        try:
+            self.gh.pr_label_remove(pr, MERGE_LABEL)
+        except GhFailed as failed:
+            return gh_reason(failed.stderr)
+        return ""
+
+    def tend(self, listed: LabelledPr, claimed: Container[str], handle: str) -> Upkeep:
+        """Keeps the approval on the PR <listed> honest: a label that cannot
+        count is returned, one with no record gets a record of the PR's head,
+        and one whose record is not of that head is withdrawn, @mentioning
+        <handle> - but not while its issue is running or claimed, when a sync
+        may have pushed and not yet updated the record. <claimed> names the
+        issues with a claim held as the tick began. All that decided a write
+        is read again just before it: before a comment the whole approval
+        (changed), and the claims too before a withdrawal; before the label
+        goes, whether an approval given since stands (label_off). What changed
+        is left for the next tick to judge. The Upkeep, naming what did not
+        land, for the caller to try again, and the PR where it holds an
+        approval. Raises GhFailed on a failed read, having written nothing."""
+        issue = flow_issue_of(listed.head)
+        seen = self.approval_read(listed.number, issue)
+        if seen is None:
+            return Upkeep()
+        pr, standing, mark = seen.pr, seen.standing, seen.mark
+        if mark is not None and mark.kind == "withdrawal":
+            # An earlier tick posted it and could not remove the label.
+            return Upkeep(self.label_off(seen))
+        refusal = NOT_A_FLOW_S if standing is None else state_refusal(standing, pr)
+        if not refusal and not self.writer(seen.added.login):
+            refusal = "the label was added by someone without write access"
+        if refusal:
+            if self.changed(seen):
+                return Upkeep()
+            return Upkeep(self.withdraw(seen, returned_text(pr.head_oid, refusal)))
+        session = standing.running or str(issue) in claimed
+        queued = QueuedPr(issue, seen.number, listed.head, pr.base, pr.head_oid, standing.human,
+                          busy=session or standing.sync)
+        if mark is None:
+            if self.changed(seen):
+                return Upkeep()
+            unposted = self.comment(seen.number, "its approval record", record_text(pr.head_oid))
+            return Upkeep(unposted) if unposted else Upkeep(queued=queued, new=True)
+        if mark.sha == pr.head_oid or session:
+            return Upkeep(queued=queued)
+        compared = self.gh.commits_compared(mark.sha, pr.head_oid)
+        # Another watcher may have claimed the issue and synced the PR since
+        # <claimed> was read. A claim held now may be that sync's; one already
+        # released left the head and the record moved, so both are read again
+        # after the claims.
+        if claim_of(self.gh.claim_list(), issue) is not None or self.changed(seen):
+            return Upkeep(queued=queued._replace(busy=True))
+        return Upkeep(self.withdraw(
+            seen, withdrawn_text(pr.head_oid, mark.sha, compared, handle)))
+
+    def approval_read(self, number: int, issue: Optional[int]) -> Optional[Seen]:
+        """The approval on PR #<number> of flow issue #<issue>, None for no
+        flow's, as it is now; None where the PR is not open or does not carry
+        the label. Raises GhFailed on a failed read."""
+        pr = self.gh.pr_for_approval(number)
+        if pr.state != "OPEN" or not label_listed(pr.labels, MERGE_LABEL):
+            return None
+        added = self.gh.pr_label_added(number, MERGE_LABEL)
+        if added is None:
+            raise Unparsed("no event says who added " + MERGE_LABEL)
+        # Read after the head and before the record: a sync session that
+        # pushed that head is then either still running or done with the
+        # record.
+        standing = None if issue is None else standing_read_or_raise(self.gh, issue)
+        return Seen(number, issue, pr, added, standing, self.latest_mark(number, added))
+
+    def changed(self, seen: Seen) -> bool:
+        """Whether anything the approval <seen> was judged by is no longer as
+        it was read: a human or another watcher may have merged the PR, given
+        the approval again or moved the issue on since. Raises GhFailed on a
+        failed read."""
+        return self.approval_read(seen.number, seen.issue) != seen
+
+    def approved_since(self, seen: Seen) -> bool:
+        """Whether the PR of <seen> was approved again since that was read, by
+        the label added again or by a record newer than any withdrawal. Raises
+        GhFailed on a failed read."""
+        added = self.gh.pr_label_added(seen.number, MERGE_LABEL)
+        if added is None or added != seen.added:
+            return True
+        mark = self.latest_mark(seen.number, added)
+        return mark is not None and mark.kind == "approval" and mark != seen.mark
+
+    def withdraw(self, seen: Seen, text: str) -> str:
+        """Posts the withdrawal comment <text> on the PR of <seen>, then takes
+        the label off, which stays on where the comment did not land: "" or
+        what did not land."""
+        return self.comment(seen.number, "its withdrawal", text) or self.label_off(seen)
+
+    def label_off(self, seen: Seen) -> str:
+        """Takes the label off the PR of <seen>, whose withdrawal is posted,
+        but not from under an approval given since: "" or what failed."""
+        try:
+            if not self.approved_since(seen):
+                self.gh.pr_label_remove(seen.number, MERGE_LABEL)
+        except GhFailed as failed:
+            return "could not remove %s: %s" % (MERGE_LABEL, gh_reason(failed.stderr))
+        return ""
+
+    def comment(self, pr: int, what: str, text: str) -> str:
+        """Posts <text>, which is <what>, on PR #<pr>: "" or why it could
+        not."""
+        try:
+            self.gh.pr_comment(pr, text)
+        except GhFailed as failed:
+            return "could not post %s: %s" % (what, gh_reason(failed.stderr))
+        return ""
+
+    def approve(self, prs: OpenPrs, number: int, every: bool) -> Outcome:
+        """Approves what <number> names among the open PRs <prs>: the label,
+        the record, then needs-human removed. <every> says the number was not
+        named but taken from every done issue: what cannot be approved is then
+        skipped, no failure, and so is any issue carrying needs-human."""
+        try:
+            target = target_of(self.gh, prs, number)
+            judgement = self.judge(target, skip_human=every)
+        except GhFailed as failed:
+            return Outcome("#%d: not approved: could not check it: %s"
+                           % (number, gh_reason(failed.stderr)), failed=True)
+        name = target.name()
+        if judgement.refusal:
+            return Outcome("%s: %s: %s" % (name, "skipped" if every else "refused",
+                                           judgement.refusal), failed=not every)
+        if not judgement.approved:
+            unrecorded = self.record(target.pr, judgement)
+            if unrecorded:
+                return Outcome("%s: not approved: %s" % (name, unrecorded), failed=True)
+        line = "%s: %s at %s" % (name, "already approved" if judgement.approved else "approved",
+                                 judgement.head)
+        if not judgement.human:
+            return Outcome(line, failed=False)
+        reason = standing_resume(self.gh, target.issue)
+        if reason:
+            return Outcome("%s; could not remove %s: %s - the queue passes this PR over until"
+                           " that label is removed" % (line, STANDING_HUMAN_LABEL, reason),
+                           failed=True)
+        accepts = ", which accepts the intents its sync stop lists as dropped"
+        return Outcome("%s; removed %s%s" % (line, STANDING_HUMAN_LABEL,
+                                             accepts if judgement.drops else ""), failed=False)

@@ -1618,6 +1618,21 @@ def committed(root, files, message):
     return sha if sha is not None else run_git(root, "rev-parse", "HEAD")
 
 
+def on_remote_tip(clone, branch, remote="origin"):
+    """<clone> put on <branch>, at <remote>'s current tip of it."""
+    run_git(clone, "fetch", "-q", remote)
+    run_git(clone, "checkout", "-q", "-B", branch, "refs/remotes/%s/%s" % (remote, branch))
+
+
+def advance_remote(pusher, name, text, branch="main", remote="origin"):
+    """Commits <text> to <name> on <remote>'s <branch>, from the clone
+    <pusher>: its new tip there."""
+    on_remote_tip(pusher, branch, remote)
+    sha = committed(pusher, {name: text}, "%s: %s" % (branch, name))
+    run_git(pusher, "push", "-q", remote, "HEAD:refs/heads/" + branch)
+    return sha
+
+
 # The verification knobs every verification call runs under unless a test
 # sets its own: a short grace and a fast poll, so a stop and a delivery take a
 # fraction of a second.
