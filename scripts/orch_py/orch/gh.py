@@ -2180,23 +2180,22 @@ class Gh:
         ), field_labels)
 
     def _paged_graphql(self, query: str, jq: str, build: Callable[[object], T],
-                       variable_args: Sequence[str]) -> List[T]:
+                       variables: Sequence[str]) -> List[T]:
         """What <build> makes of each row of the paged GraphQL read of
         <query>, filtered by <jq>, with the owner and name variables and then
-        <variable_args>, the gh arguments of the query's own variables,
-        before the query; every row of every page, in GitHub's order."""
+        <variables>, the query's own, each a name=value string passed raw
+        (-f); every row of every page, in GitHub's order."""
+        raw_variable_args = [token for variable in variables for token in ("-f", variable)]
         return json_rows(self._gh(
             ["api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
-             *variable_args, "-f", "query=" + query, "--jq", jq]
+             *raw_variable_args, "-f", "query=" + query, "--jq", jq]
         ), build)
 
     def _paged_graphql_cut(self, query: str, jq: str, build: Callable[[object], T],
                            variables: Sequence[str]) -> List[T]:
-        """The rows of _paged_graphql's read, each name=value string of
-        <variables> passed raw (-f); in GitHub's order and cut at the
-        effective issue-list limit, the last ones dropped."""
-        raw_variable_args = [token for variable in variables for token in ("-f", variable)]
-        rows = self._paged_graphql(query, jq, build, raw_variable_args)
+        """The rows of _paged_graphql's read, in GitHub's order and cut at
+        the effective issue-list limit, the last ones dropped."""
+        rows = self._paged_graphql(query, jq, build, variables)
         return rows[:effective_issue_list_limit(self.env)]
 
     def _paged_graphql_rows(self, query: str, jq: str,
@@ -2697,7 +2696,7 @@ class Gh:
         number, read from every page; none for a commit with none. Unparsed
         on an answer that does not parse."""
         return latest_checks(self._paged_graphql(
-            COMMIT_CHECKS_QUERY, COMMIT_CHECKS_JQ, check_row, ["-f", "oid=" + sha]))
+            COMMIT_CHECKS_QUERY, COMMIT_CHECKS_JQ, check_row, ["oid=" + sha]))
 
     def prs_merged_by(self, shas: Sequence[str], base: str) -> List[int]:
         """The PRs merged into the branch <base> by the commits <shas>, in the
