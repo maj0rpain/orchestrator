@@ -21,6 +21,21 @@ COPY scripts/orch_py/requirements-dev.txt /opt/orch-dev-requirements.txt
 RUN python3 -m venv /opt/orch-dev \
  && /opt/orch-dev/bin/pip install --no-cache-dir -r /opt/orch-dev-requirements.txt
 
+# Python 3.9, the plugin's minimum version, with the same dev requirements in a
+# venv of its own, for all.sh's pytest-3.9 part alone. bookworm has no package
+# for it, so uv installs a prebuilt one: under /opt, since orch cannot read
+# root's home, and with no link on PATH, so python3 stays the default for
+# everything else. uv is pinned, which also pins the 3.9 build it picks, and is
+# removed in the same step, so no layer holds it.
+RUN python3 -m venv /tmp/uv \
+ && /tmp/uv/bin/pip install --no-cache-dir uv==0.14.0 \
+ && export UV_PYTHON_INSTALL_DIR=/opt/python-3.9 UV_NO_CACHE=1 \
+ && /tmp/uv/bin/uv python install --no-bin 3.9 \
+ && python39="$(/tmp/uv/bin/uv python find --managed-python --no-project 3.9)" \
+ && "$python39" -m venv /opt/orch-dev-3.9 \
+ && /opt/orch-dev-3.9/bin/pip install --no-cache-dir -r /opt/orch-dev-requirements.txt \
+ && rm -rf /tmp/uv
+
 # What is per project or per checkout, on top of the shared base stage. Both
 # per-project build args are declared here, each just above the step that uses
 # it: changing one reruns that step and the ones after it, never the base stage.

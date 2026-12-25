@@ -102,7 +102,7 @@ from orch.common import (SPACE, exit_status, file_write, lines_of, plain_positiv
 from orch.git import CANNOT_START, Git, GitFailure, cannot_start_refusal, git_failed
 from orch.jq import JQ_WHITESPACE, JqUnreadable, jq_alternative, jq_field
 from orch.space_class import SPACE_CLASS
-from orch.wakeup import STOP_SIGNALS, Wakeup, held_steps
+from orch.wakeup import STOP_SIGNALS, Wakeup, held_steps, stops_recorded
 
 NAME = "lens-bench.py"
 USAGE = ("usage: lens-bench.py run <lens> --definition <rev> --out <dir> [-n N] [--model M]\n"
@@ -142,8 +142,8 @@ class _Exited(Exception):
 
 class _Signalled(BaseException):
     """An INT or TERM during `run`, raised by its handler, or by
-    claude_runner on a stop its wait read first: exit 130 through the
-    cleanup."""
+    claude_runner on a stop recorded while it ran claude, no claude left
+    running by then: exit 130 through the cleanup."""
 
 
 # --- jq's values ----------------------------------------------------------------------
@@ -1009,52 +1009,58 @@ def _term_group(child: "subprocess.Popen[bytes]") -> None:
                       % (child.pid, error.strerror)) from error
 
 
-def _stop(child: "subprocess.Popen[bytes]") -> None:
-    """TERMs <child>'s process group and waits for the child. Shielded: a
-    _Signalled raised meanwhile - a pending handler firing at last, or a
-    second signal - makes it TERM the group and wait again rather than stop
-    half-way, and once the child is waited for, one _Signalled passes on.
-    A refused TERM raises the refusal at once, the child not waited for:
-    the wait could block forever on a group the TERM never reached."""
-    signalled = None
-    while True:
-        try:
-            _term_group(child)
-            child.wait()
-            break
-        except _Signalled as caught:
-            signalled = caught
-    if signalled is not None:
-        raise signalled
+def _stop(child: "subprocess.Popen[bytes]", armed: Wakeup) -> None:
+    """TERMs <child>'s process group and waits for the child through
+    <armed>. Each further stop that wait reads makes it TERM the group and
+    wait again. A refused TERM raises the refusal at once, the child not
+    waited for: the wait could block forever on a group the TERM never
+    reached."""
+    stopping = True
+    while stopping:
+        _term_group(child)
+        stops, _ = armed.wait(child)
+        stopping = bool(stops)
+
+
+def _claude_status(argv: List[str], cwd: str, stdout: IO[bytes], armed: Wakeup) -> int:
+    """claude_runner's start, wait and stop, run under stops_recorded, so
+    nothing raises between starting the child and holding it."""
+    try:
+        child = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=stdout,
+                                 start_new_session=True)
+    except OSError:
+        return 127
+    try:
+        stops, returncode = armed.wait(child)
+        if stops:
+            raise _Signalled()
+        return exit_status(returncode)
+    except BaseException:
+        _stop(child, armed)
+        raise
 
 
 def claude_runner(argv: List[str], cwd: str, stdout: IO[bytes], *,
                   wakeup: Callable[[], Wakeup] = Wakeup) -> int:
     """Runs <argv> in <cwd>, its stdout <stdout>, reading nothing, in a
-    session of its own: its exit status, 127 when it cannot start. It starts
-    and waits for the child inside the Wakeup <wakeup> makes, so an INT or
-    TERM that lands just before the wait blocks still ends it at once: when
-    the wait reads a stop and no handler has raised, it raises _Signalled
-    itself. Stopped by an exception - the run's INT or TERM - it TERMs the
-    child's process group, what the child started included, and waits for it
-    before passing the exception on; a _Signalled raised during that stop
-    makes it TERM and wait again (_stop), and one _Signalled passes on. A
-    refused TERM passes the refusal on in its place, the child not waited
-    for."""
+    session of its own: its exit status, 127 when it cannot start. It
+    starts, waits for and stops the child under stops_recorded, inside the
+    Wakeup <wakeup> makes, so an INT or TERM at any moment of that is
+    recorded, never raised, and the next wait reads it. A stop read ends in
+    _Signalled, once the child's process group, what the child started
+    included, is TERMed and the child waited for (_stop). Any other
+    exception out of the wait passes on after the same. A refused TERM
+    passes the refusal on in their place, the child not waited for. A stop
+    recorded after the last wait, or during a start that failed, raises
+    _Signalled too, with nothing left to TERM."""
     with wakeup() as armed:
-        try:
-            child = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=stdout,
-                                     start_new_session=True)
-        except OSError:
-            return 127
-        try:
-            stops, returncode = armed.wait(child)
-            if stops:
-                raise _Signalled()
-            return exit_status(returncode)
-        except BaseException:
-            _stop(child)
-            raise
+        with stops_recorded():
+            status = _claude_status(argv, cwd, stdout, armed)
+        # The previous handlers are back, so a stop from here on is theirs to
+        # raise: this read finds only one recorded since the last wait.
+        if armed.sleep(0):
+            raise _Signalled()
+        return status
 
 
 def _on_signal(signum: int, frame: Any) -> None:

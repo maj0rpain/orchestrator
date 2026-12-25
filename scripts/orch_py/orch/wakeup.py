@@ -16,8 +16,12 @@ runs under one hold of them and is retried until it has run, so once the
 leave has reached held_steps a raising INT or TERM handler on the calling
 thread cannot skip it, but for the Python 3.9-only window its docstring
 names, with the first exception caught then passed on. Wakeup is built on
-it, and so are the autopilot watch's stops_recorded and the lens bench's
-run.
+it, and so are stops_recorded and the lens bench's run.
+
+stops_recorded is the one way a caller records stops instead of having them
+raise: entered inside an armed Wakeup, it leaves an INT or TERM only in the
+pipe, for the next wait to read. The autopilot watch holds its ticks under
+it, and the lens bench's claude_runner its claude.
 """
 from __future__ import annotations
 
@@ -27,7 +31,7 @@ import select
 import signal
 import subprocess
 import time
-from typing import Callable, FrozenSet, Iterator, Optional, Tuple, TypeVar
+from typing import Callable, ContextManager, FrozenSet, Iterator, Optional, Tuple, TypeVar
 
 # The signals a wait reports: the ones that ask its caller to stop.
 STOP_SIGNALS = frozenset({signal.SIGINT, signal.SIGTERM})
@@ -38,8 +42,8 @@ T = TypeVar("T")
 
 
 def do_nothing(signum, frame) -> None:
-    """A handler that does nothing: the SIGCHLD one while entered, and a
-    caller's record-and-wake INT and TERM ones. It is there only so the
+    """A handler that does nothing: the SIGCHLD one while a Wakeup is
+    entered, and stops_recorded's INT and TERM ones. It is there only so the
     C-level handler writes the signal into the pipe."""
 
 
@@ -126,6 +130,36 @@ def held_steps(steps: Callable[[contextlib.ExitStack], T]) -> Iterator[T]:
             finally:
                 if first is not None:
                     raise first
+
+
+def stops_recorded() -> ContextManager[None]:
+    """A context of do-nothing INT and TERM handlers while entered,
+    record-and-wake: under an armed Wakeup a stop is only written into its
+    pipe, where the next wait reads it, and nothing raises, so a child
+    started inside is always held by its starter. The child inherits
+    neither stop blocked or ignored: a Python handler is reset to the
+    default as it executes its program. Enter it inside the Wakeup and leave
+    it first, then read the pipe once more (sleep(0)) where a stop that came
+    after the last wait must not be lost.
+
+    It is held_steps over the two installs, so no frame of its own lies
+    between leaving and held_steps' restore: the handlers are installed
+    under the hold, each restore kept the moment its handler is replaced, so
+    a stop between the two installs is recorded once both are in. Leaving
+    restores the previous handlers, in reverse order, also on an exception,
+    under the hold too, so a stop between the two restores reaches the
+    previous handler only once both are back; the restore is retried until
+    it has run, also when another signal's handler raises during it - but
+    for the points held_steps names, where such a raise can still skip the
+    rest - and the first exception caught then passes on."""
+    return held_steps(_stops_installed)
+
+
+def _stops_installed(undo: contextlib.ExitStack) -> None:
+    """Installs the do-nothing INT and TERM handlers, each previous one's
+    restore on <undo> the moment it is replaced."""
+    for signum in STOP_SIGNALS:
+        undo.callback(signal.signal, signum, signal.signal(signum, do_nothing))
 
 
 class Wakeup:

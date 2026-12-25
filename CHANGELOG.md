@@ -1,5 +1,17 @@
 # Changelog
 
+## 7.13.0
+
+The autopilot image also holds Python 3.9, the oldest version the plugin supports, and `scripts/test/all.sh` runs the test suite on it too (#6780). A session now sees a failure that only Python 3.9 has before it pushes, instead of leaving it to CI. In the container, `all.sh` runs the docs linter, the suite on the default Python, then the suite on the `/opt/orch-dev-3.9` venv, and its verdict names that last part `pytest-3.9`. Without that venv nothing changes. `ORCH_TEST_PYTEST_VENV_MIN` names another directory for it, and set but empty it leaves the part out. Python 3.9 is not on the image's `PATH`, and the image grows by about 117 MB. Rebuild the image to get it (`scripts/autopilot-up.py`).
+
+## 7.12.0
+
+The top of the dashboard is much smaller, so "Needs you" and "Running now" show as soon as the page opens (#6776). Each repo is one small button in a row that wraps, with a mark for its state, its short name and only what is not normal, such as "7 behind" or how long its watcher has not reported. Tapping a repo narrows the page to it, as before, and now opens one card with its details and the newest plugin version. The weekly usage is one line, which shows the age of its reading only when that is more than an hour.
+
+## 7.11.2
+
+The lens bench no longer leaves a claude process running when INT or TERM reaches it while it starts that process (#6775). A stop that arrives while the bench starts claude, waits for it or stops it is now recorded instead of raised, so the bench always holds the claude it started: it TERMs claude's process group, waits for claude and only then exits 130. As before, a TERM the system refuses is reported without waiting for claude. The helper that records stops, `stops_recorded`, moves from the autopilot module to the wakeup module, and the autopilot watch, whose behaviour does not change, and the lens bench share it.
+
 ## 7.11.1
 
 Six tests that were merged or cut to one case are renamed so that each name says what the test checks (#6658). Four now name both halves: `test_an_edit_to_an_older_changelog_entry_adding_a_fenced_version_heading_is_spared`, `test_with_no_version_bump_a_refused_manifest_and_its_changed_version_are_still_flagged`, `test_run_starts_claude_on_the_snapshot_and_collects_each_run_s_transcript_and_map_beside_what_it_records` and `test_a_hook_call_that_returns_at_once_and_the_autopilot_session_import_load_only_what_they_need`. Two now name the one case left: `test_a_failed_state_and_labels_read_dies_with_ghs_first_line` and `test_a_pgrep_poll_is_denied_under_bypass_permissions`. Their parameters, ids and assertions are unchanged. No change in behaviour.

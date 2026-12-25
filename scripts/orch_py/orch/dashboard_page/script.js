@@ -5,10 +5,11 @@
 
 const ASK_EVERY_MS = 10_000;
 const ANSWER_WITHIN_MS = 8_000;
+const USAGE_FRESH_SECONDS = 3600; // an older reading of the usage shows its age
 
 const STATES = {
   "reporting": (repo) => `reporting, ${ago(repo.age)}`,
-  "silent": (repo) => `not reporting, last ${ago(repo.age)}`,
+  "silent": (repo) => `not reporting for ${duration(repo.age)}`,
   "needs-update": () => "needs an update",
   "broken": () => "its status file cannot be read",
 };
@@ -84,6 +85,18 @@ function waitingText({ waiting }) {
 
 function repoName(repo) {
   return repo.repo ?? repo.project;
+}
+
+function withoutOwner(name) {
+  return name.slice(name.lastIndexOf("/") + 1);
+}
+
+// The name on the button of <repo>: without its owner, unless another repo
+// would then have the same name.
+function shortName(repo) {
+  const short = withoutOwner(repoName(repo));
+  const alike = data.repos.filter((other) => withoutOwner(repoName(other)) === short);
+  return alike.length > 1 ? repoName(repo) : short;
 }
 
 // --- elements ----------------------------------------------------------------
@@ -172,13 +185,19 @@ function stagesBar(times, longest) {
 
 // --- the sections ------------------------------------------------------------
 
+function pauseText({ kind, until }) {
+  const end = new Date(until ?? NaN);
+  const word = PAUSES[kind] ?? "pause";
+  return Number.isNaN(end.getTime()) ? word : `${word} until ${clockTime(end)}`;
+}
+
+function hasEnded({ until }) {
+  return until !== null && new Date(until) <= new Date();
+}
+
 function pausesText(repo) {
   if (repo.parts.pauses === null) return "pauses: no data yet";
-  const held = repo.pauses.map(({ kind, until }) => {
-    const end = new Date(until ?? NaN);
-    const word = PAUSES[kind] ?? "pause";
-    return Number.isNaN(end.getTime()) ? word : `${word} until ${clockTime(end)}`;
-  });
+  const held = repo.pauses.map(pauseText);
   if (!repo.parts.pauses.old) return held.join(", ");
   // Old data shows its age even where it names no pause: one may hold by now.
   return [held.join(", ") || "no pause", `as of ${ago(repo.parts.pauses.age)}`].join(", ");
@@ -188,10 +207,21 @@ function hasStatus(repo) {
   return repo.state === "reporting" || repo.state === "silent";
 }
 
+// What is wrong with the watcher of <repo> and with its history, in words.
+function stateProblems(repo) {
+  const problems = repo.state === "reporting" ? [] : [STATES[repo.state](repo)];
+  const history = STATES_OF_HISTORY[repo.history]; // undefined for a known one
+  if (history !== undefined && !problems.includes(history)) problems.push(history);
+  return problems;
+}
+
 function stateText(repo) {
-  const state = STATES[repo.state](repo);
-  if (repo.history === "known" || repo.history === repo.state) return state;
-  return `${state}, ${STATES_OF_HISTORY[repo.history]}`;
+  const reporting = repo.state === "reporting" ? [STATES.reporting(repo)] : [];
+  return [...reporting, ...stateProblems(repo)].join(", ");
+}
+
+function isFine(repo) {
+  return !stateProblems(repo).length;
 }
 
 function isBehind(repo) {
@@ -230,34 +260,72 @@ function releaseEntries(repo) {
     element("div", "release", element("h3", "", version), element("p", "", text))));
 }
 
-function repoEntry(repo) {
+// What the button of <repo> says of its pauses. That their data is old or
+// missing goes without saying where the watcher does not report.
+function pauseWords(repo) {
+  // A watcher that stopped reporting leaves pauses that have ended since.
+  const words = repo.pauses.filter((pause) => !hasEnded(pause)).map(pauseText);
+  if (repo.state !== "reporting") return words;
+  if (repo.parts.pauses === null) return ["no data on pauses yet"];
+  if (repo.parts.pauses.old) words.push(`data on pauses from ${ago(repo.parts.pauses.age)}`);
+  return words;
+}
+
+// The button of <repo>: a mark, its name and what is not normal. Its name for
+// screen readers tells that a watcher reports too.
+function repoButton(repo) {
   const isChosen = repo.project === chosen;
-  const words = [
-    element("span", "name", repoName(repo)),
-    element("span", "state", stateText(repo))];
-  const button = control(`repo ${repo.project}`, "", words, () => {
-    chosen = isChosen ? null : repo.project;
-  });
+  const name = shortName(repo);
+  const asides = pauseWords(repo);
+  if (isBehind(repo)) asides.push(`${repo.behind} behind`);
+  const words = [...stateProblems(repo), ...asides];
+
+  const title = element("span", "title",
+    element("span", "mark", isFine(repo) ? "●" : "▲"), element("span", "name", name));
+  const children = [title];
+  if (words.length) children.push(element("span", "state quiet", words.join(", ")));
+  const button = control(`repo ${repo.project}`, isFine(repo) ? "repo" : "repo alarm", children,
+    () => {
+      chosen = isChosen ? null : repo.project;
+    });
   button.setAttribute("aria-pressed", String(isChosen));
-  const entry = element("li", `repo ${repo.state}${isChosen ? " chosen" : ""}`, button);
+  button.setAttribute("aria-label", [name, stateText(repo), ...asides].join(", "));
+  return button;
+}
+
+// The card of the repo the page is narrowed to, hidden while there is none.
+function showChosenRepo() {
+  const card = document.getElementById("chosen_repo");
+  const repo = data.repos.find(({ project }) => project === chosen);
+  card.hidden = repo === undefined;
+  if (repo === undefined) return;
+  card.className = isFine(repo) ? "" : "alarm";
+  const details = [
+    element("p", "name", repoName(repo)),
+    element("p", "state", stateText(repo))];
   if (hasStatus(repo)) {
     const version = versionLine(repo);
     const pauses = pausesText(repo);
-    entry.append(quietLine(pauses ? [[version], [pauses]] : [[version]]));
-    if (isBehind(repo) && shownReleases.has(repo.project)) entry.append(...releaseEntries(repo));
+    details.push(quietLine(pauses ? [[version], [pauses]] : [[version]]));
   }
-  return entry;
+  document.getElementById("chosen_details").replaceChildren(...details);
+  const isOpen = isBehind(repo) && shownReleases.has(repo.project);
+  document.getElementById("chosen_releases").replaceChildren(
+    ...(isOpen ? releaseEntries(repo) : []));
 }
 
-function usageEntry(usage) {
-  const details = [];
+function showUsage() {
+  const { usage } = data;
+  const line = document.getElementById("usage");
+  line.hidden = usage === null;
+  if (usage === null) return;
+  const words = [`${usage.percent}% of the weekly Claude usage`];
   const end = new Date(usage.resets_at ?? NaN);
   if (!Number.isNaN(end.getTime())) {
-    details.push([`${end > new Date() ? "resets" : "was reset"} ${clockTime(end)}`]);
+    words.push(`${end > new Date() ? "resets" : "was reset"} ${clockTime(end)}`);
   }
-  details.push([`read ${ago(usage.age)}`]);
-  return element("li", "",
-    element("p", "", `${usage.percent}% of the weekly Claude usage`), quietLine(details));
+  if (usage.age > USAGE_FRESH_SECONDS) words.push(`read ${ago(usage.age)}`);
+  line.textContent = words.join(" · ");
 }
 
 function showVersions() {
@@ -402,10 +470,11 @@ function show() {
   const focused = document.activeElement?.dataset.control;
 
   fill("repos", data.repos.length
-    ? data.repos.map(repoEntry) : [note("There are no autopilots on this machine.")]);
+    ? data.repos.map((repo) => element("li", "", repoButton(repo)))
+    : [note("There are no autopilots on this machine.")]);
+  showChosenRepo();
+  showUsage();
   const repoOf = ({ project }) => byProject.get(project);
-  document.getElementById("usage").hidden = data.usage === null;
-  fill("usage", data.usage === null ? [] : [usageEntry(data.usage)]);
   const isShown = ({ project }) => chosen === null || project === chosen;
   for (const section of Object.keys(DETAILS)) {
     const items = data[section].filter(isShown);

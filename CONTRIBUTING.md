@@ -24,19 +24,27 @@ scripts/test/all.sh                           # the full verification; run befor
 While iterating, run only the tests you are working on, from
 `scripts/orch_py/`: `python3 -m pytest <file>`, or `-k <name>` for the tests
 whose names match. Run `scripts/test/all.sh`, the one verification, before each
-commit; CI runs it on every PR. It runs two parts on one python - the
+commit; CI runs it on every PR. It runs two parts on the default python - the
 `/opt/orch-dev` venv's when that venv has an executable `bin/python`, else
 `python3` from `PATH` (`ORCH_TEST_PYTEST_VENV` names another venv, so a test
 can plant one): the docs linter, `scripts/test/docs_lint.py` from the repo root
 (the part `docs_lint`), then the whole pytest suite, `-m pytest -n auto -q -rfE`
-from `scripts/orch_py/` (the part `pytest`), both with `ORCH_TEST_QUIET=1`.
+from `scripts/orch_py/` (the part `pytest`). Then it runs the suite again on
+Python 3.9, the minimum version (the part `pytest-3.9`), when the
+`/opt/orch-dev-3.9` venv has an executable `bin/python`, as in the autopilot
+image. That pytest alone has the venv's `bin` first on its `PATH`, so the
+`python3` a test starts is 3.9 too. `ORCH_TEST_PYTEST_VENV_MIN` names another
+venv for it and, set but empty, leaves the part out; it is also left out when
+the default python is itself 3.9. Every part has `ORCH_TEST_QUIET=1`, and runs
+even when an earlier one failed.
 Each part's output goes straight to the terminal, and any non-zero exit fails
 that part, a pytest run with no result included. It ends on one verdict line on
 stdout, `all.sh: PASS`, or `all.sh: FAIL (<part>, ...)` naming each failed part
-in run order, and exits 0 on a pass, 1 otherwise. First it checks that its
-python imports pytest, pytest-xdist and pytest-timeout; when it cannot, it runs
-neither part, names `scripts/orch_py/requirements-dev.txt` on stderr, prints
-`all.sh: FAIL (pytest)` and exits 1, under CI or not. pytest runs with
+in run order, and exits 0 on a pass, 1 otherwise. First it checks that the
+default python imports pytest, pytest-xdist and pytest-timeout; when it cannot,
+it runs no part, names `scripts/orch_py/requirements-dev.txt` on stderr, prints
+`all.sh: FAIL (pytest)` and exits 1, under CI or not. A 3.9 venv that cannot
+import them gets the same hint and fails `pytest-3.9` alone. pytest runs with
 `PYTHONDONTWRITEBYTECODE=1` and a `--basetemp` under a temporary directory of
 all.sh's own, removed on exit, INT and TERM too. The pytest settings load
 `tests/xdist_prewarm.py`, which acts on an xdist run alone, in the process that
@@ -103,7 +111,9 @@ A converted noun kept the bash noun's arguments, stdout, exit codes and
 The package uses only the standard library; the dev dependencies (pytest,
 pytest-xdist, pytest-timeout) are pinned in
 `scripts/orch_py/requirements-dev.txt`, which the autopilot image installs into
-a venv at `/opt/orch-dev`. Locally: `python3 -m venv .venv && .venv/bin/pip
+a venv at `/opt/orch-dev`, on its own Python, and into one at
+`/opt/orch-dev-3.9`, on Python 3.9, which is not on `PATH`.
+Locally: `python3 -m venv .venv && .venv/bin/pip
 install -r scripts/orch_py/requirements-dev.txt`. From `scripts/orch_py/`,
 `python3 -m pytest` runs the whole suite, `-k <name>` the tests whose names
 match, `-n <workers>` (or `-n auto`) spreads them over xdist workers.
@@ -135,23 +145,25 @@ rule's tests are pytest cases, in
 CI (`.github/workflows/test.yml`): a `minimum-python` job runs `all.sh` on
 the runner's Python 3.9, the minimum, on `ubuntu-24.04`, on both a PR and a
 push to `main`. A PR also runs `all.sh` in the autopilot container as one
-`container` job, and a final `suite` job, which runs no suite, needs both and
-passes only when both did. The container job also checks the image's `base`
-stage (it holds the shared tools, and an image built with a package list starts
-with its layers unchanged) and the image's `EXTRA_APT_PACKAGES` and
+`container` job, with `ORCH_TEST_PYTEST_VENV_MIN` empty, since the
+`minimum-python` job runs the suite on 3.9 beside it, and a final `suite` job,
+which runs no suite, needs both and passes only when both did. The container
+job also checks the image's `base` stage (it holds the shared tools and a
+Python 3.9 venv that uid 1000 can run, and an image built with a package list
+starts with its layers unchanged) and the image's `EXTRA_APT_PACKAGES` and
 `EXTRA_BUILD_COMMAND` build args. It then has the up script build and start the
 dashboard over a volume with one status file, and checks that it answers, on the
 loopback address only, that it runs as uid 1000 with the volume mounted
 read-only, that its image holds no `claude`, `gh` or `node` and no image its
 settings file, and that removing it leaves the autopilot's volume. Before
 its builds, the job restores the `base` stage's layers (the
-base apt packages, `gh`, Claude Code and the Python dev venv) from the repo's
-GitHub Actions cache, still builds the image from the PR's commit and writes
-the cache; every build shares those layers because that stage takes no build
-arg, and a cold or unreadable cache costs time only. A push to `main` does not
-run the container job; in a separate job, it builds the image from scratch with
-no cache read and writes the cache, so every PR's first run starts warm. Every
-job that runs `all.sh`
+base apt packages, `gh`, Claude Code and the two Python dev venvs) from the
+repo's GitHub Actions cache, still builds the image from the PR's commit and
+writes the cache; every build shares those layers because that stage takes no
+build arg, and a cold or unreadable cache costs time only. A push to `main` does
+not run the container job; in a separate job, it builds the image from scratch
+with no cache read and writes the cache, so every PR's first run starts warm.
+Every job that runs `all.sh`
 starts it with SIGPIPE ignored (`trap '' PIPE`), so the PR gate sees what main's
 run sees and the ignored disposition catches write-error bugs; the default
 disposition is covered by local runs where the shell starts at it (a WSL shell
@@ -561,11 +573,11 @@ scripts/dev/lens-bench.py     the lens benchmark: run collects headless runs of 
 scripts/orch_py/orch/lens_bench.py the lens benchmark, whole, a port of the deleted bash lens bench with no jq or awk, its numbers printed as jq prints them: main(argv, bench_dir, runner), measure(directories, out) and run, `claude -p` started through an injectable runner, tested in `tests/test_lens_bench.py` in-process (run with a fake runner against a tmp_path checkout) and end to end
 scripts/dev/width.py          the line-width rule's entry, run as it is or as `python3 scripts/dev/width.py`: below Python 3.9 it exits 1 with a `width.py:` line before it imports orch, then puts scripts/orch_py/ first on sys.path and hands orch.width's main its arguments; orch.docs_lint's line width check runs its --root form's root scan in process (Develop)
 scripts/orch_py/orch/width.py the line-width rule, whole: which files it covers and which lines are past 80 columns, a port of the deleted bash rule byte for byte except frontmatter and fenced code, which the frontmatter and fence rules (orch.markdown's frontmatter_end and fenced) judge, and a shell file's comments, every whole-line # comment judged, heredoc bodies and open quotes included, where the bash rule skipped those: main(argv), root_findings and files_findings, tested in `tests/test_width.py` on trees built in tmp_path
-scripts/orch_py/orch/wakeup.py the signal-safe wait, whole: Wakeup, a context manager that while entered routes every arriving signal's number into a wakeup pipe (signal.set_wakeup_fd) and installs a do-nothing SIGCHLD handler (do_nothing, which the autopilot watch installs for INT and TERM too), so a signal that arrived just before a wait still cuts it short; its now() reads the clock its sleeps count by, its sleep(seconds) returns the stop signals (INT, TERM) it drained, and its wait(child) those and the child's Popen returncode; leaving restores the previous wakeup fd and SIGCHLD handler; entering runs its steps through held_steps, the shared context manager that runs a set of steps under stops_held, a context manager that holds the stop signals (STOP_SIGNALS, INT and TERM) back on the calling thread while entered; on leaving or a failed step, held_steps holds the stop signals back again and retries the steps' undo under that one hold until it has run, then passes the first exception caught on; the autopilot watch's handler install and restore (stops_recorded) are built on held_steps too, as is the lens bench run, its handler install and restore an outer held_steps and its swap to "ignore" before its cleanup an inner one's undo; tested in `tests/test_wakeup.py` in-process with real signals and real children
+scripts/orch_py/orch/wakeup.py the signal-safe wait, whole: Wakeup, a context manager that while entered routes every arriving signal's number into a wakeup pipe (signal.set_wakeup_fd) and installs a do-nothing SIGCHLD handler (do_nothing), so a signal that arrived just before a wait still cuts it short; its now() reads the clock its sleeps count by, its sleep(seconds) returns the stop signals (INT, TERM) it drained, and its wait(child) those and the child's Popen returncode; leaving restores the previous wakeup fd and SIGCHLD handler; entering runs its steps through held_steps, the shared context manager that runs a set of steps under stops_held, a context manager that holds the stop signals (STOP_SIGNALS, INT and TERM) back on the calling thread while entered; on leaving or a failed step, held_steps holds the stop signals back again and retries the steps' undo under that one hold until it has run, then passes the first exception caught on; stops_recorded, built on held_steps too, is the context manager of do-nothing INT and TERM handlers under which a stop is only written into the pipe and never raises, used by the autopilot watch around its ticks and by the lens bench's claude runner while it starts, waits for and stops claude; the lens bench run is built on held_steps as well, its handler install and restore an outer held_steps and its swap to "ignore" before its cleanup an inner one's undo; tested in `tests/test_wakeup.py` in-process with real signals and real children, but for stops_recorded, tested through its two callers in `tests/test_autopilot_watch.py` and `tests/test_lens_bench.py`
 scripts/dev/hook-edit-width.py the project's edit hook's entry, registered in .claude/settings.json: below Python 3.9 it exits 0 silently before it imports orch, then puts scripts/orch_py/ first on sys.path and hands orch.width_hook's main the payload and the environment (Develop)
 scripts/orch_py/orch/width_hook.py the project's edit hook: the width rule and shellcheck on each edited file and each file a Bash call changed, a port of the deleted bash hook, its dependencies injected; not under orch.hooks, the plugin's shipped hooks; tested in `tests/test_width_hook.py` against FakeGit
 scripts/dev/lens-bench/       the lens benchmark's fixtures, one directory per lens: its spec body, baseline map and snapshot commit
-scripts/test/                 the verification's two entries: all.sh, the full verification, which runs the docs linter and the whole pytest suite and prints one verdict line (Develop), tested in `tests/test_all_sh.py`, and docs_lint.py
+scripts/test/                 the verification's two entries: all.sh, the full verification, which runs the docs linter, the whole pytest suite, then, where the `/opt/orch-dev-3.9` venv is there, the suite again on Python 3.9, and prints one verdict line (Develop), tested in `tests/test_all_sh.py`, and docs_lint.py
 scripts/test/docs_lint.py     the docs linter's entry, the one way to start it, which all.sh and the fragment workflow run: below Python 3.9 it exits 1 with a `docs_lint.py:` line before it imports orch, then puts scripts/orch_py/ first on sys.path, clears git's repo-local and identity variables (orch.docs_lint's git_env) and hands orch.docs_lint's main its arguments and the plugin root two directories above it
 scripts/orch_py/orch/docs_lint/ the docs linter, every rule of it, Python 3.9+ and standard library only: checks.py the registry's shapes, registry.py the one ordered list of checks the CLI walks (the rule index), cli.py main(argv, root, checks) with the tally and git_env, markdown.py the readers and listers most rules share (the section and numbered-step readers, the text-line reader, the checked-file line reader and its failed-read finding, the per-file reader read_file, the reader of the SKILL.md beside a skill file (skill_md_lines), judge_files, which gives a rule each file's missing line, unread line or judged lines, the matched-line function (matched_findings) that gives a rule that greps a file list its finding lines, the sorted glob, the skill, agent and command listings, the file-tree walk, the grep -r walk, the root-relative path and the flattening helpers), and the rule modules by subject (agents.py: the agents rules, that the host fallback for starting a plugin agent and the implementer's report lines are each stated once, every start site points at Agent settings and names agent get for each role it starts, read through orch.agent's AGENT_NAME_SHAPES, each lens agent owns a non-empty brief, writes a findings file and has a description naming the skills that run the spec review, every agent is named for its file and declares a safe tools: list, a role-mapped one naming only tools agent sync can translate for Antigravity, and the closer's Filing section names every labelled line of a filed body; capabilities.py: the host capabilities rules, that every skill and every agent invoking a mattpocock-skills skill points at docs/host-capabilities.md, no skill or agent names a skill by its Claude-scoped name or hardcodes a host ask-tool name, and the reference keeps its filled table, its Agent settings section, its Unverified Junie cells, its report and subagent pool fallbacks, and its Start a fresh subagent fallback naming a defined agent and orch.sh agent definition; changelog.py: the CHANGELOG rule and the changelog fragment rule; commands.py: the commands, CLI nouns and gh calls rules, that every plugin command a skill or agent offers has a commands/<cmd>.md, no command runs orch.sh itself and each is a thin route to an orch- skill section that exists, no skill or agent calls a sub-issue endpoint and every gh call in one passes -R, and every noun orch.cli's NOUNS and ALIASES route, with the verbs each noun module's OPS dispatches, is in docs/agents/cli-conventions.md's Current nouns table or its Exceptions; docker.py: the Docker and autopilot rules, that .dockerignore lists every pattern of .gitignore's Secrets block, docker/.env.example names every build arg docker/compose.yaml interpolates, every autopilot setting's variable, read through orch.autopilot's AUTOPILOT_SETTING_NAMES and setting_variable, and ORCH_PARALLEL, the autopilot service's CPU and memory limits read ORCH_CPUS and ORCH_MEMORY, and the pinned clone directory, the repo volume's mount target, orch.autopilot_container's CLONE_DIR_DEFAULT and the image's directory are one path; docs.py: the rules over the plugin's own docs, that every docs/<path>.md a skill or agent names exists, the driver loop's steps a-f live once, in docs/driver-loop.md, every doc under docs/ is in CONTRIBUTING.md's Layout map, and CLAUDE.md's Testing section names a Full verification; names.py: the names rules, that no old skill or command name is left outside history, no command is named after a host built-in, no skill or agent names an old glossary file, every skill directory carries the orch- prefix and declares its name, and every backticked orch- name resolves to a skill or an agent; orch_sh.py: the orch.sh resolution, run-through-bash, plugin-root placeholder and skills-only stop text rules; junie.py: the Junie snippet's rules, that docs/junie/AGENTS.md names every agent, finds the plugin, is marked once and lists orch.planning_allowlist's lists, and names each skill's custom agents in its dependency sentences; tokens.py: the names-a-token rule, that each listed file or section names its token, behind the Agent settings, stdin, long-command, autopilot docs, PR-writing, turn-final reply, issue labels, branch verification and Zen of Python readers checks, and the Zen check that the four agents reading docs/zen-of-python.md and orch-audit-code name it and the Standards reviewer names its zen of python | possible Source prefix; skills.py: the skills' structure rules, that the load-bearing headings stay present and in order, each audit skill keeps its command and numbered steps, every reference file is named by its SKILL.md and the spec review's by their sites, quick implementation's steps 1 to 3 run the unattended modes, each skill's description and SKILL.md body fit their caps, a side checkout's recorded issue is read, prefilled and in the glossary, read through orch.glossary's show_file, and orch-interview's Closing holds four route options; review_pass.py: the review loop and review pass rules, that the review pass is defined once in orch-review-pass and quick implementation's step 6 runs it, a standalone pass reads earlier declines and takes --no-smells, the pass's and the loop's reviewer prompts are the seven variables, the implementer and the fixer carry one Cheapest sufficient test paragraph and the Standards reviewer its four test-cost smells outside the smell baseline, the Standards reviewer's Test-cost smells, triage's Authority and the review pass's Review pass section each name Testing Decisions (the spec-named tests rule), and orch-review-pass refers into no orch-review section while every caller invokes it and orch-review keeps no copy; audits.py: the audit rules, that each audit skill's Hand off step files through audit file --run, its Hunt step reads agent get auditor, runs audit begin and names the area-<k>.md findings file and the skill runs no agent sync, its Report step runs audit report and its Rank step states its categories, and orch-audit-tests' opening names the brief whose Brief section holds the quality rule; width.py: the width rule, that no covered line, a whole-line # comment of a shell file among them, is past 80 columns, through orch.width's root scan); tested in `tests/test_docs_lint.py` (the CLI in process and the entry end to end) and `tests/test_docs_lint_<subject>.py`
 docs/how-it-works.md          the phases, every command in full, the base branch, hosts, and activation
