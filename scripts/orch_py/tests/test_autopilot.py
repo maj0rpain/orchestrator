@@ -6,7 +6,11 @@ settings verbs (`settings`, `show`) with their defaults, sources and refusals,
 the model and effort among them checked by the agent module in process;
 `active`; the plan reads (`rounds`, `budget`); `start`; and `candidates`.
 Ported from the bash autopilot sections that held them - autopilot, autopilot
-rounds, budget and start, and autopilot candidates. Every case but `active`'s
+rounds, budget and start, and autopilot candidates - save the cases of
+orch.autopilot's departures from bash, which have no bash original, among
+them `start`'s on an issue with open blockers (its third line, its loop
+refusal and its failed blocker read) and on a closed issue, and the
+` waits ` ending of a `candidates` line. Every case but `active`'s
 runs in Claude Code's plain session; `active` alone is run with ORCH_AUTOPILOT
 set, as well as unset."""
 from __future__ import annotations

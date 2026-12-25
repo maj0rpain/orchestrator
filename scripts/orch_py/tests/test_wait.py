@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from orch import wait
-from conftest import died_of, read_only, unmakeable_wait_folder
+from conftest import died_of, read_only, unmakeable_wait_folder, wait_dir, waits
 from conftest import FakeClock as Clock
 
 KEY = "review ci 4 0123abc"
@@ -37,7 +37,7 @@ def opened(tmp_path, block="5", clock=None, key=KEY, **given):
 
 
 def test_the_guard_marks_under_its_provisional_name_and_clears_an_old_mark(tmp_path):
-    folder = tmp_path / ".orchestrator" / "wait"
+    folder = wait_dir(tmp_path)
     folder.mkdir(parents=True)
     (folder / "pending-4.limited").write_text("")
 
@@ -149,10 +149,9 @@ def test_a_total_that_cannot_be_stored_at_the_block_s_end_dies_leaving_the_old_t
         tmp_path, capsys):
     clock = Clock()
     total = opened(tmp_path, block="1", clock=clock, code=2)
-    folder = tmp_path / ".orchestrator" / "wait"
-    with read_only(folder):
+    with read_only(wait_dir(tmp_path)):
         died = died_of(capsys, lambda: total.tick("5"))
 
     assert died == (2, "", "orch: could not store the wait\n")
-    assert sorted(p.name for p in folder.iterdir()) == [Path(total.file).name]
+    assert waits(tmp_path) == [Path(total.file).name]
     assert Path(total.file).read_text() == "1800000000\n0\n"
