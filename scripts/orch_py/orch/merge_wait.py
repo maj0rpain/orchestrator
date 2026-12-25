@@ -9,11 +9,11 @@ a recovery sync in <autopilot dir>/recovery-wait/<pr>-<head SHA>, a folder of it
 own, since the merge queue ends every wait in its folder on a PR it does not
 hold.
 
-The autopilot noun's `tick` asks whether a wait is over (wait_over), which
-starts it, and ends it once the PR has left the queue or is passed over, or is
-no longer due for the recovery sync (wait_end, waits_end_but). A file that is
-lost, does not read as an epoch or is dated in the future only starts the wait
-again.
+The autopilot noun's `tick` starts a wait and asks whether it is over in one
+call (wait_started_and_over), and ends it once the PR has left the queue or is
+passed over, or is no longer due for the recovery sync (wait_end,
+waits_end_but). A file that is lost, does not read as an epoch or is dated in
+the future only starts the wait again.
 """
 from __future__ import annotations
 
@@ -56,7 +56,8 @@ def wait_path(main: str, pr: int, head: str, on: WaitOn) -> str:
     return "%s/%d-%s%s" % (waits_dir(main, on.folder), pr, head, on.suffix)
 
 
-def wait_over(main: str, pr: int, head: str, on: WaitOn, limit: float, at: int) -> bool:
+def wait_started_and_over(main: str, pr: int, head: str, on: WaitOn, limit: float,
+                          at: int) -> bool:
     """Whether the wait <on> of PR #<pr> at <head> has lasted <limit> seconds at
     the epoch <at>, starting it then where it has no start. A start that cannot be
     written is warned of, and the wait is not over."""

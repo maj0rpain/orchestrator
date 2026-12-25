@@ -40,12 +40,11 @@ class SyncPr(NamedTuple):
 
 class QueueSync(NamedTuple):
     """What the sync of a PR came to: its <end>; <why> it did not push, ""
-    where it did; and the tips of its push, <pushed>, None where it made
-    none."""
+    where it did; and the <tips> of its push, None where it made none."""
 
     end: SyncEnd
     why: str = ""
-    pushed: Optional[PushedTips] = None
+    tips: Optional[PushedTips] = None
 
 
 def _reason(err: str) -> str:
@@ -92,7 +91,7 @@ def queue_sync(gh, git, pin, env: Mapping[str, str], pr: SyncPr) -> QueueSync:
     if code:
         return QueueSync(SyncEnd.REFUSED, refused + _reason(err))
     stderr_write(err)
-    if synced.pushed is None:
+    if synced.tips is None:
         return QueueSync(SyncEnd.RETRY, "its side checkout had nothing to push, though GitHub says"
                                         " the PR lacks %s's tip" % pr.base)
-    return QueueSync(SyncEnd.PUSHED, pushed=synced.pushed)
+    return QueueSync(SyncEnd.PUSHED, tips=synced.tips)

@@ -98,7 +98,7 @@ from orch.merge_queue import (WAIT_MAX, WAIT_MAX_WORDS, BaseCi, BaseReadings, Mo
                               queue_fronts, still_queued, turn_of)
 from orch.merge_sync import SyncEnd, SyncPr, queue_sync
 from orch.merge_wait import (ON_PR, ON_RECOVERY, ON_SYNC, QUEUE_WAITS, RECOVERY_WAITS, WaitOn,
-                             wait_end, wait_over, waits_end_but)
+                             wait_end, wait_started_and_over, waits_end_but)
 from orch.merged_close import close_missed_issues
 from orch.needs_human import may_need_human, pending_of
 from orch.phases import PHASES, STAGES
@@ -1777,7 +1777,7 @@ def sync_unfinished(tick_run: TickRun, pr: int, head: str, base: str, on: WaitOn
     """What the sync of PR #<pr> at <head> with <base>, left to a later tick for
     <why>, comes to: why to give it up once the wait <on> such syncs has lasted
     WAIT_MAX seconds, else "", with a warning."""
-    if wait_over(tick_run.main, pr, head, on, WAIT_MAX, int(tick_run.ap.clock())):
+    if wait_started_and_over(tick_run.main, pr, head, on, WAIT_MAX, int(tick_run.ap.clock())):
         return "for %s it could not be synced with %s; the last reason: %s" % (
             WAIT_MAX_WORDS, base, why)
     warn("PR #%d: not synced with %s: %s - the next tick tries again" % (pr, base, why))
@@ -1805,8 +1805,8 @@ def merge_sync(tick_run: TickRun, approver: Approver, pr: QueuedPr) -> str:
     if sync.end is SyncEnd.RETRY:
         return sync_unfinished(tick_run, pr.number, pr.head, pr.base, ON_SYNC, sync.why)
     stdout_write("PR #%d: synced with %s, its head now %s\n"
-                 % (pr.number, pr.base, sync.pushed.pushed))
-    extension = approver.extend(pr.number, sync.pushed, ap.git)
+                 % (pr.number, pr.base, sync.tips.pushed))
+    extension = approver.extend(pr.number, sync.tips, ap.git)
     if extension.undone:
         warn("PR #%d: %s - the approval will be withdrawn" % (pr.number, extension.undone))
     return ""
@@ -1856,9 +1856,11 @@ def merge_step(tick_run: TickRun, approver: Approver, readings: TickReadings, pr
     if turn.move is Move.WAIT:
         warn(turn.why)
         return False
-    if turn.move is Move.WAIT_LIMITED and not wait_over(main, pr.number, pr.head, ON_PR,
-                                                        turn.limit, int(ap.clock())):
-        return False
+    if turn.move is Move.WAIT_LIMITED:
+        # An `if` of its own, since the call writes: it starts the wait.
+        if not wait_started_and_over(main, pr.number, pr.head, ON_PR, turn.limit,
+                                     int(ap.clock())):
+            return False
     labels_check()
     if not step_claim(tick_run, issue, STANDING_MERGE_PHASE, "merge PR #%d" % pr.number):
         return False
@@ -2060,7 +2062,7 @@ def recovery_sync(detection: SyncDetection, issue: str, pr: OpenPr) -> bool:
         merge_sync_request(tick_run.gh, issue, pr.number, pr.base)
     elif sync.end is SyncEnd.PUSHED:
         stdout_write("PR #%d: synced with %s, its head now %s\n"
-                     % (pr.number, pr.base, sync.pushed.pushed))
+                     % (pr.number, pr.base, sync.tips.pushed))
     return not step_claim_release(tick_run, issue, STANDING_CI_PHASE)
 
 
