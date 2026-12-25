@@ -8,7 +8,8 @@ by the Merge sync module (orch/merge_sync.py) and the waits timed by the Merge
 wait module (orch/merge_wait.py); the claim and the stop are the Tick step
 module's (orch/tick_step.py). autopilot.py's `tick` makes the one QueueRun its
 steps share and calls queue_steps, on the PRs its upkeep of the merge approvals
-found approved. This module never imports autopilot.py, which imports it.
+found approved. This module imports autopilot.py, which imports it, for type
+checking only, never at run time.
 """
 from __future__ import annotations
 
