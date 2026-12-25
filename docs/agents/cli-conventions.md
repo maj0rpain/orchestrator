@@ -21,7 +21,7 @@ first. `orch.sh <noun> <verb> [args...]` - e.g. `orch.sh branch retire <old>
 | `branch`  | `create`, `off`, `busy`, `base-sha`, `sync`, `retire` |
 | `issue`   | `fetch`, `update`, `comment`, `comments`, `publish`, `triage`, `ready`, `next`, `blockers`, `block`, `unblock`, `labels`, `titles`, `close` |
 | `pr`      | `open`, `publish`, `release`, `comment`, `comments`, `fetch`, `read`, `update`, `draft`, `ready` |
-| `review`  | `begin`, `path`, `file`, `known-items`, `standards`, `ready`, `ci`, `ci-log`, `rerun`, `terminal`, `resume`, `retire` |
+| `review`  | `begin`, `path`, `file`, `known-items`, `standards`, `ready`, `ci`, `base-ci`, `ci-log`, `rerun`, `terminal`, `resume`, `retire` |
 | `review-pass` | `begin`, `known-items`                           |
 | `spec`    | `fetch`, `update`, `comment`, `comments`, `pause`, `round`, `round-dir` |
 | `spec-review` | `begin`, `check`, `apply`, `wait`, `prompt`      |

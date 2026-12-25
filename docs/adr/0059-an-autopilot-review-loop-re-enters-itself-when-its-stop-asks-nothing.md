@@ -16,6 +16,9 @@ than one per flow, since automatic re-entries add CI waits; this amends
 ADR-0007, under which the flake-rerun allowance belonged to the flow -
 `iteration` and `budget` still do.
 
+Since #6521 an inherited failure is an automatic reason, and the watcher starts
+the next loop once the base is no longer failing.
+
 This amends ADR-0052, under which every autopilot review loop's bounded stop
 asked the human, and the glossary's "only a human decides that a further
 loop happens" for autopilot flows. Interactive flows still ask, because

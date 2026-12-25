@@ -7,9 +7,9 @@ import pytest
 
 from conftest import (BLOCKER_LISTING, FLOW_LISTING, FOREIGN_BLOCKER, FOREIGN_MERGE,
                       MAIN_MERGE, UAT_MERGE, blocker_line, fake)
-from orch.gh import (ApprovalPr, GhFailed, IssueBlocker, LabelAddition, ListedPr, PrStateRefs,
-                     Unparsed)
-from orch.gh_fake import FakeGh
+from orch.gh import (ApprovalPr, CommitCheck, GhFailed, IssueBlocker, LabelAddition, ListedPr,
+                     PrStateRefs, Unparsed)
+from orch.gh_fake import FakeGh, SeededCheck
 
 
 def test_a_lagged_single_record_read_seeded_no_stale_answer_is_unparsed(seed):
@@ -405,6 +405,16 @@ def test_a_pr_label_removal_of_a_label_the_pr_lacks_changes_nothing(seed):
     fake(seed).pr_label_remove(9, "orch:merge")
 
     assert seed.settled() == before
+
+
+def test_a_commit_s_check_run_again_counts_by_its_latest_start_and_keeps_its_suite_time(seed):
+    triggered, rerun = "2026-01-02T00:00:00Z", "2026-01-03T00:00:00Z"
+    seed.commit_checks("a" * 40, SeededCheck("pass", "suite", rerun, triggered),
+                       SeededCheck("fail", "suite", triggered, triggered), ("skipping", "lint"))
+
+    assert fake(seed).commit_checks("a" * 40) == [
+        CommitCheck("pass", "suite", "", triggered, triggered),
+        CommitCheck("skipping", "lint", "", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z")]
 
 
 def test_a_user_has_write_access_unless_seeded_otherwise(seed):

@@ -278,8 +278,7 @@ def test_with_cap_and_sync_slots_claimed_no_sync_request_is_read_or_claimed(p):
 
 def test_at_cap_1_there_is_no_sync_slot(p):
     rank_sides(p)
-    p.set("cap", "1")
-    p.claim(90, host="otherhost")
+    p.full()
 
     assert p.tick() == 0
     assert p.runs() == []
@@ -1022,6 +1021,16 @@ def test_with_auto_sync_false_a_hand_added_sync_request_is_still_picked_up(p):
     p.side("sync-seven", 7, "done")
     p.seed.issue(7, "open", "orch:done", "orch:sync")
     p.set("auto-sync", "false")
+
+    assert p.tick() == 0
+    assert p.runs() == ["7"]
+
+
+def test_a_hand_added_sync_request_runs_while_the_base_is_failing(p):
+    p.side("sync-seven", 7, "done")
+    p.seed.issue(7, "open", "orch:done", "orch:sync")
+    p.open_pr(7, 12, "CONFLICTING", "none")
+    p.seed.commit_checks("1" * 40, ("fail", "suite"))
 
     assert p.tick() == 0
     assert p.runs() == ["7"]

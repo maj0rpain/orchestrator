@@ -101,6 +101,7 @@ COULD_NOT: Dict[str, Any] = {
     "commits_not_on": None,
     "merges_not_on": None,
     "first_parent_commits": None,
+    "newest_chain_commit_in": None,
     "second_parent": None,
     "status": GitFailure(1, ""),
     "dirty_file_hashes": None,

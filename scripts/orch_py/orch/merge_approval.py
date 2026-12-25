@@ -23,7 +23,7 @@ run.
 """
 from __future__ import annotations
 
-from typing import Container, Dict, List, NamedTuple, Optional, Sequence, Tuple
+from typing import Container, Dict, List, NamedTuple, Optional, Sequence, Tuple, Union
 
 from orch import comments
 from orch.branch import PushedTips, branch_name_flow
@@ -150,6 +150,33 @@ class OpenPrs:
         return prs_by_prefix(self.own, branch_name_flow(str(issue), ""))
 
 
+class OpenPrsReading:
+    """One tick's one listing of the repo's open PRs through the gh adapter
+    <gh>, made when the first PR is asked for: sync detection and pickup share
+    it. A failed listing is kept too, so none is made again for each issue."""
+
+    def __init__(self, gh) -> None:
+        self._gh = gh
+        self._answer: Optional[Union[OpenPrs, GhFailed]] = None
+
+    def of_issue(self, issue: int) -> List[OpenPr]:
+        """The open PRs of flow issue #<issue>. Raises GhFailed where the
+        listing failed."""
+        if self._answer is None:
+            self._answer = self._listed()
+        if isinstance(self._answer, GhFailed):
+            raise self._answer
+        return self._answer.of_issue(issue)
+
+    def _listed(self) -> Union[OpenPrs, GhFailed]:
+        try:
+            return OpenPrs(self._gh.prs_open_mergeability())
+        except Unparsed:
+            return GhFailed("the open PRs could not be read: a malformed line")
+        except GhFailed as failed:
+            return failed
+
+
 def flow_issue_of(head: str) -> Optional[int]:
     """The issue the head branch <head> of a flow's PR names; None for a
     branch that is no flow's, a quick implementation's among them."""
@@ -227,7 +254,7 @@ def state_refusal(standing: Standing, pr: ApprovalPr) -> str:
 
 
 def done_stop(entries: List[Entry]) -> Optional[int]:
-    """The index of the issue's latest stop where that is a merge or a sync
+    """The index of the issue's latest stop where that is a merge, sync or `ci`
     stop with no newer question comment, so an approval may lift needs-human;
     else None."""
     stop, question = timeline_stop(entries), timeline_question(entries)
@@ -419,7 +446,7 @@ class Approver:
             entries = timeline_read_or_raise(self.gh, str(target.issue))
             stop = done_stop(entries)
             if stop is None:
-                return Judgement("%s on the issue is not from a merge or sync stop"
+                return Judgement("%s on the issue is not from a merge, sync or ci stop"
                                  % STANDING_HUMAN_LABEL)
             drops = timeline_body(entries, stop).startswith(SYNC_DROPPED_OPENING)
         approved = label_void = False

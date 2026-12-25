@@ -1,10 +1,11 @@
-"""The Merge sync module, a concept module with no noun: the sync of the PR at
-the front of the merge queue with its base, in its issue's side checkout on
-this host. It is `branch sync` run in-process, starting no session (queue_sync),
-once the side checkout is found to hold that PR's branch and to record the
-base GitHub gives the PR. It writes to git alone: the autopilot noun's `tick`
-holds the claim, and moves the approval record, files a sync request or sets the
-PR aside by what the sync came to.
+"""The Merge sync module, a concept module with no noun: the sync the tick
+makes of a PR with its base, in its issue's side checkout on this host, for the
+PR at the front of the merge queue and for a recovery sync alike. It is `branch
+sync` run in-process, starting no session (queue_sync), once the side checkout
+is found to hold that PR's branch and to record the base GitHub gives the PR. It
+writes to git alone: the autopilot noun's `tick` holds the claim, and by what
+the sync came to files a sync request, stops the issue, and for the merge queue
+moves the approval record.
 """
 from __future__ import annotations
 
@@ -16,7 +17,6 @@ from orch.branch import (SYNC_CONFLICT, SYNC_UNREACHED, PushedTips, SyncTarget, 
                          sync_target)
 from orch.checkout import BoundCheckout
 from orch.common import capture_quiet, err_line, stderr_write, step_reason
-from orch.merge_approval import QueuedPr
 from orch.side_checkout import side_checkout_for_issue, side_checkout_missing
 
 
@@ -27,6 +27,15 @@ class SyncEnd(enum.Enum):
     CONFLICT = enum.auto()
     RETRY = enum.auto()
     REFUSED = enum.auto()
+
+
+class SyncPr(NamedTuple):
+    """The PR a sync is for: its <issue>, its head <branch> and its <base>
+    branch."""
+
+    issue: str
+    branch: str
+    base: str
 
 
 class QueueSync(NamedTuple):
@@ -45,7 +54,7 @@ def _reason(err: str) -> str:
     return err_line(step_reason(err))
 
 
-def _mismatch(side: str, target: SyncTarget, pr: QueuedPr) -> str:
+def _mismatch(side: str, target: SyncTarget, pr: SyncPr) -> str:
     """Why a sync of <target>, what the side checkout at <side> would sync, is
     no sync of <pr>; "" where it is one."""
     if target.branch != pr.branch:
@@ -57,15 +66,15 @@ def _mismatch(side: str, target: SyncTarget, pr: QueuedPr) -> str:
     return ""
 
 
-def queue_sync(gh, git, pin, env: Mapping[str, str], pr: QueuedPr) -> QueueSync:
+def queue_sync(gh, git, pin, env: Mapping[str, str], pr: SyncPr) -> QueueSync:
     """Syncs <pr> with its base in its issue's side checkout, found through
     the git adapter <git>, and pushes it. A conflict, one an earlier sync left
     pending included, leaves its merge in progress for a sync session. An
     origin not reached, and a sync with nothing to push, whose PR GitHub may
     still serve late, are for a later tick."""
-    side = side_checkout_for_issue(git, str(pr.issue))
+    side = side_checkout_for_issue(git, pr.issue)
     if side is None:
-        return QueueSync(SyncEnd.REFUSED, side_checkout_missing(str(pr.issue), env))
+        return QueueSync(SyncEnd.REFUSED, side_checkout_missing(pr.issue, env))
     checkout = BoundCheckout.at(git, side)
     cmd = CheckoutRun(LookupAdapters.of(gh, checkout.git, env, pin), checkout, env)
     refused = "it could not be synced with %s: " % pr.base

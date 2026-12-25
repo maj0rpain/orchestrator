@@ -35,8 +35,8 @@ comment's call (it may have landed though the call failed), `plan <value>`
 for what a limit stop's first successful comments read fixed, `stop
 <kind> <first line>` for the wrapper's backstop line, read back only
 through Chain.noted_stop, and `opened <JSON array
-of kind, phase, detail>`, the record's opening stop, which the tick's stop
-reads or records through Chain.opening_stop. A chain started on it
+of kind, phase, detail and head>`, the record's opening stop, which the tick's
+stop reads or records through Chain.opening_stop. A chain started on it
 skips the writes earlier attempts landed, and a comment tried before is
 looked for before it is posted again. A line that cannot be written ends
 the attempt, dying through the chain's death like a failed write, and the
@@ -80,8 +80,14 @@ STANDING_SYNC_PHASE = "sync"
 # The phase word of a merge queue step: of its claim, and of the merge stop
 # that sets a PR aside.
 STANDING_MERGE_PHASE = "merge"
+# The phase word of the stop over a PR failing on a base that is not, and of the
+# claim it, or a recovery sync, is made under.
+STANDING_CI_PHASE = "ci"
 # The phase words of the stops that leave an issue at orch:done.
-DONE_STOP_PHASES = (STANDING_SYNC_PHASE, STANDING_MERGE_PHASE)
+DONE_STOP_PHASES = (STANDING_SYNC_PHASE, STANDING_MERGE_PHASE, STANDING_CI_PHASE)
+# The phase words of the claims a tick takes for one step of its own, starting no
+# session.
+STEP_PHASES = (STANDING_MERGE_PHASE, STANDING_CI_PHASE)
 
 
 def phase_label(phase: str) -> str:
@@ -125,10 +131,12 @@ def label_entries() -> List[Tuple[str, str, str]]:
 
 def phase_text(phase: str) -> str:
     """How a stop comment names what stopped - "the <phase> phase", or "the
-    sync" for a sync request and "the merge" for a merge queue step, which are
-    no phases."""
+    sync" for a sync request, "the merge" for a merge queue step and "the CI
+    check" for a `ci` stop, which are no phases."""
     if phase in (STANDING_SYNC_PHASE, STANDING_MERGE_PHASE):
         return "the " + phase
+    if phase == STANDING_CI_PHASE:
+        return "the CI check"
     return "the %s phase" % phase
 
 
@@ -381,10 +389,12 @@ def standing_begin(gh, issue, limited: bool = False) -> str:
 
 class OpeningStop(NamedTuple):
     """The stop of the attempt that opened a landed record, kept in it as
-    its `opened` line: the stop's kind, phase and detail."""
+    its `opened` line: the stop's kind, phase and detail, and the PR's head SHA
+    for a `ci` stop, "" for any other."""
     kind: str
     phase: str
     detail: str
+    head: str = ""
 
 
 class NotedStop(NamedTuple):
@@ -396,14 +406,14 @@ class NotedStop(NamedTuple):
 
 def opened_read(value: str) -> Optional[OpeningStop]:
     """The opening stop an `opened` line's <value> holds - its kind, phase
-    and detail, a JSON array of three strings - or None when it holds no
-    such array."""
+    and detail, and its head where it has one, a JSON array of three or four
+    strings - or None when it holds no such array."""
     try:
         stop = json.loads(value)
     except (ValueError, RecursionError):
         # An array nested too deep is a RecursionError.
         return None
-    if not (isinstance(stop, list) and len(stop) == 3
+    if not (isinstance(stop, list) and len(stop) in (3, 4)
             and all(isinstance(part, str) for part in stop)):
         return None
     return OpeningStop(*stop)
@@ -503,16 +513,15 @@ class Chain:
                 return stop
         return None
 
-    def opening_stop(self, kind: str, phase: str, detail: str) -> OpeningStop:
+    def opening_stop(self, fallback: OpeningStop) -> OpeningStop:
         """The opening stop the chain's stop runs with: its record's
-        (recorded_stop) when it holds one. Otherwise the caller's <kind>,
-        <phase> and <detail>, first recorded as a new `opened` line (nothing
+        (recorded_stop) when it holds one. Otherwise the caller's <fallback>,
+        first recorded as a new `opened` line (nothing
         without a record); a line that cannot be written dies as put does,
         before any GitHub write."""
         recorded = self.recorded_stop()
         if recorded is not None:
             return recorded
-        fallback = OpeningStop(kind, phase, detail)
         self.put("opened", json.dumps(list(fallback)))
         return fallback
 
@@ -669,23 +678,34 @@ def standing_stop_write(chain: Chain, kind: str, text: str, label: str,
     chain.release()
 
 
-def standing_stop(chain: Chain, kind: str, phase: str, detail: str) -> None:
+def failure_closing(phase: str, head: str) -> str:
+    """What the failure stop of <phase> says to do next: for a `ci` stop, over a
+    PR at the head SHA <head>, how the watcher looks at the PR again, and for
+    any other that the label's removal starts it again."""
+    if phase == STANDING_CI_PHASE:
+        return ("The issue is labelled %s. The watcher does not look at the commit %s again. The"
+                " way on is a new commit on the PR, or, when the checks look flaky, a rerun of them"
+                " on GitHub; then remove the label." % (STANDING_HUMAN_LABEL, head))
+    return ("The issue is labelled %s; nothing is retried automatically except a usage-limit stop"
+            " labelled `%s`. Remove the label to have the watcher start %s again."
+            % (STANDING_HUMAN_LABEL, STANDING_LIMITED_LABEL, phase_text(phase)))
+
+
+def standing_stop(chain: Chain, kind: str, phase: str, detail: str, head: str = "") -> None:
     """Ends a phase that will not run (<kind> refusal) or did not finish
     (failure): adds needs-human and removes orch:limited, comments - the
-    hidden marker line, then the phase and <detail> - then releases the
-    claim. The marker is written first: a refusal of the writer dies before
-    any write."""
-    marker = marked_comment_write(kind, phase)
+    hidden marker line, naming the PR's <head> on a `ci` stop, then the phase
+    and <detail> - then releases the claim. The marker is written first: a
+    refusal of the writer dies before any write."""
+    marker = marked_comment_write(kind, phase, head)
     what = phase_text(phase)
     if kind == "refusal":
         text = ("%sAutopilot refused to run %s: %s\n\nThe issue is labelled %s. Remove the label"
                 " once this is settled and the watcher picks %s up again.\n"
                 % (marker, what, detail, STANDING_HUMAN_LABEL, what))
     else:
-        text = ("%sAutopilot failed in %s: %s\n\nThe issue is labelled %s; nothing is retried"
-                " automatically except a usage-limit stop labelled `%s`. Remove the label to"
-                " have the watcher start %s again.\n"
-                % (marker, what, detail, STANDING_HUMAN_LABEL, STANDING_LIMITED_LABEL, what))
+        text = "%sAutopilot failed in %s: %s\n\n%s\n" % (
+            marker, what, detail, failure_closing(phase, head))
     standing_stop_write(chain, kind, text, STANDING_HUMAN_LABEL, STANDING_LIMITED_LABEL)
 
 
@@ -723,7 +743,8 @@ def dropped_following(issue: str, auto_sync: bool, approval: PrApproval) -> str:
     sync_now = "orch.sh autopilot sync %s" % issue
     if auto_sync:
         next_sync = ("Once the label is gone, the watcher files a new sync request by itself"
-                     " whenever the PR conflicts with its base; or run `%s` to sync now."
+                     " once the PR conflicts with its base and the base's CI is not failing; or"
+                     " run `%s` to sync now."
                      % sync_now)
     else:
         next_sync = "To sync again, run `%s`." % sync_now

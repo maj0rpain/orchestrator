@@ -35,8 +35,9 @@ from orch.git_helpers import exclude_orch_dirs
     (("path", "1", "2"), 1, "usage: orch.sh review path [iteration]"),
     (("retire",), 1, "usage: orch.sh review retire <n>"),
     (("ci", "1", "2"), 2, "usage: orch.sh review ci [--no-wait] [<pr>]"),
+    (("base-ci", "9"), 2, "usage: orch.sh review base-ci"),
     (("rerun", "1", "2"), 2, "usage: orch.sh review rerun <pr>"),
-], ids=["path", "retire", "ci", "rerun"])
+], ids=["path", "retire", "ci", "base-ci", "rerun"])
 def test_each_verb_given_the_wrong_arguments_dies_with_its_usage_line(root, capsys, argv, code,
                                                                        usage, seed):
     hold_flow(root, slug="x", phase="review", issue=7, pr=9, iteration=1)

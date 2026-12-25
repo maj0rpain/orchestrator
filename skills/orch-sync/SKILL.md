@@ -139,12 +139,16 @@ one pass, never a review loop. On a no, stop.
 
 Taken when `bash "$ORCH" autopilot active` exits 0: a watcher started this
 session on a **sync request** (see `GLOSSARY.md`), headless, in the done flow's
-side checkout. When the merge queue filed the request, that checkout already
-holds the conflicting merge in progress, and step 1's `branch sync` exits 3 for
-it. No human reads the session, so ask no question and run no review pass:
-step 3 never runs. The issue is the one the branch's name carries, and the
-session ends in exactly one of three transitions, each an `orch.sh autopilot`
-call:
+side checkout. The watcher files none for a conflict while the base branch's CI
+is failing; a request a human added runs all the same. When the watcher filed
+the request after a merge queue sync or a **recovery sync** of its own hit the
+conflict, that checkout already holds the conflicting merge in progress, and
+step 1's `branch sync` exits 3 for it. Wait for no CI: end after the push, and
+the watcher follows up on the PR's CI after the session, syncing the PR again or
+stopping for the human when it fails. No human reads the session,
+so ask no question and run no review pass: step 3 never runs. The issue is the
+one the branch's name carries, and the session ends in exactly one of three
+transitions, each an `orch.sh autopilot` call:
 
 - **Sync finish** - `bash "$ORCH" autopilot sync-finish`: moves the approval
   record of an approved PR, as below, then removes `orch:sync` and releases the
@@ -159,8 +163,9 @@ call:
   branch first). On a PR approved for merging, that also lets the watcher merge
   it, and the comment says so. On any other PR nothing is merged: with
   `auto-sync` on, the watcher files a new sync request by itself once the PR
-  conflicts with its base, or `orch.sh autopilot sync <issue>` syncs now; with
-  it off, that command syncs again. The command writes the comment that fits.
+  conflicts with its base and the base's CI is not failing, or
+  `orch.sh autopilot sync <issue>` syncs now; with it off, that command syncs
+  again. The command writes the comment that fits.
 - **Failure stop** - `bash "$ORCH" autopilot sync-fail "<reason>"`: adds
   `needs-human` with a stop comment naming the reason and **keeps**
   `orch:sync`, so `orch.sh autopilot resume` retries the sync. A retried

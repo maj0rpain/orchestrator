@@ -18,16 +18,11 @@ from orch.gh import GhFailed
 from orch.git import GitFailure
 from orch.merge_approval import withdrawal_text
 from test_autopilot_merge import LABEL, record_text
-from test_autopilot_tick import NOW, TickCountingGh, Ticker
+from test_autopilot_tick import NOW, TickCountingGh, Ticker, assert_untouched, head_of
 
 NOON = iso(NOW - 6 * 3600)
 # The base's tip and the commits before it, newest first.
 TIP, OLDER, OLDEST = "1" * 40, "2" * 40, "3" * 40
-
-
-def head_of(pr):
-    """The head SHA of PR #pr."""
-    return "%040x" % (0xabc000 + pr)
 
 
 class Queue(Ticker):
@@ -39,13 +34,10 @@ class Queue(Ticker):
         #pr into <base>: approved at its head, which holds <tip>, green and
         mergeable."""
         self.seed.issue(issue, "open", "orch:done", *labels)
-        self.seed.pr(pr, "open", "orch/%d-widget" % issue, base)
-        self.seed.pr_head(pr, head_of(pr))
+        self.open_pr(issue, pr, checks="green", base=base)
         self.seed.pr_labelled(pr, LABEL, "ann", NOON)
         self.seed.pr_comment(pr, "ann", NOON, record_text(head_of(pr)))
         self.seed.compared(tip, head_of(pr), "ahead")
-        self.seed.checks(pr, "all", "green")
-        self.seed.pr_mergeable(pr, "MERGEABLE")
 
     def over(self, issue):
         """The tick that took the claim on issue #<issue> gone: its tick
@@ -80,8 +72,7 @@ def test_a_green_pr_up_to_date_with_its_base_is_merged_and_its_claim_released(t,
 
     assert t.tick() == 0
     assert t.merged(12) == [True]
-    assert t.seed.claim_held(7) is False
-    assert (t.labels(7), t.seed.comments_of(7)) == (["orch:done"], [])
+    assert_untouched(t)
     assert capsys.readouterr() == (
         "PR #12: merged into main at %s\n" % head_of(12), "")
 
@@ -130,9 +121,7 @@ def changing(change):
 def test_a_green_pr_that_changed_since_it_was_judged_is_not_merged(t, capsys, change):
     t.approved(7, 12)
     t.seed.permission("eve", "read")
-    # No room for a session, so no pickup of the issue clouds the case.
-    t.set("cap", "1")
-    t.claim(99, host="other-host")
+    t.full()
 
     assert t.tick(gh_class=changing(lambda: change(t))) == 0
     assert (t.merged(12), t.seed.comments_of(7), t.seed.claim_held(7)) == ([False], [], False)
@@ -261,9 +250,7 @@ def test_the_queue_waits_for_a_busy_pr_and_passes_none_over_it(t, capsys, busy):
     t.approved(7, 12)
     t.approved(8, 13)
     busy(t)
-    # No room for a session, so no pickup of the sync request clouds the case.
-    t.set("cap", "1")
-    t.claim(99, host="other-host")
+    t.full()
 
     assert t.tick() == 0
     assert t.merged(12, 13) == [False, False]
@@ -674,7 +661,7 @@ def test_a_merge_refused_because_the_head_moved_is_left_to_the_withdrawal(t, cap
             return super().pr_merge(n, sha)
 
     assert t.tick(gh_class=Pushed) == 0
-    assert (t.labels(7), t.seed.comments_of(7), t.seed.claim_held(7)) == (["orch:done"], [], False)
+    assert_untouched(t)
     assert t.merged(12) == [False]
     assert capsys.readouterr().err == (
         "orch: PR #12: not merged: its head is no longer %s\n" % head_of(12))
@@ -807,8 +794,8 @@ def test_a_stale_merge_claim_is_released_with_no_stop_and_the_same_tick_carries_
         t.put("run/7.stop", record)
 
     assert t.tick() == 0
-    assert (t.merged(12), t.seed.claim_held(7)) == ([True], False)
-    assert (t.labels(7), t.seed.comments_of(7)) == (["orch:done"], [])
+    assert t.merged(12) == [True]
+    assert_untouched(t)
     assert capsys.readouterr().err == ""
 
 
@@ -826,7 +813,7 @@ def test_a_release_that_fails_is_warned_of_and_tried_again_by_each_next_tick(t, 
         t.over(7)
 
     assert t.tick() == 0
-    assert (t.seed.claim_held(7), t.labels(7), t.seed.comments_of(7)) == (False, ["orch:done"], [])
+    assert_untouched(t)
 
 
 def test_a_step_s_claim_takes_no_place_from_a_session_unless_it_stays_held(t):

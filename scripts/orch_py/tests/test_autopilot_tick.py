@@ -157,9 +157,15 @@ class Children:
         return [argv[3] for argv, _ in self.of("autopilot")]
 
 
+def head_of(pr):
+    """The head SHA of PR #pr."""
+    return "%040x" % (0xabc000 + pr)
+
+
 class Ticker:
     """The main checkout at tmp_path with no side checkout, GitHub's
-    default branch main, the permission mode acceptEdits, claude on PATH,
+    default branch main, its one commit with no checks, the permission mode
+    acceptEdits, claude on PATH,
     a fake /proc holding this process, the housekeeping stamp fresh, so
     housekeeping runs only where a case removes it, and the fake starter of
     its children."""
@@ -178,6 +184,7 @@ class Ticker:
         self.clock = lambda: NOW
         self.gh = None
         self.children = Children(proc)
+        self.base("1" * 40)
         self.stamp(NOW)
 
     def set(self, name, value):
@@ -192,6 +199,14 @@ class Ticker:
         self.git.seed("fetch_branch", name, answer=None)
         self.git.seed("first_parent_commits", ref, 20, answer=list(shas))
         self.git.seed("first_parent_commits", ref, 1, answer=list(shas[:1]))
+
+    def open_pr(self, issue, pr, mergeable="MERGEABLE", checks="failing", base="main"):
+        """The open PR #pr of issue #<issue> into <base>, at head_of(pr), with
+        <mergeable> and its checks answering <checks>."""
+        self.seed.pr(pr, "open", "orch/%d-widget" % issue, base)
+        self.seed.pr_head(pr, head_of(pr))
+        self.seed.pr_mergeable(pr, mergeable)
+        self.seed.checks(pr, "all", checks)
 
     def path(self, *parts):
         return os.path.join(self.main, ".orchestrator", "autopilot", *parts)
@@ -232,6 +247,12 @@ class Ticker:
         if live:
             self.wrapping(n)
 
+    def full(self):
+        """No room for a session, so no pickup of a sync request clouds the
+        case."""
+        self.set("cap", "1")
+        self.claim(99, host="other-host")
+
     def wrapping(self, n):
         """Issue #n's run record, naming a process the fake /proc holds: the
         wrapper an earlier tick of this clone started for it, still alive."""
@@ -270,6 +291,13 @@ class Ticker:
 
     def state(self, n):
         return self.seed.state_of(n) or ""
+
+
+def assert_untouched(t, issue=7):
+    """Issue #<issue> has no stop and no new label, and no claim is held on
+    it."""
+    assert (t.labels(issue), t.seed.comments_of(issue),
+            t.seed.claim_held(issue)) == (["orch:done"], [], False)
 
 
 @pytest.fixture
@@ -893,11 +921,9 @@ def test_the_close_closes_each_done_issue_whose_pr_github_left_open(t):
 
 def test_a_failed_close_keeps_its_issue_for_sync_detection_and_a_closed_one_leaves_it(t):
     done_merged(t, 62, 3600)
-    t.seed.pr(262, "open", "orch/62-open", "main")
-    t.seed.pr_mergeable(262, "CONFLICTING")
+    t.open_pr(62, 262, "CONFLICTING", "none")
     done_merged(t, 63, 3600)
-    t.seed.pr(263, "open", "orch/63-open", "main")
-    t.seed.pr_mergeable(263, "CONFLICTING")
+    t.open_pr(63, 263, "CONFLICTING", "none")
     t.seed.fail_after("adapter_issue_close", 1, "HTTP 500")
 
     assert t.tick() == 0
@@ -918,8 +944,7 @@ class DyingMergedRead(TickCountingGh):
 
 def test_a_death_in_the_close_keeps_the_whole_table_and_the_tick_goes_on(t, capsys):
     done_merged(t, 64, 3600)
-    t.seed.pr(264, "open", "orch/64-open", "main")
-    t.seed.pr_mergeable(264, "CONFLICTING")
+    t.open_pr(64, 264, "CONFLICTING", "none")
 
     assert t.tick(gh_class=DyingMergedRead) == 0
     assert "orch: gh: command not found\n" in capsys.readouterr().err
@@ -930,9 +955,7 @@ def test_a_death_in_the_close_keeps_the_whole_table_and_the_tick_goes_on(t, caps
 def test_a_usage_limit_pause_stops_sync_detection_never_the_close(t, capsys):
     t.pause("limit", NOW + 3600)
     done_merged(t, 59, 3600)
-    t.seed.issue(30, "open", "orch:done")
-    t.seed.pr(130, "open", "orch/30-widget", "main")
-    t.seed.pr_mergeable(130, "CONFLICTING")
+    done_pr(t, 30, "open", "CONFLICTING")
     t.seed.fail("adapter_prs_open_mergeability", "HTTP 502")
 
     assert t.tick() == 0
@@ -942,9 +965,7 @@ def test_a_usage_limit_pause_stops_sync_detection_never_the_close(t, capsys):
 
 
 def test_a_failed_done_listing_warns_once_naming_both_passes_and_the_tick_goes_on(t, capsys):
-    t.seed.issue(60, "open", "orch:done")
-    t.seed.pr(160, "open", "orch/60-open", "main")
-    t.seed.pr_mergeable(160, "CONFLICTING")
+    done_pr(t, 60, "open", "CONFLICTING")
     t.seed.fail_times("adapter_issues_labelled_rows", 1, "HTTP 502")
 
     assert t.tick() == 0
@@ -999,9 +1020,7 @@ def test_a_conflicting_open_pr_of_a_done_issue_gets_a_sync_request_and_nothing_e
     t.seed.issue(38, "open", "orch:done")
     t.seed.pr(138, "open", "orch/380-other", "main")
     t.seed.pr_mergeable(138, "CONFLICTING")
-    t.seed.issue(39, "open", "orch:done")
-    t.seed.pr(139, "open", "orch/39-widget", "main")
-    t.seed.pr_mergeable(139, "CONFLICTING")
+    done_pr(t, 39, "open", "CONFLICTING")
     t.seed.pr_cross(139)
 
     assert t.tick() == 0

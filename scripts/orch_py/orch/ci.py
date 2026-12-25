@@ -6,7 +6,8 @@ ci_wait; its `review rerun`, `review ci-log` and `review ready`, and the pr
 noun's `pr ready`, read the rest here, and doctor's CI check reads ci_probe.
 The merge queue reads here too: the Merge queue module the counted checks of a
 PR and their classification, the Merge approval module one look at them
-(ci_counted_probe), and autopilot's tick the grace (ci_grace_or_die).
+(ci_counted_probe), and autopilot's tick the grace (ci_grace_or_die). The Base
+CI module answers in this module's Verdict.
 
 `review ci [--no-wait] [<pr>]` waits on the flow's PR or the one given: the
 grace counted from the push, read from the head's remote-tracking reflog
@@ -27,17 +28,17 @@ mark a PR ready (ci_ready_gate), with the helpers under it - which checks count
 required scope), one look at them (ci_counted_probe), its classification
 (ci_classify) and the unreachable verdict (ci_unreachable) - each as the
 bash noun's were, messages included. Every classification is a Verdict
-record, its word one of the five VERDICT_* words and its details unindented,
+record, its word one of the VERDICT_* words and its details unindented,
 turned into the lines printed only by its lines().
 """
 from __future__ import annotations
 
 import re
-from typing import Callable, List, Mapping, NamedTuple, Optional, Tuple
+from typing import Callable, List, Mapping, NamedTuple, Optional, Sequence, Tuple, Union
 
 from orch.common import ORCH_DIR_NAME, die, is_number, lines_print, require_poll_knobs, warn
 from orch.flow_state import recorded_number
-from orch.gh import Check, GhFailed, gh_reason
+from orch.gh import Check, CommitCheck, GhFailed, gh_reason
 from orch.wait import Guard, StoredTotal, still_running, wait_block
 
 # --- the CI gate ---------------------------------------------------------------
@@ -48,19 +49,37 @@ CI_DETAIL_INDENT = "      "
 # what review rerun and review ci-log act on, and what the Merge queue module
 # picks a base branch commit's failed checks by.
 FAILING_BUCKETS = ("fail", "cancel")
+# The bucket of a check that has not finished.
+PENDING_BUCKETS = ("pending",)
 
-# The five verdict words, printed as they are: every Verdict carries one.
+
+def checks_in(checks: Sequence[Union[Check, CommitCheck]], buckets: Sequence[str]) -> List[str]:
+    """The names of the <checks>, a PR's or a commit's, in one of
+    <buckets>."""
+    return [check.name for check in checks if check.bucket in buckets]
+
+
+def ci_names_block(names: Sequence[str]) -> str:
+    """The checks <names> as a comment lists them: one a line in a code block,
+    so that a name, which others chose, @mentions nobody."""
+    return "```text\n%s```" % "".join("- %s\n" % " ".join(name.split()) for name in names)
+
+
+# The verdict words, printed as they are: every Verdict carries one. A
+# base branch's unfinished checks read as running (orch/base_ci.py), a PR's as
+# pending.
 VERDICT_GREEN = "green"
 VERDICT_NONE = "none"
 VERDICT_PENDING = "pending"
 VERDICT_FAILING = "failing"
 VERDICT_UNREACHABLE = "unreachable"
+VERDICT_RUNNING = "running"
 
 
 class Verdict(NamedTuple):
-    """One classification of a PR's checks: its <word>, one of the five
-    VERDICT_* words, and its <details>, the lines that say more, without
-    indent."""
+    """One classification of a PR's checks, or of a base branch's for it: its
+    <word>, one of the VERDICT_* words, and its <details>, the lines that say
+    more, without indent."""
 
     word: str
     details: Tuple[str, ...] = ()
@@ -68,6 +87,12 @@ class Verdict(NamedTuple):
     def lines(self) -> List[str]:
         """The verdict as printed: its word, then each detail indented."""
         return [self.word] + [CI_DETAIL_INDENT + detail for detail in self.details]
+
+    def deliver(self) -> int:
+        """Prints the verdict's lines and returns the exit code they end a
+        command with: 1 for failing or unreachable, else 0."""
+        lines_print(self.lines())
+        return 1 if self.word in (VERDICT_FAILING, VERDICT_UNREACHABLE) else 0
 
 
 def ci_unreachable(detail: str) -> Verdict:
@@ -89,7 +114,7 @@ def ci_classify(checks: Optional[List[Check]], stderr: str) -> Verdict:
     failed = tuple(c.name for c in checks if c.bucket in FAILING_BUCKETS and c.name)
     if failed:
         return Verdict(VERDICT_FAILING, failed)
-    if any(c.bucket == "pending" for c in checks):
+    if any(c.bucket in PENDING_BUCKETS for c in checks):
         return Verdict(VERDICT_PENDING)
     return Verdict(VERDICT_GREEN)
 
@@ -373,8 +398,7 @@ class CiCall:
         for pending."""
         if verdict.word == VERDICT_PENDING:
             return None
-        lines_print(verdict.lines())
-        return 0 if verdict.word in (VERDICT_GREEN, VERDICT_NONE) else 1
+        return verdict.deliver()
 
 
 def ci_once(call: CiCall, clock: Callable[[], float]) -> int:
@@ -389,18 +413,10 @@ def ci_once(call: CiCall, clock: Callable[[], float]) -> int:
     call.refs_read()
     unread = call.unread_verdict()
     if unread is not None:
-        lines_print(unread.lines())
-        return 1
+        return unread.deliver()
     call.push_age_read(start)
     verdict, grace_none = call.probe(0)
-    if grace_none:
-        lines_print(Verdict(VERDICT_PENDING).lines())
-        return 0
-    status = call.deliver(verdict)
-    if status is None:
-        lines_print(verdict.lines())
-        status = 0
-    return status
+    return Verdict(VERDICT_PENDING).deliver() if grace_none else verdict.deliver()
 
 
 def ci_wait(call: CiCall, root: str, clock: Callable[[], float],
@@ -425,8 +441,7 @@ def ci_wait(call: CiCall, root: str, clock: Callable[[], float],
         return still_running(block)
     unread = call.unread_verdict()
     if unread is not None:
-        lines_print(unread.lines())
-        return 1
+        return unread.deliver()
     total = StoredTotal.open(orch_dir, "review ci %s %s" % (call.pr, call.head), block, clock,
                              sleep, call_start=guard.call_start, code=2)
     call.gh.limits.wait = total
@@ -447,8 +462,7 @@ def ci_wait(call: CiCall, root: str, clock: Callable[[], float],
             # green one: the loop stops rather than marking a PR ready over
             # something nothing ever verified.
             timed_out = ci_unreachable("checks were still pending after %ss" % call.timeout)
-            lines_print(timed_out.lines())
-            status = 1
+            status = timed_out.deliver()
         break
     # Every terminal verdict leaves the loop with its status, so the stored
     # total is forgotten in this one place.

@@ -103,9 +103,9 @@ orch.sh - deterministic operations for the orchestrator flow
                               an orch:done issue without needs-human: add
                               orch:merge to the PR, post the approval record
                               naming its head, and remove a needs-human a
-                              merge or sync stop left. One line per PR; exit 1 when one was
-                              refused or failed, the others approved all the
-                              same
+                              merge, sync or ci stop left. One line per PR;
+                              exit 1 when one was refused or failed, the others
+                              approved all the same
   autopilot merge-candidates [<n>... | --all]
                               one tab-separated line per PR, every orch:done
                               issue's unless named: issue, PR, `eligible`,
@@ -150,8 +150,8 @@ orch.sh - deterministic operations for the orchestrator flow
                               checks the nine labels, as the tick does
                               before its first label write - a stale stop,
                               paused or not, a sync request or a claim, the
-                              merge queue's included - at
-                              most once a tick; then deletes session logs
+                              merge queue's and a recovery sync's included -
+                              at most once a tick; then deletes session logs
                               older than 14 days and drops history file lines
                               older than a year, then the finished sweep
                               removes side checkouts and their branches; a
@@ -159,6 +159,17 @@ orch.sh - deterministic operations for the orchestrator flow
                               pickup), detects
                               done issues whose PR needs a sync (when
                               auto-sync is on) and labels them orch:sync,
+                              or, while the CI of the PR's base branch fails,
+                              files none and posts one base notice per head
+                              commit on a failing PR; once the base is not
+                              failing, it syncs such a PR in its side
+                              checkout, one per base branch, and one that
+                              still fails when synced is stopped with
+                              needs-human, once per head commit; one whose
+                              sync is refused or does not get through for an
+                              hour is stopped with needs-human too, and again
+                              at the same head if that recurs once the label is
+                              removed;
                               leaving approved PRs to the merge queue, then
                               claims each open
                               phase-labelled or orch:sync issue (sync requests
@@ -166,7 +177,9 @@ orch.sh - deterministic operations for the orchestrator flow
                               first within each; a phase issue below the cap, a
                               sync request below the cap plus the sync slots,
                               half the cap rounded down; a phase issue with an
-                              open blocker waits), makes or reuses its
+                              open blocker waits, and so does a review while
+                              the CI of its PR and of the PR's base branch both
+                              fail), makes or reuses its
                               side checkout (a phase issue only) and starts
                               `autopilot run` detached. Claude Code only;
                               needs orchestrator.autopilot.permission-mode
@@ -958,6 +971,19 @@ orch.sh - deterministic operations for the orchestrator flow
                               or guard; a GitHub rate limit prints
                               unreachable at once. A refusal (usage, knob,
                               state or Repo) exits 2
+  review base-ci              print what the base branch's CI says for the
+                              flow's PR, in one look that never waits and
+                              writes nothing: unreachable, with the reason;
+                              failing, where the base is failing now, or the
+                              base commit the PR contains or the one its
+                              failed checks were tested with is; none, where
+                              none of the base's last 20 commits has a check;
+                              running, where one of those two still runs some;
+                              or green. On failing and running the first
+                              detail line is the base commit's SHA, then its
+                              failed checks, or those still running, one a
+                              line. Exits 1 on failing and unreachable; a
+                              refusal (usage, state or Repo) exits 2
   review rerun <pr>           rerun the failed jobs of every Actions run
                               behind the failing checks review ci counts;
                               prints each run id. Exits 1 when a failing check

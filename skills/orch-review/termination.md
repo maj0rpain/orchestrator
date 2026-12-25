@@ -32,9 +32,12 @@ exiting non-zero on the last two:
   on an earlier PR commit or the base tip - and its detail line says which.
 - **failing** - a required check failed, and the detail lines name which.
   Required means **Required check**: the checks the base branch's protection
-  names, or, where it names none, every check on the PR's head commit. If
-  it looks flaky rather than caused by the change, the loop has **one** flake
-  rerun: `bash "$ORCH" state get flake_rerun_used` reads `true` once it is spent
+  names, or, where it names none, every check on the PR's head commit. In an
+  autopilot flow, judge it by **CI failure judgement** first: an **inherited
+  failure** spends no flake rerun, however flaky it looks, and is a **bounded
+  stop** as it stands. Otherwise, if it looks flaky rather than caused by the
+  change, the loop has **one** flake rerun:
+  `bash "$ORCH" state get flake_rerun_used` reads `true` once it is spent
   and `false` while it is not. Spend it with `bash "$ORCH" review rerun <pr>`,
   which reruns the failed jobs of every GitHub Actions run behind the failing
   checks `review ci` counted (the required ones, else all), once each:
@@ -82,11 +85,27 @@ Push nothing yourself: the next base sync does.
   `bash "$ORCH" review ci-log <pr>`. The failure needs a decision, a human
   reason, when any of these holds: it would fail on the base tip too (judged
   from the log and the diff: it lies in code or config the change does not
-  touch); its cause is infrastructure (secrets, permissions, runners, quota); a
-  failing check is not an Actions run (the output says so); the fix needs a
-  choice the spec leaves open; or you cannot tell which case it is, a job whose
-  log could not be read among them. Otherwise it is a failure the change can
-  fix, an automatic reason.
+  touch), and is not an **inherited failure**, below; its cause is
+  infrastructure (secrets, permissions, runners, quota); a failing check is not
+  an Actions run (the output says so); the fix needs a choice the spec leaves
+  open; or you cannot tell which case it is, a job whose log could not be read
+  among them. Otherwise it is a failure the change can fix, an automatic
+  reason.
+- **Inherited failure**, at **Termination** in an autopilot flow only, never in
+  step 4 of **The iteration**: when the failure lies in code or config the
+  change does not touch, run `bash "$ORCH" review base-ci` once and go by the
+  word it prints, not its exit status:
+  - `failing` or `running` - the failure is inherited from the base branch, an
+    automatic reason, also when the base has been fixed since. On both words the
+    first detail line is a base commit's SHA; the lines after it are that
+    commit's failed checks on `failing`, those still running on `running`. Keep
+    them for the stop's reason.
+  - `green`, `none` or `unreachable`, or a refusal that prints no word - the
+    failure needs a decision, a human reason.
+
+  When several checks fail for different causes, judge each: every cause is a
+  reason of its own, and one inherited failure is enough to spend no flake
+  rerun, since a rerun could not make CI green.
 
 ## Termination
 
@@ -139,7 +158,20 @@ rules on it before the PR goes ready. Or a base sync that failed, the reason
 naming the unresolved merge or the refusal. Or known items that could not be
 built, the reason reading `stop - known items could not be built.` Or CI:
 `failing` with the flake rerun spent or barred by **An unpushed fix commit**,
-or the failure not looking flaky, or `unreachable`.
+or the failure not looking flaky, or an inherited failure, or `unreachable`.
+
+For an **inherited failure** (**CI failure judgement**) the reason says so in
+those words, because the next loop reads them, and names the PR's failed checks
+and the base commit `review base-ci` named, with that commit's failed checks on
+`failing`, or that its CI is still running on `running`:
+
+- `inherited failure: <the PR's failed checks>; base commit <sha> failed <its
+  failed checks>`
+- `inherited failure: <the PR's failed checks>; the CI of base commit <sha> is
+  still running`
+
+A failure of another cause beside it is named as a separate reason, with its
+own checks.
 
 When the final record has a `Not pushed:` line, the recorded reason also names
 that commit, after the reasons above: `fix commit <sha> is not pushed: the

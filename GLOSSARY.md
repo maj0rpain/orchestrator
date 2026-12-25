@@ -161,7 +161,8 @@ _Avoid_: auto flow, headless flow.
 **Watcher**:
 The process that starts each autopilot flow's next phase, or its sync on a sync
 request, in that flow's side checkout, within the repo's cap and its sync slots,
-and that works through the merge queue.
+that works through the merge queue, and that follows up on a failing PR of a
+flow at `done` with a base notice, a recovery sync or a `ci` stop.
 
 **Status file**:
 The file a watcher rewrites on every tick with what it saw and did: what runs,
@@ -174,8 +175,9 @@ files, histories and session logs, and changes nothing.
 _Avoid_: host (for the machine), monitor.
 
 **Claim**:
-A watcher's exclusive hold on one issue's next phase, sync request or merge
-queue step - a ref on origin that only one watcher can create.
+A watcher's exclusive hold on one issue's next phase, sync request, merge queue
+step, recovery sync or `ci` stop - a ref on origin that only one watcher can
+create.
 _Avoid_: lock (unqualified).
 
 **Claim identity**:
@@ -191,8 +193,10 @@ The `orch:` label on an issue that records an autopilot flow's phase.
 **Sync request**:
 The `orch:sync` label on an open autopilot issue at `orch:done`, asking a
 watcher for one base sync of its branch. A human or the watcher adds it, the
-watcher also when a merge queue sync conflicts; the sync session removes it once
-the sync lands, or when a resolver of it dropped an intent.
+watcher also when a merge queue sync or a recovery sync conflicts; the sync
+session removes it once the sync lands, or when a resolver of it dropped an
+intent. The watcher adds none for a conflict while the base branch's CI is
+failing.
 _Avoid_: resync label.
 
 **Merge approval**:
@@ -216,6 +220,24 @@ The failure stop, with the phase word `merge`, by which the watcher sets aside a
 PR of the merge queue: `needs-human` and a stop comment on its issue, the
 `orch:merge` label left on the PR. Removing `needs-human` tries the PR again.
 _Avoid_: dequeued, ejected.
+
+**Recovery sync**:
+A base sync the watcher's tick makes itself on the failing PR of a flow at
+`done`, while its base branch's CI is not failing. It starts no session unless
+it conflicts.
+_Avoid_: retry sync, repair sync.
+
+**Base notice**:
+The marked comment on the failing PR of a flow at `done`, one per head commit,
+saying that its base branch's CI is failing too and that the watcher follows up
+once it no longer is.
+_Avoid_: base warning.
+
+**CI stop**:
+The failure stop, with the phase word `ci`, on the issue of a PR that still
+fails CI on a base that does not: `needs-human` and a stop comment, made at most
+once for each head commit.
+_Avoid_: red stop.
 
 **Standing**:
 Where an autopilot flow's issue stands: its phase label, whether a session is
@@ -260,16 +282,16 @@ The issue comment tagged `<!-- orch:handoff 01-plan -->` that holds an autopilot
 flow's plan handoff.
 
 **Marked comment**:
-An issue comment, or a merge approval's record or withdrawal on a PR, whose
-first line names its kind to orch.sh: a hidden `<!-- orch:<kind> <arg> -->`
-marker, a limit stop's taking an optional cause after its argument (question,
-limit stop, re-entry, handoff, refusal, failure, approval, withdrawal), or a
-visible opening the human reads too (the spec review's
-`## Spec review` heading, a `Spec ruling:` line). Question comment, Plan comment
-and the rest are kinds of marked comment. Only a trusted comment can be one. A
-PR comment's `Spec ruling:` line, read by the review pass, is not a marked
-comment; the trust filter drops an untrusted PR comment before the review pass
-reads its rulings all the same.
+An issue comment, or a merge approval's record or withdrawal or a base notice on
+a PR, whose first line names its kind to orch.sh: a hidden
+`<!-- orch:<kind> <arg> -->` marker, a limit stop's taking an optional cause
+after its argument and a `ci` stop's its PR's head SHA (question, limit stop,
+re-entry, handoff, refusal, failure, approval, withdrawal, base notice), or a
+visible opening the human reads too (the spec review's `## Spec review` heading,
+a `Spec ruling:` line). Question comment, Plan comment and the rest are kinds of
+marked comment. Only a trusted comment can be one. A PR comment's `Spec ruling:`
+line, read by the review pass, is not a marked comment; the trust filter drops
+an untrusted PR comment before the review pass reads its rulings all the same.
 
 **Trusted comment**:
 An issue or PR comment whose author is the repo's owner, a member of its
@@ -309,7 +331,9 @@ blocker, or `orch:done` with a sync request, while no limit pause holds. An
 issue is not picked while a session the same clone started for it has not yet
 exited, even with its claim released. A tick takes pickable issues by rank -
 sync requests first, then the review, implement and spec phases, the phase
-furthest along first - and oldest issue first within a rank.
+furthest along first - and oldest issue first within a rank. An issue at the
+review phase also waits, a held pickup, while both its PR's CI and the base
+branch's are failing.
 
 **Pickup**:
 A watcher taking one claimed issue to a running session: its issue-trust
@@ -344,9 +368,9 @@ limit or a GitHub quota below its reserve does.
 
 **Cap**:
 The most autopilot sessions a repo runs at once, sync slots aside, counted as
-the claim refs on origin, a merge queue step's brief claim among them. It is
-soft: watchers acting in the same instant can overshoot it. A sync request may
-also take a sync slot beyond it.
+the claim refs on origin, the brief claim of a merge queue step, a recovery sync
+or a `ci` stop among them. It is soft: watchers acting in the same instant can
+overshoot it. A sync request may also take a sync slot beyond it.
 
 **Sync slots**:
 The sessions beyond the cap, half the cap rounded down, that only sync requests
@@ -384,7 +408,8 @@ moving its base SHA to that tip. When the branch is already on the remote, it
 first takes in any commits the remote's copy has and the checkout lacks. A
 conflict is resolved by what each side meant, never by picking a side. It runs
 before the change is first reviewed, at the start of every review-loop
-iteration, on demand, on a sync request, and before a merge queue merge.
+iteration, on demand, on a sync request, before a merge queue merge, and by the
+watcher on the failing PR of a flow at `done`, while its base is not failing.
 _Avoid_: rebase, update branch.
 
 **Resolver**:
@@ -905,16 +930,24 @@ successful one.
 **Automatic re-entry**:
 An autopilot review loop's bounded stop whose every reason the next loop can act
 on without the human - an unclean final iteration, open blocking, a missing
-look, or a CI failure the change can fix. It posts a re-entry comment - a
-marked comment of kind `reentry`, with no @mention - instead of a question and
-leaves the issue to the watcher for another loop; the third bounded stop in a
-row asks the human instead.
+look, a CI failure the change can fix, or an inherited failure. It posts a
+re-entry comment - a marked comment of kind `reentry`, with no @mention -
+instead of a question and leaves the issue to the watcher for another loop; the
+third bounded stop in a row asks the human instead. After an inherited failure
+the watcher starts that loop only once the base branch or the PR is no longer
+failing.
 
 **Flake rerun**:
 The one permitted re-run of a failing CI check on the theory that it failed for
 reasons unrelated to the change. The allowance belongs to the review loop,
 not to the iteration: one per loop, spent or not, renewed when the next loop
-begins.
+begins. None is spent on an inherited failure.
+
+**Inherited failure**:
+A failing CI check on a PR whose cause is on its base branch, not in its change.
+The PR waits while the base is failing and is then synced again. It asks nothing
+of the human, unless it ends the third bounded stop in a row.
+_Avoid_: upstream failure, unrelated failure.
 
 **Required check**:
 A CI check that must pass before a change can land. Where branch protection

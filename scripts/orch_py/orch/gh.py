@@ -197,6 +197,13 @@ def issue_numbers_column(field: str) -> Column:
     return Column(field, "[.%s[].number]" % field, _json_numbers, tuple)
 
 
+def check_buckets_column(field: str) -> Column:
+    """A list of checks, as a tuple of their buckets (check_bucket): a check
+    run's conclusion, "" while it runs, or a commit status's state."""
+    return Column(field, "[.%s[]? | .conclusion // .state]" % field, _json_strings,
+                  lambda states: tuple(map(check_bucket, states)))
+
+
 class Listing(Generic[T]):
     """A `gh issue list` or `gh pr list` listing that answers records,
     declared once, under its record class: a NamedTuple <record> and a Column
@@ -554,14 +561,20 @@ MERGED_PR_CREATED_LISTING = Listing(
 
 
 class OpenPr(NamedTuple):
-    """One PR of the open PRs with their mergeability: its number, its head
-    branch, its mergeability - gh's MERGEABLE, CONFLICTING or UNKNOWN - its
-    labels and whether it comes from a fork (isCrossRepository)."""
+    """One PR of the open PRs with their mergeability and CI state: its
+    number, its head branch, its base branch, its head SHA, its mergeability -
+    gh's MERGEABLE, CONFLICTING or UNKNOWN - its labels, the <buckets> of its
+    head's checks, required or not, a superseded run's among them, and whether
+    it comes from a fork (isCrossRepository). GitHub lists at most the first
+    100 checks of a PR here."""
 
     number: int
     head: str
+    base: str
+    head_oid: str
     mergeable: str
     labels: List[str]
+    buckets: Tuple[str, ...]
     cross_repository: bool
 
 
@@ -569,8 +582,11 @@ OPEN_PR_LISTING = Listing(
     OpenPr,
     number=number_column("number"),
     head=string_column("headRefName"),
+    base=string_column("baseRefName"),
+    head_oid=string_column("headRefOid"),
     mergeable=string_column("mergeable"),
     labels=label_names_column("labels"),
+    buckets=check_buckets_column("statusCheckRollup"),
     cross_repository=flag_column("isCrossRepository"),
 )
 
@@ -627,13 +643,27 @@ class ClaimRow(NamedTuple):
 
 
 class Check(NamedTuple):
-    """One check of a PR or a commit: its bucket - pass, fail, pending,
+    """One check of a PR: its bucket - pass, fail, pending,
     skipping or cancel - its name and its link, "" for a check that has
     none."""
 
     bucket: str
     name: str
     link: str
+
+
+class CommitCheck(NamedTuple):
+    """One check of a commit, by its latest run: a Check's fields, and when
+    that run's check suite was <created>, or the commit status itself - when a
+    push or a PR triggered it, which a rerun keeps. <first_created> is the
+    earliest such time among all the check's runs, before <created> where it
+    was triggered more than once. Each is "" where GitHub gives no time."""
+
+    bucket: str
+    name: str
+    link: str
+    created: str
+    first_created: str
 
 
 class Checks(list):
@@ -1089,15 +1119,16 @@ def merge_refusal(failed: GhFailed) -> MergeRefusal:
 
 # The GraphQL query and --jq behind commit_checks: every check run and commit
 # status of the commit $oid, 100 a page. A line is what the check comes from -
-# its workflow and event, or "status" - then its name, when it started, its
-# state and its link.
+# its workflow and event, or "status" - then its name, when it started, when its
+# check suite was created, a commit status's own time for both, its state and
+# its link.
 COMMIT_CHECKS_QUERY = (
     "query($owner: String!, $name: String!, $oid: GitObjectID!, $endCursor: String)"
     " { repository(owner: $owner, name: $name) { object(oid: $oid) { ... on Commit {"
     " statusCheckRollup { contexts(first: 100, after: $endCursor) {"
     " pageInfo { hasNextPage endCursor } nodes { __typename"
     " ... on CheckRun { name status conclusion startedAt detailsUrl"
-    " checkSuite { workflowRun { event workflow { name } } } }"
+    " checkSuite { createdAt workflowRun { event workflow { name } } } }"
     " ... on StatusContext { context state createdAt targetUrl } } } } } } } }"
 )
 COMMIT_CHECKS_JQ = (
@@ -1105,9 +1136,9 @@ COMMIT_CHECKS_JQ = (
     ' | if . == null then error("GitHub holds no such commit") else . end'
     " | .statusCheckRollup.contexts.nodes[]?"
     ' | if .__typename == "StatusContext"'
-    ' then ["status", .context, .createdAt // "", .state, .targetUrl // ""]'
+    ' then ["status", .context, .createdAt // "", .createdAt // "", .state, .targetUrl // ""]'
     " else [([.checkSuite.workflowRun.workflow.name, .checkSuite.workflowRun.event]"
-    ' | tojson), .name, .startedAt // "",'
+    ' | tojson), .name, .startedAt // "", .checkSuite.createdAt // "",'
     ' (if .status == "COMPLETED" then .conclusion else .status end) // "",'
     ' .detailsUrl // ""] end | tojson'
 )
@@ -1121,14 +1152,20 @@ CHECK_BUCKETS = {
 }
 
 
+def check_bucket(state: str) -> str:
+    """The bucket of a check in <state>, GitHub's word for it."""
+    return CHECK_BUCKETS.get(state, "pending")
+
+
 class CheckRow(NamedTuple):
     """One line of commit_checks's answer: what the check comes from, its
-    name, when it started, "" where GitHub gives no time, its state and its
-    link."""
+    name, when it started and when its check suite, or the commit status, was
+    created, each "" where GitHub gives no time, its state and its link."""
 
     source: str
     name: str
     started: str
+    created: str
     state: str
     link: str
 
@@ -1140,17 +1177,22 @@ def check_row(value: object) -> CheckRow:
     return CheckRow(*_json_fields(value, *[_json_string] * len(CheckRow._fields)))
 
 
-def latest_checks(rows: Sequence[CheckRow]) -> List[Check]:
+def latest_checks(rows: Sequence[CheckRow]) -> List[CommitCheck]:
     """The checks of <rows>, in order of first sight, each counted by its
     latest run: rows of one source and name are runs of one check, as gh pr
-    checks takes them."""
+    checks takes them. The earliest creation time of those runs is kept beside
+    it."""
     latest: Dict[Tuple[str, str], CheckRow] = {}
+    first_created: Dict[Tuple[str, str], str] = {}
     for row in rows:
         key = (row.source, row.name)
         if key not in latest or row.started > latest[key].started:
             latest[key] = row
-    return [Check(CHECK_BUCKETS.get(row.state, "pending"), row.name, row.link)
-            for row in latest.values()]
+        if row.created:
+            first_created[key] = min(row.created, first_created.get(key, row.created))
+    return [CommitCheck(check_bucket(row.state), row.name, row.link, row.created,
+                        first_created.get(key, ""))
+            for key, row in latest.items()]
 
 
 def label_event(value: object) -> Tuple[str, LabelAddition]:
@@ -1762,13 +1804,13 @@ class Limits:
     it records in an autopilot process, capped at an hour ahead, and in any
     other the reset as read.
 
-    Two settings serve a re-callable wait, `review ci`'s: <wait>, the open
-    wait (an orch.wait OpenWait), asked whether a first secondary limit's
-    wait fits in what is left of its block - when it does not, the call
-    fails with no message and nothing recorded, the wait's mark left for
-    its checks to end the call as still running; and <no_wait>, set by a
-    call that never waits (`review ci --no-wait`), which gives a first
-    secondary limit up at once.
+    Two settings change how a first secondary limit is waited out: <wait>,
+    the open wait (an orch.wait OpenWait) of a re-callable wait, `review
+    ci`'s, asked whether the limit's wait fits in what is left of its block -
+    when it does not, the call fails with no message and nothing recorded,
+    the wait's mark left for its checks to end the call as still running; and
+    <no_wait>, set by a call that never waits (`review ci --no-wait` and
+    `review base-ci`), which gives a first secondary limit up at once.
     """
 
     def __init__(
@@ -2305,10 +2347,11 @@ class Gh:
     def prs_open_mergeability(self) -> List[OpenPr]:
         """Every open PR, newest first, as OpenPr records - mergeable gh's
         MERGEABLE, CONFLICTING or UNKNOWN (Unparsed on a line that does not
-        parse) - unfiltered: trust_filter_prs drops the fork PRs.
+        parse), its CI state beside it - unfiltered: trust_filter_prs drops
+        the fork PRs.
         Cut at the issue-list limit, the oldest dropped, with a warning when
-        the cut is reached. Sync detection reads it at most once a tick
-        (#2325), and `autopilot merge` and `autopilot merge-candidates` once
+        the cut is reached. A tick reads it at most once, for sync
+        detection (#2325) and pickup, and `autopilot merge` and `autopilot merge-candidates` once
         a run."""
         rows = OPEN_PR_LISTING.rows(self._gh(
             ["pr", "list", "--state", "open", "--limit", str(issue_list_limit(self.env)),
@@ -2517,11 +2560,11 @@ class Gh:
             raise Unparsed(LISTING_UNPARSED)
         return Comparison(pages[0].contains, [commit for page in pages for commit in page.commits])
 
-    def commit_checks(self, sha: str) -> List[Check]:
+    def commit_checks(self, sha: str) -> List[CommitCheck]:
         """The checks of the commit <sha>, its check runs and its commit
-        statuses, each by its latest run and in the bucket gh pr checks puts
-        it in, read from every page; none for a commit with none. Unparsed on
-        an answer that does not parse."""
+        statuses, each by its latest run, in the bucket gh pr checks puts it
+        in and with the times it was triggered, read from every page; none for
+        a commit with none. Unparsed on an answer that does not parse."""
         return latest_checks(self._paged_graphql(
             COMMIT_CHECKS_QUERY, COMMIT_CHECKS_JQ, check_row, ["-f", "oid=" + sha]))
 

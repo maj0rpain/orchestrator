@@ -368,8 +368,9 @@ def test_a_sync_finish_failing_on_the_release_names_the_writes_that_landed(
 
 @pytest.mark.parametrize("auto_sync, following", [
     (False, "To sync again, run `orch.sh autopilot sync 141`."),
-    (True, "Once the label is gone, the watcher files a new sync request by itself whenever the"
-           " PR conflicts with its base; or run `orch.sh autopilot sync 141` to sync now."),
+    (True, "Once the label is gone, the watcher files a new sync request by itself once the"
+           " PR conflicts with its base and the base's CI is not failing; or run"
+           " `orch.sh autopilot sync 141` to sync now."),
 ], ids=["auto-sync off", "auto-sync on"])
 def test_the_dropped_intent_stop_swaps_orch_sync_for_needs_human_and_lists_the_intents(
         seed, chain_of, auto_sync, following):

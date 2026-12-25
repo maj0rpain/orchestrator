@@ -28,6 +28,7 @@ const REASONS = {
   "blocked": "waiting on",
   "pause": "held by a pause",
   "ending": "an earlier session is still ending",
+  "ci": "held over failing CI, see the watcher's log",
 };
 const RESULTS = {
   finished: "finished",

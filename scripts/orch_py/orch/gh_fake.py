@@ -202,8 +202,10 @@ and 0 is kept:
                     commit the head has and the base does not; absent, GitHub
                     cannot compare the two
   commit_checks/<SHA>
-                    the commit's checks, one "<bucket><TAB><name>" a line;
-                    absent, none
+                    the runs of the commit's checks, one "<bucket><TAB>
+                    <name><TAB><started><TAB><created>" a line: when the run
+                    started and when its check suite was created, a rerun
+                    being one more line with a later start; absent, none
   permissions/<login>
                     the user's permission on the repo: admin, write, read or
                     none; absent, write
@@ -218,7 +220,9 @@ and 0 is kept:
                     or all, one per line - green, failing, cancel,
                     external, tworuns, onerun, mixed, badrunid, comma,
                     spaced, pending, none, empty or boom - consumed one
-                    per call, the last repeating; absent, no checks
+                    per call, the last repeating; absent, no checks. The
+                    listing of open PRs gives each PR's checks as the script
+                    for all answers its next call, consuming none
   checks/<n>/<scope>.n
                     how many calls the script has answered
                     (this cursor, comment_reads, prs/<n>/evidence_reads and
@@ -290,14 +294,14 @@ import socket
 import stat
 import time
 import zlib
-from typing import Callable, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
+from typing import Callable, Dict, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 from orch import gh as real
 from orch.autopilot_session import epoch_iso
 from orch.common import (canonical_number, file_lines, file_write, plain_number, read_raw,
                          read_text, rm_f_or_raise, rm_rf_or_raise, stderr_write, trim)
 from orch.gh import (COMPLETED, ApprovalPr, Authorship, CandidateRow, Check, Checks, Commit,
-                     Comparison, FlowRow, GhFailed, IssueRow, LabelAddition, LabelledBody,
+                     CommitCheck, Comparison, FlowRow, GhFailed, IssueRow, LabelAddition, LabelledBody,
                      LabelledPr, Limits, ListedPr, MergedPr, MergedPrCreated, MergedPrHead,
                      Mergeability, MergeRefusal, OpenPr,
                      OpenPrBody, PrStateRefs, StateRow, Unparsed)
@@ -325,6 +329,22 @@ EPOCH = "1970-01-01T00:00:00Z"
 NO_HEAD_OID = "0" * 40
 _RUNS = "https://github.com/acme/widgets/actions/runs"
 _EXT_CI = "https://ci.example.com/build/9"
+# A state GitHub gives a check of each bucket.
+BUCKET_STATES = {"pass": "SUCCESS", "skipping": "SKIPPED", "fail": "FAILURE",
+                 "cancel": "CANCELLED", "pending": "IN_PROGRESS"}
+
+
+class SeededCheck(NamedTuple):
+    """One run of a commit's check as FakeStore's commit_checks seeds it: its
+    bucket, its name, when it <started> and when its check suite was
+    <created>, which a rerun keeps."""
+
+    bucket: str
+    name: str
+    started: str = "2026-01-01T00:00:00Z"
+    created: str = "2026-01-01T00:00:00Z"
+
+
 # gh's line where a PR has no checks.
 NO_CHECKS = "no checks reported on the 'topic' branch\n"
 # The checks each scripted answer stands for (checks/<n>/<scope> in the store
@@ -930,6 +950,24 @@ def _checks_cursor_path(store: str, n: int, scope: str) -> str:
     store at <store>: the script's path plus .n, the count of its answers
     read."""
     return _checks_script_path(store, n, scope) + ".n"
+
+
+def _checks_answered(store: str, n: int, scope: str) -> int:
+    """How many calls the script of PR #n's checks for <scope> has answered,
+    in the store at <store>."""
+    return real.number_of(read_raw(_checks_cursor_path(store, n, scope)) or "")
+
+
+def _checks_answer(store: str, n: int, scope: str) -> Optional[str]:
+    """What the script of PR #n's checks for <scope> answers the next call,
+    in the store at <store>, moving nothing: "" for an empty script, None
+    where there is none."""
+    script = _checks_script_path(store, n, scope)
+    if not os.path.isfile(script):
+        return None
+    answers = file_lines(script)
+    i = _checks_answered(store, n, scope)
+    return (answers[i] if i < len(answers) else "") or (answers[-1] if answers else "")
 
 
 def _checks_reads_path(store: str, n: int) -> str:
@@ -1832,12 +1870,17 @@ class FakeGh:
 
     def prs_open_mergeability(self) -> List[OpenPr]:
         """Every open PR, newest first, as OpenPr records, the mergeable the
-        stored mergeable file (UNKNOWN where unset), the flag as prs_open
-        reads it. Cut at the issue-list limit, the oldest dropped, with a
-        warning when the cut is reached."""
+        stored mergeable file (UNKNOWN where unset), the buckets those of the
+        checks the next pr_checks of all would answer, none for boom, the flag
+        as prs_open reads it. Cut at the issue-list limit, the oldest dropped,
+        with a warning when the cut is reached."""
         self._failing("adapter_prs_open_mergeability")
-        rows = [OpenPr(n, _pr_head(self.store, n) or "", _mergeable(self.store, n),
-                       _pr_labels(self.store, n), _cross_repository_flag(self.store, n))
+        rows = [OpenPr(n, _pr_head(self.store, n) or "", _pr_base(self.store, n) or "",
+                       _head_oid(self.store, n), _mergeable(self.store, n),
+                       _pr_labels(self.store, n),
+                       tuple(check.bucket for check in
+                             CHECKS_ANSWERS.get(_checks_answer(self.store, n, "all"), [])),
+                       _cross_repository_flag(self.store, n))
                 for n in self._cut(self._prs("OPEN"), search=False)]
         real.pr_list_limit_warn(self.env, len(rows), "the open PRs", search=False)
         return rows
@@ -2091,11 +2134,15 @@ class FakeGh:
         return Comparison(real.COMPARE_STATUSES[stored[0]],
                           [Commit(sha, subject) for sha, subject in commits])
 
-    def commit_checks(self, sha: str) -> List[Check]:
-        """The checks stored of the commit, none with a link."""
+    def commit_checks(self, sha: str) -> List[CommitCheck]:
+        """The checks stored of the commit, each by its latest run, none
+        with a link."""
         self._failing("adapter_commit_checks")
-        stored = [line.split("\t", 1) for line in _lines(_commit_checks_path(self.store, sha))]
-        return [Check(bucket, name, "") for bucket, name in stored]
+        stored = [SeededCheck(*line.split("\t"))
+                  for line in _lines(_commit_checks_path(self.store, sha))]
+        return real.latest_checks([
+            real.CheckRow("", run.name, run.started, run.created, BUCKET_STATES[run.bucket], "")
+            for run in stored])
 
     def pr_mergeability(self, n: int) -> Mergeability:
         self._failing("adapter_pr_mergeability")
@@ -2132,16 +2179,11 @@ class FakeGh:
         checks, gh's NO_CHECKS line saying so."""
         self._failing("adapter_pr_checks")
         file_write(_checks_reads_path(self.store, n), "read\n", append=True)
-        script = _checks_script_path(self.store, n, scope)
-        if not os.path.isfile(script):
+        answer = _checks_answer(self.store, n, scope)
+        if answer is None:
             return Checks(reported=NO_CHECKS)
-        answers = file_lines(script)
-        cursor = _checks_cursor_path(self.store, n, scope)
-        i = real.number_of(read_raw(cursor) or "") + 1
-        file_write(cursor, "%d\n" % i)
-        answer = answers[i - 1] if i <= len(answers) else ""
-        if not answer:
-            answer = answers[-1] if answers else ""
+        file_write(_checks_cursor_path(self.store, n, scope),
+                   "%d\n" % (_checks_answered(self.store, n, scope) + 1))
         if answer == "boom":
             raise GhFailed(OFFLINE)
         if answer not in CHECKS_ANSWERS:
@@ -2411,10 +2453,11 @@ class FakeStore:
         file_write(_compare_path(self.store, base, head),
                    "".join(line + "\n" for line in (status, *map("\t".join, commits))))
 
-    def commit_checks(self, sha: str, *checks: Tuple[str, str]) -> None:
-        """The commit's checks: exactly <checks>, each a (bucket, name)."""
+    def commit_checks(self, sha: str, *checks: Tuple[str, ...]) -> None:
+        """The runs of the commit's checks: exactly <checks>, each a
+        SeededCheck or as many of its fields as the case needs."""
         file_write(_commit_checks_path(self.store, sha),
-                   "".join("\t".join(check) + "\n" for check in checks))
+                   "".join("\t".join(SeededCheck(*check)) + "\n" for check in checks))
 
     def clock(self, at: str) -> None:
         """The UTC timestamp every later comment and PR label change the

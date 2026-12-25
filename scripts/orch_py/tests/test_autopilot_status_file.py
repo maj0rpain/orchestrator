@@ -474,8 +474,7 @@ def test_a_sync_request_past_the_sync_slots_waits_for_a_place_as_sync(p):
     p.side("sync-31", 31, "done")
     p.seed.issue(31, "open", "orch:done", "orch:sync")
     p.seed.title(31, "Sync me")
-    p.set("cap", "1")
-    p.claim(90, host="otherhost")
+    p.full()
 
     assert p.tick() == 0
     assert items(p, "up_next") == [next_item(31, "Sync me", "sync", "no-place")]

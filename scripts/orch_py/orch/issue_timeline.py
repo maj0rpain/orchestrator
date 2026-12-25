@@ -19,7 +19,7 @@ from typing import List, NamedTuple, Optional, Sequence, Tuple
 from orch import comments
 from orch.common import SPACE, die
 from orch.gh import gh_die, gh_or_die, gh_or_reason
-from orch.marked_comment import MarkedInfo, marked_comment_info
+from orch.marked_comment import MARKED_COMMENT_HEADED, MarkedInfo, marked_comment_info
 
 # The timeline read's two death wordings, each taking the issue number:
 # gh's <what> for a gh failure, and the death for an answer that does not
@@ -113,6 +113,14 @@ def timeline_stop(entries: List[Entry]) -> Optional[int]:
     """The index of the latest stop - the newest refusal or failure
     comment; None when there is none."""
     return _newest(entries, ("refusal", "failure"))
+
+
+def timeline_ci_stop_head(entries: List[Entry]) -> str:
+    """The PR head SHA the issue's newest `ci` stop names; "" when it has no
+    such stop, or that one names none."""
+    kind, phase = MARKED_COMMENT_HEADED
+    stop = _newest(entries, (kind,), phase)
+    return "" if stop is None else entries[stop].info.head
 
 
 def timeline_reply_indexes(entries: List[Entry], phase: str = "") -> Optional[List[int]]:

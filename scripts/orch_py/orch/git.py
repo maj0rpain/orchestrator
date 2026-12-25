@@ -1123,6 +1123,16 @@ class Git:
         itself first, newest first. None when git cannot read it."""
         return self._commit_list(["--first-parent", "--max-count=%d" % count, rev])
 
+    def newest_chain_commit_in(self, rev: str, holder: str) -> Optional[str]:
+        """The newest commit of <rev>'s first-parent chain, <rev> itself
+        included, that <holder> reaches: the one below the chain's commits
+        that <holder> lacks. None when it reaches none, or git cannot
+        compare the two."""
+        lacked = self._commit_list(["--first-parent", rev, "^" + holder])
+        if lacked is None:
+            return None
+        return self.resolve_commit(lacked[-1] + "^1" if lacked else rev)
+
     def _commit_list(self, args: List[str]) -> Optional[List[str]]:
         """The commits `rev-list <args> --` prints; None when it fails."""
         output = self._output(["rev-list", *args, "--"])
