@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.10.19
+
+Four of the PR listings that `orch.sh`'s pr verbs read share one helper for their failure messages, and the function that finds the last release PR no longer takes an argument it can build itself (#6645). This is an internal refactor: no message, exit code or output changes.
+
 ## 7.10.18
 
 `review ci --no-wait` checks the very grace it goes on to wait by, rather than reading `ORCH_CI_GRACE` a second time only to check it (#6605). Nothing changes in use: a grace that is no number is refused with the same message and exit code.
