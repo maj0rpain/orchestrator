@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.12.0
+
+The top of the dashboard is much smaller, so "Needs you" and "Running now" show as soon as the page opens (#6776). Each repo is one small button in a row that wraps, with a mark for its state, its short name and only what is not normal, such as "7 behind" or how long its watcher has not reported. Tapping a repo narrows the page to it, as before, and now opens one card with its details and the newest plugin version. The weekly usage is one line, which shows the age of its reading only when that is more than an hour.
+
 ## 7.11.2
 
 The lens bench no longer leaves a claude process running when INT or TERM reaches it while it starts that process (#6775). A stop that arrives while the bench starts claude, waits for it or stops it is now recorded instead of raised, so the bench always holds the claude it started: it TERMs claude's process group, waits for claude and only then exits 130. As before, a TERM the system refuses is reported without waiting for claude. The helper that records stops, `stops_recorded`, moves from the autopilot module to the wakeup module, and the autopilot watch, whose behaviour does not change, and the lens bench share it.
