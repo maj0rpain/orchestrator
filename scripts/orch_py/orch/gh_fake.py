@@ -229,7 +229,8 @@ and 0 is kept:
                     spaced, pending, none, empty or boom - consumed one
                     per call, the last repeating; absent, no checks. The
                     listing of open PRs gives each PR's checks as the script
-                    for all answers its next call, consuming none
+                    for all answers its next call, and the look at a PR as both
+                    scripts do, consuming none
   checks/<n>/<scope>.n
                     how many calls the script has answered
                     (this cursor, comment_reads, prs/<n>/evidence_reads and
@@ -312,7 +313,7 @@ from orch.gh import (COMPLETED, ApprovalPr, AuthoredIssue, Authorship, Candidate
                      Check, Checks, Commit, CommitCheck, Comparison, FlowRow, GhFailed, IssueRow,
                      LabelAddition, LabelledBody, LabelledPr, Limits, ListedPr, MergedPr,
                      MergedPrCreated, MergedPrHead, Mergeability, Merged, MergeRefusal, OpenPr,
-                     OpenPrBody, PrStateRefs, StateRow, Unparsed)
+                     OpenPrBody, PrLook, PrStateRefs, StateRow, Unparsed)
 from orch.git import Git
 from orch.repo import owner_name, repo_host
 
@@ -987,6 +988,12 @@ def _checks_answer(store: str, n: int, scope: str) -> Optional[str]:
     answers = file_lines(script)
     i = _checks_answered(store, n, scope)
     return (answers[i] if i < len(answers) else "") or (answers[-1] if answers else "")
+
+
+def _checks_next(store: str, n: int, scope: str) -> List[Check]:
+    """The checks of PR #n that its script for <scope> answers the next call,
+    in the store at <store>, moving nothing; none for boom, or no script."""
+    return CHECKS_ANSWERS.get(_checks_answer(store, n, scope), [])
 
 
 def _checks_reads_path(store: str, n: int) -> str:
@@ -1937,8 +1944,7 @@ class FakeGh:
         rows = [OpenPr(n, _pr_head(self.store, n) or "", _pr_base(self.store, n) or "",
                        _head_oid(self.store, n), _mergeable(self.store, n),
                        _pr_labels(self.store, n),
-                       tuple(check.bucket for check in
-                             CHECKS_ANSWERS.get(_checks_answer(self.store, n, "all"), [])),
+                       tuple(check.bucket for check in _checks_next(self.store, n, "all")),
                        _cross_repository_flag(self.store, n))
                 for n in self._cut(self._prs("OPEN"), search=False)]
         real.pr_list_limit_warn(self.env, len(rows), "the open PRs", search=False)
@@ -2227,6 +2233,16 @@ class FakeGh:
         self._failing("adapter_pr_mergeability")
         self._pr_known(n)
         return real.mergeability_of(_mergeable(self.store, n), _merge_state(self.store, n))
+
+    def pr_look(self, n: int) -> PrLook:
+        """The stored PR as pr_for_approval and pr_mergeability answer it, and
+        for each scope the checks its next pr_checks would, consuming none."""
+        self._failing("adapter_pr_look")
+        self._pr_known(n)
+        pr = _approval_pr(self.store, n)
+        return PrLook(pr.state, pr.head_oid, pr.labels,
+                      real.mergeability_of(_mergeable(self.store, n), _merge_state(self.store, n)),
+                      _checks_next(self.store, n, "required"), _checks_next(self.store, n, "all"))
 
     def pr_merge(self, n: int, sha: str) -> Union[Merged, MergeRefusal]:
         """The stored PR MERGED, now, by the merge commit it holds - refused

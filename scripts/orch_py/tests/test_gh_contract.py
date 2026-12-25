@@ -23,7 +23,7 @@ from orch.gh import (ApprovalPr, AuthoredIssue, Authorship, CandidateRow, Check,
                      ClaimRow, ClosingPr, Commit, CommitCheck, Comparison, FlowRow, Gh,
                      GhFailed, IssueBlocker, IssueRow, LabelAddition, LabelledBody, LabelledPr,
                      ListedBlocker, ListedPr, Mergeability, Merged, MergeRefusal,
-                     MergedPr, MergedPrCreated, MergedPrHead, OpenPr, OpenPrBody, Pool,
+                     MergedPr, MergedPrCreated, MergedPrHead, OpenPr, OpenPrBody, Pool, PrLook,
                      PrStateRefs, StateRow, SubIssue, Unparsed,
                      LABELLED_BODY_LISTING, LISTED_PR_LISTING, MERGED_PR_CREATED_LISTING,
                      MERGED_PR_HEAD_LISTING, MERGED_PR_LISTING, OPEN_PR_BODY_LISTING,
@@ -2773,6 +2773,81 @@ def test_an_answer_that_is_no_check_of_a_commit_is_unparsed(fixture_gh):
 
     with pytest.raises(Unparsed):
         real_gh(fixture_gh).commit_checks(SHA)
+
+
+PR_LOOK = [
+    "api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
+    "-F", "number=12",
+    "-f", "query=query($owner: String!, $name: String!, $number: Int!, $endCursor: String)"
+    " { repository(owner: $owner, name: $name) { pullRequest(number: $number)"
+    " { state headRefOid mergeable mergeStateStatus labels(first: 100) { nodes { name } }"
+    " commits(last: 1) { nodes { commit {"
+    " statusCheckRollup { contexts(first: 100, after: $endCursor) {"
+    " pageInfo { hasNextPage endCursor } nodes { __typename"
+    " ... on CheckRun { name status conclusion startedAt detailsUrl"
+    " checkSuite { createdAt workflowRun { event runAttempt workflow { name } } }"
+    " isRequired(pullRequestNumber: $number) }"
+    " ... on StatusContext { context state createdAt targetUrl"
+    " isRequired(pullRequestNumber: $number) } } } } } } } } } }",
+    "--jq", ".data.repository.pullRequest"
+            " | [.state, .headRefOid, [.labels.nodes[].name], .mergeable, .mergeStateStatus,"
+            " [.commits.nodes[].commit.statusCheckRollup.contexts.nodes[]?"
+            ' | [.isRequired, (if .__typename == "StatusContext"'
+            ' then ["status", .context, .createdAt // "", .createdAt // "", .state,'
+            ' .targetUrl // "", null]'
+            ' else [([.checkSuite.workflowRun.workflow.name, .checkSuite.workflowRun.event]'
+            ' | tojson), .name, .startedAt // "", .checkSuite.createdAt // "",'
+            ' (if .status == "COMPLETED" then .conclusion else .status end) // "",'
+            ' .detailsUrl // "", .checkSuite.workflowRun.runAttempt] end)]]] | tojson']
+
+
+def look_page(*checks, mergeable="MERGEABLE", merge_state="CLEAN"):
+    """One page of PR_LOOK's answer, <checks> each whether it is required and
+    its check_line."""
+    rows = [[required, json.loads(line)] for required, line in checks]
+    return json.dumps(["OPEN", SHA, ["orch:merge"], mergeable, merge_state, rows]) + "\n"
+
+
+def test_a_look_at_a_pr_reads_its_state_head_labels_mergeability_and_checks_in_one_request(
+        fixture_gh):
+    fixture_gh.reply(PR_LOOK, look_page(
+        (True, check_line("build", "SUCCESS")), (False, check_line("nightly", "IN_PROGRESS"))))
+
+    build = Check("pass", "build", "https://ci/build")
+    assert real_gh(fixture_gh).pr_look(12) == PrLook(
+        "OPEN", SHA, ["orch:merge"], Mergeability(computed=True, blocked=False),
+        required=[build], checks=[build, Check("pending", "nightly", "https://ci/nightly")])
+    assert fixture_gh.argvs() == [PR_LOOK]
+
+
+def test_a_look_at_a_pr_with_no_checks_yet_and_no_mergeability_answers_so(fixture_gh):
+    fixture_gh.reply(PR_LOOK, look_page(mergeable="UNKNOWN", merge_state="UNKNOWN"))
+
+    look = real_gh(fixture_gh).pr_look(12)
+    assert (look.required, look.checks, look.mergeability.computed) == ([], [], False)
+
+
+def test_a_look_counts_a_check_of_any_page_by_its_latest_run(fixture_gh):
+    # gh prints the pages one after another, each with the PR's own fields.
+    fixture_gh.reply(PR_LOOK, look_page((True, check_line("build", "FAILURE")))
+                     + look_page((True, check_line("build", "SUCCESS", "2026-01-02T00:00:00Z")),
+                                 (False, check_line("lint", "SUCCESS"))))
+
+    look = real_gh(fixture_gh).pr_look(12)
+    assert [(check.bucket, check.name) for check in look.required] == [("pass", "build")]
+    assert [(check.bucket, check.name) for check in look.checks] == [
+        ("pass", "build"), ("pass", "lint")]
+
+
+@pytest.mark.parametrize("answer", [
+    "", "[]\n", look_page(mergeable="PERHAPS"),
+    json.dumps(["OPEN", SHA, ["orch:merge"], "MERGEABLE", "CLEAN", [["true", []]]]) + "\n",
+], ids=["nothing", "no fields", "an unknown mergeability", "a check with no flag"])
+def test_an_answer_that_is_no_look_at_a_pr_is_unparsed(fixture_gh, answer):
+    fixture_gh.reply(PR_LOOK, answer)
+
+    with pytest.raises(Unparsed):
+        real_gh(fixture_gh).pr_look(12)
 
 
 MERGED_BY = [

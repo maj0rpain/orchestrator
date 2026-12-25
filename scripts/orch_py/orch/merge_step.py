@@ -9,12 +9,13 @@ wait module (orch/merge_wait.py), and whether a base has settled after a merge
 told by the Merge settle module (orch/merge_settle.py); the claim and the stop
 are the Tick step module's (orch/tick_step.py). autopilot.py's `tick` makes the
 one QueueRun its steps share and calls queue_steps, on the PRs its upkeep of the
-merge approvals found approved. This module imports autopilot.py, which imports it, for type
-checking only, never at run time.
+merge approvals found approved, and hands the PRs the steps left waiting for
+their own CI to the Queue look module (orch/queue_look.py). This module imports
+autopilot.py, which imports it, for type checking only, never at run time.
 """
 from __future__ import annotations
 
-from typing import Callable, List, NamedTuple, Set
+from typing import Callable, Dict, List, NamedTuple, Set
 
 from orch import liveness
 from orch.common import stdout_write, warn
@@ -24,6 +25,7 @@ from orch.merge_queue import Move, base_tip, queue_fronts, turn_of
 from orch.merge_settle import LastMerge, base_settled, settle_start
 from orch.merge_sync import SyncEnd, SyncPr, queue_sync
 from orch.merge_wait import ON_PR, ON_SYNC, wait_end, wait_started_and_over
+from orch.queue_look import WaitedPr
 from orch.standing import STANDING_MERGE_PHASE, OpeningStop
 from orch.tick_step import (TickRun, github_paused, hit_conflict_sync_request, step_claim,
                             step_claim_release, step_stop, still_due, sync_unfinished)
@@ -37,13 +39,16 @@ class QueueRun(NamedTuple):
     """What the steps of one tick's merge queue share: the <tick_run>; the
     <approver> that found the PRs approved; the tick's <readings>, of the
     bases' CI among them; the <grace>, in seconds, a PR with no checks is waited
-    for; and the tick's <labels_check>, run just before a step's claim."""
+    for; the tick's <labels_check>, run just before a step's claim; and, by
+    base branch, the PR <waited> for with only its own CI or mergeability still
+    missing, which the steps fill in."""
 
     tick_run: TickRun
     approver: Approver
     readings: TickReadings
     grace: float
     labels_check: Callable[[], None]
+    waited: Dict[str, WaitedPr]
 
 
 def front_merge(run: QueueRun, pr: QueuedPr, tip: str) -> str:
@@ -83,8 +88,9 @@ def front_sync(run: QueueRun, pr: QueuedPr) -> str:
     still due (still_due), and has <run>'s approver move the approval record to
     the tip pushed: why to set the PR aside where the sync is refused, or where
     for WAIT_MAX seconds each one was left to a later tick, else "". A conflict
-    files a sync request. A record that could not be moved is warned of: the
-    approval is then withdrawn, by the next tick."""
+    files a sync request. A PR synced is waited for at its new head. A record
+    that could not be moved is warned of: the approval is then withdrawn, by the
+    next tick."""
     if not still_due("PR #%d" % pr.number, "sync it with " + pr.base,
                      lambda: run.approver.still_queued(pr)):
         return ""
@@ -101,6 +107,7 @@ def front_sync(run: QueueRun, pr: QueuedPr) -> str:
         return sync_unfinished(tick_run, pr.number, pr.head, pr.base, ON_SYNC, sync.why)
     stdout_write("PR #%d: synced with %s, its head now %s\n"
                  % (pr.number, pr.base, sync.tips.pushed))
+    run.waited[pr.base] = WaitedPr(pr.number, sync.tips.pushed)
     extension = run.approver.extend(pr.number, sync.tips, ap.git)
     if extension.undone:
         warn("PR #%d: %s - the approval will be withdrawn" % (pr.number, extension.undone))
@@ -158,6 +165,8 @@ def front_step(run: QueueRun, pr: QueuedPr) -> bool:
         # An `if` of its own, since the call writes: it starts the wait.
         if not wait_started_and_over(main, pr.number, pr.head, ON_PR, turn.limit,
                                      int(ap.clock())):
+            if turn.own:
+                run.waited[pr.base] = WaitedPr(pr.number, pr.head)
             return False
     if turn.move is Move.SYNC and not base_settled(ap.git, main, pr.base, int(ap.clock())):
         return False
@@ -193,9 +202,11 @@ def fix_goes_first(readings: TickReadings, pr: QueuedPr) -> bool:
 def queue_steps(run: QueueRun, queued: List[QueuedPr]) -> Set[str]:
     """The tick's steps of the merge queue, at most one per base branch, on
     the PRs <queued> that <run>'s approver found approved, a failing base's fix
-    first (fix_goes_first): the issues whose claim a step left held. A GitHub
-    pause holding after a step ends them."""
+    first (fix_goes_first): the issues whose claim a step left held. The PRs
+    <run> waits for are then those these steps found. A GitHub pause holding
+    after a step ends them."""
     held: Set[str] = set()
+    run.waited.clear()
     fronts = queue_fronts(run.tick_run.ap.git, run.readings.bases, queued,
                           lambda pr: fix_goes_first(run.readings, pr))
     for pr in fronts:

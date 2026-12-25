@@ -75,6 +75,10 @@ class OriginGh(TickCountingGh):
         self._follow()
         return super().pr_for_approval(n)
 
+    def pr_look(self, n):
+        self._follow()
+        return super().pr_look(n)
+
     def pr_merge(self, n, sha):
         self._follow()
         return super().pr_merge(n, sha)
@@ -170,13 +174,13 @@ class SyncRepos(Ticker):
         return type("Live", (gh_class,),
                     {"seed": self.seed, "origin": self.origin, "flows": self.flows})
 
-    def tick(self, gh_class=OriginGh, **git_through):
-        """`orch.sh autopilot tick`, its git adapter an InterceptingGit with
-        the hooks <git_through>: its exit code."""
+    def tick(self, *argv, gh_class=OriginGh, **git_through):
+        """`orch.sh autopilot tick <argv>`, its git adapter an InterceptingGit
+        with the hooks <git_through>: its exit code."""
         git = InterceptingGit(str(self.root), **git_through)
         self.gh = self.live(gh_class)(self.store, self.env, sleep=lambda _: None, now=self.clock)
-        return orch_autopilot(self.seed, git, self.env, "tick", gh=self.gh, clock=self.clock,
-                              starter=self.children)
+        return orch_autopilot(self.seed, git, self.env, "tick", *argv, gh=self.gh,
+                              clock=self.clock, starter=self.children)
 
     def pr_tip(self, flow=WIDGET):
         """The head of <flow>'s PR: origin's branch of it."""
@@ -288,6 +292,38 @@ def test_a_pr_behind_its_base_is_synced_with_no_session_and_merged_on_the_next_t
 
     assert t.tick() == 0
     assert (t.merged(12), t.children.calls) == ([True], [])
+
+
+def test_a_pr_just_synced_is_looked_at_at_its_new_head_and_merged_once_green(t, capsys):
+    t.seed.checks(12, "all", "pending")
+    assert t.tick() == 0
+    pushed = t.pr_tip()
+
+    class LookedAt(OriginGh):
+        """A GitHub no queue part may ask for the approved PRs."""
+
+        def prs_open_labelled(self, label):
+            raise AssertionError("a queue part ran")
+
+    assert t.tick("--queue", gh_class=LookedAt) == 0
+
+    t.seed.checks(12, "all", "green")
+    capsys.readouterr()
+    assert t.tick("--queue") == 0
+    assert capsys.readouterr() == ("PR #12: merged into main at %s\n" % pushed, "")
+
+
+def test_a_base_that_moved_before_a_look_has_the_pr_synced_and_looked_at_again(t):
+    t.seed.checks(12, "all", "pending")
+    assert t.tick() == 0
+    later = t.advance("later.txt", "later\n")
+    t.seed.checks(12, "all", "green")
+
+    assert t.tick("--queue") == 0
+    assert (t.merged(12), t.holds(later)) == ([False], True)
+
+    assert t.tick("--queue") == 0
+    assert t.merged(12) == [True]
 
 
 def test_a_pr_whose_approval_is_withdrawn_as_its_step_begins_is_not_synced(t):

@@ -499,6 +499,20 @@ class Merged(NamedTuple):
     commit: str
 
 
+class PrLook(NamedTuple):
+    """One PR as the merge queue looks at it between two ticks: its state -
+    OPEN, CLOSED or MERGED - its head SHA, its labels, its Mergeability, and its
+    checks: the ones its base's protection requires, <required>, and all of
+    them, <checks>."""
+
+    state: str
+    head_oid: str
+    labels: List[str]
+    mergeability: Mergeability
+    required: List[Check]
+    checks: List[Check]
+
+
 class MergeRefusal(NamedTuple):
     """GitHub's refusal to merge a PR: whether it refused because the PR's
     head is no longer the commit named (<head_moved>), and its <reason>."""
@@ -1306,31 +1320,61 @@ def comment_id(url: Optional[str]) -> int:
     return int(found.group(1))
 
 
-# The GraphQL query and --jq behind commit_checks: every check run and commit
-# status of the commit $oid, 100 a page. A line is what the check comes from -
-# its workflow and event, or "status" - then its name, when it started, when its
-# check suite was created, a commit status's own time for both, its state, its
-# link and its Actions run's attempt number, null for a check outside Actions.
-COMMIT_CHECKS_QUERY = (
-    "query($owner: String!, $name: String!, $oid: GitObjectID!, $endCursor: String)"
-    " { repository(owner: $owner, name: $name) { object(oid: $oid) { ... on Commit {"
-    " statusCheckRollup { contexts(first: 100, after: $endCursor) {"
-    " pageInfo { hasNextPage endCursor } nodes { __typename"
-    " ... on CheckRun { name status conclusion startedAt detailsUrl"
-    " checkSuite { createdAt workflowRun { event runAttempt workflow { name } } } }"
-    " ... on StatusContext { context state createdAt targetUrl } } } } } } } }"
-)
-COMMIT_CHECKS_JQ = (
-    ".data.repository.object"
-    ' | if . == null then error("GitHub holds no such commit") else . end'
-    " | .statusCheckRollup.contexts.nodes[]?"
-    ' | if .__typename == "StatusContext"'
+def checks_selection(more: str) -> str:
+    """The GraphQL selection of a commit's check runs and commit statuses, 100
+    a page, each with the fields CHECK_ROW_JQ reads and the field <more>, ""
+    for none."""
+    return (
+        "statusCheckRollup { contexts(first: 100, after: $endCursor) {"
+        " pageInfo { hasNextPage endCursor } nodes { __typename"
+        " ... on CheckRun { name status conclusion startedAt detailsUrl"
+        " checkSuite { createdAt workflowRun { event runAttempt workflow { name } } }%s }"
+        " ... on StatusContext { context state createdAt targetUrl%s } } } }" % (more, more))
+
+
+# The --jq reading one check of checks_selection as a CheckRow: what the check
+# comes from - its workflow and event, or "status" - then its name, when it
+# started, when its check suite was created, a commit status's own time for both,
+# its state, its link and its Actions run's attempt number, null for a check
+# outside Actions.
+CHECK_ROW_JQ = (
+    'if .__typename == "StatusContext"'
     ' then ["status", .context, .createdAt // "", .createdAt // "", .state,'
     ' .targetUrl // "", null]'
     " else [([.checkSuite.workflowRun.workflow.name, .checkSuite.workflowRun.event]"
     ' | tojson), .name, .startedAt // "", .checkSuite.createdAt // "",'
     ' (if .status == "COMPLETED" then .conclusion else .status end) // "",'
-    ' .detailsUrl // "", .checkSuite.workflowRun.runAttempt] end | tojson'
+    ' .detailsUrl // "", .checkSuite.workflowRun.runAttempt] end'
+)
+
+# The GraphQL query and --jq behind commit_checks: every check of the commit
+# $oid, one CheckRow a line.
+COMMIT_CHECKS_QUERY = (
+    "query($owner: String!, $name: String!, $oid: GitObjectID!, $endCursor: String)"
+    " { repository(owner: $owner, name: $name) { object(oid: $oid) { ... on Commit { "
+    + checks_selection("") + " } } } }"
+)
+COMMIT_CHECKS_JQ = (
+    ".data.repository.object"
+    ' | if . == null then error("GitHub holds no such commit") else . end'
+    " | .statusCheckRollup.contexts.nodes[]? | " + CHECK_ROW_JQ + " | tojson"
+)
+
+# The GraphQL query and --jq behind pr_look: the PR $number and the checks of
+# its newest commit, one line a page, each check beside whether the base's
+# protection requires it.
+PR_LOOK_QUERY = (
+    "query($owner: String!, $name: String!, $number: Int!, $endCursor: String)"
+    " { repository(owner: $owner, name: $name) { pullRequest(number: $number)"
+    " { state headRefOid mergeable mergeStateStatus labels(first: 100) { nodes { name } }"
+    " commits(last: 1) { nodes { commit { "
+    + checks_selection(" isRequired(pullRequestNumber: $number)") + " } } } } } }"
+)
+PR_LOOK_JQ = (
+    ".data.repository.pullRequest"
+    " | [.state, .headRefOid, [.labels.nodes[].name], .mergeable, .mergeStateStatus,"
+    " [.commits.nodes[].commit.statusCheckRollup.contexts.nodes[]?"
+    " | [.isRequired, (" + CHECK_ROW_JQ + ")]]] | tojson"
 )
 
 # The bucket gh pr checks puts a finished check in, by its state; a check in
@@ -1387,6 +1431,36 @@ def latest_checks(rows: Sequence[CheckRow]) -> List[CommitCheck]:
     return [CommitCheck(check_bucket(row.state), row.name, row.link, row.created,
                         first_created.get(key, ""), row.attempt)
             for key, row in latest.items()]
+
+
+def pr_checks_of(rows: Sequence[CheckRow]) -> List[Check]:
+    """The checks of <rows>, each by its latest run (latest_checks), as
+    pr_checks answers a PR's."""
+    return [Check(check.bucket, check.name, check.link) for check in latest_checks(rows)]
+
+
+class PrLookPage(NamedTuple):
+    """One page of pr_look's answer: the PR's fields as PrLook has them, and
+    the page's checks, <rows>, each beside whether it is required."""
+
+    state: str
+    head_oid: str
+    labels: List[str]
+    mergeability: Mergeability
+    rows: List[Tuple[bool, CheckRow]]
+
+
+def pr_look_page(value: object) -> PrLookPage:
+    """One decoded PR_LOOK_JQ array as its PrLookPage. Raises Unparsed on a
+    value that is not one."""
+    state, head_oid, labels, mergeable, merge_state, checks = _json_fields(
+        value, _json_string, _json_filled_string, _json_strings, _json_string, _json_string,
+        _json_list)
+    rows = []
+    for check in checks:
+        required, row = _json_fields(check, _json_flag, _json_list)
+        rows.append((required, check_row(row)))
+    return PrLookPage(state, head_oid, labels, mergeability_of(mergeable, merge_state), rows)
 
 
 def label_event(value: object) -> Tuple[str, LabelAddition]:
@@ -2870,6 +2944,22 @@ class Gh:
              "--jq", ".mergeable, .mergeStateStatus"]
         ), 2)
         return mergeability_of(lines[0], lines[1])
+
+    def pr_look(self, n: int) -> PrLook:
+        """The PR's PrLook, its checks those of its newest commit, each by its
+        latest run and in the bucket pr_checks gives it, in one request for each
+        100 of them. Unparsed on an answer that does not parse."""
+        pages = json_rows(self._gh(
+            ["api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
+             "-F", "number=%d" % n, "-f", "query=" + PR_LOOK_QUERY, "--jq", PR_LOOK_JQ]
+        ), pr_look_page)
+        if not pages:
+            raise Unparsed(LISTING_UNPARSED)
+        first = pages[0]
+        rows = [row for page in pages for row in page.rows]
+        return PrLook(first.state, first.head_oid, first.labels, first.mergeability,
+                      required=pr_checks_of([row for required, row in rows if required]),
+                      checks=pr_checks_of([row for _, row in rows]))
 
     def pr_merge(self, n: int, sha: str) -> Union[Merged, MergeRefusal]:
         """Merges the PR with a merge commit while its head is <sha>, asking

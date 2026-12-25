@@ -218,6 +218,14 @@ orch.sh - deterministic operations for the orchestrator flow
                               and starts
                               `autopilot run` detached. Claude Code only;
                               needs orchestrator.autopilot.permission-mode
+  autopilot tick --queue      the merge queue alone, between two ticks: look
+                              once, with one GitHub request each, at the PRs
+                              the last tick left waiting for their CI or their
+                              mergeability, and where the checks have finished
+                              or the PR has changed, check the merge approvals
+                              and take the queue's steps as a tick does; no
+                              GitHub call with none waiting or while a GitHub
+                              pause holds
   autopilot watch [--every <seconds>]
                               repeat tick (default 60 s) until interrupted;
                               one live watch per clone (a pidfile under the

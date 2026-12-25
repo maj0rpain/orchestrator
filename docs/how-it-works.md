@@ -678,6 +678,22 @@ the PR is merged, set aside or no longer approved, so removing `needs-human`
 starts a fresh wait. Losing the file only starts the wait again. One that
 cannot be written or removed is named in the watcher's log; while it cannot be
 written, the queue waits.
+
+Between two ticks, `orch.sh autopilot tick --queue` does the queue's part alone.
+It looks once at each PR that the last tick, or the last such run, left waiting
+for its own checks or its mergeability, a PR just synced included, with one
+GitHub request per PR. Checks that are pending or not there yet, and a
+mergeability GitHub has not computed, are waited for on. When the checks that
+count have failed, or have passed and the mergeability is computed, or when the
+PR was closed, pushed to or lost `orch:merge`, the run checks the approvals and
+takes the queue's steps at once, as a tick does, and does nothing else of a
+tick. A PR whose look failed, or whose look started this, is not looked at again
+at that head before the next tick. A pause for GitHub's API limits holds the
+looks; a usage limit does not. What there is to look at is kept in
+`.orchestrator/autopilot/queue-look` in the main checkout. Losing that file only
+means that no PR is looked at before the next tick, and one that cannot be
+written or removed is named in the log.
+
 The watcher also writes two files into its clone's `.orchestrator/autopilot/`,
 whether or not a dashboard reads them (see **Dashboard**):
 
@@ -1294,6 +1310,7 @@ tick there with exit 0.
 | `orch.sh autopilot candidates [<n>... \| --all \| --limit <k>]` | List, one line per issue, whether a quick autopilot may send it (`eligible none`, `move` or `override`) or why not (`skip <reason>`). A blocked issue stays eligible, and its line ends in its open blockers (`6522 eligible move waits #6521`). Writes nothing. |
 | `orch.sh autopilot watch [--every <seconds>]` | Run the watcher, a tick every `<seconds>`. |
 | `orch.sh autopilot tick` | Run the watcher once. |
+| `orch.sh autopilot tick --queue` | Between two ticks, look at the approved PRs the last tick left waiting for their CI or mergeability, and run the merge queue alone where one is ready, failed or changed. Makes no GitHub call when none is waiting. |
 | `orch.sh autopilot questions` | List the repo's open `needs-human` autopilot issues: issue, kind (`question`, `replied` or `stop`), phase (`sync`, `merge` or `ci` for a stop at `orch:done`, `base` for a base stop at any phase) and comment URL. |
 | `orch.sh autopilot reply <issue> <file>` | Post `<file>` as a comment, then remove `needs-human`; refused unless the label is on and no reply follows the newest question (a re-entry comment is no reply). |
 | `orch.sh autopilot resume <issue>` | Remove `needs-human` from the issue, nothing else. |
