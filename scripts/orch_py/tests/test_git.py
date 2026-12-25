@@ -2237,6 +2237,45 @@ def test_the_fake_answers_each_form_of_the_clean_as_it_was_seeded():
         None, None, GitFailure(1, ""))
 
 
+# --- the merge batch's operations ------------------------------------------------------
+
+
+def test_the_tree_of_a_clean_merge_and_its_commit_read_the_same_from_both(forked):
+    git = Git(cwd=str(forked))
+    parent, ticket = tip(forked, PARENT), tip(forked, TICKET)
+
+    tree = alike(git, "merge_tree", parent, ticket)
+    commit = alike(git, "merge_commit", tree, parent, ticket, "Merge it")
+
+    assert run_git(forked, "ls-tree", "--name-only", tree).split() == ["a.txt", "b.txt", "c.txt"]
+    assert run_git(forked, "log", "-1", "--format=%T %P %s", commit) == (
+        "%s %s %s Merge it" % (tree, parent, ticket))
+    assert tip(forked, PARENT) == parent
+
+
+def test_a_merge_tree_that_conflicts_is_told_from_one_git_cannot_make(landing):
+    main, _ = landing
+    ticket = conflicted(landing)
+    git = Git(cwd=str(main))
+    parent = tip(main, PARENT)
+
+    assert alike(git, "merge_tree", parent, ticket) is None
+    # git exits 1 for a commit it lacks, as it does for a conflict.
+    failure = alike(git, "merge_tree", parent, MISSING)
+    assert isinstance(failure, GitFailure)
+    assert MISSING in failure.stderr
+    assert FakeGit().merge_tree(parent, MISSING) == GitFailure(1, "")
+
+
+def test_a_merge_commit_git_cannot_make_is_a_failure(forked):
+    git = Git(cwd=str(forked))
+    parent, ticket = tip(forked, PARENT), tip(forked, TICKET)
+
+    failure = alike(git, "merge_commit", MISSING, parent, ticket, "Merge it")
+    assert isinstance(failure, GitFailure) and failure.stderr
+    assert FakeGit().merge_commit(MISSING, parent, ticket, "Merge it") == GitFailure(1, "")
+
+
 # --- branch sync's operations ----------------------------------------------------------
 
 

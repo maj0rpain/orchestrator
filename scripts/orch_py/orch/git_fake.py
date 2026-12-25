@@ -32,8 +32,8 @@ from orch.git import (NO_GIT_REASON, Git, GitFailure, _absolute, _bound_path,
 # nothing was seeded for, save config_value and toplevel_read, which answer
 # theirs only when the fake's stored config, or its toplevel, has none. A
 # read's is what it answers on a git failure, save the reads that hand git's
-# own failure on - toplevel_read, show, status and tree_state, whose real
-# failure carries git's status and stderr,
+# own failure on - toplevel_read, show, status, tree_state, merge_tree and
+# merge_commit, whose real failure carries git's status and stderr,
 # dirty_paths, whose carries git's reason (git_reason),
 # and config_value, whose real failure carries git's status and stderr and
 # whose None is the unset-key answer, never its failure answer. A
@@ -97,6 +97,8 @@ COULD_NOT: Dict[str, Any] = {
     "rebase_abort": GitFailure(1, ""),
     "unmerged_paths": [],
     "merge_ff_only": GitFailure(1, ""),
+    "merge_tree": GitFailure(1, ""),
+    "merge_commit": GitFailure(1, ""),
     "merge_no_edit": GitFailure(1, ""),
     "newest_merge_commit": None,
     "commits_not_on": None,

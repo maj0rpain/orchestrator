@@ -33,8 +33,9 @@ not" value, never raising, on a git failure. The one rule: every command - an op
 effect - answers Optional[GitFailure], None when it is done, else git's status
 and stderr. A read answers its value; on a git failure, its "could not"
 value, or git's own failure where the read hands it on: toplevel_read,
-show, status, tree_state and head_commit_read answer a GitFailure with git's
-status and stderr, and dirty_paths git's reason (git_reason). config_value
+show, status, tree_state, head_commit_read, merge_tree and merge_commit
+answer a GitFailure with git's status and stderr, and dirty_paths git's reason
+(git_reason). config_value
 tells a config git cannot read, a GitFailure, from an unset key, None, so no
 caller takes one for the other; orch.git_helpers' config_value_or_die dies on
 the failure.
@@ -157,6 +158,8 @@ _CONFIG_GET_UNSET = 1
 # `rev-parse --verify -q`'s exit status when the name it is given names no
 # object of the type it asks for, as HEAD on an unborn branch.
 _VERIFY_NAMES_NONE = 1
+# `git merge-tree --write-tree`'s exit status when the two commits conflict.
+_MERGE_TREE_CONFLICT = 1
 # `git -C <path>`'s exit status when it cannot change to <path>.
 _CANNOT_CHANGE_DIRECTORY = 128
 # The status a `git` that cannot start answers: the shell's "command not
@@ -1092,6 +1095,31 @@ class Git:
         where the adapter is bound to <ref>. None when it moved, else git's
         status and stderr, the branch left at its tip."""
         return self._failure(["merge", "-q", "--ff-only", ref])
+
+    # The merge batch's operations (orch.merge_batch), which write objects alone:
+    # neither changes a branch, an index or a checkout's files. The container has
+    # git 2.39, whose merge-tree knows --write-tree but not yet --merge-base.
+
+    def merge_tree(self, onto: str, head: str) -> Union[str, None, GitFailure]:
+        """The tree merging commit <head> onto commit <onto> gives, by
+        `merge-tree --write-tree`: its name; None where the two conflict; else
+        git's status and stderr. Git exits 1 for a conflict and for a commit it
+        lacks alike, but prints a tree only for the conflict."""
+        run = self._run(["merge-tree", "--write-tree", "--name-only", "--no-messages",
+                         onto, head])
+        if run.returncode == _MERGE_TREE_CONFLICT and run.stdout:
+            return None
+        failure = _run_failure(run)
+        return run.stdout.decode().strip() if failure is None else failure
+
+    def merge_commit(self, tree: str, onto: str, head: str,
+                     subject: str) -> Union[str, GitFailure]:
+        """A merge commit of <tree>, its parents <onto> then <head> and its
+        message <subject>, on no branch: its name, else git's status and
+        stderr."""
+        output = self._output_or_failure(["commit-tree", tree, "-p", onto, "-p", head,
+                                          "-m", subject])
+        return output if isinstance(output, GitFailure) else output.decode().strip()
 
     # Branch sync's operations (orch.branch).
 
