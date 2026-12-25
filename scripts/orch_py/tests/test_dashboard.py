@@ -2,6 +2,7 @@
 in tmp_path, with a clock each case may move."""
 from __future__ import annotations
 
+import contextlib
 import http.client
 import json
 import os
@@ -92,15 +93,24 @@ class Machine:
         return json.loads(body)
 
 
+@contextlib.contextmanager
+def served(server):
+    """<server> answering requests while entered, and closed on leaving."""
+    thread = threading.Thread(target=server.serve_forever, args=(0.01,))
+    thread.start()
+    try:
+        yield
+    finally:
+        server.shutdown()
+        thread.join()
+        server.server_close()
+
+
 @pytest.fixture
 def machine(tmp_path):
     made = Machine(tmp_path / "volumes")
-    thread = threading.Thread(target=made.server.serve_forever, args=(0.01,))
-    thread.start()
-    yield made
-    made.server.shutdown()
-    thread.join()
-    made.server.server_close()
+    with served(made.server):
+        yield made
 
 
 def test_a_reporting_autopilot_is_listed_with_its_repo_and_version(machine):
