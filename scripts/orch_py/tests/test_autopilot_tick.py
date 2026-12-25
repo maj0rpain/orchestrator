@@ -157,6 +157,11 @@ class Children:
         return [argv[3] for argv, _ in self.of("autopilot")]
 
 
+def head_of(pr):
+    """The head SHA of PR #pr."""
+    return "%040x" % (0xabc000 + pr)
+
+
 class Ticker:
     """The main checkout at tmp_path with no side checkout, GitHub's
     default branch main, its one commit with no checks, the permission mode
@@ -194,6 +199,14 @@ class Ticker:
         self.git.seed("fetch_branch", name, answer=None)
         self.git.seed("first_parent_commits", ref, 20, answer=list(shas))
         self.git.seed("first_parent_commits", ref, 1, answer=list(shas[:1]))
+
+    def open_pr(self, issue, pr, mergeable="MERGEABLE", checks="failing", base="main"):
+        """The open PR #pr of issue #<issue> into <base>, at head_of(pr), with
+        <mergeable> and its checks answering <checks>."""
+        self.seed.pr(pr, "open", "orch/%d-widget" % issue, base)
+        self.seed.pr_head(pr, head_of(pr))
+        self.seed.pr_mergeable(pr, mergeable)
+        self.seed.checks(pr, "all", checks)
 
     def path(self, *parts):
         return os.path.join(self.main, ".orchestrator", "autopilot", *parts)

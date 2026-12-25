@@ -18,16 +18,11 @@ from orch.gh import GhFailed
 from orch.git import GitFailure
 from orch.merge_approval import withdrawal_text
 from test_autopilot_merge import LABEL, record_text
-from test_autopilot_tick import NOW, TickCountingGh, Ticker
+from test_autopilot_tick import NOW, TickCountingGh, Ticker, head_of
 
 NOON = iso(NOW - 6 * 3600)
 # The base's tip and the commits before it, newest first.
 TIP, OLDER, OLDEST = "1" * 40, "2" * 40, "3" * 40
-
-
-def head_of(pr):
-    """The head SHA of PR #pr."""
-    return "%040x" % (0xabc000 + pr)
 
 
 class Queue(Ticker):
@@ -39,13 +34,10 @@ class Queue(Ticker):
         #pr into <base>: approved at its head, which holds <tip>, green and
         mergeable."""
         self.seed.issue(issue, "open", "orch:done", *labels)
-        self.seed.pr(pr, "open", "orch/%d-widget" % issue, base)
-        self.seed.pr_head(pr, head_of(pr))
+        self.open_pr(issue, pr, checks="green", base=base)
         self.seed.pr_labelled(pr, LABEL, "ann", NOON)
         self.seed.pr_comment(pr, "ann", NOON, record_text(head_of(pr)))
         self.seed.compared(tip, head_of(pr), "ahead")
-        self.seed.checks(pr, "all", "green")
-        self.seed.pr_mergeable(pr, "MERGEABLE")
 
     def over(self, issue):
         """The tick that took the claim on issue #<issue> gone: its tick

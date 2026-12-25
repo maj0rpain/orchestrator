@@ -16,8 +16,8 @@ from orch.git import GitFailure
 from test_autopilot_base_ci import (NEWEST, CountingGh,  # noqa: F401 - t is a fixture
                                     approved_and_failing, t)
 from test_autopilot_merge import LABEL
-from test_autopilot_merge_queue import OLDER, OLDEST, TIP, changing, head_of
-from test_autopilot_tick import TickCountingGh
+from test_autopilot_merge_queue import OLDER, OLDEST, TIP, changing
+from test_autopilot_tick import TickCountingGh, head_of
 from test_review_base_ci import check
 
 

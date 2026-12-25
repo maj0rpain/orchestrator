@@ -13,27 +13,20 @@ import pytest
 from conftest import API_LIMIT, marker_of
 from orch.git import GitFailure
 from test_autopilot_base_ci import CountingGh
-from test_autopilot_merge_queue import FAILED, OLDER, PASSED, RUNNING, TIP, head_of
+from test_autopilot_merge_queue import FAILED, OLDER, PASSED, RUNNING, TIP
 from test_autopilot_pickup import NOW_PAST, Picker
 from test_autopilot_status_file import items, next_item
+from test_autopilot_tick import head_of
 
 
 class Reviews(Picker):
     """The pickup's tick fixture, with issues at the review phase and their
     PRs."""
 
-    def pr(self, issue, pr, checks="failing", base="main"):
-        """The open PR #pr of issue #<issue> into <base>, its checks answering
-        <checks>."""
-        self.seed.pr(pr, "open", "orch/%d-widget" % issue, base)
-        self.seed.pr_head(pr, head_of(pr))
-        self.seed.pr_mergeable(pr, "MERGEABLE")
-        self.seed.checks(pr, "all", checks)
-
     def review(self, issue, pr, checks="failing", base="main"):
         """Issue #<issue> ready for its review phase, with its open PR #pr."""
         self.flowing(issue, "review", "orch:review", "ready-for-agent")
-        self.pr(issue, pr, checks, base)
+        self.open_pr(issue, pr, checks=checks, base=base)
 
 
 @pytest.fixture
@@ -163,7 +156,7 @@ def test_a_review_is_judged_against_its_own_pr_s_base(r, capsys):
 
 def test_one_failing_pr_among_several_of_an_issue_holds_its_review(r, capsys):
     r.review(7, 12)
-    r.pr(7, 13, "green")
+    r.open_pr(7, 13, checks="green")
     r.seed.commit_checks(TIP, FAILED)
 
     assert r.tick() == 0
@@ -172,7 +165,7 @@ def test_one_failing_pr_among_several_of_an_issue_holds_its_review(r, capsys):
 
 def test_the_implement_phase_is_not_held(r):
     r.flowing(7, "implement", "orch:implement", "ready-for-agent")
-    r.pr(7, 12)
+    r.open_pr(7, 12)
     r.seed.commit_checks(TIP, FAILED)
 
     assert r.tick() == 0
@@ -184,7 +177,7 @@ def test_the_implement_phase_is_not_held(r):
 
 def test_sync_detection_s_readings_of_the_prs_and_the_base_are_taken_over(r):
     r.seed.issue(6, "open", "orch:done")
-    r.pr(6, 11)
+    r.open_pr(6, 11)
     r.review(7, 12)
     r.review(8, 13)
     r.seed.commit_checks(TIP, FAILED)

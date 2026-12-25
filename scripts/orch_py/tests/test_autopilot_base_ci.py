@@ -14,8 +14,8 @@ from conftest import marker_of
 from orch.gh import GhFailed
 from orch.git import GitFailure
 from test_autopilot_merge_queue import (CANCELLED, FAILED, OLDER, OLDEST, PASSED, RUNNING, TIP,
-                                        Queue, head_of)
-from test_autopilot_tick import TickCountingGh
+                                        Queue)
+from test_autopilot_tick import TickCountingGh, head_of
 
 NEWEST = "4" * 40
 
@@ -28,10 +28,7 @@ class Detected(Queue):
         """Issue #issue open at orch:done and its PR #pr into <base>, with
         <mergeable> and its checks answering <checks>."""
         self.seed.issue(issue, "open", "orch:done")
-        self.seed.pr(pr, "open", "orch/%d-widget" % issue, base)
-        self.seed.pr_head(pr, head_of(pr))
-        self.seed.pr_mergeable(pr, mergeable)
-        self.seed.checks(pr, "all", checks)
+        self.open_pr(issue, pr, mergeable, checks, base)
 
     def holds(self, pr, contained, merged=None, tip=TIP):
         """PR #pr's head holds <contained> as the newest commit of its base's

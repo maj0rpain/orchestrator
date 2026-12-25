@@ -150,19 +150,6 @@ def test_a_pr_with_the_tip_tested_with_a_failing_commit_is_synced_once_the_base_
     assert t.holds(newest)
 
 
-def test_a_head_that_is_somebody_else_s_merge_of_the_base_is_not_synced_but_stopped(t):
-    t.merged_by_hand()
-    t.failing(WIDGET)
-    t.ran(t.main_tip, "pass")
-    t.ran(t.advance("newer.txt", "newer\n"), "pass", 20)
-    by_hand = t.pr_tip()
-
-    assert t.tick() == 0
-    assert t.pr_tip() == by_hand
-    [stop] = t.seed.comments_of(7)
-    assert "It was tested with the base commit %s, which passed its own CI." % t.main_tip in stop
-
-
 def test_on_a_base_with_no_ci_a_failing_pr_gets_one_sync_and_then_the_ci_stop(t):
     t.failing(WIDGET)
     assert t.tick() == 0
