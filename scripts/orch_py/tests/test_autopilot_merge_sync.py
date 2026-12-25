@@ -15,7 +15,7 @@ from typing import NamedTuple
 
 import pytest
 
-from conftest import (advance_remote, base_sha_of, commit_of, committed, copied_origin,
+from conftest import (RealGit, advance_remote, base_sha_of, commit_of, committed, copied_origin,
                       exclude_orchestrator, git_identity, git_of, hold_flow, iso,
                       maintenance_off, mark_side, orch_autopilot, origin_main_clone,
                       record_base, relink_worktrees, run_git, worktree_add)
@@ -113,18 +113,12 @@ def tip_of(origin, branch):
     return git_of(origin, "rev-parse", "refs/heads/" + branch)
 
 
-class SyncGit(Git):
+class SyncGit(RealGit):
     """The real adapter, the pushes and config writes it is asked for run
     through a case's <push_through> and <config_set_through>, class attributes,
     where it gives any."""
 
     push_through = config_set_through = None
-
-    def at(self, path):
-        return type(self)(super().at(path).cwd)
-
-    def at_top(self, path):
-        return self.at(path)
 
     def push(self, remote, refspec):
         def land():
