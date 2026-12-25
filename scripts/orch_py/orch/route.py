@@ -8,9 +8,10 @@ run(argv, context) takes the arguments after `route`, as orch.sh hands them on,
 and returns the exit code; every error dies through orch.common.die, exit 1. The
 verb keeps the bash noun's usage line, stdout, exit codes and `orch:` messages,
 but for one difference: git config's value is read through the git adapter's
-config_value, which trims it, so a padded value such as "flow " is accepted and
-printed trimmed where bash refused it. A git config git cannot read dies with
-`cannot read git config` (config_value_or_die), never read as unset.
+config_value, which trims its ASCII whitespace, so a value padded with it such
+as "flow " is accepted and printed trimmed where bash refused it. A git config
+git cannot read dies with `cannot read git config` (config_value_or_die), never
+read as unset.
 """
 from __future__ import annotations
 

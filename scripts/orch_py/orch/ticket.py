@@ -71,7 +71,7 @@ from orch.flow_state import flow_state_file, require_state_read
 from orch.gh import (COMPLETED, GhFailed, SubIssue, adapter_of, gh_die, gh_or_die,
                      verify_twice)
 from orch.git import git_failed, git_reason
-from orch.markdown import section_spans, unclosed_fence
+from orch.markdown import fence_closer, section_spans
 from orch.repo import REPO_REMEDY, RepoPin
 from orch.ticket_worktree import (NONE, TICKET_TEARDOWN_BRANCH_FAILED, WORKTREE, TicketFacts,
                                   ticket_branch_merged,
@@ -184,9 +184,9 @@ def rewrite_blocked_by_section(body: str, blockers: Sequence[int]) -> str:
     section's lines end the way its heading's line did, CRLF included. With
     no such section, one is appended after one blank line, its lines ending
     the way the body's last line did; a code fence still open at the end of
-    the body is first closed, by a line of its opener's indent, character and
-    run length, so the section is outside it. Every other line is kept byte
-    for byte, each ending in a newline, as awk prints it."""
+    the body is first closed, by fence_closer's line, so the section is
+    outside it. Every other line is kept byte for byte, each ending in a
+    newline, as awk prints it."""
     def section(eol: str) -> str:
         if not blockers:
             return "%s%s%sNone (can start immediately)%s" % (BLOCKED_BY_HEADING, eol, eol, eol)
@@ -205,10 +205,10 @@ def rewrite_blocked_by_section(body: str, blockers: Sequence[int]) -> str:
     out = [line + "\n" for line in lines]
     last = lines[-1] if lines else ""
     eol = "\r\n" if last.endswith("\r") else "\n"
-    opener = unclosed_fence(lines)
-    if opener:
-        out.append(" " * opener.indent + opener.char * opener.run + eol)
-    if opener or without_cr(last) != "":
+    closer = fence_closer(lines)
+    if closer:
+        out.append(closer + eol)
+    if closer or without_cr(last) != "":
         out.append(eol)
     out.append(section(eol))
     return "".join(out)
@@ -341,16 +341,17 @@ def ticket_exists(gh, parent: str) -> Optional[str]:
 
 def ticket_edge_preconditions(gh, n: str, by: Sequence[int], *, parent: Optional[str] = None,
                               listing: Optional[Sequence[SubIssue]] = None) -> None:
-    """Dies, before any write, unless ticket <n> is a sub-issue, is open,
-    and every <by> issue is its sibling - checked in that order, against
-    one sub-issue listing of <n>'s parent. A caller holding that listing
-    hands <parent> and <listing>, and no GitHub read is made; else two
-    are: <n>'s parent, then its listing. A closed blocker is allowed. The
-    pair is checked here: one without the other is a ValueError, raised
-    before any GitHub read."""
+    """Dies, before any write, unless ticket <n> is a sub-issue of an issue
+    of this repo, is open, and every <by> issue is its sibling - checked in
+    that order, against one sub-issue listing of <n>'s parent. A caller
+    holding that listing hands <parent> and <listing>, and no GitHub read is
+    made; else two are: <n>'s parent, then its listing. A closed blocker is
+    allowed. The pair is checked here: one without the other is a
+    ValueError, raised before any GitHub read."""
     if (parent is None) != (listing is None):
         raise ValueError("ticket_edge_preconditions takes parent and listing both or neither")
-    no_ticket = "#%s is not a sub-issue, so it is no ticket of a breakdown" % n
+    no_ticket = ("#%s is not a sub-issue of an issue of this repo, so it is no ticket of a breakdown"
+                 % n)
     if listing is None:
         found = gh_or_die("read issue #%s's parent" % n, gh.issue_parent, int(n))
         if found is None:

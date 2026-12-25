@@ -10,7 +10,8 @@ import os
 
 import pytest
 
-from conftest import GH_502, blocker_line, died_of, fake, snapshot, sub_issue_line
+from conftest import (FOREIGN_PARENT_NONE, GH_502, blocker_line, died_of, fake, snapshot,
+                      sub_issue_line)
 from orch.gh import SubIssue
 from orch.ticket import (blocked_by_section_numbers, has_ticket_heading,
                          rewrite_blocked_by_section, strip_ticket_sections, ticket_block,
@@ -229,7 +230,10 @@ def test_block_takes_a_ticket_number_given_with_a_leading_zero(seed):
     (ticket_block, "802", "801,x1", "--by must be plain issue numbers, got: 801,x1"),
     (ticket_unblock, "803", "801",
      "ticket #803 is closed - its blocking edges can no longer change anything"),
-    (ticket_block, "96", "801", "#96 is not a sub-issue, so it is no ticket of a breakdown"),
+    (ticket_block, "96", "801",
+     "#96 is not a sub-issue of an issue of this repo, so it is no ticket of a breakdown"),
+    (ticket_unblock, "96", "801",
+     "#96 is not a sub-issue of an issue of this repo, so it is no ticket of a breakdown"),
     (ticket_block, "802", "801,900",
      "#900 is not a sub-issue of #96, ticket #802's parent - edges never cross breakdowns"),
     (ticket_block, "802", "801,900,901",
@@ -245,6 +249,20 @@ def test_an_edge_change_refused_before_any_write(seed, store, capsys, command, n
     before = snapshot(store)
 
     assert died_of(capsys, lambda: command(fake(seed), n, by)) == (1, "", "orch: %s\n" % message)
+    assert snapshot(store) == before
+
+
+@pytest.mark.parametrize("command", [ticket_block, ticket_unblock])
+def test_an_edge_change_on_a_sub_issue_of_another_repository_s_issue_is_refused_before_any_write(
+        seed, store, capsys, command):
+    breakdown(seed, 801)
+    seed.issue(700, "open")
+    seed.foreign_parent(700, "other-owner/other-repo", 12)
+    before = snapshot(store)
+
+    assert died_of(capsys, lambda: command(fake(seed), "700", "801")) == (
+        1, "", FOREIGN_PARENT_NONE % 700 + "orch: #700 is not a sub-issue of an issue of this"
+        " repo, so it is no ticket of a breakdown\n")
     assert snapshot(store) == before
 
 
@@ -288,7 +306,8 @@ def test_an_edge_change_handed_the_listing_makes_no_precondition_read(seed, comm
 @pytest.mark.parametrize("command, n, by, message", [
     (ticket_unblock, "803", "801",
      "ticket #803 is closed - its blocking edges can no longer change anything"),
-    (ticket_block, "804", "801", "#804 is not a sub-issue, so it is no ticket of a breakdown"),
+    (ticket_block, "804", "801",
+     "#804 is not a sub-issue of an issue of this repo, so it is no ticket of a breakdown"),
     (ticket_block, "802", "801,900",
      "#900 is not a sub-issue of #96, ticket #802's parent - edges never cross breakdowns"),
 ])
@@ -332,7 +351,8 @@ def test_a_ticket_its_parent_s_listing_lacks_is_no_sub_issue(seed, capsys, n, pr
     prepare(seed)
 
     assert died_of(capsys, lambda: ticket_block(fake(seed), n, "801")) == (
-        1, "", "orch: #%s is not a sub-issue, so it is no ticket of a breakdown\n" % n)
+        1, "", "orch: #%s is not a sub-issue of an issue of this repo, so it is no ticket of a"
+        " breakdown\n" % n)
     assert seed.blockers_of(int(n)) == []
 
 

@@ -12,13 +12,12 @@ from pathlib import Path
 
 import pytest
 
-from conftest import base_sha_of, commit_of, marker_of, run_git
+from conftest import base_sha_of, commit_of, marker_of, run_git, unanswered_push
 from test_autopilot_breakage_exemption import repairs
 from test_autopilot_merge import LABEL, record_text
-from test_autopilot_merge_queue import HOUR
+from test_autopilot_merge_queue import HOUR, changing
 from test_autopilot_merge_sync import (NOON, UNANSWERED, WIDGET, OriginGh, SideFlow, SyncRepos,
-                                       changing, conflicting, late, refused, repositories,
-                                       rewritten, unreached)
+                                       conflicting, late, refused, repositories, rewritten)
 from test_autopilot_tick import NOW, assert_untouched
 from test_review_base_ci import check
 
@@ -211,7 +210,7 @@ def test_a_sync_request_that_cannot_be_filed_is_filed_by_the_next_tick(t, capsys
 def tick_unreached(t, seconds=0):
     """A tick <seconds> past NOW whose push does not reach origin."""
     t.after(seconds)
-    assert t.tick(push_through=staticmethod(unreached)) == 0
+    assert t.tick(push_through=unanswered_push(lands=False)) == 0
 
 
 NOT_REACHED = "for an hour it could not be synced with main; the last reason: " + UNANSWERED
@@ -236,7 +235,7 @@ def test_a_push_that_does_not_reach_origin_is_warned_of_and_made_by_the_next_tic
     t.failing(WIDGET)
     before = t.pr_tip()
 
-    assert t.tick(push_through=staticmethod(unreached)) == 0
+    assert t.tick(push_through=unanswered_push(lands=False)) == 0
     assert t.pr_tip() == before
     assert_untouched(t)
     assert capsys.readouterr() == ("", (
@@ -303,7 +302,7 @@ def test_a_refused_sync_is_stopped_and_made_at_the_same_head_once_the_label_is_g
     t.failing(WIDGET)
     before = t.pr_tip()
 
-    assert t.tick(config_set_through=staticmethod(refused)) == 0
+    assert t.tick(config_set_through=refused) == 0
     assert_sync_stopped(t, REFUSED)
     assert (t.pr_tip(), t.children.calls) == (before, [])
     assert capsys.readouterr() == ("", "")
@@ -336,13 +335,13 @@ def test_a_refusal_met_as_the_human_takes_the_issue_makes_no_stop(t):
         t.seed.labels(7, "orch:done", "needs-human")
         return refused(key)
 
-    assert t.tick(config_set_through=staticmethod(taken_then_refused)) == 0
+    assert t.tick(config_set_through=taken_then_refused) == 0
     assert (t.seed.comments_of(7), t.seed.claim_held(7)) == ([], False)
 
 
 @pytest.mark.parametrize("seconds, git_through, why", [
-    (0, {"config_set_through": staticmethod(refused)}, REFUSED),
-    (HOUR, {"push_through": staticmethod(unreached)}, NOT_REACHED),
+    (0, {"config_set_through": refused}, REFUSED),
+    (HOUR, {"push_through": unanswered_push(lands=False)}, NOT_REACHED),
 ], ids=["a refusal", "an hour not reaching origin"])
 def test_a_stop_whose_comment_fails_is_finished_by_the_next_tick_as_the_same_sync_stop(
         t, seconds, git_through, why):
@@ -356,20 +355,12 @@ def test_a_stop_whose_comment_fails_is_finished_by_the_next_tick_as_the_same_syn
     assert (t.labels(7), t.seed.comments_of(7), t.seed.claim_held(7)) == (
         ["needs-human", "orch:done"], [], True)
 
-    # The tick that took the claim is gone.
-    t.put("run/7.tick", "999999 1\n")
+    t.over(7)
     assert t.tick() == 0
     assert_sync_stopped(t, why)
 
 
 # --- the hour of syncs that do not get through --------------------------------------
-
-
-def hours(t):
-    """The names of the files keeping the hours that recovery syncs have not
-    got through."""
-    folder = Path(t.path("recovery-wait"))
-    return sorted(path.name for path in folder.iterdir()) if folder.is_dir() else []
 
 
 def test_the_merge_queue_s_upkeep_ends_no_hour_and_each_pr_is_stopped_by_its_own(t):
@@ -406,17 +397,17 @@ def waiting_on_the_human_for_a_tick(t):
 
 
 def approved_before_the_claim(t):
-    assert t.tick(gh_class=changing(t, lambda t: t.seed.pr_labels(12, LABEL))) == 0
+    assert t.tick(gh_class=changing(lambda: t.seed.pr_labels(12, LABEL), gh_class=OriginGh)) == 0
     t.seed.pr_labels(12)
 
 
 def approved_before_the_stop(t):
     def approved_then_unreached(land):
         t.seed.pr_labels(12, LABEL)
-        return unreached(land)
+        return unanswered_push(lands=False)(land)
 
     t.after(HOUR)
-    assert t.tick(push_through=staticmethod(approved_then_unreached)) == 0
+    assert t.tick(push_through=approved_then_unreached) == 0
     t.seed.pr_labels(12)
 
 
@@ -427,7 +418,7 @@ def auto_sync_off_for_a_tick(t):
 
 
 def a_refusal(t):
-    assert t.tick(config_set_through=staticmethod(refused)) == 0
+    assert t.tick(config_set_through=refused) == 0
     assert t.labels(7) == ["needs-human", "orch:done"]
     t.seed.labels(7, "orch:done")
 
@@ -468,11 +459,11 @@ def test_a_sync_that_pushes_ends_the_hour(t):
     t.failing(WIDGET)
     head = t.pr_tip()
     tick_unreached(t)
-    assert hours(t) == ["12-" + head]
+    assert t.kept("recovery-wait") == ["12-" + head]
 
     assert t.tick() == 0
     assert t.holds(t.main_tip)
-    assert hours(t) == []
+    assert t.kept("recovery-wait") == []
 
 
 @pytest.mark.parametrize("between", [
@@ -525,7 +516,7 @@ def test_a_start_that_cannot_be_removed_is_warned_of_and_removed_by_a_later_tick
     blocked.rmdir()
     blocked.write_text("%d\n" % NOW)
     assert t.tick() == 0
-    assert (hours(t), capsys.readouterr().err) == ([], "")
+    assert (t.kept("recovery-wait"), capsys.readouterr().err) == ([], "")
 
 
 # --- one a base branch a tick -------------------------------------------------------
@@ -548,7 +539,7 @@ def test_two_prs_on_one_base_are_synced_on_two_ticks_and_one_on_another_base_bes
 @pytest.mark.parametrize("arrange, git_through", [
     (conflicting, {}),
     (rewritten_on_origin, {}),
-    (lambda t: None, {"push_through": staticmethod(unreached)}),
+    (lambda t: None, {"push_through": unanswered_push(lands=False)}),
 ], ids=["conflicts", "is refused", "does not reach origin"])
 def test_after_a_sync_that_does_not_push_the_next_pr_on_that_base_waits(t, arrange, git_through):
     t.full()
@@ -593,7 +584,7 @@ def test_a_pr_passed_over_before_its_sync_begins_lets_the_next_one_be_synced(
     arrange(t)
     t.failing(WIDGET, GADGET)
     before = t.pr_tip()
-    gh_class = changing(t, gh_change) if gh_change else OriginGh
+    gh_class = changing(lambda: gh_change(t), gh_class=OriginGh) if gh_change else OriginGh
 
     assert t.tick(gh_class=gh_class) == 0
     assert t.pr_tip() == before
@@ -615,7 +606,7 @@ def test_a_pr_that_changed_before_the_claim_was_taken_is_not_synced(t, capsys, c
     t.failing(WIDGET)
     side = commit_of(t.root / WIDGET.side)
 
-    assert t.tick(gh_class=changing(t, change)) == 0
+    assert t.tick(gh_class=changing(lambda: change(t), gh_class=OriginGh)) == 0
     assert not t.holds(t.main_tip)
     assert commit_of(t.root / WIDGET.side) == side
     assert (t.seed.comments_of(7), t.seed.claim_held(7)) == ([], False)
@@ -624,7 +615,8 @@ def test_a_pr_that_changed_before_the_claim_was_taken_is_not_synced(t, capsys, c
 
 def test_a_failed_second_read_warns_and_leaves_the_pr_to_the_next_tick(t, capsys):
     t.failing(WIDGET)
-    breaking = changing(t, lambda t: t.seed.fail_times("adapter_pr_for_approval", 1, "HTTP 502"))
+    breaking = changing(lambda: t.seed.fail_times("adapter_pr_for_approval", 1, "HTTP 502"),
+                        gh_class=OriginGh)
 
     assert t.tick(gh_class=breaking) == 0
     assert not t.holds(t.main_tip)

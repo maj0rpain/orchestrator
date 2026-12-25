@@ -70,6 +70,7 @@ from orch.git_helpers import exclude_orch_dirs
 from orch.markdown import (
     FENCE_DELIMITER,
     IN_FENCE,
+    fence_closer,
     fence_info,
     fenced,
 )
@@ -832,12 +833,25 @@ def audit_report(argv: List[str]) -> int:
     return 0
 
 
+def _field_paragraph(label: str, value: str) -> str:
+    """The field <label> as audit_body writes it, from its bold label to the
+    blank line that ends it."""
+    lines = value.split("\n")
+    gap = "\n\n" if fenced(lines)[0] == FENCE_DELIMITER else " "
+    closer = fence_closer(lines)
+    end = "\n" + closer if closer else ""
+    return "**%s:**%s%s%s\n\n" % (label, gap, value, end)
+
+
 def audit_body(finding: Finding, commit: str) -> str:
     """The issue body of resolved finding <finding>: each field other than
     the steering four and Location as a paragraph with its label in bold, then
     audit_body_tail of its locations and <commit>, the commit audit begin
-    recorded."""
-    paragraphs = ["**%s:** %s\n\n" % (label, value) for label, value in finding.fields
+    recorded. A value beginning with a code fence stands under its label,
+    alone on its line, and a blank line, so its opener stays one; a fence a
+    value leaves open is closed by fence_closer's line, each paragraph asked
+    on its own, so nothing after it is fenced."""
+    paragraphs = [_field_paragraph(label, value) for label, value in finding.fields
                   if label not in STEERING and label != "Location"]
     return "".join(paragraphs) + audit_body_tail(commit, finding.locations)
 
