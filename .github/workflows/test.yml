@@ -7,7 +7,10 @@ name: test
 # fragment rule lives in fragment.yml. What the verification runs lives in
 # all.sh: this file is wiring only. Every job that runs it installs the one
 # pinned file, scripts/orch_py/requirements-dev.txt (the image installs it into
-# its /opt/orch-dev venv).
+# its /opt/orch-dev and /opt/orch-dev-3.9 venvs). all.sh also runs the suite on
+# the second of those, Python 3.9, where it finds it; the container job leaves
+# that part out, because the minimum-python job runs the same suite on 3.9 at
+# the same time.
 #
 # Every job that runs the suite runs it with SIGPIPE ignored (`trap '' PIPE`).
 # The ignored disposition is the one that catches write-error bugs, and the PR
@@ -16,8 +19,8 @@ name: test
 # covered by local runs, where the shell starts at it (a WSL shell may not).
 #
 # The layers of the autopilot image's base stage (the base apt packages, gh,
-# Claude Code and the Python dev venv) are kept in the repo's GitHub Actions
-# cache. A PR's container job restores them, then still builds the image from
+# Claude Code and the two Python dev venvs) are kept in the repo's GitHub
+# Actions cache. A PR's container job restores them, then still builds the image from
 # the PR's own commit, so only the layers the PR did not change are restored.
 # Two jobs write the cache: `image-cache` on a push to main, which builds from
 # scratch, and the container job of a PR run.
@@ -152,6 +155,28 @@ jobs:
               echo "the base stage holds $tool" >&2; exit 1
             fi
           done'
+      # As uid 1000, the one orch has, not as root: all.sh silently leaves its
+      # 3.9 part out when it cannot run that venv's python. The search for uv,
+      # which installed Python 3.9, runs as root, which can read every directory.
+      - name: The base stage holds Python 3.9 for uid 1000, off PATH and without uv
+        run: |
+          set -euo pipefail
+          docker run --rm --user 1000 --entrypoint bash orchestrator-autopilot-base -c '
+          set -euo pipefail
+          version="import sys; print(\"%d.%d\" % sys.version_info[:2])"
+          minimum="$(/opt/orch-dev-3.9/bin/python -c "$version")"
+          test "$minimum" = 3.9 || { echo "the 3.9 venv runs $minimum" >&2; exit 1; }
+          /opt/orch-dev-3.9/bin/pytest --version
+          default="$(python3 -c "$version")"
+          test "$default" != 3.9 || { echo "python3 runs $default" >&2; exit 1; }
+          for tool in python3.9 uv; do
+            if command -v "$tool"; then
+              echo "the base stage has $tool on PATH" >&2; exit 1
+            fi
+          done'
+          found="$(docker run --rm --user root --entrypoint find orchestrator-autopilot-base \
+            / -xdev -type f -name uv)"
+          test -z "$found" || { echo "the base stage holds $found" >&2; exit 1; }
       # The EXTRA_APT_PACKAGES checks: the whole list is installed before the
       # build command runs, the step leaves no apt lists behind, the base
       # stage's layers are the image's first layers, unchanged by the list, and
@@ -281,6 +306,8 @@ jobs:
       # fragment rule. ORCH_SH is already set by the image. CI passes in, so
       # pytest in the container has the CI environment the minimum-python job
       # has (pytest reads CI, printing assertion diffs untruncated).
+      # ORCH_TEST_PYTEST_VENV_MIN is set but empty, so all.sh leaves its 3.9
+      # part out: the minimum-python job runs that suite at the same time.
       - name: Verify in the container
         run: |
           set -euo pipefail
@@ -295,6 +322,7 @@ jobs:
             -e ORCH_MODEL=opus \
             -e ORCH_MODEL_IMPLEMENTER=sonnet \
             -e ORCH_EFFORT=high \
+            -e ORCH_TEST_PYTEST_VENV_MIN= \
             orchestrator-autopilot -c "trap '' PIPE; exec scripts/test/all.sh"
 
   # The one result for a PR's suite: passes only when the container job and

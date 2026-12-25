@@ -24,19 +24,27 @@ scripts/test/all.sh                           # the full verification; run befor
 While iterating, run only the tests you are working on, from
 `scripts/orch_py/`: `python3 -m pytest <file>`, or `-k <name>` for the tests
 whose names match. Run `scripts/test/all.sh`, the one verification, before each
-commit; CI runs it on every PR. It runs two parts on one python - the
+commit; CI runs it on every PR. It runs two parts on the default python - the
 `/opt/orch-dev` venv's when that venv has an executable `bin/python`, else
 `python3` from `PATH` (`ORCH_TEST_PYTEST_VENV` names another venv, so a test
 can plant one): the docs linter, `scripts/test/docs_lint.py` from the repo root
 (the part `docs_lint`), then the whole pytest suite, `-m pytest -n auto -q -rfE`
-from `scripts/orch_py/` (the part `pytest`), both with `ORCH_TEST_QUIET=1`.
+from `scripts/orch_py/` (the part `pytest`). Then it runs the suite again on
+Python 3.9, the minimum version (the part `pytest-3.9`), when the
+`/opt/orch-dev-3.9` venv has an executable `bin/python`, as in the autopilot
+image. That pytest alone has the venv's `bin` first on its `PATH`, so the
+`python3` a test starts is 3.9 too. `ORCH_TEST_PYTEST_VENV_MIN` names another
+venv for it and, set but empty, leaves the part out; it is also left out when
+the default python is itself 3.9. Every part has `ORCH_TEST_QUIET=1`, and runs
+even when an earlier one failed.
 Each part's output goes straight to the terminal, and any non-zero exit fails
 that part, a pytest run with no result included. It ends on one verdict line on
 stdout, `all.sh: PASS`, or `all.sh: FAIL (<part>, ...)` naming each failed part
-in run order, and exits 0 on a pass, 1 otherwise. First it checks that its
-python imports pytest, pytest-xdist and pytest-timeout; when it cannot, it runs
-neither part, names `scripts/orch_py/requirements-dev.txt` on stderr, prints
-`all.sh: FAIL (pytest)` and exits 1, under CI or not. pytest runs with
+in run order, and exits 0 on a pass, 1 otherwise. First it checks that the
+default python imports pytest, pytest-xdist and pytest-timeout; when it cannot,
+it runs no part, names `scripts/orch_py/requirements-dev.txt` on stderr, prints
+`all.sh: FAIL (pytest)` and exits 1, under CI or not. A 3.9 venv that cannot
+import them gets the same hint and fails `pytest-3.9` alone. pytest runs with
 `PYTHONDONTWRITEBYTECODE=1` and a `--basetemp` under a temporary directory of
 all.sh's own, removed on exit, INT and TERM too. The pytest settings load
 `tests/xdist_prewarm.py`, which acts on an xdist run alone, in the process that
@@ -103,7 +111,9 @@ A converted noun kept the bash noun's arguments, stdout, exit codes and
 The package uses only the standard library; the dev dependencies (pytest,
 pytest-xdist, pytest-timeout) are pinned in
 `scripts/orch_py/requirements-dev.txt`, which the autopilot image installs into
-a venv at `/opt/orch-dev`. Locally: `python3 -m venv .venv && .venv/bin/pip
+a venv at `/opt/orch-dev`, on its own Python, and into one at
+`/opt/orch-dev-3.9`, on Python 3.9, which is not on `PATH`.
+Locally: `python3 -m venv .venv && .venv/bin/pip
 install -r scripts/orch_py/requirements-dev.txt`. From `scripts/orch_py/`,
 `python3 -m pytest` runs the whole suite, `-k <name>` the tests whose names
 match, `-n <workers>` (or `-n auto`) spreads them over xdist workers.
@@ -135,23 +145,25 @@ rule's tests are pytest cases, in
 CI (`.github/workflows/test.yml`): a `minimum-python` job runs `all.sh` on
 the runner's Python 3.9, the minimum, on `ubuntu-24.04`, on both a PR and a
 push to `main`. A PR also runs `all.sh` in the autopilot container as one
-`container` job, and a final `suite` job, which runs no suite, needs both and
-passes only when both did. The container job also checks the image's `base`
-stage (it holds the shared tools, and an image built with a package list starts
-with its layers unchanged) and the image's `EXTRA_APT_PACKAGES` and
+`container` job, with `ORCH_TEST_PYTEST_VENV_MIN` empty, since the
+`minimum-python` job runs the suite on 3.9 beside it, and a final `suite` job,
+which runs no suite, needs both and passes only when both did. The container
+job also checks the image's `base` stage (it holds the shared tools and a
+Python 3.9 venv that uid 1000 can run, and an image built with a package list
+starts with its layers unchanged) and the image's `EXTRA_APT_PACKAGES` and
 `EXTRA_BUILD_COMMAND` build args. It then has the up script build and start the
 dashboard over a volume with one status file, and checks that it answers, on the
 loopback address only, that it runs as uid 1000 with the volume mounted
 read-only, that its image holds no `claude`, `gh` or `node` and no image its
 settings file, and that removing it leaves the autopilot's volume. Before
 its builds, the job restores the `base` stage's layers (the
-base apt packages, `gh`, Claude Code and the Python dev venv) from the repo's
-GitHub Actions cache, still builds the image from the PR's commit and writes
-the cache; every build shares those layers because that stage takes no build
-arg, and a cold or unreadable cache costs time only. A push to `main` does not
-run the container job; in a separate job, it builds the image from scratch with
-no cache read and writes the cache, so every PR's first run starts warm. Every
-job that runs `all.sh`
+base apt packages, `gh`, Claude Code and the two Python dev venvs) from the
+repo's GitHub Actions cache, still builds the image from the PR's commit and
+writes the cache; every build shares those layers because that stage takes no
+build arg, and a cold or unreadable cache costs time only. A push to `main` does
+not run the container job; in a separate job, it builds the image from scratch
+with no cache read and writes the cache, so every PR's first run starts warm.
+Every job that runs `all.sh`
 starts it with SIGPIPE ignored (`trap '' PIPE`), so the PR gate sees what main's
 run sees and the ignored disposition catches write-error bugs; the default
 disposition is covered by local runs where the shell starts at it (a WSL shell
