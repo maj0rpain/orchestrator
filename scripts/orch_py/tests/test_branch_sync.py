@@ -31,6 +31,7 @@ from orch.git_fake import FakeGit
 
 FLOW = "orch/11-bsync"
 QUICK = "quick/12-qsync"
+COPY_REF = "refs/remotes/origin/" + FLOW
 NOT_MADE = ("orch: %s is not a branch the plugin made: no flow here holds it and it records"
             " no base - nothing was synced\n")
 CONFLICT = ("orch: merging origin/main into %s hit a conflict - the merge is left in progress;"
@@ -521,7 +522,7 @@ def test_a_rewrite_already_fetched_is_refused_where_the_old_tip_has_no_reflog_en
         repo, seed, capsys, fetched_by):
     # As after a git clone, or once the entry has expired.
     tracking(repo)
-    run_git(repo.root, "reflog", "expire", "--expire=all", "refs/remotes/origin/" + FLOW)
+    run_git(repo.root, "reflog", "expire", "--expire=all", COPY_REF)
     dropped, new = rewritten(repo)
     if fetched_by == "hand":
         run_git(repo.root, "fetch", "-q", "origin")
@@ -791,9 +792,6 @@ def test_a_base_merge_git_could_not_start_keeps_a_fast_forward_never_calling_it_
     assert copy_tip(repo, "fork") == theirs
 
 
-COPY_REF = "refs/remotes/origin/" + FLOW
-
-
 @pytest.fixture(scope="module")
 def unpushed_template(moved_on_template, tmp_path_factory):
     """The unpushed_repo fixture's repositories, built once for the module on
@@ -922,6 +920,31 @@ def test_a_rerun_git_cannot_list_the_unpushed_merges_for_says_nothing_was_synced
 
     assert sync_on(capsys, git_failing(repo, "merges_not_on"), seed) == (1, "", (
         "orch: git could not list the merges origin/%s lacks - nothing was synced\n" % FLOW))
+
+
+def pull_request_merged(repo):
+    """origin's main moved on by a merge commit, as a merged pull request
+    leaves one, made in the pusher clone: its new tip there."""
+    run_git(repo.pusher, "fetch", "-q", "origin")
+    run_git(repo.pusher, "checkout", "-q", "-B", "pr", "refs/remotes/origin/main")
+    committed(repo.pusher, {"pr.txt": "pr\n"}, "a pull request")
+    run_git(repo.pusher, "checkout", "-q", "-B", "main", "refs/remotes/origin/main")
+    run_git(repo.pusher, "merge", "-q", "--no-ff", "--no-edit", "pr")
+    run_git(repo.pusher, "push", "-q", "origin", "HEAD:refs/heads/main")
+    return commit_of(repo.pusher)
+
+
+def test_a_rerun_after_a_fast_forward_to_the_base_never_names_the_base_s_own_merges(
+        repo, seed, capsys):
+    # FLOW with no commit of its own, so the sync only fast-forwards it.
+    run_git(repo.root, "reset", "-q", "--hard", "refs/remotes/origin/main")
+    tracking(repo)
+    base_tip = pull_request_merged(repo)
+    assert sync_rejected(capsys, repo, seed)[0] == 1
+    assert commit_of(repo.root) == base_tip
+    dirty(repo)
+
+    assert sync(capsys, repo, seed) == (1, "", "orch: %snothing was synced\n" % DIRTY)
 
 
 def test_a_rerun_over_a_rewritten_branch_names_the_merges_left_unpushed_and_no_rerun_of_its_own(
@@ -1068,19 +1091,12 @@ def test_finish_on_an_unheld_branch_records_its_config_only_and_pushes_nothing(
 
 
 def over_a_base_merge(repo):
-    """origin's main carrying a merge commit, as a merged pull request
-    leaves one - made in the pusher clone, pushed and fetched into the
-    checkout - and FLOW rebuilt on it: reset onto origin's main, pushed with
+    """origin's main moved on by a merged pull request, fetched into the
+    checkout, and FLOW rebuilt on it: reset onto origin's main, pushed with
     FLOW tracking origin's FLOW, then one commit of its own, its base SHA
     re-recorded as that tip in git config and the flow state: the tip."""
-    run_git(repo.pusher, "fetch", "-q", "origin")
-    run_git(repo.pusher, "checkout", "-q", "-B", "pr", "refs/remotes/origin/main")
-    committed(repo.pusher, {"pr.txt": "pr\n"}, "a pull request")
-    run_git(repo.pusher, "checkout", "-q", "-B", "main", "refs/remotes/origin/main")
-    run_git(repo.pusher, "merge", "-q", "--no-ff", "--no-edit", "pr")
-    run_git(repo.pusher, "push", "-q", "origin", "HEAD:refs/heads/main")
+    base_tip = pull_request_merged(repo)
     run_git(repo.root, "fetch", "-q", "origin")
-    base_tip = commit_of(repo.root, "refs/remotes/origin/main")
     run_git(repo.root, "reset", "-q", "--hard", base_tip)
     tracking(repo)
     committed(repo.root, {"work.txt": "work\n"}, "work on the branch")
@@ -1613,7 +1629,7 @@ def test_a_failed_fetch_of_the_branch_at_a_retry_names_the_push_s_failure_too(
         advance(repo, "theirs.txt", "theirs\n", FLOW, "fork")
         # Pushes still reach the fork; fetches no longer do.
         run_git(repo.root, "config", "remote.fork.pushurl", str(fork))
-        run_git(repo.root, "config", "remote.fork.url", str(fork) + ".missing")
+        unreachable(repo, "fork")
 
     code, out, err = stopped_at_a_retry(capsys, moved_on, seed, move)
 

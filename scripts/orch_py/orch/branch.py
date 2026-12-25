@@ -883,18 +883,24 @@ class SyncMerge(NamedTuple):
 def _unpushed_merges(sync: BaseSync, copy: RemoteCopy, seen: Set[str]) -> Optional[List[SyncMerge]]:
     """The syncs' merges on the branch's first-parent chain and not on <copy>
     yet, as after a failed push, oldest first, <copy> having been <seen> at
-    those tips before this run's fetch. None when git cannot list them."""
+    those tips before this run's fetch. A merge in the base's history, as a
+    merged pull request leaves one, is never taken for a sync's. None when git
+    cannot list them."""
     git = sync.checkout.git
     merges = git.merges_not_on("HEAD", copy.ref)
     if merges is None:
         return None
     seen_by_now = seen | _seen_tips(sync)
     unpushed = []
-    for merge in reversed(merges):
+    for merge in merges:
+        if on_origin_base(git, merge, sync.base):
+            # Newest first on one chain: every merge below is the base's too.
+            break
         merged = git.second_parent(merge)
         kind = _merge_kind(sync, merged, seen_by_now)
         if kind is not None:
             unpushed.append(SyncMerge(merge, merged, kind))
+    unpushed.reverse()
     return unpushed
 
 
