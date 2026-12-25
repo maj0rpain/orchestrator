@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import base_sha_of, commit_of, marker_of, run_git
+from conftest import API_LIMIT, base_sha_of, commit_of, marker_of, run_git
 from test_autopilot_breakage_exemption import repairs
 from test_autopilot_merge import LABEL, record_text
 from test_autopilot_merge_queue import HOUR
@@ -22,15 +22,16 @@ from test_autopilot_merge_sync import (NOON, UNANSWERED, WIDGET, OriginGh, SideF
 from test_autopilot_tick import NOW, assert_untouched
 from test_review_base_ci import check
 
+GEAR = SideFlow(6, 11, "gear")
 GADGET = SideFlow(8, 13, "gadget")
 GIZMO = SideFlow(9, 14, "gizmo", base="uat")
 
 
 @pytest.fixture(scope="module")
 def template(tmp_path_factory):
-    """The repositories with three flows, two on main and one on uat, built
+    """The repositories with four flows, three on main and one on uat, built
     once for the module and never changed after."""
-    built = repositories(tmp_path_factory.mktemp("recovery-sync"), WIDGET, GADGET, GIZMO)
+    built = repositories(tmp_path_factory.mktemp("recovery-sync"), GEAR, WIDGET, GADGET, GIZMO)
     run_git(built.base / "pusher", "push", "-q", "origin",
             "refs/remotes/origin/main:refs/heads/uat")
     return built
@@ -387,6 +388,29 @@ def test_the_merge_queue_s_upkeep_ends_no_hour_and_each_pr_is_stopped_by_its_own
     assert merge_stop.startswith(marker_of("failure", "merge"))
 
 
+def claimed_by_another_watcher(t, tick=tick_unreached):
+    """Another watcher holds the claim on issue #7 for a <tick>."""
+    t.claim(7, host="other-host", phase="ci")
+    tick(t)
+    t.gh.claim_delete(7)
+
+
+def an_earlier_session_running(t, tick=tick_unreached):
+    """An earlier session of issue #7 still runs for a <tick>."""
+    t.wrapping(7)
+    tick(t)
+    (t.proc / t.text("run/7.pid").split()[0] / "stat").unlink()
+
+
+def stop_left_unfinished(t, tick):
+    """The stop a <tick> makes on issue #7 fails at its first write, and its
+    claim, left held, is deleted by hand."""
+    t.seed.fail_times("adapter_issue_relabel", 1, "HTTP 502")
+    tick(t)
+    assert t.seed.claim_held(7)
+    t.gh.claim_delete(7)
+
+
 def base_failing_for_a_tick(t):
     t.ran(t.main_tip, "fail")
     assert t.tick() == 0
@@ -432,6 +456,53 @@ def a_refusal(t):
     t.seed.labels(7, "orch:done")
 
 
+def refused_for_a_tick(t):
+    assert t.tick(config_set_through=staticmethod(refused)) == 0
+
+
+def a_refusal_whose_stop_is_left_unfinished(t):
+    stop_left_unfinished(t, refused_for_a_tick)
+
+
+def a_refusal_whose_stop_fails_its_read(t):
+    def unread_then_refused(key):
+        t.seed.fail_times("adapter_pr_for_approval", 1, "HTTP 502")
+        return refused(key)
+
+    assert t.tick(config_set_through=staticmethod(unread_then_refused)) == 0
+
+
+def due_for_the_ci_stop_for_a_tick(t, gh_class=OriginGh):
+    """The PR is into a branch it is up to date with for a tick, so that it is
+    due for the `ci` stop at the same head."""
+    run_git(t.pusher, "push", "-q", "origin", t.first + ":refs/heads/release")
+    t.seed.pr(12, "open", WIDGET.branch, "release")
+    assert t.tick(gh_class=gh_class) == 0
+    t.seed.pr(12, "open", WIDGET.branch, WIDGET.base)
+
+
+def a_ci_stop_claimed_by_another_watcher(t):
+    claimed_by_another_watcher(t, due_for_the_ci_stop_for_a_tick)
+
+
+def a_ci_stop_with_an_earlier_session_running(t):
+    an_earlier_session_running(t, due_for_the_ci_stop_for_a_tick)
+
+
+def a_ci_stop_whose_claim_cannot_be_created(t):
+    t.seed.fail_times("adapter_claim_create", 1, "HTTP 500 push")
+    due_for_the_ci_stop_for_a_tick(t)
+
+
+def a_ci_stop_that_fails_its_read(t):
+    due_for_the_ci_stop_for_a_tick(t, changing(
+        t, lambda t: t.seed.fail_times("adapter_pr_for_approval", 1, "HTTP 502")))
+
+
+def a_ci_stop_left_unfinished(t):
+    stop_left_unfinished(t, due_for_the_ci_stop_for_a_tick)
+
+
 def a_conflict(t):
     """Main clashes with the PR for a tick; the merge is dropped, and main takes
     its change back."""
@@ -449,7 +520,10 @@ def a_conflict(t):
 @pytest.mark.parametrize("between", [
     base_failing_for_a_tick, pr_running_for_a_tick, waiting_on_the_human_for_a_tick,
     approved_before_the_claim, approved_before_the_stop, auto_sync_off_for_a_tick, a_refusal,
-    a_conflict])
+    a_refusal_whose_stop_is_left_unfinished, a_refusal_whose_stop_fails_its_read,
+    a_ci_stop_claimed_by_another_watcher, a_ci_stop_with_an_earlier_session_running,
+    a_ci_stop_whose_claim_cannot_be_created, a_ci_stop_that_fails_its_read,
+    a_ci_stop_left_unfinished, a_conflict])
 def test_the_hour_starts_anew_at_the_same_head_after_a_tick_that_ended_it(t, between):
     t.failing(WIDGET)
     head = t.pr_tip()
@@ -490,6 +564,47 @@ def test_a_tick_that_cannot_tell_whether_the_pr_is_due_leaves_its_hour_running(t
     tick_unreached(t, 60)
 
     tick_unreached(t, HOUR)
+    assert_sync_stopped(t, NOT_REACHED)
+
+
+def passed_over_for_an_older_pr_on_its_base(t):
+    t.failing(GEAR, WIDGET)
+    assert t.tick() == 0
+    assert t.holds(t.main_tip, t.pr_tip(GEAR))
+    t.seed.checks(GEAR.pr, "all", "green")
+
+
+def github_paused_before_its_turn(t):
+    t.failing(GEAR, WIDGET)
+    t.seed.fail_times("adapter_pr_checks", 1, API_LIMIT + "\n")
+    tick_unreached(t)
+    t.seed.checks(GEAR.pr, "all", "green")
+
+
+def a_failed_read_before_the_stop_at_the_limit(t):
+    def unread_then_unreached(land):
+        t.seed.fail_times("adapter_pr_for_approval", 1, "HTTP 502")
+        return unreached(land)
+
+    t.after(HOUR)
+    assert t.tick(push_through=staticmethod(unread_then_unreached)) == 0
+
+
+def the_stop_at_the_limit_left_unfinished(t):
+    stop_left_unfinished(t, lambda t: tick_unreached(t, HOUR))
+
+
+@pytest.mark.parametrize("between", [
+    passed_over_for_an_older_pr_on_its_base, claimed_by_another_watcher,
+    an_earlier_session_running, github_paused_before_its_turn,
+    a_failed_read_before_the_stop_at_the_limit, the_stop_at_the_limit_left_unfinished])
+def test_the_hour_runs_on_over_a_tick_that_leaves_the_pr_due_for_a_sync(t, between):
+    t.failing(WIDGET)
+    tick_unreached(t)
+    between(t)
+    assert_untouched(t)
+
+    tick_unreached(t, HOUR + 60)
     assert_sync_stopped(t, NOT_REACHED)
 
 
