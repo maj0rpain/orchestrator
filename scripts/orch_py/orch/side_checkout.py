@@ -685,8 +685,8 @@ def side_checkout_add(argv: Sequence[str], side_run: SideCheckoutRun) -> str:
     worktrees names each one left and the command that removes it, where bash
     gave the refusal's first line alone, and a git refusal gives git's first
     line that is not blank, or `git gave no reason` where git printed none,
-    where bash gave the first line as it was and ended at the colon when there
-    was none. It archives a flow into a directory of its own, where bash
+    where bash gave the first line as it was and left the reason empty when
+    there was none. It archives a flow into a directory of its own, where bash
     shared one with a flow of the same slug archived in the same second, and
     refuses the archive when `.orchestrator/` cannot be listed, where bash
     archived state.json alone. It counts untracked files whatever git's
