@@ -11,29 +11,33 @@ holds the base until it is deleted; the fix of the failing base, alone; the batc
 PR this clone has open; a PR up to date with its base whose turn has begun, alone;
 a new merge batch; and one PR, alone. Between equals the oldest issue's goes first,
 and a batch takes the PRs in that order. While the batch PR of another clone is
-open nothing is done there. A PR whose conflict a session is resolving keeps no
-turn. With the setting merge-batch at 1 a batch PR of this clone still open is given
-up, and else the first PR in the order of the queue (queue_order, in
-orch/merge_queue.py) has the turn alone, one whose sync is going on included. The
-steps on one PR are the Merge step module's (orch/merge_step.py), those on a batch
-the Batch step module's (orch/batch_step.py). This module imports autopilot.py, which
-imports it, for type checking only, never at run time.
+open nothing is done there. A PR that conflicts with the base's newest commit gets
+a sync request before any turn, but for the wait on such a branch, so a session
+resolves the conflict beside the queue, and keeps no turn meanwhile. With the
+setting merge-batch at 1 a batch PR of this clone still open is given up, and else
+the first PR in the order of the queue (queue_order, in orch/merge_queue.py) has
+the turn alone, one whose sync is going on included, and a conflict is met only in
+that turn. The steps on one PR are the Merge step module's (orch/merge_step.py),
+those on a batch the Batch step module's (orch/batch_step.py). This module imports
+autopilot.py, which imports it, for type checking only, never at run time.
 """
 from __future__ import annotations
 
 from typing import List, Optional, Set
 
-from orch.batch_step import (batch_branches, batch_build, batch_ended, batch_read, batch_turn,
-                             leftover_cleared)
+from orch.base_ci import pr_head_fetched
+from orch.batch_step import (base_failing, batch_branches, batch_build, batch_ended, batch_read,
+                             batch_turn, leftover_cleared)
 from orch.common import warn
 from orch.gh import GhFailed, OpenPr, gh_reason
 from orch.git import RefCommit
 from orch.merge_approval import QueuedPr
-from orch.merge_queue import Place, Placed, queue_order
+from orch.merge_batch import conflicts
+from orch.merge_queue import Place, Placed, known_tip, queue_order
 from orch.merge_step import QueueRun, front_step
 from orch.merge_wait import BATCH_WAITS, ON_PR, wait_since, waits_end_but
 from orch.standing import host_id
-from orch.tick_step import github_paused
+from orch.tick_step import conflict_sync_request, github_paused, still_due
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -97,9 +101,55 @@ def _turn_begun(run: QueueRun, placed: Placed) -> bool:
         int(tick_run.ap.clock())) is not None
 
 
-def _base_step(run: QueueRun, base: str, order: List[Placed], listed: Optional[OpenPr],
+def _conflicts_with_base(run: QueueRun, tip: str, pr: QueuedPr) -> bool:
+    """Whether the head of <pr> conflicts with <tip>, its base's newest commit. One
+    that git cannot tell of is warned of and counts as none."""
+    git = run.tick_run.ap.git
+    try:
+        pr_head_fetched(git, pr.number, pr.head)
+        return conflicts(git, tip, pr)
+    except GhFailed as failed:
+        warn("PR #%d: could not tell whether it conflicts with %s: %s - the next tick tries again"
+             % (pr.number, pr.base, gh_reason(failed.stderr)))
+        return False
+
+
+def _conflict_request(run: QueueRun, pr: QueuedPr) -> None:
+    """Files the sync request for <pr>, which conflicts with its base, where <run>'s
+    approver finds it still queued as it was judged: a session that has just
+    resolved the conflict moved its head."""
+    run.labels_check()
+    what = "PR #%d" % pr.number
+    if still_due(what, "ask for a sync of it with " + pr.base,
+                 lambda: run.approver.still_queued(pr)):
+        conflict_sync_request(run.tick_run.gh, str(pr.issue),
+                              "%s: it conflicts with %s" % (what, pr.base))
+
+
+def _conflicts_sent_off(run: QueueRun, base: str, order: List[Placed]) -> List[Placed]:
+    """<order>, the queue of <base>, without the PRs that conflict with the newest
+    commit of <base>, for each of which it files a sync request. While <base> is
+    failing only the fix is one of them, so that no breakage is copied into a PR.
+    One that is busy stays in the order untried, and so does each where that commit
+    cannot be read. A GitHub pause holding after a request ends them."""
+    tip = known_tip(run.readings.bases, base)
+    if tip is None:
+        return order
+    conflicting = [placed for placed in order
+                   if not placed.pr.busy and _conflicts_with_base(run, tip, placed.pr)]
+    if conflicting and base_failing(run, base):
+        conflicting = [placed for placed in conflicting
+                       if run.readings.breakages.is_fix(placed.pr.issue, base)]
+    for placed in conflicting:
+        _conflict_request(run, placed.pr)
+        if github_paused(run.tick_run):
+            break
+    return [placed for placed in order if placed not in conflicting]
+
+
+def _base_step(run: QueueRun, base: str, queue: List[Placed], listed: Optional[OpenPr],
                branch: Optional[RefCommit]) -> Set[str]:
-    """The step on <base>, whose queue is <order>, whose batch branch on origin is
+    """The step on <base>, whose queue is <queue>, whose batch branch on origin is
     <branch> and whose open PR from it is <listed>, each None for none, by the
     module's rule of whose turn it is: the issues whose claim it left held."""
     batch = None
@@ -116,9 +166,14 @@ def _base_step(run: QueueRun, base: str, order: List[Placed], listed: Optional[O
             warn("the merge queue of %s waits: PR #%d is the merge batch of another clone, %s"
                  % (base, batch.pr.number, batch.record.clone))
             return set()
-        if batch_ended(run, batch, [placed.pr for placed in order]):
-            return set()
     elif branch is not None and not leftover_cleared(run, base, branch):
+        return set()
+    order = queue
+    if run.batch_limit > 1:
+        order = _conflicts_sent_off(run, base, queue)
+        if github_paused(run.tick_run):
+            return set()
+    if batch is not None and batch_ended(run, batch, [placed.pr for placed in order]):
         return set()
     if not order:
         return set()

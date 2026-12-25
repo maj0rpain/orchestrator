@@ -11,7 +11,7 @@ from orch.gh import GhFailed
 from orch.git import NO_GIT_REASON
 from orch.git_fake import FakeGit
 from orch.merge_approval import QueuedPr
-from orch.merge_batch import combined
+from orch.merge_batch import combined, conflicts
 
 SHARED = "one\ntwo\nthree\n"
 MISSING = "1" * 40
@@ -107,8 +107,9 @@ def test_a_conflict_with_the_base_is_told_from_one_with_a_pr_taken_before(clone)
 
     batch = combined(clone.git, clone.base, [taken, on_batch, on_base], 20)
 
-    assert (batch.taken, batch.conflicting_with_base, batch.conflicting_with_taken) == (
-        [taken], [on_base], [on_batch])
+    assert batch.taken == [taken]
+    assert [conflicts(clone.git, clone.base, pr) for pr in (taken, on_batch, on_base)] == [
+        False, False, True]
 
 
 def test_the_first_pr_conflicting_leaves_the_base_s_commit_with_none_taken(clone):
@@ -116,7 +117,7 @@ def test_the_first_pr_conflicting_leaves_the_base_s_commit_with_none_taken(clone
 
     batch = combined(clone.git, clone.base, [on_base], 20)
 
-    assert batch == (clone.base, [], [on_base], [])
+    assert batch == (clone.base, [])
 
 
 def test_the_limit_counts_the_prs_taken_and_ends_the_batch_there(clone):
@@ -126,7 +127,7 @@ def test_the_limit_counts_the_prs_taken_and_ends_the_batch_there(clone):
 
     batch = combined(clone.git, clone.base, [on_base, *prs, late], 2)
 
-    assert (batch.taken, batch.conflicting_with_base) == (prs[:2], [on_base])
+    assert batch.taken == prs[:2]
     assert clone.merges(batch.commit) == [pr.head for pr in prs[:2]]
 
 
@@ -137,8 +138,8 @@ def test_a_head_the_clone_lacks_is_a_failure_and_no_conflict(clone, taken_before
     with pytest.raises(GhFailed) as failed:
         combined(clone.git, clone.base, [*before, queued(4, MISSING)], 20)
 
-    assert failed.value.stderr == ("git could not merge PR #4 into a merge batch: merge-tree: %s -"
-                                   " not something we can merge" % MISSING)
+    assert failed.value.stderr == (
+        "git could not merge PR #4: merge-tree: %s - not something we can merge" % MISSING)
 
 
 def test_a_merge_commit_git_cannot_make_is_a_failure():
@@ -148,8 +149,7 @@ def test_a_merge_commit_git_cannot_make_is_a_failure():
     with pytest.raises(GhFailed) as failed:
         combined(git, "base", [queued(3, "head")], 20)
 
-    assert failed.value.stderr == (
-        "git could not merge PR #3 into a merge batch: " + NO_GIT_REASON)
+    assert failed.value.stderr == "git could not merge PR #3: " + NO_GIT_REASON
 
 
 def test_no_checkout_s_branch_index_or_files_change(clone):

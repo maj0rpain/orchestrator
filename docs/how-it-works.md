@@ -596,7 +596,21 @@ A PR qualifies for a batch when all of this holds:
 - it merges without a conflict onto the base's newest commit and the PRs taken
   before it.
 
-The others are left out, and have their turn alone once no batch can be built.
+The others are left out, and those whose checks failed or that change workflow
+files have their turn alone once no batch can be built. A PR that conflicts only
+with one taken before it waits: once the batch is merged it conflicts with the
+base.
+
+An approved PR that conflicts with its base's newest commit gets a sync request
+on its issue at once, also while a batch is being tested and with `auto-sync`
+off. How many of these sync sessions run at a time is limited as for any sync
+request, the oldest issue first. While a session resolves the conflict the queue
+goes on with the other PRs. The approval follows the sync, as said below, and a
+PR that is up to date again joins a batch with no further sync. No request is
+filed while the base is failing, but for the PR of its open `base-broken` issue,
+nor while the PR's issue carries `needs-human`: removing the label has it tried
+again.
+
 The batch holds at most `merge-batch` PRs, 20 by default. The watcher merges
 their head commits one after another onto the base's newest commit, in its own
 clone and without touching a checkout, and pushes the result as the branch
@@ -736,15 +750,17 @@ in the main checkout. A file that is lost or dated in the future, one that
 cannot be written, which the log names, and a merge GitHub did not answer all
 mean no wait: the next PR may then need a second sync and CI run.
 
-A conflict leaves the merge in progress in the side checkout, and the tick files
-a sync request on the issue, with `auto-sync` off too; one that cannot be filed
-is filed by the next tick. A sync session resolves the merge and pushes it,
-while the queue of that base goes on with other PRs; with `merge-batch` at 1 it
-waits. The session then moves the approval record to the commit it pushed, by
-the same rule as the tick, before it gives up the claim. When its resolvers
-dropped nothing, the PR is merged once CI is green. When they dropped an intent,
-the issue waits for you with `needs-human`, and removing that label accepts the
-drops and lets the PR merge.
+With `merge-batch` at 1 a conflict is met only here, in the PR's own turn; else
+the sync request comes before any turn, as said above. A conflict this sync
+meets leaves the merge in progress in the side checkout, and the tick files a
+sync request on the issue, with `auto-sync` off too; one that cannot be filed is
+filed by the next tick. A sync session resolves the conflict and pushes the
+merge, while the queue of that base goes on with other PRs; with `merge-batch`
+at 1 it waits. The session then moves the approval record to the commit it
+pushed, by the same rule as the tick, before it gives up the claim. When its
+resolvers dropped nothing, the PR is merged once CI is green. When they dropped
+an intent, the issue waits for you with `needs-human`, and removing that label
+accepts the drops and lets the PR merge.
 
 A sync that cannot reach `origin`, on a fetch or on a push that got no answer,
 is run again by the next ticks. Any other failure sets the PR aside with its
@@ -846,7 +862,7 @@ with that line, takes `auto-sync` as false, and still posts its stop.
 | `rounds` | 2 | Spec review rounds. |
 | `budget` | 3 | Review loop iterations. |
 | `model` | unset: the session's own default; else one of Claude Code's allowed models, `sonnet`, `opus`, `haiku` or `fable`, or `inherit` | The `--model` the headless phase session runs on. |
-| `auto-sync` | `true`: one of `true`, `false` | Turns the tick's look at the PRs of flows at `done` on or off: the sync request on a PR that conflicts with its base, held while the base's CI is failing, the base notice on a failing PR meanwhile, the recovery sync of a failing PR once its base is not failing, the `sync` stop when that sync is refused or does not get through for an hour, and the `ci` stop on a PR that still fails on a base that does not. The PR that repairs a base breakage gets the sync request, the recovery sync and the `ci` stop also while its base is failing, and no base notice (see **Lifecycle**). It skips PRs approved for merging: the merge queue tests them in batches or syncs each in its turn, whatever this is set to. |
+| `auto-sync` | `true`: one of `true`, `false` | Turns the tick's look at the PRs of flows at `done` on or off: the sync request on a PR that conflicts with its base, held while the base's CI is failing, the base notice on a failing PR meanwhile, the recovery sync of a failing PR once its base is not failing, the `sync` stop when that sync is refused or does not get through for an hour, and the `ci` stop on a PR that still fails on a base that does not. The PR that repairs a base breakage gets the sync request, the recovery sync and the `ci` stop also while its base is failing, and no base notice (see **Lifecycle**). It skips PRs approved for merging: the merge queue tests them in batches or syncs each in its turn, and files the sync request on one that conflicts with its base, whatever this is set to. |
 | `merge-batch` | 20: an integer from 1 to 100 | The most approved PRs the merge queue tests and merges together in one batch PR (see **Lifecycle**). 1 turns batches off: the queue then merges one PR at a time, and a batch PR still open is given up. Use it in a repo whose checks or branch protection reject a batch PR. |
 | `github-reserve` | 20: an integer from 0 to 99 | Percent of GitHub's `core` or `graphql` API limit that must be left for the tick to pick anything up; below it, pickup is paused until that pool's reset, never more than an hour ahead. 0 turns the early pause off. |
 | `base-breakage` | `file`: one of `off`, `file`, `fix` | What the tick does when the CI of a base branch it watches fails (see **Lifecycle**). `file` reruns its failed GitHub Actions jobs once per failing stretch and files one issue labelled `base-broken` when that does not help. `fix` does the same and gives the issue `orch:spec`, so that autopilot starts on it at once. `off` reruns and files nothing, and reads a base branch's CI for this only while a `base-broken` issue for it is open, which it still closes or stops once the base is green. |

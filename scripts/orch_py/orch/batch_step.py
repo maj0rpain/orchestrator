@@ -131,7 +131,7 @@ def _branch_delete(git, base: str, commit: str) -> bool:
 # --- building one ---------------------------------------------------------------
 
 
-def _base_failing(run: QueueRun, base: str) -> bool:
+def base_failing(run: QueueRun, base: str) -> bool:
     """Whether <run>'s newest reading of the branch <base> shows its CI failing,
     or could not be made: the turn of a PR alone reads the base afresh, and says
     so."""
@@ -194,7 +194,7 @@ def batch_build(run: QueueRun, base: str, prs: Sequence[QueuedPr]) -> bool:
     tick_run = run.tick_run
     git = tick_run.ap.git
     free = [pr for pr in prs if not _in_session(run, pr)]
-    if len(free) < BATCH_MIN or _base_failing(run, base):
+    if len(free) < BATCH_MIN or base_failing(run, base):
         return False
     settled = sync_free(run, base)
     try:

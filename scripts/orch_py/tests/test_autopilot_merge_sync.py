@@ -206,6 +206,20 @@ class SyncRepos(Ticker):
         """The merged state assert_set_aside reads, of PR #<pr>."""
         return [self.seed.pr_state_of(pr) == "MERGED"]
 
+    def as_session(self, noun, *argv, flow=WIDGET):
+        """`orch.sh <noun> <argv>` as a sync session runs it, in <flow>'s
+        side checkout: its exit code."""
+        gh = self.live(OriginGh)(self.store, self.env, sleep=lambda _: None, now=self.clock)
+        git, env = Git(cwd=str(self.root / flow.side)), dict(self.env, ORCH_AUTOPILOT="1")
+        if noun == "autopilot":
+            return orch_autopilot(self.seed, git, env, *argv, gh=gh)
+        assert noun == "branch"
+        return subshell(lambda: branch.run(list(argv), run_context(git, env), gh=gh))
+
+    def session_exits(self):
+        """The process of the session's wrapper is gone."""
+        shutil.rmtree(self.proc / str(self.children.started[-1].pid))
+
 
 class SyncQueue(SyncRepos):
     """The repositories with PR #12 approved and green at FLOW's tip."""
@@ -218,16 +232,6 @@ class SyncQueue(SyncRepos):
         self.approved_tip = self.pr_tip()
         self.approved(WIDGET)
 
-    def as_session(self, noun, *argv):
-        """`orch.sh <noun> <argv>` as a sync session runs it, in the side
-        checkout: its exit code."""
-        gh = self.live(OriginGh)(self.store, self.env, sleep=lambda _: None, now=self.clock)
-        git, env = Git(cwd=str(self.side)), dict(self.env, ORCH_AUTOPILOT="1")
-        if noun == "autopilot":
-            return orch_autopilot(self.seed, git, env, *argv, gh=gh)
-        assert noun == "branch"
-        return subshell(lambda: branch.run(list(argv), run_context(git, env), gh=gh))
-
     def session_pushes(self):
         """A tick meets a conflict and starts the sync session, which resolves
         it and pushes: the tip pushed."""
@@ -236,10 +240,6 @@ class SyncQueue(SyncRepos):
         committed(self.side, {"work.txt": "both\n"}, "resolved")
         assert self.as_session("branch", "sync", "--finish") == 0
         return commit_of(self.side)
-
-    def session_exits(self):
-        """The process of the session's wrapper is gone."""
-        shutil.rmtree(self.proc / str(self.children.started[-1].pid))
 
     def stored(self):
         """The (replaced, pushed) tips FLOW's git config stores."""
@@ -452,6 +452,35 @@ def test_a_batch_branch_left_over_is_deleted_from_origin_once_its_commit_is_in_t
     assert turns.tick(gh_class=BatchGh) == 0
     assert git_of(turns.origin, "for-each-ref", "--format=%(refname)",
                   "refs/heads/orch-batch") == "refs/heads/orch-batch/release/1"
+
+
+def test_a_pr_whose_conflict_a_session_resolved_joins_a_batch_with_no_further_sync(
+        three_flows, tmp_path, seed, proc, claude_bin, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    turns = TurnQueue(three_flows, tmp_path / "repos", seed, proc, claude_bin)
+    turns.set("merge-batch", "20")
+    side = turns.root / FIRST.side
+    committed(side, {"own.txt": "ours\n"}, "own")
+    run_git(side, "push", "-q")
+    theirs = turns.advance("own.txt", "theirs\n")
+    turns.approved(FIRST)
+
+    assert turns.tick(gh_class=BatchGh) == 0
+    assert (turns.labels(FIRST.issue), turns.children.runs()) == (
+        ["orch:done", "orch:running", "orch:sync"], [str(FIRST.issue)])
+
+    assert turns.as_session("branch", "sync", flow=FIRST) == branch.SYNC_CONFLICT
+    committed(side, {"own.txt": "both\n"}, "resolved")
+    assert turns.as_session("branch", "sync", "--finish", flow=FIRST) == 0
+    assert turns.as_session("autopilot", "sync-finish", flow=FIRST) == 0
+    turns.session_exits()
+    resolved = turns.pr_tip(FIRST)
+    assert turns.holds(theirs, resolved)
+
+    turns.approved(LATER[0])
+    assert turns.tick(gh_class=BatchGh) == 0
+    assert turns.pr_tip(FIRST) == resolved
+    assert turns.holds(resolved, tip_of(turns.origin, "orch-batch/main"))
 
 
 def test_a_pr_the_queue_has_just_synced_is_finished_before_any_batch(

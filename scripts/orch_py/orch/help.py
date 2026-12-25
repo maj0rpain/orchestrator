@@ -161,8 +161,11 @@ orch.sh - deterministic operations for the orchestrator flow
                               hand and takes the label off, with a comment,
                               where it cannot count or others have pushed
                               commits since; and per base
-                              branch it takes one step: it combines the
-                              approved PRs that merge cleanly, at most
+                              branch it labels the issue of each approved PR
+                              that conflicts with the base orch:sync, but with
+                              merge-batch at 1 or, save for the fix, while the
+                              base's CI fails, and takes one step: it combines
+                              the approved PRs that merge cleanly, at most
                               merge-batch of them, opens one batch PR for them
                               and merges it once its CI is green, which each
                               PR in it is told in a comment, one GitHub still

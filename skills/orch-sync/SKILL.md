@@ -141,9 +141,11 @@ Taken when `bash "$ORCH" autopilot active` exits 0: a watcher started this
 session on a **sync request** (see `GLOSSARY.md`), headless, in the done flow's
 side checkout. The watcher files none for a conflict while the base branch's CI
 is failing, except on the PR that repairs that base; a request a human added
-runs all the same. When the watcher filed the request after a merge queue sync
-or a **recovery sync** of its own hit the conflict, that checkout already holds
-the conflicting merge in progress, and step 1's `branch sync` exits 3 for it.
+runs all the same. When the watcher filed the request after a sync of its own,
+of an approved PR in its turn or a **recovery sync**, hit the conflict, that
+checkout already holds the conflicting merge in progress, and step 1's `branch
+sync` exits 3 for it. When it filed it because an approved PR conflicts with its
+base, no merge is in progress yet, and step 1's `branch sync` starts it.
 Wait for no CI: end after the push, and the watcher follows up on the PR's CI
 after the session, syncing the PR again or stopping for the human when it
 fails. No human reads the session, so ask no question and run no review pass:

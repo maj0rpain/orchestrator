@@ -195,10 +195,10 @@ The `orch:` label on an issue that records an autopilot flow's phase.
 **Sync request**:
 The `orch:sync` label on an open autopilot issue at `orch:done`, asking a
 watcher for one base sync of its branch. A human or the watcher adds it, the
-watcher also when a merge queue sync or a recovery sync conflicts; the sync
-session removes it once the sync lands, or when a resolver of it dropped an
-intent. The watcher adds none for a conflict while the base branch's CI is
-failing, except for the PR of that base's base breakage.
+watcher also when an approved PR conflicts with its base or a recovery sync
+conflicts; the sync session removes it once the sync lands, or when a resolver
+of it dropped an intent. The watcher adds none for a conflict while the base
+branch's CI is failing, except for the PR of that base's base breakage.
 _Avoid_: resync label.
 
 **Merge approval**:

@@ -10,7 +10,8 @@ it (still_due), and released with no word (step_claim_release) or by a stop
 the two kinds of step that sync a PR, a merge queue step and a recovery sync, it
 holds what an unfinished sync comes to: one left to a later tick
 (sync_unfinished), or a sync request for the conflict it stopped on
-(hit_conflict_sync_request). The Queue steps module (orch/queue_steps.py)
+(hit_conflict_sync_request), which the merge queue also files for one it finds
+with no sync (conflict_sync_request). The Queue steps module (orch/queue_steps.py)
 decides which of the merge queue's steps are due, and autopilot.py's `tick`
 which of the others; `autopilot run` uses the run and the pause too.
 """
@@ -178,13 +179,17 @@ def sync_unfinished(tick_run: TickRun, pr: int, head: str, base: str, on: WaitOn
 
 
 def hit_conflict_sync_request(gh, issue: str, pr: int, base: str) -> None:
-    """Files the sync request on issue #<issue>, the tick's sync of whose PR
-    #<pr> with <base> stopped on a conflict, for the recovery sync and, whatever
-    the auto-sync setting, the merge queue: its sync session resumes the merge
-    left in progress. One that cannot be filed is warned of, and the next tick
-    files it: its sync stops on the same merge, or sync detection finds the PR
-    conflicting."""
-    conflict = "PR #%d: syncing it with %s hit a conflict" % (pr, base)
+    """conflict_sync_request for issue #<issue>, the tick's sync of whose PR
+    #<pr> with <base> stopped on a conflict: its sync session resumes the merge
+    left in progress."""
+    conflict_sync_request(gh, issue, "PR #%d: syncing it with %s hit a conflict" % (pr, base))
+
+
+def conflict_sync_request(gh, issue: str, conflict: str) -> None:
+    """Files the sync request on issue #<issue>, whose PR has the <conflict> the
+    messages open with, for the recovery sync and, whatever the auto-sync setting,
+    the merge queue. One that cannot be filed is warned of, and the next tick, which
+    finds the same conflict, files it."""
     unfiled = standing_sync_request(gh, issue)
     if unfiled:
         warn("%s, but %s could not be added to issue #%s: %s - the next tick tries again"
