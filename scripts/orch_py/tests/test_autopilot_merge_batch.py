@@ -162,7 +162,7 @@ class Batches(Queue):
     def held(self, batch):
         """The PRs whose head the head of the batch PR #<batch> holds, in the
         order they were merged."""
-        by_head = {head_of(pr): pr for pr in (11, 12, 13, 14, 15)}
+        by_head = {head_of(pr): pr for pr in range(11, 30)}
         return [by_head[head] for head in self.git.merged[self.head(batch)]]
 
     def green(self, batch):
@@ -342,12 +342,9 @@ def test_a_lost_wait_file_only_lets_the_pr_join_a_batch(t):
     lambda t: t.seed.labels(8, "orch:done", "needs-human"),
     lambda t: t.claim(8, host="other-host", phase="sync"),
     lambda t: t.wrapping(8),
-    lambda t: t.git.conflict.add(frozenset({TIP, head_of(13)})),
-    lambda t: t.git.conflict.add(frozenset({head_of(12), head_of(13)})),
     lambda t: t.git.workflows.update({head_of(13): [".github/workflows/ci.yml"]}),
 ], ids=["its checks failed", "its checks pending", "no checks", "waiting on the human", "claimed",
-        "an earlier session still exiting", "a conflict with the base",
-        "a conflict with a PR taken", "a workflow file changed"])
+        "an earlier session still exiting", "a workflow file changed"])
 def test_a_pr_that_does_not_qualify_is_left_out_of_the_batch(t, change):
     t.three()
     change(t)

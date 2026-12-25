@@ -43,10 +43,6 @@ class Splits(Batches):
         for issue in range(1, 9):
             self.approved(issue, issue + 10)
 
-    def held(self, batch):
-        by_head = {head_of(pr): pr for pr in range(11, 30)}
-        return [by_head[head] for head in self.git.merged[self.head(batch)]]
-
     def opened(self, number, base, commit):
         super().opened(number, base, commit)
         self.built.append(self.held(number))

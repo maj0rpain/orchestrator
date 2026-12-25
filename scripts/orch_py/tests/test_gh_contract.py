@@ -9,8 +9,9 @@ refuses them run there, and the rest are asserted straight on the adapter's
 public parsers, except that the titled and candidate listings also keep there
 the malformed parents that must fail the listing with no foreign-parent
 warning; the others keep all their malformed answers on the fixture gh.
-The claim list, the claim create and the claim delete, the three git-backed
-operations, run instead against a real bare origin under tmp_path."""
+The git-backed claim operations - the claim list, the claim create, the create
+of several claims in one push and the claim delete - run instead against a real
+bare origin under tmp_path."""
 from __future__ import annotations
 
 import json

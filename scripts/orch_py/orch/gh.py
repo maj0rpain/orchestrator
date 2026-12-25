@@ -18,9 +18,10 @@ the failure back through gh_or_reason, the non-dying form, which answers
 to an unparsed answer apart catches Unparsed above its GhFailed arm. The
 CI-evidence reads take gh api's whole answer, as the bash review noun did
 while it stood, and read it here the way its jq expression did, so an error
-body GitHub answers with is read too. The claim list, the claim create and the claim delete are the
-three operations the real adapter makes through git rather than gh, as the
-bash adapter's were: a claim is a ref on origin.
+body GitHub answers with is read too. The claim operations - the claim list, the
+claim create, the create of several claims in one push and the claim delete -
+are the ones the real adapter makes through git rather than gh, as the bash
+adapter's were: a claim is a ref on origin.
 The eight body-taking writes - the issue create, the issue body edit, the
 issue comment and its URL-answering twin, the PR create, the PR comment, its
 edit and the PR body edit - take the body as text, and the adapter alone decides
