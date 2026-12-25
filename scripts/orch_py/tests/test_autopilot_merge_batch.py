@@ -10,6 +10,7 @@ branches, labels and claims left, and the tick's messages."""
 from __future__ import annotations
 
 import hashlib
+from typing import Callable, NamedTuple
 
 import pytest
 
@@ -19,7 +20,7 @@ from orch.common import rm_rf_or_raise
 from orch.gh import GhFailed
 from orch.git import GitFailure, RefCommit
 from orch.git_fake import FakeGit
-from orch.merge_approval import returned_text
+from orch.merge_approval import flow_issue_of, returned_text
 from test_autopilot_breakage_exemption import repairs
 from test_autopilot_merge import LABEL
 from test_autopilot_merge_queue import (FAILED, LOOK, MERGE_COMMIT, NOON, OLDER, OLDEST,
@@ -613,47 +614,63 @@ def moved(t, batch):
     t.seed.compared(OLDER, t.head(batch), "diverged")
 
 
-def new_commit(t, batch):
-    t.seed.pr_head(13, OLDEST)
-    t.seed.compared(head_of(13), OLDEST, "ahead", (OLDEST, "More widgets"))
+def unlabelled(t, pr):
+    t.seed.pr_labels(pr)
 
 
-def closed(t, batch):
-    t.seed.pr(13, "closed", "orch/8-widget", "main")
-    t.seed.pr_head(13, head_of(13))
-    t.seed.pr_labels(13, LABEL)
+def new_commit(t, pr):
+    t.seed.pr_head(pr, OLDEST)
+    t.seed.compared(head_of(pr), OLDEST, "ahead", (OLDEST, "More widgets"))
 
 
-def labelled(*labels):
-    """The change that gives issue #8 of PR #13 <labels> beside orch:done."""
-    return lambda t, batch: t.seed.labels(8, "orch:done", *labels)
+def closed(t, pr):
+    t.seed.pr(pr, "closed", t.seed.pr_head_of(pr), "main")
+    t.seed.pr_head(pr, head_of(pr))
+    t.seed.pr_labels(pr, LABEL)
 
+
+def issue_labelled(label):
+    """The change that gives the issue of a PR <label> beside orch:done."""
+    return lambda t, pr: t.seed.labels(flow_issue_of(t.seed.pr_head_of(pr)), "orch:done", label)
+
+
+class Leaving(NamedTuple):
+    """A way a PR leaves its batch, by <name>: the <change> on the PR, and <why> its
+    batch is then given up where it is PR #13."""
+
+    name: str
+    change: Callable
+    why: str
+
+
+LEAVINGS = [
+    Leaving("its label removed", unlabelled, "PR #13: its merge approval is withdrawn"),
+    Leaving("a new commit", new_commit, "PR #13: its head is no longer %s" % head_of(13)),
+    Leaving("closed", closed, "PR #13: the PR is not open"),
+    Leaving("needs-human", issue_labelled("needs-human"), "PR #13: the issue carries needs-human"),
+    Leaving("orch:sync", issue_labelled("orch:sync"), "PR #13: the issue carries orch:sync"),
+    Leaving("running", issue_labelled("orch:running"), "PR #13: the issue carries orch:running"),
+]
+each_leaving = pytest.mark.parametrize("leaving", LEAVINGS, ids=[way.name for way in LEAVINGS])
 
 BASE_MOVED = "`main` has commits it was not tested with"
 
 
-@pytest.mark.parametrize("change, why", [
-    (new_commit, "PR #13: its head is no longer %s" % head_of(13)),
-    (lambda t, batch: t.seed.pr_labels(13), "PR #13: its merge approval is withdrawn"),
-    (closed, "PR #13: the PR is not open"),
-    (labelled("needs-human"), "PR #13: the issue carries needs-human"),
-    (labelled("orch:sync"), "PR #13: the issue carries orch:sync"),
-    (labelled("orch:running"), "PR #13: the issue carries orch:running"),
-], ids=["a new commit", "its label removed", "closed", "needs-human", "orch:sync", "running"])
+@each_leaving
 def test_a_change_on_one_pr_gives_the_batch_up_and_the_next_is_built_without_it(
-        t, capsys, change, why):
+        t, capsys, leaving):
     t.full()
     batch = under_test(t)
     t.green(batch)
-    change(t, batch)
+    leaving.change(t, 13)
     capsys.readouterr()
 
     assert t.tick() == 0
     assert t.batches() == [batch]
     assert "MERGED" not in [t.seed.pr_state_of(pr) for pr in (12, 13, 14)]
-    assert_given_up(t, batch, why)
+    assert_given_up(t, batch, leaving.why)
     out, err = capsys.readouterr()
-    assert (out.endswith("PR #%d: gave this merge batch up: %s\n" % (batch, why)), err) == (
+    assert (out.endswith("PR #%d: gave this merge batch up: %s\n" % (batch, leaving.why)), err) == (
         True, "")
 
     assert t.tick() == 0
@@ -663,7 +680,7 @@ def test_a_change_on_one_pr_gives_the_batch_up_and_the_next_is_built_without_it(
 
 def test_every_pr_that_changed_is_named_and_a_batch_with_none_left_is_given_up_too(t):
     batch = under_test(t)
-    closed(t, batch)
+    closed(t, 13)
     t.seed.pr_labels(12)
     t.seed.pr_labels(14)
 
@@ -1029,30 +1046,34 @@ def test_claims_that_cannot_be_pushed_are_warned_of_and_the_batch_is_kept(t, cap
     assert t.merged(batch) == [True]
 
 
-@pytest.mark.parametrize("change", [
-    lambda t, batch: t.seed.pr_labels(13),
-    new_commit,
-    closed,
-    labelled("needs-human"),
-    labelled("orch:sync"),
-    labelled("orch:running"),
-    lambda t, batch: t.base(OLDER, TIP),
-    pushed_to,
-    lambda t, batch: t.seed.checks(batch, "all", "failing"),
-    retargeted,
-], ids=["an approval withdrawn", "a new commit", "a PR of it closed",
-        "an issue waiting on the human", "an issue asked for a sync", "an issue running",
-        "the base moved", "pushed to", "its checks run again and failed", "retargeted"])
-def test_a_batch_that_changed_since_it_was_judged_is_not_merged_and_its_claims_are_released(
-        t, capsys, change):
+def assert_not_merged_after(t, capsys, change):
+    """The <change> on a batch PR, given as its number, made once the batch was judged
+    and its claims are taken, keeps it from being merged, silently, and the claims are
+    released."""
     t.full()
     batch = ready(t, capsys)
     t.seed.compared(OLDER, t.head(batch), "diverged")
 
-    assert t.tick(gh_class=claiming(lambda: change(t, batch))) == 0
+    assert t.tick(gh_class=claiming(lambda: change(batch))) == 0
     assert "MERGED" not in [t.seed.pr_state_of(pr) for pr in (12, 13, 14, batch)]
     assert_none_claimed(t)
     assert capsys.readouterr() == ("", "")
+
+
+@each_leaving
+def test_a_batch_one_of_whose_prs_changed_since_it_was_judged_is_not_merged(t, capsys, leaving):
+    assert_not_merged_after(t, capsys, lambda batch: leaving.change(t, 13))
+
+
+@pytest.mark.parametrize("change", [
+    lambda t, batch: t.base(OLDER, TIP),
+    pushed_to,
+    lambda t, batch: t.seed.checks(batch, "all", "failing"),
+    retargeted,
+], ids=["the base moved", "pushed to", "its checks run again and failed", "retargeted"])
+def test_a_batch_that_changed_since_it_was_judged_is_not_merged_and_its_claims_are_released(
+        t, capsys, change):
+    assert_not_merged_after(t, capsys, lambda batch: change(t, batch))
 
 
 def test_the_claims_are_released_after_a_merge_with_no_answer(t, capsys):

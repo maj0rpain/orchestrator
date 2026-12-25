@@ -705,8 +705,11 @@ The watcher then has the failed GitHub Actions jobs of the batch PR rerun, once
 per batch commit, so that a random failure splits nothing. It waits for the
 result, and the wait limit below starts again with the rerun. The rerun is
 skipped where nothing can be rerun: the failed checks are no Actions jobs, or
-GitHub refuses, which the watcher's log says with the reason. Checks that are
-still pending when the limit is over are a failure too, one that is not rerun.
+GitHub refuses, which the watcher's log says with the reason. A rerun that
+GitHub accepted but does not show yet is asked for again, and where GitHub
+refuses that, the watcher waits for the first one until the limit is over.
+Checks that are still pending when the limit is over are a failure too, one that
+is not rerun.
 
 A batch that fails again, or cannot be rerun, is given up. The comment on the
 batch PR names the failed or pending checks. Its PRs are now the **suspects**,

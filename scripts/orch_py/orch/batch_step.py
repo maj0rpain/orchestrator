@@ -494,8 +494,9 @@ def _rerun_awaited(run: QueueRun, batch: BatchPr, failed: Sequence[CommitCheck],
     """Whether <batch> waits for a rerun of the Actions runs behind its <failed>
     checks, none of which was rerun yet, asking for it where it is due: GitHub reruns
     no run that one of the <unfinished> checks is still of, and may take <run>'s
-    grace to show a rerun it accepted. The wait limit starts again with the rerun.
-    False where nothing can be rerun."""
+    grace to show a rerun it accepted, or longer, up to the wait limit, where it then
+    refuses another. The wait limit starts again with the rerun. False where nothing
+    can be rerun."""
     runs = actions_runs(failed)
     if not runs:
         return False
@@ -511,7 +512,10 @@ def _rerun_awaited(run: QueueRun, batch: BatchPr, failed: Sequence[CommitCheck],
     if reruns.accepted:
         wait_start(main, batch.number, batch.head, ON_RERUN, now)
         run.left.waited[batch.base] = WaitedPr(batch.number, batch.head, batch=True)
-    return reruns.accepted or reruns.unanswered
+    if reruns.accepted or reruns.unanswered:
+        return True
+    # A rerun accepted before may be why GitHub refuses this one: its run is in progress.
+    return asked is not None and not _wait_over(run, batch, WAIT_MAX)
 
 
 def _batch_merge(run: QueueRun, batch: OpenBatch, prs: Sequence[QueuedPr],

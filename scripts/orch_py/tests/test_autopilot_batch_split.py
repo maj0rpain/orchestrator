@@ -15,9 +15,9 @@ from orch.common import rm_rf_or_raise
 from orch.gh import GhFailed
 from orch.gh_fake import SeededCheck
 from orch.git import GitFailure
-from test_autopilot_merge_batch import Batches, assert_given_up, under_test
-from test_autopilot_merge_queue import (GRACE, HOUR, LOOK, OLDER, OLDEST, PASSED, RUNNING, TIP,
-                                        between, stop_text)
+from test_autopilot_merge_batch import Batches, assert_given_up, each_leaving, under_test
+from test_autopilot_merge_queue import (GRACE, HOUR, LOOK, OLDER, PASSED, RUNNING, TIP, between,
+                                        stop_text)
 from test_autopilot_tick import NOW, TickCountingGh, head_of
 
 RERUN = "adapter_run_rerun_failed_jobs"
@@ -201,6 +201,23 @@ def test_a_batch_that_fails_where_nothing_can_be_rerun_is_given_up_at_once(
     assert t.tick() == 0
     assert t.seed.reruns() == []
     assert_given_up(t, batch, "its checks failed: " + names)
+
+
+def test_a_rerun_not_shown_yet_whose_repeat_is_refused_is_waited_for_up_to_the_limit(t, capsys):
+    # GitHub refuses the repeat since the rerun it accepted is in progress.
+    batch = failing_batch(t, capsys)
+    assert t.tick() == 0
+
+    for since in (GRACE, HOUR - 1):
+        t.after(since)
+        refused(t)
+        assert t.tick() == 0
+        assert_going_on(t, batch)
+    t.after(HOUR)
+    refused(t)
+    assert t.tick() == 0
+    assert t.seed.reruns() == [RUN]
+    assert_given_up(t, batch, "its checks failed: build")
 
 
 def test_a_failed_check_whose_run_is_not_over_is_waited_for(t, capsys):
@@ -428,28 +445,16 @@ def suspects(t, *prs):
     assert t.built == [list(prs)]
 
 
-CHANGES = [
-    lambda t, pr: t.seed.pr_labels(pr),
-    lambda t, pr: (t.seed.pr_head(pr, OLDEST),
-                   t.seed.compared(head_of(pr), OLDEST, "ahead", (OLDEST, "More widgets"))),
-    lambda t, pr: t.seed.pr(pr, "closed", "orch/%d-widget" % (pr - 10), "main"),
-    lambda t, pr: t.seed.labels(pr - 10, "orch:done", "needs-human"),
-    lambda t, pr: t.seed.labels(pr - 10, "orch:done", "orch:sync"),
-    lambda t, pr: t.seed.labels(pr - 10, "orch:done", "orch:running"),
-]
-CHANGED = ["its label removed", "a new commit", "closed", "needs-human", "orch:sync", "running"]
-
-
-@pytest.mark.parametrize("change", CHANGES, ids=CHANGED)
+@each_leaving
 def test_a_suspect_that_changes_while_it_waits_is_none_and_the_others_stay_in_their_order(
-        t, change):
+        t, leaving):
     t.full()
     suspects(t, 11, 12, 13, 14, 15, 16)
     t.ticks(1)
     assert t.built[1:] == [[11, 12, 13]]
 
     # The batch under test does not hold it, so it goes on.
-    change(t, 14)
+    leaving.change(t, 14)
     t.ticks(3)
     assert t.merged(11, 12, 13, 14, 15) == [True, True, True, False, True]
     assert t.built[1:] == [[11, 12, 13]]
@@ -457,28 +462,28 @@ def test_a_suspect_that_changes_while_it_waits_is_none_and_the_others_stay_in_th
     assert_blamed(t, 16)
 
 
-@pytest.mark.parametrize("change", CHANGES, ids=CHANGED)
-def test_a_suspect_that_changes_in_the_batch_gives_it_up_and_the_others_stay_suspects(t, change):
+@each_leaving
+def test_a_suspect_that_changes_in_the_batch_gives_it_up_and_the_others_stay_suspects(t, leaving):
     t.full()
     suspects(t, 11, 12, 13, 14, 15, 16)
     t.ticks(1)
     t.approved(7, 17)
 
-    change(t, 12)
+    leaving.change(t, 12)
     t.ticks(2)
     # Half of PRs #11, #13, #14, #15 and #16.
     assert t.built[1:] == [[11, 12, 13], [11, 13]]
 
 
-@pytest.mark.parametrize("change", CHANGES, ids=CHANGED)
-def test_a_suspect_that_changes_in_its_turn_alone_leaves_the_turn_to_the_next(t, change):
+@each_leaving
+def test_a_suspect_that_changes_in_its_turn_alone_leaves_the_turn_to_the_next(t, leaving):
     t.full()
     suspects(t, 11, 12)
     t.seed.checks(11, "all", "pending")
     t.ticks(1)
     t.approved(3, 13)
 
-    change(t, 11)
+    leaving.change(t, 11)
     t.ticks(1)
     assert_blamed(t, 12)
     assert (t.built, t.merged(11, 13)) == ([[11, 12]], [False, False])
