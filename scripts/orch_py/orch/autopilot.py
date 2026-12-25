@@ -27,7 +27,8 @@ base branches - the one rerun of a failing one's failed jobs, which the Base
 breakage module judges, the issue filed when that does not help, which the
 Breakage issue module writes, and that issue's close or `base` stop, which the
 Breakage end module judges - and Pickup's own base and plan for such an issue;
-the upkeep of the merge approvals; the merge queue's steps, which the Merge step
+what is still owed to the PRs of a merged batch, which the Batch landing module
+pays; the upkeep of the merge approvals; the merge queue's steps, which the Merge step
 module takes; `tick --queue`, the looks at the PRs the queue waits for between
 two ticks, over the Queue look module; sync detection's recovery syncs, which the Merge sync module makes,
 its `ci` and `sync` stops and its base notice; the release with no stop of a
@@ -174,6 +175,7 @@ from orch.base_breakage import FailingCommit, failing_commit, newest_green, reru
 from orch.base_ci import (BaseCi, BaseReadings, base_commits_ci, base_commits_of, base_synced,
                           contained_commit)
 from orch.base_notice import base_notice_posted, base_notice_text
+from orch.batch_landing import landings_tend
 from orch.blockers import open_references
 from orch.branch import branch_name_flow
 from orch.breakage_end import (DUPLICATE_KIND, Work, aftermath, base_stop_holds, base_stop_text,
@@ -208,6 +210,7 @@ from orch.issue_timeline import (Entry, timeline_answers, timeline_body, timelin
 from orch.marked_comment import marked_comment_write
 from orch.merge_approval import (MERGE_LABEL, MERGE_LABEL_ENTRY, Approver, OpenPrs,
                                  OpenPrsReading, QueuedPr, Upkeep)
+from orch.merge_queue import known_tip
 from orch.merge_settle import base_settled
 from orch.merge_step import QueueRun
 from orch.merge_sync import SyncEnd, SyncPr, queue_sync
@@ -1724,11 +1727,13 @@ def breakage_file(watch: BasesWatch, base: str, ci: BaseCi, failing: FailingComm
     return BreakageIssue(filed, base, failing.first)
 
 
-def approvals_tend(tick_run: TickRun, approver: Approver,
+def approvals_tend(tick_run: TickRun, approver: Approver, bases: BaseReadings,
                    held: Set[str]) -> Optional[List[QueuedPr]]:
     """The tick's upkeep of the merge approvals: one listing of the open PRs
     carrying orch:merge, fork PRs dropped, one read of all their issues, then
-    <approver>'s tend on each, <held> naming the issues with a claim held. Where
+    <approver>'s tend on each, <held> naming the issues with a claim held. A PR
+    whose head is in its base, by the tips <bases> knows, is left as it is and is
+    not in the merge queue: GitHub has yet to show it as merged. Where
     the listing or the read of the issues fails, it warns, tends none and ends
     no wait; a PR whose read or write fails is warned of and left for the next
     tick, and a GitHub pause holding after it ends the upkeep. It adds no
@@ -1753,9 +1758,15 @@ def approvals_tend(tick_run: TickRun, approver: Approver,
     queued: List[QueuedPr] = []
     unread = {pr.number for pr in labelled}
     waiting: Set[Tuple[int, str]] = set()
+    git = tick_run.ap.git
+    tips = {base: known_tip(bases, base) for base in {pr.pr.base for pr in labelled}}
     for pr in labelled:
+        tip = tips[pr.pr.base]
+        if tip is not None and git.is_ancestor(pr.pr.head_oid, tip):
+            unread.remove(pr.number)
+            continue
         try:
-            upkeep = approver.tend(pr, standings, held, handle)
+            upkeep = approver.tend(pr, standings, held, handle, git)
             unread.remove(pr.number)
         except GhFailed as failed:
             upkeep = Upkeep("could not check its approval: " + gh_reason(failed.stderr))
@@ -1783,7 +1794,7 @@ def queue_part(tick_run: TickRun, readings: TickReadings, held: Set[str],
     it, no step is taken and <left> stays as it was. The issues whose claim a
     step left held."""
     approver = Approver(tick_run.gh)
-    queued = approvals_tend(tick_run, approver, held)
+    queued = approvals_tend(tick_run, approver, readings.bases, held)
     if queued is None or github_paused(tick_run):
         return set()
     run = QueueRun(tick_run, approver, readings, settings.grace, settings.merge_batch,
@@ -2067,13 +2078,16 @@ def done_pr_step(detection: SyncDetection, detected: DetectedPr) -> StepEnd:
     """<detection>'s step on the open PR of <detected>, whose issue is at
     orch:done, not approved for merging. One that conflicts takes
     conflicting_pr_step, else one that is failing failing_pr_step; any other
-    needs nothing, and its base's CI is not read. Raises GhFailed on a failed
+    needs nothing, and its base's CI is not read, nor does one whose head is in its
+    base, which GitHub has yet to show as merged. Raises GhFailed on a failed
     read."""
-    if detected.pr.mergeable == "CONFLICTING":
-        conflicting_pr_step(detection, detected)
+    pr, bases = detected.pr, detection.readings.bases
+    conflicting = pr.mergeable == "CONFLICTING"
+    failed = () if conflicting else pr_failed(detection.tick_run.gh, pr)
+    if not (conflicting or failed) or bases.holds(pr.base, pr.head_oid):
         return StepEnd(held=False, waits=False)
-    failed = pr_failed(detection.tick_run.gh, detected.pr)
-    if not failed:
+    if conflicting:
+        conflicting_pr_step(detection, detected)
         return StepEnd(held=False, waits=False)
     return failing_pr_step(detection, detected, failed)
 
@@ -2586,12 +2600,13 @@ def tick_verb(ap: Autopilot) -> int:
     limit-pause checks (usage, core, graphql), the watch over the base branches'
     CI (bases_watch, which reruns a failing one's failed jobs, or files the issue
     of its breakage, and closes or stops an open one that is a duplicate, whose
-    fix was merged or whose base is green; with base-breakage off it does only the latter), the
+    fix was merged or whose base is green; with base-breakage off it does only the latter), what
+    is still owed to the PRs of a merged batch (landings_tend, in batch_landing.py), the
     upkeep of the merge approvals (approvals_tend, one listing of the PRs and one read of their
     issues, a PR read alone only before a write or where those two do not answer for it, and the
     claims afresh before it withdraws one) and the merge queue's steps on the
     PRs it found approved (queue_steps, in queue_steps.py, at most one per base
-    branch), all three held by an early pause and not by a usage pause (a held usage or early
+    branch), all four held by an early pause and not by a usage pause (a held usage or early
     pause ends the tick after them), the hourly housekeeping, sync detection
     when auto-sync is true, from the done table less the issues the close closed
     and on the tick's newest readings of the open PRs and the bases' CI, with the
@@ -2817,6 +2832,8 @@ def tick_pass(tick_run: TickRun, settings: TickSettings, status: StatusFile,
         held_claims_record(tick_run, status, held, watched.held, STANDING_BASE_PHASE)
         # A stop put needs-human on the issue after the done table was read.
         table = [row for row in table if row[0] not in watched.stopped]
+        if not github_paused(tick_run):
+            landings_tend(tick_run)
     if early_paused:
         # This pause ends the tick early, which leaves nothing to look at.
         left.settling.clear()

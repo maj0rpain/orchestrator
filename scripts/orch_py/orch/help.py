@@ -164,7 +164,10 @@ orch.sh - deterministic operations for the orchestrator flow
                               branch it takes one step: it combines the
                               approved PRs that merge cleanly, at most
                               merge-batch of them, opens one batch PR for them
-                              and merges it once its CI is green; or, where no
+                              and merges it once its CI is green, which each
+                              PR in it is told in a comment, one GitHub still
+                              shows open ten minutes later being closed; or,
+                              where no
                               batch can be built or merge-batch is 1, it takes
                               one approved PR, syncs it
                               in its side checkout when it lacks the base's

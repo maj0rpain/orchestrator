@@ -2319,17 +2319,18 @@ class FakeGh:
         self._pr_known(n)
         return _comments(n, _pr_comments_path(self.store, n))
 
-    def pr_close(self, n: int, comment: str) -> None:
-        """The stored PR CLOSED, <comment> appended by fake-gh - but closing
-        one already CLOSED succeeds and appends no comment, as GitHub does.
+    def pr_close(self, n: int, comment: str = "") -> None:
+        """The stored PR CLOSED, a <comment> given appended by fake-gh - but
+        closing one already CLOSED succeeds and appends no comment, as GitHub does.
         An open PR whose head branch is gone from origin is closed the same
         way, with the comment: telling it apart would read origin with git
         in the working directory, which an in-process fake has none of."""
-        self._failing("adapter_pr_close", compound=True)
+        self._failing("adapter_pr_close", compound=bool(comment))
         self._pr_known(n)
         if _pr_state(self.store, n) == "CLOSED":
             return
-        self._comment_append(_pr_comments_path(self.store, n), comment)
+        if comment:
+            self._comment_append(_pr_comments_path(self.store, n), comment)
         _pr_state_write(self.store, n, "CLOSED")
 
     # --- CI-evidence operations ---

@@ -14,7 +14,7 @@ from orch.base_ci import BaseCi
 from orch.breakage_issue import BreakageIssue
 from orch.ci import ci_names_block
 from orch.markdown import code_span
-from orch.marked_comment import marked_comment_info, marked_comment_write
+from orch.marked_comment import marked_comment_write
 
 BASE_NOTICE_KIND = "base-notice"
 
@@ -37,5 +37,4 @@ def base_notice_text(head: str, base: str, ci: BaseCi, breakage: Optional[Breaka
 def base_notice_posted(gh, pr: int, head: str) -> bool:
     """Whether PR #<pr> has a base notice for its head SHA <head>, a trusted
     comment. Raises GhFailed on a failed read."""
-    infos = map(marked_comment_info, comments.trusted_or_raise(gh, str(pr), "pr"))
-    return any((info.kind, info.arg) == (BASE_NOTICE_KIND, head) for info in infos)
+    return comments.marked_posted(gh, pr, BASE_NOTICE_KIND, head)

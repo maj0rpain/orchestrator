@@ -91,6 +91,12 @@ def base_tip(git, base: str) -> str:
     return base_chain(git, base, 1)[0]
 
 
+def base_holds(git, base: str, sha: str) -> bool:
+    """Whether the branch <base> on origin, fetched now, has the commit <sha>, which
+    the clone then has too. Raises GhFailed where git cannot read the branch."""
+    return git.is_ancestor(sha, base_tip(git, base))
+
+
 def was_rerun(check: CommitCheck) -> bool:
     """Whether the Actions run behind <check> was rerun, whoever asked for it."""
     return check.attempt is not None and check.attempt > 1
@@ -167,6 +173,12 @@ class BaseReadings:
         if isinstance(reading, BaseCi):
             return reading.tip
         return base_tip(self._git, base)
+
+    def holds(self, base: str, sha: str) -> bool:
+        """Whether the branch <base> has the commit <sha>, by its tip as `tip`
+        answers it: an open PR into it with that head is one GitHub has yet to show
+        as merged. Raises GhFailed where git cannot read the branch."""
+        return self._git.is_ancestor(sha, self.tip(base))
 
     def tip_moved(self, base: str) -> None:
         """Drops the reading of the branch <base>, which the tick may just

@@ -41,6 +41,9 @@ class BatchGit(FakeGit):
     def has_commit(self, sha):
         return True
 
+    def is_ancestor(self, commit, of):
+        return commit in self.merged.get(of, []) or super().is_ancestor(commit, of)
+
     def merge_base(self, one, other):
         return "f" * 40
 

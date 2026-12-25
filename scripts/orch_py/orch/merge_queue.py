@@ -15,9 +15,10 @@ A turn reads the base branch's own CI first, from the Base CI module
 (orch/base_ci.py). A failed check there holds the whole queue, so no PR is
 blamed for it. Only the fix, the PR that repairs that base breakage, is not
 held: it goes first, and its base's CI is left out of account.
-A PR whose head lacks the base's tip is synced first (orch/merge_sync.py). Then
-it reads the PR's counted checks, by `review ci`'s rule, on a head that
-contains that tip, and whether the base's protection blocks its merge. A wait on
+A PR whose head is in the base already is left alone, since GitHub has yet to show
+it as merged. One whose head lacks the base's tip is synced first
+(orch/merge_sync.py). Then it reads the PR's counted checks, by `review ci`'s
+rule, on a head that contains that tip, and whether the base's protection blocks its merge. A wait on
 such a PR has a limit, after which it is set aside: the caller times it
 (orch/merge_wait.py). A turn that ends in a write is judged before the claim is
 taken, so under the claim the caller judges it again and acts only on the same
@@ -47,6 +48,8 @@ WAIT_MAX_WORDS = "an hour"
 WAITED_OUT = WAIT_MAX_WORDS + " after it was up to date with its base, "
 NO_CHECKS = ("it has no checks, and the merge queue needs CI: it merges only what CI has"
              " tested")
+LANDED = ("the merge queue of %s waits: it has the head of PR #%d, which GitHub does not show as"
+          " merged yet")
 PROTECTED = ("the protection of %s blocks its merge, such as over a missing review or a required"
              " check that has not reported")
 
@@ -139,6 +142,8 @@ def turn_of(gh, bases: BaseReadings, pr: Union[QueuedPr, BatchPr], grace: float,
     if base.failed and not fix:
         return Turn(Move.WAIT, "the merge queue of %s waits: its CI fails at %s: %s"
                     % (pr.base, base.judged, ", ".join(base.failed)))
+    if bases.holds(pr.base, pr.head):
+        return Turn(Move.WAIT, LANDED % (pr.base, pr.number))
     compared = gh.commits_compared(base.tip, pr.head)
     # Commits GitHub cannot compare are the sync's to judge.
     if compared is None or not compared.contains:

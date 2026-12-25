@@ -59,11 +59,12 @@ class QueueRun(NamedTuple):
 
 class MergeEnd(NamedTuple):
     """What a call to merge a PR came to: whether GitHub <merged> it, and its
-    <refusal>, why it did not; "" too for a head that moved and for a call with no
-    answer."""
+    <refusal>, why it did not; "" too for a head that moved and for a call that is
+    <unanswered>, which may have merged it."""
 
     merged: bool
     refusal: str = ""
+    unanswered: bool = False
 
 
 def merge_at_head(run: QueueRun, pr: Union[QueuedPr, BatchPr]) -> MergeEnd:
@@ -78,7 +79,7 @@ def merge_at_head(run: QueueRun, pr: Union[QueuedPr, BatchPr]) -> MergeEnd:
         run.readings.merged_into(pr.base)
         warn("PR #%d: GitHub did not answer its merge: %s - the next tick finds whether it merged"
              % (pr.number, gh_reason(failed.stderr)))
-        return MergeEnd(False)
+        return MergeEnd(False, unanswered=True)
     if isinstance(answer, Merged):
         run.readings.merged_into(pr.base)
         settle_start(tick_run.main, pr.base,

@@ -32,6 +32,7 @@ from typing import (Container, Dict, List, Mapping, NamedTuple, Optional, Sequen
                     Union)
 
 from orch import comments
+from orch.base_ci import base_holds
 from orch.branch import PushedTips, branch_name_batch, branch_name_flow
 from orch.branch_record import branch_issue_of, branch_record
 from orch.ci import ci_counted_probe
@@ -599,7 +600,7 @@ class Approver:
         return ""
 
     def tend(self, listed: LabelledPr, standings: Mapping[int, Standing],
-             claimed: Container[str], handle: str) -> Upkeep:
+             claimed: Container[str], handle: str, git) -> Upkeep:
         """Keeps the approval on the PR <listed> honest: a label that cannot
         count is returned (return_refused), one with no record gets a record of
         the PR's head (record_hand_added), and one whose record is not of that
@@ -608,10 +609,11 @@ class Approver:
         not yet updated the record. <claimed> names the issues with a claim
         held as the tick began. An approval that stands by the listing and its
         issue among <standings> costs no read of its own; every other is judged
-        by single reads of the PR, so that no write rests on the listing. The
-        Upkeep, naming what did not land, for the caller to try again, and the
-        PR where it holds an approval. Raises GhFailed on a failed read, having
-        written nothing."""
+        by single reads of the PR, so that no write rests on the listing. None is
+        returned or withdrawn while the PR's head is in its base (withdraw), as the
+        git adapter <git> finds it. The Upkeep, naming what did not land, for the
+        caller to try again, and the PR where it holds an approval. Raises GhFailed
+        on a failed read, having written nothing."""
         issue = flow_issue_of(listed.head)
         listed_seen = self.approval_listed(listed, issue, standings)
         if listed_seen is not None and self.stands(listed_seen, claimed):
@@ -624,13 +626,13 @@ class Approver:
             return Upkeep(self.label_off(seen))
         refusal = self.refusal(seen)
         if refusal:
-            return self.return_refused(seen, refusal)
+            return self.return_refused(seen, refusal, git)
         queued = queued_of(seen, listed, claimed)
         if seen.mark is None:
             return self.record_hand_added(seen, queued)
         if self.stands(seen, claimed):
             return Upkeep(queued=queued)
-        return self.withdraw_outdated(seen, queued, handle)
+        return self.withdraw_outdated(seen, queued, handle, git)
 
     def approval_listed(self, listed: LabelledPr, issue: Optional[int],
                         standings: Mapping[int, Standing]) -> Optional[Seen]:
@@ -663,7 +665,7 @@ class Approver:
             return False
         return seen.mark.sha == seen.pr.head_oid or in_session(seen, claimed)
 
-    def return_refused(self, seen: Seen, refusal: str) -> Upkeep:
+    def return_refused(self, seen: Seen, refusal: str, git) -> Upkeep:
         """Returns the approval <seen>, which cannot count for <refusal>: its
         withdrawal comment, then the label off. The whole approval is read
         again just before the comment (changed), and one that changed is left
@@ -671,7 +673,7 @@ class Approver:
         written nothing."""
         if self.changed(seen):
             return Upkeep()
-        return Upkeep(self.withdraw(seen, returned_text(seen.pr.head_oid, refusal)))
+        return Upkeep(self.withdraw(seen, returned_text(seen.pr.head_oid, refusal), git))
 
     def record_hand_added(self, seen: Seen, queued: QueuedPr) -> Upkeep:
         """Records the approval <seen>, a label added by hand with no record
@@ -684,7 +686,7 @@ class Approver:
         unposted = self.comment(seen.number, "its approval record", record_text(seen.pr.head_oid))
         return Upkeep(unposted) if unposted else Upkeep(queued=queued, new=True)
 
-    def withdraw_outdated(self, seen: Seen, queued: QueuedPr, handle: str) -> Upkeep:
+    def withdraw_outdated(self, seen: Seen, queued: QueuedPr, handle: str, git) -> Upkeep:
         """Withdraws the approval <seen>, whose record is not of the PR's head,
         @mentioning <handle>: its withdrawal comment, then the label off. Just
         before the comment the claims are read again, then the whole approval
@@ -699,7 +701,7 @@ class Approver:
         # again after the claims.
         if claim_of(self.gh.claim_list(), seen.issue) is not None or self.changed(seen):
             return Upkeep(queued=queued._replace(busy=True))
-        return Upkeep(self.withdraw(seen, withdrawn_text(head, recorded, compared, handle)))
+        return Upkeep(self.withdraw(seen, withdrawn_text(head, recorded, compared, handle), git))
 
     def approval_read(self, number: int, issue: Optional[int]) -> Optional[Seen]:
         """The approval on PR #<number> of flow issue #<issue>, None for no
@@ -734,10 +736,15 @@ class Approver:
         mark = self.latest_mark(seen.number, added)
         return mark is not None and mark.kind == "approval" and mark != seen.mark
 
-    def withdraw(self, seen: Seen, text: str) -> str:
+    def withdraw(self, seen: Seen, text: str, git) -> str:
         """Posts the withdrawal comment <text> on the PR of <seen>, then takes
         the label off, which stays on where the comment did not land: "" or
-        what did not land."""
+        what did not land. A PR whose head is in its base, fetched now through
+        <git>, keeps both: GitHub has yet to show it as merged, and its issue may
+        be closed already. Raises GhFailed where git cannot read that base,
+        having written nothing."""
+        if base_holds(git, seen.pr.base, seen.pr.head_oid):
+            return ""
         return self.comment(seen.number, "its withdrawal", text) or self.label_off(seen)
 
     def label_off(self, seen: Seen) -> str:

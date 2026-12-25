@@ -3102,11 +3102,15 @@ class Gh:
                 return Checks(pending)
             raise Unparsed(CHECKS_UNPARSED) from None
 
-    def pr_close(self, n: int, comment: str) -> None:
-        """Closes the PR, posting <comment> on it."""
+    def pr_close(self, n: int, comment: str = "") -> None:
+        """Closes the PR, posting <comment> on it where one is given. One closed
+        already is no failure, and a merged one is."""
+        args = ["pr", "close", str(n)]
+        if comment:
+            args += ["--comment", comment]
         # gh posts the comment first and closes second, so a failed close can
         # leave the comment, and a rerun would post it twice.
-        self._gh(["pr", "close", str(n), "--comment", comment], compound=True)
+        self._gh(args, compound=bool(comment))
 
     # --- CI-evidence operations (#476): each decides nothing ---
 

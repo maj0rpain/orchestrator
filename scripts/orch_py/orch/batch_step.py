@@ -22,6 +22,7 @@ from typing import Iterator, List, NamedTuple, Optional, Sequence, Set
 from orch import liveness
 from orch.base import LookupAdapters, default_branch
 from orch.base_ci import base_tip, pr_head_fetched
+from orch.batch_landing import Landing, landing_drop, landing_pay, landing_start
 from orch.batch_pr import BatchPr, BatchRecord, batch_body, batch_record, batch_title
 from orch.branch import branch_name_batch
 from orch.ci import VERDICT_GREEN, ci_look_classify
@@ -91,10 +92,12 @@ def _workflows_changed(git, tip: str, pr: QueuedPr) -> bool:
 
 def _qualifies(run: QueueRun, tip: str, pr: QueuedPr) -> bool:
     """Whether <pr>, whose issue is free, may join a batch on the base commit
-    <tip>: its counted checks are green at its approved head, which is fetched,
-    and it changes no workflow file. A failed read is warned of and leaves the PR
-    out."""
+    <tip>: that commit does not have its head yet, its counted checks are green at
+    its approved head, which is fetched, and it changes no workflow file. A failed
+    read is warned of and leaves the PR out."""
     tick_run = run.tick_run
+    if tick_run.ap.git.is_ancestor(pr.head, tip):
+        return False
     try:
         look = tick_run.gh.pr_look(pr.number)
         if look.head_oid != pr.head or ci_look_classify(look).word != VERDICT_GREEN:
@@ -236,41 +239,53 @@ def _batch_merge(run: QueueRun, batch: OpenBatch, prs: Sequence[QueuedPr],
     """Merges the <batch>, whose <turn> came to it and which holds <prs>, under
     the claims on all their issues, taken together or not at all, and releases
     each of them whatever came of it: the issues whose claim stays held. A claim
-    another watcher holds ends the step silently."""
+    another watcher holds ends the step silently. Once they are released, each PR
+    of a merged batch gets its comment (landing_pay)."""
     tick_run = run.tick_run
     issues = list(dict.fromkeys(str(pr.issue) for pr in prs))
     if not step_claims(tick_run, issues, STANDING_MERGE_PHASE, "merge PR #%d" % batch.pr.number):
         return set()
     try:
-        _merge_claimed(run, batch, prs, turn)
+        landing = _merge_claimed(run, batch, prs, turn)
     finally:
         held = {issue for issue in issues
                 if not step_claim_release(tick_run, issue, STANDING_MERGE_PHASE)}
+    if landing is not None:
+        landing_pay(tick_run, landing)
     return held
 
 
-def _merge_claimed(run: QueueRun, batch: OpenBatch, prs: Sequence[QueuedPr], turn: Turn) -> None:
+def _merge_claimed(run: QueueRun, batch: OpenBatch, prs: Sequence[QueuedPr],
+                   turn: Turn) -> Optional[Landing]:
     """Merges the <batch>, its <turn> judged before the claims on the issues of
     <prs> were taken, where all that rests on still holds as it is read again
     under them: the batch PR and its turn, each PR's approval and issue
     (Approver.still_queued) and, last of all, the base's tip. A batch that
-    changed is left to the next tick. After the merge the batch branch is
-    deleted."""
+    changed is left to the next tick. The landing record is written just before
+    the merge, and dropped where GitHub refuses it; one with no answer keeps it for
+    the next tick. After the merge the batch branch is deleted. The Landing of a
+    batch merged, else None."""
     pr, git = batch.pr, run.tick_run.ap.git
     what = "PR #%d" % pr.number
     if not still_due(what, "judge its turn again", lambda: (
             batch_read(run, pr.number, pr.base) == batch
             and turn_of(run.tick_run.gh, run.readings.bases, pr, run.grace, fix=False) == turn)):
-        return
+        return None
     if not still_due(what, "merge it", lambda: (
             all(run.approver.still_queued(one) for one in prs)
             and base_tip(git, pr.base) == turn.tip)):
-        return
+        return None
+    main = run.tick_run.main
+    landing = landing_start(main, pr, [one.number for one in prs], int(run.tick_run.ap.clock()))
     end = merge_at_head(run, pr)
-    if end.refusal:
-        _left_open(pr, end.refusal)
     if end.merged:
         _branch_delete(git, pr)
+        return landing
+    if not end.unanswered:
+        landing_drop(main, pr.number)
+    if end.refusal:
+        _left_open(pr, end.refusal)
+    return None
 
 
 def _branch_delete(git, batch: BatchPr) -> None:

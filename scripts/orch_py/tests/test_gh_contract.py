@@ -3265,11 +3265,15 @@ def test_a_pr_close_posts_its_comment_and_is_a_compound_write_given_up_at_once(f
     assert sleeps == []
 
 
-def test_a_bare_close_keeps_the_retry(fixture_gh):
-    argv = ["issue", "close", "5", "--reason", "completed"]
+@pytest.mark.parametrize("argv, close", [
+    (["issue", "close", "5", "--reason", "completed"],
+     lambda gh: gh.issue_close(5, reason="completed")),
+    (["pr", "close", "5"], lambda gh: gh.pr_close(5)),
+], ids=["an issue", "a PR"])
+def test_a_bare_close_keeps_the_retry(fixture_gh, argv, close):
     fixture_gh.reply(argv, stderr=SECONDARY + "\n", exit=1, then=[("", "", 0)])
 
-    real_gh(fixture_gh).issue_close(5, reason="completed")
+    close(real_gh(fixture_gh))
 
     assert fixture_gh.argvs() == [argv, argv]
 

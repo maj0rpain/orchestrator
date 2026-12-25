@@ -615,6 +615,27 @@ tested, so GitHub shows each PR in it as merged too, and its branch is deleted.
 What a batch holds is read from the batch PR's body, so a restarted watcher goes
 on with it.
 
+A PR merged in a batch looks like any merged PR, with its own commits in the
+base's history. The merge itself is the batch PR's, so the watcher posts one
+comment on each PR that links the batch PR. GitHub can take a moment to show
+these PRs as merged. Until it does, an open PR whose head commit is in its base
+is left as it is, also when its issue is closed by then: it keeps its approval,
+and it is neither synced, put in a batch nor set aside.
+
+A PR of the batch that GitHub still shows open ten minutes after the merge,
+although its head commit is in its base, is closed by the watcher, with a
+comment that says so. It then shows as closed and not as merged, so its flow
+does not count as finished: as for any PR closed without a merge, its side
+checkout is not cleaned up for you, and is yours to remove.
+
+What is still owed to the PRs of a batch is kept from just before the merge in a
+file per batch PR, under `.orchestrator/autopilot/batch-landing/` in the main
+checkout. So the next tick, also of a restarted watcher, posts a comment or
+makes a close that failed. No PR gets the same comment twice. When GitHub did
+not answer the merge, nothing is posted until it shows the batch PR as merged,
+and the file is dropped when the merge was refused or did not happen. Losing the
+file costs only the comments and closes still missing.
+
 A batch PR that cannot be merged is left open, and the watcher's log says why on
 every tick. This happens when its checks fail or take too long, the base moved,
 the protection blocks it, GitHub refuses the merge, somebody pushed to its
