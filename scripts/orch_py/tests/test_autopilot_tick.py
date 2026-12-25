@@ -104,7 +104,8 @@ class Children:
     """The fake process starter of the tick's children, each kept in
     <calls> as (argv, how it was started) and each the orch.sh beside the
     package's plugin root: `init <slug> --issue <n>` holds a spec-phase flow
-    of that issue in its side checkout, `redo <phase>` steps its flow back
+    of that issue on the base main in its side checkout, `base set <branch>
+    --flow` records that base on its flow, `redo <phase>` steps its flow back
     (REDO_TO), and `autopilot run <issue>` does nothing. A noun in <notes>
     writes that to its stderr and succeeds; one in <fails> writes its stderr
     there and exits 1 instead; one in <unstartable> cannot be started at
@@ -143,11 +144,19 @@ class Children:
         if noun in self.notes:
             how["stderr"].write(self.notes[noun].encode())
         if noun == "init":
-            hold_flow(Path(how["cwd"]), slug=argv[2], issue=int(argv[4]), phase="spec")
+            hold_flow(Path(how["cwd"]), slug=argv[2], issue=int(argv[4]), phase="spec",
+                      base="main")
+        elif noun == "base":
+            self._flow_update(how["cwd"], base=argv[3])
         elif noun == "redo":
-            state = json.loads((Path(how["cwd"]) / ".orchestrator" / "state.json").read_text())
-            hold_flow(Path(how["cwd"]), **dict(state, phase=REDO_TO[argv[2]]))
+            self._flow_update(how["cwd"], phase=REDO_TO[argv[2]])
         return child
+
+    @staticmethod
+    def _flow_update(side, **changes):
+        """The flow in the side checkout <side> with <changes> made."""
+        state = json.loads((Path(side) / ".orchestrator" / "state.json").read_text())
+        hold_flow(Path(side), **dict(state, **changes))
 
     def of(self, noun):
         """The argv and how of each start of <noun>, in order."""

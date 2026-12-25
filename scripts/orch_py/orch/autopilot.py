@@ -48,7 +48,7 @@ import sys
 import tempfile
 import time
 from typing import (Any, Callable, ContextManager, Dict, FrozenSet, List, Mapping, NamedTuple,
-                    Optional, Set, Tuple)
+                    Optional, Sequence, Set, Tuple)
 
 from orch import history, liveness
 from orch.agent import autopilot_setting_check, default_plugin_root
@@ -61,8 +61,8 @@ from orch.base_notice import base_notice_posted, base_notice_text
 from orch.blockers import open_references
 from orch.branch import branch_name_flow
 from orch.breakage_issue import (BROKEN_LABEL, BROKEN_LABEL_ENTRY, BUG, BreakageIssue,
-                                 breakage_body, breakage_labels, breakage_read, breakage_title,
-                                 open_breakage_issues)
+                                 breakage_body, breakage_issue_of, breakage_labels, breakage_read,
+                                 breakage_title, open_breakage_issues)
 from orch.checkout import checkout_has_flow, main_checkout_or_die
 from orch.ci import (FAILING_BUCKETS, VERDICT_FAILING, VERDICT_RUNNING, ci_classify, ci_counted,
                      ci_grace_or_die)
@@ -1304,50 +1304,56 @@ def watched_bases(tick_run: TickRun, prs: OpenPrsReading, setting: str,
 
 
 def bases_watch(tick_run: TickRun, readings: TickReadings, setting: str,
-                labels_check: Callable[[], None]) -> None:
+                labels_check: Callable[[], None]) -> List[BreakageIssue]:
     """The tick's watch over its base branches (watched_bases, by the
     base-breakage <setting>), whose CI it reads through <readings>, once each:
     base_watch on each. It lists the open issues of base breakages first, and
     where that fails it warns and leaves every base for the next tick. A GitHub
-    pause holding ends it."""
+    pause holding ends it. The open issues of base breakages the tick knows of:
+    those listed, none where that failed, and those it filed."""
     try:
         issues = open_breakage_issues(tick_run.gh)
     except GhFailed as failed:
         warn("could not list the open issues labelled %s: %s - no failing base branch is rerun and"
              " no issue is filed this tick" % (BROKEN_LABEL, gh_reason(failed.stderr)))
-        return
+        return []
     oldest: Dict[str, BreakageIssue] = {}
     for issue in issues:
         oldest.setdefault(issue.base, issue)
+    filed: List[BreakageIssue] = []
     for base in watched_bases(tick_run, readings.prs, setting, issues):
         if github_paused(tick_run):
-            return
-        base_watch(tick_run, readings.bases, base, oldest.get(base),
-                   setting == BASE_BREAKAGE_FIX, labels_check)
+            break
+        new = base_watch(tick_run, readings.bases, base, oldest.get(base),
+                         setting == BASE_BREAKAGE_FIX, labels_check)
+        if new is not None:
+            filed.append(new)
+    return issues + filed
 
 
 def base_watch(tick_run: TickRun, bases: BaseReadings, base: str,
                issue: Optional[BreakageIssue], fix: bool,
-               labels_check: Callable[[], None]) -> None:
+               labels_check: Callable[[], None]) -> Optional[BreakageIssue]:
     """The tick's step on the branch <base>, where its CI in <bases> fails:
     base_rerun, then, where no answer to it is awaited, breakage_file. With an
     open <issue> for that base it does neither, and says so. A failed read warns
-    and leaves the base for the next tick."""
+    and leaves the base for the next tick. The issue it filed, None for none."""
     try:
         ci = bases.newest(base)
         if not ci.failed:
-            return
+            return None
         if issue is not None:
             warn(breakage_open_text(base, ci, issue))
-            return
+            return None
         failing = failing_commit(ci)
     except GhFailed as failed:
         warn("could not judge the CI of %s: %s - the next tick tries again"
              % (base, gh_reason(failed.stderr)))
-        return
+        return None
     refused = base_rerun(tick_run, base, failing)
-    if refused is not None:
-        breakage_file(tick_run, base, ci, failing, refused, fix, labels_check)
+    if refused is None:
+        return None
+    return breakage_file(tick_run, base, ci, failing, refused, fix, labels_check)
 
 
 def breakage_open_text(base: str, ci: BaseCi, issue: BreakageIssue) -> str:
@@ -1394,32 +1400,34 @@ def base_rerun(tick_run: TickRun, base: str, failing: FailingCommit) -> Optional
 
 
 def breakage_file(tick_run: TickRun, base: str, ci: BaseCi, failing: FailingCommit,
-                  refused: Dict[int, str], fix: bool, labels_check: Callable[[], None]) -> None:
+                  refused: Dict[int, str], fix: bool, labels_check: Callable[[], None]
+                  ) -> Optional[BreakageIssue]:
     """Files the issue of the breakage of the branch <base>, whose CI fails as
     <ci> says, once no rerun on <failing> still runs, <refused> naming the runs
     GitHub would not rerun; with <fix>, under the label that starts autopilot on
     it. The tick's <labels_check> runs first, its death ending the tick with
     nothing filed. A failed read or write warns and files nothing, and the next
-    tick tries again; so does a GitHub pause a read met."""
+    tick tries again; so does a GitHub pause a read met. The issue filed, None
+    for none."""
     gh = tick_run.gh
     fails = "the CI of %s fails at %s" % (base, failing.sha)
     try:
         results = rerun_results(gh, failing, refused, tick_run.ap.clock())
         if results is None:
-            return
+            return None
         breakage = breakage_read(gh, base, ci, failing, results)
     except GhFailed as failed:
         warn("%s: could not read what its issue needs: %s - the next tick tries again"
              % (fails, gh_reason(failed.stderr)))
-        return
+        return None
     if github_paused(tick_run):
-        return
+        return None
     labels_check()
     ready = TriageLabels(lambda: tick_run.main).label("ready-for-agent")
     unready = subshell(lambda: filing_labels_ready(
         gh, [BUG, ready_label(ready)], hint="no issue is filed for %s this tick" % base))
     if unready:
-        return
+        return None
     try:
         filed = gh.issue_create(breakage_title(breakage),
                                 breakage_body(breakage, handle_of(tick_run.ap), fix),
@@ -1427,8 +1435,9 @@ def breakage_file(tick_run: TickRun, base: str, ci: BaseCi, failing: FailingComm
     except GhFailed as failed:
         warn("%s: could not file its issue: %s - the next tick tries again"
              % (fails, gh_reason(failed.stderr)))
-        return
+        return None
     stdout_write("%s: filed issue #%d\n" % (fails, filed))
+    return BreakageIssue(filed, base, breakage.first)
 
 
 def approvals_tend(tick_run: TickRun, approver: Approver, held: Set[str]) -> List[QueuedPr]:
@@ -2064,17 +2073,24 @@ def flow_read(gh) -> List[FlowRow]:
             % (any_labels_phrase(labels), gh_reason(failed.stderr)))
 
 
-def flow_ranked(rows: List[FlowRow]) -> List[Tuple[str, str]]:
+# The pickup rank of a base breakage's issue, before every one rank() gives.
+BREAKAGE_RANK = -1
+
+
+def flow_ranked(rows: List[FlowRow], breakages: List[BreakageIssue]) -> List[Tuple[str, str]]:
     """flow_read's <rows> ranked, bash autopilot_flow_ranked: each row's
     Standing and open blockers read from the row with no per-issue read, the
     unpickable and the waiting dropped and the rest ranked - (issue, session
-    phase word) by rank, then oldest first."""
+    phase word), the issues of <breakages> first whatever their phase, then by
+    rank, and oldest first within each."""
+    broken = {issue.number for issue in breakages}
     ranked = []
     for row in rows:
         standing = startable_standing(row)
         if standing is not None:
             phase = standing.session_phase()
-            ranked.append((rank(phase), row.number, phase))
+            place = BREAKAGE_RANK if row.number in broken else rank(phase)
+            ranked.append((place, row.number, phase))
     return [(str(n), phase) for _, n, phase in sorted(ranked)]
 
 
@@ -2163,12 +2179,19 @@ MINIMAL_PLAN_DECISION = ("This issue was adopted to be reviewed as it stands: no
                          " written for it.")
 
 
-def minimal_plan(ap: Autopilot) -> str:
+# The Rounds and Budget of the plan of a base breakage's issue, whatever the
+# repo's settings: everything that waits on the base waits for its fix.
+BREAKAGE_ROUNDS = "1"
+BREAKAGE_BUDGET = "3"
+
+
+def minimal_plan(ap: Autopilot, broken: bool) -> str:
     """The plan a hand-labelled issue gets, bash autopilot_minimal_plan: the
-    repo's Rounds and Budget, a Decision saying the issue is reviewed as it
-    stands, and None elsewhere."""
-    rounds = ap.setting("rounds")[0]
-    budget = ap.setting("budget")[0]
+    repo's Rounds and Budget, or those of a base breakage's fix for a <broken>
+    one, a Decision saying the issue is reviewed as it stands, and None
+    elsewhere."""
+    rounds = BREAKAGE_ROUNDS if broken else ap.setting("rounds")[0]
+    budget = BREAKAGE_BUDGET if broken else ap.setting("budget")[0]
     text = ""
     for heading in handoff_required("01-plan.md", flow_state_file(ap.root)):
         text += "%s\n\n%s\n\n" % (
@@ -2176,16 +2199,16 @@ def minimal_plan(ap: Autopilot) -> str:
     return text + "%s\n\nRounds: %s\nBudget: %s\n" % (AUTOPILOT_HEADING, rounds, budget)
 
 
-def post_minimal_plan(tick_run: TickRun, issue: str) -> None:
-    """Posts the minimal plan comment when issue #<issue> has no plan
-    comment, bash autopilot_post_minimal_plan. Dies, the reason on stderr,
-    where the comments cannot be read, the plan does not validate or its
-    post fails."""
+def post_minimal_plan(tick_run: TickRun, issue: str, broken: bool) -> None:
+    """Posts the minimal plan comment, a base breakage's for a <broken> issue,
+    when issue #<issue> has no plan comment, bash autopilot_post_minimal_plan.
+    Dies, the reason on stderr, where the comments cannot be read, the plan does
+    not validate or its post fails."""
     ap, gh = tick_run.ap, tick_run.gh
     entries = timeline_read_or_die(gh, issue)
     if timeline_handoff(entries, "01-plan") is not None:
         return
-    plan = minimal_plan(ap)
+    plan = minimal_plan(ap, broken)
     with contextlib.redirect_stdout(sys.stderr):
         status = handoff_check_text(plan, flow_state_file(ap.root), ap.env, "01-plan.md",
                                     autopilot="autopilot")
@@ -2232,16 +2255,52 @@ def pickup_side_add(tick_run: TickRun, issue: str) -> str:
     return str(contained("failure", detail, add_under_free_name))
 
 
-def pickup_steps(tick_run: TickRun, issue: str, phase: str, limited: bool) -> None:
-    """Pickup's steps in order, up to the session's start, bash
-    autopilot_pickup_steps: the trust check, the side checkout - added when
-    the issue has none - init where it holds no flow, the plan comment, the
+def flow_values(side: str, keys: Sequence[str]) -> Dict[str, str]:
+    """The <keys> of the flow recorded in the side checkout <side>; an
+    unreadable state file is a failure of the pickup."""
+    values = flow_state_get_many(flow_state_file(side), keys)
+    if values is None:
+        raise PickupStop("failure", "step reading the recorded phase failed: state.json in %s"
+                         " cannot be read - run orch.sh doctor --flow" % side)
+    return values
+
+
+def breakage_base_set(tick_run: TickRun, issue: str, side: str) -> None:
+    """Records on the flow in the side checkout <side> the base branch that the
+    base breakage's issue #<issue> names, whatever the configured one. A flow
+    that has a branch, or that base already, is left as it is."""
+    flow = flow_values(side, ["branch", "base"])
+    if flow["branch"]:
+        return
+    detail = "step base set failed"
+    try:
+        body = tick_run.gh.issue_body(int(issue))
+    except GhFailed as failed:
+        raise PickupStop("failure", "%s: could not read the issue's body: %s"
+                         % (detail, gh_reason(failed.stderr)))
+    breakage = breakage_issue_of(int(issue), body)
+    if breakage is None:
+        raise PickupStop("failure", "%s: the issue is labelled %s, but the first line of its body"
+                         " is not the watcher's marker, which names the base branch"
+                         % (detail, BROKEN_LABEL))
+    if breakage.base != flow["base"]:
+        orch_in(tick_run.ap, side, "failure", detail, "base", "set", breakage.base, "--flow")
+
+
+def pickup_steps(tick_run: TickRun, issue: str, standing: Standing) -> None:
+    """Pickup's steps in order on issue #<issue>, whose direct read gave
+    <standing>, up to the session's start, bash autopilot_pickup_steps: the
+    trust check, the side checkout - added when
+    the issue has none - init where it holds no flow, a base breakage's base
+    branch on a flow with no branch (breakage_base_set), the plan comment, the
     recorded phase, a redo where the label stepped back one phase, then
     begin. A sync request adds no side checkout, runs no init, posts no plan
     comment and runs no redo, and wants its side checkout at done. The
     first step that fails or refuses raises PickupStop."""
     ap, gh = tick_run.ap, tick_run.gh
+    phase = standing.session_phase()
     sync = phase == STANDING_SYNC_PHASE
+    broken = label_listed(standing.labels, BROKEN_LABEL)
     pickup_trust(gh, issue)
     side = side_checkout_for_issue(ap.git, issue)
     if sync:
@@ -2253,13 +2312,11 @@ def pickup_steps(tick_run: TickRun, issue: str, phase: str, limited: bool) -> No
         if not checkout_has_flow(side):
             orch_in(ap, side, "failure", "step init failed",
                     "init", os.path.basename(side), "--issue", issue)
+        if broken:
+            breakage_base_set(tick_run, issue, side)
         contained("failure", "step minimal plan comment failed",
-                  lambda: post_minimal_plan(tick_run, issue))
-    values = flow_state_get_many(flow_state_file(side), ["phase"])
-    if values is None:
-        raise PickupStop("failure", "step reading the recorded phase failed: state.json in %s"
-                         " cannot be read - run orch.sh doctor --flow" % side)
-    recorded = values["phase"]
+                  lambda: post_minimal_plan(tick_run, issue, broken))
+    recorded = flow_values(side, ["phase"])["phase"]
     if sync:
         if recorded and recorded != "done":
             raise PickupStop("refusal", "the issue carries a sync request, but its side checkout"
@@ -2271,7 +2328,7 @@ def pickup_steps(tick_run: TickRun, issue: str, phase: str, limited: bool) -> No
                              " moved to phase %s - only %s is a redo"
                              % (phase_label(phase), recorded, redo_rule()))
         orch_in(ap, side, "refusal", "redo %s refused" % redo, "redo", redo)
-    reason = standing_begin(gh, issue, limited)
+    reason = standing_begin(gh, issue, standing.limited)
     if reason:
         raise PickupStop("failure", reason)
 
@@ -2306,9 +2363,9 @@ def spawn_run(tick_run: TickRun, issue: str) -> None:
         child.wait()
 
 
-def pickup(tick_run: TickRun, issue: str, phase: str, limited: bool) -> bool:
-    """Steps 2 to 5 of a tick for the claimed issue #<issue>, bash
-    autopilot_pickup. A refusal or a failed step ends in one stop and the
+def pickup(tick_run: TickRun, issue: str, standing: Standing) -> bool:
+    """Steps 2 to 5 of a tick for the claimed issue #<issue>, whose direct read
+    gave <standing>, bash autopilot_pickup. A refusal or a failed step ends in one stop and the
     tick goes on; a stop that cannot land is contained (stop_contained) and
     the claim stays held for a later tick's stale cleanup. A step that
     failed on a GitHub API rate limit - a GitHub pause holds once it has
@@ -2320,7 +2377,7 @@ def pickup(tick_run: TickRun, issue: str, phase: str, limited: bool) -> bool:
     claim is still held once it returns: not once a stop has landed or the
     claim ref is deleted."""
     try:
-        pickup_steps(tick_run, issue, phase, limited)
+        pickup_steps(tick_run, issue, standing)
     except PickupStop as stop:
         if github_paused(tick_run):
             try:
@@ -2332,7 +2389,7 @@ def pickup(tick_run: TickRun, issue: str, phase: str, limited: bool) -> bool:
             return False
         return not stop_contained(
             tick_run, issue, "%s: %s; a later tick's stale cleanup stops it"
-            % (stop.kind, stop.text), OpeningStop(stop.kind, phase, stop.text))
+            % (stop.kind, stop.text), OpeningStop(stop.kind, standing.session_phase(), stop.text))
     spawn_run(tick_run, issue)
     return True
 
@@ -2397,12 +2454,14 @@ def tick_verb(ap: Autopilot) -> int:
     first claim,
     a merge queue step's, a recovery sync's and a `ci` stop's included -
     at most once a tick, so a tick that reaches none of them reads no
-    labels. One listing of the flow issues ranks them, those waiting on an
+    labels. One listing of the flow issues ranks them, the issues of base
+    breakages the watch listed or filed first and those waiting on an
     open blocker dropped before the cap is looked at (flow_ranked), and tells
     the history file's one fill which are in a live phase (history_filled); a
     phase is claimed while the claim count is below the cap, a sync request while
     it is below the cap plus the sync slots (half the cap, rounded down),
-    and the first phase issue the cap leaves no room for ends the loop. The
+    and a phase issue the cap leaves no room for, which may be a base breakage's
+    ahead of the sync requests, is passed over with no read. The
     claims read decides which issues are held: those it lists less those
     whose claims cleanup released, whoever's claim it is - this clone's,
     live or a stale one whose stop could not land, or another claim
@@ -2520,8 +2579,9 @@ def tick_pass(tick_run: TickRun, settings: TickSettings, status: StatusFile) -> 
     readings = TickReadings(OpenPrsReading(gh), BaseReadings(gh, ap.git))
     # Neither the watch over the bases, the approvals nor the merge queue starts
     # a session, so a usage pause does not hold them.
+    breakages: List[BreakageIssue] = []
     if not early_paused:
-        bases_watch(tick_run, readings, settings.base_breakage, labels_check)
+        breakages = bases_watch(tick_run, readings, settings.base_breakage, labels_check)
     if not early_paused and not github_paused(tick_run):
         approver = Approver(gh)
         queued = approvals_tend(tick_run, approver, held)
@@ -2545,17 +2605,16 @@ def tick_pass(tick_run: TickRun, settings: TickSettings, status: StatusFile) -> 
             return True
     count = len(held)
     flow_rows = flow_read(gh)
-    ranked = flow_ranked(flow_rows)
+    ranked = flow_ranked(flow_rows, breakages)
     status.titles_read(flow_rows)
     status.flow_listed(ranked, flow_blocked(flow_rows))
     history_filled(tick_run, done_rows, flow_rows)
     pid = os.getpid()
     for issue, phase in ranked:
         sync = phase == STANDING_SYNC_PHASE
+        # A sync request further down may still have a slot left.
         if count >= (settings.cap + settings.slots if sync else settings.cap):
-            if sync:
-                continue
-            break
+            continue
         # A held claim is already in the count: the issue is passed over,
         # silently, with no read and no claim.
         if issue in held:
@@ -2592,7 +2651,7 @@ def tick_pass(tick_run: TickRun, settings: TickSettings, status: StatusFile) -> 
             die("could not claim issue #%s: %s - the tick stops" % (issue, reason))
         liveness.tick_begin(main, issue, pid, ap.env)
         count += 1
-        claim_kept = pickup(tick_run, issue, phase, standing.limited)
+        claim_kept = pickup(tick_run, issue, standing)
         if claim_kept:
             status.claim_taken(claim)
         if pause_until(tick_run, github_pause(main)):

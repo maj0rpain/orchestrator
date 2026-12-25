@@ -184,15 +184,18 @@ orch.sh - deterministic operations for the orchestrator flow
                               removed;
                               leaving approved PRs to the merge queue, then
                               claims each open
-                              phase-labelled or orch:sync issue (sync requests
-                              first, then the phase furthest along, oldest
+                              phase-labelled or orch:sync issue (an open
+                              base-broken issue first, then sync requests, then
+                              the phase furthest along, oldest
                               first within each; a phase issue below the cap, a
                               sync request below the cap plus the sync slots,
                               half the cap rounded down; a phase issue with an
                               open blocker waits, and so does a review while
                               the CI of its PR and of the PR's base branch both
                               fail), makes or reuses its
-                              side checkout (a phase issue only) and starts
+                              side checkout (a phase issue only), records the
+                              base branch a base-broken issue names on its flow
+                              and starts
                               `autopilot run` detached. Claude Code only;
                               needs orchestrator.autopilot.permission-mode
   autopilot watch [--every <seconds>]

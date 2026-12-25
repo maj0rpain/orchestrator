@@ -347,12 +347,14 @@ Before starting a session, the **watcher** (`watch`, or a scheduled `tick`,
 which is the same watcher run once) takes a **claim** on the issue's next
 phase: a ref under `refs/orch/claims` on origin, held until the session ends.
 At most **cap** sessions run at once per repo; the cap is soft. A tick takes
-sync requests first, then the phase furthest along (review, implement, spec),
-oldest issue first within each, and sync requests may also take the **sync
-slots** - half the cap rounded down - beyond the cap. An issue whose earlier
-session, started in the same clone, has not yet exited is left for a later
-tick, even with its claim released: the tick neither reads nor claims it, and
-it takes no place under the cap.
+the issue of a **base breakage** first (see below), at whatever phase it is,
+the oldest first of several. Then come sync requests, then the phase furthest
+along (review, implement, spec), oldest issue first within each. Sync requests
+may also take the **sync slots** - half the cap rounded down - beyond the cap,
+also while a base breakage's phase waits for a place under it. An issue whose
+earlier session, started in the same clone, has not yet exited is left for a
+later tick, even with its claim released: the tick neither reads nor claims it,
+and it takes no place under the cap.
 
 A **waiting issue** is one whose phase is held back by an open **blocker**: an
 issue GitHub shows it as blocked by, in this repo or another. The watcher starts
@@ -490,6 +492,16 @@ cannot be listed, the tick reruns and files nothing for any base. None of this
 needs a session, so a usage limit does not hold it; a pause for GitHub's API
 limits does. The `base-breakage` setting turns it off.
 
+Autopilot starts on the fix once the issue has `orch:spec`, from `fix` or added
+by you. It goes before all other autopilot work, but still needs a place under
+the cap. On a tick that could not list the open `base-broken` issues it is
+taken in the usual order. Its spec review runs 1 round and its first review
+loop a budget of 3, whatever `rounds` and `budget` are set to. Its flow gets
+the base branch the issue's marker names, not the configured one, so the fix
+forks from the broken base and its PR targets it. When that base cannot be
+recorded, the issue stops with `needs-human`; the pickup after you remove the
+label tries again, as long as the flow has no branch.
+
 The watcher also works through the **merge queue**: the PRs of finished flows
 that you approved for merging (see **Steering**). A tick checks the approvals
 first, then takes at most one step per base branch, then picks up sessions. A
@@ -620,7 +632,8 @@ with that line, takes `auto-sync` as false, and still posts its stop.
 | `effort` | unset: the session's own default; else one of Claude Code's allowed efforts, `low`, `medium`, `high`, `xhigh` or `max`, or `inherit` | The `--effort` the headless phase session runs on. |
 
 `rounds` and `budget` are only the defaults a hand-labelled issue's minimal
-plan comment gets. `autopilot tick` and `autopilot watch` refuse to start on a
+plan comment gets; that of a base breakage's issue always gets 1 round and a
+budget of 3. `autopilot tick` and `autopilot watch` refuse to start on a
 `rounds` or `budget` that is not a positive integer. A flow started at the
 planning close runs the `Rounds` and `Budget` its plan's `## Autopilot` block
 sizes from the planned scope. Its first review loop runs that budget; a loop
@@ -1084,8 +1097,8 @@ or accept it, then remove `needs-human`):
 
 A **base breakage** comes to you as an issue of its own, labelled `base-broken`:
 the CI of a base branch fails, and one rerun did not help (see **Lifecycle**).
-Add `orch:spec` to it to have autopilot prepare the fix, unless `base-breakage`
-is `fix`, which adds it already, or fix the base by hand.
+Add `orch:spec` to it to have autopilot prepare the fix, before its other work,
+unless `base-breakage` is `fix`, which adds it already, or fix the base by hand.
 
 A merge approval can also come back to you. The watcher then posts one comment
 on the PR and removes `orch:merge`; the issue's labels stay as they are, and
@@ -1104,6 +1117,7 @@ adding `orch:merge` again approves the PR again.
 ### Steering
 
 - Relabel the issue one phase back to redo that phase.
+- Add `orch:spec` to an open `base-broken` issue to start its fix.
 - Approve a finished flow's PR for merging by adding the `orch:merge` label to
   the PR, or with `orch.sh autopilot merge`. The approval covers one commit,
   the PR's head when it is recorded in a comment on the PR. The command records
@@ -1138,7 +1152,9 @@ adding `orch:merge` again approves the PR again.
 
 A human may give an issue a phase label by hand instead of using the planning
 close. Its plan comment is the minimal one, and its body is reviewed as it
-stands. With an open blocker it waits like any other issue.
+stands. With an open blocker it waits like any other issue. The plan comment
+gives the repo's `rounds` and `budget`, but for a base breakage's issue 1 round
+and a budget of 3, also when the watcher itself added the label.
 
 ### Autopilot and doctor
 

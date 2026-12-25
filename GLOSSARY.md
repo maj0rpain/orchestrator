@@ -277,7 +277,8 @@ naming it.
 **Hand-labelled issue**:
 An issue a human gave a phase label by hand, without the planning close's
 autopilot route. Its plan comment is the minimal one, and its body is reviewed
-as it stands.
+as it stands. The issue of a base breakage is handled the same way, also when
+the watcher itself gave it the label.
 
 **Plan comment**:
 The issue comment tagged `<!-- orch:handoff 01-plan -->` that holds an autopilot
@@ -333,9 +334,9 @@ blocker, or `orch:done` with a sync request, while no limit pause holds. An
 issue is not picked while a session the same clone started for it has not yet
 exited, even with its claim released. A tick takes pickable issues by rank -
 sync requests first, then the review, implement and spec phases, the phase
-furthest along first - and oldest issue first within a rank. An issue at the
-review phase also waits, a held pickup, while both its PR's CI and the base
-branch's are failing.
+furthest along first - and oldest issue first within a rank. The issue of a
+base breakage comes before every rank. An issue at the review phase also waits,
+a held pickup, while both its PR's CI and the base branch's are failing.
 
 **Pickup**:
 A watcher taking one claimed issue to a running session: its issue-trust
@@ -397,9 +398,10 @@ checkout - an integration branch such as `uat`, or a long-running feature
 branch that several tickets feed. A flow fixes its base branch when it starts.
 Neither a later change to the setting nor a redo moves it; a human can correct
 it explicitly only while the flow has no branch: before it first branches, or
-after a redo retires that branch. A quick implementation reads it when
-it branches. A flow's base SHA is the base
-branch's tip at the moment it branched, or at its latest base sync. A quick
+after a redo retires that branch. The flow an autopilot pickup starts on a base
+breakage takes the base branch its issue names. A quick implementation reads it
+when it branches. A flow's base SHA is the base branch's tip at the moment it
+branched, or at its latest base sync. A quick
 implementation's base SHA means the same, recorded on its branch.
 _Avoid_: target branch, integration branch (as the general term).
 

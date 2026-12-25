@@ -3,7 +3,7 @@ watcher files for a base breakage (orch/base_breakage.py). It holds the issue's
 label, base-broken, and its labels by the setting base-breakage
 (breakage_labels); the open ones (open_breakage_issues), each told by the hidden
 marker its body opens with, which names the base branch and the first failing
-commit; and what a new one says: its facts read from GitHub (breakage_read), its
+commit (breakage_issue_of); and what a new one says: its facts read from GitHub (breakage_read), its
 title and its body (breakage_title, breakage_body). It writes nothing; the
 autopilot noun's `tick` files the issue. A failed read raises GhFailed, but for
 a job's log, which the issue says it could not read.
@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from typing import List, NamedTuple, Sequence, Tuple
+from typing import List, NamedTuple, Optional, Sequence, Tuple
 
 from orch.base_breakage import FailingCommit, failing_stretch, newest_green
 from orch.ci import linked_job
@@ -87,14 +87,21 @@ class Breakage(NamedTuple):
     logs: FailedLogs
 
 
+def breakage_issue_of(number: int, body: str) -> Optional[BreakageIssue]:
+    """The BreakageIssue that issue #<number> is by its <body>, None where that
+    does not open with the marker."""
+    marker = _MARKER.fullmatch(first_line(body))
+    return None if marker is None else BreakageIssue(number, *marker.group("base", "commit"))
+
+
 def open_breakage_issues(gh) -> List[BreakageIssue]:
     """The open issues of base breakages, oldest first: those with the label
     and the marker that are trusted. Raises GhFailed on a failed read."""
     issues = []
     for row in gh.issues_labelled_authored(BROKEN_LABEL):
-        marker = _MARKER.fullmatch(first_line(row.body))
-        if marker is not None and authorship_check(row.authorship) is None:
-            issues.append(BreakageIssue(row.number, *marker.group("base", "commit")))
+        issue = breakage_issue_of(row.number, row.body)
+        if issue is not None and authorship_check(row.authorship) is None:
+            issues.append(issue)
     return issues
 
 
