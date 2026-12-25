@@ -739,8 +739,11 @@ container is the boundary. Copy `docker/.env.example` to `docker/.env`
   `docker compose logs`, when `REPO`, `GH_TOKEN` or both Claude credentials are
   missing. A `REPO` of any other form, such as a clone URL or a bare repo name,
   is refused there too, before anything is cloned: a clone URL's line names the
-  value to set, any other line gives the accepted form, and a URL is never
-  printed, as it may carry a credential.
+  value to set where one can be named, any other line gives the accepted form,
+  and a URL is never printed, as it may carry a credential. No value is named
+  for a URL whose repo name cannot be read, or holds anything but the characters
+  a GitHub host, owner or repo name can hold - one with a query, a fragment or
+  an `@` in its path, say.
 - **Optional:** `ORCH_GIT_NAME` and `ORCH_GIT_EMAIL` (commits default to the
   token owner's login and GitHub noreply address); `ORCH_PERMISSION_MODE`
   (default `bypassPermissions`); `ORCH_<NAME>` for every other setting in the
