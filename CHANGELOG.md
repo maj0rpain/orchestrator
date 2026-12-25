@@ -1,5 +1,21 @@
 # Changelog
 
+## 7.10.4
+
+Separate `from pathlib import Path` from the `__future__` import by a blank line in the planning allowlist's and the status noun's test modules, as every other module does. Test-only, with no behaviour change.
+
+## 7.10.3
+
+The markdown module's two plain section-reader tests are now parametrized: the `section_spans` table takes the heading as a parameter and holds the level-one heading case as a row, and the test of the difference kept between `section_spans` and `section_body` is a table of one row. Every case keeps its input and its expected answer. Test-only; no behaviour change.
+
+## 7.10.2
+
+An issue filed by `orch.sh review file` or `orch.sh audit file` no longer shows the plugin's own lines as code when the text before them leaves a code fence open (#6349). Both commands now close such a fence with a matching line before they write the severity, location, PR, audited commit or next field. An audit field that begins with a code block gets its label alone on a line and the block below it, so the block shows as written. A body with no open fence, and no field beginning with one, is unchanged, and issues already filed stay as they are.
+
+## 7.10.1
+
+A failed `orch.sh branch sync` now says what the branch holds (#6636). A rerun over merges an earlier sync could not push names them and says "not pushed" when a fetch fails, the working tree is dirty, the branch was rewritten on its remote or git cannot compare the two, instead of "nothing was synced". Under `--finish`, the same failures say that the resolved merge stands, named by its source while the remote lacks it. A base merge git could not start where nothing stands now ends "nothing was synced". Exit codes, the `took in` lines and the conflict lines are unchanged.
+
 ## 7.10.0
 
 The watcher notices when a base branch's CI breaks, reruns it once, and files one issue when that does not help (#6522). It watches the configured base branch, the base of every open PR from a flow's branch and the base of every open `base-broken` issue. When one fails, the tick reruns the failed GitHub Actions jobs of its newest failing commit, once per failing stretch, so a flaky failure clears itself and the merge queue goes on. A base commit that is being rerun counts as failing until the rerun has finished, also for the merge queue and `orch.sh review base-ci`. When the rerun fails too, takes more than an hour or cannot be made, the watcher files an issue labelled `base-broken` that @mentions you. It names the failed checks, the first failing commit and the last green one, lists the PRs merged in between, and quotes the end of the log as evidence, not as instructions. There is at most one such open issue per base branch. The new setting `base-breakage` (`ORCH_BASE_BREAKAGE` in the container) is `file` by default; `fix` also adds `orch:spec`, so that autopilot starts on the fix at once, and `off` reruns and files nothing. Under `file`, add `orch:spec` yourself to start the fix. The fix goes before all other autopilot work, with 1 spec review round and a review budget of 3, and forks from the broken base. Its PR is not held by the failing base: it is synced and reviewed, and once you approve it the merge queue merges it when its own CI is green. The issue closes when its PR has merged, or when the base is green and no work has started; when work has started, it gets `needs-human` and asks you once whether to go on, which `/orchestrator:questions` lists. Close the issue yourself to handle the breakage by hand: nothing more is rerun or filed for that base until it has been green again. The comment on a red PR whose base fails too now links the issue. Rerunning needs a watcher token with actions read/write; without it the breakage is still reported, and the issue says why there was no rerun.

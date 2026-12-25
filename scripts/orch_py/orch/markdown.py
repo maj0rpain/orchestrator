@@ -1,10 +1,10 @@
 """The one markdown code-fence rule and what is built on it: the fence state
 of each line (fenced), with its two states IN_FENCE and FENCE_DELIMITER, the
 lines outside every fence (unfenced_lines), the opener of a fence still open
-at the end (unclosed_fence), a fence opener's info string (fence_info), the
-section readers (below), and where a markdown file's frontmatter ends
-(frontmatter_end). The docs linter's own orch.docs_lint.markdown reads its
-files on this rule.
+at the end (unclosed_fence), the line that closes it (fence_closer), a fence
+opener's info string (fence_info), the section readers (below), and where a
+markdown file's frontmatter ends (frontmatter_end). The docs linter's own
+orch.docs_lint.markdown reads its files on this rule.
 
 The section readers find the sections of a text by its headings, a line in a
 code fence never one, each line's one trailing CR dropped, so a CRLF text
@@ -131,6 +131,17 @@ def unclosed_fence(lines: Sequence[str]) -> Optional[FenceOpener]:
     index = delimiters[-1]
     _, char, run = _fence_measure(lines[index])
     return FenceOpener(index + 1, _run_of(lines[index], " "), char, run)
+
+
+def fence_closer(lines: Sequence[str]) -> str:
+    """The line that closes the fence still open at the end of <lines>, with
+    no line end: its opener's indent, then the opener's character repeated its
+    run length; "" when no fence is open there. A writer putting lines of its
+    own after free markdown writes it first, so they are outside the fence."""
+    opener = unclosed_fence(lines)
+    if opener is None:
+        return ""
+    return " " * opener.indent + opener.char * opener.run
 
 
 def fence_info(line: str) -> str:

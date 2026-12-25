@@ -175,6 +175,32 @@ def test_a_rendered_body_with_every_part_parses_back_to_them():
         "found in the final iteration.", "")
 
 
+# Each finding text and the body's text before its labelled lines.
+@pytest.mark.parametrize("finding, before_labels", [
+    pytest.param("Text.\n\n```sh\ncode\n", "Text.\n\n```sh\ncode\n```\n\n", id="backticks"),
+    pytest.param("Text.\n\n~~~~~ md\ncode\n~~~\n", "Text.\n\n~~~~~ md\ncode\n~~~\n~~~~~\n\n",
+                 id="long-tilde-run"),
+    pytest.param("- item\n\n  ```sh\n  code\n", "- item\n\n  ```sh\n  code\n  ```\n\n",
+                 id="indented-in-a-list-item"),
+    pytest.param("Text.\n\n```\n", "Text.\n\n```\n```\n\n", id="opener-is-the-last-line"),
+    pytest.param("Text.\r\n\r\n```\r\ncode\r\n", "Text.\r\n\r\n```\r\ncode\r\n```\n\n",
+                 id="crlf"),
+    pytest.param("Text.\n\n```sh\ncode\n```\n", "Text.\n\n```sh\ncode\n```\n\n", id="closed"),
+])
+def test_a_rendered_body_closes_a_fence_left_open_before_its_labelled_lines(
+        finding, before_labels):
+    fields = FindingBody("standards", "nit", "a reason.", "src/app.sh", "7", SHA, URL, "42",
+                         "found in the final iteration.", "")
+
+    body = filed_finding.finding_body_render(finding, fields)
+
+    assert body == before_labels + lines(
+        "**Axis:** Standards", "", "**Severity:** nit - a reason.", "",
+        "**Location:** `src/app.sh:7` at " + SHA, "", "**PR:** " + URL, "",
+        "**Why not fixed in the loop:** found in the final iteration.", "")
+    assert finding_body_parse(body) == fields
+
+
 def test_a_range_and_a_spec_question_parse_back():
     body = lines("Spans lines.", "", "**Axis:** Spec", "", "**Severity:** major - misses the spec",
                  "", "**Location:** `lib/x.sh:10-20` at " + SHA, "", "**PR:** " + URL, "",
