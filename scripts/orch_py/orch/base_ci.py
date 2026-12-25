@@ -14,15 +14,16 @@ Two base commits matter to a PR (base_commits_of): the one it contains
 (contained_commit), and the one its failed checks were tested with, since
 GitHub tests a PR merged with its base as the base is when the checks are triggered. Both times compared are
 the checks' creation times, which a rerun keeps. A commit's CI (commit_ci) is
-that of the newest commit at or before it that has checks (ci_commit), among
-those newest ones. A failed read, git's or GitHub's, raises GhFailed.
+that of the newest commit at or before it that has checks (checked_commit),
+among those newest ones, and travels as a CommitCi. A failed read, git's or
+GitHub's, raises GhFailed.
 """
 from __future__ import annotations
 
-from typing import Dict, List, NamedTuple, Optional, Sequence, Union
+from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple, Union
 
 from orch.ci import (FAILING_BUCKETS, PENDING_BUCKETS, VERDICT_FAILING, VERDICT_GREEN,
-                     VERDICT_RUNNING, Verdict, checks_in)
+                     VERDICT_RUNNING, checks_in)
 from orch.gh import CommitCheck, GhFailed
 from orch.git import git_reason
 
@@ -230,38 +231,49 @@ def _landed_by(commits: BaseCommits, moment: str) -> Optional[str]:
     return None
 
 
-def ci_commit(commits: BaseCommits, sha: str) -> Optional[str]:
+def checked_commit(commits: BaseCommits, sha: str) -> Optional[str]:
     """The commit the CI of the base commit <sha> is read from: the newest of
     <commits> at or before it that has checks; None where there is none."""
     held = commits.shas[commits.shas.index(sha):] if sha in commits.shas else []
     return next((commit for commit in held if commits.checks(commit)), None)
 
 
-def commit_ci(commits: BaseCommits, sha: str) -> Verdict:
+class CommitCi(NamedTuple):
+    """The CI of a base commit: its <word>, one of the VERDICT_* words, the
+    <commit> it was read from, and the names of the <checks> that run or failed
+    there. Where the CI is green, the commit is "" and the checks are none."""
+
+    word: str
+    commit: str = ""
+    checks: Tuple[str, ...] = ()
+
+
+def commit_ci(commits: BaseCommits, sha: str) -> CommitCi:
     """The CI of the base commit <sha>: running while any check of the commit
     it is read from still runs, in a rerun too, else failing where one failed or was
-    cancelled, the details that commit and those checks; else green, as it is
-    where none of <commits> at or before <sha> has checks."""
-    judged = ci_commit(commits, sha)
-    if judged is None:
-        return Verdict(VERDICT_GREEN)
-    checks = commits.checks(judged)
+    cancelled; else green, as it is where none of <commits> at or before <sha>
+    has checks."""
+    read_from = checked_commit(commits, sha)
+    if read_from is None:
+        return CommitCi(VERDICT_GREEN)
+    checks = commits.checks(read_from)
     running = checks_in(checks, PENDING_BUCKETS)
     if running:
-        return Verdict(VERDICT_RUNNING, (judged, *running))
+        return CommitCi(VERDICT_RUNNING, read_from, tuple(running))
     failed = checks_in(checks, FAILING_BUCKETS)
     if failed:
-        return Verdict(VERDICT_FAILING, (judged, *failed))
-    return Verdict(VERDICT_GREEN)
+        return CommitCi(VERDICT_FAILING, read_from, tuple(failed))
+    return CommitCi(VERDICT_GREEN)
 
 
-def base_commits_ci(commits: BaseCommits, two: PrBaseCommits) -> Verdict:
-    """The CI of a PR's <two> base commits as one Verdict: the failing one's,
-    else the running one's, the commit it was tested with first, else
-    green."""
-    verdicts = [commit_ci(commits, two.tested_with), commit_ci(commits, two.contains)]
+def base_commits_ci(commits: BaseCommits, pr_commits: PrBaseCommits) -> CommitCi:
+    """The CI of a PR's two base commits, <pr_commits>, as one CommitCi: the
+    failing one's, else the running one's, the commit it was tested with first,
+    else green."""
+    answers = [commit_ci(commits, pr_commits.tested_with),
+               commit_ci(commits, pr_commits.contains)]
     for word in (VERDICT_FAILING, VERDICT_RUNNING):
-        for verdict in verdicts:
-            if verdict.word == word:
-                return verdict
-    return Verdict(VERDICT_GREEN)
+        for answer in answers:
+            if answer.word == word:
+                return answer
+    return CommitCi(VERDICT_GREEN)

@@ -47,13 +47,13 @@ from typing import Any, Callable, Dict, List, Mapping, NamedTuple, Optional
 
 from orch.common import (canonical_number, die, int_as_test_reads, lines_print, list_join,
                          plain_number, read_existing_or_die, rm_f_or_die, stdout_write, warn)
-from orch.base_ci import (BaseCi, base_ci_read, base_commits_ci, base_commits_of,
+from orch.base_ci import (BaseCi, CommitCi, base_ci_read, base_commits_ci, base_commits_of,
                           contained_commit)
 from orch.branch import discard_own_branch_work
 from orch.breakage_issue import is_fix_among, open_breakage_issues
 from orch.checkout import BoundCheckout
 from orch.ci import (FAILING_BUCKETS, RUNS_SEGMENT, VERDICT_FAILING, VERDICT_GREEN, VERDICT_NONE,
-                     CiCall, Verdict, ci_classify, ci_counted, ci_once, ci_ready_gate,
+                     CiCall, Verdict, ci_counted, ci_counted_failed, ci_once, ci_ready_gate,
                      ci_unreachable, ci_wait, linked_job, linked_run)
 from orch.filed_finding import (FILED_AXES, FILED_SEVERITIES, FindingBody, category_for_axis,
                                 category_label, filing_labels_ready,
@@ -297,14 +297,17 @@ def _flow_pr(call: ReviewCall) -> str:
     return pr
 
 
-def _verdict_of(base_now: BaseCi, of_commits: Verdict) -> Verdict:
+def _verdict_of(base_now: BaseCi, of_commits: CommitCi) -> Verdict:
     """What the CI <base_now> of a base branch says for a PR into it, the CI of
-    whose two base commits is <of_commits>."""
+    whose two base commits is <of_commits>: the details are the commit read,
+    then its checks, and none where that CI is green."""
     if base_now.failed:
         return Verdict(VERDICT_FAILING, (base_now.judged, *base_now.failed))
     if base_now.runs_none:
         return Verdict(VERDICT_NONE)
-    return of_commits
+    if of_commits.word == VERDICT_GREEN:
+        return Verdict(VERDICT_GREEN)
+    return Verdict(of_commits.word, (of_commits.commit, *of_commits.checks))
 
 
 def base_ci_verdict(gh, git, pr: int) -> Verdict:
@@ -316,11 +319,10 @@ def base_ci_verdict(gh, git, pr: int) -> Verdict:
     try:
         head, branch, base = gh.pr_refs(pr)
         base_now = base_ci_read(gh, git, base)
-        counted = ci_classify(ci_counted(gh, pr), "")
-        failed = counted.details if counted.word == VERDICT_FAILING else ()
+        failed = ci_counted_failed(gh, pr)
         contains = contained_commit(git, base_now.tip, pr, head)
-        two = base_commits_of(gh, base_now.commits, pr, head, contains, failed)
-        verdict = _verdict_of(base_now, base_commits_ci(base_now.commits, two))
+        pr_commits = base_commits_of(gh, base_now.commits, pr, head, contains, failed)
+        verdict = _verdict_of(base_now, base_commits_ci(base_now.commits, pr_commits))
         if verdict.word != VERDICT_GREEN and is_fix_among(
                 open_breakage_issues(gh), flow_issue_of(branch), base):
             return Verdict(VERDICT_GREEN)

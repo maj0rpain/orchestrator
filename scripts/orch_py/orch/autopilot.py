@@ -70,7 +70,7 @@ from orch.breakage_issue import (BROKEN_LABEL, BROKEN_LABEL_ENTRY, BUG, Breakage
                                  OpenBreakages, breakage_body, breakage_issue_of, breakage_labels,
                                  breakage_read, breakage_title)
 from orch.checkout import checkout_has_flow, main_checkout_or_die
-from orch.ci import (FAILING_BUCKETS, VERDICT_FAILING, VERDICT_RUNNING, ci_classify, ci_counted,
+from orch.ci import (FAILING_BUCKETS, VERDICT_FAILING, VERDICT_RUNNING, ci_counted_failed,
                      ci_grace_or_die)
 from orch.ci_stop import ci_stop_detail, fix_ci_stop_detail
 from orch.common import (canonical_number, capture, capture_quiet, comment_file_or_die, die,
@@ -1907,13 +1907,12 @@ def merge_queue_run(tick_run: TickRun, approver: Approver, readings: TickReading
 
 
 def pr_failed(gh, pr: OpenPr) -> Tuple[str, ...]:
-    """The failed checks of the open <pr> by `review ci`'s rule for counted
-    checks, which are read only where its listing shows a failed check; none
-    where it is not failing. Raises GhFailed on a failed read."""
+    """The failed counted checks of the open <pr> (ci_counted_failed), read
+    only where its listing shows a failed check; none where it is not failing.
+    Raises GhFailed on a failed read."""
     if not any(bucket in FAILING_BUCKETS for bucket in pr.buckets):
         return ()
-    checks_verdict = ci_classify(ci_counted(gh, pr.number), "")
-    return checks_verdict.details if checks_verdict.word == VERDICT_FAILING else ()
+    return ci_counted_failed(gh, pr.number)
 
 
 def base_failure(pr: OpenPr, base: BaseCi) -> str:
@@ -2132,22 +2131,21 @@ def failing_pr_step(detection: SyncDetection, issue: str, pr: OpenPr,
         return recovery_sync_step(detection, issue, pr)
     if fix:
         return ci_stop_step(detection, issue, pr, fix_ci_stop_detail(pr, failed))
-    two = base_commits_of(gh, base.commits, pr.number, pr.head_oid, contains, failed)
-    base_verdict = base_commits_ci(base.commits, two)
-    if base_verdict.word == VERDICT_FAILING:
+    pr_commits = base_commits_of(gh, base.commits, pr.number, pr.head_oid, contains, failed)
+    commits_ci = base_commits_ci(base.commits, pr_commits)
+    if commits_ci.word == VERDICT_FAILING:
         if contains != base.tip:
             return recovery_sync_step(detection, issue, pr)
         warn("PR #%d: its checks fail, as those of the base commit %s do, and it waits for a"
              " commit of %s newer than %s, which it has"
-             % (pr.number, base_verdict.details[0], pr.base, base.tip))
+             % (pr.number, commits_ci.commit, pr.base, base.tip))
         return False
-    if base_verdict.word == VERDICT_RUNNING:
+    if commits_ci.word == VERDICT_RUNNING:
         warn("PR #%d: its checks fail, and it waits while the CI of %s still runs at %s: %s"
-             % (pr.number, pr.base, base_verdict.details[0],
-                ", ".join(base_verdict.details[1:])))
+             % (pr.number, pr.base, commits_ci.commit, ", ".join(commits_ci.checks)))
         return False
     return ci_stop_step(detection, issue, pr,
-                        ci_stop_detail(pr, base, two.tested_with, failed))
+                        ci_stop_detail(pr, base, pr_commits.tested_with, failed))
 
 
 def done_pr_step(detection: SyncDetection, issue: str, pr: OpenPr) -> bool:
