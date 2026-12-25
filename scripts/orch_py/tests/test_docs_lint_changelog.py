@@ -282,7 +282,7 @@ def test_an_added_changelog_heading_is_flagged(repo, gh, old, new, heading):
         "CHANGELOG.md: %s added; the version-bump Action adds the entry on merge" % heading]
 
 
-def test_an_edit_to_an_older_changelog_entry_is_spared(repo, gh):
+def test_an_edit_to_an_older_changelog_entry_adding_a_fenced_version_heading_is_spared(repo, gh):
     text = (repo / "CHANGELOG.md").read_text().replace(
         "Older.\n", "Older, reworded.\n\n```markdown\n## 4.5.7\n```\n")
     commit(repo, dict({"CHANGELOG.md": text}, **fragment("12.md", "bump: patch", "", "A fix.")))
@@ -307,7 +307,8 @@ def test_with_no_version_bump_a_pr_with_no_fragment_is_spared(repo, gh):
     assert fragments(repo, gh, no_bump="1") == []
 
 
-def test_with_no_version_bump_a_changed_version_is_still_flagged(repo, gh):
+def test_with_no_version_bump_a_refused_manifest_and_its_changed_version_are_still_flagged(
+        repo, gh):
     commit(repo, {MANIFESTS[0]: bumped(SECOND_LINE)})
 
     assert fragments(repo, gh, no_bump="1") == [

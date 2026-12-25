@@ -366,7 +366,7 @@ def test_a_different_or_untrusted_comment_never_suppresses_the_post(
     assert seed.comments_of(51) == [body, POSTED]
 
 
-def test_any_other_failed_gh_call_dies_with_ghs_first_line(orch, seed, comment):
+def test_a_failed_state_and_labels_read_dies_with_ghs_first_line(orch, seed, comment):
     triaged(seed, 2, "review:major", "needs-triage", "bug")
     seed.fail("adapter_issue_state_labels", GH_502)
 
