@@ -9,7 +9,9 @@ from __future__ import annotations
 import pytest
 
 from conftest import API_LIMIT, fake, iso, marker_of, orch_autopilot
+from orch.gh import LISTED_COMMENTS, LISTED_LABEL_EVENTS
 from test_autopilot_merge import HEAD, LABEL, OLD_HEAD, record_text
+from test_autopilot_status_file import OperationsGh
 from test_autopilot_tick import NOW, TickCountingGh, Ticker
 
 # Three moments before the tick, in order, and the tick's own.
@@ -457,6 +459,146 @@ def test_a_label_added_again_after_a_withdrawal_is_recorded_afresh(t):
     assert t.left() == ([LABEL], withdrawn + [record_text(HEAD)])
 
 
+# --- the upkeep in one read ------------------------------------------------------------------
+
+
+def recorded(t, *prs):
+    """Each PR #<pr> of <prs> approved at HEAD, its record posted, its issue
+    #<pr + 100>."""
+    for pr in prs:
+        t.pr(issue=pr + 100, pr=pr)
+        t.label(pr=pr)
+        t.seed.pr_comment(pr, "ann", NOON, record_text(HEAD))
+
+
+# The reads of one PR alone.
+SINGLE_READS = {"adapter_pr_for_approval", "adapter_pr_label_added", "adapter_issue_state_labels",
+                "adapter_pr_comments"}
+
+
+def test_with_nothing_to_write_twenty_approvals_cost_the_calls_of_two(t):
+    # The front of the queue waits for its checks, so no step writes either.
+    t.base(HEAD)
+    t.seed.compared(HEAD, HEAD, "identical")
+    t.seed.checks(12, "all", "pending")
+    recorded(t, 12, 13)
+    # The first tick makes the hourly housekeeping.
+    assert t.tick() == 0
+    assert t.tick(gh_class=OperationsGh) == 0
+    of_two = t.gh.operations
+
+    recorded(t, *range(14, 32))
+    assert t.tick(gh_class=OperationsGh) == 0
+    assert t.gh.operations == of_two
+    assert not SINGLE_READS & set(of_two)
+    assert [t.left(pr) for pr in range(12, 32)] == [([LABEL], [record_text(HEAD)])] * 20
+
+
+def singly_read(gh_class=TickCountingGh):
+    """A <gh_class> keeping, in <read_singly>, the number of each PR the tick
+    reads alone."""
+
+    class SinglyRead(gh_class):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.read_singly = []
+
+        def pr_for_approval(self, n):
+            self.read_singly.append(n)
+            return super().pr_for_approval(n)
+
+    return SinglyRead
+
+
+def waiting(t):
+    """Every issue at orch:running, so that the merge queue takes no step."""
+    for pr in (12, 13):
+        t.seed.labels(pr + 100, "orch:done", "orch:running")
+
+
+def commented_over(t):
+    """More comments on PR #12 after its record than the listing answers."""
+    for _ in range(LISTED_COMMENTS):
+        t.seed.pr_comment(12, "ann", LATE, "Looks good.")
+
+
+def labelled_over(t):
+    """More labels added to PR #12 after the approval's than the listing
+    answers."""
+    for _ in range(LISTED_LABEL_EVENTS):
+        t.seed.pr_labelled(12, "bug", "ann", LATE)
+
+
+@pytest.mark.parametrize("cut_off", [commented_over, labelled_over])
+def test_an_approval_older_than_the_listing_answers_is_found_by_a_single_read(t, capsys, cut_off):
+    recorded(t, 12, 13)
+    waiting(t)
+    cut_off(t)
+    before = t.left()
+
+    assert t.tick(gh_class=singly_read()) == 0
+    assert (t.left(), t.gh.read_singly) == (before, [12])
+    assert capsys.readouterr().err == ""
+
+
+def test_only_the_pr_whose_issue_the_one_request_does_not_answer_is_read_singly(t, capsys):
+    recorded(t, 12, 13)
+    waiting(t)
+
+    class Unanswering(singly_read()):
+        """A GitHub whose answer for the issues lacks #112."""
+
+        def issues_state_labels(self, numbers):
+            answered = super().issues_state_labels(numbers)
+            del answered[112]
+            return answered
+
+    assert t.tick(gh_class=Unanswering) == 0
+    assert (t.left(), t.gh.read_singly) == (([LABEL], [record_text(HEAD)]), [12])
+    assert capsys.readouterr().err == ""
+
+
+def listing_then(change):
+    """A GitHub on which <change> runs just after the tick's listing of the
+    approved PRs."""
+
+    class ListingThen(TickCountingGh):
+        def prs_open_labelled(self, label):
+            listed = super().prs_open_labelled(label)
+            change()
+            return listed
+
+    return ListingThen
+
+
+PUSHED = "e" * 40
+
+
+def test_a_push_after_the_listing_is_what_a_hand_added_label_is_recorded_at(t):
+    t.pr()
+    t.label()
+
+    assert t.tick(gh_class=listing_then(lambda: t.seed.pr_head(12, PUSHED))) == 0
+    assert t.left() == ([LABEL], [record_text(PUSHED)])
+
+
+def test_a_push_after_the_listing_is_what_a_withdrawal_names(t):
+    outdated(t)
+    t.seed.compared(OLD_HEAD, PUSHED, "ahead", (PUSHED, "Pushed"))
+
+    assert t.tick(gh_class=listing_then(lambda: t.seed.pr_head(12, PUSHED))) == 0
+    withdrawal = t.left()[1][1]
+    assert withdrawal.startswith(marker_of("withdrawal", PUSHED))
+    assert PUSHED + " Pushed" in withdrawal
+
+
+def test_a_sync_that_ends_after_the_listing_keeps_the_approval(t):
+    outdated(t)
+
+    assert t.tick(gh_class=listing_then(lambda: record_moved(t))) == 0
+    assert t.left() == ([LABEL], [record_text(HEAD)])
+
+
 # --- failed reads and the pauses ---------------------------------------------------------------
 
 
@@ -489,18 +631,23 @@ def test_a_label_no_event_accounts_for_is_left_for_the_next_tick(t, capsys):
         " next tick tries again\n")
 
 
-def test_a_failed_listing_checks_no_approval_and_the_tick_goes_on(t, capsys):
+@pytest.mark.parametrize("operation, reason", [
+    ("adapter_prs_open_labelled", "could not list the open PRs labelled orch:merge"),
+    ("adapter_issues_state_labels",
+     "could not read the issues of the open PRs labelled orch:merge"),
+])
+def test_a_failed_listing_checks_no_approval_and_the_tick_goes_on(t, capsys, operation, reason):
     t.pr()
     t.label()
     t.seed.pr_mergeable(12, "CONFLICTING")
     t.pr(issue=8, pr=13)
     t.seed.pr_mergeable(13, "CONFLICTING")
-    t.seed.fail("adapter_prs_open_labelled", "HTTP 502")
+    t.seed.fail(operation, "HTTP 502")
 
     assert t.tick() == 0
     assert t.left() == ([LABEL], [])
-    assert ("orch: could not list the open PRs labelled orch:merge: HTTP 502 - no approval is"
-            " checked this tick\n") in capsys.readouterr().err
+    assert capsys.readouterr().err.count(
+        "orch: %s: HTTP 502 - no approval is checked this tick\n" % reason) == 1
     # Sync detection still files a request, but none on the approved PR.
     assert ("orch:sync" in t.labels(7), "orch:sync" in t.labels(8)) == (False, True)
 

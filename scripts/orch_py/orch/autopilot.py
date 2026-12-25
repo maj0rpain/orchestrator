@@ -1694,9 +1694,10 @@ def breakage_file(watch: BasesWatch, base: str, ci: BaseCi, failing: FailingComm
 
 def approvals_tend(tick_run: TickRun, approver: Approver, held: Set[str]) -> List[QueuedPr]:
     """The tick's upkeep of the merge approvals: one listing of the open PRs
-    carrying orch:merge, fork PRs dropped, then <approver>'s tend on each, <held>
-    naming the issues with a claim held. A failed listing warns and tends
-    none; a PR whose read or write fails is warned of and left for the next
+    carrying orch:merge, fork PRs dropped, one read of all their issues, then
+    <approver>'s tend on each, <held> naming the issues with a claim held. Where
+    the listing or the read of the issues fails, it warns, tends none and ends
+    no wait; a PR whose read or write fails is warned of and left for the next
     tick, and a GitHub pause holding after it ends the upkeep. It adds no
     label, so it needs no label check. Then it ends the merge queue's wait on
     every PR it did not find waiting its turn on the approval, and at the
@@ -1708,13 +1709,19 @@ def approvals_tend(tick_run: TickRun, approver: Approver, held: Set[str]) -> Lis
         warn("could not list the open PRs labelled %s: %s - no approval is checked this tick"
              % (MERGE_LABEL, gh_reason(failed.stderr)))
         return []
+    try:
+        standings = approver.standings(labelled)
+    except GhFailed as failed:
+        warn("could not read the issues of the open PRs labelled %s: %s - no approval is checked"
+             " this tick" % (MERGE_LABEL, gh_reason(failed.stderr)))
+        return []
     handle = handle_of(tick_run.ap)
     queued: List[QueuedPr] = []
     unread = {pr.number for pr in labelled}
     waiting: Set[Tuple[int, str]] = set()
     for pr in labelled:
         try:
-            upkeep = approver.tend(pr, held, handle)
+            upkeep = approver.tend(pr, standings, held, handle)
             unread.remove(pr.number)
         except GhFailed as failed:
             upkeep = Upkeep("could not check its approval: " + gh_reason(failed.stderr))
@@ -2527,7 +2534,9 @@ def tick_verb(ap: Autopilot) -> int:
     CI (bases_watch, which reruns a failing one's failed jobs, or files the issue
     of its breakage, and closes or stops an open one that is a duplicate, whose
     fix was merged or whose base is green; with base-breakage off it does only the latter), the
-    upkeep of the merge approvals (approvals_tend, which reads the claims afresh before it withdraws one) and the merge queue's steps on the
+    upkeep of the merge approvals (approvals_tend, one listing of the PRs and one read of their
+    issues, a PR read alone only before a write or where those two do not answer for it, and the
+    claims afresh before it withdraws one) and the merge queue's steps on the
     PRs it found approved (queue_steps, in merge_step.py, at most one per base
     branch), all three held by an early pause and not by a usage pause (a held usage or early
     pause ends the tick after them), the hourly housekeeping, sync detection

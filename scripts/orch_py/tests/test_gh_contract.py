@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 
 import pytest
 
@@ -2369,28 +2370,82 @@ def test_a_permission_github_does_not_name_is_unparsed(fixture_gh):
         real_gh(fixture_gh).user_permission("ann")
 
 
+SHA = "a" * 40
 LABELLED_PRS = [
     "api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
     "-f", "label=orch:merge",
     "-f", "query=query($owner: String!, $name: String!, $label: String!, $endCursor: String)"
     " { repository(owner: $owner, name: $name) { pullRequests(states: OPEN, labels: [$label],"
     " orderBy: {field: CREATED_AT, direction: ASC}, first: 100, after: $endCursor)"
-    " { pageInfo { hasNextPage endCursor } nodes { number headRefName isCrossRepository } } } }",
+    " { pageInfo { hasNextPage endCursor } nodes { number headRefName isCrossRepository"
+    " state isDraft headRefOid baseRefName labels(first: 100) { nodes { name } }"
+    " timelineItems(last: 20, itemTypes: [LABELED_EVENT]) { nodes { ... on LabeledEvent"
+    " { label { name } actor { __typename login } createdAt } } }"
+    " comments(last: 20) { nodes { author { login } authorAssociation createdAt body url } }"
+    " } } } }",
     "--jq", ".data.repository.pullRequests.nodes[]"
-            " | [.number, .headRefName, .isCrossRepository] | tojson"]
+            " | [.number, .headRefName, .isCrossRepository,"
+            " [.state, .isDraft, .headRefOid, .baseRefName, [.labels.nodes[].name]],"
+            " [.timelineItems.nodes[] | [.label.name, ((.actor.login // \"\")"
+            ' + (if .actor.__typename == "Bot" then "[bot]" else "" end)), .createdAt]],'
+            " .comments.nodes] | tojson"]
 
 
-def test_prs_open_labelled_lists_each_pr_s_head_branch_unfiltered_in_one_request(
+def labelled_line(number, head="orch/5-y", cross=False, labels=("orch:merge",), events=(),
+                  comments=()):
+    """One line of LABELLED_PRS's answer."""
+    pr = ["OPEN", False, SHA, "main", list(labels)]
+    return json.dumps([number, head, cross, pr, list(events), list(comments)]) + "\n"
+
+
+def test_prs_open_labelled_lists_all_an_approval_is_judged_by_unfiltered_in_one_request(
         fixture_gh, capsys):
-    fixture_gh.reply(LABELLED_PRS, '[4,"orch/5-y",false]\n[12,"orch/3-x",true]\n')
+    comment = {"author": {"login": "ann"}, "authorAssociation": "OWNER",
+               "createdAt": "2026-01-03T00:00:00Z", "body": "Hi.\n",
+               "url": "https://github.com/o/r/pull/4#issuecomment-9"}
+    # gh prints the rows of every page, one after another.
+    fixture_gh.reply(
+        LABELLED_PRS,
+        labelled_line(4, labels=("orch:merge", "bug"), comments=[comment],
+                      events=[["orch:merge", "ann", "2026-01-01T00:00:00Z"],
+                              ["orch:merge", "bob", "2026-01-02T00:00:00Z"],
+                              ["bug", "eve", "2026-01-03T00:00:00Z"]])
+        + labelled_line(12, "orch/3-x", cross=True))
 
     assert real_gh(fixture_gh).prs_open_labelled("orch:merge") == [
-        LabelledPr(4, "orch/5-y", False), LabelledPr(12, "orch/3-x", True)]
+        LabelledPr(4, "orch/5-y", False,
+                   ApprovalPr("OPEN", False, SHA, "main", ["orch:merge", "bug"]),
+                   LabelAddition("bob", "2026-01-02T00:00:00Z"), [comment]),
+        LabelledPr(12, "orch/3-x", True, ApprovalPr("OPEN", False, SHA, "main", ["orch:merge"]),
+                   None, [])]
     assert (capsys.readouterr().err, fixture_gh.argvs()) == ("", [LABELLED_PRS])
 
 
+def test_a_listed_pr_whose_label_events_are_cut_off_has_no_adding_of_the_label(fixture_gh):
+    fixture_gh.reply(LABELLED_PRS, labelled_line(
+        4, events=[["bug", "eve", "2026-01-03T00:00:00Z"]] * 20))
+
+    [listed] = real_gh(fixture_gh).prs_open_labelled("orch:merge")
+    assert listed.added is None
+
+
+def test_a_listed_pr_whose_comments_are_cut_off_keeps_the_newest(fixture_gh):
+    newest = [{"body": str(k)} for k in range(5, 25)]
+    fixture_gh.reply(LABELLED_PRS, labelled_line(4, comments=newest))
+
+    [listed] = real_gh(fixture_gh).prs_open_labelled("orch:merge")
+    assert listed.comments == newest
+
+
+def test_a_labelled_pr_listing_whose_later_page_fails_fails_whole(fixture_gh):
+    fixture_gh.reply(LABELLED_PRS, labelled_line(4), "gh: Bad Gateway (HTTP 502)\n", exit=1)
+
+    with pytest.raises(GhFailed):
+        real_gh(fixture_gh).prs_open_labelled("orch:merge")
+
+
 def test_a_labelled_pr_listing_is_cut_at_the_issue_list_limit_with_a_warning(fixture_gh, capsys):
-    fixture_gh.reply(LABELLED_PRS, "".join('[%d,"topic",false]\n' % n for n in (4, 5, 6)))
+    fixture_gh.reply(LABELLED_PRS, "".join(map(labelled_line, (4, 5, 6))))
 
     rows = real_gh(fixture_gh, ORCH_ISSUE_LIST_LIMIT="2").prs_open_labelled("orch:merge")
     assert ([row.number for row in rows], capsys.readouterr().err) == (
@@ -2398,12 +2453,104 @@ def test_a_labelled_pr_listing_is_cut_at_the_issue_list_limit_with_a_warning(fix
                 " newest past it are missing from this list\n")
 
 
-@pytest.mark.parametrize("answer", ['[4,"orch/5-y"]\n', '[4,"orch/5-y","false"]\n'])
+@pytest.mark.parametrize("answer", [
+    '[4,"orch/5-y",false]\n',
+    labelled_line(4, cross="false"),
+    labelled_line(4, labels=[7]),
+    labelled_line(4, events=[["orch:merge", "ann"]]),
+    json.dumps([4, "orch/5-y", False, ["OPEN", False, SHA, "main", []], [], None]) + "\n",
+])
 def test_an_answer_that_is_no_labelled_pr_is_unparsed(fixture_gh, answer):
     fixture_gh.reply(LABELLED_PRS, answer)
 
     with pytest.raises(Unparsed):
         real_gh(fixture_gh).prs_open_labelled("orch:merge")
+
+
+# GitHub refuses a GraphQL query that asks for more nodes than this, counting
+# each connection at its first or last times those of the connections around it,
+# and a connection asked for more than 100.
+QUERY_NODES_MAX = 500000
+
+
+def test_a_page_of_the_labelled_pr_listing_stays_within_github_s_limits(fixture_gh):
+    fixture_gh.reply(LABELLED_PRS, "")
+    real_gh(fixture_gh).prs_open_labelled("orch:merge")
+    [query] = [arg for arg in fixture_gh.argvs()[0] if arg.startswith("query=")]
+    page, *per_pr = map(int, re.findall(r"(?:first|last): (\d+)", query))
+
+    assert max(page, *per_pr) <= 100
+    assert page + page * sum(per_pr) <= QUERY_NODES_MAX
+
+
+def issues_argv(*numbers):
+    """The one request for the state and labels of issues <numbers>."""
+    return ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}",
+            "-f", "query=query($owner: String!, $name: String!)"
+            " { repository(owner: $owner, name: $name) {"
+            + "".join(" i%d: issue(number: %d) { number state labels(first: 100)"
+                      " { nodes { name } } }" % (n, n) for n in numbers) + " } }"]
+
+
+def issue_answer(number, *labels, state="OPEN"):
+    """One issue of the answer to issues_argv."""
+    return {"number": number, "state": state, "labels": {"nodes": [{"name": name}
+                                                                    for name in labels]}}
+
+
+def test_issues_state_labels_answers_every_issue_in_one_request(fixture_gh):
+    argv = issues_argv(7, 8)
+    fixture_gh.reply(argv, json.dumps({"data": {"repository": {
+        "i7": issue_answer(7, "orch:done", "bug"), "i8": issue_answer(8, state="CLOSED")}}}))
+
+    assert real_gh(fixture_gh).issues_state_labels([7, 8]) == {
+        7: ("OPEN", ["orch:done", "bug"]), 8: ("CLOSED", [])}
+    assert fixture_gh.argvs() == [argv]
+
+
+def test_the_state_and_labels_of_no_issues_need_no_request(fixture_gh):
+    assert real_gh(fixture_gh).issues_state_labels([]) == {}
+    assert fixture_gh.argvs() == []
+
+
+# GitHub's error for an issue it holds none of, beside its answer for the rest.
+NO_ISSUE = {"type": "NOT_FOUND", "path": ["repository", "i8"],
+            "message": "Could not resolve to an Issue with the number of 8."}
+
+
+def test_an_issue_github_holds_none_of_is_left_out_of_the_others_answer(fixture_gh):
+    fixture_gh.reply(issues_argv(7, 8), json.dumps({
+        "data": {"repository": {"i7": issue_answer(7, "orch:done"), "i8": None}},
+        "errors": [NO_ISSUE]}), "gh: " + NO_ISSUE["message"] + "\n", exit=1)
+
+    assert real_gh(fixture_gh).issues_state_labels([7, 8]) == {7: ("OPEN", ["orch:done"])}
+
+
+@pytest.mark.parametrize("stdout", [
+    "", "<html>", '{"message":"Bad Gateway"}',
+    json.dumps({"data": {"repository": None},
+                "errors": [{"type": "NOT_FOUND", "path": ["repository"]}]}),
+    json.dumps({"data": {"repository": {"i7": None, "i8": None}},
+                "errors": [NO_ISSUE, {"type": "FORBIDDEN", "path": ["repository", "i7"]}]}),
+], ids=["no body", "no JSON", "a server error", "no such repo", "another error beside it"])
+def test_a_failed_request_for_the_issues_fails_whole_with_gh_s_reason(fixture_gh, stdout):
+    fixture_gh.reply(issues_argv(7, 8), stdout, "gh: failed\n", exit=1)
+
+    with pytest.raises(GhFailed) as failed:
+        real_gh(fixture_gh).issues_state_labels([7, 8])
+    assert failed.value.stderr == "gh: failed\n"
+
+
+@pytest.mark.parametrize("answer", [
+    "", "[]", '{"data":{"repository":null}}',
+    '{"data":{"repository":{"i7":{"number":7,"state":null,"labels":{"nodes":[]}}}}}',
+    '{"data":{"repository":{"i7":{"number":7,"state":"OPEN","labels":null}}}}',
+])
+def test_an_answer_that_is_no_issues_state_and_labels_is_unparsed(fixture_gh, answer):
+    fixture_gh.reply(issues_argv(7), answer)
+
+    with pytest.raises(Unparsed):
+        real_gh(fixture_gh).issues_state_labels([7])
 
 
 COMPARE = ["api", "--paginate", "repos/{owner}/{repo}/compare/abc...def?per_page=100", "--jq",
@@ -2449,7 +2596,6 @@ def test_an_answer_that_is_no_comparison_is_unparsed(fixture_gh, answer):
 
 # --- the merge queue's operations ----------------------------------------------
 
-SHA = "a" * 40
 MERGE = ["api", "--method", "PUT", "repos/{owner}/{repo}/pulls/12/merge",
          "-f", "merge_method=merge", "-f", "sha=" + SHA]
 

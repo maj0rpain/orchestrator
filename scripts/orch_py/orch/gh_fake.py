@@ -1131,6 +1131,13 @@ def _comment_body_write(directory: str, k: str, body: str) -> None:
     file_write(os.path.join(directory, k, "body"), body)
 
 
+def _approval_pr(store: str, n: int) -> ApprovalPr:
+    """PR #n in the store at <store> as a merge approval reads it."""
+    return ApprovalPr(state=_pr_state(store, n), draft=_draft(store, n),
+                      head_oid=_head_oid(store, n), base=_pr_base(store, n) or "",
+                      labels=_pr_labels(store, n))
+
+
 def _comments(n: int, directory: str) -> List[dict]:
     """The comments under <directory>, numerically ordered, as gh's raw
     objects; each url names issue #n, for an issue and a PR alike."""
@@ -1375,6 +1382,15 @@ class FakeGh:
             return real.json_record(stale, real.field_labels)
         self._known(n)
         return _state(self.store, n), _labels(self.store, n)
+
+    def issues_state_labels(self, numbers: Sequence[int]) -> Dict[int, Tuple[str, List[str]]]:
+        """The stored state and labels of each issue of <numbers> the store
+        holds as an issue."""
+        if not numbers:
+            return {}
+        self._failing("adapter_issues_state_labels")
+        return {n: (_state(self.store, n), _labels(self.store, n)) for n in numbers
+                if os.path.isdir(_issue_path(self.store, n)) and not _pull(self.store, n)}
 
     def issue_state_labels_body(self, n: int) -> Tuple[str, List[str], str]:
         self._failing("adapter_issue_state_labels_body")
@@ -1929,16 +1945,25 @@ class FakeGh:
 
     def prs_open_labelled(self, label: str) -> List[LabelledPr]:
         """The open PRs carrying <label>, oldest first, the flag as prs_open
-        reads it. Cut at the search limit, the newest dropped, with a warning
-        when the cut is reached."""
+        reads it, the PR as pr_for_approval does, and the label's adding and the
+        comments from as many of the newest as the real listing asks for. Cut at the search limit, the newest dropped, with a
+        warning when the cut is reached."""
         self._failing("adapter_prs_open_labelled")
         limit = real.effective_issue_list_limit(self.env)
         listed = [n for n in self._prs("OPEN")
                   if real.label_listed(_pr_labels(self.store, n), label)]
-        rows = [LabelledPr(n, _pr_head(self.store, n) or "", _cross_repository_flag(self.store, n))
-                for n in sorted(listed)[:limit]]
+        rows = [self._labelled_pr(n, label) for n in sorted(listed)[:limit]]
         real.issue_list_limit_warn(self.env, len(rows), "the open PRs labelled " + label)
         return rows
+
+    def _labelled_pr(self, n: int, label: str) -> LabelledPr:
+        """The stored PR #n as the listing of the PRs carrying <label> gives
+        it."""
+        additions = _pr_label_additions(self.store, n)[-real.LISTED_LABEL_EVENTS:]
+        comments = _comments(n, _pr_comments_path(self.store, n))[-real.LISTED_COMMENTS:]
+        return LabelledPr(n, _pr_head(self.store, n) or "", _cross_repository_flag(self.store, n),
+                          _approval_pr(self.store, n), real.latest_addition(additions, label),
+                          comments)
 
     def _merged_from(self, head: str, base: str) -> Iterator[int]:
         """The numbers of the stored merged PRs whose stored head is <head>
@@ -2156,9 +2181,7 @@ class FakeGh:
         labels."""
         self._failing("adapter_pr_for_approval")
         self._pr_known(n)
-        return ApprovalPr(state=_pr_state(self.store, n), draft=_draft(self.store, n),
-                          head_oid=_head_oid(self.store, n), base=_pr_base(self.store, n) or "",
-                          labels=_pr_labels(self.store, n))
+        return _approval_pr(self.store, n)
 
     def pr_label_added(self, n: int, label: str) -> Optional[LabelAddition]:
         self._failing("adapter_pr_label_added")

@@ -455,8 +455,8 @@ def test_a_fix_pushed_and_approved_again_is_taken_in_keeps_its_approval_and_is_m
 def test_a_record_that_cannot_be_edited_is_warned_of_and_ends_in_a_withdrawal(
         t, capsys, operation):
     if operation == "adapter_pr_label_added":
-        # The upkeep's own read and the one before the sync go through first.
-        t.seed.fail_times_after(operation, 2, 1, "HTTP 502")
+        # The read just before the sync goes through first.
+        t.seed.fail_times_after(operation, 1, 1, "HTTP 502")
     else:
         t.seed.fail_times(operation, 1, "HTTP 502")
 

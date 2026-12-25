@@ -759,7 +759,7 @@ def test_wait_files_that_cannot_be_listed_are_warned_of_and_the_queue_goes_on(t,
 
 
 @pytest.mark.parametrize("operation", [
-    "adapter_prs_open_labelled", "adapter_pr_for_approval", "adapter_commit_checks",
+    "adapter_prs_open_labelled", "adapter_issues_state_labels", "adapter_commit_checks",
     "adapter_commits_compared", "adapter_pr_checks"])
 def test_a_failed_read_neither_starts_nor_ends_a_wait(t, operation):
     t.unwatched()

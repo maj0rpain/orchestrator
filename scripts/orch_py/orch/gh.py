@@ -466,15 +466,6 @@ class ApprovalPr(NamedTuple):
     labels: List[str]
 
 
-class LabelledPr(NamedTuple):
-    """One PR of the open PRs carrying a label: its number, its head branch
-    and whether it comes from a fork (isCrossRepository)."""
-
-    number: int
-    head: str
-    cross_repository: bool
-
-
 class Commit(NamedTuple):
     """One commit of a comparison: its SHA and its message's first line."""
 
@@ -514,6 +505,22 @@ class LabelAddition(NamedTuple):
 
     login: str
     at: str
+
+
+class LabelledPr(NamedTuple):
+    """One PR of the open PRs carrying a label: its number, its head branch,
+    whether it comes from a fork (isCrossRepository), the PR as pr_for_approval
+    reads it, the latest adding of the label - None where it is not among the
+    PR's newest label events, LISTED_LABEL_EVENTS of them - and its newest
+    comments, LISTED_COMMENTS at the most, oldest first and as pr_comments
+    answers them."""
+
+    number: int
+    head: str
+    cross_repository: bool
+    pr: ApprovalPr
+    added: Optional[LabelAddition]
+    comments: List[dict]
 
 
 class OpenPrBody(NamedTuple):
@@ -1091,26 +1098,86 @@ def approval_pr(value: object) -> ApprovalPr:
         value, _json_string, _json_flag, _json_filled_string, _json_string, _json_strings))
 
 
+# How many of a listed PR's newest label events and newest comments
+# prs_open_labelled answers.
+LISTED_LABEL_EVENTS = 20
+LISTED_COMMENTS = 20
 # The GraphQL query and --jq behind prs_open_labelled: the open PRs carrying the
 # label passed as $label, oldest first, 100 a page, on CANDIDATE_ROWS_QUERY's
-# pattern. No search, whose index trails a label's adding.
+# pattern. No search, whose index trails a label's adding. A page asks for 14,100
+# nodes, of the 500,000 GitHub allows a query. A bot's login gets the ending the
+# REST API gives it, as pr_label_added answers it: without it, it could be a
+# user's.
 LABELLED_PRS_QUERY = (
     "query($owner: String!, $name: String!, $label: String!, $endCursor: String)"
     " { repository(owner: $owner, name: $name) { pullRequests(states: OPEN, labels: [$label],"
     " orderBy: {field: CREATED_AT, direction: ASC}, first: 100, after: $endCursor)"
-    " { pageInfo { hasNextPage endCursor } nodes { number headRefName isCrossRepository } } } }"
+    " { pageInfo { hasNextPage endCursor } nodes { number headRefName isCrossRepository"
+    " state isDraft headRefOid baseRefName labels(first: 100) { nodes { name } }"
+    " timelineItems(last: %d, itemTypes: [LABELED_EVENT]) { nodes { ... on LabeledEvent"
+    " { label { name } actor { __typename login } createdAt } } }"
+    " comments(last: %d) { nodes { author { login } authorAssociation createdAt body url } }"
+    " } } } }" % (LISTED_LABEL_EVENTS, LISTED_COMMENTS)
 )
 LABELLED_PRS_JQ = (
     ".data.repository.pullRequests.nodes[]"
-    " | [.number, .headRefName, .isCrossRepository] | tojson"
+    " | [.number, .headRefName, .isCrossRepository,"
+    " [.state, .isDraft, .headRefOid, .baseRefName, [.labels.nodes[].name]],"
+    ' [.timelineItems.nodes[] | [.label.name, ((.actor.login // "")'
+    ' + (if .actor.__typename == "Bot" then "[bot]" else "" end)), .createdAt]],'
+    " .comments.nodes] | tojson"
 )
 
 
-def labelled_pr(value: object) -> LabelledPr:
-    """One decoded LABELLED_PRS_JQ array as its LabelledPr. Raises Unparsed
-    "gh answered a listing that does not parse" on a value that is not
-    one."""
-    return LabelledPr(*_json_fields(value, _json_number, _json_string, _json_flag))
+def labelled_pr(value: object, label: str) -> LabelledPr:
+    """One decoded LABELLED_PRS_JQ array as its LabelledPr, listed for
+    <label>. Raises Unparsed "gh answered a listing that does not parse" on a
+    value that is not one."""
+    number, head, cross_repository, pr, events, comments = _json_fields(
+        value, _json_number, _json_string, _json_flag, _json_list, _json_list, _json_list)
+    added = latest_addition([label_event(event) for event in events], label)
+    return LabelledPr(number, head, cross_repository, approval_pr(pr), added, comments)
+
+
+def issues_state_labels_query(numbers: Sequence[int]) -> str:
+    """The GraphQL query behind issues_state_labels: the state and labels of
+    each issue of <numbers>, each under an alias of its own."""
+    issues = "".join(
+        " i%d: issue(number: %d) { number state labels(first: 100) { nodes { name } } }" % (n, n)
+        for n in numbers)
+    return ("query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {"
+            + issues + " } }")
+
+
+def only_issues_missing(answer: str) -> bool:
+    """Whether the <answer> of a failed issues_state_labels_query fails for
+    nothing but issues GitHub holds none of, each error's path naming the
+    repository and one issue's alias, so that it answers the rest."""
+    try:
+        errors = json.loads(answer)["errors"]
+        return bool(errors) and all(
+            error["type"] == "NOT_FOUND" and len(error["path"]) == 2 for error in errors)
+    except (ValueError, RecursionError, KeyError, TypeError):
+        return False
+
+
+def state_labels_by_issue(text: str) -> Dict[int, Tuple[str, List[str]]]:
+    """The answer of an issues_state_labels_query as each issue's state and
+    labels, by its number, an issue GitHub holds none of left out. Raises
+    Unparsed "gh answered a listing that does not parse" on an answer that is
+    not one."""
+    try:
+        issues = json.loads(text)["data"]["repository"].values()
+        rows = [[issue["number"], issue["state"],
+                 [label["name"] for label in issue["labels"]["nodes"]]]
+                for issue in issues if issue is not None]
+    except (ValueError, RecursionError, KeyError, TypeError, AttributeError):
+        raise Unparsed(LISTING_UNPARSED) from None
+    answered = {}
+    for row in rows:
+        number, state, labels = _json_fields(row, _json_number, _json_string, _json_strings)
+        answered[number] = (state, labels)
+    return answered
 
 
 def merged_by_query(shas: Sequence[str]) -> str:
@@ -2197,6 +2264,23 @@ class Gh:
              "--jq", "[.state, [.labels[].name]] | tojson"]
         ), field_labels)
 
+    def issues_state_labels(self, numbers: Sequence[int]) -> Dict[int, Tuple[str, List[str]]]:
+        """OPEN or CLOSED, and the labels, of each issue of <numbers>, by its
+        number, in one GraphQL read, none for no numbers. An issue GitHub holds
+        none of by its number, a PR's among them, is left out. Unparsed on an
+        answer that does not parse."""
+        if not numbers:
+            return {}
+        try:
+            answer = self._gh(["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}",
+                               "-f", "query=" + issues_state_labels_query(numbers)])
+        except GhFailed as failed:
+            # GitHub answers the issues it holds beside an error for each other one.
+            if not only_issues_missing(failed.stdout):
+                raise
+            answer = failed.stdout
+        return state_labels_by_issue(answer)
+
     def issue_state_labels_body(self, n: int) -> Tuple[str, List[str], str]:
         """OPEN or CLOSED, the labels, and the body less its trailing
         newlines."""
@@ -2534,7 +2618,8 @@ class Gh:
         newest dropped - as LabelledPr records (Unparsed on a line that does
         not parse), unfiltered: trust_filter_prs drops the fork PRs. One
         paged GraphQL read, warning when the cut is reached."""
-        rows = self._paged_graphql_cut(LABELLED_PRS_QUERY, LABELLED_PRS_JQ, labelled_pr,
+        rows = self._paged_graphql_cut(LABELLED_PRS_QUERY, LABELLED_PRS_JQ,
+                                       lambda value: labelled_pr(value, label),
                                        ["label=" + label])
         issue_list_limit_warn(self.env, len(rows), "the open PRs labelled " + label)
         return rows
