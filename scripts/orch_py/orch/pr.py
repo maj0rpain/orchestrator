@@ -30,26 +30,28 @@ recorded_number): the messages of pr publish name its issue without leading
 zeros, and pr open names and prints a recorded PR so, state's `007` as `7`,
 where bash kept each as written; and pr release's Closes lines give each
 referenced issue so, once each, so a merged PR body's `Closes #012` closes
-issue 12, where bash kept the first spelling seen. Second, a file is read
-whole where it is checked, and gh is handed its text: a body file pr comment
-or pr update cannot read dies `could not read <path>` before any GitHub call,
-pr comment's exit 2, where bash had gh fail on it at the post, or compared
-the empty line it read; pr fetch names a file it cannot write; and bash's
-deaths over a temp file for the body are gone. Third, pr update holds the
-whole leading run of issue lines the PR's body opens with
-(leading_issue_lines), where bash compared the first line alone: it refuses a
-file that drops, changes, reorders or adds a line after the first, which bash
-accepted, and names several lines in a message bash never had. Fourth, pr
-open and pr publish look for an open PR on the branch before they push, and
-record and update the one they find, saying so, where bash went on to ask GitHub
-for a second (#5883); and pr open reads a recorded PR once, one message for its
-failure, where bash read its state and its branches apart; and pr draft and pr
-ready take the draft flag from the listing that finds the PR, where bash read
-the PR again for it and died `read PR #<n>`, exit 2, when that failed. Fifth, pr
-release closes only what merged since the last release PR was opened, which its
-nothing-to-close refusal names, where bash went through every merged PR; and
-every PR listing goes to the issue-list limit and warns when it is cut there,
-where bash cut some at gh's own default and warned of none.
+issue 12, where bash kept the first spelling seen. Second, pr comment, pr
+update and pr release read the body file once and hand gh that text, where bash
+sent the file as it stood at the write: a body file pr comment or pr update
+cannot read dies `could not read <path>` before any GitHub call, pr comment's
+exit 2, where bash had gh fail on it at the post, or compared the empty line it
+read; pr open and pr publish still read theirs again after the push, as bash
+did; pr fetch names a file it cannot write; and bash's deaths over a temp file
+for the body are gone from every verb. Third, pr update holds the whole leading
+run of issue lines the PR's body opens with (leading_issue_lines), where bash
+compared the first line alone: it refuses a file that drops, changes, reorders
+or adds a line after the first, which bash accepted, and names several lines in
+a message bash never had. Fourth, pr open and pr publish look for an open PR on
+the branch before they push, and record and update the one they find, saying
+so, where bash went on to ask GitHub for a second (#5883); and pr open reads a
+recorded PR once, one message for its failure, where bash read its state and
+its branches apart; and pr draft and pr ready take the draft flag from the
+listing that finds the PR, where bash read the PR again for it and died `read
+PR #<n>`, exit 2, when that failed. Fifth, pr release closes only what merged
+since the last release PR was opened, which its nothing-to-close refusal names,
+where bash went through every merged PR; and every PR listing goes to the
+issue-list limit and warns when it is cut there, where bash cut some at gh's
+own default and warned of none.
 
 Bash cached the default branch for its process, so pr open's base fallback
 and its issue-line check - and pr publish's recorded base and its check, and

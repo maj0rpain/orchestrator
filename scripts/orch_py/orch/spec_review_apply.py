@@ -22,11 +22,14 @@ parser's, reworded for the `@@ blocker` line: a consolidation item `cites no
 @@ comment or @@ blocker`, and a `@@ quote` `must follow @@ comment or @@
 blocker`, where bash named the `@@ comment` alone.
 
-The five things it does: a round file or a reasons file that exists but
-cannot be read is refused by its path, where bash left it to the shell's own
-error, or took applied.log as recording nothing; an anchor that matches at two
-overlapping places is refused, where bash took it; --issue is read in canonical
-form, 012 as 12, where bash kept it as written; the edges go as one transaction
+The five things it does: a round file or a reasons file that exists but cannot
+be read is refused by its path, where bash left it to the shell's own error, or
+took applied.log as recording nothing; an anchor that matches at two
+overlapping places is refused, where bash took it; --issue and each issue
+number in tickets.md - an `@@ item`'s ticket, its `by` number, an `@@ closed`
+number - are read in canonical form, 012 as 12, where bash kept each as
+written, refused a ticket 012 as none of the breakdown's, and did not see that
+`block 012 by 12` has a ticket block itself; the edges go as one transaction
 per ticket and kind, removals first, where bash wrote each on its own in
 tickets.md's order; and a resume decides its retire from applied.log and the
 saved answer, where bash, until applied.log recorded the retire, read the live

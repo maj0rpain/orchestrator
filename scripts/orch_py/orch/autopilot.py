@@ -38,7 +38,7 @@ drop of its lines older than a year; and the status file (orch.status_file) a
 tick writes at its start and end, with the needs-human issues read for it
 alone.
 
-Twenty-two departures. The settings and the arguments: (1) `run <issue>` reads
+Twenty-three departures. The settings and the arguments: (1) `run <issue>` reads
 its issue in canonical form (canonical_number), so the messages and paths
 naming it give it without leading zeros, where bash kept them as written. (2)
 The gate `tick` and `watch` start with also checks the `rounds` and `budget`
@@ -84,13 +84,16 @@ more labels to ensure, where bash ran it on every unpaused tick. (18) A tick's
 stop keeps its landed record across ticks, so a retry goes on from the first
 write that did not land, where bash's began again. (19) The backstop line of a
 run whose launcher could not be started ends in `no session ran`, where bash's
-did not say so.
+did not say so. (20) The plan comment that `rounds`, `budget` and Pickup's
+minimal plan step read or write, and the stderr of a step run in-process, are
+held in memory, so the deaths and failed steps bash had over a temp file for one
+are gone; the stop chain's state and a child step's stderr still take one.
 
-The tick's choices: (20) sync detection requests no sync while the base's CI is
+The tick's choices: (21) sync detection requests no sync while the base's CI is
 failing, unless the PR is the fix of that breakage, nor for a PR approved for
-merging, where bash requested one for every conflicting PR. (21) The ranking
+merging, where bash requested one for every conflicting PR. (22) The ranking
 puts a base breakage's issue before every other, where bash ranked sync requests
-first, then by phase and age. (22) Pickup leaves unstarted, unclaimed, an issue
+first, then by phase and age. (23) Pickup leaves unstarted, unclaimed, an issue
 waiting on an open blocker, a sync request aside, one whose earlier run in this
 clone is still alive, and a review whose PR and its base are both failing,
 unless the PR is the fix of that breakage, or whose CI cannot be read, where
