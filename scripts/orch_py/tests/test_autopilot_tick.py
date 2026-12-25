@@ -25,9 +25,11 @@ from pathlib import Path
 import pytest
 
 from conftest import (API_LIMIT, PROC_START as START, LabelWritesGh, hold_flow, iso,
-                      main_checkout_lookups, orch_autopilot, proc_add, seed_full_label_page,
-                      unreadable)
+                      main_checkout_lookups, marker_of, orch_autopilot, proc_add,
+                      seed_full_label_page, unreadable)
 from orch import autopilot, liveness, standing
+from orch.base_ci import BASE_COMMITS
+from orch.breakage_issue import BROKEN_LABEL_ENTRY
 from orch.common import file_write, read_raw
 from orch.gh_fake import FakeGh
 from orch.merge_approval import MERGE_LABEL_ENTRY
@@ -103,7 +105,8 @@ class Children:
     """The fake process starter of the tick's children, each kept in
     <calls> as (argv, how it was started) and each the orch.sh beside the
     package's plugin root: `init <slug> --issue <n>` holds a spec-phase flow
-    of that issue in its side checkout, `redo <phase>` steps its flow back
+    of that issue on the base main in its side checkout, `base set <branch>
+    --flow` records that base on its flow, `redo <phase>` steps its flow back
     (REDO_TO), and `autopilot run <issue>` does nothing. A noun in <notes>
     writes that to its stderr and succeeds; one in <fails> writes its stderr
     there and exits 1 instead; one in <unstartable> cannot be started at
@@ -142,11 +145,19 @@ class Children:
         if noun in self.notes:
             how["stderr"].write(self.notes[noun].encode())
         if noun == "init":
-            hold_flow(Path(how["cwd"]), slug=argv[2], issue=int(argv[4]), phase="spec")
+            hold_flow(Path(how["cwd"]), slug=argv[2], issue=int(argv[4]), phase="spec",
+                      base="main")
+        elif noun == "base":
+            self._flow_update(how["cwd"], base=argv[3])
         elif noun == "redo":
-            state = json.loads((Path(how["cwd"]) / ".orchestrator" / "state.json").read_text())
-            hold_flow(Path(how["cwd"]), **dict(state, phase=REDO_TO[argv[2]]))
+            self._flow_update(how["cwd"], phase=REDO_TO[argv[2]])
         return child
+
+    @staticmethod
+    def _flow_update(side, **changes):
+        """The flow in the side checkout <side> with <changes> made."""
+        state = json.loads((Path(side) / ".orchestrator" / "state.json").read_text())
+        hold_flow(Path(side), **dict(state, **changes))
 
     def of(self, noun):
         """The argv and how of each start of <noun>, in order."""
@@ -173,8 +184,14 @@ class Ticker:
     def __init__(self, tmp_path, seed, proc, claude_bin):
         self.clone = Clone(tmp_path, seed, local_config={
             "orchestrator.autopilot.permission-mode": "acceptEdits"})
-        self.git = self.clone.git
-        self.main = self.clone.main
+        self.set_up(self.clone.git, self.clone.main, seed, proc, claude_bin)
+        self.base("1" * 40)
+
+    def set_up(self, git, main, seed, proc, claude_bin):
+        """Everything of the fixture that needs no fake git, on the git
+        adapter <git> of the main checkout <main>."""
+        self.git = git
+        self.main = main
         self.seed = seed
         self.store = seed.store
         self.proc = proc
@@ -184,7 +201,6 @@ class Ticker:
         self.clock = lambda: NOW
         self.gh = None
         self.children = Children(proc)
-        self.base("1" * 40)
         self.stamp(NOW)
 
     def set(self, name, value):
@@ -192,12 +208,19 @@ class Ticker:
         config."""
         self.git.config_set("local", "orchestrator.autopilot." + name, value)
 
+    def unwatched(self):
+        """The tick's watch over the bases' CI off, so that every read and
+        message of a base is another step's."""
+        self.set("base-breakage", "off")
+
     def base(self, *shas, name="main"):
         """The base branch <name> on origin, its first-parent chain <shas>,
-        newest first."""
+        newest first: the read of BASE_COMMITS commits answers base_ci_read,
+        the read of a base branch's CI, and the read of one commit answers
+        base_tip, the read of a base branch's tip."""
         ref = "refs/remotes/origin/" + name
         self.git.seed("fetch_branch", name, answer=None)
-        self.git.seed("first_parent_commits", ref, 20, answer=list(shas))
+        self.git.seed("first_parent_commits", ref, BASE_COMMITS, answer=list(shas))
         self.git.seed("first_parent_commits", ref, 1, answer=list(shas[:1]))
 
     def open_pr(self, issue, pr, mergeable="MERGEABLE", checks="failing", base="main"):
@@ -223,6 +246,12 @@ class Ticker:
                 return f.read().decode("utf-8", "surrogateescape")
         except FileNotFoundError:
             return None
+
+    def kept(self, folder):
+        """The sorted names of the files in <folder> under the autopilot
+        directory, none where it does not exist."""
+        path = self.path(folder)
+        return sorted(os.listdir(path)) if os.path.isdir(path) else []
 
     def stamp(self, text):
         """The housekeeping stamp holding <text>; None removes it."""
@@ -259,6 +288,11 @@ class Ticker:
         proc_add(self.proc, LIVE_PID + n, START)
         self.put("run/%d.pid" % n, "%d %s\n" % (LIVE_PID + n, START))
 
+    def over(self, issue):
+        """The tick that took the claim on issue #<issue> gone: its tick
+        record names no live process."""
+        self.put("run/%d.tick" % issue, "999999 1\n")
+
     def tick(self, *argv, gh_class=None):
         """`orch.sh autopilot tick <argv>` on a counting gh fake (a
         <gh_class> when given), its repo pin on the checkout's git adapter:
@@ -285,6 +319,11 @@ class Ticker:
         slept = []
         autopilot.github_pause_wait(self.tick_run_on(env, slept.append), wait)
         return slept
+
+    def planned(self, n):
+        """Work on issue #n has started: its plan comment is posted."""
+        self.seed.comment(n, "fake-gh", "2026-01-01T12:00:00Z",
+                          marker_of("handoff", "01-plan") + "\nthe plan\n")
 
     def labels(self, n):
         return sorted(self.seed.labels_of(n))
@@ -388,11 +427,12 @@ def test_a_usage_limit_passed_unparsed_or_empty_is_removed_and_pauses_nothing(t,
     assert t.text("limit") is None
 
 
-def test_a_bad_cap_dies_before_any_github_call(t, capsys):
-    t.set("cap", "0")
+@pytest.mark.parametrize("name, value", [("cap", "0"), ("base-breakage", "on")])
+def test_a_bad_setting_dies_before_any_github_call(t, capsys, name, value):
+    t.set(name, value)
 
     assert t.tick() == 1
-    assert "orchestrator.autopilot.cap is 0" in capsys.readouterr().err
+    assert "orchestrator.autopilot.%s is %s" % (name, value) in capsys.readouterr().err
     assert t.gh.claim_reads == 0
 
 
@@ -421,7 +461,7 @@ def seed_labels(seed, skip=None, cased=(), **changed):
     each label of <changed>'s keys (underscores for colons) with its
     (colour, description) replaced."""
     spelled = {name.lower(): name for name in cased}
-    for name, colour, description in label_entries() + [MERGE_LABEL_ENTRY]:
+    for name, colour, description in label_entries() + [MERGE_LABEL_ENTRY, BROKEN_LABEL_ENTRY]:
         if name != skip:
             seed.label(spelled.get(name, name),
                        *changed.get(name.replace(":", "_"), (colour, description)))
@@ -464,6 +504,7 @@ def test_a_tick_with_no_stamp_gives_a_repo_with_no_labels_every_flow_label_and_t
 
     assert t.tick() == 0
     assert sorted(t.seed.repo_labels()) == [
+        ("base-broken", "b60205", "The CI of a base branch is broken"),
         ("needs-human", "d93f0b", "Waiting on the human"),
         ("orch:done", "c2e0c6", "Autopilot flow: done"),
         ("orch:implement", "0e8a16", "Autopilot flow: implement phase next"),
@@ -1058,6 +1099,7 @@ def test_a_failed_label_check_before_a_sync_request_stops_the_tick_adding_no_orc
 
 
 def test_open_prs_are_listed_only_when_a_done_issue_can_take_a_sync_request(t, capsys):
+    t.unwatched()
     done_prs_unsyncable(t)
     t.seed.pr(199, "open", "orch/99-widget", "main")
     t.seed.pr_cross(199)
@@ -1156,11 +1198,6 @@ def logs_seed(t):
         os.utime(t.path("logs", name), (NOW - age, NOW - age))
 
 
-def logs_kept(t):
-    folder = t.path("logs")
-    return sorted(os.listdir(folder)) if os.path.isdir(folder) else []
-
-
 def test_a_tick_with_no_stamp_prunes_old_session_logs_and_writes_the_stamp(t):
     t.stamp(None)
     logs_seed(t)
@@ -1169,8 +1206,8 @@ def test_a_tick_with_no_stamp_prunes_old_session_logs_and_writes_the_stamp(t):
         os.utime(t.path("logs", name), (NOW - FORTNIGHT_AND_A_DAY,) * 2)
 
     assert t.tick() == 0
-    assert logs_kept(t) == ["5-spec-copy.log", "5-spec-notes.log", "6-spec-20240101-000000.log",
-                            "notes.txt"]
+    assert t.kept("logs") == ["5-spec-copy.log", "5-spec-notes.log", "6-spec-20240101-000000.log",
+                              "notes.txt"]
     assert t.text("housekeeping") == "%d\n" % NOW
 
 
@@ -1179,7 +1216,7 @@ def test_a_fresh_stamp_skips_housekeeping(t):
     logs_seed(t)
 
     assert t.tick() == 0
-    assert "5-spec-20240101-000000.log" in logs_kept(t)
+    assert "5-spec-20240101-000000.log" in t.kept("logs")
     assert t.text("housekeeping") == "%d\n" % (NOW - 3600)
 
 
@@ -1190,7 +1227,7 @@ def test_a_stale_unparsable_or_future_stamp_runs_housekeeping_and_rewrites_it(t,
     logs_seed(t)
 
     assert t.tick() == 0
-    assert logs_kept(t) == ["6-spec-20240101-000000.log", "notes.txt"]
+    assert t.kept("logs") == ["6-spec-20240101-000000.log", "notes.txt"]
     assert t.text("housekeeping") == "%d\n" % NOW
 
 
@@ -1202,7 +1239,7 @@ def test_a_stamp_that_cannot_be_written_warns_and_skips_housekeeping(t, capsys):
     assert t.tick() == 0
     assert ("orch: could not write the housekeeping stamp %s: housekeeping is skipped\n"
             % t.path("housekeeping")) in capsys.readouterr().err
-    assert "5-spec-20240101-000000.log" in logs_kept(t)
+    assert "5-spec-20240101-000000.log" in t.kept("logs")
 
 
 def test_a_logs_path_that_is_no_directory_warns_and_never_fails_the_tick(t, capsys):
@@ -1221,7 +1258,7 @@ def test_a_holding_usage_or_github_pause_skips_housekeeping(t):
     t.pause("limit", NOW + 7200)
 
     assert t.tick() == 0
-    assert "5-spec-20240101-000000.log" in logs_kept(t)
+    assert "5-spec-20240101-000000.log" in t.kept("logs")
     assert t.text("housekeeping") is None
 
 

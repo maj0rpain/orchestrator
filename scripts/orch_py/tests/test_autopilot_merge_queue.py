@@ -15,6 +15,7 @@ import pytest
 
 from conftest import API_LIMIT, iso, marker_of, orch_autopilot
 from orch.gh import GhFailed
+from orch.gh_fake import SeededCheck
 from orch.git import GitFailure
 from orch.merge_approval import withdrawal_text
 from test_autopilot_merge import LABEL, record_text
@@ -38,16 +39,6 @@ class Queue(Ticker):
         self.seed.pr_labelled(pr, LABEL, "ann", NOON)
         self.seed.pr_comment(pr, "ann", NOON, record_text(head_of(pr)))
         self.seed.compared(tip, head_of(pr), "ahead")
-
-    def over(self, issue):
-        """The tick that took the claim on issue #<issue> gone: its tick
-        record names no live process."""
-        self.put("run/%d.tick" % issue, "999999 1\n")
-
-    def waits(self):
-        """The names of the wait files kept."""
-        folder = self.path("merge-wait")
-        return sorted(os.listdir(folder)) if os.path.isdir(folder) else []
 
     def merged(self, *prs):
         """Whether each of PRs <prs> is merged."""
@@ -77,25 +68,19 @@ def test_a_green_pr_up_to_date_with_its_base_is_merged_and_its_claim_released(t,
         "PR #12: merged into main at %s\n" % head_of(12), "")
 
 
-class MovingGh(TickCountingGh):
-    """A GitHub on which <while_judging> runs once the tick has read the
-    base's tip, as the tick reads the PR's mergeability."""
-
-    while_judging = staticmethod(lambda: None)
-
-    def pr_mergeability(self, n):
-        self.while_judging()
-        return super().pr_mergeability(n)
-
-
 def moving(change):
-    """A MovingGh whose <change> runs while the tick judges a PR."""
-    return type("Moving", (MovingGh,), {"while_judging": staticmethod(change)})
+    """A TickCountingGh on which <change> runs once the tick has read the
+    base's tip, as the tick reads the PR's mergeability."""
+    class Moving(TickCountingGh):
+        def pr_mergeability(self, n):
+            change()
+            return super().pr_mergeability(n)
+    return Moving
 
 
-def changing(change):
-    """A TickCountingGh on which <change> runs as the tick takes a claim."""
-    class Changing(TickCountingGh):
+def changing(change, gh_class=TickCountingGh):
+    """A <gh_class> on which <change> runs as the tick takes a claim."""
+    class Changing(gh_class):
         def claim_create(self, *claim):
             change()
             return super().claim_create(*claim)
@@ -266,6 +251,7 @@ PASSED, FAILED, CANCELLED, RUNNING = (
 
 @pytest.mark.parametrize("failed", [FAILED, CANCELLED], ids=["failed", "cancelled"])
 def test_a_failing_base_holds_its_queue_with_one_line_until_a_check_passes(t, capsys, failed):
+    t.unwatched()
     t.approved(7, 12)
     t.approved(8, 13)
     # The tip has no checks and the commit before it still runs some.
@@ -302,6 +288,44 @@ def test_a_held_base_resumes_once_a_newer_commit_is_green_and_holds_no_other_bas
 def test_a_base_whose_checks_all_still_run_does_not_hold_its_queue(t):
     t.approved(7, 12)
     t.seed.commit_checks(TIP, RUNNING)
+
+    assert t.tick() == 0
+    assert t.merged(12) == [True]
+
+
+RERUNNING = SeededCheck("pending", "suite", attempt="2")
+
+
+@pytest.mark.parametrize("others, named", [
+    # Of the checks that did not pass, the one unfinished at its first attempt
+    # is not named.
+    ([PASSED, CANCELLED, ("pending", "nightly")], "suite, lint"),
+    ([PASSED], "suite"),
+], ids=["a failing base", "a green base a human reruns"])
+def test_a_base_being_rerun_holds_its_queue_until_the_rerun_has_passed(t, capsys, others, named):
+    t.unwatched()
+    t.approved(7, 12)
+    t.base(TIP, OLDER)
+    t.seed.commit_checks(TIP, RERUNNING, *others)
+    t.seed.commit_checks(OLDER, PASSED)
+    before = t.seed.settled()
+
+    assert t.tick(gh_class=Claimless) == 0
+    assert t.seed.settled() == before
+    assert capsys.readouterr().err == (
+        "orch: the merge queue of main waits: its CI fails at %s: %s\n" % (TIP, named))
+
+    t.seed.commit_checks(TIP, PASSED, SeededCheck("pass", "suite", attempt="2"))
+    assert t.tick() == 0
+    assert t.merged(12) == [True]
+
+
+def test_a_base_whose_unfinished_check_is_outside_actions_is_not_being_rerun(t):
+    t.approved(7, 12)
+    t.base(TIP, OLDER)
+    t.seed.commit_checks(TIP, SeededCheck("pending", "deploy", attempt=""),
+                         SeededCheck("fail", "suite", attempt="2"))
+    t.seed.commit_checks(OLDER, PASSED)
 
     assert t.tick() == 0
     assert t.merged(12) == [True]
@@ -411,6 +435,19 @@ def test_a_setting_aside_whose_comment_fails_is_finished_by_the_next_tick(t, cap
     assert_set_aside(t, CHECKS_FAILED)
 
 
+@pytest.mark.parametrize("change, held", [
+    (lambda t: t.seed.fail_times("adapter_issue_comment", 1, "HTTP 502"), [(7, "merge")]),
+    (lambda t: None, []),
+    (lambda t: t.seed.pr_labels(12), []),
+], ids=["its stop comment not posted", "its stop landed", "its PR no longer due"])
+def test_a_setting_aside_is_listed_as_running_only_while_its_claim_stays_held(t, change, held):
+    failing(t)
+
+    assert t.tick(gh_class=changing(lambda: change(t))) == 0
+    running = json.loads(t.text("status.json"))["running"]["items"]
+    assert [(item["issue"], item["phase"]) for item in running] == held
+
+
 def test_a_set_aside_pr_is_listed_by_questions_and_tried_again_after_resume(t, capsys):
     failing(t)
     assert t.tick() == 0
@@ -505,7 +542,7 @@ def test_removing_needs_human_starts_a_fresh_wait(t):
     waiting(t)
     t.after(HOUR)
     assert t.tick() == 0
-    assert (t.labels(7), t.waits()) == (["needs-human", "orch:done"], [])
+    assert (t.labels(7), t.kept("merge-wait")) == (["needs-human", "orch:done"], [])
 
     # Lifted before any tick has seen it.
     t.seed.labels(7, "orch:done")
@@ -521,11 +558,11 @@ def test_removing_needs_human_starts_a_fresh_wait(t):
 
 def test_a_merge_ends_the_wait(t):
     waiting(t)
-    assert t.waits() == [WAIT_FILE]
+    assert t.kept("merge-wait") == [WAIT_FILE]
 
     t.seed.checks(12, "all", "green")
     assert t.tick() == 0
-    assert (t.merged(12), t.waits()) == ([True], [])
+    assert (t.merged(12), t.kept("merge-wait")) == ([True], [])
 
 
 @pytest.mark.parametrize("change", [
@@ -543,7 +580,7 @@ def test_a_tick_that_finds_the_pr_out_of_the_queue_ends_its_wait(t, change):
     change(t)
 
     assert t.tick() == 0
-    assert [name for name in t.waits() if name.startswith("12-")] == []
+    assert [name for name in t.kept("merge-wait") if name.startswith("12-")] == []
 
 
 def test_a_label_removed_and_added_back_between_two_ticks_starts_a_fresh_wait(t):
@@ -606,7 +643,7 @@ def test_a_wait_file_that_cannot_be_removed_is_warned_of_and_tried_again(t, caps
     os.rmdir(blocked)
     t.put("merge-wait/" + WAIT_FILE, "%d\n" % NOW)
     assert t.tick() == 0
-    assert (t.waits(), capsys.readouterr().err) == ([], "")
+    assert (t.kept("merge-wait"), capsys.readouterr().err) == ([], "")
 
 
 def test_wait_files_that_cannot_be_listed_are_warned_of_and_the_queue_goes_on(t, capsys):
@@ -623,11 +660,12 @@ def test_wait_files_that_cannot_be_listed_are_warned_of_and_the_queue_goes_on(t,
     "adapter_prs_open_labelled", "adapter_pr_for_approval", "adapter_commit_checks",
     "adapter_commits_compared", "adapter_pr_checks"])
 def test_a_failed_read_neither_starts_nor_ends_a_wait(t, operation):
+    t.unwatched()
     t.approved(7, 12)
     t.seed.checks(12, "all", "pending")
     t.seed.fail_times(operation, 1, "HTTP 502")
     assert t.tick() == 0
-    assert t.waits() == []
+    assert t.kept("merge-wait") == []
 
     t.after(60)
     assert t.tick() == 0
@@ -719,6 +757,7 @@ def test_an_unanswered_merge_that_did_not_land_is_made_by_the_next_tick(t, capsy
 ], ids=["the fetch", "the base's commits", "the base's checks", "the comparison",
         "the PR's checks", "the mergeability"])
 def test_a_failed_read_changes_nothing_and_logs_one_line(t, capsys, fail, reason):
+    t.unwatched()
     t.approved(7, 12)
     fail(t)
     before = t.seed.settled()

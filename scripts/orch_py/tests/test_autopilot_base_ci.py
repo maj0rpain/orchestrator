@@ -49,6 +49,7 @@ def t(tmp_path, seed, proc, claude_bin, monkeypatch):
     detected = Detected(tmp_path, seed, proc, claude_bin)
     detected.base(TIP)
     detected.full()
+    detected.unwatched()
     return detected
 
 
@@ -75,15 +76,16 @@ def test_a_conflicting_pr_gets_its_sync_request_only_once_its_base_is_not_failin
 # --- the base notice ----------------------------------------------------------------
 
 
-def notice_text(head, base_commit, *failed):
+def notice_text(head, base_commit, *failed, repairs=""):
     """The whole base notice on a PR at <head>, naming <base_commit> of main
-    and its <failed> checks."""
+    and its <failed> checks, <repairs> its sentence on the open issue of that
+    breakage."""
     return ("<!-- orch:base-notice %s -->\n"
             "The CI of this PR's base branch, `main`, is failing too, so this PR's failure may come"
             " from there.\n\nThe checks that failed at the base commit %s:\n\n```text\n%s```\n\n"
-            "Once the base branch is no longer failing, the watcher follows up: it syncs this PR"
+            "%sOnce the base branch is no longer failing, the watcher follows up: it syncs this PR"
             " with its base, or stops for the human when the failure turns out to be the PR's"
-            " own.\n" % (head, base_commit, "".join("- %s\n" % name for name in failed)))
+            " own.\n" % (head, base_commit, "".join("- %s\n" % name for name in failed), repairs))
 
 
 def waits_line(pr, commit, failed):
@@ -165,7 +167,10 @@ def test_a_check_whose_name_holds_a_mention_stands_in_the_notice_s_code_block(t)
     t.seed.commit_checks(TIP, ("fail", "@octo ```"))
 
     assert t.tick() == 0
-    assert t.seed.pr_comments_of(12) == [notice_text(head_of(12), TIP, "@octo ```")]
+    notice = notice_text(head_of(12), TIP, "@octo ```")
+    # A fence longer than the name's own backticks.
+    assert t.seed.pr_comments_of(12) == [notice.replace(
+        "```text\n- @octo ```\n```", "````text\n- @octo ```\n````")]
 
 
 # --- which PRs, and which failure -----------------------------------------------------

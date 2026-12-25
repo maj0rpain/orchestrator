@@ -505,7 +505,7 @@ def test_on_antigravity_the_next_root_call_sends_a_pending_message_once(hook_rep
 
 def test_on_antigravity_a_subagent_s_read_records_planning_pending_for_its_root(hook_repo,
                                                                                agy_env):
-    grilling.main(agy_read(GRILLING_SKILL_FILE, "sub", hook_repo, root="a9"), agy_env)
+    grilling.main(agy_read(GRILLING_SKILL_FILE, "sub", hook_repo, root_id="a9"), agy_env)
 
     assert (pending(agy_env, "a9").read_text(), pending(agy_env, "sub").exists()) == \
         ("closing", False)
@@ -515,14 +515,14 @@ def test_on_antigravity_a_subagent_s_model_call_neither_sends_nor_deletes_a_pend
         hook_repo, agy_env):
     grilling.main(agy_read(GRILLING_SKILL_FILE, "a10", hook_repo), agy_env)
 
-    assert grilling.main(agy_prompt("", "sub", hook_repo, root="a10"), agy_env) == ("", "", 0)
+    assert grilling.main(agy_prompt("", "sub", hook_repo, root_id="a10"), agy_env) == ("", "", 0)
     assert (pending(agy_env, "a10").exists(), armed(agy_env, "a10").exists()) == (True, False)
     assert RULES in agy_context(agy_prompt("", "a10", hook_repo, invocation=2), agy_env)
 
 
 def test_on_antigravity_a_subagent_s_first_prompt_naming_an_entry_point_sends_nothing(
         hook_repo, agy_env):
-    assert grilling.main(agy_prompt("/grill-me x", "sub", hook_repo, root="a17"), agy_env) == \
+    assert grilling.main(agy_prompt("/grill-me x", "sub", hook_repo, root_id="a17"), agy_env) == \
         ("", "", 0)
     assert os.listdir(agy_env["TMPDIR"]) == []
 

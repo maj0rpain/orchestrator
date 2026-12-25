@@ -7,8 +7,9 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import (GITHUB_ORIGIN, NOW, FakeClock, answered, hold_flow, iso, orch_review,
-                      snapshot)
+from conftest import (GITHUB_ORIGIN, NOW, FakeClock, answered, breakage_issue_body, hold_flow,
+                      iso, orch_review, snapshot)
+from orch.base_ci import BASE_COMMITS
 from orch.gh_fake import SeededCheck
 from orch.git import GitFailure
 from orch.git_fake import FakeGit
@@ -51,7 +52,8 @@ class Flow:
         """main on origin, its first-parent chain <shas>, newest first, of
         which the PR contains <contained>."""
         self.git.seed("fetch_branch", "main", answer=None)
-        self.git.seed("first_parent_commits", "refs/remotes/origin/main", 20, answer=list(shas))
+        self.git.seed("first_parent_commits", "refs/remotes/origin/main", BASE_COMMITS,
+                      answer=list(shas))
         self.git.seed("newest_chain_commit_in", shas[0], HEAD, answer=contained)
 
     def pr_failed(self, minute, rerun=None):
@@ -104,6 +106,15 @@ def test_a_base_is_green_while_a_commit_newer_than_the_pr_s_two_still_runs_check
     flow.pr_failed(3)
 
     assert flow.base_ci(capsys) == (0, "green\n", "")
+
+
+def test_a_base_being_rerun_is_failing_whatever_its_first_attempt_came_to(flow, capsys):
+    flow.base(TIP, OLDER, contained=OLDER)
+    flow.seed.commit_checks(TIP, check("pass", "lint", 5),
+                            check("pending", "suite", 5, 9)._replace(attempt="2"))
+    flow.seed.commit_checks(OLDER, check("pass", "suite", 0))
+
+    assert flow.base_ci(capsys) == (1, words("failing", TIP, "suite"), "")
 
 
 # --- the commit the PR was tested with --------------------------------------------
@@ -255,6 +266,17 @@ def test_a_commit_with_any_check_still_running_is_running_whatever_the_others_ca
     assert flow.base_ci(capsys) == (0, words("running", TIP, "suite", "container"), "")
 
 
+def test_the_commit_a_pr_was_tested_with_is_running_while_it_is_rerun(flow, capsys):
+    flow.base(TIP, NEWER, OLDER, contained=OLDER)
+    flow.seed.commit_checks(TIP, check("pass", "suite", 20))
+    flow.seed.commit_checks(NEWER, check("fail", "lint", 10),
+                            check("pending", "suite", 10, 30)._replace(attempt="2"))
+    flow.seed.commit_checks(OLDER, check("pass", "suite", 0))
+    flow.pr_failed(15)
+
+    assert flow.base_ci(capsys) == (0, words("running", NEWER, "suite"), "")
+
+
 def test_a_failing_commit_of_the_two_is_told_before_a_running_one(flow, capsys):
     flow.base(TIP, NEWER, OLDER, contained=OLDER)
     flow.seed.commit_checks(TIP, check("pending", "suite", 20))
@@ -263,6 +285,53 @@ def test_a_failing_commit_of_the_two_is_told_before_a_running_one(flow, capsys):
     flow.pr_failed(25)
 
     assert flow.base_ci(capsys) == (1, words("failing", OLDER, "suite"), "")
+
+
+# --- the PR that repairs the base --------------------------------------------------
+
+
+def repairing(flow, base="main"):
+    """PR #7 is that of issue #3, the open issue of a breakage of <base>."""
+    flow.seed.pr(7, "open", "orch/3-topic", "main")
+    flow.seed.pr_head(7, HEAD)
+    flow.seed.issue(3, "open", "base-broken", "orch:review")
+    flow.seed.body(3, breakage_issue_body(base, TIP))
+
+
+@pytest.mark.parametrize("bucket", ["fail", "pending"])
+def test_the_fix_s_pr_has_a_green_base_whatever_its_base_s_commits_came_to(flow, capsys, bucket):
+    flow.base(TIP, contained=TIP)
+    flow.seed.commit_checks(TIP, check(bucket, "suite", 0))
+    flow.pr_failed(5)
+    repairing(flow)
+
+    assert flow.base_ci(capsys) == (0, "green\n", "")
+
+
+@pytest.mark.parametrize("change", [
+    lambda flow: repairing(flow, base="uat"),
+    lambda flow: flow.seed.issue(3, "closed", "base-broken", "orch:review"),
+    lambda flow: flow.seed.pr(7, "open", "quick/3-topic", "main"),
+], ids=["another base's breakage", "its issue closed", "no flow's PR"])
+def test_a_pr_that_is_not_the_fix_has_its_base_s_failure(flow, capsys, change):
+    flow.base(TIP, contained=TIP)
+    flow.seed.commit_checks(TIP, check("fail", "suite", 0))
+    repairing(flow)
+    change(flow)
+    flow.seed.pr_head(7, HEAD)
+
+    assert flow.base_ci(capsys) == (1, words("failing", TIP, "suite"), "")
+
+
+@pytest.mark.parametrize("operation", ["adapter_commit_checks",
+                                       "adapter_issues_labelled_authored"])
+def test_a_failed_read_is_unreachable_for_the_fix_s_pr_too(flow, capsys, operation):
+    flow.base(TIP, contained=TIP)
+    flow.seed.commit_checks(TIP, check("fail", "suite", 0))
+    repairing(flow)
+    flow.seed.fail(operation, "HTTP 502")
+
+    assert flow.base_ci(capsys) == (1, words("unreachable", "HTTP 502"), "")
 
 
 # --- a read that fails ------------------------------------------------------------
@@ -282,7 +351,7 @@ def test_a_read_github_fails_is_unreachable_with_its_reason(flow, capsys, operat
 @pytest.mark.parametrize("operation, args, answer, reason", [
     ("fetch_branch", ("main",), GitFailure(128, "fatal: no route\n"),
      "could not fetch main: fatal: no route"),
-    ("first_parent_commits", ("refs/remotes/origin/main", 20), None,
+    ("first_parent_commits", ("refs/remotes/origin/main", BASE_COMMITS), None,
      "git could not list the commits of main"),
     ("newest_chain_commit_in", (TIP, HEAD), None,
      "git found no commit of the base branch in PR #7"),

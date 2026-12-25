@@ -38,12 +38,12 @@ def pending_of(standing: Standing, entries: List[Entry]) -> Optional[Pending]:
     waits for by its trusted comments <entries>. The newer of its newest
     question comment and its latest stop decides the kind; with neither, it
     is a stop with no comment. None for a done issue that neither a sync, the
-    merge queue nor its PR's CI stopped: it carries no orch:sync, which a failed
-    sync keeps, and its latest stop is none of theirs."""
+    merge queue, its PR's CI nor a green base stopped: it carries no orch:sync,
+    which a failed sync keeps, and its latest stop is none of theirs."""
     question, stop = timeline_question(entries), timeline_stop(entries)
     stop_phase = entries[stop].info.arg if stop is not None else ""
     # Whatever phase the comment names, a done issue waits for its sync, its
-    # merge or its PR's CI.
+    # merge, its PR's CI or, over its green base, the human's word on its work.
     done_phase = ""
     if not standing.phase:
         if stop_phase in DONE_STOP_PHASES:
@@ -53,7 +53,8 @@ def pending_of(standing: Standing, entries: List[Entry]) -> Optional[Pending]:
         else:
             return None
     if question is not None and (stop is None or question > stop):
-        kind, index = REPLIED if timeline_replied(entries) else QUESTION, question
+        kind = REPLIED if timeline_replied(entries) else QUESTION
+        index = question
     elif stop is not None:
         kind, index = STOP, stop
     else:

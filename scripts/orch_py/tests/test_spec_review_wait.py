@@ -7,13 +7,13 @@ for the round token, which bash's wait never read: the total it keys and the
 refusal when it cannot be read."""
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import pytest
 
 from orch import wait
-from conftest import FakeClock, flow_state, orch_spec, orch_spec_review, unreadable
+from conftest import (FakeClock, flow_state, orch_spec, orch_spec_review, snapshot, unreadable,
+                      wait_dir, waits)
 
 FAST = {"ORCH_SPEC_REVIEW_WAIT_TIMEOUT": "1", "ORCH_SPEC_REVIEW_WAIT_INTERVAL": "0.05"}
 USAGE = "orch: usage: orch.sh spec-review wait <dir> <lens>...\n"
@@ -43,12 +43,7 @@ def total_of(root, directory, *names):
     """The stored total's file of the wait on <directory>, holding no round
     token, and <names>."""
     key = "spec-review wait %s %s" % (directory, " ".join(names))
-    return root / ".orchestrator" / "wait" / wait.blob_hash(key)
-
-
-def wait_folder(root):
-    folder = root / ".orchestrator" / "wait"
-    return sorted(os.listdir(str(folder))) if folder.is_dir() else []
+    return wait_dir(root) / wait.blob_hash(key)
 
 
 # --- the summary ------------------------------------------------------------------
@@ -63,7 +58,7 @@ def test_every_named_lens_back_prints_the_summary_in_the_order_named(root, lense
 
     assert capsys.readouterr() == (
         "lenses back: testability 2, consistency 0, implementability 0\n", "")
-    assert wait_folder(root) == []
+    assert waits(root) == []
 
 
 def test_an_empty_findings_file_is_back_counting_0_under_a_trailing_slash(root, lenses, capsys):
@@ -85,7 +80,7 @@ def test_a_file_that_appears_during_the_wait_ends_it_with_its_count(root, lenses
 
     assert capsys.readouterr() == ("lenses back: fidelity 1\n", "")
     assert len(clock.slept) == 6
-    assert wait_folder(root) == []
+    assert waits(root) == []
 
 
 # --- the timeout ----------------------------------------------------------------------
@@ -98,7 +93,7 @@ def test_a_lens_missing_past_the_timeout_fails_naming_only_it(root, lenses, caps
     assert call(root, lenses, "testability", "fidelity", "consistency", "implementability") == 1
 
     assert capsys.readouterr() == ("", "orch: lenses not back after 1s: fidelity\n")
-    assert wait_folder(root) == []
+    assert waits(root) == []
 
 
 def test_two_missing_lenses_are_named_in_the_order_named(root, lenses, capsys):
@@ -140,7 +135,7 @@ def test_a_bad_knob_is_refused_naming_it_before_any_total_is_stored(
     assert call(root, lenses, "fidelity", env={knob: value}) == 1
 
     assert capsys.readouterr() == ("", "orch: %s\n" % message)
-    assert wait_folder(root) == []
+    assert waits(root) == []
 
 
 def test_empty_knobs_take_their_defaults(root, lenses, capsys):
@@ -179,7 +174,7 @@ def test_the_same_line_run_again_goes_on_from_the_stored_total_to_the_timeout(
     assert codes == [75] * (len(codes) - 1) + [1]
     assert 2 <= len(codes) <= 12
     assert capsys.readouterr() == ("", "orch: lenses not back after 2s: fidelity\n")
-    assert wait_folder(root) == []
+    assert waits(root) == []
 
 
 def test_after_the_timeout_a_new_total_starts(root, lenses):
@@ -189,7 +184,7 @@ def test_after_the_timeout_a_new_total_starts(root, lenses):
     (total.parent / (total.name + ".limited")).write_text("")
     assert call(root, lenses, "fidelity", env=BLOCKED) == 1
 
-    assert wait_folder(root) == []
+    assert waits(root) == []
     assert call(root, lenses, "fidelity", env=BLOCKED) == 75
 
 
@@ -203,7 +198,7 @@ def test_a_delivered_wait_forgets_its_total_and_its_mark(root, lenses, capsys):
     assert call(root, lenses, "fidelity", env=BLOCKED) == 0
 
     assert capsys.readouterr().out == "lenses back: fidelity 0\n"
-    assert wait_folder(root) == []
+    assert waits(root) == []
 
 
 def test_other_lenses_keep_a_total_of_their_own(root, lenses):
@@ -228,24 +223,22 @@ def test_the_key_names_the_directory_resolved(root, lenses, tmp_path):
 # --- a round's total is its own ----------------------------------------------------------
 
 
-def begun(root, seed, capsys, *argv):
-    """The round directory a reset printed: `spec-review begin <argv>`, or
-    `spec round-dir <k>/<n>` when <argv> is that round."""
-    if "/" in argv[0]:
+def begun(root, seed, capsys, verb, *argv):
+    """The round directory a reset printed: `spec-review begin <argv>` for
+    the verb begin, `spec round-dir <argv>` for round-dir."""
+    if verb == "begin":
+        assert orch_spec_review(root, "begin", *argv) == 0
+    elif verb == "round-dir":
         assert orch_spec(root, seed, "round-dir", *argv) == 0
     else:
-        assert orch_spec_review(root, "begin", *argv) == 0
+        pytest.fail("no reset has the verb %r" % verb)
     return Path(capsys.readouterr().out.rstrip("\n"))
 
 
-def totals(root):
-    """The text of every stored total."""
-    folder = root / ".orchestrator" / "wait"
-    return sorted((folder / name).read_text() for name in wait_folder(root))
-
-
 @pytest.mark.parametrize("first, later", [
-    (("14",), ("14",)), (("14",), ("14", "--carry")), (("1/2",), ("1/2",)),
+    (("begin", "14"), ("begin", "14")),
+    (("begin", "14"), ("begin", "14", "--carry")),
+    (("round-dir", "1/2"), ("round-dir", "1/2")),
 ], ids=["begin", "begin-carry", "round-dir"])
 def test_a_total_an_earlier_round_left_does_not_reach_the_next_round(
         root, seed, capsys, first, later):
@@ -257,7 +250,8 @@ def test_a_total_an_earlier_round_left_does_not_reach_the_next_round(
     assert call(root, begun(root, seed, capsys, *later), "fidelity", env=BLOCKED, clock=clock) == 75
 
     assert capsys.readouterr() == ("", STILL)
-    assert totals(root) == ["1800000000\n0.200\n", "1800003600\n0.200\n"]
+    assert sorted(snapshot(wait_dir(root)).values()) == [
+        b"1800000000\n0.200\n", b"1800003600\n0.200\n"]
 
 
 def test_a_round_token_that_cannot_be_read_stops_the_wait_storing_no_total(
@@ -269,23 +263,23 @@ def test_a_round_token_that_cannot_be_read_stops_the_wait_storing_no_total(
     assert call(root, lenses, "fidelity", env=BLOCKED) == 1
 
     assert capsys.readouterr() == ("", "orch: could not read %s\n" % token)
-    assert wait_folder(root) == []
+    assert waits(root) == []
 
 
 def test_within_one_round_the_same_line_goes_on_from_its_total_to_the_timeout(
         root, seed, capsys):
-    directory = begun(root, seed, capsys, "14")
+    directory = begun(root, seed, capsys, "begin", "14")
     clock = FakeClock()
     assert call(root, directory, "fidelity", env=BLOCKED, clock=clock) == 75
     assert call(root, directory, "fidelity", env=BLOCKED, clock=clock) == 75
-    assert totals(root) == ["1800000000\n0.400\n"]
+    assert sorted(snapshot(wait_dir(root)).values()) == [b"1800000000\n0.400\n"]
     clock.now += 2
     capsys.readouterr()
 
     assert call(root, directory, "fidelity", env=BLOCKED, clock=clock) == 1
 
     assert capsys.readouterr() == ("", "orch: lenses not back after 2s: fidelity\n")
-    assert wait_folder(root) == []
+    assert waits(root) == []
 
 
 @pytest.mark.parametrize("env, code", [
@@ -293,22 +287,21 @@ def test_within_one_round_the_same_line_goes_on_from_its_total_to_the_timeout(
 ], ids=["stores-its-total", "forgets-its-total"])
 def test_a_wait_still_blocked_at_a_reset_leaves_the_new_round_s_total_alone(
         root, seed, capsys, env, code):
-    directory = begun(root, seed, capsys, "14")
-    folder = root / ".orchestrator" / "wait"
+    directory = begun(root, seed, capsys, "begin", "14")
     new_round = {}
 
     def reset(sleeps):
         if sleeps == 2:
-            old = wait_folder(root)
-            begun(root, seed, capsys, "14")
+            old = snapshot(wait_dir(root))
+            begun(root, seed, capsys, "begin", "14")
             assert call(root, directory, "fidelity", env=BLOCKED) == 75
-            new_round.update({folder / name: (folder / name).read_text()
-                              for name in wait_folder(root) if name not in old})
+            new_round.update({name: total for name, total in snapshot(wait_dir(root)).items()
+                              if name not in old})
 
     assert call(root, directory, "fidelity", env=env, clock=FakeClock(on_sleep=reset)) == code
 
-    assert list(new_round.values()) == ["1800000000\n0.200\n"]
-    assert {path: path.read_text() for path in new_round} == new_round
+    assert list(new_round.values()) == [b"1800000000\n0.200\n"]
+    assert new_round.items() <= snapshot(wait_dir(root)).items()
 
 
 def test_an_empty_round_token_keys_the_wait_as_a_directory_with_none(root, lenses):

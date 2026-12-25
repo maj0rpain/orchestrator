@@ -134,6 +134,7 @@ def test_a_base_whose_newer_commit_still_runs_its_checks_over_a_green_one_holds_
 
 @pytest.mark.parametrize("checks", ["green", "pending", "none"])
 def test_a_pr_that_is_not_failing_is_reviewed_while_its_base_fails(r, capsys, checks):
+    r.unwatched()
     r.review(7, 12, checks)
     r.seed.commit_checks(TIP, FAILED)
 
@@ -196,6 +197,7 @@ def test_sync_detection_s_readings_of_the_prs_and_the_base_are_taken_over(r):
 ], ids=["the open PRs", "the pr's checks", "the base's checks", "the base's commits"])
 def test_a_failed_read_warns_and_leaves_the_review_for_the_next_tick(r, capsys, break_read,
                                                                      reason):
+    r.unwatched()
     r.review(7, 12)
     r.flowing(8)
     r.set("cap", "1")

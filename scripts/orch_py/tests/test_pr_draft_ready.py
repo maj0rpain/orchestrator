@@ -2,8 +2,10 @@
 for a handed checkout read from another repository's directory, a real
 repository - and the gh fake, with the checkout and its state.json under tmp_path, each checked by
 its stdout, its `orch:` message, its exit code and the PR's draft flag in the
-store - as the bash pr draft and pr ready answered. pr ready's CI gate is
-the CI module's ci_ready_gate (orch/ci.py)."""
+store - as the bash pr draft and pr ready answered, save that the draft flag
+comes from the listing that finds the PR, where bash read the PR again for it
+and died when that failed. pr ready's CI gate is the CI module's ci_ready_gate
+(orch/ci.py)."""
 from __future__ import annotations
 
 import pytest

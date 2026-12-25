@@ -1,9 +1,9 @@
 """The Trust module, its one copy since the bash one went, kept to what the
 issue, init, pr, side-checkout and autopilot nouns and the Comments, Merged-PR
-close and Merge approval modules use: the Trusted comment filter, the fork-PR
-filter, the attended reads' trusted-issue warning, `issue fetch --trusted`'s
-refusal, and the issue trust rule, issue check and writer text autopilot's
-pickup trust step and candidates verdict read.
+close, Merge approval, Breakage issue and Breakage end modules use: the Trusted
+comment filter, the fork-PR filter, the attended reads' trusted-issue warning,
+`issue fetch --trusted`'s refusal, and the issue trust rule, issue check and
+writer text autopilot's pickup trust step and candidates verdict read.
 
 The issue trust rule has one copy, authorship_check: a pure rule over an
 issue's Authorship record, the gh adapter's - its author's login and
@@ -13,7 +13,8 @@ The issue check, issue_check, reads that record through the gh adapter's
 issue_authorship and applies that rule; the attended reads' warning, `issue
 fetch --trusted`'s refusal, autopilot's pickup trust step and the candidates
 verdict on a named issue call the issue check, and the candidates verdict on a
-listed issue applies the rule to the record its listing row carries.
+listed issue and the Breakage issue module apply the rule to the record a
+listing row carries.
 
 A trusted comment is one whose authorAssociation is OWNER, MEMBER or
 COLLABORATOR (ADR-0057); every other comment is dropped, once per read, before

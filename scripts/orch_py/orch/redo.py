@@ -30,6 +30,7 @@ from orch.flow_state import (flow_state_file, phase_write, recorded_number, requ
 from orch.gh import adapter_of, gh_or_die
 from orch.handoff import handoff_file_retire, handoff_store
 from orch.host import flow_cmd
+from orch.markdown import code_span
 from orch.phases import handoffs_written_from
 from orch.repo import RepoPin
 from orch.review_record import (Terminal, redo_midway, review_budget_fallback, review_retire,
@@ -67,9 +68,9 @@ def redo_retire_plan(issue: str, slug: str, branch: str, redo_count: str) -> Tup
 
 def pr_closed_note(new_branch: str) -> str:
     """The comment a redo closes the attempt's PR with."""
-    return ("This PR was closed by an orchestrator redo.\n\nThe retired branch is now `%s`.\n"
+    return ("This PR was closed by an orchestrator redo.\n\nThe retired branch is now %s.\n"
             "A new PR will follow once the redone implement phase reaches pr open again."
-            % new_branch)
+            % code_span(new_branch))
 
 
 # The comment redo spec --new-issue closes the flow's issue with.

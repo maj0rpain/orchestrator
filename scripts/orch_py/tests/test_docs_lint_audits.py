@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import lines, unreadable, write
+from conftest import append_nul_line, lines, unreadable, write
 from orch.docs_lint.audits import (scan_audit_hunt, scan_audit_hunt_run, scan_audit_rank_report,
                                    scan_hand_off_batch, scan_quality_rule_home)
 
@@ -298,8 +298,7 @@ def test_an_unreadable_skill_or_brief_draws_its_unread_line_alone_at_its_place(
 def test_a_skill_or_brief_holding_a_nul_byte_is_spared_as_it_is_without_it(tmp_path, binary):
     write(tmp_path, TESTS, *NAMING_OPENING)
     write(tmp_path, AUDITOR, *BRIEF)
-    with open(tmp_path / binary, "a") as f:
-        f.write("\0\n")
+    append_nul_line(tmp_path / binary)
 
     assert scan_quality_rule_home(str(tmp_path)) == []
 
