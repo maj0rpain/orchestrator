@@ -13,7 +13,8 @@ and the withdrawal comment and label removal by which an approval that cannot
 count is returned and one whose PR gained commits is withdrawn. That upkeep
 also answers which PRs hold an approval (QueuedPr), the merge queue the Merge
 queue module (orch/merge_queue.py) works on. The autopilot noun's `merge`,
-`merge-candidates`, `tick`, `sync-finish` and `sync-dropped` are its callers.
+`merge-candidates`, `tick`, `sync-finish` and `sync-dropped` are its callers,
+and so are the merge queue's steps (orch/merge_step.py).
 
 The label counts when whoever last added it has write access. A record counts
 when its author has write access, it is no older than that adding, and it is

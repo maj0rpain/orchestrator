@@ -2,8 +2,8 @@
 merge approval, as the watcher works through them, one at a time per base
 branch, oldest issue first. It holds the PR whose turn it is on each base
 (queue_fronts), and what that turn comes to (turn_of): the PR waits, is synced
-with its base, is merged or is set aside. It only reads; the autopilot noun's
-`tick` takes the claim and makes the writes.
+with its base, is merged or is set aside. It only reads; the Merge step
+module (orch/merge_step.py) takes the claim and makes the writes.
 
 A turn reads the base branch's own CI first: every check on the newest commit
 whose checks have all finished, among the last BASE_COMMITS on the base's

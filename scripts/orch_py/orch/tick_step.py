@@ -1,15 +1,15 @@
 """The Tick step module, a concept module with no noun: what the several kinds of
-step of the watcher's tick share, so that a module of steps can use it without
-importing the autopilot module, which imports it. It holds the tick's run
-(TickRun), whether a GitHub pause holds (github_paused), and the claim a step
-takes: taken (step_claim), what the step rests on read again under it
-(still_due), and released with no word (step_claim_release) or by a stop
-(step_stop), the tick's one way to run a stop beneath that (stop_contained). For
-the two kinds of step that sync a PR, a merge queue step and a recovery sync, it
-holds what an unfinished sync comes to: one left to a later tick
-(sync_unfinished), or a sync request for the conflict it stopped on
-(conflict_left_request). autopilot.py's `tick` decides which steps are due, and
-`autopilot run` uses the run and the pause too.
+step of the watcher's tick share, so that the Merge step module
+(orch/merge_step.py) can use it without importing the autopilot module, which
+imports both. It holds the tick's run (TickRun), whether a GitHub pause holds
+(github_paused), and the claim a step takes: taken (step_claim), what the step
+rests on read again under it (still_due), and released with no word
+(step_claim_release) or by a stop (step_stop), the tick's one way to run a stop
+beneath that (stop_contained). For the two kinds of step that sync a PR, a merge
+queue step and a recovery sync, it holds what an unfinished sync comes to: one
+left to a later tick (sync_unfinished), or a sync request for the conflict it
+stopped on (conflict_left_request). autopilot.py's `tick` decides which steps
+are due, and `autopilot run` uses the run and the pause too.
 """
 from __future__ import annotations
 
