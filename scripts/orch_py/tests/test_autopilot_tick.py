@@ -32,6 +32,7 @@ from orch.breakage_issue import BROKEN_LABEL_ENTRY
 from orch.common import file_write, read_raw
 from orch.gh_fake import FakeGh
 from orch.merge_approval import MERGE_LABEL_ENTRY
+from orch.merge_queue import BASE_COMMITS
 from orch.repo import RepoPin
 from orch.standing import REDO_PAIRS, host_id, label_entries
 from test_side_checkout_add_prune import Clone
@@ -183,8 +184,14 @@ class Ticker:
     def __init__(self, tmp_path, seed, proc, claude_bin):
         self.clone = Clone(tmp_path, seed, local_config={
             "orchestrator.autopilot.permission-mode": "acceptEdits"})
-        self.git = self.clone.git
-        self.main = self.clone.main
+        self.set_up(self.clone.git, self.clone.main, seed, proc, claude_bin)
+        self.base("1" * 40)
+
+    def set_up(self, git, main, seed, proc, claude_bin):
+        """Everything of the fixture that needs no fake git, on the git
+        adapter <git> of the main checkout <main>."""
+        self.git = git
+        self.main = main
         self.seed = seed
         self.store = seed.store
         self.proc = proc
@@ -194,7 +201,6 @@ class Ticker:
         self.clock = lambda: NOW
         self.gh = None
         self.children = Children(proc)
-        self.base("1" * 40)
         self.stamp(NOW)
 
     def set(self, name, value):
@@ -209,10 +215,12 @@ class Ticker:
 
     def base(self, *shas, name="main"):
         """The base branch <name> on origin, its first-parent chain <shas>,
-        newest first."""
+        newest first: the read of BASE_COMMITS commits answers base_ci_read,
+        the read of a base branch's CI, and the read of one commit answers
+        base_tip, the read of a base branch's tip."""
         ref = "refs/remotes/origin/" + name
         self.git.seed("fetch_branch", name, answer=None)
-        self.git.seed("first_parent_commits", ref, 20, answer=list(shas))
+        self.git.seed("first_parent_commits", ref, BASE_COMMITS, answer=list(shas))
         self.git.seed("first_parent_commits", ref, 1, answer=list(shas[:1]))
 
     def open_pr(self, issue, pr, mergeable="MERGEABLE", checks="failing", base="main"):
@@ -238,6 +246,12 @@ class Ticker:
                 return f.read().decode("utf-8", "surrogateescape")
         except FileNotFoundError:
             return None
+
+    def kept(self, folder):
+        """The sorted names of the files in <folder> under the autopilot
+        directory, none where it does not exist."""
+        path = self.path(folder)
+        return sorted(os.listdir(path)) if os.path.isdir(path) else []
 
     def stamp(self, text):
         """The housekeeping stamp holding <text>; None removes it."""
@@ -273,6 +287,11 @@ class Ticker:
         wrapper an earlier tick of this clone started for it, still alive."""
         proc_add(self.proc, LIVE_PID + n, START)
         self.put("run/%d.pid" % n, "%d %s\n" % (LIVE_PID + n, START))
+
+    def over(self, issue):
+        """The tick that took the claim on issue #<issue> gone: its tick
+        record names no live process."""
+        self.put("run/%d.tick" % issue, "999999 1\n")
 
     def tick(self, *argv, gh_class=None):
         """`orch.sh autopilot tick <argv>` on a counting gh fake (a
@@ -1179,11 +1198,6 @@ def logs_seed(t):
         os.utime(t.path("logs", name), (NOW - age, NOW - age))
 
 
-def logs_kept(t):
-    folder = t.path("logs")
-    return sorted(os.listdir(folder)) if os.path.isdir(folder) else []
-
-
 def test_a_tick_with_no_stamp_prunes_old_session_logs_and_writes_the_stamp(t):
     t.stamp(None)
     logs_seed(t)
@@ -1192,8 +1206,8 @@ def test_a_tick_with_no_stamp_prunes_old_session_logs_and_writes_the_stamp(t):
         os.utime(t.path("logs", name), (NOW - FORTNIGHT_AND_A_DAY,) * 2)
 
     assert t.tick() == 0
-    assert logs_kept(t) == ["5-spec-copy.log", "5-spec-notes.log", "6-spec-20240101-000000.log",
-                            "notes.txt"]
+    assert t.kept("logs") == ["5-spec-copy.log", "5-spec-notes.log", "6-spec-20240101-000000.log",
+                              "notes.txt"]
     assert t.text("housekeeping") == "%d\n" % NOW
 
 
@@ -1202,7 +1216,7 @@ def test_a_fresh_stamp_skips_housekeeping(t):
     logs_seed(t)
 
     assert t.tick() == 0
-    assert "5-spec-20240101-000000.log" in logs_kept(t)
+    assert "5-spec-20240101-000000.log" in t.kept("logs")
     assert t.text("housekeeping") == "%d\n" % (NOW - 3600)
 
 
@@ -1213,7 +1227,7 @@ def test_a_stale_unparsable_or_future_stamp_runs_housekeeping_and_rewrites_it(t,
     logs_seed(t)
 
     assert t.tick() == 0
-    assert logs_kept(t) == ["6-spec-20240101-000000.log", "notes.txt"]
+    assert t.kept("logs") == ["6-spec-20240101-000000.log", "notes.txt"]
     assert t.text("housekeeping") == "%d\n" % NOW
 
 
@@ -1225,7 +1239,7 @@ def test_a_stamp_that_cannot_be_written_warns_and_skips_housekeeping(t, capsys):
     assert t.tick() == 0
     assert ("orch: could not write the housekeeping stamp %s: housekeeping is skipped\n"
             % t.path("housekeeping")) in capsys.readouterr().err
-    assert "5-spec-20240101-000000.log" in logs_kept(t)
+    assert "5-spec-20240101-000000.log" in t.kept("logs")
 
 
 def test_a_logs_path_that_is_no_directory_warns_and_never_fails_the_tick(t, capsys):
@@ -1244,7 +1258,7 @@ def test_a_holding_usage_or_github_pause_skips_housekeeping(t):
     t.pause("limit", NOW + 7200)
 
     assert t.tick() == 0
-    assert "5-spec-20240101-000000.log" in logs_kept(t)
+    assert "5-spec-20240101-000000.log" in t.kept("logs")
     assert t.text("housekeeping") is None
 
 

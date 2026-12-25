@@ -27,7 +27,8 @@ import os
 from typing import List, Mapping, Optional, Tuple
 
 from orch import audit, comments, marked_comment, standing, trust
-from orch.blockers import own_blockers, reference, waiting_loop
+from orch.blockers import (blocker_args, blocker_usage, blockers_named, own_blockers, reference,
+                           waiting_loop)
 from orch.common import (
     canonical_number,
     comment_text_or_die,
@@ -55,7 +56,6 @@ from orch.gh import (
 from orch.host import finding_triage_cmd
 from orch.jq import jq_tostring
 from orch.repo import REPO_REMEDY
-from orch.ticket import blockers_named, edge_args, edge_usage
 from orch.triage_labels import TRIAGE_ROLES, TriageLabels
 
 TYPE_CHECKING = False
@@ -71,7 +71,7 @@ def closing_prs_field(prs: List[ClosingPr]) -> str:
     """The PRs field of a blocker's line: each merged PR that closed it as
     <reference>:<base branch>:<merge commit>, joined with commas, or - where
     there are none."""
-    return ",".join("%s:%s:%s" % (reference(pr.number, pr.foreign), pr.base, pr.merge_commit)
+    return ",".join("%s:%s:%s" % (reference(pr), pr.base, pr.merge_commit)
                     for pr in prs) or "-"
 
 
@@ -259,7 +259,7 @@ class Issue:
         require_issue_number(n, usage)
         for blocker in gh_or_die("read the blockers of issue #%s" % n,
                                  self.gh.issue_blockers, int(n)):
-            print("\t".join((reference(blocker.number, blocker.foreign), blocker.state,
+            print("\t".join((reference(blocker), blocker.state,
                              closing_prs_field(blocker.closing_prs), blocker.title)))
         return 0
 
@@ -282,8 +282,8 @@ class Issue:
         those missing, unblock removes those present - and the --by links
         read back. A write that fails dies naming its link, the earlier ones
         kept, and a second run completes the rest."""
-        n_text, by_text = edge_args("issue", verb, args)
-        require_issue_number(n_text, edge_usage("issue", verb))
+        n_text, by_text = blocker_args("issue", verb, args)
+        require_issue_number(n_text, blocker_usage("issue", verb))
         n = int(n_text)
         by = blockers_named(by_text)
         block = verb == "block"
