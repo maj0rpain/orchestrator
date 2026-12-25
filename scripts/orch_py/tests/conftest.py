@@ -239,13 +239,12 @@ def store(tmp_path):
 def seed(store):
     """The store's FakeStore, which seeds the store and reads it back - where
     a test reads or writes a store field, but for the exceptions
-    CONTRIBUTING's Develop section names: a held operation's fifo, and a
-    whole-store snapshot. Its readers answer the
-    parsed values the fake itself reads: state_of, labels_of, title_of,
-    body_of, comments_of, reason_of and duplicate_of for an issue;
-    pr_state_of, pr_body_of, pr_comments_of, draft_of, pr_head_of,
-    pr_base_of, pr_title_of and pr_labels_of for a PR; pr_numbers,
-    blockers_of, sub_issues_of, repo_labels and comment_reads; and
+    CONTRIBUTING's Develop section names: a held operation's fifo, and
+    snapshot. Its readers answer the parsed values the fake itself reads:
+    state_of, labels_of, title_of, body_of, comments_of, reason_of
+    and duplicate_of for an issue; pr_state_of, pr_body_of, pr_comments_of,
+    draft_of, pr_head_of, pr_base_of, pr_title_of and pr_labels_of for a PR;
+    pr_numbers, blockers_of, sub_issues_of, repo_labels and comment_reads; and
     evidence_reads, checks_reads, reruns, gh_calls and claim_held.
     repo_labels answers each label as a parsed (name, colour, description)
     tuple, in the store's order. A single value the store lacks reads as
