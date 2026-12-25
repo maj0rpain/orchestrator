@@ -17,7 +17,7 @@ from test_autopilot_base_ci import (NEWEST, CountingGh,  # noqa: F401 - t is a f
                                     approved_and_failing, t)
 from test_autopilot_merge import LABEL
 from test_autopilot_merge_queue import OLDER, OLDEST, TIP, changing
-from test_autopilot_tick import TickCountingGh, head_of
+from test_autopilot_tick import TickCountingGh, assert_untouched, head_of
 from test_review_base_ci import check
 
 
@@ -98,11 +98,6 @@ def test_a_contained_commit_older_than_the_last_20_has_a_ci_that_is_not_known(t)
 
 
 # --- a pr waited for or left alone ----------------------------------------------------
-
-
-def assert_untouched(t):
-    """Issue #7 has no stop and no new label, and no claim is held on it."""
-    assert (t.labels(7), t.seed.comments_of(7), t.seed.claim_held(7)) == (["orch:done"], [], False)
 
 
 def assert_sync_due(t):

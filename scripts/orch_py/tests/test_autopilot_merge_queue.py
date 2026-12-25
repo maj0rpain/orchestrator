@@ -18,7 +18,7 @@ from orch.gh import GhFailed
 from orch.git import GitFailure
 from orch.merge_approval import withdrawal_text
 from test_autopilot_merge import LABEL, record_text
-from test_autopilot_tick import NOW, TickCountingGh, Ticker, head_of
+from test_autopilot_tick import NOW, TickCountingGh, Ticker, assert_untouched, head_of
 
 NOON = iso(NOW - 6 * 3600)
 # The base's tip and the commits before it, newest first.
@@ -72,8 +72,7 @@ def test_a_green_pr_up_to_date_with_its_base_is_merged_and_its_claim_released(t,
 
     assert t.tick() == 0
     assert t.merged(12) == [True]
-    assert t.seed.claim_held(7) is False
-    assert (t.labels(7), t.seed.comments_of(7)) == (["orch:done"], [])
+    assert_untouched(t)
     assert capsys.readouterr() == (
         "PR #12: merged into main at %s\n" % head_of(12), "")
 
@@ -662,7 +661,7 @@ def test_a_merge_refused_because_the_head_moved_is_left_to_the_withdrawal(t, cap
             return super().pr_merge(n, sha)
 
     assert t.tick(gh_class=Pushed) == 0
-    assert (t.labels(7), t.seed.comments_of(7), t.seed.claim_held(7)) == (["orch:done"], [], False)
+    assert_untouched(t)
     assert t.merged(12) == [False]
     assert capsys.readouterr().err == (
         "orch: PR #12: not merged: its head is no longer %s\n" % head_of(12))
@@ -795,8 +794,8 @@ def test_a_stale_merge_claim_is_released_with_no_stop_and_the_same_tick_carries_
         t.put("run/7.stop", record)
 
     assert t.tick() == 0
-    assert (t.merged(12), t.seed.claim_held(7)) == ([True], False)
-    assert (t.labels(7), t.seed.comments_of(7)) == (["orch:done"], [])
+    assert t.merged(12) == [True]
+    assert_untouched(t)
     assert capsys.readouterr().err == ""
 
 
@@ -814,7 +813,7 @@ def test_a_release_that_fails_is_warned_of_and_tried_again_by_each_next_tick(t, 
         t.over(7)
 
     assert t.tick() == 0
-    assert (t.seed.claim_held(7), t.labels(7), t.seed.comments_of(7)) == (False, ["orch:done"], [])
+    assert_untouched(t)
 
 
 def test_a_step_s_claim_takes_no_place_from_a_session_unless_it_stays_held(t):

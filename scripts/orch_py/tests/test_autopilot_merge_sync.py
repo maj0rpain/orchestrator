@@ -28,7 +28,7 @@ from orch.git import Git, GitFailure
 from test_autopilot_merge import LABEL, record_text
 from test_autopilot_merge_queue import HOUR, assert_set_aside, stop_text
 from test_autopilot_questions import text_file
-from test_autopilot_tick import NOW, Children, TickCountingGh, Ticker
+from test_autopilot_tick import NOW, Children, TickCountingGh, Ticker, assert_untouched
 
 NOON = iso(NOW - 6 * 3600)
 CUT_OFF = "fatal: the remote end hung up unexpectedly"
@@ -304,8 +304,8 @@ def assert_approval_stands(t, tip):
     """PR #12's one comment is its record, of the head <tip>, and issue #7 is
     untouched, its claim released."""
     assert t.seed.pr_comments_of(12) == [record_text(tip)]
-    assert (t.seed.pr_labels_of(12), t.labels(7)) == ([LABEL], ["orch:done"])
-    assert (t.seed.comments_of(7), t.seed.claim_held(7)) == ([], False)
+    assert t.seed.pr_labels_of(12) == [LABEL]
+    assert_untouched(t)
 
 
 def assert_withdrawn(t):
@@ -744,10 +744,12 @@ def test_a_session_that_pushes_and_then_dies_is_stopped_and_then_loses_the_appro
 # --- a refused sync ---------------------------------------------------------------
 
 
-def test_tips_that_cannot_be_stored_leave_nothing_pushed_and_set_the_pr_aside(t):
-    def refused(key):
-        return GitFailure(255, "error: no space\n") if key.endswith("-pushed-tip") else None
+def refused(key):
+    """A git config that takes no pushed tip, which refuses the sync."""
+    return GitFailure(255, "error: no space\n") if key.endswith("-pushed-tip") else None
 
+
+def test_tips_that_cannot_be_stored_leave_nothing_pushed_and_set_the_pr_aside(t):
     assert t.tick(config_set_through=staticmethod(refused)) == 0
     assert_set_aside(t, "it could not be synced with main: error: no space")
     assert t.pr_tip() == t.approved_tip
@@ -783,8 +785,7 @@ def test_a_refused_sync_of_a_pr_whose_head_moved_meanwhile_is_left_to_the_withdr
 
     assert t.tick(push_through=staticmethod(moved_then_pushed)) == 0
     assert moves == []
-    assert (t.seed.comments_of(7), t.labels(7), t.seed.claim_held(7)) == (
-        [], ["orch:done"], False)
+    assert_untouched(t)
 
     assert t.tick() == 0
     assert_withdrawn(t)

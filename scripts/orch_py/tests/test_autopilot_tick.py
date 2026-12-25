@@ -293,6 +293,13 @@ class Ticker:
         return self.seed.state_of(n) or ""
 
 
+def assert_untouched(t, issue=7):
+    """Issue #<issue> has no stop and no new label, and no claim is held on
+    it."""
+    assert (t.labels(issue), t.seed.comments_of(issue),
+            t.seed.claim_held(issue)) == (["orch:done"], [], False)
+
+
 @pytest.fixture
 def t(tmp_path, seed, proc, claude_bin, monkeypatch):
     # The tick enters the main checkout: the case's directory is restored

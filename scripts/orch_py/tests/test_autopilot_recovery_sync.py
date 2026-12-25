@@ -13,12 +13,12 @@ from pathlib import Path
 import pytest
 
 from conftest import base_sha_of, commit_of, marker_of, run_git
-from orch.git import GitFailure
 from test_autopilot_merge import LABEL, record_text
 from test_autopilot_merge_queue import HOUR
 from test_autopilot_merge_sync import (NOON, UNANSWERED, WIDGET, OriginGh, SideFlow, SyncRepos,
-                                       changing, late, repositories, rewritten, unreached)
-from test_autopilot_tick import NOW
+                                       changing, conflicting, late, refused, repositories,
+                                       rewritten, unreached)
+from test_autopilot_tick import NOW, assert_untouched
 from test_review_base_ci import check
 
 GADGET = SideFlow(8, 13, "gadget")
@@ -80,13 +80,6 @@ def t(template, tmp_path, seed, proc, claude_bin, monkeypatch):
     # after it.
     monkeypatch.chdir(tmp_path)
     return Recovery(template, tmp_path / "repos", seed, proc, claude_bin)
-
-
-def assert_untouched(t, flow=WIDGET):
-    """The issue of <flow> has no stop and no new label, and no claim is held
-    on it."""
-    assert (t.labels(flow.issue), t.seed.comments_of(flow.issue),
-            t.seed.claim_held(flow.issue)) == (["orch:done"], [], False)
 
 
 # --- a clean sync -----------------------------------------------------------------
@@ -172,7 +165,7 @@ def test_on_a_base_with_no_ci_a_failing_pr_gets_one_sync_and_then_the_ci_stop(t)
 def test_a_conflict_leaves_its_merge_in_progress_and_files_a_sync_request(t, capsys):
     t.full()
     t.failing(WIDGET)
-    before, theirs = t.pr_tip(), t.advance("work.txt", "theirs\n")
+    before, theirs = t.pr_tip(), conflicting(t)
 
     assert t.tick() == 0
     assert (commit_of(t.root / WIDGET.side, "MERGE_HEAD"), t.pr_tip()) == (theirs, before)
@@ -186,7 +179,7 @@ def test_a_conflict_leaves_its_merge_in_progress_and_files_a_sync_request(t, cap
 def test_a_sync_request_that_cannot_be_filed_is_filed_by_the_next_tick(t, capsys, mergeable):
     t.full()
     t.failing(WIDGET)
-    theirs = t.advance("work.txt", "theirs\n")
+    theirs = conflicting(t)
     t.seed.fail_times("adapter_issue_relabel", 1, "HTTP 500")
 
     assert t.tick() == 0
@@ -290,11 +283,6 @@ def assert_sync_stopped(t, why, stops=1):
     assert (t.labels(7), t.seed.claim_held(7)) == (["needs-human", "orch:done"], False)
 
 
-def refused(key):
-    """A git config that takes no pushed tip, which refuses the sync."""
-    return GitFailure(255, "error: no space\n") if key.endswith("-pushed-tip") else None
-
-
 REFUSED = "it could not be synced with main: error: no space"
 
 
@@ -379,7 +367,7 @@ def test_the_merge_queue_s_upkeep_ends_no_hour_and_each_pr_is_stopped_by_its_own
     for seconds in (0, HOUR - 1):
         tick_unreached(t, seconds)
         assert_untouched(t)
-        assert_untouched(t, GADGET)
+        assert_untouched(t, GADGET.issue)
     tick_unreached(t, HOUR)
     assert_sync_stopped(t, NOT_REACHED)
     [merge_stop] = t.seed.comments_of(GADGET.issue)
@@ -435,7 +423,7 @@ def a_conflict(t):
     """Main clashes with the PR for a tick; the merge is dropped, and main takes
     its change back."""
     t.full()
-    t.advance("work.txt", "theirs\n")
+    conflicting(t)
     assert t.tick() == 0
     assert t.labels(7) == ["orch:done", "orch:sync"]
     run_git(t.root / WIDGET.side, "merge", "--abort")
@@ -537,7 +525,7 @@ def test_two_prs_on_one_base_are_synced_on_two_ticks_and_one_on_another_base_bes
     assert t.tick() == 0
     assert t.holds(t.main_tip, t.pr_tip(WIDGET)) and t.holds(t.main_tip, t.pr_tip(GIZMO))
     assert t.pr_tip(GADGET) == gadget
-    assert_untouched(t, GADGET)
+    assert_untouched(t, GADGET.issue)
 
     t.seed.checks(12, "all", "pending")
     assert t.tick() == 0
@@ -545,7 +533,7 @@ def test_two_prs_on_one_base_are_synced_on_two_ticks_and_one_on_another_base_bes
 
 
 @pytest.mark.parametrize("arrange, git_through", [
-    (lambda t: t.advance("work.txt", "theirs\n"), {}),
+    (conflicting, {}),
     (rewritten_on_origin, {}),
     (lambda t: None, {"push_through": staticmethod(unreached)}),
 ], ids=["conflicts", "is refused", "does not reach origin"])
@@ -564,7 +552,7 @@ def test_after_a_sync_that_does_not_push_the_next_pr_on_that_base_waits(t, arran
     assert t.tick(gh_class=Watched, **git_through) == 0
     assert (claims, t.pr_tip(GADGET)) == ([7], before)
     assert commit_of(t.root / GADGET.side, "MERGE_HEAD") == ""
-    assert_untouched(t, GADGET)
+    assert_untouched(t, GADGET.issue)
 
 
 def waits_for_a_newer_base_commit(t):
