@@ -16,7 +16,7 @@ from typing import NamedTuple
 
 import pytest
 
-from conftest import (advance_remote, base_sha_of, commit_of, committed, copied_origin,
+from conftest import (RealGit, advance_remote, base_sha_of, commit_of, committed, copied_origin,
                       exclude_orchestrator, fake, git_identity, git_of, hold_flow,
                       maintenance_off, on_remote_tip, orch_branch_from_elsewhere,
                       origin_main_clone, outcome, record_base, run_git, run_git_failing,
@@ -123,17 +123,6 @@ def advance(repo, name, text, branch="main", remote="origin"):
     """Commits <text> to <name> on <remote>'s <branch>, from the pusher clone:
     its new tip there."""
     return advance_remote(repo.pusher, name, text, branch, remote)
-
-
-class RealGit(Git):
-    """The real adapter for a test to subclass: bound elsewhere, it stays the
-    subclass it is."""
-
-    def at(self, path):
-        return type(self)(super().at(path).cwd)
-
-    def at_top(self, path):
-        return self.at(path)
 
 
 def git_failing(repo, read, *args):
@@ -457,7 +446,7 @@ def test_a_failed_fetch_of_the_base_takes_in_none_of_the_branch_s_new_commits(
     tracking(repo, "fork")
     theirs = advance(repo, "theirs.txt", "theirs\n", FLOW, "fork")
     before = commit_of(repo.root)
-    run_git(repo.root, "config", "remote.origin.url", str(repo.root.parent / "missing.git"))
+    unreachable(repo)
 
     code, out, err = sync(capsys, repo, seed)
 
@@ -806,15 +795,35 @@ def test_a_base_merge_git_could_not_start_keeps_a_fast_forward_never_calling_it_
 COPY_REF = "refs/remotes/origin/" + FLOW
 
 
-def unpushed_merges(capsys, repo, seed):
-    """FLOW, tracking origin's FLOW, holding what a sync whose push failed
-    leaves, on moved_on's repositories: a merge of origin's FLOW, then one of
-    origin's main: (the checkout's commit, origin's tip of FLOW)."""
+@pytest.fixture(scope="module")
+def unpushed_template(moved_on_template, tmp_path_factory):
+    """The unpushed_repo fixture's repositories, built once for the module on
+    a copy of moved_on_template, a real sync's push refused by origin: (their
+    directory, the checkout's commit, origin's tip of FLOW, origin's main
+    tip). The sync's gh fake has a store of its own, never asked, as the flow
+    records its base."""
+    template, main_tip = moved_on_template
+    base = tmp_path_factory.mktemp("unpushed")
+    repo = copied_repo(template, base)
+    unasked = FakeStore(str(tmp_path_factory.mktemp("unpushed_store")))
     tracking(repo)
     theirs = advance(repo, "theirs.txt", "theirs\n", FLOW)
-    committed(repo.root, {"ours.txt": "ours\n"}, "ours")
-    assert sync_rejected(capsys, repo, seed)[:2] == (1, took_in("1 commit"))
-    return commit_of(repo.root), theirs
+    ours = committed(repo.root, {"ours.txt": "ours\n"}, "ours")
+    hook = rejecting(repo)
+    assert subshell(lambda: run_sync(repo, unasked)) == 1
+    hook.unlink()
+    assert (parents(repo, "HEAD^1"), commit_of(repo.root, "HEAD^2")) == ([ours, theirs], main_tip)
+    return base, commit_of(repo.root), theirs, main_tip
+
+
+@pytest.fixture
+def unpushed_repo(unpushed_template, tmp_path):
+    """The moved_on fixture's repositories, copied from unpushed_template,
+    where FLOW tracks origin's FLOW and holds what a sync whose push failed
+    leaves, a merge of origin's FLOW, then one of origin's main: (the Repo,
+    the checkout's commit, origin's tip of FLOW, origin's main tip)."""
+    template, merged, theirs, main_tip = unpushed_template
+    return copied_repo(template, tmp_path), merged, theirs, main_tip
 
 
 UNPUSHED = "what was taken in from origin/%s and origin/main stands, not pushed" % FLOW
@@ -822,9 +831,8 @@ UNPUSHED = "what was taken in from origin/%s and origin/main stands, not pushed"
 
 @pytest.mark.parametrize("moved", ["main", FLOW], ids=["base", "copy"])
 def test_a_rerun_s_merge_git_could_not_start_names_what_an_earlier_call_left_unpushed(
-        moved_on, seed, capsys, monkeypatch, moved):
-    repo, main_tip = moved_on
-    merged, _ = unpushed_merges(capsys, repo, seed)
+        unpushed_repo, seed, capsys, monkeypatch, moved):
+    repo, merged, _, main_tip = unpushed_repo
     advance(repo, "later.txt", "later\n", moved)
     pushed = copy_tip(repo)
     only_fast_forwards(monkeypatch)
@@ -840,8 +848,10 @@ def test_a_rerun_s_merge_git_could_not_start_names_what_an_earlier_call_left_unp
 
 
 def unreachable(repo):
-    """origin's URL naming no repository."""
-    run_git(repo.root, "config", "remote.origin.url", str(repo.root.parent / "missing.git"))
+    """origin's URL naming no repository: the path it names."""
+    missing = repo.root.parent / "missing.git"
+    run_git(repo.root, "config", "remote.origin.url", str(missing))
+    return missing
 
 
 def without_its_base(repo):
@@ -870,9 +880,8 @@ DIRTY = "the working tree is dirty - commit or discard its changes first; "
     (dirty, 1, DIRTY),
 ], ids=["fetch of the copy", "fetch of the base", "copy deleted", "dirty tree"])
 def test_a_rerun_that_fails_names_the_merges_an_earlier_call_left_unpushed(
-        moved_on, seed, capsys, spoil, code, failure):
-    repo, main_tip = moved_on
-    merged, _ = unpushed_merges(capsys, repo, seed)
+        unpushed_repo, seed, capsys, spoil, code, failure):
+    repo, merged, _, main_tip = unpushed_repo
     spoil(repo)
 
     ended, out, err = sync(capsys, repo, seed)
@@ -888,9 +897,8 @@ def test_a_rerun_that_fails_names_the_merges_an_earlier_call_left_unpushed(
     ("commits_not_on", (COPY_REF,), "git could not compare %s with HEAD" % COPY_REF),
 ], ids=["fetched tip", "comparison", "comparison with HEAD"])
 def test_a_rerun_git_cannot_read_the_copy_for_names_the_merges_left_unpushed(
-        moved_on, seed, capsys, read, args, failure):
-    repo, _ = moved_on
-    merged, _ = unpushed_merges(capsys, repo, seed)
+        unpushed_repo, seed, capsys, read, args, failure):
+    repo, merged, _, _ = unpushed_repo
 
     assert sync_on(capsys, git_failing(repo, read, *args), seed) == (
         1, "", "orch: %s - %s; rerun orch.sh branch sync\n" % (failure, UNPUSHED))
@@ -898,9 +906,8 @@ def test_a_rerun_git_cannot_read_the_copy_for_names_the_merges_left_unpushed(
 
 
 def test_a_rerun_git_cannot_count_a_taken_in_merge_for_names_the_merges_left_unpushed(
-        moved_on, seed, capsys):
-    repo, _ = moved_on
-    merged, theirs = unpushed_merges(capsys, repo, seed)
+        unpushed_repo, seed, capsys):
+    repo, merged, theirs, _ = unpushed_repo
 
     code, out, err = sync_on(capsys, git_failing(repo, "commits_not_on", theirs), seed)
 
@@ -911,18 +918,16 @@ def test_a_rerun_git_cannot_count_a_taken_in_merge_for_names_the_merges_left_unp
 
 
 def test_a_rerun_git_cannot_list_the_unpushed_merges_for_says_nothing_was_synced(
-        moved_on, seed, capsys):
-    repo, _ = moved_on
-    unpushed_merges(capsys, repo, seed)
+        unpushed_repo, seed, capsys):
+    repo, _, _, _ = unpushed_repo
 
     assert sync_on(capsys, git_failing(repo, "merges_not_on"), seed) == (1, "", (
         "orch: git could not list the merges origin/%s lacks - nothing was synced\n" % FLOW))
 
 
 def test_a_rerun_over_a_rewritten_branch_names_the_merges_left_unpushed_and_no_rerun_of_its_own(
-        moved_on, seed, capsys):
-    repo, _ = moved_on
-    merged, theirs = unpushed_merges(capsys, repo, seed)
+        unpushed_repo, seed, capsys):
+    repo, merged, theirs, _ = unpushed_repo
     new = replaced(repo, theirs)
 
     assert sync(capsys, repo, seed) == (1, "", rewrite_refusal(theirs, new, stands=UNPUSHED))
@@ -1206,7 +1211,7 @@ def test_finish_after_the_remote_s_copy_keeps_the_merge_when_the_base_cannot_be_
     merge, theirs = copy_resolved(capsys, repo, seed, "fork")
     newer = advance(repo, "newer.txt", "newer\n", FLOW, "fork")
     sha_before = base_sha_of(repo.root, FLOW)
-    run_git(repo.root, "config", "remote.origin.url", str(repo.root.parent / "missing.git"))
+    unreachable(repo)
 
     code, out, err = sync(capsys, repo, seed, "--finish")
 
@@ -1316,7 +1321,7 @@ def test_finish_refuses_a_failed_fetch_of_the_branch_recording_and_pushing_nothi
         repo, seed, capsys, resolve_first):
     merge, _ = resolve_first(capsys, repo, seed)
     pushed, sha_before = copy_tip(repo), base_sha_of(repo.root, FLOW)
-    run_git(repo.root, "config", "remote.origin.url", str(repo.root.parent / "missing.git"))
+    unreachable(repo)
 
     code, out, err = sync(capsys, repo, seed, "--finish")
 
@@ -1650,8 +1655,7 @@ def test_a_tree_made_dirty_before_a_retry_is_refused_keeping_what_was_merged(
         dirty(repo)
 
     assert stopped_at_a_retry(capsys, moved_on, seed, move) == (1, "", (
-        "orch: the working tree is dirty - commit or discard its changes first; %s; rerun orch.sh"
-        " branch sync\n" % STANDS))
+        "orch: %s%s; rerun orch.sh branch sync\n" % (DIRTY, STANDS)))
     assert copy_tip(repo) == commit_of(repo.pusher)
 
 
@@ -1663,9 +1667,8 @@ def test_a_dirty_tree_is_refused_moving_nothing(moved_on, seed, capsys, elsewher
     before, sha_before = commit_of(repo.root), base_sha_of(repo.root, FLOW)
     dirty(repo)
 
-    assert orch_branch_from_elsewhere(capsys, seed, repo.root, "sync") == (1, "", (
-        "orch: the working tree is dirty - commit or discard its changes first; nothing was"
-        " synced\n"))
+    assert orch_branch_from_elsewhere(capsys, seed, repo.root, "sync") == (
+        1, "", "orch: %snothing was synced\n" % DIRTY)
     assert (commit_of(repo.root), base_sha_of(repo.root, FLOW)) == (before, sha_before)
     assert (repo.root / "a.txt").read_text() == "dirty\n"
 
@@ -1680,13 +1683,12 @@ def test_a_dirty_tree_on_a_branch_with_no_remote_copy_names_no_earlier_sync_s_me
 
 
 def test_a_failed_fetch_is_refused_with_git_s_stderr_never_merging_the_local_base(
-        repo, seed, capsys, tmp_path):
+        repo, seed, capsys):
     run_git(repo.root, "checkout", "-q", "main")
     committed(repo.root, {"local.txt": "local\n"}, "local main only")
     run_git(repo.root, "checkout", "-q", FLOW)
     before, sha_before = commit_of(repo.root), base_sha_of(repo.root, FLOW)
-    missing = tmp_path / "missing.git"
-    run_git(repo.root, "config", "remote.origin.url", str(missing))
+    missing = unreachable(repo)
 
     code, out, err = sync(capsys, repo, seed)
     assert (code, out) == (4, "")
@@ -1985,7 +1987,7 @@ def test_a_push_a_local_hook_refuses_is_no_unanswered_one(moved_on, seed, capsys
 
 def test_a_base_origin_no_longer_has_is_a_refusal_not_an_unreached_origin(repo, seed, capsys):
     tracking(repo)
-    run_git(repo.origin, "branch", "-m", "main", "trunk")
+    without_its_base(repo)
 
     code, _, err = sync(capsys, repo, seed)
 
