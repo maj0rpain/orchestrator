@@ -639,7 +639,11 @@ def recorded(root, github):
     return old_pr(github, FLOW_BRANCH)
 
 
-def test_a_restart_updates_the_recorded_pr_creating_none(tmp_path, root, recorded, seed, capsys):
+def test_a_restart_updates_the_recorded_pr_from_one_read_listing_no_open_prs_and_creating_none(
+        tmp_path, root, recorded, seed, capsys):
+    one_combined_read(recorded)
+    recorded.fail("adapter_prs_open", GH_502)
+
     assert pr_open(tmp_path, recorded, checkout_git(root, FLOW_BRANCH), "--label", "ci",
                    env=CLAUDE, title="New title") == 0
 
@@ -752,17 +756,6 @@ def test_a_second_failed_label_names_the_label_that_landed(tmp_path, root, recor
                         "--label", "one", "--label", "two") == (
         1, "", "orch: gh could not add the label 'two' to PR #50: HTTP 502: Bad Gateway"
         " - already written: the title, the body, the label 'one'\n")
-
-
-def test_a_recorded_pr_is_updated_from_one_read_without_listing_the_branch_s_open_prs(
-        tmp_path, root, recorded, seed, capsys):
-    one_combined_read(recorded)
-    recorded.fail("adapter_prs_open", GH_502)
-
-    assert pr_open(tmp_path, recorded, checkout_git(root, FLOW_BRANCH), title="New title") == 0
-
-    assert capsys.readouterr() == ("50\n", "")
-    assert seed.pr_title_of(50) == "New title"
 
 
 def test_a_recorded_pr_that_is_no_plain_number_is_named_as_recorded(tmp_path, root, recorded,

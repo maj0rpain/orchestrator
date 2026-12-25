@@ -1,5 +1,100 @@
 # Changelog
 
+## 7.10.15
+
+`autopilot-up` no longer reads its exit status off the outcome word it prints (#6384). Inside the script, the step that ups a built project now says whether the project failed in a field of its own, so rewording a printed outcome cannot change the exit status. Every summary line and every exit status is as it was.
+
+## 7.10.14
+
+The issue tracker doc's three listing recipes, "List issues", "List external PRs for triage" and the wayfinder's "Frontier query", now pass `--limit 1000`, so an agent that runs "List issues" or the "Frontier query" no longer misses the rows past `gh`'s default of 30 (#6361). "List external PRs for triage" still fails as written, as it did before: `gh pr list --json` offers no `authorAssociation` field. The doc's Conventions section says once what a listing of 1000 rows means: the list may be incomplete, and the reader says so and narrows it before relying on it.
+
+## 7.10.13
+
+The test suite drops one duplicated test case: a root read that fails with an
+empty stderr was asserted by two tests of the entry point, and one of them still
+asserts it. The plugin's behaviour does not change.
+
+## 7.10.12
+
+Correct the review noun's docstrings, the module's and `ReviewCall`'s, on which path a helper's refusal names: a cross-noun or shared helper handed the checkout's handle names its root, and one handed the directory, or a path under it, names the directory. No behaviour changes.
+
+## 7.10.11
+
+The docs linter's tests share one helper for a file that turns binary and one mechanism for a file that cannot be read, and their module docstrings name every kind of assertion they make (#6650). Only test code changes.
+
+## 7.10.10
+
+The watcher's code for recovery syncs, base notices and `ci` stops is easier to read and change, with no change in what a tick logs, labels, claims, comments, syncs or stops, or in what `orch.sh review base-ci` prints and exits with (#6639). Each step of sync detection now says in its return value whether its claim stays held and whether the PR's wait on its recovery syncs goes on, and one function builds the set of waits from that. A PR travels with its flow issue as one record, and a base commit's CI as a record with a named commit and named checks. The rule for a PR's failed counted checks is written once. A base branch's commits, its CI and a tick's readings of it moved from the merge queue's module to the Base CI module, and what the base's CI says for a PR moved to the review noun's. Four helpers have names that say what they do. New tests pin which outcomes of a tick keep a PR's wait running and which end it.
+
+## 7.10.9
+
+The blocker code reads one way (#6643): both GraphQL reads of an issue's blockers take the same connection arguments, a printed blocker is always named from its whole record, and the `<n> --by N,N,...` grammar that `issue` and `ticket` share has one home. No output, message, usage line or exit code of `orch.sh` changes.
+
+## 7.10.8
+
+The tests of `orch.sh autopilot tick` share one set of helpers. The fake-git and the real-repository tick fixtures run one setup step, any tick fixture can write the record of a tick that is gone and list a folder's files, one `changing` serves both kinds of test, and the fixtures seed a base branch's commit chain by the package's own `BASE_COMMITS`. Two parameters no caller passed are gone, and so is one real-repository test whose behaviour a cheaper test already asserts. Test-only; no behaviour change.
+
+## 7.10.7
+
+The merge queue's steps are easier to read and to change (#6638). They move out of the autopilot module into a Merge step module, `orch.merge_step`, built on a new Tick step module, `orch.tick_step`, that holds the helpers every kind of step of the watcher's tick shares. Setting a PR aside now answers as every other step does, whether the claim stays held; the function that starts a wait says so in its name; and each case of the upkeep of a merge approval that posts a comment is a method of its own. Nothing the watcher does, reads, writes or prints changes.
+
+## 7.10.6
+
+The tests of `orch.sh branch sync` and of the merge queue's sync no longer repeat four pieces of setup (#6637). One helper makes the branch and origin's base clash, one reads a remote's tip of a branch, a resolved merge of origin's copy of the branch is copied from a template built once per module, and one git adapter in the shared `conftest.py` takes a case's hooks for pushes and config writes. Every test keeps its name, its cases and the values it asserts. The change is test-only: no behaviour of `orch.sh` changes.
+
+Seven review findings in the watcher's tick, session history and dashboard code are fixed (#6640). The start time the dashboard shows for an issue the watcher has just picked up is now the one its claim on origin records; before, the two could differ by a second. A session that has started and then cannot be waited for now ends its run as exit code 1, where it counted as 0. The rest changes nothing you see: a claim's fields, the pair of GitHub rate-limit pools and the check of a history line's title and result are each stated once in the code.
+
+An issue of another repository is no longer mistaken for this repo's issue of the same number when a merged PR closes it (#6642). Before, a merged PR whose body closed `other-owner/other-repo#40` read as closing this repo's own #40, and when that PR was #40's recorded PR or came from its `orch/40-` branch, the watcher closed #40 as completed. Such a reference is now left out, without a warning; the PR's references to this repo's own issues still count, also after a rename on GitHub or where `origin` is written in another letter case. `orch.sh doctor` no longer warns about gh's default repo when it differs from the repo only in letter case. `ticket block` and `ticket unblock` now refuse an issue that is no ticket with "#<n> is not a sub-issue of an issue of this repo, so it is no ticket of a breakdown", which also holds for a sub-issue of another repository's issue.
+
+The gh adapter's six single-record reads that pad a short answer with empty fields now share one private helper, and the comment URL parser no longer splits the merge refusal's rule (#6644). No command behaves differently.
+
+Test-only. The tests of the gh adapter, of its fake and of the `pr` noun now state once each sentence, refusal and case that five review findings named as repeated. The PR limit warning's sentence and the refusal of a listing that does not parse are written once, in the shared `conftest.py`, and `assert_listing_unparsed` takes the read as a callable, so an adapter read and a parser call assert the refusal the same way. The issue-list limit of the open PR body and mergeability listings is asserted by the parametrized limit-warning test alone. The second-issue-line case of `pr update` is a row of the test holding the other refused openings, and the restart test of `pr open` also asserts that the recorded PR is read once and no open PRs are listed. No behaviour change.
+
+`spec-review apply` decides a resumed retire in one pass over `tickets.md` and one over the saved `--ticket-reasons` copy, and writes each group of blocking edges through a small named function (#6647). Its module docstring now says what a resume whose retire is already logged needs, and when it dies. Nothing the command prints, checks or writes changes.
+
+The tests of the spec review's `apply --tickets` and of its `wait` no longer write out again what a helper already does. The dead-apply helper takes the `--tickets` answer, each reset row names its command, the wait folder's path and its listing are shared by every test module, and one fixture takes the labels of the write `applied.log` misses. Test-only, with no behaviour change: no test is added, removed or renamed.
+
+Four clean-ups in the docs linter's own code, with no change to what it reports (#6649). The capabilities rules import `Tuple` again, so a type checker or `typing.get_type_hints` no longer finds an undefined name in the fallback rule's signature. The check for a skill marked "Claude Code only." has one form, taking a file's lines. `uses_orch` searches a file's lines with the same pattern as the commands rule. The agent-settings and orch.sh resolution scans read the `SKILL.md` beside a skill file through one shared reader.
+
+Five git reads answer right in a repository that holds an unusual name (#6654). Beside a file named like the revision, git refused the argument as ambiguous. Now `branch sync --finish`, run in a directory holding a file named `HEAD`, finds the branch's merge instead of dying with `no merge commit on the first-parent chain`; finding triage, in a repository holding a file at the path `refs/remotes/origin/<default branch>`, names the commit that touched a finding's lines instead of the newest one that touched the file; and the docs linter's changelog fragment rule and the lens bench read a file at a revision beside a file named `<revision>:<path>`. A name ending in non-ASCII whitespace, such as a no-break space, is now read whole from origin/HEAD and from git config, so the default branch, `orchestrator.base` and a branch's upstream no longer read as another branch. A config value padded by spaces or tabs is trimmed as before, but one padded by non-ASCII whitespace now keeps it, so a numeric or route setting typed with a trailing no-break space is refused or ignored where it was taken before. For a path absent at a revision, git's error line, which the lens bench prints, now reads `fatal: bad revision '<revision>:<path>'` instead of `fatal: path '<path>' does not exist in '<revision>'`, still with status 128.
+
+Test-only change with no behaviour change: six small faults in the shared real-repository test helpers and the tests that use them are fixed (#6655). `wrapped_git`'s script-line parameter is named for what it holds, the two fetching rows of the git adapter's pathless-operation test fetch into a private copy instead of a shared clone, raw appends to a test repository's config go through one helper, a copied worktree's `.git` pointer is parsed in one place, and an unused parameter and a redundant origin are gone.
+
+The coding standards' rule against a variable named after a file-level helper now covers parameters outright and makes one exception (#6657): in a pytest fixture's own file, a variable may take the fixture's name when it holds what the fixture gives. The variables that still broke the rule are renamed. No command behaves differently.
+
+Tidy the autopilot container tests: the three tests that seed a failing clone say why at the line that seeds it, the marked-clone refusal test builds its marked clone by hand and runs one start, one `marked` helper builds that clone for it and the marker reuse test, and one `reused_with_host_id` helper builds the reused clone with a host-id file for the four tests that need one. No behaviour change.
+
+The docstrings of the side-checkout verbs and of the pr, breakdown, autopilot,
+Standing and spec-review modules name departures from bash they had left out,
+count what they list, and set apart what bash never had; nine test modules'
+docstrings follow. Docstring text only: no behaviour changes.
+
+Doc, docstring and comment passages that six findings showed to be stale or incomplete now say what the code does (#6661); nothing the code does changes. How it works and the autopilot container module's docstring say that a clone URL refused as `REPO` gets a line naming the value to set only where one can be named, and the accepted form otherwise, as for a URL with a query, a fragment or an `@` in its path (#6334). The dispatch module's docstring, and with it the git adapter's module docstring, claim only that no top-level operation looks up a top level the run already knows, the working-tree state's own read aside, and say that an explicit read of it still runs git (#6389). The state key table's comment on `budget` names both ways it stops being null: the review loop asks a human for one, or `autopilot run` records the plan's before a first-loop review session (#6498). Step 7 of the implement phase names the issue among the values `phase advance` checks are recorded, and its refusal while the spec issue has an open ticket or its tickets cannot be read (#6505), and the phase module's docstring names the same ticket condition (#6506). The section comments of three test modules name what their sections test, usage lines or `ticket-worktree list`, and no longer the dispatch (#6513).
+
+Two release notes said more than the plugin does, and are now corrected in place (#6663). The 7.5.44 note said that `ticket merge` over a stopped `git am` gives git's own reason: that holds only when the am left the working tree clean, and over one that left conflicts or edits its clean-tree check still refuses first. The 7.6.1 note said that the next base sync pushes a fix whose push was rejected because the branch moved: that holds on a branch the plugin made, and on any other, which `/orchestrator:sync` refuses, you land the fix by hand. No behaviour changed.
+
+The breakdown save point names its two states, published and partial, once, as an enum the breakdown noun compares against, so a mistyped state fails instead of reading as no save point (#6665). The breakdown noun's tests seed a save point on disk through one helper. No command prints, writes or exits differently.
+
+## 7.10.5
+
+The lines-fate tests' `history` fixture calls the local that holds each commit's fast-import mark `marks`, where it was called `sha`, and its docstring says that the returned mapping of names to SHAs is made from it. Test-only change; no behaviour change.
+
+## 7.10.4
+
+Separate `from pathlib import Path` from the `__future__` import by a blank line in the planning allowlist's and the status noun's test modules, as every other module does. Test-only, with no behaviour change.
+
+## 7.10.3
+
+The markdown module's two plain section-reader tests are now parametrized: the `section_spans` table takes the heading as a parameter and holds the level-one heading case as a row, and the test of the difference kept between `section_spans` and `section_body` is a table of one row. Every case keeps its input and its expected answer. Test-only; no behaviour change.
+
+## 7.10.2
+
+An issue filed by `orch.sh review file` or `orch.sh audit file` no longer shows the plugin's own lines as code when the text before them leaves a code fence open (#6349). Both commands now close such a fence with a matching line before they write the severity, location, PR, audited commit or next field. An audit field that begins with a code block gets its label alone on a line and the block below it, so the block shows as written. A body with no open fence, and no field beginning with one, is unchanged, and issues already filed stay as they are.
+
+## 7.10.1
+
+A failed `orch.sh branch sync` now says what the branch holds (#6636). A rerun over merges an earlier sync could not push names them and says "not pushed" when a fetch fails, the working tree is dirty, the branch was rewritten on its remote or git cannot compare the two, instead of "nothing was synced". Under `--finish`, the same failures say that the resolved merge stands, named by its source while the remote lacks it. A base merge git could not start where nothing stands now ends "nothing was synced". Exit codes, the `took in` lines and the conflict lines are unchanged.
+
 ## 7.10.0
 
 The watcher notices when a base branch's CI breaks, reruns it once, and files one issue when that does not help (#6522). It watches the configured base branch, the base of every open PR from a flow's branch and the base of every open `base-broken` issue. When one fails, the tick reruns the failed GitHub Actions jobs of its newest failing commit, once per failing stretch, so a flaky failure clears itself and the merge queue goes on. A base commit that is being rerun counts as failing until the rerun has finished, also for the merge queue and `orch.sh review base-ci`. When the rerun fails too, takes more than an hour or cannot be made, the watcher files an issue labelled `base-broken` that @mentions you. It names the failed checks, the first failing commit and the last green one, lists the PRs merged in between, and quotes the end of the log as evidence, not as instructions. There is at most one such open issue per base branch. The new setting `base-breakage` (`ORCH_BASE_BREAKAGE` in the container) is `file` by default; `fix` also adds `orch:spec`, so that autopilot starts on the fix at once, and `off` reruns and files nothing. Under `file`, add `orch:spec` yourself to start the fix. The fix goes before all other autopilot work, with 1 spec review round and a review budget of 3, and forks from the broken base. Its PR is not held by the failing base: it is synced and reviewed, and once you approve it the merge queue merges it when its own CI is green. The issue closes when its PR has merged, or when the base is green and no work has started; when work has started, it gets `needs-human` and asks you once whether to go on, which `/orchestrator:questions` lists. Close the issue yourself to handle the breakage by hand: nothing more is rerun or filed for that base until it has been green again. The comment on a red PR whose base fails too now links the issue. Rerunning needs a watcher token with actions read/write; without it the breakage is still reported, and the issue says why there was no rerun.
@@ -18,7 +113,7 @@ The watcher can merge the PRs you approve, one at a time per base branch, each r
 
 ## 7.6.1
 
-A base sync recovers when someone else has pushed to the PR branch (#6519). Before, the sync's push was rejected and every rerun was rejected the same way, so an autopilot issue stayed at `needs-human` until someone merged the two histories by hand. `orch.sh branch sync` now first takes in the commits the branch's own remote has and the checkout lacks, by a fast-forward when the checkout is only behind and a merge otherwise, then merges the base as before. It prints a line such as `took in 2 commits from origin/<branch>`, again on a rerun while that merge is not pushed. A conflict with the remote's copy exits 3 and goes to the resolver as a base conflict does; where both sides cannot be kept, the remote's copy wins and the dropped change is reported. `branch sync --finish` finishes such a merge and goes on with the rest of the sync, and it now fetches the PR branch, though never the base after a base conflict. A push rejected because the branch moved during the sync is retried up to 3 times. A branch rewritten on its remote stops the sync, with both ways to settle it in the message. The plugin never force-pushes. In the review loop and a standalone review pass, a fix whose push is rejected because the branch moved keeps its commit and is reported as not pushed: the next base sync pushes it. An issue already stuck on a rejected push recovers with `orch.sh autopilot resume <issue>`.
+A base sync recovers when someone else has pushed to the PR branch (#6519). Before, the sync's push was rejected and every rerun was rejected the same way, so an autopilot issue stayed at `needs-human` until someone merged the two histories by hand. `orch.sh branch sync` now first takes in the commits the branch's own remote has and the checkout lacks, by a fast-forward when the checkout is only behind and a merge otherwise, then merges the base as before. It prints a line such as `took in 2 commits from origin/<branch>`, again on a rerun while that merge is not pushed. A conflict with the remote's copy exits 3 and goes to the resolver as a base conflict does; where both sides cannot be kept, the remote's copy wins and the dropped change is reported. `branch sync --finish` finishes such a merge and goes on with the rest of the sync, and it now fetches the PR branch, though never the base after a base conflict. A push rejected because the branch moved during the sync is retried up to 3 times. A branch rewritten on its remote stops the sync, with both ways to settle it in the message. The plugin never force-pushes. In the review loop and a standalone review pass, a fix whose push is rejected because the branch moved keeps its commit and is reported as not pushed: the next base sync pushes it, or, on a branch the plugin did not make, which `/orchestrator:sync` refuses, you land it by hand. An issue already stuck on a rejected push recovers with `orch.sh autopilot resume <issue>`.
 
 ## 7.6.0
 
@@ -26,7 +121,7 @@ Autopilot now waits for an issue's blockers (#6536). An issue that GitHub shows 
 
 ## 7.5.44
 
-A `git am` that a dead session left stopped no longer blocks a restarted phase (#6233). git keeps a stopped am in the same folder as one kind of rebase, and the plugin took it for a rebase and ran `git rebase --abort`, which git refuses, on every rerun. `ticket reclaim`, `branch create` and `review resume` now discard the am, uncommitted edits in the way of its abort included, put the branch back at the tip it had before it, and go on. An am that left the working tree clean counts as work to discard, so `branch create` still refuses over one on a branch that is not the flow's. `ticket-worktree remove --unmerged` ends an am before it removes the worktree. In an interactive flow's main checkout, the commands printed for you name `am --abort` for an am. `ticket merge` over a stopped am gives git's own reason and no longer says a rebase was left in progress.
+A `git am` that a dead session left stopped no longer blocks a restarted phase (#6233). git keeps a stopped am in the same folder as one kind of rebase, and the plugin took it for a rebase and ran `git rebase --abort`, which git refuses, on every rerun. `ticket reclaim`, `branch create` and `review resume` now discard the am, uncommitted edits in the way of its abort included, put the branch back at the tip it had before it, and go on. An am that left the working tree clean counts as work to discard, so `branch create` still refuses over one on a branch that is not the flow's. `ticket-worktree remove --unmerged` ends an am before it removes the worktree. In an interactive flow's main checkout, the commands printed for you name `am --abort` for an am. `ticket merge` over a stopped am that left the working tree clean gives git's own reason and no longer says a rebase was left in progress; over one that left the tree dirty, its clean-tree check still refuses first.
 
 ## 7.5.43
 

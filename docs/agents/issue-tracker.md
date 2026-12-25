@@ -10,6 +10,12 @@ default repo: `repo="$(bash "<orch.sh>" repo show --name)"`. When `repo show`
 fails, stop: an empty `-R` would fall back to the default. Every recipe in this
 file assumes `$repo` is set this way.
 
+Every listing in this file passes `--limit 1000`: `gh` answers 30 rows by
+default, cut before a recipe filters the answer. A listing that answers 1000
+rows has reached the limit: before relying on it, say that the list may be
+incomplete, and narrow it with `gh`'s own `--label`, `--state` or `--search`
+filters, which apply before the cut.
+
 - **Create an issue**: `gh issue create -R "$repo" --title "..." --body "..."`.
   Use a heredoc for multi-line bodies.
 - **Read an issue**: `bash "<orch.sh>" issue fetch <number> <file>` writes its
@@ -33,7 +39,7 @@ file assumes `$repo` is set this way.
 - **Read an issue's labels**: `bash "<orch.sh>" issue labels <number>...`
   prints one line per issue, in the order named: its number, `open` or
   `closed`, then its labels joined by `, `.
-- **List issues**: `gh issue list -R "$repo" --state open --json
+- **List issues**: `gh issue list -R "$repo" --state open --limit 1000 --json
   number,title,body,labels,comments --jq '[.[] | {number, title, body, labels:
   [.labels[].name], comments: [.comments[].body]}]'` with appropriate `--label`
   and `--state` filters.
@@ -61,7 +67,8 @@ the `gh pr` equivalents:
   title,body,comments > <file>`, into a temporary file outside the repo
   (`mktemp`), then read that file, and `gh pr diff <number> -R "$repo"` for the
   diff.
-- **List external PRs for triage**: `gh pr list -R "$repo" --state open --json
+- **List external PRs for triage**: `gh pr list -R "$repo" --state open
+  --limit 1000 --json
   number,title,body,labels,author,authorAssociation,comments` then keep only
   `authorAssociation` of `CONTRIBUTOR`, `FIRST_TIME_CONTRIBUTOR`, or `NONE`
   (drop `OWNER`/`MEMBER`/`COLLABORATOR`).
@@ -113,9 +120,9 @@ tickets.
   to a `Blocked by: #<n>, #<n>` line at the top of the child body. A ticket is
   unblocked when every blocker is closed.
 - **Frontier query**: list the map's open children (`gh issue list -R "$repo"
-  --state open`, scoped to the map's sub-issues / task list), drop any with an
-  open blocker (`issue_dependencies_summary.blocked_by > 0`, or an open issue in
-  the `Blocked by` line) or an assignee; first in map order wins.
+  --state open --limit 1000`, scoped to the map's sub-issues / task list), drop
+  any with an open blocker (`issue_dependencies_summary.blocked_by > 0`, or an
+  open issue in the `Blocked by` line) or an assignee; first in map order wins.
 - **Claim**: `gh issue edit <n> -R "$repo" --add-assignee @me`, the session's
   first write.
 - **Resolve**: `gh issue comment <n> -R "$repo" --body "<answer>"`, then `gh

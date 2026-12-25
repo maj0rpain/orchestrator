@@ -139,6 +139,16 @@ def test_every_other_session_that_ended_in_the_last_day_shows_its_result(machine
     assert [item["issue"] for item in data["done"]] == [7]
 
 
+def test_a_session_whose_title_and_result_are_not_text_is_listed_without_them(machine):
+    machine.status("shop")
+    history_put(machine, "shop",
+                ended(7, "spec", NOW - 2 * HOUR, NOW - HOUR, result=["finished"], title=5))
+
+    [item] = machine.data()["other_sessions"]
+
+    assert (item["issue"], item["title"], item["result"]) == (7, None, "unknown")
+
+
 def test_a_flow_done_longer_ago_is_not_listed(machine):
     machine.status("shop")
     history_put(machine, "shop", flow_done(7, NOW - DAY), flow_done(8, NOW - DAY - 1))

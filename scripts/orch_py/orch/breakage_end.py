@@ -17,6 +17,7 @@ import enum
 from typing import List, NamedTuple, Optional, Sequence
 
 from orch.base_breakage import newest_green
+from orch.base_ci import BaseCommits
 from orch.branch import branch_name_flow
 from orch.breakage_issue import BROKEN_LABEL, BreakageIssue, trusted_breakage
 from orch.gh import AuthoredIssue, MergedPr, OpenPr, label_listed
@@ -24,7 +25,6 @@ from orch.issue_timeline import (Entry, timeline_failed, timeline_handoff,
                                  timeline_read_or_raise)
 from orch.markdown import code_span
 from orch.merge_approval import MERGE_LABEL
-from orch.merge_queue import BaseCommits
 from orch.merged_close import newest_merge, prs_by_prefix
 from orch.standing import (STANDING_BASE_PHASE, STANDING_HUMAN_LABEL, claim_of,
                            standing_read_or_raise)
