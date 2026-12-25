@@ -58,7 +58,7 @@ from __future__ import annotations
 
 import os
 import re
-from typing import List, NamedTuple, Optional, Sequence, Set, Tuple, Union
+from typing import Callable, List, NamedTuple, Optional, Sequence, Set, Tuple, TypeVar, Union
 
 from orch import comments
 from orch.base import CheckoutRun, base_branch_into, default_branch, recorded_base_into
@@ -83,6 +83,8 @@ TYPE_CHECKING = False
 if TYPE_CHECKING:
     from orch.cli import RunContext
 
+T = TypeVar("T")
+
 # Every op of the pr noun, as its unknown-op refusal names them.
 OPS = "open|publish|release|comment|comments|fetch|read|update|draft|ready"
 
@@ -105,6 +107,14 @@ BLAST_RADIUS = "**Blast Radius:**"
 # not every closing form GitHub knows, so prose such as "a quick fix #12" is
 # never mistaken for one.
 _REFERENCE = re.compile(r"(?:^|[^\w])(?:refs|closes|fixes|resolves):?\s+#([0-9]+)", re.IGNORECASE)
+
+
+def listing_or_die(listing: str, read: Callable[..., T], *args, code: int = 1) -> T:
+    """What <read> answers for <args>: a read of the PR listing its messages
+    name by the phrase <listing>. A GitHub that cannot be read, and an answer
+    that does not parse, die with <code>."""
+    return gh_or_die("list " + listing, read, *args, code=code,
+                     unparsed=listing + " could not be read")
 
 
 def current_open_pr(gh, checkout: BoundCheckout, code: int) -> Optional[int]:
@@ -140,9 +150,7 @@ def branch_open_listed(gh, branch: str, code: int) -> Optional[ListedPr]:
     PRs, with its one line when it drops any - or None when the branch has
     none. A GitHub that cannot be read, and a listing that does not parse,
     die with <code>."""
-    listing = open_prs_phrase(branch, "")
-    prs = gh_or_die("list " + listing, gh.prs_open, branch, code=code,
-                    unparsed=listing + " could not be read")
+    prs = listing_or_die(open_prs_phrase(branch, ""), gh.prs_open, branch, code=code)
     kept = trust_filter_prs(branch, prs)
     if not kept:
         return None
@@ -531,18 +539,14 @@ def referenced_issues(bodies: str) -> List[str]:
     return [str(n) for n in sorted(found)]
 
 
-def last_release(cmd: CheckoutRun, base: str, default: str,
-                 base_into_default: str) -> Optional[MergedPrCreated]:
+def last_release(cmd: CheckoutRun, base: str, default: str) -> Optional[MergedPrCreated]:
     """The last release PR from <base> into <default>: of the merged PRs
     between them, fork PRs dropped (trust_filter_prs), the one with the
     greatest creation time, whatever order gh answers in; None when there is
-    none (ADR-0075). <base_into_default> is the caller's "<base> into
-    <default>", which the fork-PR line names. Dies on a failed read or one that
-    does not parse."""
-    listing = merged_prs_from_phrase(base, default)
-    merged = gh_or_die("list " + listing, cmd.adapters.gh().prs_merged_created, base, default,
-                       unparsed=listing + " could not be read")
-    kept = trust_filter_prs(base_into_default, merged)
+    none (ADR-0075). Dies on a failed read or one that does not parse."""
+    merged = listing_or_die(merged_prs_from_phrase(base, default),
+                            cmd.adapters.gh().prs_merged_created, base, default)
+    kept = trust_filter_prs("%s into %s" % (base, default), merged)
     return max(kept, key=lambda pr: pr.created_at, default=None)
 
 
@@ -567,20 +571,17 @@ def pr_release(args: List[str], cmd: CheckoutRun) -> Optional[int]:
         die("the base branch is the default branch (%s) - there is nothing to release;"
             " set another with base set" % default)
     base_into_default = "%s into %s" % (base, default)
-    open_listing = open_prs_phrase(base, default)
-    open_prs = gh_or_die("list " + open_listing, cmd.adapters.gh().prs_open, base, default,
-                         unparsed=open_listing + " could not be read")
+    open_prs = listing_or_die(open_prs_phrase(base, default),
+                              cmd.adapters.gh().prs_open, base, default)
     kept = trust_filter_prs(base, open_prs)
     if kept:
         die("a release PR from %s is already open: #%d" % (base_into_default, kept[0].number))
-    last = last_release(cmd, base, default, base_into_default)
+    last = last_release(cmd, base, default)
     # Read from the merged PRs' bodies rather than GitHub's closing-issue
     # links: GitHub only links closing keywords on PRs into the default
     # branch, and a Refs line never links at all.
-    merged_listing = merged_prs_phrase(base, "")
-    bodies = gh_or_die("list " + merged_listing, cmd.adapters.gh().prs_merged_bodies,
-                       base, last.created_at if last else "",
-                       unparsed=merged_listing + " could not be read")
+    bodies = listing_or_die(merged_prs_phrase(base, ""), cmd.adapters.gh().prs_merged_bodies,
+                            base, last.created_at if last else "")
     refs = referenced_issues(bodies)
     issues: List[str] = []
     # The listing of open issues leaves pull requests out, so a reference to
