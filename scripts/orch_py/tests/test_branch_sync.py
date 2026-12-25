@@ -428,8 +428,7 @@ def test_a_failed_fetch_of_the_branch_is_refused_moving_nothing(moved_on, seed, 
     repo, _ = moved_on
     tracking(repo, "fork")
     before, sha_before = commit_of(repo.root), base_sha_of(repo.root, FLOW)
-    missing = repo.root.parent / "missing.git"
-    run_git(repo.root, "config", "remote.fork.url", str(missing))
+    missing = unreachable(repo, "fork")
 
     code, out, err = sync(capsys, repo, seed)
 
@@ -847,10 +846,10 @@ def test_a_rerun_s_merge_git_could_not_start_names_what_an_earlier_call_left_unp
     assert copy_tip(repo) == pushed
 
 
-def unreachable(repo):
-    """origin's URL naming no repository: the path it names."""
+def unreachable(repo, remote="origin"):
+    """<remote>'s URL naming no repository: the path it names."""
     missing = repo.root.parent / "missing.git"
-    run_git(repo.root, "config", "remote.origin.url", str(missing))
+    run_git(repo.root, "config", "remote.%s.url" % remote, str(missing))
     return missing
 
 

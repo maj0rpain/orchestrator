@@ -521,7 +521,8 @@ def sync_verb(argv: List[str], cmd: CheckoutRun) -> int:
     what stands: what this run took in from the remote's copy and the sync
     merges that copy lacks, an earlier call's included, "not pushed" where it
     lacks one; with none, the resolved merge under --finish, else that nothing
-    was synced. A conflict and a git status that cannot run do not say it.
+    was synced. A conflict, a git status that cannot run and a failed write of
+    the base SHA do not say it.
     --finish goes on from a resolved merge: _finish_sync."""
     # bash's case on "$*": the arguments joined by spaces.
     joined = " ".join(argv)
