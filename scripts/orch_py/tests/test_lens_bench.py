@@ -379,15 +379,15 @@ class FakeClaude:
     call's arguments, working directory and the commit checked out there,
     writes a map to the prompt's map path, leaves a lens-new transcript (and
     another agent's) under the config directory's projects/ and prints its
-    session id. Its <fail>th call exits 3, its <refused>th raises the
+    session id. Its <fail>th call exits 3, its <term_refused>th raises the
     refusal of a TERM claude's process group did not take (REFUSED_TERM), as
     claude_runner passes it on, its <lost>th leaves no transcript, and with
     <only> it leaves one transcript whose meta names another agent."""
 
-    def __init__(self, config, fail=0, refused=0, lost=0, only=False):
+    def __init__(self, config, fail=0, term_refused=0, lost=0, only=False):
         self.config = config
         self.fail = fail
-        self.refused = refused
+        self.term_refused = term_refused
         self.lost = lost
         self.only = only
         self.calls = []
@@ -398,7 +398,7 @@ class FakeClaude:
         n = len(self.calls)
         if n == self.fail:
             return 3
-        if n == self.refused:
+        if n == self.term_refused:
             raise lens_bench._Failed(REFUSED_TERM % REFUSED_GROUP)
         Path(argv[2].split("\n")[4]).write_text("a.sh:1-3 found\n")
         session = "session-%d" % n
@@ -483,7 +483,7 @@ def test_a_session_with_one_transcript_whose_meta_names_no_lens_new_takes_it(ben
 @pytest.mark.parametrize("how, message", [
     ({"fail": 2}, "run-2: claude -p failed"),
     ({"lost": 2}, "run-2: no lens transcript for session session-2"),
-    ({"refused": 2}, REFUSED_TERM % REFUSED_GROUP),
+    ({"term_refused": 2}, REFUSED_TERM % REFUSED_GROUP),
 ], ids=["a failed claude -p", "a missing transcript",
         "a refused TERM of claude's process group"])
 def test_a_failing_run_stops_naming_it_keeping_the_runs_before_it(bench, capfd, how, message):

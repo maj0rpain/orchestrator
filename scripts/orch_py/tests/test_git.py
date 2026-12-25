@@ -13,10 +13,10 @@ from pathlib import Path
 import pytest
 
 from conftest import (GLOBAL_CONFIG, TOP_LEVEL_LOOKUP, CountingGit, ReadCountingGit, am_stopped,
-                      commit_of, committed, conflict_edits, copied_origin, died_of,
-                      exclude_orchestrator, fresh_loaded, git_argv, git_bytes, git_identity,
-                      git_repo, origin_clone, run_git, run_git_failing, stopped_am, tip,
-                      worktree_add, wrapped_git, write_staged, wt_path)
+                      append_git_config, commit_of, committed, conflict_edits, copied_origin,
+                      died_of, exclude_orchestrator, fresh_loaded, git_argv, git_bytes,
+                      git_identity, git_repo, origin_clone, run_git, run_git_failing, stopped_am,
+                      tip, worktree_add, wrapped_git, write_staged, wt_path)
 from orch.checkout import BoundCheckout
 from orch.git import Git, GitFailure, Worktree, cannot_start_refusal, git_push_reason, git_reason
 from orch.git_fake import COULD_NOT, FakeGit
@@ -245,8 +245,7 @@ def test_the_head_commit_read_tells_a_commit_none_and_a_git_failure_apart(audite
     git_repo(unborn)
     broken = tmp_path / "broken"
     git_repo(broken)
-    with (broken / ".git" / "config").open("a") as config:
-        config.write("[core\n")
+    append_git_config(broken, "[core\n")
     failed = Git(cwd=str(broken)).head_commit_read()
 
     assert (Git(cwd=str(root)).head_commit_read(), Git(cwd=str(unborn)).head_commit_read()) == (
@@ -361,10 +360,10 @@ def history(tmp_path_factory):
     """The history above, never written to: its origin's path, the clone's
     root, and each commit's full SHA by name. A test that fetches into the
     clone takes a private copy, which keeps this origin's URL:
-    test_the_pr_head_fetch_brings_in_its_commit_the_same_from_a_real_repo_and_the_fake
-    and test_a_branch_fetch_forces_a_remote_ref_off_origin_s_history_to_origin_s_tip.
-    test_a_pathless_operation_in_a_subdirectory_answers_as_at_the_top_with_no_lookup
-    fetches too, into fetchable, a clone of this origin apart from this one."""
+    test_the_pr_head_fetch_brings_in_its_commit_the_same_from_a_real_repo_and_the_fake,
+    test_a_branch_fetch_forces_a_remote_ref_off_origin_s_history_to_origin_s_tip
+    and the fetching rows of
+    test_a_pathless_operation_in_a_subdirectory_answers_as_at_the_top_with_no_lookup."""
     base = tmp_path_factory.mktemp("history")
     origin, author = base / "origin.git", base / "author"
     subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True,
@@ -716,6 +715,18 @@ def test_the_newest_commit_touching_lines_is_found_under_log_show_signature(sign
         == commits[:1]
 
 
+def test_the_newest_commit_touching_lines_is_found_beside_a_file_named_like_the_revision(
+        tmp_path):
+    root = tmp_path / "named"
+    git_repo(root)
+    base = committed(root, {"f.txt": "1\n2\n"}, "first")
+    touching = committed(root, {"f.txt": "1\n20\n"}, "second")
+    committed(root, {"HEAD": "a file\n"}, "add a file named HEAD")
+
+    assert alike(Git(cwd=str(root)), "newest_lines_commit", "HEAD", base, "f.txt", [(2, 2)]) \
+        == [touching]
+
+
 def test_a_renamed_file_s_commit_list_holds_only_its_current_path_s_under_log_follow(
         tmp_path):
     root = tmp_path / "renamed"
@@ -749,6 +760,14 @@ def test_origin_head_s_branch_reads_the_same_from_a_real_repo_and_the_fake(
 
     assert alike(adapter(root, where), "origin_head_branch") == "main"
     assert fails_alike(adapter(plain, where), "origin_head_branch") is None
+
+
+def test_origin_head_s_branch_keeps_the_no_break_space_its_name_ends_in(tmp_path):
+    root = tmp_path / "named"
+    git_repo(root)
+    run_git(root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/foo\u00a0")
+
+    assert alike(Git(cwd=str(root)), "origin_head_branch") == "foo\u00a0"
 
 
 @pytest.mark.parametrize("name, valid", [("feature/x-1", True), ("a..b", False)])
@@ -867,15 +886,15 @@ def test_the_tree_state_of_a_tree_holding_a_file_named_head_is_read_against_the_
         blob_hash(text.decode("utf-8", "surrogateescape"))
 
 
-@pytest.mark.parametrize("tracked", [True, False], ids=["tracked", "untracked"])
+@pytest.mark.parametrize("head_file_tracked", [True, False], ids=["tracked", "untracked"])
 def test_an_unborn_branch_s_tree_state_beside_a_file_named_head_holds_the_index_diff(
-        tmp_path, tracked):
+        tmp_path, head_file_tracked):
     """`rev-parse HEAD` exits 0 there, printing HEAD, so no `none` line
     follows it."""
     root = a_tracked_file(tmp_path, "unborn")
     (root / "HEAD").write_text("a file\n")
     untracked = b"untracked HEAD %s\n" % run_git(root, "hash-object", "HEAD").encode()
-    if tracked:
+    if head_file_tracked:
         run_git(root, "add", "HEAD")
         untracked = b""
     (root / "f.txt").write_text("edited\n")
@@ -1053,6 +1072,22 @@ def test_config_value_reads_local_over_global_trims_and_treats_blank_as_none(con
         ("orchestrator.unset", None),
     ):
         assert [git.config_value(key) for git in (real, fake)] == [want, want]
+
+
+@pytest.mark.parametrize("raw, want", [
+    ("refs/heads/foo\u00a0", "refs/heads/foo\u00a0"),
+    ("\u00a0", "\u00a0"),
+    ("\tworktree\t", "worktree"),
+    (" \t ", None),
+], ids=["ending-in-a-no-break-space", "a-no-break-space-alone", "padded-by-tabs",
+        "spaces-and-tabs-only"])
+def test_config_value_trims_ascii_whitespace_only_the_same_from_both(config_env, raw, want):
+    root, _, real = config_env
+    run_git(root, "config", "--local", "orchestrator.key", raw)
+    # Not seeded: a seeded answer is returned before the fake's own trim.
+    fake = FakeGit(local_config={"orchestrator.key": raw})
+
+    assert [git.config_value("orchestrator.key") for git in (real, fake)] == [want, want]
 
 
 @pytest.mark.parametrize("scopes, config_file", [
@@ -1661,8 +1696,7 @@ def test_config_regexp_handles_spaces_valueless_multiline_dups_and_newlines(
     config_env,
 ):
     root, _, real = config_env
-    with (root / ".git" / "config").open("a", encoding="utf-8") as f:
-        f.write('[orchestrator "model"]\n\tvalueless\n')
+    append_git_config(root, '[orchestrator "model"]\n\tvalueless\n')
     run_git(root, "config", "--local", "orchestrator.model.spaces", "  opus  ")
     run_git(root, "config", "--local", "orchestrator.model.multi", "line1\nline2\n\n")
     run_git(root, "config", "--local", "orchestrator.model.onlynl", "\n\n")
@@ -1965,6 +1999,12 @@ def test_a_file_is_shown_at_a_revision_as_bytes_the_same_from_both(forking, tmp_
     assert FakeGit().at(str(forking)).show("HEAD:nope.txt") == GitFailure(1, "")
 
 
+def test_a_file_is_shown_at_a_revision_beside_a_file_named_like_the_revision_and_path(forking):
+    (forking / "HEAD:a.txt").write_text("another file\n")
+
+    assert alike(Git(cwd=str(forking)), "show", "HEAD:a.txt") == b"a\n"
+
+
 def test_a_dirty_worktree_is_force_removed_then_pruned_the_same_from_both(forking, tmp_path):
     path = tmp_path / "spare"
     run_git(forking, "worktree", "add", "-q", "--detach", str(path), "HEAD")
@@ -2238,6 +2278,15 @@ def test_the_newest_merge_on_the_first_parent_chain_is_found_under_fix_commits(f
     assert alike(git, "newest_merge_commit", "HEAD", "HEAD") is None
 
 
+def test_the_newest_merge_is_found_beside_a_file_named_like_the_revision(forked):
+    before = tip(forked, PARENT)
+    run_git(forked, "merge", "-q", "--no-edit", "refs/heads/" + TICKET)
+    merge = tip(forked, PARENT)
+    (forked / "HEAD").write_text("a file\n")
+
+    assert alike(Git(cwd=str(forked)), "newest_merge_commit", "HEAD", before) == merge
+
+
 def test_a_commit_s_second_parent_reads_the_same_from_both(forked):
     git = Git(cwd=str(forked))
     run_git(forked, "merge", "-q", "--no-edit", "refs/heads/" + TICKET)
@@ -2472,25 +2521,26 @@ PATHLESS = {
     "fetch_branch": ("side",),
 }
 
-
-@pytest.fixture(scope="module")
-def fetchable(history, tmp_path_factory):
-    """A clone of history's origin of its own, since a fetch writes to it:
-    its root."""
-    return clone(history[0], tmp_path_factory.mktemp("fetchable") / "clone")
+# The PATHLESS operations that write to the repository they run in.
+PATHLESS_FETCHES = ("fetch_pr_head", "fetch_branch")
 
 
 @pytest.mark.parametrize("name", PATHLESS)
 @pytest.mark.parametrize("binding", ["bound", "unbound"])
 def test_a_pathless_operation_in_a_subdirectory_answers_as_at_the_top_with_no_lookup(
-        fetchable, tmp_path, monkeypatch, binding, name):
-    sub = fetchable / "sub"
+        history, tmp_path, monkeypatch, binding, name):
+    _, template, _ = history
+    if name in PATHLESS_FETCHES:
+        root = shutil.copytree(template, tmp_path / "clone", symlinks=True)
+    else:
+        root = template
+    sub = root / "sub"
     git, log = wrapped_git(tmp_path)
     if binding == "bound":
         git = git.at(str(sub))
     else:
         monkeypatch.chdir(sub)
-    from_the_top = getattr(Git(cwd=str(fetchable)), name)(*PATHLESS[name])
+    from_the_top = getattr(Git(cwd=str(root)), name)(*PATHLESS[name])
 
     assert getattr(git, name)(*PATHLESS[name]) == from_the_top
     assert TOP_LEVEL_LOOKUP not in log.read_text().splitlines()
@@ -2901,8 +2951,8 @@ def test_a_could_not_name_git_has_no_method_for_fails_the_fake_s_import_by_name(
     assert name in printed
 
 
-def public_operations(adapter):
-    return {name for name in dir(adapter) if not name.startswith("_")}
+def public_operations(git_class):
+    return {name for name in dir(git_class) if not name.startswith("_")}
 
 
 def test_every_public_git_operation_is_on_the_fake():

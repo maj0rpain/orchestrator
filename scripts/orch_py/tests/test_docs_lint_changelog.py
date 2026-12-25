@@ -3,7 +3,8 @@ scan_changelog on tmp_path roots, and scan_changelog_fragments on git
 repositories under pytest's temporary directories - most a private copy per
 test of a template built once for this file, the read-only one built once and
 shared - its parent lookup faked with FakeGh. Each test asserts only what a
-rule returns, or what a --base-rules run prints and exits with."""
+rule returns, or what a --base-rules run prints and exits with, and the
+foreign-parent test also asserts the warning on stderr."""
 from __future__ import annotations
 
 import shutil
@@ -176,11 +177,6 @@ def fragments(repo, gh, base="main", no_bump=""):
     return scan_changelog_fragments(str(repo), base, no_bump, gh)
 
 
-def bumped(text):
-    """The manifest <text>, at 4.5.6, with its version changed to 4.5.7."""
-    return text.replace("4.5.6", "4.5.7")
-
-
 def commit(repo, files):
     """Commits the files named (None removing one) on <repo>'s branch."""
     committed(repo, files, "change")
@@ -309,7 +305,7 @@ def test_with_no_version_bump_a_pr_with_no_fragment_is_spared(repo, gh):
 
 def test_with_no_version_bump_a_refused_manifest_and_its_changed_version_are_still_flagged(
         repo, gh):
-    commit(repo, {MANIFESTS[0]: bumped(SECOND_LINE)})
+    commit(repo, {MANIFESTS[0]: SECOND_LINE.replace("4.5.6", "4.5.7")})
 
     assert fragments(repo, gh, no_bump="1") == [
         MANIFESTS[0] + NO_SINGLE_LINE,
@@ -318,7 +314,7 @@ def test_with_no_version_bump_a_refused_manifest_and_its_changed_version_are_sti
 
 def test_a_base_with_no_merge_base_is_flagged_alone_naming_it(repo, gh):
     # A manifest both refused and changed, neither of which is reported.
-    commit(repo, {MANIFESTS[0]: bumped(SECOND_FIELD)})
+    commit(repo, {MANIFESTS[0]: SECOND_FIELD.replace("4.5.6", "4.5.7")})
 
     assert fragments(repo, gh, base="no-such-ref") == [
         "CHANGELOG_BASE: no merge-base with HEAD for 'no-such-ref'"]
@@ -498,7 +494,7 @@ def test_a_changelog_d_diff_git_cannot_make_skips_only_the_fragment_checks(
     repo = copied(well_named, tmp_path)
     text = (repo / "CHANGELOG.md").read_text().replace("## 4.5.6\n",
                                                        "## 4.5.7\n\nNew.\n\n## 4.5.6\n")
-    commit(repo, {MANIFESTS[0]: bumped(SECOND_FIELD), "CHANGELOG.md": text})
+    commit(repo, {MANIFESTS[0]: SECOND_FIELD.replace("4.5.6", "4.5.7"), "CHANGELOG.md": text})
     monkeypatch.setattr(Git, "name_status", lambda git, old, new, path: None)
 
     assert fragments(repo, gh) == [
@@ -521,7 +517,7 @@ def test_a_manifest_version_bump_py_refuses_is_flagged_in_its_words(repo, gh, na
 
 
 def test_a_refused_manifest_s_finding_comes_before_its_changed_version(repo, gh):
-    commit(repo, dict({MANIFESTS[0]: bumped(SECOND_FIELD)},
+    commit(repo, dict({MANIFESTS[0]: SECOND_FIELD.replace("4.5.6", "4.5.7")},
                       **fragment("12.md", "bump: patch", "", "A fix.")))
 
     assert fragments(repo, gh) == [

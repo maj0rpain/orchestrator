@@ -5,7 +5,6 @@ each case may move and the outside read of the changelog replaced."""
 from __future__ import annotations
 
 import json
-import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
@@ -13,7 +12,7 @@ import pytest
 from orch import dashboard_versions
 from orch.agent import default_plugin_root
 from orch.plugin_manifest import plugin_version
-from test_dashboard import NOW, machine  # noqa: F401 - machine is a fixture
+from test_dashboard import NOW, machine, served  # noqa: F401 - machine is a fixture
 
 HOUR = 60 * 60
 CHANGELOG = """# Changelog
@@ -164,12 +163,8 @@ class PublicRepository(BaseHTTPRequestHandler):
 def repository():
     server = HTTPServer(("127.0.0.1", 0), PublicRepository)
     server.asked = []
-    thread = threading.Thread(target=server.serve_forever, args=(0.01,))
-    thread.start()
-    yield server
-    server.shutdown()
-    thread.join()
-    server.server_close()
+    with served(server):
+        yield server
 
 
 def test_the_outside_read_asks_for_the_changelog_and_tells_nothing_else(repository, monkeypatch):
