@@ -720,6 +720,23 @@ def test_the_status_file_tells_what_a_sync_leaves_its_pr_in(t, change, push, sta
     assert (work["state"], [pr["pr"] for pr in work["prs"]]) == (state, [12])
 
 
+def test_the_status_file_tells_of_the_session_the_tick_starts_on_a_conflict_and_of_its_end(t):
+    t.set("merge-batch", "20")
+
+    conflicting(t)
+
+    assert t.tick() == 0
+    [waiting] = status(t)["merge_queue"]["approved"]
+    assert waiting["reason"] == "conflict-in-session"
+
+    assert t.as_session("branch", "sync") == branch.SYNC_CONFLICT
+    committed(t.side, {"work.txt": "both\n"}, "resolved")
+    assert t.as_session("branch", "sync", "--finish") == 0
+    assert t.tick() == 0
+    [waiting] = status(t)["merge_queue"]["approved"]
+    assert waiting["reason"] is None
+
+
 # --- a conflict --------------------------------------------------------------------
 
 

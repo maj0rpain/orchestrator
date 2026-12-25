@@ -259,7 +259,7 @@ def merge(pr, ago, **changes):
 def waits(issue, pr, **changes):
     """An item of merge_queue's approved list: PR #<pr> of issue #<issue> into main."""
     return {"issue": issue, "title": "Add a cart", "pr": pr, "base": "main", "in_batch": False,
-            **changes}
+            "batch_pr": None, "left_out": None, "reason": None, **changes}
 
 
 def works(state, *prs, **changes):
@@ -352,8 +352,18 @@ def test_an_approved_pr_links_its_pr_and_its_issue_and_says_where_it_waits(machi
 
     assert machine.data()["merge_queue"]["approved"] == [{
         "project": "shop", "issue": 7, "url": "https://github.com/acme/shop/issues/7",
-        "title": "Add a cart", "base": "uat", "in_batch": True,
+        "title": "Add a cart", "base": "uat", "in_batch": True, "reason": None,
         "pr": {"name": "#12", "url": "https://github.com/acme/shop/pull/12"}}]
+
+
+def test_an_approved_pr_left_out_of_the_batch_says_why(machine):
+    queue_put(machine, "shop", approved=[
+        waits(7, 12, batch_pr=20, left_out="checks-failed", reason="base-conflict"),
+        waits(8, 13, batch_pr=20, left_out="workflows", reason="workflows")])
+
+    assert [(item["pr"]["name"], item["reason"])
+            for item in machine.data()["merge_queue"]["approved"]] == [
+        ("#12", "base-conflict"), ("#13", "workflows")]
 
 
 def test_the_work_under_way_links_its_prs_and_its_batch_pr_and_says_for_how_long(machine):
@@ -405,10 +415,10 @@ def test_the_approved_prs_keep_each_repo_s_order_every_repo_s_first_before_any_s
     [], {"read_at": iso(NOW), "items": []}, {"work": [], "approved": [], "merged": []},
     {"read_at": iso(NOW), "work": [], "approved": [], "merged": [{"issue": 7}]},
     *({"read_at": iso(NOW), "work": [], "approved": [{**waits(7, 12), **change}], "merged": []}
-      for change in ({"pr": "12"}, {"base": None}, {"in_batch": None})),
+      for change in ({"pr": "12"}, {"base": None}, {"in_batch": None}, {"reason": 5})),
     {"read_at": iso(NOW), "work": [works("ci", since=None)], "approved": [], "merged": []},
 ], ids=["no object", "another part's", "no read time", "a merge with no PR",
-        "an approved PR's number", "its base", "whether it is in the batch",
+        "an approved PR's number", "its base", "whether it is in the batch", "its reason",
         "the start of the work"])
 def test_a_merge_queue_of_a_wrong_shape_costs_only_itself(machine, queue):
     queue_put(machine, "shop", queue=queue)

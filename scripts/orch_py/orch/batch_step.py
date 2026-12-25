@@ -34,7 +34,7 @@ the one at fault is found, and from which each one that changed is dropped
 """
 from __future__ import annotations
 
-from typing import Dict, Iterator, List, NamedTuple, Optional, Sequence, Set, Tuple
+from typing import Dict, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
 
 from orch import comments
 from orch.base import LookupAdapters, default_branch
@@ -46,8 +46,8 @@ from orch.batch_pr import (GIVEN_UP_KIND, BatchedPr, BatchPr, BatchRecord, batch
 from orch.batch_refusal import refusal_follows, refusal_start
 from orch.batch_suspects import suspects_keep, suspects_read
 from orch.branch import BATCH_BRANCH_PREFIX, branch_name_batch
-from orch.ci import (FAILING_BUCKETS, PENDING_BUCKETS, VERDICT_GREEN, VERDICT_PENDING,
-                     ci_look_classify)
+from orch.ci import (FAILING_BUCKETS, PENDING_BUCKETS, VERDICT_FAILING, VERDICT_GREEN,
+                     VERDICT_NONE, VERDICT_PENDING, ci_look_classify)
 from orch.common import stdout_write, warn
 from orch.gh import CommitCheck, GhFailed, gh_reason, pr_create_refused
 from orch.git import (RefCommit, git_push_reason, git_push_ref_held, git_push_unanswered,
@@ -60,7 +60,7 @@ from orch.merge_step import QueueRun, merge_at_head, pr_in_session, sync_free, t
 from orch.merge_wait import (ON_BATCH, ON_RERUN, on_rerun_of, wait_since, wait_start,
                              wait_started_and_over)
 from orch.queue_look import WaitedPr
-from orch.queue_work import WorkState
+from orch.queue_work import LeftOut, WorkState
 from orch.standing import STANDING_MERGE_PHASE, host_id
 from orch.tick_step import failed_jobs_rerun, step_claim_release, step_claims, still_due
 
@@ -74,6 +74,9 @@ WORKFLOWS = ".github/workflows"
 # that time as the message on a younger one words it.
 LEFTOVER_AGE = 600
 LEFTOVER_AGE_WORDS = "ten minutes"
+# Why a PR is in no batch, by what its own checks come to where they are not green.
+LEFT_OUT_BY = {VERDICT_FAILING: LeftOut.CHECKS_FAILED, VERDICT_PENDING: LeftOut.CHECKS_RUNNING,
+               VERDICT_NONE: LeftOut.NO_CHECKS}
 # Where the clone keeps origin's batch branches.
 BATCH_REFS = "refs/remotes/origin/" + BATCH_BRANCH_PREFIX.rstrip("/")
 
@@ -173,48 +176,61 @@ def _workflows_changed(git, tip: str, pr: QueuedPr) -> bool:
     return bool(changes)
 
 
-def _qualifies(run: QueueRun, tip: str, pr: QueuedPr) -> bool:
-    """Whether <pr>, whose issue is free, may join a batch on the base commit
-    <tip>: that commit does not have its head yet, its counted checks are green at
-    its approved head, which is fetched, and it changes no workflow file. A failed
-    read is warned of and leaves the PR out."""
+def _why_left_out(run: QueueRun, tip: str, pr: QueuedPr) -> Optional[LeftOut]:
+    """Why <pr>, whose issue is free, may not join a batch on the base commit <tip>;
+    None where it qualifies: that commit does not have its head yet, its counted checks
+    are green at its approved head, which is fetched, and it changes no workflow file. A
+    failed read is warned of."""
     tick_run = run.tick_run
     if tick_run.ap.git.is_ancestor(pr.head, tip):
-        return False
+        return LeftOut.LANDED
     try:
         look = tick_run.gh.pr_look(pr.number)
-        if look.head_oid != pr.head or ci_look_classify(look).word != VERDICT_GREEN:
-            return False
+        if look.head_oid != pr.head:
+            return LeftOut.NO_CHECKS
+        verdict = ci_look_classify(look).word
+        if verdict != VERDICT_GREEN:
+            return LEFT_OUT_BY[verdict]
         pr_head_fetched(tick_run.ap.git, pr.number, pr.head)
-        return not _workflows_changed(tick_run.ap.git, tip, pr)
+        return LeftOut.WORKFLOWS if _workflows_changed(tick_run.ap.git, tip, pr) else None
     except GhFailed as failed:
         warn("PR #%d: left out of the merge batch: %s" % (pr.number, gh_reason(failed.stderr)))
-        return False
+        return LeftOut.UNREAD
 
 
-def _qualifying(run: QueueRun, tip: str, prs: Sequence[QueuedPr]) -> Iterator[QueuedPr]:
+def _qualifying(run: QueueRun, tip: str, prs: Sequence[QueuedPr],
+                left_out: Dict[int, LeftOut]) -> Iterator[QueuedPr]:
     """Those of <prs> that qualify for a batch on the base commit <tip>, each one
-    read only when it is drawn."""
-    return (pr for pr in prs if _qualifies(run, tip, pr))
+    read only when it is drawn. Why each other one drawn does not is put in <left_out>,
+    by number."""
+    for pr in prs:
+        why = _why_left_out(run, tip, pr)
+        if why is None:
+            yield pr
+        else:
+            left_out[pr.number] = why
 
 
-def batch_build(run: QueueRun, base: str, prs: Sequence[QueuedPr]) -> bool:
+def batch_build(run: QueueRun, base: str, prs: Sequence[QueuedPr],
+                syncing: Sequence[QueuedPr] = ()) -> bool:
     """Builds a merge batch of those of <prs>, in the queue's order, that qualify,
-    and opens its PR, which is then the one waited for on <base>. False where no
-    batch can be built, so that a PR may have its turn alone: fewer than BATCH_MIN
-    PRs can be combined, <base> is failing, or the repo refused the push of the
-    batch branch or the PR. True also where the base has yet to settle, where the
-    branch is there already, and where git or GitHub failed, which is warned of: the
-    queue of <base> then waits for the next tick."""
+    and opens its PR, which is then the one waited for on <base>. The status file is
+    told why each of the others is left out, <syncing>, those of the queue asked for a
+    sync, being left to their sessions. False where no batch can be built, so that a PR
+    may have its turn alone: fewer than BATCH_MIN PRs can be combined, <base> is failing,
+    or the repo refused the push of the batch branch or the PR. True also where the base
+    has yet to settle, where the branch is there already, and where git or GitHub failed,
+    which is warned of: the queue of <base> then waits for the next tick."""
     tick_run = run.tick_run
     git = tick_run.ap.git
     free = [pr for pr in prs if not pr_in_session(run, pr)]
+    left_out = {pr.number: LeftOut.SESSION for pr in (*prs, *syncing) if pr not in free}
     if len(free) < BATCH_MIN or base_failing(run, base):
         return False
     settled = sync_free(run, base)
     try:
         tip = base_tip(git, base)
-        batch = combined(git, tip, _qualifying(run, tip, free), run.batch_limit)
+        batch = combined(git, tip, _qualifying(run, tip, free, left_out), run.batch_limit)
     except GhFailed as failed:
         warn("could not build a merge batch of %s: %s - the next tick tries again"
              % (base, gh_reason(failed.stderr)))
@@ -222,12 +238,18 @@ def batch_build(run: QueueRun, base: str, prs: Sequence[QueuedPr]) -> bool:
         return True
     if len(batch.taken) < BATCH_MIN:
         return False
-    return not settled or _batch_open(run, base, batch.commit, batch.taken)
+    left_out.update((pr.number, LeftOut.BATCH_CONFLICT) for pr in batch.conflicting)
+    # The others were never drawn, the batch being full.
+    left_out.update((pr.number, LeftOut.FULL) for pr in free
+                    if pr not in batch.taken and pr.number not in left_out)
+    return not settled or _batch_open(run, base, batch.commit, batch.taken, left_out)
 
 
-def _batch_open(run: QueueRun, base: str, commit: str, taken: List[QueuedPr]) -> bool:
-    """Pushes the batch <commit>, which holds the PRs <taken>, as the batch branch
-    of <base>, and opens its PR. False where origin refused the branch for any
+def _batch_open(run: QueueRun, base: str, commit: str, taken: List[QueuedPr],
+                left_out: Mapping[int, LeftOut]) -> bool:
+    """Pushes the batch <commit>, which holds the PRs <taken> and not those of
+    <left_out>, as the batch branch of <base>, and opens its PR. False where origin
+    refused the branch for any
     reason but that it is there, or GitHub refused the PR and the branch is deleted
     again: <base> then takes one PR at a time (_unopened)."""
     tick_run = run.tick_run
@@ -263,7 +285,7 @@ def _batch_open(run: QueueRun, base: str, commit: str, taken: List[QueuedPr]) ->
         return not _branch_delete(run, base, commit)
     stdout_write("PR #%d: opened to test and merge %d approved PRs into %s together: %s\n"
                  % (number, len(taken), base, ", ".join("#%d" % pr.number for pr in taken)))
-    run.status.batch_open(base, number, taken)
+    run.status.batch_built(base, number, taken, left_out)
     run.status.work_on(base).batch_in(WorkState.CI)
     run.left.waited[base] = WaitedPr(number, commit, batch=True)
     return True

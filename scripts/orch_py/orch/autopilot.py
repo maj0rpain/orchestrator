@@ -2753,7 +2753,7 @@ def queue_part_alone(tick_run: TickRun, settings: TickSettings, left: LookRecord
     """queue_part with no tick around it, <settings> and <left> as there: on the
     claims and the readings it needs, read now, and on the last status file. A claim
     a step leaves held is the next tick's stale cleanup's."""
-    held = {claim.issue for claim in claims_read_or_die(tick_run.gh)}
+    claims = claims_read_or_die(tick_run.gh)
     readings = TickReadings.of(tick_run)
     try:
         # In a full tick the watch over the bases reads these, and warns.
@@ -2762,7 +2762,9 @@ def queue_part_alone(tick_run: TickRun, settings: TickSettings, left: LookRecord
         warn("could not list the open issues labelled %s: %s - no PR is taken for the fix of a"
              " failing base" % (BROKEN_LABEL, gh_reason(failed.stderr)))
     status = status_file_of(tick_run.ap, tick_run.main, settings.cap, settings.slots)
-    queue_part(tick_run, readings, held, settings, labels_check_once(tick_run.gh), left, status)
+    status.claims_read(claims)
+    queue_part(tick_run, readings, {claim.issue for claim in claims}, settings,
+               labels_check_once(tick_run.gh), left, status)
 
 
 def held_claims_record(tick_run: TickRun, status: StatusFile, held: Set[str], left: Set[str],

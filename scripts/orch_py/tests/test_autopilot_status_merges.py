@@ -241,8 +241,11 @@ def waits(issue, pr, base="main", in_batch=False):
 
 
 def approved(t):
-    """The approved PRs the file lists."""
-    return status(t)["merge_queue"]["approved"]
+    """The approved PRs the file lists, without what test_autopilot_status_reasons.py
+    asserts of each: the open batch PR of its base, and why it waits beside that."""
+    return [{name: value for name, value in item.items()
+             if name not in ("batch_pr", "left_out", "reason")}
+            for item in status(t)["merge_queue"]["approved"]]
 
 
 def test_a_tick_lists_the_approved_prs_by_base_in_the_queue_s_order(t):
@@ -450,7 +453,7 @@ def test_a_queue_part_that_ends_before_its_first_step_keeps_the_last_data_and_re
     t.seed.pr_title(13, "Widget 13")
     assert t.tick() == 0
     before = without_the_unapproved(t)
-    assert (before["approved"], len(before["merged"])) == ([waits(8, 13)], 1)
+    assert (approved(t), len(before["merged"])) == ([waits(8, 13)], 1)
     t.behind(9, 14)
     fail(t)
 

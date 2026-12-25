@@ -85,6 +85,13 @@ def base_chain(git, base: str, count: int) -> List[str]:
     return chain
 
 
+def base_tip_held(git, base: str) -> Optional[str]:
+    """The tip of the branch <base> on origin as the clone last fetched it, None where
+    git cannot read it. Fetches nothing."""
+    chain = git.first_parent_commits("refs/remotes/origin/" + base, 1)
+    return chain[0] if chain else None
+
+
 def base_tip(git, base: str) -> str:
     """The tip of the branch <base> on origin, fetched now. Raises GhFailed
     where git cannot read it."""

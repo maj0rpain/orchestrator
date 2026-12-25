@@ -46,8 +46,9 @@ dashboard_data answers one JSON-ready object:
                  splitting, whether a failed batch of the base is being split
     approved     each approved PR that no item of work holds, mixed as up_next is,
                  so that each repo keeps its own order: project, issue, url, title,
-                 pr, base, and in_batch, whether the open batch PR of that base
-                 holds it
+                 pr, base, in_batch, whether the open batch PR of that base holds it,
+                 and reason, why it is left out (a word of orch.queue_work's LeftOut),
+                 null where none is known
     merged       each PR a watcher merged in the last 24 hours, the newest first
                  whatever its repo: project, issue, url, title, age (since the
                  merge), pr, and batch_pr, null for a PR merged alone
@@ -379,7 +380,8 @@ def _approved_items(volume: Volume) -> List[Dict[str, Any]]:
     """The approved PRs of <volume>'s repo that the work under way does not hold, in its
     order."""
     held = {pr["pr"] for work in _queue_items(volume.status, "work") for pr in work["prs"]}
-    return [{**_pr_fields(item, volume), "base": item["base"], "in_batch": item["in_batch"]}
+    return [{**_pr_fields(item, volume), "base": item["base"], "in_batch": item["in_batch"],
+             "reason": item["reason"]}
             for item in _queue_items(volume.status, "approved") if item["pr"] not in held]
 
 

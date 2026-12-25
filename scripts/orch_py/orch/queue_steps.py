@@ -27,9 +27,9 @@ which imports it, for type checking only, never at run time.
 """
 from __future__ import annotations
 
-from typing import List, Optional, Sequence, Set
+from typing import Dict, List, Optional, Sequence, Set
 
-from orch.base_ci import pr_head_fetched
+from orch.base_ci import base_tip_held, pr_head_fetched
 from orch.batch_pr import BatchedPr
 from orch.batch_refusal import refusal_holds
 from orch.batch_step import (all_ready, base_failing, batch_branches, batch_build, batch_ended,
@@ -72,7 +72,8 @@ def queue_steps(run: QueueRun, approvals: Approvals) -> Set[str]:
     <run> leaves waited for are then those these steps found. A GitHub pause holding
     after a step ends them. Where the batch branches, or the open PRs where there is
     such a branch, cannot be listed, no step is taken. Else the status file is told
-    of the queue before the first one, and after each what it left its base in."""
+    of the queue before the first one, after each what it left its base in, and after the
+    last which PRs conflict with their base (_conflicts_told), so why each one waits."""
     held: Set[str] = set()
     run.left.waited.clear()
     queues = queue_order(run.tick_run.ap.git, run.readings.bases, approvals.queued,
@@ -89,15 +90,26 @@ def queue_steps(run: QueueRun, approvals: Approvals) -> Set[str]:
     bases = list(dict.fromkeys([*queues, *branches, *suspects_read(main)]))
     run.status.queue_read(approvals.read_at,
                           [placed.pr for queue in queues.values() for placed in queue],
-                          approvals.unchecked, batches, bases)
+                          approvals.unchecked, {base: pr.number for base, pr in batches.items()},
+                          bases)
     waits_end_but(main, BATCH_WAITS, {pr.number for pr in batches.values()}, ())
     for base in bases:
         held |= _base_step(run, base, queues.get(base, []), batches.get(base), branches.get(base))
         run.status.base_left(base, run.readings.bases.known_failed(base),
-                             {suspect.number for suspect in suspects_read(main).get(base, [])})
+                             _suspect_numbers(main).get(base, set()))
         if github_paused(run.tick_run):
             break
+    for base, queue in queues.items():
+        _conflicts_told(run, base, queue)
+    run.status.queue_left(_suspect_numbers(main))
     return held
+
+
+def _suspect_numbers(main: str) -> Dict[str, Set[int]]:
+    """The numbers of the suspects of each base branch that has some, by the record
+    under <main>."""
+    return {base: {suspect.number for suspect in suspects}
+            for base, suspects in suspects_read(main).items()}
 
 
 def _alone(run: QueueRun, pr: QueuedPr) -> Set[str]:
@@ -117,16 +129,38 @@ def _turn_begun(run: QueueRun, placed: Placed) -> bool:
 
 
 def _conflicts_with_base(run: QueueRun, tip: str, pr: QueuedPr) -> bool:
-    """Whether the head of <pr> conflicts with <tip>, its base's newest commit. One
-    that git cannot tell of is warned of and counts as none."""
+    """Whether the head of <pr> conflicts with <tip>, its base's newest commit, which
+    the status file is told. One that git cannot tell of is warned of and counts as
+    none."""
     git = run.tick_run.ap.git
     try:
         pr_head_fetched(git, pr.number, pr.head)
-        return conflicts(git, tip, pr)
+        found = conflicts(git, tip, pr)
     except GhFailed as failed:
         warn("PR #%d: could not tell whether it conflicts with %s: %s - the next tick tries again"
              % (pr.number, pr.base, gh_reason(failed.stderr)))
         return False
+    run.status.conflict_judged(pr.number, found)
+    return found
+
+
+def _conflicts_told(run: QueueRun, base: str, queue: Sequence[Placed]) -> None:
+    """Tells the status file whether each PR of <queue>, the queue of <base>, conflicts
+    with <base> where the step there did not judge that: the PR is busy, PRs go one at a
+    time, or the step ended before. It goes by the commits the clone holds, since nothing
+    is fetched for the status file alone, and a PR they do not tell of counts as none,
+    with no warning, as no step rests on it."""
+    git = run.tick_run.ap.git
+    tip = base_tip_held(git, base)
+    if tip is None:
+        return
+    for pr in (placed.pr for placed in queue):
+        if run.status.is_conflict_judged(pr.number) or not git.has_commit(pr.head):
+            continue
+        try:
+            run.status.conflict_judged(pr.number, conflicts(git, tip, pr))
+        except GhFailed:
+            continue
 
 
 def _conflict_request(run: QueueRun, pr: QueuedPr) -> None:
@@ -244,6 +278,7 @@ def _base_step(run: QueueRun, base: str, queue: List[Placed], listed: Optional[O
         return _alone(run, begun)
     if suspects:
         return _suspects_step(run, base, suspects, queued)
-    if not free or batch_build(run, base, [placed.pr for placed in free]):
+    syncing = [placed.pr for placed in queue if placed not in free]
+    if not free or batch_build(run, base, [placed.pr for placed in free], syncing):
         return set()
     return _alone(run, free[0].pr)

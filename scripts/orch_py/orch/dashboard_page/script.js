@@ -47,6 +47,22 @@ const WORK_STATES = {
   "merging": () => "being merged",
   "splitting": () => "a failed batch is being split",
 };
+// Why an approved PR is left out. Those of a batch are as they were when it was built.
+const LEFT_OUT = {
+  "base-conflict": "conflicts with its base branch, and no session is resolving that yet",
+  "conflict-in-session": "conflicts with its base branch, and a session is resolving that",
+  "split": "a failed batch is being split, and the PRs under test go first",
+  "batch-conflict": "left out: it conflicts with a PR of the batch",
+  "checks-failed": "left out: its own checks had failed",
+  "checks-running": "left out: its own checks were still running",
+  "no-checks": "left out: its own checks were missing",
+  "workflows": "left out: it changes workflow files",
+  "batch-full": "left out: the batch is full",
+  "session": "left out: its issue was claimed or in a session",
+  "unread": "left out: it could not be read",
+  "landed": "left out: its base branch had its commits already",
+  "approved-later": "approved after the batch was built",
+};
 const RESULTS = {
   finished: "finished",
   continues: "goes on in another session",
@@ -450,6 +466,7 @@ function approvedEntry(item, repo) {
   const details = [[repoName(repo)], ["issue ", link(`#${item.issue}`, item.url)],
     [`into ${item.base}`]];
   if (item.in_batch) details.push(["in the batch being tested"]);
+  if (item.reason !== null) details.push([LEFT_OUT[item.reason] ?? "left out"]);
   return element("li", "", titleLine(item, `PR ${item.pr.name}`, item.pr.url),
     quietLine(details));
 }

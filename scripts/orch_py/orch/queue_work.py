@@ -1,7 +1,8 @@
 """The Queue work module, a concept module with no noun: what the merge queue's steps
 leave each base branch in, for the status file (orch/status_file.py), which keeps it as
 the work under way. It holds the states (WorkState), in the order in which the first
-that holds is the one told, and what one queue part finds on one base (BaseWork).
+that holds is the one told, what one queue part finds on one base (BaseWork), and the
+reasons an approved PR waits beside that work (LeftOut).
 
 The modules of the steps (orch/queue_steps.py, orch/merge_step.py, orch/batch_step.py)
 tell the BaseWork what they leave the PR or batch that has the turn in, where they leave
@@ -52,6 +53,36 @@ class WorkState(enum.Enum):
 
 
 ORDER = list(WorkState)
+
+
+class LeftOut(enum.Enum):
+    """Why an approved PR waits beside the work under way on its base branch, by the word
+    the status file has for it. A conflict with the base goes first, then the split. The
+    others are of an open merge batch, as it was when that was built."""
+
+    # It conflicts with its base's newest commit, with no session at that, or with one.
+    BASE_CONFLICT = "base-conflict"
+    CONFLICT_IN_SESSION = "conflict-in-session"
+    # A failed batch of the base is being split, and the PRs under test go first.
+    SPLIT = "split"
+    # It conflicts with a PR of the batch.
+    BATCH_CONFLICT = "batch-conflict"
+    # Its own checks have failed, are still running, or are missing at its approved head.
+    CHECKS_FAILED = "checks-failed"
+    CHECKS_RUNNING = "checks-running"
+    NO_CHECKS = "no-checks"
+    # It changes workflow files.
+    WORKFLOWS = "workflows"
+    # The batch holds as many PRs as it may.
+    FULL = "batch-full"
+    # Its issue is claimed, in a session or asked for one.
+    SESSION = "session"
+    # A read of it failed.
+    UNREAD = "unread"
+    # Its base branch has its head, and GitHub has yet to show it as merged.
+    LANDED = "landed"
+    # It was approved after the batch was built.
+    LATER = "approved-later"
 
 
 class WorkPr(NamedTuple):
