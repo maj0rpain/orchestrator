@@ -2095,6 +2095,13 @@ class Gh:
 
     # --- issue operations ---
 
+    def _issue_graphql(self, n: int, query: str, jq: str) -> str:
+        """gh's answer to the one-page GraphQL read <query> of issue #n,
+        filtered by <jq>, with the owner, name and number variables."""
+        return self._gh(
+            ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}",
+             "-F", "number=%d" % n, "-f", "query=" + query, "--jq", jq])
+
     def issue_body(self, n: int) -> str:
         """The issue's body as GitHub holds it."""
         return _strip_one_newline(
@@ -2123,11 +2130,8 @@ class Gh:
     def issue_authorship(self, n: int) -> Authorship:
         """The issue's Authorship, in one GraphQL read, for the Trust
         module."""
-        lines = _captured_lines(self._gh(
-            ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}",
-             "-F", "number=%d" % n, "-f", "query=" + ISSUE_AUTHORSHIP_QUERY,
-             "--jq", ISSUE_AUTHORSHIP_JQ]
-        ))
+        lines = _captured_lines(
+            self._issue_graphql(n, ISSUE_AUTHORSHIP_QUERY, ISSUE_AUTHORSHIP_JQ))
         lines += [""] * (len(Authorship._fields) - len(lines))
         return Authorship(author=lines[0], association=lines[1], editor=lines[2],
                           renamer=lines[3])
@@ -2257,11 +2261,8 @@ class Gh:
     def issue_flow_row(self, n: int) -> FlowRow:
         """Issue #n, open or closed, with its state, title, labels and blockers, as
         issues_any_labelled_rows lists it, in one GraphQL read."""
-        return json_record(self._gh(
-            ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}",
-             "-F", "number=%d" % n, "-f", "query=" + ISSUE_FLOW_ROW_QUERY,
-             "--jq", ISSUE_FLOW_ROW_JQ]
-        ), flow_row)
+        return json_record(
+            self._issue_graphql(n, ISSUE_FLOW_ROW_QUERY, ISSUE_FLOW_ROW_JQ), flow_row)
 
     def issues_open_titles(self) -> List[Tuple[int, str]]:
         """Every open issue, pull requests left out, as its number and title,
@@ -3099,11 +3100,8 @@ class Gh:
         """The issues #n is blocked by, open or closed, in GitHub's order,
         each of another repository kept with its repository's name - unlike
         blockers and blockers_states, which refuse one."""
-        return json_rows(self._gh(
-            ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}",
-             "-F", "number=%d" % n, "-f", "query=" + ISSUE_BLOCKERS_QUERY,
-             "--jq", ISSUE_BLOCKERS_JQ]
-        ), issue_blocker)
+        return json_rows(
+            self._issue_graphql(n, ISSUE_BLOCKERS_QUERY, ISSUE_BLOCKERS_JQ), issue_blocker)
 
     def issue_api_id(self, n: int) -> str:
         """The issue's REST id, which the sub-issue and dependency writes name
