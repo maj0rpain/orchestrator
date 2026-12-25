@@ -10,8 +10,9 @@ An operation runs where its adapter is bound, and `at(path)` binds it: the
 adapter in the same environment at <path>, as `git -C <path>` run from its
 own directory, a top-level operation at the bound checkout's top level.
 `at_top(path)` is the bind for a directory the caller has just read as a top
-level: `at`'s adapter, knowing that top level, so it never looks it up,
-tree_state's own read aside.
+level: `at`'s adapter, knowing that top level, so none of its top-level
+operations looks it up, tree_state's own read aside; toplevel and
+toplevel_read, the explicit reads, still run git.
 `directory()`, on Git, FakeGit and the fake's view alike, answers an
 adapter's directory by name, normalised textually, which across a `..` after
 a symlink can differ from the one git runs in, and starts no git: the

@@ -28,7 +28,7 @@ from orch.git_fake import FakeGit
 from orch.git_helpers import exclude_orch_dirs
 
 
-# --- the dispatch -------------------------------------------------------------
+# --- usage lines --------------------------------------------------------------
 
 
 @pytest.mark.parametrize("argv, code, usage", [
