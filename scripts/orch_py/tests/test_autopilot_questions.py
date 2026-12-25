@@ -317,6 +317,21 @@ def test_with_two_earlier_re_entries_it_asks_instead(root, seed, tmp_path, revie
         ["needs-human", "orch:review"], False)
 
 
+def test_stops_over_an_inherited_failure_ask_no_question_before_the_third_in_a_row(
+        root, seed, tmp_path, reviewed):
+    stop = text_file(tmp_path, "stop.md", "Stop: inherited failure: suite; base commit"
+                                          " 1a2b3c4 failed suite.\n")
+    openings = []
+    for _ in range(3):
+        seed.labels(80, "orch:review", "orch:running")
+        seed.claim(80)
+        assert run_ap(seed, root, AUTOPILOT, "reenter", "review", stop) == 0
+        openings.append(newest_comment(seed, 80).split("\n")[0])
+
+    assert openings == ["<!-- orch:reentry review -->", "<!-- orch:reentry review -->",
+                        "<!-- orch:question review -->"]
+
+
 @pytest.mark.parametrize("association, opening", [
     ("OWNER", "<!-- orch:reentry review -->"),
     ("NONE", "<!-- orch:question review -->"),

@@ -237,7 +237,11 @@ alternatives` amendment, and autopilot budget sizing before steps 1-4 and
    triage as a blocking finding too, alongside any open blocking finding: name
    the failing check, and run `bash "$ORCH" review ci-log <pr>` yourself for the
    log excerpt (the record holds none), and mark it CI-found in the fixable
-   list with that excerpt.
+   list with that excerpt. The exception is a failure that record's
+   `## Terminal state` calls an **inherited failure**: its cause is on the base
+   branch, so it is no blocking finding and goes to no fixer, and step 2's base
+   sync brings in the fixed base. A failure named there as a separate reason
+   still enters.
    Every iteration's triage also looks at CI once, without waiting: run
    `bash "$ORCH" review ci --no-wait` (one pass of the probe, never a wait,
    writing no state, wait file or guard). Only `failing` matters: read

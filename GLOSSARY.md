@@ -912,16 +912,24 @@ successful one.
 **Automatic re-entry**:
 An autopilot review loop's bounded stop whose every reason the next loop can act
 on without the human - an unclean final iteration, open blocking, a missing
-look, or a CI failure the change can fix. It posts a re-entry comment - a
-marked comment of kind `reentry`, with no @mention - instead of a question and
-leaves the issue to the watcher for another loop; the third bounded stop in a
-row asks the human instead.
+look, a CI failure the change can fix, or an inherited failure. It posts a
+re-entry comment - a marked comment of kind `reentry`, with no @mention -
+instead of a question and leaves the issue to the watcher for another loop; the
+third bounded stop in a row asks the human instead. After an inherited failure
+the watcher starts that loop only once the base branch or the PR is no longer
+failing.
 
 **Flake rerun**:
 The one permitted re-run of a failing CI check on the theory that it failed for
 reasons unrelated to the change. The allowance belongs to the review loop,
 not to the iteration: one per loop, spent or not, renewed when the next loop
-begins.
+begins. None is spent on an inherited failure.
+
+**Inherited failure**:
+A failing CI check on a PR whose cause is on its base branch, not in its change.
+The PR waits while the base is failing and is then synced again. It asks nothing
+of the human, unless it ends the third bounded stop in a row.
+_Avoid_: upstream failure, unrelated failure.
 
 **Required check**:
 A CI check that must pass before a change can land. Where branch protection

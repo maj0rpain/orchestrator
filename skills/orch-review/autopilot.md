@@ -52,6 +52,9 @@ further iterations `n` yourself, by the **re-entry sizing rule**: judge it
 from what the previous loop's records (step 4) left - any open blocking
 still standing, and how much its final iterations still found - never from
 the change's size.
+- 1: an inherited failure was the stop's only reason (**CI failure
+  judgement** in `termination.md`): the iteration's base sync brings in the
+  fixed base, and nothing is left to fix.
 - 2: a single stuck blocker (2, not 1: only a clean final iteration can
   go Ready).
 - 3: steady remaining churn.
@@ -59,9 +62,9 @@ the change's size.
 
 Then `budget` is `iteration + n`, bounded thus:
 - Floor: `n` is at least 2 when anything must be fixed - an open blocking
-  finding carried in (a failing `## CI` among them), or a reply or ruling
-  that changes behaviour - because only a clean final iteration can go
-  Ready; otherwise at least 1.
+  finding carried in (a failing `## CI` among them, but not an inherited
+  failure), or a reply or ruling that changes behaviour - because only a
+  clean final iteration can go Ready; otherwise at least 1.
 - Ceiling: `n` is never more than the plan's budget (`autopilot budget`),
   except that the floor wins when the two conflict (a plan budget of 1 with
   something to fix runs 2), because a budget that cannot end clean only
@@ -94,7 +97,8 @@ checkout - the save point, which a fresh session re-posts when the human removes
 
 - **Automatic** - the final iteration was not clean, an open blocking finding
   remains, a look is missing, or CI is `failing` for a cause the change can fix
-  (per **CI failure judgement** in `termination.md`).
+  or with an inherited failure (both per **CI failure judgement** in
+  `termination.md`).
 - **Human** - a spec question, CI `unreachable`, a failed base sync, known
   items that could not be built, or a CI failure that needs a decision (per
   **CI failure judgement** in `termination.md`).
@@ -116,6 +120,8 @@ A stop whose every reason is automatic is an **automatic re-entry**: run
 the same file, holding the stop reason and the closer's filed issue numbers. It
 posts a re-entry comment with no @mention, adds no label, leaves the phase at
 `orch:review` and releases the claim; then stop. The watcher starts another
-loop, which sizes its budget by step 5's re-entry sizing rule. The third bounded
-stop in a row asks the human instead; `autopilot reenter` takes that path
+loop, which sizes its budget by step 5's re-entry sizing rule; after an
+inherited failure it does so only once the base branch or the PR is no longer
+failing. The third bounded stop in a row, one over an inherited failure counted
+like any other, asks the human instead; `autopilot reenter` takes that path
 itself.

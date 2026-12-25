@@ -165,6 +165,17 @@ stop** - the loop giving up before the PR is ready and recording why, rather
 than looping forever - and it comments on the PR either way. After a bounded
 stop, a human may run the phase again as a fresh loop with its own budget.
 
+In an autopilot flow, a CI failure in code or config the change does not touch
+may be an **inherited failure**: its cause is on the base branch. The loop asks
+`orch.sh review base-ci` when it ends, and on `failing` or `running` it treats
+the failure as inherited, also when the base has been fixed since. It spends no
+flake rerun on it, and the stop's reason names the PR's failed checks and the
+base commit. Such a stop asks nothing (ADR-0059), unless it has another reason
+that needs the human or is the third bounded stop in a row. The watcher starts
+the next loop once the base branch or the PR is no longer failing. That loop
+hands the failure to no fixer: its base sync brings in the fixed base, and one
+more iteration is enough when the inherited failure was the only reason.
+
 ### Finding triage
 
 A filed finding returns to the pipeline through **finding triage**
@@ -886,7 +897,9 @@ Stops that ask a question:
 - a **fundamental item** in the spec review;
 - a review-loop bounded stop that needs the human: a spec question, CI
   unreachable, a failed base sync, known items not built, or a CI failure
-  needing a decision.
+  needing a decision. A failure in code the change does not touch needs one
+  only when the base's CI does not explain it: an inherited failure asks nothing
+  short of the third bounded stop in a row (see **Review**).
 
 Each posts a **question comment** that @mentions the handle and adds
 `needs-human`. `/orchestrator:questions` gathers the pending questions and
