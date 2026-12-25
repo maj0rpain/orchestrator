@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.10.21
+
+The discard rule's code says each thing once, with no change in behaviour (#6652). The work to discard is one `WorkToDiscard` record with a single `any` answer, which the flow-branch discard and `orch.sh branch create` both ask, and one helper holds the message of a failed discard step. A `branch create` test that repeated two others is gone, and the tests share one setup of an am stopped inside a rebase.
+
 ## 7.10.20
 
 CONTRIBUTING's Develop and Layout sections say what the pytest suite holds (#6651). They name every group of checkout tests that runs on `FakeGit`, sync's refusal of a git config git cannot read, and, for the side-checkout noun and reclaim, only the refusals tests hold there; the tests that use `new_template` and `add_origin`; the one test module that compares the whole help text; and the autopilot container tests' `HOME` under `tmp_path`. The `seed` fixture's docstring cites the Develop section's exceptions as they stand.
