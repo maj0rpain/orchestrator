@@ -478,6 +478,10 @@ def checkout(tmp_path, doc=None):
 needs_stdlib_module_names = pytest.mark.skipif(
     not hasattr(sys, "stdlib_module_names"), reason="needs Python 3.10")
 
+# Skips a test that reads a process's start time from /proc, which not every
+# machine has.
+needs_proc = pytest.mark.skipif(not os.path.isdir("/proc/self"), reason="needs /proc")
+
 
 def _imported_roots(path):
     """The top-level name of every module <path> imports, relative imports
