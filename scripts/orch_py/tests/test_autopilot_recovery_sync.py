@@ -12,13 +12,13 @@ from pathlib import Path
 
 import pytest
 
-from conftest import base_sha_of, commit_of, marker_of, run_git
+from conftest import base_sha_of, before_first_call, commit_of, marker_of, run_git
 from test_autopilot_breakage_exemption import repairs
 from test_autopilot_merge import LABEL, record_text
 from test_autopilot_merge_queue import HOUR
 from test_autopilot_merge_sync import (NOON, UNANSWERED, WIDGET, OriginGh, SideFlow, SyncRepos,
-                                       changing, conflicting, late, refused, repositories,
-                                       rewritten, unreached)
+                                       conflicting, late, refused, repositories, rewritten,
+                                       unreached)
 from test_autopilot_tick import NOW, assert_untouched
 from test_review_base_ci import check
 
@@ -406,7 +406,9 @@ def waiting_on_the_human_for_a_tick(t):
 
 
 def approved_before_the_claim(t):
-    assert t.tick(gh_class=changing(t, lambda t: t.seed.pr_labels(12, LABEL))) == 0
+    with pytest.MonkeyPatch.context() as patch:
+        before_first_call(patch, OriginGh, "claim_create", lambda: t.seed.pr_labels(12, LABEL))
+        assert t.tick() == 0
     t.seed.pr_labels(12)
 
 
@@ -589,13 +591,14 @@ def gets_a_ci_stop(t):
 ], ids=["waits", "gets a ci stop", "is claimed by another watcher", "has a session not exited",
         "has a claim that cannot be created", "is approved before its claim"])
 def test_a_pr_passed_over_before_its_sync_begins_lets_the_next_one_be_synced(
-        t, arrange, gh_change):
+        t, monkeypatch, arrange, gh_change):
     arrange(t)
     t.failing(WIDGET, GADGET)
     before = t.pr_tip()
-    gh_class = changing(t, gh_change) if gh_change else OriginGh
+    if gh_change is not None:
+        before_first_call(monkeypatch, OriginGh, "claim_create", lambda: gh_change(t))
 
-    assert t.tick(gh_class=gh_class) == 0
+    assert t.tick() == 0
     assert t.pr_tip() == before
     assert t.holds(t.main_tip, t.pr_tip(GADGET))
 
@@ -610,23 +613,26 @@ def test_a_pr_passed_over_before_its_sync_begins_lets_the_next_one_be_synced(
     lambda t: t.seed.labels(7, "orch:done", "needs-human"),
     lambda t: t.seed.labels(7, "orch:done", "orch:sync"),
 ], ids=["pushed to", "retargeted", "approved", "set to wait on the human", "asked for a sync"])
-def test_a_pr_that_changed_before_the_claim_was_taken_is_not_synced(t, capsys, change):
+def test_a_pr_that_changed_before_the_claim_was_taken_is_not_synced(
+        t, monkeypatch, capsys, change):
     t.full()
     t.failing(WIDGET)
     side = commit_of(t.root / WIDGET.side)
+    before_first_call(monkeypatch, OriginGh, "claim_create", lambda: change(t))
 
-    assert t.tick(gh_class=changing(t, change)) == 0
+    assert t.tick() == 0
     assert not t.holds(t.main_tip)
     assert commit_of(t.root / WIDGET.side) == side
     assert (t.seed.comments_of(7), t.seed.claim_held(7)) == ([], False)
     assert capsys.readouterr() == ("", "")
 
 
-def test_a_failed_second_read_warns_and_leaves_the_pr_to_the_next_tick(t, capsys):
+def test_a_failed_second_read_warns_and_leaves_the_pr_to_the_next_tick(t, monkeypatch, capsys):
     t.failing(WIDGET)
-    breaking = changing(t, lambda t: t.seed.fail_times("adapter_pr_for_approval", 1, "HTTP 502"))
+    before_first_call(monkeypatch, OriginGh, "claim_create",
+                      lambda: t.seed.fail_times("adapter_pr_for_approval", 1, "HTTP 502"))
 
-    assert t.tick(gh_class=breaking) == 0
+    assert t.tick() == 0
     assert not t.holds(t.main_tip)
     assert_untouched(t)
     assert capsys.readouterr().err == (

@@ -15,8 +15,8 @@ from typing import NamedTuple
 
 import pytest
 
-from conftest import (advance_remote, base_sha_of, commit_of, committed, copied_origin,
-                      exclude_orchestrator, git_identity, git_of, hold_flow, iso,
+from conftest import (advance_remote, base_sha_of, before_first_call, commit_of, committed,
+                      copied_origin, exclude_orchestrator, git_identity, git_of, hold_flow, iso,
                       maintenance_off, mark_side, orch_autopilot, origin_main_clone,
                       record_base, relink_worktrees, run_git, worktree_add)
 from orch import branch
@@ -93,19 +93,6 @@ def late(head):
         def _follow(self):
             self.seed.pr_head(12, head)
     return LateGh
-
-
-def changing(t, change):
-    """An OriginGh on which <change> runs as the tick takes its first
-    claim."""
-    changes = [change]
-
-    class Changing(OriginGh):
-        def claim_create(self, *claim):
-            if changes:
-                changes.pop()(t)
-            return super().claim_create(*claim)
-    return Changing
 
 
 def tip_of(origin, branch):
@@ -337,8 +324,10 @@ def test_a_pr_behind_its_base_is_synced_with_no_session_and_merged_on_the_next_t
     assert (t.merged(12), t.children.calls) == ([True], [])
 
 
-def test_a_pr_whose_approval_is_withdrawn_as_its_step_begins_is_not_synced(t):
-    assert t.tick(gh_class=changing(t, lambda t: t.seed.pr_labels(12))) == 0
+def test_a_pr_whose_approval_is_withdrawn_as_its_step_begins_is_not_synced(t, monkeypatch):
+    before_first_call(monkeypatch, OriginGh, "claim_create", lambda: t.seed.pr_labels(12))
+
+    assert t.tick() == 0
     assert (t.pr_tip(), t.seed.claim_held(7)) == (t.approved_tip, False)
 
 
