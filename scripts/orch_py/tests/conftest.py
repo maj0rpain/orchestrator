@@ -575,7 +575,7 @@ def new_template():
 
 
 @functools.lru_cache(maxsize=None)
-def _git_template(bare: bool = False, object_format=None, branch=None) -> str:
+def _git_template(bare: bool = False, branch=None) -> str:
     """A fresh git init repository, built once per process for each distinct
     call and never changed after, for shutil.copytree to copy in place of a
     `git init` per test, git's background maintenance off in it so no
@@ -587,8 +587,6 @@ def _git_template(bare: bool = False, object_format=None, branch=None) -> str:
         args.append("--bare")
     if branch:
         args += ["-b", branch]
-    if object_format:
-        args.append("--object-format=" + object_format)
     args.append(dest)
     subprocess.run(args, check=True, stdin=subprocess.DEVNULL)
     git_root = dest if bare else os.path.join(dest, ".git")
@@ -597,8 +595,7 @@ def _git_template(bare: bool = False, object_format=None, branch=None) -> str:
     os.makedirs(os.path.join(git_root, "hooks"), exist_ok=True)
     open(os.path.join(info_dir, "exclude"), "ab").close()
     if not bare:
-        with open(os.path.join(git_root, "config"), "a", encoding="utf-8") as fh:
-            fh.write("\n[core]\n\ttrustctime = false\n\tcheckStat = minimal\n")
+        append_git_config(Path(dest), "\n[core]\n\ttrustctime = false\n\tcheckStat = minimal\n")
     maintenance_off(dest)
     return dest
 
@@ -670,12 +667,11 @@ def add_origin(root, origin):
     )
 
 
-def git_repo(path, origin=None, object_format=None):
+def git_repo(path, origin=None):
     """A fresh repository at <path>, with <origin> as its origin remote when
-    one is given, its objects named by <object_format> (sha1 or sha256) when
-    one is given, else git's default: its Git adapter."""
+    one is given: its Git adapter."""
     target = Path(path)
-    tpl = _git_template(bare=False, object_format=object_format)
+    tpl = _git_template(bare=False)
     shutil.copytree(tpl, str(target), symlinks=True, dirs_exist_ok=True)
     if origin is not None:
         add_origin(target, origin)
@@ -686,11 +682,11 @@ def git_repo(path, origin=None, object_format=None):
 TOP_LEVEL_LOOKUP = "rev-parse --show-toplevel"
 
 
-def wrapped_git(tmp_path, hash_run='exec "$REAL" "$@"', cwd=None):
+def wrapped_git(tmp_path, other_runs='exec "$REAL" "$@"', cwd=None):
     """An adapter in <cwd> whose environment puts a `git` wrapper first on
     PATH: it logs each run's subcommand and first argument after any
     leading `-C <dir>` to <tmp_path>/git.log, passes `status` through to the
-    real git, and runs the sh line <hash_run> for any other, "$REAL" naming
+    real git, and runs the sh line <other_runs> for any other, "$REAL" naming
     the real git, which it hands the run on to by default: the adapter and the
     log's path."""
     wrapper = tmp_path / "wrap" / "git"
@@ -702,7 +698,7 @@ def wrapped_git(tmp_path, hash_run='exec "$REAL" "$@"', cwd=None):
         'run="$1 $2"; if [ "$1" = -C ]; then run="$3 $4"; fi\n'
         'printf "%%s\\n" "$run" >>"%s"\n'
         'if [ "${run%% *}" = status ]; then exec "$REAL" "$@"; fi\n'
-        "%s\n" % (shutil.which("git"), log, hash_run))
+        "%s\n" % (shutil.which("git"), log, other_runs))
     wrapper.chmod(0o755)
     env = dict(os.environ, PATH=str(wrapper.parent) + os.pathsep + os.environ["PATH"])
     return Git(cwd=None if cwd is None else str(cwd), env=env), log
@@ -1024,7 +1020,6 @@ def relink_worktrees(copied, template):
     reads and writes those files itself. A path outside <template>, a
     relative one and a worktree whose .git file is gone each raise."""
     old_root, new_root = Path(template).resolve(), Path(copied).resolve()
-    key = "gitdir: "
 
     def moved(path):
         return new_root / Path(path).relative_to(old_root)
@@ -1033,10 +1028,10 @@ def relink_worktrees(copied, template):
         gitdir_file = worktree_record / "gitdir"
         old_dotgit = gitdir_file.read_text(encoding="utf-8", errors="surrogateescape").rstrip("\n")
         dotgit = moved(old_dotgit)
-        pointer = dotgit.read_text(encoding="utf-8", errors="surrogateescape").rstrip("\n")
-        assert pointer.startswith(key), "no gitdir: line in %s" % dotgit
+        old_gitdir = _resolve_git_dir(dotgit.parent)
+        assert old_gitdir is not None, "no git dir in %s" % dotgit.parent
         gitdir_file.write_text("%s\n" % dotgit, encoding="utf-8", errors="surrogateescape")
-        dotgit.write_text("%s%s\n" % (key, moved(pointer[len(key):])),
+        dotgit.write_text("gitdir: %s\n" % moved(old_gitdir),
                           encoding="utf-8", errors="surrogateescape")
 
 

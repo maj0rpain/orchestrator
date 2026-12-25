@@ -13,10 +13,10 @@ from pathlib import Path
 import pytest
 
 from conftest import (GLOBAL_CONFIG, TOP_LEVEL_LOOKUP, CountingGit, ReadCountingGit, am_stopped,
-                      commit_of, committed, conflict_edits, copied_origin, died_of,
-                      exclude_orchestrator, fresh_loaded, git_argv, git_bytes, git_identity,
-                      git_repo, origin_clone, run_git, run_git_failing, stopped_am, tip,
-                      worktree_add, wrapped_git, write_staged, wt_path)
+                      append_git_config, commit_of, committed, conflict_edits, copied_origin,
+                      died_of, exclude_orchestrator, fresh_loaded, git_argv, git_bytes,
+                      git_identity, git_repo, origin_clone, run_git, run_git_failing, stopped_am,
+                      tip, worktree_add, wrapped_git, write_staged, wt_path)
 from orch.checkout import BoundCheckout
 from orch.git import Git, GitFailure, Worktree, cannot_start_refusal, git_push_reason, git_reason
 from orch.git_fake import COULD_NOT, FakeGit
@@ -245,8 +245,7 @@ def test_the_head_commit_read_tells_a_commit_none_and_a_git_failure_apart(audite
     git_repo(unborn)
     broken = tmp_path / "broken"
     git_repo(broken)
-    with (broken / ".git" / "config").open("a") as config:
-        config.write("[core\n")
+    append_git_config(broken, "[core\n")
     failed = Git(cwd=str(broken)).head_commit_read()
 
     assert (Git(cwd=str(root)).head_commit_read(), Git(cwd=str(unborn)).head_commit_read()) == (
@@ -361,10 +360,10 @@ def history(tmp_path_factory):
     """The history above, never written to: its origin's path, the clone's
     root, and each commit's full SHA by name. A test that fetches into the
     clone takes a private copy, which keeps this origin's URL:
-    test_the_pr_head_fetch_brings_in_its_commit_the_same_from_a_real_repo_and_the_fake
-    and test_a_branch_fetch_forces_a_remote_ref_off_origin_s_history_to_origin_s_tip.
-    test_a_pathless_operation_in_a_subdirectory_answers_as_at_the_top_with_no_lookup
-    fetches too, into fetchable, a clone of this origin apart from this one."""
+    test_the_pr_head_fetch_brings_in_its_commit_the_same_from_a_real_repo_and_the_fake,
+    test_a_branch_fetch_forces_a_remote_ref_off_origin_s_history_to_origin_s_tip
+    and the fetching rows of
+    test_a_pathless_operation_in_a_subdirectory_answers_as_at_the_top_with_no_lookup."""
     base = tmp_path_factory.mktemp("history")
     origin, author = base / "origin.git", base / "author"
     subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True,
@@ -1661,8 +1660,7 @@ def test_config_regexp_handles_spaces_valueless_multiline_dups_and_newlines(
     config_env,
 ):
     root, _, real = config_env
-    with (root / ".git" / "config").open("a", encoding="utf-8") as f:
-        f.write('[orchestrator "model"]\n\tvalueless\n')
+    append_git_config(root, '[orchestrator "model"]\n\tvalueless\n')
     run_git(root, "config", "--local", "orchestrator.model.spaces", "  opus  ")
     run_git(root, "config", "--local", "orchestrator.model.multi", "line1\nline2\n\n")
     run_git(root, "config", "--local", "orchestrator.model.onlynl", "\n\n")
@@ -2472,25 +2470,24 @@ PATHLESS = {
     "fetch_branch": ("side",),
 }
 
-
-@pytest.fixture(scope="module")
-def fetchable(history, tmp_path_factory):
-    """A clone of history's origin of its own, since a fetch writes to it:
-    its root."""
-    return clone(history[0], tmp_path_factory.mktemp("fetchable") / "clone")
+# The PATHLESS operations that write to the repository they run in.
+PATHLESS_FETCHES = ("fetch_pr_head", "fetch_branch")
 
 
 @pytest.mark.parametrize("name", PATHLESS)
 @pytest.mark.parametrize("binding", ["bound", "unbound"])
 def test_a_pathless_operation_in_a_subdirectory_answers_as_at_the_top_with_no_lookup(
-        fetchable, tmp_path, monkeypatch, binding, name):
-    sub = fetchable / "sub"
+        history, tmp_path, monkeypatch, binding, name):
+    _, root, _ = history
+    if name in PATHLESS_FETCHES:
+        root = shutil.copytree(root, tmp_path / "clone", symlinks=True)
+    sub = root / "sub"
     git, log = wrapped_git(tmp_path)
     if binding == "bound":
         git = git.at(str(sub))
     else:
         monkeypatch.chdir(sub)
-    from_the_top = getattr(Git(cwd=str(fetchable)), name)(*PATHLESS[name])
+    from_the_top = getattr(Git(cwd=str(root)), name)(*PATHLESS[name])
 
     assert getattr(git, name)(*PATHLESS[name]) == from_the_top
     assert TOP_LEVEL_LOOKUP not in log.read_text().splitlines()
