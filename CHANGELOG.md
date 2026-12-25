@@ -1,5 +1,19 @@
 # Changelog
 
+## 7.10.14
+
+The issue tracker doc's three listing recipes, "List issues", "List external PRs for triage" and the wayfinder's "Frontier query", now pass `--limit 1000`, so an agent that runs "List issues" or the "Frontier query" no longer misses the rows past `gh`'s default of 30 (#6361). "List external PRs for triage" still fails as written, as it did before: `gh pr list --json` offers no `authorAssociation` field. The doc's Conventions section says once what a listing of 1000 rows means: the list may be incomplete, and the reader says so and narrows it before relying on it.
+
+## 7.10.13
+
+The test suite drops one duplicated test case: a root read that fails with an
+empty stderr was asserted by two tests of the entry point, and one of them still
+asserts it. The plugin's behaviour does not change.
+
+## 7.10.12
+
+Correct the review noun's docstrings, the module's and `ReviewCall`'s, on which path a helper's refusal names: a cross-noun or shared helper handed the checkout's handle names its root, and one handed the directory, or a path under it, names the directory. No behaviour changes.
+
 ## 7.10.11
 
 The docs linter's tests share one helper for a file that turns binary and one mechanism for a file that cannot be read, and their module docstrings name every kind of assertion they make (#6650). Only test code changes.
