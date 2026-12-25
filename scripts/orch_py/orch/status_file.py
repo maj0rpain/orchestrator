@@ -221,8 +221,7 @@ class StatusFile:
         otherwise."""
         items = [self._next_item(int(issue), phase, NO_PLACE) for issue, phase in ranked]
         for row, phase in blocked:
-            names = [reference(blocker.number, blocker.foreign)
-                     for blocker in open_blockers(row.blockers)]
+            names = [reference(blocker) for blocker in open_blockers(row.blockers)]
             items.append(self._next_item(row.number, phase, BLOCKED, names))
         self.parts[UP_NEXT] = {"read_at": now(self.clock), "items": items}
 

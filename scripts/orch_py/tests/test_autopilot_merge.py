@@ -23,12 +23,12 @@ def record_text(sha):
             " Removing the `orch:merge` label withdraws the approval.\n" % (sha, sha))
 
 
-def flow_pr(seed, issue, pr, *labels, head=HEAD):
+def flow_pr(seed, issue, pr, *labels):
     """Issue #issue open at orch:done, carrying <labels> too, and its open PR
-    #pr at <head>."""
+    #pr at HEAD."""
     seed.issue(issue, "open", "orch:done", *labels)
     seed.pr(pr, "open", "orch/%d-widget" % issue, "main")
-    seed.pr_head(pr, head)
+    seed.pr_head(pr, HEAD)
 
 
 @pytest.fixture

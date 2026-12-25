@@ -87,7 +87,7 @@ def test_on_antigravity_a_read_of_the_plugin_s_own_skill_file_lifts_the_guard(ag
 def test_on_antigravity_a_subagent_s_read_of_the_skill_file_lifts_its_root_s_guard(agy_env):
     grilling_marker = marker(agy_env, session="a2")
 
-    assert quick_implement.main(agy_read(OWN_SKILL, "sub", root="a2"), agy_env) == ("", "", 0)
+    assert quick_implement.main(agy_read(OWN_SKILL, "sub", root_id="a2"), agy_env) == ("", "", 0)
     assert not grilling_marker.exists()
 
 

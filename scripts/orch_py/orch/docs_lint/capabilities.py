@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Callable, List, Optional, Pattern, Sequence
+from typing import Callable, List, Optional, Pattern, Sequence, Tuple
 
 from orch.common import file_lines
 from orch.docs_lint.markdown import (agent_files, file_text, flat_lines, judge_files,

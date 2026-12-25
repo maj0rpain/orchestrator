@@ -9,6 +9,7 @@ import pytest
 
 from conftest import (GITHUB_ORIGIN, NOW, FakeClock, answered, breakage_issue_body, hold_flow,
                       iso, orch_review, snapshot)
+from orch.base_ci import BASE_COMMITS
 from orch.gh_fake import SeededCheck
 from orch.git import GitFailure
 from orch.git_fake import FakeGit
@@ -51,7 +52,8 @@ class Flow:
         """main on origin, its first-parent chain <shas>, newest first, of
         which the PR contains <contained>."""
         self.git.seed("fetch_branch", "main", answer=None)
-        self.git.seed("first_parent_commits", "refs/remotes/origin/main", 20, answer=list(shas))
+        self.git.seed("first_parent_commits", "refs/remotes/origin/main", BASE_COMMITS,
+                      answer=list(shas))
         self.git.seed("newest_chain_commit_in", shas[0], HEAD, answer=contained)
 
     def pr_failed(self, minute, rerun=None):
@@ -349,7 +351,7 @@ def test_a_read_github_fails_is_unreachable_with_its_reason(flow, capsys, operat
 @pytest.mark.parametrize("operation, args, answer, reason", [
     ("fetch_branch", ("main",), GitFailure(128, "fatal: no route\n"),
      "could not fetch main: fatal: no route"),
-    ("first_parent_commits", ("refs/remotes/origin/main", 20), None,
+    ("first_parent_commits", ("refs/remotes/origin/main", BASE_COMMITS), None,
      "git could not list the commits of main"),
     ("newest_chain_commit_in", (TIP, HEAD), None,
      "git found no commit of the base branch in PR #7"),
