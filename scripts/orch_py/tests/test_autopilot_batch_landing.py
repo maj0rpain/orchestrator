@@ -13,7 +13,7 @@ from orch.common import rm_rf_or_raise
 from orch.gh import GhFailed
 from orch.gh_fake import FakeGh
 from test_autopilot_merge import LABEL, record_text
-from test_autopilot_merge_batch import Batches, under_test
+from test_autopilot_merge_batch import Batches, ready
 from test_autopilot_merge_queue import MERGE_COMMIT, OLDEST, TIP
 from test_autopilot_tick import TickCountingGh, assert_untouched, head_of
 
@@ -55,15 +55,6 @@ def t(tmp_path, seed, proc, claude_bin, monkeypatch):
     queue = Landings(tmp_path, seed, proc, claude_bin)
     queue.base(TIP)
     return queue
-
-
-def ready(t, capsys):
-    """The batch PR of PRs #12, #13 and #14 green, no message read yet: its
-    number."""
-    batch = under_test(t)
-    t.green(batch)
-    capsys.readouterr()
-    return batch
 
 
 def merged_note(batch, base="main"):

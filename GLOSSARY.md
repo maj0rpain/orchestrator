@@ -430,9 +430,10 @@ moving its base SHA to that tip. When the branch is already on the remote, it
 first takes in any commits the remote's copy has and the checkout lacks. A
 conflict is resolved by what each side meant, never by picking a side. It runs
 before the change is first reviewed, at the start of every review-loop
-iteration, on demand, on a sync request, before a merge queue merge, and by the
-watcher on the failing PR of a flow at `done`, while its base is not failing or
-the PR is the one of that base's base breakage.
+iteration, on demand, on a sync request, before the merge queue merges a PR that
+has its turn alone, never for one in a merge batch, and by the watcher on the
+failing PR of a flow at `done`, while its base is not failing or the PR is the
+one of that base's base breakage.
 _Avoid_: rebase, update branch.
 
 **Resolver**:

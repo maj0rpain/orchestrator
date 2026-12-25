@@ -1,7 +1,8 @@
 """The Tick step module, a concept module with no noun: what the several kinds of
-step of the watcher's tick share, so that the Merge step and Batch step modules
-(orch/merge_step.py, orch/batch_step.py) can use it without importing the
-autopilot module, which imports both. It holds the tick's run (TickRun), whether
+step of the watcher's tick share, so that the modules of the merge queue's steps
+(orch/queue_steps.py, orch/merge_step.py, orch/batch_step.py,
+orch/batch_landing.py) can use it without importing the autopilot module, which
+imports them, itself or through one another. It holds the tick's run (TickRun), whether
 a GitHub pause holds (github_paused), and the claim a step takes: its fields
 (claim_now), which Pickup's claim has too, taken (step_claim), or the claims on
 several issues together (step_claims), what the step rests on read again under

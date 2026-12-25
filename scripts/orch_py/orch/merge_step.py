@@ -2,8 +2,10 @@
 merge queue on a PR that has its turn alone, under the claim on its issue
 (front_step) - the sync (front_sync), the merge (front_merge) and the setting
 aside (set_aside) - and what the Batch step module (orch/batch_step.py) shares
-with it: the tick's QueueRun, the merge of a PR at its tested head
-(merge_at_head) and whether a base has settled (sync_free). What a PR's turn
+with it: the tick's QueueRun, whether a PR's issue is in a session
+(pr_in_session), the merge of a PR at its tested head (merge_at_head), whether a
+base has settled (sync_free) and the message on a turn that could not be judged
+(turn_unjudged). What a PR's turn
 comes to is judged by the Merge queue module (orch/merge_queue.py), whether its
 approval still counts by the Merge approval module (orch/merge_approval.py), the
 sync made by the Merge sync module (orch/merge_sync.py), the waits timed by the
@@ -56,6 +58,20 @@ class QueueRun(NamedTuple):
     batch_limit: int
     labels_check: Callable[[], None]
     left: LookRecord
+
+
+def pr_in_session(run: QueueRun, pr: QueuedPr) -> bool:
+    """Whether the issue of <pr> is claimed or running, or an earlier session of
+    it in this clone has not yet exited."""
+    tick_run = run.tick_run
+    return pr.busy or liveness.run_alive(tick_run.main, str(pr.issue), tick_run.ap.env)
+
+
+def turn_unjudged(pr: Union[QueuedPr, BatchPr], failed: GhFailed) -> None:
+    """Says that a read of <pr>, whose turn it is, <failed>, so that its queue
+    waits."""
+    warn("PR #%d: could not judge its turn: %s - the merge queue of %s waits for the next tick"
+         % (pr.number, gh_reason(failed.stderr), pr.base))
 
 
 class MergeEnd(NamedTuple):
@@ -192,14 +208,13 @@ def front_step(run: QueueRun, pr: QueuedPr) -> bool:
     tick_run, readings = run.tick_run, run.readings
     ap, main, gh = tick_run.ap, tick_run.main, tick_run.gh
     issue = str(pr.issue)
-    if pr.busy or liveness.run_alive(main, issue, ap.env):
+    if pr_in_session(run, pr):
         return False
     fix = readings.breakages.is_fix(pr.issue, pr.base)
     try:
         turn = turn_of(gh, readings.bases, pr, run.grace, fix)
     except GhFailed as failed:
-        warn("PR #%d: could not judge its turn: %s - the merge queue of %s waits for the next tick"
-             % (pr.number, gh_reason(failed.stderr), pr.base))
+        turn_unjudged(pr, failed)
         return False
     if turn.move is Move.WAIT:
         warn(turn.why)

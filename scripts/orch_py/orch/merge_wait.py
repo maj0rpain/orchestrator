@@ -18,9 +18,10 @@ batch step's (orch/batch_step.py) on a batch PR, and for
 a sync that did not finish the Tick step module (orch/tick_step.py). The Merge
 step module ends the wait on a PR it merged or set aside (wait_end), and the
 autopilot noun's `tick` every wait on a PR that has left the queue or is passed
-over, or is no longer due for the recovery sync (waits_end_but). A file
-that is lost, does not read as an epoch or is dated in the future only starts the
-wait again.
+over, or is no longer due for the recovery sync (waits_end_but), as the Queue
+steps module (orch/queue_steps.py) does every wait on a batch PR no longer open.
+A file that is lost, does not read as an epoch or is dated in the future only
+starts the wait again.
 """
 from __future__ import annotations
 

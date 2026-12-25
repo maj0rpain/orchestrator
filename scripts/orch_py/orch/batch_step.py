@@ -36,7 +36,7 @@ from __future__ import annotations
 
 from typing import Dict, Iterator, List, NamedTuple, Optional, Sequence, Set, Tuple
 
-from orch import comments, liveness
+from orch import comments
 from orch.base import LookupAdapters, default_branch
 from orch.base_breakage import actions_runs
 from orch.base_ci import base_tip, pr_head_fetched, was_rerun
@@ -56,7 +56,7 @@ from orch.markdown import code_span
 from orch.merge_approval import QueuedPr
 from orch.merge_batch import combined
 from orch.merge_queue import LANDED, WAIT_MAX, Move, Turn, known_tip, turn_of
-from orch.merge_step import QueueRun, merge_at_head, sync_free
+from orch.merge_step import QueueRun, merge_at_head, pr_in_session, sync_free, turn_unjudged
 from orch.merge_wait import ON_BATCH, ON_RERUN, wait_since, wait_start, wait_started_and_over
 from orch.queue_look import WaitedPr
 from orch.standing import STANDING_MERGE_PHASE, host_id
@@ -68,8 +68,10 @@ BATCH_MIN = 2
 # without the permission for it.
 WORKFLOWS = ".github/workflows"
 # How old the commit of a batch branch with no open batch PR has to be before the
-# branch is deleted, in seconds: time for another watcher to open its PR.
+# branch is deleted, in seconds: time for another watcher to open its PR; and
+# that time as the message on a younger one words it.
 LEFTOVER_AGE = 600
+LEFTOVER_AGE_WORDS = "ten minutes"
 # Where the clone keeps origin's batch branches.
 BATCH_REFS = "refs/remotes/origin/" + BATCH_BRANCH_PREFIX.rstrip("/")
 
@@ -124,7 +126,8 @@ def leftover_cleared(run: QueueRun, base: str, branch: RefCommit) -> bool:
     merged = tip is not None and git.is_ancestor(branch.commit, tip)
     if not merged and run.tick_run.ap.clock() - branch.at < LEFTOVER_AGE:
         warn("the merge queue of %s waits: origin has the branch %s with no batch PR open for it,"
-             " and its commit is not yet ten minutes old" % (base, branch_name_batch(base)))
+             " and its commit is not yet %s old"
+             % (base, branch_name_batch(base), LEFTOVER_AGE_WORDS))
         return False
     return _branch_delete(git, base, branch.commit)
 
@@ -190,13 +193,6 @@ def _qualifying(run: QueueRun, tip: str, prs: Sequence[QueuedPr]) -> Iterator[Qu
     return (pr for pr in prs if _qualifies(run, tip, pr))
 
 
-def _in_session(run: QueueRun, pr: QueuedPr) -> bool:
-    """Whether the issue of <pr> is claimed or running, or an earlier session of
-    it in this clone has not yet exited."""
-    tick_run = run.tick_run
-    return pr.busy or liveness.run_alive(tick_run.main, str(pr.issue), tick_run.ap.env)
-
-
 def batch_build(run: QueueRun, base: str, prs: Sequence[QueuedPr]) -> bool:
     """Builds a merge batch of those of <prs>, in the queue's order, that qualify,
     and opens its PR, which is then the one waited for on <base>. False where no
@@ -207,7 +203,7 @@ def batch_build(run: QueueRun, base: str, prs: Sequence[QueuedPr]) -> bool:
     queue of <base> then waits for the next tick."""
     tick_run = run.tick_run
     git = tick_run.ap.git
-    free = [pr for pr in prs if not _in_session(run, pr)]
+    free = [pr for pr in prs if not pr_in_session(run, pr)]
     if len(free) < BATCH_MIN or base_failing(run, base):
         return False
     settled = sync_free(run, base)
@@ -337,7 +333,7 @@ def all_ready(run: QueueRun, held: Sequence[BatchedPr],
     or the upkeep of the approvals could not tell that it is in the queue."""
     free = _free_by_head(queued)
     ready = [free[pr.number, pr.head] for pr in held if (pr.number, pr.head) in free]
-    if len(ready) < len(held) or any(_in_session(run, pr) for pr in ready):
+    if len(ready) < len(held) or any(pr_in_session(run, pr) for pr in ready):
         return []
     return ready
 
@@ -438,7 +434,7 @@ def batch_turn(run: QueueRun, batch: OpenBatch, queued: Sequence[QueuedPr]) -> S
     try:
         turn = _turn(run, pr)
     except GhFailed as failed:
-        _unjudged(pr, failed)
+        turn_unjudged(pr, failed)
         return set()
     if turn.move is Move.MERGE:
         return _batch_merge(run, batch, prs, turn)
@@ -456,12 +452,6 @@ def batch_turn(run: QueueRun, batch: OpenBatch, queued: Sequence[QueuedPr]) -> S
     return set()
 
 
-def _unjudged(batch: BatchPr, failed: GhFailed) -> None:
-    """Says that a read of <batch> <failed>, so that its queue waits."""
-    warn("PR #%d: could not judge its turn: %s - the merge queue of %s waits for the next tick"
-         % (batch.number, gh_reason(failed.stderr), batch.base))
-
-
 # --- a batch that fails ---------------------------------------------------------
 
 
@@ -476,7 +466,7 @@ def _batch_failed(run: QueueRun, batch: OpenBatch, turn: Turn) -> None:
     try:
         checks = run.tick_run.gh.commit_checks(batch.pr.head)
     except GhFailed as unread:
-        _unjudged(batch.pr, unread)
+        turn_unjudged(batch.pr, unread)
         return
     failed = [check for check in checks
               if check.bucket in FAILING_BUCKETS and check.name in turn.failed]

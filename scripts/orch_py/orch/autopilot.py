@@ -28,7 +28,7 @@ breakage module judges, the issue filed when that does not help, which the
 Breakage issue module writes, and that issue's close or `base` stop, which the
 Breakage end module judges - and Pickup's own base and plan for such an issue;
 what is still owed to the PRs of a merged batch, which the Batch landing module
-pays; the upkeep of the merge approvals; the merge queue's steps, which the Merge step
+pays; the upkeep of the merge approvals; the merge queue's steps, which the Queue steps
 module takes; `tick --queue`, the looks at the PRs the queue waits for between
 two ticks, over the Queue look module; sync detection's recovery syncs, which the Merge sync module makes,
 its `ci` and `sync` stops and its base notice; the release with no stop of a
@@ -1778,9 +1778,9 @@ def queue_part(tick_run: TickRun, readings: TickReadings, held: Set[str],
     queued = approvals_tend(tick_run, approver, readings.bases, held)
     if queued is None or github_paused(tick_run):
         return set()
-    run = QueueRun(tick_run, approver, readings, settings.grace, settings.merge_batch,
-                   labels_check, left)
-    return queue_steps(run, queued)
+    queue_run = QueueRun(tick_run, approver, readings, settings.grace, settings.merge_batch,
+                         labels_check, left)
+    return queue_steps(queue_run, queued)
 
 
 def pr_failed(gh, pr: OpenPr) -> Tuple[str, ...]:

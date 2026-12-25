@@ -4,8 +4,8 @@ the watcher's label check and `autopilot merge` make exist, and the approval
 record, a marked comment on the PR naming the head it covers. It holds which
 issue and PR a number names (target_of), whether that PR can be approved and
 whether it already is (Approver.judge), the rule by which a record counts
-(Approver.latest_mark), whether the approval of the PR whose turn it is in the
-merge queue still counts (Approver.still_queued), why a PR is no longer in that
+(Approver.latest_mark), whether the approval of a PR a step of the merge queue
+is about to act on still counts (Approver.still_queued), why a PR is no longer in that
 queue as it was judged (Approver.left_queue), the approval itself
 (Approver.approve), the move of a record to the tip a sync pushed, by the
 tick's own sync (Approver.extend) or a sync session's (Approver.extend_synced),
@@ -18,7 +18,8 @@ two do not show that its approval stands, so before every write. It
 also answers which PRs hold an approval (QueuedPr), the merge queue the Merge
 queue module (orch/merge_queue.py) works on. The autopilot noun's `merge`,
 `merge-candidates`, `tick`, `sync-finish` and `sync-dropped` are its callers,
-and so are the merge queue's steps (orch/merge_step.py).
+and so are the merge queue's steps (orch/queue_steps.py, orch/merge_step.py,
+orch/batch_step.py).
 
 The label counts when whoever last added it has write access. A record counts
 when its author has write access, it is no older than that adding, and it is
@@ -536,9 +537,8 @@ class Approver:
         return mark is not None and mark.kind == "approval" and mark.sha == head, False
 
     def still_queued(self, pr: QueuedPr) -> bool:
-        """Whether <pr>, the front of its base's queue, is still as it was
-        judged (left_queue). The caller holds the issue's claim, so no other
-        watcher does. Raises GhFailed on a failed read."""
+        """Whether <pr>, which a step of the merge queue is about to act on, is
+        still as it was judged (left_queue). Raises GhFailed on a failed read."""
         return not self.left_queue(pr.issue, pr.number, pr.head, pr.base)
 
     def left_queue(self, issue: int, pr: int, head: str, base: str) -> str:
