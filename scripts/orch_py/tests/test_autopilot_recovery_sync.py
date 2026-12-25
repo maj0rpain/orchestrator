@@ -472,9 +472,9 @@ def a_refusal_whose_stop_fails_its_read(t):
     assert t.tick(config_set_through=staticmethod(unread_then_refused)) == 0
 
 
-def due_for_the_ci_stop_for_a_tick(t, gh_class=OriginGh):
-    """The PR is into a branch it is up to date with for a tick, so that it is
-    due for the `ci` stop at the same head."""
+def into_an_up_to_date_branch_for_a_tick(t, gh_class=OriginGh):
+    """The PR is into a branch it is up to date with for a tick, so that at the
+    same head it is due for the `ci` stop, or waits while that branch's CI runs."""
     run_git(t.pusher, "push", "-q", "origin", t.first + ":refs/heads/release")
     t.seed.pr(12, "open", WIDGET.branch, "release")
     assert t.tick(gh_class=gh_class) == 0
@@ -482,25 +482,40 @@ def due_for_the_ci_stop_for_a_tick(t, gh_class=OriginGh):
 
 
 def a_ci_stop_claimed_by_another_watcher(t):
-    claimed_by_another_watcher(t, due_for_the_ci_stop_for_a_tick)
+    claimed_by_another_watcher(t, into_an_up_to_date_branch_for_a_tick)
 
 
 def a_ci_stop_with_an_earlier_session_running(t):
-    an_earlier_session_running(t, due_for_the_ci_stop_for_a_tick)
+    an_earlier_session_running(t, into_an_up_to_date_branch_for_a_tick)
 
 
 def a_ci_stop_whose_claim_cannot_be_created(t):
     t.seed.fail_times("adapter_claim_create", 1, "HTTP 500 push")
-    due_for_the_ci_stop_for_a_tick(t)
+    into_an_up_to_date_branch_for_a_tick(t)
 
 
 def a_ci_stop_that_fails_its_read(t):
-    due_for_the_ci_stop_for_a_tick(t, changing(
+    into_an_up_to_date_branch_for_a_tick(t, changing(
         t, lambda t: t.seed.fail_times("adapter_pr_for_approval", 1, "HTTP 502")))
 
 
 def a_ci_stop_left_unfinished(t):
-    stop_left_unfinished(t, due_for_the_ci_stop_for_a_tick)
+    stop_left_unfinished(t, into_an_up_to_date_branch_for_a_tick)
+
+
+def waiting_on_its_base_s_running_ci_for_a_tick(t):
+    t.ran(t.first, "pending")
+    into_an_up_to_date_branch_for_a_tick(t)
+    t.ran(t.first, "pass")
+
+
+def reported_as_conflicting_for_a_tick(t):
+    t.full()
+    t.seed.pr_mergeable(12, "CONFLICTING")
+    assert t.tick() == 0
+    assert t.labels(7) == ["orch:done", "orch:sync"]
+    t.seed.pr_mergeable(12, "MERGEABLE")
+    t.seed.labels(7, "orch:done")
 
 
 def a_conflict(t):
@@ -523,7 +538,8 @@ def a_conflict(t):
     a_refusal_whose_stop_is_left_unfinished, a_refusal_whose_stop_fails_its_read,
     a_ci_stop_claimed_by_another_watcher, a_ci_stop_with_an_earlier_session_running,
     a_ci_stop_whose_claim_cannot_be_created, a_ci_stop_that_fails_its_read,
-    a_ci_stop_left_unfinished, a_conflict])
+    a_ci_stop_left_unfinished, waiting_on_its_base_s_running_ci_for_a_tick,
+    reported_as_conflicting_for_a_tick, a_conflict])
 def test_the_hour_starts_anew_at_the_same_head_after_a_tick_that_ended_it(t, between):
     t.failing(WIDGET)
     head = t.pr_tip()
