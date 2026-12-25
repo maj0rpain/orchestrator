@@ -2002,6 +2002,23 @@ class StepEnd(NamedTuple):
     waits: bool
 
 
+def end_if_not_due(detection: SyncDetection, detected: DetectedPr,
+                   step: str) -> Optional[StepEnd]:
+    """Tests again, under the claim ci_step took, whether the PR of <detected>
+    is still due (still_detected) for the step of <detection> that <step> says.
+    None where it is. Where it is not, or could not be read again, the claim is
+    released and the step's end answered: the PR's wait goes on only after the
+    failed read."""
+    tick_run = detection.tick_run
+    issue, pr = detected
+    due = still_due("PR #%d" % pr.number, step,
+                    lambda: still_detected(tick_run.gh, issue, pr))
+    if due:
+        return None
+    released = step_claim_release(tick_run, issue, STANDING_CI_PHASE)
+    return StepEnd(held=not released, waits=due is None)
+
+
 def ci_step(detection: SyncDetection, detected: DetectedPr, step: str,
             act: Callable[[], StepEnd]) -> StepEnd:
     """Runs <act>, <detection>'s <step> on the failing PR of <detected>, under a
@@ -2009,7 +2026,7 @@ def ci_step(detection: SyncDetection, detected: DetectedPr, step: str,
     tick does, its %s the PR. The label check runs before the claim. It waits,
     silently, while an earlier session of the issue in this clone has not yet
     exited or another watcher holds the claim. A PR no longer due
-    (still_detected) under the claim is left for the next tick, its wait over.
+    (end_if_not_due) under the claim is left for the next tick, its wait over.
     The wait goes on where no claim was taken or the PR could not be read
     again."""
     tick_run = detection.tick_run
@@ -2019,11 +2036,9 @@ def ci_step(detection: SyncDetection, detected: DetectedPr, step: str,
     detection.labels_check()
     if not step_claim(tick_run, issue, STANDING_CI_PHASE, step % ("PR #%d" % pr.number)):
         return StepEnd(held=False, waits=True)
-    due = still_due("PR #%d" % pr.number, step % "it",
-                    lambda: still_detected(tick_run.gh, issue, pr))
-    if not due:
-        return StepEnd(held=not step_claim_release(tick_run, issue, STANDING_CI_PHASE),
-                       waits=due is None)
+    not_due_end = end_if_not_due(detection, detected, step % "it")
+    if not_due_end is not None:
+        return not_due_end
     return act()
 
 
@@ -2031,18 +2046,16 @@ def recovery_sync_stop(detection: SyncDetection, detected: DetectedPr, why: str)
     """Makes the `sync` stop on the issue of <detected>, the recovery sync of
     whose failing PR was not made for <why>, under the claim ci_step took: a
     failure stop with the phase word sync, which adds no orch:sync. A PR no
-    longer due (still_detected) is left for the next tick, its claim released and
+    longer due (end_if_not_due) is left for the next tick, its claim released and
     its wait over. The wait goes on where the PR could not be read again or the
     stop is unfinished."""
-    tick_run = detection.tick_run
+    not_due_end = end_if_not_due(detection, detected, "stop it over its sync")
+    if not_due_end is not None:
+        return not_due_end
     issue, pr = detected
-    due = still_due("PR #%d" % pr.number, "stop it over its sync",
-                    lambda: still_detected(tick_run.gh, issue, pr))
-    if not due:
-        return StepEnd(held=not step_claim_release(tick_run, issue, STANDING_CI_PHASE),
-                       waits=due is None)
     detail = "the recovery sync of the failing PR #%d was not made: %s" % (pr.number, why)
-    stopped = step_stop(tick_run, issue, OpeningStop("failure", STANDING_SYNC_PHASE, detail))
+    opening = OpeningStop("failure", STANDING_SYNC_PHASE, detail)
+    stopped = step_stop(detection.tick_run, issue, opening)
     return StepEnd(held=not stopped, waits=not stopped)
 
 
