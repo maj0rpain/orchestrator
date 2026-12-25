@@ -428,7 +428,8 @@ def bench_run(bench, capfd, *argv, runner=None):
     return status, out, err
 
 
-def test_run_collects_each_run_s_transcript_and_map_beside_what_it_records(bench, capfd):
+def test_run_starts_claude_on_the_snapshot_and_collects_each_run_s_transcript_and_map_beside_what_it_records(
+        bench, capfd):
     claude = FakeClaude(bench.config)
     out = bench.outs / "runs"
 
