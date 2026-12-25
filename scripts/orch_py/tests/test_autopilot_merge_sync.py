@@ -75,6 +75,10 @@ class OriginGh(TickCountingGh):
         self._follow()
         return super().pr_for_approval(n)
 
+    def pr_look(self, n):
+        self._follow()
+        return super().pr_look(n)
+
     def pr_merge(self, n, sha):
         self._follow()
         return super().pr_merge(n, sha)
@@ -170,21 +174,35 @@ class SyncRepos(Ticker):
         return type("Live", (gh_class,),
                     {"seed": self.seed, "origin": self.origin, "flows": self.flows})
 
-    def tick(self, gh_class=OriginGh, **git_through):
-        """`orch.sh autopilot tick`, its git adapter an InterceptingGit with
-        the hooks <git_through>: its exit code."""
+    def tick(self, *argv, gh_class=OriginGh, **git_through):
+        """`orch.sh autopilot tick <argv>`, its git adapter an InterceptingGit
+        with the hooks <git_through>: its exit code."""
         git = InterceptingGit(str(self.root), **git_through)
         self.gh = self.live(gh_class)(self.store, self.env, sleep=lambda _: None, now=self.clock)
-        return orch_autopilot(self.seed, git, self.env, "tick", gh=self.gh, clock=self.clock,
-                              starter=self.children)
+        return orch_autopilot(self.seed, git, self.env, "tick", *argv, gh=self.gh,
+                              clock=self.clock, starter=self.children)
 
     def pr_tip(self, flow=WIDGET):
         """The head of <flow>'s PR: origin's branch of it."""
         return tip_of(self.origin, flow.branch)
 
+    def approved(self, flow):
+        """Issue #<flow.issue> at orch:done and the PR of <flow> into its base,
+        green and mergeable, approved at its head."""
+        self.seed.issue(flow.issue, "open", "orch:done")
+        self.seed.pr(flow.pr, "open", flow.branch, flow.base)
+        self.seed.checks(flow.pr, "all", "green")
+        self.seed.pr_mergeable(flow.pr, "MERGEABLE")
+        self.seed.pr_labelled(flow.pr, LABEL, "ann", NOON)
+        self.seed.pr_comment(flow.pr, "ann", NOON, record_text(self.pr_tip(flow)))
+
     def holds(self, sha, tip=None):
         """Whether the PR's head, or <tip>, contains <sha>."""
         return git_of(self.origin, "merge-base", sha, tip or self.pr_tip()) == sha
+
+    def merged(self, pr):
+        """The merged state assert_set_aside reads, of PR #<pr>."""
+        return [self.seed.pr_state_of(pr) == "MERGED"]
 
 
 class SyncQueue(SyncRepos):
@@ -196,17 +214,7 @@ class SyncQueue(SyncRepos):
         super().__init__(template, base, seed, proc, claude_bin)
         self.side = self.root / WIDGET.side
         self.approved_tip = self.pr_tip()
-        seed.issue(7, "open", "orch:done")
-        self.approved("main")
-
-    def approved(self, base):
-        """PR #12 from FLOW into <base>, green and mergeable, approved at the
-        head it was pushed at."""
-        self.seed.pr(12, "open", FLOW, base)
-        self.seed.checks(12, "all", "green")
-        self.seed.pr_mergeable(12, "MERGEABLE")
-        self.seed.pr_labelled(12, LABEL, "ann", NOON)
-        self.seed.pr_comment(12, "ann", NOON, record_text(self.approved_tip))
+        self.approved(WIDGET)
 
     def as_session(self, noun, *argv):
         """`orch.sh <noun> <argv>` as a sync session runs it, in the side
@@ -235,10 +243,6 @@ class SyncQueue(SyncRepos):
         """The (replaced, pushed) tips FLOW's git config stores."""
         record = branch_record(self.git, FLOW)
         return record.replaced_tip, record.pushed_tip
-
-    def merged(self, pr):
-        """The merged state assert_set_aside reads, of PR #<pr>."""
-        return [self.seed.pr_state_of(pr) == "MERGED"]
 
     def approve_again(self):
         """PR #12 approved again at the head it has now."""
@@ -290,6 +294,38 @@ def test_a_pr_behind_its_base_is_synced_with_no_session_and_merged_on_the_next_t
     assert (t.merged(12), t.children.calls) == ([True], [])
 
 
+def test_a_pr_just_synced_is_looked_at_at_its_new_head_and_merged_once_green(t, capsys):
+    t.seed.checks(12, "all", "pending")
+    assert t.tick() == 0
+    pushed = t.pr_tip()
+
+    class LookedAt(OriginGh):
+        """A GitHub no queue part may ask for the approved PRs."""
+
+        def prs_open_labelled(self, label):
+            raise AssertionError("a queue part ran")
+
+    assert t.tick("--queue", gh_class=LookedAt) == 0
+
+    t.seed.checks(12, "all", "green")
+    capsys.readouterr()
+    assert t.tick("--queue") == 0
+    assert capsys.readouterr() == ("PR #12: merged into main at %s\n" % pushed, "")
+
+
+def test_a_base_that_moved_before_a_look_has_the_pr_synced_and_looked_at_again(t):
+    t.seed.checks(12, "all", "pending")
+    assert t.tick() == 0
+    later = t.advance("later.txt", "later\n")
+    t.seed.checks(12, "all", "green")
+
+    assert t.tick("--queue") == 0
+    assert (t.merged(12), t.holds(later)) == ([False], True)
+
+    assert t.tick("--queue") == 0
+    assert t.merged(12) == [True]
+
+
 def test_a_pr_whose_approval_is_withdrawn_as_its_step_begins_is_not_synced(t):
     assert t.tick(gh_class=changing(lambda: t.seed.pr_labels(12), gh_class=OriginGh)) == 0
     assert (t.pr_tip(), t.seed.claim_held(7)) == (t.approved_tip, False)
@@ -323,6 +359,46 @@ def test_a_sync_with_nothing_to_push_leaves_the_stored_tips_and_the_record(t, ca
     assert capsys.readouterr().err == (
         "orch: PR #12: not synced with main: its side checkout had nothing to push, though GitHub"
         " says the PR lacks main's tip - the next tick tries again\n")
+
+
+# --- the turn across several PRs --------------------------------------------------
+
+# The issues and PRs of 2026-12-25, in the order they were approved.
+FIRST = SideFlow(6654, 6740, "first")
+LATER = (SideFlow(6638, 6709, "later"), SideFlow(6349, 6678, "last"))
+
+
+@pytest.fixture(scope="module")
+def three_flows(tmp_path_factory):
+    """The Template with the flows FIRST and LATER, built once and never
+    changed after."""
+    return repositories(tmp_path_factory.mktemp("merge-turn"), FIRST, *LATER)
+
+
+class TurnQueue(SyncRepos):
+    """The repositories of three_flows, a PR approved where a case says so."""
+
+    flows = (FIRST, *LATER)
+
+
+def test_a_pr_just_synced_is_merged_first_though_older_issues_prs_are_approved_meanwhile(
+        three_flows, tmp_path, seed, proc, claude_bin, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    turns = TurnQueue(three_flows, tmp_path / "repos", seed, proc, claude_bin)
+    turns.approved(FIRST)
+    assert turns.tick() == 0
+    assert turns.holds(turns.main_tip, turns.pr_tip(FIRST))
+
+    turns.seed.checks(FIRST.pr, "all", "pending")
+    unsynced = [turns.pr_tip(flow) for flow in LATER]
+    for flow in LATER:
+        turns.approved(flow)
+        assert turns.tick() == 0
+        assert [turns.pr_tip(later) for later in LATER] == unsynced
+
+    turns.seed.checks(FIRST.pr, "all", "green")
+    assert turns.tick() == 0
+    assert [turns.merged(flow.pr) for flow in turns.flows] == [[True], [False], [False]]
 
 
 # --- whose commits a sync extends the approval over -------------------------------
@@ -405,8 +481,8 @@ def test_a_fix_pushed_and_approved_again_is_taken_in_keeps_its_approval_and_is_m
 def test_a_record_that_cannot_be_edited_is_warned_of_and_ends_in_a_withdrawal(
         t, capsys, operation):
     if operation == "adapter_pr_label_added":
-        # The upkeep's own read and the one before the sync go through first.
-        t.seed.fail_times_after(operation, 2, 1, "HTTP 502")
+        # The read just before the sync goes through first.
+        t.seed.fail_times_after(operation, 1, 1, "HTTP 502")
     else:
         t.seed.fail_times(operation, 1, "HTTP 502")
 
@@ -732,7 +808,7 @@ def test_a_refused_sync_of_a_pr_whose_head_moved_meanwhile_is_left_to_the_withdr
 def test_a_pr_retargeted_on_github_is_set_aside_before_any_sync_naming_both_bases(t):
     run_git(t.pusher, "push", "-q", "origin", "refs/remotes/origin/main:refs/heads/uat")
     t.advance("uat.txt", "uat\n", "uat")
-    t.approved("uat")
+    t.approved(WIDGET._replace(base="uat"))
     before = commit_of(t.side)
 
     assert t.tick() == 0

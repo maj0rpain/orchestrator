@@ -246,10 +246,10 @@ def test_a_merge_has_the_open_prs_listed_and_its_base_read_once_more(t, answered
         """A GitHub that merges, <answered> or not."""
 
         def pr_merge(self, n, sha):
-            refusal = super().pr_merge(n, sha)
+            answer = super().pr_merge(n, sha)
             if not answered:
                 raise GhFailed("unexpected EOF\n")
-            return refusal
+            return answer
 
     t.approved(7, 12)
     t.seed.issue(8, "open", "orch:done")
