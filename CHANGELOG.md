@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.11.0
+
+The merge queue finishes the PR it is working on, and merges a green PR within seconds of its CI (#6771). On each base branch, a PR that is up to date with its base now goes first, then one whose sync is going on, then the oldest issue's, so approving an older issue's PR no longer wastes the sync and CI run of the PR the queue has just synced. The fix of a failing base still goes before all of them. A tick reads all merge approvals in one listing, so its GitHub calls no longer grow with the number of approved PRs, and it reads a PR on its own again before it writes anything about it. Between two ticks, `autopilot watch` looks every 15 seconds at the PR whose turn it is, through the new `orch.sh autopilot tick --queue`, and runs the queue's part of a tick once that PR's checks have finished; with `--every` at 15 or below, or with ticks run by a scheduler, there are no such looks. After a merge, the queue syncs no PR with that base until the base has a newer commit, such as a release commit, or 30 seconds have passed. What may be merged does not change.
+
 ## 7.10.23
 
 The verification noun's tests share or name their repeated shapes: one helper makes the refusal call both FakeGit refusal tests make, one constant names the pid text of a dead runner, and the test of a stop by any path form is named for the records it removes. The marker that skips a test where `/proc` is missing moves to the shared conftest, and the two `autopilot-up` tests that spelled it out use it. Test-only; no behaviour change.
