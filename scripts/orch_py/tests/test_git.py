@@ -2478,9 +2478,11 @@ PATHLESS_FETCHES = ("fetch_pr_head", "fetch_branch")
 @pytest.mark.parametrize("binding", ["bound", "unbound"])
 def test_a_pathless_operation_in_a_subdirectory_answers_as_at_the_top_with_no_lookup(
         history, tmp_path, monkeypatch, binding, name):
-    _, root, _ = history
+    _, template, _ = history
     if name in PATHLESS_FETCHES:
-        root = shutil.copytree(root, tmp_path / "clone", symlinks=True)
+        root = shutil.copytree(template, tmp_path / "clone", symlinks=True)
+    else:
+        root = template
     sub = root / "sub"
     git, log = wrapped_git(tmp_path)
     if binding == "bound":
