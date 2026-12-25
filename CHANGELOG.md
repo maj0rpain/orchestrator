@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.13.1
+
+What a killed add leaves behind is now recovered instead of waiting for you to delete it by hand (#6662). When `orch.sh side-checkout add` is killed after git made the worktree, or git fails after making it, as it does when a `post-checkout` hook fails, running the same command again finishes that side checkout, with the issue your rerun's `--issue` names. A worktree that holds uncommitted changes or untracked files, or whose status cannot be read, is refused instead, with the commands that clear it, and so is a name another run is still adding. A worktree you made by hand is refused as before, unless it stands on no branch at a path where an add was killed before it made its own. Autopilot finishes the side checkout of an issue whose pickup died while adding it, where it used to make a second one beside it. `orch.sh ticket reclaim`, which every implement phase starts with, now also discards a ticket branch left with no worktree, so a killed `ticket-worktree add` no longer blocks its ticket. It deletes the ticket's saved report before the branch, so a discard cut short is never taken for landed work.
+
 ## 7.13.0
 
 The autopilot image also holds Python 3.9, the oldest version the plugin supports, and `scripts/test/all.sh` runs the test suite on it too (#6780). A session now sees a failure that only Python 3.9 has before it pushes, instead of leaving it to CI. In the container, `all.sh` runs the docs linter, the suite on the default Python, then the suite on the `/opt/orch-dev-3.9` venv, and its verdict names that last part `pytest-3.9`. Without that venv nothing changes. `ORCH_TEST_PYTEST_VENV_MIN` names another directory for it, and set but empty it leaves the part out. Python 3.9 is not on the image's `PATH`, and the image grows by about 117 MB. Rebuild the image to get it (`scripts/autopilot-up.py`).
