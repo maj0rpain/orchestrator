@@ -38,7 +38,7 @@ import pytest
 
 from conftest import (GITHUB_ORIGIN, CloseRaising, CountingGh, CountingGit, ReadCountingGit,
                       SideCheckouts, block_archive, fake, hold_flow, linked_worktree, opens_tally,
-                      outcome, sha_of, wt_path)
+                      outcome, sha_of, wt_dir)
 from orch import side_checkout
 from orch.branch_record import branch_record_key
 from orch.cli import run_context
@@ -677,7 +677,7 @@ def test_a_branch_that_cannot_be_deleted_is_warned_of_and_the_sweep_moves_on(cap
 
 def test_a_side_checkout_whose_flow_cannot_be_archived_stays_whole(capsys, clone):
     tw = clone.flow("tw", 49)
-    ticket = linked_worktree(clone.tmp_path, Path(wt_path(Path(tw), 8)))
+    ticket = linked_worktree(clone.tmp_path, wt_dir(Path(tw), 8))
     clone.worktrees.append(Worktree(ticket, "orch/tw-flow--t8"))
     ac = clone.quick("ac", 12, 59)
 
@@ -694,7 +694,7 @@ def test_a_side_checkout_whose_flow_cannot_be_archived_stays_whole(capsys, clone
 
 def test_a_flow_less_side_checkout_with_a_ticket_worktree_under_it_stays_whole(capsys, clone):
     qt = clone.quick("qt", 13, 65)
-    ticket = linked_worktree(clone.tmp_path, Path(wt_path(Path(qt), 9)))
+    ticket = linked_worktree(clone.tmp_path, wt_dir(Path(qt), 9))
     (Path(ticket) / "work.txt").write_text("uncommitted\n")
     clone.worktrees.append(Worktree(ticket, "quick/13-qt--t9"))
     ad = clone.quick("ad", 15, 66)
@@ -727,7 +727,7 @@ def test_a_main_checkout_flow_with_a_ticket_worktree_left_is_warned_of_naming_it
         capsys, clone):
     hold_flow(clone.tmp_path, slug="main-flow", phase="done", branch="orch/main-flow", pr="67")
     clone.seed.pr(67, "merged", "orch/main-flow", "main")
-    ticket = linked_worktree(clone.tmp_path, Path(wt_path(clone.tmp_path, 6)))
+    ticket = linked_worktree(clone.tmp_path, wt_dir(clone.tmp_path, 6))
     clone.worktrees.append(Worktree(ticket, "orch/main-flow--t6"))
     ae = clone.quick("ae", 16, 68)
 
@@ -1196,7 +1196,7 @@ def test_a_side_checkout_whose_directory_is_missing_records_no_issue(clone, tmp_
 
 def test_a_ticket_worktree_carrying_a_copied_marker_is_no_side_checkout_for_its_issue(
         clone, tmp_path):
-    copied = linked_worktree(tmp_path, Path(wt_path(tmp_path, 41)), "7\n")
+    copied = linked_worktree(tmp_path, wt_dir(tmp_path, 41), "7\n")
     clone.worktrees.append(Worktree(copied, "main--t41"))
 
     assert side_checkout.side_checkout_for_issue(clone.git, "7") is None

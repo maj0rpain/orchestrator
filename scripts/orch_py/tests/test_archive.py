@@ -12,14 +12,13 @@ Every expected text is a literal of the noun's output, byte for byte."""
 from __future__ import annotations
 
 import os
-from pathlib import Path
 
 import pytest
 
 from conftest import (ARCHIVE_STAMP, STEP_ROWS, archive_clock, archive_main, archived,
                       archived_clash, block_archive, died_of, done_flow, files_under, fresh_loaded,
                       hold_flow, move_elsewhere, refusal_of, refuse, run_git, side_checkout,
-                      worktree_add, wt_path)
+                      worktree_add, wt_dir)
 from orch import archive
 from orch.archive import archive_flow, archive_root
 from orch.checkout import BoundCheckout
@@ -58,8 +57,8 @@ def test_archive_in_the_main_checkout_moves_the_flow_in_place(
 
 def test_archive_refuses_while_a_ticket_worktree_is_left(main, monkeypatch, capsys):
     done_flow(main, "my-feature")
-    t4 = worktree_add(main, Path(wt_path(main, 4)), "-b", "f--t4")
-    t5 = worktree_add(main, Path(wt_path(main, 5)), "-b", "f--t5")
+    t4 = worktree_add(main, wt_dir(main, 4), "-b", "f--t4")
+    t5 = worktree_add(main, wt_dir(main, 5), "-b", "f--t5")
 
     assert died_of(capsys, lambda: orch_archive(main, monkeypatch)) == (1, "", (
         "orch: ticket worktrees are left under %s - moving them would break git's record of"
@@ -74,7 +73,7 @@ def test_archive_refuses_while_a_ticket_worktree_is_left(main, monkeypatch, caps
 def test_archive_handed_a_relative_root_names_it_as_given_when_it_refuses(
         main, monkeypatch, capsys):
     done_flow(main, "my-feature")
-    t4 = worktree_add(main, Path(wt_path(main, 4)), "-b", "f--t4")
+    t4 = worktree_add(main, wt_dir(main, 4), "-b", "f--t4")
     monkeypatch.chdir(main.parent)
 
     assert died_of(capsys, lambda: archive.run([], run_context(Git(), {}, "main"),
@@ -220,7 +219,7 @@ def test_a_side_checkout_with_a_ticket_worktree_left_is_kept_and_archive_dies_na
         main, monkeypatch, capsys):
     sc = side_checkout(main, "alpha")
     done_flow(sc, "second")
-    t7 = worktree_add(sc, Path(wt_path(sc, 7)), "-b", "second--t7")
+    t7 = worktree_add(sc, wt_dir(sc, 7), "-b", "second--t7")
 
     assert died_of(capsys, lambda: orch_archive(sc, monkeypatch)) == (1, "", (
         "orch: ticket worktrees are left under %s - moving them would break git's record of"

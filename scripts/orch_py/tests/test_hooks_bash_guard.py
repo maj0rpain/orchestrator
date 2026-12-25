@@ -103,7 +103,7 @@ def test_a_pgrep_or_pkill_word_outside_single_quotes_and_quoted_heredoc_bodies_i
     assert decision(guard(command)) == ("deny" if refused else None)
 
 
-def test_a_pgrep_poll_is_denied_under_every_mode():
+def test_a_pgrep_poll_is_denied_under_bypass_permissions():
     # Under the default mode, it is the first row of the table above.
     assert decision(guard("until ! pgrep -f x; do sleep 5; done", "bypassPermissions")) == "deny"
 

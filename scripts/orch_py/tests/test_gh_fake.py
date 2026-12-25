@@ -8,7 +8,7 @@ import pytest
 from conftest import (BLOCKER_LISTING, FLOW_LISTING, FOREIGN_BLOCKER, FOREIGN_MERGE,
                       MAIN_MERGE, PR_LIMIT_WARNING, UAT_MERGE, assert_listing_unparsed,
                       blocker_line, fake)
-from orch.gh import (ApprovalPr, AuthoredIssue, Authorship, CommitCheck, GhFailed,
+from orch.gh import (ApprovalPr, AuthoredIssue, Authorship, CommitCheck, GhFailed, Merged,
                      IssueBlocker, LabelAddition, ListedPr, PrStateRefs)
 from orch.gh_fake import FakeGh, SeededCheck
 
@@ -471,10 +471,11 @@ def test_a_user_has_write_access_unless_seeded_otherwise(seed):
 def test_a_merge_is_refused_on_a_pr_that_is_not_open_or_at_another_head(seed):
     seed.pr(9, "open", "orch/7-x", "main")
     seed.pr_head(9, "a" * 40)
+    seed.pr_merge_commit(9, "c" * 40)
 
     assert fake(seed).pr_merge(9, "b" * 40).head_moved is True
     assert seed.pr_state_of(9) == "OPEN"
-    assert fake(seed).pr_merge(9, "a" * 40) is None
+    assert fake(seed).pr_merge(9, "a" * 40) == Merged("c" * 40)
     assert seed.pr_state_of(9) == "MERGED"
     assert fake(seed).pr_merge(9, "a" * 40).head_moved is False
 

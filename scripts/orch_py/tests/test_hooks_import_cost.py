@@ -155,7 +155,8 @@ report_step("orch.autopilot_session", import_step, "orch.autopilot_session", ["t
 """
 
 
-def test_a_hook_call_that_returns_at_once_loads_only_what_it_needs(hook_env):
+def test_a_hook_call_that_returns_at_once_and_the_autopilot_session_import_load_only_what_they_need(
+        hook_env):
     at_once = SLOW_STARTERS + ("json",)
     # The unarmed edit guard goes first: it alone watches the git and flow
     # state modules.

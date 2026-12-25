@@ -62,6 +62,21 @@ def test_while_the_base_fails_the_queue_merges_the_fix_and_no_older_issue_s_pr(q
     assert q.merged(12) == [False]
 
 
+def test_a_fix_behind_its_failing_base_goes_before_an_older_issue_s_pr_under_way(q):
+    q.approved(7, 12)
+    q.behind(9, 14)
+    repairs(q, 9)
+
+    assert q.tick() == 0
+    # The sync was due, and this host has no side checkout to make it in.
+    assert "no side checkout on this host holds issue #9" in q.seed.comments_of(9)[0]
+
+    # The fix now waits on the human, and is passed over: no other PR goes in.
+    assert "needs-human" in q.labels(9)
+    assert q.tick() == 0
+    assert q.merged(12, 14) == [False, False]
+
+
 def test_the_fix_of_another_base_s_breakage_waits_as_any_other_pr(q):
     q.approved(9, 14)
     repairs(q, 9, base="uat")

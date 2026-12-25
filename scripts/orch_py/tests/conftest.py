@@ -239,13 +239,12 @@ def store(tmp_path):
 def seed(store):
     """The store's FakeStore, which seeds the store and reads it back - where
     a test reads or writes a store field, but for the exceptions
-    CONTRIBUTING's Develop section names: a held operation's fifo, and a
-    whole-store snapshot. Its readers answer the
-    parsed values the fake itself reads: state_of, labels_of, title_of,
-    body_of, comments_of, reason_of and duplicate_of for an issue;
-    pr_state_of, pr_body_of, pr_comments_of, draft_of, pr_head_of,
-    pr_base_of, pr_title_of and pr_labels_of for a PR; pr_numbers,
-    blockers_of, sub_issues_of, repo_labels and comment_reads; and
+    CONTRIBUTING's Develop section names: a held operation's fifo, and
+    snapshot. Its readers answer the parsed values the fake itself reads:
+    state_of, labels_of, title_of, body_of, comments_of, reason_of
+    and duplicate_of for an issue; pr_state_of, pr_body_of, pr_comments_of,
+    draft_of, pr_head_of, pr_base_of, pr_title_of and pr_labels_of for a PR;
+    pr_numbers, blockers_of, sub_issues_of, repo_labels and comment_reads; and
     evidence_reads, checks_reads, reruns, gh_calls and claim_held.
     repo_labels answers each label as a parsed (name, colour, description)
     tuple, in the store's order. A single value the store lacks reads as
@@ -478,6 +477,10 @@ def checkout(tmp_path, doc=None):
 # has only from 3.10; the plugin's floor is 3.9.
 needs_stdlib_module_names = pytest.mark.skipif(
     not hasattr(sys, "stdlib_module_names"), reason="needs Python 3.10")
+
+# Skips a test that reads a process's start time from /proc, which not every
+# machine has.
+needs_proc = pytest.mark.skipif(not os.path.isdir("/proc/self"), reason="needs /proc")
 
 
 def _imported_roots(path):
@@ -1159,7 +1162,7 @@ def ticket_t5(main, ticket):
     added under it on new branch <ticket>: the worktree's path."""
     git_identity(main)
     exclude_orchestrator(main)
-    return worktree_add(main, Path(wt_path(main, 5)), "-b", ticket)
+    return worktree_add(main, wt_dir(main, 5), "-b", ticket)
 
 
 def conflict_edits(wt, main, name):
@@ -1266,7 +1269,7 @@ def ticket7_repo(ticket7_template, tmp_path, monkeypatch):
 def conflicting(repo, n):
     """Ticket <n>'s worktree and TICKET_PARENT each with a commit changing
     feature.txt's one line, as conflict_edits makes them."""
-    conflict_edits(Path(wt_path(repo, n)), repo, "feature.txt")
+    conflict_edits(wt_dir(repo, n), repo, "feature.txt")
 
 
 def mid_rebase(repo, wt):
@@ -1284,10 +1287,15 @@ def orch_tw(*argv):
     return ticket_worktree.run(list(argv), run_context(Git(), {}))
 
 
-def wt_path(root, n):
+def wt_dir(root, n):
     """Where ticket <n>'s ticket worktree lives under the checkout at <root>,
-    as a str."""
-    return str(root / ".orchestrator" / "worktrees" / ("t%s" % n))
+    a Path: its Path."""
+    return root / ".orchestrator" / "worktrees" / ("t%s" % n)
+
+
+def wt_path(root, n):
+    """wt_dir's path, as a str."""
+    return str(wt_dir(root, n))
 
 
 def no_worktrees(root, fake_class=FakeGit):
@@ -1406,6 +1414,14 @@ def stopped_am(root, clash, *how, applied=None):
     run_git_failing(root, "am", "-q", *how, str(series))
     assert am_stopped(root) and run_git(root, "rev-parse", "HEAD~1") == before
     return before
+
+
+def stopped_am_in_rebase(root, clash):
+    """A `git am` left stopped as stopped_am leaves one, <clash> its clashing
+    file, in the checkout at <root>, already stopped mid-rebase on a conflict,
+    which is cleared first. The commit HEAD named before the am."""
+    run_git(root, "reset", "-q", "--hard")
+    return stopped_am(root, clash)
 
 
 def interactive_refusal(root, dirty, aborts="", left=""):

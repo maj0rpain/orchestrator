@@ -2,19 +2,22 @@
 `measure` run in-process on the hand-built output directories in lens_bench/
 (and tmp_path copies of them with a file changed), `run` in-process with a fake
 `claude` runner against a tmp_path git checkout, `claude_runner` in-process,
-on a stop with a scripted Wakeup and otherwise with the real one, `run` end to
-end through scripts/dev/lens-bench.py, copied into a tmp_path git checkout
-beside a link to this tree's scripts/orch_py, and `measure` end to end through
-this tree's own entry on a tmp_path copy of a fixture directory.
+with real signals and children and, but for one scripted Wakeup, the real one,
+`run` end to end through scripts/dev/lens-bench.py, copied into a tmp_path git
+checkout beside a link to this tree's scripts/orch_py, and `measure` end to end
+through this tree's own entry on a tmp_path copy of a fixture directory.
 The `measure` tests assert its stdout, stderr and exit status. Between them
 the `run` tests assert what a run leaves - its stdout, stderr and exit
 status, the output directory, the worktree list and the temporary directory -
 and how claude was started: its arguments, its working directory and the
 commit checked out there. The `claude_runner` tests assert claude's exit
-status when nothing stops it and, on a stop, that `_Signalled` is raised with
-claude's returncode the TERM's and its process group's sleep gone."""
+status when nothing stops it; on a stop at each moment of claude's start, wait
+and stop, that `_Signalled` is raised with claude waited for; on a refused
+TERM, that the refusal comes out with claude not waited for; and that the
+run's handlers are back."""
 from __future__ import annotations
 
+import errno
 import io
 import json
 import os
@@ -23,13 +26,16 @@ import signal
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import NamedTuple
 
 import pytest
 
-from conftest import alive, git_repo, run_git, stop, stops_set_to, until
+from conftest import (OTHER_STOP, REAL_KILLPG, SIGNALS, STOPS, alive, git_repo, run_git, stop,
+                      stop_raised_once_set, stops_set_to, until)
 from orch import lens_bench
 from orch.git import Git, GitFailure
+from orch.wakeup import Wakeup, do_nothing
 
 FIXTURES = Path(__file__).resolve().parent / "lens_bench"
 SCRIPTS = Path(__file__).resolve().parents[2]
@@ -428,7 +434,8 @@ def bench_run(bench, capfd, *argv, runner=None):
     return status, out, err
 
 
-def test_run_collects_each_run_s_transcript_and_map_beside_what_it_records(bench, capfd):
+def test_run_starts_claude_on_the_snapshot_and_collects_each_run_s_transcript_and_map_beside_what_it_records(
+        bench, capfd):
     claude = FakeClaude(bench.config)
     out = bench.outs / "runs"
 
@@ -657,10 +664,11 @@ GROUP_CLAUDE = 'sleep 300 & echo $! >"$1"; wait'
 
 
 class StopWakeup:
-    """A scripted Wakeup whose wait, once claude's process group is up (its
-    sleep's pid written to <pid_file>), reports an INT with claude still
-    running, as the real one does when a stop byte is already in its pipe
-    before any handler has run. It keeps the child it waited on."""
+    """A scripted Wakeup whose first wait, once claude's process group is up
+    (its sleep's pid written to <pid_file>), reports an INT with claude still
+    running, as the real one does when a stop byte is already in its pipe.
+    Each later wait, the runner's as it stops claude, waits for claude and
+    reads no stop. It keeps the child it waited on."""
 
     def __init__(self, pid_file):
         self.pid_file = pid_file
@@ -673,6 +681,8 @@ class StopWakeup:
         pass
 
     def wait(self, child):
+        if self.child is not None:
+            return frozenset(), child.wait()
         self.child = child
         assert until(lambda: self.pid_file.read_text().endswith("\n"), 20)
         return frozenset({signal.SIGINT}), None
@@ -686,6 +696,11 @@ def run_handlers():
         yield
 
 
+def run_claude(tmp_path, *argv, wakeup=Wakeup):
+    """claude_runner on <argv> in tmp_path, its stdout dropped."""
+    return lens_bench.claude_runner(list(argv), str(tmp_path), subprocess.DEVNULL, wakeup=wakeup)
+
+
 def stopped_claude(tmp_path, script):
     """claude_runner on a claude running <script>, its wait a StopWakeup:
     (the returncode of the claude it started, None when it was not waited
@@ -695,8 +710,7 @@ def stopped_claude(tmp_path, script):
     wakeup = StopWakeup(pid_file)
     try:
         with pytest.raises(lens_bench._Signalled):
-            lens_bench.claude_runner(["sh", "-c", script, "sh", str(pid_file)], str(tmp_path),
-                                     subprocess.DEVNULL, wakeup=lambda: wakeup)
+            run_claude(tmp_path, "sh", "-c", script, "sh", str(pid_file), wakeup=lambda: wakeup)
         return wakeup.child.returncode, int(pid_file.read_text())
     finally:
         if wakeup.child is not None:
@@ -713,12 +727,203 @@ def test_a_stop_its_wait_reads_raises_signalled_with_claude_s_group_termed_and_w
 
 @pytest.mark.parametrize("argv, status", [
     (["sh", "-c", "exit 3"], 3),
-    (["sh", "-c", "kill -TERM $$"], 128 + signal.SIGTERM),
+    (["sh", "-c", "kill -INT $$"], 130),
+    (["sh", "-c", "kill -TERM $$"], 143),
     (["no-such-claude-command"], 127),
-], ids=["exit", "signal", "cannot-start"])
+], ids=["exit", "INT", "TERM", "cannot-start"])
 def test_with_no_stop_claude_runner_returns_claude_s_shell_style_exit_status(
         tmp_path, run_handlers, argv, status):
-    assert lens_bench.claude_runner(argv, str(tmp_path), subprocess.DEVNULL) == status
+    assert run_claude(tmp_path, *argv) == status
+
+
+class Starts:
+    """The claudes claude_runner started, real Popens in order, and <then>,
+    what runs as each start ends, before it returns or raises."""
+
+    def __init__(self):
+        self.claudes = []
+        self.then = lambda: None
+
+
+@pytest.fixture
+def starts(monkeypatch):
+    """The Starts, a stand-in for the process class keeping each claude in
+    it. Each one's process group is killed after the test."""
+    made = Starts()
+
+    class Started(subprocess.Popen):
+        def __init__(self, *args, **kwargs):
+            try:
+                super().__init__(*args, **kwargs)
+                made.claudes.append(self)
+            finally:
+                made.then()
+
+    monkeypatch.setattr(subprocess, "Popen", Started)
+    yield made
+    stop(*made.claudes, group=True)
+
+
+@SIGNALS
+def test_a_stop_inside_the_start_of_claude_terms_it_waits_for_it_and_raises_signalled(
+        tmp_path, run_handlers, starts, signum):
+    starts.then = lambda: signal.raise_signal(signum)
+
+    with pytest.raises(lens_bench._Signalled):
+        run_claude(tmp_path, "sleep", "300")
+
+    [claude] = starts.claudes
+    assert (claude.returncode, alive(claude.pid)) == (-signal.SIGTERM, False)
+
+
+@pytest.fixture
+def terms(monkeypatch):
+    """The TERMs of claude's process group, a stand-in for os.killpg: the
+    (group, signal) of each call, in <sent>. Each call runs the next of
+    <steps> in place of the real one, and the real one once they run out."""
+    made = SimpleNamespace(sent=[], steps=[])
+
+    def killpg(group, signum):
+        made.sent.append((group, signum))
+        if made.steps:
+            made.steps.pop(0)()
+        else:
+            REAL_KILLPG(group, signum)
+
+    monkeypatch.setattr(os, "killpg", killpg)
+    return made
+
+
+def raise_term():
+    signal.raise_signal(signal.SIGTERM)
+
+
+def refuse():
+    raise PermissionError(errno.EPERM, os.strerror(errno.EPERM))
+
+
+def raise_term_and_refuse():
+    raise_term()
+    refuse()
+
+
+class StoppedAfterWait(Wakeup):
+    """The real Wakeup, a real TERM raised once a wait has read claude's
+    end."""
+
+    def wait(self, child):
+        read = super().wait(child)
+        raise_term()
+        return read
+
+
+def test_a_stop_once_the_wait_has_read_claude_s_end_raises_signalled_and_sends_no_term(
+        tmp_path, run_handlers, starts, terms):
+    with pytest.raises(lens_bench._Signalled):
+        run_claude(tmp_path, "sh", "-c", "exit 3", wakeup=StoppedAfterWait)
+
+    assert (starts.claudes[0].returncode, terms.sent) == (3, [])
+
+
+def test_a_stop_during_a_start_that_fails_raises_signalled(tmp_path, run_handlers, starts, terms):
+    starts.then = raise_term
+
+    with pytest.raises(lens_bench._Signalled):
+        run_claude(tmp_path, "no-such-claude-command")
+
+    assert (starts.claudes, terms.sent) == ([], [])
+
+
+def test_a_second_stop_while_claude_is_stopped_terms_its_group_again(
+        tmp_path, run_handlers, starts, terms):
+    # The first TERM never reaches claude, so only the second one ends it.
+    starts.then = raise_term
+    terms.steps = [raise_term]
+
+    with pytest.raises(lens_bench._Signalled):
+        run_claude(tmp_path, "sleep", "300")
+
+    [claude] = starts.claudes
+    assert (claude.returncode, terms.sent) == (
+        -signal.SIGTERM, [(claude.pid, signal.SIGTERM)] * 2)
+
+
+@pytest.mark.parametrize("steps", [
+    [refuse],
+    [raise_term, refuse],
+    [raise_term_and_refuse],
+], ids=["first", "second", "stop-in-the-pipe"])
+def test_a_refused_term_passes_its_refusal_on_with_claude_not_waited_for(
+        tmp_path, run_handlers, starts, terms, steps):
+    starts.then = raise_term
+    terms.steps = list(steps)
+
+    with pytest.raises(lens_bench._Failed) as failure:
+        run_claude(tmp_path, "sleep", "300")
+
+    [claude] = starts.claudes
+    assert (str(failure.value), claude.returncode) == (REFUSED_TERM % claude.pid, None)
+    assert len(terms.sent) == len(steps)
+
+
+class Broken(Exception):
+    """What a test's wait raises that is not a stop."""
+
+
+class BrokenOnce(Wakeup):
+    """The real Wakeup, its first wait raising Broken."""
+
+    broken = False
+
+    def wait(self, child):
+        if not self.broken:
+            self.broken = True
+            raise Broken()
+        return super().wait(child)
+
+
+def test_another_exception_out_of_the_wait_passes_on_once_claude_is_termed_and_waited_for(
+        tmp_path, run_handlers, starts, terms):
+    with pytest.raises(Broken):
+        run_claude(tmp_path, "sleep", "300", wakeup=BrokenOnce)
+
+    [claude] = starts.claudes
+    assert (claude.returncode, terms.sent) == (-signal.SIGTERM, [(claude.pid, signal.SIGTERM)])
+
+
+def test_a_stop_between_installing_the_do_nothing_handlers_stops_claude(
+        tmp_path, run_handlers, starts, monkeypatch):
+    stop_raised_once_set(monkeypatch, do_nothing, OTHER_STOP.get)
+
+    with pytest.raises(lens_bench._Signalled):
+        run_claude(tmp_path, "sleep", "300")
+
+    assert [claude.returncode for claude in starts.claudes] == [-signal.SIGTERM]
+
+
+def test_a_stop_between_restoring_the_run_s_handlers_raises_signalled_with_claude_ended(
+        tmp_path, run_handlers, starts, monkeypatch):
+    stop_raised_once_set(monkeypatch, lens_bench._on_signal, lambda signum: signum)
+
+    with pytest.raises(lens_bench._Signalled):
+        run_claude(tmp_path, "sh", "-c", "exit 3")
+
+    assert [claude.returncode for claude in starts.claudes] == [3]
+
+
+def test_the_run_s_handlers_are_back_after_claude_runner_returns(tmp_path, run_handlers):
+    run_claude(tmp_path, "true")
+
+    assert [signal.getsignal(signum) for signum in STOPS] == [lens_bench._on_signal] * 2
+
+
+def test_the_run_s_handlers_are_back_after_claude_runner_raises(tmp_path, run_handlers, starts):
+    starts.then = raise_term
+
+    with pytest.raises(lens_bench._Signalled):
+        run_claude(tmp_path, "sleep", "300")
+
+    assert [signal.getsignal(signum) for signum in STOPS] == [lens_bench._on_signal] * 2
 
 
 # --- end to end ------------------------------------------------------------------------
