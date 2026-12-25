@@ -8,7 +8,6 @@ from that origin. Each case asserts the tip on origin, the approval record,
 the labels, comments and claims left, and the messages."""
 from __future__ import annotations
 
-import os
 import shutil
 from pathlib import Path
 from typing import NamedTuple
@@ -789,9 +788,9 @@ def test_a_side_checkout_on_another_branch_than_the_pr_s_is_set_aside_before_any
 
 def test_a_wait_file_of_syncs_goes_once_the_sync_lands(t):
     assert t.tick(push_through=staticmethod(unreached)) == 0
-    assert os.listdir(t.path("merge-wait")) != []
+    assert t.kept("merge-wait") != []
 
     assert t.tick() == 0
     t.seed.checks(12, "all", "pending")
     assert t.tick() == 0
-    assert os.listdir(t.path("merge-wait")) == ["12-" + t.pr_tip()]
+    assert t.kept("merge-wait") == ["12-" + t.pr_tip()]
