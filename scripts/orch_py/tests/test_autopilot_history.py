@@ -222,6 +222,9 @@ def test_a_run_that_starts_no_session_adds_no_line(w, prevent):
 FORMAT = '{"format": 1}\n'
 OLDER = line("finished", issue=3, title="An older one")
 CUT = OLDER[:40]
+# A session's line this module would write otherwise: it has a field more, and
+# a title that is no text.
+FOREIGN = json.dumps({"by": "hand", **json.loads(line("finished", issue=6, title=5))}) + "\n"
 ENDED = line("continues", title="")
 
 
@@ -487,14 +490,19 @@ def test_a_tick_with_no_session_log_leaves_a_filled_history_and_no_later_tick_fi
     assert history(t) == FORMAT
 
 
-@pytest.mark.parametrize("before", [OLDER, OLDER + CUT, CUT + "\n" + OLDER, OLDER[:-1]],
-                         ids=["whole", "cut-short-last", "cut-short-first", "no-newline"])
-def test_the_fill_keeps_the_whole_lines_already_there(t, before):
+@pytest.mark.parametrize("before,kept", [
+    (OLDER, OLDER),
+    (OLDER + CUT, OLDER),
+    (CUT + "\n" + OLDER, OLDER),
+    (OLDER[:-1], OLDER),
+    (FOREIGN, FOREIGN),
+], ids=["whole", "cut-short-last", "cut-short-first", "no-newline", "foreign"])
+def test_the_fill_keeps_the_whole_lines_already_there(t, before, kept):
     logged(t, 4, "spec", STARTED)
     put(t, before)
 
     assert t.tick() == 0
-    assert history(t) == FORMAT + OLDER + filled_line("unknown", 4, "spec", STARTED)
+    assert history(t) == FORMAT + kept + filled_line("unknown", 4, "spec", STARTED)
 
 
 def test_the_fill_leaves_out_the_log_of_a_session_that_has_a_line(t):
@@ -615,17 +623,18 @@ TOO_OLD = line("finished", issue=1, start=YEAR_AGO - 60, end=YEAR_AGO - 1)
 JUST_KEPT = line("finished", issue=2, start=YEAR_AGO - 60, end=YEAR_AGO)
 
 
-@pytest.mark.parametrize("before", [
-    FORMAT + TOO_OLD + JUST_KEPT + OLDER,
-    FORMAT + TOO_OLD + JUST_KEPT + CUT + "\n" + OLDER + CUT,
-    FORMAT + JUST_KEPT + OLDER[:-1],
-], ids=["old-line", "cut-short-lines", "no-newline"])
-def test_housekeeping_drops_the_lines_older_than_a_year_and_the_cut_short_ones(t, before):
+@pytest.mark.parametrize("before,kept", [
+    (TOO_OLD + JUST_KEPT + OLDER, JUST_KEPT + OLDER),
+    (TOO_OLD + JUST_KEPT + CUT + "\n" + OLDER + CUT, JUST_KEPT + OLDER),
+    (JUST_KEPT + OLDER[:-1], JUST_KEPT + OLDER),
+    (TOO_OLD + FOREIGN, FOREIGN),
+], ids=["old-line", "cut-short-lines", "no-newline", "foreign"])
+def test_housekeeping_drops_the_lines_older_than_a_year_and_the_cut_short_ones(t, before, kept):
     t.stamp(None)
-    put(t, before)
+    put(t, FORMAT + before)
 
     assert t.tick() == 0
-    assert history(t) == FORMAT + JUST_KEPT + OLDER
+    assert history(t) == FORMAT + kept
 
 
 def test_a_tick_with_no_housekeeping_due_keeps_a_filled_history_as_it_is(t):
