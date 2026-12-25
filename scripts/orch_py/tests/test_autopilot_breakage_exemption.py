@@ -163,13 +163,13 @@ def test_a_conflicting_fix_gets_its_sync_request_while_another_pr_s_is_held(d):
     assert d.seed.pr_comments_of(14) == []
 
 
-def fix_failing(d, commit=TIP):
+def fix_failing(d):
     """PR #14, the fix, failing its check build at orch:done, its head holding
-    <commit> as the newest of main's."""
+    TIP as the newest of main's."""
     d.pr(9, 14)
     repairs(d, 9)
     d.seed.commit_checks(head_of(14), check("fail", "build", 10))
-    d.holds(14, commit)
+    d.holds(14, TIP)
 
 
 FIX_STOP = (
@@ -212,18 +212,6 @@ def test_a_failing_fix_tested_with_a_base_commit_not_green_gets_the_ci_stop(d, b
 
     assert d.tick() == 0
     assert_fix_stopped(d, earlier=2)
-
-
-def test_a_failing_fix_not_synced_with_its_failing_base_gets_a_recovery_sync(d):
-    d.base(TIP, OLDER)
-    fix_failing(d, OLDER)
-
-    assert d.tick() == 0
-    # The sync was due, and this host has no side checkout to make it in.
-    [stop] = d.seed.comments_of(9)
-    assert stop.startswith(marker_of("failure", "sync"))
-    assert "no side checkout on this host holds issue #9" in stop
-    assert d.seed.pr_comments_of(14) == []
 
 
 def test_after_a_failed_listing_a_failing_pr_waits_with_no_notice_until_the_next_tick(d):

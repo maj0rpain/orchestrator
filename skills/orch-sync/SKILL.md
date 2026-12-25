@@ -164,9 +164,10 @@ call:
   branch first). On a PR approved for merging, that also lets the watcher merge
   it, and the comment says so. On any other PR nothing is merged: with
   `auto-sync` on, the watcher files a new sync request by itself once the PR
-  conflicts with its base and the base's CI is not failing, or
-  `orch.sh autopilot sync <issue>` syncs now; with it off, that command syncs
-  again. The command writes the comment that fits.
+  conflicts with its base and the base's CI is not failing (the PR that repairs
+  that base does not wait for its CI), or `orch.sh autopilot sync <issue>` syncs
+  now; with it off, that command syncs again. The command writes the comment
+  that fits.
 - **Failure stop** - `bash "$ORCH" autopilot sync-fail "<reason>"`: adds
   `needs-human` with a stop comment naming the reason and **keeps**
   `orch:sync`, so `orch.sh autopilot resume` retries the sync. A retried

@@ -1139,8 +1139,10 @@ or accept it, then remove `needs-human`):
   the watcher follows up on it as on any other PR of a flow at `done` (see
   **Lifecycle**), with a new sync request once it conflicts with its base and
   the base's CI is not failing, and with a base notice, a recovery sync or a
-  `ci` stop while its checks fail. `orch.sh autopilot sync <issue>` syncs now;
-  with `auto-sync` off, run that command to sync again;
+  `ci` stop while its checks fail. The PR that repairs a base breakage gets the
+  sync request also while its base is failing, and no base notice.
+  `orch.sh autopilot sync <issue>` syncs now; with `auto-sync` off, run that
+  command to sync again;
 - a **merge stop**: the merge queue set an approved PR aside, because its checks
   failed, a wait on it ran too long (see **Lifecycle**), it has no checks at
   all, it could not be synced with its base, the base's protection blocks its
@@ -1155,9 +1157,10 @@ or accept it, then remove `needs-human`):
   branch does not, so the failure is the PR's own, or comes from combining the
   PR with its base. The comment on the issue names the PR, the failed checks and
   the base commit the PR was tested with, and says that this commit passed its
-  CI, that the base runs none, or that the commit's CI is not known. On the PR
-  that repairs a base breakage it says instead that the base's CI was left out
-  of account. The watcher
+  CI, that the base runs none, or that the commit's CI is not known. The PR that
+  repairs a base breakage gets this stop also while its base is failing: its
+  checks either are not repaired yet or fail because of the PR itself, and the
+  comment says instead that the base's CI was left out of account. The watcher
   stops at most once for the same head commit and reruns no check of a PR: push
   a fix, or rerun the checks on GitHub when they look flaky, then remove the
   label;

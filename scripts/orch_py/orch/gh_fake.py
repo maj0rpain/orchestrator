@@ -1985,10 +1985,7 @@ class FakeGh:
         as prs_open reads it. A search, cut at the effective issue-list
         limit, the oldest dropped, with a warning when the cut is reached."""
         self._failing("adapter_prs_merged_closing")
-        rows = [MergedPr(n, _pr_head(self.store, n) or "", _merged_at(self.store, n),
-                         _closing(self.store, n), _cross_repository_flag(self.store, n),
-                         _merge_commit(self.store, n))
-                for n in self._cut(self._merged_into(base, since), search=True)]
+        rows = [self._merged_pr(n) for n in self._cut(self._merged_into(base, since), search=True)]
         real.pr_list_limit_warn(self.env, len(rows), real.merged_prs_phrase(base, since),
                                 search=True)
         return rows
@@ -2001,9 +1998,13 @@ class FakeGh:
         self._pr_known(n)
         if _pr_state(self.store, n) != "MERGED" or _pr_base(self.store, n) != base:
             return []
-        return [MergedPr(n, _pr_head(self.store, n) or "", _merged_at(self.store, n),
-                         _closing(self.store, n), _cross_repository_flag(self.store, n),
-                         _merge_commit(self.store, n))]
+        return [self._merged_pr(n)]
+
+    def _merged_pr(self, n: int) -> MergedPr:
+        """The stored merged PR #<n> as a listing of merged PRs gives it."""
+        return MergedPr(n, _pr_head(self.store, n) or "", _merged_at(self.store, n),
+                        _closing(self.store, n), _cross_repository_flag(self.store, n),
+                        _merge_commit(self.store, n))
 
     def prs_merged_bodies(self, base: str, since: str) -> str:
         """The stored body of every merged PR into <base>, newest first,
