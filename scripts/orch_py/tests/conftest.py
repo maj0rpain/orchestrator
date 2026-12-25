@@ -1079,6 +1079,49 @@ def declined_push(ref_line):
                       % ref_line)
 
 
+# git's stderr for a push whose connection to the remote is cut off.
+CUT_OFF = "fatal: the remote end hung up unexpectedly"
+
+
+def unanswered_push(lands, stderr=CUT_OFF + "\n"):
+    """An InterceptingGit's push hook for a push the remote never answers:
+    git reports it as failed with <stderr>, having landed first where
+    <lands>."""
+    def unanswered(land):
+        if lands:
+            assert land() is None
+        return GitFailure(128, stderr)
+    return unanswered
+
+
+class InterceptingGit(Git):
+    """The real adapter with a case's hooks, held by every adapter bound from
+    it too, around what it is asked for. <push_through>(land) is called for
+    each push and gives its answer; land() makes the real push and returns
+    its answer. <config_set_through>(key) is called for each config write: a
+    GitFailure it returns is the write's answer, None lets the real write
+    through."""
+
+    def __init__(self, cwd, push_through=None, config_set_through=None):
+        super().__init__(cwd=cwd)
+        self.push_through = push_through
+        self.config_set_through = config_set_through
+
+    def at(self, path):
+        return InterceptingGit(super().at(path).cwd, self.push_through, self.config_set_through)
+
+    def push(self, remote, refspec):
+        land = functools.partial(super().push, remote, refspec)
+        return land() if self.push_through is None else self.push_through(land)
+
+    def config_set(self, scope, key, value):
+        if self.config_set_through is not None:
+            failure = self.config_set_through(key)
+            if failure is not None:
+                return failure
+        return super().config_set(scope, key, value)
+
+
 def git_identity(root):
     """The test author t with signing off, set in the repository at <root>'s
     own config, for the commits git makes there outside run_git - a rebase
