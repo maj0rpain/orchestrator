@@ -52,7 +52,7 @@ from __future__ import annotations
 import locale
 import os
 import re
-from typing import List, Mapping, NamedTuple, Optional, Sequence, Tuple
+from typing import List, Mapping, NamedTuple, Optional, Sequence
 
 from orch import dashboard_compose
 from orch import docker as docker_adapter
@@ -124,6 +124,15 @@ class Target(NamedTuple):
     project: Optional[str]
     label: str
     refusal: Optional[str] = None
+
+
+class Upped(NamedTuple):
+    """What upping a built project came to: its summary line's <outcome> word
+    and <detail>, and whether it <failed>, which the exit status is read from,
+    never from the word."""
+    outcome: str
+    detail: str
+    failed: bool
 
 
 # docker/.env's project: the argument `default` names it, and discovery
@@ -281,23 +290,24 @@ class Up:
         return busy_list(live)
 
     def up_unless_busy(self, compose: Compose, existing: Optional[bool],
-                       has_sessions: bool) -> Tuple[str, str]:
-        """Ups the built project unless it is busy and not forced: its
-        summary line's outcome and detail. <existing> is whether it had a
-        container before the build, None when that could not be read. A
-        project that <has_sessions> can be busy, any other never is."""
+                       has_sessions: bool) -> Upped:
+        """Ups the built project unless it is busy and not forced: an Upped,
+        its summary line's outcome and detail and whether the up failed; a
+        busy skip is no failure. <existing> is whether it had a container
+        before the build, None when that could not be read. A project that
+        <has_sessions> can be busy, any other never is."""
         # Read after the build, which can run for minutes while the old
         # container's watcher picks up an issue: the up acts on this answer.
         busy = self.busy(compose) if has_sessions else ""
         if busy and not self.force:
-            return "skipped", "busy: " + busy
+            return Upped("skipped", "busy: " + busy, failed=False)
         if not self.docker.up(compose, recreate=bool(busy)):
-            return "failed", self.baked
+            return Upped("failed", self.baked, failed=True)
         # A container list that could not be read (None) claims no fresh
         # project: only a read listing none is `created`.
         outcome = "created" if existing is False else "rebuilt"
         killed = " forced: killed " + busy if busy else ""
-        return outcome, self.baked + killed
+        return Upped(outcome, self.baked + killed, failed=False)
 
     def compose(self, target: Target) -> Compose:
         """The compose project of <target>."""
@@ -377,12 +387,12 @@ class Up:
         if not self.docker.build(compose, fresh=self.fresh):
             summary_line(compose.file, pname, "failed", self.baked)
             return False
-        outcome, detail = self.up_unless_busy(compose, existing, has_sessions)
-        summary_line(compose.file, pname, outcome, detail)
+        upped = self.up_unless_busy(compose, existing, has_sessions)
+        summary_line(compose.file, pname, upped.outcome, upped.detail)
         # The build is what replaces an image, so every outcome after it
         # reaches this one removal.
         self.remove_replaced(compose, old_ids)
-        return outcome != "failed"
+        return not upped.failed
 
 
 def run(argv: Sequence[str], env: Mapping[str, str], root: str) -> int:
