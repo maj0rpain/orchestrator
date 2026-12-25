@@ -32,7 +32,8 @@ env-file setting: compose sets it to the repo volume's mount target and the
 tests use it to place the clone. ORCH_SH names the installed plugin's orch.sh.
 A variable set to the empty string counts as unset. The environment check
 also refuses a REPO of any other form - a clone URL, whose line names the
-value to set and never echoes the URL, or a bare name - and a set
+value to set where that is of PRINTABLE_NAME_PATTERN's form, else the accepted
+form, and never echoes the URL, or a bare name - and a set
 ORCH_PARALLEL that is not a positive integer, as `parallel show` rules,
 before gh or any orch call runs. ORCH_PARALLEL is the parallel
 cap, written to the global orchestrator.parallel key (not an autopilot

@@ -27,7 +27,7 @@ from conftest import (AUTOPILOT, CLAUDE, FOREIGN_LEFT_OUT, GH_502, GITHUB_ORIGIN
                       RECLAIM_DONE, TICKET7, TICKET_PARENT, CloseReasonsRecorded, added, am_stopped,
                       committed, conflicting, died_of, fake, git_dir_of, git_repo, has_branch,
                       hold_flow, mid_rebase, move_elsewhere, orch_tw, read_only, rebasing,
-                      run_git, stopped_am, tip, write, wt_path)
+                      run_git, seed_foreign_12, stopped_am, tip, write, wt_dir, wt_path)
 from orch import ticket
 from orch.cli import run_context
 from orch.git import Git, GitFailure
@@ -441,12 +441,6 @@ def reclaim(seed, env=None):
     return orch_ticket(seed, "reclaim", str(SPEC), env=env)
 
 
-def merged(seed, capsys, n):
-    """Ticket <n> landed by `ticket merge`, its output drained."""
-    assert orch_ticket(seed, "merge", str(n)) == 0
-    capsys.readouterr()
-
-
 def has_worktree(repo, n):
     return os.path.exists(wt_path(repo, n) + "/.git")
 
@@ -463,7 +457,7 @@ def test_a_reported_merged_ticket_is_closed_and_removed_and_a_rerun_does_nothing
                                                                                  monkeypatch):
     reclaim_setup(ticket7_repo, seed, capsys, 1)
     report(ticket7_repo, 7)
-    merged(seed, capsys, 7)
+    assert orch_ticket(seed, "merge", "7") == 0
     gh = CloseReasonsRecorded(seed)
     move_elsewhere(tmp_path, monkeypatch)
 
@@ -481,8 +475,8 @@ def test_a_reported_unmerged_dirty_ticket_is_reset_merged_closed_and_removed(tic
                                                                              capsys):
     reclaim_setup(ticket7_repo, seed, capsys, 1)
     report(ticket7_repo, 7)
-    Path(wt_path(ticket7_repo, 7), "untracked.txt").write_text("junk\n")
-    Path(wt_path(ticket7_repo, 7), "t7.txt").write_text("work 7\nmore\n")
+    (wt_dir(ticket7_repo, 7) / "untracked.txt").write_text("junk\n")
+    (wt_dir(ticket7_repo, 7) / "t7.txt").write_text("work 7\nmore\n")
     work(ticket7_repo, "other.txt", "landed-first")
 
     assert reclaim(seed) == 0
@@ -523,8 +517,8 @@ def test_a_reported_worktree_left_mid_rebase_is_reset_then_its_conflict_reported
 
 def test_unreported_worktrees_are_discarded_leaving_their_tickets_open(ticket7_repo, seed, capsys):
     reclaim_setup(ticket7_repo, seed, capsys, 2)
-    Path(wt_path(ticket7_repo, 8), "untracked.txt").write_text("junk\n")
-    Path(wt_path(ticket7_repo, 8), "t8.txt").write_text("work 8\nmore\n")
+    (wt_dir(ticket7_repo, 8) / "untracked.txt").write_text("junk\n")
+    (wt_dir(ticket7_repo, 8) / "t8.txt").write_text("work 8\nmore\n")
 
     assert reclaim(seed) == 0
 
@@ -544,7 +538,7 @@ def test_a_ticket_worktree_holding_a_nested_repository_is_reclaimed(ticket7_repo
     reclaim_setup(ticket7_repo, seed, capsys, 1)
     if is_reported:
         report(ticket7_repo, 7)
-    git_repo(Path(wt_path(ticket7_repo, 7), "fixture"))
+    git_repo(wt_dir(ticket7_repo, 7) / "fixture")
 
     assert reclaim(seed) == 0
 
@@ -622,13 +616,8 @@ def test_a_collapsed_ticket_already_landed_keeps_its_report_and_the_spec_open(ti
 
 def test_reclaim_leaves_the_local_issue_a_foreign_sub_issue_shares_its_number_with(
         ticket_repo, seed, capsys):
-    for n in (12, 30, 31, 40, 41):
-        seed.issue(n, "open")
-    seed.comment(12, "ann", "2026-01-01T00:00:00Z", "Unrelated.")
-    seed.sub_issue(30, 12)
-    seed.blocked_by(12, 31)
-    seed.sub_issue(40, 41)
-    seed.foreign_sub_issue(40, "other-owner/other-repo", 12)
+    seed.issue(12, "open")
+    seed_foreign_12(seed)
     exclude_orch_dirs(Git())
     hold_flow(ticket_repo, phase="implement", branch=TICKET_PARENT, issue=40)
     report(ticket_repo, 12)

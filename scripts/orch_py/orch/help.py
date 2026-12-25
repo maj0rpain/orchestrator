@@ -161,9 +161,14 @@ orch.sh - deterministic operations for the orchestrator flow
                               hand and takes the label off, with a comment,
                               where it cannot count or others have pushed
                               commits since; and per base
-                              branch it takes the oldest approved PR, syncs it
+                              branch it takes one approved PR - one up to date
+                              with its base first, then one being synced, then
+                              the oldest issue's - syncs it
                               in its side checkout when it lacks the base's
-                              tip, merges it once its CI is green, or
+                              tip and the base has settled since the watcher's
+                              last merge into it (it has a newer commit, or
+                              30 seconds have passed), merges it once its CI
+                              is green, or
                               sets it aside with needs-human when its CI failed,
                               it could not be synced, a wait on it ran too long,
                               the base's protection blocks it or GitHub refused,
@@ -216,8 +221,19 @@ orch.sh - deterministic operations for the orchestrator flow
                               and starts
                               `autopilot run` detached. Claude Code only;
                               needs orchestrator.autopilot.permission-mode
+  autopilot tick --queue      the merge queue alone, between two ticks: look
+                              once, with one GitHub request each, at the PRs
+                              the last tick left waiting for their CI or their
+                              mergeability, and with a git fetch at the base
+                              branches yet to settle after a merge, and where
+                              the checks have finished, the PR has changed or a
+                              base has settled, check the merge approvals and
+                              take the queue's steps as a tick does; no GitHub
+                              call with no PR waiting and no base settled, or
+                              while a GitHub pause holds
   autopilot watch [--every <seconds>]
-                              repeat tick (default 60 s) until interrupted;
+                              repeat tick (default 60 s) until interrupted,
+                              with tick --queue every 15 s between two ticks;
                               one live watch per clone (a pidfile under the
                               git common directory), a failed tick reported
                               on stderr and the loop carried on
@@ -945,7 +961,10 @@ orch.sh - deterministic operations for the orchestrator flow
                               finding's resolved fields as bold-labelled
                               paragraphs, a **Location:** line per location
                               and an **Audited at:** line with the commit
-                              audit begin recorded; labelled needs-triage and
+                              audit begin recorded; a field beginning with a
+                              code fence stands below its label, after a blank
+                              line, and a fence a field leaves open is closed
+                              after it. Labelled needs-triage and
                               the category. An open issue with the title
                               files nothing. Then a **Related:** #a #b
                               paragraph is written into each issue whose
@@ -970,7 +989,8 @@ orch.sh - deterministic operations for the orchestrator flow
                               axis),
                               creating the labels if missing; prints the number.
                               The body is rendered from the parts - the finding
-                              file, then one labelled line per flag - and
+                              file, a line closing a code fence it leaves
+                              open, then one labelled line per flag - and
                               refused before any write unless it parses back
                               to them. <line> is N or N-M
   review known-items <path> <loop boundary>

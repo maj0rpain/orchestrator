@@ -366,7 +366,7 @@ def test_a_different_or_untrusted_comment_never_suppresses_the_post(
     assert seed.comments_of(51) == [body, POSTED]
 
 
-def test_any_other_failed_gh_call_dies_with_ghs_first_line(orch, seed, comment):
+def test_a_failed_state_and_labels_read_dies_with_ghs_first_line(orch, seed, comment):
     triaged(seed, 2, "review:major", "needs-triage", "bug")
     seed.fail("adapter_issue_state_labels", GH_502)
 
@@ -710,7 +710,7 @@ def test_a_new_bundle_closes_its_members_reading_none_of_their_comments(seed, ne
 class CloseDoesNothing(FakeGh):
     """The gh fake, its close reporting success and closing nothing."""
 
-    def issue_close(self, n, reason="", comment="", duplicate_of=None):
+    def issue_close(self, *_args, **_kwargs):
         pass
 
 

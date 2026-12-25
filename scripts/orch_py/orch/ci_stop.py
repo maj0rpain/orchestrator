@@ -10,11 +10,10 @@ from __future__ import annotations
 
 from typing import Sequence
 
-from orch.base_ci import ci_commit
+from orch.base_ci import BaseCi, checked_commit
 from orch.ci import ci_names_block
 from orch.gh import OpenPr
 from orch.markdown import code_span
-from orch.merge_queue import BaseCi
 
 
 def ci_stop_detail(pr: OpenPr, base: BaseCi, tested_with: str, failed: Sequence[str]) -> str:
@@ -23,7 +22,7 @@ def ci_stop_detail(pr: OpenPr, base: BaseCi, tested_with: str, failed: Sequence[
     of that branch it was tested with. Only a commit that has a CI to read can
     be known as that one; the commit the PR contains stands for any other.
     Raises GhFailed on a failed read."""
-    if ci_commit(base.commits, tested_with) is not None:
+    if checked_commit(base.commits, tested_with) is not None:
         base_words = ("It was tested with the base commit %s, which passed its own CI."
                       % tested_with)
     elif base.runs_none:

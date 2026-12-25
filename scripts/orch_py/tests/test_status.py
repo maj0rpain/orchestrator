@@ -6,7 +6,6 @@ repository's directory, a real repository - and the gh fake; the listing against
 repositories under tmp_path, since git's worktree semantics are git's. Every
 expected text is a literal of the noun's output, byte for byte."""
 from __future__ import annotations
-from pathlib import Path
 
 import pytest
 
@@ -22,7 +21,7 @@ from conftest import (
     run_git,
     uat_default_clone,
     worktree_add,
-    wt_path,
+    wt_dir,
 )
 from orch import status
 from orch.cli import run_context
@@ -142,7 +141,7 @@ def clone(tmp_path):
     committed(main, {"a.txt": "a\n"}, "first")
     run_git(main, "branch", "-M", "main")
     hold_flow(main, slug="main-flow", phase="spec", issue=7, base="main")
-    worktree_add(main, Path(wt_path(main, 4)), "-b", "main--t4")
+    worktree_add(main, wt_dir(main, 4), "-b", "main--t4")
     worktree_add(main, tmp_path.resolve() / "bare-hand", "-b", "bare-hand")
     lines = ("flow:      main-flow\nphase:     spec\nissue:     7\nbase:      main\n"
              "branch:    -\nPR:        -\nreview:    iteration 0 of 5\nredo:      0\n\n"

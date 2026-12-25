@@ -499,7 +499,7 @@ count.
 The PR of an open `base-broken` issue, from a branch `orch/<issue>-...` into the
 base that issue names, is not held by the breakage it repairs:
 
-- once you approved it, the merge queue takes it before every older issue while
+- once you approved it, the merge queue takes it before every other PR while
   the base is failing. It is synced with the base first, needs green CI of its
   own, and is merged only at the commit that was tested. The other PRs of that
   base go on waiting;
@@ -569,11 +569,22 @@ first, then takes at most one step per base branch, then picks up sessions. A
 usage limit does not hold the queue, since its steps start no session; a pause
 for GitHub's API limits does.
 
-On each base branch the turn is the oldest issue's, but while the base is
-failing the PR of its open `base-broken` issue goes first. An issue with
-`needs-human` is passed over; one that is claimed, at `orch:running` or
-`orch:sync`, or whose earlier session has not yet exited is waited for. The step
-then reads, in order:
+On each base branch the turn goes, in this order, to:
+
+1. the PR of the base's open `base-broken` issue, while the base is failing;
+2. a PR that contains the base's newest commit, so that its CI run is used;
+3. a PR whose issue is at `orch:sync` or has a sync session running;
+4. any other PR.
+
+Between equals the oldest issue goes first. So you can approve PRs in any order
+and at any time: a newly approved PR that is behind its base never takes the
+turn from one that is up to date. The order is judged afresh on every tick, from
+the clone's git and the issues' labels. A PR whose head commit the clone does
+not have counts as not up to date.
+
+An issue with `needs-human` is passed over; when the turn falls to one that is
+claimed, at `orch:running` or `orch:sync`, or whose earlier session has not yet
+exited, it is waited for. The step then reads, in order:
 
 1. **The base branch's CI**, on the newest commit whose checks have all finished
    among the last 20 of its first-parent history. A failed or cancelled check
@@ -585,7 +596,8 @@ then reads, in order:
    going on holds nothing. The PR of the base's open `base-broken` issue is not
    held.
 2. **Whether the PR contains the base's tip.** One that does not is synced with
-   its base, and the step ends there; see below.
+   its base, once that base has settled after a merge, and the step ends there;
+   see below.
 3. **The PR's checks**: the required ones where there are any, else all of them.
    Pending or missing checks are waited for, and so is a mergeability GitHub has
    not computed yet. Failed checks set the PR aside, but not while a newer
@@ -613,6 +625,21 @@ The record is moved only when the approval covers everything the sync built on.
 Commits that somebody pushed without a new approval are taken in but not
 covered, so the next tick withdraws the approval, as it does when the record
 could not be moved (see **When it needs you**).
+
+After the watcher has merged a PR into a base branch, that base is given time to
+settle, so that the next PR is not synced, and its CI not run, just before a
+release commit lands: no PR of the queue is synced with that base until its
+newest commit is one that came after the merge, or 30 seconds have passed since
+the merge. The first tick, or run between two ticks (see below), that finds the
+base settled syncs the next PR. In a repo where nothing is pushed after a merge,
+or where GitHub's answer named no merge commit, the 30 seconds always pass; they
+are not a setting. The queues of other base branches go on. When the base cannot
+be fetched, the watcher's log says so and the base counts as not settled until
+the 30 seconds are over. The last merge into each base is kept in a file under
+`.orchestrator/autopilot/merge-settle/` in the main checkout. A file that is
+lost or dated in the future, one that cannot be written, which the log names,
+and a merge GitHub did not answer all mean no wait: the next PR may then need a
+second sync and CI run.
 
 A conflict leaves the merge in progress in the side checkout, and the tick files
 a sync request on the issue, with `auto-sync` off too; one that cannot be filed
@@ -652,6 +679,35 @@ the PR is merged, set aside or no longer approved, so removing `needs-human`
 starts a fresh wait. Losing the file only starts the wait again. One that
 cannot be written or removed is named in the watcher's log; while it cannot be
 written, the queue waits.
+
+Between two ticks, `autopilot watch` starts `orch.sh autopilot tick --queue`
+every 15 seconds, which does the queue's part alone, so a PR is merged within
+seconds of its CI finishing instead of on the next tick. The run looks once at
+each PR that the last tick, or the last such run, left waiting for its own
+checks or its mergeability, a PR just synced included, with one GitHub request
+per PR. Checks that are pending or not there yet, and a mergeability GitHub has
+not computed, are waited for on. When the checks that count have failed, or have
+passed and the mergeability is computed, or when the PR was closed, pushed to or
+lost `orch:merge`, the run checks the approvals and takes the queue's steps at
+once, as a tick does, and does nothing else of a tick. A PR whose look failed,
+or whose look started this, is not looked at again at that head before the next
+tick. A pause for GitHub's API limits holds the looks; a usage limit does not.
+
+After a merge, the same command also looks whether the base has settled, with a
+`git fetch` and no GitHub API call. The first run that finds it settled checks
+the approvals and takes the queue's steps, once for that merge, so the next PR
+is synced without waiting for a tick. This holds also when no PR was waited for
+on that base. Until then nothing is synced with the base, and a fetch that fails
+is named in the log and tried again by the next run.
+
+What there is to look at, the PRs waited for and the bases that have yet to
+settle, is kept in `.orchestrator/autopilot/queue-look` in the main checkout.
+Losing that file only means that nothing is looked at before the next tick, and
+one that cannot be written or removed is named in the log.
+
+Where a scheduler runs the ticks instead of `autopilot watch`, there are no such
+looks: the next tick does it all (see **Running it**).
+
 The watcher also writes two files into its clone's `.orchestrator/autopilot/`,
 whether or not a dashboard reads them (see **Dashboard**):
 
@@ -739,8 +795,11 @@ container is the boundary. Copy `docker/.env.example` to `docker/.env`
   `docker compose logs`, when `REPO`, `GH_TOKEN` or both Claude credentials are
   missing. A `REPO` of any other form, such as a clone URL or a bare repo name,
   is refused there too, before anything is cloned: a clone URL's line names the
-  value to set, any other line gives the accepted form, and a URL is never
-  printed, as it may carry a credential.
+  value to set where one can be named, any other line gives the accepted form,
+  and a URL is never printed, as it may carry a credential. No value is named
+  for a URL whose repo name cannot be read, or holds anything but the characters
+  a GitHub host, owner or repo name can hold - one with a query, a fragment or
+  an `@` in its path, say.
 - **Optional:** `ORCH_GIT_NAME` and `ORCH_GIT_EMAIL` (commits default to the
   token owner's login and GitHub noreply address); `ORCH_PERMISSION_MODE`
   (default `bypassPermissions`); `ORCH_<NAME>` for every other setting in the
@@ -959,10 +1018,22 @@ line:
 ### Running it
 
 Run `orch.sh autopilot watch [--every <seconds>]` (60 seconds by default), or
-have a scheduler (cron or similar) call `orch.sh autopilot tick`. The **pickup
-rule**: open, neither `orch:running` nor `needs-human`, and either a phase
-label other than `orch:done` with no open blocker, or `orch:done` with a sync
-request, while no limit pause holds. The issue of a base breakage is taken
+have a scheduler (cron or similar) call `orch.sh autopilot tick`.
+
+`autopilot watch` waits `<seconds>` from the end of one tick to the start of the
+next. In that pause it starts `orch.sh autopilot tick --queue` every 15 seconds,
+which looks at the PRs the merge queue waits for and at the bases yet to settle
+after a merge (see **Lifecycle**). It never runs two at once, nor one beside a
+tick: one that takes longer than the pause delays the next tick until it has
+ended. One that fails is named in the watcher's log and the watch goes on. The
+15 seconds are not a setting, and with `--every` at 15 or below there are no
+looks. A scheduler that runs the ticks gets none either, so there the queue
+moves only on a tick. Stopping the watch also stops the tick or the look it is
+running.
+
+The **pickup rule**: open, neither `orch:running` nor `needs-human`, and either
+a phase label other than `orch:done` with no open blocker, or `orch:done` with a
+sync request, while no limit pause holds. The issue of a base breakage is taken
 before all others. An issue at the review phase also waits while both its PR's
 CI and the base branch's are failing, except for the PR of that base's open
 `base-broken` issue (see **Lifecycle**).
@@ -1263,8 +1334,9 @@ tick there with exit 0.
 | `orch.sh autopilot settings` | Print the setting names, one per line, in the order `show` lists them; reads no config and validates nothing. |
 | `orch.sh autopilot start <issue> <plan-file>` | Post the plan comment and add `orch:spec`; prints the comment's URL and the label added on success, then `waits for #<m>,...` when the issue has open blockers; nothing on stdout on a failure. Refuses issues that wait for each other, naming the chain, with nothing posted. |
 | `orch.sh autopilot candidates [<n>... \| --all \| --limit <k>]` | List, one line per issue, whether a quick autopilot may send it (`eligible none`, `move` or `override`) or why not (`skip <reason>`). A blocked issue stays eligible, and its line ends in its open blockers (`6522 eligible move waits #6521`). Writes nothing. |
-| `orch.sh autopilot watch [--every <seconds>]` | Run the watcher, a tick every `<seconds>`. |
+| `orch.sh autopilot watch [--every <seconds>]` | Run the watcher, a tick every `<seconds>`, with `tick --queue` every 15 seconds between two ticks. |
 | `orch.sh autopilot tick` | Run the watcher once. |
+| `orch.sh autopilot tick --queue` | Between two ticks, look at the approved PRs the last tick left waiting for their CI or mergeability, and with a `git fetch` at the base branches that have yet to settle after a merge, and run the merge queue alone where a PR is ready, failed or changed, or a base has settled. Makes no GitHub call when no PR is waiting and no base has settled. |
 | `orch.sh autopilot questions` | List the repo's open `needs-human` autopilot issues: issue, kind (`question`, `replied` or `stop`), phase (`sync`, `merge` or `ci` for a stop at `orch:done`, `base` for a base stop at any phase) and comment URL. |
 | `orch.sh autopilot reply <issue> <file>` | Post `<file>` as a comment, then remove `needs-human`; refused unless the label is on and no reply follows the newest question (a re-entry comment is no reply). |
 | `orch.sh autopilot resume <issue>` | Remove `needs-human` from the issue, nothing else. |
@@ -1434,4 +1506,4 @@ and `orch.sh init`'s working-tree check catches any at flow start.
 
 | Command | What it does |
 | --- | --- |
-| `orch.sh route show` | Print the default route, `flow`, `quick`, `blueprint` or `autopilot`, from the git config key `orchestrator.route`, the clone's local value first, then the user's global one, read trimmed, so a padded value such as `"flow "` prints as `flow`, or `none` when it is unset or empty; any other value is refused, naming the key, the value and the four words, and a git config git cannot read is refused with `cannot read git config`. Set it with `git config [--global] orchestrator.route <route>`. |
+| `orch.sh route show` | Print the default route, `flow`, `quick`, `blueprint` or `autopilot`, from the git config key `orchestrator.route`, the clone's local value first, then the user's global one, its ASCII whitespace trimmed, so a value padded with it such as `"flow "` prints as `flow`, or `none` when it is unset or empty; any other value is refused, naming the key, the value and the four words, and a git config git cannot read is refused with `cannot read git config`. Set it with `git config [--global] orchestrator.route <route>`. |

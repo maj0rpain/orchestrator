@@ -2,7 +2,11 @@
 against the gh fake on a tmp_path store - the cases of the bash pr sections
 for the verbs that need no flow state: `pr release`, `pr comment`, `pr
 comments`, `pr fetch`, `pr update` and `pr read`, each usage line, and fork PRs
-(#1977) and no repo (#3050) across the verbs that list the branch's PRs.
+(#1977) and no repo (#3050) across the verbs that list the branch's PRs. The
+cases of orch.pr's departures from bash have no bash original: `pr update`
+holding a body's whole leading run of issue lines, where bash compared the
+first line alone, a body file that cannot be read, `pr release` bounded by the
+last release PR, and a listing cut at its limit.
 release, comment, comments, fetch and update for a handed checkout read from
 another repository's directory run on a real repository."""
 from __future__ import annotations
@@ -11,8 +15,8 @@ import os
 
 import pytest
 
-from conftest import (CLAUDE, GH_502, GITHUB_ORIGIN, CountingGh, comments_answer, fake, git_repo,
-                      orch_pr, outcome, run_git, snapshot, unreadable)
+from conftest import (CLAUDE, GH_502, GITHUB_ORIGIN, PR_LIMIT_WARNING, CountingGh, comments_answer,
+                      fake, git_repo, orch_pr, outcome, run_git, snapshot, unreadable)
 from orch import pr
 from orch.cli import run_context
 from orch.common import read_raw
@@ -441,12 +445,6 @@ def limited(limit):
     return dict(CLAUDE, ORCH_ISSUE_LIST_LIMIT="%d" % limit)
 
 
-def cut(what, limit):
-    """The warning that <what> reached the issue-list limit <limit>."""
-    return ("orch: %s reached the issue-list limit of %d - the oldest past it are missing"
-            " from this list\n" % (what, limit))
-
-
 def test_release_on_cut_merged_bodies_closes_what_the_kept_ones_refer_to_and_warns(
         seed, capsys, released, release_body):
     merged(seed, 60, "Refs #5")
@@ -455,7 +453,7 @@ def test_release_on_cut_merged_bodies_closes_what_the_kept_ones_refer_to_and_war
     seed.next_pr(70)
 
     assert orch_pr(seed, released, "release", "Release", release_body, env=limited(2)) == 0
-    assert capsys.readouterr() == ("70\n", cut("the PRs merged into uat", 2))
+    assert capsys.readouterr() == ("70\n", PR_LIMIT_WARNING % ("the PRs merged into uat", 2))
     assert seed.pr_body_of(70) == "Closes #6\nCloses #7\n\n" + read_raw(release_body)
 
 
@@ -465,7 +463,7 @@ def test_release_with_every_reference_past_the_merged_bodies_cut_has_nothing_to_
     merged(seed, 61, "No references here.")
     merged(seed, 63, "None here either.")
     seed.next_pr(70)
-    warning = cut("the PRs merged into uat", 2)
+    warning = PR_LIMIT_WARNING % ("the PRs merged into uat", 2)
 
     assert orch_pr(seed, released, "release", "Release", release_body, env=limited(2)) == 1
     assert capsys.readouterr() == ("", warning + NOTHING_TO_CLOSE)
@@ -487,7 +485,7 @@ def test_release_with_the_open_release_pr_past_the_cut_warns_and_fails_the_creat
     assert orch_pr(seed, released, "release", "Release", release_body, env=limited(2)) == 1
     out, err = capsys.readouterr()
     assert (out, err.startswith(
-        cut("the open PRs from uat into main", 2)
+        PR_LIMIT_WARNING % ("the open PRs from uat into main", 2)
         + "orch: ignored 2 PR(s) from forks for uat\n"
         "orch: gh could not open the release PR from uat into main: a pull request for branch"
         ' "uat" into branch "main" already exists:')) == ("", True)
@@ -506,7 +504,7 @@ def test_release_with_the_last_release_pr_past_the_cut_warns_and_reads_every_mer
 
     assert orch_pr(seed, released, "release", "Release", release_body, env=limited(3)) == 0
     assert capsys.readouterr() == (
-        "70\n", cut("the merged PRs from uat into main", 3)
+        "70\n", PR_LIMIT_WARNING % ("the merged PRs from uat into main", 3)
         + "orch: ignored 3 PR(s) from forks for uat into main\n")
     assert seed.pr_body_of(70) == "Closes #5\nCloses #7\n\n" + read_raw(release_body)
 
@@ -770,22 +768,13 @@ def test_update_keeps_a_refs_line_too(root, seed, mine, new_body):
     assert seed.pr_body_of(57) == "Refs #12\r\n\nInto uat, corrected.\n"
 
 
-@pytest.mark.parametrize("first", ["Adds nothing new.", "Closes #13", "Refs #12", ""])
-def test_update_refuses_a_file_not_opening_with_the_pr_s_issue_line(root, seed, capsys,
-                                                                    mine, new_body, first):
+@pytest.mark.parametrize("first", [
+    "Adds nothing new.", "Closes #13", "Refs #12", "", "Closes #12\nCloses #13",
+], ids=["no issue line", "another issue", "refs for closes", "empty first line",
+        "second issue line"])
+def test_update_refuses_a_file_whose_leading_issue_lines_are_not_the_pr_s(
+        root, seed, capsys, mine, new_body, first):
     new_body.write_text(first + "\n\nCorrected body.\n")
-    before = seed.pr_body_of(57)
-
-    assert orch_pr(seed, checkout_git(root), "update", str(new_body)) == 1
-    assert capsys.readouterr() == (
-        "", "orch: %s must open with PR #57's issue line, 'Closes #12' - refusing to replace the"
-            " body\n" % new_body)
-    assert seed.pr_body_of(57) == before
-
-
-def test_update_refuses_a_second_issue_line_under_the_pr_s_only_one(root, seed, capsys,
-                                                                    mine, new_body):
-    new_body.write_text("Closes #12\nCloses #13\n\nCorrected body.\n")
     before = seed.pr_body_of(57)
 
     assert orch_pr(seed, checkout_git(root), "update", str(new_body)) == 1

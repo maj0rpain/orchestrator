@@ -291,11 +291,11 @@ def test_a_base_the_queue_merged_into_is_read_again_and_its_new_tip_counts(t, an
         fails its CI."""
 
         def pr_merge(self, n, sha):
-            refusal = super().pr_merge(n, sha)
+            answer = super().pr_merge(n, sha)
             t.base(NEWEST, TIP)
             if not answered:
                 raise GhFailed("unexpected EOF\n")
-            return refusal
+            return answer
 
     t.approved(6, 11)
     t.pr(7, 12)

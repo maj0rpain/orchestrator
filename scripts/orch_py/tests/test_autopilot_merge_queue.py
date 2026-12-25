@@ -1,8 +1,9 @@
 """`orch.sh autopilot tick` working through the merge queue: which approved
 PR it takes per base branch, the base's own CI, the merge at the tested
 commit, the merge stop, the longest waits and their files, the claim a step
-takes and the reads that fail - run in-process through autopilot.run on the
-tick fixture of test_autopilot_tick.py, against the gh fake on a tmp_path store and the git
+takes and the reads that fail - and `tick --queue` between two ticks, which
+looks at the PRs waited for: run in-process through autopilot.run on the tick
+fixture of test_autopilot_tick.py, against the gh fake on a tmp_path store and the git
 fake, whose seeds are each base branch's tip and first-parent chain. Each case
 asserts the PRs' states, the labels, comments and claims left, and the
 tick's messages."""
@@ -13,12 +14,13 @@ import os
 
 import pytest
 
-from conftest import API_LIMIT, iso, marker_of, orch_autopilot
-from orch.gh import GhFailed
+from conftest import API_LIMIT, iso, marker_of, orch_autopilot, unreadable
+from orch.gh import Check, GhFailed, Merged
 from orch.gh_fake import SeededCheck
 from orch.git import GitFailure
 from orch.merge_approval import withdrawal_text
 from test_autopilot_merge import LABEL, record_text
+from test_autopilot_status_file import OperationsGh
 from test_autopilot_tick import NOW, TickCountingGh, Ticker, assert_untouched, head_of
 
 NOON = iso(NOW - 6 * 3600)
@@ -32,23 +34,20 @@ class Queue(Ticker):
 
     def approved(self, issue, pr, *labels, base="main", tip=TIP):
         """Issue #issue open at orch:done, carrying <labels> too, and its PR
-        #pr into <base>: approved at its head, which holds <tip>, green and
-        mergeable."""
+        #pr into <base>: approved at its head, which the clone holds and which
+        holds <tip>, green and mergeable."""
         self.seed.issue(issue, "open", "orch:done", *labels)
         self.open_pr(issue, pr, checks="green", base=base)
         self.seed.pr_labelled(pr, LABEL, "ann", NOON)
         self.seed.pr_comment(pr, "ann", NOON, record_text(head_of(pr)))
         self.seed.compared(tip, head_of(pr), "ahead")
+        self.git.seed("ancestry", tip, head_of(pr), answer=True)
 
-    def over(self, issue):
-        """The tick that took the claim on issue #<issue> gone: its tick
-        record names no live process."""
-        self.put("run/%d.tick" % issue, "999999 1\n")
-
-    def waits(self):
-        """The names of the wait files kept."""
-        folder = self.path("merge-wait")
-        return sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+    def behind(self, issue, pr, *labels):
+        """The same, but the head lacks main's tip, TIP."""
+        self.approved(issue, pr, *labels)
+        self.seed.compared(TIP, head_of(pr), "diverged")
+        self.git.seed("ancestry", TIP, head_of(pr), answer=False)
 
     def merged(self, *prs):
         """Whether each of PRs <prs> is merged."""
@@ -78,25 +77,19 @@ def test_a_green_pr_up_to_date_with_its_base_is_merged_and_its_claim_released(t,
         "PR #12: merged into main at %s\n" % head_of(12), "")
 
 
-class MovingGh(TickCountingGh):
-    """A GitHub on which <while_judging> runs once the tick has read the
-    base's tip, as the tick reads the PR's mergeability."""
-
-    while_judging = staticmethod(lambda: None)
-
-    def pr_mergeability(self, n):
-        self.while_judging()
-        return super().pr_mergeability(n)
-
-
 def moving(change):
-    """A MovingGh whose <change> runs while the tick judges a PR."""
-    return type("Moving", (MovingGh,), {"while_judging": staticmethod(change)})
+    """A TickCountingGh on which <change> runs once the tick has read the
+    base's tip, as the tick reads the PR's mergeability."""
+    class Moving(TickCountingGh):
+        def pr_mergeability(self, n):
+            change()
+            return super().pr_mergeability(n)
+    return Moving
 
 
-def changing(change):
-    """A TickCountingGh on which <change> runs as the tick takes a claim."""
-    class Changing(TickCountingGh):
+def changing(change, gh_class=TickCountingGh):
+    """A <gh_class> on which <change> runs as the tick takes a claim."""
+    class Changing(gh_class):
         def claim_create(self, *claim):
             change()
             return super().claim_create(*claim)
@@ -139,8 +132,7 @@ def test_a_base_that_moves_within_the_tick_means_no_merge_on_that_tick(t, capsys
     # The next tick finds the PR behind its base: a sync, which has no side
     # checkout here, and no merge.
     assert t.tick() == 0
-    assert_set_aside(t, "no side checkout on this host holds issue #7 - run /orchestrator:sync"
-                     " where it lives")
+    assert_sync_was_due(t)
 
 
 def test_a_base_that_moves_as_the_pr_is_read_again_under_the_claim_means_no_merge(t, capsys):
@@ -230,6 +222,71 @@ def test_each_base_branch_s_oldest_issue_is_merged_one_a_tick(t):
 
     assert t.tick() == 0
     assert t.merged(11, 14) == [True, True]
+
+
+@pytest.mark.parametrize("labels", [(), ("orch:sync",)],
+                         ids=["not synced yet", "asked for a sync, approved late"])
+def test_an_up_to_date_pr_is_merged_before_an_older_issue_s_that_is_behind(t, labels):
+    # As a sync session leaves the PR it brought up to date.
+    t.approved(8, 13)
+    t.behind(7, 12, *labels)
+    t.full()
+
+    assert t.tick() == 0
+    assert t.merged(12, 13) == [False, True]
+    assert t.seed.comments_of(7) == []
+
+
+def test_an_up_to_date_pr_goes_first_also_where_no_watch_has_read_its_base(t):
+    t.unwatched()
+    t.behind(7, 12)
+    t.approved(8, 13)
+
+    assert t.tick() == 0
+    assert t.merged(12, 13) == [False, True]
+
+
+@pytest.mark.parametrize("label", ["orch:sync", "orch:running"])
+def test_a_pr_whose_sync_is_going_on_goes_before_an_older_issue_s_that_is_behind(t, capsys, label):
+    t.behind(7, 12)
+    t.behind(8, 13, label)
+    t.full()
+    before = t.seed.settled()
+
+    assert t.tick(gh_class=Claimless) == 0
+    assert t.seed.settled() == before
+    assert capsys.readouterr().err == ""
+
+
+def test_a_pr_whose_head_the_clone_does_not_hold_counts_as_behind(t):
+    t.behind(7, 12)
+    t.approved(8, 13)
+    t.git.seed("ancestry", TIP, head_of(13), answer=None)
+
+    assert t.tick() == 0
+    assert t.merged(13) == [False]
+    assert_sync_was_due(t)
+
+
+def assert_sync_was_due(t):
+    """The turn was that of PR #12 of issue #7, which is behind its base: its
+    sync was due, and there is no side checkout here to make it in."""
+    assert_set_aside(t, "no side checkout on this host holds issue #7 - run /orchestrator:sync"
+                     " where it lives")
+
+
+@pytest.mark.parametrize("seeded", [
+    lambda t: t.approved(6, 11, "needs-human"),
+    lambda t: t.behind(6, 11, "needs-human", "orch:sync"),
+    lambda t: t.behind(6, 11, "needs-human"),
+], ids=["up to date", "asked for a sync", "behind"])
+def test_a_pr_that_waits_on_the_human_is_passed_over_wherever_it_stands(t, seeded):
+    seeded(t)
+    t.behind(7, 12)
+
+    assert t.tick() == 0
+    assert t.merged(11) == [False]
+    assert_sync_was_due(t)
 
 
 def test_a_pr_whose_issue_waits_on_the_human_is_passed_over(t):
@@ -451,6 +508,19 @@ def test_a_setting_aside_whose_comment_fails_is_finished_by_the_next_tick(t, cap
     assert_set_aside(t, CHECKS_FAILED)
 
 
+@pytest.mark.parametrize("change, held", [
+    (lambda t: t.seed.fail_times("adapter_issue_comment", 1, "HTTP 502"), [(7, "merge")]),
+    (lambda t: None, []),
+    (lambda t: t.seed.pr_labels(12), []),
+], ids=["its stop comment not posted", "its stop landed", "its PR no longer due"])
+def test_a_setting_aside_is_listed_as_running_only_while_its_claim_stays_held(t, change, held):
+    failing(t)
+
+    assert t.tick(gh_class=changing(lambda: change(t))) == 0
+    running = json.loads(t.text("status.json"))["running"]["items"]
+    assert [(item["issue"], item["phase"]) for item in running] == held
+
+
 def test_a_set_aside_pr_is_listed_by_questions_and_tried_again_after_resume(t, capsys):
     failing(t)
     assert t.tick() == 0
@@ -545,7 +615,7 @@ def test_removing_needs_human_starts_a_fresh_wait(t):
     waiting(t)
     t.after(HOUR)
     assert t.tick() == 0
-    assert (t.labels(7), t.waits()) == (["needs-human", "orch:done"], [])
+    assert (t.labels(7), t.kept("merge-wait")) == (["needs-human", "orch:done"], [])
 
     # Lifted before any tick has seen it.
     t.seed.labels(7, "orch:done")
@@ -561,11 +631,11 @@ def test_removing_needs_human_starts_a_fresh_wait(t):
 
 def test_a_merge_ends_the_wait(t):
     waiting(t)
-    assert t.waits() == [WAIT_FILE]
+    assert t.kept("merge-wait") == [WAIT_FILE]
 
     t.seed.checks(12, "all", "green")
     assert t.tick() == 0
-    assert (t.merged(12), t.waits()) == ([True], [])
+    assert (t.merged(12), t.kept("merge-wait")) == ([True], [])
 
 
 @pytest.mark.parametrize("change", [
@@ -583,7 +653,7 @@ def test_a_tick_that_finds_the_pr_out_of_the_queue_ends_its_wait(t, change):
     change(t)
 
     assert t.tick() == 0
-    assert [name for name in t.waits() if name.startswith("12-")] == []
+    assert [name for name in t.kept("merge-wait") if name.startswith("12-")] == []
 
 
 def test_a_label_removed_and_added_back_between_two_ticks_starts_a_fresh_wait(t):
@@ -646,7 +716,7 @@ def test_a_wait_file_that_cannot_be_removed_is_warned_of_and_tried_again(t, caps
     os.rmdir(blocked)
     t.put("merge-wait/" + WAIT_FILE, "%d\n" % NOW)
     assert t.tick() == 0
-    assert (t.waits(), capsys.readouterr().err) == ([], "")
+    assert (t.kept("merge-wait"), capsys.readouterr().err) == ([], "")
 
 
 def test_wait_files_that_cannot_be_listed_are_warned_of_and_the_queue_goes_on(t, capsys):
@@ -660,7 +730,7 @@ def test_wait_files_that_cannot_be_listed_are_warned_of_and_the_queue_goes_on(t,
 
 
 @pytest.mark.parametrize("operation", [
-    "adapter_prs_open_labelled", "adapter_pr_for_approval", "adapter_commit_checks",
+    "adapter_prs_open_labelled", "adapter_issues_state_labels", "adapter_commit_checks",
     "adapter_commits_compared", "adapter_pr_checks"])
 def test_a_failed_read_neither_starts_nor_ends_a_wait(t, operation):
     t.unwatched()
@@ -668,7 +738,7 @@ def test_a_failed_read_neither_starts_nor_ends_a_wait(t, operation):
     t.seed.checks(12, "all", "pending")
     t.seed.fail_times(operation, 1, "HTTP 502")
     assert t.tick() == 0
-    assert t.waits() == []
+    assert t.kept("merge-wait") == []
 
     t.after(60)
     assert t.tick() == 0
@@ -686,6 +756,197 @@ def test_a_grace_that_is_no_number_stops_the_tick_before_any_github_call(t, caps
     assert t.tick() == 1
     assert capsys.readouterr().err == "orch: ORCH_CI_GRACE is not a number: oops\n"
     assert t.gh.claim_reads == 0
+
+
+# --- letting the base settle after a merge ----------------------------------------
+
+# The commit PR #13 is merged by, and the release commit that follows it.
+MERGE_COMMIT, RELEASE = "4" * 40, "5" * 40
+
+
+def main_at(t, *shas):
+    """Main moved on to <shas>, newest first, the head of PR #12 behind it."""
+    t.base(*shas)
+    t.seed.compared(shas[0], head_of(12), "diverged")
+
+
+def merged_with_none_next(t, gh_class=TickCountingGh):
+    """A tick at NOW has merged PR #13 into main by MERGE_COMMIT, now main's
+    tip."""
+    t.approved(8, 13)
+    t.seed.pr_merge_commit(13, MERGE_COMMIT)
+    assert t.tick(gh_class=gh_class) == 0
+    assert t.merged(13) == [True]
+    main_at(t, MERGE_COMMIT, TIP)
+
+
+def merged_before_the_next(t, gh_class=TickCountingGh):
+    """The merge of merged_with_none_next, with PR #12 of issue #7, behind
+    main, next."""
+    t.behind(7, 12)
+    merged_with_none_next(t, gh_class)
+    assert t.merged(12) == [False]
+
+
+def released(t):
+    """The release commit has landed on main, on top of MERGE_COMMIT."""
+    main_at(t, RELEASE, MERGE_COMMIT, TIP)
+    t.git.seed("is_ancestor", MERGE_COMMIT, RELEASE, answer=True)
+
+
+def assert_sync_waits(t):
+    """A tick takes no step on PR #12, whose sync is next."""
+    assert t.tick(gh_class=Claimless) == 0
+    assert (t.labels(7), t.seed.comments_of(7)) == (["orch:done"], [])
+
+
+def test_no_pr_is_synced_after_a_merge_until_30_seconds_have_passed(t, capsys):
+    merged_before_the_next(t)
+    capsys.readouterr()
+    t.git.seed("is_ancestor", MERGE_COMMIT, MERGE_COMMIT, answer=True)
+
+    assert_sync_waits(t)
+    t.after(29)
+    assert_sync_waits(t)
+    assert capsys.readouterr().err == ""
+
+    t.after(30)
+    assert t.tick() == 0
+    assert_sync_was_due(t)
+
+
+def test_the_next_pr_is_synced_once_its_base_has_a_commit_newer_than_the_merge(t):
+    merged_before_the_next(t)
+
+    released(t)
+    t.after(1)
+    assert t.tick() == 0
+    assert_sync_was_due(t)
+
+
+def test_a_base_read_at_a_commit_without_the_merge_has_not_settled(t):
+    merged_before_the_next(t)
+    # An origin that serves main as it was before the merge.
+    main_at(t, OLDER)
+    t.git.seed("is_ancestor", MERGE_COMMIT, OLDER, answer=False)
+
+    t.after(29)
+    assert_sync_waits(t)
+
+
+class NamelessGh(TickCountingGh):
+    """A GitHub whose answer to a merge names no commit."""
+
+    def pr_merge(self, n, sha):
+        super().pr_merge(n, sha)
+        return Merged("")
+
+
+def test_after_a_merge_whose_commit_github_did_not_name_only_the_30_seconds_count(t):
+    merged_before_the_next(t, gh_class=NamelessGh)
+    released(t)
+
+    t.after(29)
+    assert_sync_waits(t)
+    t.after(30)
+    assert t.tick() == 0
+    assert_sync_was_due(t)
+
+
+SETTLE_FILE = "merge-settle/main"
+
+
+@pytest.mark.parametrize("text", [
+    None, "", "soon\n", "%d %s\n" % (NOW + 9 * HOUR, MERGE_COMMIT),
+], ids=["lost", "empty", "no epoch", "dated in the future"])
+def test_after_a_merge_whose_record_is_lost_the_next_pr_is_synced_at_once(t, capsys, text):
+    merged_before_the_next(t)
+    os.remove(t.path(SETTLE_FILE))
+    if text is not None:
+        t.put(SETTLE_FILE, text)
+    capsys.readouterr()
+
+    assert t.tick() == 0
+    assert_sync_was_due(t)
+    assert capsys.readouterr().err == ""
+
+
+def test_a_merge_whose_record_cannot_be_written_is_warned_of_and_holds_no_sync(t, capsys):
+    # A directory in its place, which no file can be renamed over.
+    os.makedirs(t.path(SETTLE_FILE))
+    merged_before_the_next(t)
+    assert capsys.readouterr().err == (
+        "orch: could not write the settle file %s: the next PR may be synced with main before a"
+        " release commit lands on it\n" % t.path(SETTLE_FILE))
+
+    assert t.tick() == 0
+    assert_sync_was_due(t)
+
+
+def test_a_merge_github_did_not_answer_holds_no_sync(t):
+    merged_before_the_next(t, gh_class=SilentGh)
+
+    assert t.tick() == 0
+    assert_sync_was_due(t)
+
+
+NOT_FETCHED = ("orch: could not tell whether main has settled since the last merge: could not fetch"
+               " main: fatal: no route - the next step tries again\n")
+
+
+def test_a_base_that_cannot_be_fetched_is_warned_of_and_has_not_settled(t, capsys):
+    merged_before_the_next(t)
+    released(t)
+    capsys.readouterr()
+
+    class Unreached(Claimless):
+        """A GitHub during whose comparison of the PR with its base, read once
+        the turn has fetched that base, origin becomes unreachable."""
+
+        def commits_compared(self, base, head):
+            t.git.seed("fetch_branch", "main", answer=GitFailure(128, "fatal: no route\n"))
+            return super().commits_compared(base, head)
+
+    t.after(29)
+    assert t.tick(gh_class=Unreached) == 0
+    assert t.seed.comments_of(7) == []
+    assert capsys.readouterr().err == NOT_FETCHED
+
+
+def test_a_wait_that_is_over_needs_no_fetch_of_the_base(t):
+    merged_before_the_next(t)
+
+    class Unreached(TickCountingGh):
+        """A GitHub during whose comparison of the PR with its base origin
+        becomes unreachable, and again reachable as a claim is taken."""
+
+        def commits_compared(self, base, head):
+            t.git.seed("fetch_branch", "main", answer=GitFailure(128, "fatal: no route\n"))
+            return super().commits_compared(base, head)
+
+        def claim_create(self, *claim):
+            t.git.seed("fetch_branch", "main", answer=None)
+            return super().claim_create(*claim)
+
+    t.after(30)
+    assert t.tick(gh_class=Unreached) == 0
+    assert_sync_was_due(t)
+
+
+def test_a_merge_holds_the_syncs_with_its_own_base_alone(t):
+    t.base(OLDER, name="feature/uat")
+    t.approved(8, 13, base="feature/uat", tip=OLDER)
+    t.seed.pr_merge_commit(13, MERGE_COMMIT)
+    assert t.tick() == 0
+    assert t.merged(13) == [True]
+
+    t.base(MERGE_COMMIT, OLDER, name="feature/uat")
+    t.approved(9, 14, base="feature/uat", tip=OLDER)
+    t.seed.compared(MERGE_COMMIT, head_of(14), "diverged")
+    t.behind(7, 12)
+    assert t.tick() == 0
+    assert_sync_was_due(t)
+    assert (t.labels(9), t.seed.comments_of(9)) == (["orch:done"], [])
 
 
 # --- the merge's other answers ----------------------------------------------------
@@ -899,3 +1160,542 @@ def test_a_failed_label_check_stops_the_tick_before_the_step_s_claim(t, capsys):
 
     assert t.tick(gh_class=Claimless) == 1
     assert t.seed.comments_of(7) == []
+
+
+# --- the queue between two ticks ----------------------------------------------------
+
+LOOK = "adapter_pr_look"
+LOOK_RECORD = "queue-look"
+
+
+def between(t, seconds=15, gh_class=OperationsGh):
+    """`orch.sh autopilot tick --queue`, <seconds> past NOW: the GitHub
+    operations it asked for."""
+    t.after(seconds)
+    assert t.tick("--queue", gh_class=gh_class) == 0
+    return t.gh.operations
+
+
+def two_waiting(t):
+    """PR #12 of issue #7 into main and PR #13 of issue #8 into uat approved,
+    both waiting for their checks since a tick at NOW."""
+    t.base(OLDER, name="uat")
+    t.approved(8, 13, base="uat", tip=OLDER)
+    t.seed.checks(13, "all", "pending")
+    waiting(t)
+
+
+def one_waiting_beside_a_settling_base(t):
+    """PR #14 of issue #9 into uat approved and waiting for its checks, and main
+    yet to settle after merged_before_the_next's merge."""
+    t.base(OLDER, name="uat")
+    t.approved(9, 14, base="uat", tip=OLDER)
+    t.seed.checks(14, "all", "pending")
+    merged_before_the_next(t)
+
+
+def test_a_waiting_pr_is_merged_once_its_checks_have_finished(t, capsys):
+    waiting(t)
+    t.seed.checks(12, "all", "green")
+
+    between(t)
+    assert (t.merged(12), t.seed.claim_held(7), t.kept("merge-wait")) == ([True], False, [])
+    assert capsys.readouterr() == ("PR #12: merged into main at %s\n" % head_of(12), "")
+
+
+def test_a_waiting_pr_is_merged_while_a_check_that_is_not_required_is_pending(t):
+    t.approved(7, 12)
+    t.seed.checks(12, "required", "pending")
+    t.seed.checks(12, "all", "pending")
+    assert t.tick() == 0
+    t.seed.checks(12, "required", "green")
+
+    between(t)
+    assert t.merged(12) == [True]
+
+
+def test_a_waiting_pr_is_set_aside_once_its_checks_have_failed(t):
+    waiting(t)
+    t.seed.checks(12, "all", "tworuns")
+
+    between(t)
+    assert_set_aside(t, CHECKS_FAILED)
+
+
+@pytest.mark.parametrize("still", [
+    lambda t: t.seed.checks(12, "all", "pending"),
+    lambda t: t.seed.checks(12, "all", "none"),
+    lambda t: t.seed.pr_mergeable(12, "UNKNOWN"),
+], ids=["pending checks", "no checks yet", "a mergeability not computed yet"])
+def test_a_pr_still_waited_for_costs_one_request_each_time_and_writes_nothing(t, capsys, still):
+    t.approved(7, 12)
+    still(t)
+    assert t.tick() == 0
+    before = t.seed.settled()
+
+    assert [between(t, seconds) for seconds in (15, 30)] == [[LOOK], [LOOK]]
+    assert t.seed.settled() == before
+    assert capsys.readouterr() == ("", "")
+
+
+def test_with_no_pr_waited_for_no_github_call_is_made(t):
+    assert t.tick() == 0
+    assert between(t) == []
+
+    waiting(t)
+    t.seed.checks(12, "all", "green")
+    between(t)
+    assert t.merged(12) == [True]
+    assert between(t, 30) == []
+
+
+@pytest.mark.parametrize("held", [
+    lambda t: t.seed.commit_checks(TIP, FAILED),
+    lambda t: (t.seed.checks(12, "all", "tworuns"), t.seed.commit_checks(TIP, RUNNING)),
+    lambda t: t.seed.labels(7, "orch:done", "orch:running"),
+], ids=["its failing base", "its base's running checks", "a session"])
+def test_a_pr_that_waits_for_something_else_than_its_own_ci_is_not_looked_at(t, held):
+    t.approved(7, 12)
+    held(t)
+    t.full()
+
+    assert t.tick() == 0
+    assert between(t) == []
+
+
+# What the queue part of a tick starts with.
+QUEUE_PART = "adapter_prs_open_labelled"
+
+
+@pytest.mark.parametrize("change", [
+    gains_a_commit,
+    lambda t: t.seed.pr_labels(12),
+    lambda t: t.seed.pr(12, "closed", "orch/7-widget", "main"),
+], ids=["pushed to", "its label removed", "closed"])
+def test_a_waiting_pr_that_changed_starts_the_queue_part_once(t, change):
+    waiting(t)
+    change(t)
+
+    assert QUEUE_PART in between(t)
+    assert (t.merged(12), t.seed.pr_labels_of(12)) == ([False], [])
+    assert between(t, 30) == []
+
+
+def test_a_pr_approved_at_the_head_it_was_pushed_to_is_looked_at_there(t):
+    waiting(t)
+    gains_a_commit(t)
+    t.git.seed("ancestry", TIP, OLDEST, answer=True)
+    t.seed.pr_comment(12, "ann", iso(NOW), record_text(OLDEST))
+
+    assert QUEUE_PART in between(t)
+    assert between(t, 30) == [LOOK]
+
+
+def test_a_reading_the_queue_part_judges_otherwise_waits_for_the_next_tick(t, capsys):
+    waiting(t)
+    t.seed.checks(12, "all", "green")
+    t.seed.commit_checks(TIP, FAILED)
+
+    assert QUEUE_PART in between(t)
+    assert t.merged(12) == [False]
+    assert "orch: the merge queue of main waits" in capsys.readouterr().err
+    assert between(t, 30) == []
+
+    t.seed.commit_checks(TIP, PASSED)
+    t.after(60)
+    assert t.tick() == 0
+    assert t.merged(12) == [True]
+
+
+def test_a_tick_that_died_leaves_nothing_to_look_at(t):
+    t.seed.fail_times_after("adapter_issues_any_labelled_rows", 1, 1, "HTTP 502")
+    waiting(t)
+    t.after(60)
+    assert t.tick() == 1
+
+    assert between(t, 75) == []
+
+
+def test_a_tick_a_github_pause_held_leaves_nothing_to_look_at(t):
+    waiting(t)
+    t.pause("github-limit", NOW + 65)
+    t.after(60)
+    assert t.tick() == 0
+
+    assert between(t, 75) == []
+
+
+def test_a_tick_that_met_a_github_limit_after_a_wait_leaves_nothing_to_look_at(t):
+    # The turn of PR #12 reads its checks twice, by scope.
+    t.seed.fail_times_after("adapter_pr_checks", 2, 1, API_LIMIT + "\n")
+    two_waiting(t)
+    assert t.text("github-limit") is not None
+
+    assert between(t, HOUR + 1) == []
+
+
+def test_a_child_that_died_leaves_nothing_to_look_at(t):
+    waiting(t)
+    t.seed.checks(12, "all", "green")
+    t.seed.fail_times("adapter_claim_list", 1, "HTTP 502")
+    t.after(15)
+    assert t.tick("--queue") == 1
+
+    assert between(t, 30) == []
+    assert t.merged(12) == [False]
+
+
+@pytest.mark.parametrize("text", [
+    None, "", "soon\n", "[]\n", '{"waited": {}, "settling": ["main"]}\n',
+    '{"waited": {"main": [12]}, "settling": ["main"], "done": []}\n',
+    '{"waited": {"main": ["12", "abc"]}, "settling": ["main"], "done": []}\n',
+    '{"waited": {}, "settling": [12], "done": []}\n',
+], ids=["lost", "empty", "no JSON", "no record", "cut", "no head", "no number", "no base"])
+def test_with_a_look_record_that_does_not_read_nothing_is_looked_at(t, capsys, text):
+    waiting(t)
+    os.remove(t.path(LOOK_RECORD))
+    if text is not None:
+        t.put(LOOK_RECORD, text)
+
+    assert between(t) == []
+    assert capsys.readouterr().err == ""
+
+
+def test_with_a_look_record_that_cannot_be_read_nothing_is_looked_at(t, monkeypatch):
+    waiting(t)
+    unreadable(monkeypatch, t.path(LOOK_RECORD))
+
+    assert between(t) == []
+
+
+UNWRITTEN = ("orch: could not write the look record %s: the merge queue's PRs are not looked at"
+             " before the next tick\n")
+
+
+def test_a_look_record_a_tick_can_neither_remove_nor_write_is_warned_of(t, capsys):
+    # A directory in its place, which no file can be renamed over.
+    os.makedirs(t.path(LOOK_RECORD))
+    waiting(t)
+
+    unremoved, unwritten = capsys.readouterr().err.splitlines(keepends=True)
+    assert unremoved.startswith("orch: could not remove the look record %s: "
+                                % t.path(LOOK_RECORD))
+    assert unwritten == UNWRITTEN % t.path(LOOK_RECORD)
+    assert between(t) == []
+
+
+def test_a_look_record_the_child_cannot_remove_is_warned_of_and_nothing_is_looked_at(
+        t, capsys, monkeypatch):
+    waiting(t)
+
+    def refused(path):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr("orch.queue_look.rm_f_or_raise", refused)
+    assert between(t) == []
+    assert capsys.readouterr().err == (
+        "orch: could not remove the look record %s: Permission denied\n" % t.path(LOOK_RECORD))
+
+
+def test_a_look_record_the_child_cannot_write_is_warned_of_and_ends_the_looks(t, capsys):
+    waiting(t)
+
+    class Blocking(OperationsGh):
+        """A GitHub during whose look a directory takes the record's place."""
+
+        def pr_look(self, n):
+            os.makedirs(t.path(LOOK_RECORD))
+            return super().pr_look(n)
+
+    assert between(t, gh_class=Blocking) == [LOOK]
+    assert capsys.readouterr().err == UNWRITTEN % t.path(LOOK_RECORD)
+    assert between(t, 30) == []
+
+
+def test_a_failed_look_is_warned_of_and_not_made_again_before_the_next_tick(t, capsys):
+    waiting(t)
+    t.seed.fail_times(LOOK, 1, "HTTP 502")
+
+    assert between(t) == [LOOK]
+    assert capsys.readouterr().err == (
+        "orch: PR #12: could not look at it: HTTP 502 - it is left to the next tick\n")
+    assert between(t, 30) == []
+
+    t.after(60)
+    assert t.tick() == 0
+    assert between(t, 75) == [LOOK]
+
+
+def look_ahead(pr):
+    """A GitHub whose look at PR #<pr> answers checks that passed, ahead of its
+    other reads."""
+
+    class LookAhead(OperationsGh):
+        def pr_look(self, n):
+            look = super().pr_look(n)
+            return look._replace(checks=[Check("pass", "build", "")]) if n == pr else look
+
+    return LookAhead
+
+
+@pytest.mark.parametrize("done_with", [
+    lambda t: t.seed.fail_times(LOOK, 1, "HTTP 502"),
+    lambda t: None,
+], ids=["its look failed", "its reading started a queue part"])
+def test_a_queue_part_for_one_base_brings_back_no_pr_done_with_on_another(t, done_with):
+    two_waiting(t)
+    done_with(t)
+    # Of the two, the first look is at PR #12.
+    between(t, gh_class=look_ahead(12))
+    t.seed.checks(13, "all", "green")
+
+    assert QUEUE_PART in between(t, 30)
+    assert t.merged(12, 13) == [False, True]
+    assert between(t, 45) == []
+
+
+def test_a_pr_still_waited_for_on_another_base_is_looked_at_after_a_queue_part(t):
+    two_waiting(t)
+    t.seed.checks(12, "all", "green")
+
+    assert QUEUE_PART in between(t)
+    assert between(t, 30) == [LOOK]
+
+
+def test_a_pr_a_queue_part_passes_over_on_another_base_is_looked_at_no_more(t):
+    two_waiting(t)
+    t.seed.checks(12, "all", "green")
+    t.seed.labels(8, "orch:done", "needs-human")
+
+    assert QUEUE_PART in between(t)
+    assert between(t, 30) == []
+
+
+def test_a_queue_part_whose_listing_fails_leaves_the_other_base_s_pr_looked_at(t):
+    two_waiting(t)
+    t.seed.checks(12, "all", "green")
+    t.seed.fail_times(QUEUE_PART, 1, "HTTP 502")
+
+    between(t)
+    assert t.merged(12) == [False]
+    assert between(t, 30) == [LOOK]
+
+
+@pytest.mark.parametrize("name", ["github-limit", "github-early-core", "github-early-graphql"])
+def test_a_github_pause_holds_the_look_and_leaves_the_record_as_it_is(t, capsys, name):
+    waiting(t)
+    record = t.text(LOOK_RECORD)
+    t.pause(name, NOW + 20)
+
+    assert between(t) == []
+    assert (t.text(LOOK_RECORD), capsys.readouterr()) == (record, ("", ""))
+    assert between(t, 30) == [LOOK]
+
+
+def test_a_usage_pause_holds_neither_the_look_nor_the_queue_part(t):
+    t.pause("limit", NOW + 600)
+    waiting(t)
+    t.seed.checks(12, "all", "green")
+
+    between(t)
+    assert t.merged(12) == [True]
+
+
+def test_a_github_limit_a_look_meets_is_recorded_and_ends_the_looks(t):
+    two_waiting(t)
+    status = t.text("status.json")
+    t.seed.checks(13, "all", "green")
+    t.seed.fail_times(LOOK, 1, API_LIMIT + "\n")
+
+    assert between(t) == [LOOK]
+    assert t.text("github-limit") is not None
+    assert t.text("status.json") == status
+    assert t.merged(13) == [False]
+
+
+def test_a_github_limit_met_after_a_look_that_found_a_wait_over_holds_the_queue_part(t):
+    two_waiting(t)
+    t.seed.checks(12, "all", "green")
+    t.seed.fail_times_after(LOOK, 1, 1, API_LIMIT + "\n")
+
+    assert between(t) == [LOOK, LOOK]
+    assert t.merged(12) == [False]
+
+    # The pause over, its reading has started no queue part yet.
+    assert QUEUE_PART in between(t, HOUR + 1)
+    assert t.merged(12) == [True]
+
+
+def test_after_a_merge_the_first_run_to_find_the_base_settled_syncs_the_next_pr(t, capsys):
+    merged_before_the_next(t)
+    capsys.readouterr()
+    assert between(t) == []
+    assert (t.seed.comments_of(7), capsys.readouterr()) == ([], ("", ""))
+
+    released(t)
+    assert QUEUE_PART in between(t, 29)
+    assert_sync_was_due(t)
+
+
+def test_a_pr_approved_after_the_merge_is_synced_once_the_base_has_settled(t):
+    merged_with_none_next(t)
+    t.behind(7, 12)
+    main_at(t, MERGE_COMMIT, TIP)
+
+    assert between(t) == []
+    assert QUEUE_PART in between(t, 30)
+    assert_sync_was_due(t)
+
+
+def test_one_merge_starts_the_queue_part_once(t):
+    merged_with_none_next(t)
+    released(t)
+
+    assert QUEUE_PART in between(t)
+    assert between(t, 30) == []
+
+
+def test_after_a_merge_by_the_queue_part_too_the_next_pr_is_synced_once_settled(t):
+    t.behind(7, 12)
+    t.approved(8, 13)
+    t.seed.checks(13, "all", "pending")
+    t.seed.pr_merge_commit(13, MERGE_COMMIT)
+    assert t.tick() == 0
+    t.seed.checks(13, "all", "green")
+    between(t)
+    assert t.merged(12, 13) == [False, True]
+
+    main_at(t, MERGE_COMMIT, TIP)
+    assert between(t, 30) == []
+    assert QUEUE_PART in between(t, 45)
+    assert_sync_was_due(t)
+
+
+def test_a_failed_fetch_of_a_settling_base_is_warned_of_and_tried_again_by_the_next_run(t, capsys):
+    merged_before_the_next(t)
+    released(t)
+    t.git.seed("fetch_branch", "main", answer=GitFailure(128, "fatal: no route\n"))
+    capsys.readouterr()
+
+    assert between(t, 14) == []
+    assert (t.seed.comments_of(7), capsys.readouterr().err) == ([], NOT_FETCHED)
+
+    t.git.seed("fetch_branch", "main", answer=None)
+    assert QUEUE_PART in between(t, 29)
+    assert_sync_was_due(t)
+
+
+def test_a_queue_part_for_another_base_leaves_a_settling_base_to_settle(t):
+    one_waiting_beside_a_settling_base(t)
+    t.seed.checks(14, "all", "green")
+
+    assert QUEUE_PART in between(t)
+    assert (t.merged(14), t.seed.comments_of(7)) == ([True], [])
+
+    released(t)
+    assert QUEUE_PART in between(t, 29)
+    assert_sync_was_due(t)
+
+
+def test_a_base_that_settles_during_another_base_s_queue_part_starts_none_of_its_own(t):
+    one_waiting_beside_a_settling_base(t)
+    t.seed.checks(14, "all", "failing")
+
+    class Releasing(OperationsGh):
+        """A GitHub on which the release commit lands as the queue part starts."""
+
+        def prs_open_labelled(self, label):
+            released(t)
+            return super().prs_open_labelled(label)
+
+    assert QUEUE_PART in between(t, gh_class=Releasing)
+    assert_sync_was_due(t)
+    assert between(t, 30) == []
+
+
+@pytest.mark.parametrize("change", [
+    lambda t: None,
+    lambda t: t.seed.labels(7, "orch:done", "orch:running"),
+    lambda t: t.seed.fail_times(QUEUE_PART, 1, "HTTP 502"),
+    lambda t: os.remove(t.path(LOOK_RECORD)),
+], ids=["the next PR held", "the next PR busy", "the approvals unread", "the look record lost"])
+def test_a_tick_before_the_base_has_settled_leaves_it_to_settle(t, change):
+    merged_before_the_next(t)
+    t.full()
+    change(t)
+    t.after(10)
+    assert t.tick() == 0
+    t.seed.labels(7, "orch:done")
+
+    released(t)
+    assert QUEUE_PART in between(t, 25)
+    assert_sync_was_due(t)
+
+
+def test_a_tick_that_finds_the_base_settled_leaves_no_queue_part_to_run(t):
+    merged_before_the_next(t)
+    released(t)
+    t.after(10)
+    assert t.tick() == 0
+    assert_sync_was_due(t)
+
+    assert between(t, 25) == []
+
+
+@pytest.mark.parametrize("name", ["github-limit", "github-early-core"])
+def test_a_tick_a_github_pause_held_leaves_no_base_to_settle(t, name):
+    merged_before_the_next(t)
+    t.pause(name, NOW + 20)
+    t.after(10)
+    assert t.tick() == 0
+
+    released(t)
+    assert between(t, 25) == []
+
+
+def test_a_github_limit_a_look_meets_leaves_a_settled_base_to_the_next_run(t):
+    one_waiting_beside_a_settling_base(t)
+    released(t)
+    t.seed.fail_times(LOOK, 1, API_LIMIT + "\n")
+
+    assert between(t) == [LOOK]
+    assert QUEUE_PART in between(t, HOUR + 1)
+    assert_sync_was_due(t)
+
+
+def test_between_ticks_only_the_queue_part_of_a_tick_runs(t):
+    waiting(t)
+    status = t.text("status.json")
+    t.seed.checks(12, "all", "green")
+    t.seed.issue(5, "open", "orch:spec")
+    t.seed.issue(8, "open", "orch:done")
+    t.open_pr(8, 13, mergeable="CONFLICTING")
+    t.claim(9)
+    t.after(15)
+    t.stamp(None)
+
+    assert t.tick("--queue") == 0
+    assert t.merged(12) == [True]
+    # No pickup, sync request, stale cleanup, housekeeping or status file.
+    assert (t.children.calls, t.seed.claim_held(5)) == ([], False)
+    assert (t.labels(5), t.labels(8)) == (["orch:spec"], ["orch:done"])
+    assert t.seed.claim_held(9) is True
+    assert (t.text("housekeeping"), t.text("status.json")) == (None, status)
+
+
+def test_the_fix_unknown_for_a_failed_listing_is_warned_of_and_merges_nothing(t, capsys):
+    waiting(t)
+    t.seed.checks(12, "all", "green")
+    t.seed.commit_checks(TIP, FAILED)
+    t.seed.fail_times("adapter_issues_labelled_authored", 1, "HTTP 502")
+
+    between(t)
+    assert t.merged(12) == [False]
+    assert ("orch: could not list the open issues labelled base-broken: HTTP 502 - no PR is taken"
+            " for the fix of a failing base\n") in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("args", [("--bogus",), ("--queue", "x")])
+def test_tick_refuses_any_argument_but_queue(t, capsys, args):
+    assert t.tick(*args) == 1
+    assert capsys.readouterr().err == "orch: usage: orch.sh autopilot tick [--queue]\n"

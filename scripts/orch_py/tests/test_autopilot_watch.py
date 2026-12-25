@@ -4,8 +4,10 @@ tmp_path: the settings gate it starts with, `--every`, the clone's watch
 pidfile in liveness's record format (its process start read from a fake /proc
 under ORCH_PROC_DIR), the refusal while another watch is alive, each tick a
 fresh `orch.sh autopilot tick` from the fake process starter with a failed one
-warned, the waits for each tick and the sleep between ticks from the scripted
-fake wakeup - but for one case on the real wakeup, a real INT in the sleep
+warned, the looks at the merge queue between two ticks, each a fresh `orch.sh
+autopilot tick --queue`, with when they start, one that fails and a stop during
+or after one, the waits for each tick and the sleeps between them from the
+scripted fake wakeup - but for one case on the real wakeup, a real INT in the sleep
 after a failed tick - INT and TERM during a tick, TERM as it starts and during
 the sleep, a second one changing nothing, the INT and TERM handlers put back
 also when another signal's handler raises as they are restored, and the pidfile
@@ -38,6 +40,7 @@ TICK_PID = 5678
 TICK = [os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.abspath(autopilot.__file__))))), "scripts", "orch.sh"),
     "autopilot", "tick"]
+LOOK = TICK + ["--queue"]
 
 
 @pytest.fixture
@@ -72,13 +75,15 @@ class Ended(Exception):
 
 
 class Tick:
-    """A started tick, its process <pid>: wait() runs <during> once, then
-    answers <code>; poll() answers <code>, as an ended tick's does."""
+    """A started tick, its process <pid>, which takes <seconds>: wait() runs
+    <during> once, then answers <code>; poll() answers <code>, as an ended
+    tick's does."""
 
-    def __init__(self, code=0, during=None, pid=None):
+    def __init__(self, code=0, during=None, pid=None, seconds=0):
         self.code = code
         self.during = during
         self.pid = pid
+        self.seconds = seconds
         self.waits = 0
         self.termed = False
 
@@ -114,17 +119,19 @@ class Starter:
 
 class Wakeup:
     """The scripted fake Wakeup, its own factory, as autopilot.run's wakeup=
-    takes one. Each wait for a tick takes the next of <waits>, a step given
-    the tick that answers the stop signals read and the tick's returncode;
-    once they run out, it waits on the tick itself, reading no stop. Each
-    sleep keeps its seconds and takes the next of <sleeps>: None when the
-    time ran out, or a signal, raised for real and read; once they run out,
-    it raises Ended."""
+    takes one. Its clock starts at 0 and moves by each sleep and by the seconds
+    a waited-for tick takes. Each wait for a tick takes the next of <waits>, a
+    step given the tick that answers the stop signals read and the tick's
+    returncode; once they run out, it waits on the tick itself, reading no
+    stop. Each sleep keeps its seconds and takes the next of <sleeps>: None
+    when the time ran out, or a signal, raised for real and read; once they run
+    out, it raises Ended."""
 
     def __init__(self, waits=(), sleeps=()):
         self.waits = list(waits)
         self.sleeps = list(sleeps)
         self.slept = []
+        self.clock = 0
 
     def __call__(self):
         return self
@@ -135,7 +142,11 @@ class Wakeup:
     def __exit__(self, *exc_info):
         return None
 
+    def now(self):
+        return self.clock
+
     def wait(self, tick):
+        self.clock += tick.seconds
         if not self.waits:
             return frozenset(), tick.wait()
         return self.waits.pop(0)(tick)
@@ -144,6 +155,7 @@ class Wakeup:
         self.slept.append(seconds)
         if not self.sleeps:
             raise Ended()
+        self.clock += seconds
         signum = self.sleeps.pop(0)
         if signum is None:
             return frozenset()
@@ -179,16 +191,49 @@ def watch(seed, git, env, starter, wakeup, *args):
 # --- --every ---------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("args,seconds", [((), 60), (("--every", "5"), 5)],
-                         ids=["default", "five"])
-def test_the_watch_sleeps_every_seconds_between_ticks_60_by_default(
-        root, seed, common, env, capsys, args, seconds):
-    wakeup = Wakeup(sleeps=[None])
+def starts_timed(seed, git, env, children, *args):
+    """What the watch starts, `tick` or `look`, and at which second, handing out
+    <children> in order until a sleep after the last of them."""
+    wakeup = Wakeup(sleeps=[None] * (2 * len(children)))
+    hand_out = Starter(*children)
+    timed = []
+
+    def starter(argv, **kwargs):
+        if not hand_out.ticks:
+            raise Ended()
+        timed.append((wakeup.now(), {tuple(TICK): "tick", tuple(LOOK): "look"}[tuple(argv)]))
+        return hand_out(argv, **kwargs)
 
     with pytest.raises(Ended):
-        watch(seed, checkout(root, common), env, Starter(Tick(), Tick()), wakeup, *args)
+        watch(seed, git, env, starter, wakeup, *args)
+    return timed
 
-    assert wakeup.slept == [seconds, seconds]
+
+@pytest.mark.parametrize("args,timed", [
+    ((), [(0, "tick"), (15, "look"), (30, "look"), (45, "look"), (60, "tick"), (75, "look")]),
+    (("--every", "20"), [(0, "tick"), (15, "look"), (20, "tick"), (35, "look")]),
+    (("--every", "15"), [(0, "tick"), (15, "tick"), (30, "tick")]),
+    (("--every", "5"), [(0, "tick"), (5, "tick"), (10, "tick")])],
+                         ids=["default-60", "20", "15", "5"])
+def test_the_watch_ticks_every_seconds_and_looks_at_the_queue_every_15_between(
+        root, seed, common, env, args, timed):
+    children = [Tick() for _ in timed]
+
+    assert starts_timed(seed, checkout(root, common), env, children, *args) == timed
+
+
+@pytest.mark.parametrize("seconds,timed", [
+    ([40, 2, 2, 2, 0],
+     [(0, "tick"), (55, "look"), (70, "look"), (85, "look"), (100, "tick")]),
+    ([0, 20, 0, 0, 0], [(0, "tick"), (15, "look"), (35, "look"), (50, "look"), (60, "tick")]),
+    ([0, 70, 0], [(0, "tick"), (15, "look"), (85, "tick")])],
+                         ids=["counted-from-the-tick-s-end", "a-look-past-the-next-one",
+                              "a-look-past-the-pause"])
+def test_a_look_s_time_counts_into_the_pause_and_nothing_starts_while_it_runs(
+        root, seed, common, env, seconds, timed):
+    children = [Tick(seconds=taken) for taken in seconds]
+
+    assert starts_timed(seed, checkout(root, common), env, children) == timed
 
 
 @pytest.mark.parametrize("every", ["0", "abc"])
@@ -285,14 +330,15 @@ def test_an_unreadable_own_start_time_ends_the_watch_with_exit_1_and_no_pidfile(
 # --- the ticks -------------------------------------------------------------------
 
 
-def test_each_tick_is_a_fresh_orch_sh_autopilot_tick_its_stdout_dropped(
+def test_each_tick_and_look_is_a_fresh_orch_sh_autopilot_tick_its_stdout_dropped(
         root, seed, common, env, capsys):
     starter = Starter(Tick(), Tick())
 
     with pytest.raises(Ended):
         watch(seed, checkout(root, common), env, starter, Wakeup(sleeps=[None]))
 
-    assert starter.starts == [(TICK, {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL})] * 2
+    dropped = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL}
+    assert starter.starts == [(TICK, dropped), (LOOK, dropped)]
     assert capsys.readouterr() == ("", "")
 
 
@@ -306,6 +352,17 @@ def test_a_failed_tick_is_warned_and_the_watch_ticks_again(
     assert len(starter.starts) == 2
     assert capsys.readouterr() == ("", (
         "orch: autopilot watch: the tick failed (exit 3); trying again in 5s\n"))
+
+
+def test_a_failed_look_is_warned_of_and_the_watch_goes_on(root, seed, common, env, capsys):
+    children = [Tick(), Tick(3), Tick(), Tick()]
+
+    timed = starts_timed(seed, checkout(root, common), env, children, "--every", "40")
+
+    assert timed == [(0, "tick"), (15, "look"), (30, "look"), (40, "tick")]
+    assert capsys.readouterr() == ("", (
+        "orch: autopilot watch: the look at the merge queue failed (exit 3); the next tick sees"
+        " to it\n"))
 
 
 @pytest.mark.parametrize("error,shown", [(FileNotFoundError, 127), (PermissionError, 126)],
@@ -337,6 +394,21 @@ def test_a_signal_during_a_tick_terms_it_waits_for_it_and_exits_0(
     assert (code, capsys.readouterr()) == (0, ("", ""))
     assert (seen, tick.waits, wakeup.slept, pidfile.exists()) == (
         [("termed", False)], 1, [], False)
+
+
+@SIGNALS
+def test_a_signal_during_a_look_terms_it_waits_for_it_and_exits_0(
+        root, seed, common, env, pidfile, capsys, signum):
+    tick, look = Tick(), Tick(code=-15)
+    starter = Starter(tick, look)
+    wakeup = Wakeup(waits=[lambda ended: (frozenset(), ended.wait()), arriving(signum)],
+                    sleeps=[None])
+
+    code = watch(seed, checkout(root, common), env, starter, wakeup)
+
+    assert (code, capsys.readouterr()) == (0, ("", ""))
+    assert [argv for argv, _ in starter.starts] == [TICK, LOOK]
+    assert (tick.termed, look.termed, look.waits, pidfile.exists()) == (False, True, 1, False)
 
 
 def test_a_signal_as_the_tick_starts_raises_nothing_and_its_stop_terms_the_tick(
@@ -399,6 +471,19 @@ def test_a_signal_during_the_sleep_cuts_it_short_and_exits_0(
 
     assert (code, capsys.readouterr()) == (0, ("", ""))
     assert (len(starter.starts), tick.termed, pidfile.exists()) == (1, False, False)
+
+
+@pytest.mark.parametrize("slept", [1, 3], ids=["before-the-next-look", "before-the-next-tick"])
+def test_a_signal_in_the_wait_after_a_look_exits_0_starting_nothing_more(
+        root, seed, common, env, pidfile, capsys, slept):
+    starter = Starter(*[Tick() for _ in range(slept + 1)])
+    wakeup = Wakeup(sleeps=[None] * slept + [signal.SIGTERM])
+
+    code = watch(seed, checkout(root, common), env, starter, wakeup)
+
+    assert (code, capsys.readouterr()) == (0, ("", ""))
+    assert [argv for argv, _ in starter.starts] == [TICK] + [LOOK] * slept
+    assert not pidfile.exists()
 
 
 class InterruptedAsleep(RealWakeup):

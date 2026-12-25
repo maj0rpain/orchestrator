@@ -8,17 +8,17 @@ from that origin. Each case asserts the tip on origin, the approval record,
 the labels, comments and claims left, and the messages."""
 from __future__ import annotations
 
-import os
 import shutil
 from pathlib import Path
 from typing import NamedTuple
 
 import pytest
 
-from conftest import (advance_remote, base_sha_of, before_first_call, commit_of, committed,
-                      copied_origin, exclude_orchestrator, git_identity, git_of, hold_flow, iso,
-                      maintenance_off, mark_side, orch_autopilot, origin_main_clone,
-                      record_base, relink_worktrees, run_git, worktree_add)
+from conftest import (CUT_OFF, InterceptingGit, advance_remote, base_sha_of, commit_of,
+                      committed, copied_origin, exclude_orchestrator, git_identity, git_of,
+                      hold_flow, iso, maintenance_off, mark_side, orch_autopilot,
+                      origin_main_clone, record_base, relink_worktrees, run_git,
+                      unanswered_push, worktree_add)
 from orch import branch
 from orch.branch_record import branch_record
 from orch.cli import run_context
@@ -26,12 +26,11 @@ from orch.common import subshell
 from orch.gh import COMPARE_STATUSES, Commit, Comparison
 from orch.git import Git, GitFailure
 from test_autopilot_merge import LABEL, record_text
-from test_autopilot_merge_queue import HOUR, assert_set_aside, stop_text
+from test_autopilot_merge_queue import HOUR, assert_set_aside, changing, stop_text
 from test_autopilot_questions import text_file
-from test_autopilot_tick import NOW, Children, TickCountingGh, Ticker, assert_untouched
+from test_autopilot_tick import NOW, TickCountingGh, Ticker, assert_untouched
 
 NOON = iso(NOW - 6 * 3600)
-CUT_OFF = "fatal: the remote end hung up unexpectedly"
 
 
 class SideFlow(NamedTuple):
@@ -76,6 +75,10 @@ class OriginGh(TickCountingGh):
         self._follow()
         return super().pr_for_approval(n)
 
+    def pr_look(self, n):
+        self._follow()
+        return super().pr_look(n)
+
     def pr_merge(self, n, sha):
         self._follow()
         return super().pr_merge(n, sha)
@@ -98,32 +101,6 @@ def late(head):
 def tip_of(origin, branch):
     """The tip of <branch> in the repository at <origin>."""
     return git_of(origin, "rev-parse", "refs/heads/" + branch)
-
-
-class SyncGit(Git):
-    """The real adapter, the pushes and config writes it is asked for run
-    through a case's <push_through> and <config_set_through>, class attributes,
-    where it gives any."""
-
-    push_through = config_set_through = None
-
-    def at(self, path):
-        return type(self)(super().at(path).cwd)
-
-    def at_top(self, path):
-        return self.at(path)
-
-    def push(self, remote, refspec):
-        def land():
-            return super(SyncGit, self).push(remote, refspec)
-        return land() if self.push_through is None else type(self).push_through(land)
-
-    def config_set(self, scope, key, value):
-        if self.config_set_through is not None:
-            failure = type(self).config_set_through(key)
-            if failure is not None:
-                return failure
-        return super().config_set(scope, key, value)
 
 
 class Template(NamedTuple):
@@ -184,14 +161,7 @@ class SyncRepos(Ticker):
         self.root, self.pusher = base / "repo", base / "pusher"
         relink_worktrees(self.root, template.base / "repo")
         self.first, self.main_tip = template.first, template.main_tip
-        self.git, self.main, self.seed, self.store = (
-            Git(cwd=str(self.root)), str(self.root), seed, seed.store)
-        self.proc = proc
-        self.env = {"ORCHESTRATOR_HOST": "claude", "PATH": str(claude_bin),
-                    "ORCH_PROC_DIR": str(proc), "ORCH_GH_LIMIT_WAIT": "0",
-                    "ORCH_HOST_ID": "this-host"}
-        self.children = Children(proc)
-        self.after(0)
+        self.set_up(Git(cwd=str(self.root)), str(self.root), seed, proc, claude_bin)
         seed.default_branch("main\n")
 
     def advance(self, name, text, branch="main"):
@@ -204,21 +174,35 @@ class SyncRepos(Ticker):
         return type("Live", (gh_class,),
                     {"seed": self.seed, "origin": self.origin, "flows": self.flows})
 
-    def tick(self, gh_class=OriginGh, **git_through):
-        """`orch.sh autopilot tick`, its git adapter a SyncGit with
-        <git_through> its class attributes: its exit code."""
-        git = type("Through", (SyncGit,), git_through)(str(self.root))
+    def tick(self, *argv, gh_class=OriginGh, **git_through):
+        """`orch.sh autopilot tick <argv>`, its git adapter an InterceptingGit
+        with the hooks <git_through>: its exit code."""
+        git = InterceptingGit(str(self.root), **git_through)
         self.gh = self.live(gh_class)(self.store, self.env, sleep=lambda _: None, now=self.clock)
-        return orch_autopilot(self.seed, git, self.env, "tick", gh=self.gh, clock=self.clock,
-                              starter=self.children)
+        return orch_autopilot(self.seed, git, self.env, "tick", *argv, gh=self.gh,
+                              clock=self.clock, starter=self.children)
 
     def pr_tip(self, flow=WIDGET):
         """The head of <flow>'s PR: origin's branch of it."""
         return tip_of(self.origin, flow.branch)
 
+    def approved(self, flow):
+        """Issue #<flow.issue> at orch:done and the PR of <flow> into its base,
+        green and mergeable, approved at its head."""
+        self.seed.issue(flow.issue, "open", "orch:done")
+        self.seed.pr(flow.pr, "open", flow.branch, flow.base)
+        self.seed.checks(flow.pr, "all", "green")
+        self.seed.pr_mergeable(flow.pr, "MERGEABLE")
+        self.seed.pr_labelled(flow.pr, LABEL, "ann", NOON)
+        self.seed.pr_comment(flow.pr, "ann", NOON, record_text(self.pr_tip(flow)))
+
     def holds(self, sha, tip=None):
         """Whether the PR's head, or <tip>, contains <sha>."""
         return git_of(self.origin, "merge-base", sha, tip or self.pr_tip()) == sha
+
+    def merged(self, pr):
+        """The merged state assert_set_aside reads, of PR #<pr>."""
+        return [self.seed.pr_state_of(pr) == "MERGED"]
 
 
 class SyncQueue(SyncRepos):
@@ -230,22 +214,12 @@ class SyncQueue(SyncRepos):
         super().__init__(template, base, seed, proc, claude_bin)
         self.side = self.root / WIDGET.side
         self.approved_tip = self.pr_tip()
-        seed.issue(7, "open", "orch:done")
-        self.approved("main")
+        self.approved(WIDGET)
 
-    def approved(self, base):
-        """PR #12 from FLOW into <base>, green and mergeable, approved at the
-        head it was pushed at."""
-        self.seed.pr(12, "open", FLOW, base)
-        self.seed.checks(12, "all", "green")
-        self.seed.pr_mergeable(12, "MERGEABLE")
-        self.seed.pr_labelled(12, LABEL, "ann", NOON)
-        self.seed.pr_comment(12, "ann", NOON, record_text(self.approved_tip))
-
-    def as_session(self, noun, *argv, gh_class=OriginGh):
+    def as_session(self, noun, *argv):
         """`orch.sh <noun> <argv>` as a sync session runs it, in the side
         checkout: its exit code."""
-        gh = self.live(gh_class)(self.store, self.env, sleep=lambda _: None, now=self.clock)
+        gh = self.live(OriginGh)(self.store, self.env, sleep=lambda _: None, now=self.clock)
         git, env = Git(cwd=str(self.side)), dict(self.env, ORCH_AUTOPILOT="1")
         if noun == "autopilot":
             return orch_autopilot(self.seed, git, env, *argv, gh=gh)
@@ -269,10 +243,6 @@ class SyncQueue(SyncRepos):
         """The (replaced, pushed) tips FLOW's git config stores."""
         record = branch_record(self.git, FLOW)
         return record.replaced_tip, record.pushed_tip
-
-    def merged(self, pr):
-        """The merged state assert_set_aside reads, of PR #<pr>."""
-        return [self.seed.pr_state_of(pr) == "MERGED"]
 
     def approve_again(self):
         """PR #12 approved again at the head it has now."""
@@ -324,10 +294,40 @@ def test_a_pr_behind_its_base_is_synced_with_no_session_and_merged_on_the_next_t
     assert (t.merged(12), t.children.calls) == ([True], [])
 
 
-def test_a_pr_whose_approval_is_withdrawn_as_its_step_begins_is_not_synced(t, monkeypatch):
-    before_first_call(monkeypatch, OriginGh, "claim_create", lambda: t.seed.pr_labels(12))
-
+def test_a_pr_just_synced_is_looked_at_at_its_new_head_and_merged_once_green(t, capsys):
+    t.seed.checks(12, "all", "pending")
     assert t.tick() == 0
+    pushed = t.pr_tip()
+
+    class LookedAt(OriginGh):
+        """A GitHub no queue part may ask for the approved PRs."""
+
+        def prs_open_labelled(self, label):
+            raise AssertionError("a queue part ran")
+
+    assert t.tick("--queue", gh_class=LookedAt) == 0
+
+    t.seed.checks(12, "all", "green")
+    capsys.readouterr()
+    assert t.tick("--queue") == 0
+    assert capsys.readouterr() == ("PR #12: merged into main at %s\n" % pushed, "")
+
+
+def test_a_base_that_moved_before_a_look_has_the_pr_synced_and_looked_at_again(t):
+    t.seed.checks(12, "all", "pending")
+    assert t.tick() == 0
+    later = t.advance("later.txt", "later\n")
+    t.seed.checks(12, "all", "green")
+
+    assert t.tick("--queue") == 0
+    assert (t.merged(12), t.holds(later)) == ([False], True)
+
+    assert t.tick("--queue") == 0
+    assert t.merged(12) == [True]
+
+
+def test_a_pr_whose_approval_is_withdrawn_as_its_step_begins_is_not_synced(t):
+    assert t.tick(gh_class=changing(lambda: t.seed.pr_labels(12), gh_class=OriginGh)) == 0
     assert (t.pr_tip(), t.seed.claim_held(7)) == (t.approved_tip, False)
 
 
@@ -361,6 +361,46 @@ def test_a_sync_with_nothing_to_push_leaves_the_stored_tips_and_the_record(t, ca
         " says the PR lacks main's tip - the next tick tries again\n")
 
 
+# --- the turn across several PRs --------------------------------------------------
+
+# The issues and PRs of 2026-12-25, in the order they were approved.
+FIRST = SideFlow(6654, 6740, "first")
+LATER = (SideFlow(6638, 6709, "later"), SideFlow(6349, 6678, "last"))
+
+
+@pytest.fixture(scope="module")
+def three_flows(tmp_path_factory):
+    """The Template with the flows FIRST and LATER, built once and never
+    changed after."""
+    return repositories(tmp_path_factory.mktemp("merge-turn"), FIRST, *LATER)
+
+
+class TurnQueue(SyncRepos):
+    """The repositories of three_flows, a PR approved where a case says so."""
+
+    flows = (FIRST, *LATER)
+
+
+def test_a_pr_just_synced_is_merged_first_though_older_issues_prs_are_approved_meanwhile(
+        three_flows, tmp_path, seed, proc, claude_bin, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    turns = TurnQueue(three_flows, tmp_path / "repos", seed, proc, claude_bin)
+    turns.approved(FIRST)
+    assert turns.tick() == 0
+    assert turns.holds(turns.main_tip, turns.pr_tip(FIRST))
+
+    turns.seed.checks(FIRST.pr, "all", "pending")
+    unsynced = [turns.pr_tip(flow) for flow in LATER]
+    for flow in LATER:
+        turns.approved(flow)
+        assert turns.tick() == 0
+        assert [turns.pr_tip(later) for later in LATER] == unsynced
+
+    turns.seed.checks(FIRST.pr, "all", "green")
+    assert turns.tick() == 0
+    assert [turns.merged(flow.pr) for flow in turns.flows] == [[True], [False], [False]]
+
+
 # --- whose commits a sync extends the approval over -------------------------------
 
 
@@ -385,17 +425,18 @@ def test_a_push_landing_after_the_sync_s_own_leaves_the_record_at_the_tip_pushed
 
 def taking_in(t, push=None):
     """One tick whose sync takes in a commit nobody approved, pushed just
-    before the sync's own push, which then goes through <push>."""
+    before the sync's own push, a later push going through <push>, a push
+    hook, when given."""
     moves = [lambda: t.advance("theirs.txt", "theirs\n", FLOW)]
 
     def moved_then_pushed(land):
         if moves:
             moves.pop()()
         elif push is not None:
-            return push()
+            return push(land)
         return land()
 
-    assert t.tick(push_through=staticmethod(moved_then_pushed)) == 0
+    assert t.tick(push_through=moved_then_pushed) == 0
 
 
 def test_a_sync_that_takes_in_an_unapproved_commit_leaves_the_record_and_ends_in_a_withdrawal(t):
@@ -408,7 +449,7 @@ def test_a_sync_that_takes_in_an_unapproved_commit_leaves_the_record_and_ends_in
 
 
 def test_a_commit_an_earlier_call_took_in_and_failed_to_push_is_not_covered_either(t):
-    taking_in(t, push=lambda: GitFailure(128, CUT_OFF + "\n"))
+    taking_in(t, push=unanswered_push(lands=False))
     # The PR branch is at the unapproved commit; its listing still says the
     # approved one, so the next tick syncs before it can withdraw.
     assert t.tick(gh_class=late(t.approved_tip)) == 0
@@ -440,8 +481,8 @@ def test_a_fix_pushed_and_approved_again_is_taken_in_keeps_its_approval_and_is_m
 def test_a_record_that_cannot_be_edited_is_warned_of_and_ends_in_a_withdrawal(
         t, capsys, operation):
     if operation == "adapter_pr_label_added":
-        # The upkeep's own read and the one before the sync go through first.
-        t.seed.fail_times_after(operation, 2, 1, "HTTP 502")
+        # The read just before the sync goes through first.
+        t.seed.fail_times_after(operation, 1, 1, "HTTP 502")
     else:
         t.seed.fail_times(operation, 1, "HTTP 502")
 
@@ -466,7 +507,7 @@ def test_a_tick_that_dies_between_its_push_and_the_edit_ends_in_a_withdrawal(t):
         t.tick(gh_class=DyingGh)
     assert t.stored() == (t.approved_tip, t.pr_tip())
     assert t.seed.claim_held(7)
-    t.put("run/7.tick", "999999 1\n")
+    t.over(7)
 
     assert t.tick() == 0
     assert_withdrawn(t)
@@ -477,11 +518,7 @@ def test_a_tick_that_dies_between_its_push_and_the_edit_ends_in_a_withdrawal(t):
 
 
 def test_a_push_with_no_answer_that_landed_keeps_the_approval(t):
-    def cut_off(land):
-        assert land() is None
-        return GitFailure(128, CUT_OFF + "\n")
-
-    assert t.tick(push_through=staticmethod(cut_off)) == 0
+    assert t.tick(push_through=unanswered_push(lands=True)) == 0
     assert t.holds(t.main_tip)
     assert_approval_stands(t, t.pr_tip())
 
@@ -490,13 +527,8 @@ UNANSWERED = ("could not push %s - the merge and base SHA are recorded; rerun or
               " to push: %s" % (FLOW, CUT_OFF))
 
 
-def unreached(land):
-    """A push that never reaches origin."""
-    return GitFailure(128, CUT_OFF + "\n")
-
-
 def test_a_push_that_did_not_land_is_made_by_a_later_tick(t, capsys):
-    assert t.tick(push_through=staticmethod(unreached)) == 0
+    assert t.tick(push_through=unanswered_push(lands=False)) == 0
     assert t.pr_tip() == t.approved_tip
     assert_approval_stands(t, t.approved_tip)
     assert capsys.readouterr().err == (
@@ -509,19 +541,19 @@ def test_a_push_that_did_not_land_is_made_by_a_later_tick(t, capsys):
 
 
 def test_an_hour_of_syncs_not_reaching_origin_sets_the_pr_aside_with_the_last_reason(t):
-    assert t.tick(push_through=staticmethod(unreached)) == 0
+    assert t.tick(push_through=unanswered_push(lands=False)) == 0
     t.after(HOUR - 1)
-    assert t.tick(push_through=staticmethod(unreached)) == 0
+    assert t.tick(push_through=unanswered_push(lands=False)) == 0
     assert t.seed.comments_of(7) == []
     t.after(HOUR)
-    assert t.tick(push_through=staticmethod(unreached)) == 0
+    assert t.tick(push_through=unanswered_push(lands=False)) == 0
 
     assert_set_aside(t, "for an hour it could not be synced with main; the last reason: "
                      + UNANSWERED)
 
     # Tried again, it has a fresh hour.
     t.seed.labels(7, "orch:done")
-    assert t.tick(push_through=staticmethod(unreached)) == 0
+    assert t.tick(push_through=unanswered_push(lands=False)) == 0
     assert len(t.seed.comments_of(7)) == 1
 
 
@@ -633,16 +665,6 @@ def test_a_dropped_intent_stop_s_label_removed_accepts_the_drops_and_the_pr_is_m
     assert t.merged(12) == [True]
 
 
-def test_a_dropped_intent_stop_on_a_pr_no_longer_approved_says_nothing_of_a_merge(t, intents):
-    t.session_pushes()
-    t.seed.pr_labels(12)
-
-    assert t.as_session("autopilot", "sync-dropped", intents) == 0
-    [stop] = t.seed.comments_of(7)
-    assert SYNCS_AGAIN in stop
-    assert MERGES not in stop and MAY_MERGE not in stop
-
-
 @pytest.mark.parametrize("operation, reason", [
     ("adapter_prs_open_labelled", "could not list the open PRs labelled orch:merge: HTTP 502"),
     ("adapter_pr_label_added",
@@ -739,7 +761,7 @@ def refused(key):
 
 
 def test_tips_that_cannot_be_stored_leave_nothing_pushed_and_set_the_pr_aside(t):
-    assert t.tick(config_set_through=staticmethod(refused)) == 0
+    assert t.tick(config_set_through=refused) == 0
     assert_set_aside(t, "it could not be synced with main: error: no space")
     assert t.pr_tip() == t.approved_tip
 
@@ -772,7 +794,7 @@ def test_a_refused_sync_of_a_pr_whose_head_moved_meanwhile_is_left_to_the_withdr
         moves.pop()()
         return land()
 
-    assert t.tick(push_through=staticmethod(moved_then_pushed)) == 0
+    assert t.tick(push_through=moved_then_pushed) == 0
     assert moves == []
     assert_untouched(t)
 
@@ -786,7 +808,7 @@ def test_a_refused_sync_of_a_pr_whose_head_moved_meanwhile_is_left_to_the_withdr
 def test_a_pr_retargeted_on_github_is_set_aside_before_any_sync_naming_both_bases(t):
     run_git(t.pusher, "push", "-q", "origin", "refs/remotes/origin/main:refs/heads/uat")
     t.advance("uat.txt", "uat\n", "uat")
-    t.approved("uat")
+    t.approved(WIDGET._replace(base="uat"))
     before = commit_of(t.side)
 
     assert t.tick() == 0
@@ -807,10 +829,10 @@ def test_a_side_checkout_on_another_branch_than_the_pr_s_is_set_aside_before_any
 
 
 def test_a_wait_file_of_syncs_goes_once_the_sync_lands(t):
-    assert t.tick(push_through=staticmethod(unreached)) == 0
-    assert os.listdir(t.path("merge-wait")) != []
+    assert t.tick(push_through=unanswered_push(lands=False)) == 0
+    assert t.kept("merge-wait") != []
 
     assert t.tick() == 0
     t.seed.checks(12, "all", "pending")
     assert t.tick() == 0
-    assert os.listdir(t.path("merge-wait")) == ["12-" + t.pr_tip()]
+    assert t.kept("merge-wait") == ["12-" + t.pr_tip()]

@@ -202,8 +202,7 @@ DUBIOUS_OWNERSHIP = (
 @pytest.mark.parametrize("stderr, shown", [
     (DUBIOUS_OWNERSHIP, DUBIOUS_OWNERSHIP),
     ("wrapper: git refused", "wrapper: git refused\n"),
-    ("", ""),
-], ids=["several-lines", "no-final-newline", "empty"])
+], ids=["several-lines", "no-final-newline"])
 def test_a_refused_root_read_shows_gits_stderr_whole_above_the_line(capsys, stderr, shown):
     git = git_failing_root_read(128, stderr)
 

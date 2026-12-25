@@ -19,7 +19,6 @@ import subprocess
 import sys
 import threading
 import time
-from pathlib import Path
 
 import pytest
 
@@ -32,6 +31,7 @@ from conftest import (
     git_repo,
     gone,
     kill_recorded,
+    needs_proc,
     run_git as git,
     stop,
     until,
@@ -39,7 +39,7 @@ from conftest import (
     verification_store,
     worktree_add,
     write,
-    wt_path,
+    wt_dir,
 )
 from orch import verification
 from orch.cli import run_context
@@ -49,6 +49,9 @@ from orch.git_fake import FakeGit
 # The knobs every call runs under unless a test sets its own: a block long
 # enough to deliver a quick run, over the shared short grace and fast poll.
 KNOBS = dict(VERIFICATION_KNOBS, ORCH_WAIT_BLOCK="10")
+
+# The text of a record's pid file that names no live process.
+DEAD_RUNNER = "99999999 x\n"
 
 # The lines a call prints when it replaces a live run, when it would replace a
 # replacement, and when it discards a finished result.
@@ -117,6 +120,13 @@ def verify(root, *argv, **knobs):
         return verification.run(list(argv), run_context(Git(cwd=str(root)), env, str(root)))
     except SystemExit as died:
         return died.code
+
+
+def died_on(capsys, fake):
+    """How `verification run true` dies in-process on the git adapter <fake>,
+    under KNOBS: its exit code, stdout and stderr."""
+    return died_of(capsys, lambda: verification.run(
+        ["run", "true"], run_context(fake, dict(os.environ, **KNOBS))))
 
 
 def the_record(root):
@@ -228,8 +238,7 @@ def test_a_git_config_git_cannot_read_refuses_the_ceiling_read(refusing_repo, ca
     fake = FakeGit(toplevel=str(refusing_repo), config_read_fails={"global"})
     fake.seed("main_checkout", answer=str(refusing_repo))
 
-    assert died_of(capsys, lambda: verification.run(
-        ["run", "true"], run_context(fake, dict(os.environ, **KNOBS)))) == (
+    assert died_on(capsys, fake) == (
         1, "", "orch: cannot read git config\n")
     assert records(refusing_repo) == []
 
@@ -241,14 +250,13 @@ def test_a_git_config_git_cannot_read_refuses_the_ceiling_read(refusing_repo, ca
 ], ids=["git-s-reason", "no-reason"])
 def test_a_working_tree_git_cannot_read_is_refused_leaving_the_records_as_they_were(
         repo, capsys, stderr, reason):
-    record = bash_record(repo, "true", pid="99999999 x\n", out="old\n", err="", status="0\n")
+    record = bash_record(repo, "true", pid=DEAD_RUNNER, out="old\n", err="", status="0\n")
     before = file_texts(record)
     fake = FakeGit(toplevel=str(repo))
     fake.seed("main_checkout", answer=str(repo))
     fake.seed("tree_state", answer=GitFailure(128, stderr))
 
-    assert died_of(capsys, lambda: verification.run(
-        ["run", "true"], run_context(fake, dict(os.environ, **KNOBS)))) == (
+    assert died_on(capsys, fake) == (
         1, "", "orch: could not read the working tree state: %s\n" % reason)
     assert records(repo) == [record.name]
     assert file_texts(record) == before
@@ -325,7 +333,7 @@ def test_a_call_waiting_on_a_run_whose_runner_died_dies_saying_so(repo, capsys):
 def test_a_run_whose_runner_died_is_met_by_a_fresh_run(repo, tmp_path, capsys):
     command = gated(tmp_path)
     (tmp_path / "gate").write_text("")
-    bash_record(repo, command, pid="99999999 x\n")
+    bash_record(repo, command, pid=DEAD_RUNNER)
 
     code = verify(repo, "run", command)
 
@@ -336,7 +344,7 @@ def side_checkout(repo, path):
     """A side checkout of <repo> made at <path>, a resolved Path, and its
     ticket worktree t5: their roots."""
     worktree_add(repo, path, "-b", "side")
-    ticket = worktree_add(repo, Path(wt_path(path, 5)), "-b", "t5")
+    ticket = worktree_add(repo, wt_dir(path, 5), "-b", "t5")
     return path, ticket
 
 
@@ -398,8 +406,8 @@ def side_records(repo, side):
     main checkout <repo>. The main checkout's, which a stop of the side
     checkout leaves."""
     for root in side:
-        bash_record(root, "true", main=repo, state="stale\n", pid="99999999 x\n")
-    return bash_record(repo, "true", state="stale\n", pid="99999999 x\n")
+        bash_record(root, "true", main=repo, state="stale\n", pid=DEAD_RUNNER)
+    return bash_record(repo, "true", state="stale\n", pid=DEAD_RUNNER)
 
 
 def test_stop_stops_the_live_runs_of_a_checkout_and_its_ticket_worktrees(
@@ -421,7 +429,7 @@ def test_stop_stops_the_live_runs_of_a_checkout_and_its_ticket_worktrees(
     (".", "{base}/link"),
     (".", "{base}/side//"),
 ], ids=["relative-dot", "folder-inside", "symlink", "doubled-trailing-slash"])
-def test_stop_of_any_path_form_of_a_checkout_stops_its_runs_and_its_ticket_worktrees_runs(
+def test_stop_of_any_path_form_of_a_checkout_removes_the_records_of_it_and_its_ticket_worktree(
         emptied_side, monkeypatch, cwd, form):
     base, repo, side = emptied_side
     kept = side_records(repo, side)
@@ -521,7 +529,7 @@ def test_a_run_finishing_while_stop_is_under_way_keeps_its_record_for_the_next_c
     assert records(repo) == []
 
 
-@pytest.mark.parametrize("pid", ["99999999 x\n", None], ids=["dead-runner", "no-pid-yet"])
+@pytest.mark.parametrize("pid", [DEAD_RUNNER, None], ids=["dead-runner", "no-pid-yet"])
 def test_stop_removes_a_record_it_did_not_signal_that_holds_no_status(repo, capsys, pid):
     bash_record(repo, "true", pid=pid)
 
@@ -681,11 +689,6 @@ def test_a_call_losing_the_rename_attaches_to_the_winner(repo, tmp_path, capsys,
     assert [path.name for path in verification_store(repo).iterdir() if path.is_dir()] == []
 
 
-# On a test that plants a proc_record.
-needs_proc = pytest.mark.skipif(not os.path.isdir("/proc/self"),
-                                reason="the pid is a /proc start time")
-
-
 def proc_record(pid):
     """The liveness record of <pid> as orch/liveness.py's record_of builds
     it and record_write writes it: the pid and field 22 of its /proc stat."""
@@ -799,7 +802,7 @@ def test_a_run_from_another_directory_is_handed_the_checkout_s_finished_result(
     # The process's repository has a store and a tree of its own, so a read
     # there would find no record and run the command afresh.
     command = "cat README.md"
-    bash_record(repo, command, pid="99999999 x\n", out="recorded\n", err="", status="0\n")
+    bash_record(repo, command, pid=DEAD_RUNNER, out="recorded\n", err="", status="0\n")
     env = dict(os.environ, **KNOBS)
 
     assert verification.run(["run", command], run_context(Git(), env, str(repo))) == 0
@@ -808,7 +811,7 @@ def test_a_run_from_another_directory_is_handed_the_checkout_s_finished_result(
 
 def test_a_stale_finished_result_is_discarded_and_the_run_made_again(repo, tmp_path, capsys):
     command = 'echo start >>"%s"; echo done $(cat README.md)' % (tmp_path / "starts")
-    bash_record(repo, command, pid="99999999 x\n", out="bash out\n", err="", status="0\n")
+    bash_record(repo, command, pid=DEAD_RUNNER, out="bash out\n", err="", status="0\n")
     (repo / "README.md").write_text("edited\n")
 
     code = verify(repo, "run", command)
@@ -1157,7 +1160,7 @@ def test_a_termed_bash_runner_record_on_a_stale_tree_is_a_first_replacement(
 def test_a_stale_record_whose_runner_died_is_removed_silently_and_a_fresh_unmarked_run_started(
         repo, tmp_path, capsys):
     command = endless(tmp_path)
-    bash_record(repo, command, state="stale\n", pid="99999999 x\n", replaced="\n")
+    bash_record(repo, command, state="stale\n", pid=DEAD_RUNNER, replaced="\n")
 
     fresh = run_until_started(repo, tmp_path, capsys, command, 1)
 

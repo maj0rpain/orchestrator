@@ -6,11 +6,14 @@ ci_wait; its `review rerun`, `review ci-log` and `review ready`, and the pr
 noun's `pr ready`, read the rest here, and doctor's CI check reads ci_probe.
 The merge queue reads here too: the Merge queue module the counted checks of a
 PR and their classification, the Merge approval module one look at them
-(ci_counted_probe), and autopilot's tick the grace (ci_grace_or_die). The Base
-CI module answers in this module's Verdict. The Actions run and the job a
-check's link names are read here (linked_run, linked_job): the run for `review
-rerun` and the Base breakage module, the job for `review ci-log` and the
-Breakage issue module.
+(ci_counted_probe), the Queue look module the classification of the checks one
+look at a PR read (ci_look_classify), and autopilot's tick the grace
+(ci_grace_or_die) and the failed ones of a PR's counted checks
+(ci_counted_failed), which `review base-ci` reads too. The Base CI module
+answers in this module's verdict words. The
+Actions run and the job a check's link names are read here (linked_run,
+linked_job): the run for `review rerun` and the Base breakage module, the job
+for `review ci-log` and the Breakage issue module.
 
 `review ci [--no-wait] [<pr>]` waits on the flow's PR or the one given: the
 grace counted from the push, read from the head's remote-tracking reflog
@@ -42,7 +45,7 @@ from typing import Callable, List, Mapping, NamedTuple, Optional, Sequence, Tupl
 from orch.common import (ORCH_DIR_NAME, die, is_number, lines_print, plain_number,
                          require_poll_knobs, warn)
 from orch.flow_state import recorded_number
-from orch.gh import Check, CommitCheck, GhFailed, gh_reason
+from orch.gh import Check, CommitCheck, GhFailed, PrLook, gh_reason
 from orch.markdown import code_block
 from orch.wait import Guard, StoredTotal, still_running, wait_block
 
@@ -51,7 +54,7 @@ from orch.wait import Guard, StoredTotal, still_running, wait_block
 # The indent of a classification's detail lines, like doctor's remedies.
 CI_DETAIL_INDENT = "      "
 # The buckets of a failed or cancelled check: what ci_classify calls failing,
-# what review rerun and review ci-log act on, and what the Merge queue module
+# what review rerun and review ci-log act on, and what the Base CI module
 # picks a base branch commit's failed checks by.
 FAILING_BUCKETS = ("fail", "cancel")
 # The bucket of a check that has not finished.
@@ -181,10 +184,24 @@ def ci_counted(gh, pr: int) -> List[Check]:
     return ci_counted_scopes(gh, pr, False)[0]
 
 
+def ci_counted_failed(gh, pr: int) -> Tuple[str, ...]:
+    """The names of the failed checks among PR <pr>'s counted ones
+    (ci_counted), none where it is not failing. Raises GhFailed on a failed
+    read."""
+    verdict = ci_classify(ci_counted(gh, pr), "")
+    return verdict.details if verdict.word == VERDICT_FAILING else ()
+
+
 def ci_counted_probe(gh, pr: int) -> Verdict:
     """ci_classify's classification of PR <pr>'s counted checks
     (ci_counted)."""
     return ci_read_classify(lambda: ci_counted(gh, pr))
+
+
+def ci_look_classify(look: PrLook) -> Verdict:
+    """ci_classify's classification of the checks that count in <look>, one
+    read of a PR that holds both scopes, by ci_counted_scopes's rule."""
+    return ci_classify(look.required or look.checks, "")
 
 
 def ci_ready_gate(gh, pr: int, code: int = 1, hint: str = "") -> None:
@@ -234,12 +251,17 @@ def ci_knob(env: Mapping[str, str], knob: Tuple[str, str]) -> str:
     return env.get(name, "") or default
 
 
-def ci_grace_or_die(env: Mapping[str, str], code: int = 1) -> float:
-    """`review ci`'s grace in seconds, as <env> sets it. Dies, exit <code>,
-    on one that is no number."""
-    grace = ci_knob(env, CI_GRACE)
+def require_grace_number(grace: str, code: int) -> None:
+    """Dies, exit <code>, when <grace>, the grace as text, is no number."""
     if not is_number(grace):
         die("%s is not a number: %s" % (CI_GRACE[0], grace), code)
+
+
+def ci_grace_or_die(env: Mapping[str, str], code: int = 1) -> float:
+    """`review ci`'s grace in seconds, as <env> sets it. Dies, exit <code>,
+    on one that is no number (require_grace_number)."""
+    grace = ci_knob(env, CI_GRACE)
+    require_grace_number(grace, code)
     return float(grace)
 
 
@@ -433,8 +455,8 @@ def ci_once(call: CiCall, clock: Callable[[], float]) -> int:
     repeats. It reads no total, never sleeps and writes no state, wait file
     or guard; where the loop would sleep it prints `pending`. A rate limit
     is given up on at once. The push age counts from this call's start.
-    Dies, exit 2, on a grace that is no number."""
-    ci_grace_or_die(call.env, 2)
+    Dies, exit 2, when the call's grace is no number."""
+    require_grace_number(call.grace, 2)
     call.gh.limits.no_wait = True
     start = int(clock())
     call.refs_read()

@@ -5,12 +5,13 @@ starts (#1359), each lens agent owns its brief (#177) and its description names
 the skills that run the spec review, every agent is named for its file and
 declares a safe tools: list (ADR-0026), and the closer's Filing section names
 every labelled line of a filed body. Each test asserts only what a rule
-returns."""
+returns, save those that assert a property of the patterns, markers and name
+shapes a rule reads."""
 from __future__ import annotations
 
 import pytest
 
-from conftest import unreadable, write
+from conftest import append_nul_line, unreadable, write
 from literal_runs import uncovered
 from orch import agent
 from orch.docs_lint import agents
@@ -404,8 +405,7 @@ def test_the_description_scan_spares_a_lens_file_holding_a_nul_byte_as_it_does_w
         tmp_path, binary):
     for name in LENSES:
         lens(tmp_path, name, "A lens. Run by orch-flow and orch-quick-implement.")
-    with open(tmp_path / ("agents/orch-lens-%s.md" % binary), "a") as f:
-        f.write("\0\n")
+    append_nul_line(tmp_path / ("agents/orch-lens-%s.md" % binary))
 
     assert scan_lens_description_starters(str(tmp_path)) == []
 

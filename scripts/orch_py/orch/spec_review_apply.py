@@ -7,16 +7,55 @@ the noun is. Here a round's answer is applied, the tickets
 followed, the body published when it changed, any retire run, and the
 changelog written to <dir>/changelog.md, posted, and appended to the
 review-wide settled file, as the bash spec-review module had them, with its
-messages, exit codes and order of checks - save five messages. Two are
+messages, exit codes and order of checks - save seven messages and ten
+things it does. Of the messages, two are
 of refusals new since the bash cutover (#4751): a rerun on a complete round,
 and on a stranded one whose writes landed with no saved answer to resume
 them - bash refused both already, through its non-empty applied.log guard.
 The third is a missing <dir> given with a trailing slash: apply and apply
 --resume make the round with Round.given, so they die `no such directory:
-<dir>` without the slash, where bash named <dir> as given. The last two are
+<dir>` without the slash, where bash named <dir> as given. Two are
 Round.write_group's, for a group of edges whose write failed or landed
 unrecorded: each names every edge that write carried, joined by `; `,
-where bash wrote, and named, one edge at a time.
+where bash wrote, and named, one edge at a time. The last two are the batch
+parser's, reworded for the `@@ blocker` line: a consolidation item `cites no
+@@ comment or @@ blocker`, and a `@@ quote` `must follow @@ comment or @@
+blocker`, where bash named the `@@ comment` alone.
+
+The ten things it does: a batch, lens, tickets.md or reasons file, or an
+applied.log, that exists but cannot be read is refused by its path, where bash
+left the others to the shell's own error and took applied.log as recording
+nothing; an anchor that matches at two
+overlapping places is refused, where bash took it; --issue and each issue
+number in tickets.md - an `@@ item`'s ticket, its `by` number, an `@@ closed`
+number - are read in canonical form, 012 as 12, where bash kept each as
+written, refused a ticket 012 as none of the breakdown's, and did not see that
+`block 012 by 12` has a ticket block itself; the edges go as one transaction
+per ticket and kind, removals first, where bash wrote each on its own in
+tickets.md's order; a resume decides its retire from applied.log and the saved
+answer, and is ended by a tickets.md that cannot be read or by a retire's lost
+copy of its ticket reasons, where bash, until applied.log recorded the retire,
+read the live breakdown; a resume refuses as unreadable a saved answer holding
+bash's `$'...'` quoting, which bash wrote for an argument with a control
+character in it, or with a non-ASCII one in the C locale, and resumed from
+(Round.load_answer); an issue of another repository, whose bare number bash
+took as one of this repo's, is no ticket of the breakdown, so an item naming
+its number is refused and a retire leaves it linked, and as a ticket's blocker
+it ends a `block` or `unblock` item with a message bash never had; the
+breakdown's sub-issue listing is read once, and the checks of the tickets, of
+their edges and of a retire go by it, where bash read GitHub again for each, a
+failed read ending the run; a line that opens with an inline span in three
+backticks opens no code fence, so a heading below it is found, and a body whose
+last fence never closes has it closed before a `## Blocked by` section is
+appended, where bash read the one as a fence and appended inside the other; and
+a ticket's rewritten body and a retirement's comment are held in memory, so
+bash's deaths over a temp file for them are gone. What a gh failure's reason
+says apart from bash, orch/autopilot.py names.
+
+Outside both counts is the batch's `@@ blocker` line, which the bash noun
+never had: the refusals of its malformed reference and of its missing quote,
+and the ` (blocker <reference>)` a changelog line ends with when its item
+cites one.
 
 Every check runs before the first write, so a refusal changes nothing; every
 accepted edit is applied to the body as first fetched, <dir>/spec.fetched.md,
@@ -41,14 +80,20 @@ The answer is saved (Round.save_answer) before the first write, so `apply
 writes applied.log records; with the changelog comment landed only the
 round's local tail runs (Round.complete). With an accepted edit, a resume
 takes its retire decision from applied.log and the saved answer, never from
-the live breakdown, which the retire itself erases: when applied.log records
-the retire, or the saved --tickets answer resolves to one against tickets.md,
-it takes the ticket step as a retire and runs the retire unless it is logged.
-It dies when a file that decision needs is lost: a tickets.md that exists but
-cannot be read, or a saved retire's --ticket-reasons copy, missing or
-unreadable. Any other resume with an accepted edit, one whose tickets.md is
-missing or refused included, reads the live breakdown as a fresh run does. A
-resume with no accepted edit takes no ticket step, as a fresh run takes none.
+the live breakdown, which the retire itself erases. When applied.log records
+the retire, the resume takes no live read of the breakdown and takes the
+ticket step in full, without running the retire again: it dies when
+tickets.md, or the --ticket-reasons copy of a saved answer that has one, is
+missing, cannot be read or is refused. With no retire logged, the saved
+--tickets answer decides: when it resolves to a retire against tickets.md,
+and its --ticket-reasons copy, if it has one, is not refused, the resume takes
+the ticket step as a retire and runs the retire. Deciding from the saved
+answer dies when a file it needs is lost: a tickets.md that exists but cannot
+be read, or a saved retire's --ticket-reasons copy, missing or unreadable. Any
+other resume with an accepted edit and no retire logged, one whose tickets.md
+is missing or refused, or whose --ticket-reasons copy is refused, included,
+reads the live breakdown as a fresh run does. A resume with no accepted edit
+takes no ticket step, as a fresh run takes none.
 
 Flow mode, chosen by a missing --issue, takes the issue from one read of the
 Flow state reader and refuses a done flow before any write. Either mode
@@ -389,17 +434,30 @@ class _TicketStep(NamedTuple):
     reasons: Dict[int, str]
 
 
+def _tickets_taken(tickets_text: str, answer: str) -> Tuple[Tickets, TicketAnswer]:
+    """<tickets_text>, tickets.md's, parsed, and the --tickets <answer> taken
+    against it: dies when the text does not parse or the answer does not fit
+    it."""
+    items = tickets_parse(tickets_text, Violations(collect=False))
+    return items, tickets_answer(items, answer)
+
+
+def _ticket_reasons_read(path: str, items: Tickets, taken: TicketAnswer) -> Dict[int, str]:
+    """The decline reasons of the --ticket-reasons file <path>, none when it
+    is empty: dies when the file does not fit <items> and the answer <taken>
+    against them."""
+    return reasons_read(
+        "--ticket-reasons", path, [item.n for item in items.items],
+        [taken.dispositions.get(i) == "declined" for i in range(len(items.items))],
+        "ticket item", ROUND_TICKETS, "the --tickets answer")
+
+
 def _ticket_step(tickets_text: str, options: _Options) -> _TicketStep:
     """The ticket step's own checks, which read no GitHub: dies when
     <tickets_text>, tickets.md's, does not parse, or when the --tickets answer
     or the --ticket-reasons file does not fit it."""
-    items = tickets_parse(tickets_text, Violations(collect=False))
-    taken = tickets_answer(items, options.ticket_answer)
-    reasons = reasons_read(
-        "--ticket-reasons", options.ticket_reasons, [item.n for item in items.items],
-        [taken.dispositions.get(i) == "declined" for i in range(len(items.items))],
-        "ticket item", ROUND_TICKETS, "the --tickets answer")
-    return _TicketStep(items, taken, reasons)
+    items, taken = _tickets_taken(tickets_text, options.ticket_answer)
+    return _TicketStep(items, taken, _ticket_reasons_read(options.ticket_reasons, items, taken))
 
 
 def _saved_retire(this_round: Round, options: _Options) -> bool:
@@ -414,14 +472,19 @@ def _saved_retire(this_round: Round, options: _Options) -> bool:
     if not options.ticket_answer or not os.path.isfile(tickets_file):
         return False
     tickets_text = read_existing_or_die(tickets_file)
-    no_reasons = options._replace(ticket_reasons="")
-    step, _, code = capture(lambda: _ticket_step(tickets_text, no_reasons))
-    if code != 0 or not step.taken.retire:
+    parsed, _, code = capture(lambda: _tickets_taken(tickets_text, options.ticket_answer))
+    if code != 0:
         return False
+    items, taken = parsed
+    if not taken.retire:
+        return False
+    # Read outside the capture below, where a lost copy would pass for a
+    # refused one.
     if options.ticket_reasons:
         read_existing_or_die(options.ticket_reasons)
-    _, _, code = capture(lambda: _ticket_step(tickets_text, options))
-    return code == 0
+    _, _, reasons_code = capture(
+        lambda: _ticket_reasons_read(options.ticket_reasons, items, taken))
+    return reasons_code == 0
 
 
 def _write_edges(this_round: Round, applied: Sequence[TicketItem], gh_of: Callable[[], object],
@@ -440,10 +503,12 @@ def _write_edges(this_round: Round, applied: Sequence[TicketItem], gh_of: Callab
             blockers = [item.b for item in edges if item.t == t]
             labels = ["%s #%s by #%s" % (kind, t, b) for b in blockers]
             blocker_of = dict(zip(labels, blockers))
-            this_round.write_group(
-                labels, lambda unwritten, t=t, change=change, blocker_of=blocker_of: change(
-                    gh_of(), t, ",".join(blocker_of[label] for label in unwritten),
-                    parent=parent, listing=listing))
+
+            def change_unwritten(unwritten: List[str]) -> None:
+                unwritten_blockers = ",".join(blocker_of[label] for label in unwritten)
+                change(gh_of(), t, unwritten_blockers, parent=parent, listing=listing)
+
+            this_round.write_group(labels, change_unwritten)
 
 
 def _run(options: _Options, this_round: Round, resume: bool, gh_of: Callable[[], object],

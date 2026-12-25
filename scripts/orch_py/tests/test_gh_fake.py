@@ -6,9 +6,10 @@ from __future__ import annotations
 import pytest
 
 from conftest import (BLOCKER_LISTING, FLOW_LISTING, FOREIGN_BLOCKER, FOREIGN_MERGE,
-                      MAIN_MERGE, UAT_MERGE, blocker_line, fake)
-from orch.gh import (ApprovalPr, AuthoredIssue, Authorship, CommitCheck, GhFailed,
-                     IssueBlocker, LabelAddition, ListedPr, PrStateRefs, Unparsed)
+                      MAIN_MERGE, PR_LIMIT_WARNING, UAT_MERGE, assert_listing_unparsed,
+                      blocker_line, fake)
+from orch.gh import (ApprovalPr, AuthoredIssue, Authorship, CommitCheck, GhFailed, Merged,
+                     IssueBlocker, LabelAddition, ListedPr, PrStateRefs)
 from orch.gh_fake import FakeGh, SeededCheck
 
 
@@ -16,9 +17,7 @@ def test_a_lagged_single_record_read_seeded_no_stale_answer_is_unparsed(seed):
     seed.issue(162, "open", "ready-for-agent")
     seed.lag("adapter_issue_title_labels", 1)
 
-    with pytest.raises(Unparsed) as failed:
-        fake(seed).issue_title_labels(162)
-    assert failed.value.stderr == "gh answered a listing that does not parse"
+    assert_listing_unparsed(lambda: fake(seed).issue_title_labels(162))
 
 
 def test_the_open_blockers_read_of_an_unstored_issue_fails_as_gh_does(seed):
@@ -56,9 +55,6 @@ def test_a_labelled_listing_gives_an_issue_a_new_update_time_once_it_changes(see
 
 SINCE = "2026-02-01T00:00:00Z"
 BEFORE_SINCE = "2026-01-01T00:00:00Z"
-
-PR_LIMIT_WARNING = ("orch: %s reached the issue-list limit of %d - the oldest past it are"
-                    " missing from this list\n")
 
 
 def numbers(rows):
@@ -475,10 +471,11 @@ def test_a_user_has_write_access_unless_seeded_otherwise(seed):
 def test_a_merge_is_refused_on_a_pr_that_is_not_open_or_at_another_head(seed):
     seed.pr(9, "open", "orch/7-x", "main")
     seed.pr_head(9, "a" * 40)
+    seed.pr_merge_commit(9, "c" * 40)
 
     assert fake(seed).pr_merge(9, "b" * 40).head_moved is True
     assert seed.pr_state_of(9) == "OPEN"
-    assert fake(seed).pr_merge(9, "a" * 40) is None
+    assert fake(seed).pr_merge(9, "a" * 40) == Merged("c" * 40)
     assert seed.pr_state_of(9) == "MERGED"
     assert fake(seed).pr_merge(9, "a" * 40).head_moved is False
 
