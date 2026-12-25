@@ -18,7 +18,8 @@ from test_autopilot_breakage_exemption import repairs
 from test_autopilot_merge_batch import (BATCH_BRANCH, ready, turn_begun, under_test,
                                         undeletable)
 from test_autopilot_merge_queue import FAILED, OLDER, PASSED, RUNNING, TIP, SilentGh
-from test_autopilot_status_file import OperationsGh, status
+from test_autopilot_status_file import status
+from test_autopilot_status_merges import unchecked
 from test_autopilot_tick import NOW, TickCountingGh, head_of
 
 ISSUES = {12: 7, 13: 8, 14: 9}
@@ -282,6 +283,38 @@ def test_a_pr_alone_that_landed_since_the_approvals_were_read_is_being_merged(t)
     assert work(t) == [item("merging", 12)]
 
 
+def test_a_pr_alone_that_has_landed_is_being_merged_until_github_shows_it_merged(t):
+    alone(t)
+    landed = "4" * 40
+    t.git.merged[landed] = [head_of(12)]
+    t.base(landed, TIP)
+    assert t.tick() == 0
+    assert work(t) == [item("merging", 12)]
+    assert status(t)["merge_queue"]["approved"] == []
+
+    t.after(60)
+    assert t.tick() == 0
+    assert work(t) == [item("merging", 12)]
+
+    t.seed.pr(12, "merged", "orch/7-widget", "main")
+    assert t.tick() == 0
+    assert work(t) == []
+
+
+def test_the_prs_of_a_batch_the_file_lists_as_merged_are_no_work_while_still_shown_open(
+        t, capsys):
+    ready(t, capsys)
+    # GitHub shows the batch PR alone as merged.
+    t.landed = lambda commit: t.base(commit, TIP)
+    assert t.tick() == 0
+
+    t.after(60)
+    assert t.tick() == 0
+    assert t.merged(12, 13, 14) == [False] * 3
+    assert [merge["pr"] for merge in status(t)["merge_queue"]["merged"]] == [12, 13, 14]
+    assert work(t) == []
+
+
 def test_a_failed_batch_is_being_split_until_its_next_half_is_open(t):
     suspects(t, 11, 12, 13, 14)
     assert told(t) == ("splitting", [], None, True)
@@ -403,33 +436,7 @@ def test_a_base_settles_anew_after_another_merge(t):
     assert work(t) == [item("settling", since=NOW + 60)]
 
 
-# --- what it costs ----------------------------------------------------------------
-
-
-def test_the_work_under_way_costs_a_queue_part_no_github_call(t):
-    batch = under_test(t)
-
-    assert t.tick(gh_class=OperationsGh) == 0
-    assert work(t) == [item("ci", 12, 13, 14, batch=batch)]
-    # From the listing of the approvals to the checks of the batch PR, its required ones
-    # and all, and then the tick's listing of the issues to pick up.
-    start = t.gh.operations.index("adapter_prs_open_labelled")
-    assert t.gh.operations[start:] == [
-        "adapter_prs_open_labelled", "adapter_issues_state_labels", "adapter_user_permission",
-        "adapter_pr_authored", "adapter_user_permission", "adapter_pr_comments",
-        "adapter_commit_checks", "adapter_commits_compared", "adapter_pr_checks",
-        "adapter_pr_checks", "adapter_issues_any_labelled_rows"]
-
-
 # --- what is kept and what goes ---------------------------------------------------
-
-
-def unchecked(t):
-    """The approval of none of PRs #12, #13 and #14 can be checked."""
-    for pr in (12, 13, 14):
-        for _ in range(20):
-            t.seed.pr_comment(pr, "ann", iso(NOW), "Nice.")
-    t.seed.fail("adapter_pr_label_added", "HTTP 502")
 
 
 def failing_read(*_):
@@ -447,7 +454,7 @@ class Unread(TickCountingGh):
     (lambda t: t.seed.fail("adapter_pr_authored", "HTTP 502"), TickCountingGh),
     (lambda t: (t.seed.pr_labels(13), t.seed.fail("adapter_pr_for_approval", "HTTP 502")),
      TickCountingGh),
-    (unchecked, TickCountingGh),
+    (lambda t: [unchecked(t, pr) for pr in (12, 13, 14)], TickCountingGh),
     (lambda t: None, Unread),
     (lambda t: t.seed.fail("adapter_prs_open_labelled", API_LIMIT + "\n"), TickCountingGh),
 ], ids=["the batch PR", "a PR that changed", "the approvals", "its checks", "a GitHub pause"])
@@ -479,7 +486,7 @@ def test_a_base_whose_every_approval_is_unread_keeps_its_last_item_with_no_batch
     t.seed.checks(12, "all", "pending")
     t.claim(7, host="other-host", phase="merge")
     assert t.tick() == 0
-    unchecked(t)
+    unchecked(t, 12)
 
     t.after(60)
     assert t.tick() == 0

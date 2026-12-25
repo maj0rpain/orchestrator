@@ -73,7 +73,8 @@ been taken once, and holds:
             the tick's listings of the done issues and of the open PRs, read_at being
             the older one's time. Where a tick did not read both, as a queue part
             between two ticks never does, the last ones stay, but for those the
-            approvals show as approved by now
+            approvals show as approved by now. One whose issue the tick stopped is not
+            listed
 Every time is a UTC timestamp, YYYY-MM-DDTHH:MM:SSZ. A title nothing has read
 yet is null.
 
@@ -99,7 +100,7 @@ from orch.common import (capture, err_line, file_write_atomic, json_object, plai
 from orch.flow_state import now
 from orch.gh import ClaimRow, FlowRow, StateRow, label_listed
 from orch.issue_timeline import Entry
-from orch.merge_approval import MERGE_LABEL, OpenPrs, QueuedPr
+from orch.merge_approval import MERGE_LABEL, LandedPr, OpenPrs, QueuedPr
 from orch.needs_human import Pending, may_need_human, pending_of, pending_unknown
 from orch.queue_work import BaseWork, LeftOut, Work, WorkState
 from orch.standing import STANDING_SYNC_PHASE, Standing, host_id, standing_of
@@ -164,24 +165,27 @@ def _is_part(value: object) -> bool:
             and isinstance(value.get("seen", {}), dict))
 
 
+def _names_pr(item: Item) -> bool:
+    """Whether <item> names a PR and the issue of its flow, each by its number."""
+    return isinstance(item.get("issue"), int) and isinstance(item.get("pr"), int)
+
+
 def _is_merge(item: Item) -> bool:
     """Whether <item> tells of a merge what its readers rely on."""
-    return (isinstance(item.get("issue"), int) and isinstance(item.get("pr"), int)
-            and isinstance(item.get("merged_at"), str))
+    return _names_pr(item) and isinstance(item.get("merged_at"), str)
 
 
 def _is_unapproved(value: object) -> bool:
     """Whether <value> has the shape of merge_queue's list of the PRs without an
     approval."""
     return (_is_part(value) and isinstance(value.get("read_at"), str)
-            and all(isinstance(item.get("issue"), int) and isinstance(item.get("pr"), int)
-                    for item in value["items"]))
+            and all(map(_names_pr, value["items"])))
 
 
 def _is_approved(item: Item) -> bool:
     """Whether <item> tells of an approved PR what its readers rely on."""
-    return (isinstance(item.get("issue"), int) and isinstance(item.get("pr"), int)
-            and isinstance(item.get("base"), str) and isinstance(item.get("in_batch"), bool)
+    return (_names_pr(item) and isinstance(item.get("base"), str)
+            and isinstance(item.get("in_batch"), bool)
             and all(name in item and isinstance(item[name], (kind, type(None)))
                     for name, kind in (("batch_pr", int), ("left_out", str), ("reason", str))))
 
@@ -194,9 +198,7 @@ def _is_work(item: Item) -> bool:
             and isinstance(item.get("splitting"), bool)
             and isinstance(item.get("failing"), list)
             and all(isinstance(name, str) for name in item["failing"])
-            and _are_items(item.get("prs"))
-            and all(isinstance(pr.get("issue"), int) and isinstance(pr.get("pr"), int)
-                    for pr in item["prs"]))
+            and _are_items(item.get("prs")) and all(map(_names_pr, item["prs"])))
 
 
 def _is_merge_queue(value: object) -> bool:
@@ -308,10 +310,11 @@ class StatusFile:
         self.claims_read_at = ""
         # The merges the tick has found.
         self.merges: List[Item] = []
-        # The issues at orch:done, None until the tick has listed them, and the PRs its
-        # approvals show as approved.
+        # The issues at orch:done, None until the tick has listed them, the PRs its
+        # approvals show as approved, and the issues it has stopped.
         self.done: Optional[DoneListing] = None
         self.approved_prs: Set[int] = set()
+        self.stopped: Set[int] = set()
         # What the merge queue's steps tell of each base branch, the last file's work
         # under way by base, the title of each PR of the queue it or the approvals name,
         # and the bases of the listed PRs whose approval could not be checked.
@@ -474,6 +477,16 @@ class StatusFile:
         self.parts[MERGE_QUEUE] = {**last, "read_at": read_at, "work": work,
                                    "approved": sorted(items, key=lambda item: item["base"])}
 
+    def pr_landed(self, pr: LandedPr) -> None:
+        """The base of <pr> has its head, and GitHub has yet to show it as merged. One the
+        list of merges has as merged in a batch is no work of its own, so it is passed
+        by."""
+        merges = [*self.parts[MERGE_QUEUE]["merged"], *self.merges]
+        if any(item["pr"] == pr.number and item.get("batch_pr") for item in merges):
+            return
+        self.pr_titles[pr.number] = pr.title
+        self.work_on(pr.base).pr_landed(pr)
+
     def conflict_judged(self, pr: int, found: bool) -> None:
         """Whether PR #<pr> conflicts with the newest commit of its base: <found>."""
         self.base_conflicts[pr] = found
@@ -568,7 +581,9 @@ class StatusFile:
         return work.state is WorkState.SETTLING and self.work_on(base).merged
 
     def issue_stopped(self, issue: str) -> None:
-        """A stop put needs-human on <issue>, so its PR waits in no queue."""
+        """A stop put needs-human on <issue>, so its PR waits in no queue and for no
+        approval."""
+        self.stopped.add(int(issue))
         self._prs_leave(lambda of, _: of == int(issue))
 
     def prs_merged(self, prs: Sequence[MergedPr], at: int, batch_pr: Optional[int]) -> None:
@@ -615,8 +630,9 @@ class StatusFile:
 
     def _merge_queue_build(self) -> None:
         """merge_queue with the merges found added, each PR once, and those no longer
-        recent dropped, and the PRs without an approval, less those approved. It stays
-        left out while no step of the merge queue was ever taken."""
+        recent dropped, and the PRs without an approval, less those approved or of an
+        issue stopped since. It stays left out while no step of the merge queue was ever
+        taken."""
         if MERGE_QUEUE not in self.parts:
             return
         queue = self.parts[MERGE_QUEUE]
@@ -628,7 +644,8 @@ class StatusFile:
         unapproved = self._unapproved_read() or queue.get("unapproved")
         if unapproved is not None:
             queue["unapproved"] = {**unapproved, "items": [
-                item for item in unapproved["items"] if item["pr"] not in self.approved_prs]}
+                item for item in unapproved["items"]
+                if item["pr"] not in self.approved_prs and item["issue"] not in self.stopped]}
 
     def _conflict_sessions_build(self) -> None:
         """Whether a session is resolving the conflict of each PR told to have one with

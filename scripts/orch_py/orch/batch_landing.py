@@ -12,7 +12,8 @@ it can once GitHub has answered that it merged (landing_pay), and drops the
 record where GitHub did not merge it (landing_drop). autopilot.py's `tick` does the rest
 from the records kept (landings_tend). Each comment is a marked comment naming
 the batch PR, looked for before it is posted, so none is posted twice. A lost
-record costs only what is still owed.
+record costs what is still owed, and the PRs of a merge that got no answer in the status
+file's list of merges.
 
 The record also names the issue and title of each PR and the time of the merge, from
 which landing_pay tells the status file (orch/status_file.py) of the PRs merged, also

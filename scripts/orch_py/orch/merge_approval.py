@@ -131,15 +131,27 @@ class QueuedPr(NamedTuple):
     syncing: bool
 
 
+class LandedPr(NamedTuple):
+    """One PR with the label that has landed, its head being in its <base> branch, while
+    GitHub still lists it as open: its <issue>, its <number> and its <title>."""
+
+    issue: int
+    number: int
+    title: str
+    base: str
+
+
 class Approvals(NamedTuple):
     """The merge approvals as one upkeep of them, begun at <read_at>, found them:
-    the PRs that hold one, <queued>, the merge queue; and by number those listed with
-    the label whose approval could not be checked, <unchecked>, but for one whose
-    issue waits on the human."""
+    the PRs that hold one, <queued>, the merge queue; by number those listed with
+    the label whose approval could not be checked, <unchecked>; and those that have
+    <landed>, the oldest issue's first. The last two are without a PR whose issue waits
+    on the human."""
 
     read_at: str
     queued: List[QueuedPr]
     unchecked: Set[int]
+    landed: List[LandedPr]
 
 
 class Upkeep(NamedTuple):

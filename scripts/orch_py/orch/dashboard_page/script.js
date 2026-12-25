@@ -430,19 +430,17 @@ function itemEntry(section, item, repo) {
 }
 
 function mergedEntry(item, repo) {
-  const details = [[repoName(repo)], ["issue ", link(`#${item.issue}`, item.url)],
-    [`merged ${ago(item.age)}`]];
+  const details = [[`merged ${ago(item.age)}`]];
   if (item.batch_pr !== null) {
     details.push(["in the batch ", link(item.batch_pr.name, item.batch_pr.url)]);
   }
-  return element("li", "", titleLine(item, `PR ${item.pr.name}`, item.pr.url),
-    quietLine(details));
+  return prEntry(item, repo, details);
 }
 
-// A PR with its links alone.
-function prEntry(item, repo) {
+// A PR with its links, and <details> behind them.
+function prEntry(item, repo, details = []) {
   return element("li", "", titleLine(item, `PR ${item.pr.name}`, item.pr.url),
-    quietLine([[repoName(repo)], ["issue ", link(`#${item.issue}`, item.url)]]));
+    quietLine([[repoName(repo)], ["issue ", link(`#${item.issue}`, item.url)], ...details]));
 }
 
 // The line that says <words> of the list <name> and shows its <entries> when it
@@ -463,12 +461,10 @@ function unapprovedWords({ length }) {
 }
 
 function approvedEntry(item, repo) {
-  const details = [[repoName(repo)], ["issue ", link(`#${item.issue}`, item.url)],
-    [`into ${item.base}`]];
+  const details = [[`into ${item.base}`]];
   if (item.in_batch) details.push(["in the batch being tested"]);
   if (item.reason !== null) details.push([LEFT_OUT[item.reason] ?? "left out"]);
-  return element("li", "", titleLine(item, `PR ${item.pr.name}`, item.pr.url),
-    quietLine(details));
+  return prEntry(item, repo, details);
 }
 
 // What the line of the work <item> says after what it names: that a failed batch is

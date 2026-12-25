@@ -16,7 +16,7 @@ import enum
 from typing import Callable, List, NamedTuple, Optional, Sequence, Tuple, Union
 
 from orch.batch_pr import BatchedPr
-from orch.merge_approval import QueuedPr
+from orch.merge_approval import LandedPr, QueuedPr
 
 
 class WorkState(enum.Enum):
@@ -133,6 +133,7 @@ class BaseWork:
         self._batch: Optional[Subject] = None
         self._turn: Optional[Work] = None
         self._fix_has_turn = False
+        self._landed: List[WorkPr] = []
 
     # --- what the steps tell ---
 
@@ -167,6 +168,10 @@ class BaseWork:
     def _turn_is(self, turn: Optional[Work], fix: bool = False) -> None:
         self._turn, self._fix_has_turn = turn, fix
 
+    def pr_landed(self, pr: LandedPr) -> None:
+        """The base has the head of <pr>, which GitHub has yet to show as merged."""
+        self._landed.append(WorkPr(pr.issue, pr.number))
+
     def merged_into(self) -> None:
         """The watcher merged into the base, which has to settle from now on."""
         self.merged = self._settling = True
@@ -186,6 +191,7 @@ class BaseWork:
             self._turn_is(None)
         if self._batch is not None and self._batch.all_leave(leaves):
             self._batch = None
+        self._landed = [pr for pr in self._landed if not leaves(pr.issue, pr.number)]
 
     # --- what comes of it ---
 
@@ -201,6 +207,9 @@ class BaseWork:
             holding.append(Work(WorkState.HELD, of_batch))
         if self._settling and waiting:
             holding.append(Work(WorkState.SETTLING, of_batch))
+        if self._landed:
+            # An item is of a batch or of one PR, so the first told stands for them all.
+            holding.append(Work(WorkState.MERGING, Subject(prs=(self._landed[0],))))
         if splitting:
             holding.append(Work(WorkState.SPLITTING, of_batch))
         return min(holding, key=lambda work: ORDER.index(work.state), default=None)

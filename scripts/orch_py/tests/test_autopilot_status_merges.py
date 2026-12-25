@@ -12,13 +12,14 @@ import os
 
 import pytest
 
-from conftest import API_LIMIT, iso
+from conftest import API_LIMIT, iso, marker_of
 from orch.git import GitFailure
 from test_autopilot_batch_landing import merged_note, unanswered
-from test_autopilot_merge_batch import ready, t, under_test  # noqa: F401
-from test_autopilot_merge_queue import OLDER
+from test_autopilot_merge_batch import newer_comments, ready, t, under_test  # noqa: F401
+from test_autopilot_merge_queue import OLDER, TIP
 from test_autopilot_status_file import OperationsGh, status
-from test_autopilot_tick import NOW, TickCountingGh
+from test_autopilot_tick import NOW, TickCountingGh, head_of
+from test_review_base_ci import check
 
 
 def merge(issue, pr, at=NOW, batch=None):
@@ -216,6 +217,36 @@ def test_a_pr_still_without_an_approval_after_a_merge_in_the_tick_is_listed(t):
     assert unapproved(t)["items"] == unapproved_items((8, 13))
 
 
+def fails_its_checks(t, newest):
+    """PR #12, which is no merge and holds <newest> as main's newest commit, fails the
+    check build, which main's tip passed."""
+    t.base(TIP, OLDER)
+    t.seed.checks(12, "all", "failing")
+    t.seed.commit_checks(head_of(12), check("fail", "build", 10))
+    t.seed.commit_checks(TIP, check("pass", "build", 0))
+    t.git.commits[head_of(12)] = {}
+    t.git.seed("newest_chain_commit_in", TIP, head_of(12), answer=newest)
+    t.git.seed("second_parent", head_of(12), answer=None)
+
+
+@pytest.mark.parametrize("change, stop", [
+    (lambda t: t.seed.labels(7, "orch:done", "orch:sync"), marker_of("refusal", "sync")),
+    (lambda t: fails_its_checks(t, OLDER), marker_of("failure", "sync")),
+    (lambda t: fails_its_checks(t, TIP), "<!-- orch:failure ci "),
+], ids=["as its sync session starts", "over its recovery sync", "over its CI"])
+def test_a_pr_whose_issue_the_tick_stops_leaves_the_prs_without_an_approval(t, change, stop):
+    finished(t, 7, 12)
+    finished(t, 8, 13)
+    # No side checkout here holds the issue, so neither sync can be made.
+    change(t)
+
+    assert t.tick() == 0
+    [comment] = t.seed.comments_of(7)
+    assert comment.startswith(stop)
+    assert "needs-human" in t.labels(7)
+    assert unapproved(t)["items"] == unapproved_items((8, 13))
+
+
 def test_the_prs_without_an_approval_cost_a_tick_no_github_call(t):
     finished(t, 7, 12)
 
@@ -356,10 +387,9 @@ def test_a_pr_whose_sync_session_the_tick_stops_instead_of_starting_leaves_the_l
 
 
 def unchecked(t, pr, error="HTTP 502"):
-    """The approval of PR #<pr> has too many newer comments for the listing to tell,
-    and reading the PR alone fails with <error>."""
-    for _ in range(20):
-        t.seed.pr_comment(pr, "ann", iso(NOW), "Nice.")
+    """The approval of PR #<pr> takes a read of the PR alone (newer_comments), which
+    fails with <error>."""
+    newer_comments(t, pr)
     t.seed.fail("adapter_pr_label_added", error)
 
 

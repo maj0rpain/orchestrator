@@ -209,8 +209,8 @@ from orch.issue_timeline import (Entry, timeline_answers, timeline_body, timelin
                                  timeline_handoff, timeline_question, timeline_read_or_die,
                                  timeline_read_or_raise, timeline_reentered, timeline_replied)
 from orch.marked_comment import marked_comment_write
-from orch.merge_approval import (MERGE_LABEL, MERGE_LABEL_ENTRY, Approvals, Approver, OpenPrs,
-                                 OpenPrsReading, QueuedPr, Upkeep, flow_issue_of)
+from orch.merge_approval import (MERGE_LABEL, MERGE_LABEL_ENTRY, Approvals, Approver, LandedPr,
+                                 OpenPrs, OpenPrsReading, QueuedPr, Upkeep, flow_issue_of)
 from orch.merge_queue import known_tip
 from orch.merge_settle import base_settled
 from orch.merge_step import QueueRun
@@ -1714,8 +1714,8 @@ def approvals_tend(tick_run: TickRun, approver: Approver, bases: BaseReadings,
     carrying orch:merge, fork PRs dropped, one read of all their issues, then
     <approver>'s tend on each, <held> naming the issues with a claim held. A PR
     whose head is in its base, by the tips <bases> knows, is left as it is and is
-    not in the merge queue: GitHub has yet to show it as merged. Where
-    the listing or the read of the issues fails, it warns, tends none and ends
+    not in the merge queue but among the landed: GitHub has yet to show it as
+    merged. Where the listing or the read of the issues fails, it warns, tends none and ends
     no wait; a PR whose read or write fails is warned of and left for the next
     tick, and a GitHub pause holding after it ends the upkeep. It adds no
     label, so it needs no label check. Then it ends the merge queue's wait on
@@ -1739,6 +1739,8 @@ def approvals_tend(tick_run: TickRun, approver: Approver, bases: BaseReadings,
         return None
     handle = handle_of(tick_run.ap)
     queued: List[QueuedPr] = []
+    landed: List[LandedPr] = []
+    on_human = {issue for issue, standing in standings.items() if standing.human}
     unread = {pr.number for pr in labelled}
     waiting: Set[Tuple[int, str]] = set()
     git = tick_run.ap.git
@@ -1747,6 +1749,9 @@ def approvals_tend(tick_run: TickRun, approver: Approver, bases: BaseReadings,
         tip = tips[pr.pr.base]
         if tip is not None and git.is_ancestor(pr.pr.head_oid, tip):
             unread.remove(pr.number)
+            issue = flow_issue_of(pr.head)
+            if issue is not None and issue not in on_human:
+                landed.append(LandedPr(issue, pr.number, pr.title, pr.pr.base))
             continue
         try:
             upkeep = approver.tend(pr, standings, held, handle, git)
@@ -1763,10 +1768,9 @@ def approvals_tend(tick_run: TickRun, approver: Approver, bases: BaseReadings,
         if github_paused(tick_run):
             break
     waits_end_but(tick_run.main, QUEUE_WAITS, unread, waiting)
-    on_human = {issue for issue, standing in standings.items() if standing.human}
     unchecked = {pr.number for pr in labelled
                  if pr.number in unread and flow_issue_of(pr.head) not in on_human}
-    return Approvals(read_at, queued, unchecked)
+    return Approvals(read_at, queued, unchecked, sorted(landed))
 
 
 def queue_part(tick_run: TickRun, readings: TickReadings, held: Set[str],
@@ -1864,12 +1868,14 @@ def still_detected(gh, issue: str, pr: OpenPr) -> bool:
 class SyncDetection(NamedTuple):
     """What the steps of one tick's sync detection share: the <tick_run>; the
     tick's <readings>, of the bases' CI among them; the tick's <labels_check>,
-    run just before each label write or the claim ahead of it; and the base
-    branches the tick has made its one recovery sync on, <synced>."""
+    run just before each label write or the claim ahead of it; the <status>
+    file, which is told of each stop; and the base branches the tick has made its
+    one recovery sync on, <synced>."""
 
     tick_run: TickRun
     readings: TickReadings
     labels_check: Callable[[], None]
+    status: StatusFile
     synced: Set[str]
 
 
@@ -1929,6 +1935,15 @@ def ci_step(detection: SyncDetection, detected: DetectedPr, step: str,
     return act()
 
 
+def detection_stop(detection: SyncDetection, issue: str, opening: OpeningStop) -> bool:
+    """Makes <detection>'s stop on issue #<issue>, as <opening> says (step_stop), and
+    tells the status file. False where the stop is unfinished."""
+    if not step_stop(detection.tick_run, issue, opening):
+        return False
+    detection.status.issue_stopped(issue)
+    return True
+
+
 def recovery_sync_stop(detection: SyncDetection, detected: DetectedPr, why: str) -> StepEnd:
     """Makes the `sync` stop on the issue of <detected>, the recovery sync of
     whose failing PR was not made for <why>, under the claim ci_step took: a
@@ -1942,7 +1957,7 @@ def recovery_sync_stop(detection: SyncDetection, detected: DetectedPr, why: str)
     issue, pr = detected
     detail = "the recovery sync of the failing PR #%d was not made: %s" % (pr.number, why)
     opening = OpeningStop("failure", STANDING_SYNC_PHASE, detail)
-    stopped = step_stop(detection.tick_run, issue, opening)
+    stopped = detection_stop(detection, issue, opening)
     return StepEnd(held=not stopped, waits=not stopped)
 
 
@@ -2015,7 +2030,7 @@ def ci_stop_step(detection: SyncDetection, detected: DetectedPr, detail: str) ->
     opening = OpeningStop("failure", STANDING_CI_PHASE, detail, detected.pr.head_oid)
 
     def stop() -> StepEnd:
-        stopped = step_stop(detection.tick_run, detected.issue, opening)
+        stopped = detection_stop(detection, detected.issue, opening)
         return StepEnd(held=not stopped, waits=False)
 
     return ci_step(detection, detected, "stop %s over its CI", stop)._replace(waits=False)
@@ -2109,7 +2124,7 @@ def detection_prs(prs: OpenPrsReading, issues: List[str]) -> Optional[List[Detec
 
 
 def sync_detect(tick_run: TickRun, readings: TickReadings, table: List[Tuple[str, Standing]],
-                labels_check: Callable[[], None]) -> Set[str]:
+                labels_check: Callable[[], None], status: StatusFile) -> Set[str]:
     """Sync detection, bash autopilot_sync_detect, from the done <table>'s
     `(<issue>, <standing>)` pairs. Only the issues detects_sync takes are looked
     at. When the table holds such an issue, reads the repo's open PRs through
@@ -2122,8 +2137,9 @@ def sync_detect(tick_run: TickRun, readings: TickReadings, table: List[Tuple[str
     reads nothing. A failed read or write warns and skips that issue only. A
     GitHub pause holding after a step ends them. Then it ends the wait on the
     recovery syncs of every PR no longer due for one, keeping those of PRs it
-    could not judge. The issues whose claim a step left held."""
-    detection = SyncDetection(tick_run, readings, labels_check, set())
+    could not judge. <status> is told of each stop. The issues whose claim a step
+    left held."""
+    detection = SyncDetection(tick_run, readings, labels_check, status, set())
     held: Set[str] = set()
     found = detection_prs(readings.prs,
                           [issue for issue, standing in table if detects_sync(standing)])
@@ -2854,7 +2870,7 @@ def tick_pass(tick_run: TickRun, settings: TickSettings, status: StatusFile,
         waits_end_but(main, RECOVERY_WAITS, (), ())
     elif done_listing is not None:
         # Without the listing no PR can be judged, so every such wait goes on.
-        stopping = sync_detect(tick_run, readings, table, labels_check)
+        stopping = sync_detect(tick_run, readings, table, labels_check, status)
         held_claims_record(tick_run, status, held, stopping, STANDING_CI_PHASE)
         if pause_until(tick_run, github_pause(main)):
             return True

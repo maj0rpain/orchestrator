@@ -68,9 +68,9 @@ def queue_steps(run: QueueRun, approvals: Approvals) -> Set[str]:
     """The tick's steps of the merge queue, at most one per base branch, on
     the PRs that <run>'s approver found approved, by <approvals>, a failing base's fix
     first (fix_goes_first): the issues whose claim a step left held. A base with a
-    batch branch or suspects has a step also where none of its PRs is queued. The PRs
-    <run> leaves waited for are then those these steps found. A GitHub pause holding
-    after a step ends them. Where the batch branches, or the open PRs where there is
+    batch branch, suspects or a landed PR has a step also where none of its PRs is
+    queued. The PRs <run> leaves waited for are then those these steps found. A GitHub
+    pause holding after a step ends them. Where the batch branches, or the open PRs where there is
     such a branch, cannot be listed, no step is taken. Else the status file is told
     of the queue before the first one, after each what it left its base in, and after the
     last which PRs conflict with their base (_conflicts_told), so why each one waits."""
@@ -87,11 +87,14 @@ def queue_steps(run: QueueRun, approvals: Approvals) -> Set[str]:
              % gh_reason(failed.stderr))
         return held
     main = run.tick_run.main
-    bases = list(dict.fromkeys([*queues, *branches, *suspects_read(main)]))
+    bases = list(dict.fromkeys([*queues, *branches, *suspects_read(main),
+                                *(pr.base for pr in approvals.landed)]))
     run.status.queue_read(approvals.read_at,
                           [placed.pr for queue in queues.values() for placed in queue],
                           approvals.unchecked, {base: pr.number for base, pr in batches.items()},
                           bases)
+    for pr in approvals.landed:
+        run.status.pr_landed(pr)
     waits_end_but(main, BATCH_WAITS, {pr.number for pr in batches.values()}, ())
     for base in bases:
         held |= _base_step(run, base, queues.get(base, []), batches.get(base), branches.get(base))

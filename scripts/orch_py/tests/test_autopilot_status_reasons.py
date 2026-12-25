@@ -19,6 +19,7 @@ from test_autopilot_merge_batch import under_test
 from test_autopilot_merge_queue import FAILED, LOOK, TIP
 from test_autopilot_status_file import OperationsGh, status
 from test_autopilot_status_merges import unchecked
+from test_autopilot_status_work import item, work
 from test_autopilot_tick import head_of
 
 LANDED = "4" * 40
@@ -349,8 +350,8 @@ def test_the_split_goes_before_the_reason_of_the_half_under_test_only_while_it_l
 # --- what it costs ----------------------------------------------------------------
 
 
-def test_the_reasons_cost_a_queue_part_no_github_call(t):
-    left_out(t)
+def test_the_reasons_and_the_work_under_way_cost_a_queue_part_no_github_call(t):
+    batch = left_out(t)
     t.full()
     t.behind(10, 11)
     conflict(t, 13)
@@ -358,6 +359,7 @@ def test_the_reasons_cost_a_queue_part_no_github_call(t):
 
     assert t.tick(gh_class=OperationsGh) == 0
     assert reasons(t) == {11: "approved-later", 12: None, 13: "base-conflict", 14: None}
+    assert work(t) == [item("ci", 12, 14, batch=batch)]
     # From the listing of the approvals to the checks of the batch PR, its required ones
     # and all, and then the tick's listing of the issues to pick up.
     start = t.gh.operations.index("adapter_prs_open_labelled")
