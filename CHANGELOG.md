@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.10.17
+
+In the hook entry's tests, the in-process setup of a `session_start` run (`TMPDIR`, the payload on stdin and the call of the entry's `main`) is written once, as the helper `run_session_start`, and the undecodable-payload test and the ignored-word test both call it. Both keep their names, payloads and assertions. Test-only; no behaviour change.
+
 ## 7.10.16
 
 In the tests of the ticket noun's landing verbs, `merged`, a test helper with one caller, is inlined at that caller: the reclaim case of a reported, merged ticket now spells its `ticket merge` in its own body. No behaviour change.
