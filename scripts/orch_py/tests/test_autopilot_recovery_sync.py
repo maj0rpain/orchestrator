@@ -16,10 +16,9 @@ from conftest import (API_LIMIT, base_sha_of, commit_of, marker_of, run_git,
                       unanswered_push)
 from test_autopilot_breakage_exemption import repairs
 from test_autopilot_merge import LABEL, record_text
-from test_autopilot_merge_queue import HOUR
+from test_autopilot_merge_queue import HOUR, changing
 from test_autopilot_merge_sync import (NOON, UNANSWERED, WIDGET, OriginGh, SideFlow, SyncRepos,
-                                       changing, conflicting, late, refused, repositories,
-                                       rewritten)
+                                       conflicting, late, refused, repositories, rewritten)
 from test_autopilot_tick import NOW, assert_untouched
 from test_review_base_ci import check
 
@@ -358,20 +357,12 @@ def test_a_stop_whose_comment_fails_is_finished_by_the_next_tick_as_the_same_syn
     assert (t.labels(7), t.seed.comments_of(7), t.seed.claim_held(7)) == (
         ["needs-human", "orch:done"], [], True)
 
-    # The tick that took the claim is gone.
-    t.put("run/7.tick", "999999 1\n")
+    t.over(7)
     assert t.tick() == 0
     assert_sync_stopped(t, why)
 
 
 # --- the hour of syncs that do not get through --------------------------------------
-
-
-def hours(t):
-    """The names of the files keeping the hours that recovery syncs have not
-    got through."""
-    folder = Path(t.path("recovery-wait"))
-    return sorted(path.name for path in folder.iterdir()) if folder.is_dir() else []
 
 
 def test_the_merge_queue_s_upkeep_ends_no_hour_and_each_pr_is_stopped_by_its_own(t):
@@ -431,7 +422,7 @@ def waiting_on_the_human_for_a_tick(t):
 
 
 def approved_before_the_claim(t):
-    assert t.tick(gh_class=changing(t, lambda t: t.seed.pr_labels(12, LABEL))) == 0
+    assert t.tick(gh_class=changing(lambda: t.seed.pr_labels(12, LABEL), gh_class=OriginGh)) == 0
     t.seed.pr_labels(12)
 
 
@@ -559,11 +550,11 @@ def test_a_sync_that_pushes_ends_the_hour(t):
     t.failing(WIDGET)
     head = t.pr_tip()
     tick_unreached(t)
-    assert hours(t) == ["12-" + head]
+    assert t.kept("recovery-wait") == ["12-" + head]
 
     assert t.tick() == 0
     assert t.holds(t.main_tip)
-    assert hours(t) == []
+    assert t.kept("recovery-wait") == []
 
 
 @pytest.mark.parametrize("between", [
@@ -657,7 +648,7 @@ def test_a_start_that_cannot_be_removed_is_warned_of_and_removed_by_a_later_tick
     blocked.rmdir()
     blocked.write_text("%d\n" % NOW)
     assert t.tick() == 0
-    assert (hours(t), capsys.readouterr().err) == ([], "")
+    assert (t.kept("recovery-wait"), capsys.readouterr().err) == ([], "")
 
 
 # --- one a base branch a tick -------------------------------------------------------
@@ -725,7 +716,7 @@ def test_a_pr_passed_over_before_its_sync_begins_lets_the_next_one_be_synced(
     arrange(t)
     t.failing(WIDGET, GADGET)
     before = t.pr_tip()
-    gh_class = changing(t, gh_change) if gh_change else OriginGh
+    gh_class = changing(lambda: gh_change(t), gh_class=OriginGh) if gh_change else OriginGh
 
     assert t.tick(gh_class=gh_class) == 0
     assert t.pr_tip() == before
@@ -747,7 +738,7 @@ def test_a_pr_that_changed_before_the_claim_was_taken_is_not_synced(t, capsys, c
     t.failing(WIDGET)
     side = commit_of(t.root / WIDGET.side)
 
-    assert t.tick(gh_class=changing(t, change)) == 0
+    assert t.tick(gh_class=changing(lambda: change(t), gh_class=OriginGh)) == 0
     assert not t.holds(t.main_tip)
     assert commit_of(t.root / WIDGET.side) == side
     assert (t.seed.comments_of(7), t.seed.claim_held(7)) == ([], False)
@@ -756,7 +747,8 @@ def test_a_pr_that_changed_before_the_claim_was_taken_is_not_synced(t, capsys, c
 
 def test_a_failed_second_read_warns_and_leaves_the_pr_to_the_next_tick(t, capsys):
     t.failing(WIDGET)
-    breaking = changing(t, lambda t: t.seed.fail_times("adapter_pr_for_approval", 1, "HTTP 502"))
+    breaking = changing(lambda: t.seed.fail_times("adapter_pr_for_approval", 1, "HTTP 502"),
+                        gh_class=OriginGh)
 
     assert t.tick(gh_class=breaking) == 0
     assert not t.holds(t.main_tip)

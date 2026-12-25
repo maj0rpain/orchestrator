@@ -1136,9 +1136,7 @@ def test_a_failed_step_whose_stop_cannot_land_is_contained_and_the_next_issue_pi
     assert p.seed.claim_held(7) is True
     assert p.runs() == ["8"]
 
-    # The first tick's process has exited: its tick record names a gone
-    # process.
-    p.put("run/7.tick", "999999 1\n")
+    p.over(7)
     assert p.tick() == 0
     assert (p.labels(7), p.seed.claim_held(7)) == (["needs-human", "orch:spec"], False)
 
@@ -1152,9 +1150,7 @@ def test_a_failed_step_whose_release_fails_is_resumed_by_stale_cleanup_posting_o
     assert (p.seed.claim_held(7), len(p.seed.comments_of(7))) == (True, 1)
     assert stop_record_kept(p, 7)
 
-    # The first tick's process has exited: its tick record names a gone
-    # process.
-    p.put("run/7.tick", "999999 1\n")
+    p.over(7)
     assert p.tick() == 0
     assert_stopped_once(p, 7)
     assert "step init failed: orch: not ready" in p.seed.comments_of(7)[0]
@@ -1180,9 +1176,7 @@ def test_a_refusal_whose_release_fails_is_finished_by_stale_cleanup_as_the_refus
     assert (p.seed.claim_held(8), len(p.seed.comments_of(8))) == (True, 1)
     assert stop_record_kept(p, 8)
 
-    # The first tick's process has exited: its tick record names a gone
-    # process.
-    p.put("run/8.tick", "999999 1\n")
+    p.over(8)
     assert p.tick() == 0
     assert_refused_once(p, 8)
 
@@ -1194,9 +1188,7 @@ def test_a_refused_stop_that_fails_again_under_stale_cleanup_is_finished_as_the_
     p.seed.fail_times("adapter_claim_delete", 2, "HTTP 500 push")
 
     assert p.tick() == 0
-    # The first tick's process has exited: its tick record names a gone
-    # process.
-    p.put("run/8.tick", "999999 1\n")
+    p.over(8)
     capsys.readouterr()
     assert p.tick() == 0
     assert ("orch: could not stop issue #8 - its claim stays held; the next tick tries again;"
@@ -1216,9 +1208,7 @@ def test_a_failed_step_whose_comment_did_not_land_is_finished_with_the_step_s_re
     assert p.tick() == 0
     assert (p.seed.claim_held(7), p.seed.comments_of(7)) == (True, [])
 
-    # The first tick's process has exited: its tick record names a gone
-    # process.
-    p.put("run/7.tick", "999999 1\n")
+    p.over(7)
     assert p.tick() == 0
     assert_stopped_once(p, 7)
     assert "step init failed: orch: not ready" in p.seed.comments_of(7)[0]
@@ -1233,9 +1223,7 @@ def test_a_failed_step_whose_comment_landed_but_errored_is_not_posted_again(p):
     assert p.tick(gh_class=LosingGh) == 0
     assert (p.seed.claim_held(7), len(p.seed.comments_of(7))) == (True, 1)
 
-    # The first tick's process has exited: its tick record names a gone
-    # process.
-    p.put("run/7.tick", "999999 1\n")
+    p.over(7)
     assert p.tick(gh_class=LosingGh) == 0
     assert_stopped_once(p, 7)
     assert "step init failed: orch: not ready" in p.seed.comments_of(7)[0]

@@ -1073,13 +1073,12 @@ def test_a_repo_name_that_does_not_parse_fails_the_blocker_listing_naming_it(fix
 
 # The read of #5's blockers, foreign ones included.
 ISSUE_BLOCKERS = [
-    "api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
+    "api", "graphql", "-F", "owner={owner}", "-F", "name={repo}",
     "-F", "number=5",
-    "-f", "query=query($owner: String!, $name: String!, $number: Int!, $endCursor: String)"
+    "-f", "query=query($owner: String!, $name: String!, $number: Int!)"
     " { repository(owner: $owner, name: $name) { nameWithOwner issue(number: $number)"
-    " { blockedBy(first: 100, after: $endCursor,"
-    " orderBy: {field: DEPENDENCY_ADDED_AT, direction: ASC})"
-    " { pageInfo { hasNextPage endCursor } nodes { number repository { nameWithOwner }"
+    " { blockedBy(first: 100, orderBy: {field: DEPENDENCY_ADDED_AT, direction: ASC})"
+    " { nodes { number repository { nameWithOwner }"
     " state stateReason title closedByPullRequestsReferences(first: 100,"
     " includeClosedPrs: true) { nodes { number repository { nameWithOwner } state"
     " baseRefName mergeCommit { oid } } } } } } } }",
