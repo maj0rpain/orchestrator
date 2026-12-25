@@ -1,14 +1,14 @@
 """orch.markdown: the code-fence rule - the state of each line, the
-unfenced-line reader, the opener of a fence never closed and the fence info
-string - and the section readers built on it: the spans of a heading's
-sections (section_spans), and the difference kept between where they end and
-where section_body's do."""
+unfenced-line reader, the opener of a fence never closed, the line closing it
+and the fence info string - and the section readers built on it: the spans of
+a heading's sections (section_spans), and the difference kept between where
+they end and where section_body's do."""
 from __future__ import annotations
 
 import pytest
 
-from orch.markdown import (fence_info, fenced, section_body, section_spans, unclosed_fence,
-                           unfenced_lines)
+from orch.markdown import (fence_closer, fence_info, fenced, section_body, section_spans,
+                           unclosed_fence, unfenced_lines)
 
 
 def test_fenced_marks_delimiters_and_fenced_lines_through_a_fence_never_closed():
@@ -50,6 +50,20 @@ def test_unfenced_lines_numbers_from_1_and_drops_delimiters_and_fenced_lines(lin
 ])
 def test_unclosed_fence_answers_the_opener_of_the_fence_open_at_the_end(lines, opener):
     assert unclosed_fence(lines) == opener
+
+
+# Each input and the line closing the fence still open at its end.
+@pytest.mark.parametrize("lines, closer", [
+    ([], ""),
+    (["a", "b"], ""),
+    (["a", "```sh", "in", "```", "b"], ""),
+    (["a", "```", "in"], "```"),
+    (["~~~~~ md", "in", "~~~"], "~~~~~"),
+    (["- a", "  ```sh", "  in"], "  ```"),
+    (["``` \t\r", "in\r"], "```"),
+])
+def test_fence_closer_answers_the_line_closing_the_fence_open_at_the_end(lines, closer):
+    assert fence_closer(lines) == closer
 
 
 # Each line and the info string the fence rule reads from it.
