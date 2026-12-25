@@ -22,7 +22,7 @@ from conftest import (AUTOPILOT_ONLY, GITHUB_ORIGIN, CountingGh, CountingGit, Re
                       am_stopped, commit_of, committed, copied_origin, exclude_orchestrator, fake,
                       git_identity, git_of, hold_flow, interactive_refusal,
                       orch_branch_from_elsewhere, origin_main_clone, outcome, read_only, record_base,
-                      run_git, state_json, stopped_am, tip, write)
+                      run_git, state_json, stopped_am, tip)
 from orch import branch as module
 from orch.branch_record import branch_record_key
 from orch.cli import run_context
