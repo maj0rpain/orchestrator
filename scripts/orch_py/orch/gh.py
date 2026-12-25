@@ -1580,8 +1580,8 @@ def parse_numbered_lines(text: str) -> List[Tuple[int, str]]:
 def foreign_end(own: str, other: str, n: int) -> Optional[str]:
     """The <owner>/<name>#<n> of issue or PR #n of the repo <other>, where
     that is another repo than <own>, else None. #n is a link's other end,
-    which makes the link a foreign link, or the issue of a PR's closing
-    reference, which is no link."""
+    which makes the link a foreign link, or, neither of them a link, the
+    issue of a PR's closing reference or a PR that closed an issue."""
     return None if same_repo(own, other) else "%s#%d" % (other, n)
 
 
