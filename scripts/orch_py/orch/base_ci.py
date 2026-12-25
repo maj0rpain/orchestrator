@@ -85,6 +85,12 @@ def base_chain(git, base: str, count: int) -> List[str]:
     return chain
 
 
+def base_tip(git, base: str) -> str:
+    """The tip of the branch <base> on origin, fetched now. Raises GhFailed
+    where git cannot read it."""
+    return base_chain(git, base, 1)[0]
+
+
 def was_rerun(check: CommitCheck) -> bool:
     """Whether the Actions run behind <check> was rerun, whoever asked for it."""
     return check.attempt is not None and check.attempt > 1
@@ -122,9 +128,10 @@ def base_ci_read(gh, git, base: str) -> BaseCi:
 class BaseReadings:
     """One tick's newest reading of each base branch's CI (base_ci_read),
     through the gh adapter <gh> and the git adapter <git>: the watch over the
-    bases reads first, the merge queue reads afresh, and sync detection and
-    pickup take over what they read. A
-    failed read is kept too, so no base is read again for each PR into it."""
+    bases reads first; the merge queue takes that over to choose whose turn it
+    is, and reads afresh for the turn itself; and sync detection and pickup take
+    over the newest of these. A failed read is kept too, so no base is read
+    again for each PR into it."""
 
     def __init__(self, gh, git) -> None:
         self._gh = gh
@@ -151,6 +158,15 @@ class BaseReadings:
         if isinstance(reading, GhFailed):
             raise reading
         return reading
+
+    def tip(self, base: str) -> str:
+        """The tip of the branch <base>: that of the newest BaseCi, or fetched
+        now where this tick holds none, with no GitHub call either way. Raises
+        GhFailed where git cannot read it."""
+        reading = self._newest.get(base)
+        if isinstance(reading, BaseCi):
+            return reading.tip
+        return base_tip(self._git, base)
 
     def tip_moved(self, base: str) -> None:
         """Drops the reading of the branch <base>, which the tick may just

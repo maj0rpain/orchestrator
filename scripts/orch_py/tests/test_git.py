@@ -8,7 +8,6 @@ import inspect
 import os
 import shutil
 import subprocess
-from pathlib import Path
 
 import pytest
 
@@ -16,7 +15,7 @@ from conftest import (GLOBAL_CONFIG, TOP_LEVEL_LOOKUP, CountingGit, ReadCounting
                       append_git_config, commit_of, committed, conflict_edits, copied_origin,
                       died_of, exclude_orchestrator, fresh_loaded, git_argv, git_bytes,
                       git_identity, git_repo, origin_clone, run_git, run_git_failing, stopped_am,
-                      tip, worktree_add, wrapped_git, write_staged, wt_path)
+                      tip, worktree_add, wrapped_git, write_staged, wt_dir)
 from orch.checkout import BoundCheckout
 from orch.git import Git, GitFailure, Worktree, cannot_start_refusal, git_push_reason, git_reason
 from orch.git_fake import COULD_NOT, FakeGit
@@ -1929,7 +1928,7 @@ def test_an_existing_branch_is_checked_out_beside_a_same_named_tag_the_same_from
 def test_a_worktree_is_added_on_an_existing_branch_the_same_from_a_real_repo_and_the_fake(
         forking):
     run_git(forking, "branch", TICKET)
-    path = Path(wt_path(forking, 5))
+    path = wt_dir(forking, 5)
 
     assert alike(Git(cwd=str(forking)), "worktree_add", str(path), TICKET) is None
     assert run_git(path, "symbolic-ref", "HEAD") == "refs/heads/" + TICKET
@@ -2052,7 +2051,7 @@ def landing(forked):
     """The forked fixture's clone with TICKET checked out in its ticket
     worktree, added for each test: (the main checkout, the ticket
     worktree)."""
-    wt = Path(wt_path(forked, 5))
+    wt = wt_dir(forked, 5)
     run_git(forked, "worktree", "add", "-q", str(wt), TICKET)
     return forked, wt
 

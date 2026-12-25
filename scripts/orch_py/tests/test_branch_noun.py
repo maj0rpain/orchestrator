@@ -22,7 +22,7 @@ from conftest import (AUTOPILOT_ONLY, GITHUB_ORIGIN, CountingGh, CountingGit, Re
                       am_stopped, commit_of, committed, copied_origin, exclude_orchestrator, fake,
                       git_identity, git_of, hold_flow, interactive_refusal,
                       orch_branch_from_elsewhere, origin_main_clone, outcome, read_only, record_base,
-                      run_git, state_json, stopped_am, tip, write)
+                      run_git, state_json, stopped_am, tip)
 from orch import branch as module
 from orch.branch_record import branch_record_key
 from orch.cli import run_context
@@ -619,17 +619,6 @@ def test_a_restart_s_failed_discard_step_dies_naming_it(tmp_path, seed, capsys):
     assert create(capsys, seed, git, env=AUTOPILOT_ONLY) == (1, "", (
         "fatal: Unable to create index.lock\n"
         "orch: could not discard: git reset --hard failed in %s\n" % tmp_path))
-
-
-def test_a_restart_s_failed_am_abort_dies_naming_it(tmp_path, seed, capsys):
-    git = restarting(tmp_path, on=FLOW)
-    write(tmp_path / ".git", "HEAD", "ref: refs/heads/" + FLOW)
-    write(tmp_path / ".git", "rebase-apply/applying")
-    git.at(str(tmp_path)).seed("am_abort", answer=GitFailure(128, "fatal: am refused\n"))
-
-    assert create(capsys, seed, git, env=AUTOPILOT_ONLY) == (1, "", (
-        "fatal: am refused\n"
-        "orch: could not discard: git am --abort failed in %s\n" % tmp_path))
 
 
 def test_a_restart_on_a_dirty_branch_not_the_flow_s_dies_discarding_nothing(

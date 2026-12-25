@@ -6,9 +6,11 @@ ci_wait; its `review rerun`, `review ci-log` and `review ready`, and the pr
 noun's `pr ready`, read the rest here, and doctor's CI check reads ci_probe.
 The merge queue reads here too: the Merge queue module the counted checks of a
 PR and their classification, the Merge approval module one look at them
-(ci_counted_probe), and autopilot's tick the grace (ci_grace_or_die) and the
-failed ones of a PR's counted checks (ci_counted_failed), which `review base-ci`
-reads too. The Base CI module answers in this module's verdict words. The
+(ci_counted_probe), the Queue look module the classification of the checks one
+look at a PR read (ci_look_classify), and autopilot's tick the grace
+(ci_grace_or_die) and the failed ones of a PR's counted checks
+(ci_counted_failed), which `review base-ci` reads too. The Base CI module
+answers in this module's verdict words. The
 Actions run and the job a check's link names are read here (linked_run,
 linked_job): the run for `review rerun` and the Base breakage module, the job
 for `review ci-log` and the Breakage issue module.
@@ -43,7 +45,7 @@ from typing import Callable, List, Mapping, NamedTuple, Optional, Sequence, Tupl
 from orch.common import (ORCH_DIR_NAME, die, is_number, lines_print, plain_number,
                          require_poll_knobs, warn)
 from orch.flow_state import recorded_number
-from orch.gh import Check, CommitCheck, GhFailed, gh_reason
+from orch.gh import Check, CommitCheck, GhFailed, PrLook, gh_reason
 from orch.markdown import code_block
 from orch.wait import Guard, StoredTotal, still_running, wait_block
 
@@ -194,6 +196,12 @@ def ci_counted_probe(gh, pr: int) -> Verdict:
     """ci_classify's classification of PR <pr>'s counted checks
     (ci_counted)."""
     return ci_read_classify(lambda: ci_counted(gh, pr))
+
+
+def ci_look_classify(look: PrLook) -> Verdict:
+    """ci_classify's classification of the checks that count in <look>, one
+    read of a PR that holds both scopes, by ci_counted_scopes's rule."""
+    return ci_classify(look.required or look.checks, "")
 
 
 def ci_ready_gate(gh, pr: int, code: int = 1, hint: str = "") -> None:

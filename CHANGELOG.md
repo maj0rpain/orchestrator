@@ -1,5 +1,41 @@
 # Changelog
 
+## 7.12.0
+
+The top of the dashboard is much smaller, so "Needs you" and "Running now" show as soon as the page opens (#6776). Each repo is one small button in a row that wraps, with a mark for its state, its short name and only what is not normal, such as "7 behind" or how long its watcher has not reported. Tapping a repo narrows the page to it, as before, and now opens one card with its details and the newest plugin version. The weekly usage is one line, which shows the age of its reading only when that is more than an hour.
+
+## 7.11.2
+
+The lens bench no longer leaves a claude process running when INT or TERM reaches it while it starts that process (#6775). A stop that arrives while the bench starts claude, waits for it or stops it is now recorded instead of raised, so the bench always holds the claude it started: it TERMs claude's process group, waits for claude and only then exits 130. As before, a TERM the system refuses is reported without waiting for claude. The helper that records stops, `stops_recorded`, moves from the autopilot module to the wakeup module, and the autopilot watch, whose behaviour does not change, and the lens bench share it.
+
+## 7.11.1
+
+Six tests that were merged or cut to one case are renamed so that each name says what the test checks (#6658). Four now name both halves: `test_an_edit_to_an_older_changelog_entry_adding_a_fenced_version_heading_is_spared`, `test_with_no_version_bump_a_refused_manifest_and_its_changed_version_are_still_flagged`, `test_run_starts_claude_on_the_snapshot_and_collects_each_run_s_transcript_and_map_beside_what_it_records` and `test_a_hook_call_that_returns_at_once_and_the_autopilot_session_import_load_only_what_they_need`. Two now name the one case left: `test_a_failed_state_and_labels_read_dies_with_ghs_first_line` and `test_a_pgrep_poll_is_denied_under_bypass_permissions`. Their parameters, ids and assertions are unchanged. No change in behaviour.
+
+## 7.11.0
+
+The merge queue finishes the PR it is working on, and merges a green PR within seconds of its CI (#6771). On each base branch, a PR that is up to date with its base now goes first, then one whose sync is going on, then the oldest issue's, so approving an older issue's PR no longer wastes the sync and CI run of the PR the queue has just synced. The fix of a failing base still goes before all of them. A tick reads all merge approvals in one listing, so its GitHub calls no longer grow with the number of approved PRs, and it reads a PR on its own again before it writes anything about it. Between two ticks, `autopilot watch` looks every 15 seconds at the PR whose turn it is, through the new `orch.sh autopilot tick --queue`, and runs the queue's part of a tick once that PR's checks have finished; with `--every` at 15 or below, or with ticks run by a scheduler, there are no such looks. After a merge, the queue syncs no PR with that base until the base has a newer commit, such as a release commit, or 30 seconds have passed. What may be merged does not change.
+
+## 7.10.23
+
+The verification noun's tests share or name their repeated shapes: one helper makes the refusal call both FakeGit refusal tests make, one constant names the pid text of a dead runner, and the test of a stop by any path form is named for the records it removes. The marker that skips a test where `/proc` is missing moves to the shared conftest, and the two `autopilot-up` tests that spelled it out use it. Test-only; no behaviour change.
+
+## 7.10.22
+
+The tests build every ticket worktree path under a `Path` root with a shared helper (#6653). The new `wt_dir` returns the path as a `Path`, and `wt_path` returns the same path as a string, so no caller wraps `wt_path`'s result back into a `Path`. The checkout tests' fixtures no longer spell a real ticket's path by hand, and their `feature_repo` is now `copied_main`, since it copies whichever template it is given. What each test checks is unchanged.
+
+## 7.10.21
+
+The discard rule's code says each thing once, with no change in behaviour (#6652). The work to discard is one `WorkToDiscard` record with a single `any` answer, which the flow-branch discard and `orch.sh branch create` both ask, and one helper holds the message of a failed discard step. A `branch create` test that repeated two others is gone, and the tests share one setup of an am stopped inside a rebase.
+
+## 7.10.20
+
+CONTRIBUTING's Develop and Layout sections say what the pytest suite holds (#6651). They name every group of checkout tests that runs on `FakeGit`, sync's refusal of a git config git cannot read, and, for the side-checkout noun and reclaim, only the refusals tests hold there; the tests that use `new_template` and `add_origin`; the one test module that compares the whole help text; and the autopilot container tests' `HOME` under `tmp_path`. The `seed` fixture's docstring cites the Develop section's exceptions as they stand.
+
+## 7.10.19
+
+Four of the PR listings that `orch.sh`'s pr verbs read share one helper for their failure messages, and the function that finds the last release PR no longer takes an argument it can build itself (#6645). This is an internal refactor: no message, exit code or output changes.
+
 ## 7.10.18
 
 `review ci --no-wait` checks the very grace it goes on to wait by, rather than reading `ORCH_CI_GRACE` a second time only to check it (#6605). Nothing changes in use: a grace that is no number is refused with the same message and exit code.

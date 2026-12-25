@@ -211,8 +211,9 @@ other new commit withdraws the approval.
 _Avoid_: approving review, auto-merge.
 
 **Merge queue**:
-The PRs holding a merge approval, merged one at a time per base branch, oldest
-issue first, each after a base sync and green CI on the result. One whose issue
+The PRs holding a merge approval, merged one at a time per base branch, each
+after a base sync and green CI on the result. A PR up to date with its base goes
+first, then one whose sync is going on, then the oldest issue's. One whose issue
 carries `needs-human` stays in the queue and is passed over. The plugin's own,
 not GitHub's feature of that name. While the base branch is failing it takes
 only the approved PR of that base's base breakage.

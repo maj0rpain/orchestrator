@@ -61,6 +61,7 @@ from typing import (
     Tuple,
     Type,
     TypeVar,
+    Union,
 )
 from urllib.parse import quote
 
@@ -466,15 +467,6 @@ class ApprovalPr(NamedTuple):
     labels: List[str]
 
 
-class LabelledPr(NamedTuple):
-    """One PR of the open PRs carrying a label: its number, its head branch
-    and whether it comes from a fork (isCrossRepository)."""
-
-    number: int
-    head: str
-    cross_repository: bool
-
-
 class Commit(NamedTuple):
     """One commit of a comparison: its SHA and its message's first line."""
 
@@ -500,6 +492,27 @@ class Mergeability(NamedTuple):
     blocked: bool
 
 
+class Merged(NamedTuple):
+    """GitHub's answer that it merged a PR: the merge <commit> it names, ""
+    where it names none."""
+
+    commit: str
+
+
+class PrLook(NamedTuple):
+    """One PR as the merge queue looks at it between two ticks: its state -
+    OPEN, CLOSED or MERGED - its head SHA, its labels, its Mergeability, and its
+    checks: the ones its base's protection requires, <required>, and all of
+    them, <checks>."""
+
+    state: str
+    head_oid: str
+    labels: List[str]
+    mergeability: Mergeability
+    required: List[Check]
+    checks: List[Check]
+
+
 class MergeRefusal(NamedTuple):
     """GitHub's refusal to merge a PR: whether it refused because the PR's
     head is no longer the commit named (<head_moved>), and its <reason>."""
@@ -514,6 +527,22 @@ class LabelAddition(NamedTuple):
 
     login: str
     at: str
+
+
+class LabelledPr(NamedTuple):
+    """One PR of the open PRs carrying a label: its number, its head branch,
+    whether it comes from a fork (isCrossRepository), the PR as pr_for_approval
+    reads it, the latest adding of the label - None where it is not among the
+    PR's newest label events, LISTED_LABEL_EVENTS of them - and its newest
+    comments, LISTED_COMMENTS at the most, oldest first and as pr_comments
+    answers them."""
+
+    number: int
+    head: str
+    cross_repository: bool
+    pr: ApprovalPr
+    added: Optional[LabelAddition]
+    comments: List[dict]
 
 
 class OpenPrBody(NamedTuple):
@@ -1084,33 +1113,94 @@ def state_labels_title(value: object) -> Tuple[str, List[str], str]:
 
 
 def approval_pr(value: object) -> ApprovalPr:
-    """One decoded array of pr_for_approval's answer as its ApprovalPr.
-    Raises Unparsed "gh answered a listing that does not parse" on a value
-    that is not one, one with no head SHA included."""
+    """One decoded [state, draft, head SHA, base, [labels]] array, as
+    pr_for_approval's answer is and a LABELLED_PRS_JQ row holds, as its
+    ApprovalPr. Raises Unparsed "gh answered a listing that does not parse" on
+    a value that is not one, one with no head SHA included."""
     return ApprovalPr(*_json_fields(
         value, _json_string, _json_flag, _json_filled_string, _json_string, _json_strings))
 
 
+# How many of a listed PR's newest label events and newest comments
+# prs_open_labelled answers.
+LISTED_LABEL_EVENTS = 20
+LISTED_COMMENTS = 20
 # The GraphQL query and --jq behind prs_open_labelled: the open PRs carrying the
 # label passed as $label, oldest first, 100 a page, on CANDIDATE_ROWS_QUERY's
-# pattern. No search, whose index trails a label's adding.
+# pattern. No search, whose index trails a label's adding. A page asks for 14,100
+# nodes, of the 500,000 GitHub allows a query. A bot's login gets the ending the
+# REST API gives it, as pr_label_added answers it: without it, it could be a
+# user's.
 LABELLED_PRS_QUERY = (
     "query($owner: String!, $name: String!, $label: String!, $endCursor: String)"
     " { repository(owner: $owner, name: $name) { pullRequests(states: OPEN, labels: [$label],"
     " orderBy: {field: CREATED_AT, direction: ASC}, first: 100, after: $endCursor)"
-    " { pageInfo { hasNextPage endCursor } nodes { number headRefName isCrossRepository } } } }"
+    " { pageInfo { hasNextPage endCursor } nodes { number headRefName isCrossRepository"
+    " state isDraft headRefOid baseRefName labels(first: 100) { nodes { name } }"
+    " timelineItems(last: %d, itemTypes: [LABELED_EVENT]) { nodes { ... on LabeledEvent"
+    " { label { name } actor { __typename login } createdAt } } }"
+    " comments(last: %d) { nodes { author { login } authorAssociation createdAt body url } }"
+    " } } } }" % (LISTED_LABEL_EVENTS, LISTED_COMMENTS)
 )
 LABELLED_PRS_JQ = (
     ".data.repository.pullRequests.nodes[]"
-    " | [.number, .headRefName, .isCrossRepository] | tojson"
+    " | [.number, .headRefName, .isCrossRepository,"
+    " [.state, .isDraft, .headRefOid, .baseRefName, [.labels.nodes[].name]],"
+    ' [.timelineItems.nodes[] | [.label.name, ((.actor.login // "")'
+    ' + (if .actor.__typename == "Bot" then "[bot]" else "" end)), .createdAt]],'
+    " .comments.nodes] | tojson"
 )
 
 
-def labelled_pr(value: object) -> LabelledPr:
-    """One decoded LABELLED_PRS_JQ array as its LabelledPr. Raises Unparsed
-    "gh answered a listing that does not parse" on a value that is not
-    one."""
-    return LabelledPr(*_json_fields(value, _json_number, _json_string, _json_flag))
+def labelled_pr(value: object, label: str) -> LabelledPr:
+    """One decoded LABELLED_PRS_JQ array as its LabelledPr, listed for
+    <label>. Raises Unparsed "gh answered a listing that does not parse" on a
+    value that is not one."""
+    number, head, cross_repository, pr, events, comments = _json_fields(
+        value, _json_number, _json_string, _json_flag, _json_list, _json_list, _json_list)
+    added = latest_addition([label_event(event) for event in events], label)
+    return LabelledPr(number, head, cross_repository, approval_pr(pr), added, comments)
+
+
+def issues_state_labels_query(numbers: Sequence[int]) -> str:
+    """The GraphQL query behind issues_state_labels: the state and labels of
+    each issue of <numbers>, each under an alias of its own."""
+    issues = "".join(
+        " i%d: issue(number: %d) { number state labels(first: 100) { nodes { name } } }" % (n, n)
+        for n in numbers)
+    return ("query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {"
+            + issues + " } }")
+
+
+def only_issues_missing(answer: str) -> bool:
+    """Whether the <answer> of a failed issues_state_labels_query fails for
+    nothing but issues GitHub holds none of, each error's path naming the
+    repository and one issue's alias, so that it answers the rest."""
+    try:
+        errors = json.loads(answer)["errors"]
+        return bool(errors) and all(
+            error["type"] == "NOT_FOUND" and len(error["path"]) == 2 for error in errors)
+    except (ValueError, RecursionError, KeyError, TypeError):
+        return False
+
+
+def state_labels_by_issue(text: str) -> Dict[int, Tuple[str, List[str]]]:
+    """The answer of an issues_state_labels_query as each issue's state and
+    labels, by its number, an issue GitHub holds none of left out. Raises
+    Unparsed "gh answered a listing that does not parse" on an answer that is
+    not one."""
+    try:
+        issues = json.loads(text)["data"]["repository"].values()
+        rows = [[issue["number"], issue["state"],
+                 [label["name"] for label in issue["labels"]["nodes"]]]
+                for issue in issues if issue is not None]
+    except (ValueError, RecursionError, KeyError, TypeError, AttributeError):
+        raise Unparsed(LISTING_UNPARSED) from None
+    answered = {}
+    for row in rows:
+        number, state, labels = _json_fields(row, _json_number, _json_string, _json_strings)
+        answered[number] = (state, labels)
+    return answered
 
 
 def merged_by_query(shas: Sequence[str]) -> str:
@@ -1200,6 +1290,17 @@ def merge_refusal(failed: GhFailed) -> MergeRefusal:
     return MergeRefusal(refusal_status(failed) == HEAD_MOVED_STATUS, gh_reason(failed.stderr))
 
 
+def merged_answer(text: str) -> Merged:
+    """The Merged of <text>, GitHub's answer to a merge it made: one that
+    names no commit, or does not parse, is a merge all the same."""
+    try:
+        answer = _json(text)
+    except Unparsed:
+        return Merged("")
+    commit = answer.get("sha") if isinstance(answer, dict) else None
+    return Merged(commit if _json_string(commit) else "")
+
+
 def refusal_reason(failed: GhFailed) -> str:
     """Why GitHub refused the <failed> call. Raises <failed> where GitHub gave
     no answer (refusal_status)."""
@@ -1220,31 +1321,61 @@ def comment_id(url: Optional[str]) -> int:
     return int(found.group(1))
 
 
-# The GraphQL query and --jq behind commit_checks: every check run and commit
-# status of the commit $oid, 100 a page. A line is what the check comes from -
-# its workflow and event, or "status" - then its name, when it started, when its
-# check suite was created, a commit status's own time for both, its state, its
-# link and its Actions run's attempt number, null for a check outside Actions.
-COMMIT_CHECKS_QUERY = (
-    "query($owner: String!, $name: String!, $oid: GitObjectID!, $endCursor: String)"
-    " { repository(owner: $owner, name: $name) { object(oid: $oid) { ... on Commit {"
-    " statusCheckRollup { contexts(first: 100, after: $endCursor) {"
-    " pageInfo { hasNextPage endCursor } nodes { __typename"
-    " ... on CheckRun { name status conclusion startedAt detailsUrl"
-    " checkSuite { createdAt workflowRun { event runAttempt workflow { name } } } }"
-    " ... on StatusContext { context state createdAt targetUrl } } } } } } } }"
-)
-COMMIT_CHECKS_JQ = (
-    ".data.repository.object"
-    ' | if . == null then error("GitHub holds no such commit") else . end'
-    " | .statusCheckRollup.contexts.nodes[]?"
-    ' | if .__typename == "StatusContext"'
+def checks_selection(more: str) -> str:
+    """The GraphQL selection of a commit's check runs and commit statuses, 100
+    a page, each with the fields CHECK_ROW_JQ reads and the field <more>, ""
+    for none."""
+    return (
+        "statusCheckRollup { contexts(first: 100, after: $endCursor) {"
+        " pageInfo { hasNextPage endCursor } nodes { __typename"
+        " ... on CheckRun { name status conclusion startedAt detailsUrl"
+        " checkSuite { createdAt workflowRun { event runAttempt workflow { name } } }%s }"
+        " ... on StatusContext { context state createdAt targetUrl%s } } } }" % (more, more))
+
+
+# The --jq reading one check of checks_selection as a CheckRow: what the check
+# comes from - its workflow and event, or "status" - then its name, when it
+# started, when its check suite was created, a commit status's own time for both,
+# its state, its link and its Actions run's attempt number, null for a check
+# outside Actions.
+CHECK_ROW_JQ = (
+    'if .__typename == "StatusContext"'
     ' then ["status", .context, .createdAt // "", .createdAt // "", .state,'
     ' .targetUrl // "", null]'
     " else [([.checkSuite.workflowRun.workflow.name, .checkSuite.workflowRun.event]"
     ' | tojson), .name, .startedAt // "", .checkSuite.createdAt // "",'
     ' (if .status == "COMPLETED" then .conclusion else .status end) // "",'
-    ' .detailsUrl // "", .checkSuite.workflowRun.runAttempt] end | tojson'
+    ' .detailsUrl // "", .checkSuite.workflowRun.runAttempt] end'
+)
+
+# The GraphQL query and --jq behind commit_checks: every check of the commit
+# $oid, one CheckRow a line.
+COMMIT_CHECKS_QUERY = (
+    "query($owner: String!, $name: String!, $oid: GitObjectID!, $endCursor: String)"
+    " { repository(owner: $owner, name: $name) { object(oid: $oid) { ... on Commit { "
+    + checks_selection("") + " } } } }"
+)
+COMMIT_CHECKS_JQ = (
+    ".data.repository.object"
+    ' | if . == null then error("GitHub holds no such commit") else . end'
+    " | .statusCheckRollup.contexts.nodes[]? | " + CHECK_ROW_JQ + " | tojson"
+)
+
+# The GraphQL query and --jq behind pr_look: the PR $number and the checks of
+# its newest commit, one line a page, each check beside whether the base's
+# protection requires it.
+PR_LOOK_QUERY = (
+    "query($owner: String!, $name: String!, $number: Int!, $endCursor: String)"
+    " { repository(owner: $owner, name: $name) { pullRequest(number: $number)"
+    " { state headRefOid mergeable mergeStateStatus labels(first: 100) { nodes { name } }"
+    " commits(last: 1) { nodes { commit { "
+    + checks_selection(" isRequired(pullRequestNumber: $number)") + " } } } } } }"
+)
+PR_LOOK_JQ = (
+    ".data.repository.pullRequest"
+    " | [.state, .headRefOid, [.labels.nodes[].name], .mergeable, .mergeStateStatus,"
+    " [.commits.nodes[].commit.statusCheckRollup.contexts.nodes[]?"
+    " | [.isRequired, (" + CHECK_ROW_JQ + ")]]] | tojson"
 )
 
 # The bucket gh pr checks puts a finished check in, by its state; a check in
@@ -1262,10 +1393,11 @@ def check_bucket(state: str) -> str:
 
 
 class CheckRow(NamedTuple):
-    """One line of commit_checks's answer: what the check comes from, its
-    name, when it started and when its check suite, or the commit status, was
-    created, each "" where GitHub gives no time, its state, its link and its
-    Actions run's attempt number, None for a check outside Actions."""
+    """One run of a check, or one commit status, as commit_checks and pr_look
+    read it (CHECK_ROW_JQ): what the check comes from, its name, when it
+    started and when its check suite, or the commit status, was created, each
+    "" where GitHub gives no time, its state, its link and its Actions run's
+    attempt number, None for a check outside Actions."""
 
     source: str
     name: str
@@ -1277,9 +1409,9 @@ class CheckRow(NamedTuple):
 
 
 def check_row(value: object) -> CheckRow:
-    """One decoded COMMIT_CHECKS_JQ array as its CheckRow. Raises Unparsed
-    "gh answered a listing that does not parse" on a value that is not
-    one."""
+    """One decoded CHECK_ROW_JQ array, a COMMIT_CHECKS_JQ line or a check of
+    a PR_LOOK_JQ page, as its CheckRow. Raises Unparsed "gh answered a listing
+    that does not parse" on a value that is not one."""
     # Every field but the last, the attempt number, is a string.
     strings = [_json_string] * (len(CheckRow._fields) - 1)
     return CheckRow(*_json_fields(value, *strings, _json_number_or_null))
@@ -1303,10 +1435,41 @@ def latest_checks(rows: Sequence[CheckRow]) -> List[CommitCheck]:
             for key, row in latest.items()]
 
 
+def pr_checks_of(rows: Sequence[CheckRow]) -> List[Check]:
+    """The checks of <rows>, each by its latest run (latest_checks), as
+    pr_checks answers a PR's."""
+    return [Check(check.bucket, check.name, check.link) for check in latest_checks(rows)]
+
+
+class PrLookPage(NamedTuple):
+    """One page of pr_look's answer: the PR's fields as PrLook has them, and
+    the page's checks, <rows>, each beside whether it is required."""
+
+    state: str
+    head_oid: str
+    labels: List[str]
+    mergeability: Mergeability
+    rows: List[Tuple[bool, CheckRow]]
+
+
+def pr_look_page(value: object) -> PrLookPage:
+    """One decoded PR_LOOK_JQ array as its PrLookPage. Raises Unparsed on a
+    value that is not one."""
+    state, head_oid, labels, mergeable, merge_state, checks = _json_fields(
+        value, _json_string, _json_filled_string, _json_strings, _json_string, _json_string,
+        _json_list)
+    rows = []
+    for check in checks:
+        required, row = _json_fields(check, _json_flag, _json_list)
+        rows.append((required, check_row(row)))
+    return PrLookPage(state, head_oid, labels, mergeability_of(mergeable, merge_state), rows)
+
+
 def label_event(value: object) -> Tuple[str, LabelAddition]:
-    """One decoded [label, login, time] array of pr_label_added's answer as
-    the label's name and its LabelAddition. Raises Unparsed "gh answered a
-    listing that does not parse" on a value that is not one."""
+    """One decoded [label, login, time] array, of pr_label_added's answer or
+    a LABELLED_PRS_JQ row, as the label's name and its LabelAddition. Raises
+    Unparsed "gh answered a listing that does not parse" on a value that is
+    not one."""
     name, login, at = _json_fields(value, _json_string, _json_string, _json_filled_string)
     return name, LabelAddition(login, at)
 
@@ -2197,6 +2360,23 @@ class Gh:
              "--jq", "[.state, [.labels[].name]] | tojson"]
         ), field_labels)
 
+    def issues_state_labels(self, numbers: Sequence[int]) -> Dict[int, Tuple[str, List[str]]]:
+        """OPEN or CLOSED, and the labels, of each issue of <numbers>, by its
+        number, in one GraphQL read, none for no numbers. An issue GitHub holds
+        none of by its number, a PR's among them, is left out. Unparsed on an
+        answer that does not parse."""
+        if not numbers:
+            return {}
+        try:
+            answer = self._gh(["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}",
+                               "-f", "query=" + issues_state_labels_query(numbers)])
+        except GhFailed as failed:
+            # GitHub answers the issues it holds beside an error for each other one.
+            if not only_issues_missing(failed.stdout):
+                raise
+            answer = failed.stdout
+        return state_labels_by_issue(answer)
+
     def issue_state_labels_body(self, n: int) -> Tuple[str, List[str], str]:
         """OPEN or CLOSED, the labels, and the body less its trailing
         newlines."""
@@ -2534,7 +2714,8 @@ class Gh:
         newest dropped - as LabelledPr records (Unparsed on a line that does
         not parse), unfiltered: trust_filter_prs drops the fork PRs. One
         paged GraphQL read, warning when the cut is reached."""
-        rows = self._paged_graphql_cut(LABELLED_PRS_QUERY, LABELLED_PRS_JQ, labelled_pr,
+        rows = self._paged_graphql_cut(LABELLED_PRS_QUERY, LABELLED_PRS_JQ,
+                                       lambda value: labelled_pr(value, label),
                                        ["label=" + label])
         issue_list_limit_warn(self.env, len(rows), "the open PRs labelled " + label)
         return rows
@@ -2767,20 +2948,37 @@ class Gh:
         ), 2)
         return mergeability_of(lines[0], lines[1])
 
-    def pr_merge(self, n: int, sha: str) -> Optional[MergeRefusal]:
+    def pr_look(self, n: int) -> PrLook:
+        """The PR's PrLook, its checks those of its newest commit, each by its
+        latest run and in the bucket pr_checks gives it, in one request for each
+        100 of them. Unparsed on an answer that does not parse."""
+        pages = json_rows(self._gh(
+            ["api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
+             "-F", "number=%d" % n, "-f", "query=" + PR_LOOK_QUERY, "--jq", PR_LOOK_JQ]
+        ), pr_look_page)
+        if not pages:
+            raise Unparsed(LISTING_UNPARSED)
+        first = pages[0]
+        rows = [row for page in pages for row in page.rows]
+        return PrLook(first.state, first.head_oid, first.labels, first.mergeability,
+                      required=pr_checks_of([row for required, row in rows if required]),
+                      checks=pr_checks_of([row for _, row in rows]))
+
+    def pr_merge(self, n: int, sha: str) -> Union[Merged, MergeRefusal]:
         """Merges the PR with a merge commit while its head is <sha>, asking
-        for no branch deletion: None once it merged, else GitHub's refusal.
+        for no branch deletion: Merged once it merged, else GitHub's refusal.
         GhFailed where GitHub gave no answer, so it may have merged. GitHub
         merges past the base's protection for an admin that it exempts, so the
         caller reads pr_mergeability's <blocked> first. A compound write: a
         rate limit met is given up on at once, never waited out, since the
         caller's reads would be old by then."""
         try:
-            self._gh(["api", "--method", "PUT", "repos/{owner}/{repo}/pulls/%d/merge" % n,
-                      "-f", "merge_method=merge", "-f", "sha=" + sha], compound=True)
+            answer = self._gh(
+                ["api", "--method", "PUT", "repos/{owner}/{repo}/pulls/%d/merge" % n,
+                 "-f", "merge_method=merge", "-f", "sha=" + sha], compound=True)
         except GhFailed as failed:
             return merge_refusal(failed)
-        return None
+        return merged_answer(answer)
 
     def pr_diff(self, n: int) -> str:
         """The PR's diff, as gh prints it."""
