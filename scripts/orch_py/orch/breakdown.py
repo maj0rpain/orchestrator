@@ -24,32 +24,32 @@ number read the same way: where bash kept them as written, a draft
 with `@@ blocked-by 01` against `@@ ticket 1` now publishes, one with `@@ ticket 1` and
 `@@ ticket 01` dies as a position that appears twice, and a resume finds a
 numbers record `01 <n> created` for position 1 and prints <n> once. Another
-is a save point file or draft file that exists but cannot be read: where bash
-read it as empty, publish dies `could not read <path>` before the GitHub write
-the read would have decided, and before the published marker, and state,
-which reads the numbers file behind a published marker, dies with the same
-message, exit 2, before it prints a word. Publish reads
-the given draft file with file_or_die, which dies `could not read <path>` when
-it cannot be read, so a draft gone after its existence check is named, never
-parsed as empty; and the draft's parts are held in memory, so bash's death over
-a temp directory for them is gone. The third is the word state prints for a
-breakdown that exists, with or without a save point: its kind, sub-issues or
-collapsed, where bash printed its one word, complete, for either. The fourth is
-the published marker, which bash trusted with no GitHub read:
-published_breakdown checks it for both verbs, so behind one state prints the
-kind or stale, and publish refuses a stale save point, else prints its numbers
-and reads no draft, where bash went through its draft again. The fifth is the
-link (ticket_link). A ticket publish has just created got its final body, its
+is a numbers file or draft file that exists but cannot be read. Publish dies
+`could not read <path>` before the GitHub write the read would have decided,
+and before the published marker, and state, which reads the numbers file behind
+a published marker, dies with the same message, exit 2, before it prints a
+word. Bash's publish read an unreadable numbers file as empty as it decided
+each write, and refused an unreadable draft, given or saved, as malformed, with
+awk's error; a draft gone between its existence check and its read is refused
+as an unreadable one is, as it was in bash. The draft's parts are held in
+memory, so bash's death over a temp directory for them is gone. The third is
+the word state prints for a breakdown that exists, with or without a save
+point: its kind, sub-issues or collapsed, where bash printed its one word,
+complete, for either. The fourth is the published marker, which bash trusted
+with no GitHub read: published_breakdown checks it for both verbs, so behind
+one state prints the kind or stale, and publish refuses a stale save point,
+else prints its numbers and reads no draft, where bash went through its draft
+again. The fifth is the link (ticket_link). A ticket publish has just created got its final body, its
 `## Blocked by` section included, at the create: it is linked and given its
 edges with nothing read first, and its body is neither read nor edited. One
 resumed from its created record has the parent's sub-issue listing, and its
 blockers when it is to have any, read before any write. Bash, for every ticket,
-read the listing before the link and the blockers after it, and read and
-rewrote the body once the links verified, through a temp file whose failure was
-a death of its own; any of those calls failing ended publish with `the link
-failed`, where a fresh ticket now makes none of them, only the read-back that
-verifies its links, as bash did. The sixth is an issue of
-another repository, whose bare number bash took as one of this repo's: such a
+read the listing before the link and, when it was to have any, the blockers
+after it, and read and rewrote the body once the links verified, through a temp
+file whose failure was a death of its own; any of those calls failing ended
+publish with `the link failed`, where a fresh ticket now makes none of them,
+only the read-back that verifies its links, as bash did. The sixth is an issue
+of another repository, whose bare number bash took as one of this repo's: such a
 sub-issue is left out of the listing with a warning, so state does not count it
 as a breakdown and no published number is found through it; and such a blocker
 is refused by name wherever publish reads a ticket's blockers, before a resumed
