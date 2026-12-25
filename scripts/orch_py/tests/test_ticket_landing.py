@@ -434,12 +434,6 @@ def reclaim(seed, env=None):
     return orch_ticket(seed, "reclaim", str(SPEC), env=env)
 
 
-def merged(seed, capsys, n):
-    """Ticket <n> landed by `ticket merge`, its output drained."""
-    assert orch_ticket(seed, "merge", str(n)) == 0
-    capsys.readouterr()
-
-
 def has_worktree(repo, n):
     return os.path.exists(wt_path(repo, n) + "/.git")
 
@@ -456,7 +450,7 @@ def test_a_reported_merged_ticket_is_closed_and_removed_and_a_rerun_does_nothing
                                                                                  monkeypatch):
     reclaim_setup(ticket7_repo, seed, capsys, 1)
     report(ticket7_repo, 7)
-    merged(seed, capsys, 7)
+    assert orch_ticket(seed, "merge", "7") == 0
     gh = CloseReasonsRecorded(seed)
     move_elsewhere(tmp_path, monkeypatch)
 
