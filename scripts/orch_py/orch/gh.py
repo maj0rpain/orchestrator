@@ -1556,22 +1556,16 @@ def foreign_end(own: str, other: str, n: int) -> Optional[str]:
     return None if same_repo(own, other) else "%s#%d" % (other, n)
 
 
-def foreign_sub_issue_warn(parent: int, child: str) -> None:
-    """Warns that a listing of #parent's sub-issues left out <child>, the
-    <owner>/<name>#<n> of an issue of another repository."""
-    warn("#%d's sub-issue %s is an issue of another repository - left out" % (parent, child))
-
-
-def parse_sub_issues(text: str, parent: int) -> List[SubIssue]:
-    """#parent's SUB_ISSUES_JQ lines - number, state, open blockers, close
+def parse_sub_issues(text: str) -> Tuple[List[SubIssue], List[str]]:
+    """A parent's SUB_ISSUES_JQ lines - number, state, open blockers, close
     reason, the sub-issue's repository URL and its parent's issue URL,
-    tab-separated - as the sub-issues of the parent's own repository. One of
-    another repository, a foreign link, is left out, warning. The count is
-    empty where GitHub gave no dependency summary and the reason, passed
-    through unchecked, empty where GitHub gave none; Unparsed on a line that
-    is not one - any field count but six included, so drift in the query is
-    caught rather than read as no reason, and a URL naming no repository,
-    which is never read as local."""
+    tab-separated - as the sub-issues of the parent's own repository, beside
+    the <owner>/<name>#<n> of each one of another repository, a foreign link,
+    left out of them. The count is empty where GitHub gave no dependency
+    summary and the reason, passed through unchecked, empty where GitHub gave
+    none; Unparsed on a line that is not one - any field count but six
+    included, so drift in the query is caught rather than read as no reason,
+    and a URL naming no repository, which is never read as local."""
     rows = []
     foreign = []
     for line in _captured_lines(text):
@@ -1585,15 +1579,13 @@ def parse_sub_issues(text: str, parent: int) -> List[SubIssue]:
         if (not plain_number(number) or not (blockers == "" or plain_number(blockers))
                 or repository is None or parent_repository is None):
             raise unparsed
-        child = foreign_end(parent_repository, repository, int(number))
-        if child is None:
+        foreign_child = foreign_end(parent_repository, repository, int(number))
+        if foreign_child is None:
             rows.append(SubIssue(int(number), state, int(blockers) if blockers else None,
                                  reason))
         else:
-            foreign.append(child)
-    for child in foreign:
-        foreign_sub_issue_warn(parent, child)
-    return rows
+            foreign.append(foreign_child)
+    return rows, foreign
 
 
 def parse_blockers(text: str) -> List[Blocker]:
@@ -1672,6 +1664,13 @@ def foreign_parents_warned(
         if foreign is not None:
             foreign_parent_warn(row.number, foreign)
     return [row for row, _ in listed]
+
+
+def foreign_sub_issues_warn(parent: int, foreign: Sequence[str]) -> None:
+    """Warns of each of <foreign>, the <owner>/<name>#<n> of the issues of
+    another repository a listing of #parent's sub-issues left out."""
+    for child in foreign:
+        warn("#%d's sub-issue %s is an issue of another repository - left out" % (parent, child))
 
 
 def parent_link(own: str, number: int, parent_repository: str) -> ParentLink:
@@ -3044,10 +3043,12 @@ class Gh:
         """Every sub-issue of the parent in the parent's own repository, open
         or closed, in the order GitHub published them; none for a parent with
         none. One of another repository is left out, warning."""
-        return parse_sub_issues(self._gh(
+        rows, foreign = parse_sub_issues(self._gh(
             ["api", "--paginate", "repos/{owner}/{repo}/issues/%d/sub_issues" % parent,
              "--jq", SUB_ISSUES_JQ]
-        ), parent)
+        ))
+        foreign_sub_issues_warn(parent, foreign)
+        return rows
 
     @functools.cached_property
     def _repo_github_name(self) -> str:

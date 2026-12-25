@@ -1716,12 +1716,13 @@ def main_checkout_lookups(monkeypatch, git):
     return lookups
 
 
-def sub_issue_line(parent, n, state, blockers="", reason=""):
-    """The line gh prints for #parent's sub-issue #n, both of acme/widgets,
-    in SUB_ISSUES_JQ's fields: its state, its open-blocker count and its
-    close reason."""
-    repo = "https://api.github.com/repos/acme/widgets"
-    return "\t".join((str(n), state, blockers, reason, repo, "%s/issues/%d" % (repo, parent)))
+def sub_issue_line(parent, n, state, blockers="", reason="", repo="acme/widgets"):
+    """The line gh prints for sub-issue #n of <repo> under #parent of
+    acme/widgets, in SUB_ISSUES_JQ's fields: its state, its open-blocker
+    count and its close reason."""
+    repos = "https://api.github.com/repos/"
+    return "\t".join((str(n), state, blockers, reason, repos + repo,
+                      "%sacme/widgets/issues/%d" % (repos, parent)))
 
 
 def blocker_line(n, state, repo="acme/widgets"):
@@ -1807,6 +1808,20 @@ def writes_gh(seed):
     """The label-write recording gh fake on <seed>'s store, its retries
     never sleeping."""
     return LabelWritesGh(seed.store, {}, sleep=lambda _: None)
+
+
+def seed_foreign_12(seed):
+    """Around issue #12, which the caller has seeded in its own state: spec
+    issue #40's breakdown - open ticket #41 and the foreign sub-issue
+    other-owner/other-repo#12 - beside the unrelated local #12, commented on,
+    a sub-issue of open #30 and blocked by open #31."""
+    for n in (30, 31, 40, 41):
+        seed.issue(n, "open")
+    seed.comment(12, "ann", "2026-01-01T00:00:00Z", "Unrelated.")
+    seed.sub_issue(30, 12)
+    seed.blocked_by(12, 31)
+    seed.sub_issue(40, 41)
+    seed.foreign_sub_issue(40, "other-owner/other-repo", 12)
 
 
 def seed_full_label_page(seed):

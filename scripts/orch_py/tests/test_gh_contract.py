@@ -974,6 +974,14 @@ def test_a_sub_issue_of_another_repository_is_left_out_with_a_warning_naming_bot
         " - left out\n")
 
 
+def test_a_parsed_sub_issue_listing_answers_the_foreign_ends_beside_its_rows_silently(capsys):
+    assert parse_sub_issues(
+        "12\tOPEN\t0\t\t%sother-owner/other-repo\t%sfork/widgets/issues/5\n" % (API, API)
+        + "11\tOPEN\t0\t" + LOCAL_LINK + "\n") == (
+            [SubIssue(11, "OPEN", 0, "")], ["other-owner/other-repo#12"])
+    assert capsys.readouterr() == ("", "")
+
+
 @OWN_REPOSITORY_NAMES
 def test_a_sub_issue_of_the_parent_s_own_repository_is_local_however_the_pin_spells_it(
         fixture_gh, capsys, repository, parent):
@@ -1004,7 +1012,7 @@ def test_a_sub_issue_listing_whose_open_blocker_count_is_no_number_fails(fixture
 ])
 def test_a_line_that_is_no_sub_issue_is_unparsed(answer):
     with pytest.raises(Unparsed) as failed:
-        parse_sub_issues(answer + "\n", 5)
+        parse_sub_issues(answer + "\n")
     assert failed.value.stderr == "gh answered a sub-issue that does not parse: " + answer
 
 

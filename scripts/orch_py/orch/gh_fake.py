@@ -1730,13 +1730,14 @@ class FakeGh:
         self._failing("adapter_sub_issues")
         stale = self._lagging("adapter_sub_issues")
         if stale is not None:
-            return real.parse_sub_issues(stale, parent)
-        self._known(parent)
-        rows = [real.SubIssue(n, _state(self.store, n), self._open_count(n),
-                              _state_reason(self.store, n))
-                for n in _sub_issues(self.store, parent)]
-        for child in _foreign_subs(self.store, parent):
-            real.foreign_sub_issue_warn(parent, child)
+            rows, foreign = real.parse_sub_issues(stale)
+        else:
+            self._known(parent)
+            rows = [real.SubIssue(n, _state(self.store, n), self._open_count(n),
+                                  _state_reason(self.store, n))
+                    for n in _sub_issues(self.store, parent)]
+            foreign = _foreign_subs(self.store, parent)
+        real.foreign_sub_issues_warn(parent, foreign)
         return rows
 
     def _local_blockers(self, n: int) -> List[int]:
