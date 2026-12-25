@@ -5,7 +5,8 @@ on orch/filed_finding.py; `review known-items`, built on
 orch/known_items.py; `review standards`, which prints the Standards
 resolution it reads from orch/standards.py, the Standards module; `review
 ci`, its argument parse here and its wait in orch/ci.py, the CI module;
-`review base-ci`, its answer in orch/base_ci.py, the Base CI module;
+`review base-ci`, its answer here (base_ci_verdict), what the base's CI says
+for the flow's PR, over the readings of orch/base_ci.py, the Base CI module;
 `review rerun` and `review ci-log`, over the failing counted checks' Actions
 links; and `review ready`, the CI module's gate, the PR marked ready, then
 orch/phase.py's finish called in process.
@@ -23,8 +24,10 @@ bash's messages and in bash's order of guards and side effects, in a plain and
 an autopilot session. Each verb reads its flow state once, and every verb that
 reads the checkout's files reads them at the directory of the one handle
 (BoundCheckout) its ReviewCall holds, naming its root in the noun's own
-refusals - save that a refusal a cross-noun or shared helper raises names the
-directory it is handed. orch.sh hands every
+refusals. A refusal a cross-noun or shared helper raises in its own words, or
+words for another to raise, names the checkout by what that helper is handed:
+by the handle's root when it is handed the handle, by the directory when it is
+handed the directory or a path under it. orch.sh hands every
 `review` verb here; the bash noun is gone, and nothing here calls back into
 bash. One departure: `review retire <n>` and `review ci <pr>` read their
 number in canonical form (canonical_number), so the messages and paths naming
@@ -46,10 +49,14 @@ from typing import Any, Callable, Dict, List, Mapping, NamedTuple, Optional
 
 from orch.common import (canonical_number, die, int_as_test_reads, lines_print, list_join,
                          plain_number, read_existing_or_die, rm_f_or_die, stdout_write, warn)
-from orch.base_ci import base_ci_verdict
+from orch.base_ci import (BaseCi, CommitCi, base_ci_read, base_commits_ci, base_commits_of,
+                          contained_commit)
 from orch.branch import discard_own_branch_work
+from orch.breakage_issue import is_fix_among, open_breakage_issues
 from orch.checkout import BoundCheckout
-from orch.ci import FAILING_BUCKETS, CiCall, ci_counted, ci_once, ci_ready_gate, ci_wait
+from orch.ci import (FAILING_BUCKETS, RUNS_SEGMENT, VERDICT_FAILING, VERDICT_GREEN, VERDICT_NONE,
+                     CiCall, Verdict, ci_counted, ci_counted_failed, ci_once, ci_ready_gate,
+                     ci_unreachable, ci_wait, linked_job, linked_run)
 from orch.filed_finding import (FILED_AXES, FILED_SEVERITIES, FindingBody, category_for_axis,
                                 category_label, filing_labels_ready,
                                 finding_body_parse, finding_body_render, finding_flags_parse,
@@ -61,6 +68,7 @@ from orch.handoff import handoff_file_for, handoff_store
 from orch.host import flow_cmd
 from orch.known_items import (entries_append_from, known_items_write, section_entries,
                               section_entries_append)
+from orch.merge_approval import flow_issue_of
 from orch.phase import finish
 from orch.repo import REPO_REMEDY, RepoPin
 from orch.review_record import (TERMINAL_KEYS, review_budget_fallback, review_dir,
@@ -81,8 +89,10 @@ class ReviewCall(NamedTuple):
     context and handed to every verb beside its arguments: the checkout's
     handle, at whose directory every verb reads the checkout's files and
     whose root the noun's own messages naming the checkout name (a refusal
-    a cross-noun or shared helper raises names the directory it is handed
-    instead), the environment,
+    a cross-noun or shared helper raises in its own words, or words for
+    another to raise, names the checkout by what that helper is handed: by
+    this root too when it is handed the handle, by the directory instead when
+    it is handed the directory or a path under it), the environment,
     the clock, gh_of - the maker of the gh adapter, so a verb that makes no
     GitHub call never makes one - and sleep."""
 
@@ -291,6 +301,40 @@ def _flow_pr(call: ReviewCall) -> str:
     return pr
 
 
+def _verdict_of(base_now: BaseCi, of_commits: CommitCi) -> Verdict:
+    """What the CI <base_now> of a base branch says for a PR into it, the CI of
+    whose two base commits is <of_commits>: the details are the commit read,
+    then its checks, and none where that CI is green."""
+    if base_now.failed:
+        return Verdict(VERDICT_FAILING, (base_now.judged, *base_now.failed))
+    if base_now.runs_none:
+        return Verdict(VERDICT_NONE)
+    if of_commits.word == VERDICT_GREEN:
+        return Verdict(VERDICT_GREEN)
+    return Verdict(of_commits.word, (of_commits.commit, *of_commits.checks))
+
+
+def base_ci_verdict(gh, git, pr: int) -> Verdict:
+    """What the CI of PR #<pr>'s base branch says for it, the first that holds
+    of unreachable, a read failed; green, the PR is the fix of that base's
+    breakage; failing, the base is failing now or one of the PR's two base
+    commits is; none, none of the base's newest commits has a check; running,
+    one of the two still runs some; and green."""
+    try:
+        head, branch, base = gh.pr_refs(pr)
+        base_now = base_ci_read(gh, git, base)
+        failed = ci_counted_failed(gh, pr)
+        contains = contained_commit(git, base_now.tip, pr, head)
+        pr_commits = base_commits_of(gh, base_now.commits, pr, head, contains, failed)
+        verdict = _verdict_of(base_now, base_commits_ci(base_now.commits, pr_commits))
+        if verdict.word != VERDICT_GREEN and is_fix_among(
+                open_breakage_issues(gh), flow_issue_of(branch), base):
+            return Verdict(VERDICT_GREEN)
+    except GhFailed as failure:
+        return ci_unreachable(gh_reason(failure.stderr))
+    return verdict
+
+
 def _base_ci(args: List[str], call: ReviewCall) -> int:
     """`review base-ci`: what the base branch's CI says for the flow's PR
     (base_ci_verdict), in one look that never waits, a rate limit given up on
@@ -464,13 +508,8 @@ def _standards(args: List[str], call: ReviewCall) -> None:
 
 # --- review rerun and review ci-log ---------------------------------------------
 
-# Where an Actions run's id starts in a check's link, and where a job's does.
-RUNS_SEGMENT = "/actions/runs/"
-JOB_SEGMENT = "/job/"
-# A link to an Actions run: the segment, then a digit; and to one of its jobs.
+# A link to an Actions run: the segment, then a digit.
 RUN_LINK = re.compile(re.escape(RUNS_SEGMENT) + "[0-9]")
-JOB_LINK = re.compile(re.escape(RUNS_SEGMENT) + "[0-9].*" + re.escape(JOB_SEGMENT) + "[0-9]")
-JOB_ID = re.compile("[0-9]*")
 # How many of a job log's last lines review ci-log prints.
 LOG_TAIL = 200
 
@@ -495,10 +534,10 @@ def _ci_log(args: List[str], call: ReviewCall) -> None:
     for check in checks:
         if check.bucket not in FAILING_BUCKETS:
             continue
-        if not JOB_LINK.search(check.link):
+        job = linked_job(check.link)
+        if not job:
             stdout_write("check %s is not a GitHub Actions run - no log to read\n" % check.name)
             continue
-        job = JOB_ID.match(check.link.rpartition(JOB_SEGMENT)[2]).group(0)
         try:
             log = gh.job_failed_log(job)
         except GhFailed as failed:
@@ -552,8 +591,8 @@ def _rerun(args: List[str], call: ReviewCall) -> Optional[int]:
                  % (check.name, pr))
             unrerunnable = True
             continue
-        run_id = check.link.rpartition(RUNS_SEGMENT)[2].partition("/")[0]
-        if not plain_number(run_id):
+        run_id = linked_run(check.link)
+        if not run_id:
             warn("check %s on PR #%s links no Actions run id - nothing to rerun"
                  % (check.name, pr))
             unrerunnable = True

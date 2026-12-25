@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from orch import wait
-from conftest import NOW, died_of, unmakeable_wait_folder, unreadable
+from conftest import NOW, died_of, unmakeable_wait_folder, unreadable, wait_dir
 from conftest import FakeClock as Clock
 
 KEY = "spec-review wait /golden/round fidelity testability"
@@ -20,7 +20,7 @@ def opened(tmp_path, block="5", clock=None, key=KEY, **given):
 
 
 def stored_file(tmp_path, text="1000\n1.2\n", key=KEY):
-    path = tmp_path / ".orchestrator" / "wait" / wait.blob_hash(key)
+    path = wait_dir(tmp_path) / wait.blob_hash(key)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
     return path
@@ -29,7 +29,7 @@ def stored_file(tmp_path, text="1000\n1.2\n", key=KEY):
 def test_a_new_total_is_stored_at_once_from_the_first_call(tmp_path):
     total = opened(tmp_path)
 
-    assert total.file == str(tmp_path / ".orchestrator" / "wait" / wait.blob_hash(KEY))
+    assert total.file == str(wait_dir(tmp_path) / wait.blob_hash(KEY))
     assert Path(total.file).read_text() == "1800000000\n0\n"
     assert total.taken() == 0
 
@@ -88,7 +88,7 @@ def test_forget_removes_the_total_and_its_limited_mark(tmp_path):
 
     total.forget()
 
-    assert sorted(p.name for p in (tmp_path / ".orchestrator" / "wait").iterdir()) == []
+    assert sorted(p.name for p in wait_dir(tmp_path).iterdir()) == []
     assert total.mark == total.file + ".limited"
 
 

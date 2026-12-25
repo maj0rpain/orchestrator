@@ -63,7 +63,7 @@ def tagged(name, text, tag=""):
     return marker_of("handoff", name, tag) + "\n" + text
 
 
-# --- the dispatch -------------------------------------------------------------
+# --- usage lines --------------------------------------------------------------
 
 
 @pytest.mark.parametrize("argv, usage", [

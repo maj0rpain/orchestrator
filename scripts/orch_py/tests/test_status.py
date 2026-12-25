@@ -6,6 +6,7 @@ repository's directory, a real repository - and the gh fake; the listing against
 repositories under tmp_path, since git's worktree semantics are git's. Every
 expected text is a literal of the noun's output, byte for byte."""
 from __future__ import annotations
+
 from pathlib import Path
 
 import pytest

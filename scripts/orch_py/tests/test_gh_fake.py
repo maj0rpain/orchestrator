@@ -6,9 +6,10 @@ from __future__ import annotations
 import pytest
 
 from conftest import (BLOCKER_LISTING, FLOW_LISTING, FOREIGN_BLOCKER, FOREIGN_MERGE,
-                      MAIN_MERGE, UAT_MERGE, blocker_line, fake)
-from orch.gh import (ApprovalPr, CommitCheck, GhFailed, IssueBlocker, LabelAddition, ListedPr,
-                     PrStateRefs, Unparsed)
+                      MAIN_MERGE, PR_LIMIT_WARNING, UAT_MERGE, assert_listing_unparsed,
+                      blocker_line, fake)
+from orch.gh import (ApprovalPr, AuthoredIssue, Authorship, CommitCheck, GhFailed,
+                     IssueBlocker, LabelAddition, ListedPr, PrStateRefs)
 from orch.gh_fake import FakeGh, SeededCheck
 
 
@@ -16,9 +17,7 @@ def test_a_lagged_single_record_read_seeded_no_stale_answer_is_unparsed(seed):
     seed.issue(162, "open", "ready-for-agent")
     seed.lag("adapter_issue_title_labels", 1)
 
-    with pytest.raises(Unparsed) as failed:
-        fake(seed).issue_title_labels(162)
-    assert failed.value.stderr == "gh answered a listing that does not parse"
+    assert_listing_unparsed(lambda: fake(seed).issue_title_labels(162))
 
 
 def test_the_open_blockers_read_of_an_unstored_issue_fails_as_gh_does(seed):
@@ -56,9 +55,6 @@ def test_a_labelled_listing_gives_an_issue_a_new_update_time_once_it_changes(see
 
 SINCE = "2026-02-01T00:00:00Z"
 BEFORE_SINCE = "2026-01-01T00:00:00Z"
-
-PR_LIMIT_WARNING = ("orch: %s reached the issue-list limit of %d - the oldest past it are"
-                    " missing from this list\n")
 
 
 def numbers(rows):
@@ -409,12 +405,60 @@ def test_a_pr_label_removal_of_a_label_the_pr_lacks_changes_nothing(seed):
 
 def test_a_commit_s_check_run_again_counts_by_its_latest_start_and_keeps_its_suite_time(seed):
     triggered, rerun = "2026-01-02T00:00:00Z", "2026-01-03T00:00:00Z"
-    seed.commit_checks("a" * 40, SeededCheck("pass", "suite", rerun, triggered),
-                       SeededCheck("fail", "suite", triggered, triggered), ("skipping", "lint"))
+    seed.commit_checks("a" * 40, SeededCheck("pass", "suite", rerun, triggered, "2"),
+                       SeededCheck("fail", "suite", triggered, triggered), ("skipping", "lint"),
+                       SeededCheck("pass", "deploy", triggered, triggered, ""),
+                       SeededCheck("fail", "docs", run="4242", job="7"))
 
     assert fake(seed).commit_checks("a" * 40) == [
-        CommitCheck("pass", "suite", "", triggered, triggered),
-        CommitCheck("skipping", "lint", "", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z")]
+        CommitCheck("pass", "suite", "", triggered, triggered, 2),
+        CommitCheck("skipping", "lint", "", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z", 1),
+        CommitCheck("pass", "deploy", "", triggered, triggered, None),
+        CommitCheck("fail", "docs", "https://github.com/acme/widgets/actions/runs/4242/job/7",
+                    "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z", 1)]
+
+
+def test_the_prs_merged_by_commits_are_the_stored_ones_with_that_merge_commit_and_base(seed):
+    for n, state, base, sha in [(6, "merged", "main", "a"), (7, "merged", "main", "b"),
+                                (8, "merged", "uat", "a"), (9, "open", "main", "a"),
+                                (10, "merged", "main", "c")]:
+        seed.pr(n, state, "topic", base)
+        seed.pr_merge_commit(n, sha * 40)
+
+    assert fake(seed).prs_merged_by(["b" * 40, "a" * 40], "main") == [7, 6]
+
+
+def test_a_run_started_at_the_epoch_unless_seeded_otherwise(seed):
+    seed.run_started(42, "2026-03-01T12:00:00Z")
+
+    assert [fake(seed).run_started_at(run) for run in (42, 43)] == [
+        "2026-03-01T12:00:00Z", "1970-01-01T00:00:00Z"]
+
+
+def test_an_authored_listing_gives_the_open_issues_with_the_label(seed):
+    seed.issue(7, "open", "base-broken")
+    seed.authorship(7, "eve", "NONE", editor="bob")
+    seed.body(7, "text\n")
+    seed.issue(8, "closed", "base-broken")
+    seed.issue(9, "open", "bug")
+
+    assert fake(seed).issues_labelled_authored("base-broken") == [
+        AuthoredIssue(7, "open", Authorship("eve", "NONE", "bob", ""), "text\n")]
+
+
+def test_a_listing_of_any_state_gives_the_closed_issues_with_the_label_too_newest_first(seed):
+    seed.issue(7, "closed", "base-broken", reason="duplicate")
+    seed.authorship(7, "eve", "NONE", editor="bob")
+    seed.body(7, "text\n")
+    seed.issue(8, "open", "bug")
+    seed.issue(9, "closed", "base-broken", reason="not planned")
+    seed.issue(10, "open", "base-broken")
+
+    assert [(row.number, row.state) for row in
+            fake(seed).issues_labelled_any_state("base-broken")] == [
+        (10, "open"), (9, "not-planned"), (7, "duplicate")]
+    assert fake(seed).issues_labelled_any_state("base-broken")[-1] == AuthoredIssue(
+        7, "duplicate", Authorship("eve", "NONE", "bob", ""), "text\n")
 
 
 def test_a_user_has_write_access_unless_seeded_otherwise(seed):
@@ -433,6 +477,18 @@ def test_a_merge_is_refused_on_a_pr_that_is_not_open_or_at_another_head(seed):
     assert fake(seed).pr_merge(9, "a" * 40) is None
     assert seed.pr_state_of(9) == "MERGED"
     assert fake(seed).pr_merge(9, "a" * 40).head_moved is False
+
+
+def test_a_rerun_of_failed_jobs_is_stored_and_a_seeded_client_error_refuses_it(seed):
+    assert fake(seed).run_rerun_failed_jobs(4242) is None
+    assert seed.reruns() == ["4242"]
+
+    seed.fail("adapter_run_rerun_failed_jobs", "gh: Forbidden (HTTP 403)")
+    assert fake(seed).run_rerun_failed_jobs(4343) == "gh: Forbidden (HTTP 403)"
+    seed.fail("adapter_run_rerun_failed_jobs", "gh: Bad Gateway (HTTP 502)")
+    with pytest.raises(GhFailed):
+        fake(seed).run_rerun_failed_jobs(4343)
+    assert seed.reruns() == ["4242"]
 
 
 def test_the_approval_read_answers_the_stored_pr(seed):

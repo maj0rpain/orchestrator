@@ -8,16 +8,18 @@ read - and, where the file could disturb the tick, the tick's exit code and
 messages, with the GitHub reads made for the file alone counted."""
 from __future__ import annotations
 
+import itertools
 import json
 import os
 
 import pytest
 
-from conftest import API_LIMIT, iso, marker_of, unreadable
+from conftest import API_LIMIT, fake, iso, marker_of, unreadable
 from orch.agent import default_plugin_root
 from orch.gh import GhFailed
 from orch.git import Worktree
 from orch.plugin_manifest import plugin_version
+from orch.standing import claims_read_or_die
 from test_autopilot_pickup import READY_SPEC, RacedGh, p, ready_spec_line  # noqa: F401
 from test_autopilot_questions import question_of, url_of
 from test_autopilot_tick import NOW, TickCountingGh
@@ -155,10 +157,11 @@ class OperationsGh(TickCountingGh):
 
 
 # What a tick that starts nothing asks GitHub for: the claims, the done and the
-# needs-human issues, the PRs approved for merging, and the flow issues.
+# needs-human issues, the open base-broken issues, the PRs approved for merging,
+# and the flow issues.
 IDLE_OPERATIONS = ["adapter_claim_list", "adapter_issues_labelled_rows",
-                   "adapter_issues_labelled_rows", "adapter_prs_open_labelled",
-                   "adapter_issues_any_labelled_rows"]
+                   "adapter_issues_labelled_rows", "adapter_issues_labelled_authored",
+                   "adapter_prs_open_labelled", "adapter_issues_any_labelled_rows"]
 
 
 # --- needs the human ----------------------------------------------------------------
@@ -224,6 +227,7 @@ def test_an_issue_the_questions_verb_does_not_list_is_left_out(p):
 
 
 def test_only_a_changed_issue_s_comments_are_read_again(p):
+    p.unwatched()
     needing(p, 11, "Asked eleven")
     p.seed.comment(11, "o", ASKED, question_of("spec"))
     needing(p, 12, "Bare twelve")
@@ -470,6 +474,17 @@ def test_up_next_has_the_ranked_issues_in_order_then_the_blocked_each_with_its_r
         "alive": True, "tickets": []}]
 
 
+def test_an_issue_the_tick_picks_up_started_when_its_claim_on_origin_says(p):
+    p.issue(7, "Picked up seven")
+    moments = itertools.count(NOW)
+    p.clock = lambda: next(moments)
+
+    assert p.tick() == 0
+    [claim] = claims_read_or_die(fake(p.seed))
+    assert [(item["issue"], item["started_at"]) for item in items(p, "running")] == [
+        (7, claim.started)]
+
+
 def test_a_sync_request_past_the_sync_slots_waits_for_a_place_as_sync(p):
     p.side("sync-31", 31, "done")
     p.seed.issue(31, "open", "orch:done", "orch:sync")
@@ -567,11 +582,16 @@ def test_under_a_usage_or_early_pause_running_is_read_anew_and_the_last_listing_
                                "items": [{"kind": kind, "until": iso(NOW + 600)}]}
 
 
-def test_under_a_github_pause_running_and_the_last_listing_are_kept_and_every_pause_named(p):
+@pytest.mark.parametrize("early_ends", [
+    {"core": NOW + 900}, {"core": NOW + 900, "graphql": NOW + 800},
+], ids=["one-early-pause", "both-early-pauses-core-first"])
+def test_under_a_github_pause_running_and_the_last_listing_are_kept_and_every_pause_named(
+        p, early_ends):
     before = busy_tick(p)
     p.pause("github-limit", NOW + 600)
     p.pause("limit", NOW + 7200)
-    p.pause("github-early-core", NOW + 900)
+    for pool, end in early_ends.items():
+        p.pause("github-early-" + pool, end)
 
     assert p.tick() == 0
     after = status(p)
@@ -580,7 +600,8 @@ def test_under_a_github_pause_running_and_the_last_listing_are_kept_and_every_pa
     assert after["up_next"] == {"read_at": iso(NOW), "items": PAUSED_NEXT}
     assert items(p, "pauses") == [{"kind": "usage", "until": iso(NOW + 7200)},
                                   {"kind": "github", "until": iso(NOW + 600)},
-                                  {"kind": "early", "until": iso(NOW + 900)}]
+                                  *({"kind": "early", "until": iso(end)}
+                                    for end in early_ends.values())]
 
 
 def test_a_paused_first_tick_takes_a_running_sync_s_title_from_the_done_listing(p):
@@ -733,6 +754,7 @@ def test_a_file_that_cannot_be_written_is_warned_of_and_the_tick_goes_on(
 
 
 def test_with_no_issue_that_needs_the_human_a_tick_makes_one_read_for_the_file(p):
+    p.unwatched()
     busy_tick(p)
 
     assert p.tick(gh_class=OperationsGh) == 0

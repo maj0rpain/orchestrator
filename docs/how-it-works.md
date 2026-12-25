@@ -174,7 +174,9 @@ base commit. Such a stop asks nothing (ADR-0059), unless it has another reason
 that needs the human or is the third bounded stop in a row. The watcher starts
 the next loop once the base branch or the PR is no longer failing. That loop
 hands the failure to no fixer: its base sync brings in the fixed base, and one
-more iteration is enough when the inherited failure was the only reason.
+more iteration is enough when the inherited failure was the only reason. The PR
+of an open `base-broken` issue has no inherited failure on the base it repairs:
+`review base-ci` prints `green` for it.
 
 ### Finding triage
 
@@ -245,7 +247,9 @@ one you set is gone from `origin`.
 A PR into a base branch other than the default says `Refs #N` rather than
 `Closes #N`, because GitHub only closes issues on merges into the default
 branch. `/orchestrator:release` closes them: the model writes the release
-PR's title and summary, and `orch.sh pr release` writes the `Closes` lines.
+PR's title and summary, and `orch.sh pr release` writes the `Closes` lines. The
+issue of a **base breakage** is the exception: the watcher closes it once its
+PR has merged into the base branch (see **Lifecycle**).
 
 ## Agent settings
 
@@ -347,12 +351,14 @@ Before starting a session, the **watcher** (`watch`, or a scheduled `tick`,
 which is the same watcher run once) takes a **claim** on the issue's next
 phase: a ref under `refs/orch/claims` on origin, held until the session ends.
 At most **cap** sessions run at once per repo; the cap is soft. A tick takes
-sync requests first, then the phase furthest along (review, implement, spec),
-oldest issue first within each, and sync requests may also take the **sync
-slots** - half the cap rounded down - beyond the cap. An issue whose earlier
-session, started in the same clone, has not yet exited is left for a later
-tick, even with its claim released: the tick neither reads nor claims it, and
-it takes no place under the cap.
+the issue of a **base breakage** first (see below), at whatever phase it is,
+the oldest first of several. Then come sync requests, then the phase furthest
+along (review, implement, spec), oldest issue first within each. Sync requests
+may also take the **sync slots** - half the cap rounded down - beyond the cap,
+also while a base breakage's phase waits for a place under it. An issue whose
+earlier session, started in the same clone, has not yet exited is left for a
+later tick, even with its claim released: the tick neither reads nor claims it,
+and it takes no place under the cap.
 
 A **waiting issue** is one whose phase is held back by an open **blocker**: an
 issue GitHub shows it as blocked by, in this repo or another. The watcher starts
@@ -369,7 +375,7 @@ PR's base branch is failing too: a review loop cannot fix the base, so it could
 not end ready. This holds every start of a review - the first, a re-entry, one
 after a redo and a retry after a limit stop - and does not depend on
 `auto-sync`. A PR that is green, still runs its checks or has none goes ahead,
-so the PR that fixes the base gets its review. A held issue is not claimed,
+and so does the PR that repairs the base (below). A held issue is not claimed,
 takes no place under the cap and holds up no other issue, and the watcher's log
 says why, one line per tick. The review starts once the base is no longer
 failing, also while a newer base commit still runs its checks. When the PR's CI
@@ -381,8 +387,9 @@ oldest issue first, unless the PR is approved for merging or its issue is at
 `orch:running`, `orch:sync` or `needs-human`. It reads the PR's CI with its
 mergeability. Only for a PR that conflicts with its base or is failing does it
 read the base branch's CI too, by the merge queue's rule below and at most once
-per tick, held pickups included: it takes over what the merge queue read, and
-reads again only when the queue has merged into that base since. A PR is failing
+per tick, held pickups included: it takes over what the tick read before, for
+the base branch reruns or the merge queue below, and reads again only when the
+queue has merged into that base since. A PR is failing
 when a required check failed or was cancelled, or any check where none is
 required.
 
@@ -400,8 +407,10 @@ required.
   breakage is not copied into the PR; a sync request you add yourself still
   runs. A failing PR, conflicting or not, gets a **base notice**, one comment
   per head commit: it names the base commit and its failed checks, and says that
-  the watcher follows up once the base is no longer failing. The PR waits with
-  no time limit, no label and no `needs-human`.
+  the watcher follows up once the base is no longer failing. It links the open
+  `base-broken` issue for that base, when there is one at that moment; a notice
+  already posted is not edited. The PR waits with no time limit, no label and no
+  `needs-human`. The PR that repairs the base is not held (below).
 
 For each PR that is held or waits on its base, the watcher's log says why, one
 line per tick.
@@ -437,29 +446,153 @@ go on with no limit.
 A read that fails, or a notice that cannot be posted, is warned about in the
 log and tried again by the next tick.
 
+The watcher also watches the CI of the base branches it works with: the repo's
+configured one, the base of every open PR from a flow's branch
+(`orch/<issue>-...`) and the base of every open `base-broken` issue (see below).
+Each is judged on its own, by the merge queue's rule
+below. When one is failing, the tick reruns the failed jobs of every GitHub
+Actions run behind the failed checks, on the newest failing commit. If they
+pass, the base is green again and the merge queue goes on by itself.
+
+It does so once per **failing stretch**, the failing commits since the last
+green one or since the merge of the last breakage's fix (see below), so ten
+failing merges in a row get one rerun. Once a run in the
+stretch has been rerun, by the watcher or by you, no run on another commit is.
+On that commit, each tick asks again for a run that is still at its first
+attempt: one GitHub refused or did not answer, or one you left out of your own
+rerun. When the rerun passes but a newer commit has failed meanwhile, that
+commit gets a rerun of its own. A check outside GitHub Actions cannot be rerun.
+
+The base is broken when no rerun on that commit is still running and a check
+there still fails. A rerun counts as running for an hour after it started. The
+base also counts as broken when GitHub refuses every rerun, or refuses to say
+when one started, and when no failed check is a GitHub Actions job. While a run
+got no answer or still runs, the watcher waits.
+
+For a **base breakage** the watcher files one issue, which @mentions the handle.
+It has the labels `base-broken`, `bug` and the repo's label for
+`ready-for-agent`, and `orch:spec` too when `base-breakage` is `fix`, so that
+autopilot starts on it. `bug` and the ready label are created where the repo has
+none, and never changed. The issue holds:
+
+- the failed checks, each with a link to its run, and what became of the rerun,
+  with GitHub's reason where it was refused;
+- the first failing commit, the last green one, and the PRs merged after the
+  green one up to the first failing one. When none of the commits read is green,
+  the issue says so and lists the PRs of those that were read;
+- the end of the failed jobs' logs, at most 150 lines in all, each cut at 250
+  characters. It is marked as evidence, not as instructions. A log that cannot
+  be read is replaced by a line saying so;
+- what the fix has to do, and what you can do.
+
+Each base branch has at most one such issue open. While it is, nothing more is
+rerun or filed for that base, and the watcher's log says so on each tick. That
+holds for a new breakage too, when the base was green in between: it gets its
+own issue once the open one is closed. Two watchers that file at the same moment
+can make two. The next tick closes each newer one as a duplicate of the oldest,
+with a comment naming it, unless work on the newer one has started: then both
+stay open, and each ends as below. The watcher knows the issue by its label
+and by a hidden marker on the first line of its body, so leave both in place. An
+issue written by someone who is not an owner, member or collaborator does not
+count.
+
+The PR of an open `base-broken` issue, from a branch `orch/<issue>-...` into the
+base that issue names, is not held by the breakage it repairs:
+
+- once you approved it, the merge queue takes it before every older issue while
+  the base is failing. It is synced with the base first, needs green CI of its
+  own, and is merged only at the commit that was tested. The other PRs of that
+  base go on waiting;
+- a conflict with the base gets its sync request, and its review phase starts,
+  while those of other PRs are held;
+- its failed checks are its own, whatever its base's commits came to: at `done`
+  it gets a recovery sync, or the `ci` stop once it is synced, and never a base
+  notice.
+
+An open `base-broken` issue ends by itself. On each tick the first of these that
+holds counts:
+
+- **Its PR has been merged** into the base branch the issue names. On the
+  default branch GitHub closes the issue, or the tick's close of merged PRs
+  does. On any other base the tick closes it as completed, also while that base
+  is failing, with a comment naming the PR and the base. It does not wait for
+  the release PR, since an open issue would keep the next breakage from being
+  filed.
+- **The base is green and no work has started**: the issue has no plan comment,
+  no claim and no `orch:running`. The tick closes it as completed, with a
+  comment naming the green commit.
+- **The base is green and work has started**: once no session is running, the
+  tick makes a **base stop** and asks you (see **When it needs you**), once per
+  issue. It makes none when the PR is approved for merging.
+
+On a base that is neither green nor failing, since none of the commits read has
+finished its checks, only the first can hold.
+
+What a closed issue means for a base that still fails, or fails again:
+
+- **You closed the newest issue for the base**, for whatever reason, as a
+  duplicate too: you handle that breakage yourself. Nothing is rerun or filed
+  until the base has been green at the issue's first failing commit or a later
+  one, and the watcher's log says so on each tick. When the commits read do not
+  show whether it was, it counts as the same breakage. One after a green commit
+  gets its own rerun and its own issue.
+- **The issue's PR was merged**: the base is judged afresh from that merge on.
+  The commits before it lead to no rerun and no issue. When the merge itself or
+  a later commit fails, the fix did not repair the base, and the failure gets
+  its own rerun and its own issue.
+- **The watcher closed it as a duplicate**: it does not count, and the issue
+  before it does.
+
+Each rerun, refusal, filed or closed issue and failed read is named in the
+watcher's log, and the next tick tries again what failed. When a close failed,
+its comment may then stand on the issue twice. When the open `base-broken`
+issues cannot be listed, the tick reruns, files, closes and stops nothing for
+any base, posts no base notice, and holds the PR that repairs a base like any
+other. When the closed ones cannot be read, nothing is rerun or filed for that
+base on that tick. None of this needs a session, so a usage limit does not hold
+it; a pause for GitHub's API limits does. With the `base-breakage` setting at
+`off` nothing is rerun or filed, and an issue that is still open ends as above.
+
+Autopilot starts on the fix once the issue has `orch:spec`, from `fix` or added
+by you. It goes before all other autopilot work, but still needs a place under
+the cap. On a tick that could not list the open `base-broken` issues it is
+taken in the usual order. Its spec review runs 1 round and its first review
+loop a budget of 3, whatever `rounds` and `budget` are set to. Its flow gets
+the base branch the issue's marker names, not the configured one, so the fix
+forks from the broken base and its PR targets it. When that base cannot be
+recorded, the issue stops with `needs-human`; the pickup after you remove the
+label tries again, as long as the flow has no branch.
+
 The watcher also works through the **merge queue**: the PRs of finished flows
 that you approved for merging (see **Steering**). A tick checks the approvals
 first, then takes at most one step per base branch, then picks up sessions. A
 usage limit does not hold the queue, since its steps start no session; a pause
 for GitHub's API limits does.
 
-On each base branch the turn is the oldest issue's. An issue with `needs-human`
-is passed over; one that is claimed, at `orch:running` or `orch:sync`, or whose
-earlier session has not yet exited is waited for. The step then reads, in order:
+On each base branch the turn is the oldest issue's, but while the base is
+failing the PR of its open `base-broken` issue goes first. An issue with
+`needs-human` is passed over; one that is claimed, at `orch:running` or
+`orch:sync`, or whose earlier session has not yet exited is waited for. The step
+then reads, in order:
 
 1. **The base branch's CI**, on the newest commit whose checks have all finished
    among the last 20 of its first-parent history. A failed or cancelled check
    there, required or not, holds that base's queue, with one line per tick in
    the watcher's log, until a newer commit is green or the check passes on a
-   re-run. A base with no finished checks holds nothing.
+   re-run. A newer commit whose checks are being re-run in GitHub Actions is
+   read instead and counts as failing until the re-run has finished, also when
+   its first run was green. A base with neither finished checks nor a re-run
+   going on holds nothing. The PR of the base's open `base-broken` issue is not
+   held.
 2. **Whether the PR contains the base's tip.** One that does not is synced with
    its base, and the step ends there; see below.
 3. **The PR's checks**: the required ones where there are any, else all of them.
    Pending or missing checks are waited for, and so is a mergeability GitHub has
    not computed yet. Failed checks set the PR aside, but not while a newer
-   commit on the base still runs its own. Each of these waits has a limit; see
-   below. A PR that the base's protection blocks, such as over a missing review,
-   is set aside too, even where the token's owner could merge past it.
+   commit on the base still runs its own; the PR of the base's open
+   `base-broken` issue is set aside at once. Each of these waits has a limit;
+   see below. A PR that the base's protection blocks, such as over a missing
+   review, is set aside too, even where the token's owner could merge past it.
 4. **The base's tip once more**, last of all before the merge. When it has
    moved, nothing is merged on this tick, and the next one syncs the PR again.
 
@@ -558,12 +691,14 @@ with that line, takes `auto-sync` as false, and still posts its stop.
 | `rounds` | 2 | Spec review rounds. |
 | `budget` | 3 | Review loop iterations. |
 | `model` | unset: the session's own default; else one of Claude Code's allowed models, `sonnet`, `opus`, `haiku` or `fable`, or `inherit` | The `--model` the headless phase session runs on. |
-| `auto-sync` | `true`: one of `true`, `false` | Turns the tick's look at the PRs of flows at `done` on or off: the sync request on a PR that conflicts with its base, held while the base's CI is failing, the base notice on a failing PR meanwhile, the recovery sync of a failing PR once its base is not failing, the `sync` stop when that sync is refused or does not get through for an hour, and the `ci` stop on a PR that still fails on a base that does not. It skips PRs approved for merging: the merge queue syncs each in its turn, whatever this is set to. |
+| `auto-sync` | `true`: one of `true`, `false` | Turns the tick's look at the PRs of flows at `done` on or off: the sync request on a PR that conflicts with its base, held while the base's CI is failing, the base notice on a failing PR meanwhile, the recovery sync of a failing PR once its base is not failing, the `sync` stop when that sync is refused or does not get through for an hour, and the `ci` stop on a PR that still fails on a base that does not. The PR that repairs a base breakage gets the sync request, the recovery sync and the `ci` stop also while its base is failing, and no base notice (see **Lifecycle**). It skips PRs approved for merging: the merge queue syncs each in its turn, whatever this is set to. |
 | `github-reserve` | 20: an integer from 0 to 99 | Percent of GitHub's `core` or `graphql` API limit that must be left for the tick to pick anything up; below it, pickup is paused until that pool's reset, never more than an hour ahead. 0 turns the early pause off. |
+| `base-breakage` | `file`: one of `off`, `file`, `fix` | What the tick does when the CI of a base branch it watches fails (see **Lifecycle**). `file` reruns its failed GitHub Actions jobs once per failing stretch and files one issue labelled `base-broken` when that does not help. `fix` does the same and gives the issue `orch:spec`, so that autopilot starts on it at once. `off` reruns and files nothing, and reads a base branch's CI for this only while a `base-broken` issue for it is open, which it still closes or stops once the base is green. |
 | `effort` | unset: the session's own default; else one of Claude Code's allowed efforts, `low`, `medium`, `high`, `xhigh` or `max`, or `inherit` | The `--effort` the headless phase session runs on. |
 
 `rounds` and `budget` are only the defaults a hand-labelled issue's minimal
-plan comment gets. `autopilot tick` and `autopilot watch` refuse to start on a
+plan comment gets; that of a base breakage's issue always gets 1 round and a
+budget of 3. `autopilot tick` and `autopilot watch` refuse to start on a
 `rounds` or `budget` that is not a positive integer. A flow started at the
 planning close runs the `Rounds` and `Budget` its plan's `## Autopilot` block
 sizes from the planned scope. Its first review loop runs that budget; a loop
@@ -591,19 +726,24 @@ container is the boundary. Copy `docker/.env.example` to `docker/.env`
   setup-token`, bills to a Claude subscription; `ANTHROPIC_API_KEY` bills to
   API usage.
 - **`GH_TOKEN`**, used for `gh` and for `git push` over HTTPS. Use a
-  fine-grained personal access token scoped to the one repo, with contents,
-  issues and pull requests read/write. Merging approved PRs needs that contents
-  permission. A PR that the base branch's protection blocks is never merged,
-  even where the token's owner is exempt from it. A PR that changes workflow
-  files needs workflows read/write too; without it GitHub refuses the merge and
-  the PR is set aside.
+  fine-grained personal access token scoped to the one repo, with actions,
+  contents, issues and pull requests read/write. Rerunning a failing base
+  branch's jobs needs the actions permission; without it GitHub refuses the
+  rerun, and the issue filed for the breakage says so. Merging approved PRs
+  needs the contents permission. A PR that the base branch's protection blocks
+  is never merged, even where the token's owner is exempt from it. A PR that
+  changes workflow files needs workflows read/write too; without it GitHub
+  refuses the merge and the PR is set aside.
 - **`REPO`**, as `owner/name`, or `host/owner/name` on another GitHub host. The
   container refuses to start, with an `orch:` line per missing variable in
   `docker compose logs`, when `REPO`, `GH_TOKEN` or both Claude credentials are
   missing. A `REPO` of any other form, such as a clone URL or a bare repo name,
   is refused there too, before anything is cloned: a clone URL's line names the
-  value to set, any other line gives the accepted form, and a URL is never
-  printed, as it may carry a credential.
+  value to set where one can be named, any other line gives the accepted form,
+  and a URL is never printed, as it may carry a credential. No value is named
+  for a URL whose repo name cannot be read, or holds anything but the characters
+  a GitHub host, owner or repo name can hold - one with a query, a fragment or
+  an `@` in its path, say.
 - **Optional:** `ORCH_GIT_NAME` and `ORCH_GIT_EMAIL` (commits default to the
   token owner's login and GitHub noreply address); `ORCH_PERMISSION_MODE`
   (default `bypassPermissions`); `ORCH_<NAME>` for every other setting in the
@@ -792,9 +932,10 @@ line it prints first.
 Without Docker, run scheduled one-shot ticks of `orch.sh autopilot tick`
 instead of a watcher process. This gives no isolation: headless sessions run
 with your files, credentials and settings, so pick the permission mode with
-that in mind. A systemd user unit and timer (`~/.config/systemd/user/`),
-with `<repo>` your clone and `<orch.sh>` its path, as `autopilot-tick.service`
-and `autopilot-tick.timer`:
+that in mind. A fine-grained token that `gh` uses there needs the permissions
+listed for `GH_TOKEN` above. A systemd user unit and timer
+(`~/.config/systemd/user/`), with `<repo>` your clone and `<orch.sh>` its path,
+as `autopilot-tick.service` and `autopilot-tick.timer`:
 
 ```ini
 [Service]
@@ -824,8 +965,10 @@ Run `orch.sh autopilot watch [--every <seconds>]` (60 seconds by default), or
 have a scheduler (cron or similar) call `orch.sh autopilot tick`. The **pickup
 rule**: open, neither `orch:running` nor `needs-human`, and either a phase
 label other than `orch:done` with no open blocker, or `orch:done` with a sync
-request, while no limit pause holds. An issue at the review phase also waits
-while both its PR's CI and the base branch's are failing (see **Lifecycle**).
+request, while no limit pause holds. The issue of a base breakage is taken
+before all others. An issue at the review phase also waits while both its PR's
+CI and the base branch's are failing, except for the PR of that base's open
+`base-broken` issue (see **Lifecycle**).
 
 ### Dashboard
 
@@ -1001,8 +1144,10 @@ or accept it, then remove `needs-human`):
   the watcher follows up on it as on any other PR of a flow at `done` (see
   **Lifecycle**), with a new sync request once it conflicts with its base and
   the base's CI is not failing, and with a base notice, a recovery sync or a
-  `ci` stop while its checks fail. `orch.sh autopilot sync <issue>` syncs now;
-  with `auto-sync` off, run that command to sync again;
+  `ci` stop while its checks fail. The PR that repairs a base breakage gets the
+  sync request also while its base is failing, and no base notice.
+  `orch.sh autopilot sync <issue>` syncs now; with `auto-sync` off, run that
+  command to sync again;
 - a **merge stop**: the merge queue set an approved PR aside, because its checks
   failed, a wait on it ran too long (see **Lifecycle**), it has no checks at
   all, it could not be synced with its base, the base's protection blocks its
@@ -1017,10 +1162,29 @@ or accept it, then remove `needs-human`):
   branch does not, so the failure is the PR's own, or comes from combining the
   PR with its base. The comment on the issue names the PR, the failed checks and
   the base commit the PR was tested with, and says that this commit passed its
-  CI, that the base runs none, or that the commit's CI is not known. The watcher
-  stops at most once for the same head commit and reruns no check itself: push a
-  fix, or rerun the checks on GitHub when they look flaky, then remove the
-  label.
+  CI, that the base runs none, or that the commit's CI is not known. The PR that
+  repairs a base breakage gets this stop also while its base is failing: its
+  checks either are not repaired yet or fail because of the PR itself, and the
+  comment says instead that the base's CI was left out of account. The watcher
+  stops at most once for the same head commit and reruns no check of a PR: push
+  a fix, or rerun the checks on GitHub when they look flaky, then remove the
+  label;
+- a **base stop**: the base branch of an open `base-broken` issue is green
+  again, and work on the fix has started. The comment on the issue names the
+  green commit. Close the issue to end the work, or remove the label to carry on
+  with it. At `done`, approving the PR for merging with
+  `orch.sh autopilot merge <issue>` removes the label too. The watcher stops
+  once per issue, and not while a session runs or when the PR is approved for
+  merging already.
+
+A **base breakage** comes to you as an issue of its own, labelled `base-broken`:
+the CI of a base branch fails, and one rerun did not help (see **Lifecycle**).
+Add `orch:spec` to it to have autopilot prepare the fix, before its other work,
+unless `base-breakage` is `fix`, which adds it already, or fix the base by hand.
+Once the base is green, the watcher closes the issue when no work on it has
+started, and otherwise makes a base stop. Close the issue yourself to have the
+watcher leave this breakage alone: nothing more is rerun or filed for that base
+until it has been green again.
 
 A merge approval can also come back to you. The watcher then posts one comment
 on the PR and removes `orch:merge`; the issue's labels stay as they are, and
@@ -1039,6 +1203,10 @@ adding `orch:merge` again approves the PR again.
 ### Steering
 
 - Relabel the issue one phase back to redo that phase.
+- Add `orch:spec` to an open `base-broken` issue to start its fix.
+- Close a `base-broken` issue to handle that breakage yourself. The watcher
+  reruns and files nothing more for it, and reports the next one after the base
+  has been green (see **Lifecycle**).
 - Approve a finished flow's PR for merging by adding the `orch:merge` label to
   the PR, or with `orch.sh autopilot merge`. The approval covers one commit,
   the PR's head when it is recorded in a comment on the PR. The command records
@@ -1062,8 +1230,10 @@ adding `orch:merge` again approves the PR again.
   reset. The early GitHub pause acts before any limit is hit: a tick that finds
   `core` or `graphql` with less than `github-reserve` percent of its limit left
   pauses pickup until that pool's reset, cut to an hour from the read when it is
-  further out, its note naming the pool. The tick's checks of merge approvals
-  and the merge queue wait for both GitHub pauses, but not for a usage limit's.
+  further out, its note naming the pool. The tick's rerun of a failing base
+  branch's jobs, the issue it files, closes or stops for a base breakage, its
+  checks of merge approvals and the merge queue wait for both GitHub pauses, but
+  not for a usage limit's.
   A failed read of the limits pauses nothing. The session log records how much
   `core` and `graphql` usage the session changed.
 
@@ -1071,7 +1241,9 @@ adding `orch:merge` again approves the PR again.
 
 A human may give an issue a phase label by hand instead of using the planning
 close. Its plan comment is the minimal one, and its body is reviewed as it
-stands. With an open blocker it waits like any other issue.
+stands. With an open blocker it waits like any other issue. The plan comment
+gives the repo's `rounds` and `budget`, but for a base breakage's issue 1 round
+and a budget of 3, also when the watcher itself added the label.
 
 ### Autopilot and doctor
 
@@ -1096,10 +1268,10 @@ tick there with exit 0.
 | `orch.sh autopilot candidates [<n>... \| --all \| --limit <k>]` | List, one line per issue, whether a quick autopilot may send it (`eligible none`, `move` or `override`) or why not (`skip <reason>`). A blocked issue stays eligible, and its line ends in its open blockers (`6522 eligible move waits #6521`). Writes nothing. |
 | `orch.sh autopilot watch [--every <seconds>]` | Run the watcher, a tick every `<seconds>`. |
 | `orch.sh autopilot tick` | Run the watcher once. |
-| `orch.sh autopilot questions` | List the repo's open `needs-human` autopilot issues: issue, kind (`question`, `replied` or `stop`), phase (`sync`, `merge` or `ci` for a stop at `orch:done`) and comment URL. |
+| `orch.sh autopilot questions` | List the repo's open `needs-human` autopilot issues: issue, kind (`question`, `replied` or `stop`), phase (`sync`, `merge` or `ci` for a stop at `orch:done`, `base` for a base stop at any phase) and comment URL. |
 | `orch.sh autopilot reply <issue> <file>` | Post `<file>` as a comment, then remove `needs-human`; refused unless the label is on and no reply follows the newest question (a re-entry comment is no reply). |
 | `orch.sh autopilot resume <issue>` | Remove `needs-human` from the issue, nothing else. |
-| `orch.sh autopilot merge (<n>... \| --all)` | Approve autopilot PRs for merging, each `<n>` an issue or a PR number, `--all` every eligible PR of an `orch:done` issue without `needs-human`: add `orch:merge` to the PR, post the approval record naming its head, and remove a `needs-human` a merge, sync or `ci` stop left. One line per PR; a PR that cannot be approved is refused with its reason, and exits 1 without stopping the others. |
+| `orch.sh autopilot merge (<n>... \| --all)` | Approve autopilot PRs for merging, each `<n>` an issue or a PR number, `--all` every eligible PR of an `orch:done` issue without `needs-human`: add `orch:merge` to the PR, post the approval record naming its head, and remove a `needs-human` a merge, sync, `ci` or base stop left. One line per PR; a PR that cannot be approved is refused with its reason, and exits 1 without stopping the others. |
 | `orch.sh autopilot merge-candidates [<n>... \| --all]` | List, one tab-separated line per PR, the issue, the PR, `eligible`, `approved` or `skip <reason>`, and the CI verdict. With no argument, every `orch:done` issue's. Writes nothing. |
 | `orch.sh autopilot sync <issue>` | Add `orch:sync` to an `orch:done` issue, asking the next tick to sync its PR with the base branch. |
 
@@ -1262,4 +1434,4 @@ and `orch.sh init`'s working-tree check catches any at flow start.
 
 | Command | What it does |
 | --- | --- |
-| `orch.sh route show` | Print the default route, `flow`, `quick`, `blueprint` or `autopilot`, from the git config key `orchestrator.route`, the clone's local value first, then the user's global one, read trimmed, so a padded value such as `"flow "` prints as `flow`, or `none` when it is unset or empty; any other value is refused, naming the key, the value and the four words, and a git config git cannot read is refused with `cannot read git config`. Set it with `git config [--global] orchestrator.route <route>`. |
+| `orch.sh route show` | Print the default route, `flow`, `quick`, `blueprint` or `autopilot`, from the git config key `orchestrator.route`, the clone's local value first, then the user's global one, its ASCII whitespace trimmed, so a value padded with it such as `"flow "` prints as `flow`, or `none` when it is unset or empty; any other value is refused, naming the key, the value and the four words, and a git config git cannot read is refused with `cannot read git config`. Set it with `git config [--global] orchestrator.route <route>`. |

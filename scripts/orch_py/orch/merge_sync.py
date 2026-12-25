@@ -3,9 +3,10 @@ makes of a PR with its base, in its issue's side checkout on this host, for the
 PR at the front of the merge queue and for a recovery sync alike. It is `branch
 sync` run in-process, starting no session (queue_sync), once the side checkout
 is found to hold that PR's branch and to record the base GitHub gives the PR. It
-writes to git alone: the autopilot noun's `tick` holds the claim, and by what
-the sync came to files a sync request, stops the issue, and for the merge queue
-moves the approval record.
+writes to git alone: its caller - the Merge step module (orch/merge_step.py) for
+the merge queue, the autopilot noun's `tick` for a recovery sync - holds the
+claim, and by what the sync came to files a sync request or stops the issue, and
+for the merge queue moves the approval record.
 """
 from __future__ import annotations
 
@@ -40,12 +41,11 @@ class SyncPr(NamedTuple):
 
 class QueueSync(NamedTuple):
     """What the sync of a PR came to: its <end>; <why> it did not push, ""
-    where it did; and the tips of its push, <pushed>, None where it made
-    none."""
+    where it did; and the <tips> of its push, None where it made none."""
 
     end: SyncEnd
     why: str = ""
-    pushed: Optional[PushedTips] = None
+    tips: Optional[PushedTips] = None
 
 
 def _reason(err: str) -> str:
@@ -92,7 +92,7 @@ def queue_sync(gh, git, pin, env: Mapping[str, str], pr: SyncPr) -> QueueSync:
     if code:
         return QueueSync(SyncEnd.REFUSED, refused + _reason(err))
     stderr_write(err)
-    if synced.pushed is None:
+    if synced.tips is None:
         return QueueSync(SyncEnd.RETRY, "its side checkout had nothing to push, though GitHub says"
                                         " the PR lacks %s's tip" % pr.base)
-    return QueueSync(SyncEnd.PUSHED, pushed=synced.pushed)
+    return QueueSync(SyncEnd.PUSHED, tips=synced.tips)

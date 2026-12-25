@@ -5,10 +5,13 @@ directory of its own. The cases are those of the two deleted bash sections,
 the edit width hook's and the bash width hook's, carried over, plus the
 nested-repo case, where the port departs from the bash hook, and the two
 suffix-filter cases, where a dirty file neither .md nor .sh is left out. Each
-asserts what a run leaves - its exit status, its stderr and whether a snapshot
-is left behind - and the suffix-filter cases also assert the snapshot's
-contents and the paths the fake hashed. The command .claude/settings.json
-registers, copied here as COMMAND, is run end to end through the entry script,
+asserts what a run leaves - its exit status, its stdout and stderr, and whether
+a snapshot is left behind - save the two real-runner tests, which call
+shellcheck_runner with no hook run and assert what it answers; the
+suffix-filter cases also assert the snapshot's contents and the paths the fake
+hashed, and the two cases reporting shellcheck's warnings alone also assert the
+calls the shellcheck fake took. The command .claude/settings.json registers,
+copied here as COMMAND, is run end to end through the entry script,
 scripts/dev/hook-edit-width.py."""
 from __future__ import annotations
 

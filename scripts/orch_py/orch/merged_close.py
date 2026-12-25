@@ -2,10 +2,10 @@
 backstop (#2477, #2478), which closes an issue GitHub left open after its PR
 merged into the default branch with a closing reference. It holds the grace
 period (PR_CLOSE_GRACE), the close (pr_close_missed) and its answer (Close),
-the newest-merge pick, the two reads - the merged-PR listing
+the newest-merge pick (newest_merge), the two reads - the merged-PR listing
 (pr_merged_closing_read) and a recorded PR's read (pr_merged_recorded) - and
-the head-prefix pick (prs_by_prefix), which the Merge approval module's
-OpenPrs uses too.
+the head-prefix pick (prs_by_prefix). The Breakage end module uses both picks
+too, and the Merge approval module's OpenPrs the head-prefix one.
 
 Two entries, both called in process. close_missed_issues is the watcher's:
 orch/autopilot.py's tick calls it at most once a tick, never once per issue,
@@ -31,6 +31,7 @@ from orch.branch import branch_name_flow
 from orch.common import warn
 from orch.gh import COMPLETED, GhFailed, MergedPr, OpenPr, Unparsed, gh_reason
 from orch.git import Git
+from orch.markdown import code_span
 from orch.trust import trust_filter_prs
 
 # The grace period, in seconds, after a merge before the backstop closes an
@@ -65,9 +66,10 @@ def pr_close_missed(gh, issue: str, merged: MergedPr, default: str, now: float) 
     merge time, a UTC timestamp. Closes the issue as completed, with a
     comment naming the PR and the default branch, when the merge is at
     least PR_CLOSE_GRACE seconds old at <now>, epoch seconds, and its
-    closing issues - the numbers of its closingIssuesReferences - list
-    <issue>, compared as the digits each is written as. Labels are left as
-    they are. A failed close skips this issue only."""
+    closing issues - the numbers of the Repo's own issues among its
+    closingIssuesReferences - list <issue>, compared as the digits each is
+    written as. Labels are left as they are. A failed close skips this issue
+    only."""
     if issue not in [str(closing) for closing in merged.closing]:
         return Close.SKIPPED
     merged_epoch = iso_epoch(merged.merged_at)
@@ -77,9 +79,9 @@ def pr_close_missed(gh, issue: str, merged: MergedPr, default: str, now: float) 
         return Close.IN_GRACE
     try:
         gh.issue_close(int(issue), reason=COMPLETED,
-                       comment="Closed by the orchestrator: PR #%d merged into `%s` with"
+                       comment="Closed by the orchestrator: PR #%d merged into %s with"
                                " `Closes #%s`, but GitHub did not close this issue."
-                               % (merged.number, default, issue))
+                               % (merged.number, code_span(default), issue))
     except GhFailed as failed:
         warn("could not close issue #%s after PR #%d merged: %s"
              % (issue, merged.number, gh_reason(failed.stderr)))

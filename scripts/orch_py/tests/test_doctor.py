@@ -344,14 +344,11 @@ def test_a_differing_gh_default_repo_warns_and_a_matching_one_says_nothing(
     assert "gh's default repo" not in matching.out
 
 
-def test_a_gh_default_repo_in_another_letter_case_warns(capsys, seed, tmp_path):
+def test_a_gh_default_repo_in_another_letter_case_says_nothing(capsys, seed, tmp_path):
     healthy(seed)
     seed.local_default("Acme/Widgets")
 
-    run = orch_doctor(capsys, seed, tmp_path)
-
-    assert ("warn  gh's default repo is Acme/Widgets; the orchestrator uses acme/widgets\n"
-            ) in run.group("auth & remotes")
+    assert "gh's default repo" not in orch_doctor(capsys, seed, tmp_path).out
 
 
 def test_a_matching_gh_default_repo_on_another_host_says_nothing(capsys, seed, tmp_path):
