@@ -1311,18 +1311,22 @@ def listed_parent(own: Optional[str], number: Optional[int],
     return parent_link(own, number, parent_repository)
 
 
-# The GraphQL query and --jq behind issue_blockers: an issue's blockers, foreign
-# ones included, 100 a page, in the order the edges were added, which is the
-# order the REST blocker listings answer; one line, so a logged argv stays one
-# line. The --jq writes each blocker as one JSON array on its own line: the
-# queried repository's name, then IssueBlocker's facts as GitHub gives them,
-# its merged closing PRs each an array of their own.
+# The connection of an issue's blockers, foreign ones included, as every GraphQL
+# read of them opens it: in the order the links were added, which is the order
+# the REST blocker listings answer. The first 100 are every one: GitHub allows
+# an issue 50 blockers.
+BLOCKED_BY_CONNECTION = (
+    "blockedBy(first: 100, orderBy: {field: DEPENDENCY_ADDED_AT, direction: ASC})")
+# The GraphQL query and --jq behind issue_blockers: an issue's blockers, each
+# with its title and closing PRs; one line, so a logged argv stays one line. The
+# --jq writes each blocker as one JSON array on its own line: the queried
+# repository's name, then IssueBlocker's facts as GitHub gives them, its merged
+# closing PRs each an array of their own.
 ISSUE_BLOCKERS_QUERY = (
-    "query($owner: String!, $name: String!, $number: Int!, $endCursor: String)"
+    "query($owner: String!, $name: String!, $number: Int!)"
     " { repository(owner: $owner, name: $name) { nameWithOwner issue(number: $number)"
-    " { blockedBy(first: 100, after: $endCursor,"
-    " orderBy: {field: DEPENDENCY_ADDED_AT, direction: ASC})"
-    " { pageInfo { hasNextPage endCursor } nodes { number repository { nameWithOwner }"
+    " { " + BLOCKED_BY_CONNECTION
+    + " { nodes { number repository { nameWithOwner }"
     " state stateReason title closedByPullRequestsReferences(first: 100,"
     " includeClosedPrs: true) { nodes { number repository { nameWithOwner } state"
     " baseRefName mergeCommit { oid } } } } } } } }"
@@ -1375,11 +1379,10 @@ def issue_blocker(value: object) -> IssueBlocker:
 
 # An issue's blockers as the GraphQL listings read them: the query's selection of
 # them, the fields the --jq writes them in - the queried repository's name, then
-# the blockers, each an array of its own - and the check of each. 100 blockers
-# are every one: GitHub allows an issue 50.
+# the blockers, each an array of its own - and the check of each.
 BLOCKED_BY_SELECTION = (
-    "blockedBy(first: 100, orderBy: {field: DEPENDENCY_ADDED_AT, direction: ASC})"
-    " { nodes { number repository { nameWithOwner } state stateReason } }"
+    BLOCKED_BY_CONNECTION
+    + " { nodes { number repository { nameWithOwner } state stateReason } }"
 )
 BLOCKED_BY_JQ_FIELDS = (
     "$repository, [.blockedBy.nodes[]"
@@ -3096,8 +3099,11 @@ class Gh:
         """The issues #n is blocked by, open or closed, in GitHub's order,
         each of another repository kept with its repository's name - unlike
         blockers and blockers_states, which refuse one."""
-        return self._paged_graphql(
-            ISSUE_BLOCKERS_QUERY, ISSUE_BLOCKERS_JQ, issue_blocker, ["-F", "number=%d" % n])
+        return json_rows(self._gh(
+            ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}",
+             "-F", "number=%d" % n, "-f", "query=" + ISSUE_BLOCKERS_QUERY,
+             "--jq", ISSUE_BLOCKERS_JQ]
+        ), issue_blocker)
 
     def issue_api_id(self, n: int) -> str:
         """The issue's REST id, which the sub-issue and dependency writes name
@@ -3122,14 +3128,14 @@ class Gh:
                   "-F", "sub_issue_id=" + child_id])
 
     def blocker_add(self, n: int, blocker: int) -> None:
-        """Adds the edge marking #n blocked by the blocker."""
+        """Marks #n as blocked by the blocker."""
         blocker_id = self.issue_api_id(blocker)
         self._gh(["api", "--method", "POST",
                   "repos/{owner}/{repo}/issues/%d/dependencies/blocked_by" % n,
                   "-F", "issue_id=" + blocker_id])
 
     def blocker_remove(self, n: int, blocker: int) -> None:
-        """Removes the edge marking #n blocked by the blocker."""
+        """Removes the link that marks #n as blocked by the blocker."""
         blocker_id = self.issue_api_id(blocker)
         self._gh(["api", "--method", "DELETE",
                   "repos/{owner}/{repo}/issues/%d/dependencies/blocked_by/%s" % (n, blocker_id)])

@@ -9,10 +9,12 @@ helpers they reach; the create and link breakdown publish runs on each
 ticket, ticket_create and ticket_link, with ticket_links_verified,
 ticket_edges_verified and blockers_set; and the open-tickets refusal phase
 advance makes before it leaves implement, require_no_open_tickets, which
-the pr noun's `pr open` and `pr publish` call too. orch.sh hands the noun
-to the package, and the bash ticket module is gone: each helper keeps the
-name it had there, with its messages and its order of steps, and no bash
-code calls into it. Two departures. Close, report, reset, retire and reclaim
+the pr noun's `pr open` and `pr publish` call too. The Blockers module
+(orch.blockers) owns how its arguments name blockers: the `<n> --by N,N,...`
+grammar of `block` and `unblock`, and the comma list `publish --blocked-by`
+takes. orch.sh hands the noun to the package, and the bash ticket module is
+gone: each helper keeps the name it had there, with its messages and its order
+of steps, and no bash code calls into it. Two departures. Close, report, reset, retire and reclaim
 read their number argument in canonical form (canonical_number), so the
 messages and paths naming it give it without leading zeros, where bash kept
 them as written; parent, next, list, block, unblock, exists and publish
@@ -55,6 +57,7 @@ import sys
 from typing import Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from orch import comments
+from orch.blockers import blocker_args, blockers_named, flag_value_once, issue_number_list
 from orch.branch import discard_own_branch_work
 from orch.branch_record import branch_issue_of, branch_record
 from orch.breakdown_save_point import BreakdownSavePoint
@@ -209,23 +212,6 @@ def rewrite_blocked_by_section(body: str, blockers: Sequence[int]) -> str:
         out.append(eol)
     out.append(section(eol))
     return "".join(out)
-
-
-def issue_number_list(flag: str, text: str) -> List[int]:
-    """The one parser of a comma list of issue numbers: sorted and
-    de-duplicated. Dies naming <flag> and the whole list on any entry that is
-    not a plain issue number, an empty one included."""
-    if not re.fullmatch(r"[0-9]+(,[0-9]+)*", text):
-        die("%s must be plain issue numbers, got: %s" % (flag, text))
-    return sorted({int(entry) for entry in text.split(",")})
-
-
-def blockers_named(by_text: str) -> List[int]:
-    """The issues a --by list names, as issue_number_list reads them; an
-    empty list is refused."""
-    if not by_text:
-        die("--by must be plain issue numbers, got nothing")
-    return issue_number_list("--by", by_text)
 
 
 def issue_body_rewrite(gh, n: str, read_what: str, write_what: str,
@@ -518,15 +504,6 @@ def ticket_retire(gh, parent: str, root: str, *,
     BreakdownSavePoint(root, parent).remove()
 
 
-def flag_value_once(usage: str, given: bool, left: int) -> None:
-    """The rule for a flag that takes a value, shared by `ticket publish
-    --blocked-by` and `ticket block`/`unblock --by`: dies with <usage> unless
-    this is the flag's first appearance (<given> False) and a value follows
-    it (<left>, the arguments left from the flag on, at least 2)."""
-    if left < 2 or given:
-        die(usage)
-
-
 PUBLISH_USAGE = ("usage: orch.sh ticket publish <parent> <title> <body-file>"
                  " [--blocked-by N,N,...]")
 
@@ -661,40 +638,13 @@ def _exists(args: List[str], gh_of, _checkout: BoundCheckout) -> int:
     return 0
 
 
-def edge_usage(noun: str, verb: str) -> str:
-    """The usage line of `<noun> <verb> <n> --by N,N,...`, <noun> ticket or
-    issue."""
-    return "usage: orch.sh %s %s <n> --by N,N,..." % (noun, verb)
-
-
-def edge_args(noun: str, verb: str, args: List[str]) -> Tuple[str, str]:
-    """`<noun> <verb> <n> --by N,N,...`'s target and --by list, the flag
-    anywhere among them: dies with edge_usage's line on a missing target or
-    --by, a second of either, a --by with no value, or any other flag."""
-    usage = edge_usage(noun, verb)
-    n = ""
-    by: Optional[str] = None
-    rest = list(args)
-    while rest:
-        if rest[0] == "--by":
-            flag_value_once(usage, by is not None, len(rest))
-            by, rest = rest[1], rest[2:]
-            continue
-        if rest[0].startswith("-") or n:
-            die(usage)
-        n, rest = rest[0], rest[1:]
-    if not n or by is None:
-        die(usage)
-    return n, by
-
-
 def _block(args: List[str], gh_of, _checkout: BoundCheckout) -> None:
-    n, by = edge_args("ticket", "block", args)
+    n, by = blocker_args("ticket", "block", args)
     ticket_block(gh_of(), n, by)
 
 
 def _unblock(args: List[str], gh_of, _checkout: BoundCheckout) -> None:
-    n, by = edge_args("ticket", "unblock", args)
+    n, by = blocker_args("ticket", "unblock", args)
     ticket_unblock(gh_of(), n, by)
 
 
