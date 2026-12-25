@@ -17,7 +17,8 @@ from orch import agent
 from orch.common import SPACE, file_lines
 from orch.docs_lint.markdown import (NotRead, agent_files, flat_lines, judge_files, md_section,
                                      name_line, read_file, relative, skill_description_of,
-                                     skill_top_files, sorted_glob, tree_files, unread_finding)
+                                     skill_md_lines, skill_top_files, sorted_glob, tree_files,
+                                     unread_finding)
 
 # The implementer's report lines. Its contract's one copy is
 # agents/orch-implementer.md, so a skill naming five or more of them is a
@@ -183,12 +184,10 @@ def scan_agent_settings(root: str) -> List[str]:
     def judge(path: str, lines: List[str]) -> List[str]:
         context_lines = lines
         if path.startswith("skills/") and os.path.basename(path) != "SKILL.md":
-            skill_lines = read_file(root, os.path.dirname(path) + "/SKILL.md")
-            if skill_lines is NotRead.UNREAD:
-                # The SKILL.md's own unread finding stands for both files.
+            skill_lines = skill_md_lines(root, path)
+            if skill_lines is None:
                 return []
-            if skill_lines is not NotRead.MISSING:
-                context_lines = skill_lines + lines
+            context_lines = skill_lines + lines
         if not _hold_start_marker(context_lines):
             return []
         context = flat_lines(context_lines)

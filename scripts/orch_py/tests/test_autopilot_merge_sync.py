@@ -14,10 +14,11 @@ from typing import NamedTuple
 
 import pytest
 
-from conftest import (advance_remote, base_sha_of, commit_of, committed, copied_origin,
-                      exclude_orchestrator, git_identity, git_of, hold_flow, iso,
-                      maintenance_off, mark_side, orch_autopilot, origin_main_clone,
-                      record_base, relink_worktrees, run_git, worktree_add)
+from conftest import (CUT_OFF, InterceptingGit, advance_remote, base_sha_of, commit_of,
+                      committed, copied_origin, exclude_orchestrator, git_identity, git_of,
+                      hold_flow, iso, maintenance_off, mark_side, orch_autopilot,
+                      origin_main_clone, record_base, relink_worktrees, run_git,
+                      unanswered_push, worktree_add)
 from orch import branch
 from orch.branch_record import branch_record
 from orch.cli import run_context
@@ -30,7 +31,6 @@ from test_autopilot_questions import text_file
 from test_autopilot_tick import NOW, TickCountingGh, Ticker, assert_untouched
 
 NOON = iso(NOW - 6 * 3600)
-CUT_OFF = "fatal: the remote end hung up unexpectedly"
 
 
 class SideFlow(NamedTuple):
@@ -97,32 +97,6 @@ def late(head):
 def tip_of(origin, branch):
     """The tip of <branch> in the repository at <origin>."""
     return git_of(origin, "rev-parse", "refs/heads/" + branch)
-
-
-class SyncGit(Git):
-    """The real adapter, the pushes and config writes it is asked for run
-    through a case's <push_through> and <config_set_through>, class attributes,
-    where it gives any."""
-
-    push_through = config_set_through = None
-
-    def at(self, path):
-        return type(self)(super().at(path).cwd)
-
-    def at_top(self, path):
-        return self.at(path)
-
-    def push(self, remote, refspec):
-        def land():
-            return super(SyncGit, self).push(remote, refspec)
-        return land() if self.push_through is None else type(self).push_through(land)
-
-    def config_set(self, scope, key, value):
-        if self.config_set_through is not None:
-            failure = type(self).config_set_through(key)
-            if failure is not None:
-                return failure
-        return super().config_set(scope, key, value)
 
 
 class Template(NamedTuple):
@@ -197,9 +171,9 @@ class SyncRepos(Ticker):
                     {"seed": self.seed, "origin": self.origin, "flows": self.flows})
 
     def tick(self, gh_class=OriginGh, **git_through):
-        """`orch.sh autopilot tick`, its git adapter a SyncGit with
-        <git_through> its class attributes: its exit code."""
-        git = type("Through", (SyncGit,), git_through)(str(self.root))
+        """`orch.sh autopilot tick`, its git adapter an InterceptingGit with
+        the hooks <git_through>: its exit code."""
+        git = InterceptingGit(str(self.root), **git_through)
         self.gh = self.live(gh_class)(self.store, self.env, sleep=lambda _: None, now=self.clock)
         return orch_autopilot(self.seed, git, self.env, "tick", gh=self.gh, clock=self.clock,
                               starter=self.children)
@@ -375,17 +349,18 @@ def test_a_push_landing_after_the_sync_s_own_leaves_the_record_at_the_tip_pushed
 
 def taking_in(t, push=None):
     """One tick whose sync takes in a commit nobody approved, pushed just
-    before the sync's own push, which then goes through <push>."""
+    before the sync's own push, a later push going through <push>, a push
+    hook, when given."""
     moves = [lambda: t.advance("theirs.txt", "theirs\n", FLOW)]
 
     def moved_then_pushed(land):
         if moves:
             moves.pop()()
         elif push is not None:
-            return push()
+            return push(land)
         return land()
 
-    assert t.tick(push_through=staticmethod(moved_then_pushed)) == 0
+    assert t.tick(push_through=moved_then_pushed) == 0
 
 
 def test_a_sync_that_takes_in_an_unapproved_commit_leaves_the_record_and_ends_in_a_withdrawal(t):
@@ -398,7 +373,7 @@ def test_a_sync_that_takes_in_an_unapproved_commit_leaves_the_record_and_ends_in
 
 
 def test_a_commit_an_earlier_call_took_in_and_failed_to_push_is_not_covered_either(t):
-    taking_in(t, push=lambda: GitFailure(128, CUT_OFF + "\n"))
+    taking_in(t, push=unanswered_push(lands=False))
     # The PR branch is at the unapproved commit; its listing still says the
     # approved one, so the next tick syncs before it can withdraw.
     assert t.tick(gh_class=late(t.approved_tip)) == 0
@@ -467,11 +442,7 @@ def test_a_tick_that_dies_between_its_push_and_the_edit_ends_in_a_withdrawal(t):
 
 
 def test_a_push_with_no_answer_that_landed_keeps_the_approval(t):
-    def cut_off(land):
-        assert land() is None
-        return GitFailure(128, CUT_OFF + "\n")
-
-    assert t.tick(push_through=staticmethod(cut_off)) == 0
+    assert t.tick(push_through=unanswered_push(lands=True)) == 0
     assert t.holds(t.main_tip)
     assert_approval_stands(t, t.pr_tip())
 
@@ -480,13 +451,8 @@ UNANSWERED = ("could not push %s - the merge and base SHA are recorded; rerun or
               " to push: %s" % (FLOW, CUT_OFF))
 
 
-def unreached(land):
-    """A push that never reaches origin."""
-    return GitFailure(128, CUT_OFF + "\n")
-
-
 def test_a_push_that_did_not_land_is_made_by_a_later_tick(t, capsys):
-    assert t.tick(push_through=staticmethod(unreached)) == 0
+    assert t.tick(push_through=unanswered_push(lands=False)) == 0
     assert t.pr_tip() == t.approved_tip
     assert_approval_stands(t, t.approved_tip)
     assert capsys.readouterr().err == (
@@ -499,19 +465,19 @@ def test_a_push_that_did_not_land_is_made_by_a_later_tick(t, capsys):
 
 
 def test_an_hour_of_syncs_not_reaching_origin_sets_the_pr_aside_with_the_last_reason(t):
-    assert t.tick(push_through=staticmethod(unreached)) == 0
+    assert t.tick(push_through=unanswered_push(lands=False)) == 0
     t.after(HOUR - 1)
-    assert t.tick(push_through=staticmethod(unreached)) == 0
+    assert t.tick(push_through=unanswered_push(lands=False)) == 0
     assert t.seed.comments_of(7) == []
     t.after(HOUR)
-    assert t.tick(push_through=staticmethod(unreached)) == 0
+    assert t.tick(push_through=unanswered_push(lands=False)) == 0
 
     assert_set_aside(t, "for an hour it could not be synced with main; the last reason: "
                      + UNANSWERED)
 
     # Tried again, it has a fresh hour.
     t.seed.labels(7, "orch:done")
-    assert t.tick(push_through=staticmethod(unreached)) == 0
+    assert t.tick(push_through=unanswered_push(lands=False)) == 0
     assert len(t.seed.comments_of(7)) == 1
 
 
@@ -719,7 +685,7 @@ def refused(key):
 
 
 def test_tips_that_cannot_be_stored_leave_nothing_pushed_and_set_the_pr_aside(t):
-    assert t.tick(config_set_through=staticmethod(refused)) == 0
+    assert t.tick(config_set_through=refused) == 0
     assert_set_aside(t, "it could not be synced with main: error: no space")
     assert t.pr_tip() == t.approved_tip
 
@@ -752,7 +718,7 @@ def test_a_refused_sync_of_a_pr_whose_head_moved_meanwhile_is_left_to_the_withdr
         moves.pop()()
         return land()
 
-    assert t.tick(push_through=staticmethod(moved_then_pushed)) == 0
+    assert t.tick(push_through=moved_then_pushed) == 0
     assert moves == []
     assert_untouched(t)
 
@@ -787,7 +753,7 @@ def test_a_side_checkout_on_another_branch_than_the_pr_s_is_set_aside_before_any
 
 
 def test_a_wait_file_of_syncs_goes_once_the_sync_lands(t):
-    assert t.tick(push_through=staticmethod(unreached)) == 0
+    assert t.tick(push_through=unanswered_push(lands=False)) == 0
     assert t.kept("merge-wait") != []
 
     assert t.tick() == 0

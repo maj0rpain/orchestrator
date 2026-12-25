@@ -12,13 +12,12 @@ from pathlib import Path
 
 import pytest
 
-from conftest import base_sha_of, commit_of, marker_of, run_git
+from conftest import base_sha_of, commit_of, marker_of, run_git, unanswered_push
 from test_autopilot_breakage_exemption import repairs
 from test_autopilot_merge import LABEL, record_text
 from test_autopilot_merge_queue import HOUR, changing
 from test_autopilot_merge_sync import (NOON, UNANSWERED, WIDGET, OriginGh, SideFlow, SyncRepos,
-                                       conflicting, late, refused, repositories, rewritten,
-                                       unreached)
+                                       conflicting, late, refused, repositories, rewritten)
 from test_autopilot_tick import NOW, assert_untouched
 from test_review_base_ci import check
 
@@ -211,7 +210,7 @@ def test_a_sync_request_that_cannot_be_filed_is_filed_by_the_next_tick(t, capsys
 def tick_unreached(t, seconds=0):
     """A tick <seconds> past NOW whose push does not reach origin."""
     t.after(seconds)
-    assert t.tick(push_through=staticmethod(unreached)) == 0
+    assert t.tick(push_through=unanswered_push(lands=False)) == 0
 
 
 NOT_REACHED = "for an hour it could not be synced with main; the last reason: " + UNANSWERED
@@ -236,7 +235,7 @@ def test_a_push_that_does_not_reach_origin_is_warned_of_and_made_by_the_next_tic
     t.failing(WIDGET)
     before = t.pr_tip()
 
-    assert t.tick(push_through=staticmethod(unreached)) == 0
+    assert t.tick(push_through=unanswered_push(lands=False)) == 0
     assert t.pr_tip() == before
     assert_untouched(t)
     assert capsys.readouterr() == ("", (
@@ -303,7 +302,7 @@ def test_a_refused_sync_is_stopped_and_made_at_the_same_head_once_the_label_is_g
     t.failing(WIDGET)
     before = t.pr_tip()
 
-    assert t.tick(config_set_through=staticmethod(refused)) == 0
+    assert t.tick(config_set_through=refused) == 0
     assert_sync_stopped(t, REFUSED)
     assert (t.pr_tip(), t.children.calls) == (before, [])
     assert capsys.readouterr() == ("", "")
@@ -336,13 +335,13 @@ def test_a_refusal_met_as_the_human_takes_the_issue_makes_no_stop(t):
         t.seed.labels(7, "orch:done", "needs-human")
         return refused(key)
 
-    assert t.tick(config_set_through=staticmethod(taken_then_refused)) == 0
+    assert t.tick(config_set_through=taken_then_refused) == 0
     assert (t.seed.comments_of(7), t.seed.claim_held(7)) == ([], False)
 
 
 @pytest.mark.parametrize("seconds, git_through, why", [
-    (0, {"config_set_through": staticmethod(refused)}, REFUSED),
-    (HOUR, {"push_through": staticmethod(unreached)}, NOT_REACHED),
+    (0, {"config_set_through": refused}, REFUSED),
+    (HOUR, {"push_through": unanswered_push(lands=False)}, NOT_REACHED),
 ], ids=["a refusal", "an hour not reaching origin"])
 def test_a_stop_whose_comment_fails_is_finished_by_the_next_tick_as_the_same_sync_stop(
         t, seconds, git_through, why):
@@ -405,10 +404,10 @@ def approved_before_the_claim(t):
 def approved_before_the_stop(t):
     def approved_then_unreached(land):
         t.seed.pr_labels(12, LABEL)
-        return unreached(land)
+        return unanswered_push(lands=False)(land)
 
     t.after(HOUR)
-    assert t.tick(push_through=staticmethod(approved_then_unreached)) == 0
+    assert t.tick(push_through=approved_then_unreached) == 0
     t.seed.pr_labels(12)
 
 
@@ -419,7 +418,7 @@ def auto_sync_off_for_a_tick(t):
 
 
 def a_refusal(t):
-    assert t.tick(config_set_through=staticmethod(refused)) == 0
+    assert t.tick(config_set_through=refused) == 0
     assert t.labels(7) == ["needs-human", "orch:done"]
     t.seed.labels(7, "orch:done")
 
@@ -540,7 +539,7 @@ def test_two_prs_on_one_base_are_synced_on_two_ticks_and_one_on_another_base_bes
 @pytest.mark.parametrize("arrange, git_through", [
     (conflicting, {}),
     (rewritten_on_origin, {}),
-    (lambda t: None, {"push_through": staticmethod(unreached)}),
+    (lambda t: None, {"push_through": unanswered_push(lands=False)}),
 ], ids=["conflicts", "is refused", "does not reach origin"])
 def test_after_a_sync_that_does_not_push_the_next_pr_on_that_base_waits(t, arrange, git_through):
     t.full()

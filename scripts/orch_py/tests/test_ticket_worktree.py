@@ -239,7 +239,7 @@ def test_add_from_a_linked_worktree_lands_under_its_own_top_level(ticket_repo, c
     assert capsys.readouterr().out == "2 %s\n" % wt_path(ticket_repo, 2)
 
 
-# --- ticket-worktree list and the dispatch -------------------------------------------
+# --- ticket-worktree list ------------------------------------------------------------
 
 
 def test_list_prints_each_ticket_worktree_under_this_checkout(ticket7_repo, capsys,

@@ -54,7 +54,7 @@ jobs:
           fi
       # Runs the fragment rule (--base-rules), never the whole docs lint,
       # which the suite workflow runs. GH_TOKEN is for the fragment rule, whose gh api call reads the
-      # fragment's issue to check it is no sub-issue.
+      # fragment's issue to check it is no sub-issue of an issue of this repo.
       - name: Check the changelog fragment
         env:
           GH_TOKEN: ${{ github.token }}

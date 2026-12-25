@@ -75,7 +75,7 @@ def test_on_antigravity_a_root_session_start_removes_both_its_markers(agy_env):
 def test_on_antigravity_a_subagent_s_session_start_leaves_its_root_s_markers(agy_env):
     both_markers(agy_env["TMPDIR"], "c1")
 
-    assert session_start.main(agy_event("SessionStart", "sub", root="c1"), agy_env) == \
+    assert session_start.main(agy_event("SessionStart", "sub", root_id="c1"), agy_env) == \
         ("", "", 0)
     assert markers_present(agy_env, "c1") == 2
 

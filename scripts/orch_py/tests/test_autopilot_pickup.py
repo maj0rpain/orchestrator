@@ -13,12 +13,14 @@ started. Ported from the bash autopilot sections that held them: autopilot
 tick and run, the flow-issue read at the issue-list limit, the direct read
 before each claim, the cap, lost claims and the order, side checkouts,
 refusals and failed steps, limited issues, the trust check, sync requests,
-pickup rank and sync slots, a pickup that meets a GitHub limit, and
-contained stops. Beside the lost claims, the skip of a held issue - one
-whose claim the tick's claims read lists and its stale cleanup did not
-release - with no direct read and no claim attempt. And the gate's refusal of
-a bad rounds or budget, before any claim, with the order it names bad
-settings in."""
+pickup rank and sync slots, a pickup that meets a GitHub limit, and contained
+stops - save the cases of orch.autopilot's departures from bash, which have no
+bash original, among them those of an issue waiting on an open blocker, of an
+issue whose earlier run is still alive, and of a stop resumed from its landed
+record. Beside the lost claims, the skip of a held issue - one whose claim the
+tick's claims read lists and its stale cleanup did not release - with no direct
+read and no claim attempt. And the gate's refusal of a bad rounds or budget,
+before any claim, with the order it names bad settings in."""
 from __future__ import annotations
 
 import json

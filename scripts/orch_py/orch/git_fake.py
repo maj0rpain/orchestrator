@@ -24,6 +24,7 @@ import inspect
 from typing import (Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple, Type,
                     Union)
 
+from orch.common import trim
 from orch.git import (NO_GIT_REASON, Git, GitFailure, _absolute, _bound_path,
                       _check_config_scope)
 
@@ -303,8 +304,8 @@ class FakeGit:
         global one when both are named, as git reads it first - ahead of any
         seeded answer; else the seeded answer for <key>; else, as `git
         config --get` reads it, its last value in the local config, else in
-        the global, blank read as none - so what config_set writes and
-        branch_delete drops reads back."""
+        the global, its ASCII whitespace trimmed and blank read as none - so
+        what config_set writes and branch_delete drops reads back."""
         for scope in _CONFIG_READ_ORDER:
             if scope in self.config_read_fails:
                 return _fake_read_refusal(scope)
@@ -314,7 +315,7 @@ class FakeGit:
         for scope in ("local", "global"):
             values = [value for k, value in self._config[scope] if k == key]
             if values:
-                return (values[-1] or "").strip() or None
+                return trim(values[-1] or "") or None
         return None
 
     def toplevel_read(self) -> Union[str, GitFailure]:
