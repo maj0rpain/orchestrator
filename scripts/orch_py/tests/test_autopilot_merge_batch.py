@@ -335,17 +335,6 @@ def test_a_lost_wait_file_only_lets_the_pr_join_a_batch(t):
     assert (t.held(batch), t.merged(14)) == ([12, 13, 14], [False])
 
 
-@pytest.mark.parametrize("label", ["orch:sync", "orch:running"])
-def test_a_pr_whose_sync_is_going_on_neither_joins_a_batch_nor_holds_it_up(t, label):
-    t.three()
-    t.approved(6, 11, label)
-    t.full()
-
-    assert t.tick() == 0
-    [batch] = t.batches()
-    assert t.held(batch) == [12, 13, 14]
-
-
 @pytest.mark.parametrize("change", [
     lambda t: t.seed.checks(13, "all", "failing"),
     lambda t: t.seed.checks(13, "all", "pending"),

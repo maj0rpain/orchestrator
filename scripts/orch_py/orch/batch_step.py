@@ -459,7 +459,8 @@ def _batch_failed(run: QueueRun, batch: OpenBatch, turn: Turn) -> None:
     """Splits the <batch> (_split), whose checks by its <turn> failed or did not
     finish in time, unless a rerun of its failed Actions jobs may still clear the
     failure: each Actions run is rerun once, and checks that did not finish are
-    not."""
+    not. Where the commit's checks, read after the <turn> was judged, show a rerun
+    of a failed one, the next tick judges the batch again, up to the wait limit."""
     if turn.ci == VERDICT_PENDING:
         _split(run, batch, turn.why)
         return
@@ -471,7 +472,10 @@ def _batch_failed(run: QueueRun, batch: OpenBatch, turn: Turn) -> None:
     failed = [check for check in checks
               if check.bucket in FAILING_BUCKETS and check.name in turn.failed]
     unfinished = [check for check in checks if check.bucket in PENDING_BUCKETS]
-    if any(map(was_rerun, failed)):
+    if not failed or any(check.name in turn.failed for check in unfinished):
+        if _wait_over(run, batch.pr, WAIT_MAX):
+            _split(run, batch, turn.why)
+    elif any(map(was_rerun, failed)):
         _split(run, batch, turn.why + ", also after a rerun of its failed jobs")
     elif not _rerun_awaited(run, batch.pr, failed, unfinished):
         _split(run, batch, turn.why)

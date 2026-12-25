@@ -16,13 +16,11 @@ from orch.gh import GhFailed
 from orch.gh_fake import SeededCheck
 from orch.git import GitFailure
 from test_autopilot_merge_batch import Batches, assert_given_up, under_test
-from test_autopilot_merge_queue import (HOUR, LOOK, OLDER, OLDEST, PASSED, RUNNING, TIP, between,
-                                        stop_text)
+from test_autopilot_merge_queue import (GRACE, HOUR, LOOK, OLDER, OLDEST, PASSED, RUNNING, TIP,
+                                        between, stop_text)
 from test_autopilot_tick import NOW, TickCountingGh, head_of
 
 RERUN = "adapter_run_rerun_failed_jobs"
-# How long a rerun GitHub accepted may take to show, in seconds: the CI grace.
-GRACE = 60
 # The run of the failed check "build", as the gh fake's checks link it.
 RUN = "4242"
 
@@ -55,6 +53,8 @@ class Splits(Batches):
         if self.at_fault:
             failing = self.at_fault.intersection(self.held(number))
             self.seed.checks(number, "all", "failing" if failing else "green")
+            if failing:
+                self.seed.commit_checks(commit, SeededCheck("fail", "build", attempt=""))
 
     def tick(self, *argv, gh_class=TickCountingGh):
         t = self
@@ -244,6 +244,26 @@ def test_a_failed_batch_with_checks_still_pending_is_neither_rerun_nor_split(t, 
         assert_going_on(t, batch)
     else:
         assert_given_up(t, batch, FAILED_AGAIN)
+
+
+@pytest.mark.parametrize("answer, checks, names", [
+    ("failing", [build("pending", 2)], "build"),
+    ("failing", [build("pass", 2)], "build"),
+    ("tworuns", [build("pending", 2), SeededCheck("fail", "test", attempt="2", run="4343")],
+     "build, test"),
+], ids=["it runs", "it passed", "it runs beside a check that failed again"])
+def test_a_rerun_that_shows_only_on_the_commit_yet_is_waited_for_up_to_the_limit(
+        t, capsys, answer, checks, names):
+    # GitHub answers the PR's checks and the commit's in two reads, the rerun between them.
+    batch = rerun_batch(t, capsys)
+    answers(t, batch, answer, *checks)
+
+    t.after(HOUR - 1)
+    assert t.tick() == 0
+    assert_going_on(t, batch)
+    t.after(HOUR)
+    assert t.tick() == 0
+    assert_given_up(t, batch, "its checks failed: " + names)
 
 
 PENDING_TOO_LONG = "an hour after it was up to date with its base, checks are still pending: "

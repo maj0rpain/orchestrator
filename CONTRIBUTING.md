@@ -358,12 +358,18 @@ and base-sha's refusals of a detached HEAD and of a base neither on origin nor
 local run on `FakeGit`, as do sync's refusal of a git config git cannot read,
 which a real broken config would refuse at an earlier read first, and
 base-sha's fallback with no recorded SHA, run on `ReadCountingGit` to count
-its reads of the branch's record, not to test git's merge-base. So are
-the default-branch noun's cases where git's ref-naming and remote-tracking
-semantics are the behaviour under test - origin/HEAD read beside a local branch
-named `origin/main` (#1111), and `--sha`'s remote-tracking tip read with no
-fetch - and the base noun's case where git's shared config is: a setting every
-worktree of the clone reads back. So are autopilot-up's reads of the plugin
+its reads of the branch's record, not to test git's merge-base. So are the
+merge batch's cases where git's merge, push and ref deletion are the behaviour
+under test - the combining of PRs into the batch commit and the finding of those
+that conflict with the base (`test_merge_batch.py`), but for a commit git fails
+to make, and the batch branch on a real origin, with the syncs before and after
+a batch (`test_autopilot_merge_sync.py`) - while the tick's other merge batch
+cases run on a `FakeGit`. So are the default-branch noun's cases where git's
+ref-naming and remote-tracking semantics are the behaviour under test -
+origin/HEAD read beside a local branch named `origin/main` (#1111), and
+`--sha`'s remote-tracking tip read with no fetch - and the base noun's case
+where git's shared config is: a setting every worktree of the clone reads back.
+So are autopilot-up's reads of the plugin
 checkout's version, commit and porcelain status, on a real plugin checkout in
 `tmp_path`, and the autopilot container's git setup, where git's global and
 local config are the behaviour under test: real git with `HOME` under
