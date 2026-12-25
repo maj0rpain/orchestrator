@@ -44,7 +44,8 @@ from orch.branch_record import branch_record_key
 from orch.breakage_issue import MARKER as BREAKAGE_MARKER
 from orch.cli import run_context
 from orch.common import read_bytes_opt, read_raw, rm_rf
-from orch.gh import LABEL_READ_LIMIT, ClosingPr, FlowRow, IssueBlocker, ListedBlocker
+from orch.gh import (LABEL_READ_LIMIT, ClosingPr, FlowRow, IssueBlocker, ListedBlocker,
+                     Unparsed)
 from orch.gh_fake import FakeGh, FakeStore
 # gh's primary-limit wording, named in the fake, for the tests that import it from here.
 from orch.gh_fake import API_LIMIT  # noqa: F401
@@ -2020,6 +2021,17 @@ def refusal_of(call):
     return refused.value.reason, refused.value.details
 
 
+# The gh adapter's refusal of an answer that is no listing or record it reads.
+LISTING_UNPARSED = "gh answered a listing that does not parse"
+
+
+def assert_listing_unparsed(read):
+    """<read> must raise Unparsed, its stderr LISTING_UNPARSED alone."""
+    with pytest.raises(Unparsed) as failed:
+        read()
+    assert failed.value.stderr == LISTING_UNPARSED
+
+
 # The modules whose raw read unreadable blocks: orch.common's, the one
 # read_or_die and read_existing_or_die look up, and each module that imports
 # read_raw by name for a read a test makes unreadable.
@@ -2248,6 +2260,10 @@ def orch_review(seed, root, *argv, env=None, git=None, clock=None, gh=None, rela
 GITHUB_LIMIT_LINE = (
     "orch: GitHub API rate limit reached - it resets at %s. An autopilot session ends its"
     " turn now and does not retry; the watcher picks the work up after the reset.")
+# The warning that a PR listing reached the issue-list limit: %s for the
+# listing's name, %d for the limit.
+PR_LIMIT_WARNING = ("orch: %s reached the issue-list limit of %d - the oldest past it are"
+                    " missing from this list\n")
 
 
 @pytest.fixture
