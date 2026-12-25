@@ -770,15 +770,22 @@ def main_at(t, *shas):
     t.seed.compared(shas[0], head_of(12), "diverged")
 
 
-def merged_before_the_next(t, gh_class=TickCountingGh):
+def merged_with_none_next(t, gh_class=TickCountingGh):
     """A tick at NOW has merged PR #13 into main by MERGE_COMMIT, now main's
-    tip, and PR #12 of issue #7, behind main, is next."""
+    tip."""
     t.approved(8, 13)
     t.seed.pr_merge_commit(13, MERGE_COMMIT)
-    t.behind(7, 12)
     assert t.tick(gh_class=gh_class) == 0
-    assert t.merged(12, 13) == [False, True]
+    assert t.merged(13) == [True]
     main_at(t, MERGE_COMMIT, TIP)
+
+
+def merged_before_the_next(t, gh_class=TickCountingGh):
+    """The merge of merged_with_none_next, with PR #12 of issue #7, behind
+    main, next."""
+    t.behind(7, 12)
+    merged_with_none_next(t, gh_class)
+    assert t.merged(12) == [False]
 
 
 def released(t):
@@ -1528,15 +1535,6 @@ def test_after_a_merge_the_first_run_to_find_the_base_settled_syncs_the_next_pr(
     released(t)
     assert QUEUE_PART in between(t, 29)
     assert_sync_was_due(t)
-
-
-def merged_with_none_next(t):
-    """The same merge as merged_before_the_next's, with no other PR approved."""
-    t.approved(8, 13)
-    t.seed.pr_merge_commit(13, MERGE_COMMIT)
-    assert t.tick() == 0
-    assert t.merged(13) == [True]
-    main_at(t, MERGE_COMMIT, TIP)
 
 
 def test_a_pr_approved_after_the_merge_is_synced_once_the_base_has_settled(t):
