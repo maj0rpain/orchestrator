@@ -86,7 +86,8 @@ and 0 is kept:
   prs/<n>/state     OPEN, CLOSED or MERGED
   prs/<n>/head, prs/<n>/base
                     the head and base branch names
-  prs/<n>/title     the title
+  prs/<n>/title     the title; absent, an empty one
+  prs/<n>/author    the login of who opened it; absent, fake-gh
   prs/<n>/body      the body, byte for byte; absent, an empty one
   prs/<n>/mergeable MERGEABLE, CONFLICTING or UNKNOWN; absent, UNKNOWN
   prs/<n>/merge_state
@@ -309,7 +310,7 @@ from orch import gh as real
 from orch.autopilot_session import epoch_iso
 from orch.common import (canonical_number, file_lines, file_write, plain_number, read_raw,
                          read_text, rm_f_or_raise, rm_rf_or_raise, stderr_write, trim)
-from orch.gh import (COMPLETED, ApprovalPr, AuthoredIssue, Authorship, CandidateRow,
+from orch.gh import (COMPLETED, ApprovalPr, AuthoredIssue, AuthoredPr, Authorship, CandidateRow,
                      Check, Checks, Commit, CommitCheck, Comparison, FlowRow, GhFailed, IssueRow,
                      LabelAddition, LabelledBody, LabelledPr, Limits, ListedPr, MergedPr,
                      MergedPrCreated, MergedPrHead, Mergeability, Merged, MergeRefusal, OpenPr,
@@ -680,6 +681,17 @@ def _pr_title_write(store: str, n: int, title: str) -> None:
 def _pr_title(store: str, n: int) -> Optional[str]:
     """PR #n's title in the store at <store>; None where it is absent."""
     return read_text(_pr_path(store, n, "title"))
+
+
+def _pr_author_write(store: str, n: int, login: str) -> None:
+    """Who opened PR #n."""
+    file_write(_pr_path(store, n, "author"), login + "\n")
+
+
+def _pr_author(store: str, n: int) -> str:
+    """The login of who opened PR #n: fake-gh where none is stored."""
+    login = read_text(_pr_path(store, n, "author"))
+    return COMMENT_AUTHOR if login is None else login
 
 
 def _pr_head_write(store: str, n: int, head: str) -> None:
@@ -1968,7 +1980,8 @@ class FakeGh:
         it."""
         additions = _pr_label_additions(self.store, n)[-real.LISTED_LABEL_EVENTS:]
         comments = _comments(n, _pr_comments_path(self.store, n))[-real.LISTED_COMMENTS:]
-        return LabelledPr(n, _pr_head(self.store, n) or "", _cross_repository_flag(self.store, n),
+        return LabelledPr(n, _pr_title(self.store, n) or "", _pr_head(self.store, n) or "",
+                          _cross_repository_flag(self.store, n),
                           _approval_pr(self.store, n), real.latest_addition(additions, label),
                           comments)
 
@@ -2190,6 +2203,14 @@ class FakeGh:
         self._pr_known(n)
         return _approval_pr(self.store, n)
 
+    def pr_authored(self, n: int) -> AuthoredPr:
+        """The stored state, base, head SHA (_head_oid), author and body."""
+        self._failing("adapter_pr_authored")
+        self._pr_known(n)
+        return AuthoredPr(_pr_state(self.store, n), _pr_base(self.store, n) or "",
+                          _head_oid(self.store, n), _pr_author(self.store, n),
+                          _pr_body(self.store, n) or "")
+
     def pr_label_added(self, n: int, label: str) -> Optional[LabelAddition]:
         self._failing("adapter_pr_label_added")
         self._pr_known(n)
@@ -2404,10 +2425,20 @@ class FakeGh:
         """The claim on #n stored, its line the five fields claim_list
         reads; False, the store as it was, where it already holds one."""
         self._failing("adapter_claim_create")
-        path = _claim_path(self.store, n)
-        if os.path.lexists(path):
+        return self._claims_stored([real.ClaimRow(str(n), host, str(pid), phase, started)])
+
+    def claims_create(self, claims: Sequence[real.ClaimRow]) -> bool:
+        """claim_create for each of <claims>; False, the store as it was, where
+        it already holds one on any of their issues."""
+        self._failing("adapter_claims_create")
+        return self._claims_stored(claims)
+
+    def _claims_stored(self, claims: Sequence[real.ClaimRow]) -> bool:
+        paths = [_claim_path(self.store, int(claim.issue)) for claim in claims]
+        if any(map(os.path.lexists, paths)):
             return False
-        file_write(path, "%d\t%s\t%s\t%s\t%s\n" % (n, host, pid, phase, started))
+        for path, claim in zip(paths, claims):
+            file_write(path, "\t".join(claim) + "\n")
         return True
 
     def claim_delete(self, n: int) -> None:
@@ -2538,6 +2569,10 @@ class FakeStore:
 
     def pr_title(self, n: int, title: str) -> None:
         _pr_title_write(self.store, n, title)
+
+    def pr_author(self, n: int, login: str) -> None:
+        """PR #n opened by <login>."""
+        _pr_author_write(self.store, n, login)
 
     def pr_draft(self, n: int) -> None:
         """PR #n a draft."""

@@ -32,7 +32,7 @@ from typing import (Container, Dict, List, Mapping, NamedTuple, Optional, Sequen
                     Union)
 
 from orch import comments
-from orch.branch import PushedTips, branch_name_flow
+from orch.branch import PushedTips, branch_name_batch, branch_name_flow
 from orch.branch_record import branch_issue_of, branch_record
 from orch.ci import ci_counted_probe
 from orch.common import capture, err_line
@@ -108,7 +108,7 @@ class Seen(NamedTuple):
 
 
 class QueuedPr(NamedTuple):
-    """One PR of the merge queue: its <issue>, its <number>, its head
+    """One PR of the merge queue: its <issue>, its <number>, its <title>, its head
     <branch>, its <base> branch, and its <head> SHA, which its approval covers
     but where the PR is <busy>: its issue is claimed, running or asked for a
     sync, or it or its approval record changed while it was judged, so the
@@ -118,6 +118,7 @@ class QueuedPr(NamedTuple):
 
     issue: int
     number: int
+    title: str
     branch: str
     base: str
     head: str
@@ -163,11 +164,15 @@ class OpenPrs:
         once."""
         return list(dict.fromkeys(pr.base for pr in self.own if flow_issue_of(pr.head)))
 
+    def of_batches(self) -> List[OpenPr]:
+        """The PRs that a merge batch's branch is the head of."""
+        return [pr for pr in self.own if pr.head == branch_name_batch(pr.base)]
+
 
 class OpenPrsReading:
     """One tick's one listing of the repo's open PRs through the gh adapter
-    <gh>, made when the first PR is asked for: the watch over the bases, sync
-    detection and pickup share it. A failed listing is kept too, so none is made
+    <gh>, made when the first PR is asked for: the watch over the bases, the
+    merge queue, sync detection and pickup share it. A failed listing is kept too, so none is made
     again for each issue."""
 
     def __init__(self, gh) -> None:
@@ -183,6 +188,11 @@ class OpenPrsReading:
         """The base branches of the flows' open PRs, each once. Raises
         GhFailed where the listing failed."""
         return self._prs().flow_bases()
+
+    def of_batches(self) -> List[OpenPr]:
+        """The open PRs that a merge batch's branch is the head of. Raises
+        GhFailed where the listing failed."""
+        return self._prs().of_batches()
 
     def pr_merged(self) -> None:
         """Drops the listing, one of whose PRs the tick may just have
@@ -369,10 +379,10 @@ def in_session(seen: Seen, claimed: Container[str]) -> bool:
     return seen.standing.running or str(seen.issue) in claimed
 
 
-def queued_of(seen: Seen, branch: str, claimed: Container[str]) -> QueuedPr:
-    """The PR of <seen>, from the head <branch>, as the merge queue takes
-    it."""
-    return QueuedPr(seen.issue, seen.number, branch, seen.pr.base, seen.pr.head_oid,
+def queued_of(seen: Seen, listed: LabelledPr, claimed: Container[str]) -> QueuedPr:
+    """The PR of <seen>, its title and its head branch as <listed>, as the merge
+    queue takes it."""
+    return QueuedPr(seen.issue, seen.number, listed.title, listed.head, seen.pr.base, seen.pr.head_oid,
                     seen.standing.human, busy=in_session(seen, claimed) or seen.standing.sync,
                     # The only session of an issue at orch:done is a sync's.
                     syncing=seen.standing.sync or seen.standing.running)
@@ -605,7 +615,7 @@ class Approver:
         issue = flow_issue_of(listed.head)
         listed_seen = self.approval_listed(listed, issue, standings)
         if listed_seen is not None and self.stands(listed_seen, claimed):
-            return Upkeep(queued=queued_of(listed_seen, listed.head, claimed))
+            return Upkeep(queued=queued_of(listed_seen, listed, claimed))
         seen = self.approval_read(listed.number, issue)
         if seen is None:
             return Upkeep()
@@ -615,7 +625,7 @@ class Approver:
         refusal = self.refusal(seen)
         if refusal:
             return self.return_refused(seen, refusal)
-        queued = queued_of(seen, listed.head, claimed)
+        queued = queued_of(seen, listed, claimed)
         if seen.mark is None:
             return self.record_hand_added(seen, queued)
         if self.stands(seen, claimed):

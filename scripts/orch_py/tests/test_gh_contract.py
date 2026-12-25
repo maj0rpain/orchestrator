@@ -19,7 +19,7 @@ import re
 
 import pytest
 
-from orch.gh import (ApprovalPr, AuthoredIssue, Authorship, CandidateRow, Check,
+from orch.gh import (ApprovalPr, AuthoredIssue, AuthoredPr, Authorship, CandidateRow, Check,
                      ClaimRow, ClosingPr, Commit, CommitCheck, Comparison, FlowRow, Gh,
                      GhFailed, IssueBlocker, IssueRow, LabelAddition, LabelledBody, LabelledPr,
                      ListedBlocker, ListedPr, Mergeability, Merged, MergeRefusal,
@@ -2377,14 +2377,14 @@ LABELLED_PRS = [
     "-f", "query=query($owner: String!, $name: String!, $label: String!, $endCursor: String)"
     " { repository(owner: $owner, name: $name) { pullRequests(states: OPEN, labels: [$label],"
     " orderBy: {field: CREATED_AT, direction: ASC}, first: 100, after: $endCursor)"
-    " { pageInfo { hasNextPage endCursor } nodes { number headRefName isCrossRepository"
+    " { pageInfo { hasNextPage endCursor } nodes { number title headRefName isCrossRepository"
     " state isDraft headRefOid baseRefName labels(first: 100) { nodes { name } }"
     " timelineItems(last: 20, itemTypes: [LABELED_EVENT]) { nodes { ... on LabeledEvent"
     " { label { name } actor { __typename login } createdAt } } }"
     " comments(last: 20) { nodes { author { login } authorAssociation createdAt body url } }"
     " } } } }",
     "--jq", ".data.repository.pullRequests.nodes[]"
-            " | [.number, .headRefName, .isCrossRepository,"
+            " | [.number, .title, .headRefName, .isCrossRepository,"
             " [.state, .isDraft, .headRefOid, .baseRefName, [.labels.nodes[].name]],"
             " [.timelineItems.nodes[] | [.label.name, ((.actor.login // \"\")"
             ' + (if .actor.__typename == "Bot" then "[bot]" else "" end)), .createdAt]],'
@@ -2395,7 +2395,7 @@ def labelled_line(number, head="orch/5-y", cross=False, labels=("orch:merge",), 
                   comments=()):
     """One line of LABELLED_PRS's answer."""
     pr = ["OPEN", False, SHA, "main", list(labels)]
-    return json.dumps([number, head, cross, pr, list(events), list(comments)]) + "\n"
+    return json.dumps([number, "Widget", head, cross, pr, list(events), list(comments)]) + "\n"
 
 
 def test_prs_open_labelled_lists_all_an_approval_is_judged_by_unfiltered_in_one_request(
@@ -2413,11 +2413,11 @@ def test_prs_open_labelled_lists_all_an_approval_is_judged_by_unfiltered_in_one_
         + labelled_line(12, "orch/3-x", cross=True))
 
     assert real_gh(fixture_gh).prs_open_labelled("orch:merge") == [
-        LabelledPr(4, "orch/5-y", False,
+        LabelledPr(4, "Widget", "orch/5-y", False,
                    ApprovalPr("OPEN", False, SHA, "main", ["orch:merge", "bug"]),
                    LabelAddition("bob", "2026-01-02T00:00:00Z"), [comment]),
-        LabelledPr(12, "orch/3-x", True, ApprovalPr("OPEN", False, SHA, "main", ["orch:merge"]),
-                   None, [])]
+        LabelledPr(12, "Widget", "orch/3-x", True,
+                   ApprovalPr("OPEN", False, SHA, "main", ["orch:merge"]), None, [])]
     assert (capsys.readouterr().err, fixture_gh.argvs()) == ("", [LABELLED_PRS])
 
 
@@ -2655,6 +2655,26 @@ def test_a_merge_that_meets_a_secondary_limit_is_no_refusal_and_is_not_retried(f
         real_gh(fixture_gh, sleeps=slept).pr_merge(12, SHA)
     assert failed.value.stderr.startswith("orch: GitHub API rate limit reached")
     assert (slept, fixture_gh.argvs().count(MERGE)) == ([], 1)
+
+
+AUTHORED = ["pr", "view", "12", "--json", "state,baseRefName,headRefOid,author,body", "--jq",
+            '[.state, .baseRefName, .headRefOid, (.author.login // ""), .body] | tojson']
+
+
+def test_a_pr_is_read_with_its_author_and_its_body_byte_for_byte(fixture_gh):
+    fixture_gh.reply(AUTHORED, json.dumps(["OPEN", "main", SHA, "ann", "One\r\n\n"]) + "\n")
+
+    assert real_gh(fixture_gh).pr_authored(12) == AuthoredPr("OPEN", "main", SHA, "ann",
+                                                             "One\r\n\n")
+
+
+@pytest.mark.parametrize("answer", ["", '["OPEN"]\n', '["OPEN","main","%s","ann",null]\n' % SHA],
+                         ids=["no answer", "a field short", "a null body"])
+def test_an_answer_that_is_no_authored_pr_is_unparsed(fixture_gh, answer):
+    fixture_gh.reply(AUTHORED, answer)
+
+    with pytest.raises(Unparsed):
+        real_gh(fixture_gh).pr_authored(12)
 
 
 MERGEABILITY = ["pr", "view", "12", "--json", "mergeable,mergeStateStatus",
@@ -3586,5 +3606,38 @@ def test_a_claim_create_origin_cannot_take_fails_with_git_s_reason(claims):
 
     with pytest.raises(GhFailed) as failed:
         gh.claim_create(7, "spec", 1, "thishost", "2026-03-04T05:06:07Z")
+
+    assert failed.value.stderr == "fatal: '%s' does not appear to be a git repository\n" % origin
+
+
+def claims_of(host, *issues):
+    """A claim on each of <issues> by <host>, as claims_create takes them."""
+    return [ClaimRow(str(issue), host, "42", "merge", "2026-03-04T05:06:07Z") for issue in issues]
+
+
+def test_claims_created_together_are_each_read_back_by_the_claim_list(claims):
+    _, root, gh = claims
+    git_identity(root)
+    taken = claims_of("thishost", 7, 8)
+
+    assert gh.claims_create(taken) is True
+    assert [row for row in gh.claim_list() if row.host == "thishost"] == taken
+
+
+def test_claims_created_together_are_none_taken_where_origin_holds_one(claims):
+    _, root, gh = claims
+    git_identity(root)
+
+    assert gh.claims_create(claims_of("thishost", 7, 5)) is False
+    assert [row.issue for row in gh.claim_list()] == ["5", "9", "12"]
+
+
+def test_claims_origin_cannot_take_fail_together_with_git_s_reason(claims):
+    origin, root, gh = claims
+    git_identity(root)
+    origin_gone(origin)
+
+    with pytest.raises(GhFailed) as failed:
+        gh.claims_create(claims_of("thishost", 7, 8))
 
     assert failed.value.stderr == "fatal: '%s' does not appear to be a git repository\n" % origin

@@ -427,7 +427,8 @@ def test_a_usage_limit_passed_unparsed_or_empty_is_removed_and_pauses_nothing(t,
     assert t.text("limit") is None
 
 
-@pytest.mark.parametrize("name, value", [("cap", "0"), ("base-breakage", "on")])
+@pytest.mark.parametrize("name, value", [("cap", "0"), ("base-breakage", "on"),
+                                         ("merge-batch", "0")])
 def test_a_bad_setting_dies_before_any_github_call(t, capsys, name, value):
     t.set(name, value)
 

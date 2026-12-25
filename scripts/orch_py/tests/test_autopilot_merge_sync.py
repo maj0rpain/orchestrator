@@ -128,13 +128,15 @@ def flow_added(root, first, flow):
 def repositories(base, *flows):
     """The Template under <base>: a main checkout at <base>/repo with the side
     checkout of each of <flows>, and the clone <base>/pusher, all on the bare
-    <base>/origin.git, whose main has one more commit than the flows' branches."""
+    <base>/origin.git, whose main has one more commit than the flows' branches,
+    with the setting merge-batch at 1, for PRs merged one at a time."""
     root, first = origin_main_clone(base, {"a.txt": "a\n"})
     pusher = base / "pusher"
     git_identity(root)
     exclude_orchestrator(root)
     run_git(root, "config", "orchestrator.autopilot.permission-mode", "acceptEdits")
     run_git(root, "config", "orchestrator.autopilot.handle", "ann")
+    run_git(root, "config", "orchestrator.autopilot.merge-batch", "1")
     for flow in flows:
         flow_added(root, first, flow)
     run_git(base, "clone", "-q", str(base / "origin.git"), str(pusher))
@@ -399,6 +401,59 @@ def test_a_pr_just_synced_is_merged_first_though_older_issues_prs_are_approved_m
     turns.seed.checks(FIRST.pr, "all", "green")
     assert turns.tick() == 0
     assert [turns.merged(flow.pr) for flow in turns.flows] == [[True], [False], [False]]
+
+
+# --- a merge batch on a real origin -----------------------------------------------
+
+
+class BatchGh(OriginGh):
+    """The OriginGh on which each PR opened from a batch branch has that branch's
+    tip as head, green and mergeable."""
+
+    def pr_create(self, base, head, title, body, *how):
+        number = super().pr_create(base, head, title, body, *how)
+        self.seed.pr_head(number, tip_of(self.origin, head))
+        self.seed.checks(number, "all", "green")
+        self.seed.pr_mergeable(number, "MERGEABLE")
+        return number
+
+
+def test_a_batch_branch_holds_each_approved_head_and_goes_once_its_pr_is_merged(
+        three_flows, tmp_path, seed, proc, claude_bin, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    turns = TurnQueue(three_flows, tmp_path / "repos", seed, proc, claude_bin)
+    turns.set("merge-batch", "20")
+    heads = [turns.pr_tip(flow) for flow in turns.flows]
+    for flow in turns.flows:
+        turns.approved(flow)
+    where = run_git(turns.root, "status", "--porcelain=v2", "--branch")
+
+    assert turns.tick(gh_class=BatchGh) == 0
+    [batch] = [n for n in seed.pr_numbers() if seed.pr_head_of(n) == "orch-batch/main"]
+    commit = tip_of(turns.origin, "orch-batch/main")
+    assert all(turns.holds(sha, commit) for sha in [turns.main_tip, *heads])
+
+    assert turns.tick(gh_class=BatchGh) == 0
+    assert turns.merged(batch) == [True]
+    assert git_of(turns.origin, "for-each-ref", "refs/heads/orch-batch", "refs/orch") == ""
+    assert [turns.pr_tip(flow) for flow in turns.flows] == heads
+    assert run_git(turns.root, "status", "--porcelain=v2", "--branch") == where
+
+
+def test_a_pr_the_queue_has_just_synced_is_finished_before_any_batch(
+        three_flows, tmp_path, seed, proc, claude_bin, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    turns = TurnQueue(three_flows, tmp_path / "repos", seed, proc, claude_bin)
+    turns.set("merge-batch", "20")
+    turns.approved(FIRST)
+    assert turns.tick(gh_class=BatchGh) == 0
+    assert turns.kept("merge-wait") == ["%d-%s" % (FIRST.pr, turns.pr_tip(FIRST))]
+
+    for flow in LATER:
+        turns.approved(flow)
+    assert turns.tick(gh_class=BatchGh) == 0
+    assert [turns.merged(flow.pr) for flow in turns.flows] == [[True], [False], [False]]
+    assert len(seed.pr_numbers()) == 3
 
 
 # --- whose commits a sync extends the approval over -------------------------------

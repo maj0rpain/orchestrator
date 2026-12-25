@@ -17,7 +17,8 @@ from conftest import (GLOBAL_CONFIG, TOP_LEVEL_LOOKUP, CountingGit, ReadCounting
                       git_identity, git_repo, origin_clone, run_git, run_git_failing, stopped_am,
                       tip, worktree_add, wrapped_git, write_staged, wt_dir)
 from orch.checkout import BoundCheckout
-from orch.git import Git, GitFailure, Worktree, cannot_start_refusal, git_push_reason, git_reason
+from orch.git import (Git, GitFailure, Worktree, cannot_start_refusal, git_push_reason,
+                      git_push_ref_held, git_reason)
 from orch.git_fake import COULD_NOT, FakeGit
 from orch.wait import blob_hash
 
@@ -466,9 +467,11 @@ MOVED_COMMANDS = (
     "fetch_pr_head",
     "push",
     "push_new_ref",
+    "push_new_refs",
     "fetch_prune",
     "push_set_upstream",
     "remote_delete",
+    "remote_delete_seen",
 )
 
 
@@ -1505,6 +1508,29 @@ def test_a_lease_push_lands_once_and_then_is_refused_while_origin_holds_the_ref(
         "orch claim 5\nhost: h")
 
 
+def test_a_push_of_several_new_refs_lands_whole_or_not_at_all(pushed):
+    git = Git(cwd=str(pushed))
+    git_identity(pushed)
+    commit = git.empty_commit("orch claim", "host: h")
+    five, six, seven = ("refs/orch/claims/%d" % n for n in (5, 6, 7))
+
+    assert alike(git, "push_new_refs", "origin", [(commit, five), (commit, six)]) is None
+    other = git.empty_commit("orch claim", "host: other")
+    reason = push_reason_alike(git, "push_new_refs", "origin", [(other, seven), (other, five)])
+    assert git_push_ref_held(reason)
+    held = run_git(pushed.parent / "origin.git", "for-each-ref", "--format=%(refname) %(objectname)",
+                   "refs/orch/claims")
+    assert held.split() == [five, commit, six, commit]
+
+
+def test_a_push_that_does_not_reach_origin_finds_no_ref_held(pushed):
+    git = Git(cwd=str(pushed))
+    commit = git.resolve_commit("HEAD")
+
+    assert not git_push_ref_held(push_reason_alike(git, "push_new_refs", "nowhere",
+                                                   [(commit, "refs/orch/claims/5")]))
+
+
 def test_a_pruning_fetch_answers_none_or_git_s_failure_from_a_real_repo_and_the_fake(
         pushed):
     git = Git(cwd=str(pushed))
@@ -1618,6 +1644,17 @@ def test_a_remote_delete_removes_origin_s_branch_and_a_refused_one_gives_its_rea
     assert git.origin_has_branch("gone") is False
     assert push_reason_alike(git, "remote_delete", "origin", "refs/heads/main") == (
         "! [remote rejected] main (deletion of the current branch prohibited)")
+
+
+def test_a_remote_delete_seen_a_commit_spares_a_branch_that_moved_since(retiring):
+    git = Git(cwd=str(retiring))
+    run_git(retiring, "push", "-q", "origin", "gone")
+    seen, moved = git.resolve_commit("gone"), "refs/heads/gone"
+
+    assert "stale info" in push_reason_alike(git, "remote_delete_seen", "origin", moved, "1" * 40)
+    assert git.origin_has_branch("gone") is True
+    assert alike(git, "remote_delete_seen", "origin", moved, seen) is None
+    assert git.origin_has_branch("gone") is False
 
 
 # --- doctor's flow-upstream check's operation ------------------------------

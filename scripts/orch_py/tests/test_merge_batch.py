@@ -58,7 +58,7 @@ class Clone:
 
 def queued(number, head):
     """PR #<number> of the merge queue at <head>, free to be merged."""
-    return QueuedPr(issue=number, number=number, branch="orch/%d-work" % number, base="main",
+    return QueuedPr(issue=number, number=number, title="", branch="orch/%d-work" % number, base="main",
                     head=head, human=False, busy=False, syncing=False)
 
 

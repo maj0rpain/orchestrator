@@ -42,9 +42,9 @@ its issue in canonical form (canonical_number), so the messages and paths naming
 it give it without leading zeros, where bash kept them as written. (2) The gate
 `tick` and `watch` start with also checks the `rounds` and `budget` settings,
 where bash checked no setting past the permission mode, model and effort. (3)
-`settings` and `show` list a tenth setting, base-breakage, and a tick refuses a
-bad one, or a bad CI grace knob, before any GitHub call, where bash listed nine
-and read neither. (4) A git config scope git cannot read is refused, where bash
+`settings` and `show` list a tenth and an eleventh setting, base-breakage and
+merge-batch, and a tick refuses a bad one, or a bad CI grace knob, before any
+GitHub call, where bash listed nine and read none of these. (4) A git config scope git cannot read is refused, where bash
 read it as holding nothing. (5) The unknown-op refusal names `merge` and
 `merge-candidates` too, where bash had neither.
 
@@ -209,7 +209,7 @@ from orch.marked_comment import marked_comment_write
 from orch.merge_approval import (MERGE_LABEL, MERGE_LABEL_ENTRY, Approver, OpenPrs,
                                  OpenPrsReading, QueuedPr, Upkeep)
 from orch.merge_settle import base_settled
-from orch.merge_step import QueueRun, queue_steps
+from orch.merge_step import QueueRun
 from orch.merge_sync import SyncEnd, SyncPr, queue_sync
 from orch.merge_wait import ON_RECOVERY, QUEUE_WAITS, RECOVERY_WAITS, waits_end_but
 from orch.merged_close import close_missed_issues
@@ -218,6 +218,7 @@ from orch.phases import PHASES, STAGES
 from orch.plugin_manifest import plugin_version
 from orch.queue_look import (LookRecord, WaitedPr, look_ends_wait, look_record_read,
                              look_record_remove, look_record_write)
+from orch.queue_steps import queue_steps
 from orch.repo import REPO_REMEDY, RepoPin, owner_name
 from orch.session_log import log_append, log_warn, session_log_read
 from orch.side_checkout import (SideCheckoutRun, finished_sweep, side_checkout_add,
@@ -260,6 +261,7 @@ AUTOPILOT_CAP_DEFAULT = 3
 AUTOPILOT_ROUNDS_DEFAULT = 2
 AUTOPILOT_BUDGET_DEFAULT = 3
 AUTOPILOT_GITHUB_RESERVE_DEFAULT = 20
+AUTOPILOT_MERGE_BATCH_DEFAULT = 20
 # What the tick does about a failing base branch: nothing, or rerun its failed
 # checks and file an issue when that does not help; fix has autopilot start on
 # that issue at once.
@@ -270,7 +272,8 @@ BASE_BREAKAGES = (BASE_BREAKAGE_OFF, "file", BASE_BREAKAGE_FIX)
 # The autopilot setting names, in the order show prints them; settings prints
 # the same list, so the two never disagree.
 AUTOPILOT_SETTING_NAMES = ("permission-mode", "cap", "handle", "rounds", "budget", "model",
-                           "effort", "auto-sync", "github-reserve", "base-breakage")
+                           "effort", "auto-sync", "github-reserve", "base-breakage",
+                           "merge-batch")
 
 
 def setting_variable(name: str) -> str:
@@ -297,7 +300,10 @@ SETTING_DEFAULTS = {
     "auto-sync": "true",
     "github-reserve": str(AUTOPILOT_GITHUB_RESERVE_DEFAULT),
     "base-breakage": "file",
+    "merge-batch": str(AUTOPILOT_MERGE_BATCH_DEFAULT),
 }
+# The least and the most of each integer setting that has an upper bound.
+SETTING_RANGES = {"github-reserve": (0, 99), "merge-batch": (1, 100)}
 
 TICK_USAGE = "usage: orch.sh autopilot tick [--queue]"
 WATCH_USAGE = "usage: orch.sh autopilot watch [--every <seconds>]"
@@ -348,10 +354,10 @@ class Autopilot:
         and its source (local, global, default or unset), bash
         autopilot_setting. The permission mode, the model and the effort
         stay unset when unset, the handle falls back to the repo's owner, the
-        auto-sync to true, the base-breakage to file and the four integers to
-        their defaults (github-reserve ranging 0-99). Dies naming the key and
-        the value when a value is out of range; the handle's owner is resolved only when the
-        handle is needed."""
+        auto-sync to true, the base-breakage to file and the five integers to
+        their defaults (two of them within SETTING_RANGES). Dies naming the key
+        and the value when a value is out of range; the handle's owner is
+        resolved only when the handle is needed."""
         value, source = self.lookup(name)
         key = SETTING_PREFIX + name
         if name in ("permission-mode", "model", "effort"):
@@ -382,10 +388,11 @@ class Autopilot:
             if value not in BASE_BREAKAGES:
                 die("%s is %s - it must be off, file or fix (git config %s %s)"
                     % (key, value, key, "|".join(BASE_BREAKAGES)))
-        elif name == "github-reserve":
-            if not plain_number(value) or int(value) > 99:
-                die("%s is %s - it must be an integer from 0 to 99 (git config %s <n>)"
-                    % (key, value, key))
+        elif name in SETTING_RANGES:
+            least, most = SETTING_RANGES[name]
+            if not plain_number(value) or not least <= int(value) <= most:
+                die("%s is %s - it must be an integer from %d to %d (git config %s <n>)"
+                    % (key, value, least, most, key))
             value = canonical_number(value)
         else:
             if not is_positive_int(value):
@@ -1765,13 +1772,13 @@ def approvals_tend(tick_run: TickRun, approver: Approver,
     return queued
 
 
-def queue_part(tick_run: TickRun, readings: TickReadings, held: Set[str], grace: float,
-               labels_check: Callable[[], None], left: LookRecord) -> Set[str]:
+def queue_part(tick_run: TickRun, readings: TickReadings, held: Set[str],
+               settings: TickSettings, labels_check: Callable[[], None], left: LookRecord) -> Set[str]:
     """The tick's queue part: the upkeep of the merge approvals
     (approvals_tend), <held> naming the issues with a claim held, then the merge
     queue's steps on the PRs it found approved (queue_steps), on the tick's
-    <readings>, with the <grace> of a PR with no checks and the <labels_check>
-    of a step's claim. The steps put in <left> the PRs they wait for and the
+    <readings>, by the <settings> and with the <labels_check> of a step's
+    claim. The steps put in <left> the PRs they wait for and the
     bases yet to settle. Where the upkeep failed, or a GitHub pause holds after
     it, no step is taken and <left> stays as it was. The issues whose claim a
     step left held."""
@@ -1779,7 +1786,9 @@ def queue_part(tick_run: TickRun, readings: TickReadings, held: Set[str], grace:
     queued = approvals_tend(tick_run, approver, held)
     if queued is None or github_paused(tick_run):
         return set()
-    return queue_steps(QueueRun(tick_run, approver, readings, grace, labels_check, left), queued)
+    run = QueueRun(tick_run, approver, readings, settings.grace, settings.merge_batch,
+                   labels_check, left)
+    return queue_steps(run, queued)
 
 
 def pr_failed(gh, pr: OpenPr) -> Tuple[str, ...]:
@@ -2581,7 +2590,7 @@ def tick_verb(ap: Autopilot) -> int:
     upkeep of the merge approvals (approvals_tend, one listing of the PRs and one read of their
     issues, a PR read alone only before a write or where those two do not answer for it, and the
     claims afresh before it withdraws one) and the merge queue's steps on the
-    PRs it found approved (queue_steps, in merge_step.py, at most one per base
+    PRs it found approved (queue_steps, in queue_steps.py, at most one per base
     branch), all three held by an early pause and not by a usage pause (a held usage or early
     pause ends the tick after them), the hourly housekeeping, sync detection
     when auto-sync is true, from the done table less the issues the close closed
@@ -2665,7 +2674,8 @@ def tick_set_up(ap: Autopilot) -> Tuple[TickSettings, str]:
     auto_sync = ap.setting("auto-sync")[0] == "true"
     base_breakage = ap.setting("base-breakage")[0]
     # The sync slots: half the cap, rounded down.
-    settings = TickSettings(cap, cap // 2, auto_sync, base_breakage, ci_grace_or_die(ap.env))
+    settings = TickSettings(cap, cap // 2, auto_sync, base_breakage, ci_grace_or_die(ap.env),
+                            int(ap.setting("merge-batch")[0]))
     main = main_checkout_or_die(ap.git)
     try:
         os.chdir(main)
@@ -2701,7 +2711,7 @@ def queue_tick_verb(ap: Autopilot) -> int:
     if (ended or settled_bases) and not github_paused(tick_run):
         left.done.extend(ended)
         left.settling.difference_update(settled_bases)
-        queue_part_alone(tick_run, settings.grace, left)
+        queue_part_alone(tick_run, settings, left)
     still_waited = {base: pr for base, pr in left.waited.items() if pr not in left.done}
     look_record_write(main, left._replace(waited=still_waited))
     return 0
@@ -2724,13 +2734,13 @@ def looks_made(tick_run: TickRun,
                  % (pr.number, gh_reason(failure.stderr)))
             failed.append(pr)
             continue
-        if look_ends_wait(look, pr.head):
+        if look_ends_wait(look, pr):
             ended.append(pr)
     return ended, failed
 
 
-def queue_part_alone(tick_run: TickRun, grace: float, left: LookRecord) -> None:
-    """queue_part with no tick around it, <grace> and <left> as there: on the
+def queue_part_alone(tick_run: TickRun, settings: TickSettings, left: LookRecord) -> None:
+    """queue_part with no tick around it, <settings> and <left> as there: on the
     claims and the readings it needs, read now. A claim a step leaves held is the
     next tick's stale cleanup's."""
     held = {claim.issue for claim in claims_read_or_die(tick_run.gh)}
@@ -2741,7 +2751,7 @@ def queue_part_alone(tick_run: TickRun, grace: float, left: LookRecord) -> None:
     except GhFailed as failed:
         warn("could not list the open issues labelled %s: %s - no PR is taken for the fix of a"
              " failing base" % (BROKEN_LABEL, gh_reason(failed.stderr)))
-    queue_part(tick_run, readings, held, grace, labels_check_once(tick_run.gh), left)
+    queue_part(tick_run, readings, held, settings, labels_check_once(tick_run.gh), left)
 
 
 def held_claims_record(tick_run: TickRun, status: StatusFile, held: Set[str], left: Set[str],
@@ -2757,14 +2767,16 @@ def held_claims_record(tick_run: TickRun, status: StatusFile, held: Set[str], le
 class TickSettings(NamedTuple):
     """The settings one tick runs on: the <cap> and its sync <slots>; whether
     it looks at the PRs of flows at orch:done, <auto_sync>; what it does about a
-    failing base branch, <base_breakage>, one of BASE_BREAKAGES; and the <grace>,
-    in seconds, the merge queue waits for a PR with no checks."""
+    failing base branch, <base_breakage>, one of BASE_BREAKAGES; the <grace>,
+    in seconds, the merge queue waits for a PR with no checks; and the most PRs
+    the queue tests and merges together, <merge_batch>, 1 for one at a time."""
 
     cap: int
     slots: int
     auto_sync: bool
     base_breakage: str
     grace: float
+    merge_batch: int
 
 
 def tick_pass(tick_run: TickRun, settings: TickSettings, status: StatusFile,
@@ -2809,7 +2821,7 @@ def tick_pass(tick_run: TickRun, settings: TickSettings, status: StatusFile,
         # This pause ends the tick early, which leaves nothing to look at.
         left.settling.clear()
     elif not github_paused(tick_run):
-        merging = queue_part(tick_run, readings, held, settings.grace, labels_check, left)
+        merging = queue_part(tick_run, readings, held, settings, labels_check, left)
         held_claims_record(tick_run, status, held, merging, STANDING_MERGE_PHASE)
     if usage_paused or early_paused or pause_until(tick_run, github_pause(main)):
         return True

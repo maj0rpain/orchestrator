@@ -129,6 +129,12 @@ def git_push_unanswered(stderr: str) -> bool:
             and any(line.startswith("fatal:") for line in lines))
 
 
+def git_push_ref_held(reason: str) -> bool:
+    """Whether <reason>, a failed create-only push's (git_push_reason), says
+    that the remote already holds a ref it would create."""
+    return "stale info" in reason or "already exists" in reason
+
+
 def git_reason(stderr: str) -> str:
     """The reason a failed git run's <stderr> gives, on one line: its first
     non-empty line, trimmed - for a git that cannot start, the adapter's
@@ -932,6 +938,15 @@ class Git:
         return self._failure(["push", "--force-with-lease=%s:" % ref, remote,
                               "%s:%s" % (commit, ref)])
 
+    def push_new_refs(self, remote: str,
+                      refs: Sequence[Tuple[str, str]]) -> Optional[GitFailure]:
+        """push_new_ref for each (commit, ref) pair of <refs>, in one `git push
+        --atomic`: they land together, and only where <remote> holds none of
+        them. None when they landed, else git's status and stderr."""
+        leases = ["--force-with-lease=%s:" % ref for _, ref in refs]
+        return self._failure(["push", "--atomic", *leases, remote,
+                              *("%s:%s" % pair for pair in refs)])
+
     # The claim list's operations.
 
     def fetch_prune(self, remote: str, refspec: str) -> Optional[GitFailure]:
@@ -1015,6 +1030,11 @@ class Git:
         holds <ref>, else git's status and stderr (its reason:
         git_push_reason)."""
         return self._failure(["push", "-q", remote, "--delete", ref])
+
+    def remote_delete_seen(self, remote: str, ref: str, commit: str) -> Optional[GitFailure]:
+        """remote_delete, landing only while <remote>'s <ref> is at <commit>."""
+        return self._failure(["push", "-q", "--force-with-lease=%s:%s" % (ref, commit), remote,
+                              ":" + ref])
 
     # Branch off's and branch create's operations (orch.branch): a branch
     # checked out, new for the fork, existing for create's restart.

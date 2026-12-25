@@ -1,11 +1,13 @@
 """The Merge queue module, a concept module with no noun: the PRs holding a
-merge approval, as the watcher works through them, one at a time per base
-branch. It holds the PR whose turn it is on each base (queue_fronts), and what
-that turn comes to (turn_of): the PR waits, is synced with its base, is merged
-or is set aside. It only reads; the Merge step module (orch/merge_step.py) takes
-the claim and makes the writes.
+merge approval, as the watcher works through them per base branch, in merge
+batches or one at a time. It holds the order of each base's PRs (queue_order),
+and what the turn of a PR, one of them or a batch PR, comes to (turn_of): the PR
+waits, is synced with its base, is merged or is set aside. It only reads; the
+Queue steps module (orch/queue_steps.py) chooses whose turn it is, and the Merge
+step and Batch step modules (orch/merge_step.py, orch/batch_step.py) take the
+claims and make the writes.
 
-The turn is chosen afresh each time, with no record of an earlier choice: a PR up
+The order is found afresh each time, with no record of an earlier one: a PR up
 to date with its base goes before the others, so that its CI run is used, and
 the oldest issue's first between equals (Place).
 
@@ -28,9 +30,10 @@ caller.
 from __future__ import annotations
 
 import enum
-from typing import Callable, Dict, List, NamedTuple, Optional, Sequence
+from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Union
 
 from orch.base_ci import BaseReadings
+from orch.batch_pr import BatchPr
 from orch.ci import (PENDING_BUCKETS, VERDICT_FAILING, VERDICT_NONE, VERDICT_PENDING, checks_in,
                      ci_classify, ci_counted)
 from orch.gh import GhFailed
@@ -83,11 +86,17 @@ class Place(enum.IntEnum):
     BEHIND = enum.auto()
 
 
-def queue_fronts(git, bases: BaseReadings, queued: Sequence[QueuedPr],
-                 goes_first: Callable[[QueuedPr], bool]) -> List[QueuedPr]:
-    """The PR whose turn it is on each base branch: the first by its Place,
-    then the one of the oldest issue, passing over each whose issue waits on the
-    human. <goes_first> picks the fix of a failing base. Whether a PR is up to
+class Placed(NamedTuple):
+    """One PR of the merge queue at its <place> in its base's queue."""
+
+    place: Place
+    pr: QueuedPr
+
+
+def queue_order(git, bases: BaseReadings, queued: Sequence[QueuedPr],
+                goes_first: Callable[[QueuedPr], bool]) -> Dict[str, List[Placed]]:
+    """The queue of each base branch in its order: by Place, then the oldest
+    issue's first, passing over each PR whose issue waits on the human. <goes_first> picks the fix of a failing base. Whether a PR is up to
     date is read from the clone by <git>, on the tips <bases> knows, with no
     GitHub call; one whose head the clone does not hold counts as not up to
     date, which only affects the order, since turn_of judges it afresh."""
@@ -102,10 +111,11 @@ def queue_fronts(git, bases: BaseReadings, queued: Sequence[QueuedPr],
             return Place.UP_TO_DATE
         return Place.SYNCING if pr.syncing else Place.BEHIND
 
-    fronts: Dict[str, QueuedPr] = {}
-    for pr in sorted(candidates, key=lambda pr: (place_of(pr), pr.issue, pr.number)):
-        fronts.setdefault(pr.base, pr)
-    return list(fronts.values())
+    queues: Dict[str, List[Placed]] = {}
+    for placed in sorted((Placed(place_of(pr), pr) for pr in candidates),
+                         key=lambda placed: (placed.place, placed.pr.issue, placed.pr.number)):
+        queues.setdefault(placed.pr.base, []).append(placed)
+    return queues
 
 
 def known_tip(bases: BaseReadings, base: str) -> Optional[str]:
@@ -118,8 +128,9 @@ def known_tip(bases: BaseReadings, base: str) -> Optional[str]:
         return None
 
 
-def turn_of(gh, bases: BaseReadings, pr: QueuedPr, grace: float, fix: bool) -> Turn:
-    """What the turn of <pr>, the front of its base's queue, comes to on this
+def turn_of(gh, bases: BaseReadings, pr: Union[QueuedPr, BatchPr], grace: float,
+            fix: bool) -> Turn:
+    """What the turn of <pr>, one of its base's queue or a batch PR, comes to on this
     tick, its base read afresh through <bases>, <grace> the seconds a PR with
     no checks is waited for. For the <fix> of its base's breakage that base
     counts as green. Writes nothing; raises GhFailed on a failed read."""

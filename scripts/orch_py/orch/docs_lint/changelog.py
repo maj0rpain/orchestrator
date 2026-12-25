@@ -23,6 +23,7 @@ import re
 from collections import Counter
 from typing import List, Mapping, NamedTuple, Optional, Tuple, Union
 
+from orch.branch import BATCH_BRANCH_PREFIX
 from orch.common import SPACE, file_lines, lines_of
 from orch.docs_lint.checks import Check, Run, nothing
 from orch.docs_lint.markdown import NotRead, md_section, read_file, unread_finding
@@ -35,8 +36,6 @@ from orch.version_bump import (ANTIGRAVITY_JSON, CHANGELOG, FRAGMENT_NAME, FRAGM
 
 _VERSION = re.compile(SPACE_CLASS + '*"version"' + SPACE_CLASS + '*:' + SPACE_CLASS + '*"([^"]*)"')
 _NOT_BLANK = re.compile("[^" + re.escape(SPACE) + "]")
-# What the name of a merge batch's branch starts with, its base following.
-_BATCH_BRANCH = "orch-batch/"
 
 
 def version_field(lines: List[str]) -> str:
@@ -309,7 +308,7 @@ def _batch_pr(env: Mapping[str, str]) -> bool:
     (PR_HEAD_REPO), since anyone can name a fork's branch so. No when a value
     is missing or empty, as the head's repo is once its fork is deleted."""
     head_repo = env.get("PR_HEAD_REPO", "")
-    return (env.get("PR_HEAD_REF", "").startswith(_BATCH_BRANCH)
+    return (env.get("PR_HEAD_REF", "").startswith(BATCH_BRANCH_PREFIX)
             and head_repo != "" and head_repo == env.get("PR_BASE_REPO", ""))
 
 

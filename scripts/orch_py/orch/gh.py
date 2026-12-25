@@ -67,7 +67,7 @@ from urllib.parse import quote
 
 from orch.autopilot_session import epoch_iso, github_limit_record, iso_epoch
 from orch.common import die, lines_of, message_line, plain_number, warn
-from orch.git import NO_GIT_REASON, Git, git_push_reason
+from orch.git import NO_GIT_REASON, Git, GitFailure, git_push_reason, git_push_ref_held
 from orch.jq import JqUnreadable, jq_alternative, jq_field, jq_tostring
 from orch.repo import REPO_REMEDY, RepoPin, api_url_repo, owner_name, same_repo
 
@@ -467,6 +467,18 @@ class ApprovalPr(NamedTuple):
     labels: List[str]
 
 
+class AuthoredPr(NamedTuple):
+    """One PR as the merge queue reads a batch PR: its state - OPEN, CLOSED or
+    MERGED - its base branch, its head SHA, the login of its <author>, "" for a deleted user, and
+    its <body>."""
+
+    state: str
+    base: str
+    head_oid: str
+    author: str
+    body: str
+
+
 class Commit(NamedTuple):
     """One commit of a comparison: its SHA and its message's first line."""
 
@@ -530,14 +542,15 @@ class LabelAddition(NamedTuple):
 
 
 class LabelledPr(NamedTuple):
-    """One PR of the open PRs carrying a label: its number, its head branch,
-    whether it comes from a fork (isCrossRepository), the PR as pr_for_approval
-    reads it, the latest adding of the label - None where it is not among the
+    """One PR of the open PRs carrying a label: its number, its title, its head
+    branch, whether it comes from a fork (isCrossRepository), the PR as
+    pr_for_approval reads it, the latest adding of the label - None where it is not among the
     PR's newest label events, LISTED_LABEL_EVENTS of them - and its newest
     comments, LISTED_COMMENTS at the most, oldest first and as pr_comments
     answers them."""
 
     number: int
+    title: str
     head: str
     cross_repository: bool
     pr: ApprovalPr
@@ -1121,6 +1134,13 @@ def approval_pr(value: object) -> ApprovalPr:
         value, _json_string, _json_flag, _json_filled_string, _json_string, _json_strings))
 
 
+def authored_pr(value: object) -> AuthoredPr:
+    """One decoded [state, base, head SHA, author, body] array as its AuthoredPr.
+    Raises Unparsed on a value that is not one."""
+    return AuthoredPr(*_json_fields(
+        value, _json_string, _json_string, _json_filled_string, _json_string, _json_string))
+
+
 # How many of a listed PR's newest label events and newest comments
 # prs_open_labelled answers.
 LISTED_LABEL_EVENTS = 20
@@ -1135,7 +1155,7 @@ LABELLED_PRS_QUERY = (
     "query($owner: String!, $name: String!, $label: String!, $endCursor: String)"
     " { repository(owner: $owner, name: $name) { pullRequests(states: OPEN, labels: [$label],"
     " orderBy: {field: CREATED_AT, direction: ASC}, first: 100, after: $endCursor)"
-    " { pageInfo { hasNextPage endCursor } nodes { number headRefName isCrossRepository"
+    " { pageInfo { hasNextPage endCursor } nodes { number title headRefName isCrossRepository"
     " state isDraft headRefOid baseRefName labels(first: 100) { nodes { name } }"
     " timelineItems(last: %d, itemTypes: [LABELED_EVENT]) { nodes { ... on LabeledEvent"
     " { label { name } actor { __typename login } createdAt } } }"
@@ -1144,7 +1164,7 @@ LABELLED_PRS_QUERY = (
 )
 LABELLED_PRS_JQ = (
     ".data.repository.pullRequests.nodes[]"
-    " | [.number, .headRefName, .isCrossRepository,"
+    " | [.number, .title, .headRefName, .isCrossRepository,"
     " [.state, .isDraft, .headRefOid, .baseRefName, [.labels.nodes[].name]],"
     ' [.timelineItems.nodes[] | [.label.name, ((.actor.login // "")'
     ' + (if .actor.__typename == "Bot" then "[bot]" else "" end)), .createdAt]],'
@@ -1156,10 +1176,11 @@ def labelled_pr(value: object, label: str) -> LabelledPr:
     """One decoded LABELLED_PRS_JQ array as its LabelledPr, listed for
     <label>. Raises Unparsed "gh answered a listing that does not parse" on a
     value that is not one."""
-    number, head, cross_repository, pr, events, comments = _json_fields(
-        value, _json_number, _json_string, _json_flag, _json_list, _json_list, _json_list)
+    number, title, head, cross_repository, pr, events, comments = _json_fields(
+        value, _json_number, _json_string, _json_string, _json_flag, _json_list, _json_list,
+        _json_list)
     added = latest_addition([label_event(event) for event in events], label)
-    return LabelledPr(number, head, cross_repository, approval_pr(pr), added, comments)
+    return LabelledPr(number, title, head, cross_repository, approval_pr(pr), added, comments)
 
 
 def issues_state_labels_query(numbers: Sequence[int]) -> str:
@@ -2199,6 +2220,29 @@ def claim_ref(n: int) -> str:
     return "%s%d" % (CLAIMS_PREFIX, n)
 
 
+def claim_commit(git, claim: ClaimRow) -> str:
+    """The commit of the empty tree that records <claim>, made through the git
+    adapter <git>. Raises GhFailed where git cannot make it."""
+    commit = git.empty_commit("orch claim " + claim.issue,
+                              "host: %s\npid: %s\nphase: %s\nstarted: %s"
+                              % (claim.host, claim.pid, claim.phase, claim.started))
+    if commit is None:
+        raise GhFailed("could not make the claim commit for issue #%s\n" % claim.issue)
+    return commit
+
+
+def claims_taken(failure: Optional[GitFailure]) -> bool:
+    """Whether a create-only push of claims, which ended in <failure>, None for
+    one that landed, took them: False where origin already held one. Raises
+    GhFailed with git's reason on any other failure."""
+    if failure is None:
+        return True
+    reason = git_push_reason(failure.stderr)
+    if git_push_ref_held(reason):
+        return False
+    raise GhFailed(reason + "\n")
+
+
 # --- the real adapter --------------------------------------------------------
 
 
@@ -2619,17 +2663,16 @@ class Gh:
         was taken, False when origin already held one - a lost race; any
         other failure raises GhFailed with git's reason."""
         git = self.repo_pin.git
-        commit = git.empty_commit("orch claim %d" % n, "host: %s\npid: %s\nphase: %s\nstarted: %s"
-                                  % (host, pid, phase, started))
-        if commit is None:
-            raise GhFailed("could not make the claim commit for issue #%d\n" % n)
-        failure = git.push_new_ref("origin", commit, claim_ref(n))
-        if failure is None:
-            return True
-        reason = git_push_reason(failure.stderr)
-        if "stale info" in reason or "already exists" in reason:
-            return False
-        raise GhFailed(reason + "\n")
+        commit = claim_commit(git, ClaimRow(str(n), host, str(pid), phase, started))
+        return claims_taken(git.push_new_ref("origin", commit, claim_ref(n)))
+
+    def claims_create(self, claims: Sequence[ClaimRow]) -> bool:
+        """claim_create for each of <claims>, on issues that differ, in one
+        push: all of them are taken or none is. False where origin already held
+        a claim on one of the issues."""
+        git = self.repo_pin.git
+        refs = [(claim_commit(git, claim), claim_ref(int(claim.issue))) for claim in claims]
+        return claims_taken(git.push_new_refs("origin", refs))
 
     def claim_delete(self, n: int) -> None:
         """Frees the claim on #n: pushes the delete of its ref to origin
@@ -2875,6 +2918,14 @@ class Gh:
              "--jq", "[.state, .isDraft, .headRefOid, .baseRefName, [.labels[].name]]"
                      " | tojson"]
         ), approval_pr)
+
+    def pr_authored(self, n: int) -> AuthoredPr:
+        """The PR's AuthoredPr, in one read; Unparsed on an answer that does
+        not parse."""
+        return json_record(self._gh(
+            ["pr", "view", str(n), "--json", "state,baseRefName,headRefOid,author,body",
+             "--jq", '[.state, .baseRefName, .headRefOid, (.author.login // ""), .body] | tojson']
+        ), authored_pr)
 
     def pr_label_added(self, n: int, label: str) -> Optional[LabelAddition]:
         """The latest adding of <label>, in any A-Z casing, to the PR, read

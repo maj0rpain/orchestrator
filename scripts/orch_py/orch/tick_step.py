@@ -1,22 +1,23 @@
 """The Tick step module, a concept module with no noun: what the several kinds of
-step of the watcher's tick share, so that the Merge step module
-(orch/merge_step.py) can use it without importing the autopilot module, which
+step of the watcher's tick share, so that the Merge step and
+Batch step modules (orch/merge_step.py, orch/batch_step.py) can use it without importing the autopilot module, which
 imports both. It holds the tick's run (TickRun), whether a GitHub pause holds
 (github_paused), and the claim a step takes: its fields (claim_now), which
-Pickup's claim has too, taken (step_claim), what the step rests on read again
+Pickup's claim has too, taken (step_claim), or the claims on several issues
+together (step_claims), what the step rests on read again
 under it (still_due), and released with no word (step_claim_release) or by a stop
 (step_stop), the tick's one way to run a stop beneath that (stop_contained). For
 the two kinds of step that sync a PR, a merge queue step and a recovery sync, it
 holds what an unfinished sync comes to: one left to a later tick
 (sync_unfinished), or a sync request for the conflict it stopped on
-(hit_conflict_sync_request). The Merge step module decides which of the merge
-queue's steps are due, and autopilot.py's `tick` which of the others; `autopilot
+(hit_conflict_sync_request). The Queue steps module (orch/queue_steps.py) decides which
+of the merge queue's steps are due, and autopilot.py's `tick` which of the others; `autopilot
 run` uses the run and the pause too.
 """
 from __future__ import annotations
 
 import os
-from typing import Any, Callable, NamedTuple, Optional
+from typing import Any, Callable, NamedTuple, Optional, Sequence
 
 from orch import liveness
 from orch.autopilot_session import epoch_iso, github_pause
@@ -25,7 +26,7 @@ from orch.gh import ClaimRow, GhFailed, gh_reason
 from orch.merge_queue import WAIT_MAX, WAIT_MAX_WORDS
 from orch.merge_wait import WaitOn, wait_started_and_over
 from orch.standing import (STANDING_SYNC_LABEL, Chain, OpeningStop, host_id, standing_claim,
-                           standing_stop, standing_sync_request)
+                           standing_claims, standing_stop, standing_sync_request)
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -107,6 +108,22 @@ def step_claim(tick_run: TickRun, issue: str, phase: str, step: str) -> bool:
              % (issue, step, reason))
         return False
     liveness.tick_begin(tick_run.main, issue, os.getpid(), tick_run.ap.env)
+    return True
+
+
+def step_claims(tick_run: TickRun, issues: Sequence[str], phase: str, step: str) -> bool:
+    """step_claim on all of <issues> together, for the one <step> it does under
+    their claims: True where it took them all, else it took none."""
+    code, reason = standing_claims(tick_run.gh,
+                                   [claim_now(tick_run, issue, phase) for issue in issues])
+    if code == 2:
+        return False
+    if code:
+        warn("could not claim the issues %s to %s: %s - the next tick tries again"
+             % (", ".join("#" + issue for issue in issues), step, reason))
+        return False
+    for issue in issues:
+        liveness.tick_begin(tick_run.main, issue, os.getpid(), tick_run.ap.env)
     return True
 
 

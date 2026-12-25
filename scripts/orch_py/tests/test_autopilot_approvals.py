@@ -477,6 +477,8 @@ SINGLE_READS = {"adapter_pr_for_approval", "adapter_pr_label_added", "adapter_is
 
 
 def test_with_nothing_to_write_twenty_approvals_cost_the_calls_of_two(t):
+    # A merge batch would look at each PR for whether it qualifies.
+    t.set("merge-batch", "1")
     # The front of the queue waits for its checks, so no step writes either.
     t.base(HEAD)
     t.seed.compared(HEAD, HEAD, "identical")
