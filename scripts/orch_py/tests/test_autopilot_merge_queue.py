@@ -1670,7 +1670,6 @@ def test_a_github_limit_a_look_meets_leaves_a_settled_base_to_the_next_run(t):
 
 def test_between_ticks_only_the_queue_part_of_a_tick_runs(t):
     waiting(t)
-    status = t.text("status.json")
     t.seed.checks(12, "all", "green")
     t.seed.issue(5, "open", "orch:spec")
     t.seed.issue(8, "open", "orch:done")
@@ -1681,11 +1680,11 @@ def test_between_ticks_only_the_queue_part_of_a_tick_runs(t):
 
     assert t.tick("--queue") == 0
     assert t.merged(12) == [True]
-    # No pickup, sync request, stale cleanup, housekeeping or status file.
+    # No pickup, sync request, stale cleanup or housekeeping.
     assert (t.children.calls, t.seed.claim_held(5)) == ([], False)
     assert (t.labels(5), t.labels(8)) == (["orch:spec"], ["orch:done"])
     assert t.seed.claim_held(9) is True
-    assert (t.text("housekeeping"), t.text("status.json")) == (None, status)
+    assert t.text("housekeeping") is None
 
 
 def test_the_fix_unknown_for_a_failed_listing_is_warned_of_and_merges_nothing(t, capsys):

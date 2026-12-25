@@ -1,6 +1,9 @@
 """The Status file module, a concept module with no noun: the file a tick
 writes at its start and at its end with what it saw and did, for a reader
-outside the clone. Its age shows whether the watcher is alive.
+outside the clone. Its age shows whether the watcher is alive. A tick, and `tick
+--queue` between two ticks, also writes it as soon as a queue part is over: then the
+part merge_queue and written_at alone change, so a tick that dies later loses no
+merge.
 
 The file is <autopilot dir>/status.json, one JSON object:
   format      FORMAT; a reader leaves a file with another alone
@@ -31,6 +34,18 @@ its data was read, "items": [...]}, and left out until it has been read once:
            orch.blockers names them, under the reason BLOCKED alone
   pauses   each Limit pause that holds: kind (usage, github or early) and
            until, its end
+The part merge_queue has no items. It is left out until the merge queue's steps have
+been taken once, and holds:
+  read_at   when the merge approvals behind those steps were read
+  work, approved  the work under way and the approved PRs. No tick fills them yet
+  merged    each PR the watcher merged in the last 24 hours, in the order it found
+            them merged: issue, title (the PR's), pr (its number), merged_at, and
+            batch_pr, the number of the batch PR it was merged in, null for a PR
+            merged alone. One of a batch whose merge got no answer has the time of
+            the landing record (orch.batch_landing). A single PR whose merge got no
+            answer may be missing
+  unapproved  the PRs without an approval, with a read_at and items of its own, left
+            out until they were read once. No tick reads them yet
 Every time is a UTC timestamp, YYYY-MM-DDTHH:MM:SSZ. A title nothing has read
 yet is null.
 
@@ -43,10 +58,11 @@ from __future__ import annotations
 
 import json
 import os
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
+from typing import (Any, Callable, Dict, Iterable, List, Mapping, NamedTuple, Optional, Sequence,
+                    Tuple, Union)
 
 from orch import liveness
-from orch.autopilot_session import autopilot_dir
+from orch.autopilot_session import autopilot_dir, epoch_iso, iso_epoch
 from orch.blockers import open_blockers, reference
 from orch.checkout import Checkout, checkouts, ticket_worktrees_among
 from orch.common import (capture, err_line, file_write_atomic, json_object, plain_number, read_raw,
@@ -59,7 +75,11 @@ from orch.standing import Standing, host_id, standing_of
 
 FORMAT = 1
 RUNNING, NEEDS_HUMAN, UP_NEXT, PAUSES = "running", "needs_human", "up_next", "pauses"
-PARTS = (RUNNING, NEEDS_HUMAN, UP_NEXT, PAUSES)
+MERGE_QUEUE = "merge_queue"
+PARTS = (RUNNING, NEEDS_HUMAN, UP_NEXT, PAUSES, MERGE_QUEUE)
+
+# How long a merge stays in merge_queue, in seconds.
+MERGED_SECONDS = 24 * 60 * 60
 
 # Why an issue of up_next was not started: no free place under the cap (or, for
 # a sync request, the sync slots), its open blockers, a Limit pause, an earlier
@@ -71,33 +91,74 @@ Item = Dict[str, Any]
 Part = Dict[str, Any]
 
 
+class MergedPr(NamedTuple):
+    """A PR the watcher merged, as merge_queue names it: the <issue> of its flow, its
+    <number> and its <title>."""
+
+    issue: int
+    number: int
+    title: str
+
+
 def status_path(main: str) -> str:
     """The status file's path under the main checkout <main>."""
     return autopilot_dir(main) + "/status.json"
 
 
+def _are_items(value: object) -> bool:
+    """Whether <value> is a list of items, any issue they name a number."""
+    return isinstance(value, list) and all(
+        isinstance(item, dict) and isinstance(item.get("issue", 0), int) for item in value)
+
+
 def _is_part(value: object) -> bool:
     """Whether <value> has a part's shape, as far as a tick relies on it: a
-    list of items, any issue they name a number, and any seen an object."""
-    if not isinstance(value, dict) or not isinstance(value.get("items"), list):
+    list of items, and any seen an object."""
+    return (isinstance(value, dict) and _are_items(value.get("items"))
+            and isinstance(value.get("seen", {}), dict))
+
+
+def _is_merge(item: Item) -> bool:
+    """Whether <item> tells of a merge what its readers rely on."""
+    return (isinstance(item.get("issue"), int) and isinstance(item.get("pr"), int)
+            and isinstance(item.get("merged_at"), str))
+
+
+def _is_merge_queue(value: object) -> bool:
+    """Whether <value> has the shape of the part merge_queue."""
+    if not isinstance(value, dict) or not isinstance(value.get("read_at"), str):
         return False
-    if not isinstance(value.get("seen", {}), dict):
+    if not all(_are_items(value.get(name)) for name in ("work", "approved", "merged")):
         return False
-    return all(isinstance(item, dict) and isinstance(item.get("issue", 0), int)
-               for item in value["items"])
+    if "unapproved" in value and not _is_part(value["unapproved"]):
+        return False
+    return all(map(_is_merge, value["merged"]))
+
+
+def _has_shape(name: str, value: object) -> bool:
+    """Whether <value> has the shape of the part <name>."""
+    return _is_merge_queue(value) if name == MERGE_QUEUE else _is_part(value)
 
 
 def parts_of(status: Mapping[str, object]) -> Dict[str, Part]:
     """The parts <status>, a status file's object, holds, without any that is
     not one."""
-    return {name: status[name] for name in PARTS if _is_part(status.get(name))}
+    return {name: status[name] for name in PARTS if _has_shape(name, status.get(name))}
 
 
-def parts_read(main: str) -> Dict[str, Part]:
-    """The parts of the last status file under <main>; none when it is
+def _last_status(main: str) -> Dict[str, Any]:
+    """The object of the last status file under <main>; an empty one when it is
     missing, cannot be read, does not parse or has another format."""
     last = json_object(read_raw(status_path(main)) or "")
-    return parts_of(last) if last.get("format") == FORMAT else {}
+    return last if last.get("format") == FORMAT else {}
+
+
+def recent_merges(merged: Iterable[Item], now_epoch: float) -> List[Item]:
+    """Those of the items <merged> of merge_queue that at <now_epoch> were merged in the
+    last MERGED_SECONDS, one whose time does not read left out."""
+    oldest = int(now_epoch) - MERGED_SECONDS
+    times = [(iso_epoch(item["merged_at"]), item) for item in merged]
+    return [item for at, item in times if at is not None and at >= oldest]
 
 
 def _human_item(row: StateRow, pending: Optional[Pending]) -> Optional[Item]:
@@ -133,7 +194,8 @@ class StatusFile:
     """One tick's status file under the main checkout <main>: begin writes it
     with the last file's parts, the tick then tells it what it reads and does,
     and end builds the parts from that and writes it again. A part the tick
-    never told of keeps its last data and read time."""
+    never told of keeps its last data and read time. queue_part_over writes it
+    between the two, and is the one write of a `tick --queue`."""
 
     def __init__(self, main: str, git, env: Mapping[str, str], clock: Callable[[], float],
                  head: Mapping[str, object]) -> None:
@@ -142,7 +204,10 @@ class StatusFile:
         self.env = env
         self.clock = clock
         self.head = head
-        self.parts = parts_read(main)
+        last = _last_status(main)
+        self.parts = parts_of(last)
+        # What the file holds, or with no usable last one is to hold.
+        self.file: Dict[str, Any] = last or self._head_now()
         # Each title known, by issue: the last file's, then the listings'.
         self.titles: Dict[int, Optional[str]] = {
             item.get("issue"): item.get("title")
@@ -150,16 +215,28 @@ class StatusFile:
         # The claims held, None until the tick has read them.
         self.claims: Optional[List[ClaimRow]] = None
         self.claims_read_at = ""
+        # When the approvals the merge queue's steps rest on were read, None until it
+        # has taken them, and the merges the tick has found.
+        self.approvals_read_at: Optional[str] = None
+        self.merges: List[Item] = []
 
     def _items(self, name: str) -> List[Item]:
         """The items of the part <name>; none when it was never read."""
         return self.parts[name]["items"] if name in self.parts else []
 
+    def _head_now(self) -> Dict[str, Any]:
+        """All the file holds beside its parts, as this tick has it."""
+        return {"format": FORMAT, "written_at": now(self.clock), **self.head}
+
     def _write(self) -> None:
-        text = json.dumps({"format": FORMAT, "written_at": now(self.clock), **self.head,
-                           **self.parts}, indent=2)
+        """Writes the file with every part as it is now."""
+        self._merge_queue_build()
+        self._file_write({**self._head_now(), **self.parts})
+
+    def _file_write(self, status: Dict[str, Any]) -> None:
+        self.file = status
         path = status_path(self.main)
-        if not file_write_atomic(path, text + "\n"):
+        if not file_write_atomic(path, json.dumps(status, indent=2) + "\n"):
             warn("could not write the status file " + path)
 
     def begin(self) -> None:
@@ -250,6 +327,41 @@ class StatusFile:
         first."""
         self.parts[UP_NEXT]["items"] = [
             item for item in self._items(UP_NEXT) if item["issue"] != int(issue)]
+
+    def queue_stepped(self, approvals_read_at: str) -> None:
+        """The merge queue took its steps on the approvals read at
+        <approvals_read_at>."""
+        self.approvals_read_at = approvals_read_at
+
+    def prs_merged(self, prs: Iterable[MergedPr], at: int, batch_pr: Optional[int]) -> None:
+        """The watcher merged <prs> at the epoch <at>, in the batch PR #<batch_pr>, None
+        for a PR merged alone. Telling it again changes nothing."""
+        self.merges += [{"issue": pr.issue, "title": pr.title, "pr": pr.number,
+                         "merged_at": epoch_iso(at), "batch_pr": batch_pr} for pr in prs]
+
+    # --- the merge queue ---
+
+    def queue_part_over(self) -> None:
+        """The write as soon as a queue part is over: what the file holds, with
+        merge_queue and the time alone renewed."""
+        self._merge_queue_build()
+        queue = {name: part for name, part in self.parts.items() if name == MERGE_QUEUE}
+        self._file_write({**self.file, "written_at": now(self.clock), **queue})
+
+    def _merge_queue_build(self) -> None:
+        """merge_queue with the merges found added, each PR once, and those no longer
+        recent dropped. It stays left out while no step of the merge queue was ever
+        taken."""
+        last = self.parts.get(MERGE_QUEUE, {"read_at": None, "work": [], "approved": [],
+                                            "merged": []})
+        read_at = self.approvals_read_at or last["read_at"]
+        if read_at is None:
+            return
+        merged: Dict[int, Item] = {}
+        for item in [*last["merged"], *self.merges]:
+            merged.setdefault(item["pr"], item)
+        self.parts[MERGE_QUEUE] = {**last, "read_at": read_at,
+                                   "merged": recent_merges(merged.values(), self.clock())}
 
     # --- the end ---
 

@@ -64,14 +64,14 @@ def fix_goes_first(readings: TickReadings, pr: QueuedPr) -> bool:
         return False
 
 
-def queue_steps(run: QueueRun, queued: List[QueuedPr]) -> Set[str]:
+def queue_steps(run: QueueRun, queued: List[QueuedPr]) -> Optional[Set[str]]:
     """The tick's steps of the merge queue, at most one per base branch, on
     the PRs <queued> that <run>'s approver found approved, a failing base's fix
     first (fix_goes_first): the issues whose claim a step left held. A base with a
     batch branch or suspects has a step also where none of its PRs is queued. The PRs
     <run> leaves waited for are then those these steps found. A GitHub pause holding
     after a step ends them. Where the batch branches, or the open PRs where there is
-    such a branch, cannot be listed, no step is taken."""
+    such a branch, cannot be listed, no step is taken, and the answer is None."""
     held: Set[str] = set()
     run.left.waited.clear()
     queues = queue_order(run.tick_run.ap.git, run.readings.bases, queued,
@@ -83,7 +83,7 @@ def queue_steps(run: QueueRun, queued: List[QueuedPr]) -> Set[str]:
     except GhFailed as failed:
         warn("could not list the merge batches: %s - the merge queue waits for the next tick"
              % gh_reason(failed.stderr))
-        return held
+        return None
     main = run.tick_run.main
     waits_end_but(main, BATCH_WAITS, {pr.number for pr in batches.values()}, ())
     for base in dict.fromkeys([*queues, *branches, *suspects_read(main)]):

@@ -540,7 +540,7 @@ def _batch_merge(run: QueueRun, batch: OpenBatch, prs: Sequence[QueuedPr],
         held = {issue for issue in issues
                 if not step_claim_release(tick_run, issue, STANDING_MERGE_PHASE)}
     if landing is not None:
-        landing_pay(tick_run, landing)
+        landing_pay(tick_run, landing, run.status)
     return held
 
 
@@ -564,7 +564,7 @@ def _merge_claimed(run: QueueRun, batch: OpenBatch, prs: Sequence[QueuedPr],
             and base_tip(git, pr.base) == turn.tip)):
         return None
     main = run.tick_run.main
-    landing = landing_start(main, pr, [one.number for one in prs], int(run.tick_run.ap.clock()))
+    landing = landing_start(main, pr, prs, int(run.tick_run.ap.clock()))
     end = merge_at_head(run, pr)
     if end.merged:
         _branch_delete(git, pr.base, pr.head)

@@ -36,6 +36,10 @@ dashboard_data answers one JSON-ready object:
                  longest waiting comes first
     up_next      reason, and blockers. Every repo's first comes before any
                  repo's second, so each keeps its own order
+  merge_queue  what the section Merging shows, a list of each kind:
+    merged       each PR a watcher merged in the last 24 hours, the newest first
+                 whatever its repo: project, issue, url, title, age (since the
+                 merge), pr, and batch_pr, null for a PR merged alone
   done         each flow that became done in the last 24 hours, the newest
                first: project, issue, url, title, age (since it was done) and
                times, as a running one's
@@ -49,7 +53,7 @@ dashboard_data answers one JSON-ready object:
                median and slow (what the slowest tenth exceeds) of each stage
                and of the total, null for a stage no flow had; times is null
                for too few flows
-A ticket or a blocker is a name and a url. Every age is in seconds, and a value
+A ticket, a blocker or a PR is a name and a url. Every age is in seconds, and a value
 a file does not tell, or tells in a shape that is none, is null. All text is
 the files' own, never markup: showing it as text is the page's part.
 
@@ -77,8 +81,8 @@ from orch.dashboard_times import DoneFlow, flows_done, running_times, typical_ti
 from orch.dashboard_versions import Changelog, Release
 from orch.history import UNKNOWN, HistoryLine, history_lines, history_path
 from orch.repo import PRINTABLE_NAME_PATTERN, repo_host
-from orch.status_file import (FORMAT, NEEDS_HUMAN, PARTS, PAUSES, RUNNING, UP_NEXT, Item, Part,
-                              parts_of, status_path)
+from orch.status_file import (FORMAT, MERGE_QUEUE, NEEDS_HUMAN, PARTS, PAUSES, RUNNING, UP_NEXT,
+                              Item, Part, parts_of, recent_merges, status_path)
 
 # What an autopilot's status file says of it: its watcher reports; it has
 # stopped reporting; the file is missing or of a format not known, so its
@@ -157,6 +161,12 @@ def _issue_url(repo: Optional[str], issue: int) -> Optional[str]:
     """The web address of issue #<issue> of <repo>, None as _repo_url."""
     url = _repo_url(repo)
     return url and "%s/issues/%d" % (url, issue)
+
+
+def _pr_link(repo: Optional[str], number: int) -> Dict[str, Optional[str]]:
+    """PR #<number> of <repo>, its url None as _repo_url."""
+    url = _repo_url(repo)
+    return {"name": "#%d" % number, "url": url and "%s/pull/%d" % (url, number)}
 
 
 def _reference_link(repo: Optional[str], name: str) -> Dict[str, Optional[str]]:
@@ -322,6 +332,23 @@ OWN_FIELDS = {RUNNING: _running_fields, NEEDS_HUMAN: _needs_human_fields,
               UP_NEXT: _up_next_fields}
 
 
+def _merged_items(volume: Volume, now: float) -> List[Dict[str, Any]]:
+    """The PRs the watcher of <volume> merged in the last 24 hours."""
+    status = volume.status
+    if MERGE_QUEUE not in status.parts:
+        return []
+    shown = []
+    for item in recent_merges(status.parts[MERGE_QUEUE]["merged"], now):
+        batch_pr = item.get("batch_pr")
+        shown.append({"project": volume.project, "issue": item["issue"],
+                      "url": _issue_url(status.repo, item["issue"]),
+                      "title": _text(item.get("title")), "age": _age(item["merged_at"], now),
+                      "pr": _pr_link(status.repo, item["pr"]),
+                      "batch_pr": (_pr_link(status.repo, batch_pr) if isinstance(batch_pr, int)
+                                   else None)})
+    return shown
+
+
 def _ended_items(volume: Volume, flows: Sequence[DoneFlow],
                  now: float) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """What <volume>'s history tells of the last 24 hours: those of its done
@@ -410,6 +437,7 @@ def dashboard_data(directory: str, reader: LogReader, now: float,
         return [_issue_items(volume, name, now) for volume in volumes]
 
     running = [_running_items(volume, now) for volume in volumes]
+    merged = [item for volume in volumes for item in _merged_items(volume, now)]
     done, others, typical = [], [], []
     for volume in volumes:
         if volume.history.state != KNOWN:
@@ -427,6 +455,7 @@ def dashboard_data(directory: str, reader: LogReader, now: float,
         RUNNING: _oldest_first(list(itertools.chain(*running))),
         NEEDS_HUMAN: _oldest_first(list(itertools.chain(*by_repo(NEEDS_HUMAN)))),
         UP_NEXT: [item for item in itertools.chain(*ranks) if item is not None],
+        MERGE_QUEUE: {"merged": sorted(merged, key=lambda item: item["age"])},
         "done": sorted(done, key=lambda item: item["age"]),
         "other_sessions": sorted(others, key=lambda item: item["age"]),
         "typical_times": typical}

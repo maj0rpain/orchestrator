@@ -129,7 +129,8 @@ orch.sh - deterministic operations for the orchestrator flow
   autopilot sync-fail <reason>
                               stop a failed sync, keeping orch:sync
   autopilot tick              one watcher pass, writing the status file at its
-                              start and its end: while a GitHub API rate-limit
+                              start, once the merge queue's steps are over and
+                              at its end: while a GitHub API rate-limit
                               pause holds, the tick does nothing else. Otherwise
                               it reads the GitHub quota for the early pause,
                               cleans up this clone's stale claims and closes
@@ -242,7 +243,8 @@ orch.sh - deterministic operations for the orchestrator flow
                               branches yet to settle after a merge, and where
                               the checks have finished, the PR has changed or a
                               base has settled, check the merge approvals and
-                              take the queue's steps as a tick does; no GitHub
+                              take the queue's steps as a tick does, writing
+                              what they came to in the status file; no GitHub
                               call with no PR waiting and no base settled, or
                               while a GitHub pause holds
   autopilot watch [--every <seconds>]

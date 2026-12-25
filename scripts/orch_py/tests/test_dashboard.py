@@ -249,6 +249,89 @@ def test_the_items_of_all_repos_are_mixed(machine):
     assert order("up_next") == [("blog", 5), ("shop", 9), ("blog", 6), ("shop", 8)]
 
 
+def merge(pr, ago, **changes):
+    """An item of merge_queue's merged list: PR #<pr> of issue #7, merged alone <ago>
+    seconds before NOW."""
+    return {"issue": 7, "title": "Add a cart", "pr": pr, "merged_at": iso(NOW - ago),
+            "batch_pr": None, **changes}
+
+
+def queue_put(machine, project, repo="acme/shop", queue=None, **lists):
+    """The status file of the autopilot <project> for <repo>, with the running issue #1
+    and the part merge_queue holding <lists>, or being <queue>."""
+    path = machine.status(project, repo=repo, running=[running(1)])
+    status = json.loads(path.read_text())
+    if queue is None:
+        queue = {"read_at": iso(NOW), "work": [], "approved": [], "merged": [], **lists}
+    status["merge_queue"] = queue
+    path.write_text(json.dumps(status))
+
+
+def merged_order(machine):
+    """The project and the PR of each recent merge the page shows, in its order."""
+    return [(item["project"], item["pr"]["name"])
+            for item in machine.data()["merge_queue"]["merged"]]
+
+
+def test_a_recent_merge_links_its_pr_its_issue_and_its_batch_pr(machine):
+    queue_put(machine, "shop", merged=[merge(12, 90, batch_pr=20)])
+
+    assert machine.data()["merge_queue"] == {"merged": [{
+        "project": "shop", "issue": 7, "url": "https://github.com/acme/shop/issues/7",
+        "title": "Add a cart", "age": 90,
+        "pr": {"name": "#12", "url": "https://github.com/acme/shop/pull/12"},
+        "batch_pr": {"name": "#20", "url": "https://github.com/acme/shop/pull/20"}}]}
+
+
+def test_a_pr_merged_alone_names_no_batch_pr(machine):
+    queue_put(machine, "shop", merged=[merge(12, 90)])
+
+    [item] = machine.data()["merge_queue"]["merged"]
+
+    assert item["batch_pr"] is None
+
+
+def test_recent_merges_are_the_newest_first_whatever_their_repo(machine):
+    queue_put(machine, "blog", "acme/blog", merged=[merge(1, 300), merge(2, 100)])
+    queue_put(machine, "quiet", "acme/quiet")
+    queue_put(machine, "shop", merged=[merge(3, 200), merge(4, 50)])
+
+    assert merged_order(machine) == [
+        ("shop", "#4"), ("blog", "#2"), ("shop", "#3"), ("blog", "#1")]
+
+
+def test_a_merge_older_than_24_hours_is_left_out(machine):
+    queue_put(machine, "shop", merged=[merge(1, 0), merge(2, 1)])
+
+    machine.now = NOW + 86400
+    assert merged_order(machine) == [("shop", "#1")]
+
+
+@pytest.mark.parametrize("queue", [
+    [], {"read_at": iso(NOW), "items": []}, {"work": [], "approved": [], "merged": []},
+    {"read_at": iso(NOW), "work": [], "approved": [], "merged": [{"issue": 7}]},
+], ids=["no object", "another part's", "no read time", "a merge with no PR"])
+def test_a_merge_queue_of_a_wrong_shape_costs_only_itself(machine, queue):
+    queue_put(machine, "shop", queue=queue)
+    queue_put(machine, "zoo", "acme/zoo", merged=[merge(12, 5)])
+
+    data = machine.data()
+
+    assert merged_order(machine) == [("zoo", "#12")]
+    assert [(repo["state"], repo["parts"]["merge_queue"]) for repo in data["repos"]] == [
+        ("reporting", None), ("reporting", {"age": 0, "old": False})]
+    assert [item["issue"] for item in data["running"]] == [1, 1]
+
+
+def test_a_status_file_without_the_merge_queue_shows_no_merges_and_needs_no_update(machine):
+    machine.status("shop", running=[running(1)])
+
+    data = machine.data()
+
+    assert data["merge_queue"] == {"merged": []}
+    assert (data["repos"][0]["state"], len(data["running"])) == ("reporting", 1)
+
+
 def test_a_repo_shows_the_pauses_that_hold(machine):
     machine.status("shop", pauses=[{"kind": "usage", "until": iso(NOW + 3600)}])
 
@@ -267,7 +350,7 @@ def test_a_part_left_out_has_no_data_yet_and_an_older_one_its_age(machine):
 
     assert repo["parts"] == {"running": {"age": 180, "old": False},
                              "needs_human": {"age": 181, "old": True},
-                             "up_next": None, "pauses": None}
+                             "up_next": None, "pauses": None, "merge_queue": None}
 
 
 def test_a_part_that_is_none_counts_as_left_out(machine):
@@ -637,7 +720,7 @@ def test_the_sections_stand_in_order(machine):
     _, body = machine.ask("/")
 
     assert re.findall("<h2[^>]*>([^<]*)</h2>", body.decode()) == [
-        "Repos", "Needs you", "Running now", "Up next", "Done in the last 24 hours",
+        "Repos", "Needs you", "Running now", "Merging", "Up next", "Done in the last 24 hours",
         "Typical times"]
 
 

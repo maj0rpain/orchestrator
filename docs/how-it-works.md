@@ -650,7 +650,8 @@ checkout. So the next tick, also of a restarted watcher, posts a comment or
 makes a close that failed. No PR gets the same comment twice. When GitHub did
 not answer the merge, nothing is posted until it shows the batch PR as merged,
 and the file is dropped when the merge was refused or did not happen. Losing the
-file costs only the comments and closes still missing.
+file costs only the comments and closes still missing, and the PRs of a merge
+with no answer in the dashboard's list of recent merges.
 
 A batch is **given up** when something it rests on changes before the merge:
 
@@ -867,9 +868,10 @@ mergeability GitHub has not computed, are waited for on. When the checks that
 count have failed, for a batch PR once none is pending, or have passed and the
 mergeability is computed, or when the PR was closed, pushed to or lost
 `orch:merge`, the run checks the approvals and takes the queue's steps at once,
-as a tick does, and does nothing else of a tick. A PR whose look failed, or
-whose look started this, is not looked at again at that head before the next
-tick. A pause for GitHub's API limits holds the looks; a usage limit does not.
+as a tick does, and does nothing else of a tick but to write what they came to
+in the status file. A PR whose look failed, or whose look started this, is not
+looked at again at that head before the next tick. A pause for GitHub's API
+limits holds the looks; a usage limit does not.
 
 After a merge, the same command also looks whether the base has settled, with a
 `git fetch` and no GitHub API call. The first run that finds it settled checks
@@ -891,10 +893,14 @@ whether or not a dashboard reads them (see **Dashboard**):
 
 - **`status.json`**, the **status file**. Each tick writes it at its start,
   renewing its time, and again at its end: what runs, what needs you, what comes
-  next and why it has not started, and any limit pause. A tick that a pause ends
-  early writes it too, with the last data of what it did not read. For this file
-  alone the tick lists the `needs-human` issues, and reads the comments of those
-  that have changed since it last read them.
+  next and why it has not started, the PRs merged in the last 24 hours, and any
+  limit pause. A tick that a pause ends early writes it too, with the last data
+  of what it did not read. As soon as the merge queue has run, in a tick or
+  between two, its part and the file's time are written at once, so a tick that
+  dies later loses no merge. The list of merges is kept in this file alone: a
+  lost file loses it, and nothing else. For this file alone the tick lists the
+  `needs-human` issues, and reads the comments of those that have changed since
+  it last read them.
 - **`history.jsonl`**, the history file: a line for each ended session, with its
   issue, phase, start, end and result. The session's own run adds it, and a tick
   adds the line of a session whose process died. The first tick that finds the
@@ -1270,6 +1276,10 @@ a run has mounted it.
 - **Running now**: each session's issue, its flow's time so far in total and per
   stage, the tickets being built and the current step. Tap the step for the last
   20.
+- **Merging**: how many PRs the watcher merged in the last 24 hours and when the
+  last one was. Tap the line for the list, the newest first, each PR linked and
+  with its time. The section is hidden while there is nothing to show. A PR you
+  merge by hand is not counted.
 - **Up next**, with the reason each has not started.
 - **Done in the last 24 hours**: each flow whose PR became ready, with its total
   time, the time per stage and how much of the total was waiting, when that is

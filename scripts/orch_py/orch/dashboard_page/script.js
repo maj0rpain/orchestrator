@@ -54,6 +54,7 @@ let answeredAt = null; // when it came
 let chosen = null; // the project the page is narrowed to
 let releases = []; // the changelog entries last asked for, the newest first
 const shownSteps = new Set(); // the running issues whose last steps are shown
+const shownLists = new Set(); // the lists of the section Merging that are shown
 const shownReleases = new Set(); // the projects whose changelog entries are shown
 let asking = false;
 let timer = null;
@@ -377,9 +378,14 @@ function upNextDetails(item) {
   return [item.blockers.length ? [`${reason} `, ...links(item.blockers)] : [reason]];
 }
 
-function issueLine(item) {
+// The line of <item> that links to <url> as <name>, its title behind it.
+function titleLine(item, name, url) {
   const title = item.title === null ? [] : [" ", item.title];
-  return element("p", "", link(`#${item.issue}`, item.url), ...title);
+  return element("p", "", link(name, url), ...title);
+}
+
+function issueLine(item) {
+  return titleLine(item, `#${item.issue}`, item.url);
 }
 
 function itemEntry(section, item, repo) {
@@ -389,6 +395,34 @@ function itemEntry(section, item, repo) {
   if (item.times !== null) entry.append(stagesRow(item.times));
   entry.append(...runningSteps(item));
   return entry;
+}
+
+function mergedEntry(item, repo) {
+  const details = [[repoName(repo)], ["issue ", link(`#${item.issue}`, item.url)],
+    [`merged ${ago(item.age)}`]];
+  if (item.batch_pr !== null) {
+    details.push(["in the batch ", link(item.batch_pr.name, item.batch_pr.url)]);
+  }
+  return element("li", "", titleLine(item, `PR ${item.pr.name}`, item.pr.url),
+    quietLine(details));
+}
+
+// The line that counts the PRs <merged>, the newest first, and shows them when
+// it is tapped.
+function mergedList(merged, repoOf) {
+  const words = `${merged.length} merged in the last 24 hours, the last one ${ago(merged[0].age)}`;
+  const entry = element("li", "", expander("merged", "", [words], shownLists, "merged"));
+  if (shownLists.has("merged")) {
+    entry.append(element("ol", "steps", ...merged.map((item) => mergedEntry(item, repoOf(item)))));
+  }
+  return entry;
+}
+
+// The section Merging, hidden while it has nothing to show.
+function showMergeQueue(repoOf, isShown) {
+  const merged = data.merge_queue.merged.filter(isShown);
+  document.getElementById("merge_queue").hidden = !merged.length;
+  fill("merge_queue", merged.length ? [mergedList(merged, repoOf)] : []);
 }
 
 function doneEntry(item, repo, longest) {
@@ -482,6 +516,7 @@ function show() {
       ...items.map((item) => itemEntry(section, item, repoOf(item))),
       ...sectionNotes(section, data.repos.filter(isShown), !items.length)]);
   }
+  showMergeQueue(repoOf, isShown);
   showHistory(data.repos.filter(isShown), repoOf, isShown);
   showVersions();
   document.getElementById("sections").hidden = false;

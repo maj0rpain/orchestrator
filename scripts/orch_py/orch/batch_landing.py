@@ -13,6 +13,11 @@ record where GitHub did not merge it (landing_drop). autopilot.py's `tick` does 
 from the records kept (landings_tend). Each comment is a marked comment naming
 the batch PR, looked for before it is posted, so none is posted twice. A lost
 record costs only what is still owed.
+
+The record also names the issue and title of each PR and the time of the merge, from
+which landing_pay tells the status file (orch/status_file.py) of the PRs merged, also
+those of a merge that got no answer. A record of an older version names none of them,
+tells it nothing and is paid like any other.
 """
 from __future__ import annotations
 
@@ -29,6 +34,8 @@ from orch.common import (file_write_atomic, plain_number, read_text, rm_f_or_rai
 from orch.gh import GhFailed, gh_reason
 from orch.markdown import code_span
 from orch.marked_comment import marked_comment_write
+from orch.merge_approval import QueuedPr
+from orch.status_file import MergedPr, StatusFile
 from orch.tick_step import TickRun, github_paused
 
 # The kinds of the marked comments on a PR of a merged batch: that it was merged,
@@ -44,8 +51,8 @@ LOOK_AFTER_WORDS = "ten minutes"
 class Landing(NamedTuple):
     """What the watcher owes the PRs of one merge batch: the number of the
     <batch> PR, its <base> branch, the <commit> merged, the epoch it was merged
-    <at>, the PRs still <untold> that it merged them, and those <unlooked> at
-    since."""
+    <at>, the PRs still <untold> that it merged them, those <unlooked> at
+    since, and all its <prs>, none where a record of an older version names none."""
 
     batch: int
     base: str
@@ -53,6 +60,7 @@ class Landing(NamedTuple):
     at: int
     untold: List[int]
     unlooked: List[int]
+    prs: List[MergedPr]
 
     def due(self, now: int) -> bool:
         """Whether anything owed can be paid at the epoch <now>."""
@@ -73,10 +81,12 @@ def landing_path(main: str, batch: int) -> str:
     return "%s/%d" % (landings_dir(main), batch)
 
 
-def landing_start(main: str, batch: BatchPr, prs: Sequence[int], at: int) -> Landing:
+def landing_start(main: str, batch: BatchPr, prs: Sequence[QueuedPr], at: int) -> Landing:
     """The Landing of the <batch>, which holds <prs> and is about to be merged at
     the epoch <at>, its record written under <main>."""
-    landing = Landing(batch.number, batch.base, batch.head, at, list(prs), list(prs))
+    numbers = [pr.number for pr in prs]
+    landing = Landing(batch.number, batch.base, batch.head, at, untold=numbers, unlooked=numbers,
+                      prs=[MergedPr(pr.issue, pr.number, pr.title) for pr in prs])
     _landing_keep(main, landing)
     return landing
 
@@ -109,13 +119,16 @@ def _landing_read(main: str, batch: int) -> Optional[Landing]:
     where it does not read as one."""
     try:
         kept = json.loads(read_text(landing_path(main, batch)) or "")
+        prs = [MergedPr(issue, number, title) for issue, number, title in kept.get("prs", [])]
         landing = Landing(batch, kept["base"], kept["commit"], kept["at"], list(kept["untold"]),
-                          list(kept["unlooked"]))
-    except (ValueError, RecursionError, KeyError, TypeError):
+                          list(kept["unlooked"]), prs)
+    except (ValueError, RecursionError, KeyError, TypeError, AttributeError):
         return None
-    if not all(isinstance(text, str) for text in (landing.base, landing.commit)):
+    texts = [landing.base, landing.commit, *(pr.title for pr in prs)]
+    if not all(isinstance(text, str) for text in texts):
         return None
-    numbers = [landing.at, *landing.untold, *landing.unlooked]
+    numbers = [landing.at, *landing.untold, *landing.unlooked,
+               *(number for pr in prs for number in (pr.issue, pr.number))]
     return landing if all(type(number) is int for number in numbers) else None
 
 
@@ -143,12 +156,12 @@ def _landings_kept(main: str) -> List[Landing]:
     return landings
 
 
-def landings_tend(tick_run: TickRun) -> None:
+def landings_tend(tick_run: TickRun, status: StatusFile) -> None:
     """Pays what the landing records say is owed and due, for each batch PR that
-    GitHub shows as merged. The record of one that was not merged is dropped, but not
-    while GitHub still shows it open with its commit in its base. A failed read is
-    warned of and leaves the record for the next tick, and a GitHub pause ends the
-    step."""
+    GitHub shows as merged, and tells <status> of its PRs (landing_pay). The record
+    of one that was not merged is dropped, but not while GitHub still shows it open
+    with its commit in its base. A failed read is warned of and leaves the record for
+    the next tick, and a GitHub pause ends the step."""
     now = int(tick_run.ap.clock())
     for landing in _landings_kept(tick_run.main):
         if github_paused(tick_run):
@@ -158,7 +171,7 @@ def landings_tend(tick_run: TickRun) -> None:
         try:
             state, _ = tick_run.gh.pr_state_draft(landing.batch)
             if state == "MERGED":
-                landing_pay(tick_run, landing)
+                landing_pay(tick_run, landing, status)
             elif state != "OPEN" or not base_holds(tick_run.ap.git, landing.base, landing.commit):
                 landing_drop(tick_run.main, landing.batch)
         except GhFailed as failed:
@@ -166,9 +179,10 @@ def landings_tend(tick_run: TickRun) -> None:
                  " tries again" % (landing.batch, gh_reason(failed.stderr)))
 
 
-def landing_pay(tick_run: TickRun, landing: Landing) -> None:
+def landing_pay(tick_run: TickRun, landing: Landing, status: StatusFile) -> None:
     """Pays what <landing> owes and is due, its batch PR merged, and keeps what is
-    left for a later tick."""
+    left for a later tick. First it tells <status> of the PRs merged."""
+    status.prs_merged(landing.prs, landing.at, landing.batch)
     untold = _undone(tick_run, landing.untold, "say that its batch was merged",
                      lambda pr: _tell(tick_run.gh, landing, pr))
     unlooked = landing.unlooked

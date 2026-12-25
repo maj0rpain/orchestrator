@@ -167,8 +167,9 @@ reruns the failed checks of a failing base branch once, and files and closes the
 issue of a base breakage.
 
 **Status file**:
-The file a watcher rewrites on every tick with what it saw and did: what runs,
-what needs the human, what comes next, and any pause. Its age shows whether the
+The file a watcher rewrites on every tick, and between two ticks once the merge
+queue has run, with what it saw and did: what runs, what needs the human, what
+comes next, what the merge queue does, and any pause. Its age shows whether the
 watcher is alive.
 
 **Dashboard**:
