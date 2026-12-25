@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.10.7
+
+The merge queue's steps are easier to read and to change (#6638). They move out of the autopilot module into a Merge step module, `orch.merge_step`, built on a new Tick step module, `orch.tick_step`, that holds the helpers every kind of step of the watcher's tick shares. Setting a PR aside now answers as every other step does, whether the claim stays held; the function that starts a wait says so in its name; and each case of the upkeep of a merge approval that posts a comment is a method of its own. Nothing the watcher does, reads, writes or prints changes.
+
 ## 7.10.6
 
 The tests of `orch.sh branch sync` and of the merge queue's sync no longer repeat four pieces of setup (#6637). One helper makes the branch and origin's base clash, one reads a remote's tip of a branch, a resolved merge of origin's copy of the branch is copied from a template built once per module, and one git adapter in the shared `conftest.py` takes a case's hooks for pushes and config writes. Every test keeps its name, its cases and the values it asserts. The change is test-only: no behaviour of `orch.sh` changes.
