@@ -1063,15 +1063,22 @@ a run has mounted it.
 
 **What it shows**, from top to bottom, all repos mixed:
 
-- **Repos**: whether each watcher reports, its limit pauses, and its plugin
-  version, with how many releases it is behind. A watcher whose status file is
-  older than three minutes is shown in red as not reporting. "Needs an update"
-  means that there is no status file yet, or that a file has a format the
-  dashboard does not know: update that autopilot, or the dashboard if it is the
-  older one. Tap a repo to narrow the page to it, and again to show all. Tap the
-  version of a repo that is behind to read what is new since.
-- **Usage**: how much of the weekly Claude usage is spent and when it resets,
-  from the newest reading in any session log. It is left out when there is none.
+- **Repos**: a row with one small button per repo: a mark, its name and only
+  what is not normal. A dot marks a repo that is fine; a triangle, in red, one
+  whose watcher does not report, that needs an update or that has a file that
+  cannot be read, and the button says which. A watcher whose status file is
+  older than three minutes counts as not reporting. "Needs an update" means that
+  there is no status file yet, or that a file has a format the dashboard does
+  not know: update that autopilot, or the dashboard if it is the older one. A
+  limit pause, old or missing data on pauses, and how many releases the repo is
+  behind stand beside the name without the triangle. The owner is part of the
+  name only where two repos would otherwise have the same one. Tap a repo to
+  narrow the page to it and to open a card with its full name, its state, its
+  limit pauses, its plugin version and the newest one; tap it again to show all.
+  Tap the version of a repo that is behind to read what is new since.
+- **Usage**: one line with how much of the weekly Claude usage is spent and when
+  it resets, from the newest reading in any session log. It shows the reading's
+  age when that is more than an hour, and is left out when there is no reading.
 - **Needs you**: each question, reply and stop, linked to its comment on GitHub.
   You answer there; a replied one stays until `needs-human` is taken off.
 - **Running now**: each session's issue, its flow's time so far in total and per
