@@ -462,7 +462,7 @@ def test_a_label_added_again_after_a_withdrawal_is_recorded_afresh(t):
 # --- the upkeep in one read ------------------------------------------------------------------
 
 
-def recorded(t, *prs):
+def approved_and_recorded(t, *prs):
     """Each PR #<pr> of <prs> approved at HEAD, its record posted, its issue
     #<pr + 100>."""
     for pr in prs:
@@ -481,13 +481,13 @@ def test_with_nothing_to_write_twenty_approvals_cost_the_calls_of_two(t):
     t.base(HEAD)
     t.seed.compared(HEAD, HEAD, "identical")
     t.seed.checks(12, "all", "pending")
-    recorded(t, 12, 13)
+    approved_and_recorded(t, 12, 13)
     # The first tick makes the hourly housekeeping.
     assert t.tick() == 0
     assert t.tick(gh_class=OperationsGh) == 0
     of_two = t.gh.operations
 
-    recorded(t, *range(14, 32))
+    approved_and_recorded(t, *range(14, 32))
     assert t.tick(gh_class=OperationsGh) == 0
     assert t.gh.operations == of_two
     assert not SINGLE_READS & set(of_two)
@@ -531,7 +531,7 @@ def labelled_over(t):
 
 @pytest.mark.parametrize("cut_off", [commented_over, labelled_over])
 def test_an_approval_older_than_the_listing_answers_is_found_by_a_single_read(t, capsys, cut_off):
-    recorded(t, 12, 13)
+    approved_and_recorded(t, 12, 13)
     waiting(t)
     cut_off(t)
     before = t.left()
@@ -542,7 +542,7 @@ def test_an_approval_older_than_the_listing_answers_is_found_by_a_single_read(t,
 
 
 def test_only_the_pr_whose_issue_the_one_request_does_not_answer_is_read_singly(t, capsys):
-    recorded(t, 12, 13)
+    approved_and_recorded(t, 12, 13)
     waiting(t)
 
     class Unanswering(singly_read()):

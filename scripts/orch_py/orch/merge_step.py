@@ -210,7 +210,8 @@ def fix_goes_first(readings: TickReadings, pr: QueuedPr) -> bool:
     try:
         return bool(readings.bases.newest(pr.base).failed)
     except GhFailed:
-        # The watch over the bases has warned of it, and the turn reads it afresh.
+        # Only a full tick's watch over the bases has warned of it. The turn
+        # reads the base afresh, and warns where that fails too.
         return False
 
 

@@ -1200,6 +1200,15 @@ def two_waiting(t):
     waiting(t)
 
 
+def one_waiting_beside_a_settling_base(t):
+    """PR #14 of issue #9 into uat approved and waiting for its checks, and main
+    yet to settle after merged_before_the_next's merge."""
+    t.base(OLDER, name="uat")
+    t.approved(9, 14, base="uat", tip=OLDER)
+    t.seed.checks(14, "all", "pending")
+    merged_before_the_next(t)
+
+
 def test_a_waiting_pr_is_merged_once_its_checks_have_finished(t, capsys):
     waiting(t)
     t.seed.checks(12, "all", "green")
@@ -1601,10 +1610,7 @@ def test_a_failed_fetch_of_a_settling_base_is_warned_of_and_tried_again_by_the_n
 
 
 def test_a_queue_part_for_another_base_leaves_a_settling_base_to_settle(t):
-    t.base(OLDER, name="uat")
-    t.approved(9, 14, base="uat", tip=OLDER)
-    t.seed.checks(14, "all", "pending")
-    merged_before_the_next(t)
+    one_waiting_beside_a_settling_base(t)
     t.seed.checks(14, "all", "green")
 
     assert QUEUE_PART in between(t)
@@ -1616,10 +1622,7 @@ def test_a_queue_part_for_another_base_leaves_a_settling_base_to_settle(t):
 
 
 def test_a_base_that_settles_during_another_base_s_queue_part_starts_none_of_its_own(t):
-    t.base(OLDER, name="uat")
-    t.approved(9, 14, base="uat", tip=OLDER)
-    t.seed.checks(14, "all", "pending")
-    merged_before_the_next(t)
+    one_waiting_beside_a_settling_base(t)
     t.seed.checks(14, "all", "failing")
 
     class Releasing(OperationsGh):
@@ -1675,10 +1678,7 @@ def test_a_tick_a_github_pause_held_leaves_no_base_to_settle(t, name):
 
 
 def test_a_github_limit_a_look_meets_leaves_a_settled_base_to_the_next_run(t):
-    t.base(OLDER, name="uat")
-    t.approved(9, 14, base="uat", tip=OLDER)
-    t.seed.checks(14, "all", "pending")
-    merged_before_the_next(t)
+    one_waiting_beside_a_settling_base(t)
     released(t)
     t.seed.fail_times(LOOK, 1, API_LIMIT + "\n")
 
