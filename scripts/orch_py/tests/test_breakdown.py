@@ -12,8 +12,14 @@ the bash breakdown noun answered, but for its departures from bash
 the cases hold: state prints the kind of a breakdown that exists, sub-issues or
 collapsed, where bash printed its one word, complete, with or without a save
 point; a published marker is checked against GitHub, where bash trusted it; a
-position written 01 is position 1, where bash kept it as written; and an
-unreadable numbers file is refused, where bash read it as empty."""
+position written 01 is position 1, where bash kept it as written; an
+unreadable numbers file is refused, where bash read it as empty; a ticket just
+created, its final body given at the create, is linked with no listing or
+blockers read first and its body neither read nor edited after, and a resumed
+one has both reads made before its link, where bash read the listing before the
+link and the blockers after it, and rewrote the body, for every ticket; and a
+resumed ticket with a blocker of another repository is refused, where bash took
+the blocker's number as one of this repo's."""
 from __future__ import annotations
 
 import pytest

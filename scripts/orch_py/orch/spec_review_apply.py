@@ -7,7 +7,7 @@ the noun is. Here a round's answer is applied, the tickets
 followed, the body published when it changed, any retire run, and the
 changelog written to <dir>/changelog.md, posted, and appended to the
 review-wide settled file, as the bash spec-review module had them, with its
-messages, exit codes and order of checks - save seven messages and five
+messages, exit codes and order of checks - save seven messages and nine
 things it does. Of the messages, two are
 of refusals new since the bash cutover (#4751): a rerun on a complete round,
 and on a stranded one whose writes landed with no saved answer to resume
@@ -22,7 +22,7 @@ parser's, reworded for the `@@ blocker` line: a consolidation item `cites no
 @@ comment or @@ blocker`, and a `@@ quote` `must follow @@ comment or @@
 blocker`, where bash named the `@@ comment` alone.
 
-The five things it does: a round file or a reasons file that exists but cannot
+The nine things it does: a round file or a reasons file that exists but cannot
 be read is refused by its path, where bash left it to the shell's own error, or
 took applied.log as recording nothing; an anchor that matches at two
 overlapping places is refused, where bash took it; --issue and each issue
@@ -31,9 +31,22 @@ number - are read in canonical form, 012 as 12, where bash kept each as
 written, refused a ticket 012 as none of the breakdown's, and did not see that
 `block 012 by 12` has a ticket block itself; the edges go as one transaction
 per ticket and kind, removals first, where bash wrote each on its own in
-tickets.md's order; and a resume decides its retire from applied.log and the
-saved answer, where bash, until applied.log recorded the retire, read the live
-breakdown.
+tickets.md's order; a resume decides its retire from applied.log and the saved
+answer, and is ended by a tickets.md that cannot be read or by a retire's lost
+copy of its ticket reasons, where bash, until applied.log recorded the retire,
+read the live breakdown; an issue of another repository, whose bare number bash
+took as one of this repo's, is no ticket of the breakdown, so an item naming
+its number is refused and a retire leaves it linked, and as a ticket's blocker
+it ends a `block` or `unblock` item with a message bash never had; the
+breakdown's sub-issue listing is read once, and the checks of the tickets, of
+their edges and of a retire go by it, where bash read GitHub again for each, a
+failed read ending the run; a line that opens with an inline span in three
+backticks opens no code fence, so a heading below it is found, and a body whose
+last fence never closes has it closed before a `## Blocked by` section is
+appended, where bash read the one as a fence and appended inside the other; and
+a ticket's rewritten body and a retirement's comment are held in memory, so
+bash's deaths over a temp file for them are gone. What a gh failure's reason
+says apart from bash, orch/autopilot.py names.
 
 Outside both counts is the batch's `@@ blocker` line, which the bash noun
 never had: the refusals of its malformed reference and of its missing quote,

@@ -19,7 +19,7 @@ as they are in the save point's numbers file.
 
 Every verb keeps the bash noun's arguments, usage lines, stdout, `orch:`
 messages and exit codes: publish dies with 1, state with 2, an unknown op with
-1. Four departures stand. One is those canonical positions, and the parent
+1. Seven departures stand. One is those canonical positions, and the parent
 number read the same way: where bash kept them as written, a draft
 with `@@ blocked-by 01` against `@@ ticket 1` now publishes, one with `@@ ticket 1` and
 `@@ ticket 01` dies as a position that appears twice, and a resume finds a
@@ -37,7 +37,29 @@ breakdown that exists, with or without a save point: its kind, sub-issues or
 collapsed, where bash printed its one word, complete, for either. The fourth is
 the published marker, which bash trusted with no GitHub read:
 published_breakdown checks it for both verbs, so behind one state prints the
-kind or stale, and publish refuses a stale save point.
+kind or stale, and publish refuses a stale save point, else prints its numbers
+and reads no draft, where bash went through its draft again. The fifth is the
+link (ticket_link). A ticket publish has just created got its final body, its
+`## Blocked by` section included, at the create: it is linked and given its
+edges with nothing read first, and its body is neither read nor edited. One
+resumed from its created record has the parent's sub-issue listing, and its
+blockers when it is to have any, read before any write. Bash, for every ticket,
+read the listing before the link and the blockers after it, and read and
+rewrote the body once the links verified, through a temp file whose failure was
+a death of its own; any of those calls failing ended publish with `the link
+failed`, where a fresh ticket now makes none of them, only the read-back that
+verifies its links, as bash did. The sixth is an issue of
+another repository, whose bare number bash took as one of this repo's: such a
+sub-issue is left out of the listing with a warning, so state does not count it
+as a breakdown and no published number is found through it; and such a blocker
+is refused by name wherever publish reads a ticket's blockers, before a resumed
+ticket's link or in the read-back after it, publish ending with `the link
+failed`. The seventh is the code fence: a line that opens with an inline span in
+three backticks opens none, so a `## Ticket` heading or a `## Blocked by`
+section below it is found, where bash read all below it as fenced; and a body
+whose last fence never closes has it closed before a `## Blocked by` section is
+appended, where bash appended the section inside the fence. What a gh failure's
+reason says apart from bash, orch/autopilot.py names.
 """
 from __future__ import annotations
 

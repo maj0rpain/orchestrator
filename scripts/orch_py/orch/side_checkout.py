@@ -495,7 +495,8 @@ def side_checkout_close_missed(side_run: SideCheckoutRun, path: str, branch: str
     """The merged-PR backstop (#2477) for a checkout the sweep judged
     finished, run before it is archived or removed, as bash
     side_checkout_close_missed ran it, save the module docstring's fourth
-    departure. A flow's issue and PR are the ones its state
+    departure and what side_checkout_add's docstring says of the close. A
+    flow's issue and PR are the ones its state
     records; a flow-less checkout's PR is the newest merged from <branch>
     and its issue the one a `quick/<issue>-` branch names - any other branch
     is skipped. Reads the issue's state through gh's state-and-labels read,
@@ -541,8 +542,10 @@ def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun,
                         reads: Optional[VerdictReads] = None) -> int:
     """`side-checkout prune`, the sweep behind /orchestrator:finish, as the
     bash noun ran it, save the module docstring's second departure, a flow
-    checkout off its flow's branch left standing, and its fourth, how the
-    merged-PR close reads a recorded PR. Every verdict is read
+    checkout off its flow's branch left standing, its fourth, how the
+    merged-PR close reads a recorded PR, and what side_checkout_add's
+    docstring says of the sweep and of a git config that cannot be read.
+    Every verdict is read
     first, so a GitHub that cannot be read removes nothing at all. Then each finished side checkout,
     in git's order, has its merged-PR close run, its flow archived into the
     main checkout, its worktree removed - never with force - and its local
@@ -674,10 +677,26 @@ def side_checkout_add(argv: Sequence[str], side_run: SideCheckoutRun) -> str:
     still records a worktree at refused; and the fourth, how its sweep's
     merged-PR close reads a recorded PR. Beyond those four, a git config that
     cannot be read stops add or its sweep, where bash read the base setting
-    or the branch's record as unset; and its sweep keeps a flow-less side
-    checkout with ticket worktrees left under it, where bash removed it with
-    them, and words a refused archive or removal more fully. What it does: the
-    finished sweep first, its report on stderr, a failed one warned of and
+    or the branch's record as unset; and a failed fetch of the base branch
+    shows git's own error above add's refusal, where bash dropped it. Its
+    sweep has more. It keeps a flow-less side checkout with ticket worktrees
+    left under it, where bash removed it with them. It words a refused
+    archive, removal or branch delete more fully: a refusal over ticket
+    worktrees names each one left and the command that removes it, where bash
+    gave the refusal's first line alone, and a git refusal gives git's first
+    line that is not blank, or `git gave no reason` where git printed none,
+    where bash gave the first line as it was and ended at the colon when there
+    was none. It archives a flow into a directory of its own, where bash
+    shared one with a flow of the same slug archived in the same second, and
+    refuses the archive when `.orchestrator/` cannot be listed, where bash
+    archived state.json alone. It counts untracked files whatever git's
+    `status.showUntrackedFiles` says, where bash followed it. It lists a
+    branch's merged PRs up to the issue-list limit and warns at the cut, where
+    bash cut at gh's own default and said nothing. And its merged-PR close
+    reads a flow's recorded PR alone, where bash read when the issue was
+    created and every PR merged since, and passes over a recorded issue that
+    is no plain number, where bash asked GitHub for it and warned. What it
+    does: the finished sweep first, its report on stderr, a failed one warned of and
     never stopping add; then a worktree under the main checkout's side
     checkouts directory, on no branch at origin/<base>, the base branch in
     effect, freshly fetched - git refuses one branch in two worktrees, and the
@@ -795,8 +814,11 @@ def issue_verb(argv: Sequence[str], git) -> int:
 
 
 def remove_verb(argv: Sequence[str], git, root: str, clock: Callable[[], float]) -> int:
-    """`side-checkout remove <slug>`, as the bash noun ran it: removes
-    side checkout <slug> by hand, never with force, through the main
+    """`side-checkout remove <slug>`, as the bash noun ran it, save how it
+    counts untracked files, archives a flow, refuses over ticket worktrees and
+    words git's refusal, each as side_checkout_add's docstring says of its
+    sweep, but that a refused archive showed its whole message in bash too:
+    removes side checkout <slug> by hand, never with force, through the main
     checkout. Every refusal runs before anything moves, in this order: the
     usage, an unknown slug (no worktree has <main-root>/.orchestrator/
     checkouts/<slug>, the slug normalised as add normalises it, as its top

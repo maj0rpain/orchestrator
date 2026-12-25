@@ -12,10 +12,13 @@ third is the stale record of a worktree whose folder was deleted by hand:
 add's refusal of its path, and the cases for it and for the worktree list add
 and the name choice read to find it. The fourth is the merged-PR close's
 warning of a recorded PR that is no plain number, and its case. Nor have the
-cases of three later refusals a bash original: a git config that cannot be
-read, a flow-less side checkout kept for the ticket worktrees under it, with
-the lines naming each ticket worktree left, and a git failure that gave no
-reason."""
+cases of later changes to the refusals a bash original: a git config that
+cannot be read; a flow-less side checkout kept for the ticket worktrees under
+it; the lines naming each ticket worktree left, new in every refusal of the
+sweep over them - a side checkout's flow's archive, the main checkout's, and
+the flow-less removal - where bash gave a refusal's first line alone; a removal
+or a branch delete git refused giving no reason; and git's own error above
+add's refusal when the base branch cannot be fetched, which bash dropped."""
 from __future__ import annotations
 
 import os
