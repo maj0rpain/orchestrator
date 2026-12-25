@@ -7,6 +7,7 @@ carried over."""
 from __future__ import annotations
 
 import functools
+import json
 import os
 import shutil
 import subprocess
@@ -14,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import git_repo, new_template, run_git, stop
+from conftest import fresh_loaded, git_repo, new_template, run_git, stop
 from orch import autopilot_up
 from orch.docker_fake import DockerStore
 
@@ -133,7 +134,7 @@ def test_docker_info_failing_dies_before_any_project(up, plugin, docker):
     out, err, status, calls = up()
 
     assert (out, err, status) == ("", "orch: docker info failed; is Docker running?\n", 1)
-    assert not has(calls, "compose")
+    assert not has(calls, "compose ")
 
 
 # --- discovery and the compose command ------------------------------------------
@@ -187,7 +188,7 @@ def test_default_named_with_no_env_file_fails_naming_docker_env(tmp_path, up):
 
     assert (out, status) == ("engine: test-engine\n"
                              "default  failed  no env file docker/.env\n", 1)
-    assert not has(calls, "compose")
+    assert not has(calls, "compose ")
 
 
 # --- selection ------------------------------------------------------------------
@@ -220,7 +221,7 @@ def test_an_existing_example_env_file_is_still_no_project(tmp_path, up, plugin):
 
     assert (out, status) == ("engine: test-engine\n"
                              "example  failed  no env file docker/.env.example\n", 1)
-    assert not has(calls, "compose")
+    assert not has(calls, "compose ")
 
 
 # --- the build ------------------------------------------------------------------
@@ -529,18 +530,6 @@ def test_a_checkout_outside_git_bakes_an_unknown_commit_with_no_warning(tmp_path
     assert "uncommitted" not in err
 
 
-@pytest.mark.parametrize("manifest, version", [
-    (None, ""),
-    ('{\n  "version" :  "2.0.0", "x": 1\n}\n', "2.0.0"),
-], ids=["no-manifest", "spaced"])
-def test_plugin_version_reads_the_manifest_s_version_line(tmp_path, manifest, version):
-    if manifest is not None:
-        (tmp_path / ".claude-plugin").mkdir()
-        (tmp_path / ".claude-plugin" / "plugin.json").write_text(manifest)
-
-    assert autopilot_up.plugin_version(str(tmp_path)) == version
-
-
 # --- replaced images ------------------------------------------------------------
 
 
@@ -762,15 +751,239 @@ def test_a_refused_removal_after_a_failed_up_warns_and_the_run_still_fails(up, r
     assert status == 1
 
 
+# --- the dashboard ---------------------------------------------------------------
+
+DASHBOARD_UP = "compose --env-file dashboard.env -p orch-dashboard -f - up -d"
+
+
+def test_the_dashboard_comes_up_last_with_one_line_while_its_settings_file_exists(
+        tmp_path, up):
+    commit = plugin_tree(tmp_path / "plugin", ".env.work", "dashboard.env")
+
+    out, _, status, calls = up()
+
+    assert (out, status) == (
+        "engine: test-engine\n"
+        ".env.work     (work)  created  orchestrator %s @ %s\n"
+        "dashboard.env (orch-dashboard)  created  orchestrator %s @ %s\n"
+        % (VERSION, commit, VERSION, commit), 0)
+    assert ups(calls) == ["compose --env-file .env.work -p work up -d", DASHBOARD_UP]
+
+
+def dashboard_service(docker):
+    """The one service of the compose file the dashboard's `up` was given,
+    and that file's volumes."""
+    [call] = [call for call in docker.calls() if " ".join(call.argv) == DASHBOARD_UP]
+    document = json.loads(call.stdin)
+    [service] = document["services"].values()
+    return service, document["volumes"]
+
+
+def test_the_dashboard_is_published_on_the_loopback_address_alone(tmp_path, up, docker):
+    plugin_tree(tmp_path / "plugin", "dashboard.env")
+
+    up()
+
+    service, _ = dashboard_service(docker)
+    assert service["ports"] == [{"target": 8787, "host_ip": "127.0.0.1",
+                                 "published": "${ORCH_DASHBOARD_PORT:-8787}"}]
+    assert service["environment"]["ORCH_DASHBOARD_PORT"] == "8787"
+    assert service["environment"]["ORCH_DASHBOARD_ADDRESS"] == "0.0.0.0"
+
+
+def test_the_dashboard_gets_its_settings_file_and_each_volume_read_only_and_nothing_else(
+        tmp_path, up, docker):
+    plugin_tree(tmp_path / "plugin", ".env", ".env.default", ".env.new", ".env.work",
+                "dashboard.env")
+    docker.volumes("custom_repo", "work_repo", "other_repo", "default_repo", "work_data")
+    docker.config("default", "name: custom")
+
+    up()
+
+    service, volumes = dashboard_service(docker)
+    assert service["env_file"] == "dashboard.env"
+    assert service["user"] == "1000:1000"
+    assert service["volumes"] == [
+        {"type": "volume", "source": name + "_repo", "target": "/autopilots/" + name,
+         "read_only": True, "volume": {"nocopy": True}} for name in ("custom", "work")]
+    assert volumes == {name: {"external": True, "name": name}
+                       for name in ("custom_repo", "work_repo")}
+
+
+def test_the_dashboard_starts_with_no_autopilot_s_volume(tmp_path, up, docker):
+    plugin_tree(tmp_path / "plugin", ".env.new", "dashboard.env")
+
+    out, _, status, _ = up()
+
+    service, volumes = dashboard_service(docker)
+    assert (service["volumes"], volumes) == ([], {})
+    assert ("(orch-dashboard)  created" in out, status) == (True, 0)
+
+
+def test_a_volume_lookup_that_fails_fails_the_dashboard_before_any_build(tmp_path, up, docker):
+    commit = plugin_tree(tmp_path / "plugin", ".env.work", "dashboard.env")
+    docker.containers("orch-dashboard", "cid")
+    docker.volumes_fail()
+
+    out, _, status, calls = up()
+
+    assert (out.split("\n")[1:], status) == ([
+        ".env.work     (work)  created  orchestrator %s @ %s" % (VERSION, commit),
+        "dashboard.env (orch-dashboard)  failed   could not list the volumes", ""], 1)
+    assert not has(calls, "orch-dashboard")
+
+
+@pytest.mark.parametrize("named, brought_up", [
+    (("dashboard",), [DASHBOARD_UP]),
+    (("dashboard", "work"), ["compose --env-file .env.work -p work up -d", DASHBOARD_UP]),
+    (("work",), ["compose --env-file .env.work -p work up -d"]),
+], ids=["alone", "beside an autopilot", "not named"])
+def test_dashboard_names_it_and_it_comes_last_whatever_the_order(tmp_path, up, named, brought_up):
+    plugin_tree(tmp_path / "plugin", ".env.side", ".env.work", "dashboard.env")
+
+    _, _, status, calls = up(*named)
+
+    assert (ups(calls), status) == (brought_up, 0)
+
+
+def test_dashboard_named_without_its_settings_file_fails_as_a_missing_env_file(tmp_path, up):
+    plugin_tree(tmp_path / "plugin", ".env.work")
+
+    out, _, status, calls = up("dashboard")
+
+    assert (out, status) == ("engine: test-engine\n"
+                             "dashboard  failed  no env file docker/dashboard.env\n", 1)
+    assert not has(calls, "compose ")
+
+
+def test_an_autopilot_named_dashboard_is_refused_and_the_dashboard_still_comes_up(tmp_path, up):
+    plugin_tree(tmp_path / "plugin", ".env.dashboard", "dashboard.env")
+
+    out, _, status, calls = up()
+
+    assert out.split("\n")[1] == (
+        ".env.dashboard  failed  dashboard is reserved for docker/dashboard.env; "
+        "rename docker/.env.dashboard")
+    assert (ups(calls), status) == ([DASHBOARD_UP], 1)
+
+
+@pytest.mark.parametrize("named, label", [
+    ((), ".env.orch-dashboard"), (("orch-dashboard",), "orch-dashboard")],
+    ids=["discovered", "named"])
+def test_an_autopilot_named_as_the_dashboard_s_project_is_refused_and_never_taken_for_it(
+        tmp_path, up, docker, named, label):
+    plugin_tree(tmp_path / "plugin", ".env.orch-dashboard")
+    # The autopilot's own, from before its name was refused.
+    docker.containers("orch-dashboard", "cid")
+
+    out, _, status, calls = up(*named)
+
+    assert (out, status) == (
+        "engine: test-engine\n"
+        "%s  failed  orch-dashboard is reserved for docker/dashboard.env; "
+        "rename docker/.env.orch-dashboard\n" % label, 1)
+    assert not has(calls, "compose ")
+
+
+def test_a_dashboard_left_without_its_settings_file_stays_and_the_run_says_how_to_remove_it(
+        tmp_path, up, docker):
+    plugin_tree(tmp_path / "plugin", ".env.work")
+    docker.containers("orch-dashboard", "cid")
+
+    out, _, status, calls = up()
+
+    assert (out.split("\n")[2:], status) == ([
+        "dashboard.env (orch-dashboard)  skipped  no docker/dashboard.env; to remove it: "
+        "docker compose -p orch-dashboard down --remove-orphans", ""], 0)
+    assert ups(calls) == ["compose --env-file .env.work -p work up -d"]
+
+
+def test_with_no_settings_file_and_no_container_nothing_is_said_of_a_dashboard(tmp_path, up):
+    plugin_tree(tmp_path / "plugin", ".env.work")
+
+    out, err, status, _ = up()
+
+    assert ("dashboard" in out + err, status) == (False, 0)
+
+
+def test_a_dashboard_that_cannot_be_looked_up_without_its_settings_file_is_a_warning(
+        tmp_path, up, docker):
+    plugin_tree(tmp_path / "plugin", ".env.work")
+    docker.fail("psa", "orch-dashboard")
+
+    out, err, status, _ = up()
+
+    assert ("dashboard" in out, status) == (False, 0)
+    assert "orch: warning: could not look for a dashboard left without docker/dashboard.env\n" in err
+
+
+@pytest.fixture
+def dashboard(tmp_path, docker):
+    """A plugin checkout holding .env.work and dashboard.env, the dashboard
+    running on the image old1, which a build replaces by new1."""
+    plugin_tree(tmp_path / "plugin", ".env.work", "dashboard.env")
+    docker.containers("orch-dashboard", "cid")
+    docker.running("orch-dashboard", "cid")
+    docker.images("orch-dashboard", "orch-dashboard-dashboard")
+    docker.image("orch-dashboard-dashboard", "old1")
+    docker.image("old1", "old1")
+    docker.image_after("orch-dashboard-dashboard", "new1")
+    return docker
+
+
+@pytest.mark.parametrize("what, brought_up, gone", [
+    ("build", [], []), ("up", [DASHBOARD_UP], ["old1"])])
+def test_a_failed_dashboard_leaves_the_autopilots_as_they_were_and_fails_the_run(
+        up, dashboard, what, brought_up, gone):
+    dashboard.fail(what, "orch-dashboard")
+
+    out, _, status, calls = up()
+
+    lines = out.split("\n")[1:-1]
+    assert [line.split("  orchestrator")[0].rstrip() for line in lines] == [
+        ".env.work     (work)  created", "dashboard.env (orch-dashboard)  failed"]
+    assert status == 1
+    assert ups(calls) == ["compose --env-file .env.work -p work up -d"] + brought_up
+    assert removed(calls) == gone
+
+
+@pytest.mark.parametrize("options, build", [
+    ((), "build"), (("--fresh",), "build --pull --no-cache"), (("--force",), "build")])
+def test_a_running_dashboard_is_rebuilt_never_busy_and_its_old_image_removed(
+        up, dashboard, options, build):
+    dashboard.probe("orch-dashboard", "1590 implement")
+
+    out, _, status, calls = up("dashboard", *options)
+
+    assert ("(orch-dashboard)  rebuilt  orchestrator" in out, status) == (True, 0)
+    assert "killed" not in out
+    assert [argv for argv in argvs(calls) if step(argv) == "build"] == [
+        "compose --env-file dashboard.env -p orch-dashboard -f - " + build]
+    assert (ups(calls), execs(calls), removed(calls)) == ([DASHBOARD_UP], [], ["old1"])
+
+
+# --- on Windows' own Python -------------------------------------------------------
+
+def test_the_up_script_s_module_loads_where_python_has_no_fcntl():
+    # None in sys.modules makes an import of the module fail, as on Windows.
+    printed, _ = fresh_loaded("sys.modules['fcntl'] = None\n"
+                              "from orch import autopilot_up\n"
+                              "print(callable(autopilot_up.main))", watched=())
+
+    assert printed == "True\n"
+
+
 # --- the entry script, end to end -------------------------------------------------
 
 SCRIPTS = Path(__file__).resolve().parents[2]
 
 # A docker for the run, first on PATH: it logs each call's arguments, directory
-# and ORCH_ENV_FILE, names the engine e2e-engine, prints a line for an up on
-# its stdout, and answers every other call with nothing.
+# and ORCH_ENV_FILE, keeps the compose file a call has on stdin, names the
+# engine e2e-engine, prints a line for an up on its stdout, and answers every
+# other call with nothing.
 FAKE_DOCKER = r'''#!/bin/sh
 printf '%s|%s|%s\n' "$*" "$PWD" "${ORCH_ENV_FILE:-}" >>"$DOCKER_LOG"
+case "$*" in *" -f - "*) cat >"$DOCKER_LOG.compose" ;; esac
 case "$1" in
   info) echo e2e-engine ;;
   compose) case "$*" in *" up "*) echo "up output" ;; esac ;;
@@ -827,3 +1040,15 @@ def test_the_entry_script_hands_off_to_main_on_the_checkout_above_it(tmp_path):
     assert "compose --env-file .env up -d|%s|.env" % (root / "docker") in log
 
 
+def test_the_entry_script_hands_the_dashboard_s_compose_file_to_docker_on_stdin(tmp_path):
+    root, commit = entry_checkout(tmp_path, "dashboard.env")
+
+    run = run_entry(tmp_path, root)
+
+    assert (run.stdout.decode(), run.returncode) == (
+        "engine: e2e-engine\n"
+        "dashboard.env (orch-dashboard)  created  orchestrator %s @ %s\n" % (VERSION, commit), 0)
+    log = (tmp_path / "docker.log").read_text().split("\n")
+    assert "%s|%s|" % (DASHBOARD_UP, root / "docker") in log
+    document = json.loads((tmp_path / "docker.log.compose").read_text())
+    assert list(document["services"]) == ["dashboard"]

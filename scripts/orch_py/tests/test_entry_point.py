@@ -392,6 +392,7 @@ def test_standalone_entry_scripts_import_only_the_standard_library_and_orch():
         scripts / "dev" / "lens-bench.py",
         PACKAGE_ROOT / "hook.py",
         PACKAGE_ROOT / "autopilot_container.py",
+        PACKAGE_ROOT / "dashboard.py",
         ENTRY_SCRIPT,
     ]
     assert foreign_imports(entries) == {}

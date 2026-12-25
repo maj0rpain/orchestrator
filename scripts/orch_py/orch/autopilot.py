@@ -11,15 +11,19 @@ approval module, `watch`, the question, reply and re-entry verbs
 `questions`, `reply`, `resume`, `ask`, `answer` and `reenter`, and the Sync
 request verbs `sync`, `sync-finish`, `sync-dropped` and `sync-fail`, over the
 Standing module's transitions, `run`, the session wrapper a tick starts, with
-its session end, the pause files it reads and extends, and the review budget
-record, and `tick` - the pause checks, the claims read and stale cleanup,
+its session end, the pause files it reads and extends, the line it adds to the
+history file, and the review budget record, and `tick` - the pause checks, the
+claims read and stale cleanup, with a dead session's line in that file,
 the done read, the merged-PR close through the Merged-PR close module
 in-process, the upkeep of the merge approvals, the merge queue's steps, which
 the Merge queue module judges, the Merge sync module syncs and the Merge wait
-module times, the hourly housekeeping, with
-the label check, at most once a tick, run first there and otherwise before
-the tick's first label write, sync detection, and ranking and Pickup within the Cap and the Sync slots, each run started
-detached as `orch.sh autopilot run <issue>` - with the bash noun's
+module times, the hourly housekeeping, which drops that file's lines older than
+a year, with the label check, at most once a tick, run first there and
+otherwise before the tick's first label write, sync detection, that file's one
+fill from the session logs, and ranking and Pickup within the Cap and the Sync
+slots, each run started detached as `orch.sh autopilot run <issue>`, and the status file
+(orch.status_file) it writes at its start and end, the needs-human issues
+read for it alone - with the bash noun's
 stdout, exit codes and `orch:` messages, in a plain and an autopilot
 (ORCH_AUTOPILOT=1) session. Two departures. `autopilot run <issue>` reads
 its issue in canonical form
@@ -43,7 +47,7 @@ import time
 from typing import (Any, Callable, ContextManager, Dict, FrozenSet, List, Mapping, NamedTuple,
                     Optional, Set, Tuple)
 
-from orch import liveness
+from orch import history, liveness
 from orch.agent import autopilot_setting_check, default_plugin_root
 from orch.autopilot_session import (LimitPause, autopilot_active, autopilot_dir, early_pause,
                                     epoch_iso, github_pause, iso_epoch, usage_pause)
@@ -52,23 +56,24 @@ from orch.branch import branch_name_flow
 from orch.checkout import checkout_has_flow, main_checkout_or_die
 from orch.ci import ci_grace_or_die
 from orch.common import (canonical_number, capture, capture_quiet, comment_file_or_die, die,
-                         exit_status, file_or_die, file_write_atomic, is_positive_int, lines_of,
-                         lines_print, plain_number, read_raw, read_text, rm_f, stderr_write,
-                         stdout_write, step_reason, subshell, warn)
+                         err_line, exit_status, file_or_die, file_write_atomic, is_positive_int,
+                         lines_of, lines_print, plain_number, read_raw, read_text, rm_f,
+                         stderr_write, stdout_write, step_reason, subshell, warn)
 from orch.filed_finding import finding_untriaged
 from orch.flow_state import (flow_state_file, flow_state_get_many, require_state_exists,
                              state_write_many)
-from orch.gh import (LABEL_READ_LIMIT, CandidateRow, GhFailed, Pool, Unparsed, adapter_of,
-                     any_labels_phrase, claim_ref, gh_die, gh_issue_not_found, gh_or_die,
-                     gh_reason, label_drifted, label_listed, pools_parse)
+from orch.gh import (LABEL_READ_LIMIT, CandidateRow, ClaimRow, FlowRow, GhFailed, Pool, StateRow,
+                     Unparsed, adapter_of, any_labels_phrase, claim_ref, gh_die,
+                     gh_issue_not_found, gh_or_die, gh_reason, label_drifted, label_listed,
+                     pools_parse)
 from orch.git_helpers import config_scope_read_or_die
 from orch.handoff import (AUTOPILOT_HEADING, autopilot_block_values, handoff_check_text,
                           handoff_comment_missing, handoff_comment_post, handoff_required,
                           recorded_issue)
 from orch.host import CLAUDE, host_detect
-from orch.issue_timeline import (timeline_answers, timeline_body, timeline_handoff,
-                                 timeline_question, timeline_read_or_die, timeline_reentered,
-                                 timeline_replied, timeline_stop, timeline_url)
+from orch.issue_timeline import (Entry, timeline_answers, timeline_body, timeline_handoff,
+                                 timeline_question, timeline_read_or_die,
+                                 timeline_read_or_raise, timeline_reentered, timeline_replied)
 from orch.merge_approval import (MERGE_LABEL, MERGE_LABEL_ENTRY, Approver, OpenPrs, QueuedPr,
                                  Upkeep)
 from orch.merge_queue import (WAIT_MAX, WAIT_MAX_WORDS, Move, base_tip, queue_fronts, still_queued,
@@ -76,14 +81,16 @@ from orch.merge_queue import (WAIT_MAX, WAIT_MAX_WORDS, Move, base_tip, queue_fr
 from orch.merge_sync import SyncEnd, queue_sync
 from orch.merge_wait import ON_PR, ON_SYNC, wait_end, wait_over, waits_end_but
 from orch.merged_close import close_missed_issues
-from orch.phases import PHASES
+from orch.needs_human import may_need_human, pending_of
+from orch.phases import PHASES, STAGES
+from orch.plugin_manifest import plugin_version
 from orch.repo import REPO_REMEDY, RepoPin, owner_name
-from orch.session_log import log_append, session_log_read
+from orch.session_log import log_append, log_warn, session_log_read
 from orch.side_checkout import (SideCheckoutRun, finished_sweep, side_checkout_add,
                                 side_checkout_for_issue, side_checkout_free_slug,
                                 side_checkout_missing)
-from orch.standing import (DONE_STOP_PHASES, STANDING_HUMAN_LABEL, STANDING_MERGE_PHASE,
-                           STANDING_SYNC_LABEL, STANDING_SYNC_PHASE, Chain, PrApproval, Standing,
+from orch.standing import (STANDING_HUMAN_LABEL, STANDING_MERGE_PHASE, STANDING_SYNC_LABEL,
+                           STANDING_SYNC_PHASE, Chain, PrApproval, Standing,
                            claim_of, claims_read, claims_read_or_die, host_id,
                            label_entries, phase_label, phase_labels_in, redo_phase, redo_rule,
                            standing_ask, standing_begin, standing_claim, standing_claim_release,
@@ -91,6 +98,7 @@ from orch.standing import (DONE_STOP_PHASES, STANDING_HUMAN_LABEL, STANDING_MERG
                            standing_open_or_die, standing_read, standing_reenter, standing_resume,
                            standing_start, standing_stop, standing_sync_dropped,
                            standing_sync_finish, standing_sync_request, startable_standing)
+from orch.status_file import StatusFile
 from orch.triage_labels import TriageLabels
 from orch.trust import Untrusted, authorship_check, issue_check, trust_read, writer_text
 from orch.wakeup import STOP_SIGNALS, Wakeup, do_nothing, held_steps
@@ -718,38 +726,20 @@ def questions_verb(ap: Autopilot) -> int:
     issue carrying a phase label other than orch:done, or sitting at
     orch:done stopped by a sync (phase sync) or by the merge queue (phase
     merge) - the issue, its kind (question, replied or stop), the phase, and
-    the URL of the comment the kind is about. The newer of the issue's newest question comment and its
-    latest stop decides the kind. One line saying so when nothing is listed;
-    every read comes first, so a failed one dies printing nothing."""
+    the URL of the comment the kind is about, as orch.needs_human tells them.
+    One line saying so when nothing is listed; every read comes first, so a
+    failed one dies printing nothing."""
     gh = ap.gh_of()
     rows = gh_or_die("list the %s issues" % STANDING_HUMAN_LABEL, gh.issues_labelled_rows,
                      STANDING_HUMAN_LABEL)
     lines = []
     for row in sorted(rows, key=lambda row: row.number):
         standing = standing_of(row.state, row.labels)
-        if not standing.phase and not standing.is_done():
+        if not may_need_human(standing):
             continue
-        entries = timeline_read_or_die(gh, str(row.number))
-        question, stop = timeline_question(entries), timeline_stop(entries)
-        q_phase = entries[question].info.arg if question is not None else ""
-        stop_phase = entries[stop].info.arg if stop is not None else ""
-        phase = standing.phase
-        if not phase:
-            # A done issue is listed only when its newest stop is a merge or a
-            # sync stop, or orch:sync is still on it, as a failed sync leaves
-            # it.
-            if stop_phase not in DONE_STOP_PHASES:
-                if not standing.is_sync():
-                    continue
-                stop_phase = STANDING_SYNC_PHASE
-            phase = q_phase = stop_phase
-        if question is not None and (stop is None or question > stop):
-            kind = "replied" if timeline_replied(entries) else "question"
-            lines.append((row.number, kind, q_phase, timeline_url(entries, question)))
-        elif stop is not None:
-            lines.append((row.number, "stop", stop_phase, timeline_url(entries, stop)))
-        else:
-            lines.append((row.number, "stop", phase, ""))
+        pending = pending_of(standing, timeline_read_or_die(gh, str(row.number)))
+        if pending is not None:
+            lines.append((row.number, pending.kind, pending.phase, pending.url))
     if not lines:
         stdout_write("nothing pending: no open %s issue of an autopilot flow\n"
                      % STANDING_HUMAN_LABEL)
@@ -1087,6 +1077,29 @@ def backstop_line(log: str) -> str:
     return lines[-1] if lines else ""
 
 
+def dead_session(main: str, claim: ClaimRow, backstop: str) -> Optional[history.HistoryLine]:
+    """The history line of the session whose wrapper died holding <claim>,
+    <backstop> the backstop line of the newest session log of the claim's
+    issue and phase: failed, from the start the name of the claim's log
+    (liveness.claim_log) gives to its last change, with no title, as the tick
+    has none. None when the claim's run started no session: the claim has no
+    log, or the backstop line says that no session ran."""
+    log = liveness.claim_log(main, claim.issue, claim.phase, claim.started)
+    started_at = liveness.log_start(log)
+    if started_at is None:
+        return None
+    if "; " + NO_SESSION_RAN in backstop:
+        return None
+    try:
+        ended = int(os.stat(log).st_mtime)
+    except OSError as error:
+        warn("could not read the last change of %s: %s - its session gets no line in the history"
+             " file" % (log, error.strerror))
+        return None
+    return history.HistoryLine(int(claim.issue), None, claim.phase, started_at, ended,
+                               history.FAILED)
+
+
 def cleanup_stale(tick_run: TickRun, claims, labels_check: Callable[[], None]) -> Set[str]:
     """Stale claims released, bash autopilot_cleanup_stale: every claim of
     <claims> - as read when the tick began - held by this clone (its claim identity,
@@ -1106,7 +1119,10 @@ def cleanup_stale(tick_run: TickRun, claims, labels_check: Callable[[], None]) -
     cleanup early; a GitHub pause file that exists but cannot be read dies
     `could not read <path>` there (github_paused), ending the tick with the
     claim held. Other claim identities' claims - another clone's or another
-    machine's - are never touched. The issues whose claims it released, by
+    machine's - are never touched. The dead session's line (dead_session)
+    is added to the history file before its stop, one that cannot be written
+    warned about and changing nothing else; a later tick's cleanup finds
+    the line and adds no second. The issues whose claims it released, by
     number as <claims> gives them: every other issue <claims> lists stays
     held."""
     ap, main = tick_run.ap, tick_run.main
@@ -1134,6 +1150,11 @@ def cleanup_stale(tick_run: TickRun, claims, labels_check: Callable[[], None]) -
         tail = ("the next tick tries again; if the issue is gone for good, delete the claim ref"
                 " by hand: git push origin :" + claim_ref(int(claim.issue)))
         labels_check()
+        dead = dead_session(main, claim, backstop)
+        if dead is not None:
+            unrecorded = history.history_add(main, dead, ap.sleep)
+            if unrecorded:
+                warn(unrecorded_text(main, dead, unrecorded))
         if stop_contained(tick_run, claim.issue, tail, "failure", claim.phase, detail):
             liveness.issue_forget(main, claim.issue)
             released.add(claim.issue)
@@ -1142,20 +1163,23 @@ def cleanup_stale(tick_run: TickRun, claims, labels_check: Callable[[], None]) -
     return released
 
 
-def done_read(gh) -> List[Tuple[str, Standing]]:
+def done_read(gh) -> List[StateRow]:
     """The tick's one read of the open orch:done issues, bash
-    autopilot_done_read: the done table from the listed rows, with no
-    per-issue read - `(<issue>, <standing>)` for each issue whose row reads
-    OPEN and still at orch:done, oldest first, <standing> the Standing its
-    row gives. A failed listing warns once and gives none; it does not stop
-    the tick."""
+    autopilot_done_read: the listed rows. A failed listing warns once and
+    gives none; it does not stop the tick."""
     label = phase_label("done")
     try:
-        rows = gh.issues_labelled_rows(label)
+        return gh.issues_labelled_rows(label)
     except GhFailed as failed:
         warn("could not list the issues labelled %s: %s - no merged-PR close or sync detection"
              " this tick" % (label, gh_reason(failed.stderr)))
         return []
+
+
+def done_table(rows: List[StateRow]) -> List[Tuple[str, Standing]]:
+    """The done table from done_read's <rows>, with no per-issue read -
+    `(<issue>, <standing>)` for each issue whose row reads OPEN and still at
+    orch:done, oldest first, <standing> the Standing its row gives."""
     table = []
     for row in rows:
         standing = standing_of(row.state, row.labels)
@@ -1163,6 +1187,39 @@ def done_read(gh) -> List[Tuple[str, Standing]]:
             continue
         table.append((str(row.number), standing))
     return table
+
+
+def needs_human_read(tick_run: TickRun, status: StatusFile) -> None:
+    """The one listing of the needs-human issues, and the comments of those
+    that <status> asks for: the only GitHub reads the tick makes for its
+    status file alone, none of them while a GitHub or an early pause holds,
+    one that such a read recorded included. A failed one is warned about and
+    stops nothing."""
+    gh = tick_run.gh
+    held, err, code = capture(lambda: pauses_held(tick_run.ap, tick_run.main))
+    if code:
+        warn("the status file keeps its last needs-human issues: " + err_line(err))
+        return
+    if any(kind != "usage" for kind, _ in held):
+        return
+
+    def entries_of(issue: int) -> Optional[List[Entry]]:
+        if github_paused(tick_run):
+            return None
+        try:
+            return timeline_read_or_raise(gh, str(issue))
+        except GhFailed as failed:
+            warn("could not read the comments of issue #%d for the status file: %s - it keeps"
+                 " what it last had" % (issue, gh_reason(failed.stderr)))
+            return None
+
+    try:
+        rows = gh.issues_labelled_rows(STANDING_HUMAN_LABEL)
+    except GhFailed as failed:
+        warn("could not list the issues labelled %s for the status file: %s - it keeps the last"
+             " ones" % (STANDING_HUMAN_LABEL, gh_reason(failed.stderr)))
+        return
+    status.needs_human_listed(rows, entries_of)
 
 
 def close_missed(tick_run: TickRun,
@@ -1469,7 +1526,8 @@ def housekeeping(tick_run: TickRun, labels_check: Callable[[], None]) -> None:
     tick's <labels_check> runs first, its death ending the tick with the
     stamp unwritten, so the next tick's housekeeping is due again. Then the
     stamp is written; when it cannot be, the step warns and is skipped. The
-    session logs are pruned, a failure warned and never failing the step;
+    session logs are pruned, and the history file's lines older than a year
+    (history_prune), a failure of either warned and never failing the step;
     then the finished sweep /orchestrator:finish runs, its report on stderr,
     a failed sweep warned and never failing the step."""
     ap, main = tick_run.ap, tick_run.main
@@ -1483,7 +1541,26 @@ def housekeeping(tick_run: TickRun, labels_check: Callable[[], None]) -> None:
         warn("could not write the housekeeping stamp %s: housekeeping is skipped" % stamp)
         return
     liveness.logs_prune(main, ap.clock())
+    unpruned = history.history_prune(main, now, ap.sleep)
+    if unpruned:
+        warn("could not drop the old lines of the history file %s: %s"
+             % (history.history_path(main), unpruned))
     finished_sweep(side_run_of(tick_run))
+
+
+def history_filled(tick_run: TickRun, done_rows: List[StateRow],
+                   flow_rows: List[FlowRow]) -> None:
+    """Fills the history file from the session logs where it has not been
+    (history_fill), with the titles of the tick's listings <done_rows> and
+    <flow_rows>, the latter telling the issues in a live phase. A failed fill
+    is warned about and changes nothing else; the next tick tries again."""
+    ap, main = tick_run.ap, tick_run.main
+    titles = {row.number: row.title for row in [*done_rows, *flow_rows]}
+    live = {row.number for row in flow_rows if standing_of(row.state, row.labels).phase}
+    unfilled = history.history_fill(main, live, titles, ap.env, ap.sleep)
+    if unfilled:
+        warn("could not fill the history file %s from the session logs: %s - the next tick tries"
+             " again" % (history.history_path(main), unfilled))
 
 
 # --- pickup ---------------------------------------------------------------------
@@ -1496,23 +1573,26 @@ def rank(phase: str) -> int:
     along first. done is not picked up and has no rank of its own."""
     if phase == STANDING_SYNC_PHASE:
         return 0
-    live = [p for p in PHASES if p != "done"]
-    return len(live) - live.index(phase) if phase in live else len(live) + 1
+    return len(STAGES) - STAGES.index(phase) if phase in STAGES else len(STAGES) + 1
 
 
-def flow_ranked(gh) -> List[Tuple[str, str]]:
-    """The tick's one listing of its flow issues, bash autopilot_flow_ranked:
-    the open issues carrying any live phase label (every phase but done) or
-    orch:sync, listed once, each row's Standing and open blockers read from
-    the row with no per-issue read, the unpickable and the waiting dropped
-    and the rest ranked - (issue, session phase word) by rank, then oldest
-    first. Dies when the listing fails."""
-    labels = [phase_label(p) for p in PHASES if p != "done"] + [STANDING_SYNC_LABEL]
+def flow_read(gh) -> List[FlowRow]:
+    """The tick's one listing of its flow issues: the open issues carrying
+    any live phase label (every phase but done) or orch:sync. Dies when the
+    listing fails."""
+    labels = [phase_label(p) for p in STAGES] + [STANDING_SYNC_LABEL]
     try:
-        rows = gh.issues_any_labelled_rows(*labels)
+        return gh.issues_any_labelled_rows(*labels)
     except GhFailed as failed:
         die("could not list the issues labelled %s: %s"
             % (any_labels_phrase(labels), gh_reason(failed.stderr)))
+
+
+def flow_ranked(rows: List[FlowRow]) -> List[Tuple[str, str]]:
+    """flow_read's <rows> ranked, bash autopilot_flow_ranked: each row's
+    Standing and open blockers read from the row with no per-issue read, the
+    unpickable and the waiting dropped and the rest ranked - (issue, session
+    phase word) by rank, then oldest first."""
     ranked = []
     for row in rows:
         standing = startable_standing(row)
@@ -1520,6 +1600,18 @@ def flow_ranked(gh) -> List[Tuple[str, str]]:
             phase = standing.session_phase()
             ranked.append((rank(phase), row.number, phase))
     return [(str(n), phase) for _, n, phase in sorted(ranked)]
+
+
+def flow_blocked(rows: List[FlowRow]) -> List[Tuple[FlowRow, str]]:
+    """The waiting issues flow_ranked drops from <rows>: each row the Pickup
+    rule would start but for an open blocker, with its session phase word,
+    oldest first."""
+    blocked = []
+    for row in sorted(rows, key=lambda row: row.number):
+        standing = standing_of(row.state, row.labels)
+        if standing.pickable() and startable_standing(row) is None:
+            blocked.append((row, standing.session_phase()))
+    return blocked
 
 
 class PickupStop(Exception):
@@ -1717,7 +1809,7 @@ def spawn_run(tick_run: TickRun, issue: str) -> None:
         child.wait()
 
 
-def pickup(tick_run: TickRun, issue: str, phase: str, limited: bool) -> None:
+def pickup(tick_run: TickRun, issue: str, phase: str, limited: bool) -> bool:
     """Steps 2 to 5 of a tick for the claimed issue #<issue>, bash
     autopilot_pickup. A refusal or a failed step ends in one stop and the
     tick goes on; a stop that cannot land is contained (stop_contained) and
@@ -1727,7 +1819,9 @@ def pickup(tick_run: TickRun, issue: str, phase: str, limited: bool) -> None:
     counted); if that fails the claim stays held for stale cleanup. A GitHub
     pause file that exists but cannot be read dies `could not read <path>`
     at that check after a failed step (github_paused): no stop, the claim
-    held and the tick ended. Past every step, the run starts."""
+    held and the tick ended. Past every step, the run starts. Whether the
+    claim is still held once it returns: not once a stop has landed or the
+    claim ref is deleted."""
     try:
         pickup_steps(tick_run, issue, phase, limited)
     except PickupStop as stop:
@@ -1737,11 +1831,46 @@ def pickup(tick_run: TickRun, issue: str, phase: str, limited: bool) -> None:
             except GhFailed:
                 warn("could not delete the claim ref on issue #%s; it stays held for stale"
                      " cleanup" % issue)
-            return
-        stop_contained(tick_run, issue, "%s: %s; a later tick's stale cleanup stops it"
-                       % (stop.kind, stop.text), stop.kind, phase, stop.text)
-        return
+                return True
+            return False
+        return not stop_contained(
+            tick_run, issue, "%s: %s; a later tick's stale cleanup stops it"
+            % (stop.kind, stop.text), stop.kind, phase, stop.text)
     spawn_run(tick_run, issue)
+    return True
+
+
+# --- one pass -------------------------------------------------------------------
+
+
+def early_pauses(main: str, reserve: int) -> List[LimitPause]:
+    """The early GitHub pauses a tick obeys under the main checkout <main>,
+    one per pool, core first: none at a github-reserve <reserve> of 0, which
+    turns the early pause off, a recorded one included."""
+    if reserve <= 0:
+        return []
+    return [early_pause(main, pool) for pool in ("core", "graphql")]
+
+
+def pauses_held(ap: Autopilot, main: str) -> List[Tuple[str, str]]:
+    """The kind (usage, github or early) and the end of each Limit pause that
+    holds under the main checkout <main>, changing and saying nothing. Dies
+    as LimitPause.ends does, and on a github-reserve out of range."""
+    reserve = int(ap.setting("github-reserve")[0])
+    pauses = [("usage", usage_pause(main)), ("github", github_pause(main))]
+    pauses += [("early", pause) for pause in early_pauses(main, reserve)]
+    ends = [(kind, pause.ends(ap.clock())) for kind, pause in pauses]
+    return [(kind, end) for kind, end in ends if end is not None]
+
+
+def status_file_of(ap: Autopilot, main: str, cap: int, slots: int) -> StatusFile:
+    """This tick's status file under the main checkout <main>, for a tick
+    with the cap <cap> and <slots> sync slots."""
+    repo = ap.pin.resolve()
+    head = {"repo": None if repo is None else repo.name,
+            "version": plugin_version(default_plugin_root()) or None,
+            "cap": cap, "sync_slots": slots}
+    return StatusFile(main, ap.git, ap.env, ap.clock, head)
 
 
 def tick_verb(ap: Autopilot) -> int:
@@ -1752,21 +1881,24 @@ def tick_verb(ap: Autopilot) -> int:
     the early-pause quota read, the read of the claims on origin that the held
     issues are taken from and the stale claims released from it, one read of
     the done issues, the merged-PR close (which needs no session, so the usage
-    and early pauses never hold it), the three limit-pause checks (usage, core,
-    graphql), the upkeep of the merge approvals (approvals_tend, which reads the
-    claims afresh before it withdraws one) and the merge queue's steps on the
-    PRs it found approved (merge_queue_run, at most one per base branch), which
-    an early pause holds and a usage pause does not (a held usage or early pause
-    ends the tick after them), the hourly housekeeping, sync detection when
-    auto-sync is true, from the done table less the issues the close closed, then Pickup.
+    and early pauses never hold it), the reads of the needs-human issues for
+    the status file (which the usage pause does not hold), the three
+    limit-pause checks (usage, core, graphql), the upkeep of the merge
+    approvals (approvals_tend, which reads the claims afresh before it
+    withdraws one) and the merge queue's steps on the PRs it found approved
+    (merge_queue_run, at most one per base branch), which an early pause holds
+    and a usage pause does not (a held usage or early pause ends the tick after
+    them), the hourly housekeeping, sync detection when auto-sync is true, from
+    the done table less the issues the close closed, then Pickup.
     The label check is no step of its own: one labels_check_once, made here, runs with
     the hourly housekeeping and just before the tick's first label write -
     its first stale stop, its first sync request filed, or its first claim,
     a merge queue step's included -
     at most once a tick, so a tick that reaches none of them reads no
     labels. One listing of the flow issues ranks them, those waiting on an
-    open blocker dropped before the cap is looked at (flow_ranked); a phase
-    is claimed while the claim count is below the cap, a sync request while
+    open blocker dropped before the cap is looked at (flow_ranked), and tells
+    the history file's one fill which are in a live phase (history_filled); a
+    phase is claimed while the claim count is below the cap, a sync request while
     it is below the cap plus the sync slots (half the cap, rounded down),
     and the first phase issue the cap leaves no room for ends the loop. The
     claims read decides which issues are held: those it lists less those
@@ -1791,8 +1923,11 @@ def tick_verb(ap: Autopilot) -> int:
     already held - now only a claim another watcher took since the claims
     read, a lost race - skips its issue silently; one that fails for
     another reason stops the tick, naming it. The tick ends after stale
-    cleanup, after the merge queue's steps, after housekeeping and after any
-    pickup that leave a GitHub pause holding."""
+    cleanup, after the reads for the status file, after the merge queue's
+    steps, after housekeeping and after any pickup that leave a GitHub pause
+    holding. The status file (orch.status_file) is written before all that and
+    once it is over, a tick a pause ended early included, but not by one that
+    dies; nothing about it stops the tick."""
     gate(ap)
     # Exported to every child; the gh adapter's limit handling
     # reads it to record a GitHub limit the tick meets.
@@ -1806,45 +1941,79 @@ def tick_verb(ap: Autopilot) -> int:
         os.chdir(main)
     except OSError:
         die("could not enter the main checkout " + main)
-    # Making the adapter makes no GitHub call: while the pause below holds,
+    # The sync slots: half the cap, rounded down.
+    slots = cap // 2
+    status = status_file_of(ap, main, cap, slots)
+    status.begin()
+    # Making the adapter makes no GitHub call: while a GitHub pause holds,
     # the tick still makes none.
-    tick_run = tick_run_of(ap, main)
-    gh = tick_run.gh
+    paused = tick_pass(tick_run_of(ap, main), cap, slots, auto_sync == "true", grace,
+                       status)
+    status.end(paused, lambda: pauses_held(ap, main))
+    return 0
+
+
+def claim_now(tick_run: TickRun, issue: str, phase: str) -> ClaimRow:
+    """The claim this tick takes now on issue #<issue> with the phase word
+    <phase>, as the claims read would list it."""
+    ap = tick_run.ap
+    return ClaimRow(issue, host_id(ap.env, tick_run.main), str(os.getpid()), phase,
+                    epoch_iso(int(ap.clock())))
+
+
+def tick_pass(tick_run: TickRun, cap: int, slots: int, auto_sync: bool, grace: float,
+              status: StatusFile) -> bool:
+    """tick_verb's steps from the GitHub limit pause check on, telling
+    <status> what they read and do; the merge queue waits <grace> seconds for
+    a PR with no checks. Whether a Limit pause ended them early."""
+    ap, main, gh = tick_run.ap, tick_run.main, tick_run.gh
     if pause_until(tick_run, github_pause(main)):
-        return 0
+        return True
     reserve = int(ap.setting("github-reserve")[0])
     github_early(tick_run, reserve)
     labels_check = labels_check_once(gh)
     claims = claims_read_or_die(gh)
+    status.claims_read(claims)
     # The held issues are the read's claims less those cleanup released: a
     # claim create on any of them is rejected by origin, whoever holds it.
     released = cleanup_stale(tick_run, claims, labels_check)
+    status.claims_released(released)
     held = {claim.issue for claim in claims} - released
     if pause_until(tick_run, github_pause(main)):
-        return 0
-    table = close_missed(tick_run, done_read(gh))
+        return True
+    done_rows = done_read(gh)
+    status.titles_read(done_rows)
+    table = close_missed(tick_run, done_table(done_rows))
+    needs_human_read(tick_run, status)
+    if pause_until(tick_run, github_pause(main)):
+        return True
     usage_paused = pause_until(tick_run, usage_pause(main))
-    # A reserve of 0 turns the early pause off, a recorded one included.
-    early_paused = reserve > 0 and (pause_until(tick_run, early_pause(main, "core"))
-                                    or pause_until(tick_run, early_pause(main, "graphql")))
+    early_paused = any(pause_until(tick_run, pause) for pause in early_pauses(main, reserve))
     # Neither the approvals nor the merge queue starts a session, so a usage
     # pause does not hold them.
-    if not early_paused and not github_paused(tick_run):
+    if not early_paused:
         approver = Approver(gh)
         queued = approvals_tend(tick_run, approver, held)
         if not github_paused(tick_run):
-            held |= merge_queue_run(tick_run, approver, queued, grace, labels_check)
+            merging = merge_queue_run(tick_run, approver, queued, grace, labels_check)
+            for issue in sorted(merging):
+                status.claim_taken(claim_now(tick_run, issue, STANDING_MERGE_PHASE))
+            held |= merging
     count = len(held)
     if usage_paused or early_paused or pause_until(tick_run, github_pause(main)):
-        return 0
+        return True
     housekeeping(tick_run, labels_check)
     if pause_until(tick_run, github_pause(main)):
-        return 0
-    if auto_sync == "true":
+        return True
+    if auto_sync:
         sync_detect(gh, table, labels_check)
-    slots = cap // 2
+    flow_rows = flow_read(gh)
+    ranked = flow_ranked(flow_rows)
+    status.titles_read(flow_rows)
+    status.flow_listed(ranked, flow_blocked(flow_rows))
+    history_filled(tick_run, done_rows, flow_rows)
     pid = os.getpid()
-    for issue, phase in flow_ranked(gh):
+    for issue, phase in ranked:
         sync = phase == STANDING_SYNC_PHASE
         if count >= (cap + slots if sync else cap):
             if sync:
@@ -1857,6 +2026,7 @@ def tick_verb(ap: Autopilot) -> int:
         # The wrapper an earlier tick of this clone started for the issue
         # may outlive its release: the issue waits for it, silently.
         if liveness.run_alive(main, issue, ap.env):
+            status.session_ending(issue)
             continue
         # The listing may be served late: the issue itself is read, once,
         # before the claim. One no longer pickable, at another phase, or
@@ -1867,20 +2037,28 @@ def tick_verb(ap: Autopilot) -> int:
             die("could not read issue #%s: %s" % (issue, gh_reason(failed.stderr)))
         standing = startable_standing(row)
         if standing is None or standing.session_phase() != phase:
+            status.passed_over(issue)
             continue
         # Before the claim: a check that dies leaves no claim held.
         labels_check()
+        claim = claim_now(tick_run, issue, phase)
         code, reason = standing_claim(gh, issue, phase, pid, ap.env, main, ap.clock)
         if code == 2:
+            status.passed_over(issue)
             continue
         if code:
             die("could not claim issue #%s: %s - the tick stops" % (issue, reason))
         liveness.tick_begin(main, issue, pid, ap.env)
         count += 1
-        pickup(tick_run, issue, phase, standing.limited)
+        claim_kept = pickup(tick_run, issue, phase, standing.limited)
+        if claim_kept:
+            status.claim_taken(claim)
         if pause_until(tick_run, github_pause(main)):
-            return 0
-    return 0
+            # A pickup that met the limit gave its claim back: the issue is
+            # still next, held back by the pause.
+            return True
+        status.passed_over(issue)
+    return False
 
 
 # --- run ------------------------------------------------------------------------
@@ -1917,6 +2095,9 @@ SYNC_PROMPT = ("Run the orchestrator:orch-sync skill's autopilot branch in this 
 AUTOPILOT_STOP_ATTEMPTS = 3
 AUTOPILOT_BACKSTOP_PREFIX = ("autopilot run: the stop chain failed after %d attempts - "
                              % AUTOPILOT_STOP_ATTEMPTS)
+# What the closing clause of a backstop line says of a run that started no
+# session, which stale cleanup reads there (dead_session).
+NO_SESSION_RAN = "no session ran"
 
 
 def mode_require(ap: Autopilot) -> str:
@@ -2055,7 +2236,61 @@ def started(ap: Autopilot, argv: List[str], **how) -> int:
     return exit_status(child.wait())
 
 
-def session_end(tick_run: TickRun, issue: str, phase: str, log: str, rc: int, mine) -> int:
+def unrecorded_text(main: str, ended: history.HistoryLine, reason: str) -> str:
+    """The warning that the session <ended> could not be added to the
+    history file under <main>, for <reason>."""
+    return "could not add issue #%d's session to the history file %s: %s" % (
+        ended.issue, history.history_path(main), reason)
+
+
+def released_result(standing: Standing, phase: str) -> str:
+    """The result of a session of <phase> that released its claim, from its
+    issue's <standing> after it. A sync's: failed with needs-human added
+    and orch:sync kept (sync-fail), asked with needs-human in orch:sync's
+    place (its dropped-intent stop). A phase's: finished once the issue
+    stands at a later phase, whatever that phase's session did since; at
+    its own phase still, asked with needs-human on, and else to go on in
+    another session. Unknown at an earlier phase or at none, where the
+    labels were moved by another hand."""
+    if phase == STANDING_SYNC_PHASE:
+        if standing.sync:
+            return history.FAILED if standing.human else history.CONTINUES
+        return history.ASKED if standing.human else history.FINISHED
+    current = standing.phase or ("done" if standing.is_done() else "")
+    if phase not in PHASES or current not in PHASES:
+        return history.UNKNOWN
+    if current == phase:
+        return history.ASKED if standing.human else history.CONTINUES
+    later = PHASES.index(current) > PHASES.index(phase)
+    return history.FINISHED if later else history.UNKNOWN
+
+
+def session_result(tick_run: TickRun, ended: history.HistoryLine, outcome: str, log: str) -> str:
+    """The result of the session <ended> tells of, whose end was <outcome>:
+    a failure or a limit stop is told by the outcome alone, a released claim
+    by one read of the issue. A read that fails gives an unknown result,
+    warned about and noted in the session log <log>."""
+    if outcome != "released":
+        return history.FAILED if outcome == "failure" else history.LIMITED
+    standing, reason = standing_read(tick_run.gh, ended.issue)
+    if standing is None:
+        log_warn(log, "autopilot run: could not read issue #%d: %s - the session's result in the"
+                      " history file is unknown" % (ended.issue, reason))
+        return history.UNKNOWN
+    return released_result(standing, ended.phase)
+
+
+def session_recorded(tick_run: TickRun, ended: history.HistoryLine, log: str) -> None:
+    """Adds the ended session <ended> to the history file. A line that
+    cannot be written is warned about, noted in the session log <log>, and
+    changes nothing else."""
+    reason = history.history_add(tick_run.main, ended, tick_run.ap.sleep)
+    if reason:
+        log_warn(log, "autopilot run: " + unrecorded_text(tick_run.main, ended, reason))
+
+
+def session_end(tick_run: TickRun, issue: str, phase: str, log: str, rc: int, mine,
+                ended: Optional[history.HistoryLine]) -> int:
     """What a run does once its session has exited <rc>, bash
     autopilot_session_end: the claim <mine> held before the session, still
     held (or, with none before, any claim now), decides a stop; a released
@@ -2068,13 +2303,22 @@ def session_end(tick_run: TickRun, issue: str, phase: str, log: str, rc: int, mi
     the claim held. Dies, before any write, when the claims cannot be
     read, or `could not read <path>` when a hit file that exists cannot be
     read (liveness.hit_take), the hit file kept, no pause written and no
-    stop posted."""
+    stop posted. <ended>, the session's history line with its result still
+    unknown (None when no session was started), is added to the history file
+    with its result (session_result) before the stop, and as it is before
+    such a death."""
     ap, main = tick_run.ap, tick_run.main
-    claim = claim_of(claims_read_or_die(tick_run.gh), issue)
+    try:
+        claim = claim_of(claims_read_or_die(tick_run.gh), issue)
+        hit_epoch = iso_epoch(liveness.hit_take(main, issue)) or 0
+    except SystemExit:
+        # How the session ended cannot be told: <ended> says so.
+        if ended is not None:
+            session_recorded(tick_run, ended, log)
+        raise
     held = claim is not None and (mine is None or claim == mine)
     now = ap.clock()
     said = session_log_read(log, now)
-    hit_epoch = iso_epoch(liveness.hit_take(main, issue)) or 0
     outcome, limit = "failure", None
     if not held:
         outcome = "released"
@@ -2090,6 +2334,9 @@ def session_end(tick_run: TickRun, issue: str, phase: str, log: str, rc: int, mi
         usage_pause(main).extend(pause, now, log)
     if outcome == "github":
         github_pause(main).extend(hit_epoch, now, log)
+    if ended is not None:
+        result = session_result(tick_run, ended, outcome, log)
+        session_recorded(tick_run, ended._replace(result=result), log)
     closing = "the session exited with code %d" % rc
     if outcome == "released":
         note = "autopilot run: issue #%s's session exited %d with its claim released" % (issue, rc)
@@ -2111,7 +2358,9 @@ def session_end(tick_run: TickRun, issue: str, phase: str, log: str, rc: int, mi
     detail = closing + "; "
     if said.reply:
         detail += "it ended on: *%s*; " % said.reply
-    return stop_attempts(tick_run, issue, log, closing, lambda chain: standing_stop(
+    # The backstop line alone says that the launcher could not be started.
+    ending = closing if ended is not None else "%s; %s" % (closing, NO_SESSION_RAN)
+    return stop_attempts(tick_run, issue, log, ending, lambda chain: standing_stop(
         chain, "failure", phase, detail + "log: " + log))
 
 
@@ -2152,15 +2401,17 @@ def run_verb(ap: Autopilot, issue: str) -> int:
 def run_session(tick_run: TickRun, side: str, issue: str, recorded: str, mode: str) -> int:
     """run_verb's part under the run record."""
     ap, main, gh = tick_run.ap, tick_run.main, tick_run.gh
-    standing, reason = standing_read(gh, int(issue))
-    if standing is None:
+    try:
+        state, labels, title = gh.issue_state_labels_title(int(issue))
+    except GhFailed as failed:
         # A read that met a GitHub limit (a pause holds once it has failed)
         # runs no session and makes no stop: only the claim is released.
         if github_paused(tick_run):
             claim_release_only(tick_run, issue, recorded,
-                               "no session ran: the start-up read met a GitHub limit")
+                               NO_SESSION_RAN + ": the start-up read met a GitHub limit")
             return 0
-        gh_die("read issue #" + issue, reason)
+        gh_die("read issue #" + issue, gh_reason(failed.stderr))
+    standing = standing_of(state, labels)
     prompt, phase = PHASE_PROMPT, recorded
     # A sync request is told by orch:sync on a done issue; its phase word is
     # sync.
@@ -2178,12 +2429,12 @@ def run_session(tick_run: TickRun, side: str, issue: str, recorded: str, mode: s
         _, err, code = capture(lambda: review_budget_record(ap, gh, side))
         if code:
             if github_paused(tick_run):
-                claim_release_only(tick_run, issue, phase, "no session ran: the first-loop"
+                claim_release_only(tick_run, issue, phase, NO_SESSION_RAN + ": the first-loop"
                                    " review's budget record met a GitHub limit")
                 return 0
             detail = ("could not record the plan's Budget as the review budget: "
                       + step_reason(err))
-            stop_attempts(tick_run, issue, log, "no session ran", lambda chain: standing_stop(
+            stop_attempts(tick_run, issue, log, NO_SESSION_RAN, lambda chain: standing_stop(
                 chain, "failure", "review", detail))
             return 0
         stderr_write(err)
@@ -2202,12 +2453,20 @@ def run_session(tick_run: TickRun, side: str, issue: str, recorded: str, mode: s
             "--strict-mcp-config", "--exclude-dynamic-system-prompt-sections",
             "--append-system-prompt", AUTOPILOT_SYSTEM_PROMPT,
             "--output-format", "stream-json", "--verbose"]
+    session, rc = None, 1
     try:
         with open(log, "wb") as out:
-            rc = started(ap, argv, cwd=side, env=session_env, stdin=subprocess.DEVNULL,
-                         stdout=out, stderr=subprocess.STDOUT)
+            session, rc = child_start(ap, argv, cwd=side, env=session_env,
+                                      stdin=subprocess.DEVNULL, stdout=out,
+                                      stderr=subprocess.STDOUT)
+            if session is not None:
+                rc = exit_status(session.wait())
     except OSError:
-        rc = 1
+        pass
+    ended = None
+    if session is not None:
+        ended = history.HistoryLine(int(issue), title, phase, liveness.log_start(log),
+                                    int(ap.clock()), history.UNKNOWN)
     # The session's verification runs end with it. A child process, so a
     # failing stop, whatever its cause (a group surviving KILL is one), never
     # ends this wrapper; a failed stop is a line in the log and changes nothing else.
@@ -2223,7 +2482,7 @@ def run_session(tick_run: TickRun, side: str, issue: str, recorded: str, mode: s
     usage = github_usage(before, pools_read(gh) if before else [])
     if usage is not None:
         log_append(log, "autopilot run: GitHub API usage this session: %s\n" % usage)
-    return session_end(tick_run, issue, phase, log, rc, mine)
+    return session_end(tick_run, issue, phase, log, rc, mine, ended)
 
 
 # Each verb that takes a fixed number of arguments: that number, what its

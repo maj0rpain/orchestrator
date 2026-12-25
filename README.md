@@ -75,6 +75,9 @@ itself once its last blocker closes.
 To run the watcher isolated from your machine instead, use the
 [container](docs/how-it-works.md#the-container).
 
+To watch every autopilot container on a machine from one read-only web page, on
+your phone too, turn on the [dashboard](docs/how-it-works.md#dashboard).
+
 Setup, scheduling, and the question format are in
 [docs/how-it-works.md](docs/how-it-works.md#autopilot).
 

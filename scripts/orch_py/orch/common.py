@@ -18,6 +18,7 @@ every run:
   verb reads its knobs with;
 - the line helpers: without_cr, first_line, lines_of, byte_lines and
   join_lines (awk's records read and printed), and list_join;
+- the tolerant JSON read: json_object, a text's object or an empty one;
 - the file reads: read_text (as bash's $(<file) gives it), read_raw,
   read_bytes, read_bytes_opt, file_lines and nonempty_file, the dying reads
   read_or_die, read_existing_or_die, read_text_or_die, file_or_die,
@@ -34,8 +35,8 @@ every run:
   move_files_aside, the move of named files aside into a folder, every name
   checked before the first move;
 - the state word: state_word over STATE_WORDS, GitHub's state as a message
-  prints it; and the dir stamp: dir_stamp, a directory name's UTC stamp, and
-  DIR_STAMP_PATTERN, its shape;
+  prints it; and the dir stamp: dir_stamp, a directory name's UTC stamp, with
+  DIR_STAMP_FORMAT, its time format, and DIR_STAMP_PATTERN, its shape;
 - the call helpers: capture (bash's capture of a call's stderr and death),
   capture_quiet (the same with the call's stdout dropped),
   subshell (the status a call ends with, as bash's subshell gives it),
@@ -392,6 +393,21 @@ def lines_of(text: str) -> List[str]:
     return lines
 
 
+def json_object(text: str) -> Dict[str, Any]:
+    """The JSON object <text> holds; an empty one where it holds none, a text
+    cut short or nested too deep among them."""
+    # Deferred: the hooks load this module on every call, most of which read
+    # no JSON.
+    import json
+
+    try:
+        value = json.loads(text)
+    except (ValueError, RecursionError):
+        # A text nested too deep is a RecursionError.
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
 def byte_lines(data: bytes) -> List[bytes]:
     """<data>'s lines as awk reads its records: split on newlines, a final
     newline ending the last line rather than starting an empty one."""
@@ -609,15 +625,17 @@ def state_word(state: str) -> str:
     return STATE_WORDS.get(state, state)
 
 
-# dir_stamp's shape as a regular expression, owned here beside it so a name
-# test elsewhere (the session log prune) follows a change to it.
+# dir_stamp's time format and its shape as a regular expression, owned here
+# beside it so a name test or a stamp's read elsewhere (the session logs')
+# follows a change to it.
+DIR_STAMP_FORMAT = "%Y%m%d-%H%M%S"
 DIR_STAMP_PATTERN = r"[0-9]{8}-[0-9]{6}"
 
 
 def dir_stamp(clock: Callable[[], float] = time.time) -> str:
-    """The time <clock> reads, in UTC, as a directory name's stamp:
-    %Y%m%d-%H%M%S."""
-    return time.strftime("%Y%m%d-%H%M%S", time.gmtime(clock()))
+    """The time <clock> reads, in UTC, as a directory name's stamp,
+    DIR_STAMP_FORMAT."""
+    return time.strftime(DIR_STAMP_FORMAT, time.gmtime(clock()))
 
 
 def capture(call: Callable[[], Any]) -> Tuple[Any, str, int]:

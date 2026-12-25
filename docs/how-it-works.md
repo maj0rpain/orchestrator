@@ -435,6 +435,24 @@ the PR is merged, set aside or no longer approved, so removing `needs-human`
 starts a fresh wait. Losing the file only starts the wait again. One that
 cannot be written or removed is named in the watcher's log; while it cannot be
 written, the queue waits.
+The watcher also writes two files into its clone's `.orchestrator/autopilot/`,
+whether or not a dashboard reads them (see **Dashboard**):
+
+- **`status.json`**, the **status file**. Each tick writes it at its start,
+  renewing its time, and again at its end: what runs, what needs you, what comes
+  next and why it has not started, and any limit pause. A tick that a pause ends
+  early writes it too, with the last data of what it did not read. For this file
+  alone the tick lists the `needs-human` issues, and reads the comments of those
+  that have changed since it last read them.
+- **`history.jsonl`**, the history file: a line for each ended session, with its
+  issue, phase, start, end and result. The session's own run adds it, and a tick
+  adds the line of a session whose process died. The first tick that finds the
+  file missing or not yet filled fills it from the session logs still there,
+  keeping the lines it has, and the tick's hourly housekeeping drops lines older
+  than a year.
+
+A file that cannot be written is warned about. It stops no tick and no session,
+and changes no exit status.
 
 ### Setup
 
@@ -535,13 +553,15 @@ container is the boundary. Copy `docker/.env.example` to `docker/.env`
   `.env` fixed, writes or clears every key again.
 
 The repo is cloned into a named volume on first start and reused after, so
-side checkouts, flow state and logs survive a restart. Every start, the first
-included, confirms the clone's origin as `REPO`. A clone whose origin is
-another name - another repo, a renamed repo's current name, or `owner/name`
-where `REPO` spells out `github.com/owner/name` - is refused, not repaired, and
-kept: set `REPO` to the value the line names to use that clone, or, for a
-different repo, remove the repo volume (`docker compose down -v`) or run a
-separate compose project (`-p <name>`).
+side checkouts, flow state, logs and the watcher's status and history files
+survive a restart and a rebuild. Every start, the first included, confirms the
+clone's origin as `REPO`. A clone whose origin is another name - another repo, a
+renamed repo's current name, or `owner/name` where `REPO` spells out
+`github.com/owner/name` - is refused, not repaired, and kept: set `REPO` to the
+value the line names to use that clone, or, for a different repo, remove the
+repo volume (`docker compose down -v`) or run a separate compose project
+(`-p <name>`). Docker keeps a volume that the dashboard still mounts: take the
+dashboard down first (see **Dashboard**).
 A clone is reused only once it is known to be finished: the
 entrypoint records a finished clone with an `orchestrator-clone-finished` file
 in its `.git`, and a volume cloned before that file existed counts as finished
@@ -562,11 +582,12 @@ that cannot be listed is refused with `clone: cannot read <dir>`, never cloned
 into.
 Session logs stay
 where the watcher writes them, under `.orchestrator/autopilot/logs/` in that
-volume, and the watcher deletes those last modified more than 14 days ago. At
-most once an hour it also sweeps finished side checkouts, as
-`/orchestrator:finish` does: each has its flow archived, its worktree removed
-and its local branch deleted. The watcher's stderr is the container's output,
-shown by `docker compose logs`.
+volume, and the watcher deletes those last modified more than 14 days ago. The
+history file, `.orchestrator/autopilot/history.jsonl`, keeps each session's
+times and result for a year, so they outlive the logs. At most once an hour the
+watcher also sweeps finished side checkouts, as `/orchestrator:finish` does:
+each has its flow archived, its worktree removed and its local branch deleted.
+The watcher's stderr is the container's output, shown by `docker compose logs`.
 
 The image runs `tini` as PID 1, with the watcher as its only child. tini reaps
 the orphaned processes reparented to it, such as finished session wrappers and
@@ -621,7 +642,9 @@ container does not see a newer plugin until it is rebuilt. Pull the checkout
 and run `scripts/autopilot-up.py`: it brings up `docker/.env` as
 the default project and each `docker/.env.<name>` as project `<name>` (never
 `.env.example`; a `docker/.env.default` is refused with a failed line of its
-own, since `default` means `.env`), creating a project not yet created and
+own, since `default` means `.env`, and so are a `docker/.env.dashboard`, since
+`dashboard` means the dashboard, and a `docker/.env.orch-dashboard`, since that
+is the dashboard's own project), creating a project not yet created and
 rebuilding one that exists, so it is also how a new project starts. Name
 projects to limit it (`scripts/autopilot-up.py work`; `default` means
 `.env`). `--fresh` builds
@@ -657,6 +680,19 @@ container keeps its claim identity in the repo volume, so its watcher stops a
 killed phase's issue as a failure; claims left by containers recreated before
 #1603 carry another identity, and `/orchestrator:health` reports them with
 their release command.
+
+While `docker/dashboard.env` exists, a run with no names brings up the
+**dashboard** too, after the autopilots, and prints a summary line for it like
+theirs. The name `dashboard` brings it up alone, or beside the autopilots named
+with it (`scripts/autopilot-up.py work dashboard`). It mounts the repo volume of
+every autopilot whose env file and volume exist, whichever were named. It runs
+no session, so it is never busy and `--force` makes no difference to it;
+`--fresh` applies to its build. A dashboard that fails gives a `failed` line and
+a non-zero exit, and changes nothing for the autopilots: a failed build, or
+volumes Docker cannot list, leave a running dashboard as it was, and after a
+failed start the next run tries again. Without `docker/dashboard.env` there is
+no dashboard: naming it fails, and one still there is left alone, with a
+`skipped` line that says how to remove it.
 
 On Windows, run `python scripts/autopilot-up.py` from PowerShell with
 Windows' own Python, or the same command inside WSL. Under WSL, turn on Docker
@@ -705,6 +741,118 @@ have a scheduler (cron or similar) call `orch.sh autopilot tick`. The **pickup
 rule**: open, neither `orch:running` nor `needs-human`, and either a phase
 label other than `orch:done` with no open blocker, or `orch:done` with a sync
 request, while no limit pause holds.
+
+### Dashboard
+
+The dashboard is a read-only web page over every autopilot container on one
+machine. It runs in a small container of its own and reads the status files,
+histories and session logs in the autopilots' volumes. It is off until you turn
+it on, and does not show a watcher that runs outside a container.
+
+**Turning it on.** In the plugin checkout, copy `docker/dashboard.env.example`
+to `docker/dashboard.env` (gitignored, and kept out of the images), then run
+`scripts/autopilot-up.py`. That also updates the autopilots, which write the
+files the page needs from this version on. The page is then at
+<http://localhost:8787>. The settings file may stay empty. It can set:
+
+- **`ORCH_DASHBOARD_PORT`**, the port on this machine (default 8787).
+- **`ORCH_DASHBOARD_NAME`**, one more host name the page answers to, such as the
+  machine's short name in the tailnet. It answers to `localhost`, `127.0.0.1`
+  and names ending in `.ts.net` anyway, and refuses any other. This changes
+  which name is answered, never who can reach the port.
+
+A change takes effect at the next run of the script, with no names or with
+`dashboard`. So does a new autopilot: it appears once its volume exists and such
+a run has mounted it.
+
+**What it shows**, from top to bottom, all repos mixed:
+
+- **Repos**: whether each watcher reports, its limit pauses, and its plugin
+  version, with how many releases it is behind. A watcher whose status file is
+  older than three minutes is shown in red as not reporting. "Needs an update"
+  means that there is no status file yet, or that a file has a format the
+  dashboard does not know: update that autopilot, or the dashboard if it is the
+  older one. Tap a repo to narrow the page to it, and again to show all. Tap the
+  version of a repo that is behind to read what is new since.
+- **Usage**: how much of the weekly Claude usage is spent and when it resets,
+  from the newest reading in any session log. It is left out when there is none.
+- **Needs you**: each question, reply and stop, linked to its comment on GitHub.
+  You answer there; a replied one stays until `needs-human` is taken off.
+- **Running now**: each session's issue, its flow's time so far in total and per
+  stage, the tickets being built and the current step. Tap the step for the last
+  20.
+- **Up next**, with the reason each has not started.
+- **Done in the last 24 hours**: each flow whose PR became ready, with its total
+  time, the time per stage and how much of the total was waiting, when that is
+  more than five minutes. Every other session that ended in that time follows,
+  with its result.
+- **Typical times**: for each repo, the median time per stage and in total over
+  the flows done in the last 30 days, and the time the slowest tenth exceeds. It
+  takes at least five such flows.
+
+The page asks for new data every 10 seconds while it is visible, and can be
+added to a phone's home screen.
+
+**What it can reach.** The page changes nothing: the server answers only reads,
+and its container mounts the volumes read-only. That container holds no GitHub
+token, no Claude credential and no autopilot's env file. Its port is published
+on the machine's loopback address only, so neither your local network nor the
+internet reaches it. Its one outside connection reads the plugin's public
+changelog, without a token and at most once an hour. It has no login: whoever
+reaches it can read issue titles and the sessions' last steps.
+
+**On your phone and other PCs, with Tailscale.** `tailscale serve` makes the
+page available to the devices of your tailnet. The plugin never runs it; set it
+up once by hand:
+
+1. Install Tailscale on the machine that runs the dashboard and on each device
+   that is to open it, all in the same tailnet.
+2. Enable HTTPS for the tailnet: on the **DNS** page of the Tailscale admin
+   console, turn on MagicDNS, then **HTTPS Certificates**. The machine's full
+   name then appears in a public certificate log, so rename the machine first if
+   its name should not.
+3. On the machine that runs the dashboard, run:
+
+   ```sh
+   tailscale serve --bg 8787
+   ```
+
+   Give your own port if you set one. On Windows with Docker Desktop, run it in
+   PowerShell on Windows itself, with Tailscale for Windows, never inside WSL:
+   Docker Desktop publishes the port on Windows' loopback address, also when the
+   up script ran in WSL. On Linux it may need `sudo`.
+4. Open the address it prints, `https://<machine>.<tailnet>.ts.net`, on the
+   other device. `tailscale serve status` prints it again.
+
+With `--bg` it keeps serving after the terminal closes and after a restart.
+Every device your tailnet's access rules let reach this machine can open the
+page, whoever uses it. Do not use `tailscale funnel`, which would open the page
+to the whole internet. To undo the `serve` command, run on the same machine:
+
+```sh
+tailscale serve --https=443 off
+```
+
+After a change of `ORCH_DASHBOARD_PORT`, run the `serve` command again with the
+new port.
+
+**Updating it.** Pull the checkout and run `scripts/autopilot-up.py`, as for the
+autopilots (see **Updating the plugin** under **The container**), or
+`scripts/autopilot-up.py dashboard` for the dashboard alone. Its own version is
+at the foot of the page.
+
+**Removing it.** Undo `tailscale serve`, delete `docker/dashboard.env` so that
+the next run does not bring the dashboard back, and run, from any directory:
+
+```sh
+docker compose -p orch-dashboard down --remove-orphans
+```
+
+The autopilots' volumes are not the dashboard's own, so this never removes one,
+not even with `--volumes`. `docker image rm orch-dashboard-dashboard` removes
+its image. To remove only an autopilot's volume, which Docker refuses while the
+dashboard mounts it, run the `down` command above, remove the volume, and bring
+the dashboard up again with `scripts/autopilot-up.py dashboard`.
 
 ### When it needs you
 
@@ -797,20 +945,19 @@ adding `orch:merge` again approves the PR again.
   the approval is recorded afresh at the head the PR then has.
 - A session that stops on Claude Code's usage limit pauses new pickups until
   the reset time. A GitHub API rate limit, hit by a tick or a session, pauses
-  the whole tick (it does nothing, not even closing merged PRs) until the
-  limit's reset - a reset recorded never more than an hour ahead, since
-  GitHub's limits reset hourly; one found further out is cut to an hour from
-  the read that finds it. The same limit met by the wrapper's own steps before
-  a session
-  starts (the start-up read and the review budget record) releases only the
-  claim: the phase is picked up again after the reset. The early GitHub pause
-  acts before any limit is hit: a tick that finds `core` or `graphql` with
-  less than `github-reserve` percent of its limit left pauses pickup until
-  that pool's reset, cut to an hour from the read when it is further out, its
-  note naming the pool. The tick's checks of merge approvals and the merge queue
-  wait for both GitHub pauses, but not for a usage limit's. A failed read of the
-  limits pauses nothing. The session log records how much `core` and `graphql`
-  usage the session changed.
+  the whole tick (it writes its status file and does nothing else, not even
+  closing merged PRs) until the limit's reset - a reset recorded never more than
+  an hour ahead, since GitHub's limits reset hourly; one found further out is
+  cut to an hour from the read that finds it. The same limit met by the
+  wrapper's own steps before a session starts (the start-up read and the review
+  budget record) releases only the claim: the phase is picked up again after the
+  reset. The early GitHub pause acts before any limit is hit: a tick that finds
+  `core` or `graphql` with less than `github-reserve` percent of its limit left
+  pauses pickup until that pool's reset, cut to an hour from the read when it is
+  further out, its note naming the pool. The tick's checks of merge approvals
+  and the merge queue wait for both GitHub pauses, but not for a usage limit's.
+  A failed read of the limits pauses nothing. The session log records how much
+  `core` and `graphql` usage the session changed.
 
 ### Hand-labelled issue
 

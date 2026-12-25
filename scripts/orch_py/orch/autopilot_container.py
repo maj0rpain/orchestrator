@@ -75,7 +75,7 @@ from orch.autopilot import AUTOPILOT_SETTING_NAMES, SETTING_PREFIX, setting_vari
 from orch.gh import GhFailed, Unparsed, adapter
 from orch.git import Git, GitFailure, git_failed, git_reason
 from orch.parallel import PARALLEL_KEY
-from orch.repo import repo_from_url, same_repo
+from orch.repo import PRINTABLE_NAME_PATTERN, repo_from_url, same_repo
 
 # The clone's directory when ORCH_CLONE_DIR is unset: the repo volume's mount
 # target.
@@ -97,10 +97,6 @@ PARALLEL_VARIABLE = "ORCH_PARALLEL"
 # The names REPO may be: owner/name or host/owner/name, no segment empty or
 # holding whitespace, `:` or `@`.
 REPO_NAME_PATTERN = r"[^/\s:@]+(/[^/\s:@]+){1,2}"
-# The parsed names a clone URL's refusal may print: REPO_NAME_PATTERN's shape,
-# each segment only characters a GitHub host, owner or repo name can hold, so
-# a URL's query or fragment, which may carry a credential, is never printed.
-PRINTABLE_NAME_PATTERN = r"[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+){1,2}"
 # What a refused REPO's line ends with where it cannot name the value to set.
 REPO_FORM = "it must be owner/name or host/owner/name"
 

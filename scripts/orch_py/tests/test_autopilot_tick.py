@@ -289,7 +289,8 @@ def test_a_tick_under_a_github_pause_makes_no_github_call_and_says_why_on_stderr
 
     assert t.tick() == 0
     assert capsys.readouterr() == (
-        "", "orch: GitHub API rate limit: the tick does nothing until %s\n" % iso(NOW + 1800))
+        "", "orch: GitHub API rate limit: the tick does nothing but write its status file until"
+        " %s\n" % iso(NOW + 1800))
     assert t.gh.claim_reads == 0
     assert t.seed.repo_labels() == []
     assert t.labels(7) == ["orch:spec", "ready-for-agent"]
@@ -310,7 +311,7 @@ def test_a_github_pause_over_an_hour_ahead_is_cut_to_an_hour_warned_and_held(t, 
     assert capsys.readouterr().err == (
         "orch: the GitHub pause until %s is more than an hour away, which no GitHub limit"
         " names; it is cut to %s\n"
-        "orch: GitHub API rate limit: the tick does nothing until %s\n"
+        "orch: GitHub API rate limit: the tick does nothing but write its status file until %s\n"
         % (iso(NOW + 7200), iso(NOW + 3600), iso(NOW + 3600)))
     assert t.text("github-limit") == iso(NOW + 3600) + "\n"
     assert t.gh.claim_reads == 0
@@ -679,7 +680,8 @@ def test_a_stale_stop_whose_comment_lands_but_errors_looks_it_up_and_posts_no_se
 
 @pytest.mark.parametrize("opened", [
     "not json", '["failure", "spec"]', '[1, 2, 3]', '{"kind": "refusal"}',
-], ids=["not-json", "two-strings", "not-strings", "not-an-array"])
+    "[" * 100_000,
+], ids=["not-json", "two-strings", "not-strings", "not-an-array", "nested-too-deep"])
 def test_a_stale_stop_whose_opening_stop_is_unreadable_lands_as_its_own_failure(t, opened):
     t.seed.issue(10, "open", "orch:spec", "orch:running")
     t.claim(10)

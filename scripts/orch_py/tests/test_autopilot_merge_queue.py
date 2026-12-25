@@ -8,6 +8,7 @@ asserts the PRs' states, the labels, comments and claims left, and the
 tick's messages."""
 from __future__ import annotations
 
+import json
 import os
 
 import pytest
@@ -820,6 +821,8 @@ def test_a_release_that_fails_is_warned_of_and_tried_again_by_each_next_tick(t, 
     for _ in range(2):
         assert t.tick() == 0
         assert (t.seed.claim_held(7), capsys.readouterr().err) == (True, held)
+        running = json.loads(t.text("status.json"))["running"]["items"]
+        assert [(item["issue"], item["phase"]) for item in running] == [(7, "merge")]
         t.over(7)
 
     assert t.tick() == 0

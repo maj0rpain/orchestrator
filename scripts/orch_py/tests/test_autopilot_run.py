@@ -353,7 +353,7 @@ def test_an_unreadable_recorded_phase_dies_naming_the_side_checkout(w, capsys):
 
 
 def test_a_start_up_read_that_meets_a_github_limit_only_releases_the_claim(w):
-    w.seed.fail_times("adapter_issue_state_labels", 1, API_LIMIT)
+    w.seed.fail_times("adapter_issue_state_labels_title", 1, API_LIMIT)
 
     assert w.run() == 0
     assert w.labels() == ["orch:spec", "ready-for-agent"]
@@ -365,7 +365,7 @@ def test_a_start_up_read_that_meets_a_github_limit_only_releases_the_claim(w):
 
 
 def test_a_github_limited_start_up_with_an_unreadable_claim_list_still_releases(w):
-    w.seed.fail_times("adapter_issue_state_labels", 1, API_LIMIT)
+    w.seed.fail_times("adapter_issue_state_labels_title", 1, API_LIMIT)
     w.seed.fail("adapter_claim_list", "HTTP 500 list")
 
     w.run()
@@ -374,7 +374,7 @@ def test_a_github_limited_start_up_with_an_unreadable_claim_list_still_releases(
 
 
 def test_a_start_up_read_that_fails_for_another_reason_dies_the_claim_held(w, capsys):
-    w.seed.fail_times("adapter_issue_state_labels", 1, "HTTP 500")
+    w.seed.fail_times("adapter_issue_state_labels_title", 1, "HTTP 500")
 
     assert w.run() == 1
     assert capsys.readouterr().err == "orch: gh could not read issue #7: HTTP 500\n"
@@ -384,7 +384,7 @@ def test_a_start_up_read_that_fails_for_another_reason_dies_the_claim_held(w, ca
 
 def test_a_start_up_release_that_fails_every_attempt_writes_a_backstop_in_the_claim_s_log(w):
     w.seed.claim(7, phase="sync")
-    w.seed.fail_times("adapter_issue_state_labels", 1, API_LIMIT)
+    w.seed.fail_times("adapter_issue_state_labels_title", 1, API_LIMIT)
     w.seed.fail("adapter_issue_relabel", "HTTP 500 relabel")
 
     assert w.run() == 0
@@ -698,6 +698,12 @@ def test_limit_wording_only_in_a_result_marked_not_an_error_is_a_failure_quoting
 
     assert (kind(w), w.limit()) == ("failure", None)
     assert "it ended on: *%s*" % reply in w.last_comment()
+
+
+def test_a_log_line_of_json_nested_too_deep_does_not_keep_a_limit_stop_from_landing(w):
+    ended(w, "[" * 100_000 + "\n" + ndjson_with("Claude AI usage limit reached|%d" % R2))
+
+    assert (kind(w), w.limit()) == ("limited", iso(R2) + "\n")
 
 
 def test_a_plain_limit_line_after_a_result_marked_not_an_error_is_a_limit_stop(w):

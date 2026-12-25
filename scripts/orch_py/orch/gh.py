@@ -249,19 +249,26 @@ class IssueRow(NamedTuple):
 
 class StateRow(NamedTuple):
     """One issue of a state listing: its number, its state as GitHub
-    answered it (never assumed from the listing's open-only filter) and its
-    labels."""
+    answered it (never assumed from the listing's open-only filter), its
+    title, its labels, its page's URL and the UTC timestamp of its last
+    change, a new comment or label included."""
 
     number: int
     state: str
+    title: str
     labels: List[str]
+    url: str
+    updated_at: str
 
 
 STATE_ROW_LISTING = Listing(
     StateRow,
     number=number_column("number"),
     state=string_column("state"),
+    title=string_column("title"),
     labels=label_names_column("labels"),
+    url=string_column("url"),
+    updated_at=string_column("updatedAt"),
 )
 
 
@@ -379,11 +386,12 @@ class IssueBlocker(NamedTuple):
 class FlowRow(NamedTuple):
     """One flow issue as a tick reads it, listed or on its own: its number,
     its state as GitHub answered it (never assumed from the listing's
-    open-only filter), its labels and the issues it is blocked by, open or
-    closed, in GitHub's order."""
+    open-only filter), its title, its labels and the issues it is blocked by,
+    open or closed, in GitHub's order."""
 
     number: int
     state: str
+    title: str
     labels: List[str]
     blockers: List[ListedBlocker]
 
@@ -908,7 +916,8 @@ def _json_lines(text: str) -> List[object]:
     not JSON."""
     try:
         return [json.loads(line) for line in _captured_lines(text) if line]
-    except ValueError:
+    except (ValueError, RecursionError):
+        # A line nested too deep is a RecursionError.
         raise Unparsed(LISTING_UNPARSED) from None
 
 
@@ -976,6 +985,14 @@ def state_labels_body(value: object) -> Tuple[str, List[str], str]:
     listing that does not parse" on a value that is not one."""
     state, labels, body = _json_fields(value, _json_string, _json_strings, _json_string)
     return state, labels, body.rstrip("\n")
+
+
+def state_labels_title(value: object) -> Tuple[str, List[str], str]:
+    """One decoded [state, [labels], title] array as the state, the labels
+    and the title. Raises Unparsed "gh answered a listing that does not
+    parse" on a value that is not one."""
+    state, labels, title = _json_fields(value, _json_string, _json_strings, _json_string)
+    return state, labels, title
 
 
 def approval_pr(value: object) -> ApprovalPr:
@@ -1259,10 +1276,10 @@ BLOCKED_BY_CHECKS = (_json_filled_string, _json_list)
 # that writes one issue as a JSON array, FlowRow's facts as GitHub gives them,
 # the blockers as BLOCKED_BY_JQ_FIELDS.
 FLOW_ROW_SELECTION = (
-    "number state labels(first: 100) { nodes { name } } " + BLOCKED_BY_SELECTION
+    "number state title labels(first: 100) { nodes { name } } " + BLOCKED_BY_SELECTION
 )
 FLOW_ROW_JQ = (
-    "[.number, .state, [.labels.nodes[].name], " + BLOCKED_BY_JQ_FIELDS + "] | tojson"
+    "[.number, .state, .title, [.labels.nodes[].name], " + BLOCKED_BY_JQ_FIELDS + "] | tojson"
 )
 # The GraphQL query and --jq behind issues_any_labelled_rows: the open issues
 # carrying any label of $labels, matched in any letter case, oldest first, 100 a
@@ -1298,9 +1315,10 @@ def _listed_blocker(own: str, value: object) -> ListedBlocker:
 def flow_row(value: object) -> FlowRow:
     """One decoded FLOW_ROW_JQ array as its FlowRow. Raises Unparsed "gh
     answered a listing that does not parse" on a value that is not one."""
-    number, state, labels, own, blockers = _json_fields(
-        value, _json_number, _json_string, _json_strings, *BLOCKED_BY_CHECKS)
-    return FlowRow(number, state, labels, [_listed_blocker(own, blocker) for blocker in blockers])
+    number, state, title, labels, own, blockers = _json_fields(
+        value, _json_number, _json_string, _json_string, _json_strings, *BLOCKED_BY_CHECKS)
+    return FlowRow(number, state, title, labels,
+                   [_listed_blocker(own, blocker) for blocker in blockers])
 
 
 # The GraphQL query and --jq behind issues_open_candidate_rows: the open issues,
@@ -1654,7 +1672,8 @@ def _commits_checked_lines(answer) -> List[str]:
 def _json(text: str):
     try:
         return json.loads(text)
-    except ValueError:
+    except (ValueError, RecursionError):
+        # An answer nested too deep is a RecursionError.
         raise Unparsed("not JSON") from None
 
 
@@ -1991,6 +2010,13 @@ class Gh:
              "--jq", '[.state, [.labels[].name], (.body // "")] | tojson']
         ), state_labels_body)
 
+    def issue_state_labels_title(self, n: int) -> Tuple[str, List[str], str]:
+        """OPEN or CLOSED, the labels, and the title."""
+        return json_record(self._gh(
+            ["issue", "view", str(n), "--json", "state,labels,title",
+             "--jq", "[.state, [.labels[].name], .title] | tojson"]
+        ), state_labels_title)
+
     def issue_title_labels(self, n: int) -> Tuple[str, List[str]]:
         """The title, and the labels."""
         return json_record(self._gh(
@@ -2054,8 +2080,8 @@ class Gh:
 
     def issues_labelled_rows(self, *labels: str) -> List[StateRow]:
         """The open issues carrying every label named, oldest first and cut
-        at the issue-list limit (the newest dropped), with their state and
-        labels, warning, naming the labels, when the cut is reached."""
+        at the issue-list limit (the newest dropped), as StateRow records,
+        warning, naming the labels, when the cut is reached."""
         args = ["issue", "list", "--state", "open"]
         for label in labels:
             args += ["--label", label]
@@ -2070,7 +2096,7 @@ class Gh:
         """The open issues carrying any of the labels named, oldest first and
         cut at the issue-list limit - the lesser of it and GitHub's search
         cap, the newest dropped - one cut across all, each with its state,
-        labels and blockers, in one paged GraphQL read. Warns, naming the
+        title, labels and blockers, in one paged GraphQL read. Warns, naming the
         labels joined by "or", when the cut is reached."""
         rows = self._paged_graphql_cut(FLOW_ROWS_QUERY, FLOW_ROWS_JQ, flow_row,
                                        ["labels[]=" + label for label in labels])
@@ -2078,7 +2104,7 @@ class Gh:
         return rows
 
     def issue_flow_row(self, n: int) -> FlowRow:
-        """Issue #n, open or closed, with its state, labels and blockers, as
+        """Issue #n, open or closed, with its state, title, labels and blockers, as
         issues_any_labelled_rows lists it, in one GraphQL read."""
         return json_record(self._gh(
             ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}",

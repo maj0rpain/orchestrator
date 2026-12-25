@@ -1749,12 +1749,12 @@ BLOCKER_LISTING = [
 # issues of its own repo and one of another, and #7, a sync request blocked by
 # none: the real adapter's, and the fake's on a store seeded alike.
 FLOW_LISTING = [
-    FlowRow(5, "OPEN", ["orch:spec"], [
+    FlowRow(5, "OPEN", "Five", ["orch:spec"], [
         ListedBlocker(4, None, "open"), ListedBlocker(3, None, "completed"),
         ListedBlocker(8, None, "not-planned"), ListedBlocker(9, None, "duplicate"),
         ListedBlocker(10, None, "completed"),
         ListedBlocker(12, "other-owner/other-repo#12", "open")]),
-    FlowRow(7, "OPEN", ["orch:done", "orch:sync"], []),
+    FlowRow(7, "OPEN", "Seven", ["orch:done", "orch:sync"], []),
 ]
 
 

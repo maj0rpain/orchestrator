@@ -2127,6 +2127,12 @@ def test_settings_report_junie_session_reports_dated_matches_mismatches_and_cann
         capsys, clean_git, h_malformed, empty_plugin
     )
 
+    h_nested = tmp_path / "h_nested"
+    write_junie_index(h_nested, ["[" * 100_000])
+    assert ("ok", "junie session: cannot tell (the session index does not parse)") in settings_records(
+        capsys, clean_git, h_nested, empty_plugin
+    )
+
     h_nonobj = tmp_path / "h_nonobj"
     write_junie_index(h_nonobj, ["123"])
     assert ("ok", "junie session: cannot tell (the session index does not parse)") in settings_records(

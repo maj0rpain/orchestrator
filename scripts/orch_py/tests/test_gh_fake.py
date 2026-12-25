@@ -42,6 +42,18 @@ def test_a_labelled_listing_is_cut_at_the_lower_of_the_search_cap_and_the_list_l
     assert [row.number for row in rows] == [162, 163]
 
 
+def test_a_labelled_listing_gives_an_issue_a_new_update_time_once_it_changes(seed):
+    seed.issue(162, "open", "needs-human")
+    seed.issue(163, "open", "needs-human")
+    before, other = fake(seed).issues_labelled_rows("needs-human")
+    fake(seed).issue_comment(162, "a reply")
+
+    after, other_after = fake(seed).issues_labelled_rows("needs-human")
+    assert after.updated_at != before.updated_at
+    assert other_after == other
+    assert after.url == "https://github.com/o/r/issues/162"
+
+
 SINCE = "2026-02-01T00:00:00Z"
 BEFORE_SINCE = "2026-01-01T00:00:00Z"
 
@@ -250,6 +262,8 @@ def test_issue_blockers_answers_what_the_real_adapter_answers(seed):
 def test_the_flow_issue_and_candidate_reads_answer_the_blockers_the_real_adapter_answers(seed):
     seed_blocked_issue(seed, "orch:spec")
     seed.issue(7, "open", "orch:done", "orch:sync")
+    seed.title(5, "Five")
+    seed.title(7, "Seven")
 
     gh = fake(seed)
     assert gh.issues_any_labelled_rows("orch:spec", "orch:sync") == FLOW_LISTING

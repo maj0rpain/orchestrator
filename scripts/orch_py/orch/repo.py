@@ -25,6 +25,10 @@ if TYPE_CHECKING:
 REPO_MISSING = "no GitHub repo to work on"
 REPO_CAUSE = REPO_MISSING + ": origin is missing or not a GitHub owner/name"
 REPO_REMEDY = REPO_CAUSE + " - set GH_REPO=<owner>/<repo>"
+# A [HOST/]OWNER/REPO name, each segment only characters a GitHub host, owner
+# or repo name can hold: what a refusal may print of a URL, whose query or
+# fragment may carry a credential, and what a link may be built from.
+PRINTABLE_NAME_PATTERN = r"[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+){1,2}"
 
 
 class Repo(NamedTuple):

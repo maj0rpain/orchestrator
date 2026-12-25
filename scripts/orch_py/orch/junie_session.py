@@ -184,7 +184,8 @@ def _check_session(
     if text is not None:
         try:
             values = _parse_json_stream(text)
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, RecursionError):
+            # Reported below; an index nested too deep is a RecursionError.
             pass
     if values is None:
         records.append(("ok", "junie session: cannot tell (the session index does not parse)"))

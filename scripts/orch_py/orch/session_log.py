@@ -1,7 +1,8 @@
 """The Session log module, a concept module with no noun: what a phase
 session's log says about Claude Code usage limits, read in one pass by
-session_log_read, and the append the autopilot noun and the pause extend
-write to a session log with (log_append). The Liveness module names the log
+session_log_read, the append the autopilot noun writes to a session log with
+(log_append), and the warning it and the pause extend note there too
+(log_warn). The Liveness module names the log
 files; this module reads and appends to them. Times are epoch seconds. Ported
 from the deleted bash session-log.sh, its one reader autopilot run's session
 end.
@@ -14,7 +15,7 @@ import re
 import time
 from typing import Any, List, NamedTuple, Optional, Tuple
 
-from orch.common import lines_of, read_raw
+from orch.common import lines_of, read_raw, warn
 from orch.jq import jq_alternative
 
 # The text of Claude Code's usage-limit message, with its reset time when it
@@ -177,6 +178,14 @@ def log_append(log: str, text: str) -> None:
         pass
 
 
+def log_warn(log: str, message: str) -> None:
+    """Warns of <message> on stderr and appends it as a line to the session
+    log <log>: the wrapper a tick starts has its stderr dropped, so the log
+    is where the warning can be read."""
+    warn(message)
+    log_append(log, message + "\n")
+
+
 def session_log_read(path: str, now: float) -> SessionLog:
     """Reads the session log at <path> in one pass. The last
     rate_limit_event decides first: a window whose status is neither
@@ -198,7 +207,8 @@ def session_log_read(path: str, now: float) -> SessionLog:
     for line in lines_of(text):
         try:
             event = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
+            # A line nested too deep is a RecursionError.
             plain.append(line)
             continue
         if isinstance(event, dict) and event.get("type") == "rate_limit_event":

@@ -113,6 +113,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - *cache-read
+      # In place before both images are built, so the checks after them show
+      # that no image holds a copy.
+      - name: Put the dashboard's settings file in place
+        run: echo "ORCH_DASHBOARD_NAME=ci-dashboard" > docker/dashboard.env
       # The build restores the base stage's layers from the cache and still runs
       # from this commit, then writes the cache; with the layers already cached
       # its write uploads next to nothing, and a failed write is a warning.
@@ -217,6 +221,62 @@ jobs:
             grep -q 'build failed: EXTRA_BUILD_COMMAND' <<<"$out" \
               || { echo "no step failure line for '$cmd'" >&2; echo "$out" >&2; exit 1; }
           done
+      # The dashboard checks. The up script itself builds and starts it, over
+      # the volume of an autopilot `ci` that holds one status file, which uid
+      # 1000 alone may read.
+      - name: Bring up the dashboard over an autopilot's volume
+        run: |
+          set -euo pipefail
+          touch docker/.env.ci
+          docker volume create ci_repo
+          docker run --rm --user root --entrypoint bash -v ci_repo:/repo orchestrator-autopilot -c '
+          set -euo pipefail
+          mkdir -p /repo/.orchestrator/autopilot
+          cd /repo/.orchestrator/autopilot
+          echo "{\"format\": 1, \"written_at\": \"2026-01-01T00:00:00Z\", \"repo\": \"acme/ci\"}" > status.json
+          chmod 600 status.json
+          chown -R 1000:1000 /repo'
+          scripts/autopilot-up.py dashboard
+      - name: The dashboard answers over the volume, on the loopback address only
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --retry 10 --retry-delay 1 --retry-all-errors \
+            -o "$RUNNER_TEMP/data.json" http://127.0.0.1:8787/data.json
+          jq -e '[.repos[] | [.project, .repo]] == [["ci", "acme/ci"]]' "$RUNNER_TEMP/data.json"
+          id="$(docker ps -q --filter label=com.docker.compose.project=orch-dashboard)"
+          test "$(docker port "$id")" = "8787/tcp -> 127.0.0.1:8787"
+      - name: The dashboard runs as uid 1000 and cannot write to the volume
+        run: |
+          set -euo pipefail
+          id="$(docker ps -q --filter label=com.docker.compose.project=orch-dashboard)"
+          test "$(docker exec "$id" id -u)" = 1000
+          mounts="$(docker inspect --format '{{range .Mounts}}{{.Type}} {{.Destination}} {{.RW}};{{end}}' "$id")"
+          test "$mounts" = "volume /autopilots/ci false;" || { echo "mounts: $mounts" >&2; exit 1; }
+          if out="$(docker exec "$id" touch /autopilots/ci/written 2>&1)"; then
+            echo "the dashboard wrote to the volume" >&2; exit 1
+          fi
+          grep -q "Read-only file system" <<<"$out" || { echo "$out" >&2; exit 1; }
+      - name: The dashboard's image holds no claude, gh or node, and no image its settings file
+        run: |
+          set -euo pipefail
+          docker run --rm --entrypoint sh orch-dashboard-dashboard -c '
+          for tool in claude gh node; do
+            if command -v "$tool"; then
+              echo "the image holds $tool" >&2; exit 1
+            fi
+          done'
+          for image in orch-dashboard-dashboard orchestrator-autopilot; do
+            found="$(docker run --rm --user root --entrypoint find "$image" / -xdev -name dashboard.env)"
+            test -z "$found" || { echo "$image holds $found" >&2; exit 1; }
+          done
+      # By the command the up script names once the settings file is gone.
+      - name: Removing the dashboard with its volumes leaves the autopilot's
+        run: |
+          set -euo pipefail
+          rm docker/dashboard.env docker/.env.ci
+          docker compose -p orch-dashboard down --remove-orphans --volumes
+          test -z "$(docker ps -a -q --filter label=com.docker.compose.project=orch-dashboard)"
+          docker volume inspect ci_repo
       # CHANGELOG_BASE stays unset: fragment.yml enforces the changelog
       # fragment rule. ORCH_SH is already set by the image. CI passes in, so
       # pytest in the container has the CI environment the minimum-python job

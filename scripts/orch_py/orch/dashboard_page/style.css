@@ -1,0 +1,253 @@
+:root {
+  color-scheme: light dark;
+  --page: #f5f6f8;
+  --card: #ffffff;
+  --text: #1c2026;
+  --quiet: #5b6472;
+  --line: #d9dde3;
+  --link: #0b5cad;
+  --alarm: #b3261e;
+  --alarm-card: #fdeceb;
+  --spec: #2f6fde;
+  --implement: #c77700;
+  --review: #8a4fc7;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #14171c;
+    --card: #1e2229;
+    --text: #e6e9ee;
+    --quiet: #9aa4b2;
+    --line: #343a44;
+    --link: #7ab7f5;
+    --alarm: #ff8a80;
+    --alarm-card: #3a1f1e;
+    --spec: #6ea0f5;
+    --implement: #e5a03c;
+    --review: #ba8cec;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0 auto;
+  max-width: 44rem;
+  padding: 1rem max(1rem, env(safe-area-inset-right)) 2rem max(1rem, env(safe-area-inset-left));
+  background: var(--page);
+  color: var(--text);
+  font: 1rem/1.45 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.4rem;
+}
+
+h2 {
+  margin: 1.5rem 0 0.5rem;
+  font-size: 1.05rem;
+}
+
+h3 {
+  margin: 1rem 0 0.5rem;
+  color: var(--quiet);
+  font-size: 0.95rem;
+}
+
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+li {
+  margin-bottom: 0.5rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--card);
+}
+
+p {
+  margin: 0;
+}
+
+a {
+  color: var(--link);
+}
+
+.quiet {
+  color: var(--quiet);
+  font-size: 0.9rem;
+}
+
+li.note {
+  padding: 0 0.1rem;
+  border: 0;
+  background: none;
+}
+
+#newest {
+  margin-bottom: 0.5rem;
+}
+
+#dashboard_version {
+  margin-top: 2rem;
+}
+
+button {
+  display: block;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.current {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 0.9rem;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.steps {
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9rem;
+}
+
+.steps li {
+  margin: 0;
+  padding: 0.3rem 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+}
+
+.repo button span {
+  display: block;
+}
+
+.repo .version {
+  display: inline;
+  width: auto;
+  color: var(--link);
+}
+
+.release {
+  margin-top: 0.6rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--line);
+}
+
+.release h3 {
+  margin: 0 0 0.25rem;
+}
+
+.release p {
+  white-space: pre-wrap;
+}
+
+.repo .name {
+  font-weight: 600;
+}
+
+.repo.chosen {
+  border-color: var(--link);
+  box-shadow: 0 0 0 1px var(--link);
+}
+
+.repo.silent,
+#problem {
+  border-color: var(--alarm);
+  background: var(--alarm-card);
+}
+
+.repo.silent .state,
+#problem {
+  color: var(--alarm);
+}
+
+#problem {
+  margin-top: 0.75rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--alarm);
+  border-radius: 0.5rem;
+}
+
+.stages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1rem 1rem;
+  font-size: 0.9rem;
+}
+
+.stage::before {
+  content: "";
+  display: inline-block;
+  width: 0.6rem;
+  height: 0.6rem;
+  margin-right: 0.35rem;
+  border-radius: 0.15rem;
+}
+
+.bar {
+  display: flex;
+  height: 0.6rem;
+  margin: 0.35rem 0;
+}
+
+.stage.spec::before,
+.bar .spec {
+  background: var(--spec);
+}
+
+.stage.implement::before,
+.bar .implement {
+  background: var(--implement);
+}
+
+.stage.review::before,
+.bar .review {
+  background: var(--review);
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+caption {
+  padding-bottom: 0.3rem;
+  font-weight: 600;
+  text-align: left;
+}
+
+th,
+td {
+  padding: 0.15rem 0;
+  text-align: right;
+}
+
+th {
+  color: var(--quiet);
+  font-size: 0.9rem;
+  font-weight: 400;
+}
+
+th:first-child,
+td:first-child {
+  text-align: left;
+}

@@ -400,7 +400,8 @@ def opened_read(value: str) -> Optional[OpeningStop]:
     such array."""
     try:
         stop = json.loads(value)
-    except ValueError:
+    except (ValueError, RecursionError):
+        # An array nested too deep is a RecursionError.
         return None
     if not (isinstance(stop, list) and len(stop) == 3
             and all(isinstance(part, str) for part in stop)):

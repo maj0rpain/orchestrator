@@ -74,6 +74,10 @@ and 0 is kept:
                     the issue's k-th comment: its author's login, its
                     timestamp, its authorAssociation and its body; the
                     association absent, OWNER
+                    (GitHub's time of an issue's last change has no file:
+                    the listing that answers it derives it from everything
+                    under issues/<n>, so it differs once any of that does,
+                    but is no real time and need not grow)
   next_issue        the number the next created issue takes; absent, one
                     past the highest the store holds
   issues/<n>/created_at
@@ -285,9 +289,11 @@ import os
 import socket
 import stat
 import time
+import zlib
 from typing import Callable, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
 
 from orch import gh as real
+from orch.autopilot_session import epoch_iso
 from orch.common import (canonical_number, file_lines, file_write, plain_number, read_raw,
                          read_text, rm_f_or_raise, rm_rf_or_raise, stderr_write, trim)
 from orch.gh import (COMPLETED, ApprovalPr, Authorship, CandidateRow, Check, Checks, Commit,
@@ -566,6 +572,25 @@ def _created_at(store: str, n: int) -> str:
     """Issue #n's creation time in the store at <store>; the epoch where it
     is absent."""
     return _timestamp_read(_issue_path(store, n, "created_at"))
+
+
+def _issue_url(n: int) -> str:
+    """The URL of issue #n's page."""
+    return "https://github.com/o/r/issues/%d" % n
+
+
+def _updated_at(store: str, n: int) -> str:
+    """The time of issue #n's last change: a UTC timestamp made from a
+    checksum of every file the store at <store> holds of it, as the module's
+    docstring states."""
+    checksum = 0
+    for directory, inner, names in os.walk(_issue_path(store, n)):
+        inner.sort()
+        for name in sorted(names):
+            path = os.path.join(directory, name)
+            held = "%s\n%s\n" % (os.path.relpath(path, store), read_raw(path))
+            checksum = zlib.crc32(os.fsencode(held), checksum)
+    return epoch_iso(checksum)
 
 
 def _authorship_write(store: str, n: int, field: str, value: str) -> None:
@@ -1061,7 +1086,7 @@ def _comments(n: int, directory: str) -> List[dict]:
             "authorAssociation": read_text(os.path.join(comment, "association")) or "OWNER",
             "createdAt": read_text(os.path.join(comment, "created")) or "",
             "body": read_raw(os.path.join(comment, "body")) or "",
-            "url": "https://github.com/o/r/issues/%d#issuecomment-%s" % (n, k),
+            "url": "%s#issuecomment-%s" % (_issue_url(n), k),
         })
     return comments
 
@@ -1301,6 +1326,11 @@ class FakeGh:
         body = (_body(self.store, n) or "").rstrip("\n")
         return _state(self.store, n), _labels(self.store, n), body
 
+    def issue_state_labels_title(self, n: int) -> Tuple[str, List[str], str]:
+        self._failing("adapter_issue_state_labels_title")
+        self._known(n)
+        return _state(self.store, n), _labels(self.store, n), _title(self.store, n) or ""
+
     def issue_title_labels(self, n: int) -> Tuple[str, List[str]]:
         self._failing("adapter_issue_title_labels")
         stale = self._lagging("adapter_issue_title_labels")
@@ -1328,8 +1358,8 @@ class FakeGh:
         from the facts the store holds, each blocker's cut to the number,
         repository, state and reason a FLOW_ROW_JQ row carries."""
         blockers = [facts[:4] for facts in self._blockers_facts(n)]
-        return real.flow_row([n, _state(self.store, n), _labels(self.store, n),
-                              self._repo_name(), blockers])
+        return real.flow_row([n, _state(self.store, n), _title(self.store, n) or "",
+                              _labels(self.store, n), self._repo_name(), blockers])
 
     def issues_open_candidate_rows(self) -> List[CandidateRow]:
         """The open issues, cut as a labelled listing is, each built from its
@@ -1348,7 +1378,8 @@ class FakeGh:
         if stale is not None:
             rows = real.STATE_ROW_LISTING.rows(stale)
         else:
-            rows = [StateRow(n, _state(self.store, n), _labels(self.store, n))
+            rows = [StateRow(n, _state(self.store, n), _title(self.store, n) or "",
+                             _labels(self.store, n), _issue_url(n), _updated_at(self.store, n))
                     for n in self._labelled_open(*labels)]
         real.labelled_limit_warn(self.env, len(rows), *labels)
         return rows
@@ -1416,7 +1447,7 @@ class FakeGh:
         self._comment_append(directory, body)
         if os.path.exists(_store_path(self.store, "no_comment_url")):
             return ""
-        return "https://github.com/o/r/issues/%d#issuecomment-%s" % (n, _numbered(directory)[-1])
+        return "%s#issuecomment-%s" % (_issue_url(n), _numbered(directory)[-1])
 
     def issue_relabel(
         self, n: int, add: Sequence[str] = (), remove: Sequence[str] = ()

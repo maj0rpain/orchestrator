@@ -542,4 +542,5 @@ def test_a_github_limit_met_on_one_pr_ends_the_tick_before_the_next(t, capsys):
     assert t.tick() == 0
     assert t.left(13) == ([LABEL], [])
     assert t.text("housekeeping") is None
-    assert "orch: GitHub API rate limit: the tick does nothing until" in capsys.readouterr().err
+    assert ("orch: GitHub API rate limit: the tick does nothing but write its status file until"
+            in capsys.readouterr().err)

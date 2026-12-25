@@ -20,6 +20,7 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+docker/dashboard.env
 .claude/settings.local.json
 
 

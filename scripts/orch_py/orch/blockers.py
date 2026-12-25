@@ -2,8 +2,8 @@
 which of them hold the issue back (open_blockers), how a printed line names them
 (reference, open_references), the read of the Repo's own (own_blockers) and the
 walk that finds a loop of issues waiting for each other (waiting_loop). The
-issue, autopilot and Standing modules read it; the gh adapter owns the reads
-themselves.
+issue, autopilot, Standing and Status file modules read it; the gh adapter owns
+the reads themselves.
 """
 from __future__ import annotations
 

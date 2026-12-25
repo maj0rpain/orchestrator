@@ -2,7 +2,9 @@
 brings the autopilot compose projects up from the plugin checkout: docker/.env
 as the default project and each docker/.env.<name> as project <name> (never
 .env.example). A docker/.env.default is refused with a failed line of its
-own, because `default` means docker/.env. It creates a project not yet
+own, because `default` means docker/.env, and so are a docker/.env.dashboard,
+because `dashboard` means the dashboard, and a docker/.env.orch-dashboard,
+because that is the dashboard's own project. It creates a project not yet
 created and rebuilds one that exists, which is how a plugin update reaches
 autopilot: the plugin is baked into the image at build. It builds a
 project's image (`compose build`) before it checks whether the project is
@@ -10,7 +12,8 @@ busy, then recreates its container with `compose up -d`, which never builds:
 a pickup started during the build is seen by the check. A project found busy
 has its image built but its container not recreated.
 
-  name     only these projects; `default` means docker/.env
+  name     only these projects; `default` means docker/.env, `dashboard` the
+           dashboard
   --fresh  build with --pull --no-cache, refreshing the base image and
            Claude Code
   --force  recreate a project whose container is running a phase session or
@@ -32,7 +35,16 @@ containerd image store) is skipped without a warning. It never prunes the
 shared build cache or images: `docker builder prune` and `docker image prune`
 are the manual reclaims.
 
-A port of the deleted autopilot-up.sh, output for output. Every docker call goes through
+Last, while docker/dashboard.env exists, it brings up the dashboard, the web
+page over all of them, in a compose project of its own (orch.dashboard_compose)
+that mounts the repo volume of every autopilot whose env file and volume exist.
+It is built, upped, reported and its replaced image removed as an autopilot's
+is, but it runs no session, so it is never busy and --force makes no
+difference to it. When the volumes cannot be listed it fails before its build.
+Without docker/dashboard.env, a dashboard's container still there is left as it
+is, and a last line, `skipped`, says how to remove it.
+
+A port of the deleted autopilot-up.sh, output for output, the dashboard aside. Every docker call goes through
 orch.docker's adapter, picked from the env main is given.
 """
 from __future__ import annotations
@@ -42,11 +54,12 @@ import os
 import re
 from typing import List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
+from orch import dashboard_compose
 from orch import docker as docker_adapter
-from orch.common import die, read_raw, stdout_write, subshell, warn
+from orch.common import die, stdout_write, subshell, warn
 from orch.docker import Compose, compose_of
 from orch.git import Git
-from orch.space_class import SPACE_CLASS
+from orch.plugin_manifest import plugin_version
 
 # The busy probe, run by plain sh inside the container so that it works against
 # an image built before this script existed: one "<issue> <phase>" line per
@@ -98,23 +111,8 @@ for f in "$d"/run/*.tick; do
   echo "$i pickup"
 done'''
 
-# The manifest's version line, and the value autopilot-up.sh's sed took from
-# it; a version line not of that shape is read whole, as the sed printed it.
-VERSION_LINE = re.compile("^%s*\"version\"" % SPACE_CLASS)
-VERSION_VALUE = re.compile("^%s*\"version\"%s*:%s*\"([^\"]*)\".*"
-                           % (SPACE_CLASS, SPACE_CLASS, SPACE_CLASS))
 # A field separator of the probe's lines, as awk's default reads them.
 FIELDS = re.compile("[ \t]+")
-
-
-def plugin_version(root: str) -> str:
-    """The version the plugin manifest under <root> names; "" when it names
-    none or cannot be read."""
-    text = read_raw(os.path.join(root, ".claude-plugin", "plugin.json")) or ""
-    for line in text.split("\n"):
-        if VERSION_LINE.match(line):
-            return VERSION_VALUE.sub(r"\1", line, count=1)
-    return ""
 
 
 class Target(NamedTuple):
@@ -132,15 +130,31 @@ class Target(NamedTuple):
 # docker/.env's project: the argument `default` names it, and discovery
 # brings it up when docker/.env exists.
 DEFAULT_TARGET = Target(file=".env", project=None, label="default")
-# The env file discovery leaves out, and the one it refuses: `default` is the
-# argument's word for docker/.env, so a .env.default could never be named.
+# The argument that names the dashboard.
+DASHBOARD_NAME = "dashboard"
+# The env file discovery leaves out.
 EXAMPLE_FILE = ".env.example"
-RESERVED_FILE = ".env.default"
-# The failure text discovery gives a .env.default.
-RESERVED_REFUSAL = "default is reserved for docker/.env; rename docker/" + RESERVED_FILE
+# The names no autopilot may have, each with the file it stands for: the first
+# two are the argument's words for those files, so an autopilot of that name
+# could never be named, and the last is the dashboard's compose project, which
+# the autopilot would share.
+RESERVED_NAMES = {DEFAULT_TARGET.label: DEFAULT_TARGET.file,
+                  DASHBOARD_NAME: dashboard_compose.SETTINGS_FILE,
+                  dashboard_compose.PROJECT: dashboard_compose.SETTINGS_FILE}
+# The failure text of such an env file, formatted with the name, the file it
+# stands for and the env file.
+RESERVED_REFUSAL = "%s is reserved for docker/%s; rename docker/%s"
 # The failure text of a target with no env file under docker/, formatted with
 # the file: the missing-file line and the argument `example`'s refusal.
 NO_ENV_FILE = "no env file docker/%s"
+
+
+def reserved_target(name: str, label: str) -> Target:
+    """The refused target of docker/.env.<name>, whose <name> is reserved,
+    its failure line starting with <label>."""
+    file = ".env." + name
+    return Target(file=file, project=None, label=label,
+                  refusal=RESERVED_REFUSAL % (name, RESERVED_NAMES[name], file))
 
 
 def discovered_targets(docker_dir: str) -> List[Target]:
@@ -148,7 +162,8 @@ def discovered_targets(docker_dir: str) -> List[Target]:
     per .env.<name> but .env.example, in the order autopilot-up.sh's .env.*
     glob gave: the collation of the process's LC_COLLATE, which the entry
     script takes from the environment (code points in the C locale). A
-    .env.default is a refused target at its place in that order."""
+    .env.<name> of a reserved name is a refused target at its place in that
+    order."""
     has_env = os.path.isfile(os.path.join(docker_dir, DEFAULT_TARGET.file))
     targets = [DEFAULT_TARGET] if has_env else []
     try:
@@ -160,24 +175,26 @@ def discovered_targets(docker_dir: str) -> List[Target]:
             continue
         if not os.path.isfile(os.path.join(docker_dir, entry)):
             continue
-        if entry == RESERVED_FILE:
-            targets.append(Target(file=entry, project=None, label=entry,
-                                  refusal=RESERVED_REFUSAL))
+        name = entry[len(".env."):]
+        if name in RESERVED_NAMES:
+            targets.append(reserved_target(name, label=entry))
         else:
-            name = entry[len(".env."):]
             targets.append(Target(file=entry, project=name, label=name))
     return targets
 
 
 def named_target(name: str) -> Target:
     """The project the argument <name> names: `default` is docker/.env's,
-    `example` is refused whether or not docker/.env.example exists, and any
-    other <name> is docker/.env.<name>'s project <name>."""
+    `example` is refused whether or not docker/.env.example exists, a reserved
+    name is refused too, and any other <name> is docker/.env.<name>'s project
+    <name>."""
     if name == "default":
         return DEFAULT_TARGET
     if name == "example":
         return Target(file=EXAMPLE_FILE, project=None, label=name,
                       refusal=NO_ENV_FILE % EXAMPLE_FILE)
+    if name in RESERVED_NAMES:
+        return reserved_target(name, label=name)
     return Target(file=".env." + name, project=name, label=name)
 
 
@@ -190,6 +207,12 @@ def busy_list(live: str) -> str:
         if fields:
             items.append("#%s %s" % (fields[0], fields[1] if len(fields) > 1 else ""))
     return ", ".join(items)
+
+
+def summary_line(file: str, pname: str, outcome: str, detail: str) -> None:
+    """Prints the one line of the project <pname>, whose env file is
+    <file>."""
+    stdout_write("%-13s (%s)  %-8s %s\n" % (file, pname, outcome, detail))
 
 
 class Up:
@@ -258,14 +281,15 @@ class Up:
             return "unknown (probe failed)"
         return busy_list(live)
 
-    def up_unless_busy(self, compose: Compose,
-                       existing: Optional[bool]) -> Tuple[str, str]:
+    def up_unless_busy(self, compose: Compose, existing: Optional[bool],
+                       has_sessions: bool) -> Tuple[str, str]:
         """Ups the built project unless it is busy and not forced: its
         summary line's outcome and detail. <existing> is whether it had a
-        container before the build, None when that could not be read."""
+        container before the build, None when that could not be read. A
+        project that <has_sessions> can be busy, any other never is."""
         # Read after the build, which can run for minutes while the old
         # container's watcher picks up an issue: the up acts on this answer.
-        busy = self.busy(compose)
+        busy = self.busy(compose) if has_sessions else ""
         if busy and not self.force:
             return "skipped", "busy: " + busy
         if not self.docker.up(compose, recreate=bool(busy)):
@@ -276,30 +300,86 @@ class Up:
         killed = " forced: killed " + busy if busy else ""
         return outcome, self.baked + killed
 
+    def compose(self, target: Target) -> Compose:
+        """The compose project of <target>."""
+        return compose_of(self.docker_dir, self.env, target.file, target.project)
+
+    def project_name(self, target: Target) -> str:
+        """The name of <target>'s compose project."""
+        return self.docker.project_name(self.compose(target)) or target.project or "docker"
+
     def project(self, target: Target) -> bool:
         """Brings <target> up: whether it did not fail. A refused target, or
         one whose env file is missing, fails with its label's line."""
-        file, project = target.file, target.project
+        if not os.path.isfile(os.path.join(self.docker_dir, target.file)):
+            stdout_write("%s  failed  %s\n" % (target.label, NO_ENV_FILE % target.file))
+            return False
         if target.refusal is not None:
             stdout_write("%s  failed  %s\n" % (target.label, target.refusal))
             return False
-        if not os.path.isfile(os.path.join(self.docker_dir, file)):
-            stdout_write("%s  failed  %s\n" % (target.label, NO_ENV_FILE % file))
+        compose = self.compose(target)
+        return self.built_and_upped(compose, self.project_name(target), has_sessions=True)
+
+    def projects_with_a_volume(self) -> Optional[List[str]]:
+        """The compose projects of the autopilots docker/ holds, those not
+        named to this run included, whose repo volume exists; None when the
+        volumes cannot be listed."""
+        volumes = self.docker.volumes(self.env)
+        if volumes is None:
+            return None
+        names = [self.project_name(target) for target in discovered_targets(self.docker_dir)
+                 if target.refusal is None]
+        # Two env files can name one project, whose volume is mounted once.
+        return [name for name in dict.fromkeys(names)
+                if dashboard_compose.repo_volume(name) in volumes]
+
+    def has_dashboard_settings(self) -> bool:
+        """Whether the settings file that turns the dashboard on exists."""
+        return os.path.isfile(os.path.join(self.docker_dir, dashboard_compose.SETTINGS_FILE))
+
+    def has_dashboard_left(self) -> bool:
+        """Whether the dashboard has a container though its settings file is
+        gone. A lookup that fails warns and finds none."""
+        if self.has_dashboard_settings():
             return False
-        compose = compose_of(self.docker_dir, self.env, file, project)
-        pname = self.docker.project_name(compose) or project or "docker"
+        # A container of the project is then that autopilot's, from before its
+        # name was refused, and the removal command would take it down.
+        if os.path.isfile(os.path.join(self.docker_dir, ".env." + dashboard_compose.PROJECT)):
+            return False
+        existing = self.docker.project_has_containers(dashboard_compose.PROJECT, self.env)
+        if existing is None:
+            warn("warning: could not look for a dashboard left without docker/%s"
+                 % dashboard_compose.SETTINGS_FILE)
+        return bool(existing)
 
-        def summary_line(outcome: str, detail: str) -> None:
-            stdout_write("%-13s (%s)  %-8s %s\n" % (file, pname, outcome, detail))
+    def dashboard(self) -> bool:
+        """Brings the dashboard up: whether it did not fail. One whose
+        settings file is missing fails as an autopilot with no env file
+        does."""
+        file, pname = dashboard_compose.SETTINGS_FILE, dashboard_compose.PROJECT
+        if not self.has_dashboard_settings():
+            stdout_write("%s  failed  %s\n" % (DASHBOARD_NAME, NO_ENV_FILE % file))
+            return False
+        projects = self.projects_with_a_volume()
+        if projects is None:
+            summary_line(file, pname, "failed", "could not list the volumes")
+            return False
+        compose = Compose(self.docker_dir, self.env, file, pname,
+                          dashboard_compose.compose_document(projects))
+        return self.built_and_upped(compose, pname, has_sessions=False)
 
+    def built_and_upped(self, compose: Compose, pname: str, has_sessions: bool) -> bool:
+        """Builds the project <compose>, named <pname>, ups it, prints its
+        summary line and removes the images it replaced: whether it did not
+        fail. <has_sessions> as up_unless_busy takes it."""
         existing = self.docker.has_containers(compose)
         # Read before the build, which retags the image.
         old_ids = self.image_ids(compose)
         if not self.docker.build(compose, fresh=self.fresh):
-            summary_line("failed", self.baked)
+            summary_line(compose.file, pname, "failed", self.baked)
             return False
-        outcome, detail = self.up_unless_busy(compose, existing)
-        summary_line(outcome, detail)
+        outcome, detail = self.up_unless_busy(compose, existing, has_sessions)
+        summary_line(compose.file, pname, outcome, detail)
         # The build is what replaces an image, so every outcome after it
         # reaches this one removal.
         self.remove_replaced(compose, old_ids)
@@ -308,7 +388,7 @@ class Up:
 
 def run(argv: Sequence[str], env: Mapping[str, str], root: str) -> int:
     fresh = force = False
-    named: List[Target] = []
+    names: List[str] = []
     for arg in argv:
         if arg == "--fresh":
             fresh = True
@@ -317,7 +397,7 @@ def run(argv: Sequence[str], env: Mapping[str, str], root: str) -> int:
         elif arg.startswith("-"):
             die("unknown option " + arg, 2)
         else:
-            named.append(named_target(arg))
+            names.append(arg)
     docker = docker_adapter.adapter(env)
     engine = docker.engine(env)
     if engine is None:
@@ -331,10 +411,23 @@ def run(argv: Sequence[str], env: Mapping[str, str], root: str) -> int:
         warn("warning: the checkout has uncommitted changes; the build uses the working tree")
     docker_dir = os.path.join(root, "docker")
     up = Up(docker, docker_dir, env, baked, fresh, force)
+    if names:
+        targets = [named_target(name) for name in names if name != DASHBOARD_NAME]
+        with_dashboard = DASHBOARD_NAME in names
+    else:
+        targets = discovered_targets(docker_dir)
+        with_dashboard = up.has_dashboard_settings()
+    dashboard_left = not with_dashboard and up.has_dashboard_left()
     failed = False
-    for target in named or discovered_targets(docker_dir):
+    for target in targets:
         if not up.project(target):
             failed = True
+    if with_dashboard and not up.dashboard():
+        failed = True
+    if dashboard_left:
+        file = dashboard_compose.SETTINGS_FILE
+        summary_line(file, dashboard_compose.PROJECT, "skipped",
+                     "no docker/%s; to remove it: %s" % (file, dashboard_compose.REMOVAL))
     return 1 if failed else 0
 
 
