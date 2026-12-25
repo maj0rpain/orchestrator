@@ -33,7 +33,7 @@ def listed(t):
 
 def reasons(t):
     """The reason of each of them, by number."""
-    return {item["pr"]: item["reason"] for item in listed(t)}
+    return {entry["pr"]: entry["reason"] for entry in listed(t)}
 
 
 # --- the reasons a batch is built with --------------------------------------------
@@ -56,7 +56,7 @@ def test_a_pr_left_out_of_the_batch_says_why(t, change, reason):
     change(t)
 
     assert t.tick() == 0
-    assert [item["pr"] for item in listed(t) if item["in_batch"]] == [12, 14]
+    assert [entry["pr"] for entry in listed(t) if entry["in_batch"]] == [12, 14]
     assert reasons(t) == {12: None, 13: reason, 14: None}
 
 

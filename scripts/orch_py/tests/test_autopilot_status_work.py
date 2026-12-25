@@ -301,6 +301,20 @@ def test_a_pr_alone_that_has_landed_is_being_merged_until_github_shows_it_merged
     assert work(t) == []
 
 
+def test_a_landed_batch_keeps_its_item_while_github_shows_its_prs_open(t, capsys):
+    batch = ready(t, capsys)
+    # GitHub shows the batch PR alone as merged, and gave its merge no answer.
+    t.landed = lambda commit: t.base(commit, TIP)
+    assert t.tick(gh_class=unanswered(t, merges=True)) == 0
+    # A look finds main settled, so the queue part runs between two ticks.
+    t.put("queue-look", '{"waited": {}, "settling": ["main"], "done": []}\n')
+
+    t.after(30)
+    assert t.tick("--queue") == 0
+    assert status(t)["written_at"] == iso(NOW + 30)
+    assert work(t) == [item("merging", 12, 13, 14, batch=batch)]
+
+
 def test_the_prs_of_a_batch_the_file_lists_as_merged_are_no_work_while_still_shown_open(
         t, capsys):
     ready(t, capsys)

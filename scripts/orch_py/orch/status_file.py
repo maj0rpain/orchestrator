@@ -102,7 +102,7 @@ from orch.gh import ClaimRow, FlowRow, StateRow, label_listed
 from orch.issue_timeline import Entry
 from orch.merge_approval import MERGE_LABEL, LandedPr, OpenPrs, QueuedPr
 from orch.needs_human import Pending, may_need_human, pending_of, pending_unknown
-from orch.queue_work import BaseWork, LeftOut, Work, WorkState
+from orch.queue_work import BaseWork, LeftOut, Subject, Work, WorkPr, WorkState, subject_of
 from orch.standing import STANDING_SYNC_PHASE, Standing, host_id, standing_of
 
 FORMAT = 1
@@ -478,14 +478,24 @@ class StatusFile:
                                    "approved": sorted(items, key=lambda item: item["base"])}
 
     def pr_landed(self, pr: LandedPr) -> None:
-        """The base of <pr> has its head, and GitHub has yet to show it as merged. One the
-        list of merges has as merged in a batch is no work of its own, so it is passed
-        by."""
+        """The base of <pr> has its head, and GitHub has yet to show it as merged. It
+        landed in the batch the last file has it in, if any. One the list of merges has as
+        merged in a batch is no work of its own, so it is passed by."""
         merges = [*self.parts[MERGE_QUEUE]["merged"], *self.merges]
         if any(item["pr"] == pr.number and item.get("batch_pr") for item in merges):
             return
         self.pr_titles[pr.number] = pr.title
-        self.work_on(pr.base).pr_landed(pr)
+        self.work_on(pr.base).landed(self._last_batch_of(pr) or subject_of([pr]))
+
+    def _last_batch_of(self, pr: LandedPr) -> Optional[Subject]:
+        """The batch that holds <pr> by the last file's work under way on its base, None
+        where that has it in none."""
+        last = self.last_work.get(pr.base)
+        if last is None or last["batch_pr"] is None:
+            return None
+        batch = Subject(last["batch_pr"],
+                        tuple(WorkPr(held["issue"], held["pr"]) for held in last["prs"]))
+        return batch if WorkPr(pr.issue, pr.number) in batch.prs else None
 
     def conflict_judged(self, pr: int, found: bool) -> None:
         """Whether PR #<pr> conflicts with the newest commit of its base: <found>."""
