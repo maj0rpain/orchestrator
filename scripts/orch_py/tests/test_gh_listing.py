@@ -48,7 +48,7 @@ OPEN_BODIES = [12, "Refs #3", False]
 MERGEABILITY = [12, "orch/3-x", "MERGEABLE", ["orch:merge"], False]
 MERGED_HEAD = [61, "abc123", False]
 MERGED_CREATED = [61, "2026-03-02T00:00:00Z", False]
-MERGED_CLOSING = [9, "orch/5-x", "2026-03-02T00:00:00Z", [5, 7], False]
+MERGED_CLOSING = [9, "orch/5-x", "2026-03-02T00:00:00Z", [5, 7], False, "abc123"]
 
 
 @pytest.mark.parametrize("listing, fields", [
@@ -86,6 +86,7 @@ def test_a_line_that_is_no_array_of_the_listing_s_width_is_unparsed(listing, fie
     pytest.param(MERGED_PR_LISTING, MERGED_CLOSING, 1, None, id="merged closing: head"),
     pytest.param(MERGED_PR_LISTING, MERGED_CLOSING, 2, None, id="merged closing: merge time"),
     pytest.param(MERGED_PR_LISTING, MERGED_CLOSING, 4, "false", id="merged closing: fork flag"),
+    pytest.param(MERGED_PR_LISTING, MERGED_CLOSING, 5, None, id="merged closing: merge commit"),
 ])
 def test_a_line_with_one_field_wrongly_typed_is_unparsed(listing, fields, place, wrong):
     assert_unparsed(listing, [*fields[:place], wrong, *fields[place + 1:]])

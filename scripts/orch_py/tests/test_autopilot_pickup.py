@@ -91,12 +91,9 @@ class Picker(Ticker):
         its side checkout flowing-<n> holding its flow at <phase> and its
         plan comment posted, so a pickup starts neither init nor a post.
         The side checkout's path."""
-        from orch.marked_comment import marked_comment_write
-
         path = self.side("flowing-%d" % n, n, phase)
         self.seed.issue(n, "open", *(labels or READY_SPEC))
-        self.seed.comment(n, "fake-gh", "2026-01-01T00:00:00Z",
-                          marked_comment_write("handoff", "01-plan") + "the plan\n")
+        self.planned(n)
         return path
 
     def added(self, name):

@@ -18,8 +18,8 @@ import os
 
 import pytest
 
-from orch.gh import (ApprovalPr, Authorship, CandidateRow, Check, ClaimRow, ClosingPr, Commit,
-                     CommitCheck, Comparison, FlowRow, Gh,
+from orch.gh import (ApprovalPr, AuthoredIssue, Authorship, CandidateRow, Check,
+                     ClaimRow, ClosingPr, Commit, CommitCheck, Comparison, FlowRow, Gh,
                      GhFailed, IssueBlocker, IssueRow, LabelAddition, LabelledBody, LabelledPr,
                      ListedBlocker, ListedPr, Mergeability, MergeRefusal,
                      MergedPr, MergedPrCreated, MergedPrHead, OpenPr, OpenPrBody, Pool,
@@ -28,7 +28,7 @@ from orch.gh import (ApprovalPr, Authorship, CandidateRow, Check, ClaimRow, Clos
                      MERGED_PR_HEAD_LISTING, MERGED_PR_LISTING, OPEN_PR_BODY_LISTING,
                      OPEN_PR_LISTING, STATE_ROW_LISTING, candidate_row, flow_row, gh_die,
                      gh_or_die, gh_or_reason, issue_blocker, issue_row, json_record, json_rows,
-                     parse_comments, parse_sub_issues, pools_parse)
+                     parse_comments, parse_sub_issues, pools_parse, refusal_reason)
 from orch.git import Git
 from orch.git_fake import FakeGit
 from orch.repo import REPO_REMEDY, RepoPin
@@ -412,6 +412,87 @@ def candidate_lines(*numbers):
     never edited, renamed, blocked or parented."""
     return "".join('[%d,"OPEN",[],"ann","OWNER","","","fork/widgets",[],"fork/widgets",null,null]\n'
                    % n for n in numbers)
+
+
+def authored_issues(states, direction):
+    """The gh call listing the base-broken issues in <states>, by creation in
+    <direction>, each with who wrote it."""
+    return [
+        "api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
+        "-f", "label=base-broken",
+        "-f", "query=query($owner: String!, $name: String!, $label: String!, $endCursor: String)"
+        " { repository(owner: $owner, name: $name) { issues(states: " + states + ","
+        " labels: [$label], orderBy: {field: CREATED_AT, direction: " + direction + "},"
+        " first: 100, after: $endCursor)"
+        " { pageInfo { hasNextPage endCursor } nodes { number state stateReason"
+        " author { login } authorAssociation editor { login } timelineItems(last: 1,"
+        " itemTypes: [RENAMED_TITLE_EVENT]) { nodes { ... on RenamedTitleEvent {"
+        " actor { login } } } } body } } } }",
+        "--jq", ".data.repository.issues.nodes[] | [.number, .state, .stateReason,"
+                ' (.author.login // ""), (.authorAssociation // ""), (.editor.login // ""),'
+                ' (.timelineItems.nodes[0].actor.login // ""), .body] | tojson']
+
+
+AUTHORED_ISSUES = authored_issues("OPEN", "ASC")
+ANY_STATE_ISSUES = authored_issues("[OPEN, CLOSED]", "DESC")
+
+
+def test_the_open_base_broken_issues_are_listed_each_with_who_wrote_it_and_its_body(
+        fixture_gh, capsys):
+    fixture_gh.reply(AUTHORED_ISSUES, '[7,"OPEN",null,"ann","OWNER","","","one\\r\\ntwo"]\n'
+                                      '[9,"OPEN",null,"eve","NONE","bob","cid",""]\n')
+
+    assert real_gh(fixture_gh).issues_labelled_authored("base-broken") == [
+        AuthoredIssue(7, "open", Authorship("ann", "OWNER", "", ""), "one\r\ntwo"),
+        AuthoredIssue(9, "open", Authorship("eve", "NONE", "bob", "cid"), "")]
+    assert (capsys.readouterr().err, fixture_gh.argvs()) == ("", [AUTHORED_ISSUES])
+
+
+def test_a_base_broken_listing_is_cut_at_the_issue_list_limit_with_a_warning(fixture_gh, capsys):
+    fixture_gh.reply(AUTHORED_ISSUES,
+                     "".join('[%d,"OPEN",null,"ann","OWNER","","",""]\n' % n for n in (4, 5, 6)))
+
+    rows = real_gh(fixture_gh, ORCH_ISSUE_LIST_LIMIT="2").issues_labelled_authored("base-broken")
+    assert [row.number for row in rows] == [4, 5]
+    assert "base-broken" in capsys.readouterr().err
+
+
+def test_a_base_broken_listing_that_fails_or_does_not_parse_is_never_an_empty_one(fixture_gh):
+    fixture_gh.reply(AUTHORED_ISSUES, stderr="gh: Bad Gateway (HTTP 502)\n", exit=1)
+    with pytest.raises(GhFailed):
+        real_gh(fixture_gh).issues_labelled_authored("base-broken")
+
+    fixture_gh.reply(AUTHORED_ISSUES, '[7,"OPEN",null,"ann","OWNER"]\n')
+    with pytest.raises(Unparsed):
+        real_gh(fixture_gh).issues_labelled_authored("base-broken")
+
+
+def test_the_base_broken_issues_are_listed_newest_first_the_closed_ones_with_their_reason(
+        fixture_gh, capsys):
+    fixture_gh.reply(ANY_STATE_ISSUES,
+                     '[9,"OPEN","REOPENED","ann","OWNER","","","one\\r\\ntwo"]\n'
+                     '[8,"CLOSED","DUPLICATE","eve","NONE","bob","cid",""]\n'
+                     '[7,"CLOSED","NOT_PLANNED","ann","OWNER","","",""]\n'
+                     '[6,"CLOSED","COMPLETED","ann","OWNER","","",""]\n')
+
+    ann = Authorship("ann", "OWNER", "", "")
+    assert real_gh(fixture_gh).issues_labelled_any_state("base-broken") == [
+        AuthoredIssue(9, "open", ann, "one\r\ntwo"),
+        AuthoredIssue(8, "duplicate", Authorship("eve", "NONE", "bob", "cid"), ""),
+        AuthoredIssue(7, "not-planned", ann, ""),
+        AuthoredIssue(6, "completed", ann, "")]
+    assert (capsys.readouterr().err, fixture_gh.argvs()) == ("", [ANY_STATE_ISSUES])
+
+
+def test_a_listing_with_closed_issues_that_fails_or_does_not_parse_is_never_an_empty_one(
+        fixture_gh):
+    fixture_gh.reply(ANY_STATE_ISSUES, stderr="gh: Bad Gateway (HTTP 502)\n", exit=1)
+    with pytest.raises(GhFailed):
+        real_gh(fixture_gh).issues_labelled_any_state("base-broken")
+
+    fixture_gh.reply(ANY_STATE_ISSUES, '[7,"CLOSED","LOST","ann","OWNER","","",""]\n')
+    with pytest.raises(Unparsed):
+        real_gh(fixture_gh).issues_labelled_any_state("base-broken")
 
 
 def test_issues_open_candidate_rows_reads_both_pages_in_order_each_with_its_blockers(
@@ -1907,7 +1988,8 @@ def test_a_short_line_is_no_open_pr_with_its_mergeability():
 
 
 MERGED_CLOSING_JQ = ('.[] | [.number, .headRefName, (.mergedAt // ""),'
-                     ' [.closingIssuesReferences[].number], .isCrossRepository] | tojson')
+                     ' [.closingIssuesReferences[].number], .isCrossRepository,'
+                     ' (.mergeCommit.oid // "")] | tojson')
 
 
 MERGED_CLOSING_SINCE = "2026-03-01T00:00:00Z"
@@ -1917,7 +1999,8 @@ def merged_closing_argv(limit="1000"):
     return ["pr", "list", "--base", "main", "--state", "merged",
             "--search", "merged:>=%s sort:created-desc" % MERGED_CLOSING_SINCE,
             "--limit", limit,
-            "--json", "number,headRefName,mergedAt,closingIssuesReferences,isCrossRepository",
+            "--json", "number,headRefName,mergedAt,closingIssuesReferences,isCrossRepository,"
+                      "mergeCommit",
             "--jq", MERGED_CLOSING_JQ]
 
 
@@ -1929,38 +2012,41 @@ def merged_closing(fixture_gh, answer):
 
 
 def test_prs_merged_closing_lists_the_prs_merged_into_the_base_since_a_time(fixture_gh):
-    assert merged_closing(fixture_gh, '[9,"orch/5-x","2026-03-02T00:00:00Z",[5,7],false]\n'
-                                      '[8,"quick/6-y","2026-03-01T00:00:00Z",[],true]\n') == [
-        MergedPr(9, "orch/5-x", "2026-03-02T00:00:00Z", (5, 7), False),
-        MergedPr(8, "quick/6-y", "2026-03-01T00:00:00Z", (), True),
+    answer = ('[9,"orch/5-x","2026-03-02T00:00:00Z",[5,7],false,"abc123"]\n'
+              '[8,"quick/6-y","2026-03-01T00:00:00Z",[],true,"abc123"]\n')
+    assert merged_closing(fixture_gh, answer) == [
+        MergedPr(9, "orch/5-x", "2026-03-02T00:00:00Z", (5, 7), False, "abc123"),
+        MergedPr(8, "quick/6-y", "2026-03-01T00:00:00Z", (), True, "abc123"),
     ]
 
 
 def test_prs_merged_closing_reads_a_merge_time_github_sends_as_null_as_empty(fixture_gh):
-    assert merged_closing(fixture_gh, '[9,"orch/5-x","",[5],false]\n') == [
-        MergedPr(9, "orch/5-x", "", (5,), False)]
+    assert merged_closing(fixture_gh, '[9,"orch/5-x","",[5],false,"abc123"]\n') == [
+        MergedPr(9, "orch/5-x", "", (5,), False, "abc123")]
 
 
 def test_a_merged_closing_line_whose_closing_issues_are_not_a_list_is_unparsed(fixture_gh):
     with pytest.raises(Unparsed) as failed:
-        merged_closing(fixture_gh, '[8,"quick/6-y","2026-03-01T00:00:00Z",[],false]\n'
-                                   '[9,"orch/5-x","2026-03-02T00:00:00Z",5,false]\n')
+        merged_closing(fixture_gh, '[8,"quick/6-y","2026-03-01T00:00:00Z",[],false,"abc123"]\n'
+                                   '[9,"orch/5-x","2026-03-02T00:00:00Z",5,false,"abc123"]\n')
     assert failed.value.stderr == LISTING_UNPARSED
 
 
 @pytest.mark.parametrize("line", [
     '[9,"orch/5-x","2026-03-02T00:00:00Z",[5,7]]',
-    '[9,"orch/5-x","2026-03-02T00:00:00Z",[5,"7"],false]',
+    '[9,"orch/5-x","2026-03-02T00:00:00Z",[5,"7"],false,"abc123"]',
 ], ids=["short", "closing issue a string"])
 def test_a_line_that_is_no_merged_pr_with_its_closing_issues_is_unparsed(line):
-    assert_listing_unparsed('[8,"quick/6-y","2026-03-01T00:00:00Z",[],false]\n%s\n' % line, MERGED_PR_LISTING.row)
+    assert_listing_unparsed('[8,"quick/6-y","2026-03-01T00:00:00Z",[],false,"abc123"]\n%s\n'
+                            % line, MERGED_PR_LISTING.row)
 
 
 MERGED_ONE_ARGV = ["pr", "view", "9",
                    "--json", "number,headRefName,baseRefName,mergedAt,closingIssuesReferences,"
-                             "isCrossRepository",
+                             "isCrossRepository,mergeCommit",
                    "--jq", '[.number, .headRefName, .baseRefName, (.mergedAt // ""),'
-                           ' [.closingIssuesReferences[].number], .isCrossRepository] | tojson']
+                           ' [.closingIssuesReferences[].number], .isCrossRepository,'
+                           ' (.mergeCommit.oid // "")] | tojson']
 
 
 def merged_one(fixture_gh, answer):
@@ -1970,13 +2056,14 @@ def merged_one(fixture_gh, answer):
 
 
 def test_pr_merged_closing_reads_one_pr_merged_into_the_base(fixture_gh):
-    assert merged_one(fixture_gh, '[9,"orch/5-x","main","2026-03-02T00:00:00Z",[5,7],true]\n') == [
-        MergedPr(9, "orch/5-x", "2026-03-02T00:00:00Z", (5, 7), True)]
+    answer = '[9,"orch/5-x","main","2026-03-02T00:00:00Z",[5,7],true,"abc123"]\n'
+    assert merged_one(fixture_gh, answer) == [
+        MergedPr(9, "orch/5-x", "2026-03-02T00:00:00Z", (5, 7), True, "abc123")]
 
 
 @pytest.mark.parametrize("answer", [
-    '[9,"orch/5-x","release","2026-03-02T00:00:00Z",[5],false]\n',
-    '[9,"orch/5-x","main","",[5],false]\n',
+    '[9,"orch/5-x","release","2026-03-02T00:00:00Z",[5],false,"abc123"]\n',
+    '[9,"orch/5-x","main","",[5],false,"abc123"]\n',
 ], ids=["another-base", "empty-merge-time"])
 def test_a_pr_not_merged_into_the_base_is_no_merged_pr(fixture_gh, answer):
     assert merged_one(fixture_gh, answer) == []
@@ -1984,10 +2071,10 @@ def test_a_pr_not_merged_into_the_base_is_no_merged_pr(fixture_gh, answer):
 
 @pytest.mark.parametrize("answer", [
     "",
-    '[9,"orch/5-x","main","2026-03-02T00:00:00Z",[5],false]\n'
-    '[9,"orch/5-x","main","2026-03-02T00:00:00Z",[5],false]\n',
-    '[9,"orch/5-x",null,"2026-03-02T00:00:00Z",[5],false]\n',
-    '[9,"orch/5-x","main","2026-03-02T00:00:00Z",[5],"false"]\n',
+    '[9,"orch/5-x","main","2026-03-02T00:00:00Z",[5],false,"abc123"]\n'
+    '[9,"orch/5-x","main","2026-03-02T00:00:00Z",[5],false,"abc123"]\n',
+    '[9,"orch/5-x",null,"2026-03-02T00:00:00Z",[5],false,"abc123"]\n',
+    '[9,"orch/5-x","main","2026-03-02T00:00:00Z",[5],"false","abc123"]\n',
 ], ids=["empty", "two lines", "base null", "flag a string"])
 def test_a_merged_one_answer_that_does_not_parse_is_unparsed(fixture_gh, answer):
     with pytest.raises(Unparsed) as failed:
@@ -2056,7 +2143,7 @@ PLAIN_PR_LISTINGS = [
 SEARCH_PR_LISTINGS = [
     pytest.param(lambda gh: gh.prs_merged_closing("main", MERGED_CLOSING_SINCE),
                  merged_closing_argv,
-                 '[4,"topic","2026-03-02T00:00:00Z",[],false]\n',
+                 '[4,"topic","2026-03-02T00:00:00Z",[],false,"abc123"]\n',
                  "the PRs merged into main since 2026-03-01T00:00:00Z", id="merged closing"),
     pytest.param(lambda gh: gh.prs_merged_bodies("main", MERGED_CLOSING_SINCE).splitlines(),
                  lambda limit: merged_bodies_argv("main", MERGED_CLOSING_SINCE, limit),
@@ -2401,25 +2488,27 @@ COMMIT_CHECKS = [
     " statusCheckRollup { contexts(first: 100, after: $endCursor) {"
     " pageInfo { hasNextPage endCursor } nodes { __typename"
     " ... on CheckRun { name status conclusion startedAt detailsUrl"
-    " checkSuite { createdAt workflowRun { event workflow { name } } } }"
+    " checkSuite { createdAt workflowRun { event runAttempt workflow { name } } } }"
     " ... on StatusContext { context state createdAt targetUrl } } } } } } } }",
     "--jq", '.data.repository.object'
             ' | if . == null then error("GitHub holds no such commit") else . end'
             " | .statusCheckRollup.contexts.nodes[]?"
             ' | if .__typename == "StatusContext"'
-            ' then ["status", .context, .createdAt // "", .createdAt // "", .state, .targetUrl // ""]'
+            ' then ["status", .context, .createdAt // "", .createdAt // "", .state,'
+            ' .targetUrl // "", null]'
             ' else [([.checkSuite.workflowRun.workflow.name, .checkSuite.workflowRun.event]'
             ' | tojson), .name, .startedAt // "", .checkSuite.createdAt // "",'
             ' (if .status == "COMPLETED" then .conclusion else .status end) // "",'
-            ' .detailsUrl // ""] end | tojson']
+            ' .detailsUrl // "", .checkSuite.workflowRun.runAttempt] end | tojson']
 
 
 TRIGGERED = "2026-01-01T00:00:00Z"
 
 
-def check_line(name, state, started=TRIGGERED, source="ci push", created=TRIGGERED):
+def check_line(name, state, started=TRIGGERED, source="ci push", created=TRIGGERED, attempt=1):
     """One check as COMMIT_CHECKS's jq prints it."""
-    return json.dumps([source, name, started, created, state, "https://ci/" + name]) + "\n"
+    return json.dumps(
+        [source, name, started, created, state, "https://ci/" + name, attempt]) + "\n"
 
 
 @pytest.mark.parametrize("state, bucket", [
@@ -2432,7 +2521,7 @@ def test_a_commit_s_check_goes_in_the_bucket_gh_puts_a_pr_s_check_in(fixture_gh,
     fixture_gh.reply(COMMIT_CHECKS, check_line("build", state))
 
     assert real_gh(fixture_gh).commit_checks(SHA) == [
-        CommitCheck(bucket, "build", "https://ci/build", TRIGGERED, TRIGGERED)]
+        CommitCheck(bucket, "build", "https://ci/build", TRIGGERED, TRIGGERED, 1)]
 
 
 def test_a_commit_s_check_run_again_counts_by_its_latest_run_alone(fixture_gh):
@@ -2450,7 +2539,16 @@ def test_a_commit_s_check_run_again_keeps_the_time_its_suite_was_created(fixture
                      + check_line("build", "SUCCESS", started=rerun))
 
     assert real_gh(fixture_gh).commit_checks(SHA) == [
-        CommitCheck("pass", "build", "https://ci/build", TRIGGERED, TRIGGERED)]
+        CommitCheck("pass", "build", "https://ci/build", TRIGGERED, TRIGGERED, 1)]
+
+
+def test_a_commit_s_check_has_its_actions_run_s_attempt_and_one_outside_actions_has_none(
+        fixture_gh):
+    fixture_gh.reply(COMMIT_CHECKS, check_line("build", "IN_PROGRESS", attempt=2)
+                     + check_line("deploy", "SUCCESS", source="status", attempt=None))
+
+    assert [(check.name, check.attempt) for check in real_gh(fixture_gh).commit_checks(SHA)] == [
+        ("build", 2), ("deploy", None)]
 
 
 def test_a_commit_with_no_checks_answers_none(fixture_gh):
@@ -2471,6 +2569,42 @@ def test_an_answer_that_is_no_check_of_a_commit_is_unparsed(fixture_gh):
 
     with pytest.raises(Unparsed):
         real_gh(fixture_gh).commit_checks(SHA)
+
+
+MERGED_BY = [
+    "api", "graphql", "-F", "owner={owner}", "-F", "name={repo}",
+    "-f", "query=query($owner: String!, $name: String!)"
+    " { repository(owner: $owner, name: $name) {"
+    ' c0: object(oid: "%s") { ... on Commit { oid associatedPullRequests(first: 100)'
+    " { nodes { number merged baseRefName } } } }"
+    ' c1: object(oid: "%s") { ... on Commit { oid associatedPullRequests(first: 100)'
+    " { nodes { number merged baseRefName } } } } } }" % (SHA, "b" * 40),
+    "--jq", ".data.repository[]"
+            ' | if . == null then error("GitHub holds no such commit") else . end'
+            " | [.oid, [.associatedPullRequests.nodes[] | select(.merged)"
+            " | [.number, .baseRefName]]] | tojson"]
+
+
+def test_the_prs_merged_by_commits_are_those_into_the_base_once_each_in_the_commits_order(
+        fixture_gh):
+    # GitHub's answer comes in any order; #9 was merged into another branch,
+    # and #7 by both commits, as a rebase merge is.
+    fixture_gh.reply(MERGED_BY, '["%s",[[7,"main"],[6,"main"]]]\n["%s",[[9,"uat"],[7,"main"]]]\n'
+                     % ("b" * 40, SHA))
+
+    assert real_gh(fixture_gh).prs_merged_by([SHA, "b" * 40], "main") == [7, 6]
+    assert fixture_gh.argvs() == [MERGED_BY]
+
+
+@pytest.mark.parametrize("answer", [
+    '["%s",[]]\n' % SHA,
+    '["%s",[[7]]]\n["%s",[]]\n' % (SHA, "b" * 40),
+], ids=["a commit left out", "a PR with no base"])
+def test_an_answer_that_is_not_the_prs_of_every_commit_is_unparsed(fixture_gh, answer):
+    fixture_gh.reply(MERGED_BY, answer)
+
+    with pytest.raises(Unparsed):
+        real_gh(fixture_gh).prs_merged_by([SHA, "b" * 40], "main")
 
 
 # --- the CI-evidence reads ---------------------------------------------------
@@ -2628,6 +2762,77 @@ def test_run_rerun_reruns_the_run_s_failed_jobs_and_answers_nothing(fixture_gh):
 
     assert real_gh(fixture_gh).run_rerun(4242) is None
     assert fixture_gh.argvs() == [["run", "rerun", "4242", "--failed"]]
+
+
+RERUN_FAILED = ["api", "--method", "POST",
+                "repos/{owner}/{repo}/actions/runs/4242/rerun-failed-jobs"]
+
+
+def test_a_rerun_of_a_run_s_failed_jobs_that_github_accepts_answers_no_refusal(fixture_gh):
+    fixture_gh.reply(RERUN_FAILED, "{}")
+
+    assert real_gh(fixture_gh).run_rerun_failed_jobs(4242) is None
+    assert fixture_gh.argvs() == [RERUN_FAILED]
+
+
+@pytest.mark.parametrize("refusal", [
+    "gh: Resource not accessible by personal access token (HTTP 403)",
+    "gh: Not Found (HTTP 404)",
+], ids=["a token without the permission", "a run that is gone"])
+def test_a_rerun_github_refuses_answers_why(fixture_gh, refusal):
+    fixture_gh.reply(RERUN_FAILED, '{"message":"no"}', stderr=refusal + "\n", exit=1)
+
+    assert real_gh(fixture_gh).run_rerun_failed_jobs(4242) == refusal
+
+
+@pytest.mark.parametrize("stderr, reason", [
+    ("gh: Bad Gateway (HTTP 502)\n", "gh: Bad Gateway (HTTP 502)\n"),
+    ('Post "https://api.github.com/repos/o/r/actions": EOF\n',
+     'Post "https://api.github.com/repos/o/r/actions": EOF\n'),
+    ("gh: API rate limit exceeded for user ID 1. (HTTP 403)\n",
+     "orch: GitHub API rate limit reached"),
+], ids=["a server error", "a lost connection", "a rate limit"])
+def test_a_rerun_with_no_answer_from_github_is_a_failed_call_and_no_refusal(
+        fixture_gh, stderr, reason):
+    fixture_gh.reply(RERUN_FAILED, stderr=stderr, exit=1)
+
+    with pytest.raises(GhFailed) as failed:
+        real_gh(fixture_gh).run_rerun_failed_jobs(4242)
+    assert failed.value.stderr.startswith(reason)
+
+
+RUN_STARTED = ["api", "repos/{owner}/{repo}/actions/runs/4242", "--jq", '.run_started_at // ""']
+
+
+def test_a_run_s_start_is_when_its_latest_attempt_started(fixture_gh):
+    fixture_gh.reply(RUN_STARTED, "2026-03-01T12:00:00Z\n")
+
+    assert real_gh(fixture_gh).run_started_at(4242) == "2026-03-01T12:00:00Z"
+
+
+def test_a_run_whose_answer_gives_no_time_is_unparsed(fixture_gh):
+    fixture_gh.reply(RUN_STARTED, "\n")
+
+    with pytest.raises(Unparsed):
+        real_gh(fixture_gh).run_started_at(4242)
+
+
+def test_a_refused_read_of_a_run_s_start_gives_github_s_reason(fixture_gh):
+    refusal = "gh: Resource not accessible by personal access token (HTTP 403)"
+    fixture_gh.reply(RUN_STARTED, '{"message":"no"}', stderr=refusal + "\n", exit=1)
+
+    with pytest.raises(GhFailed) as failed:
+        real_gh(fixture_gh).run_started_at(4242)
+    assert refusal_reason(failed.value) == refusal
+
+
+def test_a_job_s_log_github_refuses_is_a_failed_read(fixture_gh):
+    fixture_gh.reply(["run", "view", "--job", "77", "--log-failed"],
+                     stderr="failed to get run log: log not found\n", exit=1)
+
+    with pytest.raises(GhFailed) as failed:
+        real_gh(fixture_gh).job_failed_log(77)
+    assert failed.value.stderr == "failed to get run log: log not found\n"
 
 
 def test_job_failed_log_is_the_failed_steps_log_as_gh_prints_it(fixture_gh):

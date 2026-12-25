@@ -6,7 +6,8 @@ each one's label, and its issue body parsed back into its fields. It holds
 FilingLabel, the type a filing's label travels as, and a filing's labels made
 ready from one read of the repo's labels - the severity's label upserted only
 when missing or drifted, each create-only label created only when missing -
-for review file, audit file and finding triage's apply and bundle. It also
+for review file, audit file, finding triage's apply and bundle, and the issue
+the watcher files for a base breakage, whose ready label is here too. It also
 holds the filing helpers audit file takes from it: the category names, the
 location test, the needs-triage label and the category label. Review file uses
 only the location test, through the dying location check, the needs-triage
@@ -162,6 +163,12 @@ def needs_triage_label(label: str) -> FilingLabel:
     """The repo's needs-triage label <label>, as the triage-label mapping
     names it, with the colour and description a filing makes it with."""
     return FilingLabel(label, "e4e669", "Not yet triaged")
+
+
+def ready_label(label: str) -> FilingLabel:
+    """The repo's ready-for-agent label <label>, as the triage-label mapping
+    names it, with the colour and description a filing makes it with."""
+    return FilingLabel(label, "0e8a16", "Fully specified, ready for an agent")
 
 
 def filing_labels_ready(gh, create_only: Sequence[FilingLabel], severity: str = "",

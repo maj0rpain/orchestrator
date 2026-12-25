@@ -41,6 +41,7 @@ from orch import (audit, autopilot, branch, finding_triage, handoff, issue, pr, 
                   spec, spec_review, ticket_worktree, verification)
 from orch.archive import ArchiveRefused
 from orch.branch_record import branch_record_key
+from orch.breakage_issue import MARKER as BREAKAGE_MARKER
 from orch.cli import run_context
 from orch.common import read_bytes_opt, read_raw, rm_rf
 from orch.gh import LABEL_READ_LIMIT, ClosingPr, FlowRow, IssueBlocker, ListedBlocker
@@ -308,6 +309,12 @@ def marker_of(kind, phase, tag=""):
     """The hidden marker line a comment of <kind> in <phase> opens with,
     without its newline."""
     return marked_comment_write(kind, phase, tag).rstrip("\n")
+
+
+def breakage_issue_body(base, commit):
+    """The body, in GitHub's CRLF lines, of the issue of a breakage of <base>
+    since <commit>, opening with its hidden marker."""
+    return BREAKAGE_MARKER % (base, commit) + "\r\n@ann It broke.\r\n"
 
 
 def iso(epoch):

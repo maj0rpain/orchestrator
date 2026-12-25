@@ -203,9 +203,14 @@ and 0 is kept:
                     cannot compare the two
   commit_checks/<SHA>
                     the runs of the commit's checks, one "<bucket><TAB>
-                    <name><TAB><started><TAB><created>" a line: when the run
-                    started and when its check suite was created, a rerun
+                    <name><TAB><started><TAB><created><TAB><attempt><TAB>
+                    <run><TAB><job>" a line: when the run started, when its check suite
+                    was created, its Actions run's attempt number, empty
+                    outside Actions, and the ids of the Actions run its link
+                    names, empty for no link, and of its job there, a rerun
                     being one more line with a later start; absent, none
+  run_starts/<run>  the UTC timestamp the latest attempt of Actions run <run>
+                    started at; absent, the epoch
   permissions/<login>
                     the user's permission on the repo: admin, write, read or
                     none; absent, write
@@ -300,10 +305,10 @@ from orch import gh as real
 from orch.autopilot_session import epoch_iso
 from orch.common import (canonical_number, file_lines, file_write, plain_number, read_raw,
                          read_text, rm_f_or_raise, rm_rf_or_raise, stderr_write, trim)
-from orch.gh import (COMPLETED, ApprovalPr, Authorship, CandidateRow, Check, Checks, Commit,
-                     CommitCheck, Comparison, FlowRow, GhFailed, IssueRow, LabelAddition, LabelledBody,
-                     LabelledPr, Limits, ListedPr, MergedPr, MergedPrCreated, MergedPrHead,
-                     Mergeability, MergeRefusal, OpenPr,
+from orch.gh import (COMPLETED, ApprovalPr, AuthoredIssue, Authorship, CandidateRow,
+                     Check, Checks, Commit, CommitCheck, Comparison, FlowRow, GhFailed, IssueRow,
+                     LabelAddition, LabelledBody, LabelledPr, Limits, ListedPr, MergedPr,
+                     MergedPrCreated, MergedPrHead, Mergeability, MergeRefusal, OpenPr,
                      OpenPrBody, PrStateRefs, StateRow, Unparsed)
 from orch.git import Git
 from orch.repo import owner_name, repo_host
@@ -336,13 +341,18 @@ BUCKET_STATES = {"pass": "SUCCESS", "skipping": "SKIPPED", "fail": "FAILURE",
 
 class SeededCheck(NamedTuple):
     """One run of a commit's check as FakeStore's commit_checks seeds it: its
-    bucket, its name, when it <started> and when its check suite was
-    <created>, which a rerun keeps."""
+    bucket, its name, when it <started>, when its check suite was
+    <created>, which a rerun keeps, its Actions run's <attempt> number, ""
+    for a check outside Actions, the id of the Actions <run> its link names,
+    "" for no link, and of its <job> there."""
 
     bucket: str
     name: str
     started: str = "2026-01-01T00:00:00Z"
     created: str = "2026-01-01T00:00:00Z"
+    attempt: str = "1"
+    run: str = ""
+    job: str = "1"
 
 
 # gh's line where a PR has no checks.
@@ -735,6 +745,12 @@ def _compare_path(store: str, base: str, head: str) -> str:
 def _commit_checks_path(store: str, sha: str) -> str:
     """The path of the checks of the commit <sha> in the store at <store>."""
     return _store_path(store, "commit_checks", sha)
+
+
+def _run_start_path(store: str, run: int) -> str:
+    """The path of the start of Actions run <run>'s latest attempt in the store
+    at <store>."""
+    return _store_path(store, "run_starts", run)
 
 
 def _draft_write(store: str, n: int) -> None:
@@ -1452,6 +1468,25 @@ class FakeGh:
         real.labelled_limit_warn(self.env, len(rows), *labels)
         return rows
 
+    def issues_labelled_authored(self, label: str) -> List[AuthoredIssue]:
+        self._failing("adapter_issues_labelled_authored")
+        rows = [self._authored_issue(n) for n in self._labelled_open(label)]
+        real.labelled_limit_warn(self.env, len(rows), label)
+        return rows
+
+    def issues_labelled_any_state(self, label: str) -> List[AuthoredIssue]:
+        self._failing("adapter_issues_labelled_any_state")
+        labelled = [n for n in reversed(_canonical_numbers(_store_path(self.store, "issues")))
+                    if not _pull(self.store, n)
+                    and real.label_listed(_labels(self.store, n), label)]
+        return [self._authored_issue(n)
+                for n in labelled[:real.effective_issue_list_limit(self.env)]]
+
+    def _authored_issue(self, n: int) -> AuthoredIssue:
+        """Issue #<n> as a listing that tells who wrote it gives it."""
+        return real.authored_issue([n, _state(self.store, n), self._graphql_reason(n),
+                                    *self._authorship_of(n), _body(self.store, n) or ""])
+
     def issue_create(self, title: str, body: str, labels: Sequence[str]) -> int:
         self._failing("adapter_issue_create")
         n = self._next_number()
@@ -1804,8 +1839,12 @@ class FakeGh:
         closing_prs = [[pr, own, _pr_base(self.store, pr), _merge_commit(self.store, pr)]
                        for pr in _canonical_numbers(_store_path(self.store, "prs"))
                        if _pr_state(self.store, pr) == "MERGED" and n in _closing(self.store, pr)]
-        return [n, own, _state(self.store, n), _state_reason(self.store, n).upper() or None,
+        return [n, own, _state(self.store, n), self._graphql_reason(n),
                 _title(self.store, n) or "", closing_prs]
+
+    def _graphql_reason(self, n: int) -> Optional[str]:
+        """Issue #n's close reason as GraphQL's stateReason spells it."""
+        return _state_reason(self.store, n).upper() or None
 
     def _foreign_blocker_facts(self, blocker: str) -> list:
         """<blocker>, the <owner>/<name>#<n> of an issue of another
@@ -1946,9 +1985,7 @@ class FakeGh:
         as prs_open reads it. A search, cut at the effective issue-list
         limit, the oldest dropped, with a warning when the cut is reached."""
         self._failing("adapter_prs_merged_closing")
-        rows = [MergedPr(n, _pr_head(self.store, n) or "", _merged_at(self.store, n),
-                         _closing(self.store, n), _cross_repository_flag(self.store, n))
-                for n in self._cut(self._merged_into(base, since), search=True)]
+        rows = [self._merged_pr(n) for n in self._cut(self._merged_into(base, since), search=True)]
         real.pr_list_limit_warn(self.env, len(rows), real.merged_prs_phrase(base, since),
                                 search=True)
         return rows
@@ -1961,8 +1998,13 @@ class FakeGh:
         self._pr_known(n)
         if _pr_state(self.store, n) != "MERGED" or _pr_base(self.store, n) != base:
             return []
-        return [MergedPr(n, _pr_head(self.store, n) or "", _merged_at(self.store, n),
-                         _closing(self.store, n), _cross_repository_flag(self.store, n))]
+        return [self._merged_pr(n)]
+
+    def _merged_pr(self, n: int) -> MergedPr:
+        """The stored merged PR #<n> as a listing of merged PRs gives it."""
+        return MergedPr(n, _pr_head(self.store, n) or "", _merged_at(self.store, n),
+                        _closing(self.store, n), _cross_repository_flag(self.store, n),
+                        _merge_commit(self.store, n))
 
     def prs_merged_bodies(self, base: str, since: str) -> str:
         """The stored body of every merged PR into <base>, newest first,
@@ -2135,14 +2177,24 @@ class FakeGh:
                           [Commit(sha, subject) for sha, subject in commits])
 
     def commit_checks(self, sha: str) -> List[CommitCheck]:
-        """The checks stored of the commit, each by its latest run, none
-        with a link."""
+        """The checks stored of the commit, each by its latest run, its link
+        that of the Actions run it names."""
         self._failing("adapter_commit_checks")
         stored = [SeededCheck(*line.split("\t"))
                   for line in _lines(_commit_checks_path(self.store, sha))]
         return real.latest_checks([
-            real.CheckRow("", run.name, run.started, run.created, BUCKET_STATES[run.bucket], "")
-            for run in stored])
+            real.CheckRow("", check.name, check.started, check.created,
+                          BUCKET_STATES[check.bucket],
+                          "%s/%s/job/%s" % (_RUNS, check.run, check.job) if check.run else "",
+                          int(check.attempt) if check.attempt else None)
+            for check in stored])
+
+    def prs_merged_by(self, shas: Sequence[str], base: str) -> List[int]:
+        """The stored PRs merged into <base> whose merge commit is one of
+        <shas>, in the order of <shas>."""
+        self._failing("adapter_prs_merged_by")
+        merged = {_merge_commit(self.store, n): n for n in self._merged_into(base, "")}
+        return [merged[sha] for sha in shas if sha in merged]
 
     def pr_mergeability(self, n: int) -> Mergeability:
         self._failing("adapter_pr_mergeability")
@@ -2264,7 +2316,24 @@ class FakeGh:
     def run_rerun(self, run: int) -> None:
         """The run appended to reruns."""
         self._failing("adapter_run_rerun")
+        self._rerun_append(run)
+
+    def run_rerun_failed_jobs(self, run: int) -> Optional[str]:
+        """The run appended to reruns, the commit_checks left as seeded. A
+        seeded failure is gh's answer, read as the real operation reads it."""
+        try:
+            self._failing("adapter_run_rerun_failed_jobs")
+        except GhFailed as failed:
+            return real.refusal_reason(failed)
+        self._rerun_append(run)
+        return None
+
+    def _rerun_append(self, run: int) -> None:
         file_write(_store_path(self.store, "reruns"), "%d\n" % run, append=True)
+
+    def run_started_at(self, run: int) -> str:
+        self._failing("adapter_run_started_at")
+        return _timestamp_read(_run_start_path(self.store, run))
 
     def job_failed_log(self, job: int) -> str:
         """The log stored under job_logs/<job>; a job with none stored fails,
@@ -2458,6 +2527,11 @@ class FakeStore:
         SeededCheck or as many of its fields as the case needs."""
         file_write(_commit_checks_path(self.store, sha),
                    "".join("\t".join(SeededCheck(*check)) + "\n" for check in checks))
+
+    def run_started(self, run: int, at: str) -> None:
+        """The latest attempt of Actions run <run> started at the UTC
+        timestamp <at>."""
+        file_write(_run_start_path(self.store, run), at + "\n")
 
     def clock(self, at: str) -> None:
         """The UTC timestamp every later comment and PR label change the

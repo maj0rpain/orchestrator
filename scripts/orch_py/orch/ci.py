@@ -7,7 +7,10 @@ noun's `pr ready`, read the rest here, and doctor's CI check reads ci_probe.
 The merge queue reads here too: the Merge queue module the counted checks of a
 PR and their classification, the Merge approval module one look at them
 (ci_counted_probe), and autopilot's tick the grace (ci_grace_or_die). The Base
-CI module answers in this module's Verdict.
+CI module answers in this module's Verdict. The Actions run and the job a
+check's link names are read here (linked_run, linked_job): the run for `review
+rerun` and the Base breakage module, the job for `review ci-log` and the
+Breakage issue module.
 
 `review ci [--no-wait] [<pr>]` waits on the flow's PR or the one given: the
 grace counted from the push, read from the head's remote-tracking reflog
@@ -36,9 +39,11 @@ from __future__ import annotations
 import re
 from typing import Callable, List, Mapping, NamedTuple, Optional, Sequence, Tuple, Union
 
-from orch.common import ORCH_DIR_NAME, die, is_number, lines_print, require_poll_knobs, warn
+from orch.common import (ORCH_DIR_NAME, die, is_number, lines_print, plain_number,
+                         require_poll_knobs, warn)
 from orch.flow_state import recorded_number
 from orch.gh import Check, CommitCheck, GhFailed, gh_reason
+from orch.markdown import code_block
 from orch.wait import Guard, StoredTotal, still_running, wait_block
 
 # --- the CI gate ---------------------------------------------------------------
@@ -59,10 +64,32 @@ def checks_in(checks: Sequence[Union[Check, CommitCheck]], buckets: Sequence[str
     return [check.name for check in checks if check.bucket in buckets]
 
 
+# Where an Actions run's id starts in a check's link.
+RUNS_SEGMENT = "/actions/runs/"
+
+
+def linked_run(link: str) -> str:
+    """The id of the Actions run a check's <link> names; "" where it names
+    none."""
+    run = link.rpartition(RUNS_SEGMENT)[2].partition("/")[0]
+    return run if RUNS_SEGMENT in link and plain_number(run) else ""
+
+
+# A link to a job of an Actions run, with the job's id.
+JOB_LINK = re.compile(re.escape(RUNS_SEGMENT) + "[0-9].*/job/([0-9]+)")
+
+
+def linked_job(link: str) -> str:
+    """The id of the Actions job a check's <link> names; "" where it names
+    none."""
+    found = JOB_LINK.search(link)
+    return found.group(1) if found else ""
+
+
 def ci_names_block(names: Sequence[str]) -> str:
     """The checks <names> as a comment lists them: one a line in a code block,
     so that a name, which others chose, @mentions nobody."""
-    return "```text\n%s```" % "".join("- %s\n" % " ".join(name.split()) for name in names)
+    return code_block(["- " + " ".join(name.split()) for name in names], "text")
 
 
 # The verdict words, printed as they are: every Verdict carries one. A

@@ -15,6 +15,7 @@ import pytest
 
 from conftest import API_LIMIT, iso, marker_of, orch_autopilot
 from orch.gh import GhFailed
+from orch.gh_fake import SeededCheck
 from orch.git import GitFailure
 from orch.merge_approval import withdrawal_text
 from test_autopilot_merge import LABEL, record_text
@@ -266,6 +267,7 @@ PASSED, FAILED, CANCELLED, RUNNING = (
 
 @pytest.mark.parametrize("failed", [FAILED, CANCELLED], ids=["failed", "cancelled"])
 def test_a_failing_base_holds_its_queue_with_one_line_until_a_check_passes(t, capsys, failed):
+    t.unwatched()
     t.approved(7, 12)
     t.approved(8, 13)
     # The tip has no checks and the commit before it still runs some.
@@ -302,6 +304,44 @@ def test_a_held_base_resumes_once_a_newer_commit_is_green_and_holds_no_other_bas
 def test_a_base_whose_checks_all_still_run_does_not_hold_its_queue(t):
     t.approved(7, 12)
     t.seed.commit_checks(TIP, RUNNING)
+
+    assert t.tick() == 0
+    assert t.merged(12) == [True]
+
+
+RERUNNING = SeededCheck("pending", "suite", attempt="2")
+
+
+@pytest.mark.parametrize("others, named", [
+    # Of the checks that did not pass, the one unfinished at its first attempt
+    # is not named.
+    ([PASSED, CANCELLED, ("pending", "nightly")], "suite, lint"),
+    ([PASSED], "suite"),
+], ids=["a failing base", "a green base a human reruns"])
+def test_a_base_being_rerun_holds_its_queue_until_the_rerun_has_passed(t, capsys, others, named):
+    t.unwatched()
+    t.approved(7, 12)
+    t.base(TIP, OLDER)
+    t.seed.commit_checks(TIP, RERUNNING, *others)
+    t.seed.commit_checks(OLDER, PASSED)
+    before = t.seed.settled()
+
+    assert t.tick(gh_class=Claimless) == 0
+    assert t.seed.settled() == before
+    assert capsys.readouterr().err == (
+        "orch: the merge queue of main waits: its CI fails at %s: %s\n" % (TIP, named))
+
+    t.seed.commit_checks(TIP, PASSED, SeededCheck("pass", "suite", attempt="2"))
+    assert t.tick() == 0
+    assert t.merged(12) == [True]
+
+
+def test_a_base_whose_unfinished_check_is_outside_actions_is_not_being_rerun(t):
+    t.approved(7, 12)
+    t.base(TIP, OLDER)
+    t.seed.commit_checks(TIP, SeededCheck("pending", "deploy", attempt=""),
+                         SeededCheck("fail", "suite", attempt="2"))
+    t.seed.commit_checks(OLDER, PASSED)
 
     assert t.tick() == 0
     assert t.merged(12) == [True]
@@ -623,6 +663,7 @@ def test_wait_files_that_cannot_be_listed_are_warned_of_and_the_queue_goes_on(t,
     "adapter_prs_open_labelled", "adapter_pr_for_approval", "adapter_commit_checks",
     "adapter_commits_compared", "adapter_pr_checks"])
 def test_a_failed_read_neither_starts_nor_ends_a_wait(t, operation):
+    t.unwatched()
     t.approved(7, 12)
     t.seed.checks(12, "all", "pending")
     t.seed.fail_times(operation, 1, "HTTP 502")
@@ -719,6 +760,7 @@ def test_an_unanswered_merge_that_did_not_land_is_made_by_the_next_tick(t, capsy
 ], ids=["the fetch", "the base's commits", "the base's checks", "the comparison",
         "the PR's checks", "the mergeability"])
 def test_a_failed_read_changes_nothing_and_logs_one_line(t, capsys, fail, reason):
+    t.unwatched()
     t.approved(7, 12)
     fail(t)
     before = t.seed.settled()

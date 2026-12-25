@@ -162,7 +162,9 @@ _Avoid_: auto flow, headless flow.
 The process that starts each autopilot flow's next phase, or its sync on a sync
 request, in that flow's side checkout, within the repo's cap and its sync slots,
 that works through the merge queue, and that follows up on a failing PR of a
-flow at `done` with a base notice, a recovery sync or a `ci` stop.
+flow at `done` with a base notice, a recovery sync or a `ci` stop. It also
+reruns the failed checks of a failing base branch once, and files and closes the
+issue of a base breakage.
 
 **Status file**:
 The file a watcher rewrites on every tick with what it saw and did: what runs,
@@ -176,8 +178,8 @@ _Avoid_: host (for the machine), monitor.
 
 **Claim**:
 A watcher's exclusive hold on one issue's next phase, sync request, merge queue
-step, recovery sync or `ci` stop - a ref on origin that only one watcher can
-create.
+step, recovery sync, `ci` stop or base stop - a ref on origin that only one
+watcher can create.
 _Avoid_: lock (unqualified).
 
 **Claim identity**:
@@ -196,7 +198,7 @@ watcher for one base sync of its branch. A human or the watcher adds it, the
 watcher also when a merge queue sync or a recovery sync conflicts; the sync
 session removes it once the sync lands, or when a resolver of it dropped an
 intent. The watcher adds none for a conflict while the base branch's CI is
-failing.
+failing, except for the PR of that base's base breakage.
 _Avoid_: resync label.
 
 **Merge approval**:
@@ -212,7 +214,8 @@ _Avoid_: approving review, auto-merge.
 The PRs holding a merge approval, merged one at a time per base branch, oldest
 issue first, each after a base sync and green CI on the result. One whose issue
 carries `needs-human` stays in the queue and is passed over. The plugin's own,
-not GitHub's feature of that name.
+not GitHub's feature of that name. While the base branch is failing it takes
+only the approved PR of that base's base breakage.
 _Avoid_: merge train.
 
 **Merge stop**:
@@ -223,20 +226,22 @@ _Avoid_: dequeued, ejected.
 
 **Recovery sync**:
 A base sync the watcher's tick makes itself on the failing PR of a flow at
-`done`, while its base branch's CI is not failing. It starts no session unless
-it conflicts.
+`done`, while its base branch's CI is not failing or the PR is the one of that
+base's base breakage. It starts no session unless it conflicts.
 _Avoid_: retry sync, repair sync.
 
 **Base notice**:
 The marked comment on the failing PR of a flow at `done`, one per head commit,
 saying that its base branch's CI is failing too and that the watcher follows up
-once it no longer is.
+once it no longer is. It links the open issue of that base's base breakage, if
+there is one. The PR of that base breakage gets no notice.
 _Avoid_: base warning.
 
 **CI stop**:
 The failure stop, with the phase word `ci`, on the issue of a PR that still
 fails CI on a base that does not: `needs-human` and a stop comment, made at most
-once for each head commit.
+once for each head commit. The PR of a base breakage gets it although its base
+is failing.
 _Avoid_: red stop.
 
 **Standing**:
@@ -275,7 +280,8 @@ naming it.
 **Hand-labelled issue**:
 An issue a human gave a phase label by hand, without the planning close's
 autopilot route. Its plan comment is the minimal one, and its body is reviewed
-as it stands.
+as it stands. The issue of a base breakage is handled the same way, also when
+the watcher itself gave it the label.
 
 **Plan comment**:
 The issue comment tagged `<!-- orch:handoff 01-plan -->` that holds an autopilot
@@ -286,12 +292,13 @@ An issue comment, or a merge approval's record or withdrawal or a base notice on
 a PR, whose first line names its kind to orch.sh: a hidden
 `<!-- orch:<kind> <arg> -->` marker, a limit stop's taking an optional cause
 after its argument and a `ci` stop's its PR's head SHA (question, limit stop,
-re-entry, handoff, refusal, failure, approval, withdrawal, base notice), or a
-visible opening the human reads too (the spec review's `## Spec review` heading,
-a `Spec ruling:` line). Question comment, Plan comment and the rest are kinds of
-marked comment. Only a trusted comment can be one. A PR comment's `Spec ruling:`
-line, read by the review pass, is not a marked comment; the trust filter drops
-an untrusted PR comment before the review pass reads its rulings all the same.
+re-entry, handoff, refusal, failure, approval, withdrawal, base notice,
+duplicate), or a visible opening the human reads too (the spec review's `## Spec
+review` heading, a `Spec ruling:` line). Question comment, Plan comment and the
+rest are kinds of marked comment. Only a trusted comment can be one. A PR
+comment's `Spec ruling:` line, read by the review pass, is not a marked comment;
+the trust filter drops an untrusted PR comment before the review pass reads its
+rulings all the same.
 
 **Trusted comment**:
 An issue or PR comment whose author is the repo's owner, a member of its
@@ -331,9 +338,10 @@ blocker, or `orch:done` with a sync request, while no limit pause holds. An
 issue is not picked while a session the same clone started for it has not yet
 exited, even with its claim released. A tick takes pickable issues by rank -
 sync requests first, then the review, implement and spec phases, the phase
-furthest along first - and oldest issue first within a rank. An issue at the
-review phase also waits, a held pickup, while both its PR's CI and the base
-branch's are failing.
+furthest along first - and oldest issue first within a rank. The issue of a
+base breakage comes before every rank. An issue at the review phase also waits,
+a held pickup, while both its PR's CI and the base branch's are failing, except
+for the PR of that base's base breakage.
 
 **Pickup**:
 A watcher taking one claimed issue to a running session: its issue-trust
@@ -368,9 +376,10 @@ limit or a GitHub quota below its reserve does.
 
 **Cap**:
 The most autopilot sessions a repo runs at once, sync slots aside, counted as
-the claim refs on origin, the brief claim of a merge queue step, a recovery sync
-or a `ci` stop among them. It is soft: watchers acting in the same instant can
-overshoot it. A sync request may also take a sync slot beyond it.
+the claim refs on origin, the brief claim of a merge queue step, a recovery
+sync, a `ci` stop or a base stop among them. It is soft: watchers acting in the
+same instant can overshoot it. A sync request may also take a sync slot beyond
+it.
 
 **Sync slots**:
 The sessions beyond the cap, half the cap rounded down, that only sync requests
@@ -395,9 +404,10 @@ checkout - an integration branch such as `uat`, or a long-running feature
 branch that several tickets feed. A flow fixes its base branch when it starts.
 Neither a later change to the setting nor a redo moves it; a human can correct
 it explicitly only while the flow has no branch: before it first branches, or
-after a redo retires that branch. A quick implementation reads it when
-it branches. A flow's base SHA is the base
-branch's tip at the moment it branched, or at its latest base sync. A quick
+after a redo retires that branch. The flow an autopilot pickup starts on a base
+breakage takes the base branch its issue names. A quick implementation reads it
+when it branches. A flow's base SHA is the base branch's tip at the moment it
+branched, or at its latest base sync. A quick
 implementation's base SHA means the same, recorded on its branch.
 _Avoid_: target branch, integration branch (as the general term).
 
@@ -409,7 +419,8 @@ first takes in any commits the remote's copy has and the checkout lacks. A
 conflict is resolved by what each side meant, never by picking a side. It runs
 before the change is first reviewed, at the start of every review-loop
 iteration, on demand, on a sync request, before a merge queue merge, and by the
-watcher on the failing PR of a flow at `done`, while its base is not failing.
+watcher on the failing PR of a flow at `done`, while its base is not failing or
+the PR is the one of that base's base breakage.
 _Avoid_: rebase, update branch.
 
 **Resolver**:
@@ -431,7 +442,8 @@ branch since the last release PR was opened. Those issues stay open until it
 merges: a PR into a non-default base branch refers to its issue rather than
 closing it, because the work has not landed yet. Which issues it closes is
 read from what merged into the base branch since then, never remembered by a
-human.
+human. The issue of a base breakage is closed earlier, once its PR has merged
+into the base branch.
 
 **Doctor**:
 A diagnostic surface a maintainer or agent can run at any time, via the
@@ -941,13 +953,34 @@ failing.
 The one permitted re-run of a failing CI check on the theory that it failed for
 reasons unrelated to the change. The allowance belongs to the review loop,
 not to the iteration: one per loop, spent or not, renewed when the next loop
-begins. None is spent on an inherited failure.
+begins. None is spent on an inherited failure. The watcher's one rerun of a
+failing base branch's checks is not one, and spends none.
 
 **Inherited failure**:
 A failing CI check on a PR whose cause is on its base branch, not in its change.
 The PR waits while the base is failing and is then synced again. It asks nothing
-of the human, unless it ends the third bounded stop in a row.
+of the human, unless it ends the third bounded stop in a row. The PR of a base
+breakage has none on that base: its failures are its own.
 _Avoid_: upstream failure, unrelated failure.
+
+**Base breakage**:
+A failing base branch whose failed checks, however many, failed again when they
+were rerun once, did not finish their rerun within an hour, or could not be
+rerun. The watcher files one issue for it, labelled `base-broken`. It ends when
+the base branch is green again or its fix has been merged.
+_Avoid_: broken build, red main.
+
+**Failing stretch**:
+The failing commits of a base branch, among its newest, since its last green
+one or since the merge of its last base breakage's fix. The watcher reruns the
+failed checks once per failing stretch.
+_Avoid_: red streak.
+
+**Base stop**:
+The failure stop, with the phase word `base`, on the issue of a base breakage
+whose base branch is green again while work on the fix has started:
+`needs-human` and a stop comment, made once per issue.
+_Avoid_: green stop.
 
 **Required check**:
 A CI check that must pass before a change can land. Where branch protection
@@ -1140,7 +1173,8 @@ for a docs audit. The closer
 sets it from the finding's axis - `bug` for Spec, `enhancement` for Standards -
 and finding triage keeps or flips it: a Standards finding that
 is a real defect becomes `bug`, a Spec finding that is a nice-to-have becomes
-`enhancement`. A bundle's is `bug` whenever any member's is.
+`enhancement`. A bundle's is `bug` whenever any member's is. The issue of a base
+breakage carries `bug`, set by the watcher.
 
 **Root-cause fix**:
 A fix that removes a defect's cause everywhere that cause acts - every copy of

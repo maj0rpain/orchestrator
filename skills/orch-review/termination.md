@@ -103,6 +103,10 @@ Push nothing yourself: the next base sync does.
   - `green`, `none` or `unreachable`, or a refusal that prints no word - the
     failure needs a decision, a human reason.
 
+  The PR of an open `base-broken` issue has no inherited failure on the base
+  that issue names: its failures are its own, and `review base-ci` prints
+  `green` for it although that base is failing.
+
   When several checks fail for different causes, judge each: every cause is a
   reason of its own, and one inherited failure is enough to spend no flake
   rerun, since a rerun could not make CI green.

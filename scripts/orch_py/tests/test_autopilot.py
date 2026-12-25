@@ -71,7 +71,7 @@ def test_each_verb_refuses_arguments_it_does_not_take_with_its_usage_line(
 
 # The setting names, in the order show prints them.
 SETTING_NAMES = ["permission-mode", "cap", "handle", "rounds", "budget", "model", "effort",
-                 "auto-sync", "github-reserve"]
+                 "auto-sync", "github-reserve", "base-breakage"]
 
 
 def test_settings_prints_the_setting_names_in_order_with_nothing_set(root, seed, capsys):
@@ -99,13 +99,15 @@ def test_show_prints_every_setting_s_default_with_nothing_set(root, seed, capsys
         shown("effort", "(none)", "unset"),
         shown("auto-sync", "true", "default"),
         shown("github-reserve", "20", "default"),
+        shown("base-breakage", "file", "default"),
     ]), ""))
 
 
 def test_show_prints_set_values_with_their_source_the_integers_plain(root, seed, capsys):
     local = {key("permission-mode"): "acceptEdits", key("cap"): "05", key("handle"): "octo",
              key("rounds"): "4", key("budget"): "7", key("model"): "opus",
-             key("auto-sync"): "false", key("github-reserve"): "099"}
+             key("auto-sync"): "false", key("github-reserve"): "099",
+             key("base-breakage"): "off"}
     global_ = {key("effort"): "inherit", key("cap"): "9", key("rounds"): "8"}
 
     assert (orch_autopilot(seed, checkout(root, local, global_), CLAUDE, "show"),
@@ -120,6 +122,7 @@ def test_show_prints_set_values_with_their_source_the_integers_plain(root, seed,
             shown("effort", "inherit", "global"),
             shown("auto-sync", "false", "local"),
             shown("github-reserve", "99", "local"),
+            shown("base-breakage", "off", "local"),
         ]), ""))
 
 
@@ -158,6 +161,8 @@ REFUSED = [
                          " (git config orchestrator.autopilot.auto-sync true|false)"),
     ("github-reserve", "100", "it must be an integer from 0 to 99"
                               " (git config orchestrator.autopilot.github-reserve <n>)"),
+    ("base-breakage", "on", "it must be off, file or fix"
+                            " (git config orchestrator.autopilot.base-breakage off|file|fix)"),
     ("model", "gpt", "not an allowed model (want sonnet|opus|haiku|fable|inherit)"),
     ("effort", "extreme", "not an allowed effort (want low|medium|high|xhigh|max|inherit)"),
 ]
@@ -196,7 +201,8 @@ def test_show_reads_every_key_local_holds_while_git_cannot_read_the_global_confi
         root, seed, capsys):
     local = {key("permission-mode"): "plan", key("cap"): "4", key("handle"): "octo",
              key("rounds"): "2", key("budget"): "6", key("model"): "opus",
-             key("effort"): "high", key("auto-sync"): "false", key("github-reserve"): "10"}
+             key("effort"): "high", key("auto-sync"): "false", key("github-reserve"): "10",
+             key("base-breakage"): "fix"}
     git = checkout(root, local, config_read_fails={"global"})
 
     assert (orch_autopilot(seed, git, CLAUDE, "show"), capsys.readouterr()) == (
@@ -210,6 +216,7 @@ def test_show_reads_every_key_local_holds_while_git_cannot_read_the_global_confi
             shown("effort", "high", "local"),
             shown("auto-sync", "false", "local"),
             shown("github-reserve", "10", "local"),
+            shown("base-breakage", "fix", "local"),
         ]), ""))
 
 

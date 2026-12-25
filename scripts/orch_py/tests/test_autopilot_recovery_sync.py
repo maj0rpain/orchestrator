@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from conftest import base_sha_of, commit_of, marker_of, run_git
+from test_autopilot_breakage_exemption import repairs
 from test_autopilot_merge import LABEL, record_text
 from test_autopilot_merge_queue import HOUR
 from test_autopilot_merge_sync import (NOON, UNANSWERED, WIDGET, OriginGh, SideFlow, SyncRepos,
@@ -116,6 +117,18 @@ def test_a_pr_synced_with_a_failing_base_commit_is_synced_again_once_the_base_is
     assert t.holds(fixed) and t.holds(synced)
     assert_untouched(t)
     assert t.children.calls == []
+
+
+def test_the_fix_of_the_base_s_breakage_is_synced_while_the_base_fails_and_no_other_pr(t):
+    t.failing(GADGET, WIDGET)
+    t.ran(t.main_tip, "fail")
+    repairs(t, WIDGET.issue, commit=t.main_tip)
+    held = t.pr_tip(GADGET)
+
+    assert t.tick() == 0
+    assert t.holds(t.main_tip)
+    assert t.pr_tip(GADGET) == held
+    assert (t.seed.pr_comments_of(WIDGET.pr), t.children.calls) == ([], [])
 
 
 def test_a_pr_with_the_tip_tested_with_a_failing_commit_is_synced_once_the_base_has_a_newer_one(
