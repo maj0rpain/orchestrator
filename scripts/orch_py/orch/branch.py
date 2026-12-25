@@ -225,8 +225,7 @@ def discard_create_work(checkout: BoundCheckout, env: Mapping[str, str], name: s
     if branch is None or branch == name:
         discard_flow_branch_work(checkout, env)
         return
-    merging, rebasing, am_stopped, dirty = checkout.work_to_discard()
-    if merging or rebasing or am_stopped or dirty:
+    if checkout.work_to_discard().any:
         die("branch create: the current branch %s is not the flow's branch %s - nothing was"
             " discarded" % (branch, name))
 
