@@ -893,14 +893,14 @@ whether or not a dashboard reads them (see **Dashboard**):
 
 - **`status.json`**, the **status file**. Each tick writes it at its start,
   renewing its time, and again at its end: what runs, what needs you, what comes
-  next and why it has not started, the PRs merged in the last 24 hours, and any
-  limit pause. A tick that a pause ends early writes it too, with the last data
-  of what it did not read. As soon as the merge queue has run, in a tick or
-  between two, its part and the file's time are written at once, so a tick that
-  dies later loses no merge. The list of merges is kept in this file alone: a
-  lost file loses it, and nothing else. For this file alone the tick lists the
-  `needs-human` issues, and reads the comments of those that have changed since
-  it last read them.
+  next and why it has not started, the PRs merged in the last 24 hours, the
+  finished PRs without an approval, and any limit pause. A tick that a pause
+  ends early writes it too, with the last data of what it did not read. As soon
+  as the merge queue has run, in a tick or between two, its part and the file's
+  time are written at once, so a tick that dies later loses no merge. The list
+  of merges is kept in this file alone: a lost file loses it, and nothing else.
+  For this file alone the tick lists the `needs-human` issues, and reads the
+  comments of those that have changed since it last read them.
 - **`history.jsonl`**, the history file: a line for each ended session, with its
   issue, phase, start, end and result. The session's own run adds it, and a tick
   adds the line of a session whose process died. The first tick that finds the
@@ -1278,8 +1278,11 @@ a run has mounted it.
   20.
 - **Merging**: how many PRs the watcher merged in the last 24 hours and when the
   last one was. Tap the line for the list, the newest first, each PR linked and
-  with its time. The section is hidden while there is nothing to show. A PR you
-  merge by hand is not counted.
+  with its time. A PR you merge by hand is not counted. A second line says how
+  many finished PRs wait for your approval: the open PRs, drafts aside, of
+  finished flows that carry neither `orch:merge` nor, on their issue,
+  `needs-human`. Tap it for their links, the oldest issue first. The section is
+  hidden while there is nothing to show.
 - **Up next**, with the reason each has not started.
 - **Done in the last 24 hours**: each flow whose PR became ready, with its total
   time, the time per stage and how much of the total was waiting, when that is

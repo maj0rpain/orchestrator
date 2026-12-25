@@ -617,9 +617,9 @@ class OpenPr(NamedTuple):
     """One PR of the open PRs with their mergeability and CI state: its
     number, its head branch, its base branch, its head SHA, its mergeability -
     gh's MERGEABLE, CONFLICTING or UNKNOWN - its labels, the <buckets> of its
-    head's checks, required or not, a superseded run's among them, and whether
-    it comes from a fork (isCrossRepository). GitHub lists at most the first
-    100 checks of a PR here."""
+    head's checks, required or not, a superseded run's among them, whether it is
+    a <draft> and whether it comes from a fork (isCrossRepository). GitHub lists
+    at most the first 100 checks of a PR here."""
 
     number: int
     head: str
@@ -628,6 +628,7 @@ class OpenPr(NamedTuple):
     mergeable: str
     labels: List[str]
     buckets: Tuple[str, ...]
+    draft: bool
     cross_repository: bool
 
 
@@ -640,6 +641,7 @@ OPEN_PR_LISTING = Listing(
     mergeable=string_column("mergeable"),
     labels=label_names_column("labels"),
     buckets=check_buckets_column("statusCheckRollup"),
+    draft=flag_column("isDraft"),
     cross_repository=flag_column("isCrossRepository"),
 )
 
@@ -2753,7 +2755,7 @@ class Gh:
     def prs_open_mergeability(self) -> List[OpenPr]:
         """Every open PR, newest first, as OpenPr records - mergeable gh's
         MERGEABLE, CONFLICTING or UNKNOWN (Unparsed on a line that does not
-        parse), its CI state beside it - unfiltered: trust_filter_prs drops
+        parse), its CI state and whether it is a draft beside it - unfiltered: trust_filter_prs drops
         the fork PRs.
         Cut at the issue-list limit, the oldest dropped, with a warning when
         the cut is reached. A tick reads it at most once, for sync

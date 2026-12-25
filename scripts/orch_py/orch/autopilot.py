@@ -239,7 +239,7 @@ from orch.standing import (STANDING_BASE_PHASE, STANDING_CI_PHASE, STANDING_HUMA
                            standing_reenter, standing_resume,
                            standing_start, standing_stop, standing_sync_dropped,
                            standing_sync_finish, standing_sync_request, startable_standing)
-from orch.status_file import StatusFile
+from orch.status_file import DoneListing, StatusFile
 from orch.tick_step import (TickRun, claim_now, failed_jobs_rerun, github_paused,
                             hit_conflict_sync_request, step_claim, step_claim_release, step_stop,
                             still_due, stop_contained, sync_unfinished)
@@ -1772,14 +1772,15 @@ def queue_part(tick_run: TickRun, readings: TickReadings, held: Set[str],
     queue's steps on the PRs it found approved (queue_steps), on the tick's
     <readings>, by the <settings> and with the <labels_check> of a step's
     claim. The steps put in <left> the PRs they wait for and the
-    bases yet to settle, and tell <status> of each PR they merge. Where the upkeep
-    failed, or a GitHub pause holds after it, no step is taken and <left> stays as
-    it was. Once all that is over the status file is written. The issues whose claim
-    a step left held."""
+    bases yet to settle, and tell <status> of each PR they merge; the PRs found
+    approved are told to it before them. Where the upkeep failed, or a GitHub pause
+    holds after it, no step is taken and <left> stays as it was. Once all that is
+    over the status file is written. The issues whose claim a step left held."""
     approver = Approver(tick_run.gh)
     # Taken before the read, so that the approvals are never older than it says.
     approvals_read_at = epoch_iso(int(tick_run.ap.clock()))
     queued = approvals_tend(tick_run, approver, readings.bases, held)
+    status.approvals_read(pr.number for pr in queued or [])
     left_held: Optional[Set[str]] = None
     if queued is not None and not github_paused(tick_run):
         queue_run = QueueRun(tick_run, approver, readings, settings.grace, settings.merge_batch,
@@ -2808,6 +2809,8 @@ def tick_pass(tick_run: TickRun, settings: TickSettings, status: StatusFile,
     held = {claim.issue for claim in claims} - released
     if pause_until(tick_run, github_pause(main)):
         return True
+    # Taken before the read, so that the listing is never older than it says.
+    done_read_at = epoch_iso(int(ap.clock()))
     done_listing = done_read(gh)
     done_rows = done_listing or []
     status.titles_read(done_rows)
@@ -2827,6 +2830,10 @@ def tick_pass(tick_run: TickRun, settings: TickSettings, status: StatusFile,
         table = [row for row in table if row[0] not in watched.stopped]
         if not github_paused(tick_run):
             landings_tend(tick_run, status)
+    if done_listing is not None:
+        status.done_listed(DoneListing(
+            [int(issue) for issue, standing in table if not standing.human], done_read_at,
+            readings.prs.newest))
     if early_paused:
         # This pause ends the tick early, which leaves nothing to look at.
         left.settling.clear()

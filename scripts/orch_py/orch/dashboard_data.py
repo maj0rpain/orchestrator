@@ -40,6 +40,9 @@ dashboard_data answers one JSON-ready object:
     merged       each PR a watcher merged in the last 24 hours, the newest first
                  whatever its repo: project, issue, url, title, age (since the
                  merge), pr, and batch_pr, null for a PR merged alone
+    unapproved   each finished PR that waits for the maintainer's approval: project,
+                 issue, url, title (the issue's) and pr. Each repo's are by issue,
+                 the oldest first, and the repos take turns as in up_next
   done         each flow that became done in the last 24 hours, the newest
                first: project, issue, url, title, age (since it was done) and
                times, as a running one's
@@ -332,6 +335,15 @@ OWN_FIELDS = {RUNNING: _running_fields, NEEDS_HUMAN: _needs_human_fields,
               UP_NEXT: _up_next_fields}
 
 
+def _pr_fields(item: Item, volume: Volume) -> Dict[str, Any]:
+    """What the section Merging shows of every PR: the <item> of <volume>'s part
+    merge_queue, with its issue, its title and its links."""
+    repo = volume.status.repo
+    return {"project": volume.project, "issue": item["issue"],
+            "url": _issue_url(repo, item["issue"]), "title": _text(item.get("title")),
+            "pr": _pr_link(repo, item["pr"])}
+
+
 def _merged_items(volume: Volume, now: float) -> List[Dict[str, Any]]:
     """The PRs the watcher of <volume> merged in the last 24 hours."""
     status = volume.status
@@ -340,13 +352,18 @@ def _merged_items(volume: Volume, now: float) -> List[Dict[str, Any]]:
     shown = []
     for item in recent_merges(status.parts[MERGE_QUEUE]["merged"], now):
         batch_pr = item.get("batch_pr")
-        shown.append({"project": volume.project, "issue": item["issue"],
-                      "url": _issue_url(status.repo, item["issue"]),
-                      "title": _text(item.get("title")), "age": _age(item["merged_at"], now),
-                      "pr": _pr_link(status.repo, item["pr"]),
+        shown.append({**_pr_fields(item, volume), "age": _age(item["merged_at"], now),
                       "batch_pr": (_pr_link(status.repo, batch_pr) if isinstance(batch_pr, int)
                                    else None)})
     return shown
+
+
+def _unapproved_items(volume: Volume) -> List[Dict[str, Any]]:
+    """The PRs of <volume>'s repo that wait for an approval, the oldest issue first;
+    none while they have not been read."""
+    unapproved = volume.status.parts.get(MERGE_QUEUE, {}).get("unapproved", {"items": []})
+    items = sorted(unapproved["items"], key=lambda item: (item["issue"], item["pr"]))
+    return [_pr_fields(item, volume) for item in items]
 
 
 def _ended_items(volume: Volume, flows: Sequence[DoneFlow],
@@ -377,6 +394,13 @@ def _typical_entry(volume: Volume, flows: Sequence[DoneFlow], now: float) -> Dic
     return {"project": volume.project, "flows": len(recent),
             "times": times and {name: typical and typical._asdict()
                                 for name, typical in times.items()}}
+
+
+def _in_turns(by_repo: Sequence[List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
+    """The items of <by_repo>, a list per repo, mixed: every repo's first before any
+    repo's second, so that each keeps its own order."""
+    ranks = itertools.zip_longest(*by_repo)
+    return [item for item in itertools.chain(*ranks) if item is not None]
 
 
 def _oldest_first(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -447,15 +471,15 @@ def dashboard_data(directory: str, reader: LogReader, now: float,
         done += repo_done
         others += repo_others
         typical.append(_typical_entry(volume, flows, now))
-    ranks = itertools.zip_longest(*by_repo(UP_NEXT))
     return {
         "repos": [_repo_entry(volume, now, changelog) for volume in volumes],
         "newest": _newest_entry(changelog, now),
         "usage": _usage_shown(reader.newest_usage(logs), now),
         RUNNING: _oldest_first(list(itertools.chain(*running))),
         NEEDS_HUMAN: _oldest_first(list(itertools.chain(*by_repo(NEEDS_HUMAN)))),
-        UP_NEXT: [item for item in itertools.chain(*ranks) if item is not None],
-        MERGE_QUEUE: {"merged": sorted(merged, key=lambda item: item["age"])},
+        UP_NEXT: _in_turns(by_repo(UP_NEXT)),
+        MERGE_QUEUE: {"merged": sorted(merged, key=lambda item: item["age"]),
+                      "unapproved": _in_turns([_unapproved_items(volume) for volume in volumes])},
         "done": sorted(done, key=lambda item: item["age"]),
         "other_sessions": sorted(others, key=lambda item: item["age"]),
         "typical_times": typical}

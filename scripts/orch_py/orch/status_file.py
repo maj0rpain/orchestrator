@@ -45,7 +45,13 @@ been taken once, and holds:
             the landing record (orch.batch_landing). A single PR whose merge got no
             answer may be missing
   unapproved  the PRs without an approval, with a read_at and items of its own, left
-            out until they were read once. No tick reads them yet
+            out until they were read once: each open, ready PR of an issue at
+            orch:done, by issue, that does not carry orch:merge and whose issue does
+            not carry needs-human: issue, title (the issue's) and pr. They come from
+            the tick's listings of the done issues and of the open PRs, read_at being
+            the older one's time. Where a tick did not read both, as a queue part
+            between two ticks never does, the last ones stay, but for those the
+            approvals show as approved by now
 Every time is a UTC timestamp, YYYY-MM-DDTHH:MM:SSZ. A title nothing has read
 yet is null.
 
@@ -59,7 +65,7 @@ from __future__ import annotations
 import json
 import os
 from typing import (Any, Callable, Dict, Iterable, List, Mapping, NamedTuple, Optional, Sequence,
-                    Tuple, Union)
+                    Set, Tuple, Union)
 
 from orch import liveness
 from orch.autopilot_session import autopilot_dir, epoch_iso, iso_epoch
@@ -68,8 +74,9 @@ from orch.checkout import Checkout, checkouts, ticket_worktrees_among
 from orch.common import (capture, err_line, file_write_atomic, json_object, plain_number, read_raw,
                          warn)
 from orch.flow_state import now
-from orch.gh import ClaimRow, FlowRow, StateRow
+from orch.gh import ClaimRow, FlowRow, StateRow, label_listed
 from orch.issue_timeline import Entry
+from orch.merge_approval import MERGE_LABEL, OpenPrs
 from orch.needs_human import Pending, may_need_human, pending_of, pending_unknown
 from orch.standing import Standing, host_id, standing_of
 
@@ -100,6 +107,16 @@ class MergedPr(NamedTuple):
     title: str
 
 
+class DoneListing(NamedTuple):
+    """The tick's listing of the issues at orch:done, made at <read_at>: the <issues>
+    that do not wait on the human, by number, oldest first. <open_prs> answers the tick's
+    newest listing of the open PRs, None while there is none, and makes none."""
+
+    issues: Sequence[int]
+    read_at: str
+    open_prs: Callable[[], Optional[OpenPrs]]
+
+
 def status_path(main: str) -> str:
     """The status file's path under the main checkout <main>."""
     return autopilot_dir(main) + "/status.json"
@@ -124,13 +141,21 @@ def _is_merge(item: Item) -> bool:
             and isinstance(item.get("merged_at"), str))
 
 
+def _is_unapproved(value: object) -> bool:
+    """Whether <value> has the shape of merge_queue's list of the PRs without an
+    approval."""
+    return (_is_part(value) and isinstance(value.get("read_at"), str)
+            and all(isinstance(item.get("issue"), int) and isinstance(item.get("pr"), int)
+                    for item in value["items"]))
+
+
 def _is_merge_queue(value: object) -> bool:
     """Whether <value> has the shape of the part merge_queue."""
     if not isinstance(value, dict) or not isinstance(value.get("read_at"), str):
         return False
     if not all(_are_items(value.get(name)) for name in ("work", "approved", "merged")):
         return False
-    if "unapproved" in value and not _is_part(value["unapproved"]):
+    if "unapproved" in value and not _is_unapproved(value["unapproved"]):
         return False
     return all(map(_is_merge, value["merged"]))
 
@@ -219,6 +244,10 @@ class StatusFile:
         # has taken them, and the merges the tick has found.
         self.approvals_read_at: Optional[str] = None
         self.merges: List[Item] = []
+        # The issues at orch:done, None until the tick has listed them, and the PRs its
+        # approvals show as approved.
+        self.done: Optional[DoneListing] = None
+        self.approved_prs: Set[int] = set()
 
     def _items(self, name: str) -> List[Item]:
         """The items of the part <name>; none when it was never read."""
@@ -328,6 +357,14 @@ class StatusFile:
         self.parts[UP_NEXT]["items"] = [
             item for item in self._items(UP_NEXT) if item["issue"] != int(issue)]
 
+    def done_listed(self, listing: DoneListing) -> None:
+        """The tick listed the issues at orch:done, as <listing>."""
+        self.done = listing
+
+    def approvals_read(self, prs: Iterable[int]) -> None:
+        """The merge approvals show the PRs numbered <prs> as approved."""
+        self.approved_prs.update(prs)
+
     def queue_stepped(self, approvals_read_at: str) -> None:
         """The merge queue took its steps on the approvals read at
         <approvals_read_at>."""
@@ -350,8 +387,8 @@ class StatusFile:
 
     def _merge_queue_build(self) -> None:
         """merge_queue with the merges found added, each PR once, and those no longer
-        recent dropped. It stays left out while no step of the merge queue was ever
-        taken."""
+        recent dropped, and the PRs without an approval, less those approved. It stays
+        left out while no step of the merge queue was ever taken."""
         last = self.parts.get(MERGE_QUEUE, {"read_at": None, "work": [], "approved": [],
                                             "merged": []})
         read_at = self.approvals_read_at or last["read_at"]
@@ -360,8 +397,24 @@ class StatusFile:
         merged: Dict[int, Item] = {}
         for item in [*last["merged"], *self.merges]:
             merged.setdefault(item["pr"], item)
-        self.parts[MERGE_QUEUE] = {**last, "read_at": read_at,
-                                   "merged": recent_merges(merged.values(), self.clock())}
+        queue = {**last, "read_at": read_at,
+                 "merged": recent_merges(merged.values(), self.clock())}
+        unapproved = self._unapproved_read() or last.get("unapproved")
+        if unapproved is not None:
+            queue["unapproved"] = {**unapproved, "items": [
+                item for item in unapproved["items"] if item["pr"] not in self.approved_prs]}
+        self.parts[MERGE_QUEUE] = queue
+
+    def _unapproved_read(self) -> Optional[Part]:
+        """The PRs without an approval by the tick's two listings, None where it has not
+        made both."""
+        open_prs = self.done and self.done.open_prs()
+        if open_prs is None:
+            return None
+        items = [{"issue": issue, "title": self.titles.get(issue), "pr": pr.number}
+                 for issue in self.done.issues for pr in open_prs.of_issue(issue)
+                 if not (pr.draft or label_listed(pr.labels, MERGE_LABEL))]
+        return {"read_at": self.done.read_at, "items": items}
 
     # --- the end ---
 

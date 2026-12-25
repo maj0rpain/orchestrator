@@ -1950,15 +1950,15 @@ class FakeGh:
     def prs_open_mergeability(self) -> List[OpenPr]:
         """Every open PR, newest first, as OpenPr records, the mergeable the
         stored mergeable file (UNKNOWN where unset), the buckets those of the
-        checks the next pr_checks of all would answer, none for boom, the flag
-        as prs_open reads it. Cut at the issue-list limit, the oldest dropped,
+        checks the next pr_checks of all would answer, none for boom, both flags
+        as prs_open reads them. Cut at the issue-list limit, the oldest dropped,
         with a warning when the cut is reached."""
         self._failing("adapter_prs_open_mergeability")
         rows = [OpenPr(n, _pr_head(self.store, n) or "", _pr_base(self.store, n) or "",
                        _head_oid(self.store, n), _mergeable(self.store, n),
                        _pr_labels(self.store, n),
                        tuple(check.bucket for check in _checks_next(self.store, n, "all")),
-                       _cross_repository_flag(self.store, n))
+                       _draft(self.store, n), _cross_repository_flag(self.store, n))
                 for n in self._cut(self._prs("OPEN"), search=False)]
         real.pr_list_limit_warn(self.env, len(rows), "the open PRs", search=False)
         return rows

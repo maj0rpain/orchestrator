@@ -1,9 +1,9 @@
 """The part merge_queue of the status file, as `orch.sh autopilot tick` and `tick
---queue` leave it: the PRs the watcher merged in the last 24 hours, when the part is
-written and what each write leaves alone - run in-process through autopilot.run on
-test_autopilot_merge_batch.py's fixture. Each case asserts what a reader of the file
-sees. The other parts are test_autopilot_status_file.py's, which this fixture's modules
-import."""
+--queue` leave it: the PRs the watcher merged in the last 24 hours, the finished
+PRs without an approval, when the part is written and what each write leaves alone - run
+in-process through autopilot.run on test_autopilot_merge_batch.py's fixture. Each case
+asserts what a reader of the file sees. The other parts are
+test_autopilot_status_file.py's, which this fixture's modules import."""
 from __future__ import annotations
 
 import json
@@ -15,7 +15,7 @@ from conftest import iso
 from orch.git import GitFailure
 from test_autopilot_batch_landing import merged_note, unanswered
 from test_autopilot_merge_batch import ready, t  # noqa: F401
-from test_autopilot_status_file import status
+from test_autopilot_status_file import OperationsGh, status
 from test_autopilot_tick import NOW, TickCountingGh
 
 
@@ -41,7 +41,8 @@ def test_a_tick_lists_a_pr_it_merged_alone(t):
 
     assert t.tick() == 0
     assert status(t)["merge_queue"] == {
-        "read_at": iso(NOW), "work": [], "approved": [], "merged": [merge(7, 12)]}
+        "read_at": iso(NOW), "work": [], "approved": [], "merged": [merge(7, 12)],
+        "unapproved": {"read_at": iso(NOW), "items": []}}
 
 
 def merges(t):
@@ -124,6 +125,110 @@ def test_a_merge_leaves_the_list_after_24_hours_also_while_a_pause_holds_the_que
     assert merges(t) == []
 
 
+# --- the PRs without an approval --------------------------------------------------
+
+
+def finished(t, issue, pr, *labels):
+    """Issue #<issue> at orch:done, carrying <labels> too, and its green, ready PR #<pr>
+    without an approval."""
+    t.seed.issue(issue, "open", "orch:done", *labels)
+    t.seed.title(issue, "Issue %d" % issue)
+    t.open_pr(issue, pr, checks="green")
+
+
+def unapproved(t):
+    """The list of the PRs without an approval in the file."""
+    return status(t)["merge_queue"]["unapproved"]
+
+
+def without_the_unapproved(t):
+    """merge_queue without that list, which has a read time of its own."""
+    return {name: value for name, value in status(t)["merge_queue"].items()
+            if name != "unapproved"}
+
+
+def unapproved_items(*pairs):
+    """The items of the PRs of <pairs>, (issue, PR) each."""
+    return [{"issue": issue, "title": "Issue %d" % issue, "pr": pr} for issue, pr in pairs]
+
+
+def test_a_tick_lists_each_ready_pr_of_a_done_issue_without_an_approval(t):
+    finished(t, 8, 12)
+    finished(t, 7, 13)
+    finished(t, 5, 14)
+    t.seed.pr_draft(14)
+    t.approved(6, 15)
+    finished(t, 9, 16, "needs-human")
+    t.seed.issue(10, "open", "orch:review")
+    t.open_pr(10, 17)
+
+    assert t.tick() == 0
+    assert unapproved(t) == {"read_at": iso(NOW), "items": unapproved_items((7, 13), (8, 12))}
+
+
+OPEN_PRS, DONE_ISSUES = "adapter_prs_open_mergeability", "adapter_issues_labelled_rows"
+
+
+@pytest.mark.parametrize("listing", [OPEN_PRS, DONE_ISSUES])
+def test_a_tick_that_could_not_read_both_listings_keeps_the_last_prs_and_read_time(t, listing):
+    finished(t, 7, 12)
+    assert t.tick() == 0
+    before = unapproved(t)
+    finished(t, 8, 13)
+    t.seed.fail(listing, "HTTP 502")
+
+    t.after(60)
+    assert t.tick() == 0
+    assert unapproved(t) == before == {"read_at": iso(NOW), "items": unapproved_items((7, 12))}
+    assert status(t)["merge_queue"]["read_at"] == iso(NOW + 60)
+
+
+@pytest.mark.parametrize("listing", [OPEN_PRS, DONE_ISSUES])
+def test_the_prs_without_an_approval_are_left_out_until_they_were_read_once(t, listing):
+    finished(t, 7, 12)
+    t.seed.fail(listing, "HTTP 502")
+
+    assert t.tick() == 0
+    assert "unapproved" not in status(t)["merge_queue"]
+
+
+def test_a_pr_approved_since_the_listings_leaves_the_prs_without_an_approval(t):
+    finished(t, 7, 12)
+    finished(t, 8, 13)
+    assert t.tick() == 0
+    t.approved(7, 12)
+    # A look finds main settled, so the queue part runs between two ticks.
+    t.put("queue-look", '{"waited": {}, "settling": ["main"], "done": []}\n')
+
+    t.after(15)
+    assert t.tick("--queue") == 0
+    assert unapproved(t) == {"read_at": iso(NOW), "items": unapproved_items((8, 13))}
+
+
+def test_a_pr_still_without_an_approval_after_a_merge_in_the_tick_is_listed(t):
+    merged_alone(t)
+    finished(t, 8, 13, "orch:running")
+
+    assert t.tick() == 0
+    assert t.merged(12) == [True]
+    assert unapproved(t)["items"] == unapproved_items((8, 13))
+
+
+def test_the_prs_without_an_approval_cost_a_tick_no_github_call(t):
+    finished(t, 7, 12)
+
+    assert t.tick(gh_class=OperationsGh) == 0
+    assert unapproved(t)["items"] == unapproved_items((7, 12))
+    assert [t.gh.operations.count(listing) for listing in (OPEN_PRS, DONE_ISSUES)] == [1, 2]
+    # With the listing of the open PRs not asked for, none is made for the list.
+    t.set("base-breakage", "off")
+    t.set("auto-sync", "false")
+    t.after(60)
+    assert t.tick(gh_class=OperationsGh) == 0
+    assert t.gh.operations.count(OPEN_PRS) == 0
+    assert unapproved(t) == {"read_at": iso(NOW), "items": unapproved_items((7, 12))}
+
+
 # --- a tick that does not reach its end, and reads that fail ------------------------
 
 
@@ -176,14 +281,14 @@ def test_a_write_after_the_queue_part_that_fails_is_warned_of_and_made_up_for_at
 def test_a_failed_read_keeps_the_last_data_and_read_time(t, fail):
     merged_alone(t)
     assert t.tick() == 0
-    before = status(t)["merge_queue"]
+    before = without_the_unapproved(t)
     # So that there are issues to read.
     t.behind(8, 13)
     fail(t)
 
     t.after(60)
     assert t.tick() == 0
-    assert status(t)["merge_queue"] == before
+    assert without_the_unapproved(t) == before
 
 
 def test_a_failed_first_read_leaves_the_part_out(t):
@@ -196,8 +301,10 @@ def test_a_failed_first_read_leaves_the_part_out(t):
 @pytest.mark.parametrize("change", [
     {"read_at": 5}, {"work": {}}, {"approved": [3]}, {"merged": [{"issue": 7}]},
     {"merged": [dict(merge(7, 12), pr="12")]}, {"merged": [dict(merge(7, 12), merged_at=None)]},
-    {"unapproved": []},
-], ids=["read_at", "work", "approved", "a merge with no PR", "its PR", "its time", "unapproved"])
+    {"unapproved": []}, {"unapproved": {"items": []}},
+    {"unapproved": {"read_at": iso(NOW), "items": [{"issue": 7}]}},
+], ids=["read_at", "work", "approved", "a merge with no PR", "its PR", "its time", "unapproved",
+        "unapproved with no read time", "an unapproved with no PR"])
 def test_a_last_part_of_a_wrong_shape_is_replaced(t, change):
     assert t.tick() == 0
     last = status(t)
@@ -232,7 +339,7 @@ def test_a_queue_part_between_ticks_rewrites_its_part_and_the_time_alone(t):
     assert t.tick("--queue") == 0
     assert status(t) == dict(before, written_at=iso(NOW + 15), merge_queue={
         "read_at": iso(NOW + 15), "work": [], "approved": [],
-        "merged": [merge(7, 12, NOW + 15)]})
+        "merged": [merge(7, 12, NOW + 15)], "unapproved": before["merge_queue"]["unapproved"]})
 
 
 @pytest.mark.parametrize("last", [None, '{"format": 1, "written_at": "2026-0',

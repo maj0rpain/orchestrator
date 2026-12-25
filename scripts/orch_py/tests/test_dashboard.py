@@ -276,11 +276,11 @@ def merged_order(machine):
 def test_a_recent_merge_links_its_pr_its_issue_and_its_batch_pr(machine):
     queue_put(machine, "shop", merged=[merge(12, 90, batch_pr=20)])
 
-    assert machine.data()["merge_queue"] == {"merged": [{
+    assert machine.data()["merge_queue"]["merged"] == [{
         "project": "shop", "issue": 7, "url": "https://github.com/acme/shop/issues/7",
         "title": "Add a cart", "age": 90,
         "pr": {"name": "#12", "url": "https://github.com/acme/shop/pull/12"},
-        "batch_pr": {"name": "#20", "url": "https://github.com/acme/shop/pull/20"}}]}
+        "batch_pr": {"name": "#20", "url": "https://github.com/acme/shop/pull/20"}}]
 
 
 def test_a_pr_merged_alone_names_no_batch_pr(machine):
@@ -307,6 +307,31 @@ def test_a_merge_older_than_24_hours_is_left_out(machine):
     assert merged_order(machine) == [("shop", "#1")]
 
 
+def unapproved(*pairs):
+    """merge_queue's list of the PRs without an approval, of <pairs>, (issue, PR) each."""
+    return {"read_at": iso(NOW), "items": [
+        {"issue": issue, "title": "Add a cart", "pr": pr} for issue, pr in pairs]}
+
+
+def test_a_pr_without_an_approval_links_to_itself_and_its_issue(machine):
+    queue_put(machine, "shop", unapproved=unapproved((7, 12)))
+
+    assert machine.data()["merge_queue"] == {"merged": [], "unapproved": [{
+        "project": "shop", "issue": 7, "url": "https://github.com/acme/shop/issues/7",
+        "title": "Add a cart",
+        "pr": {"name": "#12", "url": "https://github.com/acme/shop/pull/12"}}]}
+
+
+def test_prs_without_an_approval_are_each_repo_s_oldest_issue_first_the_repos_in_turn(machine):
+    queue_put(machine, "blog", "acme/blog", unapproved=unapproved((9, 1), (5, 2), (7, 3)))
+    queue_put(machine, "quiet", "acme/quiet")
+    queue_put(machine, "shop", unapproved=unapproved((30, 5), (4, 6)))
+
+    assert [(item["project"], item["issue"])
+            for item in machine.data()["merge_queue"]["unapproved"]] == [
+        ("blog", 5), ("shop", 4), ("blog", 7), ("shop", 30), ("blog", 9)]
+
+
 @pytest.mark.parametrize("queue", [
     [], {"read_at": iso(NOW), "items": []}, {"work": [], "approved": [], "merged": []},
     {"read_at": iso(NOW), "work": [], "approved": [], "merged": [{"issue": 7}]},
@@ -328,7 +353,7 @@ def test_a_status_file_without_the_merge_queue_shows_no_merges_and_needs_no_upda
 
     data = machine.data()
 
-    assert data["merge_queue"] == {"merged": []}
+    assert data["merge_queue"] == {"merged": [], "unapproved": []}
     assert (data["repos"][0]["state"], len(data["running"])) == ("reporting", 1)
 
 

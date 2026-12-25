@@ -182,6 +182,7 @@ class OpenPrsReading:
     def __init__(self, gh) -> None:
         self._gh = gh
         self._answer: Optional[Union[OpenPrs, GhFailed]] = None
+        self._newest: Optional[OpenPrs] = None
 
     def of_issue(self, issue: int) -> List[OpenPr]:
         """The open PRs of flow issue #<issue>. Raises GhFailed where the
@@ -203,11 +204,17 @@ class OpenPrsReading:
         merged."""
         self._answer = None
 
+    def newest(self) -> Optional[OpenPrs]:
+        """The newest listing that worked, one dropped since included; None where
+        there was none. It makes no listing."""
+        return self._newest
+
     def _prs(self) -> OpenPrs:
         if self._answer is None:
             self._answer = self._listed()
         if isinstance(self._answer, GhFailed):
             raise self._answer
+        self._newest = self._answer
         return self._answer
 
     def _listed(self) -> Union[OpenPrs, GhFailed]:

@@ -84,7 +84,8 @@ def test_a_tick_leaves_the_repo_the_version_the_cap_and_each_running_issue(p):
         "needs_human": {"read_at": iso(NOW), "items": [], "seen": {}},
         "up_next": {"read_at": iso(NOW), "items": []},
         "pauses": {"read_at": iso(NOW), "items": []},
-        "merge_queue": {"read_at": iso(NOW), "work": [], "approved": [], "merged": []},
+        "merge_queue": {"read_at": iso(NOW), "work": [], "approved": [], "merged": [],
+                        "unapproved": {"read_at": iso(NOW), "items": []}},
     }
 
 
@@ -713,7 +714,8 @@ def test_a_tick_that_dies_midway_leaves_the_last_parts_and_a_renewed_time(
     assert p.tick() == 1
     assert status(p) == dict(
         before, written_at=iso(NOW + 60),
-        merge_queue=dict(before["merge_queue"], read_at=iso(queue_read_at)))
+        merge_queue=dict(before["merge_queue"], read_at=iso(queue_read_at),
+                         unapproved={"read_at": iso(queue_read_at), "items": []}))
 
 
 @pytest.mark.parametrize("last", [

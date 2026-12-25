@@ -407,22 +407,43 @@ function mergedEntry(item, repo) {
     quietLine(details));
 }
 
-// The line that counts the PRs <merged>, the newest first, and shows them when
-// it is tapped.
-function mergedList(merged, repoOf) {
-  const words = `${merged.length} merged in the last 24 hours, the last one ${ago(merged[0].age)}`;
-  const entry = element("li", "", expander("merged", "", [words], shownLists, "merged"));
-  if (shownLists.has("merged")) {
-    entry.append(element("ol", "steps", ...merged.map((item) => mergedEntry(item, repoOf(item)))));
-  }
-  return entry;
+function unapprovedEntry(item, repo) {
+  return element("li", "", titleLine(item, `PR ${item.pr.name}`, item.pr.url),
+    quietLine([[repoName(repo)], ["issue ", link(`#${item.issue}`, item.url)]]));
+}
+
+// The line that says <words> of the list <name> and shows its <entries> when it
+// is tapped.
+function listLine(name, words, entries) {
+  const line = element("li", "", expander(name, "", [words], shownLists, name));
+  if (shownLists.has(name)) line.append(element("ol", "steps", ...entries));
+  return line;
+}
+
+function mergedWords(merged) {
+  return `${merged.length} merged in the last 24 hours, the last one ${ago(merged[0].age)}`;
+}
+
+function unapprovedWords({ length }) {
+  return length === 1
+    ? "1 finished PR waits for your approval" : `${length} finished PRs wait for your approval`;
 }
 
 // The section Merging, hidden while it has nothing to show.
 function showMergeQueue(repoOf, isShown) {
-  const merged = data.merge_queue.merged.filter(isShown);
-  document.getElementById("merge_queue").hidden = !merged.length;
-  fill("merge_queue", merged.length ? [mergedList(merged, repoOf)] : []);
+  const [merged, unapproved] = [data.merge_queue.merged, data.merge_queue.unapproved]
+    .map((items) => items.filter(isShown));
+  const lines = [];
+  if (merged.length) {
+    lines.push(listLine("merged", mergedWords(merged),
+      merged.map((item) => mergedEntry(item, repoOf(item)))));
+  }
+  if (unapproved.length) {
+    lines.push(listLine("unapproved", unapprovedWords(unapproved),
+      unapproved.map((item) => unapprovedEntry(item, repoOf(item)))));
+  }
+  document.getElementById("merge_queue").hidden = !lines.length;
+  fill("merge_queue", lines);
 }
 
 function doneEntry(item, repo, longest) {
