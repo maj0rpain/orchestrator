@@ -877,6 +877,11 @@ built before this change has no tini: the change applies only once the
 container is recreated (`scripts/autopilot-up.py`), and recreating it kills its
 running sessions, so do it between flows.
 
+The image also holds Python 3.9, the plugin's minimum version, with the test
+tools, in a venv at `/opt/orch-dev-3.9`. Only this repo's own full verification
+uses it, and it is not on `PATH`: `python3` stays the container's own Python for
+the watcher, the plugin and every other repo's work.
+
 For a repo whose tests need a toolchain, set `EXTRA_APT_PACKAGES` in the
 repo's env file (`docker/.env`, or `docker/.env.<name>`) to a space-separated
 list of apt packages, e.g. `EXTRA_APT_PACKAGES=python3 make`. It is read when

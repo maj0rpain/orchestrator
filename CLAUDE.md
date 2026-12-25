@@ -57,14 +57,16 @@ The tests are pytest, in `scripts/orch_py/tests/`. While iterating, run them
 from `scripts/orch_py/`: `python3 -m pytest` (`-k <name>` for one test, `-n
 auto` for xdist), with the dev dependencies of
 `scripts/orch_py/requirements-dev.txt` installed (the image's `/opt/orch-dev`
-venv has them). They use `tmp_path`, `monkeypatch` and the in-process fakes
+venv has them, and so does `/opt/orch-dev-3.9`, on Python 3.9, the minimum
+version). They use `tmp_path`, `monkeypatch` and the in-process fakes
 (`orch.gh_fake`'s `FakeGh` and `FakeStore`, on the fake store its module
 docstring documents; `orch.git_fake`'s `FakeGit`; `orch.docker_fake`'s
 `FakeDocker` and `DockerStore`), and the planted-command fixtures in
 `tests/conftest.py`.
-Run `scripts/test/all.sh` before each commit: it runs the docs linter and the
-whole pytest suite and prints one verdict line, `all.sh: PASS` or `all.sh:
-FAIL (<part>, ...)`. CI runs it on every PR.
+Run `scripts/test/all.sh` before each commit: it runs the docs linter, the
+whole pytest suite, then, where the `/opt/orch-dev-3.9` venv is there, the suite
+again on Python 3.9 (the part `pytest-3.9`), and prints one verdict line,
+`all.sh: PASS` or `all.sh: FAIL (<part>, ...)`. CI runs it on every PR.
 Full verification: scripts/test/all.sh
 See CONTRIBUTING.md's Develop section.
 
