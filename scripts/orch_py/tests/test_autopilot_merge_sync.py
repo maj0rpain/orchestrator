@@ -384,21 +384,21 @@ class TurnQueue(SyncRepos):
 def test_a_pr_just_synced_is_merged_first_though_older_issues_prs_are_approved_meanwhile(
         three_flows, tmp_path, seed, proc, claude_bin, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    t = TurnQueue(three_flows, tmp_path / "repos", seed, proc, claude_bin)
-    t.approved(FIRST)
-    assert t.tick() == 0
-    assert t.holds(t.main_tip, t.pr_tip(FIRST))
+    turns = TurnQueue(three_flows, tmp_path / "repos", seed, proc, claude_bin)
+    turns.approved(FIRST)
+    assert turns.tick() == 0
+    assert turns.holds(turns.main_tip, turns.pr_tip(FIRST))
 
-    t.seed.checks(FIRST.pr, "all", "pending")
-    unsynced = [t.pr_tip(flow) for flow in LATER]
+    turns.seed.checks(FIRST.pr, "all", "pending")
+    unsynced = [turns.pr_tip(flow) for flow in LATER]
     for flow in LATER:
-        t.approved(flow)
-        assert t.tick() == 0
-        assert [t.pr_tip(later) for later in LATER] == unsynced
+        turns.approved(flow)
+        assert turns.tick() == 0
+        assert [turns.pr_tip(later) for later in LATER] == unsynced
 
-    t.seed.checks(FIRST.pr, "all", "green")
-    assert t.tick() == 0
-    assert [t.merged(flow.pr) for flow in t.flows] == [[True], [False], [False]]
+    turns.seed.checks(FIRST.pr, "all", "green")
+    assert turns.tick() == 0
+    assert [turns.merged(flow.pr) for flow in turns.flows] == [[True], [False], [False]]
 
 
 # --- whose commits a sync extends the approval over -------------------------------
