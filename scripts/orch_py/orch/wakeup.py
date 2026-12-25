@@ -207,14 +207,19 @@ class Wakeup:
         undo.callback(signal.signal, signal.SIGCHLD, previous_chld)
         return self
 
+    def now(self) -> float:
+        """The clock sleep counts by, in seconds: it never goes back, and only
+        the difference of two readings means anything."""
+        return time.monotonic()
+
     def sleep(self, seconds: float) -> FrozenSet[signal.Signals]:
         """Waits up to <seconds> for a stop signal, and returns the stop
         signals it read: empty when the time ran out. A child's exit alone
         only re-waits for the time left."""
-        deadline = time.monotonic() + seconds
+        deadline = self.now() + seconds
         while True:
             stops = self._drain()
-            left = deadline - time.monotonic()
+            left = deadline - self.now()
             if stops or left <= 0:
                 return stops
             select.select([self._read_fd], [], [], left)

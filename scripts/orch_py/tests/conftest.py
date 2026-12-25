@@ -37,13 +37,13 @@ from pathlib import Path
 
 import pytest
 
-from orch import (audit, autopilot, branch, finding_triage, handoff, issue, pr, review, review_pass,
-                  spec, spec_review, ticket_worktree, verification)
+from orch import (audit, autopilot, branch, common, finding_triage, handoff, issue, pr, review,
+                  review_pass, spec, spec_review, ticket_worktree, verification)
 from orch.archive import ArchiveRefused
 from orch.branch_record import branch_record_key
 from orch.breakage_issue import MARKER as BREAKAGE_MARKER
 from orch.cli import run_context
-from orch.common import read_bytes_opt, read_raw, rm_rf
+from orch.common import read_bytes_opt, rm_rf
 from orch.gh import (LABEL_READ_LIMIT, ClosingPr, FlowRow, IssueBlocker, ListedBlocker,
                      Unparsed)
 from orch.gh_fake import FakeGh, FakeStore
@@ -239,13 +239,12 @@ def store(tmp_path):
 def seed(store):
     """The store's FakeStore, which seeds the store and reads it back - where
     a test reads or writes a store field, but for the exceptions
-    CONTRIBUTING's Develop section names: a held operation's fifo, and a
-    whole-store snapshot. Its readers answer the
-    parsed values the fake itself reads: state_of, labels_of, title_of,
-    body_of, comments_of, reason_of and duplicate_of for an issue;
-    pr_state_of, pr_body_of, pr_comments_of, draft_of, pr_head_of,
-    pr_base_of, pr_title_of and pr_labels_of for a PR; pr_numbers,
-    blockers_of, sub_issues_of, repo_labels and comment_reads; and
+    CONTRIBUTING's Develop section names: a held operation's fifo, and
+    snapshot. Its readers answer the parsed values the fake itself reads:
+    state_of, labels_of, title_of, body_of, comments_of, reason_of
+    and duplicate_of for an issue; pr_state_of, pr_body_of, pr_comments_of,
+    draft_of, pr_head_of, pr_base_of, pr_title_of and pr_labels_of for a PR;
+    pr_numbers, blockers_of, sub_issues_of, repo_labels and comment_reads; and
     evidence_reads, checks_reads, reruns, gh_calls and claim_held.
     repo_labels answers each label as a parsed (name, colour, description)
     tuple, in the store's order. A single value the store lacks reads as
@@ -420,6 +419,12 @@ def write(root, relative, *texts, raw=None):
     return path
 
 
+def append_nul_line(path):
+    """Appends one line holding a NUL byte to the file at <path>."""
+    with open(path, "a") as f:
+        f.write("\0\n")
+
+
 def write_files(root, files):
     """Each of <files>, a name-to-text dict, written raw into <root>, a
     Path, made as needed."""
@@ -472,6 +477,10 @@ def checkout(tmp_path, doc=None):
 # has only from 3.10; the plugin's floor is 3.9.
 needs_stdlib_module_names = pytest.mark.skipif(
     not hasattr(sys, "stdlib_module_names"), reason="needs Python 3.10")
+
+# Skips a test that reads a process's start time from /proc, which not every
+# machine has.
+needs_proc = pytest.mark.skipif(not os.path.isdir("/proc/self"), reason="needs /proc")
 
 
 def _imported_roots(path):
@@ -628,9 +637,9 @@ def _required_git_dir(root: Path) -> Path:
 
 
 def _resolve_common_dir(gitdir: Path) -> Path:
-    common = gitdir / "commondir"
-    if common.is_file():
-        rel = common.read_text(encoding="utf-8", errors="surrogateescape").strip()
+    commondir = gitdir / "commondir"
+    if commondir.is_file():
+        rel = commondir.read_text(encoding="utf-8", errors="surrogateescape").strip()
         if rel:
             p = Path(rel)
             return p if p.is_absolute() else (gitdir / p)
@@ -1153,7 +1162,7 @@ def ticket_t5(main, ticket):
     added under it on new branch <ticket>: the worktree's path."""
     git_identity(main)
     exclude_orchestrator(main)
-    return worktree_add(main, Path(wt_path(main, 5)), "-b", ticket)
+    return worktree_add(main, wt_dir(main, 5), "-b", ticket)
 
 
 def conflict_edits(wt, main, name):
@@ -1260,7 +1269,7 @@ def ticket7_repo(ticket7_template, tmp_path, monkeypatch):
 def conflicting(repo, n):
     """Ticket <n>'s worktree and TICKET_PARENT each with a commit changing
     feature.txt's one line, as conflict_edits makes them."""
-    conflict_edits(Path(wt_path(repo, n)), repo, "feature.txt")
+    conflict_edits(wt_dir(repo, n), repo, "feature.txt")
 
 
 def mid_rebase(repo, wt):
@@ -1278,10 +1287,15 @@ def orch_tw(*argv):
     return ticket_worktree.run(list(argv), run_context(Git(), {}))
 
 
-def wt_path(root, n):
+def wt_dir(root, n):
     """Where ticket <n>'s ticket worktree lives under the checkout at <root>,
-    as a str."""
-    return str(root / ".orchestrator" / "worktrees" / ("t%s" % n))
+    a Path: its Path."""
+    return root / ".orchestrator" / "worktrees" / ("t%s" % n)
+
+
+def wt_path(root, n):
+    """wt_dir's path, as a str."""
+    return str(wt_dir(root, n))
 
 
 def no_worktrees(root, fake_class=FakeGit):
@@ -1400,6 +1414,14 @@ def stopped_am(root, clash, *how, applied=None):
     run_git_failing(root, "am", "-q", *how, str(series))
     assert am_stopped(root) and run_git(root, "rev-parse", "HEAD~1") == before
     return before
+
+
+def stopped_am_in_rebase(root, clash):
+    """A `git am` left stopped as stopped_am leaves one, <clash> its clashing
+    file, in the checkout at <root>, already stopped mid-rebase on a conflict,
+    which is cleared first. The commit HEAD named before the am."""
+    run_git(root, "reset", "-q", "--hard")
+    return stopped_am(root, clash)
 
 
 def interactive_refusal(root, dirty, aborts="", left=""):
@@ -2042,13 +2064,6 @@ def assert_listing_unparsed(read):
     assert failed.value.stderr == LISTING_UNPARSED
 
 
-# The modules whose raw read unreadable blocks: orch.common's, the one
-# read_or_die and read_existing_or_die look up, and each module that imports
-# read_raw by name for a read a test makes unreadable.
-RAW_READERS = ("orch.common", "orch.docs_lint.markdown", "orch.finding_triage", "orch.glossary",
-               "orch.handoff", "orch.lens_bench", "orch.pr", "orch.standards",
-               "orch.triage_labels")
-
 # The modules whose bytes read unreadable blocks: orch.common's, the one its
 # read_bytes and read_raw look up, and each module that imports
 # read_bytes_opt by name for a read a test makes unreadable.
@@ -2056,15 +2071,13 @@ BYTES_READERS = ("orch.common", "orch.docs_lint.skills", "orch.lens_bench")
 
 
 def unreadable(monkeypatch, *paths):
-    """The raw read of each RAW_READERS module made to answer no text, and
-    the bytes read of each BYTES_READERS module no bytes, for each of
-    <paths>, as for a file that exists but cannot be read - a mode change
-    would not do, as root reads any file: the set of those paths, which a
-    test may add to mid-run."""
+    """The bytes read of each BYTES_READERS module made to answer no bytes
+    for each of <paths>, as for a file that exists but cannot be read, which
+    every read made through it, read_raw's among them, then answers as - a
+    mode change would not do, as root reads any file: the set of those
+    paths, which a test may change mid-run, to block a path or unblock
+    one."""
     blocked = set(paths)
-    for module in RAW_READERS:
-        monkeypatch.setattr(module + ".read_raw",
-                            lambda path: None if path in blocked else read_raw(path))
     for module in BYTES_READERS:
         monkeypatch.setattr(module + ".read_bytes_opt",
                             lambda path: None if path in blocked else read_bytes_opt(path))
@@ -2072,18 +2085,19 @@ def unreadable(monkeypatch, *paths):
 
 
 def readable_once(monkeypatch, path):
-    """The file at <path> made to answer its text on its first raw read and
+    """The file at <path> made to answer its content on its first read and
     to be unreadable after it, as for one that changes between two reads."""
     blocked = unreadable(monkeypatch)
+    read_unless_blocked = common.read_bytes_opt
 
     def read_then_block(asked):
-        text = None if asked in blocked else read_raw(asked)
+        data = read_unless_blocked(asked)
         if asked == path:
             blocked.add(path)
-        return text
+        return data
 
-    for module in RAW_READERS:
-        monkeypatch.setattr(module + ".read_raw", read_then_block)
+    for module in BYTES_READERS:
+        monkeypatch.setattr(module + ".read_bytes_opt", read_then_block)
 
 
 def outcome(capsys, call):

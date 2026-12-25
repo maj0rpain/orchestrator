@@ -1,9 +1,13 @@
 """The Merge queue module, a concept module with no noun: the PRs holding a
 merge approval, as the watcher works through them, one at a time per base
-branch, oldest issue first. It holds the PR whose turn it is on each base
-(queue_fronts), and what that turn comes to (turn_of): the PR waits, is synced
-with its base, is merged or is set aside. It only reads; the Merge step
-module (orch/merge_step.py) takes the claim and makes the writes.
+branch. It holds the PR whose turn it is on each base (queue_fronts), and what
+that turn comes to (turn_of): the PR waits, is synced with its base, is merged
+or is set aside. It only reads; the Merge step module (orch/merge_step.py) takes
+the claim and makes the writes.
+
+The turn is chosen afresh each time, with no record of an earlier choice: a PR up
+to date with its base goes before the others, so that its CI run is used, and
+the oldest issue's first between equals (Place).
 
 A turn reads the base branch's own CI first, from the Base CI module
 (orch/base_ci.py). A failed check there holds the whole queue, so no PR is
@@ -17,17 +21,19 @@ such a PR has a limit, after which it is set aside: the caller times it
 taken, so under the claim the caller judges it again and acts only on the same
 Turn, reads the PR once more just before the write (Approver.still_queued, in
 orch/merge_approval.py), and before a merge the base's tip last of all
-(base_tip). A git read that fails raises GhFailed with git's reason, as the gh
-adapter's claim reads do, so a failed read is one thing to the caller.
+(base_tip, in orch/base_ci.py). A git read that fails raises GhFailed with git's
+reason, as the gh adapter's claim reads do, so a failed read is one thing to the
+caller.
 """
 from __future__ import annotations
 
 import enum
-from typing import Callable, Dict, List, NamedTuple, Sequence
+from typing import Callable, Dict, List, NamedTuple, Optional, Sequence
 
-from orch.base_ci import BaseReadings, base_chain
+from orch.base_ci import BaseReadings
 from orch.ci import (PENDING_BUCKETS, VERDICT_FAILING, VERDICT_NONE, VERDICT_PENDING, checks_in,
                      ci_classify, ci_counted)
+from orch.gh import GhFailed
 from orch.merge_approval import QueuedPr
 
 # The longest a PR up to date with its base is waited for, in seconds, but for
@@ -56,31 +62,60 @@ class Move(enum.Enum):
 class Turn(NamedTuple):
     """One PR's turn: its <move>, and why - for a wait the line to log, and
     for a limited one why the PR is set aside once it has lasted <limit>
-    seconds. For a merge, <tip> is the base's tip that the PR was tested
-    on."""
+    seconds, and whether it is a wait on the PR's <own> CI or mergeability
+    alone, which a look at the PR between two ticks can find over. For a merge,
+    <tip> is the base's tip that the PR was tested on."""
 
     move: Move
     why: str = ""
     limit: float = 0
+    own: bool = False
     tip: str = ""
 
 
-def queue_fronts(queued: Sequence[QueuedPr],
+class Place(enum.IntEnum):
+    """Where a PR stands in the queue of its base branch, the first to go
+    first: the fix of a failing base, a PR up to date with its base, one
+    whose sync is going on, and any other."""
+    FIX = enum.auto()
+    UP_TO_DATE = enum.auto()
+    SYNCING = enum.auto()
+    BEHIND = enum.auto()
+
+
+def queue_fronts(git, bases: BaseReadings, queued: Sequence[QueuedPr],
                  goes_first: Callable[[QueuedPr], bool]) -> List[QueuedPr]:
-    """The PR whose turn it is on each base branch: the one of the oldest
-    issue, those that <goes_first> picks before the others, passing over each
-    whose issue waits on the human."""
+    """The PR whose turn it is on each base branch: the first by its Place,
+    then the one of the oldest issue, passing over each whose issue waits on the
+    human. <goes_first> picks the fix of a failing base. Whether a PR is up to
+    date is read from the clone by <git>, on the tips <bases> knows, with no
+    GitHub call; one whose head the clone does not hold counts as not up to
+    date, which only affects the order, since turn_of judges it afresh."""
+    candidates = [pr for pr in queued if not pr.human]
+    tips = {base: known_tip(bases, base) for base in {pr.base for pr in candidates}}
+
+    def place_of(pr: QueuedPr) -> Place:
+        if goes_first(pr):
+            return Place.FIX
+        tip = tips[pr.base]
+        if tip is not None and git.ancestry(tip, pr.head):
+            return Place.UP_TO_DATE
+        return Place.SYNCING if pr.syncing else Place.BEHIND
+
     fronts: Dict[str, QueuedPr] = {}
-    for pr in sorted(queued, key=lambda pr: (not goes_first(pr), pr.issue, pr.number)):
-        if not pr.human:
-            fronts.setdefault(pr.base, pr)
+    for pr in sorted(candidates, key=lambda pr: (place_of(pr), pr.issue, pr.number)):
+        fronts.setdefault(pr.base, pr)
     return list(fronts.values())
 
 
-def base_tip(git, base: str) -> str:
-    """The tip of the branch <base> on origin, fetched now. Raises GhFailed
-    where git cannot read it."""
-    return base_chain(git, base, 1)[0]
+def known_tip(bases: BaseReadings, base: str) -> Optional[str]:
+    """The tip of the branch <base> by <bases>, None where git cannot read
+    it."""
+    try:
+        return bases.tip(base)
+    except GhFailed:
+        # The turn reads the base afresh, and warns where that fails too.
+        return None
 
 
 def turn_of(gh, bases: BaseReadings, pr: QueuedPr, grace: float, fix: bool) -> Turn:
@@ -99,11 +134,11 @@ def turn_of(gh, bases: BaseReadings, pr: QueuedPr, grace: float, fix: bool) -> T
     checks = ci_counted(gh, pr.number)
     verdict = ci_classify(checks, "")
     if verdict.word == VERDICT_NONE:
-        return Turn(Move.WAIT_LIMITED, NO_CHECKS, grace)
+        return Turn(Move.WAIT_LIMITED, NO_CHECKS, grace, own=True)
     if verdict.word == VERDICT_PENDING:
         pending = ", ".join(checks_in(checks, PENDING_BUCKETS))
         return Turn(Move.WAIT_LIMITED, WAITED_OUT + "checks are still pending: " + pending,
-                    WAIT_MAX)
+                    WAIT_MAX, own=True)
     if verdict.word == VERDICT_FAILING:
         why = "its checks failed: " + ", ".join(verdict.details)
         if base.still_runs and not fix:
@@ -112,7 +147,8 @@ def turn_of(gh, bases: BaseReadings, pr: QueuedPr, grace: float, fix: bool) -> T
     mergeability = gh.pr_mergeability(pr.number)
     if not mergeability.computed:
         return Turn(Move.WAIT_LIMITED,
-                    WAITED_OUT + "GitHub has still not computed whether it can be merged", WAIT_MAX)
+                    WAITED_OUT + "GitHub has still not computed whether it can be merged", WAIT_MAX,
+                    own=True)
     # GitHub would not refuse this merge to an admin the protection exempts.
     if mergeability.blocked:
         return Turn(Move.SET_ASIDE, PROTECTED % pr.base)
