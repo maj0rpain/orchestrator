@@ -62,40 +62,42 @@ def test_fence_info_reads_a_backtick_free_info_string_and_any_tilde_one(line, in
     assert fence_info(line) == info
 
 
-# Each input and the (start, end) of every `## Ticket` section in it.
-@pytest.mark.parametrize("lines, spans", [
-    ([], []),
-    (["# Spec", "x"], []),
-    (["a", "## Ticket", "x", ""], [(1, 4)]),
-    (["## Ticket", "x", "# Next", "y"], [(0, 2)]),
-    (["## Ticket", "x", "## Next", "y"], [(0, 2)]),
-    (["## Ticket", "x", "#", "y"], [(0, 2)]),
-    (["## Ticket", "x", "##", "y"], [(0, 2)]),
-    (["## Ticket", "x", "#\tNext", "y"], [(0, 2)]),
-    (["## Ticket", "x", "##\tNext", "y"], [(0, 2)]),
+# Each input, a heading and the (start, end) of every section of that heading in it.
+@pytest.mark.parametrize("lines, heading, spans", [
+    ([], "## Ticket", []),
+    (["# Spec", "x"], "## Ticket", []),
+    (["a", "## Ticket", "x", ""], "## Ticket", [(1, 4)]),
+    (["## Ticket", "x", "# Next", "y"], "## Ticket", [(0, 2)]),
+    (["## Ticket", "x", "## Next", "y"], "## Ticket", [(0, 2)]),
+    (["## Ticket", "x", "#", "y"], "## Ticket", [(0, 2)]),
+    (["## Ticket", "x", "##", "y"], "## Ticket", [(0, 2)]),
+    (["## Ticket", "x", "#\tNext", "y"], "## Ticket", [(0, 2)]),
+    (["## Ticket", "x", "##\tNext", "y"], "## Ticket", [(0, 2)]),
     # A deeper heading does not end it, nor does a line that is no heading.
-    (["## Ticket", "### Sub", "###", "#123", "##x"], [(0, 5)]),
+    (["## Ticket", "### Sub", "###", "#123", "##x"], "## Ticket", [(0, 5)]),
     # A heading-shaped line in a fence neither starts nor ends a section.
     (["```", "## Ticket", "```", "## Ticket", "~~~", "# in", "## Ticket", "~~~", "x", "# Next"],
-     [(3, 9)]),
-    (["```", "## Ticket", "```"], []),
-    (["```", "never closed", "## Ticket", "x"], []),
-    (["## Ticket", "x", "## Mid", "y", "## Ticket", "z"], [(0, 2), (4, 6)]),
-    (["## Ticket", "x", "## Ticket", "y"], [(0, 2), (2, 4)]),
-    (["## Tickets", "## Ticket x"], []),
+     "## Ticket", [(3, 9)]),
+    (["```", "## Ticket", "```"], "## Ticket", []),
+    (["```", "never closed", "## Ticket", "x"], "## Ticket", []),
+    (["## Ticket", "x", "## Mid", "y", "## Ticket", "z"], "## Ticket", [(0, 2), (4, 6)]),
+    (["## Ticket", "x", "## Ticket", "y"], "## Ticket", [(0, 2), (2, 4)]),
+    (["## Tickets", "## Ticket x"], "## Ticket", []),
     (["a\r", "## Ticket\r", "~~~\r", "# in\r", "~~~\r", "##\r", "## Ticket\r"],
-     [(1, 5), (6, 7)]),
+     "## Ticket", [(1, 5), (6, 7)]),
+    # A level-one heading's sections: a deeper heading does not end one.
+    (["# Top", "x", "## Sub", "# Top", "y"], "# Top", [(0, 2), (3, 5)]),
 ])
-def test_section_spans_answers_where_each_section_of_a_heading_starts_and_ends(lines, spans):
-    assert section_spans(lines, "## Ticket") == spans
+def test_section_spans_answers_where_each_section_of_a_heading_starts_and_ends(
+        lines, heading, spans):
+    assert section_spans(lines, heading) == spans
 
 
-def test_section_spans_reads_a_level_one_heading_s_section():
-    assert section_spans(["# Top", "x", "## Sub", "# Top", "y"], "# Top") == [(0, 2), (3, 5)]
-
-
-def test_a_level_one_heading_stays_in_section_body_s_section_and_ends_section_spans():
-    text = "## Ticket\nx\n# Top\ny\n## Next\nz\n"
-
-    assert section_body(text, "## Ticket") == ["x", "# Top", "y"]
-    assert section_spans(text.splitlines(), "## Ticket") == [(0, 2)]
+# Each text, its `## Ticket` section's body and the (start, end) of its `## Ticket` spans.
+@pytest.mark.parametrize("text, body, spans", [
+    ("## Ticket\nx\n# Top\ny\n## Next\nz\n", ["x", "# Top", "y"], [(0, 2)]),
+])
+def test_a_level_one_heading_stays_in_section_body_s_section_and_ends_section_spans(
+        text, body, spans):
+    assert section_body(text, "## Ticket") == body
+    assert section_spans(text.splitlines(), "## Ticket") == spans
