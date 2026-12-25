@@ -5,7 +5,8 @@ is up to date with its base, or when the queue's sync pushed that head. So it
 also tells that the PR's turn has begun at that head (wait_since). It is kept in
 a wait file of this clone, <autopilot dir>/merge-wait/<pr>-<head SHA>, holding
 epoch seconds, so each head has its own; for a batch PR in <autopilot
-dir>/batch-wait, by the same names. The first of a head's syncs that a later
+dir>/batch-wait, by the same names, where the rerun of a failed batch's jobs starts
+its wait afresh, in the file of that name ending in -rerun. The first of a head's syncs that a later
 tick is to finish starts a wait of its own, on the syncs, in the file of that
 name ending in -sync, and for a recovery sync in <autopilot
 dir>/recovery-wait/<pr>-<head SHA>, a folder of its own, since the merge queue
@@ -45,14 +46,16 @@ class WaitOn(NamedTuple):
     suffix: str
 
 
-# The merge queue's waits, on an up-to-date PR, on its syncs and on a batch PR,
-# and the wait on a PR's recovery syncs.
+# The merge queue's waits, on an up-to-date PR, on its syncs, on a batch PR and on
+# one since its failed jobs were rerun, and the wait on a PR's recovery syncs.
 ON_PR = WaitOn(QUEUE_WAITS, "")
 ON_SYNC = WaitOn(QUEUE_WAITS, "-sync")
 ON_BATCH = WaitOn(BATCH_WAITS, "")
+ON_RERUN = WaitOn(BATCH_WAITS, "-rerun")
 ON_RECOVERY = WaitOn(RECOVERY_WAITS, "")
 # A wait file's name; anything else in a folder is left alone.
-WAIT_NAME = re.compile(r"(?P<pr>[0-9]+)-(?P<head>[0-9a-f]+)(?:%s)?" % ON_SYNC.suffix)
+WAIT_NAME = re.compile(r"(?P<pr>[0-9]+)-(?P<head>[0-9a-f]+)(?:%s|%s)?"
+                       % (ON_SYNC.suffix, ON_RERUN.suffix))
 
 
 def waits_dir(main: str, folder: str) -> str:
@@ -96,7 +99,7 @@ def wait_started_and_over(main: str, pr: int, head: str, on: WaitOn, limit: floa
 def wait_end(main: str, pr: int, head: str) -> None:
     """Ends the merge queue's waits on PR #<pr> at <head>, where there are
     any."""
-    for on in (ON_PR, ON_SYNC, ON_BATCH):
+    for on in (ON_PR, ON_SYNC, ON_BATCH, ON_RERUN):
         _wait_file_remove(wait_path(main, pr, head, on))
 
 

@@ -8,7 +8,8 @@ hands what they left to look at before the next tick to the Queue look module
 On each base the first of these that there is has the turn: this clone's batch PR
 where its batch is to be given up; a batch branch with no open batch PR, which
 holds the base until it is deleted; the fix of the failing base, alone; the batch
-PR this clone has open; a PR up to date with its base whose turn has begun, alone;
+PR this clone has open; the first half of the suspects of a batch that failed,
+as a batch or alone; a PR up to date with its base whose turn has begun, alone;
 a new merge batch; and one PR, alone. Between equals the oldest issue's goes first,
 and a batch takes the PRs in that order. While the batch PR of another clone is
 open nothing is done there. A PR that conflicts with the base's newest commit gets
@@ -18,19 +19,22 @@ setting merge-batch at 1 a batch PR of this clone still open is given up, and el
 the first PR in the order of the queue (queue_order, in orch/merge_queue.py) has
 the turn alone, one whose sync is going on included, and a conflict is met only in
 that turn. So it is too for a while on a base where the repo refused a batch
-(orch/batch_refusal.py), but that a batch PR still open there keeps its turn. The
+(orch/batch_refusal.py), but that a batch PR still open there keeps its turn. Any
+suspects of such a base are forgotten. The
 steps on one PR are the Merge step module's (orch/merge_step.py), those on a batch
 the Batch step module's (orch/batch_step.py). This module imports autopilot.py,
 which imports it, for type checking only, never at run time.
 """
 from __future__ import annotations
 
-from typing import List, Optional, Set
+from typing import List, Optional, Sequence, Set
 
 from orch.base_ci import pr_head_fetched
+from orch.batch_pr import BatchedPr
 from orch.batch_refusal import refusal_holds
-from orch.batch_step import (base_failing, batch_branches, batch_build, batch_ended, batch_read,
-                             batch_turn, leftover_cleared)
+from orch.batch_step import (all_ready, base_failing, batch_branches, batch_build, batch_ended,
+                             batch_read, batch_turn, leftover_cleared, suspects_left)
+from orch.batch_suspects import suspects_forget, suspects_read
 from orch.common import warn
 from orch.gh import GhFailed, OpenPr, gh_reason
 from orch.git import RefCommit
@@ -64,10 +68,10 @@ def queue_steps(run: QueueRun, queued: List[QueuedPr]) -> Set[str]:
     """The tick's steps of the merge queue, at most one per base branch, on
     the PRs <queued> that <run>'s approver found approved, a failing base's fix
     first (fix_goes_first): the issues whose claim a step left held. A base with a
-    batch branch has a step also where none of its PRs is queued. The PRs <run>
-    leaves waited for are then those these steps found. A GitHub pause holding after
-    a step ends them. Where the batch branches, or the open PRs where there is such a
-    branch, cannot be listed, no step is taken."""
+    batch branch or suspects has a step also where none of its PRs is queued. The PRs
+    <run> leaves waited for are then those these steps found. A GitHub pause holding
+    after a step ends them. Where the batch branches, or the open PRs where there is
+    such a branch, cannot be listed, no step is taken."""
     held: Set[str] = set()
     run.left.waited.clear()
     queues = queue_order(run.tick_run.ap.git, run.readings.bases, queued,
@@ -80,8 +84,9 @@ def queue_steps(run: QueueRun, queued: List[QueuedPr]) -> Set[str]:
         warn("could not list the merge batches: %s - the merge queue waits for the next tick"
              % gh_reason(failed.stderr))
         return held
-    waits_end_but(run.tick_run.main, BATCH_WAITS, {pr.number for pr in batches.values()}, ())
-    for base in dict.fromkeys([*queues, *branches]):
+    main = run.tick_run.main
+    waits_end_but(main, BATCH_WAITS, {pr.number for pr in batches.values()}, ())
+    for base in dict.fromkeys([*queues, *branches, *suspects_read(main)]):
         held |= _base_step(run, base, queues.get(base, []), batches.get(base), branches.get(base))
         if github_paused(run.tick_run):
             break
@@ -150,11 +155,30 @@ def _conflicts_sent_off(run: QueueRun, base: str, order: List[Placed]) -> List[P
     return [placed for placed in order if placed not in conflicting]
 
 
+def _suspects_step(run: QueueRun, base: str, suspects: Sequence[BatchedPr],
+                   queued: Sequence[QueuedPr]) -> Set[str]:
+    """The step on the <suspects> of <base>, whose queue is <queued>, with no batch
+    PR open: their first half, rounded down, is tested as a batch of its own, one PR
+    alone as any PR that has the turn. Where no batch can be built of that half, its
+    first PR has its turn alone. It waits, silently, while one of the half has to be
+    waited for (all_ready). The issues whose claim it left held."""
+    half = all_ready(run, suspects[:max(1, len(suspects) // 2)], queued)
+    if not half or (len(half) > 1 and batch_build(run, base, half)):
+        return set()
+    return _alone(run, half[0])
+
+
 def _base_step(run: QueueRun, base: str, queue: List[Placed], listed: Optional[OpenPr],
                branch: Optional[RefCommit]) -> Set[str]:
     """The step on <base>, whose queue is <queue>, whose batch branch on origin is
     <branch> and whose open PR from it is <listed>, each None for none, by the
-    module's rule of whose turn it is: the issues whose claim it left held."""
+    module's rule of whose turn it is: the issues whose claim it left held. Where PRs
+    go one at a time, any suspects of <base> are forgotten."""
+    one_at_a_time = run.batch_limit == 1 or refusal_holds(run.tick_run.main, base,
+                                                          int(run.tick_run.ap.clock()))
+    if one_at_a_time:
+        # No batch is split there any more.
+        suspects_forget(run.tick_run.main, base)
     batch = None
     if listed is not None:
         try:
@@ -171,22 +195,29 @@ def _base_step(run: QueueRun, base: str, queue: List[Placed], listed: Optional[O
             return set()
     elif branch is not None and not leftover_cleared(run, base, branch):
         return set()
-    one_at_a_time = run.batch_limit == 1 or refusal_holds(run.tick_run.main, base,
-                                                          int(run.tick_run.ap.clock()))
     order = queue
     if not one_at_a_time:
         order = _conflicts_sent_off(run, base, queue)
         if github_paused(run.tick_run):
             return set()
-    if batch is not None and batch_ended(run, batch, [placed.pr for placed in order]):
+    queued = [placed.pr for placed in order]
+    try:
+        suspects = suspects_left(run, base, queued)
+    except GhFailed as failed:
+        warn("could not read whether the PRs of a failed merge batch of %s changed: %s - its merge"
+             " queue waits for the next tick" % (base, gh_reason(failed.stderr)))
+        return set()
+    if batch is not None and batch_ended(run, batch, queued):
         return set()
     if not order:
         return set()
     first = order[0]
     if batch is not None and first.place is not Place.FIX:
-        return batch_turn(run, batch, [placed.pr for placed in order])
+        return batch_turn(run, batch, queued)
     if one_at_a_time or first.place is Place.FIX:
         return _alone(run, first.pr)
+    if suspects:
+        return _suspects_step(run, base, suspects, queued)
     free = sorted((placed for placed in order if not placed.pr.syncing),
                   key=lambda placed: (placed.pr.issue, placed.pr.number))
     begun = next((placed.pr for placed in free if _turn_begun(run, placed)), None)

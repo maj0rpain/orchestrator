@@ -227,8 +227,8 @@ and 0 is kept:
                     PR #n's scripted checks answers for a scope, required
                     or all, one per line - green, failing, cancel,
                     external, tworuns, onerun, mixed, badrunid, comma,
-                    spaced, pending, none, empty or boom - consumed one
-                    per call, the last repeating; absent, no checks. The
+                    spaced, pending, unfinished, none, empty or boom -
+                    consumed one per call, the last repeating; absent, no checks. The
                     listing of open PRs gives each PR's checks as the script
                     for all answers its next call, and the look at a PR as both
                     scripts do, consuming none
@@ -381,6 +381,7 @@ CHECKS_ANSWERS = {
     "comma": [Check("fail", "build (linux, x64)", _RUNS + "/4242/job/77")],
     "spaced": [Check("fail", " build", _RUNS + "/4242/job/77"), Check("fail", "   ", "")],
     "pending": [Check("pending", "build", "")],
+    "unfinished": [Check("fail", "build", _RUNS + "/4242/job/77"), Check("pending", "lint", "")],
     "none": [],
     "empty": [],
 }

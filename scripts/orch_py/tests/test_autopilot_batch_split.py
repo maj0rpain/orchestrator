@@ -1,0 +1,625 @@
+"""`orch.sh autopilot tick` on a merge batch that fails: when its failure counts,
+the one rerun of its failed jobs, its split in halves until the PR at fault is
+found and set aside, and what becomes of the suspects meanwhile - run in-process
+through autopilot.run on test_autopilot_merge_batch.py's fixture. The sync of a
+suspect that has its turn alone is test_autopilot_merge_sync.py's. Each case
+asserts the reruns asked for, the batches built, the PRs' states and comments, the
+labels left, and the tick's messages."""
+from __future__ import annotations
+
+import os
+
+import pytest
+
+from orch.common import rm_rf_or_raise
+from orch.gh import GhFailed
+from orch.gh_fake import SeededCheck
+from orch.git import GitFailure
+from test_autopilot_merge_batch import Batches, assert_given_up, under_test
+from test_autopilot_merge_queue import (HOUR, LOOK, OLDER, OLDEST, PASSED, RUNNING, TIP, between,
+                                        stop_text)
+from test_autopilot_tick import NOW, TickCountingGh, head_of
+
+RERUN = "adapter_run_rerun_failed_jobs"
+# How long a rerun GitHub accepted may take to show, in seconds: the CI grace.
+GRACE = 60
+# The run of the failed check "build", as the gh fake's checks link it.
+RUN = "4242"
+
+
+class Splits(Batches):
+    """The merge batch fixture with the PRs <at_fault>: green on their own, their
+    checks fail in a batch that holds one and in their turn alone, where nothing
+    can be rerun."""
+
+    def __init__(self, tmp_path, seed, proc, claude_bin):
+        super().__init__(tmp_path, seed, proc, claude_bin)
+        self.at_fault = set()
+        self.built = []
+        self.seed.next_pr(50)
+
+    def eight(self, *at_fault):
+        """PRs #11 to #18 of issues #1 to #8 approved, green and up to date with
+        main, none's turn begun, those <at_fault> among them."""
+        self.at_fault.update(at_fault)
+        for issue in range(1, 9):
+            self.approved(issue, issue + 10)
+
+    def held(self, batch):
+        by_head = {head_of(pr): pr for pr in range(11, 30)}
+        return [by_head[head] for head in self.git.merged[self.head(batch)]]
+
+    def opened(self, number, base, commit):
+        super().opened(number, base, commit)
+        self.built.append(self.held(number))
+        if self.at_fault:
+            failing = self.at_fault.intersection(self.held(number))
+            self.seed.checks(number, "all", "failing" if failing else "green")
+
+    def tick(self, *argv, gh_class=TickCountingGh):
+        t = self
+
+        class FaultyGh(gh_class):
+            def pr_checks(self, n, scope):
+                """The checks of a PR's turn alone, and of a batch PR."""
+                if n in t.at_fault:
+                    t.seed.checks(n, "all", "failing", "green")
+                return super().pr_checks(n, scope)
+
+        return super().tick(*argv, gh_class=FaultyGh)
+
+    def ticks(self, count):
+        """<count> ticks a minute apart, so that a merge has settled by the next."""
+        for _ in range(count):
+            self.after(self.clock() - NOW + 60)
+            assert self.tick() == 0
+
+
+@pytest.fixture
+def t(tmp_path, seed, proc, claude_bin, monkeypatch):
+    # The tick enters the main checkout: the case's directory is restored
+    # after it.
+    monkeypatch.chdir(tmp_path)
+    queue = Splits(tmp_path, seed, proc, claude_bin)
+    queue.base(TIP)
+    return queue
+
+
+def answers(t, batch, answer, *checks):
+    """The batch PR #<batch>'s checks answer <answer>, and GitHub gives <checks>
+    for its commit."""
+    t.seed.checks(batch, "all", answer)
+    t.seed.commit_checks(t.head(batch), *checks)
+
+
+def build(bucket, attempt=1):
+    """The check "build" of the batch commit in <bucket>, at the <attempt> of its
+    run."""
+    return SeededCheck(bucket, "build", attempt=str(attempt), run=RUN)
+
+
+def failing_batch(t, capsys):
+    """The batch PR of PRs #12, #13 and #14, its check "build" failed at the first
+    attempt, no message read yet: its number."""
+    batch = under_test(t)
+    answers(t, batch, "failing", build("fail"), PASSED)
+    capsys.readouterr()
+    return batch
+
+
+def rerun_batch(t, capsys):
+    """The same once a tick has had its failed jobs rerun and the rerun shows."""
+    batch = failing_batch(t, capsys)
+    assert t.tick() == 0
+    answers(t, batch, "pending", build("pending", 2), PASSED)
+    capsys.readouterr()
+    return batch
+
+
+def assert_going_on(t, batch):
+    """The batch PR #<batch> is the only one, open and with no comment."""
+    assert (t.batches(), t.seed.pr_state_of(batch), t.seed.pr_comments_of(batch)) == (
+        [batch], "OPEN", [])
+
+
+# --- the one rerun ----------------------------------------------------------------
+
+
+def test_a_failure_that_one_rerun_clears_splits_nothing(t, capsys):
+    batch = failing_batch(t, capsys)
+
+    assert t.tick() == 0
+    assert t.seed.reruns() == [RUN]
+    assert_going_on(t, batch)
+    assert capsys.readouterr() == (
+        "PR #%d: this merge batch fails at %s: reran the failed jobs of Actions run %s\n"
+        % (batch, t.head(batch), RUN), "")
+
+    answers(t, batch, "pending", build("pending", 2), PASSED)
+    assert t.tick() == 0
+    assert_going_on(t, batch)
+
+    answers(t, batch, "green", build("pass", 2), PASSED)
+    assert t.tick() == 0
+    assert t.merged(12, 13, 14, batch) == [True] * 4
+    assert t.seed.reruns() == [RUN]
+
+
+FAILED_AGAIN = "its checks failed: build, also after a rerun of its failed jobs"
+
+
+def test_a_batch_that_fails_again_is_given_up_naming_its_failed_checks(t, capsys):
+    batch = rerun_batch(t, capsys)
+    answers(t, batch, "failing", build("fail", 2), PASSED)
+
+    assert t.tick() == 0
+    assert t.seed.reruns() == [RUN]
+    assert_given_up(t, batch, FAILED_AGAIN)
+    assert t.merged(12, 13, 14) == [False] * 3
+
+
+def test_a_rerun_that_does_not_show_yet_is_waited_for_and_then_asked_for_again(t, capsys):
+    batch = failing_batch(t, capsys)
+    assert t.tick() == 0
+
+    t.after(GRACE - 1)
+    assert t.tick() == 0
+    assert t.seed.reruns() == [RUN]
+    t.after(GRACE)
+    assert t.tick() == 0
+    assert t.seed.reruns() == [RUN] * 2
+    assert_going_on(t, batch)
+
+
+def test_a_rerun_with_no_answer_is_asked_for_again_by_the_next_tick(t, capsys):
+    batch = failing_batch(t, capsys)
+    t.seed.fail_times(RERUN, 1, "HTTP 502")
+
+    assert t.tick() == 0
+    assert_going_on(t, batch)
+    assert capsys.readouterr() == ("", (
+        "orch: PR #%d: this merge batch fails at %s: GitHub did not answer the rerun of the failed"
+        " jobs of Actions run %s: HTTP 502 - the next tick asks again\n"
+        % (batch, t.head(batch), RUN)))
+
+    assert t.tick() == 0
+    assert t.seed.reruns() == [RUN]
+    assert_going_on(t, batch)
+
+
+def refused(t):
+    t.seed.fail_times(RERUN, 1, "gh: Resource not accessible (HTTP 403)")
+
+
+@pytest.mark.parametrize("answer, checks, change, names", [
+    ("external", [SeededCheck("fail", "build", attempt=""),
+                  SeededCheck("fail", "ext-ci", attempt="")], lambda t: None, "ext-ci, build"),
+    ("failing", [build("fail")], refused, "build"),
+], ids=["checks outside Actions", "GitHub refuses it"])
+def test_a_batch_that_fails_where_nothing_can_be_rerun_is_given_up_at_once(
+        t, answer, checks, change, names):
+    batch = under_test(t)
+    answers(t, batch, answer, *checks)
+    change(t)
+
+    assert t.tick() == 0
+    assert t.seed.reruns() == []
+    assert_given_up(t, batch, "its checks failed: " + names)
+
+
+def test_a_failed_check_whose_run_is_not_over_is_waited_for(t, capsys):
+    # GitHub refuses to rerun a run in progress, here for a check that is not required.
+    batch = under_test(t)
+    t.seed.checks(batch, "required", "failing")
+    answers(t, batch, "failing", build("fail"), SeededCheck("pending", "docs", run=RUN))
+
+    assert t.tick() == 0
+    assert t.seed.reruns() == []
+    assert_going_on(t, batch)
+
+    answers(t, batch, "failing", build("fail"), SeededCheck("pass", "docs", run=RUN))
+    assert t.tick() == 0
+    assert t.seed.reruns() == [RUN]
+
+
+# --- when a failure counts --------------------------------------------------------
+
+
+@pytest.mark.parametrize("attempt", [1, 2], ids=["before the rerun", "after it"])
+def test_a_failed_batch_with_checks_still_pending_is_neither_rerun_nor_split(t, capsys, attempt):
+    batch = failing_batch(t, capsys) if attempt == 1 else rerun_batch(t, capsys)
+    before = t.seed.reruns()
+    answers(t, batch, "unfinished", build("fail", attempt), ("pending", "lint"))
+
+    assert t.tick() == 0
+    assert_going_on(t, batch)
+    # Nor does a look between two ticks find its wait over.
+    assert between(t) == [LOOK]
+    assert t.seed.reruns() == before
+
+    answers(t, batch, "failing", build("fail", attempt), ("pass", "lint"))
+    assert t.tick() == 0
+    assert t.seed.reruns() == [RUN]
+    if attempt == 1:
+        assert_going_on(t, batch)
+    else:
+        assert_given_up(t, batch, FAILED_AGAIN)
+
+
+PENDING_TOO_LONG = "an hour after it was up to date with its base, checks are still pending: "
+
+
+@pytest.mark.parametrize("answer, why", [
+    ("pending", PENDING_TOO_LONG + "build"),
+    ("unfinished", PENDING_TOO_LONG + "lint, and others failed: build"),
+], ids=["none failed", "one failed"])
+def test_a_batch_whose_checks_never_finish_is_given_up_after_an_hour_with_no_rerun(
+        t, answer, why):
+    batch = under_test(t)
+    answers(t, batch, answer, build("fail"))
+    assert t.tick() == 0
+
+    t.after(HOUR - 1)
+    assert t.tick() == 0
+    assert_going_on(t, batch)
+    t.after(HOUR)
+    assert t.tick() == 0
+    assert t.seed.reruns() == []
+    assert_given_up(t, batch, why)
+
+
+def test_the_wait_limit_starts_again_with_the_rerun(t, capsys):
+    batch = under_test(t)
+    assert t.tick() == 0
+    t.after(HOUR - 1)
+    answers(t, batch, "failing", build("fail"))
+    assert t.tick() == 0
+    assert t.seed.reruns() == [RUN]
+
+    answers(t, batch, "pending", build("pending", 2))
+    t.after(2 * HOUR - 2)
+    assert t.tick() == 0
+    assert_going_on(t, batch)
+    t.after(2 * HOUR - 1)
+    assert t.tick() == 0
+    assert_given_up(t, batch, PENDING_TOO_LONG + "build")
+
+
+def test_a_failure_does_not_count_while_a_newer_base_commit_still_runs_checks(t, capsys):
+    batch = failing_batch(t, capsys)
+    t.base(TIP, OLDER)
+    t.seed.commit_checks(TIP, RUNNING)
+    t.seed.commit_checks(OLDER, PASSED)
+
+    assert t.tick() == 0
+    assert t.seed.reruns() == []
+    assert_going_on(t, batch)
+
+    t.seed.commit_checks(TIP, PASSED)
+    assert t.tick() == 0
+    assert t.seed.reruns() == [RUN]
+
+
+def test_a_failed_batch_whose_commit_s_checks_cannot_be_read_waits(t, capsys):
+    batch = failing_batch(t, capsys)
+    t.unwatched()
+
+    class Unread(TickCountingGh):
+        """A GitHub that does not answer for the batch commit's checks."""
+
+        def commit_checks(self, sha):
+            if sha == t.head(batch):
+                raise GhFailed("HTTP 502")
+            return super().commit_checks(sha)
+
+    assert t.tick(gh_class=Unread) == 0
+    assert_going_on(t, batch)
+    assert capsys.readouterr() == ("", (
+        "orch: PR #%d: could not judge its turn: HTTP 502 - the merge queue of main waits for the"
+        " next tick\n" % batch))
+
+
+# --- the split --------------------------------------------------------------------
+
+
+def assert_blamed(t, pr, why="its checks failed: build"):
+    """PR #<pr> of issue #<pr - 10> is set aside for <why>, still approved and not
+    merged, its claim released."""
+    issue = pr - 10
+    assert t.seed.comments_of(issue) == [stop_text(why).replace("PR #12", "PR #%d" % pr)]
+    assert t.labels(issue) == ["needs-human", "orch:done"]
+    assert (t.merged(pr), t.seed.claim_held(issue)) == ([False], False)
+
+
+@pytest.mark.parametrize("at_fault, built", [
+    (11, [[11, 12, 13, 14], [11, 12], [12, 13, 14, 15, 16, 17, 18]]),
+    (12, [[11, 12, 13, 14], [11, 12], [13, 14, 15, 16, 17, 18]]),
+    (15, [[11, 12, 13, 14], [15, 16], [16, 17, 18]]),
+    (18, [[11, 12, 13, 14], [15, 16]]),
+], ids=["the first", "the second", "in the second half", "the last"])
+def test_the_one_of_eight_prs_that_fails_is_found_and_set_aside_and_the_others_are_merged(
+        t, at_fault, built):
+    t.eight(at_fault)
+    others = [pr for pr in range(11, 19) if pr != at_fault]
+
+    t.ticks(15)
+    assert t.built == [list(range(11, 19)), *built]
+    assert_blamed(t, at_fault)
+    assert t.merged(*others) == [True] * 7
+    assert t.git.origin == {}
+
+
+def test_one_of_two_that_failed_alone_is_set_aside_at_once_and_the_other_goes_back(t):
+    t.approved(1, 11)
+    t.approved(2, 12)
+    t.at_fault.add(11)
+    t.ticks(2)
+    assert (t.built, t.merged(11, 12)) == ([[11, 12]], [False, False])
+
+    t.ticks(1)
+    assert_blamed(t, 11)
+
+    # An ordinary PR again, so it joins a new one.
+    t.approved(3, 13)
+    t.ticks(1)
+    assert t.built == [[11, 12], [12, 13]]
+
+
+def test_while_there_are_suspects_no_other_pr_of_the_base_is_batched_or_merged(t):
+    t.eight(18)
+    t.ticks(2)
+    t.base(OLDER, name="uat")
+    t.approved(20, 21)
+    t.approved(21, 22, base="uat", tip=OLDER)
+
+    for _ in range(6):
+        t.ticks(1)
+        assert t.merged(21) == [False]
+    assert t.built[1:] == [[11, 12, 13, 14], [15, 16]]
+    assert t.merged(22) == [True]
+
+    t.ticks(3)
+    assert_blamed(t, 18)
+    assert t.merged(21) == [True]
+
+
+def test_a_suspect_set_aside_for_no_failure_of_its_checks_leaves_the_others_suspects(t):
+    t.approved(1, 11)
+    t.approved(2, 12)
+    t.at_fault.add(12)
+    t.ticks(2)
+    t.seed.pr_merge_state(11, "BLOCKED")
+    t.approved(3, 13)
+    t.approved(4, 14)
+
+    t.ticks(1)
+    assert t.labels(1) == ["needs-human", "orch:done"]
+    t.ticks(1)
+    assert_blamed(t, 12)
+    assert t.built == [[11, 12]]
+
+
+# --- a suspect that changes -------------------------------------------------------
+
+
+def suspects(t, *prs):
+    """PRs <prs>, each of issue #<pr - 10>, the suspects since the batch of them
+    failed, in this order, with no step taken on them yet."""
+    for pr in prs:
+        t.approved(pr - 10, pr)
+    t.at_fault.add(prs[-1])
+    t.ticks(2)
+    assert t.built == [list(prs)]
+
+
+CHANGES = [
+    lambda t, pr: t.seed.pr_labels(pr),
+    lambda t, pr: (t.seed.pr_head(pr, OLDEST),
+                   t.seed.compared(head_of(pr), OLDEST, "ahead", (OLDEST, "More widgets"))),
+    lambda t, pr: t.seed.pr(pr, "closed", "orch/%d-widget" % (pr - 10), "main"),
+    lambda t, pr: t.seed.labels(pr - 10, "orch:done", "needs-human"),
+    lambda t, pr: t.seed.labels(pr - 10, "orch:done", "orch:sync"),
+    lambda t, pr: t.seed.labels(pr - 10, "orch:done", "orch:running"),
+]
+CHANGED = ["its label removed", "a new commit", "closed", "needs-human", "orch:sync", "running"]
+
+
+@pytest.mark.parametrize("change", CHANGES, ids=CHANGED)
+def test_a_suspect_that_changes_while_it_waits_is_none_and_the_others_stay_in_their_order(
+        t, change):
+    t.full()
+    suspects(t, 11, 12, 13, 14, 15, 16)
+    t.ticks(1)
+    assert t.built[1:] == [[11, 12, 13]]
+
+    # The batch under test does not hold it, so it goes on.
+    change(t, 14)
+    t.ticks(3)
+    assert t.merged(11, 12, 13, 14, 15) == [True, True, True, False, True]
+    assert t.built[1:] == [[11, 12, 13]]
+    t.ticks(1)
+    assert_blamed(t, 16)
+
+
+@pytest.mark.parametrize("change", CHANGES, ids=CHANGED)
+def test_a_suspect_that_changes_in_the_batch_gives_it_up_and_the_others_stay_suspects(t, change):
+    t.full()
+    suspects(t, 11, 12, 13, 14, 15, 16)
+    t.ticks(1)
+    t.approved(7, 17)
+
+    change(t, 12)
+    t.ticks(2)
+    # Half of PRs #11, #13, #14, #15 and #16.
+    assert t.built[1:] == [[11, 12, 13], [11, 13]]
+
+
+@pytest.mark.parametrize("change", CHANGES, ids=CHANGED)
+def test_a_suspect_that_changes_in_its_turn_alone_leaves_the_turn_to_the_next(t, change):
+    t.full()
+    suspects(t, 11, 12)
+    t.seed.checks(11, "all", "pending")
+    t.ticks(1)
+    t.approved(3, 13)
+
+    change(t, 11)
+    t.ticks(1)
+    assert_blamed(t, 12)
+    assert (t.built, t.merged(11, 13)) == ([[11, 12]], [False, False])
+
+
+def test_with_no_suspect_left_the_prs_of_the_base_are_batched_again(t):
+    suspects(t, 11, 12)
+    t.approved(3, 13)
+    t.approved(4, 14)
+    t.seed.pr_labels(11)
+    t.seed.pr_labels(12)
+
+    t.ticks(1)
+    assert t.built == [[11, 12], [13, 14]]
+
+    # Approved again later, they are PRs like any other.
+    t.at_fault.clear()
+    t.approved(1, 11)
+    t.approved(2, 12)
+    t.approved(5, 15)
+    t.ticks(2)
+    assert t.built[2:] == [[11, 12, 15]]
+
+
+def test_suspects_that_all_changed_while_the_queue_was_empty_are_none_later(t):
+    suspects(t, 11, 12)
+    t.seed.pr_labels(11)
+    t.seed.pr_labels(12)
+    t.ticks(1)
+
+    for pr in (11, 12, 13):
+        t.approved(pr - 10, pr)
+    t.ticks(1)
+    assert t.built == [[11, 12], [11, 12, 13]]
+
+
+def test_a_suspect_that_cannot_be_read_holds_the_base_and_stays_one(t, capsys):
+    suspects(t, 11, 12)
+    t.seed.pr_labels(11)
+    t.seed.fail_times("adapter_pr_for_approval", 1, "HTTP 502")
+    capsys.readouterr()
+
+    t.ticks(1)
+    assert t.labels(2) == ["orch:done"]
+    assert capsys.readouterr().err == (
+        "orch: could not read whether the PRs of a failed merge batch of main changed: HTTP 502 -"
+        " its merge queue waits for the next tick\n")
+    t.ticks(1)
+    assert_blamed(t, 12)
+
+
+def test_a_suspect_that_conflicts_with_the_base_gets_a_sync_request_and_is_none(t):
+    t.full()
+    suspects(t, 11, 12, 13, 14)
+    t.git.conflict.add(frozenset({TIP, head_of(11)}))
+
+    t.ticks(1)
+    assert t.labels(1) == ["orch:done", "orch:sync"]
+    # Half of PRs #12, #13 and #14 is PR #12, alone.
+    assert (t.built, t.merged(12, 13)) == ([[11, 12, 13, 14]], [True, False])
+
+
+def test_the_first_suspect_has_its_turn_alone_where_no_batch_of_the_half_can_be_built(t):
+    suspects(t, 11, 12, 13, 14)
+    t.git.conflict.add(frozenset({head_of(11), head_of(12)}))
+
+    t.ticks(1)
+    assert (t.built, t.merged(11, 12, 13)) == ([[11, 12, 13, 14]], [True, False, False])
+
+
+def test_a_suspect_that_was_merged_is_none_also_while_github_shows_it_open(t):
+    suspects(t, 11, 12, 13, 14)
+    t.ticks(2)
+    assert t.merged(11, 12) == [True, True]
+    t.approved(1, 11)
+    t.git.merged[TIP] = [head_of(11), head_of(12)]
+
+    t.ticks(1)
+    assert t.merged(11, 13) == [False, True]
+
+
+# --- the suspects record ----------------------------------------------------------
+
+
+def rewritten(text):
+    return lambda t: t.put("batch-suspects", text)
+
+
+@pytest.mark.parametrize("lose", [
+    lambda t: rm_rf_or_raise(t.path("batch-suspects")),
+    rewritten("{"),
+    rewritten('{"main": [[1, 11]]}'),
+    rewritten('{"main": [["1", 11, "%s"]]}' % head_of(11)),
+    rewritten("[]"),
+], ids=["lost", "cut off", "no head", "no number", "of another shape"])
+def test_with_a_lost_record_of_the_suspects_a_full_batch_is_tried_again(t, lose):
+    suspects(t, 11, 12, 13, 14)
+    lose(t)
+
+    t.ticks(1)
+    assert t.built == [[11, 12, 13, 14]] * 2
+
+
+def test_merge_batch_at_1_forgets_the_suspects(t):
+    suspects(t, 11, 12, 13, 14)
+    t.set("merge-batch", "1")
+    t.seed.checks(11, "all", "pending")
+    t.ticks(1)
+    t.set("merge-batch", "20")
+    # Its turn alone has not begun by the queue's records, so it joins a batch.
+    rm_rf_or_raise(t.path("merge-wait"))
+    t.seed.checks(11, "all", "green")
+
+    t.ticks(1)
+    assert t.built == [[11, 12, 13, 14]] * 2
+
+
+def test_a_repo_that_refuses_a_batch_of_the_suspects_has_them_forgotten(t):
+    suspects(t, 11, 12, 13, 14)
+    t.git.push_new_ref = lambda *push: GitFailure(
+        1, " ! [remote rejected] a -> b (protected branch hook declined)\n")
+
+    t.ticks(1)
+    # PR #11 went on alone at once, and no suspect outlives the 24 hours.
+    assert t.merged(11, 12) == [True, False]
+    t.ticks(1)
+    assert t.merged(12) == [True]
+    assert "main" not in (t.text("batch-suspects") or "")
+
+
+def test_a_closing_comment_that_fails_leaves_the_same_suspects_once_the_batch_is_closed(
+        t, capsys):
+    for issue in (1, 2, 3, 4):
+        t.approved(issue, issue + 10)
+    t.at_fault.add(14)
+    t.ticks(1)
+    [batch] = t.batches()
+    t.seed.fail_times("adapter_pr_comment", 1, "HTTP 502")
+
+    t.ticks(1)
+    assert_going_on(t, batch)
+    t.ticks(1)
+    assert_given_up(t, batch, "its checks failed: build")
+    t.ticks(1)
+    assert t.built == [[11, 12, 13, 14], [11, 12]]
+
+
+def test_a_suspects_record_that_cannot_be_written_is_warned_of_and_the_batch_given_up(t, capsys):
+    t.approved(1, 11)
+    t.approved(2, 12)
+    t.at_fault.add(12)
+    t.ticks(1)
+    os.makedirs(t.path("batch-suspects"))
+    capsys.readouterr()
+
+    t.ticks(1)
+    assert_given_up(t, t.batches()[0], "its checks failed: build")
+    assert capsys.readouterr().err == (
+        "orch: could not write the suspects record %s: the search for the PR of main at fault may"
+        " start again\n" % t.path("batch-suspects"))

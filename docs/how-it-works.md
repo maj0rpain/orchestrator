@@ -575,10 +575,12 @@ batch**. On each base branch the turn goes to the first of these that there is:
 1. the PR of the base's open `base-broken` issue, alone, while the base is
    failing;
 2. the batch PR that is open;
-3. a PR that contains the base's newest commit and whose own turn has begun,
+3. the first half of the suspects, while there are any: the PRs of a batch that
+   failed (see below);
+4. a PR that contains the base's newest commit and whose own turn has begun,
    alone: the queue has synced it to its present head or waited on it there;
-4. a new batch, when at least two PRs qualify for one;
-5. one PR, alone.
+5. a new batch, when at least two PRs qualify for one;
+6. one PR, alone.
 
 Between equals the oldest issue goes first, and a batch takes its PRs in that
 order. So you can approve PRs in any order and at any time: one approved while a
@@ -695,11 +697,48 @@ When the 24 hours began is kept per base in a file under
 `.orchestrator/autopilot/batch-refusal/` in the main checkout, written before
 the comment. Remove the file to have a batch tried at once.
 
-A batch PR whose checks fail, or are still pending after an hour, is left open,
-and the watcher's log says why on every tick. Nothing of it is merged, and the
-queue of that base waits. Close the batch PR to have the queue go on with a new
-batch. The base also waits while the batch PR of another clone's watcher is
-open. If that clone is gone for good, close that PR too.
+A batch **fails** when one of its checks has failed and none is still pending:
+the required checks where there are any, else all. A failure does not count
+while a newer commit on the base still runs its own checks, for an hour at most.
+
+The watcher then has the failed GitHub Actions jobs of the batch PR rerun, once
+per batch commit, so that a random failure splits nothing. It waits for the
+result, and the wait limit below starts again with the rerun. The rerun is
+skipped where nothing can be rerun: the failed checks are no Actions jobs, or
+GitHub refuses, which the watcher's log says with the reason. Checks that are
+still pending when the limit is over are a failure too, one that is not rerun.
+
+A batch that fails again, or cannot be rerun, is given up. The comment on the
+batch PR names the failed or pending checks. Its PRs are now the **suspects**,
+and the watcher splits them to find the one at fault:
+
+1. The first half of the suspects, rounded down, is tested as a batch of its
+   own. One PR is synced and tested alone.
+2. When that half is green, it is merged, and the other half are the suspects.
+   When it fails, it is the suspects, and the other half goes back to the queue.
+3. The last suspect has its turn alone. When it fails there, it is set aside
+   with a **merge stop** that names its failed checks (see **When it needs
+   you**), and when it passes, it is merged. A PR that failed alone in step 1 is
+   set aside at once.
+
+Where no batch can be built of a half, such as when two of its PRs conflict on a
+base that has moved, its first PR has its turn alone.
+
+While there are suspects, no other PR of that base is batched or merged, but for
+the PR of its open `base-broken` issue while the base is failing. A suspect that
+changes in one of the ways that give a batch up is no longer one, whether it is
+in the batch, has its turn alone or waits in the other half. The same holds for
+one set aside for another reason than its checks. The queue's own sync of a
+suspect is no such change. The others stay suspects in their order, and once
+none is left the PRs of the base are batched as before.
+
+The suspects of each base are kept in `.orchestrator/autopilot/batch-suspects`
+in the main checkout. Losing the file only means that a full batch is tried
+again, and one that cannot be written is named in the log. Setting `merge-batch`
+to 1 forgets the suspects, and so do the 24 hours of one PR at a time.
+
+The base also waits while the batch PR of another clone's watcher is open. If
+that clone is gone for good, close that PR.
 
 With `merge-batch` at 1 no batch is built, and each PR has its turn alone. The
 turn then goes to the PR of the base's open `base-broken` issue while
@@ -735,7 +774,7 @@ waited for. One at `orch:running` or `orch:sync` is waited for only with
    moved, nothing is merged on this tick, and the next one syncs the PR again.
 
 What is said below of a PR that is set aside holds for a PR alone; a batch PR is
-given up or left open instead, as said above.
+given up instead, as said above.
 
 A PR that passes is merged with a merge commit, at exactly the commit that was
 tested; the repo's own setting decides whether its branch is deleted. The step
@@ -807,12 +846,12 @@ share one clock per PR and head commit, started by the queue's own sync at the
 commit it pushed, or by the first tick that has to wait on that head once it is
 up to date with its base; the wait for a sync has one of its own. Each clock is
 a file under `.orchestrator/autopilot/merge-wait/` in the main checkout, or
-under `batch-wait/` beside it for a batch PR. The file also tells that a PR's
-turn has begun, so losing it can also let the PR join a batch. It is removed
-when the PR is merged, set aside or no longer approved, so removing
-`needs-human` starts a fresh wait. Losing the file otherwise only starts the
-wait again. One that cannot be written or removed is named in the watcher's log;
-while it cannot be written, the queue waits.
+under `batch-wait/` beside it for a batch PR, where the rerun of a failed batch
+starts a new clock. The file also tells that a PR's turn has begun, so losing it
+can also let the PR join a batch. It is removed when the PR is merged, set aside
+or no longer approved, so removing `needs-human` starts a fresh wait. Losing the
+file otherwise only starts the wait again. One that cannot be written or removed
+is named in the watcher's log; while it cannot be written, the queue waits.
 
 Between two ticks, `autopilot watch` starts `orch.sh autopilot tick --queue`
 every 15 seconds, which does the queue's part alone, so a PR is merged within
@@ -821,12 +860,12 @@ each PR that the last tick, or the last such run, left waiting for its own
 checks or its mergeability, a PR just synced and a batch PR included, with one
 GitHub request per PR. Checks that are pending or not there yet, and a
 mergeability GitHub has not computed, are waited for on. When the checks that
-count have failed, or have passed and the mergeability is computed, or when the
-PR was closed, pushed to or lost `orch:merge`, the run checks the approvals and
-takes the queue's steps at once, as a tick does, and does nothing else of a
-tick. A PR whose look failed, or whose look started this, is not looked at again
-at that head before the next tick. A pause for GitHub's API limits holds the
-looks; a usage limit does not.
+count have failed, for a batch PR once none is pending, or have passed and the
+mergeability is computed, or when the PR was closed, pushed to or lost
+`orch:merge`, the run checks the approvals and takes the queue's steps at once,
+as a tick does, and does nothing else of a tick. A PR whose look failed, or
+whose look started this, is not looked at again at that head before the next
+tick. A pause for GitHub's API limits holds the looks; a usage limit does not.
 
 After a merge, the same command also looks whether the base has settled, with a
 `git fetch` and no GitHub API call. The first run that finds it settled checks
@@ -920,13 +959,14 @@ container is the boundary. Copy `docker/.env.example` to `docker/.env`
 - **`GH_TOKEN`**, used for `gh` and for `git push` over HTTPS. Use a
   fine-grained personal access token scoped to the one repo, with actions,
   contents, issues and pull requests read/write. Rerunning a failing base
-  branch's jobs needs the actions permission; without it GitHub refuses the
-  rerun, and the issue filed for the breakage says so. Merging approved PRs
-  needs the contents permission. A PR that the base branch's protection blocks
-  is never merged, even where the token's owner is exempt from it. A PR that
-  changes workflow files is never part of a merge batch, and merging it alone
-  needs workflows read/write too; without it GitHub refuses the merge and the PR
-  is set aside.
+  branch's jobs, or those of a failed merge batch, needs the actions permission;
+  without it GitHub refuses the rerun. The issue filed for a breakage then says
+  so, and a batch is split at its first failure. Merging approved PRs needs the
+  contents permission. A PR that the base branch's protection blocks is never
+  merged, even where the token's owner is exempt from it. A PR that changes
+  workflow files is never part of a merge batch, and merging it alone needs
+  workflows read/write too; without it GitHub refuses the merge and the PR is
+  set aside.
 - **`REPO`**, as `owner/name`, or `host/owner/name` on another GitHub host. The
   container refuses to start, with an `orch:` line per missing variable in
   `docker compose logs`, when `REPO`, `GH_TOKEN` or both Claude credentials are
@@ -1372,10 +1412,12 @@ or accept it, then remove `needs-human`):
   merge commits. The comment on the issue names the failed or pending checks,
   says that the queue needs CI or that the protection blocks the merge, or gives
   the sync's or GitHub's reason. `orch:merge` stays on the PR, and the queue
-  goes on with the others. Only a PR that has its turn alone is set aside: a
-  batch PR that cannot be merged makes no stop (see below). Removing the label
-  tries the PR again. When the fix is a new commit on the PR, approve it again
-  with `orch.sh autopilot merge <issue>`, which also removes the label;
+  goes on with the others. Only a PR that has its turn alone is set aside. A
+  batch PR makes no stop: one that fails is split until the PR at fault has its
+  turn alone and gets this stop, which ends the split (see **Lifecycle**), and
+  for one that the repo does not take see below. Removing the label tries the PR
+  again. When the fix is a new commit on the PR, approve it again with
+  `orch.sh autopilot merge <issue>`, which also removes the label;
 - a **`ci` stop**: the PR of a flow at `done` fails its checks although its base
   branch does not, so the failure is the PR's own, or comes from combining the
   PR with its base. The comment on the issue names the PR, the failed checks and
@@ -1410,8 +1452,7 @@ watcher closes it with a comment that gives the reason, or only logs the reason
 when the PR could not be opened, and merges one PR at a time into that base for
 24 hours before it tries a batch again (see **Lifecycle**). In such a repo you
 see one closed batch PR a day for as long as that lasts. Set `merge-batch` to 1
-to turn batches off for good. A batch PR whose checks fail or never finish is
-left open instead, and the watcher's log says why.
+to turn batches off for good.
 
 A merge approval can also come back to you. The watcher then posts one comment
 on the PR and removes `orch:merge`; the issue's labels stay as they are, and

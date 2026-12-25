@@ -31,7 +31,7 @@ caller.
 from __future__ import annotations
 
 import enum
-from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Union
+from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple, Union
 
 from orch.base_ci import BaseReadings
 from orch.batch_pr import BatchPr
@@ -72,7 +72,9 @@ class Turn(NamedTuple):
     alone, which a look at the PR between two ticks can find over. <barred> says
     that <why> is what the repo does to the PR and not what its checks found, so
     that another PR would fare no better. For a merge, <tip> is the base's tip that
-    the PR was tested on."""
+    the PR was tested on. Where the PR's checks decide it by having failed or not
+    finished, <ci> is VERDICT_FAILING or VERDICT_PENDING, and <failed> names those
+    that failed."""
 
     move: Move
     why: str = ""
@@ -80,6 +82,13 @@ class Turn(NamedTuple):
     own: bool = False
     barred: bool = False
     tip: str = ""
+    ci: str = ""
+    failed: Tuple[str, ...] = ()
+
+    @property
+    def failure(self) -> bool:
+        """Whether the PR, where it is not merged, has failed its tests."""
+        return bool(self.ci)
 
 
 class Place(enum.IntEnum):
@@ -136,11 +145,13 @@ def known_tip(bases: BaseReadings, base: str) -> Optional[str]:
 
 
 def turn_of(gh, bases: BaseReadings, pr: Union[QueuedPr, BatchPr], grace: float,
-            fix: bool) -> Turn:
+            fix: bool, whole: bool = False) -> Turn:
     """What the turn of <pr>, one of its base's queue or a batch PR, comes to on this
     tick, its base read afresh through <bases>, <grace> the seconds a PR with
     no checks is waited for. For the <fix> of its base's breakage that base
-    counts as green. Writes nothing; raises GhFailed on a failed read."""
+    counts as green. With <whole>, as for a batch PR, a failed check counts only
+    once none of the PR's counted checks is pending. Writes nothing; raises
+    GhFailed on a failed read."""
     base = bases.read(pr.base)
     if base.failed and not fix:
         return Turn(Move.WAIT, "the merge queue of %s waits: its CI fails at %s: %s"
@@ -155,15 +166,20 @@ def turn_of(gh, bases: BaseReadings, pr: Union[QueuedPr, BatchPr], grace: float,
     verdict = ci_classify(checks, "")
     if verdict.word == VERDICT_NONE:
         return Turn(Move.WAIT_LIMITED, NO_CHECKS, grace, own=True, barred=True)
-    if verdict.word == VERDICT_PENDING:
-        pending = ", ".join(checks_in(checks, PENDING_BUCKETS))
-        return Turn(Move.WAIT_LIMITED, WAITED_OUT + "checks are still pending: " + pending,
-                    WAIT_MAX, own=True)
+    failed = ", ".join(verdict.details)
+    pending = ", ".join(checks_in(checks, PENDING_BUCKETS))
+    if verdict.word == VERDICT_PENDING or (whole and pending):
+        why = WAITED_OUT + "checks are still pending: " + pending
+        if failed:
+            why += ", and others failed: " + failed
+        return Turn(Move.WAIT_LIMITED, why, WAIT_MAX, own=True, ci=VERDICT_PENDING,
+                    failed=verdict.details)
     if verdict.word == VERDICT_FAILING:
-        why = "its checks failed: " + ", ".join(verdict.details)
+        why = "its checks failed: " + failed
         if base.still_runs and not fix:
-            return Turn(Move.WAIT_LIMITED, why, WAIT_MAX)
-        return Turn(Move.SET_ASIDE, why)
+            return Turn(Move.WAIT_LIMITED, why, WAIT_MAX, ci=VERDICT_FAILING,
+                        failed=verdict.details)
+        return Turn(Move.SET_ASIDE, why, ci=VERDICT_FAILING, failed=verdict.details)
     mergeability = gh.pr_mergeability(pr.number)
     if not mergeability.computed:
         return Turn(Move.WAIT_LIMITED,

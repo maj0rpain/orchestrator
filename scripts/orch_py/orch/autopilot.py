@@ -171,7 +171,8 @@ from orch.agent import autopilot_setting_check, default_plugin_root
 from orch.autopilot_session import (LimitPause, autopilot_active, autopilot_dir, early_pause,
                                     epoch_iso, github_pause, iso_epoch, usage_pause)
 from orch.base import LookupAdapters, base_branch_into, default_branch
-from orch.base_breakage import FailingCommit, failing_commit, newest_green, rerun_results
+from orch.base_breakage import (FailingCommit, failing_commit, newest_green, rerun_results,
+                                reruns_due)
 from orch.base_ci import (BaseCi, BaseReadings, base_commits_ci, base_commits_of, base_synced,
                           contained_commit)
 from orch.base_notice import base_notice_posted, base_notice_text
@@ -239,9 +240,9 @@ from orch.standing import (STANDING_BASE_PHASE, STANDING_CI_PHASE, STANDING_HUMA
                            standing_start, standing_stop, standing_sync_dropped,
                            standing_sync_finish, standing_sync_request, startable_standing)
 from orch.status_file import StatusFile
-from orch.tick_step import (TickRun, claim_now, github_paused, hit_conflict_sync_request,
-                            step_claim, step_claim_release, step_stop, still_due,
-                            stop_contained, sync_unfinished)
+from orch.tick_step import (TickRun, claim_now, failed_jobs_rerun, github_paused,
+                            hit_conflict_sync_request, step_claim, step_claim_release, step_stop,
+                            still_due, stop_contained, sync_unfinished)
 from orch.triage_labels import TriageLabels
 from orch.trust import Untrusted, authorship_check, issue_check, trust_read, writer_text
 from orch.wakeup import Wakeup, stops_recorded
@@ -1656,33 +1657,13 @@ def breakage_open_text(base: str, ci: BaseCi, issue: BreakageIssue) -> str:
 
 def base_rerun(watch: BasesWatch, base: str, failing: FailingCommit) -> Optional[Dict[int, str]]:
     """<watch>'s asking GitHub to rerun the failed jobs of each Actions run that is
-    due on the branch <base> at <failing>: the one rerun of its failing stretch. Each
-    run GitHub refused, with its reason; None where it accepted or did not answer
-    one, whose result is still to come. A run refused or not answered is warned
-    of, and the next tick, which finds it still due, asks again. A GitHub pause
-    holding after a call ends the calls."""
-    tick_run = watch.tick_run
-    fails = "the CI of %s fails at %s" % (base, failing.sha)
-    refused: Dict[int, str] = {}
-    awaited = False
-    for run_id in failing.reruns_due():
-        try:
-            refusal = tick_run.gh.run_rerun_failed_jobs(run_id)
-        except GhFailed as failed:
-            warn("%s: GitHub did not answer the rerun of the failed jobs of Actions run %d: %s"
-                 " - the next tick asks again" % (fails, run_id, gh_reason(failed.stderr)))
-            if github_paused(tick_run):
-                return None
-            awaited = True
-            continue
-        if refusal is None:
-            stdout_write("%s: reran the failed jobs of Actions run %d\n" % (fails, run_id))
-            awaited = True
-        else:
-            warn("%s: GitHub refused to rerun the failed jobs of Actions run %d: %s"
-                 % (fails, run_id, refusal))
-            refused[run_id] = refusal
-    return None if awaited else refused
+    due on the branch <base> at <failing> (failed_jobs_rerun): the one rerun of its
+    failing stretch. Each run GitHub refused, with its reason; None where it accepted
+    or did not answer one, whose result is still to come. The next tick, which finds a
+    run refused or not answered still due, asks again."""
+    reruns = failed_jobs_rerun(watch.tick_run, "the CI of %s fails at %s" % (base, failing.sha),
+                               reruns_due(failing.checks))
+    return None if reruns.accepted or reruns.unanswered else reruns.refused
 
 
 def breakage_file(watch: BasesWatch, base: str, ci: BaseCi, failing: FailingCommit,

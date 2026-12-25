@@ -21,6 +21,7 @@ from typing import Callable, NamedTuple, Union
 from orch import liveness
 from orch.base_ci import base_tip
 from orch.batch_pr import BatchPr
+from orch.batch_suspects import suspect_failed, suspect_synced
 from orch.common import stdout_write, warn
 from orch.gh import GhFailed, Merged, gh_reason
 from orch.merge_approval import Approver, QueuedPr
@@ -112,7 +113,8 @@ def front_sync(run: QueueRun, pr: QueuedPr) -> str:
     the tip pushed: why to set the PR aside where the sync is refused, or where
     for WAIT_MAX seconds each one was left to a later tick, else "". A conflict
     files a sync request. A PR synced has its turn begun at its new head, where its
-    wait starts at once, so it is finished before any batch. A record
+    wait starts at once, so it is finished before any batch, and stays a suspect
+    where it was one. A record
     that could not be moved is warned of: the approval is then withdrawn, by the
     next tick."""
     if not still_due("PR #%d" % pr.number, "sync it with " + pr.base,
@@ -132,6 +134,7 @@ def front_sync(run: QueueRun, pr: QueuedPr) -> str:
     stdout_write("PR #%d: synced with %s, its head now %s\n"
                  % (pr.number, pr.base, sync.tips.pushed))
     wait_start(tick_run.main, pr.number, sync.tips.pushed, ON_PR, int(ap.clock()))
+    suspect_synced(tick_run.main, pr.base, pr.number, sync.tips.pushed)
     run.left.waited[pr.base] = WaitedPr(pr.number, sync.tips.pushed)
     extension = run.approver.extend(pr.number, sync.tips, ap.git)
     if extension.undone:
@@ -151,17 +154,20 @@ def sync_free(run: QueueRun, base: str) -> bool:
     return False
 
 
-def set_aside(run: QueueRun, pr: QueuedPr, why: str) -> bool:
+def set_aside(run: QueueRun, pr: QueuedPr, why: str, failure: bool) -> bool:
     """Sets <pr> aside for <why>, under the claim on its issue: the merge
     stop, a failure stop with the phase word merge, the approval left on the
-    PR. A PR <run>'s approver finds no longer due (still_due) is left for the
-    next tick, its claim only released. Whether the claim stays held, as an
-    unfinished stop keeps it for stale cleanup."""
+    PR. Where <why> is a <failure> of its tests, it is the one at fault among
+    any suspects of its base (suspect_failed). A PR <run>'s approver finds no longer
+    due (still_due) is left for the next tick, its claim only released. Whether the
+    claim stays held, as an unfinished stop keeps it for stale cleanup."""
     tick_run = run.tick_run
     issue = str(pr.issue)
     if not still_due("PR #%d" % pr.number, "set it aside",
                      lambda: run.approver.still_queued(pr)):
         return not step_claim_release(tick_run, issue, STANDING_MERGE_PHASE)
+    if failure:
+        suspect_failed(tick_run.main, pr.base, pr.number)
     detail = "PR #%d is set aside from the merge queue: %s" % (pr.number, why)
     if not step_stop(tick_run, issue, OpeningStop("failure", STANDING_MERGE_PHASE, detail)):
         return True
@@ -220,5 +226,5 @@ def front_step(run: QueueRun, pr: QueuedPr) -> bool:
     else:
         why = turn.why
     if why:
-        return set_aside(run, pr, why)
+        return set_aside(run, pr, why, turn.failure)
     return not step_claim_release(tick_run, issue, STANDING_MERGE_PHASE)

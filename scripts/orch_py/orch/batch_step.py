@@ -26,9 +26,11 @@ since its PR gets no checks, is blocked by the base's protection, is never compu
 to be mergeable, or its merge is refused for any reason but a moved head
 (_repo_refused). A call with no answer is no refusal, and is left to the next tick.
 
-A batch PR whose checks failed or never finished is left open, with one line a tick
-that says why: nothing it holds is merged, and the queue of its base waits until the
-PR is closed.
+A batch whose checks fail, or do not finish in time, has its failed Actions jobs
+rerun once (_rerun_awaited), and is else given up with its PRs the suspects of its
+base (_split), which the Batch suspects module (orch/batch_suspects.py) keeps until
+the one at fault is found, and from which each one that changed is dropped
+(suspects_left).
 """
 from __future__ import annotations
 
@@ -36,26 +38,29 @@ from typing import Dict, Iterator, List, NamedTuple, Optional, Sequence, Set, Tu
 
 from orch import comments, liveness
 from orch.base import LookupAdapters, default_branch
-from orch.base_ci import base_tip, pr_head_fetched
+from orch.base_breakage import actions_runs
+from orch.base_ci import base_tip, pr_head_fetched, was_rerun
 from orch.batch_landing import Landing, landing_drop, landing_pay, landing_start
-from orch.batch_pr import (GIVEN_UP_KIND, BatchPr, BatchRecord, batch_body, batch_record,
-                           batch_title, given_up_text)
+from orch.batch_pr import (GIVEN_UP_KIND, BatchedPr, BatchPr, BatchRecord, batch_body,
+                           batch_record, batch_title, given_up_text)
 from orch.batch_refusal import refusal_follows, refusal_start
+from orch.batch_suspects import suspects_keep, suspects_read
 from orch.branch import BATCH_BRANCH_PREFIX, branch_name_batch
-from orch.ci import VERDICT_GREEN, ci_look_classify
+from orch.ci import (FAILING_BUCKETS, PENDING_BUCKETS, VERDICT_GREEN, VERDICT_PENDING,
+                     ci_look_classify)
 from orch.common import stdout_write, warn
-from orch.gh import GhFailed, gh_reason, pr_create_refused
+from orch.gh import CommitCheck, GhFailed, gh_reason, pr_create_refused
 from orch.git import (RefCommit, git_push_reason, git_push_ref_held, git_push_unanswered,
                       git_reason)
 from orch.markdown import code_span
 from orch.merge_approval import QueuedPr
 from orch.merge_batch import combined
-from orch.merge_queue import LANDED, Move, Turn, known_tip, turn_of
+from orch.merge_queue import LANDED, WAIT_MAX, Move, Turn, known_tip, turn_of
 from orch.merge_step import QueueRun, merge_at_head, sync_free
-from orch.merge_wait import ON_BATCH, wait_started_and_over
+from orch.merge_wait import ON_BATCH, ON_RERUN, wait_since, wait_start, wait_started_and_over
 from orch.queue_look import WaitedPr
 from orch.standing import STANDING_MERGE_PHASE, host_id
-from orch.tick_step import step_claim_release, step_claims, still_due
+from orch.tick_step import failed_jobs_rerun, step_claim_release, step_claims, still_due
 
 # The fewest PRs a merge batch holds.
 BATCH_MIN = 2
@@ -279,11 +284,21 @@ def _free_by_head(queued: Sequence[QueuedPr]) -> Dict[Tuple[int, str], QueuedPr]
     return {(pr.number, pr.head): pr for pr in queued if not pr.syncing}
 
 
+def _left_queue(run: QueueRun, base: str, held: BatchedPr,
+                free: Dict[Tuple[int, str], QueuedPr]) -> str:
+    """Why <held>, a PR of a batch or a suspect, is no longer in the queue of <base>
+    as it was taken, <free> being the PRs free there (_free_by_head); "" where it is.
+    One that is not free is read on its own, so that a failed read of the upkeep is
+    not taken for a change. Raises GhFailed on a failed read."""
+    if (held.number, held.head) in free:
+        return ""
+    return run.approver.left_queue(held.issue, held.number, held.head, base)
+
+
 def _batch_changed(run: QueueRun, batch: OpenBatch, queued: Sequence[QueuedPr]) -> str:
     """Why the <batch> is to be given up, <queued> being its base's queue; "" where
-    all it rests on still holds, as far as the clone and the queue tell. A PR of it
-    that is not free in the queue is read on its own, so that a failed read of the
-    upkeep is not taken for a change. Raises GhFailed on a failed read."""
+    all it rests on still holds, as far as the clone and the queue tell. Raises
+    GhFailed on a failed read."""
     pr, record = batch.pr, batch.record
     if run.batch_limit == 1:
         return "the setting `merge-batch` is 1, which turns batches off"
@@ -294,11 +309,37 @@ def _batch_changed(run: QueueRun, batch: OpenBatch, queued: Sequence[QueuedPr]) 
     free = _free_by_head(queued)
     changes = []
     for held in record.prs:
-        if (held.number, held.head) not in free:
-            left = run.approver.left_queue(held.issue, held.number, held.head, pr.base)
-            if left:
-                changes.append("PR #%d: %s" % (held.number, left))
+        left = _left_queue(run, pr.base, held, free)
+        if left:
+            changes.append("PR #%d: %s" % (held.number, left))
     return "; ".join(changes)
+
+
+def suspects_left(run: QueueRun, base: str, queued: Sequence[QueuedPr]) -> List[BatchedPr]:
+    """The suspects of <base>, in their order, <queued> being its queue. One whose
+    head is in <base> by now, or that left the queue (_left_queue), is dropped from
+    their record for good. Raises GhFailed on a failed read."""
+    main = run.tick_run.main
+    suspects = suspects_read(main).get(base, [])
+    free = _free_by_head(queued)
+    left = [suspect for suspect in suspects
+            if not run.readings.bases.holds(base, suspect.head)
+            and not _left_queue(run, base, suspect, free)]
+    if len(left) < len(suspects):
+        suspects_keep(main, base, left)
+    return left
+
+
+def all_ready(run: QueueRun, held: Sequence[BatchedPr],
+              queued: Sequence[QueuedPr]) -> List[QueuedPr]:
+    """The PRs <held>, of a batch or suspects, as <queued>, their base's queue, has
+    them; none while one has to be waited for: its issue is claimed or in a session,
+    or the upkeep of the approvals could not tell that it is in the queue."""
+    free = _free_by_head(queued)
+    ready = [free[pr.number, pr.head] for pr in held if (pr.number, pr.head) in free]
+    if len(ready) < len(held) or any(_in_session(run, pr) for pr in ready):
+        return []
+    return ready
 
 
 def batch_ended(run: QueueRun, batch: OpenBatch, queued: Sequence[QueuedPr]) -> bool:
@@ -365,32 +406,39 @@ def _batch_close(run: QueueRun, batch: BatchPr) -> None:
 # --- the batch PR's turn --------------------------------------------------------
 
 
-def _left_open(batch: BatchPr, why: str) -> None:
-    """Says that <batch> is not merged for <why>, and what lets the queue of its
-    base go on."""
-    warn("PR #%d: this merge batch is not merged: %s - the merge queue of %s waits until the PR"
-         " is closed" % (batch.number, why, batch.base))
+def _turn(run: QueueRun, batch: BatchPr) -> Turn:
+    """What the turn of <batch> comes to (turn_of), a failed check counting only
+    once none of its counted checks is pending. Raises GhFailed on a failed
+    read."""
+    return turn_of(run.tick_run.gh, run.readings.bases, batch, run.grace, fix=False, whole=True)
+
+
+def _wait_over(run: QueueRun, batch: BatchPr, limit: float) -> bool:
+    """Whether <batch> has been waited for <limit> seconds, since its failed jobs
+    were last rerun or else since its wait began, which starts now where it has
+    not (wait_started_and_over)."""
+    main, now = run.tick_run.main, int(run.tick_run.ap.clock())
+    rerun = wait_since(main, batch.number, batch.head, ON_RERUN, now) is not None
+    return wait_started_and_over(main, batch.number, batch.head, ON_RERUN if rerun else ON_BATCH,
+                                 limit, now)
 
 
 def batch_turn(run: QueueRun, batch: OpenBatch, queued: Sequence[QueuedPr]) -> Set[str]:
     """The merge queue's step on the <batch> of this clone, the open PR its base's
     queue waits for, which has not ended (batch_ended), <queued> being that queue:
-    the issues whose claim it left held. The PR is judged as any PR is (turn_of),
-    and the batch given up where its base has moved since or the repo takes no batch
-    PR. It waits, silently, while the issue of a PR it holds is claimed, and while
-    the upkeep of the approvals could not tell of one that it is in the queue."""
+    the issues whose claim it left held. The PR is judged as any PR is (_turn),
+    the batch given up where its base has moved since or the repo takes no batch PR,
+    and one whose checks failed or did not finish in time is rerun or given up
+    (_batch_failed). It waits, silently, while one of its PRs has to be waited for
+    (all_ready)."""
     pr = batch.pr
-    free = _free_by_head(queued)
-    prs = [free[held.number, held.head] for held in batch.record.prs
-           if (held.number, held.head) in free]
-    if len(prs) < len(batch.record.prs) or any(_in_session(run, one) for one in prs):
+    prs = all_ready(run, batch.record.prs, queued)
+    if not prs:
         return set()
-    tick_run = run.tick_run
     try:
-        turn = turn_of(tick_run.gh, run.readings.bases, pr, run.grace, fix=False)
+        turn = _turn(run, pr)
     except GhFailed as failed:
-        warn("PR #%d: could not judge its turn: %s - the merge queue of %s waits for the next tick"
-             % (pr.number, gh_reason(failed.stderr), pr.base))
+        _unjudged(pr, failed)
         return set()
     if turn.move is Move.MERGE:
         return _batch_merge(run, batch, prs, turn)
@@ -398,15 +446,78 @@ def batch_turn(run: QueueRun, batch: OpenBatch, queued: Sequence[QueuedPr]) -> S
         warn(turn.why)
     elif turn.move is Move.SYNC:
         _give_up(run, pr, _base_moved(pr.base))
-    elif turn.move is Move.WAIT_LIMITED and not wait_started_and_over(
-            tick_run.main, pr.number, pr.head, ON_BATCH, turn.limit, int(tick_run.ap.clock())):
+    elif turn.move is Move.WAIT_LIMITED and not _wait_over(run, pr, turn.limit):
         if turn.own:
             run.left.waited[pr.base] = WaitedPr(pr.number, pr.head, batch=True)
     elif turn.barred:
         _repo_refused(run, pr, turn.why)
     else:
-        _left_open(pr, turn.why)
+        _batch_failed(run, batch, turn)
     return set()
+
+
+def _unjudged(batch: BatchPr, failed: GhFailed) -> None:
+    """Says that a read of <batch> <failed>, so that its queue waits."""
+    warn("PR #%d: could not judge its turn: %s - the merge queue of %s waits for the next tick"
+         % (batch.number, gh_reason(failed.stderr), batch.base))
+
+
+# --- a batch that fails ---------------------------------------------------------
+
+
+def _batch_failed(run: QueueRun, batch: OpenBatch, turn: Turn) -> None:
+    """Splits the <batch> (_split), whose checks by its <turn> failed or did not
+    finish in time, unless a rerun of its failed Actions jobs may still clear the
+    failure: each Actions run is rerun once, and checks that did not finish are
+    not."""
+    if turn.ci == VERDICT_PENDING:
+        _split(run, batch, turn.why)
+        return
+    try:
+        checks = run.tick_run.gh.commit_checks(batch.pr.head)
+    except GhFailed as unread:
+        _unjudged(batch.pr, unread)
+        return
+    failed = [check for check in checks
+              if check.bucket in FAILING_BUCKETS and check.name in turn.failed]
+    unfinished = [check for check in checks if check.bucket in PENDING_BUCKETS]
+    if any(map(was_rerun, failed)):
+        _split(run, batch, turn.why + ", also after a rerun of its failed jobs")
+    elif not _rerun_awaited(run, batch.pr, failed, unfinished):
+        _split(run, batch, turn.why)
+
+
+def _split(run: QueueRun, batch: OpenBatch, why: str) -> None:
+    """Gives the <batch> up for <why>, its failure, its PRs the suspects of its base
+    from now on, in place of any others: they are recorded first, so they stay the
+    same whatever becomes of the rest."""
+    suspects_keep(run.tick_run.main, batch.pr.base, batch.record.prs)
+    _give_up(run, batch.pr, why)
+
+
+def _rerun_awaited(run: QueueRun, batch: BatchPr, failed: Sequence[CommitCheck],
+                   unfinished: Sequence[CommitCheck]) -> bool:
+    """Whether <batch> waits for a rerun of the Actions runs behind its <failed>
+    checks, none of which was rerun yet, asking for it where it is due: GitHub reruns
+    no run that one of the <unfinished> checks is still of, and may take <run>'s
+    grace to show a rerun it accepted. The wait limit starts again with the rerun.
+    False where nothing can be rerun."""
+    runs = actions_runs(failed)
+    if not runs:
+        return False
+    if runs.keys() & actions_runs(unfinished).keys():
+        return not _wait_over(run, batch, WAIT_MAX)
+    main, now = run.tick_run.main, int(run.tick_run.ap.clock())
+    asked = wait_since(main, batch.number, batch.head, ON_RERUN, now)
+    if asked is not None and now - asked < run.grace:
+        return True
+    reruns = failed_jobs_rerun(
+        run.tick_run, "PR #%d: this merge batch fails at %s" % (batch.number, batch.head),
+        list(runs))
+    if reruns.accepted:
+        wait_start(main, batch.number, batch.head, ON_RERUN, now)
+        run.left.waited[batch.base] = WaitedPr(batch.number, batch.head, batch=True)
+    return reruns.accepted or reruns.unanswered
 
 
 def _batch_merge(run: QueueRun, batch: OpenBatch, prs: Sequence[QueuedPr],
@@ -443,8 +554,7 @@ def _merge_claimed(run: QueueRun, batch: OpenBatch, prs: Sequence[QueuedPr],
     pr, git = batch.pr, run.tick_run.ap.git
     what = "PR #%d" % pr.number
     if not still_due(what, "judge its turn again", lambda: (
-            batch_read(run, pr.number, pr.base) == batch
-            and turn_of(run.tick_run.gh, run.readings.bases, pr, run.grace, fix=False) == turn)):
+            batch_read(run, pr.number, pr.base) == batch and _turn(run, pr) == turn)):
         return None
     if not still_due(what, "merge it", lambda: (
             all(run.approver.still_queued(one) for one in prs)

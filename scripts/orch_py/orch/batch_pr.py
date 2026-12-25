@@ -2,7 +2,8 @@
 merge batch, as the watcher writes it and reads it back - its title
 (batch_title), its body (batch_body), the batch record that body opens with
 (BatchRecord, batch_record), and the comment that gives the batch up for good
-(given_up_text). The record is all that says what the batch holds
+(given_up_text). The Batch suspects module (orch/batch_suspects.py) keeps PRs in
+the record's form too (batched_prs). The record is all that says what the batch holds
 and whose it is, so a restarted watcher goes on with the batch. The Batch step
 module (orch/batch_step.py) opens, judges, merges and closes the PR.
 
@@ -14,7 +15,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import List, NamedTuple, Optional, Sequence
+from typing import Any, List, NamedTuple, Optional, Sequence
 
 from orch.markdown import code_span
 from orch.marked_comment import marked_comment_write
@@ -92,15 +93,22 @@ def batch_record(body: str) -> Optional[BatchRecord]:
         return None
     try:
         kept = json.loads(marker.group("record"))
-        clone, commit = kept["clone"], kept["commit"]
-        prs = [BatchedPr(issue, number, head) for issue, number, head in kept["prs"]]
+        clone, commit, prs = kept["clone"], kept["commit"], batched_prs(kept["prs"])
     except (ValueError, RecursionError, KeyError, TypeError):
         return None
-    if not all(isinstance(text, str) for text in (clone, commit, *(pr.head for pr in prs))):
-        return None
-    if not prs or not all(type(n) is int for pr in prs for n in (pr.issue, pr.number)):
+    if not (isinstance(clone, str) and isinstance(commit, str)):
         return None
     return BatchRecord(clone, commit, prs)
+
+
+def batched_prs(kept: Any) -> List[BatchedPr]:
+    """The PRs that the JSON value <kept> lists, each as [issue, number, head].
+    Raises ValueError or TypeError where it lists none or is no such list."""
+    prs = [BatchedPr(issue, number, head) for issue, number, head in kept]
+    if not prs or not all(type(pr.issue) is int and type(pr.number) is int
+                          and isinstance(pr.head, str) for pr in prs):
+        raise ValueError("no list of PRs: %r" % (kept,))
+    return prs
 
 
 def given_up_text(number: int, why: str) -> str:

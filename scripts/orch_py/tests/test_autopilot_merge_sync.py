@@ -499,6 +499,46 @@ def test_a_pr_the_queue_has_just_synced_is_finished_before_any_batch(
     assert len(seed.pr_numbers()) == 3
 
 
+def test_a_suspect_the_queue_syncs_in_its_turn_alone_stays_one_until_it_fails(
+        three_flows, tmp_path, seed, proc, claude_bin, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    turns = TurnQueue(three_flows, tmp_path / "repos", seed, proc, claude_bin)
+    turns.set("merge-batch", "20")
+
+    class FailingGh(BatchGh):
+        """The BatchGh on which the checks of each batch PR fail, outside Actions."""
+
+        def pr_create(self, *what):
+            number = super().pr_create(*what)
+            self.seed.checks(number, "all", "failing")
+            return number
+
+    def batches():
+        return [n for n in seed.pr_numbers() if (seed.pr_head_of(n) or "").startswith("orch-batch")]
+
+    last, later, first = sorted(turns.flows)
+    for flow in turns.flows:
+        turns.approved(flow)
+    for _ in range(3):
+        assert turns.tick(gh_class=FailingGh) == 0
+    assert turns.holds(turns.main_tip, turns.pr_tip(last))
+    assert not turns.holds(turns.main_tip, turns.pr_tip(later))
+
+    # Pending at the head the sync pushed, it keeps the turn and the others wait.
+    seed.checks(last.pr, "all", "pending")
+    assert turns.tick(gh_class=FailingGh) == 0
+    assert len(batches()) == 1
+    seed.checks(last.pr, "all", "failing")
+    assert turns.tick(gh_class=FailingGh) == 0
+    assert turns.labels(last.issue) == ["needs-human", "orch:done"]
+
+    # It was at fault, so the others are no suspects any more.
+    assert turns.tick(gh_class=FailingGh) == 0
+    assert len(batches()) == 2
+    held = tip_of(turns.origin, "orch-batch/main")
+    assert all(turns.holds(turns.pr_tip(flow), held) for flow in (later, first))
+
+
 # --- whose commits a sync extends the approval over -------------------------------
 
 

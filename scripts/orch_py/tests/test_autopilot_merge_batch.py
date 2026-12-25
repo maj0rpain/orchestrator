@@ -22,7 +22,7 @@ from orch.git_fake import FakeGit
 from orch.merge_approval import returned_text
 from test_autopilot_breakage_exemption import repairs
 from test_autopilot_merge import LABEL
-from test_autopilot_merge_queue import (FAILED, HOUR, LOOK, MERGE_COMMIT, NOON, OLDER, OLDEST,
+from test_autopilot_merge_queue import (FAILED, LOOK, MERGE_COMMIT, NOON, OLDER, OLDEST,
                                         QUEUE_PART, RELEASE, TIP, Queue, SilentGh,
                                         assert_sync_was_due, between)
 from test_autopilot_status_file import OperationsGh
@@ -948,35 +948,12 @@ def test_batch_branches_that_cannot_be_listed_hold_the_queue_until_the_next_tick
 # --- a batch PR that is not merged ------------------------------------------------
 
 
-def left_open(batch, why):
-    """The line on the batch PR #<batch> that stays open for <why>."""
-    return ("orch: PR #%d: this merge batch is not merged: %s - the merge queue of main waits"
-            " until the PR is closed\n" % (batch, why))
-
-
-def test_a_batch_that_failed_is_left_open_and_merges_nothing(t, capsys):
-    batch = under_test(t)
-    t.seed.checks(batch, "all", "failing")
-    capsys.readouterr()
-
-    assert t.tick() == 0
-    assert (t.batches(), t.merged(12, 13, 14, batch)) == ([batch], [False] * 4)
-    assert capsys.readouterr().err == left_open(batch, "its checks failed: build")
-
-
-def test_a_batch_pr_whose_checks_never_finish_is_left_open_after_an_hour(t, capsys):
+def test_the_wait_on_a_batch_pr_ends_with_it(t):
     batch = under_test(t)
     # The wait starts with the first tick that finds the checks pending.
     assert t.tick() == 0
     assert t.kept("batch-wait") == ["%d-%s" % (batch, t.head(batch))]
-    capsys.readouterr()
 
-    t.after(HOUR)
-    assert t.tick() == 0
-    assert capsys.readouterr().err == left_open(
-        batch, "an hour after it was up to date with its base, checks are still pending: build")
-
-    # Its wait ends with it.
     t.seed.pr(batch, "closed", "orch-batch/main", "main")
     assert t.tick() == 0
     assert t.kept("batch-wait") == []

@@ -23,7 +23,8 @@ import json
 from typing import Dict, List, NamedTuple, Set
 
 from orch.autopilot_session import autopilot_dir
-from orch.ci import VERDICT_FAILING, VERDICT_GREEN, ci_look_classify
+from orch.ci import (PENDING_BUCKETS, VERDICT_FAILING, VERDICT_GREEN, checks_in, ci_look_classify,
+                     ci_look_counted)
 from orch.common import file_write_atomic, read_text, rm_f_or_raise, warn
 from orch.gh import PrLook, label_listed
 from orch.merge_approval import MERGE_LABEL
@@ -110,11 +111,13 @@ def look_record_write(main: str, record: LookRecord) -> None:
 def look_ends_wait(look: PrLook, waited: WaitedPr) -> bool:
     """Whether <look>, at the PR <waited> for, calls for the queue part: the PR
     is no longer open, at that head or, but for a batch PR, approved, its counted
-    checks failed, or they passed and GitHub has computed whether it can be
-    merged."""
+    checks failed, for a batch PR once none of them is pending, or they passed and
+    GitHub has computed whether it can be merged."""
     if look.state != "OPEN" or look.head_oid != waited.head:
         return True
     if not waited.batch and not label_listed(look.labels, MERGE_LABEL):
         return True
+    if waited.batch and checks_in(ci_look_counted(look), PENDING_BUCKETS):
+        return False
     word = ci_look_classify(look).word
     return word == VERDICT_FAILING or (word == VERDICT_GREEN and look.mergeability.computed)

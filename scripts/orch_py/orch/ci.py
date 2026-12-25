@@ -7,7 +7,7 @@ noun's `pr ready`, read the rest here, and doctor's CI check reads ci_probe.
 The merge queue reads here too: the Merge queue module the counted checks of a
 PR and their classification, the Merge approval module one look at them
 (ci_counted_probe), the Queue look module the classification of the checks one
-look at a PR read (ci_look_classify), and autopilot's tick the grace
+look at a PR read (ci_look_classify, ci_look_counted), and autopilot's tick the grace
 (ci_grace_or_die) and the failed ones of a PR's counted checks
 (ci_counted_failed), which `review base-ci` reads too. The Base CI module
 answers in this module's verdict words. The
@@ -198,10 +198,16 @@ def ci_counted_probe(gh, pr: int) -> Verdict:
     return ci_read_classify(lambda: ci_counted(gh, pr))
 
 
+def ci_look_counted(look: PrLook) -> List[Check]:
+    """The checks that count in <look>, one read of a PR that holds both scopes,
+    by ci_counted_scopes's rule."""
+    return look.required or look.checks
+
+
 def ci_look_classify(look: PrLook) -> Verdict:
-    """ci_classify's classification of the checks that count in <look>, one
-    read of a PR that holds both scopes, by ci_counted_scopes's rule."""
-    return ci_classify(look.required or look.checks, "")
+    """ci_classify's classification of the checks that count in <look>
+    (ci_look_counted)."""
+    return ci_classify(ci_look_counted(look), "")
 
 
 def ci_ready_gate(gh, pr: int, code: int = 1, hint: str = "") -> None:
