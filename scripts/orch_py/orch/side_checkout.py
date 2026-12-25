@@ -18,7 +18,9 @@ flow's state file, since a hand-made worktree can hold a flow too.
 Before it makes a worktree, add writes an add record, a file under the
 clone's common git directory, and holds its lock until it ends: so the next
 add of the name can tell a worktree a killed or failed add left without its
-marker, an unfinished add, and finishes it (unfinished_add).
+marker, an unfinished add, and finishes it (unfinished_add). The name choice
+for a picked-up issue counts such a worktree's name as free where add would
+finish it (_add_would_take).
 The verbs run as the bash noun ran them, save five departures. First, an
 issue number is read in canonical form (canonical_number), so `add --issue
 012` writes 12 into the marker, `list` and `issue` print a marker an older
@@ -39,7 +41,8 @@ warned of by its value and its issue, where bash printed
 close_missed_finish's usage line, and one written with leading zeros is named
 without them in the warnings about its read, where bash kept it as written.
 Fifth, add finishes an unfinished add, where bash refused its path, and
-refuses a name another run is still adding.
+refuses a name another run is still adding; the name for a picked-up issue
+follows it in both.
 """
 from __future__ import annotations
 
@@ -145,18 +148,21 @@ def side_checkout_free_slug(git, main_root: str, title: str, issue: str) -> str:
     """The name the side checkout for issue <issue>, titled <title>, is made
     under in the main checkout at <main_root>: its short slug, else
     <slug>-<issue>, else <slug>-<issue>-2, -3 and so on, the first that is
-    free. A name is taken when the side checkouts directory has an entry of
-    that name, a plain file included, or when the git adapter <git>'s
-    worktree list, read once, holds its path, compared as text: git still
-    records a worktree whose folder was deleted by hand, and refuses to add
-    another there. That stale record is never cleared. Dies when the
-    checkouts cannot be read."""
+    free. A name is free when nothing is there, or when what is there is an
+    unfinished add that add would finish (_add_would_take, which asks what
+    add asks). It is taken by any other entry of that name in the side
+    checkouts directory, a plain file included; by a path the git adapter
+    <git>'s worktree list, read once, still holds, compared as text, its
+    folder deleted by hand; by a running add, its worktree made or not; and
+    by an add record whose lock cannot be tried. Nothing is written or
+    deleted: a stale add record, like git's own of a deleted worktree, stays
+    as it was. Dies when the checkouts cannot be read."""
     directory = side_checkouts_dir(main_root)
-    listed = {worktree.path for worktree in worktree_list_or_die(git)}
+    worktrees = worktree_list_or_die(git)
 
     def taken(name: str) -> bool:
-        path = "%s/%s" % (directory, name)
-        return os.path.exists(path) or path in listed
+        return not _add_would_take(git, "%s/%s" % (directory, name), _add_record(git, name),
+                                   worktrees)
 
     slug = short_slug(title)
     if not taken(slug):
@@ -779,13 +785,12 @@ def _unfinished_add_finish(main: BoundCheckout, left: UnfinishedAdd, record: str
     _add_record_drop(record)
 
 
-def _path_refusal(git, path: str) -> str:
+def _path_refusal(path: str, worktrees: Optional[Sequence[Worktree]]) -> str:
     """Why no side checkout can be made at <path>, with no add record to
-    read: something is there, or the git adapter <git>'s worktree list still
-    holds it, compared as text, or cannot be read; "" when one can."""
+    read: something is there, or git's worktree list <worktrees> still holds
+    it, compared as text, or is None, unreadable; "" when one can."""
     if os.path.exists(path):
         return "side checkout %s already exists" % path
-    worktrees = git.worktree_list()
     if worktrees is None:
         return CHECKOUTS_UNREADABLE
     if any(worktree.path == path for worktree in worktrees):
@@ -793,6 +798,32 @@ def _path_refusal(git, path: str) -> str:
                 " run git worktree remove %s, or git worktree prune, then add it again"
                 % (path, path))
     return ""
+
+
+def _add_would_take(git, path: str, record: str, worktrees: Sequence[Worktree]) -> bool:
+    """Whether add would make or finish the side checkout at <path>, by what
+    stands there now, the git adapter <git>'s worktree list <worktrees> and
+    the add record <record>, whose lock is held only for the look. It asks
+    what add asks (unfinished_add, _path_refusal), and writes and deletes
+    nothing. No while a running add holds the record, or where its lock
+    cannot be tried."""
+    try:
+        found = file_lock_try(record, make=False)
+    except OSError:
+        if os.path.lexists(record):
+            return False
+        # The records' folder is what cannot be read, which no other name
+        # would get past: add dies naming it.
+        found = None
+    if found is None:
+        return not _path_refusal(path, worktrees)
+    with found.file:
+        if found.refused is not None:
+            return False
+        left = unfinished_add(git, path, worktrees)
+        if left is None:
+            return not _path_refusal(path, worktrees)
+        return not left.untidy
 
 
 def _left_finished(main: BoundCheckout, path: str, record: str, issue: str) -> bool:
@@ -870,7 +901,7 @@ def _fresh_add(main: BoundCheckout, path: str, base: str, record: str, issue: st
         if left is not None:
             _unfinished_add_finish(main, left, record, issue)
             return
-        refusal = _path_refusal(main.git, path)
+        refusal = _path_refusal(path, main.git.worktree_list())
         if refusal:
             _add_record_drop(record)
             die(refusal)
@@ -929,7 +960,7 @@ def side_checkout_add(argv: Sequence[str], side_run: SideCheckoutRun) -> str:
         main = BoundCheckout.at(git, main_root)
         record = _add_record(main.git, slug)
         if not _left_finished(main, path, record, issue):
-            refusal = _path_refusal(main.git, path)
+            refusal = _path_refusal(path, main.git.worktree_list())
             if refusal:
                 die(refusal)
             _fresh_add(main, path, base, record, issue)

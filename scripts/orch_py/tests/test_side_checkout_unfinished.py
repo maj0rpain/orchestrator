@@ -1,10 +1,11 @@
 """`orch.sh side-checkout add` after an add of the same name that was killed or
-failed part way, and beside one still running, in-process through the
-side-checkout module's run on a real clone under tmp_path: git's worktrees,
-their locks and its hooks are the behaviour under test, which a fake would only
-restate. A test plants the state a killed run leaves on disk - the worktree
-without its marker, and the record add writes before it makes one - and kills
-no run."""
+failed part way, and beside one still running, and the name choice for a
+picked-up issue beside the same leftovers, in-process through the
+side-checkout module's run and side_checkout_free_slug on a real clone under
+tmp_path: git's worktrees, their locks and its hooks are the behaviour under
+test, which a fake would only restate. A test plants the state a killed run
+leaves on disk - the worktree without its marker, and the record add writes
+before it makes one - and kills no run."""
 from __future__ import annotations
 
 import errno
@@ -432,12 +433,17 @@ def test_a_child_that_outlives_a_killed_add_never_holds_its_record(orch, clone):
     assert (marker_of(path_of(clone)), record_of(clone).exists()) == ("5\n", False)
 
 
-def test_a_lock_failing_other_than_by_being_held_dies_naming_the_record_and_leaves_it(
-        orch, clone, monkeypatch):
+def failing_lock(monkeypatch, record):
+    """Every lock fails other than by being held, <record>'s among them."""
     def failing(file, operation):
         raise OSError(errno.ENOLCK, "No locks available")
 
     monkeypatch.setattr(fcntl, "flock", failing)
+
+
+def test_a_lock_failing_other_than_by_being_held_dies_naming_the_record_and_leaves_it(
+        orch, clone, monkeypatch):
+    failing_lock(monkeypatch, record_of(clone))
 
     assert orch("add", "alpha") == (1, "", SWEPT + (
         "orch: could not lock %s - no side checkout was made\n" % record_of(clone)))
@@ -567,3 +573,107 @@ def test_a_fresh_worktree_without_its_marker_that_git_will_not_remove_keeps_its_
             " worktree: " in err)
     assert err.endswith(" - it is still at %s, run the command again for what comes next\n" % path)
     assert (path.is_dir(), marker_of(path), record_of(clone).exists()) == (True, None, True)
+
+
+# --- the name chosen for a picked-up issue ---------------------------------------
+
+
+def chosen(clone):
+    """The name a picked-up issue #31 titled Alpha gets its side checkout
+    under: alpha where that is free, else alpha-31."""
+    return module.side_checkout_free_slug(Git(cwd=str(clone)), str(clone), "Alpha", "31")
+
+
+@pytest.mark.parametrize("locked", [False, True], ids=["unlocked", "git-locked"])
+def test_the_name_choice_gives_an_unfinished_worktree_s_name_and_add_finishes_it(
+        orch, clone, locked):
+    path = unfinished(clone)
+    if locked:
+        git_locked(path)
+
+    assert chosen(clone) == "alpha"
+    assert (marker_of(path), record_of(clone).exists()) == (None, True)
+    assert orch("add", "alpha", "--issue", "31") == (0, "%s\n" % path, SWEPT)
+    assert (marker_of(path), worktree_count(clone)) == ("31\n", 2)
+
+
+def test_a_name_another_run_is_adding_counts_as_taken_before_and_after_its_worktree_is_made(
+        clone):
+    with open(str(recorded(clone))) as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        assert chosen(clone) == "alpha-31"
+        worktree_add(clone, path_of(clone), "--detach")
+        assert chosen(clone) == "alpha-31"
+
+
+def untracked_file(path):
+    (path / "wip.txt").write_text("wip\n")
+
+
+def index_git_cannot_read(path):
+    (git_dir_of(path) / "index").write_text("no index\n")
+
+
+@pytest.mark.parametrize("spoil", [untracked_file, index_git_cannot_read])
+def test_an_unfinished_worktree_add_would_refuse_counts_as_taken(clone, spoil):
+    path = unfinished(clone)
+    spoil(path)
+
+    assert chosen(clone) == "alpha-31"
+    assert (marker_of(path), record_of(clone).exists()) == (None, True)
+
+
+def record_no_file_can_be_opened_at(monkeypatch, record):
+    """A folder stands where <record> was, which no open to append takes."""
+    record.unlink()
+    record.mkdir()
+
+
+@pytest.mark.parametrize("spoil", [failing_lock, record_no_file_can_be_opened_at])
+def test_a_record_whose_lock_cannot_be_tried_makes_its_name_count_as_taken(
+        clone, monkeypatch, spoil):
+    record = recorded(clone)
+    spoil(monkeypatch, record)
+
+    assert chosen(clone) == "alpha-31"
+    assert record.exists()
+
+
+def test_a_records_folder_that_cannot_be_read_takes_no_name_and_is_left_to_add(orch, clone):
+    record = record_of(clone)
+    record.parent.parent.mkdir()
+    record.parent.write_text("")
+
+    assert chosen(clone) == "alpha"
+    assert orch("add", "alpha")[2].endswith(
+        "orch: could not write %s - no side checkout was made\n" % record)
+
+
+def test_a_stale_record_with_nothing_at_its_path_leaves_the_name_free_and_stays_as_it_was(
+        orch, clone):
+    record = recorded(clone)
+    record.write_text("as it was")
+    before_choice = record.stat()
+
+    assert chosen(clone) == "alpha"
+    after = record.stat()
+    assert (after.st_ino, after.st_mtime_ns) == (before_choice.st_ino, before_choice.st_mtime_ns)
+    assert record.read_text() == "as it was"
+    assert orch("add", "alpha", "--issue", "31") == (0, "%s\n" % path_of(clone), SWEPT)
+    assert not record.exists()
+
+
+def test_a_name_with_no_record_is_chosen_without_one_being_made(clone):
+    assert chosen(clone) == "alpha"
+    assert not (clone / ".git" / "orchestrator").exists()
+
+
+@pytest.mark.parametrize("make", [
+    marked_side_checkout, branch_worktree, plain_folder, plain_file,
+    folder_git_records_a_worktree_at])
+def test_a_stale_record_beside_what_no_dead_add_left_leaves_the_name_taken(clone, make):
+    record = recorded(clone)
+    make(clone, path_of(clone))
+
+    assert chosen(clone) == "alpha-31"
+    assert record.exists()
