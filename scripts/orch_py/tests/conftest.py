@@ -1358,6 +1358,14 @@ def stopped_am(root, clash, *how, applied=None):
     return before
 
 
+def stopped_am_in_rebase(root, clash):
+    """A `git am` left stopped as stopped_am leaves one, <clash> its clashing
+    file, in the checkout at <root>, already stopped mid-rebase on a conflict,
+    which is cleared first. The commit HEAD named before the am."""
+    run_git(root, "reset", "-q", "--hard")
+    return stopped_am(root, clash)
+
+
 def interactive_refusal(root, dirty, aborts="", left=""):
     """The flow-branch discard's refusal in an interactive main checkout at
     <root>, naming <dirty> and the abort commands <aborts>, each ended by

@@ -23,8 +23,8 @@ import pytest
 
 from conftest import (TICKET7, TICKET_PARENT, added, am_stopped, committed, died_of, files_under,
                       git_of, has_branch, lock_ref, mid_rebase, move_elsewhere, no_worktrees,
-                      orch_tw, rebasing, run_git, run_git_failing, stopped_am, tip, worktree_add,
-                      wt_path)
+                      orch_tw, rebasing, run_git, run_git_failing, stopped_am,
+                      stopped_am_in_rebase, tip, worktree_add, wt_path)
 from orch import ticket_worktree
 from orch.checkout import BoundCheckout
 from orch.cli import run_context
@@ -404,8 +404,7 @@ def test_remove_unmerged_ends_an_am_that_left_conflicted_paths_then_removes_it(t
 def test_remove_unmerged_ends_an_am_and_the_rebase_it_is_stopped_in_then_removes_it(ticket7_repo):
     wt = wt_path(ticket7_repo, 7)
     mid_rebase(ticket7_repo, wt)
-    run_git(wt, "reset", "-q", "--hard")
-    stopped_am(wt, "feature.txt")
+    stopped_am_in_rebase(wt, "feature.txt")
     assert rebasing(wt)
 
     assert orch_tw("remove", "7", "--unmerged") == 0
