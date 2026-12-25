@@ -28,11 +28,11 @@ from conftest import (API_LIMIT, PROC_START as START, LabelWritesGh, hold_flow, 
                       main_checkout_lookups, marker_of, orch_autopilot, proc_add,
                       seed_full_label_page, unreadable)
 from orch import autopilot, liveness, standing
+from orch.base_ci import BASE_COMMITS
 from orch.breakage_issue import BROKEN_LABEL_ENTRY
 from orch.common import file_write, read_raw
 from orch.gh_fake import FakeGh
 from orch.merge_approval import MERGE_LABEL_ENTRY
-from orch.merge_queue import BASE_COMMITS
 from orch.repo import RepoPin
 from orch.standing import REDO_PAIRS, host_id, label_entries
 from test_side_checkout_add_prune import Clone

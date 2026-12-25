@@ -15,10 +15,10 @@ from __future__ import annotations
 from typing import Dict, Iterator, List, Mapping, NamedTuple, Optional
 
 from orch.autopilot_session import iso_epoch
+from orch.base_ci import BaseCommits, being_rerun, failed_checks, was_rerun
 from orch.ci import linked_run
 from orch.gh import CommitCheck, GhFailed, refusal_reason
 from orch.markdown import code_span
-from orch.merge_queue import BaseCommits, being_rerun, failed_checks, was_rerun
 
 # How long after its start a rerun counts as still running, in seconds, and that
 # limit in words.
