@@ -2281,6 +2281,16 @@ def claim_now(tick_run: TickRun, issue: str, phase: str) -> ClaimRow:
                     epoch_iso(int(ap.clock())))
 
 
+def claims_left_held(tick_run: TickRun, status: StatusFile, held: Set[str], left: Set[str],
+                     phase: str) -> None:
+    """Add to <held> the issues <left>, each with a claim at the phase word
+    <phase> that a step of this tick left held, telling <status> of each
+    claim."""
+    for issue in sorted(left):
+        status.claim_taken(claim_now(tick_run, issue, phase))
+    held |= left
+
+
 def tick_pass(tick_run: TickRun, cap: int, slots: int, auto_sync: bool, grace: float,
               status: StatusFile) -> bool:
     """tick_verb's steps from the GitHub limit pause check on, telling
@@ -2319,9 +2329,7 @@ def tick_pass(tick_run: TickRun, cap: int, slots: int, auto_sync: bool, grace: f
         queued = approvals_tend(tick_run, approver, held)
         if not github_paused(tick_run):
             merging = merge_queue_run(tick_run, approver, bases, queued, grace, labels_check)
-            for issue in sorted(merging):
-                status.claim_taken(claim_now(tick_run, issue, STANDING_MERGE_PHASE))
-            held |= merging
+            claims_left_held(tick_run, status, held, merging, STANDING_MERGE_PHASE)
     if usage_paused or early_paused or pause_until(tick_run, github_pause(main)):
         return True
     housekeeping(tick_run, labels_check)
@@ -2333,9 +2341,7 @@ def tick_pass(tick_run: TickRun, cap: int, slots: int, auto_sync: bool, grace: f
     elif done_listing is not None:
         # Without the listing no PR can be judged, so every such wait goes on.
         stopping = sync_detect(tick_run, prs, bases, table, labels_check)
-        for issue in sorted(stopping):
-            status.claim_taken(claim_now(tick_run, issue, STANDING_CI_PHASE))
-        held |= stopping
+        claims_left_held(tick_run, status, held, stopping, STANDING_CI_PHASE)
         if pause_until(tick_run, github_pause(main)):
             return True
     count = len(held)

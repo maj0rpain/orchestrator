@@ -1804,13 +1804,13 @@ class Limits:
     it records in an autopilot process, capped at an hour ahead, and in any
     other the reset as read.
 
-    Two settings serve a re-callable wait, `review ci`'s: <wait>, the open
-    wait (an orch.wait OpenWait), asked whether a first secondary limit's
-    wait fits in what is left of its block - when it does not, the call
-    fails with no message and nothing recorded, the wait's mark left for
-    its checks to end the call as still running; and <no_wait>, set by a
-    call that never waits (`review ci --no-wait`), which gives a first
-    secondary limit up at once.
+    Two settings change how a first secondary limit is waited out: <wait>,
+    the open wait (an orch.wait OpenWait) of a re-callable wait, `review
+    ci`'s, asked whether the limit's wait fits in what is left of its block -
+    when it does not, the call fails with no message and nothing recorded,
+    the wait's mark left for its checks to end the call as still running; and
+    <no_wait>, set by a call that never waits (`review ci --no-wait` and
+    `review base-ci`), which gives a first secondary limit up at once.
     """
 
     def __init__(
