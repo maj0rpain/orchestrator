@@ -495,8 +495,8 @@ def side_checkout_close_missed(side_run: SideCheckoutRun, path: str, branch: str
     """The merged-PR backstop (#2477) for a checkout the sweep judged
     finished, run before it is archived or removed, as bash
     side_checkout_close_missed ran it, save the module docstring's fourth
-    departure and what side_checkout_add's docstring says of the close. A
-    flow's issue and PR are the ones its state
+    departure and what side_checkout_add's docstring says of the close and of
+    a gh failure's reason. A flow's issue and PR are the ones its state
     records; a flow-less checkout's PR is the newest merged from <branch>
     and its issue the one a `quick/<issue>-` branch names - any other branch
     is skipped. Reads the issue's state through gh's state-and-labels read,
@@ -544,8 +544,8 @@ def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun,
     bash noun ran it, save the module docstring's second departure, a flow
     checkout off its flow's branch left standing, its fourth, how the
     merged-PR close reads a recorded PR, and what side_checkout_add's
-    docstring says of the sweep and of a git config that cannot be read.
-    Every verdict is read
+    docstring says of the sweep, of a gh failure's reason and of a git config
+    that cannot be read. Every verdict is read
     first, so a GitHub that cannot be read removes nothing at all. Then each finished side checkout,
     in git's order, has its merged-PR close run, its flow archived into the
     main checkout, its worktree removed - never with force - and its local
@@ -677,10 +677,13 @@ def side_checkout_add(argv: Sequence[str], side_run: SideCheckoutRun) -> str:
     still records a worktree at refused; and the fourth, how its sweep's
     merged-PR close reads a recorded PR. Beyond those four, a git config that
     cannot be read stops add or its sweep, where bash read the base setting
-    or the branch's record as unset; and a failed fetch of the base branch
-    shows git's own error above add's refusal, where bash dropped it. Its
-    sweep has more. It keeps a flow-less side checkout with ticket worktrees
-    left under it, where bash removed it with them. It words a failed
+    or the branch's record as unset; a failed fetch of the base branch shows
+    git's own error above add's refusal, where bash dropped it; and with no
+    Repo that resolves, a sweep that must ask GitHub fails with the remedy and
+    add goes on to make the side checkout, where bash's add died with the
+    remedy and made nothing. Its sweep has more. It keeps a flow-less side
+    checkout with ticket worktrees left under it, where bash removed it with
+    them. It words a failed
     `git status` and a refused archive, removal or branch delete more fully:
     a refusal over ticket worktrees names each one left and the command that
     removes it, where bash gave the refusal's first line alone, and a git
@@ -695,9 +698,11 @@ def side_checkout_add(argv: Sequence[str], side_run: SideCheckoutRun) -> str:
     cut, where bash cut at gh's own default and said nothing. And its merged-PR
     close reads a flow's recorded PR alone, where bash read when the issue was
     created and every PR merged since, and passes over a recorded issue that is
-    no plain number, where bash asked GitHub for it and warned. What it does:
-    the finished sweep first, its report on stderr, a failed one warned of and
-    never stopping add; then a worktree under the main checkout's side
+    no plain number, where bash asked GitHub for it and warned. What a gh
+    failure's reason says apart from bash, in the sweep and its merged-PR
+    close, and how the close's issue read takes an answer that does not parse,
+    orch/autopilot.py names. What it does: the finished sweep first, its report
+    on stderr, a failed one warned of and never stopping add; then a worktree under the main checkout's side
     checkouts directory, on no branch at origin/<base>, the base branch in
     effect, freshly fetched - git refuses one branch in two worktrees, and the
     main checkout usually holds the base - carrying the ownership marker, with
