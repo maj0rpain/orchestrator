@@ -488,7 +488,7 @@ def a_ci_stop_whose_claim_cannot_be_created(t):
 
 def a_ci_stop_that_fails_its_read(t):
     into_an_up_to_date_branch_for_a_tick(t, changing(
-        t, lambda t: t.seed.fail_times("adapter_pr_for_approval", 1, "HTTP 502")))
+        lambda: t.seed.fail_times("adapter_pr_for_approval", 1, "HTTP 502"), gh_class=OriginGh))
 
 
 def a_ci_stop_left_unfinished(t):
