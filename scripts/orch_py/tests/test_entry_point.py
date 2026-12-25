@@ -81,7 +81,7 @@ ROUTES = {
     "autopilot": bogus_row(
         "unknown autopilot op: --bogus (want show|settings|active|rounds|budget|start|candidates"
         "|tick|watch|run|ask|answer|reenter|questions|reply|resume|sync|sync-finish|sync-dropped"
-        "|sync-fail)"),
+        "|sync-fail|merge|merge-candidates)"),
     "base": bogus_row("unknown base op: --bogus (want set|show|clear)"),
     "branch": bogus_row("unknown branch op: --bogus (want create|off|busy|base-sha|sync|retire)"),
     "breakdown": bogus_row("unknown breakdown op: --bogus (want publish|state)"),

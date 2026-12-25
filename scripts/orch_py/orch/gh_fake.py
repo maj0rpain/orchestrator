@@ -85,6 +85,11 @@ and 0 is kept:
   prs/<n>/title     the title
   prs/<n>/body      the body, byte for byte; absent, an empty one
   prs/<n>/mergeable MERGEABLE, CONFLICTING or UNKNOWN; absent, UNKNOWN
+  prs/<n>/merge_state
+                    the merge state status, such as BLOCKED where the base
+                    branch's protection blocks the merge; absent, CLEAN. The
+                    fake's merge goes past a BLOCKED one, as GitHub's does for
+                    an admin the protection exempts
   prs/<n>/merged_at the UTC timestamp the PR merged at; absent, the epoch
   prs/<n>/merge_commit
                     the merged PR's merge commit SHA; absent, forty zeros
@@ -98,6 +103,11 @@ and 0 is kept:
                     plain number
   prs/<n>/draft     present, the PR is a draft
   prs/<n>/labels    the PR's label names, one per line
+  prs/<n>/label_events
+                    each change of the PR's labels the fake's operations made,
+                    oldest first, one "<added|removed><TAB><label><TAB>
+                    <login><TAB><timestamp>" a line; absent, none, so a label
+                    seeded with no event has no addition
   pr_label_drops    label names, one per line, a PR create never stores -
                     as a gh whose label mutation did not land
   prs/<n>/head_oid  the head commit's SHA; absent, forty zeros; empty, as
@@ -181,6 +191,21 @@ and 0 is kept:
                     it
   held              the pid of the last process a hold/<operation> fifo
                     parked
+  compares/<base>...<head>
+                    the head commit compared with the base commit: GitHub's
+                    status word (ahead, identical, behind or diverged) on the
+                    first line, then one "<SHA><TAB><subject>" a line for each
+                    commit the head has and the base does not; absent, GitHub
+                    cannot compare the two
+  commit_checks/<SHA>
+                    the commit's checks, one "<bucket><TAB><name>" a line;
+                    absent, none
+  permissions/<login>
+                    the user's permission on the repo: admin, write, read or
+                    none; absent, write
+  clock             the UTC timestamp stamped on every comment and every PR
+                    label change the fake's operations write; absent,
+                    2026-01-01T00:00:00Z
   comment_reads     one line per issue-comments read the fake made
   default_branch    the answer to the repo's default branch, byte for byte;
                     absent, gh cannot answer for the repo
@@ -265,13 +290,16 @@ from typing import Callable, Dict, Iterator, List, Mapping, Optional, Sequence, 
 from orch import gh as real
 from orch.common import (canonical_number, file_lines, file_write, plain_number, read_raw,
                          read_text, rm_f_or_raise, rm_rf_or_raise, stderr_write, trim)
-from orch.gh import (COMPLETED, Authorship, CandidateRow, Check, Checks, FlowRow, GhFailed,
-                     IssueRow, LabelledBody, Limits, ListedPr, MergedPr, MergedPrCreated,
-                     MergedPrHead, OpenPr, OpenPrBody, PrStateRefs, StateRow, Unparsed)
+from orch.gh import (COMPLETED, ApprovalPr, Authorship, CandidateRow, Check, Checks, Commit,
+                     Comparison, FlowRow, GhFailed, IssueRow, LabelAddition, LabelledBody,
+                     LabelledPr, Limits, ListedPr, MergedPr, MergedPrCreated, MergedPrHead,
+                     Mergeability, MergeRefusal, OpenPr,
+                     OpenPrBody, PrStateRefs, StateRow, Unparsed)
 from orch.git import Git
 from orch.repo import owner_name, repo_host
 
-# The author and timestamp of every comment the fake's own operations write.
+# The author of every comment and label change the fake's own operations write,
+# and their timestamp where no clock is seeded.
 COMMENT_AUTHOR = "fake-gh"
 COMMENT_CREATED = "2026-01-01T00:00:00Z"
 OFFLINE = "dial tcp: lookup api.github.com: no such host\n"
@@ -629,6 +657,41 @@ def _pr_labels(store: str, n: int) -> List[str]:
     return _lines(_pr_path(store, n, "labels"))
 
 
+def _pr_label_events_path(store: str, n: int) -> str:
+    """The path of PR #n's label changes in the store at <store>."""
+    return _pr_path(store, n, "label_events")
+
+
+def _pr_label_event_write(store: str, n: int, change: str, label: str, login: str,
+                          at: str) -> None:
+    """One more label change of PR #n in the store at <store>: <change>,
+    added or removed, of <label> by <login> at the UTC timestamp <at>."""
+    file_write(_pr_label_events_path(store, n),
+               "%s\t%s\t%s\t%s\n" % (change, label, login, at), append=True)
+
+
+def _pr_label_additions(store: str, n: int) -> List[Tuple[str, LabelAddition]]:
+    """Each adding of a label to PR #n in the store at <store>, oldest first:
+    the label and its LabelAddition."""
+    additions = []
+    for line in _lines(_pr_label_events_path(store, n)):
+        change, label, login, at = line.split("\t")
+        if change == "added":
+            additions.append((label, LabelAddition(login, at)))
+    return additions
+
+
+def _compare_path(store: str, base: str, head: str) -> str:
+    """The path of the comparison of the commit <head> with the commit <base>
+    in the store at <store>."""
+    return _store_path(store, "compares", "%s...%s" % (base, head))
+
+
+def _commit_checks_path(store: str, sha: str) -> str:
+    """The path of the checks of the commit <sha> in the store at <store>."""
+    return _store_path(store, "commit_checks", sha)
+
+
 def _draft_write(store: str, n: int) -> None:
     """PR #n in the store at <store> a draft."""
     file_write(_pr_path(store, n, "draft"), "")
@@ -715,6 +778,17 @@ def _mergeable(store: str, n: int) -> str:
     """PR #n's mergeability in the store at <store>; UNKNOWN where it is
     absent or empty."""
     return read_text(_pr_path(store, n, "mergeable")) or "UNKNOWN"
+
+
+def _merge_state_write(store: str, n: int, state: str) -> None:
+    """PR #n's merge state status in the store at <store>."""
+    file_write(_pr_path(store, n, "merge_state"), state + "\n")
+
+
+def _merge_state(store: str, n: int) -> str:
+    """PR #n's merge state status in the store at <store>; CLEAN where it is
+    absent or empty."""
+    return read_text(_pr_path(store, n, "merge_state")) or "CLEAN"
 
 
 def _merged_at_write(store: str, n: int, merged_at: str) -> None:
@@ -963,11 +1037,17 @@ def _comment_write(directory: str, author: str, created: str, association: str,
                    body: str) -> None:
     """A comment after any <directory> holds: the next number's directory,
     with its author, created, association and body files."""
-    comment = os.path.join(directory, str(len(_numbered(directory)) + 1))
+    k = str(len(_numbered(directory)) + 1)
+    comment = os.path.join(directory, k)
     file_write(os.path.join(comment, "author"), author + "\n")
     file_write(os.path.join(comment, "created"), created + "\n")
     file_write(os.path.join(comment, "association"), association + "\n")
-    file_write(os.path.join(comment, "body"), body)
+    _comment_body_write(directory, k, body)
+
+
+def _comment_body_write(directory: str, k: str, body: str) -> None:
+    """The body of the <k>-th comment under <directory>."""
+    file_write(os.path.join(directory, k, "body"), body)
 
 
 def _comments(n: int, directory: str) -> List[dict]:
@@ -1100,7 +1180,15 @@ class FakeGh:
         return name
 
     def _comment_append(self, directory: str, body: str) -> None:
-        _comment_write(directory, COMMENT_AUTHOR, COMMENT_CREATED, "OWNER", body)
+        _comment_write(directory, COMMENT_AUTHOR, self._stamp(), "OWNER", body)
+
+    def _stamp(self) -> str:
+        """The timestamp of a write made now: the store's clock."""
+        return read_text(_store_path(self.store, "clock")) or COMMENT_CREATED
+
+    def _pr_label_event(self, n: int, change: str, label: str) -> None:
+        """PR #n's label <change> of <label>, made now by fake-gh."""
+        _pr_label_event_write(self.store, n, change, label, COMMENT_AUTHOR, self._stamp())
 
     def _pr_known(self, n: int) -> None:
         """Fails as `gh pr view` does where the store holds no PR #n."""
@@ -1718,9 +1806,22 @@ class FakeGh:
         warning when the cut is reached."""
         self._failing("adapter_prs_open_mergeability")
         rows = [OpenPr(n, _pr_head(self.store, n) or "", _mergeable(self.store, n),
-                       _cross_repository_flag(self.store, n))
+                       _pr_labels(self.store, n), _cross_repository_flag(self.store, n))
                 for n in self._cut(self._prs("OPEN"), search=False)]
         real.pr_list_limit_warn(self.env, len(rows), "the open PRs", search=False)
+        return rows
+
+    def prs_open_labelled(self, label: str) -> List[LabelledPr]:
+        """The open PRs carrying <label>, oldest first, the flag as prs_open
+        reads it. Cut at the search limit, the newest dropped, with a warning
+        when the cut is reached."""
+        self._failing("adapter_prs_open_labelled")
+        limit = real.effective_issue_list_limit(self.env)
+        listed = [n for n in self._prs("OPEN")
+                  if real.label_listed(_pr_labels(self.store, n), label)]
+        rows = [LabelledPr(n, _pr_head(self.store, n) or "", _cross_repository_flag(self.store, n))
+                for n in sorted(listed)[:limit]]
+        real.issue_list_limit_warn(self.env, len(rows), "the open PRs labelled " + label)
         return rows
 
     def _merged_from(self, head: str, base: str) -> Iterator[int]:
@@ -1834,6 +1935,8 @@ class FakeGh:
             if not real.label_listed(drops, label) and not real.label_listed(kept, label):
                 kept.append(self._label_canon(label))
         _pr_labels_write(self.store, n, kept)
+        for label in kept:
+            self._pr_label_event(n, "added", label)
         return n
 
     def pr_labels(self, n: int) -> List[str]:
@@ -1886,6 +1989,17 @@ class FakeGh:
         self._pr_known(n)
         self._comment_append(_pr_comments_path(self.store, n), body)
 
+    def pr_comment_edit(self, url: str, body: str) -> None:
+        """The stored comment's body replaced: the PR and the comment are the
+        numbers <url>, which _comments gives each, holds."""
+        self._failing("adapter_pr_comment_edit")
+        k = real.comment_id(url)
+        n = int(url.split("#", 1)[0].rsplit("/", 1)[1])
+        directory = _pr_comments_path(self.store, n)
+        if str(k) not in _numbered(directory):
+            raise GhFailed("gh: Not Found (HTTP 404)\n")
+        _comment_body_write(directory, str(k), body)
+
     def pr_body_edit(self, n: int, body: str) -> None:
         self._failing("adapter_pr_body_edit")
         self._pr_known(n)
@@ -1903,7 +2017,77 @@ class FakeGh:
         self._pr_known(n)
         labels = _pr_labels(self.store, n)
         if not real.label_listed(labels, label):
-            _pr_labels_write(self.store, n, labels + [self._label_canon(label)])
+            added = self._label_canon(label)
+            _pr_labels_write(self.store, n, labels + [added])
+            self._pr_label_event(n, "added", added)
+
+    def pr_label_remove(self, n: int, label: str) -> None:
+        """The label, in any A-Z casing, taken off the stored ones; nothing
+        where the PR does not carry it."""
+        self._failing("adapter_pr_label_remove")
+        self._pr_known(n)
+        labels = _pr_labels(self.store, n)
+        kept = [have for have in labels if not real.label_listed([have], label)]
+        if kept != labels:
+            _pr_labels_write(self.store, n, kept)
+            self._pr_label_event(n, "removed", label)
+
+    def pr_for_approval(self, n: int) -> ApprovalPr:
+        """The stored state, draft flag, head SHA (_head_oid), base and
+        labels."""
+        self._failing("adapter_pr_for_approval")
+        self._pr_known(n)
+        return ApprovalPr(state=_pr_state(self.store, n), draft=_draft(self.store, n),
+                          head_oid=_head_oid(self.store, n), base=_pr_base(self.store, n) or "",
+                          labels=_pr_labels(self.store, n))
+
+    def pr_label_added(self, n: int, label: str) -> Optional[LabelAddition]:
+        self._failing("adapter_pr_label_added")
+        self._pr_known(n)
+        return real.latest_addition(_pr_label_additions(self.store, n), label)
+
+    def user_permission(self, login: str) -> str:
+        self._failing("adapter_user_permission")
+        return read_text(_store_path(self.store, "permissions", login)) or "write"
+
+    def commits_compared(self, base: str, head: str) -> Optional[Comparison]:
+        """The comparison stored of the two; None where none is."""
+        self._failing("adapter_commits_compared")
+        stored = _lines(_compare_path(self.store, base, head))
+        if not stored:
+            return None
+        commits = [line.split("\t", 1) for line in stored[1:]]
+        return Comparison(real.COMPARE_STATUSES[stored[0]],
+                          [Commit(sha, subject) for sha, subject in commits])
+
+    def commit_checks(self, sha: str) -> List[Check]:
+        """The checks stored of the commit, none with a link."""
+        self._failing("adapter_commit_checks")
+        stored = [line.split("\t", 1) for line in _lines(_commit_checks_path(self.store, sha))]
+        return [Check(bucket, name, "") for bucket, name in stored]
+
+    def pr_mergeability(self, n: int) -> Mergeability:
+        self._failing("adapter_pr_mergeability")
+        self._pr_known(n)
+        return real.mergeability_of(_mergeable(self.store, n), _merge_state(self.store, n))
+
+    def pr_merge(self, n: int, sha: str) -> Optional[MergeRefusal]:
+        """The stored PR MERGED, now, by the merge commit it holds - refused
+        where it is not open, or its head is not <sha>. A seeded failure is
+        gh's answer, read as the real operation reads it."""
+        try:
+            self._failing("adapter_pr_merge", compound=True)
+            self._pr_known(n)
+            if _pr_state(self.store, n) != "OPEN":
+                raise GhFailed("gh: Pull Request is not mergeable (HTTP 405)\n")
+            if _head_oid(self.store, n) != sha:
+                raise GhFailed("gh: Head branch was modified. Review and try the merge again."
+                               " (HTTP 409)\n")
+        except GhFailed as failed:
+            return real.merge_refusal(failed)
+        _pr_state_write(self.store, n, "MERGED")
+        _merged_at_write(self.store, n, self._stamp())
+        return None
 
     def pr_diff(self, n: int) -> str:
         self._failing("adapter_pr_diff")
@@ -2178,6 +2362,34 @@ class FakeStore:
         """PR #n's labels: exactly <labels>, one a line, in order."""
         _pr_labels_write(self.store, n, labels)
 
+    def pr_labelled(self, n: int, label: str, login: str, at: str) -> None:
+        """PR #n carrying one more label, <label>, added by <login> at the
+        UTC timestamp <at>."""
+        _pr_labels_write(self.store, n, _pr_labels(self.store, n) + [label])
+        _pr_label_event_write(self.store, n, "added", label, login, at)
+
+    def permission(self, login: str, permission: str) -> None:
+        """The user's permission on the repo: admin, write, read or none."""
+        file_write(_store_path(self.store, "permissions", login), permission + "\n")
+
+    def compared(self, base: str, head: str, status: str, *commits: Tuple[str, str]) -> None:
+        """The commit <head> compared with the commit <base>: GitHub's
+        <status> word, ahead, identical, behind or diverged, and the
+        <commits>, each a (SHA, subject), the head has and the base does
+        not."""
+        file_write(_compare_path(self.store, base, head),
+                   "".join(line + "\n" for line in (status, *map("\t".join, commits))))
+
+    def commit_checks(self, sha: str, *checks: Tuple[str, str]) -> None:
+        """The commit's checks: exactly <checks>, each a (bucket, name)."""
+        file_write(_commit_checks_path(self.store, sha),
+                   "".join("\t".join(check) + "\n" for check in checks))
+
+    def clock(self, at: str) -> None:
+        """The UTC timestamp every later comment and PR label change the
+        fake's operations write is stamped with."""
+        file_write(_store_path(self.store, "clock"), at + "\n")
+
     def pr_label_drops(self, *names: str) -> None:
         """The labels a PR create never stores, as a gh whose label mutation
         did not land: exactly <names>."""
@@ -2302,6 +2514,11 @@ class FakeStore:
         """PR #n's mergeability - MERGEABLE, CONFLICTING or UNKNOWN, which a
         PR never seeded reports."""
         _mergeable_write(self.store, n, value)
+
+    def pr_merge_state(self, n: int, state: str) -> None:
+        """PR #n's merge state status, such as BLOCKED; a PR never seeded
+        reports CLEAN."""
+        _merge_state_write(self.store, n, state)
 
     def label_names(self, *names: str) -> None:
         """The repo's labels: exactly <names>, with no colour or

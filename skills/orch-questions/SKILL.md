@@ -104,6 +104,27 @@ After the last batch:
   listing line), including the detail it holds, the session log path when it
   names one. Offer to run `bash "$ORCH" autopilot resume <issue>`, which lets
   the watcher retry the phase, confirmed per issue.
+- A `stop` whose phase is `merge` is a **merge stop**: the watcher set the
+  issue's approved PR aside, and the comment gives the reason:
+  - its checks failed, or were still pending after an hour: the comment names
+    them;
+  - it has no checks at all: the queue needs CI on the PR;
+  - GitHub had not computed after an hour whether it can be merged;
+  - it could not be synced with its base: the sync was refused, such as over a
+    dirty side checkout or a rewritten branch, or no try got through for an
+    hour, such as when `origin` cannot be reached;
+  - this host has no side checkout for the issue, or that checkout is on another
+    branch than the PR's or records another base than the PR has on GitHub;
+  - the base's protection blocks the merge, such as over a missing review or a
+    required check that has not reported;
+  - GitHub refused the merge: the comment gives its reason.
+
+  `resume` has the watcher try the same commit again, so offer it once the cause
+  is gone, such as a flaky check that passed on a re-run, a side checkout made
+  clean or a changed repo setting. When the fix is a new commit on the PR,
+  `resume` is not enough, since the push withdraws the approval: name
+  `/orchestrator:merge <issue>` instead, which approves the new commit and lifts
+  `needs-human`.
 - For each `stop` issue whose URL field is empty, there is no stop comment
   to show - for example, its stop's relabel landed but its comment post
   failed. Say so, show the phase alone, and still offer `bash "$ORCH"

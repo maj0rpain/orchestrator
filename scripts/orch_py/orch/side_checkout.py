@@ -10,9 +10,9 @@ where a flow is archived, are orch.archive's.
 The autopilot noun reaches add, with the name a picked-up issue's side checkout
 is made under, the finished sweep (prune), whose merged-PR close calls the
 Merged-PR close module's close_missed_finish (orch/merged_close.py)
-in-process, and the side checkout an issue's marker records. A side
-checkout is a worktree the plugin makes under the main
-checkout's .orchestrator/checkouts/; the marker in the worktree's own git
+in-process, and the side checkout an issue's marker records, which the Merge
+sync module (orch/merge_sync.py) looks up too. A side checkout is a worktree
+the plugin makes under the main checkout's .orchestrator/checkouts/; the marker in the worktree's own git
 folder - which git deletes with the worktree - is what makes it one, never a
 flow's state file, since a hand-made worktree can hold a flow too.
 The verbs run as the bash noun ran them, save four departures. First, an
@@ -60,6 +60,7 @@ from orch.flow_state import flow_state_file, flow_state_get_many, recorded_numbe
 from orch.gh import GhFailed, Unparsed, gh_reason, merged_prs_from_phrase
 from orch.git import Git, git_failed, git_reason
 from orch.git_helpers import exclude_orch_dirs
+from orch.host import plugin_cmd
 from orch.merged_close import close_missed_finish
 from orch.slug import normalize_slug
 from orch.trust import trust_filter_prs
@@ -99,6 +100,14 @@ def side_checkout_for_issue(git, issue: str) -> Optional[str]:
         if checkout.kind == "side" and checkout.issue == issue:
             return checkout.path
     return None
+
+
+def side_checkout_missing(issue: str, env: Mapping[str, str]) -> str:
+    """Why issue <issue> cannot be synced where no side checkout on this host
+    holds it, naming the command to run on the host that has it, as the host
+    in <env> spells it."""
+    return ("no side checkout on this host holds issue #%s - run %s where it lives"
+            % (issue, plugin_cmd(env, "sync", "the orch-sync skill")))
 
 
 # The longest short slug a side checkout is named for: whole words of the

@@ -4,6 +4,9 @@ is marked ready, and the wait `review ci` makes. The review noun's `review ci`
 parses its arguments and builds the call (CiCall) and hands it to ci_once or
 ci_wait; its `review rerun`, `review ci-log` and `review ready`, and the pr
 noun's `pr ready`, read the rest here, and doctor's CI check reads ci_probe.
+The merge queue reads here too: the Merge queue module the counted checks of a
+PR and their classification, the Merge approval module one look at them
+(ci_counted_probe), and autopilot's tick the grace (ci_grace_or_die).
 
 `review ci [--no-wait] [<pr>]` waits on the flow's PR or the one given: the
 grace counted from the push, read from the head's remote-tracking reflog
@@ -42,7 +45,8 @@ from orch.wait import Guard, StoredTotal, still_running, wait_block
 # The indent of a classification's detail lines, like doctor's remedies.
 CI_DETAIL_INDENT = "      "
 # The buckets of a failed or cancelled check: what ci_classify calls failing,
-# and what review rerun and review ci-log act on.
+# what review rerun and review ci-log act on, and what the Merge queue module
+# picks a base branch commit's failed checks by.
 FAILING_BUCKETS = ("fail", "cancel")
 
 # The five verdict words, printed as they are: every Verdict carries one.
@@ -176,6 +180,15 @@ def ci_knob(env: Mapping[str, str], knob: Tuple[str, str]) -> str:
     alike."""
     name, default = knob
     return env.get(name, "") or default
+
+
+def ci_grace_or_die(env: Mapping[str, str], code: int = 1) -> float:
+    """`review ci`'s grace in seconds, as <env> sets it. Dies, exit <code>,
+    on one that is no number."""
+    grace = ci_knob(env, CI_GRACE)
+    if not is_number(grace):
+        die("%s is not a number: %s" % (CI_GRACE[0], grace), code)
+    return float(grace)
 
 
 def ci_probe(gh, pr: int, scope: str) -> Verdict:
@@ -370,8 +383,7 @@ def ci_once(call: CiCall, clock: Callable[[], float]) -> int:
     or guard; where the loop would sleep it prints `pending`. A rate limit
     is given up on at once. The push age counts from this call's start.
     Dies, exit 2, on a grace that is no number."""
-    if not is_number(call.grace):
-        die("%s is not a number: %s" % (CI_GRACE[0], call.grace), 2)
+    ci_grace_or_die(call.env, 2)
     call.gh.limits.no_wait = True
     start = int(clock())
     call.refs_read()

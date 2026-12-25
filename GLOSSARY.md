@@ -160,11 +160,13 @@ _Avoid_: auto flow, headless flow.
 
 **Watcher**:
 The process that starts each autopilot flow's next phase, or its sync on a sync
-request, in that flow's side checkout, within the repo's cap and its sync slots.
+request, in that flow's side checkout, within the repo's cap and its sync slots,
+and that works through the merge queue.
 
 **Claim**:
-A watcher's exclusive hold on one issue's next phase or sync request - a ref on
-origin that only one watcher can create. _Avoid_: lock (unqualified).
+A watcher's exclusive hold on one issue's next phase, sync request or merge
+queue step - a ref on origin that only one watcher can create.
+_Avoid_: lock (unqualified).
 
 **Claim identity**:
 The owner a claim records, by which a watcher tells its own claims from
@@ -178,10 +180,32 @@ The `orch:` label on an issue that records an autopilot flow's phase.
 
 **Sync request**:
 The `orch:sync` label on an open autopilot issue at `orch:done`, asking a
-watcher for one base sync of its branch. A human or the watcher adds it; the
-sync session removes it once the sync lands, or when a resolver of it
-dropped an intent.
+watcher for one base sync of its branch. A human or the watcher adds it, the
+watcher also when a merge queue sync conflicts; the sync session removes it once
+the sync lands, or when a resolver of it dropped an intent.
 _Avoid_: resync label.
+
+**Merge approval**:
+The `orch:merge` label on an autopilot flow's open PR, its issue at
+`orch:done`, asking the watcher to merge it. Only a human with write access
+gives one, and it covers the PR's head when it is recorded, by the approval
+command at once or by the first watcher tick that can, plus the watcher's own
+syncs. The approval record, a marked comment on the PR, holds that head. Any
+other new commit withdraws the approval.
+_Avoid_: approving review, auto-merge.
+
+**Merge queue**:
+The PRs holding a merge approval, merged one at a time per base branch, oldest
+issue first, each after a base sync and green CI on the result. One whose issue
+carries `needs-human` stays in the queue and is passed over. The plugin's own,
+not GitHub's feature of that name.
+_Avoid_: merge train.
+
+**Merge stop**:
+The failure stop, with the phase word `merge`, by which the watcher sets aside a
+PR of the merge queue: `needs-human` and a stop comment on its issue, the
+`orch:merge` label left on the PR. Removing `needs-human` tries the PR again.
+_Avoid_: dequeued, ejected.
 
 **Standing**:
 Where an autopilot flow's issue stands: its phase label, whether a session is
@@ -226,10 +250,11 @@ The issue comment tagged `<!-- orch:handoff 01-plan -->` that holds an autopilot
 flow's plan handoff.
 
 **Marked comment**:
-An issue comment whose first line names its kind to orch.sh: a hidden
-`<!-- orch:<kind> <arg> -->` marker, a limit stop's taking an optional cause
-after its argument (question, limit stop, re-entry, handoff,
-refusal, failure), or a visible opening the human reads too (the spec review's
+An issue comment, or a merge approval's record or withdrawal on a PR, whose
+first line names its kind to orch.sh: a hidden `<!-- orch:<kind> <arg> -->`
+marker, a limit stop's taking an optional cause after its argument (question,
+limit stop, re-entry, handoff, refusal, failure, approval, withdrawal), or a
+visible opening the human reads too (the spec review's
 `## Spec review` heading, a `Spec ruling:` line). Question comment, Plan comment
 and the rest are kinds of marked comment. Only a trusted comment can be one. A
 PR comment's `Spec ruling:` line, read by the review pass, is not a marked
@@ -297,18 +322,21 @@ _Avoid_: rate-limited issue.
 
 **Limit pause**:
 The stretch in which a clone's watcher picks up no issue: from a session
-stopping on a usage limit, or ending with its five-hour usage at 90% or
-more, until the latest usage reset any of them named - or, for a stop that
-named none, an hour after it; and from an autopilot call meeting a GitHub
-API rate limit, or a tick finding a GitHub quota below its reserve, until
-that quota's reset - or, for a limit that named none, fifteen minutes after
-it - and never more than an hour ahead. A GitHub API rate limit's pause also
-stops the tick's own GitHub calls. Running sessions are left alone.
+stopping on a usage limit, or ending with its five-hour usage at 90% or more,
+until the latest usage reset any of them named - or, for a stop that named none,
+an hour after it; and from an autopilot call meeting a GitHub API rate limit, or
+a tick finding a GitHub quota below its reserve, until that quota's reset - or,
+for a limit that named none, fifteen minutes after it - and never more than an
+hour ahead. A GitHub API rate limit's pause also stops the tick's own GitHub
+calls. Running sessions are left alone, and a pause from a usage limit does not
+hold the merge queue, whose steps start no session; one from a GitHub API rate
+limit or a GitHub quota below its reserve does.
 
 **Cap**:
 The most autopilot sessions a repo runs at once, sync slots aside, counted as
-the claim refs on origin. It is soft: watchers acting in the same instant can
-overshoot it. A sync request may also take a sync slot beyond it.
+the claim refs on origin, a merge queue step's brief claim among them. It is
+soft: watchers acting in the same instant can overshoot it. A sync request may
+also take a sync slot beyond it.
 
 **Sync slots**:
 The sessions beyond the cap, half the cap rounded down, that only sync requests
@@ -346,7 +374,7 @@ moving its base SHA to that tip. When the branch is already on the remote, it
 first takes in any commits the remote's copy has and the checkout lacks. A
 conflict is resolved by what each side meant, never by picking a side. It runs
 before the change is first reviewed, at the start of every review-loop
-iteration, on demand, and on a sync request.
+iteration, on demand, on a sync request, and before a merge queue merge.
 _Avoid_: rebase, update branch.
 
 **Resolver**:

@@ -45,7 +45,7 @@ STATE = [7, "OPEN", ["bug"]]
 BODIES = [3, ["bug"], "text"]
 OPEN_FROM = [12, False, True]
 OPEN_BODIES = [12, "Refs #3", False]
-MERGEABILITY = [12, "orch/3-x", "MERGEABLE", False]
+MERGEABILITY = [12, "orch/3-x", "MERGEABLE", ["orch:merge"], False]
 MERGED_HEAD = [61, "abc123", False]
 MERGED_CREATED = [61, "2026-03-02T00:00:00Z", False]
 MERGED_CLOSING = [9, "orch/5-x", "2026-03-02T00:00:00Z", [5, 7], False]
@@ -78,6 +78,7 @@ def test_a_line_that_is_no_array_of_the_listing_s_width_is_unparsed(listing, fie
     pytest.param(OPEN_PR_LISTING, MERGEABILITY, 0, "12", id="open mergeability: number"),
     pytest.param(OPEN_PR_LISTING, MERGEABILITY, 1, None, id="open mergeability: head"),
     pytest.param(OPEN_PR_LISTING, MERGEABILITY, 2, None, id="open mergeability: mergeable"),
+    pytest.param(OPEN_PR_LISTING, MERGEABILITY, 3, "x", id="open mergeability: labels"),
     pytest.param(MERGED_PR_HEAD_LISTING, MERGED_HEAD, 0, "61", id="merged heads: number"),
     pytest.param(MERGED_PR_HEAD_LISTING, MERGED_HEAD, 2, "false", id="merged heads: fork flag"),
     pytest.param(MERGED_PR_CREATED_LISTING, MERGED_CREATED, 0, "61", id="merged created: number"),

@@ -15,7 +15,7 @@ first. `orch.sh <noun> <verb> [args...]` - e.g. `orch.sh branch retire <old>
 | `parallel` | `show`                                             |
 | `route`   | `show`                                               |
 | `audit`   | `begin` (takes code, docs or tests), `report`, `file` (--run with a run directory and numbers, for a run's picks) |
-| `autopilot` | `show`, `settings`, `active`, `rounds`, `budget`, `start`, `candidates`, `tick`, `watch`, `run`, `ask`, `answer`, `reenter`, `questions`, `reply`, `resume`, `sync`, `sync-finish`, `sync-dropped`, `sync-fail` |
+| `autopilot` | `show`, `settings`, `active`, `rounds`, `budget`, `start`, `candidates`, `tick`, `watch`, `run`, `ask`, `answer`, `reenter`, `questions`, `reply`, `resume`, `sync`, `sync-finish`, `sync-dropped`, `sync-fail`, `merge`, `merge-candidates` |
 | `agent`   | `set`, `show`, `clear`, `get`, `definition`, `sync`, `roles` |
 | `repo`    | `show`                                               |
 | `branch`  | `create`, `off`, `busy`, `base-sha`, `sync`, `retire` |

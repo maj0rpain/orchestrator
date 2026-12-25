@@ -18,8 +18,10 @@ import os
 
 import pytest
 
-from orch.gh import (Authorship, CandidateRow, Check, ClaimRow, ClosingPr, FlowRow, Gh,
-                     GhFailed, IssueBlocker, IssueRow, LabelledBody, ListedBlocker, ListedPr,
+from orch.gh import (ApprovalPr, Authorship, CandidateRow, Check, ClaimRow, ClosingPr, Commit,
+                     Comparison, FlowRow, Gh,
+                     GhFailed, IssueBlocker, IssueRow, LabelAddition, LabelledBody, LabelledPr,
+                     ListedBlocker, ListedPr, Mergeability, MergeRefusal,
                      MergedPr, MergedPrCreated, MergedPrHead, OpenPr, OpenPrBody, Pool,
                      PrStateRefs, StateRow, SubIssue, Unparsed,
                      LABELLED_BODY_LISTING, LISTED_PR_LISTING, MERGED_PR_CREATED_LISTING,
@@ -1756,12 +1758,19 @@ def test_pr_diff_is_the_diff_as_gh_prints_it(fixture_gh):
     (lambda gh: gh.pr_draft(4), ["pr", "ready", "4", "--undo"], b""),
     (lambda gh: gh.pr_comment(4, "## Body\r\n\ntext\n\n"),
      ["pr", "comment", "4", "--body-file", "-"], b"## Body\r\n\ntext\n\n"),
+    (lambda gh: gh.pr_comment_edit("https://github.com/o/r/pull/4#issuecomment-912",
+                                   "## Body\r\n\ntext\n\n"),
+     ["api", "--method", "PATCH", "repos/{owner}/{repo}/issues/comments/912", "-F", "body=@-"],
+     b"## Body\r\n\ntext\n\n"),
     (lambda gh: gh.pr_body_edit(4, "## Body\r\n\ntext\n\n"),
      ["pr", "edit", "4", "--body-file", "-"], b"## Body\r\n\ntext\n\n"),
     (lambda gh: gh.pr_title_edit(4, "A title"), ["pr", "edit", "4", "--title", "A title"], b""),
     (lambda gh: gh.pr_label_add(4, "Needs Human"),
      ["pr", "edit", "4", "--add-label", "Needs Human"], b""),
-], ids=["ready", "draft", "comment", "body-edit", "title-edit", "label-add"])
+    (lambda gh: gh.pr_label_remove(4, "Needs Human"),
+     ["pr", "edit", "4", "--remove-label", "Needs Human"], b""),
+], ids=["ready", "draft", "comment", "comment-edit", "body-edit", "title-edit", "label-add",
+        "label-remove"])
 def test_a_pr_write_hands_gh_its_one_argv_and_answers_nothing(fixture_gh, call, write, sent):
     fixture_gh.reply(write, "https://github.com/fork/widgets/pull/4\n")
 
@@ -1813,24 +1822,26 @@ def test_a_line_that_is_no_open_pr_with_its_body_is_unparsed(line):
 
 def open_mergeability_argv(limit="1000"):
     return ["pr", "list", "--state", "open", "--limit", limit,
-            "--json", "number,headRefName,mergeable,isCrossRepository",
-            "--jq", ".[] | [.number, .headRefName, .mergeable, .isCrossRepository] | tojson"]
+            "--json", "number,headRefName,mergeable,labels,isCrossRepository",
+            "--jq", ".[] | [.number, .headRefName, .mergeable, [.labels[].name],"
+                    " .isCrossRepository] | tojson"]
 
 
-def test_prs_open_mergeability_lists_every_open_pr_s_head_and_mergeability_unfiltered(
+def test_prs_open_mergeability_lists_every_open_pr_s_head_mergeability_and_labels_unfiltered(
         fixture_gh):
-    fixture_gh.reply(open_mergeability_argv(), '[12,"orch/3-x","CONFLICTING",true]\n'
-                                               '[4,"orch/5-y","UNKNOWN",false]\n')
+    fixture_gh.reply(open_mergeability_argv(), '[12,"orch/3-x","CONFLICTING",[],true]\n'
+                                               '[4,"orch/5-y","UNKNOWN",["orch:merge"],false]\n')
     fixture_gh.reply(open_mergeability_argv("7"), "")
 
     assert real_gh(fixture_gh).prs_open_mergeability() == [
-        OpenPr(12, "orch/3-x", "CONFLICTING", True), OpenPr(4, "orch/5-y", "UNKNOWN", False)]
+        OpenPr(12, "orch/3-x", "CONFLICTING", [], True),
+        OpenPr(4, "orch/5-y", "UNKNOWN", ["orch:merge"], False)]
     assert real_gh(fixture_gh, ORCH_ISSUE_LIST_LIMIT="7").prs_open_mergeability() == []
 
 
 def test_an_open_mergeability_line_whose_flag_is_a_string_is_unparsed(fixture_gh):
     fixture_gh.reply(open_mergeability_argv(),
-                     '[4,"orch/5-y","UNKNOWN",false]\n[12,"orch/3-x","MERGEABLE","false"]\n')
+                     '[4,"orch/5-y","UNKNOWN",[],false]\n[12,"orch/3-x","MERGEABLE",[],"false"]\n')
 
     with pytest.raises(Unparsed) as failed:
         real_gh(fixture_gh).prs_open_mergeability()
@@ -1838,7 +1849,8 @@ def test_an_open_mergeability_line_whose_flag_is_a_string_is_unparsed(fixture_gh
 
 
 def test_a_short_line_is_no_open_pr_with_its_mergeability():
-    assert_listing_unparsed('[4,"orch/5-y","UNKNOWN",false]\n[12,"orch/3-x",false]\n', OPEN_PR_LISTING.row)
+    assert_listing_unparsed('[4,"orch/5-y","UNKNOWN",[],false]\n[12,"orch/3-x",[],false]\n',
+                            OPEN_PR_LISTING.row)
 
 
 MERGED_CLOSING_JQ = ('.[] | [.number, .headRefName, (.mergedAt // ""),'
@@ -1976,7 +1988,7 @@ PLAIN_PR_LISTINGS = [
     pytest.param(lambda gh: gh.prs_open_bodies(), open_bodies_argv,
                  '[4,"",false]\n', "the open PRs", id="open bodies"),
     pytest.param(lambda gh: gh.prs_open_mergeability(), open_mergeability_argv,
-                 '[4,"topic","UNKNOWN",false]\n', "the open PRs", id="open mergeability"),
+                 '[4,"topic","UNKNOWN",[],false]\n', "the open PRs", id="open mergeability"),
     pytest.param(lambda gh: gh.prs_merged("topic", "main"),
                  lambda limit: prs_merged_argv("topic", "main", limit),
                  '[4,"abc123",true]\n', "the merged PRs from topic into main", id="merged"),
@@ -2095,6 +2107,304 @@ def test_a_failed_pr_checks_read_passes_gh_s_stderr_through(fixture_gh):
     with pytest.raises(GhFailed) as failed:
         real_gh(fixture_gh).pr_checks(4, "all")
     assert failed.value.stderr == "HTTP 502: Bad Gateway\n"
+
+
+# --- the merge approval's reads -----------------------------------------------
+
+
+APPROVAL_PR = ["pr", "view", "4", "--json",
+               "state,isDraft,headRefOid,baseRefName,labels",
+               "--jq", "[.state, .isDraft, .headRefOid, .baseRefName, [.labels[].name]] | tojson"]
+
+
+def test_the_approval_read_gives_a_pr_s_labels_with_its_head_and_base(fixture_gh):
+    fixture_gh.reply(APPROVAL_PR,
+                     '["OPEN",false,"abc","main",["bug","orch:merge"]]\n')
+
+    assert real_gh(fixture_gh).pr_for_approval(4) == ApprovalPr(
+        state="OPEN", draft=False, head_oid="abc", base="main", labels=["bug", "orch:merge"])
+
+
+def test_an_approval_read_with_no_head_sha_is_unparsed(fixture_gh):
+    fixture_gh.reply(APPROVAL_PR, '["OPEN",false,null,"main",[]]\n')
+
+    with pytest.raises(Unparsed):
+        real_gh(fixture_gh).pr_for_approval(4)
+
+
+LABEL_EVENTS = ["api", "--paginate", "repos/{owner}/{repo}/issues/4/events?per_page=100", "--jq",
+                '.[] | select(.event == "labeled")'
+                ' | [.label.name, (.actor.login // ""), .created_at] | tojson']
+
+
+@pytest.mark.parametrize("answer, addition", [
+    ('["Orch:Merge","ann","2026-01-01T00:00:00Z"]\n'
+     '["orch:merge","bob","2026-01-02T00:00:00Z"]\n'
+     '["bug","eve","2026-01-03T00:00:00Z"]\n', LabelAddition("bob", "2026-01-02T00:00:00Z")),
+    ('["orch:merge","","2026-01-02T00:00:00Z"]\n', LabelAddition("", "2026-01-02T00:00:00Z")),
+    ('["bug","eve","2026-01-03T00:00:00Z"]\n', None),
+    ("", None),
+], ids=["the latest of its additions", "by a deleted user", "only another label's", "no event"])
+def test_pr_label_added_gives_who_last_added_the_label_and_when(fixture_gh, answer, addition):
+    fixture_gh.reply(LABEL_EVENTS, answer)
+
+    assert real_gh(fixture_gh).pr_label_added(4, "orch:merge") == addition
+
+
+def test_a_label_event_with_no_time_is_unparsed(fixture_gh):
+    fixture_gh.reply(LABEL_EVENTS, '["orch:merge","ann",null]\n')
+
+    with pytest.raises(Unparsed):
+        real_gh(fixture_gh).pr_label_added(4, "orch:merge")
+
+
+def permission_argv(in_path):
+    return ["api", "repos/{owner}/{repo}/collaborators/%s/permission" % in_path,
+            "--jq", ".permission"]
+
+
+@pytest.mark.parametrize("login, in_path, permission", [
+    ("ann", "ann", "admin"), ("bob", "bob", "write"), ("eve", "eve", "read"),
+    ("app[bot]", "app%5Bbot%5D", "none"),
+])
+def test_user_permission_is_the_user_s_permission_on_the_repo(
+        fixture_gh, login, in_path, permission):
+    fixture_gh.reply(permission_argv(in_path), permission + "\n")
+
+    assert real_gh(fixture_gh).user_permission(login) == permission
+
+
+def test_a_permission_github_does_not_name_is_unparsed(fixture_gh):
+    fixture_gh.reply(permission_argv("ann"), "\n")
+
+    with pytest.raises(Unparsed):
+        real_gh(fixture_gh).user_permission("ann")
+
+
+LABELLED_PRS = [
+    "api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
+    "-f", "label=orch:merge",
+    "-f", "query=query($owner: String!, $name: String!, $label: String!, $endCursor: String)"
+    " { repository(owner: $owner, name: $name) { pullRequests(states: OPEN, labels: [$label],"
+    " orderBy: {field: CREATED_AT, direction: ASC}, first: 100, after: $endCursor)"
+    " { pageInfo { hasNextPage endCursor } nodes { number headRefName isCrossRepository } } } }",
+    "--jq", ".data.repository.pullRequests.nodes[]"
+            " | [.number, .headRefName, .isCrossRepository] | tojson"]
+
+
+def test_prs_open_labelled_lists_each_pr_s_head_branch_unfiltered_in_one_request(
+        fixture_gh, capsys):
+    fixture_gh.reply(LABELLED_PRS, '[4,"orch/5-y",false]\n[12,"orch/3-x",true]\n')
+
+    assert real_gh(fixture_gh).prs_open_labelled("orch:merge") == [
+        LabelledPr(4, "orch/5-y", False), LabelledPr(12, "orch/3-x", True)]
+    assert (capsys.readouterr().err, fixture_gh.argvs()) == ("", [LABELLED_PRS])
+
+
+def test_a_labelled_pr_listing_is_cut_at_the_issue_list_limit_with_a_warning(fixture_gh, capsys):
+    fixture_gh.reply(LABELLED_PRS, "".join('[%d,"topic",false]\n' % n for n in (4, 5, 6)))
+
+    rows = real_gh(fixture_gh, ORCH_ISSUE_LIST_LIMIT="2").prs_open_labelled("orch:merge")
+    assert ([row.number for row in rows], capsys.readouterr().err) == (
+        [4, 5], "orch: the open PRs labelled orch:merge reached the issue-list limit of 2 - the"
+                " newest past it are missing from this list\n")
+
+
+@pytest.mark.parametrize("answer", ['[4,"orch/5-y"]\n', '[4,"orch/5-y","false"]\n'])
+def test_an_answer_that_is_no_labelled_pr_is_unparsed(fixture_gh, answer):
+    fixture_gh.reply(LABELLED_PRS, answer)
+
+    with pytest.raises(Unparsed):
+        real_gh(fixture_gh).prs_open_labelled("orch:merge")
+
+
+COMPARE = ["api", "--paginate", "repos/{owner}/{repo}/compare/abc...def?per_page=100", "--jq",
+           '[.status, [.commits[] | [.sha, (.commit.message | split("\n")[0] // "")]]] | tojson']
+
+
+@pytest.mark.parametrize("answer, comparison", [
+    ('["ahead",[["c1","One"],["c2",""]]]\n["ahead",[["c3","Three"]]]\n',
+     Comparison(True, [Commit("c1", "One"), Commit("c2", ""), Commit("c3", "Three")])),
+    ('["identical",[]]\n', Comparison(True, [])),
+    ('["behind",[]]\n', Comparison(False, [])),
+    ('["diverged",[["c1","One"]]]\n', Comparison(False, [Commit("c1", "One")])),
+], ids=["ahead, over two pages", "identical", "behind", "diverged"])
+def test_commits_compared_gives_what_the_head_has_and_whether_it_contains_the_base(
+        fixture_gh, answer, comparison):
+    fixture_gh.reply(COMPARE, answer)
+
+    assert real_gh(fixture_gh).commits_compared("abc", "def") == comparison
+
+
+def test_two_commits_github_finds_no_comparison_of_have_none(fixture_gh):
+    fixture_gh.reply(COMPARE, stderr="gh: No common ancestor between abc and def. (HTTP 404)\n", exit=1)
+
+    assert real_gh(fixture_gh).commits_compared("abc", "def") is None
+
+
+def test_a_comparison_that_fails_another_way_is_a_failed_read(fixture_gh):
+    fixture_gh.reply(COMPARE, stderr="gh: Bad Gateway (HTTP 502)\n", exit=1)
+
+    with pytest.raises(GhFailed) as failed:
+        real_gh(fixture_gh).commits_compared("abc", "def")
+    assert failed.value.stderr == "gh: Bad Gateway (HTTP 502)\n"
+
+
+@pytest.mark.parametrize("answer", ["", '["sideways",[]]\n', '["ahead",[["c1"]]]\n'],
+                         ids=["no answer", "an unknown status", "a commit with no subject"])
+def test_an_answer_that_is_no_comparison_is_unparsed(fixture_gh, answer):
+    fixture_gh.reply(COMPARE, answer)
+
+    with pytest.raises(Unparsed):
+        real_gh(fixture_gh).commits_compared("abc", "def")
+
+
+# --- the merge queue's operations ----------------------------------------------
+
+SHA = "a" * 40
+MERGE = ["api", "--method", "PUT", "repos/{owner}/{repo}/pulls/12/merge",
+         "-f", "merge_method=merge", "-f", "sha=" + SHA]
+
+
+def test_a_pr_is_merged_by_a_merge_commit_at_the_head_given_deleting_no_branch(fixture_gh):
+    fixture_gh.reply(MERGE, '{"sha":"def","merged":true}')
+
+    assert real_gh(fixture_gh).pr_merge(12, SHA) is None
+    assert fixture_gh.argvs() == [MERGE]
+
+
+@pytest.mark.parametrize("stderr, refusal", [
+    ("gh: Head branch was modified. Review and try the merge again. (HTTP 409)",
+     MergeRefusal(True, "gh: Head branch was modified. Review and try the merge again."
+                        " (HTTP 409)")),
+    ("gh: Merge commits are not allowed on this repository. (HTTP 405)",
+     MergeRefusal(False, "gh: Merge commits are not allowed on this repository. (HTTP 405)")),
+    ("gh: refusing to allow a Personal Access Token to update workflow (HTTP 403)",
+     MergeRefusal(False, "gh: refusing to allow a Personal Access Token to update workflow"
+                         " (HTTP 403)")),
+], ids=["the head moved", "merge commits not allowed", "a token that may not"])
+def test_a_merge_github_refuses_answers_why_and_whether_the_head_moved(
+        fixture_gh, stderr, refusal):
+    fixture_gh.reply(MERGE, '{"message":"no"}', stderr=stderr + "\n", exit=1)
+
+    assert real_gh(fixture_gh).pr_merge(12, SHA) == refusal
+
+
+@pytest.mark.parametrize("stderr", [
+    "gh: Bad Gateway (HTTP 502)\n",
+    'Put "https://api.github.com/repos/o/r/pulls/12/merge": EOF\n',
+], ids=["a server error", "a lost connection"])
+def test_a_merge_with_no_answer_from_github_is_a_failed_call_and_no_refusal(fixture_gh, stderr):
+    fixture_gh.reply(MERGE, stderr=stderr, exit=1)
+
+    with pytest.raises(GhFailed) as failed:
+        real_gh(fixture_gh).pr_merge(12, SHA)
+    assert failed.value.stderr == stderr
+
+
+def test_a_merge_that_meets_a_secondary_limit_is_no_refusal_and_is_not_retried(fixture_gh):
+    fixture_gh.reply(MERGE, stderr="gh: You have exceeded a secondary rate limit (HTTP 403)\n",
+                     exit=1)
+    slept = []
+
+    with pytest.raises(GhFailed) as failed:
+        real_gh(fixture_gh, sleeps=slept).pr_merge(12, SHA)
+    assert failed.value.stderr.startswith("orch: GitHub API rate limit reached")
+    assert (slept, fixture_gh.argvs().count(MERGE)) == ([], 1)
+
+
+MERGEABILITY = ["pr", "view", "12", "--json", "mergeable,mergeStateStatus",
+                "--jq", ".mergeable, .mergeStateStatus"]
+
+
+@pytest.mark.parametrize("mergeable, state, computed, blocked", [
+    ("MERGEABLE", "CLEAN", True, False),
+    ("MERGEABLE", "UNSTABLE", True, False),
+    ("MERGEABLE", "BLOCKED", True, True),
+    ("CONFLICTING", "DIRTY", True, False),
+    ("UNKNOWN", "UNKNOWN", False, False),
+    ("MERGEABLE", "UNKNOWN", False, False),
+])
+def test_a_pr_s_mergeability_says_whether_it_is_computed_yet_and_blocked(
+        fixture_gh, mergeable, state, computed, blocked):
+    fixture_gh.reply(MERGEABILITY, "%s\n%s\n" % (mergeable, state))
+
+    assert real_gh(fixture_gh).pr_mergeability(12) == Mergeability(computed, blocked)
+
+
+@pytest.mark.parametrize("answer", ["\n", "MERGEABLE\n", "MERGEABLE\nODD\n", "ODD\nCLEAN\n"])
+def test_a_mergeability_github_does_not_name_is_unparsed(fixture_gh, answer):
+    fixture_gh.reply(MERGEABILITY, answer)
+
+    with pytest.raises(Unparsed):
+        real_gh(fixture_gh).pr_mergeability(12)
+
+
+COMMIT_CHECKS = [
+    "api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
+    "-f", "oid=" + SHA,
+    "-f", "query=query($owner: String!, $name: String!, $oid: GitObjectID!, $endCursor: String)"
+    " { repository(owner: $owner, name: $name) { object(oid: $oid) { ... on Commit {"
+    " statusCheckRollup { contexts(first: 100, after: $endCursor) {"
+    " pageInfo { hasNextPage endCursor } nodes { __typename"
+    " ... on CheckRun { name status conclusion startedAt detailsUrl"
+    " checkSuite { workflowRun { event workflow { name } } } }"
+    " ... on StatusContext { context state createdAt targetUrl } } } } } } } }",
+    "--jq", '.data.repository.object'
+            ' | if . == null then error("GitHub holds no such commit") else . end'
+            " | .statusCheckRollup.contexts.nodes[]?"
+            ' | if .__typename == "StatusContext"'
+            ' then ["status", .context, .createdAt // "", .state, .targetUrl // ""]'
+            ' else [([.checkSuite.workflowRun.workflow.name, .checkSuite.workflowRun.event]'
+            ' | tojson), .name, .startedAt // "",'
+            ' (if .status == "COMPLETED" then .conclusion else .status end) // "",'
+            ' .detailsUrl // ""] end | tojson']
+
+
+def check_line(name, state, started="2026-01-01T00:00:00Z", source="ci push"):
+    """One check as COMMIT_CHECKS's jq prints it."""
+    return json.dumps([source, name, started, state, "https://ci/" + name]) + "\n"
+
+
+@pytest.mark.parametrize("state, bucket", [
+    ("SUCCESS", "pass"), ("NEUTRAL", "skipping"), ("SKIPPED", "skipping"),
+    ("FAILURE", "fail"), ("ERROR", "fail"), ("TIMED_OUT", "fail"), ("ACTION_REQUIRED", "fail"),
+    ("STARTUP_FAILURE", "fail"), ("CANCELLED", "cancel"),
+    ("IN_PROGRESS", "pending"), ("QUEUED", "pending"), ("EXPECTED", "pending"),
+])
+def test_a_commit_s_check_goes_in_the_bucket_gh_puts_a_pr_s_check_in(fixture_gh, state, bucket):
+    fixture_gh.reply(COMMIT_CHECKS, check_line("build", state))
+
+    assert real_gh(fixture_gh).commit_checks(SHA) == [Check(bucket, "build", "https://ci/build")]
+
+
+def test_a_commit_s_check_run_again_counts_by_its_latest_run_alone(fixture_gh):
+    first, second = "2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z"
+    fixture_gh.reply(COMMIT_CHECKS, check_line("build", "SUCCESS", second)
+                     + check_line("build", "FAILURE", first)
+                     + check_line("build", "FAILURE", first, source="nightly schedule"))
+
+    assert [check.bucket for check in real_gh(fixture_gh).commit_checks(SHA)] == ["pass", "fail"]
+
+
+def test_a_commit_with_no_checks_answers_none(fixture_gh):
+    fixture_gh.reply(COMMIT_CHECKS, "")
+
+    assert real_gh(fixture_gh).commit_checks(SHA) == []
+
+
+def test_a_failed_read_of_a_commit_s_checks_is_never_an_empty_one(fixture_gh):
+    fixture_gh.reply(COMMIT_CHECKS, stderr="gh: Bad Gateway (HTTP 502)\n", exit=1)
+
+    with pytest.raises(GhFailed):
+        real_gh(fixture_gh).commit_checks(SHA)
+
+
+def test_an_answer_that_is_no_check_of_a_commit_is_unparsed(fixture_gh):
+    fixture_gh.reply(COMMIT_CHECKS, '["ci push","build"]\n')
+
+    with pytest.raises(Unparsed):
+        real_gh(fixture_gh).commit_checks(SHA)
 
 
 # --- the CI-evidence reads ---------------------------------------------------
