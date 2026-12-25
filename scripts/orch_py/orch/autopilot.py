@@ -1,43 +1,151 @@
 """orch.sh's autopilot noun (ADR-0067). orch.sh hands the noun to the
-package, and the bash autopilot module is gone: each helper is named for its
-bash one without the `autopilot_` prefix, its bash name noted as `bash
-<name>`, and keeps its messages and its order of steps.
+package, and the bash autopilot module is gone: each helper ported from it is
+named for its bash one without the `autopilot_` prefix, its bash name noted as
+`bash <name>`, and keeps its messages and its order of steps, save the
+departures below.
 run(argv, context) takes the arguments after `autopilot`, as orch.sh hands them
-on, and the run's context, and returns the exit code; every error dies through orch.common.die. It
-dispatches every verb, refusing an unknown op and each verb's arguments with
-bash's messages, and runs them all - `settings`, `show`, `active`, `rounds`,
-`budget`, `start`, `candidates`, `merge` and `merge-candidates` over the Merge
-approval module, `watch`, the question, reply and re-entry verbs
+on, and the run's context, and returns the exit code; every error dies through
+orch.common.die. It dispatches every verb, refusing an unknown op and each
+verb's arguments, and runs them all.
+
+What the bash noun had: `settings`, `show`, `active`, `rounds`, `budget`,
+`start`, `candidates`, `watch`, the question, reply and re-entry verbs
 `questions`, `reply`, `resume`, `ask`, `answer` and `reenter`, and the Sync
 request verbs `sync`, `sync-finish`, `sync-dropped` and `sync-fail`, over the
 Standing module's transitions, `run`, the session wrapper a tick starts, with
-its session end, the pause files it reads and extends, the line it adds to the
-history file, and the review budget record, and `tick` - the pause checks, the
-claims read and stale cleanup, with a dead session's line in that file,
-the done read, the merged-PR close through the Merged-PR close module
-in-process, the one rerun of a failing base branch's failed jobs, which the
-Base breakage module judges, the issue filed when that does not help, which
-the Breakage issue module writes, and that issue's close or `base` stop, which
-the Breakage end module judges, the upkeep of the merge approvals, the merge
-queue's steps, which the Merge queue module judges, the Merge sync module syncs and the Merge wait
-module times, the hourly housekeeping, which drops that file's lines older than
-a year, with the label check, at most once a tick, run first there and
-otherwise before the tick's first label write, sync detection, whose recovery
-syncs the Merge sync module makes too, that file's one fill from the session
-logs, and ranking and Pickup within the Cap and the Sync slots, each run started
-detached as `orch.sh autopilot run <issue>`, and the status file
-(orch.status_file) it writes at its start and end, the needs-human issues
-read for it alone - with the bash noun's
-stdout, exit codes and `orch:` messages, in a plain and an autopilot
-(ORCH_AUTOPILOT=1) session. Two departures. `autopilot run <issue>` reads
-its issue in canonical form
-(canonical_number), so the messages and paths naming it give it without
-leading zeros, where bash kept them as written. The gate `tick` and `watch`
-start with also checks the `rounds` and `budget` settings, where bash checked
-no setting past the permission mode, model and effort. The orch.sh children it
-starts: the watch's fresh `orch.sh autopilot tick` per tick, a tick's init,
-`base set --flow` and redo in a side checkout, its runs, and a run's
-`verification stop`.
+its session end, the pause files it reads and extends and the review budget
+record, and `tick` - the pause checks, the claims read and stale cleanup, the
+done read, the merged-PR close, the label check, the hourly housekeeping, sync
+detection's sync requests, and ranking and Pickup within the Cap and the Sync
+slots, each run started detached as `orch.sh autopilot run <issue>`. Each keeps
+the bash noun's stdout, exit codes and `orch:` messages, in a plain and an
+autopilot (ORCH_AUTOPILOT=1) session, save the departures below.
+
+What the bash noun never had, so no parity is claimed for it: `merge` and
+`merge-candidates`, over the Merge approval module; the tick's watch over the
+base branches - the one rerun of a failing one's failed jobs, which the Base
+breakage module judges, the issue filed when that does not help, which the
+Breakage issue module writes, and that issue's close or `base` stop, which the
+Breakage end module judges - and Pickup's own base and plan for such an issue;
+the upkeep of the merge approvals; the merge queue's steps, which the Merge
+queue module judges, the Merge sync module syncs and the Merge wait module
+times; sync detection's recovery syncs, which the Merge sync module makes too,
+its `ci` and `sync` stops and its base notice; the release with no stop of a
+dead step's claim; the history file, with the line `run` and stale cleanup add
+for an ended session, its one fill from the session logs and the housekeeping's
+drop of its lines older than a year; and the status file (orch.status_file) a
+tick writes at its start and end, with the needs-human issues read for it
+alone.
+
+Twenty-six departures. The settings and the arguments: (1) `run <issue>` reads
+its issue in canonical form (canonical_number), so the messages and paths naming
+it give it without leading zeros, where bash kept them as written. (2) The gate
+`tick` and `watch` start with also checks the `rounds` and `budget` settings,
+where bash checked no setting past the permission mode, model and effort. (3)
+`settings` and `show` list a tenth setting, base-breakage, and a tick refuses a
+bad one, or a bad CI grace knob, before any GitHub call, where bash listed nine
+and read neither. (4) A git config scope git cannot read is refused, where bash
+read it as holding nothing. (5) The unknown-op refusal names `merge` and
+`merge-candidates` too, where bash had neither.
+
+The verbs: (6) `start` refuses a closed issue, an issue in a loop of open
+blockers and a failed blocker read, each before the post, and prints a third
+line, `waits for ` and each open blocker, for an issue that has one, where bash
+checked neither the issue's state nor its blockers and printed two; and it reads
+the plan file once and posts the text it checked, where bash read the file again
+for the post, so a file changed since the check was posted unchecked, and one
+gone or unreadable by then left a plan comment with no plan in it. (7) An
+eligible `candidates` line ends in ` waits ` and the issue's open blockers,
+where bash's ended at the verdict; a named issue's blockers take a read of their
+own, whose failure is a death bash did not have; `--all` and `--limit` take each
+issue's authorship, parent and blockers from the one listing, so bash's deaths
+over the trust check or the parent read of a listed issue are gone; and a parent
+in another repository is warned of and counts as none, where bash skipped its
+issue as a ticket. (8) `questions` also lists an issue at orch:done stopped by
+the merge queue, over its PR's CI or over its green base, where bash listed one
+stopped by a sync alone, and it skips an issue of no flow before it reads its
+comments, where bash read them, a failed read ending the verb. (9) `reply`
+refuses a file of whitespace alone, or one that is no text, where bash refused
+an empty one alone, and one that cannot be read before any GitHub read, and
+posts the text it read then, where bash left the file to gh at the post. (10)
+`sync-finish` and `sync-dropped` first move the PR's merge approval to the
+pushed commit, warning when that fails, where bash knew no approval. (11)
+`watch` holds its pidfile by a lock, so its refusal may name no pid and a failed
+lock is a death of its own, where bash went by the pidfile's record alone; and a
+tick that refuses TERM is a death naming its pid, where bash ignored it. A
+pidfile that cannot be written, like a run record `run` cannot write, ends the
+verb with an `orch:` line naming the file, where bash showed the shell's own
+error.
+
+The records and the pauses: (12) a claim is told as this clone's by its claim
+identity, where bash went by the hostname alone (ORCH_HOST_ID replaces either),
+and an issue's tick record names the run once it is started, where bash's went
+on naming the tick. (13) A pause or hit file that exists but cannot be read is a
+death, the file kept, where bash took a pause as passed and a hit as none. (14)
+The GitHub pause's line says the tick still writes its status file, where bash
+said it does nothing; and a held usage pause ends the tick after the early
+pauses are looked at, so both can be named, where bash's tick ended at the
+first. A GitHub pause that sync detection meets stops it at the next PR and ends
+the tick there, with the pause's line and exit 0, where bash's went through the
+rest of its table and on to the ranking; and one met in the done read or the
+merged-PR close ends the tick before the housekeeping, where bash next looked
+for one after it. (15) A usage limit's `resets <time>` that has only just passed
+is read as passed, where bash took the next such time. (16) A session's last
+reply that its log marks as not an error is not searched for a usage limit's
+message, so a session whose reply only quotes one gets a failure stop, where
+bash searched every last reply and made a limit stop of it. (17) The label check
+runs at most once a tick, first in the housekeeping and otherwise before the
+tick's first label write or claim, and has more labels to ensure, where bash ran
+it on every unpaused tick. (18) A tick's stop keeps its landed record across
+ticks, so a retry goes on from the first write that did not land, where bash's
+began again; a stop taken up again ends as the stop that opened the record, so
+stale cleanup finishes Pickup's stop as Pickup's, where bash made one of its
+own; and a record that cannot be made is warned of, the stop running without
+one. (19) The backstop line of a run whose launcher could not be started ends in
+`no session ran`, where bash's did not say so. (20) The plan comment that
+`rounds`, `budget` and Pickup's minimal plan step read or write, the stderr of a
+step run in-process, gh's output and the text of a comment are held in memory,
+so the deaths and failed steps bash had over a temp file for one are gone; the
+stop chain's state and a child step's stderr still take one.
+
+The tick's choices: (21) sync detection requests no sync while the base's CI
+cannot be read, nor while it is failing, unless the PR is the fix of that
+breakage, nor for a PR approved for merging, where bash requested one for every
+conflicting PR; and it lists the open PRs only when an issue at orch:done could
+take a step, and not again when the tick has listed them, where bash listed them
+whenever an issue was at orch:done. (22) The ranking puts a base breakage's
+issue before every other, where bash ranked sync requests first, then by phase
+and age. (23) Pickup leaves unstarted, unclaimed, an issue waiting on an open
+blocker, a sync request aside, one whose earlier run in this clone is still
+alive, and a review whose PR and its base are both failing, unless the PR is the
+fix of that breakage, or whose CI cannot be read, where bash claimed each; and
+it passes over an issue a claim already holds with no direct read, where bash
+read it and tried the claim, a failure of either but a lost race ending the
+tick.
+
+What the reads under them answer: (24) a plan with CRLF line ends, in a comment
+or in `start`'s file, reads as its LF twin, and a line that opens with an inline
+span in three backticks opens no code fence, where bash found no section in the
+one and read all below the other as fenced; and `start` reports a plan it cannot
+read in one FAIL line, `could not read <path>`, where bash gave FAIL lines for
+every section. In a checkout whose flow state.json exists but cannot be read,
+`start` refuses a plan with no `## Host fallbacks` section and Pickup's minimal
+plan carries one, where bash took that state for a flow's from before 1.0.0 and
+required none. (25) A gh that cannot be started is reported as `gh could not be
+started (<why>); run orch.sh doctor`, where bash gave the shell's error; the
+rate-limit line in an autopilot process names the reset the pause records, an
+hour ahead at most, where bash's named the one it read; a PR listing cut at the
+issue-list limit is warned of, where bash said nothing; and an issue read whose
+answer does not parse is a failed read, where bash took its lines as they came.
+(26) Stale cleanup's stop names, as the session's log, only a file named in full
+as one, `<issue>-<phase>-<stamp>.log`, where bash took any
+`<issue>-<phase>-*.log`. The departures of the modules these run through are
+named there: the Standing module's in orch/standing.py, and those of Pickup's
+side checkout and the housekeeping's sweep in orch/side_checkout.py.
+
+The orch.sh children it starts: the watch's fresh `orch.sh autopilot tick` per
+tick, a tick's init, `base set --flow` and redo in a side checkout, its runs,
+and a run's `verification stop`.
 """
 from __future__ import annotations
 
@@ -79,10 +187,10 @@ from orch.common import (canonical_number, capture, capture_quiet, comment_file_
 from orch.filed_finding import filing_labels_ready, finding_untriaged, ready_label
 from orch.flow_state import (flow_state_file, flow_state_get_many, require_state_exists,
                              state_write_many)
-from orch.gh import (COMPLETED, LABEL_READ_LIMIT, CandidateRow, ClaimRow, FlowRow, GhFailed,
-                     OpenPr, Pool, StateRow, adapter_of, any_labels_phrase, claim_ref, gh_die,
-                     gh_issue_not_found, gh_or_die, gh_reason, label_drifted, label_listed,
-                     pools_parse)
+from orch.gh import (COMPLETED, LABEL_READ_LIMIT, POOL_NAMES, CandidateRow, ClaimRow, FlowRow,
+                     GhFailed, OpenPr, Pool, StateRow, adapter_of, any_labels_phrase, claim_ref,
+                     gh_die, gh_issue_not_found, gh_or_die, gh_reason, label_drifted,
+                     label_listed, pools_parse)
 from orch.git_helpers import config_scope_read_or_die
 from orch.handoff import (AUTOPILOT_HEADING, autopilot_block_values, handoff_check_text,
                           handoff_comment_missing, handoff_comment_post, handoff_required,
@@ -1010,7 +1118,7 @@ def github_early(tick_run: TickRun, reserve: int) -> None:
     pools = pools_read(tick_run.gh)
     now = tick_run.ap.clock()
     for pool in pools:
-        if pool.name not in ("core", "graphql"):
+        if pool.name not in POOL_NAMES:
             continue
         if pool.limit <= 0 or pool.remaining * 100 >= reserve * pool.limit or pool.reset <= now:
             continue
@@ -1676,16 +1784,14 @@ def step_claim(tick_run: TickRun, issue: str, phase: str, step: str) -> bool:
     """Takes the claim on issue #<issue> with the phase word <phase>, one of
     STEP_PHASES, for the tick to do <step> under it. False, silently where
     another watcher holds the claim, else warned of."""
-    ap, main = tick_run.ap, tick_run.main
-    pid = os.getpid()
-    code, reason = standing_claim(tick_run.gh, issue, phase, pid, ap.env, main, ap.clock)
+    code, reason = standing_claim(tick_run.gh, claim_now(tick_run, issue, phase))
     if code == 2:
         return False
     if code:
         warn("could not claim issue #%s to %s: %s - the next tick tries again"
              % (issue, step, reason))
         return False
-    liveness.tick_begin(main, issue, pid, ap.env)
+    liveness.tick_begin(tick_run.main, issue, os.getpid(), tick_run.ap.env)
     return True
 
 
@@ -2631,7 +2737,7 @@ def early_pauses(main: str, reserve: int) -> List[LimitPause]:
     turns the early pause off, a recorded one included."""
     if reserve <= 0:
         return []
-    return [early_pause(main, pool) for pool in ("core", "graphql")]
+    return [early_pause(main, pool) for pool in POOL_NAMES]
 
 
 def pauses_held(ap: Autopilot, main: str) -> List[Tuple[str, str]]:
@@ -2873,7 +2979,7 @@ def tick_pass(tick_run: TickRun, settings: TickSettings, status: StatusFile) -> 
         # Before the claim: a check that dies leaves no claim held.
         labels_check()
         claim = claim_now(tick_run, issue, phase)
-        code, reason = standing_claim(gh, issue, phase, pid, ap.env, main, ap.clock)
+        code, reason = standing_claim(gh, claim)
         if code == 2:
             status.passed_over(issue)
             continue
@@ -3037,7 +3143,7 @@ def github_usage(before: List[Pool], after: List[Pool]) -> Optional[str]:
         return None
 
     parts = []
-    for name in ("core", "graphql"):
+    for name in POOL_NAMES:
         was, now = used(before, name), used(after, name)
         if was is None or now is None:
             return None
@@ -3284,7 +3390,7 @@ def run_session(tick_run: TickRun, side: str, issue: str, recorded: str, mode: s
             "--strict-mcp-config", "--exclude-dynamic-system-prompt-sections",
             "--append-system-prompt", AUTOPILOT_SYSTEM_PROMPT,
             "--output-format", "stream-json", "--verbose"]
-    session, rc = None, 1
+    session = None
     try:
         with open(log, "wb") as out:
             session, rc = child_start(ap, argv, cwd=side, env=session_env,
@@ -3293,7 +3399,9 @@ def run_session(tick_run: TickRun, side: str, issue: str, recorded: str, mode: s
             if session is not None:
                 rc = exit_status(session.wait())
     except OSError:
-        pass
+        # A log that cannot be opened counts as exit code 1 with no session
+        # started; an error once one has started, as exit code 1 of that session.
+        rc = 1
     ended = None
     if session is not None:
         ended = history.HistoryLine(int(issue), title, phase, liveness.log_start(log),

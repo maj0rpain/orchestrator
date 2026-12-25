@@ -66,9 +66,10 @@ def pr_close_missed(gh, issue: str, merged: MergedPr, default: str, now: float) 
     merge time, a UTC timestamp. Closes the issue as completed, with a
     comment naming the PR and the default branch, when the merge is at
     least PR_CLOSE_GRACE seconds old at <now>, epoch seconds, and its
-    closing issues - the numbers of its closingIssuesReferences - list
-    <issue>, compared as the digits each is written as. Labels are left as
-    they are. A failed close skips this issue only."""
+    closing issues - the numbers of the Repo's own issues among its
+    closingIssuesReferences - list <issue>, compared as the digits each is
+    written as. Labels are left as they are. A failed close skips this issue
+    only."""
     if issue not in [str(closing) for closing in merged.closing]:
         return Close.SKIPPED
     merged_epoch = iso_epoch(merged.merged_at)

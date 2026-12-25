@@ -19,28 +19,57 @@ as they are in the save point's numbers file.
 
 Every verb keeps the bash noun's arguments, usage lines, stdout, `orch:`
 messages and exit codes: publish dies with 1, state with 2, an unknown op with
-1. Three departures stand. One is those canonical positions, and the parent
+1. Eight departures stand. One is those canonical positions, and the parent
 number read the same way: where bash kept them as written, a draft
 with `@@ blocked-by 01` against `@@ ticket 1` now publishes, one with `@@ ticket 1` and
 `@@ ticket 01` dies as a position that appears twice, and a resume finds a
 numbers record `01 <n> created` for position 1 and prints <n> once. Another
-is a save point file or draft file that exists but cannot be read: where bash
-read it as empty, publish dies `could not read <path>` before the GitHub write
-the read would have decided, and before the published marker, and state,
-which reads the numbers file behind a published marker, dies with the same
-message, exit 2, before it prints a word. Publish reads
-the given draft file with file_or_die, which dies `could not read <path>` when
-it cannot be read, so a draft gone after its existence check is named, never
-parsed as empty. The third is the published marker, which bash trusted with no
-GitHub read: published_breakdown checks it for both verbs, so state prints
-sub-issues, collapsed or stale, and publish refuses a stale save point.
+is a numbers file or draft file that exists but cannot be read. Publish dies
+`could not read <path>` before the GitHub write the read would have decided,
+and before the published marker, and state, which reads the numbers file behind
+a published marker, dies with the same message, exit 2, before it prints a
+word. Bash's publish read an unreadable numbers file as empty as it decided
+each write, and refused an unreadable draft, given or saved, as malformed, with
+awk's error; a draft gone between its existence check and its read is refused
+as an unreadable one is, as it was in bash. The draft's parts are held in
+memory, so bash's death over a temp directory for them is gone. The third is
+the word state prints for a breakdown that exists, with or without a save
+point: its kind, sub-issues or collapsed, where bash printed its one word,
+complete, for either. The fourth is the published marker, which bash trusted
+with no GitHub read: published_breakdown checks it for both verbs, so behind
+one state prints the kind or stale, and publish refuses a stale save point,
+else prints its numbers and reads no draft, where bash went through its draft
+again. The fifth is the link (ticket_link). A ticket publish has just created got its final body, its
+`## Blocked by` section included, at the create: it is linked and given its
+edges with nothing read first, and its body is neither read nor edited. One
+resumed from its created record has the parent's sub-issue listing, and its
+blockers when it is to have any, read before any write. Bash, for every ticket,
+read the listing before the link and, when it was to have any, the blockers
+after it, and read and rewrote the body once the links verified, through a temp
+file whose failure was a death of its own; any of those calls failing ended
+publish with `the link failed`, where a fresh ticket now makes none of them,
+only the read-back that verifies its links, as bash did. The sixth is an issue
+of another repository, whose bare number bash took as one of this repo's: such a
+sub-issue is left out of the listing with a warning, so state does not count it
+as a breakdown and no published number is found through it; and such a blocker
+is refused by name wherever publish reads a ticket's blockers, before a resumed
+ticket's link or in the read-back after it, publish ending with `the link
+failed`. The seventh is the code fence: a line that opens with an inline span in
+three backticks opens none, so a `## Ticket` heading or a `## Blocked by`
+section below it is found, where bash read all below it as fenced; and a body
+whose last fence never closes has it closed before a `## Blocked by` section is
+appended, where bash appended the section inside the fence. The eighth is a Repo
+that does not resolve, met by publish at its first unlinked ticket: it dies with
+the remedy alone, where bash printed the failed gh call and the draft ticket's
+failed create or link above it. What a gh failure's reason says apart from bash,
+orch/autopilot.py names.
 """
 from __future__ import annotations
 
 import re
 from typing import Callable, Dict, List, NamedTuple, NoReturn, Tuple, TypeVar
 
-from orch.breakdown_save_point import BreakdownSavePoint
+from orch.breakdown_save_point import BreakdownSavePoint, SavePointState
 from orch.common import (AT_LINE_ESCAPE_HINT, canonical_number, die, file_or_die, is_at_line,
                          lines_of, lines_print, plain_number, without_cr)
 from orch.gh import adapter_of
@@ -207,7 +236,7 @@ def publish(args: List[str], gh_of, root: str) -> int:
         die(PARENT_NOT_PLAIN + parent)
     parent = canonical_number(parent)
     save_point = BreakdownSavePoint(root, parent)
-    if save_point.state() == "published":
+    if save_point.state() is SavePointState.PUBLISHED:
         word, numbers = published_breakdown(gh_of(), save_point, 1)
         if word == STALE:
             die(STALE_REFUSAL % (parent, parent))
@@ -290,10 +319,10 @@ def state(args: List[str], gh_of, root: str) -> int:
     parent = canonical_number(parent)
     save_point = BreakdownSavePoint(root, parent)
     said = save_point.state()
-    if said == "published":
+    if said is SavePointState.PUBLISHED:
         word, _ = published_breakdown(gh_of(), save_point, 2)
-    elif said == "partial":
-        word = said
+    elif said is SavePointState.PARTIAL:
+        word = said.value
     else:
         word = ticket_exists(gh_of(), parent) or "none"
     print(word)

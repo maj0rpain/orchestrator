@@ -94,14 +94,15 @@ class ChangelogReader:
         """The changelog as last read, None before any read has worked. A read
         due at <now> is made first; one that takes longer than WAIT_SECONDS
         goes on by itself, for a later call to find."""
-        if self._is_due(now):
+        if self._take_turn(now):
             reading = threading.Thread(target=self._read_anew, args=(now,), daemon=True)
             reading.start()
             reading.join(WAIT_SECONDS)
         return self._last_read
 
-    def _is_due(self, now: float) -> bool:
-        """Whether a read is due at <now>, for one caller alone."""
+    def _take_turn(self, now: float) -> bool:
+        """Takes the turn to read at <now>, at most one in each
+        READ_EVERY_SECONDS, and answers whether this caller got it."""
         with self._lock:
             if self._tried_at is not None and now - self._tried_at < READ_EVERY_SECONDS:
                 return False

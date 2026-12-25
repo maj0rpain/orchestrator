@@ -78,12 +78,15 @@ class Session(NamedTuple):
 
 
 class HeldLine(NamedTuple):
-    """A line the file holds: its text, without the newline, its session and
-    its end, a UTC timestamp."""
+    """A line the file holds: its text, without the newline and as the file
+    has it, its session, its end, a UTC timestamp, its title, None for one
+    that is no text, and its result, unknown for one that is no text."""
 
     text: str
     session: Session
     end: str
+    title: Optional[str]
+    result: str
 
 
 def history_path(main: str) -> str:
@@ -143,7 +146,10 @@ def _held_lines(text: str) -> List[HeldLine]:
         fields = json_object(line)
         issue, phase, start, end = (fields.get(name) for name in ("issue", "phase", "start", "end"))
         if isinstance(issue, int) and all(isinstance(value, str) for value in (phase, start, end)):
-            held.append(HeldLine(line, Session(issue, phase, start), end))
+            title, result = fields.get("title"), fields.get("result")
+            held.append(HeldLine(line, Session(issue, phase, start), end,
+                                 title if isinstance(title, str) else None,
+                                 result if isinstance(result, str) else UNKNOWN))
     return held
 
 
@@ -159,11 +165,8 @@ def history_lines(text: str) -> Optional[Tuple[HistoryLine, ...]]:
         start, end = iso_epoch(held.session.start), iso_epoch(held.end)
         if start is None or end is None or end < start:
             continue
-        fields = json_object(held.text)
-        title, result = fields.get("title"), fields.get("result")
-        lines.append(HistoryLine(held.session.issue, title if isinstance(title, str) else None,
-                                 held.session.phase, start, end,
-                                 result if isinstance(result, str) else UNKNOWN))
+        lines.append(HistoryLine(held.session.issue, held.title, held.session.phase, start, end,
+                                 held.result))
     return tuple(lines)
 
 
