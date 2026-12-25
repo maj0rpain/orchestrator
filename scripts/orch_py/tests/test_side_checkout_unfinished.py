@@ -453,12 +453,11 @@ def test_a_record_that_cannot_be_written_dies_naming_it_and_makes_no_worktree(or
 
 def post_checkout(clone, script):
     """A failing post-checkout hook of the clone, running <script> in the new
-    worktree first: the hook's path."""
+    worktree first."""
     hook = clone / ".git" / "hooks" / "post-checkout"
     hook.parent.mkdir(exist_ok=True)
     hook.write_text("#!/bin/sh\necho 'hook says no' >&2\n%s\nexit 1\n" % script)
     hook.chmod(0o755)
-    return hook
 
 
 def test_a_failing_checkout_hook_is_shown_once_and_a_rerun_finishes_the_side_checkout(

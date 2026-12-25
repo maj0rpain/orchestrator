@@ -931,7 +931,9 @@ def side_checkout_add(argv: Sequence[str], side_run: SideCheckoutRun) -> str:
     any worktree or add record exists. The record is written just before the
     worktree is made and deleted once the marker is written (_fresh_add); a
     failed marker write takes the fresh worktree back out, and the record
-    with it."""
+    with it, unless git refuses to remove it, when both stay (_worktree_made),
+    as both do when an unfinished add's marker cannot be written
+    (_unfinished_add_finish)."""
     if not argv or not argv[0]:
         die(ADD_USAGE)
     slug, rest, issue = argv[0], list(argv[1:]), ""
