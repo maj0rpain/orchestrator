@@ -19,8 +19,16 @@ whom something follows from it records that before the call. A batch PR that has
 the comment is given up for good, so a later tick only finishes the close and the
 delete.
 
-A batch PR that cannot be merged is left open, with one line a tick that says why:
-nothing it holds is merged, and the queue of its base waits until the PR is closed.
+Where the repo takes no batch PR, the queue of that base takes one PR at a time for
+a while, which the Batch refusal module (orch/batch_refusal.py) keeps: the push of
+the branch or the opening of the PR is refused (_unopened), or the batch is given up
+since its PR gets no checks, is blocked by the base's protection, is never computed
+to be mergeable, or its merge is refused for any reason but a moved head
+(_repo_refused). A call with no answer is no refusal, and is left to the next tick.
+
+A batch PR whose checks failed or never finished is left open, with one line a tick
+that says why: nothing it holds is merged, and the queue of its base waits until the
+PR is closed.
 """
 from __future__ import annotations
 
@@ -32,10 +40,11 @@ from orch.base_ci import base_tip, pr_head_fetched
 from orch.batch_landing import Landing, landing_drop, landing_pay, landing_start
 from orch.batch_pr import (GIVEN_UP_KIND, BatchPr, BatchRecord, batch_body, batch_record,
                            batch_title, given_up_text)
+from orch.batch_refusal import refusal_follows, refusal_start
 from orch.branch import BATCH_BRANCH_PREFIX, branch_name_batch
 from orch.ci import VERDICT_GREEN, ci_look_classify
 from orch.common import stdout_write, warn
-from orch.gh import GhFailed, gh_reason
+from orch.gh import GhFailed, gh_reason, pr_create_refused
 from orch.git import (RefCommit, git_push_reason, git_push_ref_held, git_push_unanswered,
                       git_reason)
 from orch.markdown import code_span
@@ -187,10 +196,10 @@ def batch_build(run: QueueRun, base: str, prs: Sequence[QueuedPr]) -> bool:
     """Builds a merge batch of those of <prs>, in the queue's order, that qualify,
     and opens its PR, which is then the one waited for on <base>. False where no
     batch can be built, so that a PR may have its turn alone: fewer than BATCH_MIN
-    PRs can be combined, <base> is failing, or origin refused the push of the
-    batch branch. True also where the base has yet to settle, where the branch is
-    there already, and where git or GitHub failed, which is warned of: the queue of
-    <base> then waits for the next tick."""
+    PRs can be combined, <base> is failing, or the repo refused the push of the
+    batch branch or the PR. True also where the base has yet to settle, where the
+    branch is there already, and where git or GitHub failed, which is warned of: the
+    queue of <base> then waits for the next tick."""
     tick_run = run.tick_run
     git = tick_run.ap.git
     free = [pr for pr in prs if not _in_session(run, pr)]
@@ -211,8 +220,9 @@ def batch_build(run: QueueRun, base: str, prs: Sequence[QueuedPr]) -> bool:
 
 def _batch_open(run: QueueRun, base: str, commit: str, taken: List[QueuedPr]) -> bool:
     """Pushes the batch <commit>, which holds the PRs <taken>, as the batch branch
-    of <base>, and opens its PR. False, warned of, where origin refused the
-    branch for any reason but that it is there."""
+    of <base>, and opens its PR. False where origin refused the branch for any
+    reason but that it is there, or GitHub refused the PR and the branch is deleted
+    again: <base> then takes one PR at a time (_unopened)."""
     tick_run = run.tick_run
     ap = tick_run.ap
     branch = branch_name_batch(base)
@@ -225,19 +235,34 @@ def _batch_open(run: QueueRun, base: str, commit: str, taken: List[QueuedPr]) ->
             warn("the merge queue of %s waits: origin already has the branch %s, with no batch PR"
                  " found open for it" % (base, branch))
             return True
-        warn("could not push the merge batch of %s: %s" % (base, reason))
-        return git_push_unanswered(failure.stderr)
+        unpushed = "could not push the merge batch of %s: %s" % (base, reason)
+        if git_push_unanswered(failure.stderr):
+            warn(unpushed + " - the next tick finds whether the branch is there")
+            return True
+        _unopened(run, base, unpushed)
+        return False
     body = batch_body(host_id(ap.env, tick_run.main), base, commit, taken, closes)
     try:
         number = tick_run.gh.pr_create(base, branch, batch_title(base, len(taken)), body)
     except GhFailed as failed:
-        warn("could not open the batch PR of %s from %s: %s - the next tick finds whether there is"
-             " one" % (base, branch, gh_reason(failed.stderr)))
-        return True
+        unopened = "could not open the batch PR of %s from %s: %s" % (
+            base, branch, gh_reason(failed.stderr))
+        if not pr_create_refused(failed):
+            warn(unopened + " - the next tick finds whether there is one")
+            return True
+        _unopened(run, base, unopened)
+        return not _branch_delete(ap.git, base, commit)
     stdout_write("PR #%d: opened to test and merge %d approved PRs into %s together: %s\n"
                  % (number, len(taken), base, ", ".join("#%d" % pr.number for pr in taken)))
     run.left.waited[base] = WaitedPr(number, commit, batch=True)
     return True
+
+
+def _unopened(run: QueueRun, base: str, why: str) -> None:
+    """Says <why> the batch PR of <base> cannot be opened, and has the queue of
+    <base> take one PR at a time from now on (refusal_start)."""
+    refusal_start(run.tick_run.main, base, int(run.tick_run.ap.clock()))
+    warn("%s - %s" % (why, refusal_follows(base)))
 
 
 # --- giving a batch up ----------------------------------------------------------
@@ -315,6 +340,15 @@ def _give_up(run: QueueRun, batch: BatchPr, why: str) -> None:
     _batch_close(run, batch)
 
 
+def _repo_refused(run: QueueRun, batch: BatchPr, why: str) -> None:
+    """Gives <batch> up for <why>, by which the repo takes no batch PR: the queue of
+    its base takes one PR at a time from now on (refusal_start), which is recorded
+    before the comment."""
+    tick_run = run.tick_run
+    refusal_start(tick_run.main, batch.base, int(tick_run.ap.clock()))
+    _give_up(run, batch, "%s, so %s" % (why, refusal_follows(batch.base)))
+
+
 def _batch_close(run: QueueRun, batch: BatchPr) -> None:
     """Closes <batch>, which is given up, then deletes its branch. A close that
     fails is warned of and leaves the branch."""
@@ -342,9 +376,9 @@ def batch_turn(run: QueueRun, batch: OpenBatch, queued: Sequence[QueuedPr]) -> S
     """The merge queue's step on the <batch> of this clone, the open PR its base's
     queue waits for, which has not ended (batch_ended), <queued> being that queue:
     the issues whose claim it left held. The PR is judged as any PR is (turn_of),
-    and the batch given up where its base has moved since. It waits, silently, while
-    the issue of a PR it holds is claimed, and while the upkeep of the approvals
-    could not tell of one that it is in the queue."""
+    and the batch given up where its base has moved since or the repo takes no batch
+    PR. It waits, silently, while the issue of a PR it holds is claimed, and while
+    the upkeep of the approvals could not tell of one that it is in the queue."""
     pr = batch.pr
     free = _free_by_head(queued)
     prs = [free[held.number, held.head] for held in batch.record.prs
@@ -364,13 +398,14 @@ def batch_turn(run: QueueRun, batch: OpenBatch, queued: Sequence[QueuedPr]) -> S
         warn(turn.why)
     elif turn.move is Move.SYNC:
         _give_up(run, pr, _base_moved(pr.base))
-    elif turn.move is Move.SET_ASIDE:
+    elif turn.move is Move.WAIT_LIMITED and not wait_started_and_over(
+            tick_run.main, pr.number, pr.head, ON_BATCH, turn.limit, int(tick_run.ap.clock())):
+        if turn.own:
+            run.left.waited[pr.base] = WaitedPr(pr.number, pr.head, batch=True)
+    elif turn.barred:
+        _repo_refused(run, pr, turn.why)
+    else:
         _left_open(pr, turn.why)
-    elif wait_started_and_over(tick_run.main, pr.number, pr.head, ON_BATCH, turn.limit,
-                               int(tick_run.ap.clock())):
-        _left_open(pr, turn.why)
-    elif turn.own:
-        run.left.waited[pr.base] = WaitedPr(pr.number, pr.head, batch=True)
     return set()
 
 
@@ -402,9 +437,9 @@ def _merge_claimed(run: QueueRun, batch: OpenBatch, prs: Sequence[QueuedPr],
     under them: the batch PR and its turn, each PR's approval and issue
     (Approver.still_queued) and, last of all, the base's tip. A batch that
     changed is left to the next tick. The landing record is written just before
-    the merge, and dropped where GitHub refuses it; one with no answer keeps it for
-    the next tick. After the merge the batch branch is deleted. The Landing of a
-    batch merged, else None."""
+    the merge, and dropped where GitHub refuses it, which gives the batch up but
+    for a moved head; one with no answer keeps it for the next tick. After the merge
+    the batch branch is deleted. The Landing of a batch merged, else None."""
     pr, git = batch.pr, run.tick_run.ap.git
     what = "PR #%d" % pr.number
     if not still_due(what, "judge its turn again", lambda: (
@@ -424,5 +459,5 @@ def _merge_claimed(run: QueueRun, batch: OpenBatch, prs: Sequence[QueuedPr],
     if not end.unanswered:
         landing_drop(main, pr.number)
     if end.refusal:
-        _left_open(pr, end.refusal)
+        _repo_refused(run, pr, end.refusal)
     return None

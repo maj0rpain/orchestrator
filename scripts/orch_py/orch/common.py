@@ -443,6 +443,13 @@ def read_text(path: str) -> Optional[str]:
     return None if text is None else text.rstrip("\n")
 
 
+def epoch_kept(path: str, at: int) -> Optional[int]:
+    """The epoch second the file at <path> holds, as read at the epoch <at>; None
+    where it cannot be read, holds no epoch or one that is still to come."""
+    text = read_text(path) or ""
+    return int(text) if is_positive_int(text) and int(text) <= at else None
+
+
 def file_or_die(what: str, path: str, code: int = 1) -> str:
     """The whole text of the <what> file at <path> a verb was given, read as
     its bytes (read_existing_or_die), so gh is given them unchanged. Dies

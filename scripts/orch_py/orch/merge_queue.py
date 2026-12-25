@@ -69,13 +69,16 @@ class Turn(NamedTuple):
     """One PR's turn: its <move>, and why - for a wait the line to log, and
     for a limited one why the PR is set aside once it has lasted <limit>
     seconds, and whether it is a wait on the PR's <own> CI or mergeability
-    alone, which a look at the PR between two ticks can find over. For a merge,
-    <tip> is the base's tip that the PR was tested on."""
+    alone, which a look at the PR between two ticks can find over. <barred> says
+    that <why> is what the repo does to the PR and not what its checks found, so
+    that another PR would fare no better. For a merge, <tip> is the base's tip that
+    the PR was tested on."""
 
     move: Move
     why: str = ""
     limit: float = 0
     own: bool = False
+    barred: bool = False
     tip: str = ""
 
 
@@ -151,7 +154,7 @@ def turn_of(gh, bases: BaseReadings, pr: Union[QueuedPr, BatchPr], grace: float,
     checks = ci_counted(gh, pr.number)
     verdict = ci_classify(checks, "")
     if verdict.word == VERDICT_NONE:
-        return Turn(Move.WAIT_LIMITED, NO_CHECKS, grace, own=True)
+        return Turn(Move.WAIT_LIMITED, NO_CHECKS, grace, own=True, barred=True)
     if verdict.word == VERDICT_PENDING:
         pending = ", ".join(checks_in(checks, PENDING_BUCKETS))
         return Turn(Move.WAIT_LIMITED, WAITED_OUT + "checks are still pending: " + pending,
@@ -165,8 +168,8 @@ def turn_of(gh, bases: BaseReadings, pr: Union[QueuedPr, BatchPr], grace: float,
     if not mergeability.computed:
         return Turn(Move.WAIT_LIMITED,
                     WAITED_OUT + "GitHub has still not computed whether it can be merged", WAIT_MAX,
-                    own=True)
+                    own=True, barred=True)
     # GitHub would not refuse this merge to an admin the protection exempts.
     if mergeability.blocked:
-        return Turn(Move.SET_ASIDE, PROTECTED % pr.base)
+        return Turn(Move.SET_ASIDE, PROTECTED % pr.base, barred=True)
     return Turn(Move.MERGE, tip=base.tip)

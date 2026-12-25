@@ -1329,6 +1329,20 @@ def refusal_reason(failed: GhFailed) -> str:
     return gh_reason(failed.stderr)
 
 
+# GitHub's answer refusing what `gh pr create` asks: a client error status, or an
+# error of GraphQL's own but for the one it words a time-out with.
+_CREATE_REFUSED = re.compile(r"\bHTTP 4[0-9][0-9]\b|GraphQL: (?!Something went wrong)")
+
+
+def pr_create_refused(failed: GhFailed) -> bool:
+    """Whether GitHub refused the <failed> pr_create, so that it opened no PR and
+    there is none. False where GitHub gave no answer, and where a PR is open for
+    that branch already."""
+    if "already exists" in failed.stderr:
+        return False
+    return _CREATE_REFUSED.search(failed.stderr) is not None
+
+
 # The comment id a comment's URL ends in.
 _COMMENT_ID = re.compile(r"#issuecomment-([0-9]+)$")
 

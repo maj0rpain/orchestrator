@@ -17,15 +17,18 @@ resolves the conflict beside the queue, and keeps no turn meanwhile. With the
 setting merge-batch at 1 a batch PR of this clone still open is given up, and else
 the first PR in the order of the queue (queue_order, in orch/merge_queue.py) has
 the turn alone, one whose sync is going on included, and a conflict is met only in
-that turn. The steps on one PR are the Merge step module's (orch/merge_step.py),
-those on a batch the Batch step module's (orch/batch_step.py). This module imports
-autopilot.py, which imports it, for type checking only, never at run time.
+that turn. So it is too for a while on a base where the repo refused a batch
+(orch/batch_refusal.py), but that a batch PR still open there keeps its turn. The
+steps on one PR are the Merge step module's (orch/merge_step.py), those on a batch
+the Batch step module's (orch/batch_step.py). This module imports autopilot.py,
+which imports it, for type checking only, never at run time.
 """
 from __future__ import annotations
 
 from typing import List, Optional, Set
 
 from orch.base_ci import pr_head_fetched
+from orch.batch_refusal import refusal_holds
 from orch.batch_step import (base_failing, batch_branches, batch_build, batch_ended, batch_read,
                              batch_turn, leftover_cleared)
 from orch.common import warn
@@ -168,8 +171,10 @@ def _base_step(run: QueueRun, base: str, queue: List[Placed], listed: Optional[O
             return set()
     elif branch is not None and not leftover_cleared(run, base, branch):
         return set()
+    one_at_a_time = run.batch_limit == 1 or refusal_holds(run.tick_run.main, base,
+                                                          int(run.tick_run.ap.clock()))
     order = queue
-    if run.batch_limit > 1:
+    if not one_at_a_time:
         order = _conflicts_sent_off(run, base, queue)
         if github_paused(run.tick_run):
             return set()
@@ -177,10 +182,11 @@ def _base_step(run: QueueRun, base: str, queue: List[Placed], listed: Optional[O
         return set()
     if not order:
         return set()
-    if run.batch_limit == 1 or order[0].place is Place.FIX:
-        return _alone(run, order[0].pr)
-    if batch is not None:
+    first = order[0]
+    if batch is not None and first.place is not Place.FIX:
         return batch_turn(run, batch, [placed.pr for placed in order])
+    if one_at_a_time or first.place is Place.FIX:
+        return _alone(run, first.pr)
     free = sorted((placed for placed in order if not placed.pr.syncing),
                   key=lambda placed: (placed.pr.issue, placed.pr.number))
     begun = next((placed.pr for placed in free if _turn_begun(run, placed)), None)

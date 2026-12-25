@@ -189,9 +189,9 @@ from orch.ci import (FAILING_BUCKETS, VERDICT_FAILING, VERDICT_RUNNING, ci_count
                      ci_grace_or_die)
 from orch.ci_stop import ci_stop_detail, fix_ci_stop_detail
 from orch.common import (canonical_number, capture, capture_quiet, comment_file_or_die, die,
-                         err_line, exit_status, file_or_die, file_write_atomic, is_positive_int,
-                         lines_of, list_join, lines_print, plain_number, read_raw, read_text, rm_f,
-                         stderr_write, stdout_write, step_reason, subshell, warn)
+                         epoch_kept, err_line, exit_status, file_or_die, file_write_atomic,
+                         is_positive_int, lines_of, list_join, lines_print, plain_number, read_raw,
+                         rm_f, stderr_write, stdout_write, step_reason, subshell, warn)
 from orch.filed_finding import filing_labels_ready, finding_untriaged, ready_label
 from orch.flow_state import (flow_state_file, flow_state_get_many, require_state_exists,
                              state_write_many)
@@ -2176,8 +2176,8 @@ def housekeeping(tick_run: TickRun, labels_check: Callable[[], None]) -> None:
     ap, main = tick_run.ap, tick_run.main
     stamp = autopilot_dir(main) + "/housekeeping"
     now = int(ap.clock())
-    text = read_text(stamp) or ""
-    if is_positive_int(text) and int(text) <= now and now - int(text) <= HOUSEKEEPING_EVERY:
+    last = epoch_kept(stamp, now)
+    if last is not None and now - last <= HOUSEKEEPING_EVERY:
         return
     labels_check()
     if not file_write_atomic(stamp, "%d\n" % now):

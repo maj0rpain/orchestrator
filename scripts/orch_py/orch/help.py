@@ -171,9 +171,10 @@ orch.sh - deterministic operations for the orchestrator flow
                               PR in it is told in a comment, one GitHub still
                               shows open ten minutes later being closed, or
                               closes it when one of them or the base has
-                              changed; or, where no batch can be built or
-                              merge-batch is 1, it takes
-                              one approved PR, syncs it
+                              changed, or when the repo does not take it, and
+                              then builds none on that base for 24 hours; or,
+                              where no batch can be built or merge-batch is 1,
+                              it takes one approved PR, syncs it
                               in its side checkout when it lacks the base's
                               tip and the base has settled since the watcher's
                               last merge into it (it has a newer commit, or

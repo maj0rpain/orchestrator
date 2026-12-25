@@ -28,7 +28,7 @@ import re
 from typing import Container, NamedTuple, Optional, Tuple
 
 from orch.autopilot_session import autopilot_dir
-from orch.common import file_write_atomic, is_positive_int, read_text, rm_f_or_raise, warn
+from orch.common import epoch_kept, file_write_atomic, rm_f_or_raise, warn
 
 # The folders of the wait files: the merge queue's on the PRs it holds, those on
 # its batch PRs, and the recovery syncs'.
@@ -68,8 +68,7 @@ def wait_path(main: str, pr: int, head: str, on: WaitOn) -> str:
 def wait_since(main: str, pr: int, head: str, on: WaitOn, at: int) -> Optional[int]:
     """When the wait <on> of PR #<pr> at <head> began, by its file as read at the
     epoch <at>; None where it has no start."""
-    text = read_text(wait_path(main, pr, head, on)) or ""
-    return int(text) if is_positive_int(text) and int(text) <= at else None
+    return epoch_kept(wait_path(main, pr, head, on), at)
 
 
 def wait_start(main: str, pr: int, head: str, on: WaitOn, at: int) -> bool:

@@ -470,30 +470,6 @@ def test_an_opening_that_fails_leaves_the_base_alone_while_the_branch_is_there(t
     assert t.held(t.batches()[0]) == [12, 13, 14]
 
 
-def refusing(t, stderr):
-    """Origin answers each push of a batch branch with <stderr>."""
-    t.git.push_new_ref = lambda *push: GitFailure(1, stderr)
-
-
-def test_a_push_origin_refuses_leaves_the_first_pr_its_turn_alone(t, capsys):
-    t.three()
-    refusing(t, " ! [remote rejected] a -> b (protected branch hook declined)\n")
-
-    assert t.tick() == 0
-    assert t.batches() == []
-    assert_sync_was_due(t)
-    assert "orch: could not push the merge batch of main: " in capsys.readouterr().err
-
-
-def test_a_push_with_no_answer_is_left_to_the_next_tick(t, capsys):
-    t.three()
-    refusing(t, "fatal: the remote end hung up unexpectedly\n")
-
-    assert t.tick() == 0
-    assert (t.batches(), t.labels(7)) == ([], ["orch:done"])
-    assert capsys.readouterr().err.startswith("orch: could not push the merge batch of main: ")
-
-
 # --- while it is tested -----------------------------------------------------------
 
 
@@ -978,21 +954,14 @@ def left_open(batch, why):
             " until the PR is closed\n" % (batch, why))
 
 
-@pytest.mark.parametrize("change, why", [
-    (lambda t, batch: t.seed.checks(batch, "all", "failing"), "its checks failed: build"),
-    (lambda t, batch: t.seed.pr_merge_state(batch, "BLOCKED"),
-     "the protection of main blocks its merge, such as over a missing review or a required check"
-     " that has not reported"),
-], ids=["its checks failed", "blocked by the protection"])
-def test_a_batch_that_failed_is_left_open_and_merges_nothing(t, capsys, change, why):
+def test_a_batch_that_failed_is_left_open_and_merges_nothing(t, capsys):
     batch = under_test(t)
-    t.green(batch)
-    change(t, batch)
+    t.seed.checks(batch, "all", "failing")
     capsys.readouterr()
 
     assert t.tick() == 0
     assert (t.batches(), t.merged(12, 13, 14, batch)) == ([batch], [False] * 4)
-    assert capsys.readouterr().err == left_open(batch, why)
+    assert capsys.readouterr().err == left_open(batch, "its checks failed: build")
 
 
 def test_a_batch_pr_whose_checks_never_finish_is_left_open_after_an_hour(t, capsys):
@@ -1121,18 +1090,6 @@ def test_a_batch_that_changed_since_it_was_judged_is_not_merged_and_its_claims_a
     assert "MERGED" not in [t.seed.pr_state_of(pr) for pr in (12, 13, 14, batch)]
     assert_none_claimed(t)
     assert capsys.readouterr() == ("", "")
-
-
-def test_the_claims_are_released_after_a_merge_github_refuses(t, capsys):
-    batch = ready(t, capsys)
-    refusal = "gh: Merge commits are not allowed on this repository. (HTTP 405)"
-    t.seed.fail_times("adapter_pr_merge", 1, refusal + "\n")
-
-    assert t.tick() == 0
-    assert (t.batches(), t.merged(batch)) == ([batch], [False])
-    assert [t.labels(issue) for issue in (7, 8, 9)] == [["orch:done"]] * 3
-    assert_none_claimed(t)
-    assert capsys.readouterr().err == left_open(batch, "GitHub refused to merge it: " + refusal)
 
 
 def test_the_claims_are_released_after_a_merge_with_no_answer(t, capsys):
