@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.10.12
+
+Correct the review noun's docstrings, the module's and `ReviewCall`'s, on which path a helper's refusal names: a cross-noun or shared helper handed the checkout's handle names its root, and one handed the directory, or a path under it, names the directory. No behaviour changes.
+
 ## 7.10.11
 
 The docs linter's tests share one helper for a file that turns binary and one mechanism for a file that cannot be read, and their module docstrings name every kind of assertion they make (#6650). Only test code changes.
