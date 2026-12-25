@@ -32,7 +32,6 @@ the path the wrapper hands it.
 from __future__ import annotations
 
 import calendar
-import fcntl
 import os
 import re
 import subprocess
@@ -43,6 +42,7 @@ from orch.autopilot_session import autopilot_dir, iso_epoch
 from orch.common import (DIR_STAMP_FORMAT, DIR_STAMP_PATTERN, dir_stamp, die, file_write,
                          file_write_atomic, mkdir_p_or_die, plain_number, read_raw, read_text,
                          read_text_or_die, rm_f, rm_f_or_raise, warn)
+from orch.file_lock import file_lock_try
 
 
 def proc_start(pid: int, env: Mapping[str, str]) -> Optional[str]:
@@ -466,38 +466,19 @@ def watch_begin(pidfile: str, env: Mapping[str, str]) -> Optional[BinaryIO]:
 
 
 def _watch_lock(pidfile: str) -> BinaryIO:
-    """The watch pidfile <pidfile> opened - made when absent - and locked by
-    an exclusive, non-blocking flock, still the file at its path once
-    locked: one an exiting watch removed between the open and the lock is
-    closed, and the take tried again. Python opens it non-inheritable, so no
-    process the watch starts holds the lock, and unbuffered, so a record
-    write that fails leaves nothing for the close to write again. Dies as
-    watch_begin says."""
-    while True:
-        try:
-            hold = open(pidfile, "a+b", buffering=0)
-        except OSError:
-            die("could not write " + pidfile)
-        try:
-            fcntl.flock(hold.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            other = _held_record(hold)
-            hold.close()
-            die(_watch_refusal(other))
-        except OSError:
-            hold.close()
-            die("could not lock " + pidfile)
-        if _still_at(hold, pidfile):
-            return hold
-        hold.close()
-
-
-def _still_at(hold: BinaryIO, path: str) -> bool:
-    """Whether the open file <hold> is still the file at <path>."""
+    """The watch pidfile <pidfile> opened - made when absent - and held by
+    its lock, as file_lock_try takes it. Dies as watch_begin says."""
     try:
-        return os.path.samestat(os.fstat(hold.fileno()), os.stat(path))
+        tried = file_lock_try(pidfile, make=True)
     except OSError:
-        return False
+        die("could not write " + pidfile)
+    if tried.refused is None:
+        return tried.file
+    other = _held_record(tried.file)
+    tried.file.close()
+    if isinstance(tried.refused, BlockingIOError):
+        die(_watch_refusal(other))
+    die("could not lock " + pidfile)
 
 
 def _held_record(hold: BinaryIO) -> str:

@@ -817,16 +817,18 @@ orch.sh - deterministic operations for the orchestrator flow
                               unless the branch is the run's own (the flow's,
                               or a quick/<parent>-<slug> made by branch off),
                               then discard its stray work, then per leftover
-                              ticket - reported and merged: close it, remove
-                              its worktree; reported, unmerged: ticket merge
+                              ticket, a ticket branch of the run's branch with
+                              no worktree included - reported and merged: close
+                              it, remove its worktree and branch; reported,
+                              unmerged, its worktree still there: ticket merge
                               it (conflict <n>, exit 3), close, remove;
-                              otherwise discard it so it is rebuilt. One line
-                              per action; a failed write exits 1 naming the
-                              ticket. Exits 1 too when git clean leaves a path
-                              on the run's branch or in a ticket worktree,
-                              after discarding the rest, naming the path, such
-                              as a nested repository in a checkout the plugin
-                              did not make
+                              otherwise discard it, its saved report first, so
+                              it is rebuilt. One line per action; a failed
+                              write exits 1 naming the ticket. Exits 1 too
+                              when git clean leaves a path on the run's branch
+                              or in a ticket worktree, after discarding the
+                              rest, naming the path, such as a nested
+                              repository in a checkout the plugin did not make
   ticket merge <n>            land ticket <n>'s branch on the branch it was
                               forked from: rebase it onto that branch's tip
                               inside its ticket worktree, then fast-forward
@@ -847,7 +849,9 @@ orch.sh - deterministic operations for the orchestrator flow
                               in the clone's shared info/exclude, and print
                               the worktree's absolute path. Refuses when that
                               worktree or branch already exists; a failure
-                              after the branch is made leaves nothing behind
+                              after the branch is made leaves nothing behind,
+                              and a branch a killed run left is discarded by
+                              ticket reclaim
   ticket-worktree list        print <n> <path> for each ticket worktree under
                               this checkout's .orchestrator/worktrees/ only;
                               nothing, exit 0, when there are none
@@ -881,7 +885,18 @@ orch.sh - deterministic operations for the orchestrator flow
                               that already exists, and one whose folder is
                               gone while git still records a worktree there,
                               naming the commands that clear the record; a
-                              failed fetch or marker write leaves no worktree
+                              failed fetch leaves no worktree. A failed marker
+                              write takes the worktree this run made back out,
+                              unless git refuses: then the worktree stays and
+                              the error names it.
+                              Run again after a killed or failed run that left
+                              its worktree, it finishes that worktree with this
+                              run's --issue, fetching nothing, and prints its
+                              path. A failed marker write leaves that worktree
+                              where it is. One with uncommitted changes or
+                              untracked files, or whose status cannot be read,
+                              is refused, naming the commands that clear it,
+                              and so is a name another run is still adding
   side-checkout list          print <slug> <path> and then its flow
                               (flow <slug> <phase> #<issue>), its branch
                               (branch <name>), or (no branch), for each side

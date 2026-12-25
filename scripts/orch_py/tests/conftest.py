@@ -18,6 +18,7 @@ import builtins
 import calendar
 import contextlib
 import errno
+import fcntl
 import functools
 import hashlib
 import io
@@ -1545,6 +1546,27 @@ def refuse(monkeypatch, name, entry):
         return real(path, *args, **kwargs)
 
     monkeypatch.setattr(os, name, refused)
+
+
+def before_first_call(monkeypatch, owner, name, act):
+    """<act>, called once, just before the first call of <owner>'s <name> - a
+    class's method or a module's function - goes on."""
+    real, acts = getattr(owner, name), [act]
+
+    def acting(*args):
+        while acts:
+            acts.pop()()
+        return real(*args)
+
+    monkeypatch.setattr(owner, name, acting)
+
+
+def fail_every_lock(monkeypatch):
+    """Every lock fails from here on, other than by being held."""
+    def failing(file, operation):
+        raise OSError(errno.ENOLCK, "No locks available")
+
+    monkeypatch.setattr(fcntl, "flock", failing)
 
 
 def linked_worktree(tmp_path, path, marker=None):
