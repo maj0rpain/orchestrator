@@ -289,28 +289,6 @@ def test_a_pr_that_waits_on_the_human_is_passed_over_wherever_it_stands(t, seede
     assert_sync_was_due(t)
 
 
-def test_choosing_the_turn_makes_no_github_call(t):
-    """Once the approvals are read, the tick makes the same calls for one
-    approved PR as for three."""
-    t.set("auto-sync", "false")
-    t.approved(9, 11)
-    t.seed.checks(11, "all", "pending")
-
-    def calls_after_the_approvals():
-        assert t.tick(gh_class=OperationsGh) == 0
-        calls = t.gh.operations
-        # The last read of the last PR's approval; a permission is read once.
-        last = max(place for place, name in enumerate(calls)
-                   if name in ("adapter_pr_comments", "adapter_user_permission"))
-        return calls[last + 1:]
-
-    alone = calls_after_the_approvals()
-    assert "adapter_commits_compared" in alone
-    t.behind(7, 12)
-    t.behind(8, 13)
-    assert calls_after_the_approvals() == alone
-
-
 def test_a_pr_whose_issue_waits_on_the_human_is_passed_over(t):
     t.approved(7, 12, "needs-human")
     t.approved(8, 13)

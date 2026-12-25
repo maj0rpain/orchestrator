@@ -165,7 +165,10 @@ orch.sh - deterministic operations for the orchestrator flow
                               with its base first, then one being synced, then
                               the oldest issue's - syncs it
                               in its side checkout when it lacks the base's
-                              tip, merges it once its CI is green, or
+                              tip and the base has settled since the watcher's
+                              last merge into it (it has a newer commit, or
+                              30 seconds have passed), merges it once its CI
+                              is green, or
                               sets it aside with needs-human when its CI failed,
                               it could not be synced, a wait on it ran too long,
                               the base's protection blocks it or GitHub refused,

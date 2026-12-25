@@ -128,9 +128,10 @@ def base_ci_read(gh, git, base: str) -> BaseCi:
 class BaseReadings:
     """One tick's newest reading of each base branch's CI (base_ci_read),
     through the gh adapter <gh> and the git adapter <git>: the watch over the
-    bases reads first, the merge queue reads afresh, and sync detection and
-    pickup take over what they read. A
-    failed read is kept too, so no base is read again for each PR into it."""
+    bases reads first; the merge queue takes that over to choose whose turn it
+    is, and reads afresh for the turn itself; and sync detection and pickup take
+    over the newest of these. A failed read is kept too, so no base is read
+    again for each PR into it."""
 
     def __init__(self, gh, git) -> None:
         self._gh = gh
