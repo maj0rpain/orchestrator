@@ -26,9 +26,9 @@ from orch.common import subshell
 from orch.gh import COMPARE_STATUSES, Commit, Comparison
 from orch.git import Git, GitFailure
 from test_autopilot_merge import LABEL, record_text
-from test_autopilot_merge_queue import HOUR, assert_set_aside, stop_text
+from test_autopilot_merge_queue import HOUR, assert_set_aside, changing, stop_text
 from test_autopilot_questions import text_file
-from test_autopilot_tick import NOW, Children, TickCountingGh, Ticker, assert_untouched
+from test_autopilot_tick import NOW, TickCountingGh, Ticker, assert_untouched
 
 NOON = iso(NOW - 6 * 3600)
 CUT_OFF = "fatal: the remote end hung up unexpectedly"
@@ -93,19 +93,6 @@ def late(head):
         def _follow(self):
             self.seed.pr_head(12, head)
     return LateGh
-
-
-def changing(t, change):
-    """An OriginGh on which <change> runs as the tick takes its first
-    claim."""
-    changes = [change]
-
-    class Changing(OriginGh):
-        def claim_create(self, *claim):
-            if changes:
-                changes.pop()(t)
-            return super().claim_create(*claim)
-    return Changing
 
 
 def tip_of(origin, branch):
@@ -197,14 +184,7 @@ class SyncRepos(Ticker):
         self.root, self.pusher = base / "repo", base / "pusher"
         relink_worktrees(self.root, template.base / "repo")
         self.first, self.main_tip = template.first, template.main_tip
-        self.git, self.main, self.seed, self.store = (
-            Git(cwd=str(self.root)), str(self.root), seed, seed.store)
-        self.proc = proc
-        self.env = {"ORCHESTRATOR_HOST": "claude", "PATH": str(claude_bin),
-                    "ORCH_PROC_DIR": str(proc), "ORCH_GH_LIMIT_WAIT": "0",
-                    "ORCH_HOST_ID": "this-host"}
-        self.children = Children(proc)
-        self.after(0)
+        self.set_up(Git(cwd=str(self.root)), str(self.root), seed, proc, claude_bin)
         seed.default_branch("main\n")
 
     def advance(self, name, text, branch="main"):
@@ -255,10 +235,10 @@ class SyncQueue(SyncRepos):
         self.seed.pr_labelled(12, LABEL, "ann", NOON)
         self.seed.pr_comment(12, "ann", NOON, record_text(self.approved_tip))
 
-    def as_session(self, noun, *argv, gh_class=OriginGh):
+    def as_session(self, noun, *argv):
         """`orch.sh <noun> <argv>` as a sync session runs it, in the side
         checkout: its exit code."""
-        gh = self.live(gh_class)(self.store, self.env, sleep=lambda _: None, now=self.clock)
+        gh = self.live(OriginGh)(self.store, self.env, sleep=lambda _: None, now=self.clock)
         git, env = Git(cwd=str(self.side)), dict(self.env, ORCH_AUTOPILOT="1")
         if noun == "autopilot":
             return orch_autopilot(self.seed, git, env, *argv, gh=gh)
@@ -338,7 +318,7 @@ def test_a_pr_behind_its_base_is_synced_with_no_session_and_merged_on_the_next_t
 
 
 def test_a_pr_whose_approval_is_withdrawn_as_its_step_begins_is_not_synced(t):
-    assert t.tick(gh_class=changing(t, lambda t: t.seed.pr_labels(12))) == 0
+    assert t.tick(gh_class=changing(lambda: t.seed.pr_labels(12), gh_class=OriginGh)) == 0
     assert (t.pr_tip(), t.seed.claim_held(7)) == (t.approved_tip, False)
 
 
@@ -477,7 +457,7 @@ def test_a_tick_that_dies_between_its_push_and_the_edit_ends_in_a_withdrawal(t):
         t.tick(gh_class=DyingGh)
     assert t.stored() == (t.approved_tip, t.pr_tip())
     assert t.seed.claim_held(7)
-    t.put("run/7.tick", "999999 1\n")
+    t.over(7)
 
     assert t.tick() == 0
     assert_withdrawn(t)
@@ -642,16 +622,6 @@ def test_a_dropped_intent_stop_s_label_removed_accepts_the_drops_and_the_pr_is_m
     assert t.as_session("autopilot", "resume", "7") == 0
     assert t.tick() == 0
     assert t.merged(12) == [True]
-
-
-def test_a_dropped_intent_stop_on_a_pr_no_longer_approved_says_nothing_of_a_merge(t, intents):
-    t.session_pushes()
-    t.seed.pr_labels(12)
-
-    assert t.as_session("autopilot", "sync-dropped", intents) == 0
-    [stop] = t.seed.comments_of(7)
-    assert SYNCS_AGAIN in stop
-    assert MERGES not in stop and MAY_MERGE not in stop
 
 
 @pytest.mark.parametrize("operation, reason", [

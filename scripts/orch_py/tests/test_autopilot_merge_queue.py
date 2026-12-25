@@ -40,16 +40,6 @@ class Queue(Ticker):
         self.seed.pr_comment(pr, "ann", NOON, record_text(head_of(pr)))
         self.seed.compared(tip, head_of(pr), "ahead")
 
-    def over(self, issue):
-        """The tick that took the claim on issue #<issue> gone: its tick
-        record names no live process."""
-        self.put("run/%d.tick" % issue, "999999 1\n")
-
-    def waits(self):
-        """The names of the wait files kept."""
-        folder = self.path("merge-wait")
-        return sorted(os.listdir(folder)) if os.path.isdir(folder) else []
-
     def merged(self, *prs):
         """Whether each of PRs <prs> is merged."""
         return [self.seed.pr_state_of(pr) == "MERGED" for pr in prs]
@@ -78,25 +68,19 @@ def test_a_green_pr_up_to_date_with_its_base_is_merged_and_its_claim_released(t,
         "PR #12: merged into main at %s\n" % head_of(12), "")
 
 
-class MovingGh(TickCountingGh):
-    """A GitHub on which <while_judging> runs once the tick has read the
-    base's tip, as the tick reads the PR's mergeability."""
-
-    while_judging = staticmethod(lambda: None)
-
-    def pr_mergeability(self, n):
-        self.while_judging()
-        return super().pr_mergeability(n)
-
-
 def moving(change):
-    """A MovingGh whose <change> runs while the tick judges a PR."""
-    return type("Moving", (MovingGh,), {"while_judging": staticmethod(change)})
+    """A TickCountingGh on which <change> runs once the tick has read the
+    base's tip, as the tick reads the PR's mergeability."""
+    class Moving(TickCountingGh):
+        def pr_mergeability(self, n):
+            change()
+            return super().pr_mergeability(n)
+    return Moving
 
 
-def changing(change):
-    """A TickCountingGh on which <change> runs as the tick takes a claim."""
-    class Changing(TickCountingGh):
+def changing(change, gh_class=TickCountingGh):
+    """A <gh_class> on which <change> runs as the tick takes a claim."""
+    class Changing(gh_class):
         def claim_create(self, *claim):
             change()
             return super().claim_create(*claim)
@@ -545,7 +529,7 @@ def test_removing_needs_human_starts_a_fresh_wait(t):
     waiting(t)
     t.after(HOUR)
     assert t.tick() == 0
-    assert (t.labels(7), t.waits()) == (["needs-human", "orch:done"], [])
+    assert (t.labels(7), t.kept("merge-wait")) == (["needs-human", "orch:done"], [])
 
     # Lifted before any tick has seen it.
     t.seed.labels(7, "orch:done")
@@ -561,11 +545,11 @@ def test_removing_needs_human_starts_a_fresh_wait(t):
 
 def test_a_merge_ends_the_wait(t):
     waiting(t)
-    assert t.waits() == [WAIT_FILE]
+    assert t.kept("merge-wait") == [WAIT_FILE]
 
     t.seed.checks(12, "all", "green")
     assert t.tick() == 0
-    assert (t.merged(12), t.waits()) == ([True], [])
+    assert (t.merged(12), t.kept("merge-wait")) == ([True], [])
 
 
 @pytest.mark.parametrize("change", [
@@ -583,7 +567,7 @@ def test_a_tick_that_finds_the_pr_out_of_the_queue_ends_its_wait(t, change):
     change(t)
 
     assert t.tick() == 0
-    assert [name for name in t.waits() if name.startswith("12-")] == []
+    assert [name for name in t.kept("merge-wait") if name.startswith("12-")] == []
 
 
 def test_a_label_removed_and_added_back_between_two_ticks_starts_a_fresh_wait(t):
@@ -646,7 +630,7 @@ def test_a_wait_file_that_cannot_be_removed_is_warned_of_and_tried_again(t, caps
     os.rmdir(blocked)
     t.put("merge-wait/" + WAIT_FILE, "%d\n" % NOW)
     assert t.tick() == 0
-    assert (t.waits(), capsys.readouterr().err) == ([], "")
+    assert (t.kept("merge-wait"), capsys.readouterr().err) == ([], "")
 
 
 def test_wait_files_that_cannot_be_listed_are_warned_of_and_the_queue_goes_on(t, capsys):
@@ -668,7 +652,7 @@ def test_a_failed_read_neither_starts_nor_ends_a_wait(t, operation):
     t.seed.checks(12, "all", "pending")
     t.seed.fail_times(operation, 1, "HTTP 502")
     assert t.tick() == 0
-    assert t.waits() == []
+    assert t.kept("merge-wait") == []
 
     t.after(60)
     assert t.tick() == 0
