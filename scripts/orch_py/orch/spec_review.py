@@ -59,6 +59,7 @@ from orch.flow_state import STATE_UNREADABLE_MSG, flow_state_file, flow_state_ge
 from orch.gh import adapter_of
 from orch.handoff import handoff_store
 from orch.host import flow_cmd
+from orch.markdown import code_block
 from orch.repo import RepoPin
 from orch.root import working_directory
 from orch.spec_review_batch import (SPEC_REVIEW_LENSES, TITLES, Edited, Violations, lens_known,
@@ -304,19 +305,10 @@ def quoted(text: str) -> str:
     return "".join("> %s\n" % line if line else ">\n" for line in text.split("\n"))
 
 
-def code_fenced(text: str) -> str:
-    """<text> in a code block whose fence of backticks is longer than any run
-    of backticks in it, so a fence in the text stays text."""
-    fence = "```"
-    while fence in text:
-        fence += "`"
-    return "%s\n%s\n%s" % (fence, text, fence)
-
-
 def edit_view(edit) -> str:
     """An edit's Current and Proposed, both in full."""
     return "\n**Current**\n\n%s\n\n**Proposed**\n\n%s\n" % (
-        code_fenced(edit.anchor), code_fenced(edit.replace))
+        code_block(edit.anchor.split("\n")), code_block(edit.replace.split("\n")))
 
 
 def item_view(batch, item) -> str:

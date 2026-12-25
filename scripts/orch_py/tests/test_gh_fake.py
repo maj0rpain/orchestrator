@@ -7,7 +7,7 @@ import pytest
 
 from conftest import (BLOCKER_LISTING, FLOW_LISTING, FOREIGN_BLOCKER, FOREIGN_MERGE,
                       MAIN_MERGE, UAT_MERGE, blocker_line, fake)
-from orch.gh import (AnyStateIssue, ApprovalPr, AuthoredIssue, Authorship, CommitCheck, GhFailed,
+from orch.gh import (ApprovalPr, AuthoredIssue, Authorship, CommitCheck, GhFailed,
                      IssueBlocker, LabelAddition, ListedPr, PrStateRefs, Unparsed)
 from orch.gh_fake import FakeGh, SeededCheck
 
@@ -447,7 +447,7 @@ def test_an_authored_listing_gives_the_open_issues_with_the_label(seed):
     seed.issue(9, "open", "bug")
 
     assert fake(seed).issues_labelled_authored("base-broken") == [
-        AuthoredIssue(7, Authorship("eve", "NONE", "bob", ""), "text\n")]
+        AuthoredIssue(7, "open", Authorship("eve", "NONE", "bob", ""), "text\n")]
 
 
 def test_a_listing_of_any_state_gives_the_closed_issues_with_the_label_too_newest_first(seed):
@@ -461,7 +461,7 @@ def test_a_listing_of_any_state_gives_the_closed_issues_with_the_label_too_newes
     assert [(row.number, row.state) for row in
             fake(seed).issues_labelled_any_state("base-broken")] == [
         (10, "open"), (9, "not-planned"), (7, "duplicate")]
-    assert fake(seed).issues_labelled_any_state("base-broken")[-1] == AnyStateIssue(
+    assert fake(seed).issues_labelled_any_state("base-broken")[-1] == AuthoredIssue(
         7, "duplicate", Authorship("eve", "NONE", "bob", ""), "text\n")
 
 

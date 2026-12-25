@@ -524,3 +524,16 @@ def test_a_github_limit_met_by_one_close_leaves_the_next_issue_to_a_later_tick(e
 
     assert e.tick() == 0
     assert (e.state(50), e.state(51)) == ("OPEN", "OPEN")
+
+
+def test_a_github_limit_met_by_one_merged_fix_s_close_leaves_its_base_to_a_later_tick(e):
+    # Off, so that only the base of the two issues is watched.
+    e.unwatched()
+    for n, pr in [(50, 12), (51, 13)]:
+        e.worked(n, "orch:done", base="uat")
+        e.merged_fix(n, pr, base="uat")
+    e.seed.fail_times("adapter_issue_close", 1, API_LIMIT + "\n")
+
+    assert e.tick(gh_class=OperationsGh) == 0
+    assert (e.state(50), e.state(51)) == ("OPEN", "OPEN")
+    assert "adapter_commit_checks" not in e.gh.operations

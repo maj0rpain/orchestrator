@@ -229,14 +229,6 @@ def test_a_rate_limit_met_by_a_rerun_ends_the_tick_and_the_calls(t, capsys):
     assert "refused" not in capsys.readouterr().err
 
 
-def test_off_reads_and_reruns_nothing(t):
-    t.set("base-breakage", "off")
-    t.seed.commit_checks(TIP, failed(42))
-
-    assert t.tick(gh_class=CountingGh) == 0
-    assert (t.seed.reruns(), t.gh.commits_read, t.gh.open_pr_reads) == ([], [], 0)
-
-
 def test_a_tick_reads_each_base_once_and_lists_the_open_prs_once(t):
     failing_bases(t, main=40, uat=41)
     for issue, pr, base in [(7, 12, "main"), (8, 13, "main"), (9, 14, "uat")]:

@@ -40,6 +40,7 @@ from orch.common import (ORCH_DIR_NAME, die, is_number, lines_print, plain_numbe
                          require_poll_knobs, warn)
 from orch.flow_state import recorded_number
 from orch.gh import Check, CommitCheck, GhFailed, gh_reason
+from orch.markdown import code_block
 from orch.wait import Guard, StoredTotal, still_running, wait_block
 
 # --- the CI gate ---------------------------------------------------------------
@@ -85,7 +86,7 @@ def linked_job(link: str) -> str:
 def ci_names_block(names: Sequence[str]) -> str:
     """The checks <names> as a comment lists them: one a line in a code block,
     so that a name, which others chose, @mentions nobody."""
-    return "```text\n%s```" % "".join("- %s\n" % " ".join(name.split()) for name in names)
+    return code_block(["- " + " ".join(name.split()) for name in names], "text")
 
 
 # The verdict words, printed as they are: every Verdict carries one. A

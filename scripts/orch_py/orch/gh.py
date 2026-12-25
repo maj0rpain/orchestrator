@@ -344,19 +344,9 @@ LABELLED_BODY_LISTING = Listing(
 
 
 class AuthoredIssue(NamedTuple):
-    """One open issue of a listing that tells who wrote it: its number, its
-    Authorship, by which the trust rule judges it, and its body as GitHub
-    stores it, carriage returns kept."""
-
-    number: int
-    authorship: Authorship
-    body: str
-
-
-class AnyStateIssue(NamedTuple):
-    """One issue, open or closed, of a listing that tells who wrote it: its
-    number, its state word, as IssueBlocker's, its Authorship and its body, both
-    as AuthoredIssue's."""
+    """One issue of a listing that tells who wrote it: its number, its state
+    word, as IssueBlocker's, its Authorship, by which the trust rule judges it,
+    and its body as GitHub stores it, carriage returns kept."""
 
     number: int
     state: str
@@ -1482,19 +1472,27 @@ def candidate_row(value: object) -> Tuple[CandidateRow, Optional[str]]:
                         ), parent.foreign
 
 
-# The GraphQL query and --jq behind issues_labelled_authored: the open issues
-# carrying the label passed as $label, oldest first, 100 a page, on
-# CANDIDATE_ROWS_QUERY's pattern, each with its authorship and its body. No
-# search, whose index trails an issue's creation.
-AUTHORED_ISSUES_QUERY = (
-    "query($owner: String!, $name: String!, $label: String!, $endCursor: String)"
-    " { repository(owner: $owner, name: $name) { issues(states: OPEN, labels: [$label],"
-    " orderBy: {field: CREATED_AT, direction: ASC}, first: 100, after: $endCursor)"
-    " { pageInfo { hasNextPage endCursor } nodes { number " + AUTHORSHIP_SELECTION
-    + " body } } } }"
-)
+def _authored_issues_query(states: str, direction: str) -> str:
+    """The GraphQL query for the issues in <states> carrying the label passed as
+    $label, by creation in <direction>, 100 a page, on CANDIDATE_ROWS_QUERY's
+    pattern, each with its state and close reason, its authorship and its body.
+    No search, whose index trails an issue's creation."""
+    return (
+        "query($owner: String!, $name: String!, $label: String!, $endCursor: String)"
+        " { repository(owner: $owner, name: $name) { issues(states: " + states
+        + ", labels: [$label], orderBy: {field: CREATED_AT, direction: " + direction
+        + "}, first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor }"
+        " nodes { number state stateReason " + AUTHORSHIP_SELECTION + " body } } } }"
+    )
+
+
+# The queries behind issues_labelled_authored, the open issues, oldest first, and
+# issues_labelled_any_state, open or closed, newest first; and the --jq of both.
+AUTHORED_ISSUES_QUERY = _authored_issues_query("OPEN", "ASC")
+ANY_STATE_ISSUES_QUERY = _authored_issues_query("[OPEN, CLOSED]", "DESC")
 AUTHORED_ISSUES_JQ = (
-    ".data.repository.issues.nodes[] | [.number, " + AUTHORSHIP_JQ_FIELDS + ", .body] | tojson"
+    ".data.repository.issues.nodes[] | [.number, .state, .stateReason, " + AUTHORSHIP_JQ_FIELDS
+    + ", .body] | tojson"
 )
 
 
@@ -1502,34 +1500,9 @@ def authored_issue(value: object) -> AuthoredIssue:
     """One decoded AUTHORED_ISSUES_JQ array as its AuthoredIssue. Raises
     Unparsed "gh answered a listing that does not parse" on a value that is not
     one."""
-    number, author, association, editor, renamer, body = _json_fields(
-        value, _json_number, *[_json_string] * 5)
-    return AuthoredIssue(number, Authorship(author, association, editor, renamer), body)
-
-
-# The GraphQL query and --jq behind issues_labelled_any_state: the issues, open
-# or closed, carrying the label passed as $label, newest first, 100 a page, each
-# with its state and close reason and what AUTHORED_ISSUES_QUERY gives.
-ANY_STATE_ISSUES_QUERY = (
-    "query($owner: String!, $name: String!, $label: String!, $endCursor: String)"
-    " { repository(owner: $owner, name: $name) { issues(states: [OPEN, CLOSED], labels: [$label],"
-    " orderBy: {field: CREATED_AT, direction: DESC}, first: 100, after: $endCursor)"
-    " { pageInfo { hasNextPage endCursor } nodes { number state stateReason "
-    + AUTHORSHIP_SELECTION + " body } } } }"
-)
-ANY_STATE_ISSUES_JQ = (
-    ".data.repository.issues.nodes[] | [.number, .state, .stateReason, " + AUTHORSHIP_JQ_FIELDS
-    + ", .body] | tojson"
-)
-
-
-def any_state_issue(value: object) -> AnyStateIssue:
-    """One decoded ANY_STATE_ISSUES_JQ array as its AnyStateIssue. Raises
-    Unparsed "gh answered a listing that does not parse" on a value that is not
-    one."""
     number, state, reason, author, association, editor, renamer, body = _json_fields(
         value, _json_number, _json_string, _json_string_or_null, *[_json_string] * 5)
-    return AnyStateIssue(number, _issue_state_word(state, reason),
+    return AuthoredIssue(number, _issue_state_word(state, reason),
                          Authorship(author, association, editor, renamer), body)
 
 
@@ -2313,21 +2286,21 @@ class Gh:
     def issues_labelled_authored(self, label: str) -> List[AuthoredIssue]:
         """The open issues carrying <label>, oldest first and cut at the
         issue-list limit - the lesser of it and GitHub's search cap, the newest
-        dropped - each with its Authorship and its body, in one paged GraphQL
-        read, warning when the cut is reached."""
+        dropped - each with its state word, its Authorship and its body, in one
+        paged GraphQL read, warning when the cut is reached."""
         rows = self._paged_graphql_cut(AUTHORED_ISSUES_QUERY, AUTHORED_ISSUES_JQ, authored_issue,
                                        ["label=" + label])
         labelled_limit_warn(self.env, len(rows), label)
         return rows
 
-    def issues_labelled_any_state(self, label: str) -> List[AnyStateIssue]:
+    def issues_labelled_any_state(self, label: str) -> List[AuthoredIssue]:
         """The issues carrying <label>, open or closed, newest first and cut at
         the issue-list limit - the lesser of it and GitHub's search cap, the
         oldest dropped with no warning, since a caller wants the newest - each
         with its state word, its Authorship and its body, in one paged GraphQL
         read."""
-        return self._paged_graphql_cut(ANY_STATE_ISSUES_QUERY, ANY_STATE_ISSUES_JQ,
-                                       any_state_issue, ["label=" + label])
+        return self._paged_graphql_cut(ANY_STATE_ISSUES_QUERY, AUTHORED_ISSUES_JQ,
+                                       authored_issue, ["label=" + label])
 
     def issue_create(self, title: str, body: str, labels: Sequence[str]) -> int:
         """Files the issue under every label named, its body the text <body>;

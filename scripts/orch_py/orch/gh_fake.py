@@ -305,7 +305,7 @@ from orch import gh as real
 from orch.autopilot_session import epoch_iso
 from orch.common import (canonical_number, file_lines, file_write, plain_number, read_raw,
                          read_text, rm_f_or_raise, rm_rf_or_raise, stderr_write, trim)
-from orch.gh import (COMPLETED, AnyStateIssue, ApprovalPr, AuthoredIssue, Authorship, CandidateRow,
+from orch.gh import (COMPLETED, ApprovalPr, AuthoredIssue, Authorship, CandidateRow,
                      Check, Checks, Commit, CommitCheck, Comparison, FlowRow, GhFailed, IssueRow,
                      LabelAddition, LabelledBody, LabelledPr, Limits, ListedPr, MergedPr,
                      MergedPrCreated, MergedPrHead, Mergeability, MergeRefusal, OpenPr,
@@ -1470,19 +1470,22 @@ class FakeGh:
 
     def issues_labelled_authored(self, label: str) -> List[AuthoredIssue]:
         self._failing("adapter_issues_labelled_authored")
-        rows = [AuthoredIssue(n, self._authorship_of(n), _body(self.store, n) or "")
-                for n in self._labelled_open(label)]
+        rows = [self._authored_issue(n) for n in self._labelled_open(label)]
         real.labelled_limit_warn(self.env, len(rows), label)
         return rows
 
-    def issues_labelled_any_state(self, label: str) -> List[AnyStateIssue]:
+    def issues_labelled_any_state(self, label: str) -> List[AuthoredIssue]:
         self._failing("adapter_issues_labelled_any_state")
         labelled = [n for n in reversed(_canonical_numbers(_store_path(self.store, "issues")))
                     if not _pull(self.store, n)
                     and real.label_listed(_labels(self.store, n), label)]
-        return [real.any_state_issue([n, _state(self.store, n), self._graphql_reason(n),
-                                      *self._authorship_of(n), _body(self.store, n) or ""])
+        return [self._authored_issue(n)
                 for n in labelled[:real.effective_issue_list_limit(self.env)]]
+
+    def _authored_issue(self, n: int) -> AuthoredIssue:
+        """Issue #<n> as a listing that tells who wrote it gives it."""
+        return real.authored_issue([n, _state(self.store, n), self._graphql_reason(n),
+                                    *self._authorship_of(n), _body(self.store, n) or ""])
 
     def issue_create(self, title: str, body: str, labels: Sequence[str]) -> int:
         self._failing("adapter_issue_create")

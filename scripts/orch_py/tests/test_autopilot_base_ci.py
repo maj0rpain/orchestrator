@@ -49,6 +49,7 @@ def t(tmp_path, seed, proc, claude_bin, monkeypatch):
     detected = Detected(tmp_path, seed, proc, claude_bin)
     detected.base(TIP)
     detected.full()
+    detected.unwatched()
     return detected
 
 
@@ -56,7 +57,6 @@ def t(tmp_path, seed, proc, claude_bin, monkeypatch):
 
 
 def test_a_conflicting_pr_gets_its_sync_request_only_once_its_base_is_not_failing(t, capsys):
-    t.unwatched()
     t.pr(7, 12, "CONFLICTING", "green")
     t.seed.commit_checks(TIP, PASSED, FAILED)
     before = t.seed.settled()
@@ -96,7 +96,6 @@ def waits_line(pr, commit, failed):
 
 
 def test_a_failing_pr_on_a_failing_base_gets_one_notice_and_waits_with_no_label(t, capsys):
-    t.unwatched()
     t.pr(7, 12)
     t.seed.commit_checks(TIP, PASSED, FAILED, CANCELLED)
 
@@ -117,7 +116,6 @@ def test_a_failing_pr_on_a_failing_base_gets_one_notice_and_waits_with_no_label(
 
 
 def test_a_new_head_on_a_base_that_still_fails_gets_a_notice_of_its_own(t):
-    t.unwatched()
     t.pr(7, 12)
     t.seed.commit_checks(TIP, FAILED)
     assert t.tick() == 0
@@ -129,7 +127,6 @@ def test_a_new_head_on_a_base_that_still_fails_gets_a_notice_of_its_own(t):
 
 
 def test_a_notice_by_someone_untrusted_does_not_count(t):
-    t.unwatched()
     t.pr(7, 12)
     t.seed.commit_checks(TIP, FAILED)
     forged = marker_of("base-notice", head_of(12)) + "\nNothing to see."
@@ -140,7 +137,6 @@ def test_a_notice_by_someone_untrusted_does_not_count(t):
 
 
 def test_a_conflicting_pr_that_is_failing_too_gets_the_notice_with_its_one_line(t, capsys):
-    t.unwatched()
     t.pr(7, 12, "CONFLICTING")
     t.seed.commit_checks(TIP, FAILED)
 
@@ -153,7 +149,6 @@ def test_a_conflicting_pr_that_is_failing_too_gets_the_notice_with_its_one_line(
 
 
 def test_a_notice_that_cannot_be_posted_is_warned_about_and_posted_by_the_next_tick(t, capsys):
-    t.unwatched()
     t.pr(7, 12)
     t.seed.commit_checks(TIP, FAILED)
     t.seed.fail_times("adapter_pr_comment", 1, "HTTP 502")
@@ -168,12 +163,14 @@ def test_a_notice_that_cannot_be_posted_is_warned_about_and_posted_by_the_next_t
 
 
 def test_a_check_whose_name_holds_a_mention_stands_in_the_notice_s_code_block(t):
-    t.unwatched()
     t.pr(7, 12)
     t.seed.commit_checks(TIP, ("fail", "@octo ```"))
 
     assert t.tick() == 0
-    assert t.seed.pr_comments_of(12) == [notice_text(head_of(12), TIP, "@octo ```")]
+    notice = notice_text(head_of(12), TIP, "@octo ```")
+    # A fence longer than the name's own backticks.
+    assert t.seed.pr_comments_of(12) == [notice.replace(
+        "```text\n- @octo ```\n```", "````text\n- @octo ```\n````")]
 
 
 # --- which PRs, and which failure -----------------------------------------------------
@@ -211,7 +208,6 @@ def test_a_pr_that_sync_detection_does_not_act_on_gets_no_notice_and_no_line(t, 
 
 
 def test_a_failed_check_that_is_not_required_is_no_failing_pr_and_its_base_is_not_read(t, capsys):
-    t.unwatched()
     t.pr(7, 12)
     t.seed.checks(12, "required", "green")
     t.seed.commit_checks(TIP, FAILED)
@@ -233,7 +229,6 @@ def test_base_commits_with_no_checks_or_only_a_skipped_one_beside_a_pass_hold_no
 
 
 def test_a_cancelled_check_under_a_commit_with_none_and_one_still_running_holds_the_sync(t):
-    t.unwatched()
     t.base(TIP, OLDER, OLDEST)
     t.seed.commit_checks(OLDER, PASSED, RUNNING)
     t.seed.commit_checks(OLDEST, PASSED, CANCELLED)
@@ -260,7 +255,6 @@ class CountingGh(TickCountingGh):
 
 
 def test_with_no_failing_or_conflicting_pr_neither_checks_nor_base_are_read(t):
-    t.unwatched()
     t.pr(7, 12, checks="green")
     t.pr(8, 13, "UNKNOWN", "pending")
     t.pr(9, 14, checks="none")
@@ -281,7 +275,6 @@ def test_the_prs_on_one_base_share_one_reading_of_its_ci(t):
 
 
 def test_the_merge_queue_s_reading_of_the_base_is_taken_over(t, capsys):
-    t.unwatched()
     t.approved(6, 11)
     t.pr(7, 12)
     t.seed.commit_checks(TIP, FAILED)
@@ -293,7 +286,6 @@ def test_the_merge_queue_s_reading_of_the_base_is_taken_over(t, capsys):
 
 @pytest.mark.parametrize("answered", [True, False], ids=["merged", "merged with no answer"])
 def test_a_base_the_queue_merged_into_is_read_again_and_its_new_tip_counts(t, answered):
-    t.unwatched()
     class Merging(CountingGh):
         """A GitHub on which a merge moves main to NEWEST, a commit that
         fails its CI."""
@@ -328,7 +320,6 @@ def test_a_base_the_queue_merged_into_is_read_again_and_its_new_tip_counts(t, an
     (lambda t: t.seed.fail("adapter_pr_comments", "HTTP 502"), "HTTP 502"),
 ], ids=["the pr's checks", "the base's checks", "the base's commits", "the pr's comments"])
 def test_a_failed_read_warns_and_changes_nothing(t, capsys, break_read, reason):
-    t.unwatched()
     t.pr(7, 12)
     t.seed.commit_checks(TIP, FAILED)
     before = t.seed.settled()
@@ -341,7 +332,6 @@ def test_a_failed_read_warns_and_changes_nothing(t, capsys, break_read, reason):
 
 
 def test_a_conflicting_pr_whose_base_cannot_be_read_gets_no_sync_request(t, capsys):
-    t.unwatched()
     t.pr(7, 12, "CONFLICTING")
     t.pr(8, 13, "CONFLICTING")
     t.seed.fail("adapter_commit_checks", "HTTP 502")

@@ -292,12 +292,13 @@ An issue comment, or a merge approval's record or withdrawal or a base notice on
 a PR, whose first line names its kind to orch.sh: a hidden
 `<!-- orch:<kind> <arg> -->` marker, a limit stop's taking an optional cause
 after its argument and a `ci` stop's its PR's head SHA (question, limit stop,
-re-entry, handoff, refusal, failure, approval, withdrawal, base notice), or a
-visible opening the human reads too (the spec review's `## Spec review` heading,
-a `Spec ruling:` line). Question comment, Plan comment and the rest are kinds of
-marked comment. Only a trusted comment can be one. A PR comment's `Spec ruling:`
-line, read by the review pass, is not a marked comment; the trust filter drops
-an untrusted PR comment before the review pass reads its rulings all the same.
+re-entry, handoff, refusal, failure, approval, withdrawal, base notice,
+duplicate), or a visible opening the human reads too (the spec review's `## Spec
+review` heading, a `Spec ruling:` line). Question comment, Plan comment and the
+rest are kinds of marked comment. Only a trusted comment can be one. A PR
+comment's `Spec ruling:` line, read by the review pass, is not a marked comment;
+the trust filter drops an untrusted PR comment before the review pass reads its
+rulings all the same.
 
 **Trusted comment**:
 An issue or PR comment whose author is the repo's owner, a member of its

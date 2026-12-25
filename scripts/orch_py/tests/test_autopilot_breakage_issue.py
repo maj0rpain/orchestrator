@@ -424,14 +424,6 @@ def test_an_issue_that_is_no_trusted_one_of_this_base_does_not_count(t, spoil):
     assert t.filed() == [FILED]
 
 
-def test_an_issue_edited_on_github_still_counts(t):
-    breakage_issue(t, 50)
-    t.broken()
-
-    assert t.tick() == 0
-    assert t.filed() == []
-
-
 def test_two_failing_bases_get_one_issue_each(t):
     t.broken()
     t.broken(failed(43, attempt=2), tip="5" * 40, name="uat")
@@ -465,7 +457,8 @@ def test_off_with_no_open_issue_makes_the_listing_and_nothing_else(t):
 
     assert t.tick(gh_class=OperationsGh) == 0
     assert (t.filed(), t.gh.operations.count(LISTING)) == ([], 1)
-    assert not {"adapter_commit_checks", "adapter_prs_open_mergeability"} & set(t.gh.operations)
+    assert not {"adapter_commit_checks", "adapter_prs_open_mergeability", RERUN} & set(
+        t.gh.operations)
 
 
 def test_a_failed_listing_leaves_every_base_and_the_tick_goes_on(t, capsys):

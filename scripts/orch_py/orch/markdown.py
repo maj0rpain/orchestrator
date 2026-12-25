@@ -229,8 +229,9 @@ def code_span(text: str) -> str:
     return ticks + pad + line + pad + ticks
 
 
-def code_block(lines: Sequence[str]) -> str:
-    """<lines> as a code block that none of them can close."""
+def code_block(lines: Sequence[str], info: str = "") -> str:
+    """<lines> as a code block that none of them can close, its opener's info
+    string <info>."""
     text = "".join(line + "\n" for line in lines)
     fence = "`" * max(3, _longest_backticks(text) + 1)
-    return "%stext\n%s%s" % (fence, text, fence)
+    return "%s%s\n%s%s" % (fence, info, text, fence)

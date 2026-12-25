@@ -1315,8 +1315,8 @@ class BasesWatch(NamedTuple):
     """What the steps of one tick's watch over its base branches share: the
     <tick_run>; the tick's <readings>; the base-breakage <setting>; the tick's
     <labels_check>, run just before the first label write; and, by number as
-    text, the issues it made or began the base stop on, <stopped>, and those
-    whose claim it left <held>."""
+    text, what the watch leaves: the issues it made or began the base stop on,
+    <stopped>, and those whose claim it left <held>."""
 
     tick_run: TickRun
     readings: TickReadings
@@ -1326,35 +1326,27 @@ class BasesWatch(NamedTuple):
     held: Set[str]
 
 
-class BasesWatched(NamedTuple):
-    """What the tick's watch over its base branches left: the issues it
-    <stopped> and those it left <held>, as BasesWatch has them."""
-
-    stopped: Set[str]
-    held: Set[str]
-
-
 def bases_watch(tick_run: TickRun, readings: TickReadings, setting: str,
-                labels_check: Callable[[], None]) -> BasesWatched:
+                labels_check: Callable[[], None]) -> BasesWatch:
     """The tick's watch over its base branches (watched_bases, by the
     base-breakage <setting>), whose CI it reads through <readings>, once each:
     base_watch on each. It lists the open issues of base breakages first, and
     where that fails it warns and leaves every base for the next tick. A GitHub
     pause holding ends it. The issues it closes or files it takes from or adds
-    to <readings>."""
+    to <readings>. Its BasesWatch, with the issues it stopped and left held."""
+    watch = BasesWatch(tick_run, readings, setting, labels_check, set(), set())
     try:
         issues = readings.breakages.listed()
     except GhFailed as failed:
         warn("could not list the open issues labelled %s: %s - no failing base branch is rerun and"
              " no issue is filed, closed or stopped this tick"
              % (BROKEN_LABEL, gh_reason(failed.stderr)))
-        return BasesWatched(set(), set())
-    watch = BasesWatch(tick_run, readings, setting, labels_check, set(), set())
+        return watch
     for base in watched_bases(tick_run, readings.prs, setting, issues):
         if github_paused(tick_run):
             break
         base_watch(watch, base, [issue for issue in issues if issue.base == base])
-    return BasesWatched(watch.stopped, watch.held)
+    return watch
 
 
 def base_watch(watch: BasesWatch, base: str, issues: List[BreakageIssue]) -> None:
@@ -1363,15 +1355,19 @@ def base_watch(watch: BasesWatch, base: str, issues: List[BreakageIssue]) -> Non
     duplicates of the oldest (duplicates_close) and those whose fix was merged are
     done with (fix_merged_step). On a green base green_base_step takes each other
     one; on a failing one, failing_base_step. A failed read warns and leaves the
-    base for the next tick."""
-    single = duplicates_close(watch, issues)
-    if github_paused(watch.tick_run):
-        return
+    base for the next tick; a GitHub pause holding leaves the rest of it."""
+    unfixed = []
     try:
-        unfixed = [issue for issue in single if not fix_merged_step(watch, issue)]
+        for issue in duplicates_close(watch, issues):
+            if github_paused(watch.tick_run):
+                return
+            if not fix_merged_step(watch, issue):
+                unfixed.append(issue)
     except GhFailed as failed:
         warn("could not read the PRs merged into %s: %s - the next tick tries again"
              % (base, gh_reason(failed.stderr)))
+        return
+    if github_paused(watch.tick_run):
         return
     try:
         ci = watch.readings.bases.newest(base)
@@ -1453,11 +1449,10 @@ def failing_base_step(watch: BasesWatch, base: str, ci: BaseCi) -> None:
     if failing is None:
         # The last fix is merged, and no commit since has failed.
         return
-    refused = base_rerun(watch.tick_run, base, failing)
+    refused = base_rerun(watch, base, failing)
     if refused is None:
         return
-    filed = breakage_file(watch.tick_run, base, ci, failing, refused,
-                          watch.setting == BASE_BREAKAGE_FIX, watch.labels_check)
+    filed = breakage_file(watch, base, ci, failing, refused)
     if filed is not None:
         breakages.filed(filed)
 
@@ -1564,47 +1559,49 @@ def breakage_open_text(base: str, ci: BaseCi, issue: BreakageIssue) -> str:
             " issue of its own once that one is closed" % (text, base, green))
 
 
-def base_rerun(tick_run: TickRun, base: str, failing: FailingCommit) -> Optional[Dict[int, str]]:
-    """Asks GitHub to rerun the failed jobs of each Actions run that is due on
-    the branch <base> at <failing>: the one rerun of its failing stretch. Each
+def base_rerun(watch: BasesWatch, base: str, failing: FailingCommit) -> Optional[Dict[int, str]]:
+    """<watch>'s asking GitHub to rerun the failed jobs of each Actions run that is
+    due on the branch <base> at <failing>: the one rerun of its failing stretch. Each
     run GitHub refused, with its reason; None where it accepted or did not answer
     one, whose result is still to come. A run refused or not answered is warned
     of, and the next tick, which finds it still due, asks again. A GitHub pause
     holding after a call ends the calls."""
+    tick_run = watch.tick_run
     fails = "the CI of %s fails at %s" % (base, failing.sha)
     refused: Dict[int, str] = {}
     awaited = False
-    for run in failing.reruns_due():
+    for run_id in failing.reruns_due():
         try:
-            refusal = tick_run.gh.run_rerun_failed_jobs(run)
+            refusal = tick_run.gh.run_rerun_failed_jobs(run_id)
         except GhFailed as failed:
             warn("%s: GitHub did not answer the rerun of the failed jobs of Actions run %d: %s"
-                 " - the next tick asks again" % (fails, run, gh_reason(failed.stderr)))
+                 " - the next tick asks again" % (fails, run_id, gh_reason(failed.stderr)))
             if github_paused(tick_run):
                 return None
             awaited = True
             continue
         if refusal is None:
-            stdout_write("%s: reran the failed jobs of Actions run %d\n" % (fails, run))
+            stdout_write("%s: reran the failed jobs of Actions run %d\n" % (fails, run_id))
             awaited = True
         else:
             warn("%s: GitHub refused to rerun the failed jobs of Actions run %d: %s"
-                 % (fails, run, refusal))
-            refused[run] = refusal
+                 % (fails, run_id, refusal))
+            refused[run_id] = refusal
     return None if awaited else refused
 
 
-def breakage_file(tick_run: TickRun, base: str, ci: BaseCi, failing: FailingCommit,
-                  refused: Dict[int, str], fix: bool,
-                  labels_check: Callable[[], None]) -> Optional[BreakageIssue]:
-    """Files the issue of the breakage of the branch <base>, whose CI fails as
-    <ci> says, once no rerun on <failing> still runs, <refused> naming the runs
-    GitHub would not rerun; with <fix>, under the label that starts autopilot on
-    it. The issue filed, None for none. The tick's <labels_check> runs first, its
+def breakage_file(watch: BasesWatch, base: str, ci: BaseCi, failing: FailingCommit,
+                  refused: Dict[int, str]) -> Optional[BreakageIssue]:
+    """Files, for <watch>, the issue of the breakage of the branch <base>, whose CI
+    fails as <ci> says, once no rerun on <failing> still runs, <refused> naming the
+    runs GitHub would not rerun; with the setting `fix`, under the label that starts
+    autopilot on it. The issue filed, None for none. The label check runs first, its
     death ending the tick with nothing filed. A failed read or write warns and
     files nothing, and the next tick tries again; so does a GitHub pause a read
     met."""
+    tick_run = watch.tick_run
     gh = tick_run.gh
+    fix = watch.setting == BASE_BREAKAGE_FIX
     fails = "the CI of %s fails at %s" % (base, failing.sha)
     try:
         results = rerun_results(gh, failing, refused, tick_run.ap.clock())
@@ -1617,7 +1614,7 @@ def breakage_file(tick_run: TickRun, base: str, ci: BaseCi, failing: FailingComm
         return None
     if github_paused(tick_run):
         return None
-    labels_check()
+    watch.labels_check()
     ready = TriageLabels(lambda: tick_run.main).label("ready-for-agent")
     unready = subshell(lambda: filing_labels_ready(
         gh, [BUG, ready_label(ready)], hint="no issue is filed for %s this tick" % base))
@@ -2808,7 +2805,6 @@ def tick_pass(tick_run: TickRun, settings: TickSettings, status: StatusFile) -> 
     readings = TickReadings(OpenPrsReading(gh), BaseReadings(gh, ap.git), OpenBreakages(gh))
     # Neither the watch over the bases, the approvals nor the merge queue starts
     # a session, so a usage pause does not hold them.
-    watched = BasesWatched(set(), set())
     if not early_paused:
         watched = bases_watch(tick_run, readings, settings.base_breakage, labels_check)
         claims_left_held(tick_run, status, held, watched.held, STANDING_BASE_PHASE)

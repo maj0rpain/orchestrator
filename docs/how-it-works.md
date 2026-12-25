@@ -567,9 +567,11 @@ first, then takes at most one step per base branch, then picks up sessions. A
 usage limit does not hold the queue, since its steps start no session; a pause
 for GitHub's API limits does.
 
-On each base branch the turn is the oldest issue's. An issue with `needs-human`
-is passed over; one that is claimed, at `orch:running` or `orch:sync`, or whose
-earlier session has not yet exited is waited for. The step then reads, in order:
+On each base branch the turn is the oldest issue's, but while the base is
+failing the PR of its open `base-broken` issue goes first. An issue with
+`needs-human` is passed over; one that is claimed, at `orch:running` or
+`orch:sync`, or whose earlier session has not yet exited is waited for. The step
+then reads, in order:
 
 1. **The base branch's CI**, on the newest commit whose checks have all finished
    among the last 20 of its first-parent history. A failed or cancelled check
@@ -585,9 +587,10 @@ earlier session has not yet exited is waited for. The step then reads, in order:
 3. **The PR's checks**: the required ones where there are any, else all of them.
    Pending or missing checks are waited for, and so is a mergeability GitHub has
    not computed yet. Failed checks set the PR aside, but not while a newer
-   commit on the base still runs its own. Each of these waits has a limit; see
-   below. A PR that the base's protection blocks, such as over a missing review,
-   is set aside too, even where the token's owner could merge past it.
+   commit on the base still runs its own; the PR of the base's open
+   `base-broken` issue is set aside at once. Each of these waits has a limit;
+   see below. A PR that the base's protection blocks, such as over a missing
+   review, is set aside too, even where the token's owner could merge past it.
 4. **The base's tip once more**, last of all before the merge. When it has
    moved, nothing is merged on this tick, and the next one syncs the PR again.
 
@@ -957,8 +960,10 @@ Run `orch.sh autopilot watch [--every <seconds>]` (60 seconds by default), or
 have a scheduler (cron or similar) call `orch.sh autopilot tick`. The **pickup
 rule**: open, neither `orch:running` nor `needs-human`, and either a phase
 label other than `orch:done` with no open blocker, or `orch:done` with a sync
-request, while no limit pause holds. An issue at the review phase also waits
-while both its PR's CI and the base branch's are failing (see **Lifecycle**).
+request, while no limit pause holds. The issue of a base breakage is taken
+before all others. An issue at the review phase also waits while both its PR's
+CI and the base branch's are failing, except for the PR of that base's open
+`base-broken` issue (see **Lifecycle**).
 
 ### Dashboard
 

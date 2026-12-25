@@ -19,7 +19,7 @@ from typing import List, NamedTuple, Optional, Sequence
 from orch.base_breakage import newest_green
 from orch.branch import branch_name_flow
 from orch.breakage_issue import BROKEN_LABEL, BreakageIssue, trusted_breakage
-from orch.gh import AnyStateIssue, MergedPr, OpenPr, label_listed
+from orch.gh import AuthoredIssue, MergedPr, OpenPr, label_listed
 from orch.issue_timeline import (Entry, timeline_failed, timeline_handoff,
                                  timeline_read_or_raise)
 from orch.markdown import code_span
@@ -119,7 +119,7 @@ def duplicate_text(base: str, older: int) -> str:
             % (older, code_span(base)))
 
 
-def closed_by_tick(gh, row: AnyStateIssue) -> bool:
+def closed_by_tick(gh, row: AuthoredIssue) -> bool:
     """Whether a tick, and no human, closed the listed issue <row> as a
     duplicate: a trusted comment on it has the marker. Raises GhFailed on a
     failed read."""

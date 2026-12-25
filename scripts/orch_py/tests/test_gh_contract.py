@@ -18,7 +18,7 @@ import os
 
 import pytest
 
-from orch.gh import (AnyStateIssue, ApprovalPr, AuthoredIssue, Authorship, CandidateRow, Check,
+from orch.gh import (ApprovalPr, AuthoredIssue, Authorship, CandidateRow, Check,
                      ClaimRow, ClosingPr, Commit, CommitCheck, Comparison, FlowRow, Gh,
                      GhFailed, IssueBlocker, IssueRow, LabelAddition, LabelledBody, LabelledPr,
                      ListedBlocker, ListedPr, Mergeability, MergeRefusal,
@@ -414,35 +414,43 @@ def candidate_lines(*numbers):
                    % n for n in numbers)
 
 
-AUTHORED_ISSUES = [
-    "api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
-    "-f", "label=base-broken",
-    "-f", "query=query($owner: String!, $name: String!, $label: String!, $endCursor: String)"
-    " { repository(owner: $owner, name: $name) { issues(states: OPEN, labels: [$label],"
-    " orderBy: {field: CREATED_AT, direction: ASC}, first: 100, after: $endCursor)"
-    " { pageInfo { hasNextPage endCursor } nodes { number"
-    " author { login } authorAssociation editor { login } timelineItems(last: 1,"
-    " itemTypes: [RENAMED_TITLE_EVENT]) { nodes { ... on RenamedTitleEvent {"
-    " actor { login } } } } body } } } }",
-    "--jq", ".data.repository.issues.nodes[] | [.number,"
-            ' (.author.login // ""), (.authorAssociation // ""), (.editor.login // ""),'
-            ' (.timelineItems.nodes[0].actor.login // ""), .body] | tojson']
+def authored_issues(states, direction):
+    """The gh call listing the base-broken issues in <states>, by creation in
+    <direction>, each with who wrote it."""
+    return [
+        "api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
+        "-f", "label=base-broken",
+        "-f", "query=query($owner: String!, $name: String!, $label: String!, $endCursor: String)"
+        " { repository(owner: $owner, name: $name) { issues(states: " + states + ","
+        " labels: [$label], orderBy: {field: CREATED_AT, direction: " + direction + "},"
+        " first: 100, after: $endCursor)"
+        " { pageInfo { hasNextPage endCursor } nodes { number state stateReason"
+        " author { login } authorAssociation editor { login } timelineItems(last: 1,"
+        " itemTypes: [RENAMED_TITLE_EVENT]) { nodes { ... on RenamedTitleEvent {"
+        " actor { login } } } } body } } } }",
+        "--jq", ".data.repository.issues.nodes[] | [.number, .state, .stateReason,"
+                ' (.author.login // ""), (.authorAssociation // ""), (.editor.login // ""),'
+                ' (.timelineItems.nodes[0].actor.login // ""), .body] | tojson']
+
+
+AUTHORED_ISSUES = authored_issues("OPEN", "ASC")
+ANY_STATE_ISSUES = authored_issues("[OPEN, CLOSED]", "DESC")
 
 
 def test_the_open_base_broken_issues_are_listed_each_with_who_wrote_it_and_its_body(
         fixture_gh, capsys):
-    fixture_gh.reply(AUTHORED_ISSUES, '[7,"ann","OWNER","","","one\\r\\ntwo"]\n'
-                                      '[9,"eve","NONE","bob","cid",""]\n')
+    fixture_gh.reply(AUTHORED_ISSUES, '[7,"OPEN",null,"ann","OWNER","","","one\\r\\ntwo"]\n'
+                                      '[9,"OPEN",null,"eve","NONE","bob","cid",""]\n')
 
     assert real_gh(fixture_gh).issues_labelled_authored("base-broken") == [
-        AuthoredIssue(7, Authorship("ann", "OWNER", "", ""), "one\r\ntwo"),
-        AuthoredIssue(9, Authorship("eve", "NONE", "bob", "cid"), "")]
+        AuthoredIssue(7, "open", Authorship("ann", "OWNER", "", ""), "one\r\ntwo"),
+        AuthoredIssue(9, "open", Authorship("eve", "NONE", "bob", "cid"), "")]
     assert (capsys.readouterr().err, fixture_gh.argvs()) == ("", [AUTHORED_ISSUES])
 
 
 def test_a_base_broken_listing_is_cut_at_the_issue_list_limit_with_a_warning(fixture_gh, capsys):
     fixture_gh.reply(AUTHORED_ISSUES,
-                     "".join('[%d,"ann","OWNER","","",""]\n' % n for n in (4, 5, 6)))
+                     "".join('[%d,"OPEN",null,"ann","OWNER","","",""]\n' % n for n in (4, 5, 6)))
 
     rows = real_gh(fixture_gh, ORCH_ISSUE_LIST_LIMIT="2").issues_labelled_authored("base-broken")
     assert [row.number for row in rows] == [4, 5]
@@ -454,24 +462,9 @@ def test_a_base_broken_listing_that_fails_or_does_not_parse_is_never_an_empty_on
     with pytest.raises(GhFailed):
         real_gh(fixture_gh).issues_labelled_authored("base-broken")
 
-    fixture_gh.reply(AUTHORED_ISSUES, '[7,"ann","OWNER"]\n')
+    fixture_gh.reply(AUTHORED_ISSUES, '[7,"OPEN",null,"ann","OWNER"]\n')
     with pytest.raises(Unparsed):
         real_gh(fixture_gh).issues_labelled_authored("base-broken")
-
-
-ANY_STATE_ISSUES = [
-    "api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
-    "-f", "label=base-broken",
-    "-f", "query=query($owner: String!, $name: String!, $label: String!, $endCursor: String)"
-    " { repository(owner: $owner, name: $name) { issues(states: [OPEN, CLOSED], labels: [$label],"
-    " orderBy: {field: CREATED_AT, direction: DESC}, first: 100, after: $endCursor)"
-    " { pageInfo { hasNextPage endCursor } nodes { number state stateReason"
-    " author { login } authorAssociation editor { login } timelineItems(last: 1,"
-    " itemTypes: [RENAMED_TITLE_EVENT]) { nodes { ... on RenamedTitleEvent {"
-    " actor { login } } } } body } } } }",
-    "--jq", ".data.repository.issues.nodes[] | [.number, .state, .stateReason,"
-            ' (.author.login // ""), (.authorAssociation // ""), (.editor.login // ""),'
-            ' (.timelineItems.nodes[0].actor.login // ""), .body] | tojson']
 
 
 def test_the_base_broken_issues_are_listed_newest_first_the_closed_ones_with_their_reason(
@@ -484,10 +477,10 @@ def test_the_base_broken_issues_are_listed_newest_first_the_closed_ones_with_the
 
     ann = Authorship("ann", "OWNER", "", "")
     assert real_gh(fixture_gh).issues_labelled_any_state("base-broken") == [
-        AnyStateIssue(9, "open", ann, "one\r\ntwo"),
-        AnyStateIssue(8, "duplicate", Authorship("eve", "NONE", "bob", "cid"), ""),
-        AnyStateIssue(7, "not-planned", ann, ""),
-        AnyStateIssue(6, "completed", ann, "")]
+        AuthoredIssue(9, "open", ann, "one\r\ntwo"),
+        AuthoredIssue(8, "duplicate", Authorship("eve", "NONE", "bob", "cid"), ""),
+        AuthoredIssue(7, "not-planned", ann, ""),
+        AuthoredIssue(6, "completed", ann, "")]
     assert (capsys.readouterr().err, fixture_gh.argvs()) == ("", [ANY_STATE_ISSUES])
 
 
