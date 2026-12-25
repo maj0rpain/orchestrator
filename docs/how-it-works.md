@@ -174,7 +174,9 @@ base commit. Such a stop asks nothing (ADR-0059), unless it has another reason
 that needs the human or is the third bounded stop in a row. The watcher starts
 the next loop once the base branch or the PR is no longer failing. That loop
 hands the failure to no fixer: its base sync brings in the fixed base, and one
-more iteration is enough when the inherited failure was the only reason.
+more iteration is enough when the inherited failure was the only reason. The PR
+of an open `base-broken` issue has no inherited failure on the base it repairs:
+`review base-ci` prints `green` for it.
 
 ### Finding triage
 
@@ -371,7 +373,7 @@ PR's base branch is failing too: a review loop cannot fix the base, so it could
 not end ready. This holds every start of a review - the first, a re-entry, one
 after a redo and a retry after a limit stop - and does not depend on
 `auto-sync`. A PR that is green, still runs its checks or has none goes ahead,
-so the PR that fixes the base gets its review. A held issue is not claimed,
+and so does the PR that repairs the base (below). A held issue is not claimed,
 takes no place under the cap and holds up no other issue, and the watcher's log
 says why, one line per tick. The review starts once the base is no longer
 failing, also while a newer base commit still runs its checks. When the PR's CI
@@ -403,8 +405,10 @@ required.
   breakage is not copied into the PR; a sync request you add yourself still
   runs. A failing PR, conflicting or not, gets a **base notice**, one comment
   per head commit: it names the base commit and its failed checks, and says that
-  the watcher follows up once the base is no longer failing. The PR waits with
-  no time limit, no label and no `needs-human`.
+  the watcher follows up once the base is no longer failing. It links the open
+  `base-broken` issue for that base, when there is one at that moment; a notice
+  already posted is not edited. The PR waits with no time limit, no label and no
+  `needs-human`. The PR that repairs the base is not held (below).
 
 For each PR that is held or waits on its base, the watcher's log says why, one
 line per tick.
@@ -486,9 +490,23 @@ and by a hidden marker on the first line of its body, so leave both in place. An
 issue written by someone who is not an owner, member or collaborator does not
 count.
 
+The PR of an open `base-broken` issue, from a branch `orch/<issue>-...` into the
+base that issue names, is not held by the breakage it repairs:
+
+- once you approved it, the merge queue takes it before every older issue while
+  the base is failing. It is synced with the base first, needs green CI of its
+  own, and is merged only at the commit that was tested. The other PRs of that
+  base go on waiting;
+- a conflict with the base gets its sync request, and its review phase starts,
+  while those of other PRs are held;
+- its failed checks are its own, whatever its base's commits came to: at `done`
+  it gets a recovery sync, or the `ci` stop once it is synced, and never a base
+  notice.
+
 Each rerun, refusal, filed issue and failed read is named in the watcher's log,
 and the next tick tries again what failed. When the open `base-broken` issues
-cannot be listed, the tick reruns and files nothing for any base. None of this
+cannot be listed, the tick reruns and files nothing for any base, posts no base
+notice, and holds the PR that repairs a base like any other. None of this
 needs a session, so a usage limit does not hold it; a pause for GitHub's API
 limits does. The `base-breakage` setting turns it off.
 
@@ -519,7 +537,8 @@ earlier session has not yet exited is waited for. The step then reads, in order:
    re-run. A newer commit whose checks are being re-run in GitHub Actions is
    read instead and counts as failing until the re-run has finished, also when
    its first run was green. A base with neither finished checks nor a re-run
-   going on holds nothing.
+   going on holds nothing. The PR of the base's open `base-broken` issue is not
+   held.
 2. **Whether the PR contains the base's tip.** One that does not is synced with
    its base, and the step ends there; see below.
 3. **The PR's checks**: the required ones where there are any, else all of them.
@@ -1090,7 +1109,9 @@ or accept it, then remove `needs-human`):
   branch does not, so the failure is the PR's own, or comes from combining the
   PR with its base. The comment on the issue names the PR, the failed checks and
   the base commit the PR was tested with, and says that this commit passed its
-  CI, that the base runs none, or that the commit's CI is not known. The watcher
+  CI, that the base runs none, or that the commit's CI is not known. On the PR
+  that repairs a base breakage it says instead that the base's CI was left out
+  of account. The watcher
   stops at most once for the same head commit and reruns no check of a PR: push
   a fix, or rerun the checks on GitHub when they look flaky, then remove the
   label.

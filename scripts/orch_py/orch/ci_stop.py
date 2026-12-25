@@ -1,6 +1,7 @@
 """The CI stop module, a concept module with no noun: what the `ci` stop says
 (ci_stop_detail), the failure stop on the issue of a PR of a flow at orch:done
-that fails its checks although its base branch's CI does not. Sync detection,
+that fails its checks although its base branch's CI does not, or that is the fix
+of that branch's breakage (fix_ci_stop_detail). Sync detection,
 in the autopilot noun's `tick`, makes the stop, once per head commit
 (orch.issue_timeline's timeline_ci_stop_head), and the Standing module writes
 it.
@@ -34,3 +35,12 @@ def ci_stop_detail(pr: OpenPr, base: BaseCi, tested_with: str, failed: Sequence[
             " failure is the PR's own, or comes from combining the PR with its base. %s\n\nThe"
             " checks that failed:\n\n%s"
             % (pr.number, pr.head_oid, pr.base, base_words, ci_names_block(failed)))
+
+
+def fix_ci_stop_detail(pr: OpenPr, failed: Sequence[str]) -> str:
+    """The detail of the `ci` stop over the open <pr>, the fix of its base
+    branch's breakage, whose counted checks <failed> failed."""
+    return ("PR #%d fails its checks at %s. It is the fix for the breakage of its base branch"
+            " `%s`, so the CI of that branch was left out of account: the checks named here either"
+            " are not repaired yet or fail because of the PR itself.\n\nThe checks that failed:"
+            "\n\n%s" % (pr.number, pr.head_oid, pr.base, ci_names_block(failed)))

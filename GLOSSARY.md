@@ -198,7 +198,7 @@ watcher for one base sync of its branch. A human or the watcher adds it, the
 watcher also when a merge queue sync or a recovery sync conflicts; the sync
 session removes it once the sync lands, or when a resolver of it dropped an
 intent. The watcher adds none for a conflict while the base branch's CI is
-failing.
+failing, except for the PR of that base's base breakage.
 _Avoid_: resync label.
 
 **Merge approval**:
@@ -214,7 +214,8 @@ _Avoid_: approving review, auto-merge.
 The PRs holding a merge approval, merged one at a time per base branch, oldest
 issue first, each after a base sync and green CI on the result. One whose issue
 carries `needs-human` stays in the queue and is passed over. The plugin's own,
-not GitHub's feature of that name.
+not GitHub's feature of that name. While the base branch is failing it takes
+only the approved PR of that base's base breakage.
 _Avoid_: merge train.
 
 **Merge stop**:
@@ -225,20 +226,22 @@ _Avoid_: dequeued, ejected.
 
 **Recovery sync**:
 A base sync the watcher's tick makes itself on the failing PR of a flow at
-`done`, while its base branch's CI is not failing. It starts no session unless
-it conflicts.
+`done`, while its base branch's CI is not failing or the PR is the one of that
+base's base breakage. It starts no session unless it conflicts.
 _Avoid_: retry sync, repair sync.
 
 **Base notice**:
 The marked comment on the failing PR of a flow at `done`, one per head commit,
 saying that its base branch's CI is failing too and that the watcher follows up
-once it no longer is.
+once it no longer is. It links the open issue of that base's base breakage, if
+there is one. The PR of that base breakage gets no notice.
 _Avoid_: base warning.
 
 **CI stop**:
 The failure stop, with the phase word `ci`, on the issue of a PR that still
 fails CI on a base that does not: `needs-human` and a stop comment, made at most
-once for each head commit.
+once for each head commit. The PR of a base breakage gets it although its base
+is failing.
 _Avoid_: red stop.
 
 **Standing**:
@@ -336,7 +339,8 @@ exited, even with its claim released. A tick takes pickable issues by rank -
 sync requests first, then the review, implement and spec phases, the phase
 furthest along first - and oldest issue first within a rank. The issue of a
 base breakage comes before every rank. An issue at the review phase also waits,
-a held pickup, while both its PR's CI and the base branch's are failing.
+a held pickup, while both its PR's CI and the base branch's are failing, except
+for the PR of that base's base breakage.
 
 **Pickup**:
 A watcher taking one claimed issue to a running session: its issue-trust
@@ -413,7 +417,8 @@ first takes in any commits the remote's copy has and the checkout lacks. A
 conflict is resolved by what each side meant, never by picking a side. It runs
 before the change is first reviewed, at the start of every review-loop
 iteration, on demand, on a sync request, before a merge queue merge, and by the
-watcher on the failing PR of a flow at `done`, while its base is not failing.
+watcher on the failing PR of a flow at `done`, while its base is not failing or
+the PR is the one of that base's base breakage.
 _Avoid_: rebase, update branch.
 
 **Resolver**:
@@ -951,7 +956,8 @@ failing base branch's checks is not one, and spends none.
 **Inherited failure**:
 A failing CI check on a PR whose cause is on its base branch, not in its change.
 The PR waits while the base is failing and is then synced again. It asks nothing
-of the human, unless it ends the third bounded stop in a row.
+of the human, unless it ends the third bounded stop in a row. The PR of a base
+breakage has none on that base: its failures are its own.
 _Avoid_: upstream failure, unrelated failure.
 
 **Base breakage**:

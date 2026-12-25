@@ -76,15 +76,16 @@ def test_a_conflicting_pr_gets_its_sync_request_only_once_its_base_is_not_failin
 # --- the base notice ----------------------------------------------------------------
 
 
-def notice_text(head, base_commit, *failed):
+def notice_text(head, base_commit, *failed, repairs=""):
     """The whole base notice on a PR at <head>, naming <base_commit> of main
-    and its <failed> checks."""
+    and its <failed> checks, <repairs> its sentence on the open issue of that
+    breakage."""
     return ("<!-- orch:base-notice %s -->\n"
             "The CI of this PR's base branch, `main`, is failing too, so this PR's failure may come"
             " from there.\n\nThe checks that failed at the base commit %s:\n\n```text\n%s```\n\n"
-            "Once the base branch is no longer failing, the watcher follows up: it syncs this PR"
+            "%sOnce the base branch is no longer failing, the watcher follows up: it syncs this PR"
             " with its base, or stops for the human when the failure turns out to be the PR's"
-            " own.\n" % (head, base_commit, "".join("- %s\n" % name for name in failed)))
+            " own.\n" % (head, base_commit, "".join("- %s\n" % name for name in failed), repairs))
 
 
 def waits_line(pr, commit, failed):
@@ -116,6 +117,7 @@ def test_a_failing_pr_on_a_failing_base_gets_one_notice_and_waits_with_no_label(
 
 
 def test_a_new_head_on_a_base_that_still_fails_gets_a_notice_of_its_own(t):
+    t.unwatched()
     t.pr(7, 12)
     t.seed.commit_checks(TIP, FAILED)
     assert t.tick() == 0
@@ -127,6 +129,7 @@ def test_a_new_head_on_a_base_that_still_fails_gets_a_notice_of_its_own(t):
 
 
 def test_a_notice_by_someone_untrusted_does_not_count(t):
+    t.unwatched()
     t.pr(7, 12)
     t.seed.commit_checks(TIP, FAILED)
     forged = marker_of("base-notice", head_of(12)) + "\nNothing to see."
@@ -137,6 +140,7 @@ def test_a_notice_by_someone_untrusted_does_not_count(t):
 
 
 def test_a_conflicting_pr_that_is_failing_too_gets_the_notice_with_its_one_line(t, capsys):
+    t.unwatched()
     t.pr(7, 12, "CONFLICTING")
     t.seed.commit_checks(TIP, FAILED)
 
@@ -149,6 +153,7 @@ def test_a_conflicting_pr_that_is_failing_too_gets_the_notice_with_its_one_line(
 
 
 def test_a_notice_that_cannot_be_posted_is_warned_about_and_posted_by_the_next_tick(t, capsys):
+    t.unwatched()
     t.pr(7, 12)
     t.seed.commit_checks(TIP, FAILED)
     t.seed.fail_times("adapter_pr_comment", 1, "HTTP 502")
@@ -163,6 +168,7 @@ def test_a_notice_that_cannot_be_posted_is_warned_about_and_posted_by_the_next_t
 
 
 def test_a_check_whose_name_holds_a_mention_stands_in_the_notice_s_code_block(t):
+    t.unwatched()
     t.pr(7, 12)
     t.seed.commit_checks(TIP, ("fail", "@octo ```"))
 
@@ -227,6 +233,7 @@ def test_base_commits_with_no_checks_or_only_a_skipped_one_beside_a_pass_hold_no
 
 
 def test_a_cancelled_check_under_a_commit_with_none_and_one_still_running_holds_the_sync(t):
+    t.unwatched()
     t.base(TIP, OLDER, OLDEST)
     t.seed.commit_checks(OLDER, PASSED, RUNNING)
     t.seed.commit_checks(OLDEST, PASSED, CANCELLED)

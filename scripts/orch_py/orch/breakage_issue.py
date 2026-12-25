@@ -3,7 +3,9 @@ watcher files for a base breakage (orch/base_breakage.py). It holds the issue's
 label, base-broken, and its labels by the setting base-breakage
 (breakage_labels); the open ones (open_breakage_issues), each told by the hidden
 marker its body opens with, which names the base branch and the first failing
-commit (breakage_issue_of); and what a new one says: its facts read from GitHub (breakage_read), its
+commit (breakage_issue_of), and as the steps of one tick share them
+(OpenBreakages); which PR is the fix, the one repairing the breakage
+(is_fix_among); and what a new one says: its facts read from GitHub (breakage_read), its
 title and its body (breakage_title, breakage_body). It writes nothing; the
 autopilot noun's `tick` files the issue. A failed read raises GhFailed, but for
 a job's log, which the issue says it could not read.
@@ -16,7 +18,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from typing import List, NamedTuple, Optional, Sequence, Tuple
+from typing import List, NamedTuple, Optional, Sequence, Tuple, Union
 
 from orch.base_breakage import FailingCommit, failing_stretch, newest_green
 from orch.ci import linked_job
@@ -103,6 +105,58 @@ def open_breakage_issues(gh) -> List[BreakageIssue]:
         if issue is not None and authorship_check(row.authorship) is None:
             issues.append(issue)
     return issues
+
+
+def is_fix_among(issues: Sequence[BreakageIssue], issue: Optional[int], base: str) -> bool:
+    """Whether the PR of issue #<issue>, None for a PR of no flow, into the
+    branch <base> is the fix of a base breakage: its issue is one of the open
+    <issues>, and that is for <base>. No failing base holds such a PR."""
+    return any((known.number, known.base) == (issue, base) for known in issues)
+
+
+class OpenBreakages:
+    """One tick's one listing of the open issues of base breakages through the
+    gh adapter <gh>, made when first asked for, with those the tick files since.
+    A failed listing is kept too: no PR is then known as a fix in that tick."""
+
+    def __init__(self, gh) -> None:
+        self._gh = gh
+        self._answer: Optional[Union[List[BreakageIssue], GhFailed]] = None
+
+    def listed(self) -> List[BreakageIssue]:
+        """The open issues, oldest first. Raises GhFailed where the listing
+        failed."""
+        if self._answer is None:
+            try:
+                self._answer = open_breakage_issues(self._gh)
+            except GhFailed as failed:
+                self._answer = failed
+        if isinstance(self._answer, GhFailed):
+            raise self._answer
+        return self._answer
+
+    def known(self) -> List[BreakageIssue]:
+        """The open issues, oldest first; none where the listing failed, which
+        the watch over the bases, the first to ask for it, has warned of."""
+        try:
+            return self.listed()
+        except GhFailed:
+            return []
+
+    def filed(self, issue: BreakageIssue) -> None:
+        """Adds the <issue> the tick just filed. Raises GhFailed where the
+        listing failed."""
+        self.listed().append(issue)
+
+    def of_base(self, base: str) -> Optional[BreakageIssue]:
+        """The oldest open issue for the branch <base>, None for none. Raises
+        GhFailed where the listing failed."""
+        return next((issue for issue in self.listed() if issue.base == base), None)
+
+    def is_fix(self, issue: int, base: str) -> bool:
+        """Whether the PR of issue #<issue> into the branch <base> is a fix
+        (is_fix_among), by the issues known."""
+        return is_fix_among(self.known(), issue, base)
 
 
 def breakage_labels(ready: str, fix: bool) -> List[str]:

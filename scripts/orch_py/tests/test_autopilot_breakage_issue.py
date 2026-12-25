@@ -15,9 +15,10 @@ from conftest import API_LIMIT, iso
 from orch.common import file_write
 from orch.gh_fake import SeededCheck
 from test_autopilot_base_breakage import RERUN, failed
+from test_autopilot_base_ci import notice_text
 from test_autopilot_merge_queue import OLDER, OLDEST, PASSED, TIP, Queue
 from test_autopilot_status_file import OperationsGh
-from test_autopilot_tick import NOW
+from test_autopilot_tick import NOW, head_of
 
 # The number of the first issue a tick files.
 FILED = 100
@@ -482,6 +483,44 @@ def test_a_failed_listing_leaves_every_base_and_the_tick_goes_on(t, capsys):
 
     assert t.tick() == 0
     assert (t.filed(), t.seed.reruns()) == ([FILED], ["43"])
+
+
+# --- the base notice's link ---------------------------------------------------------
+
+
+REPAIRED_IN = "Issue #%d is open for repairing the base branch.\n\n"
+
+
+def test_a_new_base_notice_links_the_open_issue_of_its_base_and_a_posted_one_is_not_edited(t):
+    t.broken(failed(42))
+    t.full()
+    t.seed.issue(7, "open", "orch:done")
+    t.open_pr(7, 12)
+    assert t.tick() == 0
+    unlinked = notice_text(head_of(12), TIP, "suite")
+    assert t.seed.pr_comments_of(12) == [unlinked]
+
+    t.seed.commit_checks(TIP, failed(42, attempt=2))
+    breakage_issue(t, 50, base="uat")
+    breakage_issue(t, 51)
+    breakage_issue(t, 52)
+    t.seed.issue(8, "open", "orch:done")
+    t.open_pr(8, 13)
+    assert t.tick() == 0
+    assert t.seed.pr_comments_of(12) == [unlinked]
+    assert t.seed.pr_comments_of(13) == [
+        notice_text(head_of(13), TIP, "suite", repairs=REPAIRED_IN % 51)]
+
+
+def test_a_base_notice_links_the_issue_filed_on_the_same_tick(t):
+    t.broken()
+    t.full()
+    t.seed.issue(7, "open", "orch:done")
+    t.open_pr(7, 12)
+
+    assert t.tick() == 0
+    assert t.seed.pr_comments_of(12) == [
+        notice_text(head_of(12), TIP, "suite", repairs=REPAIRED_IN % FILED)]
 
 
 # --- what fails ---------------------------------------------------------------------

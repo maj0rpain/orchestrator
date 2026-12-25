@@ -8,8 +8,10 @@ with its base, is merged or is set aside. It only reads; the autopilot noun's
 A turn reads the base branch's own CI first: every check on the newest commit
 whose checks have all finished, among the last BASE_COMMITS on the base's
 first-parent chain. A failed one holds the whole queue, so no PR is blamed for
-it. A newer commit that is being rerun is judged instead, and counts as failing
-until the rerun has finished: an older green commit says nothing of it.
+it. Only the fix, the PR that repairs that base breakage, is not held: it goes
+first, and its base's CI is left out of account. A newer commit that is being
+rerun is judged instead, and counts as failing until the rerun has finished: an
+older green commit says nothing of it.
 The watch over the bases (orch/base_breakage.py), sync detection and pickup
 judge by that CI too, and share the tick's newest reading of it (BaseReadings).
 A PR whose head lacks the base's tip is synced first (orch/merge_sync.py). Then
@@ -26,7 +28,7 @@ read is one thing to the caller.
 from __future__ import annotations
 
 import enum
-from typing import Dict, List, NamedTuple, Optional, Sequence, Union
+from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Union
 
 from orch.ci import (FAILING_BUCKETS, PENDING_BUCKETS, VERDICT_FAILING, VERDICT_NONE,
                      VERDICT_PENDING, checks_in, ci_classify, ci_counted)
@@ -114,11 +116,13 @@ class BaseCi(NamedTuple):
         return not self.judged and not self.still_runs
 
 
-def queue_fronts(queued: Sequence[QueuedPr]) -> List[QueuedPr]:
+def queue_fronts(queued: Sequence[QueuedPr],
+                 goes_first: Callable[[QueuedPr], bool]) -> List[QueuedPr]:
     """The PR whose turn it is on each base branch: the one of the oldest
-    issue, passing over each whose issue waits on the human."""
+    issue, those that <goes_first> picks before the others, passing over each
+    whose issue waits on the human."""
     fronts: Dict[str, QueuedPr] = {}
-    for pr in sorted(queued, key=lambda pr: (pr.issue, pr.number)):
+    for pr in sorted(queued, key=lambda pr: (not goes_first(pr), pr.issue, pr.number)):
         if not pr.human:
             fronts.setdefault(pr.base, pr)
     return list(fronts.values())
@@ -216,13 +220,13 @@ class BaseReadings:
         self._newest.pop(base, None)
 
 
-def turn_of(gh, bases: BaseReadings, pr: QueuedPr, grace: float) -> Turn:
+def turn_of(gh, bases: BaseReadings, pr: QueuedPr, grace: float, fix: bool) -> Turn:
     """What the turn of <pr>, the front of its base's queue, comes to on this
     tick, its base read afresh through <bases>, <grace> the seconds a PR with
-    no checks is waited for. Writes nothing; raises GhFailed on a failed
-    read."""
+    no checks is waited for. For the <fix> of its base's breakage that base
+    counts as green. Writes nothing; raises GhFailed on a failed read."""
     base = bases.read(pr.base)
-    if base.failed:
+    if base.failed and not fix:
         return Turn(Move.WAIT, "the merge queue of %s waits: its CI fails at %s: %s"
                     % (pr.base, base.judged, ", ".join(base.failed)))
     compared = gh.commits_compared(base.tip, pr.head)
@@ -239,7 +243,7 @@ def turn_of(gh, bases: BaseReadings, pr: QueuedPr, grace: float) -> Turn:
                     WAIT_MAX)
     if verdict.word == VERDICT_FAILING:
         why = "its checks failed: " + ", ".join(verdict.details)
-        if base.still_runs:
+        if base.still_runs and not fix:
             return Turn(Move.WAIT_LIMITED, why, WAIT_MAX)
         return Turn(Move.SET_ASIDE, why)
     mergeability = gh.pr_mergeability(pr.number)

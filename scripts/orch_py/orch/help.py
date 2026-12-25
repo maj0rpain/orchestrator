@@ -155,7 +155,9 @@ orch.sh - deterministic operations for the orchestrator flow
                               sets it aside with needs-human when its CI failed,
                               it could not be synced, a wait on it ran too long,
                               the base's protection blocks it or GitHub refused,
-                              holding the queue while the base's own CI fails.
+                              holding the queue while the base's own CI fails,
+                              save for the PR of that base's open base-broken
+                              issue, the fix, which then goes first.
                               Then, unless
                               a usage limit pause or an early GitHub pause holds
                               the tick, it runs the hourly housekeeping (first
@@ -173,8 +175,10 @@ orch.sh - deterministic operations for the orchestrator flow
                               auto-sync is on) and labels them orch:sync,
                               or, while the CI of the PR's base branch fails,
                               files none and posts one base notice per head
-                              commit on a failing PR; once the base is not
-                              failing, it syncs such a PR in its side
+                              commit on a failing PR, linking the open
+                              base-broken issue of that base; once the base is
+                              not failing, and for the fix also while it is,
+                              it syncs such a PR in its side
                               checkout, one per base branch, and one that
                               still fails when synced is stopped with
                               needs-human, once per head commit; one whose
@@ -192,8 +196,9 @@ orch.sh - deterministic operations for the orchestrator flow
                               half the cap rounded down; a phase issue with an
                               open blocker waits, and so does a review while
                               the CI of its PR and of the PR's base branch both
-                              fail), makes or reuses its
-                              side checkout (a phase issue only), records the
+                              fail, unless that PR is the fix), makes or
+                              reuses its side checkout (a phase issue only),
+                              records the
                               base branch a base-broken issue names on its flow
                               and starts
                               `autopilot run` detached. Claude Code only;
@@ -989,8 +994,9 @@ orch.sh - deterministic operations for the orchestrator flow
   review base-ci              print what the base branch's CI says for the
                               flow's PR, in one look that never waits and
                               writes nothing: unreachable, with the reason;
-                              failing, where the base is failing now or being
-                              rerun, or the base commit the PR contains or
+                              green, where the PR is that of the base's open
+                              base-broken issue; failing, where the base is
+                              failing now or being rerun, or the base commit the PR contains or
                               the one its failed checks were tested with is;
                               none, where none of the base's last 20 commits
                               has a check;
