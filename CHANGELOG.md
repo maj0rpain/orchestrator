@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.10.10
+
+The watcher's code for recovery syncs, base notices and `ci` stops is easier to read and change, with no change in what a tick logs, labels, claims, comments, syncs or stops, or in what `orch.sh review base-ci` prints and exits with (#6639). Each step of sync detection now says in its return value whether its claim stays held and whether the PR's wait on its recovery syncs goes on, and one function builds the set of waits from that. A PR travels with its flow issue as one record, and a base commit's CI as a record with a named commit and named checks. The rule for a PR's failed counted checks is written once. A base branch's commits, its CI and a tick's readings of it moved from the merge queue's module to the Base CI module, and what the base's CI says for a PR moved to the review noun's. Four helpers have names that say what they do. New tests pin which outcomes of a tick keep a PR's wait running and which end it.
+
 ## 7.10.9
 
 The blocker code reads one way (#6643): both GraphQL reads of an issue's blockers take the same connection arguments, a printed blocker is always named from its whole record, and the `<n> --by N,N,...` grammar that `issue` and `ticket` share has one home. No output, message, usage line or exit code of `orch.sh` changes.

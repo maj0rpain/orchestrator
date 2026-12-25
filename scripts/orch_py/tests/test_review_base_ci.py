@@ -9,10 +9,10 @@ import pytest
 
 from conftest import (GITHUB_ORIGIN, NOW, FakeClock, answered, breakage_issue_body, hold_flow,
                       iso, orch_review, snapshot)
+from orch.base_ci import BASE_COMMITS
 from orch.gh_fake import SeededCheck
 from orch.git import GitFailure
 from orch.git_fake import FakeGit
-from orch.merge_queue import BASE_COMMITS
 from orch.repo import REPO_REMEDY
 
 HEAD = "a" * 40
