@@ -8,7 +8,6 @@ as the bash took no lock. A live record names the pytest process; a gone one
 a child that has exited."""
 from __future__ import annotations
 
-import errno
 import fcntl
 import os
 import re
@@ -19,8 +18,8 @@ import time
 
 import pytest
 
-from conftest import (PACKAGE_ROOT, PINNED_CLOCK, before_first_call, died_of, kill_recorded, refuse,
-                      unreadable)
+from conftest import (PACKAGE_ROOT, PINNED_CLOCK, before_first_call, died_of, fail_every_lock,
+                      kill_recorded, refuse, unreadable)
 from orch import liveness
 from orch.common import file_write
 
@@ -378,10 +377,7 @@ def test_a_record_this_process_left_behind_is_replaced(pidfile):
 
 def test_a_lock_failing_other_than_by_being_held_dies_leaving_no_record(
         pidfile, capsys, monkeypatch):
-    def failing(fd, operation):
-        raise OSError(errno.ENOLCK, "No locks available")
-
-    monkeypatch.setattr(fcntl, "flock", failing)
+    fail_every_lock(monkeypatch)
 
     assert refused(pidfile, capsys) == (1, "orch: could not lock %s\n" % pidfile)
     assert read(pidfile) == ""

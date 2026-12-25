@@ -8,7 +8,6 @@ leaves on disk - the worktree without its marker, and the record add writes
 before it makes one - and kills no run."""
 from __future__ import annotations
 
-import errno
 import fcntl
 import os
 import shutil
@@ -18,8 +17,9 @@ import sys
 import pytest
 
 from conftest import (PACKAGE_ROOT, advance_remote, archive_clock, before_first_call,
-                      exclude_orchestrator, fake, git_dir_of, git_repo, kill_recorded, mark_side,
-                      origin_main_clone, outcome, read_only, run_git, worktree_add)
+                      exclude_orchestrator, fail_every_lock, fake, git_dir_of, git_repo,
+                      kill_recorded, mark_side, origin_main_clone, outcome, read_only, run_git,
+                      worktree_add)
 from orch import side_checkout as module
 from orch.cli import run_context
 from orch.git import Git
@@ -413,17 +413,9 @@ def test_a_child_that_outlives_a_killed_add_never_holds_its_record(orch, clone):
     assert (marker_of(path_of(clone)), record_of(clone).exists()) == ("5\n", False)
 
 
-def failing_lock(monkeypatch, record):
-    """Every lock fails other than by being held, <record>'s among them."""
-    def failing(file, operation):
-        raise OSError(errno.ENOLCK, "No locks available")
-
-    monkeypatch.setattr(fcntl, "flock", failing)
-
-
 def test_a_lock_failing_other_than_by_being_held_dies_naming_the_record_and_leaves_it(
         orch, clone, monkeypatch):
-    failing_lock(monkeypatch, record_of(clone))
+    fail_every_lock(monkeypatch)
 
     assert orch("add", "alpha") == (1, "", SWEPT + (
         "orch: could not lock %s - no side checkout was made\n" % record_of(clone)))
@@ -626,7 +618,8 @@ def record_no_file_can_be_opened_at(monkeypatch, record):
 
 
 @pytest.mark.parametrize("spoil", [
-    failing_lock, record_no_file_can_be_opened_at, record_linked_to_nothing])
+    pytest.param(lambda monkeypatch, record: fail_every_lock(monkeypatch), id="fail_every_lock"),
+    record_no_file_can_be_opened_at, record_linked_to_nothing])
 def test_a_record_whose_lock_cannot_be_tried_makes_its_name_count_as_taken(
         clone, monkeypatch, spoil):
     record = recorded(clone)

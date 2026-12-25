@@ -18,6 +18,7 @@ import builtins
 import calendar
 import contextlib
 import errno
+import fcntl
 import functools
 import hashlib
 import io
@@ -1492,6 +1493,14 @@ def before_first_call(monkeypatch, owner, name, act):
         return real(*args)
 
     monkeypatch.setattr(owner, name, acting)
+
+
+def fail_every_lock(monkeypatch):
+    """Every lock fails from here on, other than by being held."""
+    def failing(file, operation):
+        raise OSError(errno.ENOLCK, "No locks available")
+
+    monkeypatch.setattr(fcntl, "flock", failing)
 
 
 def linked_worktree(tmp_path, path, marker=None):
