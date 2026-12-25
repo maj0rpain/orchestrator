@@ -114,11 +114,9 @@ what tells `orch.sh` which flow it means.
 
 1. `bash "$ORCH" side-checkout add <slug>`. It first sweeps finished side
    checkouts and reports them; a failed sweep is reported and `add` carries
-   on. Its last line of output is the side checkout's path. If `add` fails -
-   the path already exists, its folder is gone but git still records a
-   worktree there, or the base branch cannot be fetched - relay its
-   message, save the plan to `.scratch/orch-plan-<slug>.md` as step 2 does,
-   and stop.
+   on. Its last line of output is the side checkout's path. If `add` fails,
+   whatever the reason, relay its message, save the plan to
+   `.scratch/orch-plan-<slug>.md` as step 2 does, and stop.
 2. Inside the side checkout, `bash "$ORCH" init <slug>`, or
    `bash "$ORCH" init <slug> --issue N` as in step 2 above. If it fails, save
    the plan to `.scratch/orch-plan-<slug>.md` in this checkout as step 2 does,

@@ -17,9 +17,9 @@ import sys
 
 import pytest
 
-from conftest import (PACKAGE_ROOT, archive_clock, exclude_orchestrator, fake, git_dir_of,
-                      kill_recorded, mark_side, origin_main_clone, outcome, read_only, run_git,
-                      worktree_add)
+from conftest import (PACKAGE_ROOT, advance_remote, archive_clock, before_first_call,
+                      exclude_orchestrator, fake, git_dir_of, git_repo, kill_recorded, mark_side,
+                      origin_main_clone, outcome, read_only, run_git, worktree_add)
 from orch import side_checkout as module
 from orch.cli import run_context
 from orch.git import Git
@@ -103,8 +103,11 @@ def test_a_rerun_finishes_the_worktree_a_killed_add_left(orch, clone, flags, mar
 def test_finishing_a_worktree_fetches_nothing_and_leaves_it_at_its_commit(orch, clone, tmp_path):
     path = unfinished(clone)
     stood_at = run_git(path, "rev-parse", "HEAD")
-    run_git(clone, "commit", "-q", "--allow-empty", "-m", "main moves on")
-    run_git(clone, "push", "-q", str(tmp_path / "origin.git"), "main")
+    # Pushed from another repository: from the clone, even to origin's path,
+    # git 2.56 would move the clone's own origin/main.
+    pusher = tmp_path / "pusher"
+    git_repo(pusher, str(tmp_path / "origin.git"))
+    advance_remote(pusher, "b.txt", "b\n")
 
     assert orch("add", "alpha")[0] == 0
     assert run_git(path, "rev-parse", "HEAD") == stood_at
@@ -309,19 +312,6 @@ def test_a_record_beside_a_path_gone_from_disk_that_git_still_records_is_cleared
 RUNNING = "orch: another run is still adding side checkout %s - wait for it to end\n"
 
 
-def before(monkeypatch, name, act):
-    """<act>, called once, just before the first call of the git adapter's
-    operation <name>."""
-    real, acts = getattr(Git, name), [act]
-
-    def acting(self, *args):
-        while acts:
-            acts.pop()()
-        return real(self, *args)
-
-    monkeypatch.setattr(Git, name, acting)
-
-
 def test_a_name_another_run_is_adding_is_refused_and_nothing_is_written(orch, clone):
     path = unfinished(clone)
 
@@ -335,8 +325,8 @@ def test_a_name_another_run_is_adding_is_refused_and_nothing_is_written(orch, cl
 def test_a_second_add_during_the_first_one_s_checkout_is_refused_and_the_first_finishes(
         orch, clone, monkeypatch):
     second = []
-    before(monkeypatch, "worktree_add_detached",
-           lambda: second.append(orch("add", "alpha", "--issue", "6")))
+    before_first_call(monkeypatch, Git, "worktree_add_detached",
+                      lambda: second.append(orch("add", "alpha", "--issue", "6")))
 
     assert orch("add", "alpha", "--issue", "5")[:2] == (0, "%s\n" % path_of(clone))
     # The first add's own sweep reported before the second one ran.
@@ -347,7 +337,8 @@ def test_a_second_add_during_the_first_one_s_checkout_is_refused_and_the_first_f
 def test_an_add_whose_name_another_finished_adding_during_its_fetch_is_refused(
         orch, clone, monkeypatch):
     first = []
-    before(monkeypatch, "fetch_branch", lambda: first.append(orch("add", "alpha", "--issue", "6")))
+    before_first_call(monkeypatch, Git, "fetch_branch",
+                      lambda: first.append(orch("add", "alpha", "--issue", "6")))
 
     assert orch("add", "alpha", "--issue", "5") == (
         1, "", "orch: side checkout %s already exists\n" % path_of(clone))
@@ -357,30 +348,18 @@ def test_an_add_whose_name_another_finished_adding_during_its_fetch_is_refused(
 
 def test_an_add_left_unfinished_during_another_s_fetch_is_finished_by_it(
         orch, clone, monkeypatch):
-    before(monkeypatch, "fetch_branch", lambda: unfinished(clone))
+    before_first_call(monkeypatch, Git, "fetch_branch", lambda: unfinished(clone))
 
     assert orch("add", "alpha", "--issue", "5") == (0, "%s\n" % path_of(clone), SWEPT)
     assert (marker_of(path_of(clone)), record_of(clone).exists()) == ("5\n", False)
-
-
-def before_lock(monkeypatch, act):
-    """<act>, called once, between the first add's open of its record and its
-    lock."""
-    real, acts = fcntl.flock, [act]
-
-    def acting(file, operation):
-        while acts:
-            acts.pop()()
-        return real(file, operation)
-
-    monkeypatch.setattr(fcntl, "flock", acting)
 
 
 def test_an_unfinished_worktree_another_run_finishes_before_the_lock_is_refused(
         orch, clone, monkeypatch):
     path = unfinished(clone)
     first = []
-    before_lock(monkeypatch, lambda: first.append(orch("add", "alpha", "--issue", "6")))
+    before_first_call(monkeypatch, fcntl, "flock",
+                      lambda: first.append(orch("add", "alpha", "--issue", "6")))
 
     code, out, err = orch("add", "alpha", "--issue", "5")
 
@@ -392,8 +371,9 @@ def test_an_unfinished_worktree_another_run_finishes_before_the_lock_is_refused(
 def test_a_record_deleted_between_the_open_and_the_lock_is_made_and_held_again(
         orch, clone, monkeypatch):
     second = []
-    before_lock(monkeypatch, record_of(clone).unlink)
-    before(monkeypatch, "worktree_add_detached", lambda: second.append(orch("add", "alpha")))
+    before_first_call(monkeypatch, fcntl, "flock", record_of(clone).unlink)
+    before_first_call(monkeypatch, Git, "worktree_add_detached",
+                      lambda: second.append(orch("add", "alpha")))
 
     assert orch("add", "alpha")[:2] == (0, "%s\n" % path_of(clone))
     assert second == [(1, "", SWEPT + SWEPT + RUNNING % path_of(clone))]
@@ -448,6 +428,22 @@ def test_a_lock_failing_other_than_by_being_held_dies_naming_the_record_and_leav
     assert orch("add", "alpha") == (1, "", SWEPT + (
         "orch: could not lock %s - no side checkout was made\n" % record_of(clone)))
     assert (path_of(clone).exists(), record_of(clone).exists()) == (False, True)
+
+
+def record_linked_to_nothing(monkeypatch, record):
+    """A symlink whose target does not exist stands where <record> goes."""
+    record.unlink()
+    record.symlink_to(record.parent / "no-such-file")
+
+
+def test_a_record_that_is_a_symlink_to_nothing_dies_naming_it_and_makes_no_worktree(
+        orch, clone, monkeypatch):
+    record = recorded(clone)
+    record_linked_to_nothing(monkeypatch, record)
+
+    assert orch("add", "alpha") == (1, "", SWEPT + (
+        "orch: could not write %s - no side checkout was made\n" % record))
+    assert (path_of(clone).exists(), worktree_count(clone)) == (False, 1)
 
 
 def test_a_record_that_cannot_be_written_dies_naming_it_and_makes_no_worktree(orch, clone):
@@ -512,8 +508,8 @@ def test_a_failing_checkout_hook_whose_worktree_no_rerun_can_finish_names_what_c
 def test_a_failed_add_whose_worktree_list_cannot_be_read_keeps_the_record(
         orch, clone, monkeypatch):
     post_checkout(clone, "")
-    before(monkeypatch, "worktree_add_detached",
-           lambda: monkeypatch.setattr(Git, "worktree_list", lambda self: None))
+    before_first_call(monkeypatch, Git, "worktree_add_detached",
+                      lambda: monkeypatch.setattr(Git, "worktree_list", lambda self: None))
 
     code, out, err = orch("add", "alpha")
 
@@ -629,14 +625,15 @@ def record_no_file_can_be_opened_at(monkeypatch, record):
     record.mkdir()
 
 
-@pytest.mark.parametrize("spoil", [failing_lock, record_no_file_can_be_opened_at])
+@pytest.mark.parametrize("spoil", [
+    failing_lock, record_no_file_can_be_opened_at, record_linked_to_nothing])
 def test_a_record_whose_lock_cannot_be_tried_makes_its_name_count_as_taken(
         clone, monkeypatch, spoil):
     record = recorded(clone)
     spoil(monkeypatch, record)
 
     assert chosen(clone) == "alpha-31"
-    assert record.exists()
+    assert os.path.lexists(record)
 
 
 def test_a_records_folder_that_cannot_be_read_takes_no_name_and_is_left_to_add(orch, clone):

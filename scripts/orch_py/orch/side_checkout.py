@@ -32,9 +32,10 @@ branch or on none (a detached HEAD, or a rebase under way), and doctor does
 not warn about it as a finished side checkout left standing, where bash
 judged it by its flow and tip_covered alone, whatever branch it was on.
 Third, a side checkout's name is taken while git still records a worktree at
-its path, its folder deleted by hand or not: the name for a picked-up issue
-moves on past it, and add refuses it, naming the commands that clear the
-record, where bash read the disk alone and left git to refuse the path.
+its path, its folder deleted by hand or not, save a worktree add would finish
+(the fifth departure): the name for a picked-up issue moves on past it, and
+add refuses it, naming the commands that clear the record of one whose folder
+is gone, where bash read the disk alone and left git to refuse the path.
 Fourth, the merged-PR close (side_checkout_close_missed) reads a flow's
 recorded PR as a number: one that is no plain number, on an open issue, is
 warned of by its value and its issue, where bash printed

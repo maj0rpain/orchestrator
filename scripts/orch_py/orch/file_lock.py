@@ -24,7 +24,8 @@ class LockTry(NamedTuple):
 
 def file_lock_try(path: str, make: bool) -> Optional[LockTry]:
     """Tries the lock on the file at <path>, made when absent and <make>;
-    None when absent and not <make>. A file removed between the open and the
+    None when absent and not <make>. A symlink to nothing is no absent file:
+    it cannot be opened, whatever <make>. A file removed between the open and the
     lock is closed and the try starts over, so a lock taken is on the file
     still at <path>. The file is opened to append, unbuffered, so a write
     that fails leaves nothing for the close to write again. Raises the
@@ -33,6 +34,10 @@ def file_lock_try(path: str, make: bool) -> Optional[LockTry]:
         try:
             made, file = False, _opened(path, 0)
         except FileNotFoundError:
+            # The exclusive open below would find the link there each time
+            # round, and the open above its target gone.
+            if os.path.islink(path):
+                raise
             if not make:
                 return None
             try:

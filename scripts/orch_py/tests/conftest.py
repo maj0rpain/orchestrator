@@ -1481,6 +1481,19 @@ def refuse(monkeypatch, name, entry):
     monkeypatch.setattr(os, name, refused)
 
 
+def before_first_call(monkeypatch, owner, name, act):
+    """<act>, called once, just before the first call of <owner>'s <name> - a
+    class's method or a module's function - goes on."""
+    real, acts = getattr(owner, name), [act]
+
+    def acting(*args):
+        while acts:
+            acts.pop()()
+        return real(*args)
+
+    monkeypatch.setattr(owner, name, acting)
+
+
 def linked_worktree(tmp_path, path, marker=None):
     """A linked worktree of the clone at <path>, a Path: its git pointer
     naming a git folder under tmp_path/git-dir/worktrees that holds a HEAD

@@ -25,6 +25,7 @@ import pytest
 
 from conftest import (
     VERIFICATION_KNOBS,
+    before_first_call,
     committed,
     died_of,
     file_texts,
@@ -500,21 +501,6 @@ def test_stop_exits_1_after_the_other_runs_when_a_group_survives_the_kill(
     assert [mark for mark in ("termed", "killed", "waiting") if (survivor / mark).exists()] == []
 
 
-def before_first_call(monkeypatch, name, event):
-    """The verbs' method <name> runs <event> just before its first call goes
-    on, and is itself on every later one."""
-    real = getattr(verification.Verification, name)
-    calls = []
-
-    def wrapped(self, *args):
-        calls.append(name)
-        if len(calls) == 1:
-            event()
-        return real(self, *args)
-
-    monkeypatch.setattr(verification.Verification, name, wrapped)
-
-
 @pytest.mark.parametrize("step", ["wait_for_pids", "stoppable"])
 def test_a_run_finishing_while_stop_is_under_way_keeps_its_record_for_the_next_call(
         repo, tmp_path, capsys, monkeypatch, step):
@@ -525,7 +511,7 @@ def test_a_run_finishing_while_stop_is_under_way_keeps_its_record_for_the_next_c
         (tmp_path / "gate").write_text("")
         assert until(lambda: (record / "status").exists())
 
-    before_first_call(monkeypatch, step, finish)
+    before_first_call(monkeypatch, verification.Verification, step, finish)
 
     stopped = verify(repo, "stop", str(repo))
 

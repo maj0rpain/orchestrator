@@ -19,7 +19,8 @@ import time
 
 import pytest
 
-from conftest import PACKAGE_ROOT, PINNED_CLOCK, died_of, kill_recorded, refuse, unreadable
+from conftest import (PACKAGE_ROOT, PINNED_CLOCK, before_first_call, died_of, kill_recorded, refuse,
+                      unreadable)
 from orch import liveness
 from orch.common import file_write
 
@@ -388,15 +389,7 @@ def test_a_lock_failing_other_than_by_being_held_dies_leaving_no_record(
 
 def test_a_pidfile_removed_between_the_open_and_the_lock_ends_up_holding_this_record(
         pidfile, capsys, monkeypatch):
-    lock = fcntl.flock
-    removals = [pidfile]
-
-    def removing_first(fd, operation):
-        while removals:
-            os.remove(removals.pop())
-        lock(fd, operation)
-
-    monkeypatch.setattr(fcntl, "flock", removing_first)
+    before_first_call(monkeypatch, fcntl, "flock", lambda: os.remove(pidfile))
     held = liveness.watch_begin(pidfile, ENV)
 
     assert read(pidfile) == OWN_RECORD
