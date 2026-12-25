@@ -124,8 +124,8 @@ What the reads under them answer: (24) a plan with CRLF line ends, in a comment
 or in `start`'s file, reads as its LF twin, and a line that opens with an inline
 span in three backticks opens no code fence, where bash found no section in the
 one and read all below the other as fenced; and `start` reports a plan it cannot
-read in one FAIL line, `could not read <path>`, where bash reported each section
-missing. (25) A gh that cannot be started is reported as `gh could not be
+read in one FAIL line, `could not read <path>`, where bash gave FAIL lines for
+every section. (25) A gh that cannot be started is reported as `gh could not be
 started (<why>); run orch.sh doctor`, where bash gave the shell's error; the
 rate-limit line in an autopilot process names the reset the pause records, an
 hour ahead at most, where bash's named the one it read; a PR listing cut at the
