@@ -31,6 +31,7 @@ Standard library only, Python 3.9+ (ADR-0067).
 """
 from __future__ import annotations
 
+import enum
 import os
 from typing import List, Optional, Tuple
 
@@ -43,6 +44,14 @@ from orch.common import (ORCH_DIR_NAME, canonical_number, die, file_write_atomic
 DRAFT = "draft.md"
 NUMBERS = "numbers"
 PUBLISHED = "published"
+
+
+class SavePointState(enum.Enum):
+    """What a save point says, as BreakdownSavePoint.state answers it: each
+    member's value is the word that names the state."""
+
+    PUBLISHED = "published"
+    PARTIAL = "partial"
 
 
 def _position(field: str) -> str:
@@ -126,15 +135,15 @@ class BreakdownSavePoint:
         text_file_write(self._path(PUBLISHED), "",
                         "could not write the published marker " + self._path(PUBLISHED))
 
-    def state(self) -> Optional[str]:
-        """What the save point says: "published" when the published marker
-        exists - that it was written, never that the breakdown is still
-        there - else "partial" when a saved draft exists, else None - it says
-        nothing."""
+    def state(self) -> Optional[SavePointState]:
+        """What the save point says: SavePointState.PUBLISHED when the
+        published marker exists - that it was written, never that the
+        breakdown is still there - else SavePointState.PARTIAL when a saved
+        draft exists, else None - it says nothing."""
         if os.path.isfile(self._path(PUBLISHED)):
-            return "published"
+            return SavePointState.PUBLISHED
         if os.path.isfile(self._path(DRAFT)):
-            return "partial"
+            return SavePointState.PARTIAL
         return None
 
     def remove(self) -> None:

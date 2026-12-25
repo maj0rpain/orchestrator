@@ -7,8 +7,21 @@ linked, blocked and verified, the save point a resume reads, bash's layout
 included, and every death on and off GitHub - and breakdown state, read from
 the save point and GitHub, with both verbs' argument refusals and the unknown
 op's - each checked by its stdout, its exit code and its `orch:` message, as
-the bash breakdown noun answered but for a published marker, now checked
-against GitHub, and by the store and save point it left."""
+the bash breakdown noun answered, but for its departures from bash
+(orch/breakdown.py), and by the store and save point it left. The departures
+the cases hold: state prints the kind of a breakdown that exists, sub-issues or
+collapsed, where bash printed its one word, complete, with or without a save
+point; a published marker is checked against GitHub, where bash trusted it; a
+position written 01 is position 1, where bash kept it as written; an
+unreadable numbers file is refused, where bash read it as empty; a ticket just
+created, its final body given at the create, is linked with no listing or
+blockers read first and its body neither read nor edited after, and a resumed
+one has the listing and, when it is to have any, its blockers read before its
+link, where bash, for every ticket, read the listing before the link and, when
+it was to have any, the blockers after it, and rewrote the body; a resumed
+ticket with a blocker of another repository is refused, where bash took the
+blocker's number as one of this repo's; and publish with no Repo that resolves
+prints the remedy alone, where bash printed the failed create above it."""
 from __future__ import annotations
 
 import pytest
@@ -94,13 +107,20 @@ def test_a_saved_draft_not_published_is_partial_with_no_github_read_or_repo(root
 PUBLISHED_NUMBERS = "1 100 created\n1 100 linked\n2 101 created\n2 101 linked\n"
 
 
+def planted_save_point(root, text, numbers, *markers):
+    """Spec #50's save point under <root>, holding an empty file for each of
+    <markers>, its saved draft <text>, line endings untranslated, and its
+    numbers file <numbers>: its directory."""
+    directory = save_point(root, 50, *markers)
+    (directory / "draft.md").write_bytes(text.encode())
+    (directory / "numbers").write_text(numbers)
+    return directory
+
+
 def published_save_point(root, numbers=PUBLISHED_NUMBERS, text=""):
     """Spec #50's save point under <root> as a finished publish left it, its
     numbers file holding <numbers> and its saved draft <text>: its directory."""
-    directory = save_point(root, 50, "draft.md", "published")
-    (directory / "draft.md").write_text(text)
-    (directory / "numbers").write_text(numbers)
-    return directory
+    return planted_save_point(root, text, numbers, "published")
 
 
 def seed_tickets(seed, linked, unlinked=(), state="open"):
@@ -406,9 +426,7 @@ def seed_save_point(root, seed, text, numbers, *created):
     spec #50's draft.md and <numbers> as its numbers file, and each of
     <created> - (number, title, linked, blockers) - in the store, linked as
     #50's sub-issue when <linked>, blocked by <blockers>."""
-    directory = save_point(root, 50)
-    (directory / "draft.md").write_bytes(text.encode())
-    (directory / "numbers").write_text(numbers)
+    planted_save_point(root, text, numbers)
     for n, title, linked, blockers in created:
         seed.issue(n, "open", "ready-for-agent")
         seed.title(n, title)

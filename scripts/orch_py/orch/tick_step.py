@@ -2,15 +2,16 @@
 step of the watcher's tick share, so that the Merge step module
 (orch/merge_step.py) can use it without importing the autopilot module, which
 imports both. It holds the tick's run (TickRun), whether a GitHub pause holds
-(github_paused), and the claim a step takes: taken (step_claim), what the step
-rests on read again under it (still_due), and released with no word
-(step_claim_release) or by a stop (step_stop), the tick's one way to run a stop
-beneath that (stop_contained). For the two kinds of step that sync a PR, a merge
-queue step and a recovery sync, it holds what an unfinished sync comes to: one
-left to a later tick (sync_unfinished), or a sync request for the conflict it
-stopped on (conflict_left_request). The Merge step module decides which of the
-merge queue's steps are due, and autopilot.py's `tick` which of the others;
-`autopilot run` uses the run and the pause too.
+(github_paused), and the claim a step takes: its fields (claim_now), which
+Pickup's claim has too, taken (step_claim), what the step rests on read again
+under it (still_due), and released with no word (step_claim_release) or by a stop
+(step_stop), the tick's one way to run a stop beneath that (stop_contained). For
+the two kinds of step that sync a PR, a merge queue step and a recovery sync, it
+holds what an unfinished sync comes to: one left to a later tick
+(sync_unfinished), or a sync request for the conflict it stopped on
+(conflict_left_request). The Merge step module decides which of the merge
+queue's steps are due, and autopilot.py's `tick` which of the others; `autopilot
+run` uses the run and the pause too.
 """
 from __future__ import annotations
 
@@ -18,12 +19,12 @@ import os
 from typing import Any, Callable, NamedTuple
 
 from orch import liveness
-from orch.autopilot_session import github_pause
+from orch.autopilot_session import epoch_iso, github_pause
 from orch.common import stdout_write, subshell, warn
-from orch.gh import GhFailed, gh_reason
+from orch.gh import ClaimRow, GhFailed, gh_reason
 from orch.merge_queue import WAIT_MAX, WAIT_MAX_WORDS
 from orch.merge_wait import WaitOn, wait_started_and_over
-from orch.standing import (STANDING_SYNC_LABEL, Chain, OpeningStop, standing_claim,
+from orch.standing import (STANDING_SYNC_LABEL, Chain, OpeningStop, host_id, standing_claim,
                            standing_stop, standing_sync_request)
 
 TYPE_CHECKING = False
@@ -85,20 +86,26 @@ def stop_contained(tick_run: TickRun, issue: str, tail: str, opening: OpeningSto
     return False
 
 
+def claim_now(tick_run: TickRun, issue: str, phase: str) -> ClaimRow:
+    """The claim this tick takes now on issue #<issue> with the phase word
+    <phase>, as the claims read would list it."""
+    ap = tick_run.ap
+    return ClaimRow(issue, host_id(ap.env, tick_run.main), str(os.getpid()), phase,
+                    epoch_iso(int(ap.clock())))
+
+
 def step_claim(tick_run: TickRun, issue: str, phase: str, step: str) -> bool:
     """Takes the claim on issue #<issue> with the phase word <phase>, one of
     STEP_PHASES, for the tick to do <step> under it. False, silently where
     another watcher holds the claim, else warned of."""
-    ap, main = tick_run.ap, tick_run.main
-    pid = os.getpid()
-    code, reason = standing_claim(tick_run.gh, issue, phase, pid, ap.env, main, ap.clock)
+    code, reason = standing_claim(tick_run.gh, claim_now(tick_run, issue, phase))
     if code == 2:
         return False
     if code:
         warn("could not claim issue #%s to %s: %s - the next tick tries again"
              % (issue, step, reason))
         return False
-    liveness.tick_begin(main, issue, pid, ap.env)
+    liveness.tick_begin(tick_run.main, issue, os.getpid(), tick_run.ap.env)
     return True
 
 

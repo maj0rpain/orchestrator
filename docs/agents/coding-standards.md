@@ -51,9 +51,19 @@ Python entry point): the verb never started, so the death comes before any
 
 ## 3. No variable named after a file-level helper
 
-A variable - a function's local or a top-level one - never takes the name of
-a function defined at file level - for example `die`, `now` or `warn`. The
-shadowing reads as a call where there is none.
+A variable - a function's local, a parameter among them, or a top-level one -
+never takes the name of a function defined at file level - for example `die`,
+`now` or `warn`. The shadowing reads as a call where there is none.
+
+The exception is the name of a pytest fixture, in the fixture's own file. A
+fixture is never called by its name - pytest refuses the call - and a test
+that asks for it receives its value in a parameter of that name, so there the
+name already reads as that value. A variable may take it when it holds what
+the fixture gives, made or received another way: `repo, new_tip = moved_on`
+beside a `repo` fixture, a helper's `repo` parameter, the local a fixture
+builds its own value in. A variable that holds anything else still breaks the
+rule: a parametrized `tracked` that is a bool, beside a `tracked` fixture
+giving a repository, takes another name.
 
 ## 4. One meaning per variable
 
