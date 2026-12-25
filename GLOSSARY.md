@@ -971,7 +971,8 @@ _Avoid_: broken build, red main.
 
 **Failing stretch**:
 The failing commits of a base branch, among its newest, since its last green
-one. The watcher reruns the failed checks once per failing stretch.
+one or since the merge of its last base breakage's fix. The watcher reruns the
+failed checks once per failing stretch.
 _Avoid_: red streak.
 
 **Base stop**:

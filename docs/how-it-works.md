@@ -453,7 +453,8 @@ Actions run behind the failed checks, on the newest failing commit. If they
 pass, the base is green again and the merge queue goes on by itself.
 
 It does so once per **failing stretch**, the failing commits since the last
-green one, so ten failing merges in a row get one rerun. Once a run in the
+green one or since the merge of the last breakage's fix (see below), so ten
+failing merges in a row get one rerun. Once a run in the
 stretch has been rerun, by the watcher or by you, no run on another commit is.
 On that commit, each tick asks again for a run that is still at its first
 attempt: one GitHub refused or did not answer, or one you left out of your own
@@ -485,7 +486,10 @@ none, and never changed. The issue holds:
 Each base branch has at most one such issue open. While it is, nothing more is
 rerun or filed for that base, and the watcher's log says so on each tick. That
 holds for a new breakage too, when the base was green in between: it gets its
-own issue once the open one is closed. The watcher knows the issue by its label
+own issue once the open one is closed. Two watchers that file at the same moment
+can make two. The next tick closes each newer one as a duplicate of the oldest,
+with a comment naming it, unless work on the newer one has started: then both
+stay open, and each ends as below. The watcher knows the issue by its label
 and by a hidden marker on the first line of its body, so leave both in place. An
 issue written by someone who is not an owner, member or collaborator does not
 count.
@@ -522,14 +526,30 @@ holds counts:
 On a base that is neither green nor failing, since none of the commits read has
 finished its checks, only the first can hold.
 
+What a closed issue means for a base that still fails, or fails again:
+
+- **You closed the newest issue for the base**, for whatever reason, as a
+  duplicate too: you handle that breakage yourself. Nothing is rerun or filed
+  until the base has been green at the issue's first failing commit or a later
+  one, and the watcher's log says so on each tick. When the commits read do not
+  show whether it was, it counts as the same breakage. One after a green commit
+  gets its own rerun and its own issue.
+- **The issue's PR was merged**: the base is judged afresh from that merge on.
+  The commits before it lead to no rerun and no issue. When the merge itself or
+  a later commit fails, the fix did not repair the base, and the failure gets
+  its own rerun and its own issue.
+- **The watcher closed it as a duplicate**: it does not count, and the issue
+  before it does.
+
 Each rerun, refusal, filed or closed issue and failed read is named in the
 watcher's log, and the next tick tries again what failed. When a close failed,
 its comment may then stand on the issue twice. When the open `base-broken`
 issues cannot be listed, the tick reruns, files, closes and stops nothing for
 any base, posts no base notice, and holds the PR that repairs a base like any
-other. None of this needs a session, so a usage limit does not hold it; a pause
-for GitHub's API limits does. With the `base-breakage` setting at `off` nothing
-is rerun or filed, and an issue that is still open ends as above.
+other. When the closed ones cannot be read, nothing is rerun or filed for that
+base on that tick. None of this needs a session, so a usage limit does not hold
+it; a pause for GitHub's API limits does. With the `base-breakage` setting at
+`off` nothing is rerun or filed, and an issue that is still open ends as above.
 
 Autopilot starts on the fix once the issue has `orch:spec`, from `fix` or added
 by you. It goes before all other autopilot work, but still needs a place under
@@ -1149,7 +1169,9 @@ the CI of a base branch fails, and one rerun did not help (see **Lifecycle**).
 Add `orch:spec` to it to have autopilot prepare the fix, before its other work,
 unless `base-breakage` is `fix`, which adds it already, or fix the base by hand.
 Once the base is green, the watcher closes the issue when no work on it has
-started, and otherwise makes a base stop.
+started, and otherwise makes a base stop. Close the issue yourself to have the
+watcher leave this breakage alone: nothing more is rerun or filed for that base
+until it has been green again.
 
 A merge approval can also come back to you. The watcher then posts one comment
 on the PR and removes `orch:merge`; the issue's labels stay as they are, and
@@ -1169,6 +1191,9 @@ adding `orch:merge` again approves the PR again.
 
 - Relabel the issue one phase back to redo that phase.
 - Add `orch:spec` to an open `base-broken` issue to start its fix.
+- Close a `base-broken` issue to handle that breakage yourself. The watcher
+  reruns and files nothing more for it, and reports the next one after the base
+  has been green (see **Lifecycle**).
 - Approve a finished flow's PR for merging by adding the `orch:merge` label to
   the PR, or with `orch.sh autopilot merge`. The approval covers one commit,
   the PR's head when it is recorded in a comment on the PR. The command records

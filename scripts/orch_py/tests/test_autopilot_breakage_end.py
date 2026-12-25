@@ -160,15 +160,6 @@ def test_on_a_green_base_an_issue_with_no_work_started_is_closed(e, capsys, labe
         " issue has started.\n" % TIP, "")
 
 
-def test_every_open_issue_of_a_green_base_is_closed(e):
-    e.breakage(50, "bug")
-    e.breakage(51, "bug")
-    e.ci(PASSED)
-
-    assert e.tick() == 0
-    assert (closed(e, 50), closed(e, 51)) == (True, True)
-
-
 @pytest.mark.parametrize("checks", [[], [RUNNING], [PASSED, FAILED]],
                          ids=["no checks", "still running", "failing"])
 def test_on_a_base_that_is_not_green_nothing_is_closed_or_stopped(e, checks):
@@ -252,13 +243,14 @@ def test_on_a_green_base_an_issue_with_work_started_is_stopped_once(e, capsys):
 
 def test_under_off_an_open_issue_is_still_closed_or_stopped(e):
     e.set("base-breakage", "off")
-    e.worked(50)
+    e.breakage(50, "bug")
     e.breakage(51, "bug")
-    e.ci(PASSED)
+    e.worked(52)
 
     assert e.tick() == 0
-    assert_stopped(e)
-    assert closed(e, 51)
+    assert closed(e, 50)
+    assert (e.state(51), e.seed.reason_of(51)) == ("CLOSED", "duplicate")
+    assert_stopped(e, n=52)
 
 
 @pytest.mark.parametrize("busy, freed", [

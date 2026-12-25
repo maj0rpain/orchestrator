@@ -20,11 +20,11 @@ import re
 import unicodedata
 from typing import List, NamedTuple, Optional, Sequence, Tuple, Union
 
-from orch.base_breakage import FailingCommit, failing_stretch, newest_green
+from orch.base_breakage import FailingCommit, newest_green
 from orch.ci import linked_job
 from orch.common import first_line
 from orch.filed_finding import category_label
-from orch.gh import CommitCheck, GhFailed, gh_reason
+from orch.gh import AnyStateIssue, AuthoredIssue, CommitCheck, GhFailed, gh_reason
 from orch.markdown import code_block, code_span
 from orch.merge_queue import BaseCi
 from orch.phases import STAGES
@@ -56,7 +56,7 @@ UNPRINTED = ("Cc", "Cf", "Cs")
 
 
 class BreakageIssue(NamedTuple):
-    """An open issue of a base breakage: its <number>, and the <base> branch
+    """An issue of a base breakage: its <number>, and the <base> branch
     and the first failing <commit> its marker names."""
 
     number: int
@@ -74,15 +74,13 @@ class FailedLogs(NamedTuple):
 
 class Breakage(NamedTuple):
     """The facts of one base breakage, of the branch <base>: the <failing>
-    commit the rerun was on, and its <results>; the <first> failing commit and
-    the last <green> one, "" where none is among the <read> commits; the PRs
-    merged after that, or by all those read, up to the first failing one,
-    <merged>; and the failed <logs>."""
+    commit the rerun was on, and its <results>; the last <green> commit, ""
+    where none is among the <read> ones; the PRs merged after that, or by all
+    those read, up to the first failing one, <merged>; and the failed <logs>."""
 
     base: str
     failing: FailingCommit
     results: List[str]
-    first: str
     green: str
     read: List[str]
     merged: List[int]
@@ -96,15 +94,18 @@ def breakage_issue_of(number: int, body: str) -> Optional[BreakageIssue]:
     return None if marker is None else BreakageIssue(number, *marker.group("base", "commit"))
 
 
+def trusted_breakage(row: Union[AuthoredIssue, AnyStateIssue]) -> Optional[BreakageIssue]:
+    """The BreakageIssue that the listed issue <row> is, None where its body
+    does not open with the marker or it is not trusted."""
+    issue = breakage_issue_of(row.number, row.body)
+    return issue if issue is not None and authorship_check(row.authorship) is None else None
+
+
 def open_breakage_issues(gh) -> List[BreakageIssue]:
     """The open issues of base breakages, oldest first: those with the label
     and the marker that are trusted. Raises GhFailed on a failed read."""
-    issues = []
-    for row in gh.issues_labelled_authored(BROKEN_LABEL):
-        issue = breakage_issue_of(row.number, row.body)
-        if issue is not None and authorship_check(row.authorship) is None:
-            issues.append(issue)
-    return issues
+    issues = map(trusted_breakage, gh.issues_labelled_authored(BROKEN_LABEL))
+    return [issue for issue in issues if issue is not None]
 
 
 def is_fix_among(issues: Sequence[BreakageIssue], issue: Optional[int], base: str) -> bool:
@@ -215,10 +216,9 @@ def breakage_read(gh, base: str, ci: BaseCi, failing: FailingCommit,
     rerun on <failing> having come to <results>. Raises GhFailed on a failed
     read."""
     read = ci.commits.shas
-    first = list(failing_stretch(ci.commits))[-1]
     green = newest_green(ci.commits)
-    suspects = read[read.index(first):read.index(green) if green else len(read)]
-    return Breakage(base, failing, results, first, green, read, gh.prs_merged_by(suspects, base),
+    suspects = read[read.index(failing.first):read.index(green) if green else len(read)]
+    return Breakage(base, failing, results, green, read, gh.prs_merged_by(suspects, base),
                     failed_logs(gh, failing.checks))
 
 
@@ -244,7 +244,7 @@ def _check_item(check: CommitCheck) -> str:
 def _where_text(breakage: Breakage) -> str:
     """Where the base broke: the first failing commit, the last green one and
     the PRs merged since."""
-    commits = ["First failing commit: " + breakage.first]
+    commits = ["First failing commit: " + breakage.failing.first]
     if breakage.green:
         commits.append("Last green commit: " + breakage.green)
         opening = ("The PRs merged after the last green commit, up to and including the first"
@@ -295,7 +295,7 @@ def breakage_body(breakage: Breakage, handle: str, fix: bool) -> str:
             " has started, and otherwise asks what to do with that work." % base,
             "Close this issue to tell the watcher to leave this breakage alone."])),
     ]
-    marker = MARKER % (breakage.base, breakage.first)
+    marker = MARKER % (breakage.base, breakage.failing.first)
     opening = "@%s The CI of the base branch %s is broken. This issue is for repairing it." % (
         handle, base)
     return "\n\n".join(["%s\n%s" % (marker, opening),

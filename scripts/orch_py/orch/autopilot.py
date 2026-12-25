@@ -61,8 +61,9 @@ from orch.base_ci import base_commits_ci, base_commits_of, base_synced, containe
 from orch.base_notice import base_notice_posted, base_notice_text
 from orch.blockers import open_references
 from orch.branch import branch_name_flow
-from orch.breakage_end import (Work, base_stop_holds, base_stop_text, base_stopped, fix_merged_text,
-                               green_again_text, merged_fix, work_on)
+from orch.breakage_end import (DUPLICATE_KIND, Work, aftermath, base_stop_holds, base_stop_text,
+                               base_stopped, duplicate_text, fix_merged_text, green_again_text,
+                               merged_fix, work_on)
 from orch.breakage_issue import (BROKEN_LABEL, BROKEN_LABEL_ENTRY, BUG, BreakageIssue,
                                  OpenBreakages, breakage_body, breakage_issue_of, breakage_labels,
                                  breakage_read, breakage_title)
@@ -89,6 +90,7 @@ from orch.host import CLAUDE, host_detect
 from orch.issue_timeline import (Entry, timeline_answers, timeline_body, timeline_ci_stop_head,
                                  timeline_handoff, timeline_question, timeline_read_or_die,
                                  timeline_read_or_raise, timeline_reentered, timeline_replied)
+from orch.marked_comment import marked_comment_write
 from orch.merge_approval import (MERGE_LABEL, MERGE_LABEL_ENTRY, Approver, OpenPrs,
                                  OpenPrsReading, QueuedPr, Upkeep)
 from orch.merge_queue import (WAIT_MAX, WAIT_MAX_WORDS, BaseCi, BaseReadings, Move, base_tip,
@@ -1357,12 +1359,16 @@ def bases_watch(tick_run: TickRun, readings: TickReadings, setting: str,
 
 def base_watch(watch: BasesWatch, base: str, issues: List[BreakageIssue]) -> None:
     """<watch>'s step on the branch <base>, whose open breakage issues, oldest
-    first, are <issues>. Whatever the base's CI, those whose fix was merged are
+    first, are <issues>. Whatever the base's CI, the newer ones are closed as
+    duplicates of the oldest (duplicates_close) and those whose fix was merged are
     done with (fix_merged_step). On a green base green_base_step takes each other
     one; on a failing one, failing_base_step. A failed read warns and leaves the
     base for the next tick."""
+    single = duplicates_close(watch, issues)
+    if github_paused(watch.tick_run):
+        return
     try:
-        unfixed = [issue for issue in issues if not fix_merged_step(watch, issue)]
+        unfixed = [issue for issue in single if not fix_merged_step(watch, issue)]
     except GhFailed as failed:
         warn("could not read the PRs merged into %s: %s - the next tick tries again"
              % (base, gh_reason(failed.stderr)))
@@ -1384,12 +1390,46 @@ def base_watch(watch: BasesWatch, base: str, issues: List[BreakageIssue]) -> Non
         green_base_step(watch, issue, ci.judged)
 
 
+def duplicates_close(watch: BasesWatch, issues: List[BreakageIssue]) -> List[BreakageIssue]:
+    """The open breakage <issues> of one base, oldest first, that stay open:
+    <watch>'s step closes each newer one as a duplicate of the oldest, as two
+    watchers filing at the same moment make them, unless work on it has started.
+    A failed read or close warns, and the next tick tries again. A GitHub pause
+    holding ends the step."""
+    left = issues[:1]
+    for issue in issues[1:]:
+        if github_paused(watch.tick_run) or not duplicate_close(watch, issue, issues[0]):
+            left.append(issue)
+    return left
+
+
+def duplicate_close(watch: BasesWatch, issue: BreakageIssue, older: BreakageIssue) -> bool:
+    """Whether <watch>'s step closed the breakage <issue> now as a duplicate of
+    the <older> one, which it does where no work on it has started."""
+    gh = watch.tick_run.gh
+    try:
+        work = work_on(gh, issue.number, timeline_read_or_raise(gh, str(issue.number)))
+    except GhFailed as failed:
+        work_unread_warn(issue, failed)
+        return False
+    return work is Work.NONE and breakage_close(
+        watch, issue, duplicate_text(issue.base, older.number), duplicate_of=older.number)
+
+
+def work_unread_warn(issue: BreakageIssue, failed: GhFailed) -> None:
+    """Warns that the read of how far the work on the breakage <issue> is has
+    <failed>."""
+    warn("issue #%d: could not tell what became of its work: %s - the next tick tries again"
+         % (issue.number, gh_reason(failed.stderr)))
+
+
 def failing_base_step(watch: BasesWatch, base: str, ci: BaseCi) -> None:
     """<watch>'s step on the branch <base>, whose CI fails as <ci> says:
     base_rerun, then, where no answer to it is awaited, breakage_file, whose
-    issue it adds to the tick's readings. With an issue still open for that base
-    it does neither, and says so. Raises GhFailed on a failed read of the base's
-    CI."""
+    issue it adds to the tick's readings. With an issue still open for that base,
+    or one for this breakage that a human closed, it does neither, and says so;
+    nor where no commit since the merge of the last fix fails (aftermath). Raises
+    GhFailed on a failed read of the base's CI."""
     breakages = watch.readings.breakages
     issue = breakages.of_base(base)
     if issue is not None:
@@ -1398,7 +1438,21 @@ def failing_base_step(watch: BasesWatch, base: str, ci: BaseCi) -> None:
     if watch.setting == BASE_BREAKAGE_OFF:
         # Watched only for an issue that the tick has just closed.
         return
-    failing = failing_commit(ci)
+    fails = "the CI of %s fails at %s" % (base, ci.judged)
+    try:
+        left, fixed_at = aftermath(watch.tick_run.gh, base, ci.commits)
+    except GhFailed as failed:
+        warn("%s: could not tell whether a closed issue was filed for it: %s - the next tick tries"
+             " again" % (fails, gh_reason(failed.stderr)))
+        return
+    if left is not None:
+        warn("%s: nothing is rerun or filed until %s has been green again, since issue #%d was"
+             " filed for this breakage" % (fails, base, left.number))
+        return
+    failing = failing_commit(ci.commits, fixed_at)
+    if failing is None:
+        # The last fix is merged, and no commit since has failed.
+        return
     refused = base_rerun(watch.tick_run, base, failing)
     if refused is None:
         return
@@ -1424,8 +1478,7 @@ def green_base_step(watch: BasesWatch, issue: BreakageIssue, green: str) -> None
         work = work_on(gh, issue.number, entries)
         prs = watch.readings.prs.of_issue(issue.number) if work is Work.AT_REST else []
     except GhFailed as failed:
-        warn("issue #%s: could not tell what became of its work: %s - the next tick tries again"
-             % (number, gh_reason(failed.stderr)))
+        work_unread_warn(issue, failed)
         return
     if work is Work.NONE:
         breakage_close(watch, issue, green_again_text(issue.base, green))
@@ -1474,19 +1527,28 @@ def fix_merged_step(watch: BasesWatch, issue: BreakageIssue) -> bool:
     return True
 
 
-def breakage_close(watch: BasesWatch, issue: BreakageIssue, why: str) -> None:
-    """Closes the breakage <issue> as completed, with a comment saying <why>, and
-    drops it from <watch>'s readings. A failed close warns, and the next tick
-    tries again."""
+def breakage_close(watch: BasesWatch, issue: BreakageIssue, why: str,
+                   duplicate_of: Optional[int] = None) -> bool:
+    """Closes the breakage <issue> as completed, or as a duplicate of the issue
+    <duplicate_of>, with a comment saying <why>, a duplicate's under its hidden
+    marker, and drops it from <watch>'s readings. Whether it did: a failed close
+    warns, and the next tick tries again."""
+    comment = "Closed by the orchestrator: " + why
+    if duplicate_of is None:
+        reason = COMPLETED
+    else:
+        reason = ""
+        comment = marked_comment_write(DUPLICATE_KIND, str(duplicate_of)) + comment
     try:
-        watch.tick_run.gh.issue_close(issue.number, reason=COMPLETED,
-                                      comment="Closed by the orchestrator: " + why)
+        watch.tick_run.gh.issue_close(issue.number, reason=reason, comment=comment,
+                                      duplicate_of=duplicate_of)
     except GhFailed as failed:
         warn("could not close issue #%d: %s - the next tick tries again"
              % (issue.number, gh_reason(failed.stderr)))
-        return
+        return False
     stdout_write("closed issue #%d: %s\n" % (issue.number, why))
     watch.readings.breakages.closed(issue)
+    return True
 
 
 def breakage_open_text(base: str, ci: BaseCi, issue: BreakageIssue) -> str:
@@ -1570,7 +1632,7 @@ def breakage_file(tick_run: TickRun, base: str, ci: BaseCi, failing: FailingComm
              % (fails, gh_reason(failed.stderr)))
         return None
     stdout_write("%s: filed issue #%d\n" % (fails, filed))
-    return BreakageIssue(filed, base, breakage.first)
+    return BreakageIssue(filed, base, failing.first)
 
 
 def approvals_tend(tick_run: TickRun, approver: Approver, held: Set[str]) -> List[QueuedPr]:
@@ -2606,8 +2668,8 @@ def tick_verb(ap: Autopilot) -> int:
     the status file (which the usage pause does not hold), the three
     limit-pause checks (usage, core, graphql), the watch over the base branches'
     CI (bases_watch, which reruns a failing one's failed jobs, or files the issue
-    of its breakage, and closes or stops an open one whose fix was merged or
-    whose base is green; with base-breakage off it does only the latter), the
+    of its breakage, and closes or stops an open one that is a duplicate, whose
+    fix was merged or whose base is green; with base-breakage off it does only the latter), the
     upkeep of the merge approvals (approvals_tend, which reads the claims afresh before it withdraws one) and the merge queue's steps on the
     PRs it found approved (merge_queue_run, at most one per base branch), all
     three held by an early pause and not by a usage pause (a held usage or early

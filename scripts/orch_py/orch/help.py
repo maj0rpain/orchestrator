@@ -144,12 +144,18 @@ orch.sh - deterministic operations for the orchestrator flow
                               failing commit, the PRs merged since the last
                               green one and the end of the log (with
                               base-breakage fix, orch:spec too; with off it
-                              reruns and files nothing). It closes an open
-                              base-broken issue once its PR was merged into a
-                              base other than the default branch, or once the
-                              base is green and no work on it has started; when
-                              work has, it stops the issue once with
-                              needs-human, after its session has ended and
+                              reruns and files nothing). Once a human closed
+                              that issue, it reruns and files nothing for the
+                              base until it has been green again; from the merge
+                              of the issue's own PR on it judges the base
+                              afresh. It closes the newer of two open
+                              base-broken issues of one base as a duplicate of
+                              the older when no work on it has started. It
+                              closes an open base-broken issue once its PR was
+                              merged into a base other than the default branch,
+                              or once the base is green and no work on it has
+                              started; when work has, it stops the issue once
+                              with needs-human, after its session has ended and
                               unless its PR has orch:merge. Then it
                               records the head of each PR given orch:merge by
                               hand and takes the label off, with a comment,

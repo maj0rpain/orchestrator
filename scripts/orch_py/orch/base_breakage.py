@@ -18,7 +18,7 @@ from orch.autopilot_session import iso_epoch
 from orch.ci import linked_run
 from orch.gh import CommitCheck, GhFailed, refusal_reason
 from orch.markdown import code_span
-from orch.merge_queue import BaseCi, BaseCommits, being_rerun, failed_checks, was_rerun
+from orch.merge_queue import BaseCommits, being_rerun, failed_checks, was_rerun
 
 # How long after its start a rerun counts as still running, in seconds, and that
 # limit in words.
@@ -28,10 +28,12 @@ RERUN_MAX_WORDS = "an hour"
 
 class FailingCommit(NamedTuple):
     """The base commit <sha> that a failing stretch's one rerun is on, and its
-    failed <checks>, those being rerun among them."""
+    failed <checks>, those being rerun among them; and the <first> commit of
+    that stretch."""
 
     sha: str
     checks: List[CommitCheck]
+    first: str
 
     def runs(self) -> Dict[int, List[CommitCheck]]:
         """Each Actions run behind a failed check, with its failed checks."""
@@ -48,40 +50,44 @@ class FailingCommit(NamedTuple):
         return [run for run, checks in self.runs().items() if not any(map(was_rerun, checks))]
 
 
-def failing_stretch(commits: BaseCommits) -> Iterator[str]:
+def failing_stretch(commits: BaseCommits, fixed_at: str) -> Iterator[str]:
     """The failing commits among <commits> since the last green one, newest
-    first. One that cannot be judged yet, or that has no checks, is passed
-    over. Raises GhFailed on a failed read."""
+    first, and none older than <fixed_at>, the commit that merged the base's last
+    fix, "" for none. One that cannot be judged yet, or that has no checks, is
+    passed over. Raises GhFailed on a failed read."""
     for sha in commits.shas:
         failed = failed_checks(commits.checks(sha))
-        if failed is None:
-            continue
-        if not failed:
+        if failed == []:
             return
-        yield sha
+        if failed:
+            yield sha
+        if sha == fixed_at:
+            return
 
 
-def newest_green(commits: BaseCommits, after: str = "") -> str:
-    """The newest green commit among <commits>, "" for none; with <after>, only
-    one newer than that commit counts. Raises GhFailed on a failed read."""
+def newest_green(commits: BaseCommits, since: str = "") -> str:
+    """The newest green commit among <commits>, "" for none; with <since>, only
+    that commit, which a later rerun may have turned green, or a newer one
+    counts. Raises GhFailed on a failed read."""
     for sha in commits.shas:
-        if sha == after:
-            break
         if failed_checks(commits.checks(sha)) == []:
             return sha
+        if sha == since:
+            break
     return ""
 
 
-def failing_commit(base: BaseCi) -> FailingCommit:
-    """The FailingCommit of the failing <base>: the newest of its failing
-    stretch with an Actions run that was rerun, else the newest failing one.
-    Raises GhFailed on a failed read."""
-    commit = base.judged
-    for sha in failing_stretch(base.commits):
-        if any(map(was_rerun, base.commits.checks(sha))):
-            commit = sha
-            break
-    return FailingCommit(commit, failed_checks(base.commits.checks(commit)) or [])
+def failing_commit(commits: BaseCommits, fixed_at: str) -> Optional[FailingCommit]:
+    """The FailingCommit of the failing stretch among <commits>, a base's
+    newest, the last fix merged by <fixed_at> (failing_stretch): its newest
+    commit with an Actions run that was rerun, else its newest one; None where no
+    commit since that fix fails. Raises GhFailed on a failed read."""
+    stretch = list(failing_stretch(commits, fixed_at))
+    if not stretch:
+        return None
+    rerun = (sha for sha in stretch if any(map(was_rerun, commits.checks(sha))))
+    commit = next(rerun, stretch[0])
+    return FailingCommit(commit, failed_checks(commits.checks(commit)) or [], stretch[-1])
 
 
 def unfinished_result(gh, run: int, now: float) -> str:
