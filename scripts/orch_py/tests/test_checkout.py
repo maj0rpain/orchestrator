@@ -33,6 +33,7 @@ from conftest import (
     run_git_failing,
     side_checkout,
     stopped_am,
+    stopped_am_in_rebase,
     ticket_t5,
     tip,
     worktree_add,
@@ -499,6 +500,7 @@ def test_busy_and_discard_reads_inspect_root_not_the_adapter_s_worktree(beside):
     (wt / "stray.py").write_text("x\n")
     assert checkout_busy(checkout, CLAUDE_DETECTED, ("branch", "tree")) is None
     assert checkout.work_to_discard() == (False, False, False, [])
+    assert not checkout.work_to_discard().any
 
     record_base(main, "orch/1-feature", "main")
     (main / "a.txt").write_text("edited\n")
@@ -508,6 +510,7 @@ def test_busy_and_discard_reads_inspect_root_not_the_adapter_s_worktree(beside):
         "busy: the working tree has changes outside the planning allowlist: a.txt",
         "Commit, stash, or discard these changes.")
     assert checkout.work_to_discard() == (False, False, False, ["a.txt"])
+    assert checkout.work_to_discard().any
 
 
 def test_current_branch_and_detached_head_read_root_not_the_adapter_s_worktree(beside, capsys):
@@ -637,8 +640,7 @@ def am_in_a_rebase(root, onto):
     """A `git am` left stopped in the checkout at <root> inside a rebase of
     its branch onto <onto>, itself stopped on a conflict since cleared."""
     run_git_failing(root, "rebase", "-q", "refs/heads/" + onto)
-    run_git(root, "reset", "-q", "--hard")
-    stopped_am(root, "a.txt")
+    stopped_am_in_rebase(root, "a.txt")
 
 
 def test_a_stopped_am_is_an_am_in_progress_and_no_rebase_in_its_own_checkout_only(
@@ -655,6 +657,7 @@ def test_an_am_that_left_the_tree_clean_is_work_to_discard(stuck):
     stopped_am(wt, "a.txt")
 
     assert bound(main, wt).work_to_discard() == (False, False, True, [])
+    assert bound(main, wt).work_to_discard().any
 
 
 def test_an_apply_backend_rebase_is_a_rebase_and_no_am_and_is_discarded_as_one(stuck):

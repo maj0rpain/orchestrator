@@ -684,6 +684,7 @@ def test_block_marks_the_issue_as_blocked_by_each_issue_named(orch, seed):
     (("--by", "7"), "usage: orch.sh issue block <n> --by N,N,..."),
     (("5", "--by"), "usage: orch.sh issue block <n> --by N,N,..."),
     (("5", "--by", "7", "--by", "8"), "usage: orch.sh issue block <n> --by N,N,..."),
+    (("5", "8", "--by", "7"), "usage: orch.sh issue block <n> --by N,N,..."),
     (("#5", "--by", "7"), "issue must be a plain issue number, got: #5"
                           " (usage: orch.sh issue block <n> --by N,N,...)"),
     (("5", "--by", ""), "--by must be plain issue numbers, got nothing"),

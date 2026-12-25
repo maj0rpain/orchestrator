@@ -9,14 +9,14 @@ under it (still_due), and released with no word (step_claim_release) or by a sto
 the two kinds of step that sync a PR, a merge queue step and a recovery sync, it
 holds what an unfinished sync comes to: one left to a later tick
 (sync_unfinished), or a sync request for the conflict it stopped on
-(conflict_left_request). The Merge step module decides which of the merge
+(hit_conflict_sync_request). The Merge step module decides which of the merge
 queue's steps are due, and autopilot.py's `tick` which of the others; `autopilot
 run` uses the run and the pause too.
 """
 from __future__ import annotations
 
 import os
-from typing import Any, Callable, NamedTuple
+from typing import Any, Callable, NamedTuple, Optional
 
 from orch import liveness
 from orch.autopilot_session import epoch_iso, github_pause
@@ -136,16 +136,16 @@ def step_stop(tick_run: TickRun, issue: str, opening: OpeningStop) -> bool:
     return True
 
 
-def still_due(what: str, step: str, holds: Callable[[], bool]) -> bool:
+def still_due(what: str, step: str, holds: Callable[[], bool]) -> Optional[bool]:
     """Whether what the step on <what>, a PR or an issue as a message names it,
     rests on still <holds>, as that reads it again under the claim on the issue,
-    so that the tick may do <step>. False, warned of, where a read fails."""
+    so that the tick may do <step>. None, warned of, where a read fails."""
     try:
         return holds()
     except GhFailed as failed:
         warn("%s: could not %s: %s - the next tick tries again"
              % (what, step, gh_reason(failed.stderr)))
-        return False
+        return None
 
 
 def sync_unfinished(tick_run: TickRun, pr: int, head: str, base: str, on: WaitOn, why: str) -> str:
@@ -159,12 +159,13 @@ def sync_unfinished(tick_run: TickRun, pr: int, head: str, base: str, on: WaitOn
     return ""
 
 
-def conflict_left_request(gh, issue: str, pr: int, base: str) -> None:
+def hit_conflict_sync_request(gh, issue: str, pr: int, base: str) -> None:
     """Files the sync request on issue #<issue>, the tick's sync of whose PR
-    #<pr> with <base> stopped on a conflict, for the merge queue whatever the
-    auto-sync setting: its sync session resumes the merge left in progress. One
-    that cannot be filed is warned of, and the next tick files it: its sync
-    stops on the same merge, or sync detection finds the PR conflicting."""
+    #<pr> with <base> stopped on a conflict, for the recovery sync and, whatever
+    the auto-sync setting, the merge queue: its sync session resumes the merge
+    left in progress. One that cannot be filed is warned of, and the next tick
+    files it: its sync stops on the same merge, or sync detection finds the PR
+    conflicting."""
     conflict = "PR #%d: syncing it with %s hit a conflict" % (pr, base)
     unfiled = standing_sync_request(gh, issue)
     if unfiled:

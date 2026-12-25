@@ -1,5 +1,63 @@
 # Changelog
 
+## 7.10.21
+
+The discard rule's code says each thing once, with no change in behaviour (#6652). The work to discard is one `WorkToDiscard` record with a single `any` answer, which the flow-branch discard and `orch.sh branch create` both ask, and one helper holds the message of a failed discard step. A `branch create` test that repeated two others is gone, and the tests share one setup of an am stopped inside a rebase.
+
+## 7.10.20
+
+CONTRIBUTING's Develop and Layout sections say what the pytest suite holds (#6651). They name every group of checkout tests that runs on `FakeGit`, sync's refusal of a git config git cannot read, and, for the side-checkout noun and reclaim, only the refusals tests hold there; the tests that use `new_template` and `add_origin`; the one test module that compares the whole help text; and the autopilot container tests' `HOME` under `tmp_path`. The `seed` fixture's docstring cites the Develop section's exceptions as they stand.
+
+## 7.10.19
+
+Four of the PR listings that `orch.sh`'s pr verbs read share one helper for their failure messages, and the function that finds the last release PR no longer takes an argument it can build itself (#6645). This is an internal refactor: no message, exit code or output changes.
+
+## 7.10.18
+
+`review ci --no-wait` checks the very grace it goes on to wait by, rather than reading `ORCH_CI_GRACE` a second time only to check it (#6605). Nothing changes in use: a grace that is no number is refused with the same message and exit code.
+
+## 7.10.17
+
+In the hook entry's tests, the in-process setup of a `session_start` run (`TMPDIR`, the payload on stdin and the call of the entry's `main`) is written once, as the helper `run_session_start`, and the undecodable-payload test and the ignored-word test both call it. Both keep their names, payloads and assertions. Test-only; no behaviour change.
+
+## 7.10.16
+
+In the tests of the ticket noun's landing verbs, `merged`, a test helper with one caller, is inlined at that caller: the reclaim case of a reported, merged ticket now spells its `ticket merge` in its own body. No behaviour change.
+
+## 7.10.15
+
+`autopilot-up` no longer reads its exit status off the outcome word it prints (#6384). Inside the script, the step that ups a built project now says whether the project failed in a field of its own, so rewording a printed outcome cannot change the exit status. Every summary line and every exit status is as it was.
+
+## 7.10.14
+
+The issue tracker doc's three listing recipes, "List issues", "List external PRs for triage" and the wayfinder's "Frontier query", now pass `--limit 1000`, so an agent that runs "List issues" or the "Frontier query" no longer misses the rows past `gh`'s default of 30 (#6361). "List external PRs for triage" still fails as written, as it did before: `gh pr list --json` offers no `authorAssociation` field. The doc's Conventions section says once what a listing of 1000 rows means: the list may be incomplete, and the reader says so and narrows it before relying on it.
+
+## 7.10.13
+
+The test suite drops one duplicated test case: a root read that fails with an
+empty stderr was asserted by two tests of the entry point, and one of them still
+asserts it. The plugin's behaviour does not change.
+
+## 7.10.12
+
+Correct the review noun's docstrings, the module's and `ReviewCall`'s, on which path a helper's refusal names: a cross-noun or shared helper handed the checkout's handle names its root, and one handed the directory, or a path under it, names the directory. No behaviour changes.
+
+## 7.10.11
+
+The docs linter's tests share one helper for a file that turns binary and one mechanism for a file that cannot be read, and their module docstrings name every kind of assertion they make (#6650). Only test code changes.
+
+## 7.10.10
+
+The watcher's code for recovery syncs, base notices and `ci` stops is easier to read and change, with no change in what a tick logs, labels, claims, comments, syncs or stops, or in what `orch.sh review base-ci` prints and exits with (#6639). Each step of sync detection now says in its return value whether its claim stays held and whether the PR's wait on its recovery syncs goes on, and one function builds the set of waits from that. A PR travels with its flow issue as one record, and a base commit's CI as a record with a named commit and named checks. The rule for a PR's failed counted checks is written once. A base branch's commits, its CI and a tick's readings of it moved from the merge queue's module to the Base CI module, and what the base's CI says for a PR moved to the review noun's. Four helpers have names that say what they do. New tests pin which outcomes of a tick keep a PR's wait running and which end it.
+
+## 7.10.9
+
+The blocker code reads one way (#6643): both GraphQL reads of an issue's blockers take the same connection arguments, a printed blocker is always named from its whole record, and the `<n> --by N,N,...` grammar that `issue` and `ticket` share has one home. No output, message, usage line or exit code of `orch.sh` changes.
+
+## 7.10.8
+
+The tests of `orch.sh autopilot tick` share one set of helpers. The fake-git and the real-repository tick fixtures run one setup step, any tick fixture can write the record of a tick that is gone and list a folder's files, one `changing` serves both kinds of test, and the fixtures seed a base branch's commit chain by the package's own `BASE_COMMITS`. Two parameters no caller passed are gone, and so is one real-repository test whose behaviour a cheaper test already asserts. Test-only; no behaviour change.
+
 ## 7.10.7
 
 The merge queue's steps are easier to read and to change (#6638). They move out of the autopilot module into a Merge step module, `orch.merge_step`, built on a new Tick step module, `orch.tick_step`, that holds the helpers every kind of step of the watcher's tick shares. Setting a PR aside now answers as every other step does, whether the claim stays held; the function that starts a wait says so in its name; and each case of the upkeep of a merge approval that posts a comment is a method of its own. Nothing the watcher does, reads, writes or prints changes.
