@@ -14,11 +14,12 @@ tick and run, the flow-issue read at the issue-list limit, the direct read
 before each claim, the cap, lost claims and the order, side checkouts,
 refusals and failed steps, limited issues, the trust check, sync requests,
 pickup rank and sync slots, a pickup that meets a GitHub limit, and
-contained stops. Beside the lost claims, the skip of a held issue - one
-whose claim the tick's claims read lists and its stale cleanup did not
-release - with no direct read and no claim attempt. And the gate's refusal of
-a bad rounds or budget, before any claim, with the order it names bad
-settings in."""
+contained stops. The cases of issues waiting on an open blocker have no bash
+original: the bash tick read no blocker. Beside the lost claims, the skip of a
+held issue - one whose claim the tick's claims read lists and its stale cleanup
+did not release - with no direct read and no claim attempt. And the gate's
+refusal of a bad rounds or budget, before any claim, with the order it names
+bad settings in."""
 from __future__ import annotations
 
 import json

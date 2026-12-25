@@ -7,8 +7,13 @@ linked, blocked and verified, the save point a resume reads, bash's layout
 included, and every death on and off GitHub - and breakdown state, read from
 the save point and GitHub, with both verbs' argument refusals and the unknown
 op's - each checked by its stdout, its exit code and its `orch:` message, as
-the bash breakdown noun answered but for a published marker, now checked
-against GitHub, and by the store and save point it left."""
+the bash breakdown noun answered, but for its departures from bash
+(orch/breakdown.py), and by the store and save point it left. The departures
+the cases hold: state prints the kind of a breakdown that exists, sub-issues or
+collapsed, where bash printed its one word, complete, with or without a save
+point; a published marker is checked against GitHub, where bash trusted it; a
+position written 01 is position 1, where bash kept it as written; and an
+unreadable numbers file is refused, where bash read it as empty."""
 from __future__ import annotations
 
 import pytest

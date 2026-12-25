@@ -19,7 +19,7 @@ as they are in the save point's numbers file.
 
 Every verb keeps the bash noun's arguments, usage lines, stdout, `orch:`
 messages and exit codes: publish dies with 1, state with 2, an unknown op with
-1. Three departures stand. One is those canonical positions, and the parent
+1. Four departures stand. One is those canonical positions, and the parent
 number read the same way: where bash kept them as written, a draft
 with `@@ blocked-by 01` against `@@ ticket 1` now publishes, one with `@@ ticket 1` and
 `@@ ticket 01` dies as a position that appears twice, and a resume finds a
@@ -31,9 +31,12 @@ which reads the numbers file behind a published marker, dies with the same
 message, exit 2, before it prints a word. Publish reads
 the given draft file with file_or_die, which dies `could not read <path>` when
 it cannot be read, so a draft gone after its existence check is named, never
-parsed as empty. The third is the published marker, which bash trusted with no
-GitHub read: published_breakdown checks it for both verbs, so state prints
-sub-issues, collapsed or stale, and publish refuses a stale save point.
+parsed as empty. The third is the word state prints for a breakdown that
+exists, with or without a save point: its kind, sub-issues or collapsed, where
+bash printed its one word, complete, for either. The fourth is the published
+marker, which bash trusted with no GitHub read: published_breakdown checks it
+for both verbs, so behind one state prints the kind or stale, and publish
+refuses a stale save point.
 """
 from __future__ import annotations
 

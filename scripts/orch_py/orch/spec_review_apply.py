@@ -7,16 +7,35 @@ the noun is. Here a round's answer is applied, the tickets
 followed, the body published when it changed, any retire run, and the
 changelog written to <dir>/changelog.md, posted, and appended to the
 review-wide settled file, as the bash spec-review module had them, with its
-messages, exit codes and order of checks - save five messages. Two are
+messages, exit codes and order of checks - save seven messages and five
+things it does. Of the messages, two are
 of refusals new since the bash cutover (#4751): a rerun on a complete round,
 and on a stranded one whose writes landed with no saved answer to resume
 them - bash refused both already, through its non-empty applied.log guard.
 The third is a missing <dir> given with a trailing slash: apply and apply
 --resume make the round with Round.given, so they die `no such directory:
-<dir>` without the slash, where bash named <dir> as given. The last two are
+<dir>` without the slash, where bash named <dir> as given. Two are
 Round.write_group's, for a group of edges whose write failed or landed
 unrecorded: each names every edge that write carried, joined by `; `,
-where bash wrote, and named, one edge at a time.
+where bash wrote, and named, one edge at a time. The last two are the batch
+parser's, reworded for the `@@ blocker` line: a consolidation item `cites no
+@@ comment or @@ blocker`, and a `@@ quote` `must follow @@ comment or @@
+blocker`, where bash named the `@@ comment` alone.
+
+The five things it does: a round file or a reasons file that exists but
+cannot be read is refused by its path, where bash left it to the shell's own
+error, or took applied.log as recording nothing; an anchor that matches at two
+overlapping places is refused, where bash took it; --issue is read in canonical
+form, 012 as 12, where bash kept it as written; the edges go as one transaction
+per ticket and kind, removals first, where bash wrote each on its own in
+tickets.md's order; and a resume decides its retire from applied.log and the
+saved answer, where bash, until applied.log recorded the retire, read the live
+breakdown.
+
+Outside both counts is the batch's `@@ blocker` line, which the bash noun
+never had: the refusals of its malformed reference and of its missing quote,
+and the ` (blocker <reference>)` a changelog line ends with when its item
+cites one.
 
 Every check runs before the first write, so a refusal changes nothing; every
 accepted edit is applied to the body as first fetched, <dir>/spec.fetched.md,

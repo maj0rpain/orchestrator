@@ -2,7 +2,11 @@
 against the gh fake on a tmp_path store - the cases of the bash pr sections
 for the verbs that need no flow state: `pr release`, `pr comment`, `pr
 comments`, `pr fetch`, `pr update` and `pr read`, each usage line, and fork PRs
-(#1977) and no repo (#3050) across the verbs that list the branch's PRs.
+(#1977) and no repo (#3050) across the verbs that list the branch's PRs. The
+cases of orch.pr's departures from bash have no bash original: `pr update`
+holding a body's whole leading run of issue lines, where bash compared the
+first line alone, a body file that cannot be read, `pr release` bounded by the
+last release PR, and a listing cut at its limit.
 release, comment, comments, fetch and update for a handed checkout read from
 another repository's directory run on a real repository."""
 from __future__ import annotations

@@ -14,8 +14,25 @@ finish, sync dropped, limit stop, claim release, the pause a spec review round
 makes and a finished phase's close (standing_finish, with its label move),
 which the phase noun's finish runs for phase advance and for review ready.
 Each keeps the writes, order and messages of the bash standing_ function it
-was ported from; label_verdict, standing_pause, standing_finish and
-standing_move_label had no bash copy left before standing.sh went.
+was ported from, save eight departures; label_verdict, standing_pause,
+standing_finish and standing_move_label had no bash copy left before
+standing.sh went. First, start refuses a closed issue, whose state bash never
+checked. Second, start reads the blockers of the issue before it posts, and
+a failed read is refused with nothing posted, where bash read none. Third,
+start refuses an issue in a loop of open blockers, naming the chain (`these
+issues wait for each other: ...`), where bash posted its plan and labelled it.
+Fourth, start prints a third line for an issue with an open blocker, `waits
+for ` and each open blocker, where bash printed two lines for every issue.
+Fifth, a claim records, and is matched by, the clone's claim identity
+(host_id), the hostname with a hash of the main checkout's path, where bash
+used the hostname alone; ORCH_HOST_ID replaces either. Sixth, sync dropped's
+comment opens with other words, says `resolvers`, and tells of a merge
+approval where the PR carried one, where bash had one wording. Seventh, a line
+that cannot be written to a landed record ends the attempt, where bash went
+on. Eighth, a comment goes to gh as text, so bash's deaths over a temp file
+for one are gone. The bash module never had the `merge`, `ci` and `base` phase
+words, the stops made under them and their wording, or a landed record's
+`opened` line, the opening stop.
 
 A phase label, `orch:<phase>`, records an autopilot flow's phase on its
 issue. PHASES is the flow's phases in order, read from the phases module

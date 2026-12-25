@@ -93,7 +93,9 @@ def side_checkouts_dir(main_root: str) -> str:
 def side_checkout_for_issue(git, issue: str) -> Optional[str]:
     """The path of the side checkout whose marker records <issue>, read
     from the git adapter <git>'s checkout scan, as bash
-    side_checkout_for_issue found it; None when there is none, the scan failing
+    side_checkout_for_issue found it, save the module docstring's first
+    departure, a marker's number read in canonical form, so one written as
+    012 is found for issue 12; None when there is none, the scan failing
     included."""
     found = checkouts(git)
     for checkout in found or ():
@@ -666,21 +668,29 @@ def finished_sweep(side_run: SideCheckoutRun, carrying_on: str = "",
 
 def side_checkout_add(argv: Sequence[str], side_run: SideCheckoutRun) -> str:
     """`side-checkout add <slug> [--issue N]`, as the bash noun ran it, save
-    the module docstring's third departure: the finished sweep first, its
-    report on stderr, a failed one warned of and never stopping add; then a
-    worktree under the main checkout's side checkouts directory, on no branch
-    at origin/<base>, the base branch in effect, freshly fetched - git refuses
-    one branch in two worktrees, and the main checkout usually holds the base -
-    carrying the ownership marker, with --issue's number written into it, so a
-    session opened there picks up the quick implementation's issue. Prints the
-    new path, alone, on stdout, and gives it. After the sweep, and before
-    anything is written or fetched, a path that exists on disk is refused, and
-    so is one gone from disk that git's worktree list, read at the main
-    checkout, still holds, compared as text: that stale record is never
-    cleared, the refusal naming the commands that clear it. Dies there too when
-    the list cannot be read. A bad command line or a failed fetch dies before
-    any worktree exists; a failed marker write takes the fresh worktree back
-    out."""
+    the module docstring's four departures: the first, --issue's number
+    written into the marker in canonical form; the second, its sweep leaving
+    standing a flow checkout off its flow's branch; the third, a name git
+    still records a worktree at refused; and the fourth, how its sweep's
+    merged-PR close reads a recorded PR. Beyond those four, a git config that
+    cannot be read stops add or its sweep, where bash read the base setting
+    or the branch's record as unset; and its sweep keeps a flow-less side
+    checkout with ticket worktrees left under it, where bash removed it with
+    them, and words a refused archive or removal more fully. What it does: the
+    finished sweep first, its report on stderr, a failed one warned of and
+    never stopping add; then a worktree under the main checkout's side
+    checkouts directory, on no branch at origin/<base>, the base branch in
+    effect, freshly fetched - git refuses one branch in two worktrees, and the
+    main checkout usually holds the base - carrying the ownership marker, with
+    --issue's number written into it, so a session opened there picks up the
+    quick implementation's issue. Prints the new path, alone, on stdout, and
+    gives it. After the sweep, and before anything is written or fetched, a
+    path that exists on disk is refused, and so is one gone from disk that
+    git's worktree list, read at the main checkout, still holds, compared as
+    text: that stale record is never cleared, the refusal naming the commands
+    that clear it. Dies there too when the list cannot be read. A bad command
+    line or a failed fetch dies before any worktree exists; a failed marker
+    write takes the fresh worktree back out."""
     if not argv or not argv[0]:
         die(ADD_USAGE)
     slug, rest, issue = argv[0], list(argv[1:]), ""
@@ -745,12 +755,13 @@ OPS = "add|list|remove|prune|issue"
 
 
 def list_verb(argv: Sequence[str], git) -> int:
-    """`side-checkout list`, as the bash noun ran it: one line per side
-    checkout - a worktree carrying the marker, and no other - in git's
-    worktree order: <slug> <path>, what it holds, read from the scan's
-    Checkout (checkout_holding), and " quick #<issue>" when its marker
-    records a plain issue number, the issue read from the scan's Checkout
-    too. Dies when the checkouts cannot be read."""
+    """`side-checkout list`, as the bash noun ran it, save the module
+    docstring's first departure, a marker's issue number printed in canonical
+    form, 012 as 12: one line per side checkout - a worktree carrying the
+    marker, and no other - in git's worktree order: <slug> <path>, what it
+    holds, read from the scan's Checkout (checkout_holding), and
+    " quick #<issue>" when its marker records a plain issue number, the issue
+    read from the scan's Checkout too. Dies when the checkouts cannot be read."""
     if argv:
         die(LIST_USAGE)
     for checkout in checkouts_or_die(git):
@@ -763,13 +774,14 @@ def list_verb(argv: Sequence[str], git) -> int:
 
 
 def issue_verb(argv: Sequence[str], git) -> int:
-    """`side-checkout issue`, as the bash noun ran it: prints the issue
-    the side checkout holding the working directory (`pwd -P`) records in
-    its marker (see add --issue). Exits 1, printing nothing, when that
-    checkout is no side checkout - classified before the marker is read, so
-    a ticket worktree carrying a copied marker is none - or its marker
-    records no plain issue number; 2 on a usage error, so a caller never
-    reads one as the other."""
+    """`side-checkout issue`, as the bash noun ran it, save the module
+    docstring's first departure, the number printed in canonical form, 012 as
+    12: prints the issue the side checkout holding the working directory
+    (`pwd -P`) records in its marker (see add --issue). Exits 1, printing nothing,
+    when that checkout is no side checkout - classified before the marker is
+    read, so a ticket worktree carrying a copied marker is none - or its marker
+    records no plain issue number; 2 on a usage error, so a caller never reads
+    one as the other."""
     if argv:
         die(ISSUE_USAGE, 2)
     here = _here()
