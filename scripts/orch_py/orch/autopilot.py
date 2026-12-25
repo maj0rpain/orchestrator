@@ -64,7 +64,7 @@ from orch.filed_finding import finding_untriaged
 from orch.flow_state import (flow_state_file, flow_state_get_many, require_state_exists,
                              state_write_many)
 from orch.gh import (LABEL_READ_LIMIT, CandidateRow, ClaimRow, FlowRow, GhFailed, OpenPr, Pool,
-                     StateRow, Unparsed, adapter_of, any_labels_phrase, claim_ref, gh_die,
+                     StateRow, adapter_of, any_labels_phrase, claim_ref, gh_die,
                      gh_issue_not_found, gh_or_die, gh_reason, label_drifted, label_listed,
                      pools_parse)
 from orch.git_helpers import config_scope_read_or_die
@@ -75,8 +75,8 @@ from orch.host import CLAUDE, host_detect
 from orch.issue_timeline import (Entry, timeline_answers, timeline_body, timeline_handoff,
                                  timeline_question, timeline_read_or_die,
                                  timeline_read_or_raise, timeline_reentered, timeline_replied)
-from orch.merge_approval import (MERGE_LABEL, MERGE_LABEL_ENTRY, Approver, OpenPrs, QueuedPr,
-                                 Upkeep)
+from orch.merge_approval import (MERGE_LABEL, MERGE_LABEL_ENTRY, Approver, OpenPrs,
+                                 OpenPrsReading, QueuedPr, Upkeep)
 from orch.merge_queue import (WAIT_MAX, WAIT_MAX_WORDS, BaseCi, BaseReadings, Move, base_tip,
                               queue_fronts, still_queued, turn_of)
 from orch.merge_sync import SyncEnd, queue_sync
@@ -1472,13 +1472,19 @@ def merge_queue_run(tick_run: TickRun, approver: Approver, bases: BaseReadings,
     return held
 
 
-def done_pr_failing(gh, pr: OpenPr) -> bool:
+def pr_failing(gh, pr: OpenPr) -> bool:
     """Whether the open <pr> is failing by `review ci`'s rule for counted
     checks, which are read only where its listing shows a failed check. Raises
     GhFailed on a failed read."""
     if not any(bucket in FAILING_BUCKETS for bucket in pr.buckets):
         return False
     return ci_classify(ci_counted(gh, pr.number), "").word == VERDICT_FAILING
+
+
+def base_failure(pr: OpenPr, base: BaseCi) -> str:
+    """The failing CI <base> of <pr>'s base branch, as a held PR's line in the
+    log names it."""
+    return "the CI of %s fails at %s: %s" % (pr.base, base.judged, ", ".join(base.failed))
 
 
 def conflict_sync_request(gh, issue: str, labels_check: Callable[[], None]) -> None:
@@ -1514,7 +1520,7 @@ def done_pr_step(gh, bases: BaseReadings, issue: str, pr: OpenPr,
     not, gets the base notice. On any other base a conflicting PR gets a sync
     request. Raises GhFailed on a failed read."""
     conflicting = pr.mergeable == "CONFLICTING"
-    if not conflicting and not done_pr_failing(gh, pr):
+    if not conflicting and not pr_failing(gh, pr):
         return
     base = bases.newest(pr.base)
     if not base.failed:
@@ -1523,21 +1529,20 @@ def done_pr_step(gh, bases: BaseReadings, issue: str, pr: OpenPr,
         return
     held = ("it conflicts with %s, and no sync is requested" % pr.base if conflicting
             else "its checks fail, and it waits")
-    warn("PR #%d: %s while the CI of %s fails at %s: %s"
-         % (pr.number, held, pr.base, base.judged, ", ".join(base.failed)))
-    if conflicting and not done_pr_failing(gh, pr):
+    warn("PR #%d: %s while %s" % (pr.number, held, base_failure(pr, base)))
+    if conflicting and not pr_failing(gh, pr):
         return
     base_notice_tend(gh, pr, base)
 
 
-def sync_detect(gh, bases: BaseReadings, table: List[Tuple[str, Standing]],
-                labels_check: Callable[[], None]) -> None:
+def sync_detect(gh, prs: OpenPrsReading, bases: BaseReadings,
+                table: List[Tuple[str, Standing]], labels_check: Callable[[], None]) -> None:
     """Sync detection, bash autopilot_sync_detect, from the done <table>'s
     `(<issue>, <standing>)` pairs (it reads no issue itself). Only the
     issues whose Standing has running, sync and human all false - carrying
     none of orch:running, orch:sync and needs-human - are looked at. When the
-    table holds such an issue, reads the repo's open PRs once, fork PRs
-    dropped (OpenPrs), then takes done_pr_step on the one open same-repository
+    table holds such an issue, reads the repo's open PRs through <prs>, fork
+    PRs dropped, then takes done_pr_step on the one open same-repository
     PR (head branch `orch/<issue>-`) of every such issue, but on none approved
     for merging, which the merge queue handles: a sync request on a
     conflicting one, or, while its base is failing by <bases>, a wait. The
@@ -1547,22 +1552,13 @@ def sync_detect(gh, bases: BaseReadings, table: List[Tuple[str, Standing]],
     warned about; a failed read or write warns and skips that issue only."""
     eligible = [issue for issue, standing in table
                 if not (standing.running or standing.sync or standing.human)]
-    if not eligible:
-        return
-    prs = OpenPrs([])
-    reason = ""
-    try:
-        prs = OpenPrs(gh.prs_open_mergeability())
-    except Unparsed:
-        reason = "the open PRs could not be read: a malformed line"
-    except GhFailed as failed:
-        reason = gh_reason(failed.stderr)
     for issue in eligible:
-        if reason:
+        try:
+            matching = prs.of_issue(int(issue))
+        except GhFailed as failed:
             warn("could not read the PR of issue #%s: %s - sync detection skips it"
-                 % (issue, reason))
+                 % (issue, gh_reason(failed.stderr)))
             continue
-        matching = prs.of_issue(int(issue))
         if not matching:
             continue
         if len(matching) > 1:
@@ -1677,6 +1673,27 @@ def flow_blocked(rows: List[FlowRow]) -> List[Tuple[FlowRow, str]]:
         if standing.pickable() and startable_standing(row) is None:
             blocked.append((row, standing.session_phase()))
     return blocked
+
+
+def review_held(gh, prs: OpenPrsReading, bases: BaseReadings, issue: str) -> bool:
+    """Whether the review phase of issue #<issue> is not to be started on this
+    tick: while an open PR of its, by <prs>, is failing and that PR's base is
+    too, by <bases>, or where one of these reads failed. Either is said in one
+    line. The base's CI is read only for a failing PR."""
+    try:
+        for pr in prs.of_issue(int(issue)):
+            if not pr_failing(gh, pr):
+                continue
+            base = bases.newest(pr.base)
+            if base.failed:
+                warn("issue #%s: its review is not started: the checks of PR #%d fail while %s"
+                     % (issue, pr.number, base_failure(pr, base)))
+                return True
+    except GhFailed as failed:
+        warn("issue #%s: its review is not started: could not judge the CI of its PR: %s - the"
+             " next tick tries again" % (issue, gh_reason(failed.stderr)))
+        return True
+    return False
 
 
 class PickupStop(Exception):
@@ -1983,17 +2000,20 @@ def tick_verb(ap: Autopilot) -> int:
     directly, just before its claim, its blockers in the same read: one no
     longer pickable, at another phase than its row, or waiting on an open
     blocker, is skipped silently, and the pickup acts on that read's limited
-    flag; the label check runs after that read and before the claim, so a
+    flag. A review whose PR is failing while its base is too, and one whose CI
+    cannot be read, is then passed over with one line, taking no claim and no
+    place under the cap (review_held, on the open PRs and base readings sync
+    detection made); the label check runs after that and before the claim, so a
     check that dies leaves no claim held. A failed read stops the tick,
     naming it. A claim create that origin rejects as
     already held - now only a claim another watcher took since the claims
     read, a lost race - skips its issue silently; one that fails for
     another reason stops the tick, naming it. The tick ends after stale
     cleanup, after the reads for the status file, after the merge queue's
-    steps, after housekeeping and after any pickup that leave a GitHub pause
-    holding. The status file (orch.status_file) is written before all that and
-    once it is over, a tick a pause ended early included, but not by one that
-    dies; nothing about it stops the tick."""
+    steps, after housekeeping, after a review held and after any pickup that
+    leave a GitHub pause holding. The status file (orch.status_file) is written
+    before all that and once it is over, a tick a pause ended early included,
+    but not by one that dies; nothing about it stops the tick."""
     gate(ap)
     # Exported to every child; the gh adapter's limit handling
     # reads it to record a GitHub limit the tick meets.
@@ -2056,6 +2076,7 @@ def tick_pass(tick_run: TickRun, cap: int, slots: int, auto_sync: bool, grace: f
     usage_paused = pause_until(tick_run, usage_pause(main))
     early_paused = any(pause_until(tick_run, pause) for pause in early_pauses(main, reserve))
     bases = BaseReadings(gh, ap.git)
+    prs = OpenPrsReading(gh)
     # Neither the approvals nor the merge queue starts a session, so a usage
     # pause does not hold them.
     if not early_paused:
@@ -2073,7 +2094,7 @@ def tick_pass(tick_run: TickRun, cap: int, slots: int, auto_sync: bool, grace: f
     if pause_until(tick_run, github_pause(main)):
         return True
     if auto_sync:
-        sync_detect(gh, bases, table, labels_check)
+        sync_detect(gh, prs, bases, table, labels_check)
     flow_rows = flow_read(gh)
     ranked = flow_ranked(flow_rows)
     status.titles_read(flow_rows)
@@ -2105,6 +2126,11 @@ def tick_pass(tick_run: TickRun, cap: int, slots: int, auto_sync: bool, grace: f
         standing = startable_standing(row)
         if standing is None or standing.session_phase() != phase:
             status.passed_over(issue)
+            continue
+        if phase == "review" and review_held(gh, prs, bases, issue):
+            status.review_held(issue)
+            if pause_until(tick_run, github_pause(main)):
+                return True
             continue
         # Before the claim: a check that dies leaves no claim held.
         labels_check()

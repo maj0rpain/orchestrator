@@ -316,7 +316,9 @@ blocker, or `orch:done` with a sync request, while no limit pause holds. An
 issue is not picked while a session the same clone started for it has not yet
 exited, even with its claim released. A tick takes pickable issues by rank -
 sync requests first, then the review, implement and spec phases, the phase
-furthest along first - and oldest issue first within a rank.
+furthest along first - and oldest issue first within a rank. An issue at the
+review phase also waits, a held pickup, while both its PR's CI and the base
+branch's are failing.
 
 **Pickup**:
 A watcher taking one claimed issue to a running session: its issue-trust

@@ -62,9 +62,10 @@ RUNNING, NEEDS_HUMAN, UP_NEXT, PAUSES = "running", "needs_human", "up_next", "pa
 PARTS = (RUNNING, NEEDS_HUMAN, UP_NEXT, PAUSES)
 
 # Why an issue of up_next was not started: no free place under the cap (or, for
-# a sync request, the sync slots), its open blockers, a Limit pause, or an
-# earlier session of this clone still ending.
-NO_PLACE, BLOCKED, PAUSED, ENDING = "no-place", "blocked", "pause", "ending"
+# a sync request, the sync slots), its open blockers, a Limit pause, an earlier
+# session of this clone still ending, or a held pickup: its PR's CI and its
+# base's are failing, or could not be read.
+NO_PLACE, BLOCKED, PAUSED, ENDING, CI = "no-place", "blocked", "pause", "ending", "ci"
 
 Item = Dict[str, Any]
 Part = Dict[str, Any]
@@ -232,9 +233,17 @@ class StatusFile:
 
     def session_ending(self, issue: str) -> None:
         """The tick left <issue>, which it listed, to its earlier session."""
+        self._waits(issue, ENDING)
+
+    def review_held(self, issue: str) -> None:
+        """The tick held the review of <issue>, which it listed, over CI."""
+        self._waits(issue, CI)
+
+    def _waits(self, issue: str, reason: str) -> None:
+        """<issue>, which the tick listed, waits for <reason>."""
         for item in self._items(UP_NEXT):
             if item["issue"] == int(issue):
-                item["reason"] = ENDING
+                item["reason"] = reason
 
     def passed_over(self, issue: str) -> None:
         """<issue>, which the tick listed, is no longer next: it was started or

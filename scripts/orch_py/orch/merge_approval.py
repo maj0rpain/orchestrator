@@ -23,7 +23,7 @@ run.
 """
 from __future__ import annotations
 
-from typing import Container, Dict, List, NamedTuple, Optional, Sequence, Tuple
+from typing import Container, Dict, List, NamedTuple, Optional, Sequence, Tuple, Union
 
 from orch import comments
 from orch.branch import PushedTips, branch_name_flow
@@ -148,6 +148,33 @@ class OpenPrs:
     def of_issue(self, issue: int) -> List[OpenPr]:
         """The PRs of flow issue #<issue>, by their head branch."""
         return prs_by_prefix(self.own, branch_name_flow(str(issue), ""))
+
+
+class OpenPrsReading:
+    """One tick's one listing of the repo's open PRs through the gh adapter
+    <gh>, made when the first PR is asked for: sync detection and pickup share
+    it. A failed listing is kept too, so none is made again for each issue."""
+
+    def __init__(self, gh) -> None:
+        self._gh = gh
+        self._answer: Optional[Union[OpenPrs, GhFailed]] = None
+
+    def of_issue(self, issue: int) -> List[OpenPr]:
+        """The open PRs of flow issue #<issue>. Raises GhFailed where the
+        listing failed."""
+        if self._answer is None:
+            self._answer = self._listed()
+        if isinstance(self._answer, GhFailed):
+            raise self._answer
+        return self._answer.of_issue(issue)
+
+    def _listed(self) -> Union[OpenPrs, GhFailed]:
+        try:
+            return OpenPrs(self._gh.prs_open_mergeability())
+        except Unparsed:
+            return GhFailed("the open PRs could not be read: a malformed line")
+        except GhFailed as failed:
+            return failed
 
 
 def flow_issue_of(head: str) -> Optional[int]:

@@ -8,9 +8,9 @@ with its base, is merged or is set aside. It only reads; the autopilot noun's
 A turn reads the base branch's own CI first: every check on the newest commit
 whose checks have all finished, among the last BASE_COMMITS on the base's
 first-parent chain. A failed one holds the whole queue, so no PR is blamed for
-it. Sync detection judges by that CI too, and takes over the turns' newest
-reading of it (BaseReadings). A PR whose head lacks the base's tip is synced first (orch/merge_sync.py).
-Then it reads the PR's counted checks, by `review ci`'s rule, on a head that
+it. Sync detection and pickup judge by that CI too, and take over the turns'
+newest reading of it (BaseReadings). A PR whose head lacks the base's tip is
+synced first (orch/merge_sync.py). Then it reads the PR's counted checks, by `review ci`'s rule, on a head that
 contains that tip, and whether the base's protection blocks its merge. A wait on
 such a PR has a limit, after which it is set aside: the caller times it
 (orch/merge_wait.py). A turn that ends in a write is judged before the claim is
@@ -150,8 +150,8 @@ def base_ci_read(gh, git, base: str) -> BaseCi:
 class BaseReadings:
     """One tick's newest reading of each base branch's CI (base_ci_read),
     through the gh adapter <gh> and the git adapter <git>: the merge queue
-    reads afresh, and sync detection takes over what it read. A failed read is
-    kept too, so no base is read again for each PR into it."""
+    reads afresh, and sync detection and pickup take over what it read. A
+    failed read is kept too, so no base is read again for each PR into it."""
 
     def __init__(self, gh, git) -> None:
         self._gh = gh

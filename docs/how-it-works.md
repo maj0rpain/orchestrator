@@ -364,14 +364,27 @@ and holds up no other issue. The tick says nothing about it: GitHub's own
 one added while a session runs lets that session finish and holds the next
 phase. To release a waiting issue early, remove the dependency on GitHub.
 
+A review phase also waits, a **held pickup**, while its PR is failing and that
+PR's base branch is failing too: a review loop cannot fix the base, so it could
+not end ready. This holds every start of a review - the first, a re-entry, one
+after a redo and a retry after a limit stop - and does not depend on
+`auto-sync`. A PR that is green, still runs its checks or has none goes ahead,
+so the PR that fixes the base gets its review. A held issue is not claimed,
+takes no place under the cap and holds up no other issue, and the watcher's log
+says why, one line per tick. The review starts once the base is no longer
+failing, also while a newer base commit still runs its checks. When the PR's CI
+or the base's cannot be read, the log says so and the issue waits for the next
+tick. Failing means the same here as for the PRs of flows at `done`, next.
+
 With `auto-sync` on, a tick also looks at the open PR of each flow at `done`,
 oldest issue first, unless the PR is approved for merging or its issue is at
 `orch:running`, `orch:sync` or `needs-human`. It reads the PR's CI with its
 mergeability. Only for a PR that conflicts with its base or is failing does it
 read the base branch's CI too, by the merge queue's rule below and at most once
-per tick: it takes over what the merge queue read, and reads again only when the
-queue has merged into that base since. A PR is failing when a required check
-failed or was cancelled, or any check where none is required.
+per tick, held pickups included: it takes over what the merge queue read, and
+reads again only when the queue has merged into that base since. A PR is failing
+when a required check failed or was cancelled, or any check where none is
+required.
 
 - **The base is not failing**: a PR that conflicts with it gets a sync request.
 - **The base is failing**: no sync request is filed for a conflict, so the
@@ -774,7 +787,8 @@ Run `orch.sh autopilot watch [--every <seconds>]` (60 seconds by default), or
 have a scheduler (cron or similar) call `orch.sh autopilot tick`. The **pickup
 rule**: open, neither `orch:running` nor `needs-human`, and either a phase
 label other than `orch:done` with no open blocker, or `orch:done` with a sync
-request, while no limit pause holds.
+request, while no limit pause holds. An issue at the review phase also waits
+while both its PR's CI and the base branch's are failing (see **Lifecycle**).
 
 ### Dashboard
 

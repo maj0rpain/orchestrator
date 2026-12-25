@@ -2342,8 +2342,8 @@ class Gh:
         parse), its CI state beside it - unfiltered: trust_filter_prs drops
         the fork PRs.
         Cut at the issue-list limit, the oldest dropped, with a warning when
-        the cut is reached. Sync detection reads it at most once a tick
-        (#2325), and `autopilot merge` and `autopilot merge-candidates` once
+        the cut is reached. A tick reads it at most once, for sync
+        detection (#2325) and pickup, and `autopilot merge` and `autopilot merge-candidates` once
         a run."""
         rows = OPEN_PR_LISTING.rows(self._gh(
             ["pr", "list", "--state", "open", "--limit", str(issue_list_limit(self.env)),
