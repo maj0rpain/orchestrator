@@ -69,7 +69,7 @@ from __future__ import annotations
 import re
 from typing import Callable, Dict, List, NamedTuple, NoReturn, Tuple, TypeVar
 
-from orch.breakdown_save_point import BreakdownSavePoint
+from orch.breakdown_save_point import BreakdownSavePoint, SavePointState
 from orch.common import (AT_LINE_ESCAPE_HINT, canonical_number, die, file_or_die, is_at_line,
                          lines_of, lines_print, plain_number, without_cr)
 from orch.gh import adapter_of
@@ -236,7 +236,7 @@ def publish(args: List[str], gh_of, root: str) -> int:
         die(PARENT_NOT_PLAIN + parent)
     parent = canonical_number(parent)
     save_point = BreakdownSavePoint(root, parent)
-    if save_point.state() == "published":
+    if save_point.state() is SavePointState.PUBLISHED:
         word, numbers = published_breakdown(gh_of(), save_point, 1)
         if word == STALE:
             die(STALE_REFUSAL % (parent, parent))
@@ -319,10 +319,10 @@ def state(args: List[str], gh_of, root: str) -> int:
     parent = canonical_number(parent)
     save_point = BreakdownSavePoint(root, parent)
     said = save_point.state()
-    if said == "published":
+    if said is SavePointState.PUBLISHED:
         word, _ = published_breakdown(gh_of(), save_point, 2)
-    elif said == "partial":
-        word = said
+    elif said is SavePointState.PARTIAL:
+        word = said.value
     else:
         word = ticket_exists(gh_of(), parent) or "none"
     print(word)
