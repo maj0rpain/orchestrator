@@ -330,6 +330,7 @@ def test_publish_with_an_empty_blocked_by_publishes_unblocked(root, seed, capsys
     (("50", "Title", "{body}", "--blocked-by", "1,,2"),
      "--blocked-by must be plain issue numbers, got: 1,,2"),
     (("50", "Title", "{body}", "--blocked-by", "100", "--blocked-by", ""), PUBLISH_USAGE),
+    (("50", "Title", "{body}", "--blocked-by"), PUBLISH_USAGE),
     (("50", "Title", "{body}", "--bogus"), PUBLISH_USAGE),
 ])
 def test_publish_refuses_bad_arguments_before_any_write(root, seed, store, capsys, body, parent,

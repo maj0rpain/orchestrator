@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.10.9
+
+The blocker code reads one way (#6643): both GraphQL reads of an issue's blockers take the same connection arguments, a printed blocker is always named from its whole record, and the `<n> --by N,N,...` grammar that `issue` and `ticket` share has one home. No output, message, usage line or exit code of `orch.sh` changes.
+
 ## 7.10.8
 
 The tests of `orch.sh autopilot tick` share one set of helpers. The fake-git and the real-repository tick fixtures run one setup step, any tick fixture can write the record of a tick that is gone and list a folder's files, one `changing` serves both kinds of test, and the fixtures seed a base branch's commit chain by the package's own `BASE_COMMITS`. Two parameters no caller passed are gone, and so is one real-repository test whose behaviour a cheaper test already asserts. Test-only; no behaviour change.
