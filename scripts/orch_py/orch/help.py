@@ -103,9 +103,9 @@ orch.sh - deterministic operations for the orchestrator flow
                               an orch:done issue without needs-human: add
                               orch:merge to the PR, post the approval record
                               naming its head, and remove a needs-human a
-                              merge or sync stop left. One line per PR; exit 1 when one was
-                              refused or failed, the others approved all the
-                              same
+                              merge, sync or ci stop left. One line per PR;
+                              exit 1 when one was refused or failed, the others
+                              approved all the same
   autopilot merge-candidates [<n>... | --all]
                               one tab-separated line per PR, every orch:done
                               issue's unless named: issue, PR, `eligible`,
@@ -161,7 +161,9 @@ orch.sh - deterministic operations for the orchestrator flow
                               auto-sync is on) and labels them orch:sync,
                               or, while the CI of the PR's base branch fails,
                               files none and posts one base notice per head
-                              commit on a failing PR,
+                              commit on a failing PR; one that still fails
+                              when synced with a base that does not is
+                              stopped with needs-human, once per head commit;
                               leaving approved PRs to the merge queue, then
                               claims each open
                               phase-labelled or orch:sync issue (sync requests

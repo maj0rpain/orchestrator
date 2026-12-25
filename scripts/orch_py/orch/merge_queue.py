@@ -104,6 +104,11 @@ class BaseCi(NamedTuple):
         """The base's tip."""
         return self.commits.shas[0]
 
+    @property
+    def runs_none(self) -> bool:
+        """Whether none of the base's newest commits has a check."""
+        return not self.judged and not self.still_runs
+
 
 def queue_fronts(queued: Sequence[QueuedPr]) -> List[QueuedPr]:
     """The PR whose turn it is on each base branch: the one of the oldest

@@ -8,6 +8,7 @@ in a code block.
 from __future__ import annotations
 
 from orch import comments
+from orch.ci import ci_names_block
 from orch.marked_comment import marked_comment_info, marked_comment_write
 from orch.merge_queue import BaseCi
 
@@ -17,13 +18,13 @@ BASE_NOTICE_KIND = "base-notice"
 def base_notice_text(head: str, base: str, ci: BaseCi) -> str:
     """The text of the base notice on a PR at the head SHA <head>, its marker
     line first: <ci> is the failing CI of its base branch <base>."""
-    failed = "".join("- %s\n" % " ".join(name.split()) for name in ci.failed)
     return ("%sThe CI of this PR's base branch, `%s`, is failing too, so this PR's failure may"
             " come from there.\n\nThe checks that failed at the base commit %s:\n\n"
-            "```text\n%s```\n\nOnce the base branch is no longer failing, the watcher follows up:"
+            "%s\n\nOnce the base branch is no longer failing, the watcher follows up:"
             " it syncs this PR with its base, or stops for the human when the failure turns out"
             " to be the PR's own.\n"
-            % (marked_comment_write(BASE_NOTICE_KIND, head), base, ci.judged, failed))
+            % (marked_comment_write(BASE_NOTICE_KIND, head), base, ci.judged,
+               ci_names_block(ci.failed)))
 
 
 def base_notice_posted(gh, pr: int, head: str) -> bool:

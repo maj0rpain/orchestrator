@@ -59,6 +59,12 @@ def checks_in(checks: Sequence[Union[Check, CommitCheck]], buckets: Sequence[str
     return [check.name for check in checks if check.bucket in buckets]
 
 
+def ci_names_block(names: Sequence[str]) -> str:
+    """The checks <names> as a comment lists them: one a line in a code block,
+    so that a name, which others chose, @mentions nobody."""
+    return "```text\n%s```" % "".join("- %s\n" % " ".join(name.split()) for name in names)
+
+
 # The verdict words, printed as they are: every Verdict carries one. A
 # base branch's unfinished checks read as running (orch/base_ci.py), a PR's as
 # pending.

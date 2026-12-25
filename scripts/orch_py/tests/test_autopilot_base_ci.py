@@ -33,6 +33,16 @@ class Finished(Queue):
         self.seed.pr_mergeable(pr, mergeable)
         self.seed.checks(pr, "all", checks)
 
+    def holds(self, pr, contained, merged=None, tip=TIP):
+        """PR #pr's head holds <contained> as the newest commit of its base's
+        chain, whose tip is <tip>; the head is the merge of the commit <merged>
+        of that base, no merge without one."""
+        self.git.commits[head_of(pr)] = {}
+        self.git.seed("newest_chain_commit_in", tip, head_of(pr), answer=contained)
+        self.git.seed("second_parent", head_of(pr), answer=merged)
+        if merged is not None:
+            self.git.seed("ancestry", merged, tip, answer=True)
+
     def full(self):
         """No room for a session, so no pickup of a sync request clouds the
         case."""
@@ -170,8 +180,9 @@ def test_a_check_whose_name_holds_a_mention_stands_in_the_notice_s_code_block(t)
 # --- which PRs, and which failure -----------------------------------------------------
 
 
-def test_a_failing_pr_whose_base_is_not_failing_is_left_alone(t, capsys):
+def test_a_failing_pr_not_synced_yet_whose_base_is_not_failing_is_left_alone(t, capsys):
     t.pr(7, 12)
+    t.holds(12, OLDER)
     t.seed.commit_checks(TIP, PASSED)
     before = t.seed.settled()
 

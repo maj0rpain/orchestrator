@@ -254,7 +254,7 @@ def state_refusal(standing: Standing, pr: ApprovalPr) -> str:
 
 
 def done_stop(entries: List[Entry]) -> Optional[int]:
-    """The index of the issue's latest stop where that is a merge or a sync
+    """The index of the issue's latest stop where that is a merge, sync or `ci`
     stop with no newer question comment, so an approval may lift needs-human;
     else None."""
     stop, question = timeline_stop(entries), timeline_question(entries)
@@ -446,7 +446,7 @@ class Approver:
             entries = timeline_read_or_raise(self.gh, str(target.issue))
             stop = done_stop(entries)
             if stop is None:
-                return Judgement("%s on the issue is not from a merge or sync stop"
+                return Judgement("%s on the issue is not from a merge, sync or ci stop"
                                  % STANDING_HUMAN_LABEL)
             drops = timeline_body(entries, stop).startswith(SYNC_DROPPED_OPENING)
         approved = label_void = False

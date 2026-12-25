@@ -4,12 +4,12 @@ be told from its own. It only reads; `review base-ci` prints the answer
 (base_ci_verdict), and the parts under it serve a tick that already holds a
 reading of the base.
 
-Two base commits matter to a PR (base_commits_of): the one it contains, and
-the one its failed checks were tested with, since GitHub tests a PR merged with
-its base as the base is when the checks are triggered. Both times compared are
+Two base commits matter to a PR (base_commits_of): the one it contains
+(contained_commit), and the one its failed checks were tested with, since
+GitHub tests a PR merged with its base as the base is when the checks are triggered. Both times compared are
 the checks' creation times, which a rerun keeps. A commit's CI (commit_ci) is
-that of the newest commit at or before it that has checks, among the base's
-newest ones the Merge queue module reads. A failed read, git's or GitHub's,
+that of the newest commit at or before it that has checks (ci_commit), among
+the base's newest ones the Merge queue module reads. A failed read, git's or GitHub's,
 raises GhFailed.
 """
 from __future__ import annotations
@@ -33,22 +33,22 @@ class PrBaseCommits(NamedTuple):
     tested_with: str
 
 
-def base_commits_of(gh, git, commits: BaseCommits, pr: int, head: str,
+def base_commits_of(gh, commits: BaseCommits, pr: int, head: str, contains: str,
                     failed: Sequence[str]) -> PrBaseCommits:
     """The PrBaseCommits of PR #<pr> at <head> among its base's <commits>,
-    <failed> the names of its failed counted checks. The commit it contains
-    stands for the other where no check failed, or where none of <commits> is
-    known to have landed by then. Raises GhFailed on a failed read."""
-    contains = _contained(git, commits.shas[0], pr, head)
+    <contains> the one it contains (contained_commit) and <failed> the names of
+    its failed counted checks. The commit it contains stands for the other where
+    no check failed, or where none of <commits> is known to have landed by then. Raises GhFailed on a failed read."""
     if not failed:
         return PrBaseCommits(contains, contains)
     tested_with = _landed_by(commits, _triggered(gh, pr, head, failed))
     return PrBaseCommits(contains, tested_with or contains)
 
 
-def _contained(git, tip: str, pr: int, head: str) -> str:
-    """The newest commit of <tip>'s first-parent chain that <head>, PR #<pr>'s
-    head, has; the head is fetched where the clone lacks it."""
+def contained_commit(git, tip: str, pr: int, head: str) -> str:
+    """The newest commit of the first-parent chain of <tip>, a base branch's,
+    that <head>, PR #<pr>'s head, has; the head is fetched where the clone
+    lacks it. Raises GhFailed where git cannot tell."""
     if not git.has_commit(head):
         failure = git.fetch_pr_head(str(pr))
         if failure is not None:
@@ -58,6 +58,22 @@ def _contained(git, tip: str, pr: int, head: str) -> str:
     if contained is None:
         raise GhFailed("git found no commit of the base branch in PR #%s" % pr)
     return contained
+
+
+def base_synced(git, tip: str, head: str, contains: str) -> bool:
+    """Whether the PR head <head>, holding the commit <contains> of its base
+    branch, whose tip is <tip>, is synced with it: it has the tip, or it is a
+    base sync's merge, a merge commit whose second parent is on the base
+    branch, whoever made it. Raises GhFailed where git cannot tell."""
+    if contains == tip:
+        return True
+    merged = git.second_parent(head)
+    if merged is None:
+        return False
+    on_base = git.ancestry(merged, tip)
+    if on_base is None:
+        raise GhFailed("git could not compare %s with the base branch" % merged)
+    return on_base
 
 
 def _triggered(gh, pr: int, head: str, failed: Sequence[str]) -> str:
@@ -81,13 +97,19 @@ def _landed_by(commits: BaseCommits, moment: str) -> Optional[str]:
     return None
 
 
+def ci_commit(commits: BaseCommits, sha: str) -> Optional[str]:
+    """The commit the CI of the base commit <sha> is read from: the newest of
+    <commits> at or before it that has checks; None where there is none."""
+    held = commits.shas[commits.shas.index(sha):] if sha in commits.shas else []
+    return next((commit for commit in held if commits.checks(commit)), None)
+
+
 def commit_ci(commits: BaseCommits, sha: str) -> Verdict:
     """The CI of the base commit <sha>: running while any check of the commit
     it is read from still runs, else failing where one failed or was
     cancelled, the details that commit and those checks; else green, as it is
     where none of <commits> at or before <sha> has checks."""
-    held = commits.shas[commits.shas.index(sha):] if sha in commits.shas else []
-    judged = next((commit for commit in held if commits.checks(commit)), None)
+    judged = ci_commit(commits, sha)
     if judged is None:
         return Verdict(VERDICT_GREEN)
     checks = commits.checks(judged)
@@ -122,12 +144,13 @@ def base_ci_verdict(gh, git, pr: int) -> Verdict:
         now = base_ci_read(gh, git, base)
         counted = ci_classify(ci_counted(gh, pr), "")
         failed = counted.details if counted.word == VERDICT_FAILING else ()
-        two = base_commits_of(gh, git, now.commits, pr, head, failed)
+        contains = contained_commit(git, now.tip, pr, head)
+        two = base_commits_of(gh, now.commits, pr, head, contains, failed)
         verdict = base_commits_ci(now.commits, two)
     except GhFailed as failure:
         return ci_unreachable(gh_reason(failure.stderr))
     if now.failed:
         return Verdict(VERDICT_FAILING, (now.judged, *now.failed))
-    if not now.judged and not now.still_runs:
+    if now.runs_none:
         return Verdict(VERDICT_NONE)
     return verdict

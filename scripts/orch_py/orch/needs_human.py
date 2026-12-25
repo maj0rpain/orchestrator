@@ -37,13 +37,13 @@ def pending_of(standing: Standing, entries: List[Entry]) -> Optional[Pending]:
     """What the needs-human issue at <standing>, one may_need_human takes,
     waits for by its trusted comments <entries>. The newer of its newest
     question comment and its latest stop decides the kind; with neither, it
-    is a stop with no comment. None for a done issue neither a sync nor the
-    merge queue stopped: it carries no orch:sync, which a failed sync keeps,
-    and its latest stop is neither's."""
+    is a stop with no comment. None for a done issue that neither a sync, the
+    merge queue nor its PR's CI stopped: it carries no orch:sync, which a failed
+    sync keeps, and its latest stop is none of theirs."""
     question, stop = timeline_question(entries), timeline_stop(entries)
     stop_phase = entries[stop].info.arg if stop is not None else ""
-    # Whatever phase the comment names, a done issue waits for its sync or its
-    # merge.
+    # Whatever phase the comment names, a done issue waits for its sync, its
+    # merge or its PR's CI.
     done_phase = ""
     if not standing.phase:
         if stop_phase in DONE_STOP_PHASES:

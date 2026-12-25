@@ -387,6 +387,13 @@ when a required check failed or was cancelled, or any check where none is
 required.
 
 - **The base is not failing**: a PR that conflicts with it gets a sync request.
+  A failing PR that is synced with its base - its head has the base's tip, or is
+  itself the merge of a base commit - is judged by two base commits, the one it
+  contains and the one its failed checks were tested with. While either still
+  runs its CI, the PR waits. When one failed, the failure is inherited, and a PR
+  that already has the base's tip waits for a newer base commit. Otherwise the
+  failure is the PR's own, and the watcher makes a **`ci` stop** on its issue
+  (see **When it needs you**), at most once per head commit.
 - **The base is failing**: no sync request is filed for a conflict, so the
   breakage is not copied into the PR; a sync request you add yourself still
   runs. A failing PR, conflicting or not, gets a **base notice**, one comment
@@ -394,7 +401,7 @@ required.
   the watcher follows up once the base is no longer failing. The PR waits with
   no time limit, no label and no `needs-human`.
 
-For each PR held on a failing base, the watcher's log says why, one line per
+For each PR that is held or waits, the watcher's log says why, one line per
 tick.
 
 A read that fails, or a notice that cannot be posted, is warned about in the
@@ -521,7 +528,7 @@ with that line, takes `auto-sync` as false, and still posts its stop.
 | `rounds` | 2 | Spec review rounds. |
 | `budget` | 3 | Review loop iterations. |
 | `model` | unset: the session's own default; else one of Claude Code's allowed models, `sonnet`, `opus`, `haiku` or `fable`, or `inherit` | The `--model` the headless phase session runs on. |
-| `auto-sync` | `true`: one of `true`, `false` | Turns the tick's look at the PRs of flows at `done` on or off: the sync request on a PR that conflicts with its base, held while the base's CI is failing, and the base notice on a failing PR meanwhile. It skips PRs approved for merging: the merge queue syncs each in its turn, whatever this is set to. |
+| `auto-sync` | `true`: one of `true`, `false` | Turns the tick's look at the PRs of flows at `done` on or off: the sync request on a PR that conflicts with its base, held while the base's CI is failing, the base notice on a failing PR meanwhile, and the `ci` stop on a PR that fails on a base that does not. It skips PRs approved for merging: the merge queue syncs each in its turn, whatever this is set to. |
 | `github-reserve` | 20: an integer from 0 to 99 | Percent of GitHub's `core` or `graphql` API limit that must be left for the tick to pick anything up; below it, pickup is paused until that pool's reset, never more than an hour ahead. 0 turns the early pause off. |
 | `effort` | unset: the session's own default; else one of Claude Code's allowed efforts, `low`, `medium`, `high`, `xhigh` or `max`, or `inherit` | The `--effort` the headless phase session runs on. |
 
@@ -965,7 +972,15 @@ or accept it, then remove `needs-human`):
   the sync's or GitHub's reason. `orch:merge` stays on the PR, and the queue
   goes on with the others. Removing the label tries the PR again. When the fix
   is a new commit on the PR, approve it again with
-  `orch.sh autopilot merge <issue>`, which also removes the label.
+  `orch.sh autopilot merge <issue>`, which also removes the label;
+- a **`ci` stop**: the PR of a flow at `done` fails its checks although its base
+  branch does not, so the failure is the PR's own, or comes from combining the
+  PR with its base. The comment on the issue names the PR, the failed checks and
+  the base commit the PR was tested with, and says that this commit passed its
+  CI, that the base runs none, or that the commit's CI is not known. The watcher
+  stops at most once for the same head commit and reruns no check itself: push a
+  fix, or rerun the checks on GitHub when they look flaky, then remove the
+  label.
 
 A merge approval can also come back to you. The watcher then posts one comment
 on the PR and removes `orch:merge`; the issue's labels stay as they are, and
@@ -991,6 +1006,9 @@ adding `orch:merge` again approves the PR again.
   the two is approved too. The approval counts only when the person who added
   the label has write access. The watcher then merges the PR when its turn
   comes in the merge queue (see **Lifecycle**).
+- Removing `needs-human` after a `ci` stop starts nothing by itself: the watcher
+  does not look at that head commit again. A new commit on the PR is looked at
+  afresh, and stopped again when it fails too.
 - Withdraw an approval by removing `orch:merge`. When the label is added again,
   the approval is recorded afresh at the head the PR then has.
 - A session that stops on Claude Code's usage limit pauses new pickups until
@@ -1038,10 +1056,10 @@ tick there with exit 0.
 | `orch.sh autopilot candidates [<n>... \| --all \| --limit <k>]` | List, one line per issue, whether a quick autopilot may send it (`eligible none`, `move` or `override`) or why not (`skip <reason>`). A blocked issue stays eligible, and its line ends in its open blockers (`6522 eligible move waits #6521`). Writes nothing. |
 | `orch.sh autopilot watch [--every <seconds>]` | Run the watcher, a tick every `<seconds>`. |
 | `orch.sh autopilot tick` | Run the watcher once. |
-| `orch.sh autopilot questions` | List the repo's open `needs-human` autopilot issues: issue, kind (`question`, `replied` or `stop`), phase and comment URL. |
+| `orch.sh autopilot questions` | List the repo's open `needs-human` autopilot issues: issue, kind (`question`, `replied` or `stop`), phase (`sync`, `merge` or `ci` for a stop at `orch:done`) and comment URL. |
 | `orch.sh autopilot reply <issue> <file>` | Post `<file>` as a comment, then remove `needs-human`; refused unless the label is on and no reply follows the newest question (a re-entry comment is no reply). |
 | `orch.sh autopilot resume <issue>` | Remove `needs-human` from the issue, nothing else. |
-| `orch.sh autopilot merge (<n>... \| --all)` | Approve autopilot PRs for merging, each `<n>` an issue or a PR number, `--all` every eligible PR of an `orch:done` issue without `needs-human`: add `orch:merge` to the PR, post the approval record naming its head, and remove a `needs-human` a merge or sync stop left. One line per PR; a PR that cannot be approved is refused with its reason, and exits 1 without stopping the others. |
+| `orch.sh autopilot merge (<n>... \| --all)` | Approve autopilot PRs for merging, each `<n>` an issue or a PR number, `--all` every eligible PR of an `orch:done` issue without `needs-human`: add `orch:merge` to the PR, post the approval record naming its head, and remove a `needs-human` a merge, sync or `ci` stop left. One line per PR; a PR that cannot be approved is refused with its reason, and exits 1 without stopping the others. |
 | `orch.sh autopilot merge-candidates [<n>... \| --all]` | List, one tab-separated line per PR, the issue, the PR, `eligible`, `approved` or `skip <reason>`, and the CI verdict. With no argument, every `orch:done` issue's. Writes nothing. |
 | `orch.sh autopilot sync <issue>` | Add `orch:sync` to an `orch:done` issue, asking the next tick to sync its PR with the base branch. |
 
