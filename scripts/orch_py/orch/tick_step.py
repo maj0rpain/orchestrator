@@ -1,0 +1,166 @@
+"""The Tick step module, a concept module with no noun: what the several kinds of
+step of the watcher's tick share, so that a module of steps can use it without
+importing the autopilot module, which imports it. It holds the tick's run
+(TickRun), whether a GitHub pause holds (github_paused), and the claim a step
+takes: taken (step_claim), what the step rests on read again under it
+(still_due), and released with no word (step_claim_release) or by a stop
+(step_stop), the tick's one way to run a stop beneath that (stop_contained). For
+the two kinds of step that sync a PR, a merge queue step and a recovery sync, it
+holds what an unfinished sync comes to: one left to a later tick
+(sync_unfinished), or a sync request for the conflict it stopped on
+(conflict_left_request). autopilot.py's `tick` decides which steps are due, and
+`autopilot run` uses the run and the pause too.
+"""
+from __future__ import annotations
+
+import os
+from typing import Any, Callable, NamedTuple
+
+from orch import liveness
+from orch.autopilot_session import github_pause
+from orch.common import stdout_write, subshell, warn
+from orch.gh import GhFailed, gh_reason
+from orch.merge_queue import WAIT_MAX, WAIT_MAX_WORDS
+from orch.merge_wait import WaitOn, wait_started_and_over
+from orch.standing import (STANDING_SYNC_LABEL, Chain, OpeningStop, standing_claim,
+                           standing_stop, standing_sync_request)
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from orch.autopilot import Autopilot
+
+
+class TickRun(NamedTuple):
+    """What the tick and run helpers share: the run's Autopilot <ap>, the
+    main checkout <main> its verb resolved, and the gh adapter <gh> - the
+    one every ap.gh_of() call answers, its GitHub limit record set on <main>
+    by autopilot.tick_run_of, which tick_verb and run_verb each call once."""
+
+    ap: Autopilot
+    main: str
+    gh: Any
+
+
+def github_paused(tick_run: TickRun) -> bool:
+    """Whether a GitHub pause holds under the run's main checkout at the
+    run's clock, saying nothing but the warning of a pause it cut, bash
+    autopilot_github_paused. A pause file that exists but cannot be read
+    dies `could not read <path>` (LimitPause.held)."""
+    return github_pause(tick_run.main).held(tick_run.ap.clock()) is not None
+
+
+def stop_contained(tick_run: TickRun, issue: str, tail: str, opening: OpeningStop) -> bool:
+    """The tick's one way to run a stop, bash autopilot_stop_contained: a
+    single standing_stop attempt, a death inside it ending the stop and not
+    the tick (the next tick is the retry). The stop's own failure line
+    reaches stderr; when it fails, warns "could not stop issue #<issue> -
+    its claim stays held; <tail>" and is False. The stop's Chain is built on
+    the run's one gh adapter, its landed record the issue's stop record
+    (liveness.stop_path), so a later tick's retry resumes from the first
+    write that did not land: the record is removed when the stop lands and
+    kept when it fails. A resumed record is finished as its opening stop
+    (Chain.opening_stop), whoever resumes it: the caller's <opening> is
+    used, and recorded, only for a record that holds no
+    readable one, so a stop pickup opened lands as pickup's stop when stale
+    cleanup finishes it. A record that cannot be made (stop_record_make)
+    warns "could not write the stop record for issue #<issue> - the stop
+    runs with no landed record" first, and the stop runs with none, as the
+    caller's stop."""
+    record = liveness.stop_path(tick_run.main, issue)
+    if not liveness.stop_record_make(tick_run.main, issue):
+        warn("could not write the stop record for issue #%s - the stop runs with no landed"
+             " record" % issue)
+        record = ""
+    chain = Chain(tick_run.gh, issue, state_file=record)
+
+    def attempt() -> None:
+        stop = chain.opening_stop(opening)
+        standing_stop(chain, stop.kind, stop.phase, stop.detail, stop.head)
+
+    if subshell(attempt) == 0:
+        liveness.stop_forget(tick_run.main, issue)
+        return True
+    warn("could not stop issue #%s - its claim stays held; %s" % (issue, tail))
+    return False
+
+
+def step_claim(tick_run: TickRun, issue: str, phase: str, step: str) -> bool:
+    """Takes the claim on issue #<issue> with the phase word <phase>, one of
+    STEP_PHASES, for the tick to do <step> under it. False, silently where
+    another watcher holds the claim, else warned of."""
+    ap, main = tick_run.ap, tick_run.main
+    pid = os.getpid()
+    code, reason = standing_claim(tick_run.gh, issue, phase, pid, ap.env, main, ap.clock)
+    if code == 2:
+        return False
+    if code:
+        warn("could not claim issue #%s to %s: %s - the next tick tries again"
+             % (issue, step, reason))
+        return False
+    liveness.tick_begin(main, issue, pid, ap.env)
+    return True
+
+
+def step_claim_release(tick_run: TickRun, issue: str, phase: str) -> bool:
+    """Releases the claim a step of the tick took on issue #<issue> with the
+    phase word <phase>, with no label and no comment, and removes the issue's
+    records. False, warned of, where the claim stays held for the next tick's
+    stale cleanup."""
+    try:
+        tick_run.gh.claim_delete(int(issue))
+    except GhFailed as failed:
+        warn("could not release the %s claim on issue #%s: %s - the next tick tries again"
+             % (phase, issue, gh_reason(failed.stderr)))
+        return False
+    liveness.issue_forget(tick_run.main, issue)
+    liveness.stop_forget(tick_run.main, issue)
+    return True
+
+
+def step_stop(tick_run: TickRun, issue: str, opening: OpeningStop) -> bool:
+    """Stops issue #<issue> as <opening> says, under the claim a step of the
+    tick took on it, which the stop releases, and removes the issue's records.
+    False, warned of, where the stop is unfinished: it keeps the claim for the
+    next tick's stale cleanup, which finishes it."""
+    if not stop_contained(tick_run, issue, "the next tick tries again", opening):
+        return False
+    liveness.issue_forget(tick_run.main, issue)
+    return True
+
+
+def still_due(what: str, step: str, holds: Callable[[], bool]) -> bool:
+    """Whether what the step on <what>, a PR or an issue as a message names it,
+    rests on still <holds>, as that reads it again under the claim on the issue,
+    so that the tick may do <step>. False, warned of, where a read fails."""
+    try:
+        return holds()
+    except GhFailed as failed:
+        warn("%s: could not %s: %s - the next tick tries again"
+             % (what, step, gh_reason(failed.stderr)))
+        return False
+
+
+def sync_unfinished(tick_run: TickRun, pr: int, head: str, base: str, on: WaitOn, why: str) -> str:
+    """What the sync of PR #<pr> at <head> with <base>, left to a later tick for
+    <why>, comes to: why to give it up once the wait <on> such syncs has lasted
+    WAIT_MAX seconds, else "", with a warning."""
+    if wait_started_and_over(tick_run.main, pr, head, on, WAIT_MAX, int(tick_run.ap.clock())):
+        return "for %s it could not be synced with %s; the last reason: %s" % (
+            WAIT_MAX_WORDS, base, why)
+    warn("PR #%d: not synced with %s: %s - the next tick tries again" % (pr, base, why))
+    return ""
+
+
+def conflict_left_request(gh, issue: str, pr: int, base: str) -> None:
+    """Files the sync request on issue #<issue>, the tick's sync of whose PR
+    #<pr> with <base> stopped on a conflict, for the merge queue whatever the
+    auto-sync setting: its sync session resumes the merge left in progress. One
+    that cannot be filed is warned of, and the next tick files it: its sync
+    stops on the same merge, or sync detection finds the PR conflicting."""
+    conflict = "PR #%d: syncing it with %s hit a conflict" % (pr, base)
+    unfiled = standing_sync_request(gh, issue)
+    if unfiled:
+        warn("%s, but %s could not be added to issue #%s: %s - the next tick tries again"
+             % (conflict, STANDING_SYNC_LABEL, issue, unfiled))
+        return
+    stdout_write("%s - filed a sync request on issue #%s\n" % (conflict, issue))
