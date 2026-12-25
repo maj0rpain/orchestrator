@@ -596,7 +596,8 @@ exited, it is waited for. The step then reads, in order:
    going on holds nothing. The PR of the base's open `base-broken` issue is not
    held.
 2. **Whether the PR contains the base's tip.** One that does not is synced with
-   its base, and the step ends there; see below.
+   its base, once that base has settled after a merge, and the step ends there;
+   see below.
 3. **The PR's checks**: the required ones where there are any, else all of them.
    Pending or missing checks are waited for, and so is a mergeability GitHub has
    not computed yet. Failed checks set the PR aside, but not while a newer
@@ -624,6 +625,20 @@ The record is moved only when the approval covers everything the sync built on.
 Commits that somebody pushed without a new approval are taken in but not
 covered, so the next tick withdraws the approval, as it does when the record
 could not be moved (see **When it needs you**).
+
+After the watcher has merged a PR into a base branch, that base is given time to
+settle, so that the next PR is not synced, and its CI not run, just before a
+release commit lands: no PR of the queue is synced with that base until its
+newest commit is one that came after the merge, or 30 seconds have passed since
+the merge. In a repo where nothing is pushed after a merge, or where GitHub's
+answer named no merge commit, the 30 seconds always pass; they are not a
+setting. The queues of other base branches go on. When the base cannot be
+fetched, the watcher's log says so and the base counts as not settled until the
+30 seconds are over. The last merge into each base is kept in a file under
+`.orchestrator/autopilot/merge-settle/` in the main checkout. A file that is
+lost or dated in the future, one that cannot be written, which the log names,
+and a merge GitHub did not answer all mean no wait: the next PR may then need a
+second sync and CI run.
 
 A conflict leaves the merge in progress in the side checkout, and the tick files
 a sync request on the issue, with `auto-sync` off too; one that cannot be filed

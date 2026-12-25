@@ -301,7 +301,8 @@ import socket
 import stat
 import time
 import zlib
-from typing import Callable, Dict, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Tuple
+from typing import (Callable, Dict, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Tuple,
+                    Union)
 
 from orch import gh as real
 from orch.autopilot_session import epoch_iso
@@ -310,7 +311,7 @@ from orch.common import (canonical_number, file_lines, file_write, plain_number,
 from orch.gh import (COMPLETED, ApprovalPr, AuthoredIssue, Authorship, CandidateRow,
                      Check, Checks, Commit, CommitCheck, Comparison, FlowRow, GhFailed, IssueRow,
                      LabelAddition, LabelledBody, LabelledPr, Limits, ListedPr, MergedPr,
-                     MergedPrCreated, MergedPrHead, Mergeability, MergeRefusal, OpenPr,
+                     MergedPrCreated, MergedPrHead, Mergeability, Merged, MergeRefusal, OpenPr,
                      OpenPrBody, PrStateRefs, StateRow, Unparsed)
 from orch.git import Git
 from orch.repo import owner_name, repo_host
@@ -2227,7 +2228,7 @@ class FakeGh:
         self._pr_known(n)
         return real.mergeability_of(_mergeable(self.store, n), _merge_state(self.store, n))
 
-    def pr_merge(self, n: int, sha: str) -> Optional[MergeRefusal]:
+    def pr_merge(self, n: int, sha: str) -> Union[Merged, MergeRefusal]:
         """The stored PR MERGED, now, by the merge commit it holds - refused
         where it is not open, or its head is not <sha>. A seeded failure is
         gh's answer, read as the real operation reads it."""
@@ -2243,7 +2244,7 @@ class FakeGh:
             return real.merge_refusal(failed)
         _pr_state_write(self.store, n, "MERGED")
         _merged_at_write(self.store, n, self._stamp())
-        return None
+        return Merged(_merge_commit(self.store, n))
 
     def pr_diff(self, n: int) -> str:
         self._failing("adapter_pr_diff")

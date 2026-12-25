@@ -61,6 +61,7 @@ from typing import (
     Tuple,
     Type,
     TypeVar,
+    Union,
 )
 from urllib.parse import quote
 
@@ -489,6 +490,13 @@ class Mergeability(NamedTuple):
 
     computed: bool
     blocked: bool
+
+
+class Merged(NamedTuple):
+    """GitHub's answer that it merged a PR: the merge <commit> it names, ""
+    where it names none."""
+
+    commit: str
 
 
 class MergeRefusal(NamedTuple):
@@ -1265,6 +1273,17 @@ def merge_refusal(failed: GhFailed) -> MergeRefusal:
     """The MergeRefusal the <failed> merge call carries. Raises <failed>
     where GitHub gave no answer (refusal_status)."""
     return MergeRefusal(refusal_status(failed) == HEAD_MOVED_STATUS, gh_reason(failed.stderr))
+
+
+def merged_answer(text: str) -> Merged:
+    """The Merged of <text>, GitHub's answer to a merge it made: one that
+    names no commit, or does not parse, is a merge all the same."""
+    try:
+        answer = _json(text)
+    except Unparsed:
+        return Merged("")
+    commit = answer.get("sha") if isinstance(answer, dict) else None
+    return Merged(commit if _json_string(commit) else "")
 
 
 def refusal_reason(failed: GhFailed) -> str:
@@ -2852,20 +2871,21 @@ class Gh:
         ), 2)
         return mergeability_of(lines[0], lines[1])
 
-    def pr_merge(self, n: int, sha: str) -> Optional[MergeRefusal]:
+    def pr_merge(self, n: int, sha: str) -> Union[Merged, MergeRefusal]:
         """Merges the PR with a merge commit while its head is <sha>, asking
-        for no branch deletion: None once it merged, else GitHub's refusal.
+        for no branch deletion: Merged once it merged, else GitHub's refusal.
         GhFailed where GitHub gave no answer, so it may have merged. GitHub
         merges past the base's protection for an admin that it exempts, so the
         caller reads pr_mergeability's <blocked> first. A compound write: a
         rate limit met is given up on at once, never waited out, since the
         caller's reads would be old by then."""
         try:
-            self._gh(["api", "--method", "PUT", "repos/{owner}/{repo}/pulls/%d/merge" % n,
-                      "-f", "merge_method=merge", "-f", "sha=" + sha], compound=True)
+            answer = self._gh(
+                ["api", "--method", "PUT", "repos/{owner}/{repo}/pulls/%d/merge" % n,
+                 "-f", "merge_method=merge", "-f", "sha=" + sha], compound=True)
         except GhFailed as failed:
             return merge_refusal(failed)
-        return None
+        return merged_answer(answer)
 
     def pr_diff(self, n: int) -> str:
         """The PR's diff, as gh prints it."""

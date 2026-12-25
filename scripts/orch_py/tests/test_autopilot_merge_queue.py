@@ -14,7 +14,7 @@ import os
 import pytest
 
 from conftest import API_LIMIT, iso, marker_of, orch_autopilot
-from orch.gh import Gh, GhFailed
+from orch.gh import Gh, GhFailed, Merged
 from orch.gh_fake import SeededCheck
 from orch.git import GitFailure
 from orch.merge_approval import withdrawal_text
@@ -785,6 +785,188 @@ def test_a_grace_that_is_no_number_stops_the_tick_before_any_github_call(t, caps
     assert t.tick() == 1
     assert capsys.readouterr().err == "orch: ORCH_CI_GRACE is not a number: oops\n"
     assert t.gh.claim_reads == 0
+
+
+# --- letting the base settle after a merge ----------------------------------------
+
+# The commit PR #13 is merged by, and the release commit that follows it.
+MERGE_COMMIT, RELEASE = "4" * 40, "5" * 40
+
+
+def main_at(t, *shas):
+    """Main moved on to <shas>, newest first, the head of PR #12 behind it."""
+    t.base(*shas)
+    t.seed.compared(shas[0], head_of(12), "diverged")
+
+
+def merged_before_the_next(t, gh_class=TickCountingGh):
+    """A tick at NOW has merged PR #13 into main by MERGE_COMMIT, now main's
+    tip, and PR #12 of issue #7, behind main, is next."""
+    t.approved(8, 13)
+    t.seed.pr_merge_commit(13, MERGE_COMMIT)
+    t.behind(7, 12)
+    assert t.tick(gh_class=gh_class) == 0
+    assert t.merged(12, 13) == [False, True]
+    main_at(t, MERGE_COMMIT, TIP)
+
+
+def released(t):
+    """The release commit has landed on main, on top of MERGE_COMMIT."""
+    main_at(t, RELEASE, MERGE_COMMIT, TIP)
+    t.git.seed("is_ancestor", MERGE_COMMIT, RELEASE, answer=True)
+
+
+def assert_sync_waits(t):
+    """A tick takes no step on PR #12, whose sync is next."""
+    assert t.tick(gh_class=Claimless) == 0
+    assert (t.labels(7), t.seed.comments_of(7)) == (["orch:done"], [])
+
+
+def test_no_pr_is_synced_after_a_merge_until_30_seconds_have_passed(t, capsys):
+    merged_before_the_next(t)
+    capsys.readouterr()
+    t.git.seed("is_ancestor", MERGE_COMMIT, MERGE_COMMIT, answer=True)
+
+    assert_sync_waits(t)
+    t.after(29)
+    assert_sync_waits(t)
+    assert capsys.readouterr().err == ""
+
+    t.after(30)
+    assert t.tick() == 0
+    assert_sync_was_due(t)
+
+
+def test_the_next_pr_is_synced_once_its_base_has_a_commit_newer_than_the_merge(t):
+    merged_before_the_next(t)
+
+    released(t)
+    t.after(1)
+    assert t.tick() == 0
+    assert_sync_was_due(t)
+
+
+def test_a_base_read_at_a_commit_without_the_merge_has_not_settled(t):
+    merged_before_the_next(t)
+    # An origin that serves main as it was before the merge.
+    main_at(t, OLDER)
+    t.git.seed("is_ancestor", MERGE_COMMIT, OLDER, answer=False)
+
+    t.after(29)
+    assert_sync_waits(t)
+
+
+class NamelessGh(TickCountingGh):
+    """A GitHub whose answer to a merge names no commit."""
+
+    def pr_merge(self, n, sha):
+        super().pr_merge(n, sha)
+        return Merged("")
+
+
+def test_after_a_merge_whose_commit_github_did_not_name_only_the_30_seconds_count(t):
+    merged_before_the_next(t, gh_class=NamelessGh)
+    released(t)
+
+    t.after(29)
+    assert_sync_waits(t)
+    t.after(30)
+    assert t.tick() == 0
+    assert_sync_was_due(t)
+
+
+SETTLE_FILE = "merge-settle/main"
+
+
+@pytest.mark.parametrize("text", [
+    None, "", "soon\n", "%d %s\n" % (NOW + 9 * HOUR, MERGE_COMMIT),
+], ids=["lost", "empty", "no epoch", "dated in the future"])
+def test_after_a_merge_whose_record_is_lost_the_next_pr_is_synced_at_once(t, capsys, text):
+    merged_before_the_next(t)
+    os.remove(t.path(SETTLE_FILE))
+    if text is not None:
+        t.put(SETTLE_FILE, text)
+    capsys.readouterr()
+
+    assert t.tick() == 0
+    assert_sync_was_due(t)
+    assert capsys.readouterr().err == ""
+
+
+def test_a_merge_whose_record_cannot_be_written_is_warned_of_and_holds_no_sync(t, capsys):
+    # A directory in its place, which no file can be renamed over.
+    os.makedirs(t.path(SETTLE_FILE))
+    merged_before_the_next(t)
+    assert capsys.readouterr().err == (
+        "orch: could not write the settle file %s: the next PR may be synced with main before a"
+        " release commit lands on it\n" % t.path(SETTLE_FILE))
+
+    assert t.tick() == 0
+    assert_sync_was_due(t)
+
+
+def test_a_merge_github_did_not_answer_holds_no_sync(t):
+    merged_before_the_next(t, gh_class=SilentGh)
+
+    assert t.tick() == 0
+    assert_sync_was_due(t)
+
+
+def test_a_base_that_cannot_be_fetched_is_warned_of_and_has_not_settled(t, capsys):
+    merged_before_the_next(t)
+    released(t)
+    capsys.readouterr()
+
+    class Unreached(Claimless):
+        """A GitHub during whose comparison of the PR with its base, read once
+        the turn has fetched that base, origin becomes unreachable."""
+
+        def commits_compared(self, base, head):
+            t.git.seed("fetch_branch", "main", answer=GitFailure(128, "fatal: no route\n"))
+            return super().commits_compared(base, head)
+
+    t.after(29)
+    assert t.tick(gh_class=Unreached) == 0
+    assert t.seed.comments_of(7) == []
+    assert capsys.readouterr().err == (
+        "orch: could not tell whether main has settled since the last merge: could not"
+        " fetch main: fatal: no route - the next tick tries again\n")
+
+
+def test_a_wait_that_is_over_needs_no_fetch_of_the_base(t):
+    merged_before_the_next(t)
+
+    class Unreached(TickCountingGh):
+        """A GitHub during whose comparison of the PR with its base origin
+        becomes unreachable, and again reachable as a claim is taken."""
+
+        def commits_compared(self, base, head):
+            t.git.seed("fetch_branch", "main", answer=GitFailure(128, "fatal: no route\n"))
+            return super().commits_compared(base, head)
+
+        def claim_create(self, *claim):
+            t.git.seed("fetch_branch", "main", answer=None)
+            return super().claim_create(*claim)
+
+    t.after(30)
+    assert t.tick(gh_class=Unreached) == 0
+    assert_sync_was_due(t)
+
+
+def test_a_merge_holds_the_syncs_with_its_own_base_alone(t):
+    t.base(OLDER, name="feature/uat")
+    t.approved(8, 13, base="feature/uat", tip=OLDER)
+    t.seed.pr_merge_commit(13, MERGE_COMMIT)
+    assert t.tick() == 0
+    assert t.merged(13) == [True]
+
+    t.base(MERGE_COMMIT, OLDER, name="feature/uat")
+    t.approved(9, 14, base="feature/uat", tip=OLDER)
+    t.seed.compared(MERGE_COMMIT, head_of(14), "diverged")
+    t.behind(7, 12)
+    assert t.tick() == 0
+    assert_sync_was_due(t)
+    assert (t.labels(9), t.seed.comments_of(9)) == (["orch:done"], [])
 
 
 # --- the merge's other answers ----------------------------------------------------

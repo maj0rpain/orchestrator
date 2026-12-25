@@ -22,7 +22,7 @@ import pytest
 from orch.gh import (ApprovalPr, AuthoredIssue, Authorship, CandidateRow, Check,
                      ClaimRow, ClosingPr, Commit, CommitCheck, Comparison, FlowRow, Gh,
                      GhFailed, IssueBlocker, IssueRow, LabelAddition, LabelledBody, LabelledPr,
-                     ListedBlocker, ListedPr, Mergeability, MergeRefusal,
+                     ListedBlocker, ListedPr, Mergeability, Merged, MergeRefusal,
                      MergedPr, MergedPrCreated, MergedPrHead, OpenPr, OpenPrBody, Pool,
                      PrStateRefs, StateRow, SubIssue, Unparsed,
                      LABELLED_BODY_LISTING, LISTED_PR_LISTING, MERGED_PR_CREATED_LISTING,
@@ -2603,8 +2603,18 @@ MERGE = ["api", "--method", "PUT", "repos/{owner}/{repo}/pulls/12/merge",
 def test_a_pr_is_merged_by_a_merge_commit_at_the_head_given_deleting_no_branch(fixture_gh):
     fixture_gh.reply(MERGE, '{"sha":"def","merged":true}')
 
-    assert real_gh(fixture_gh).pr_merge(12, SHA) is None
+    assert real_gh(fixture_gh).pr_merge(12, SHA) == Merged("def")
     assert fixture_gh.argvs() == [MERGE]
+
+
+@pytest.mark.parametrize("answer", ["", "merged\n", "[]", '{"merged":true}', '{"sha":null}',
+                                    '{"sha":7}'],
+                         ids=["empty", "not JSON", "no object", "no commit", "a null commit",
+                              "a commit that is no string"])
+def test_a_merge_whose_answer_names_no_commit_is_a_merge_all_the_same(fixture_gh, answer):
+    fixture_gh.reply(MERGE, answer)
+
+    assert real_gh(fixture_gh).pr_merge(12, SHA) == Merged("")
 
 
 @pytest.mark.parametrize("stderr, refusal", [
