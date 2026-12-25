@@ -26,7 +26,7 @@ from conftest import (AUTOPILOT, CLAUDE, FOREIGN_LEFT_OUT, GH_502, GITHUB_ORIGIN
                       RECLAIM_DONE, TICKET7, TICKET_PARENT, CloseReasonsRecorded, added, am_stopped,
                       committed, conflicting, died_of, fake, git_dir_of, git_repo, has_branch,
                       hold_flow, mid_rebase, move_elsewhere, orch_tw, rebasing, run_git,
-                      stopped_am, tip, write, wt_path)
+                      stopped_am, tip, write, wt_dir, wt_path)
 from orch import ticket
 from orch.cli import run_context
 from orch.git import Git, GitFailure
@@ -474,8 +474,8 @@ def test_a_reported_unmerged_dirty_ticket_is_reset_merged_closed_and_removed(tic
                                                                              capsys):
     reclaim_setup(ticket7_repo, seed, capsys, 1)
     report(ticket7_repo, 7)
-    Path(wt_path(ticket7_repo, 7), "untracked.txt").write_text("junk\n")
-    Path(wt_path(ticket7_repo, 7), "t7.txt").write_text("work 7\nmore\n")
+    (wt_dir(ticket7_repo, 7) / "untracked.txt").write_text("junk\n")
+    (wt_dir(ticket7_repo, 7) / "t7.txt").write_text("work 7\nmore\n")
     work(ticket7_repo, "other.txt", "landed-first")
 
     assert reclaim(seed) == 0
@@ -516,8 +516,8 @@ def test_a_reported_worktree_left_mid_rebase_is_reset_then_its_conflict_reported
 
 def test_unreported_worktrees_are_discarded_leaving_their_tickets_open(ticket7_repo, seed, capsys):
     reclaim_setup(ticket7_repo, seed, capsys, 2)
-    Path(wt_path(ticket7_repo, 8), "untracked.txt").write_text("junk\n")
-    Path(wt_path(ticket7_repo, 8), "t8.txt").write_text("work 8\nmore\n")
+    (wt_dir(ticket7_repo, 8) / "untracked.txt").write_text("junk\n")
+    (wt_dir(ticket7_repo, 8) / "t8.txt").write_text("work 8\nmore\n")
 
     assert reclaim(seed) == 0
 
@@ -537,7 +537,7 @@ def test_a_ticket_worktree_holding_a_nested_repository_is_reclaimed(ticket7_repo
     reclaim_setup(ticket7_repo, seed, capsys, 1)
     if is_reported:
         report(ticket7_repo, 7)
-    git_repo(Path(wt_path(ticket7_repo, 7), "fixture"))
+    git_repo(wt_dir(ticket7_repo, 7) / "fixture")
 
     assert reclaim(seed) == 0
 

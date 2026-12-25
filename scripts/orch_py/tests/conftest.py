@@ -1109,7 +1109,7 @@ def ticket_t5(main, ticket):
     added under it on new branch <ticket>: the worktree's path."""
     git_identity(main)
     exclude_orchestrator(main)
-    return worktree_add(main, Path(wt_path(main, 5)), "-b", ticket)
+    return worktree_add(main, wt_dir(main, 5), "-b", ticket)
 
 
 def conflict_edits(wt, main, name):
@@ -1216,7 +1216,7 @@ def ticket7_repo(ticket7_template, tmp_path, monkeypatch):
 def conflicting(repo, n):
     """Ticket <n>'s worktree and TICKET_PARENT each with a commit changing
     feature.txt's one line, as conflict_edits makes them."""
-    conflict_edits(Path(wt_path(repo, n)), repo, "feature.txt")
+    conflict_edits(wt_dir(repo, n), repo, "feature.txt")
 
 
 def mid_rebase(repo, wt):
@@ -1234,10 +1234,15 @@ def orch_tw(*argv):
     return ticket_worktree.run(list(argv), run_context(Git(), {}))
 
 
-def wt_path(root, n):
+def wt_dir(root, n):
     """Where ticket <n>'s ticket worktree lives under the checkout at <root>,
-    as a str."""
-    return str(root / ".orchestrator" / "worktrees" / ("t%s" % n))
+    a Path: its Path."""
+    return root / ".orchestrator" / "worktrees" / ("t%s" % n)
+
+
+def wt_path(root, n):
+    """wt_dir's path, as a str."""
+    return str(wt_dir(root, n))
 
 
 def no_worktrees(root, fake_class=FakeGit):
