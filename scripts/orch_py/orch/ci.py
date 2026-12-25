@@ -7,7 +7,10 @@ noun's `pr ready`, read the rest here, and doctor's CI check reads ci_probe.
 The merge queue reads here too: the Merge queue module the counted checks of a
 PR and their classification, the Merge approval module one look at them
 (ci_counted_probe), and autopilot's tick the grace (ci_grace_or_die). The Base
-CI module answers in this module's Verdict.
+CI module answers in this module's Verdict. The Actions run and the job a
+check's link names are read here (linked_run, linked_job): the run for `review
+rerun` and the Base breakage module, the job for `review ci-log` and the
+Breakage issue module.
 
 `review ci [--no-wait] [<pr>]` waits on the flow's PR or the one given: the
 grace counted from the push, read from the head's remote-tracking reflog

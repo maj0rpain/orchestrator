@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import marker_of
+from conftest import breakage_issue_body, marker_of
 from test_autopilot_base_ci import Detected
 from test_autopilot_breakage_issue import LISTING
 from test_autopilot_held_pickup import Reviews
@@ -23,7 +23,7 @@ def repairs(t, issue, base="main", commit=TIP):
     """The open issue #<issue> is that of a breakage of <base> since
     <commit>, so its PR into <base> is the fix."""
     t.seed.labels(issue, "base-broken", *t.labels(issue))
-    t.seed.body(issue, "<!-- orch:base-broken %s %s -->\n@ann It broke.\n" % (base, commit))
+    t.seed.body(issue, breakage_issue_body(base, commit))
 
 
 @pytest.fixture

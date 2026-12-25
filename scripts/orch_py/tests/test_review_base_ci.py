@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import (GITHUB_ORIGIN, NOW, FakeClock, answered, hold_flow, iso, orch_review,
-                      snapshot)
+from conftest import (GITHUB_ORIGIN, NOW, FakeClock, answered, breakage_issue_body, hold_flow,
+                      iso, orch_review, snapshot)
 from orch.gh_fake import SeededCheck
 from orch.git import GitFailure
 from orch.git_fake import FakeGit
@@ -293,7 +293,7 @@ def repairing(flow, base="main"):
     flow.seed.pr(7, "open", "orch/3-topic", "main")
     flow.seed.pr_head(7, HEAD)
     flow.seed.issue(3, "open", "base-broken", "orch:review")
-    flow.seed.body(3, "<!-- orch:base-broken %s %s -->\n" % (base, TIP))
+    flow.seed.body(3, breakage_issue_body(base, TIP))
 
 
 @pytest.mark.parametrize("bucket", ["fail", "pending"])

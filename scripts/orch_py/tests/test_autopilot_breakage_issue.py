@@ -11,7 +11,7 @@ import os
 
 import pytest
 
-from conftest import API_LIMIT, iso
+from conftest import API_LIMIT, breakage_issue_body, iso
 from orch.common import file_write
 from orch.gh_fake import SeededCheck
 from test_autopilot_base_breakage import RERUN, failed
@@ -64,6 +64,16 @@ def test_a_rerun_that_failed_too_files_one_issue(t, capsys):
     assert capsys.readouterr() == ("the CI of main fails at %s: filed issue #100\n" % TIP, "")
     assert t.section("What the rerun did") == (
         "- The failed jobs of Actions run 42 were rerun once and failed again.")
+
+
+def test_a_rerun_that_passed_files_nothing(t):
+    t.broken(failed(42))
+    assert t.tick() == 0
+    assert (t.filed(), t.seed.reruns()) == ([], ["42"])
+
+    t.seed.commit_checks(TIP, PASSED, SeededCheck("pass", "suite", attempt="2", run="42"))
+    assert t.tick() == 0
+    assert (t.filed(), t.seed.reruns()) == ([], ["42"])
 
 
 def test_a_rerun_not_finished_within_an_hour_files_the_issue_and_not_before(t):
@@ -406,7 +416,7 @@ def test_a_new_breakage_waits_for_the_open_issue_of_an_earlier_one_and_the_log_s
 def breakage_issue(t, n, base="main", commit=TIP):
     """The open issue #n of a breakage of <base> since <commit>."""
     t.seed.issue(n, "open", "base-broken")
-    t.seed.body(n, "<!-- orch:base-broken %s %s -->\r\n@ann It broke.\r\n" % (base, commit))
+    t.seed.body(n, breakage_issue_body(base, commit))
 
 
 @pytest.mark.parametrize("spoil", [

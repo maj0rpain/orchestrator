@@ -2,10 +2,10 @@
 backstop (#2477, #2478), which closes an issue GitHub left open after its PR
 merged into the default branch with a closing reference. It holds the grace
 period (PR_CLOSE_GRACE), the close (pr_close_missed) and its answer (Close),
-the newest-merge pick, the two reads - the merged-PR listing
+the newest-merge pick (newest_merge), the two reads - the merged-PR listing
 (pr_merged_closing_read) and a recorded PR's read (pr_merged_recorded) - and
-the head-prefix pick (prs_by_prefix), which the Merge approval module's
-OpenPrs uses too.
+the head-prefix pick (prs_by_prefix). The Breakage end module uses both picks
+too, and the Merge approval module's OpenPrs the head-prefix one.
 
 Two entries, both called in process. close_missed_issues is the watcher's:
 orch/autopilot.py's tick calls it at most once a tick, never once per issue,
