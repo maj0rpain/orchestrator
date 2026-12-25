@@ -143,6 +143,15 @@ def run_main(capsys, *argv):
     return out, err, status
 
 
+def run_session_start(tmp_path, monkeypatch, capsys, payload, *words):
+    """The session_start hook run in-process through run_main, TMPDIR tmp_path,
+    the <payload> bytes on stdin, <words> after the hook name. Its stdout,
+    stderr and status."""
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(payload)))
+    return run_main(capsys, "session_start", *words)
+
+
 @pytest.mark.parametrize("argv, named", [
     ((), ""),
     (("nope",), " nope"),
@@ -153,10 +162,7 @@ def test_a_missing_or_unknown_hook_is_a_non_blocking_error_naming_it(capsys, arg
 
 def test_the_entry_reads_a_payload_that_is_not_utf_8_as_no_object(
         tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("TMPDIR", str(tmp_path))
-    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"\xff\xfe{")))
-
-    assert run_main(capsys, "session_start") == ("", "", 0)
+    assert run_session_start(tmp_path, monkeypatch, capsys, b"\xff\xfe{") == ("", "", 0)
 
 
 @pytest.mark.parametrize("argv, named", [
@@ -170,11 +176,9 @@ def test_a_host_other_than_antigravity_is_a_non_blocking_error_naming_it(capsys,
 def test_a_word_after_the_hook_name_other_than_host_is_ignored_and_the_hook_runs(
         tmp_path, monkeypatch, capsys):
     markers = both_markers(tmp_path, "e6")
-    monkeypatch.setenv("TMPDIR", str(tmp_path))
-    monkeypatch.setattr(sys, "stdin",
-                        io.TextIOWrapper(io.BytesIO(start_event("clear", "e6").encode())))
+    payload = start_event("clear", "e6").encode()
 
-    answer = run_main(capsys, "session_start", "extra")
+    answer = run_session_start(tmp_path, monkeypatch, capsys, payload, "extra")
 
     assert (answer, [marker.exists() for marker in markers]) == (("", "", 0), [False, False])
 
