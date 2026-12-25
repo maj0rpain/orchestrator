@@ -8,8 +8,9 @@ rests on read again under it (still_due), and released with no word
 beneath that (stop_contained). For the two kinds of step that sync a PR, a merge
 queue step and a recovery sync, it holds what an unfinished sync comes to: one
 left to a later tick (sync_unfinished), or a sync request for the conflict it
-stopped on (conflict_left_request). autopilot.py's `tick` decides which steps
-are due, and `autopilot run` uses the run and the pause too.
+stopped on (conflict_left_request). The Merge step module decides which of the
+merge queue's steps are due, and autopilot.py's `tick` which of the others;
+`autopilot run` uses the run and the pause too.
 """
 from __future__ import annotations
 
