@@ -37,9 +37,17 @@ dashboard_data answers one JSON-ready object:
     up_next      reason, and blockers. Every repo's first comes before any
                  repo's second, so each keeps its own order
   merge_queue  what the section Merging shows, a list of each kind:
-    approved     each approved PR, mixed as up_next is, so that each repo keeps its
-                 own order: project, issue, url, title, pr, base, and in_batch,
-                 whether the open batch PR of that base holds it
+    work         the work under way, by project and then by base branch, at most one
+                 item for each: project, base, state (a word of orch.queue_work's
+                 WorkState), age (since that state began), prs, the PRs held (each with
+                 project, issue, url, title and pr), two or more for a batch and none
+                 where the state is of the base itself, batch_pr, the open batch PR, null
+                 for none, failing, the names of the base's failed checks, and
+                 splitting, whether a failed batch of the base is being split
+    approved     each approved PR that no item of work holds, mixed as up_next is,
+                 so that each repo keeps its own order: project, issue, url, title,
+                 pr, base, and in_batch, whether the open batch PR of that base
+                 holds it
     merged       each PR a watcher merged in the last 24 hours, the newest first
                  whatever its repo: project, issue, url, title, age (since the
                  merge), pr, and batch_pr, null for a PR merged alone
@@ -352,20 +360,35 @@ def _pr_fields(item: Item, volume: Volume) -> Dict[str, Any]:
             "pr": _pr_link(repo, item["pr"])}
 
 
+def _batch_pr_link(volume: Volume, item: Item) -> Optional[Dict[str, Any]]:
+    """The batch PR that <item> of <volume>'s part merge_queue names, None for none."""
+    batch_pr = item.get("batch_pr")
+    return _pr_link(volume.status.repo, batch_pr) if isinstance(batch_pr, int) else None
+
+
+def _work_items(volume: Volume, now: float) -> List[Dict[str, Any]]:
+    """The work under way on each base branch of <volume>'s repo."""
+    return [{"project": volume.project, "base": item["base"], "state": item["state"],
+             "age": _age(item["since"], now), "batch_pr": _batch_pr_link(volume, item),
+             "prs": [_pr_fields(pr, volume) for pr in item["prs"]],
+             "failing": item["failing"], "splitting": item["splitting"]}
+            for item in _queue_items(volume.status, "work")]
+
+
 def _approved_items(volume: Volume) -> List[Dict[str, Any]]:
-    """The approved PRs of <volume>'s repo, in its order."""
+    """The approved PRs of <volume>'s repo that the work under way does not hold, in its
+    order."""
+    held = {pr["pr"] for work in _queue_items(volume.status, "work") for pr in work["prs"]}
     return [{**_pr_fields(item, volume), "base": item["base"], "in_batch": item["in_batch"]}
-            for item in _queue_items(volume.status, "approved")]
+            for item in _queue_items(volume.status, "approved") if item["pr"] not in held]
 
 
 def _merged_items(volume: Volume, now: float) -> List[Dict[str, Any]]:
     """The PRs the watcher of <volume> merged in the last 24 hours."""
     shown = []
     for item in recent_merges(_queue_items(volume.status, "merged"), now):
-        batch_pr = item.get("batch_pr")
         shown.append({**_pr_fields(item, volume), "age": _age(item["merged_at"], now),
-                      "batch_pr": (_pr_link(volume.status.repo, batch_pr)
-                                   if isinstance(batch_pr, int) else None)})
+                      "batch_pr": _batch_pr_link(volume, item)})
     return shown
 
 
@@ -489,7 +512,8 @@ def dashboard_data(directory: str, reader: LogReader, now: float,
         RUNNING: _oldest_first(list(itertools.chain(*running))),
         NEEDS_HUMAN: _oldest_first(list(itertools.chain(*by_repo(NEEDS_HUMAN)))),
         UP_NEXT: _in_turns(by_repo(UP_NEXT)),
-        MERGE_QUEUE: {"approved": _in_turns([_approved_items(volume) for volume in volumes]),
+        MERGE_QUEUE: {"work": [item for volume in volumes for item in _work_items(volume, now)],
+                      "approved": _in_turns([_approved_items(volume) for volume in volumes]),
                       "merged": sorted(merged, key=lambda item: item["age"]),
                       "unapproved": _in_turns([_unapproved_items(volume) for volume in volumes])},
         "done": sorted(done, key=lambda item: item["age"]),

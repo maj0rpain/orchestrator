@@ -72,7 +72,7 @@ def queue_steps(run: QueueRun, approvals: Approvals) -> Set[str]:
     <run> leaves waited for are then those these steps found. A GitHub pause holding
     after a step ends them. Where the batch branches, or the open PRs where there is
     such a branch, cannot be listed, no step is taken. Else the status file is told
-    of the queue before the first one."""
+    of the queue before the first one, and after each what it left its base in."""
     held: Set[str] = set()
     run.left.waited.clear()
     queues = queue_order(run.tick_run.ap.git, run.readings.bases, approvals.queued,
@@ -85,13 +85,16 @@ def queue_steps(run: QueueRun, approvals: Approvals) -> Set[str]:
         warn("could not list the merge batches: %s - the merge queue waits for the next tick"
              % gh_reason(failed.stderr))
         return held
+    main = run.tick_run.main
+    bases = list(dict.fromkeys([*queues, *branches, *suspects_read(main)]))
     run.status.queue_read(approvals.read_at,
                           [placed.pr for queue in queues.values() for placed in queue],
-                          approvals.unchecked, batches)
-    main = run.tick_run.main
+                          approvals.unchecked, batches, bases)
     waits_end_but(main, BATCH_WAITS, {pr.number for pr in batches.values()}, ())
-    for base in dict.fromkeys([*queues, *branches, *suspects_read(main)]):
+    for base in bases:
         held |= _base_step(run, base, queues.get(base, []), batches.get(base), branches.get(base))
+        run.status.base_left(base, run.readings.bases.known_failed(base),
+                             {suspect.number for suspect in suspects_read(main).get(base, [])})
         if github_paused(run.tick_run):
             break
     return held
@@ -167,7 +170,7 @@ def _suspects_step(run: QueueRun, base: str, suspects: Sequence[BatchedPr],
     alone as any PR that has the turn. Where no batch can be built of that half, its
     first PR has its turn alone. It waits, silently, while one of the half has to be
     waited for (all_ready). The issues whose claim it left held."""
-    half = all_ready(run, suspects[:max(1, len(suspects) // 2)], queued)
+    half = all_ready(run, base, suspects[:max(1, len(suspects) // 2)], queued)
     if not half or (len(half) > 1 and batch_build(run, base, half)):
         return set()
     return _alone(run, half[0])
@@ -178,7 +181,10 @@ def _base_step(run: QueueRun, base: str, queue: List[Placed], listed: Optional[O
     """The step on <base>, whose queue is <queue>, whose batch branch on origin is
     <branch> and whose open PR from it is <listed>, each None for none, by the
     module's rule of whose turn it is: the issues whose claim it left held. Where PRs
-    go one at a time, any suspects of <base> are forgotten."""
+    go one at a time, any suspects of <base> are forgotten. Where a failed read or a
+    GitHub pause ends the step before whose turn it is was judged, the status file is
+    told so."""
+    work = run.status.work_on(base)
     one_at_a_time = run.batch_limit == 1 or refusal_holds(run.tick_run.main, base,
                                                           int(run.tick_run.ap.clock()))
     if one_at_a_time:
@@ -191,14 +197,17 @@ def _base_step(run: QueueRun, base: str, queue: List[Placed], listed: Optional[O
         except GhFailed as failed:
             warn("PR #%d: could not read this merge batch: %s - the merge queue of %s waits for"
                  " the next tick" % (listed.number, gh_reason(failed.stderr), base))
+            work.not_judged()
             return set()
-        run.status.batch_holds(
-            base, {held.number for held in batch.record.prs} if batch is not None else ())
+        if batch is None:
+            run.status.batch_gone(base)
     if batch is not None:
+        run.status.batch_open(base, batch.pr.number, batch.record.prs)
         tick_run = run.tick_run
         if batch.record.clone != host_id(tick_run.ap.env, tick_run.main):
             warn("the merge queue of %s waits: PR #%d is the merge batch of another clone, %s"
                  % (base, batch.pr.number, batch.record.clone))
+            work.batch_of_another_clone(batch.pr.number)
             return set()
     elif branch is not None and not leftover_cleared(run, base, branch):
         return set()
@@ -206,6 +215,7 @@ def _base_step(run: QueueRun, base: str, queue: List[Placed], listed: Optional[O
     if not one_at_a_time:
         order = _conflicts_sent_off(run, base, queue)
         if github_paused(run.tick_run):
+            work.not_judged()
             return set()
     queued = [placed.pr for placed in order]
     try:
@@ -213,10 +223,14 @@ def _base_step(run: QueueRun, base: str, queue: List[Placed], listed: Optional[O
     except GhFailed as failed:
         warn("could not read whether the PRs of a failed merge batch of %s changed: %s - its merge"
              " queue waits for the next tick" % (base, gh_reason(failed.stderr)))
+        work.not_judged()
         return set()
     if batch is not None and batch_ended(run, batch, queued):
         return set()
     if not order:
+        if batch is not None or (not queue and base in run.status.unchecked_bases):
+            # The approvals of all that the turn could be of were not checked.
+            work.not_judged()
         return set()
     first = order[0]
     if batch is not None and first.place is not Place.FIX:

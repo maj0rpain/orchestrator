@@ -165,6 +165,12 @@ class BaseReadings:
             raise reading
         return reading
 
+    def known_failed(self, base: str) -> List[str]:
+        """The names of the failed checks of the newest BaseCi of the branch <base>, none
+        where this tick holds no BaseCi of it. Reads nothing."""
+        reading = self._newest.get(base)
+        return reading.failed if isinstance(reading, BaseCi) else []
+
     def tip(self, base: str) -> str:
         """The tip of the branch <base>: that of the newest BaseCi, or fetched
         now where this tick holds none, with no GitHub call either way. Raises

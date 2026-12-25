@@ -31,6 +31,7 @@ from orch.git import Git, GitFailure
 from test_autopilot_merge import LABEL, record_text
 from test_autopilot_merge_queue import HOUR, assert_set_aside, changing, stop_text
 from test_autopilot_questions import text_file
+from test_autopilot_status_file import status
 from test_autopilot_tick import NOW, TickCountingGh, Ticker, assert_untouched
 
 NOON = iso(NOW - 6 * 3600)
@@ -700,6 +701,23 @@ def test_a_failed_fetch_of_the_branch_is_retried_too(t, capsys):
         "orch: PR #12: not synced with main: could not fetch %s from fork - nothing was synced -"
         " the next tick tries again\n" % FLOW)
     assert_approval_stands(t, t.approved_tip)
+
+
+# --- what the status file says of it -----------------------------------------------
+
+
+@pytest.mark.parametrize("change, push, state", [
+    (lambda t: None, None, "ci"),
+    (lambda t: None, unanswered_push(lands=False), "syncing"),
+    (lambda t: conflicting(t), None, "conflict"),
+], ids=["synced", "left to a later tick", "a conflict"])
+def test_the_status_file_tells_what_a_sync_leaves_its_pr_in(t, change, push, state):
+    t.set("merge-batch", "1")
+    change(t)
+
+    assert t.tick(push_through=push) == 0
+    [work] = status(t)["merge_queue"]["work"]
+    assert (work["state"], [pr["pr"] for pr in work["prs"]]) == (state, [12])
 
 
 # --- a conflict --------------------------------------------------------------------

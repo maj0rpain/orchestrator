@@ -37,7 +37,16 @@ its data was read, "items": [...]}, and left out until it has been read once:
 The part merge_queue has no items. It is left out until the merge queue's steps have
 been taken once, and holds:
   read_at   when the merge approvals behind those steps were read
-  work      the work under way. No tick fills it yet
+  work      the work under way, by base name, at most one item per base branch: what
+            the merge queue left the base in. Each holds base; state, one of the words
+            of orch.queue_work's WorkState; since, when that state began, kept while
+            the state and what it is of are the same; prs, each PR the item holds, with
+            its issue, title and pr (its number), none where the state is of the base
+            itself; batch_pr, the number of the open batch PR, null for none; failing,
+            the names of the failed checks of the base's CI, none where it is not known
+            to fail; and splitting, whether a failed batch of the base is being split. A
+            base in no such state has no item, and one the merge queue could not judge
+            keeps its last one
   approved  each approved PR, the bases by name and each base's PRs in its queue's
             order: issue, title (the PR's), pr (its number), base, and in_batch,
             whether the open batch PR of that base holds it. One whose issue carries
@@ -75,6 +84,7 @@ from typing import (Any, Callable, Container, Dict, Iterable, List, Mapping, Nam
 
 from orch import liveness
 from orch.autopilot_session import autopilot_dir, epoch_iso, iso_epoch
+from orch.batch_pr import BatchedPr
 from orch.blockers import open_blockers, reference
 from orch.checkout import Checkout, checkouts, ticket_worktrees_among
 from orch.common import (capture, err_line, file_write_atomic, json_object, plain_number, read_raw,
@@ -84,6 +94,7 @@ from orch.gh import ClaimRow, FlowRow, StateRow, label_listed
 from orch.issue_timeline import Entry
 from orch.merge_approval import MERGE_LABEL, OpenPrs, QueuedPr
 from orch.needs_human import Pending, may_need_human, pending_of, pending_unknown
+from orch.queue_work import BaseWork, Work, WorkState
 from orch.standing import Standing, host_id, standing_of
 
 FORMAT = 1
@@ -161,6 +172,19 @@ def _is_approved(item: Item) -> bool:
             and isinstance(item.get("base"), str) and isinstance(item.get("in_batch"), bool))
 
 
+def _is_work(item: Item) -> bool:
+    """Whether <item> tells of the work under way on a base what its readers rely
+    on."""
+    return (all(isinstance(item.get(name), str) for name in ("base", "state", "since"))
+            and isinstance(item.get("batch_pr"), (int, type(None)))
+            and isinstance(item.get("splitting"), bool)
+            and isinstance(item.get("failing"), list)
+            and all(isinstance(name, str) for name in item["failing"])
+            and _are_items(item.get("prs"))
+            and all(isinstance(pr.get("issue"), int) and isinstance(pr.get("pr"), int)
+                    for pr in item["prs"]))
+
+
 def _is_merge_queue(value: object) -> bool:
     """Whether <value> has the shape of the part merge_queue."""
     if not isinstance(value, dict) or not isinstance(value.get("read_at"), str):
@@ -169,7 +193,8 @@ def _is_merge_queue(value: object) -> bool:
         return False
     if "unapproved" in value and not _is_unapproved(value["unapproved"]):
         return False
-    return all(map(_is_approved, value["approved"])) and all(map(_is_merge, value["merged"]))
+    return (all(map(_is_work, value["work"])) and all(map(_is_approved, value["approved"]))
+            and all(map(_is_merge, value["merged"])))
 
 
 def _has_shape(name: str, value: object) -> bool:
@@ -227,6 +252,12 @@ def _human_item_now(row: StateRow, standing: Standing, last_item: Optional[Item]
     return last_item, last_seen_at
 
 
+def _told(work: Item) -> Tuple[str, object]:
+    """What the start of the state of the item <work> is told by: the state, and what it
+    is of, the batch PR or else the PRs, none for the base itself."""
+    return work["state"], work["batch_pr"] or [pr["pr"] for pr in work["prs"]]
+
+
 class StatusFile:
     """One tick's status file under the main checkout <main>: begin writes it
     with the last file's parts, the tick then tells it what it reads and does,
@@ -258,6 +289,13 @@ class StatusFile:
         # approvals show as approved.
         self.done: Optional[DoneListing] = None
         self.approved_prs: Set[int] = set()
+        # What the merge queue's steps tell of each base branch, the last file's work
+        # under way by base, the title of each PR of the queue it or the approvals name,
+        # and the bases of the listed PRs whose approval could not be checked.
+        self.base_works: Dict[str, BaseWork] = {}
+        self.last_work: Dict[str, Item] = {}
+        self.pr_titles: Dict[int, Optional[str]] = {}
+        self.unchecked_bases: Set[str] = set()
 
     def _items(self, name: str) -> List[Item]:
         """The items of the part <name>; none when it was never read."""
@@ -376,12 +414,15 @@ class StatusFile:
         self.approved_prs.update(prs)
 
     def queue_read(self, read_at: str, queued: Iterable[QueuedPr], unchecked: Container[int],
-                   batch_bases: Container[str]) -> None:
+                   batch_bases: Container[str], bases: Container[str]) -> None:
         """The merge queue is about to take its steps on the approvals read at
         <read_at>: <queued> are its PRs, those of each base in its queue's order, and
         <unchecked>, by number, those whose approval could not be checked, which keep
         their last entry, after the others of their base. <batch_bases> are the bases
-        with an open batch PR, which holds the PRs it held until batch_holds tells."""
+        with an open batch PR, which holds the PRs it held until batch_open or batch_gone
+        tells. <bases> are those the queue takes a step on. The work under way on each of
+        them stays until base_left tells, as it does on the base of a PR of <unchecked>;
+        on any other there is none."""
         last = self.parts.get(MERGE_QUEUE, {"work": [], "approved": [], "merged": []})
         items = [{"issue": pr.issue, "title": pr.title, "pr": pr.number, "base": pr.base}
                  for pr in queued]
@@ -389,26 +430,84 @@ class StatusFile:
         held = {item["pr"] for item in last["approved"] if item["in_batch"]}
         for item in items:
             item["in_batch"] = item["base"] in batch_bases and item["pr"] in held
-        self.parts[MERGE_QUEUE] = {**last, "read_at": read_at,
+        self.unchecked_bases = {item["base"] for item in items if item["pr"] in unchecked}
+        self.last_work = {item["base"]: item for item in last["work"]}
+        worked = [pr for item in last["work"] for pr in item["prs"]]
+        self.pr_titles = {pr["pr"]: pr.get("title") for pr in [*worked, *last["approved"], *items]}
+        work = [item for base, item in self.last_work.items()
+                if base in bases or base in self.unchecked_bases]
+        self.parts[MERGE_QUEUE] = {**last, "read_at": read_at, "work": work,
                                    "approved": sorted(items, key=lambda item: item["base"])}
 
-    def batch_holds(self, base: str, prs: Container[int]) -> None:
-        """The open batch PR of <base> holds <prs>, by number; none where it was
-        closed."""
+    def work_on(self, base: str) -> BaseWork:
+        """What the merge queue's steps tell of the work they leave on <base>."""
+        return self.base_works.setdefault(base, BaseWork())
+
+    def batch_open(self, base: str, number: int,
+                   prs: Sequence[Union[QueuedPr, BatchedPr]]) -> None:
+        """The batch PR #<number> of <base> is open, and holds <prs>."""
+        self._in_batch(base, {pr.number for pr in prs})
+        self.work_on(base).batch_open(number, prs)
+
+    def batch_was_in(self, state: WorkState, base: str, number: int) -> bool:
+        """Whether the last file has the batch PR #<number> of <base> in <state>."""
+        last = self.last_work.get(base)
+        return last is not None and (last["state"], last["batch_pr"]) == (state.value, number)
+
+    def batch_gone(self, base: str) -> None:
+        """No batch PR of <base> is open."""
+        self._in_batch(base, ())
+        self.work_on(base).batch_gone()
+
+    def _in_batch(self, base: str, prs: Container[int]) -> None:
         for item in self._approved():
             if item["base"] == base:
                 item["in_batch"] = item["pr"] in prs
 
+    def base_left(self, base: str, failing: Sequence[str], suspects: Container[int]) -> None:
+        """The merge queue's step on <base> is over: its item is what the steps told of it
+        (work_on) comes to, none where that is nothing, and the last one where they could
+        not judge it. <failing> are the failed checks of its CI by the newest reading, and
+        <suspects> its suspects, by number, which count while they are approved."""
+        base_work = self.work_on(base)
+        if base_work.unjudged:
+            return
+        waiting = [item["pr"] for item in self._approved() if item["base"] == base]
+        splitting = any(pr in suspects for pr in waiting)
+        left = base_work.left(bool(waiting), bool(failing), splitting)
+        queue = self.parts[MERGE_QUEUE]
+        items = [item for item in queue["work"] if item["base"] != base]
+        if left is not None:
+            items.append({**self._work_item(base, left), "failing": list(failing),
+                          "splitting": splitting})
+        queue["work"] = sorted(items, key=lambda item: item["base"])
+
+    def _work_item(self, base: str, work: Work) -> Item:
+        """What <work> alone says of <base>. The state goes on since the last file's item
+        where that is in it with the same PRs, or the same batch PR, but that a merge has
+        <base> settle anew."""
+        prs = [{"issue": pr.issue, "title": self.pr_titles.get(pr.number), "pr": pr.number}
+               for pr in work.subject.prs]
+        item = {"base": base, "state": work.state.value, "since": now(self.clock),
+                "batch_pr": work.subject.batch_pr, "prs": prs}
+        last = self.last_work.get(base)
+        if last is not None and not self._settles_anew(base, work) and _told(last) == _told(item):
+            item["since"] = last["since"]
+        return item
+
+    def _settles_anew(self, base: str, work: Work) -> bool:
+        return work.state is WorkState.SETTLING and self.work_on(base).merged
+
     def issue_stopped(self, issue: str) -> None:
         """A stop put needs-human on <issue>, so its PR waits in no queue."""
-        self._approved_keep(lambda item: item["issue"] != int(issue))
+        self._prs_leave(lambda of, _: of == int(issue))
 
     def prs_merged(self, prs: Sequence[MergedPr], at: int, batch_pr: Optional[int]) -> None:
         """The watcher merged <prs> at the epoch <at>, in the batch PR #<batch_pr>, None
         for a PR merged alone, and none is approved any more. Telling it again changes
         nothing."""
         merged = {pr.number for pr in prs}
-        self._approved_keep(lambda item: item["pr"] not in merged)
+        self._prs_leave(lambda _, pr: pr in merged)
         self.merges += [{"issue": pr.issue, "title": pr.title, "pr": pr.number,
                          "merged_at": epoch_iso(at), "batch_pr": batch_pr} for pr in prs]
 
@@ -418,10 +517,19 @@ class StatusFile:
         """The approved PRs; none while the queue was never read."""
         return self.parts[MERGE_QUEUE]["approved"] if MERGE_QUEUE in self.parts else []
 
-    def _approved_keep(self, stays: Callable[[Item], bool]) -> None:
-        """Drops each approved PR but one that <stays>."""
-        if MERGE_QUEUE in self.parts:
-            self.parts[MERGE_QUEUE]["approved"] = list(filter(stays, self._approved()))
+    def _prs_leave(self, leaves: Callable[[int, int], bool]) -> None:
+        """Drops each approved PR that <leaves> the queue, asked with its issue and its
+        number, and the work under way on such PRs alone."""
+        for base_work in self.base_works.values():
+            base_work.prs_leave(leaves)
+        if MERGE_QUEUE not in self.parts:
+            return
+        queue = self.parts[MERGE_QUEUE]
+
+        def stay(prs: Sequence[Item]) -> List[Item]:
+            return [pr for pr in prs if not leaves(pr["issue"], pr["pr"])]
+        queue["approved"] = stay(queue["approved"])
+        queue["work"] = [item for item in queue["work"] if not item["prs"] or stay(item["prs"])]
 
     def queue_part_over(self) -> None:
         """The write as soon as a queue part is over: what the file holds, with

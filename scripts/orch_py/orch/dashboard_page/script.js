@@ -32,6 +32,21 @@ const REASONS = {
   "ending": "an earlier session is still ending",
   "ci": "held over failing CI, see the watcher's log",
 };
+// What the merge queue leaves a base branch in: <of> is that branch as the line names it.
+const WORK_STATES = {
+  "other-clone": () => "waiting for another autopilot's batch",
+  "leftover": () => "waiting for a leftover batch branch to be deleted",
+  "held": ({ of, failing }) => `held, ${of} CI is failing: ${failing.join(", ")}`,
+  "settling": () => "waiting for the base branch to settle after a merge",
+  "conflict": () => "a conflict is being resolved",
+  "giving-up": () => "the batch is being given up",
+  "session": () => "waiting for a session",
+  "syncing": () => "being synced with its base branch",
+  "rerun": () => "its failed CI is being rerun",
+  "ci": () => "waiting for CI",
+  "merging": () => "being merged",
+  "splitting": () => "a failed batch is being split",
+};
 const RESULTS = {
   finished: "finished",
   continues: "goes on in another session",
@@ -408,7 +423,8 @@ function mergedEntry(item, repo) {
     quietLine(details));
 }
 
-function unapprovedEntry(item, repo) {
+// A PR with its links alone.
+function prEntry(item, repo) {
   return element("li", "", titleLine(item, `PR ${item.pr.name}`, item.pr.url),
     quietLine([[repoName(repo)], ["issue ", link(`#${item.issue}`, item.url)]]));
 }
@@ -438,6 +454,46 @@ function approvedEntry(item, repo) {
     quietLine(details));
 }
 
+// What the line of the work <item> says after what it names: that a failed batch is
+// being split, the state in words, and for how long.
+function workWords(item) {
+  const of = item.prs.length ? `${item.base}'s` : "its";
+  const state = WORK_STATES[item.state] ?? (() => "at work");
+  const words = [state({ of, failing: item.failing })];
+  if (item.splitting && item.state !== "splitting") words.unshift(WORK_STATES.splitting());
+  if (item.failing.length && item.state !== "held") {
+    words.push(`${of} CI is failing: ${item.failing.join(", ")}`);
+  }
+  if (item.age !== null) words.push(duration(item.age));
+  return words.join(", ");
+}
+
+// The work under way on a base branch: a batch, which opens to its PRs when it is
+// tapped, one PR by its title, or with neither the branch.
+function workEntry(item, repo) {
+  const words = workWords(item);
+  const details = [[repoName(repo)]];
+  if (item.prs.length) details.push([`into ${item.base}`]);
+  if (item.batch_pr !== null) {
+    details.push(["batch ", link(`PR ${item.batch_pr.name}`, item.batch_pr.url)]);
+  }
+  if (!item.prs.length) {
+    return element("li", "", element("p", "", `${item.base}: ${words}`), quietLine(details));
+  }
+  if (item.prs.length === 1) {
+    const [pr] = item.prs;
+    const line = titleLine(pr, `PR ${pr.pr.name}`, pr.pr.url);
+    line.append(`: ${words}`);
+    details.push(["issue ", link(`#${pr.issue}`, pr.url)]);
+    return element("li", "", line, quietLine(details));
+  }
+  const entry = listLine(`work ${item.project} ${item.base}`,
+    `Batch of ${item.prs.length}: ${words}`,
+    item.prs.map((pr) => prEntry(pr, repo)));
+  entry.firstChild.after(quietLine(details));
+  return entry;
+}
+
 // The approved PRs in the queue's order, more than LISTED_MAX of them folded.
 function approvedLines(approved, repoOf) {
   const entries = approved.map((item) => approvedEntry(item, repoOf(item)));
@@ -447,16 +503,17 @@ function approvedLines(approved, repoOf) {
 
 // The section Merging, hidden while it has nothing to show.
 function showMergeQueue(repoOf, isShown) {
-  const { approved, merged, unapproved } = Object.fromEntries(
+  const { work, approved, merged, unapproved } = Object.fromEntries(
     Object.entries(data.merge_queue).map(([name, items]) => [name, items.filter(isShown)]));
-  const lines = approvedLines(approved, repoOf);
+  const lines = [...work.map((item) => workEntry(item, repoOf(item))),
+    ...approvedLines(approved, repoOf)];
   if (merged.length) {
     lines.push(listLine("merged", mergedWords(merged),
       merged.map((item) => mergedEntry(item, repoOf(item)))));
   }
   if (unapproved.length) {
     lines.push(listLine("unapproved", unapprovedWords(unapproved),
-      unapproved.map((item) => unapprovedEntry(item, repoOf(item)))));
+      unapproved.map((item) => prEntry(item, repoOf(item)))));
   }
   document.getElementById("merge_queue").hidden = !lines.length;
   fill("merge_queue", lines);

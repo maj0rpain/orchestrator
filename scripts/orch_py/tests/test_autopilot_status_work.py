@@ -1,0 +1,579 @@
+"""The work under way that the part merge_queue of the status file holds, as `orch.sh
+autopilot tick` and `tick --queue` leave it: the state of each base branch, the PRs and
+the failed checks its item names, when the state began, and what an item is kept or
+dropped for - run in-process through autopilot.run on test_autopilot_batch_split.py's
+fixture. Each case asserts what a reader of the file sees. The part's other lists are
+test_autopilot_status_merges.py's."""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from conftest import API_LIMIT, iso
+from orch.gh import GhFailed
+from test_autopilot_batch_landing import unanswered
+from test_autopilot_batch_split import answers, build, failing_batch, suspects, t  # noqa: F401
+from test_autopilot_breakage_exemption import repairs
+from test_autopilot_merge_batch import (BATCH_BRANCH, ready, turn_begun, under_test,
+                                        undeletable)
+from test_autopilot_merge_queue import FAILED, OLDER, PASSED, RUNNING, TIP, SilentGh
+from test_autopilot_status_file import OperationsGh, status
+from test_autopilot_tick import NOW, TickCountingGh, head_of
+
+ISSUES = {12: 7, 13: 8, 14: 9}
+SUITE = [FAILED[1]]
+
+
+def item(state, *prs, batch=None, base="main", since=NOW, failing=(), splitting=False):
+    """The item of <base> in <state> since <since>, which holds <prs>, in the batch PR
+    #<batch>."""
+    return {"base": base, "state": state, "since": iso(since), "batch_pr": batch,
+            "prs": [{"issue": ISSUES[pr], "title": "Widget %d" % pr, "pr": pr} for pr in prs],
+            "failing": list(failing), "splitting": splitting}
+
+
+def work(t):
+    """The work under way the file lists."""
+    return status(t)["merge_queue"]["work"]
+
+
+def told(t):
+    """The state, the PRs, the batch PR and whether a failed batch is being split, of the
+    one item the file lists."""
+    [only] = work(t)
+    return only["state"], [pr["pr"] for pr in only["prs"]], only["batch_pr"], only["splitting"]
+
+
+def failing_base(t):
+    """The check "suite" fails on main's tip."""
+    t.seed.commit_checks(TIP, FAILED)
+
+
+def alone(t, *labels):
+    """PRs go one at a time, and PR #12 of issue #7, carrying <labels> too, is behind
+    main."""
+    t.set("merge-batch", "1")
+    t.full()
+    t.behind(7, 12, *labels)
+    t.seed.pr_title(12, "Widget 12")
+
+
+# --- the twelve states ------------------------------------------------------------
+
+
+@pytest.mark.parametrize("change, failing", [(lambda t: None, ()), (failing_base, SUITE)],
+                         ids=["alone", "before a failing base"])
+def test_a_base_under_another_clone_s_batch_waits_for_it_and_lists_no_pr(t, change, failing):
+    batch = under_test(t)
+    t.env["ORCH_HOST_ID"] = "other-host"
+    change(t)
+
+    assert t.tick() == 0
+    assert work(t) == [item("other-clone", batch=batch, failing=failing)]
+
+
+@pytest.mark.parametrize("change, failing", [(lambda t: None, ()), (failing_base, SUITE)],
+                         ids=["alone", "before a failing base"])
+def test_a_base_with_a_leftover_batch_branch_waits_for_its_delete(t, change, failing):
+    t.three()
+    t.git.origin[BATCH_BRANCH] = "3" * 40
+    change(t)
+
+    assert t.tick() == 0
+    assert work(t) == [item("leftover", failing=failing)]
+
+
+@pytest.mark.parametrize("fail", [
+    lambda t, batch: (t.seed.pr_labels(13), undeletable(t)),
+    lambda t, batch: (t.behind(10, 11), t.green(batch), undeletable(t)),
+], ids=["given up", "merged"])
+def test_a_batch_whose_branch_cannot_be_deleted_leaves_the_base_waiting_for_that(t, fail):
+    fail(t, under_test(t))
+
+    assert t.tick() == 0
+    assert work(t) == [item("leftover")]
+
+
+def test_an_opening_with_no_answer_leaves_the_base_waiting_for_the_branch(t):
+    t.three()
+    t.seed.fail_times("adapter_pr_create", 1, "HTTP 502")
+
+    assert t.tick() == 0
+    assert work(t) == [item("leftover")]
+
+
+def test_a_failing_base_holds_the_approved_prs_and_names_its_failed_checks(t):
+    t.three()
+    failing_base(t)
+
+    assert t.tick() == 0
+    assert work(t) == [item("held", failing=SUITE)]
+
+
+@pytest.mark.parametrize("also", [
+    lambda t: None,
+    lambda t: t.claim(8, host="other-host", phase="sync"),
+    lambda t: (t.seed.pr_labels(13), t.seed.fail("adapter_pr_close", "HTTP 502")),
+], ids=["alone", "before a session", "before a batch being given up"])
+def test_a_failing_base_holds_the_open_batch_which_is_named_with_its_prs(t, also):
+    batch = under_test(t)
+    failing_base(t)
+    also(t)
+
+    assert t.tick() == 0
+    assert work(t) == [item("held", 12, 13, 14, batch=batch, failing=SUITE)]
+
+
+def test_a_base_settles_after_a_merge_while_approved_prs_still_wait(t):
+    turn_begun(t)
+    t.seed.checks(14, "all", "green")
+
+    assert t.tick() == 0
+    assert t.merged(14) == [True]
+    assert work(t) == [item("settling")]
+
+
+def test_a_conflict_is_being_resolved_where_prs_go_one_at_a_time(t):
+    alone(t, "orch:sync")
+
+    assert t.tick() == 0
+    assert work(t) == [item("conflict", 12)]
+
+
+@pytest.mark.parametrize("operation", ["adapter_pr_comment", "adapter_pr_close"],
+                         ids=["its comment", "its close"])
+def test_a_batch_whose_end_github_did_not_take_is_being_given_up(t, operation):
+    batch = under_test(t)
+    t.seed.pr_labels(13)
+    t.seed.fail(operation, "HTTP 502")
+
+    assert t.tick() == 0
+    assert work(t) == [item("giving-up", 12, 13, 14, batch=batch)]
+
+
+def test_a_batch_waits_for_the_session_of_one_of_its_prs(t):
+    batch = under_test(t)
+    t.claim(8, host="other-host", phase="sync")
+
+    assert t.tick() == 0
+    assert work(t) == [item("session", 12, 13, 14, batch=batch)]
+
+
+def test_a_pr_alone_waits_for_the_session_of_its_issue(t):
+    alone(t)
+    t.claim(7, host="other-host", phase="merge")
+
+    assert t.tick() == 0
+    assert work(t) == [item("session", 12)]
+
+
+def test_a_pr_whose_sync_is_left_to_a_later_tick_is_being_synced(t):
+    alone(t)
+    t.seed.fail_times("adapter_claim_create", 1, "HTTP 500 push")
+
+    assert t.tick() == 0
+    assert work(t) == [item("syncing", 12)]
+
+
+def test_a_base_that_has_yet_to_settle_goes_before_the_sync_that_waits_for_it(t):
+    alone(t)
+    t.approved(9, 14)
+    t.seed.pr_merge_commit(14, "4" * 40)
+    assert t.tick() == 0
+    t.base("4" * 40, TIP)
+
+    t.after(1)
+    assert t.tick() == 0
+    assert work(t) == [item("settling")]
+
+
+RERUN = "adapter_run_rerun_failed_jobs"
+
+
+@pytest.mark.parametrize("answer", [
+    lambda t: None, lambda t: t.seed.fail_times(RERUN, 1, "HTTP 502"),
+], ids=["accepted", "not answered"])
+def test_the_ci_of_a_failed_batch_is_rerun_until_that_is_over(t, capsys, answer):
+    batch = failing_batch(t, capsys)
+    answer(t)
+    assert t.tick() == 0
+    assert work(t) == [item("rerun", 12, 13, 14, batch=batch)]
+
+    answers(t, batch, "pending", build("pending", 2), PASSED)
+    t.after(60)
+    assert t.tick() == 0
+    assert work(t) == [item("rerun", 12, 13, 14, batch=batch)]
+
+    # It has passed, and GitHub computes whether the PR can be merged.
+    answers(t, batch, "green", build("pass", 2), PASSED)
+    t.seed.pr_mergeable(batch, "UNKNOWN")
+    t.after(120)
+    assert t.tick() == 0
+    assert work(t) == [item("ci", 12, 13, 14, batch=batch, since=NOW + 120)]
+
+
+def test_a_batch_whose_checks_are_pending_waits_for_ci(t):
+    batch = under_test(t)
+    assert work(t) == [item("ci", 12, 13, 14, batch=batch)]
+
+    assert t.tick() == 0
+    assert work(t) == [item("ci", 12, 13, 14, batch=batch)]
+
+
+def newer_commit_runs(t, pr):
+    """The checks of PR #<pr> failed, and those of a newer commit of main still run."""
+    t.seed.checks(pr, "all", "failing")
+    t.base(TIP, OLDER)
+    t.seed.commit_checks(TIP, RUNNING)
+    t.seed.commit_checks(OLDER, PASSED)
+
+
+@pytest.mark.parametrize("change", [
+    lambda t: t.seed.checks(12, "all", "pending"),
+    lambda t: t.seed.checks(12, "all", "none"),
+    lambda t: t.seed.pr_mergeable(12, "UNKNOWN"),
+    lambda t: newer_commit_runs(t, 12),
+], ids=["pending", "not reported", "mergeability not computed", "a failure that does not count"])
+def test_a_pr_alone_waits_for_ci(t, change):
+    t.approved(7, 12)
+    t.seed.pr_title(12, "Widget 12")
+    change(t)
+
+    assert t.tick() == 0
+    assert work(t) == [item("ci", 12)]
+
+
+@pytest.mark.parametrize("gh_class, change", [
+    (TickCountingGh, lambda t: t.seed.fail_times("adapter_claims_create", 1, "HTTP 500 push")),
+    (SilentGh, lambda t: None),
+], ids=["left to a later tick", "no answer"])
+def test_a_green_batch_whose_merge_is_not_known_of_is_being_merged(t, capsys, gh_class, change):
+    batch = ready(t, capsys)
+    change(t)
+
+    assert t.tick(gh_class=gh_class) == 0
+    assert work(t) == [item("merging", 12, 13, 14, batch=batch)]
+
+
+def test_a_batch_the_base_already_holds_keeps_its_prs_with_their_titles(t, capsys):
+    batch = ready(t, capsys)
+    assert t.tick(gh_class=unanswered(t, merges=False)) == 0
+    # The merge landed, and GitHub still shows every PR as open.
+    t.base(t.head(batch), TIP)
+    t.claim(8, host="other-host", phase="sync")
+
+    t.after(60)
+    assert t.tick() == 0
+    assert work(t) == [item("merging", 12, 13, 14, batch=batch)]
+    assert status(t)["merge_queue"]["approved"] == []
+
+
+def test_a_pr_alone_that_landed_since_the_approvals_were_read_is_being_merged(t):
+    alone(t)
+    t.unwatched()
+    landed = "4" * 40
+    t.git.merged[landed] = [head_of(12)]
+    t.base(landed, TIP)
+    # The upkeep of the approvals still finds the tip before.
+    t.git.seed("first_parent_commits", "refs/remotes/origin/main", 1, answer=[TIP])
+
+    assert t.tick() == 0
+    assert work(t) == [item("merging", 12)]
+
+
+def test_a_failed_batch_is_being_split_until_its_next_half_is_open(t):
+    suspects(t, 11, 12, 13, 14)
+    assert told(t) == ("splitting", [], None, True)
+
+    t.ticks(1)
+    assert t.built[1:] == [[11, 12]]
+    assert told(t) == ("ci", [11, 12], t.batches()[-1], True)
+
+
+def test_the_next_half_waits_for_the_session_of_one_of_its_prs(t):
+    suspects(t, 11, 12, 13, 14)
+    t.claim(1, host="other-host", phase="sync")
+
+    t.ticks(1)
+    assert told(t) == ("session", [11, 12], None, True)
+
+
+def test_the_split_is_over_with_the_pr_at_fault_set_aside(t):
+    suspects(t, 11, 12)
+    t.ticks(1)
+    assert told(t) == ("settling", [], None, True)
+
+    t.ticks(1)
+    assert "needs-human" in t.labels(2)
+    assert work(t) == []
+
+
+# --- a failing base ---------------------------------------------------------------
+
+
+def fix_waits(t):
+    """PR #12 the fix of main, which fails, its checks pending."""
+    t.approved(7, 12)
+    t.seed.pr_title(12, "Widget 12")
+    t.seed.checks(12, "all", "pending")
+    repairs(t, 7)
+    failing_base(t)
+
+
+def test_a_failing_base_whose_fix_has_the_turn_shows_the_fix_and_names_the_failed_checks(t):
+    fix_waits(t)
+    t.behind(8, 13)
+
+    assert t.tick() == 0
+    assert work(t) == [item("ci", 12, failing=SUITE)]
+
+
+def test_the_item_of_a_fix_goes_before_the_batch_that_is_open_beside_it(t):
+    t.behind(8, 13)
+    t.behind(9, 14)
+    assert t.tick() == 0
+    fix_waits(t)
+
+    assert t.tick() == 0
+    assert work(t) == [item("ci", 12, failing=SUITE)]
+
+
+def test_once_the_fix_is_set_aside_the_failing_base_holds_the_others(t):
+    fix_waits(t)
+    t.behind(8, 13)
+    t.seed.checks(12, "all", "failing")
+
+    assert t.tick() == 0
+    assert "needs-human" in t.labels(7)
+    assert work(t) == [item("held", failing=SUITE)]
+
+
+@pytest.mark.parametrize("change", [
+    failing_base, lambda t: t.git.origin.update({BATCH_BRANCH: "3" * 40}),
+], ids=["a failing base", "a leftover batch branch"])
+def test_a_base_no_approved_pr_waits_for_has_no_item(t, change):
+    t.approved(7, 12, "needs-human")
+    change(t)
+
+    assert t.tick() == 0
+    assert work(t) == []
+
+
+# --- when a state began -----------------------------------------------------------
+
+
+def test_a_state_began_when_it_was_first_told_and_a_new_one_when_it_changed(t):
+    batch = under_test(t)
+    t.after(60)
+    assert t.tick() == 0
+    assert work(t) == [item("ci", 12, 13, 14, batch=batch)]
+
+    t.claim(8, host="other-host", phase="sync")
+    t.after(120)
+    assert t.tick() == 0
+    assert work(t) == [item("session", 12, 13, 14, batch=batch, since=NOW + 120)]
+
+
+def test_a_state_begins_anew_with_another_pr(t):
+    alone(t)
+    for issue, pr in ((7, 12), (8, 13)):
+        t.approved(issue, pr)
+        t.seed.checks(pr, "all", "pending")
+        t.seed.pr_title(pr, "Widget %d" % pr)
+    assert t.tick() == 0
+    assert work(t) == [item("ci", 12)]
+
+    t.seed.pr_labels(12)
+    t.after(60)
+    assert t.tick() == 0
+    assert work(t) == [item("ci", 13, since=NOW + 60)]
+
+
+def test_a_base_settles_anew_after_another_merge(t):
+    t.set("merge-batch", "1")
+    for issue, pr in ((7, 12), (8, 13), (9, 14)):
+        t.approved(issue, pr)
+    assert t.tick() == 0
+    assert work(t) == [item("settling")]
+
+    t.after(60)
+    assert t.tick() == 0
+    assert t.merged(12, 13, 14) == [True, True, False]
+    assert work(t) == [item("settling", since=NOW + 60)]
+
+
+# --- what it costs ----------------------------------------------------------------
+
+
+def test_the_work_under_way_costs_a_queue_part_no_github_call(t):
+    batch = under_test(t)
+
+    assert t.tick(gh_class=OperationsGh) == 0
+    assert work(t) == [item("ci", 12, 13, 14, batch=batch)]
+    # From the listing of the approvals to the checks of the batch PR, its required ones
+    # and all, and then the tick's listing of the issues to pick up.
+    start = t.gh.operations.index("adapter_prs_open_labelled")
+    assert t.gh.operations[start:] == [
+        "adapter_prs_open_labelled", "adapter_issues_state_labels", "adapter_user_permission",
+        "adapter_pr_authored", "adapter_user_permission", "adapter_pr_comments",
+        "adapter_commit_checks", "adapter_commits_compared", "adapter_pr_checks",
+        "adapter_pr_checks", "adapter_issues_any_labelled_rows"]
+
+
+# --- what is kept and what goes ---------------------------------------------------
+
+
+def unchecked(t):
+    """The approval of none of PRs #12, #13 and #14 can be checked."""
+    for pr in (12, 13, 14):
+        for _ in range(20):
+            t.seed.pr_comment(pr, "ann", iso(NOW), "Nice.")
+    t.seed.fail("adapter_pr_label_added", "HTTP 502")
+
+
+def failing_read(*_):
+    raise GhFailed("git could not read it")
+
+
+class Unread(TickCountingGh):
+    """A GitHub that tells the checks of no PR."""
+
+    def pr_checks(self, n, scope):
+        raise GhFailed("HTTP 502\n")
+
+
+@pytest.mark.parametrize("change, gh_class", [
+    (lambda t: t.seed.fail("adapter_pr_authored", "HTTP 502"), TickCountingGh),
+    (lambda t: (t.seed.pr_labels(13), t.seed.fail("adapter_pr_for_approval", "HTTP 502")),
+     TickCountingGh),
+    (unchecked, TickCountingGh),
+    (lambda t: None, Unread),
+    (lambda t: t.seed.fail("adapter_prs_open_labelled", API_LIMIT + "\n"), TickCountingGh),
+], ids=["the batch PR", "a PR that changed", "the approvals", "its checks", "a GitHub pause"])
+def test_a_base_that_could_not_be_judged_keeps_its_last_item(t, change, gh_class):
+    batch = under_test(t)
+    change(t)
+
+    t.after(60)
+    assert t.tick(gh_class=gh_class) == 0
+    assert work(t) == [item("ci", 12, 13, 14, batch=batch)]
+
+
+def test_a_base_whose_next_batch_git_could_not_build_keeps_its_last_item(t):
+    t.behind(7, 12)
+    t.seed.pr_title(12, "Widget 12")
+    t.claim(7, host="other-host", phase="merge")
+    assert t.tick() == 0
+    t.behind(8, 13)
+    t.behind(9, 14)
+    t.git.merge_commit = failing_read
+
+    t.after(60)
+    assert t.tick() == 0
+    assert (t.batches(), work(t)) == ([], [item("session", 12)])
+
+
+def test_a_base_whose_every_approval_is_unread_keeps_its_last_item_with_no_batch_open(t):
+    alone(t)
+    t.seed.checks(12, "all", "pending")
+    t.claim(7, host="other-host", phase="merge")
+    assert t.tick() == 0
+    unchecked(t)
+
+    t.after(60)
+    assert t.tick() == 0
+    assert work(t) == [item("session", 12)]
+
+
+def test_a_pause_that_ends_the_steps_keeps_the_items_of_the_bases_after_it(t):
+    t.set("merge-batch", "1")
+    t.base(OLDER, name="uat")
+    t.approved(7, 12)
+    t.approved(8, 13, base="uat", tip=OLDER)
+    for pr in (12, 13):
+        t.seed.pr_title(pr, "Widget %d" % pr)
+        t.seed.checks(pr, "all", "pending")
+    assert t.tick() == 0
+    before = work(t)
+    assert before == [item("ci", 12), item("ci", 13, base="uat")]
+
+    class Limited(TickCountingGh):
+        """A GitHub whose rate limit is reached as the first turn is read."""
+
+        def pr_checks(self, n, scope):
+            self._failing("adapter_pr_checks")
+            return super().pr_checks(n, scope)
+
+    t.seed.fail("adapter_pr_checks", API_LIMIT)
+    t.after(60)
+    assert t.tick(gh_class=Limited) == 0
+    assert work(t) == before
+
+
+@pytest.mark.parametrize("change", [
+    lambda t: t.seed.pr_labels(12),
+    lambda t: t.seed.labels(7, "orch:done", "needs-human"),
+], ids=["its approval withdrawn", "its issue waiting on the human"])
+def test_a_base_in_no_state_any_more_has_no_item(t, change):
+    alone(t)
+    t.claim(7, host="other-host", phase="merge")
+    assert t.tick() == 0
+    change(t)
+
+    assert t.tick() == 0
+    assert work(t) == []
+
+
+def test_a_batch_given_up_leaves_its_base_in_no_state(t):
+    under_test(t)
+    t.seed.pr_labels(13)
+
+    assert t.tick() == 0
+    assert work(t) == []
+
+
+def test_a_batch_found_merged_goes_also_where_the_queue_takes_no_step(t, capsys):
+    batch = ready(t, capsys)
+    assert t.tick(gh_class=unanswered(t, merges=True)) == 0
+    assert told(t) == ("merging", [12, 13, 14], batch, False)
+    t.seed.fail("adapter_prs_open_labelled", "HTTP 502")
+
+    assert t.tick() == 0
+    assert work(t) == []
+
+
+def test_a_pr_whose_sync_session_the_tick_stops_instead_of_starting_has_no_item(t):
+    t.set("merge-batch", "1")
+    t.behind(7, 12, "orch:sync")
+
+    # No side checkout here holds the issue.
+    assert t.tick() == 0
+    assert "needs-human" in t.labels(7)
+    assert work(t) == []
+
+
+def test_a_queue_part_between_two_ticks_renews_the_work_too(t):
+    batch = under_test(t)
+    t.behind(10, 11)
+    t.green(batch)
+
+    t.after(15)
+    assert t.tick("--queue") == 0
+    assert t.merged(batch) == [True]
+    assert work(t) == [item("settling", since=NOW + 15)]
+
+
+@pytest.mark.parametrize("change", [
+    {"state": None}, {"since": 5}, {"base": None}, {"batch_pr": "20"}, {"splitting": None},
+    {"failing": [3]}, {"prs": [{"issue": 7}]}, {"prs": None},
+])
+def test_a_last_item_of_a_wrong_shape_costs_the_last_part_alone(t, change):
+    batch = under_test(t)
+    last = status(t)
+    last["merge_queue"]["work"][0].update(change)
+    t.put("status.json", json.dumps(last))
+
+    t.after(60)
+    assert t.tick() == 0
+    assert work(t) == [item("ci", 12, 13, 14, batch=batch, since=NOW + 60)]
