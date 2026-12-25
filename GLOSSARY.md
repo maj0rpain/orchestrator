@@ -161,7 +161,8 @@ _Avoid_: auto flow, headless flow.
 **Watcher**:
 The process that starts each autopilot flow's next phase, or its sync on a sync
 request, in that flow's side checkout, within the repo's cap and its sync slots,
-and that works through the merge queue.
+that works through the merge queue, and that follows up on a failing PR of a
+flow at `done` with a base notice, a recovery sync or a `ci` stop.
 
 **Status file**:
 The file a watcher rewrites on every tick with what it saw and did: what runs,
@@ -174,8 +175,9 @@ files, histories and session logs, and changes nothing.
 _Avoid_: host (for the machine), monitor.
 
 **Claim**:
-A watcher's exclusive hold on one issue's next phase, sync request or merge
-queue step - a ref on origin that only one watcher can create.
+A watcher's exclusive hold on one issue's next phase, sync request, merge queue
+step, recovery sync or `ci` stop - a ref on origin that only one watcher can
+create.
 _Avoid_: lock (unqualified).
 
 **Claim identity**:
@@ -191,9 +193,10 @@ The `orch:` label on an issue that records an autopilot flow's phase.
 **Sync request**:
 The `orch:sync` label on an open autopilot issue at `orch:done`, asking a
 watcher for one base sync of its branch. A human or the watcher adds it, the
-watcher also when a merge queue sync conflicts; the sync session removes it once
-the sync lands, or when a resolver of it dropped an intent. The watcher adds
-none for a conflict while the base branch's CI is failing.
+watcher also when a merge queue sync or a recovery sync conflicts; the sync
+session removes it once the sync lands, or when a resolver of it dropped an
+intent. The watcher adds none for a conflict while the base branch's CI is
+failing.
 _Avoid_: resync label.
 
 **Merge approval**:
@@ -217,6 +220,12 @@ The failure stop, with the phase word `merge`, by which the watcher sets aside a
 PR of the merge queue: `needs-human` and a stop comment on its issue, the
 `orch:merge` label left on the PR. Removing `needs-human` tries the PR again.
 _Avoid_: dequeued, ejected.
+
+**Recovery sync**:
+A base sync the watcher's tick makes itself on the failing PR of a flow at
+`done`, while its base branch's CI is not failing. It starts no session unless
+it conflicts.
+_Avoid_: retry sync, repair sync.
 
 **Base notice**:
 The marked comment on the failing PR of a flow at `done`, one per head commit,
@@ -359,9 +368,9 @@ limit or a GitHub quota below its reserve does.
 
 **Cap**:
 The most autopilot sessions a repo runs at once, sync slots aside, counted as
-the claim refs on origin, a merge queue step's brief claim among them. It is
-soft: watchers acting in the same instant can overshoot it. A sync request may
-also take a sync slot beyond it.
+the claim refs on origin, the brief claim of a merge queue step, a recovery sync
+or a `ci` stop among them. It is soft: watchers acting in the same instant can
+overshoot it. A sync request may also take a sync slot beyond it.
 
 **Sync slots**:
 The sessions beyond the cap, half the cap rounded down, that only sync requests
@@ -399,7 +408,8 @@ moving its base SHA to that tip. When the branch is already on the remote, it
 first takes in any commits the remote's copy has and the checkout lacks. A
 conflict is resolved by what each side meant, never by picking a side. It runs
 before the change is first reviewed, at the start of every review-loop
-iteration, on demand, on a sync request, and before a merge queue merge.
+iteration, on demand, on a sync request, before a merge queue merge, and by the
+watcher on the failing PR of a flow at `done`, while its base is not failing.
 _Avoid_: rebase, update branch.
 
 **Resolver**:

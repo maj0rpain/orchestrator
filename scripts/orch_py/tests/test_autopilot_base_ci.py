@@ -43,12 +43,6 @@ class Finished(Queue):
         if merged is not None:
             self.git.seed("ancestry", merged, tip, answer=True)
 
-    def full(self):
-        """No room for a session, so no pickup of a sync request clouds the
-        case."""
-        self.set("cap", "1")
-        self.claim(99, host="other-host")
-
 
 @pytest.fixture
 def t(tmp_path, seed, proc, claude_bin, monkeypatch):
@@ -178,16 +172,6 @@ def test_a_check_whose_name_holds_a_mention_stands_in_the_notice_s_code_block(t)
 
 
 # --- which PRs, and which failure -----------------------------------------------------
-
-
-def test_a_failing_pr_not_synced_yet_whose_base_is_not_failing_is_left_alone(t, capsys):
-    t.pr(7, 12)
-    t.holds(12, OLDER)
-    t.seed.commit_checks(TIP, PASSED)
-    before = t.seed.settled()
-
-    assert t.tick() == 0
-    assert (t.seed.settled(), capsys.readouterr()) == (before, ("", ""))
 
 
 def test_a_pr_is_judged_against_its_own_base_branch(t):

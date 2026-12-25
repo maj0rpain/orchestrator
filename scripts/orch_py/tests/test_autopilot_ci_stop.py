@@ -115,14 +115,20 @@ def assert_untouched(t):
     assert (t.labels(7), t.seed.comments_of(7), t.seed.claim_held(7)) == (["orch:done"], [], False)
 
 
-def test_a_merge_of_a_branch_that_is_not_the_base_is_not_synced_yet(t, capsys):
+# A recovery sync is due: the line on it where, as here, this host has no side
+# checkout to make it in. test_autopilot_recovery_sync.py makes them.
+SYNC_DUE = ("orch: PR #12: no side checkout on this host holds issue #7 - run /orchestrator:sync"
+            " where it lives - the next tick tries again\n")
+
+
+def test_a_merge_of_a_branch_that_is_not_the_base_is_due_for_a_sync_not_stopped(t, capsys):
     failing(t)
     t.holds(12, OLDER, merged=OLDEST)
     t.git.seed("ancestry", OLDEST, TIP, answer=False)
 
     assert t.tick() == 0
     assert_untouched(t)
-    assert capsys.readouterr().err == ""
+    assert capsys.readouterr().err == SYNC_DUE
 
 
 def test_a_pr_whose_base_commit_still_runs_is_waited_for_also_after_a_newer_green_one(t, capsys):
@@ -148,7 +154,7 @@ def test_a_pr_whose_base_commit_still_runs_is_waited_for_also_after_a_newer_gree
 
 
 @pytest.mark.parametrize("rerun", [None, 40], ids=["run once", "rerun since"])
-def test_a_pr_tested_with_a_base_commit_that_failed_is_not_stopped_for_it(t, capsys, rerun):
+def test_a_pr_tested_with_a_base_commit_that_failed_is_due_for_a_sync_not_stopped(t, capsys, rerun):
     t.base(NEWEST, TIP, OLDER)
     failing(t, minute=10, rerun=rerun)
     t.seed.commit_checks(OLDER, check("pass", "build", 0))
@@ -158,7 +164,7 @@ def test_a_pr_tested_with_a_base_commit_that_failed_is_not_stopped_for_it(t, cap
 
     assert t.tick() == 0
     assert_untouched(t)
-    assert capsys.readouterr().err == ""
+    assert capsys.readouterr().err == SYNC_DUE
 
 
 def test_a_pr_with_the_base_s_tip_tested_with_a_failing_commit_waits_for_a_newer_one(t, capsys):

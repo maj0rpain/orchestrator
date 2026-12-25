@@ -5,8 +5,8 @@ still running.
 It owns the main checkout's autopilot run/ layout (run/<issue>.pid, the run
 record; run/<issue>.tick, the tick record: the tick's from the claim until
 the tick starts the run, then the run's until its run record replaces it, or,
-for a merge queue step, which starts no run, the tick's until the step
-releases its claim; run/<issue>.hit, the hit file: the reset of a GitHub API
+for a merge queue step, a recovery sync or a `ci` stop, which start no run, the
+tick's until the step releases its claim; run/<issue>.hit, the hit file: the reset of a GitHub API
 rate limit a session hit; and run/<issue>.stop, the stop record: the landed
 record of a tick's stop, kept across ticks so a retried stop resumes), the
 record format,

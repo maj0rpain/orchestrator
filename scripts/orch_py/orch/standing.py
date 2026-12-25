@@ -81,7 +81,7 @@ STANDING_SYNC_PHASE = "sync"
 # that sets a PR aside.
 STANDING_MERGE_PHASE = "merge"
 # The phase word of the stop over a PR failing on a base that is not, and of the
-# claim it is made under.
+# claim it, or a recovery sync, is made under.
 STANDING_CI_PHASE = "ci"
 # The phase words of the stops that leave an issue at orch:done.
 DONE_STOP_PHASES = (STANDING_SYNC_PHASE, STANDING_MERGE_PHASE, STANDING_CI_PHASE)

@@ -387,13 +387,15 @@ when a required check failed or was cancelled, or any check where none is
 required.
 
 - **The base is not failing**: a PR that conflicts with it gets a sync request.
-  A failing PR that is synced with its base - its head has the base's tip, or is
-  itself the merge of a base commit - is judged by two base commits, the one it
-  contains and the one its failed checks were tested with. While either still
-  runs its CI, the PR waits. When one failed, the failure is inherited, and a PR
-  that already has the base's tip waits for a newer base commit. Otherwise the
-  failure is the PR's own, and the watcher makes a **`ci` stop** on its issue
-  (see **When it needs you**), at most once per head commit.
+  A failing PR that is not synced with its base yet gets a **recovery sync**
+  (below). One that is synced - its head has the base's tip, or is itself the
+  merge of a base commit, whoever made it - is judged by two base commits, the
+  one it contains and the one its failed checks were tested with. When either
+  failed, the failure is inherited: the PR gets another recovery sync, or, when
+  it already has the base's tip, waits for a newer base commit. While either
+  still runs its CI, the PR waits. Otherwise the failure is the PR's own, and
+  the watcher makes a **`ci` stop** on its issue (see **When it needs you**), at
+  most once per head commit.
 - **The base is failing**: no sync request is filed for a conflict, so the
   breakage is not copied into the PR; a sync request you add yourself still
   runs. A failing PR, conflicting or not, gets a **base notice**, one comment
@@ -401,8 +403,26 @@ required.
   the watcher follows up once the base is no longer failing. The PR waits with
   no time limit, no label and no `needs-human`.
 
-For each PR that is held or waits, the watcher's log says why, one line per
-tick.
+For each PR that is held or waits on its base, the watcher's log says why, one
+line per tick.
+
+A **recovery sync** is `orch.sh branch sync`, run by the tick itself in the
+issue's side checkout, as the merge queue's sync below is. A clean merge is
+pushed, never by force, and starts no session: CI runs on the result, and a
+later tick looks at the PR again. A conflict leaves the merge in progress in the
+side checkout, and the tick files a sync request, whose session settles it. A
+sync that is refused, cannot reach `origin` or finds nothing to push is named in
+the log and tried again by the next tick. The tick takes the issue's claim for
+the sync or the `ci` stop alone, and reads the PR and its issue once more under
+it: when the PR's head or base moved, it was approved for merging, or its issue
+is no longer one the tick looks at, the PR is left for the next tick. A PR whose
+earlier session has not yet exited is waited for.
+
+A tick makes at most one recovery sync per base branch, whatever that sync comes
+to, so after a breakage the red PRs are synced over the following ticks and
+their CI runs do not all start at once. A PR passed over before its sync begins,
+such as one that waits, gets a `ci` stop or has its claim held by another
+watcher, does not use that sync up, and the tick goes on to the next one.
 
 A read that fails, or a notice that cannot be posted, is warned about in the
 log and tried again by the next tick.
@@ -528,7 +548,7 @@ with that line, takes `auto-sync` as false, and still posts its stop.
 | `rounds` | 2 | Spec review rounds. |
 | `budget` | 3 | Review loop iterations. |
 | `model` | unset: the session's own default; else one of Claude Code's allowed models, `sonnet`, `opus`, `haiku` or `fable`, or `inherit` | The `--model` the headless phase session runs on. |
-| `auto-sync` | `true`: one of `true`, `false` | Turns the tick's look at the PRs of flows at `done` on or off: the sync request on a PR that conflicts with its base, held while the base's CI is failing, the base notice on a failing PR meanwhile, and the `ci` stop on a PR that fails on a base that does not. It skips PRs approved for merging: the merge queue syncs each in its turn, whatever this is set to. |
+| `auto-sync` | `true`: one of `true`, `false` | Turns the tick's look at the PRs of flows at `done` on or off: the sync request on a PR that conflicts with its base, held while the base's CI is failing, the base notice on a failing PR meanwhile, the recovery sync of a failing PR once its base is not failing, and the `ci` stop on a PR that still fails on a base that does not. It skips PRs approved for merging: the merge queue syncs each in its turn, whatever this is set to. |
 | `github-reserve` | 20: an integer from 0 to 99 | Percent of GitHub's `core` or `graphql` API limit that must be left for the tick to pick anything up; below it, pickup is paused until that pool's reset, never more than an hour ahead. 0 turns the early pause off. |
 | `effort` | unset: the session's own default; else one of Claude Code's allowed efforts, `low`, `medium`, `high`, `xhigh` or `max`, or `inherit` | The `--effort` the headless phase session runs on. |
 

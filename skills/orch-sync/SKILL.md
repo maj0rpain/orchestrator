@@ -140,9 +140,12 @@ one pass, never a review loop. On a no, stop.
 Taken when `bash "$ORCH" autopilot active` exits 0: a watcher started this
 session on a **sync request** (see `GLOSSARY.md`), headless, in the done flow's
 side checkout. The watcher files none for a conflict while the base branch's CI
-is failing; a request a human added runs all the same. When the merge queue
-filed the request, that checkout already holds the conflicting merge in
-progress, and step 1's `branch sync` exits 3 for it. No human reads the session,
+is failing; a request a human added runs all the same. When the watcher filed
+the request after a merge queue sync or a **recovery sync** of its own hit the
+conflict, that checkout already holds the conflicting merge in progress, and
+step 1's `branch sync` exits 3 for it. Wait for no CI: end after the push, and
+the watcher follows up on the PR's CI after the session, syncing the PR again or
+stopping for the human when it fails. No human reads the session,
 so ask no question and run no review pass: step 3 never runs. The issue is the
 one the branch's name carries, and the session ends in exactly one of three
 transitions, each an `orch.sh autopilot` call:

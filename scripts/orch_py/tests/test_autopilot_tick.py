@@ -234,6 +234,12 @@ class Ticker:
         if live:
             self.wrapping(n)
 
+    def full(self):
+        """No room for a session, so no pickup of a sync request clouds the
+        case."""
+        self.set("cap", "1")
+        self.claim(99, host="other-host")
+
     def wrapping(self, n):
         """Issue #n's run record, naming a process the fake /proc holds: the
         wrapper an earlier tick of this clone started for it, still alive."""

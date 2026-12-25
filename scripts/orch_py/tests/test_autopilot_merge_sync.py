@@ -31,20 +31,46 @@ from test_autopilot_questions import text_file
 from test_autopilot_tick import NOW, Children, TickCountingGh, Ticker
 
 NOON = iso(NOW - 6 * 3600)
-FLOW = "orch/7-widget"
 CUT_OFF = "fatal: the remote end hung up unexpectedly"
-# The issue's side checkout, from the main checkout's root.
-SIDE = Path(".orchestrator", "checkouts", "widget")
+
+
+class SideFlow(NamedTuple):
+    """A flow at done in a side checkout of its own: its <issue>, its <pr>, its
+    <slug> and its <base> branch."""
+
+    issue: int
+    pr: int
+    slug: str
+    base: str = "main"
+
+    @property
+    def branch(self):
+        return "orch/%d-%s" % (self.issue, self.slug)
+
+    @property
+    def side(self):
+        """Its side checkout, from the main checkout's root."""
+        return Path(".orchestrator", "checkouts", self.slug)
+
+
+WIDGET = SideFlow(7, 12, "widget")
+FLOW = WIDGET.branch
 
 
 class OriginGh(TickCountingGh):
-    """The gh fake whose PR #12 has the head origin's FLOW is at, and which
-    compares commits as origin holds them."""
+    """The gh fake on which the PR of each of <flows> has the head origin's
+    branch of it is at, and which compares commits as origin holds them."""
 
     seed = origin = None
+    flows = ()
 
     def _follow(self):
-        self.seed.pr_head(12, tip_of(self.origin, FLOW))
+        for flow in self.flows:
+            self.seed.pr_head(flow.pr, tip_of(self.origin, flow.branch))
+
+    def prs_open_mergeability(self):
+        self._follow()
+        return super().prs_open_mergeability()
 
     def pr_for_approval(self, n):
         self._follow()
@@ -93,51 +119,63 @@ class SyncGit(Git):
 
 
 class Template(NamedTuple):
-    """SyncQueue's repositories as every case starts from them: the <base>
-    directory holding them, the head PR #12 is approved at, and the tip of
-    origin's main."""
+    """The repositories of SyncRepos as every case starts from them: the
+    <base> directory holding them, the first commit of every branch, <first>,
+    and the tip of origin's main."""
 
     base: Path
-    approved_tip: str
+    first: str
     main_tip: str
 
 
-@pytest.fixture(scope="module")
-def template(tmp_path_factory):
-    """The Template, built once for the module and never changed after: a main
-    checkout at <base>/repo with issue #7's side checkout, its flow done on
-    FLOW, and the clone <base>/pusher, all on the bare <base>/origin.git, whose
-    main has one more commit than FLOW."""
-    base = tmp_path_factory.mktemp("merge-sync")
+def flow_added(root, first, flow):
+    """<flow> in a side checkout of the main checkout at <root>, its branch cut
+    from <first>, the commit checked out there, one commit on it and pushed."""
+    side = worktree_add(root, root / flow.side, "-b", flow.branch)
+    mark_side(side, "%d\n" % flow.issue)
+    record_base(root, flow.branch, flow.base, first)
+    hold_flow(side, slug=flow.slug, issue=flow.issue, phase="done", base=flow.base,
+              branch=flow.branch, base_sha="")
+    committed(side, {"work.txt": "work\n"}, "work")
+    run_git(side, "push", "-q", "-u", "origin", flow.branch)
+
+
+def repositories(base, *flows):
+    """The Template under <base>: a main checkout at <base>/repo with the side
+    checkout of each of <flows>, and the clone <base>/pusher, all on the bare
+    <base>/origin.git, whose main has one more commit than the flows' branches."""
     root, first = origin_main_clone(base, {"a.txt": "a\n"})
-    origin, pusher = base / "origin.git", base / "pusher"
+    pusher = base / "pusher"
     git_identity(root)
     exclude_orchestrator(root)
     run_git(root, "config", "orchestrator.autopilot.permission-mode", "acceptEdits")
     run_git(root, "config", "orchestrator.autopilot.handle", "ann")
-    side = worktree_add(root, root / SIDE, "-b", FLOW)
-    mark_side(side, "7\n")
-    record_base(root, FLOW, "main", first)
-    hold_flow(side, slug="widget", issue=7, phase="done", base="main", branch=FLOW, base_sha="")
-    approved_tip = committed(side, {"work.txt": "work\n"}, "work")
-    run_git(side, "push", "-q", "-u", "origin", FLOW)
-    run_git(base, "clone", "-q", str(origin), str(pusher))
+    for flow in flows:
+        flow_added(root, first, flow)
+    run_git(base, "clone", "-q", str(base / "origin.git"), str(pusher))
     maintenance_off(pusher)
     git_identity(pusher)
-    return Template(base, approved_tip, advance_remote(pusher, "moved.txt", "moved\n"))
+    return Template(base, first, advance_remote(pusher, "moved.txt", "moved\n"))
 
 
-class SyncQueue(Ticker):
-    """A private copy at <base> of the repositories of <template>, PR #12
-    approved and green at FLOW's tip; <pusher> is somebody else's clone."""
+@pytest.fixture(scope="module")
+def template(tmp_path_factory):
+    """The Template with issue #7's flow, built once for the module and never
+    changed after."""
+    return repositories(tmp_path_factory.mktemp("merge-sync"), WIDGET)
+
+
+class SyncRepos(Ticker):
+    """A private copy at <base> of the repositories of <template>; <pusher> is
+    somebody else's clone. <flows> are the flows whose PRs are open."""
+
+    flows = ()
 
     def __init__(self, template, base, seed, proc, claude_bin):
         self.origin = copied_origin(template.base, base, "repo", "pusher")
         self.root, self.pusher = base / "repo", base / "pusher"
         relink_worktrees(self.root, template.base / "repo")
-        self.side = self.root / SIDE
-        self.approved_tip, self.main_tip = template.approved_tip, template.main_tip
-
+        self.first, self.main_tip = template.first, template.main_tip
         self.git, self.main, self.seed, self.store = (
             Git(cwd=str(self.root)), str(self.root), seed, seed.store)
         self.proc = proc
@@ -147,6 +185,43 @@ class SyncQueue(Ticker):
         self.children = Children(proc)
         self.after(0)
         seed.default_branch("main\n")
+
+    def advance(self, name, text, branch="main"):
+        """Commits <text> to <name> on origin's <branch>, from the pusher
+        clone: its new tip there."""
+        return advance_remote(self.pusher, name, text, branch)
+
+    def live(self, gh_class):
+        """<gh_class>, an OriginGh, on this case's origin and flows."""
+        return type("Live", (gh_class,),
+                    {"seed": self.seed, "origin": self.origin, "flows": self.flows})
+
+    def tick(self, gh_class=OriginGh, **git_through):
+        """`orch.sh autopilot tick`, its git adapter a SyncGit with
+        <git_through> its class attributes: its exit code."""
+        git = type("Through", (SyncGit,), git_through)(str(self.root))
+        self.gh = self.live(gh_class)(self.store, self.env, sleep=lambda _: None, now=self.clock)
+        return orch_autopilot(self.seed, git, self.env, "tick", gh=self.gh, clock=self.clock,
+                              starter=self.children)
+
+    def pr_tip(self, flow=WIDGET):
+        """The head of <flow>'s PR: origin's branch of it."""
+        return tip_of(self.origin, flow.branch)
+
+    def holds(self, sha, tip=None):
+        """Whether the PR's head, or <tip>, contains <sha>."""
+        return git_of(self.origin, "merge-base", sha, tip or self.pr_tip()) == sha
+
+
+class SyncQueue(SyncRepos):
+    """The repositories with PR #12 approved and green at FLOW's tip."""
+
+    flows = (WIDGET,)
+
+    def __init__(self, template, base, seed, proc, claude_bin):
+        super().__init__(template, base, seed, proc, claude_bin)
+        self.side = self.root / WIDGET.side
+        self.approved_tip = self.pr_tip()
         seed.issue(7, "open", "orch:done")
         self.approved("main")
 
@@ -159,25 +234,10 @@ class SyncQueue(Ticker):
         self.seed.pr_labelled(12, LABEL, "ann", NOON)
         self.seed.pr_comment(12, "ann", NOON, record_text(self.approved_tip))
 
-    def advance(self, name, text, branch="main"):
-        """Commits <text> to <name> on origin's <branch>, from the pusher
-        clone: its new tip there."""
-        return advance_remote(self.pusher, name, text, branch)
-
-    def tick(self, gh_class=OriginGh, **git_through):
-        """`orch.sh autopilot tick`, its git adapter a SyncGit with
-        <git_through> its class attributes: its exit code."""
-        live = type("Live", (gh_class,), {"seed": self.seed, "origin": self.origin})
-        git = type("Through", (SyncGit,), git_through)(str(self.root))
-        self.gh = live(self.store, self.env, sleep=lambda _: None, now=self.clock)
-        return orch_autopilot(self.seed, git, self.env, "tick", gh=self.gh, clock=self.clock,
-                              starter=self.children)
-
     def as_session(self, noun, *argv, gh_class=OriginGh):
         """`orch.sh <noun> <argv>` as a sync session runs it, in the side
         checkout: its exit code."""
-        live = type("Live", (gh_class,), {"seed": self.seed, "origin": self.origin})
-        gh = live(self.store, self.env, sleep=lambda _: None, now=self.clock)
+        gh = self.live(gh_class)(self.store, self.env, sleep=lambda _: None, now=self.clock)
         git, env = Git(cwd=str(self.side)), dict(self.env, ORCH_AUTOPILOT="1")
         if noun == "autopilot":
             return orch_autopilot(self.seed, git, env, *argv, gh=gh)
@@ -196,14 +256,6 @@ class SyncQueue(Ticker):
     def session_exits(self):
         """The process of the session's wrapper is gone."""
         shutil.rmtree(self.proc / str(self.children.started[-1].pid))
-
-    def pr_tip(self):
-        """The PR's head: origin's FLOW."""
-        return tip_of(self.origin, FLOW)
-
-    def holds(self, sha, tip=None):
-        """Whether the PR's head, or <tip>, contains <sha>."""
-        return git_of(self.origin, "merge-base", sha, tip or self.pr_tip()) == sha
 
     def stored(self):
         """The (replaced, pushed) tips FLOW's git config stores."""
@@ -696,7 +748,7 @@ def test_tips_that_cannot_be_stored_leave_nothing_pushed_and_set_the_pr_aside(t)
 
 
 def rewritten(t):
-    """The PR's branch rewritten on origin: its new tip."""
+    """FLOW rewritten on origin: its new tip."""
     run_git(t.pusher, "checkout", "-q", "-B", "rewrite", "refs/remotes/origin/" + FLOW + "^")
     new = committed(t.pusher, {"other.txt": "other\n"}, "rewritten")
     run_git(t.pusher, "push", "-q", "--force", "origin", "HEAD:refs/heads/" + FLOW)

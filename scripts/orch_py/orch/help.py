@@ -150,8 +150,8 @@ orch.sh - deterministic operations for the orchestrator flow
                               checks the nine labels, as the tick does
                               before its first label write - a stale stop,
                               paused or not, a sync request or a claim, the
-                              merge queue's included - at
-                              most once a tick; then deletes session logs
+                              merge queue's and a recovery sync's included -
+                              at most once a tick; then deletes session logs
                               older than 14 days and drops history file lines
                               older than a year, then the finished sweep
                               removes side checkouts and their branches; a
@@ -161,9 +161,11 @@ orch.sh - deterministic operations for the orchestrator flow
                               auto-sync is on) and labels them orch:sync,
                               or, while the CI of the PR's base branch fails,
                               files none and posts one base notice per head
-                              commit on a failing PR; one that still fails
-                              when synced with a base that does not is
-                              stopped with needs-human, once per head commit;
+                              commit on a failing PR; once the base is not
+                              failing, it syncs such a PR in its side
+                              checkout, one per base branch, and one that
+                              still fails when synced is stopped with
+                              needs-human, once per head commit;
                               leaving approved PRs to the merge queue, then
                               claims each open
                               phase-labelled or orch:sync issue (sync requests
