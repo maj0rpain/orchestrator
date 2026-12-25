@@ -2481,13 +2481,14 @@ def pickup_side_add(tick_run: TickRun, issue: str) -> str:
     return str(contained("failure", detail, add_under_free_name))
 
 
-def flow_values(side: str, keys: Sequence[str]) -> Dict[str, str]:
+def flow_values(side: str, keys: Sequence[str], detail: str) -> Dict[str, str]:
     """The <keys> of the flow recorded in the side checkout <side>; an
-    unreadable state file is a failure of the pickup."""
+    unreadable state file is a failure of the pickup, its message opening with
+    <detail>, the step that failed."""
     values = flow_state_get_many(flow_state_file(side), keys)
     if values is None:
-        raise PickupStop("failure", "step reading the recorded phase failed: state.json in %s"
-                         " cannot be read - run orch.sh doctor --flow" % side)
+        raise PickupStop("failure", "%s: state.json in %s cannot be read - run orch.sh"
+                         " doctor --flow" % (detail, side))
     return values
 
 
@@ -2495,10 +2496,10 @@ def breakage_base_set(tick_run: TickRun, issue: str, side: str) -> None:
     """Records on the flow in the side checkout <side> the base branch that the
     base breakage's issue #<issue> names, whatever the configured one. A flow
     that has a branch, or that base already, is left as it is."""
-    flow = flow_values(side, ["branch", "base"])
+    detail = "step base set failed"
+    flow = flow_values(side, ["branch", "base"], detail)
     if flow["branch"]:
         return
-    detail = "step base set failed"
     try:
         body = tick_run.gh.issue_body(int(issue))
     except GhFailed as failed:
@@ -2542,7 +2543,7 @@ def pickup_steps(tick_run: TickRun, issue: str, standing: Standing) -> None:
             breakage_base_set(tick_run, issue, side)
         contained("failure", "step minimal plan comment failed",
                   lambda: post_minimal_plan(tick_run, issue, broken))
-    recorded = flow_values(side, ["phase"])["phase"]
+    recorded = flow_values(side, ["phase"], "step reading the recorded phase failed")["phase"]
     if sync:
         if recorded and recorded != "done":
             raise PickupStop("refusal", "the issue carries a sync request, but its side checkout"

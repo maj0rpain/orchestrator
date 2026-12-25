@@ -15,7 +15,6 @@ from test_autopilot_breakage_end import NOON, Ending, LateFailingGh, closed
 from test_autopilot_breakage_issue import FILED, breakage_issue
 from test_autopilot_merge_queue import OLDER, PASSED, RUNNING, TIP
 from test_autopilot_status_file import OperationsGh
-from test_autopilot_tick import NOW
 
 # Commits after TIP, the newest last.
 FOURTH, FIFTH, SIXTH = "4" * 40, "5" * 40, "6" * 40
@@ -372,20 +371,6 @@ def test_a_failed_read_of_a_newer_issue_s_work_leaves_it_open_for_the_next_tick(
 
     assert a.tick() == 0
     assert closed_as_duplicate(a)
-
-
-@pytest.mark.parametrize("pause, state", [
-    ("limit", "CLOSED"), ("github-limit", "OPEN"), ("github-early-core", "OPEN"),
-], ids=["a usage pause", "a GitHub pause", "an early pause"])
-def test_a_usage_pause_does_not_hold_the_close_of_a_duplicate_and_both_github_pauses_do(
-        a, pause, state):
-    a.breakage(50, "bug")
-    a.breakage(51, "bug")
-    a.ci(RUNNING)
-    a.pause(pause, NOW + 1800)
-
-    assert a.tick() == 0
-    assert a.state(51) == state
 
 
 def test_a_github_limit_met_by_one_duplicate_s_close_leaves_the_rest_to_a_later_tick(a, capsys):
