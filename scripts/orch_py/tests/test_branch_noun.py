@@ -265,12 +265,12 @@ def test_off_offline_beside_tags_named_like_the_base_forks_from_the_local_base(
     # Origin unreachable, and no remote-tracking ref of the base: neither the
     # tag named main nor the one named origin/main is taken for it, and
     # autoSetupMerge=always, which would track the local base, sets nothing.
-    root, _, tagged = off_repo
+    root, _, behind_tip = off_repo
     run_git(root, "config", "branch.autoSetupMerge", "always")
     run_git(root, "update-ref", "-d", "refs/remotes/origin/main")
     run_git(root, "remote", "set-url", "origin", str(tmp_path / "missing.git"))
     for tag in ("main", "origin/main"):
-        run_git(root, "tag", tag, tagged)
+        run_git(root, "tag", tag, behind_tip)
     local_tip = committed(root, {"local.txt": "moves on\n"}, "local base moves on")
 
     assert orch(capsys, "off", NAME, git=Git(cwd=str(root)), gh=fake(seed)) == (

@@ -917,15 +917,15 @@ def test_each_role_variable_is_one_agent_set_or_clear_per_role_and_kind(containe
     assert container.cfg("orchestrator.model.implementer") == "opus"
 
 
-@pytest.mark.parametrize("refused", ["agent set implementer", "autopilot show"])
+@pytest.mark.parametrize("refused_call", ["agent set implementer", "autopilot show"])
 def test_a_refused_orch_call_exits_with_its_line_and_never_starts_the_watcher(
-        container, capsys, refused):
-    container.orch.refuse = refused
+        container, capsys, refused_call):
+    container.orch.refuse = refused_call
 
     started = start(container, capsys, ORCH_MODEL_IMPLEMENTER="opus", ORCH_MODEL="opus")
 
     assert (started.code != 0, container.watched()) == (True, [])
-    assert "orch: refused " + refused in started.err
+    assert "orch: refused " + refused_call in started.err
     assert container.cfg("orchestrator.autopilot.model") == "opus"
 
 

@@ -867,15 +867,15 @@ def test_the_tree_state_of_a_tree_holding_a_file_named_head_is_read_against_the_
         blob_hash(text.decode("utf-8", "surrogateescape"))
 
 
-@pytest.mark.parametrize("tracked", [True, False], ids=["tracked", "untracked"])
+@pytest.mark.parametrize("head_file_tracked", [True, False], ids=["tracked", "untracked"])
 def test_an_unborn_branch_s_tree_state_beside_a_file_named_head_holds_the_index_diff(
-        tmp_path, tracked):
+        tmp_path, head_file_tracked):
     """`rev-parse HEAD` exits 0 there, printing HEAD, so no `none` line
     follows it."""
     root = a_tracked_file(tmp_path, "unborn")
     (root / "HEAD").write_text("a file\n")
     untracked = b"untracked HEAD %s\n" % run_git(root, "hash-object", "HEAD").encode()
-    if tracked:
+    if head_file_tracked:
         run_git(root, "add", "HEAD")
         untracked = b""
     (root / "f.txt").write_text("edited\n")
@@ -2901,8 +2901,8 @@ def test_a_could_not_name_git_has_no_method_for_fails_the_fake_s_import_by_name(
     assert name in printed
 
 
-def public_operations(adapter):
-    return {name for name in dir(adapter) if not name.startswith("_")}
+def public_operations(git_class):
+    return {name for name in dir(git_class) if not name.startswith("_")}
 
 
 def test_every_public_git_operation_is_on_the_fake():
