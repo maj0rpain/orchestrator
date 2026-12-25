@@ -601,7 +601,7 @@ def github_paused_before_its_turn(t):
 def a_failed_read_before_the_stop_at_the_limit(t):
     def unread_then_unreached(land):
         t.seed.fail_times("adapter_pr_for_approval", 1, "HTTP 502")
-        return unreached(land)
+        return unanswered_push(lands=False)(land)
 
     t.after(HOUR)
     assert t.tick(push_through=staticmethod(unread_then_unreached)) == 0
