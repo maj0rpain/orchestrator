@@ -37,7 +37,13 @@ its data was read, "items": [...]}, and left out until it has been read once:
 The part merge_queue has no items. It is left out until the merge queue's steps have
 been taken once, and holds:
   read_at   when the merge approvals behind those steps were read
-  work, approved  the work under way and the approved PRs. No tick fills them yet
+  work      the work under way. No tick fills it yet
+  approved  each approved PR, the bases by name and each base's PRs in its queue's
+            order: issue, title (the PR's), pr (its number), base, and in_batch,
+            whether the open batch PR of that base holds it. One whose issue carries
+            needs-human is left out. One whose approval could not be checked keeps
+            its last entry, after the others of its base, while GitHub still lists it
+            with orch:merge
   merged    each PR the watcher merged in the last 24 hours, in the order it found
             them merged: issue, title (the PR's), pr (its number), merged_at, and
             batch_pr, the number of the batch PR it was merged in, null for a PR
@@ -64,8 +70,8 @@ from __future__ import annotations
 
 import json
 import os
-from typing import (Any, Callable, Dict, Iterable, List, Mapping, NamedTuple, Optional, Sequence,
-                    Set, Tuple, Union)
+from typing import (Any, Callable, Container, Dict, Iterable, List, Mapping, NamedTuple, Optional,
+                    Sequence, Set, Tuple, Union)
 
 from orch import liveness
 from orch.autopilot_session import autopilot_dir, epoch_iso, iso_epoch
@@ -76,7 +82,7 @@ from orch.common import (capture, err_line, file_write_atomic, json_object, plai
 from orch.flow_state import now
 from orch.gh import ClaimRow, FlowRow, StateRow, label_listed
 from orch.issue_timeline import Entry
-from orch.merge_approval import MERGE_LABEL, OpenPrs
+from orch.merge_approval import MERGE_LABEL, OpenPrs, QueuedPr
 from orch.needs_human import Pending, may_need_human, pending_of, pending_unknown
 from orch.standing import Standing, host_id, standing_of
 
@@ -149,6 +155,12 @@ def _is_unapproved(value: object) -> bool:
                     for item in value["items"]))
 
 
+def _is_approved(item: Item) -> bool:
+    """Whether <item> tells of an approved PR what its readers rely on."""
+    return (isinstance(item.get("issue"), int) and isinstance(item.get("pr"), int)
+            and isinstance(item.get("base"), str) and isinstance(item.get("in_batch"), bool))
+
+
 def _is_merge_queue(value: object) -> bool:
     """Whether <value> has the shape of the part merge_queue."""
     if not isinstance(value, dict) or not isinstance(value.get("read_at"), str):
@@ -157,7 +169,7 @@ def _is_merge_queue(value: object) -> bool:
         return False
     if "unapproved" in value and not _is_unapproved(value["unapproved"]):
         return False
-    return all(map(_is_merge, value["merged"]))
+    return all(map(_is_approved, value["approved"])) and all(map(_is_merge, value["merged"]))
 
 
 def _has_shape(name: str, value: object) -> bool:
@@ -240,9 +252,7 @@ class StatusFile:
         # The claims held, None until the tick has read them.
         self.claims: Optional[List[ClaimRow]] = None
         self.claims_read_at = ""
-        # When the approvals the merge queue's steps rest on were read, None until it
-        # has taken them, and the merges the tick has found.
-        self.approvals_read_at: Optional[str] = None
+        # The merges the tick has found.
         self.merges: List[Item] = []
         # The issues at orch:done, None until the tick has listed them, and the PRs its
         # approvals show as approved.
@@ -365,18 +375,53 @@ class StatusFile:
         """The merge approvals show the PRs numbered <prs> as approved."""
         self.approved_prs.update(prs)
 
-    def queue_stepped(self, approvals_read_at: str) -> None:
-        """The merge queue took its steps on the approvals read at
-        <approvals_read_at>."""
-        self.approvals_read_at = approvals_read_at
+    def queue_read(self, read_at: str, queued: Iterable[QueuedPr], unchecked: Container[int],
+                   batch_bases: Container[str]) -> None:
+        """The merge queue is about to take its steps on the approvals read at
+        <read_at>: <queued> are its PRs, those of each base in its queue's order, and
+        <unchecked>, by number, those whose approval could not be checked, which keep
+        their last entry, after the others of their base. <batch_bases> are the bases
+        with an open batch PR, which holds the PRs it held until batch_holds tells."""
+        last = self.parts.get(MERGE_QUEUE, {"work": [], "approved": [], "merged": []})
+        items = [{"issue": pr.issue, "title": pr.title, "pr": pr.number, "base": pr.base}
+                 for pr in queued]
+        items += [dict(item) for item in last["approved"] if item["pr"] in unchecked]
+        held = {item["pr"] for item in last["approved"] if item["in_batch"]}
+        for item in items:
+            item["in_batch"] = item["base"] in batch_bases and item["pr"] in held
+        self.parts[MERGE_QUEUE] = {**last, "read_at": read_at,
+                                   "approved": sorted(items, key=lambda item: item["base"])}
 
-    def prs_merged(self, prs: Iterable[MergedPr], at: int, batch_pr: Optional[int]) -> None:
+    def batch_holds(self, base: str, prs: Container[int]) -> None:
+        """The open batch PR of <base> holds <prs>, by number; none where it was
+        closed."""
+        for item in self._approved():
+            if item["base"] == base:
+                item["in_batch"] = item["pr"] in prs
+
+    def issue_stopped(self, issue: str) -> None:
+        """A stop put needs-human on <issue>, so its PR waits in no queue."""
+        self._approved_keep(lambda item: item["issue"] != int(issue))
+
+    def prs_merged(self, prs: Sequence[MergedPr], at: int, batch_pr: Optional[int]) -> None:
         """The watcher merged <prs> at the epoch <at>, in the batch PR #<batch_pr>, None
-        for a PR merged alone. Telling it again changes nothing."""
+        for a PR merged alone, and none is approved any more. Telling it again changes
+        nothing."""
+        merged = {pr.number for pr in prs}
+        self._approved_keep(lambda item: item["pr"] not in merged)
         self.merges += [{"issue": pr.issue, "title": pr.title, "pr": pr.number,
                          "merged_at": epoch_iso(at), "batch_pr": batch_pr} for pr in prs]
 
     # --- the merge queue ---
+
+    def _approved(self) -> List[Item]:
+        """The approved PRs; none while the queue was never read."""
+        return self.parts[MERGE_QUEUE]["approved"] if MERGE_QUEUE in self.parts else []
+
+    def _approved_keep(self, stays: Callable[[Item], bool]) -> None:
+        """Drops each approved PR but one that <stays>."""
+        if MERGE_QUEUE in self.parts:
+            self.parts[MERGE_QUEUE]["approved"] = list(filter(stays, self._approved()))
 
     def queue_part_over(self) -> None:
         """The write as soon as a queue part is over: what the file holds, with
@@ -389,21 +434,17 @@ class StatusFile:
         """merge_queue with the merges found added, each PR once, and those no longer
         recent dropped, and the PRs without an approval, less those approved. It stays
         left out while no step of the merge queue was ever taken."""
-        last = self.parts.get(MERGE_QUEUE, {"read_at": None, "work": [], "approved": [],
-                                            "merged": []})
-        read_at = self.approvals_read_at or last["read_at"]
-        if read_at is None:
+        if MERGE_QUEUE not in self.parts:
             return
+        queue = self.parts[MERGE_QUEUE]
         merged: Dict[int, Item] = {}
-        for item in [*last["merged"], *self.merges]:
+        for item in [*queue["merged"], *self.merges]:
             merged.setdefault(item["pr"], item)
-        queue = {**last, "read_at": read_at,
-                 "merged": recent_merges(merged.values(), self.clock())}
-        unapproved = self._unapproved_read() or last.get("unapproved")
+        queue["merged"] = recent_merges(merged.values(), self.clock())
+        unapproved = self._unapproved_read() or queue.get("unapproved")
         if unapproved is not None:
             queue["unapproved"] = {**unapproved, "items": [
                 item for item in unapproved["items"] if item["pr"] not in self.approved_prs]}
-        self.parts[MERGE_QUEUE] = queue
 
     def _unapproved_read(self) -> Optional[Part]:
         """The PRs without an approval by the tick's two listings, None where it has not

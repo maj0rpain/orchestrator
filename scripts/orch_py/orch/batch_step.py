@@ -256,6 +256,7 @@ def _batch_open(run: QueueRun, base: str, commit: str, taken: List[QueuedPr]) ->
         return not _branch_delete(ap.git, base, commit)
     stdout_write("PR #%d: opened to test and merge %d approved PRs into %s together: %s\n"
                  % (number, len(taken), base, ", ".join("#%d" % pr.number for pr in taken)))
+    run.status.batch_holds(base, {pr.number for pr in taken})
     run.left.waited[base] = WaitedPr(number, commit, batch=True)
     return True
 
@@ -397,6 +398,7 @@ def _batch_close(run: QueueRun, batch: BatchPr) -> None:
         warn("PR #%d: could not close this merge batch: %s - the next tick tries again"
              % (batch.number, gh_reason(failed.stderr)))
         return
+    run.status.batch_holds(batch.base, ())
     _branch_delete(tick_run.ap.git, batch.base, batch.head)
 
 

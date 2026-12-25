@@ -37,6 +37,9 @@ dashboard_data answers one JSON-ready object:
     up_next      reason, and blockers. Every repo's first comes before any
                  repo's second, so each keeps its own order
   merge_queue  what the section Merging shows, a list of each kind:
+    approved     each approved PR, mixed as up_next is, so that each repo keeps its
+                 own order: project, issue, url, title, pr, base, and in_batch,
+                 whether the open batch PR of that base holds it
     merged       each PR a watcher merged in the last 24 hours, the newest first
                  whatever its repo: project, issue, url, title, age (since the
                  merge), pr, and batch_pr, null for a PR merged alone
@@ -335,6 +338,11 @@ OWN_FIELDS = {RUNNING: _running_fields, NEEDS_HUMAN: _needs_human_fields,
               UP_NEXT: _up_next_fields}
 
 
+def _queue_items(status: Status, name: str) -> List[Item]:
+    """The list <name> of the part merge_queue; none while it has not been read."""
+    return status.parts[MERGE_QUEUE][name] if MERGE_QUEUE in status.parts else []
+
+
 def _pr_fields(item: Item, volume: Volume) -> Dict[str, Any]:
     """What the section Merging shows of every PR: the <item> of <volume>'s part
     merge_queue, with its issue, its title and its links."""
@@ -344,17 +352,20 @@ def _pr_fields(item: Item, volume: Volume) -> Dict[str, Any]:
             "pr": _pr_link(repo, item["pr"])}
 
 
+def _approved_items(volume: Volume) -> List[Dict[str, Any]]:
+    """The approved PRs of <volume>'s repo, in its order."""
+    return [{**_pr_fields(item, volume), "base": item["base"], "in_batch": item["in_batch"]}
+            for item in _queue_items(volume.status, "approved")]
+
+
 def _merged_items(volume: Volume, now: float) -> List[Dict[str, Any]]:
     """The PRs the watcher of <volume> merged in the last 24 hours."""
-    status = volume.status
-    if MERGE_QUEUE not in status.parts:
-        return []
     shown = []
-    for item in recent_merges(status.parts[MERGE_QUEUE]["merged"], now):
+    for item in recent_merges(_queue_items(volume.status, "merged"), now):
         batch_pr = item.get("batch_pr")
         shown.append({**_pr_fields(item, volume), "age": _age(item["merged_at"], now),
-                      "batch_pr": (_pr_link(status.repo, batch_pr) if isinstance(batch_pr, int)
-                                   else None)})
+                      "batch_pr": (_pr_link(volume.status.repo, batch_pr)
+                                   if isinstance(batch_pr, int) else None)})
     return shown
 
 
@@ -478,7 +489,8 @@ def dashboard_data(directory: str, reader: LogReader, now: float,
         RUNNING: _oldest_first(list(itertools.chain(*running))),
         NEEDS_HUMAN: _oldest_first(list(itertools.chain(*by_repo(NEEDS_HUMAN)))),
         UP_NEXT: _in_turns(by_repo(UP_NEXT)),
-        MERGE_QUEUE: {"merged": sorted(merged, key=lambda item: item["age"]),
+        MERGE_QUEUE: {"approved": _in_turns([_approved_items(volume) for volume in volumes]),
+                      "merged": sorted(merged, key=lambda item: item["age"]),
                       "unapproved": _in_turns([_unapproved_items(volume) for volume in volumes])},
         "done": sorted(done, key=lambda item: item["age"]),
         "other_sessions": sorted(others, key=lambda item: item["age"]),

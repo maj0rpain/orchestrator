@@ -50,8 +50,8 @@ class QueueRun(NamedTuple):
     tick's <labels_check>, run just before a step's claim; and what is
     <left> to look at before the next tick, in which the steps fill in the PRs
     or batch PRs waited for with only their own CI or mergeability still missing, and the
-    bases yet to settle after a merge; and the <status> file, which they tell of each
-    PR they merge."""
+    bases yet to settle after a merge; and the <status> file, which they tell of the
+    queue, what each open batch PR holds and each PR they merge or set aside."""
 
     tick_run: TickRun
     approver: Approver
@@ -194,6 +194,7 @@ def set_aside(run: QueueRun, pr: QueuedPr, why: str, failure: bool) -> bool:
     detail = "PR #%d is set aside from the merge queue: %s" % (pr.number, why)
     if not step_stop(tick_run, issue, OpeningStop("failure", STANDING_MERGE_PHASE, detail)):
         return True
+    run.status.issue_stopped(issue)
     wait_end(tick_run.main, pr.number, pr.head)
     return False
 

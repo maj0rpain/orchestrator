@@ -30,7 +30,7 @@ run.
 """
 from __future__ import annotations
 
-from typing import (Container, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple,
+from typing import (Container, Dict, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple,
                     Union)
 
 from orch import comments
@@ -129,6 +129,17 @@ class QueuedPr(NamedTuple):
     human: bool
     busy: bool
     syncing: bool
+
+
+class Approvals(NamedTuple):
+    """The merge approvals as one upkeep of them, begun at <read_at>, found them:
+    the PRs that hold one, <queued>, the merge queue; and by number those listed with
+    the label whose approval could not be checked, <unchecked>, but for one whose
+    issue waits on the human."""
+
+    read_at: str
+    queued: List[QueuedPr]
+    unchecked: Set[int]
 
 
 class Upkeep(NamedTuple):

@@ -1,9 +1,10 @@
 """The part merge_queue of the status file, as `orch.sh autopilot tick` and `tick
---queue` leave it: the PRs the watcher merged in the last 24 hours, the finished
-PRs without an approval, when the part is written and what each write leaves alone - run
-in-process through autopilot.run on test_autopilot_merge_batch.py's fixture. Each case
-asserts what a reader of the file sees. The other parts are
-test_autopilot_status_file.py's, which this fixture's modules import."""
+--queue` leave it: the PRs the watcher merged in the last 24 hours, the approved PRs in
+the queue's order, the finished PRs without an approval, when the part is written and
+what each write leaves alone - run in-process through autopilot.run on
+test_autopilot_merge_batch.py's fixture. Each case asserts what a reader of the file
+sees. The other parts are test_autopilot_status_file.py's, which this fixture's modules
+import."""
 from __future__ import annotations
 
 import json
@@ -11,10 +12,11 @@ import os
 
 import pytest
 
-from conftest import iso
+from conftest import API_LIMIT, iso
 from orch.git import GitFailure
 from test_autopilot_batch_landing import merged_note, unanswered
-from test_autopilot_merge_batch import ready, t  # noqa: F401
+from test_autopilot_merge_batch import ready, t, under_test  # noqa: F401
+from test_autopilot_merge_queue import OLDER
 from test_autopilot_status_file import OperationsGh, status
 from test_autopilot_tick import NOW, TickCountingGh
 
@@ -229,6 +231,168 @@ def test_the_prs_without_an_approval_cost_a_tick_no_github_call(t):
     assert unapproved(t) == {"read_at": iso(NOW), "items": unapproved_items((7, 12))}
 
 
+# --- the approved PRs -------------------------------------------------------------
+
+
+def waits(issue, pr, base="main", in_batch=False):
+    """The item of the approved PR #<pr> of issue #<issue> into <base>, <in_batch> or not."""
+    return {"issue": issue, "title": "Widget %d" % pr, "pr": pr, "base": base,
+            "in_batch": in_batch}
+
+
+def approved(t):
+    """The approved PRs the file lists."""
+    return status(t)["merge_queue"]["approved"]
+
+
+def test_a_tick_lists_the_approved_prs_by_base_in_the_queue_s_order(t):
+    t.set("merge-batch", "1")
+    t.base(OLDER, name="uat")
+    t.behind(7, 12)
+    t.approved(6, 11, base="uat", tip=OLDER)
+    t.approved(9, 14)
+    for pr in (11, 12, 14):
+        t.seed.pr_title(pr, "Widget %d" % pr)
+        t.seed.checks(pr, "all", "pending")
+
+    assert t.tick() == 0
+    # PR #14 is up to date with main, so it goes before the older issue's.
+    assert approved(t) == [waits(9, 14), waits(7, 12), waits(6, 11, "uat")]
+
+
+def in_the_batch(*in_batch):
+    """The items of PRs #12, #13 and #14, those <in_batch> in the open batch."""
+    return [waits(issue, pr, in_batch=pr in in_batch) for issue, pr in ((7, 12), (8, 13), (9, 14))]
+
+
+def test_the_list_says_which_prs_the_open_batch_holds_from_the_tick_that_opens_it(t):
+    batch = under_test(t)
+    assert approved(t) == in_the_batch(12, 13, 14)
+
+    t.behind(10, 11)
+    t.seed.pr_title(11, "Widget 11")
+    assert t.tick() == 0
+    assert approved(t) == [*in_the_batch(12, 13, 14), waits(10, 11)]
+
+    # The looks find the batch PR green, and a queue part between two ticks merges it.
+    t.green(batch)
+    t.after(15)
+    assert t.tick("--queue") == 0
+    assert t.merged(batch) == [True]
+    assert approved(t) == [waits(10, 11)]
+
+
+@pytest.mark.parametrize("fail, held", [
+    (lambda t: None, ()),
+    (lambda t: t.seed.fail_times("adapter_pr_close", 1, "HTTP 502"), (12, 13, 14)),
+], ids=["closed", "still open as its close failed"])
+def test_a_batch_given_up_holds_its_prs_until_it_is_closed(t, fail, held):
+    under_test(t)
+    t.set("merge-batch", "1")
+    fail(t)
+
+    assert t.tick() == 0
+    assert approved(t) == in_the_batch(*held)
+
+
+def test_a_batch_that_cannot_be_read_holds_the_prs_it_held(t):
+    under_test(t)
+    t.seed.fail("adapter_pr_authored", "HTTP 502")
+
+    assert t.tick() == 0
+    assert approved(t) == in_the_batch(12, 13, 14)
+
+
+@pytest.mark.parametrize("end", [
+    lambda t, batch: (t.seed.pr(batch, "closed", "orch-batch/main", "main"),
+                      t.git.origin.clear()),
+    lambda t, batch: t.seed.pr_body(batch, "Merge this.\n"),
+], ids=["closed", "its record gone"])
+def test_a_batch_a_human_ends_holds_no_pr_also_where_its_approval_is_not_checked(t, end):
+    end(t, under_test(t))
+    for pr in (12, 13, 14):
+        unchecked(t, pr)
+
+    assert t.tick() == 0
+    assert approved(t) == in_the_batch()
+
+
+@pytest.mark.parametrize("verb", [(), ("--queue",)], ids=["a tick", "a queue part"])
+def test_a_pr_that_was_set_aside_leaves_the_list(t, verb):
+    t.set("merge-batch", "1")
+    merged_alone(t)
+    t.behind(8, 13)
+    t.seed.pr_title(13, "Widget 13")
+    t.seed.checks(12, "all", "pending")
+    assert t.tick() == 0
+    assert approved(t) == [waits(7, 12), waits(8, 13)]
+
+    t.seed.checks(12, "all", "failing")
+    t.after(15)
+    assert t.tick(*verb) == 0
+    assert "needs-human" in t.labels(7)
+    assert approved(t) == [waits(8, 13)]
+
+
+def test_a_pr_whose_issue_waits_on_the_human_is_not_listed(t):
+    t.three()
+    t.seed.labels(8, "orch:done", "needs-human")
+
+    assert t.tick() == 0
+    assert [item["pr"] for item in approved(t)] == [12, 14]
+
+
+def test_a_pr_whose_sync_session_the_tick_stops_instead_of_starting_leaves_the_list(t):
+    t.three()
+    t.seed.labels(8, "orch:done", "orch:sync")
+
+    # No side checkout here holds the issue.
+    assert t.tick() == 0
+    assert "needs-human" in t.labels(8)
+    assert [item["pr"] for item in approved(t)] == [12, 14]
+
+
+def unchecked(t, pr, error="HTTP 502"):
+    """The approval of PR #<pr> has too many newer comments for the listing to tell,
+    and reading the PR alone fails with <error>."""
+    for _ in range(20):
+        t.seed.pr_comment(pr, "ann", iso(NOW), "Nice.")
+    t.seed.fail("adapter_pr_label_added", error)
+
+
+def test_a_pr_whose_approval_was_not_checked_keeps_its_entry_after_the_others(t):
+    t.set("merge-batch", "1")
+    t.three()
+    t.claim(7, host="other-host", phase="sync")
+    assert t.tick() == 0
+    assert approved(t) == in_the_batch()
+    unchecked(t, 12)
+    t.seed.pr_title(12, "A newer title")
+    # A PR no file has listed yet has no entry to keep.
+    t.behind(10, 11)
+    unchecked(t, 11)
+
+    assert t.tick() == 0
+    assert approved(t) == [waits(8, 13), waits(9, 14), waits(7, 12)]
+
+
+@pytest.mark.parametrize("change", [
+    lambda t: t.seed.pr_labels(12),
+    lambda t: t.seed.labels(7, "orch:done", "needs-human"),
+], ids=["its label is off", "its issue waits on the human"])
+def test_an_unchecked_pr_is_dropped_once_github_shows_it_waits_no_more(t, change):
+    t.set("merge-batch", "1")
+    t.three()
+    t.claim(8, host="other-host", phase="sync")
+    t.claim(7, host="other-host", phase="sync")
+    assert t.tick() == 0
+    unchecked(t, 12)
+    change(t)
+
+    assert t.tick() == 0
+    assert [item["pr"] for item in approved(t)] == [13, 14]
+
+
 # --- a tick that does not reach its end, and reads that fail ------------------------
 
 
@@ -277,13 +441,17 @@ def test_a_write_after_the_queue_part_that_fails_is_warned_of_and_made_up_for_at
     lambda t: t.seed.fail("adapter_prs_open_labelled", "HTTP 502"),
     lambda t: t.seed.fail("adapter_issues_state_labels", "HTTP 502"),
     lambda t: setattr(t.git, "fetch_prune", lambda *_: GitFailure(1, "fatal: no origin\n")),
-], ids=["the approvals", "their issues", "the batch branches"])
-def test_a_failed_read_keeps_the_last_data_and_read_time(t, fail):
+    lambda t: unchecked(t, 13, API_LIMIT + "\n"),
+], ids=["the approvals", "their issues", "the batch branches", "one approval, as a pause begins"])
+def test_a_queue_part_that_ends_before_its_first_step_keeps_the_last_data_and_read_time(t, fail):
+    t.set("merge-batch", "1")
     merged_alone(t)
+    t.behind(8, 13)
+    t.seed.pr_title(13, "Widget 13")
     assert t.tick() == 0
     before = without_the_unapproved(t)
-    # So that there are issues to read.
-    t.behind(8, 13)
+    assert (before["approved"], len(before["merged"])) == ([waits(8, 13)], 1)
+    t.behind(9, 14)
     fail(t)
 
     t.after(60)
@@ -299,11 +467,12 @@ def test_a_failed_first_read_leaves_the_part_out(t):
 
 
 @pytest.mark.parametrize("change", [
-    {"read_at": 5}, {"work": {}}, {"approved": [3]}, {"merged": [{"issue": 7}]},
+    {"read_at": 5}, {"work": {}}, {"approved": [3]}, {"approved": [{"issue": 7}]}, {"merged": [{"issue": 7}]},
     {"merged": [dict(merge(7, 12), pr="12")]}, {"merged": [dict(merge(7, 12), merged_at=None)]},
     {"unapproved": []}, {"unapproved": {"items": []}},
     {"unapproved": {"read_at": iso(NOW), "items": [{"issue": 7}]}},
-], ids=["read_at", "work", "approved", "a merge with no PR", "its PR", "its time", "unapproved",
+], ids=["read_at", "work", "approved", "an approved PR with no number",
+        "a merge with no PR", "its PR", "its time", "unapproved",
         "unapproved with no read time", "an unapproved with no PR"])
 def test_a_last_part_of_a_wrong_shape_is_replaced(t, change):
     assert t.tick() == 0

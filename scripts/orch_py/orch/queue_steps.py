@@ -38,7 +38,7 @@ from orch.batch_suspects import suspects_forget, suspects_read
 from orch.common import warn
 from orch.gh import GhFailed, OpenPr, gh_reason
 from orch.git import RefCommit
-from orch.merge_approval import QueuedPr
+from orch.merge_approval import Approvals, QueuedPr
 from orch.merge_batch import conflicts
 from orch.merge_queue import Place, Placed, known_tip, queue_order
 from orch.merge_step import QueueRun, front_step
@@ -64,17 +64,18 @@ def fix_goes_first(readings: TickReadings, pr: QueuedPr) -> bool:
         return False
 
 
-def queue_steps(run: QueueRun, queued: List[QueuedPr]) -> Optional[Set[str]]:
+def queue_steps(run: QueueRun, approvals: Approvals) -> Set[str]:
     """The tick's steps of the merge queue, at most one per base branch, on
-    the PRs <queued> that <run>'s approver found approved, a failing base's fix
+    the PRs that <run>'s approver found approved, by <approvals>, a failing base's fix
     first (fix_goes_first): the issues whose claim a step left held. A base with a
     batch branch or suspects has a step also where none of its PRs is queued. The PRs
     <run> leaves waited for are then those these steps found. A GitHub pause holding
     after a step ends them. Where the batch branches, or the open PRs where there is
-    such a branch, cannot be listed, no step is taken, and the answer is None."""
+    such a branch, cannot be listed, no step is taken. Else the status file is told
+    of the queue before the first one."""
     held: Set[str] = set()
     run.left.waited.clear()
-    queues = queue_order(run.tick_run.ap.git, run.readings.bases, queued,
+    queues = queue_order(run.tick_run.ap.git, run.readings.bases, approvals.queued,
                          lambda pr: fix_goes_first(run.readings, pr))
     try:
         branches = batch_branches(run.tick_run.ap.git)
@@ -83,7 +84,10 @@ def queue_steps(run: QueueRun, queued: List[QueuedPr]) -> Optional[Set[str]]:
     except GhFailed as failed:
         warn("could not list the merge batches: %s - the merge queue waits for the next tick"
              % gh_reason(failed.stderr))
-        return None
+        return held
+    run.status.queue_read(approvals.read_at,
+                          [placed.pr for queue in queues.values() for placed in queue],
+                          approvals.unchecked, batches)
     main = run.tick_run.main
     waits_end_but(main, BATCH_WAITS, {pr.number for pr in batches.values()}, ())
     for base in dict.fromkeys([*queues, *branches, *suspects_read(main)]):
@@ -188,6 +192,8 @@ def _base_step(run: QueueRun, base: str, queue: List[Placed], listed: Optional[O
             warn("PR #%d: could not read this merge batch: %s - the merge queue of %s waits for"
                  " the next tick" % (listed.number, gh_reason(failed.stderr), base))
             return set()
+        run.status.batch_holds(
+            base, {held.number for held in batch.record.prs} if batch is not None else ())
     if batch is not None:
         tick_run = run.tick_run
         if batch.record.clone != host_id(tick_run.ap.env, tick_run.main):

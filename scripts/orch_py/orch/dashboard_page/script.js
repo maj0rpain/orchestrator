@@ -5,6 +5,7 @@
 
 const ASK_EVERY_MS = 10_000;
 const ANSWER_WITHIN_MS = 8_000;
+const LISTED_MAX = 5; // the most waiting PRs that are not folded behind a line
 const USAGE_FRESH_SECONDS = 3600; // an older reading of the usage shows its age
 
 const STATES = {
@@ -429,11 +430,26 @@ function unapprovedWords({ length }) {
     ? "1 finished PR waits for your approval" : `${length} finished PRs wait for your approval`;
 }
 
+function approvedEntry(item, repo) {
+  const details = [[repoName(repo)], ["issue ", link(`#${item.issue}`, item.url)],
+    [`into ${item.base}`]];
+  if (item.in_batch) details.push(["in the batch being tested"]);
+  return element("li", "", titleLine(item, `PR ${item.pr.name}`, item.pr.url),
+    quietLine(details));
+}
+
+// The approved PRs in the queue's order, more than LISTED_MAX of them folded.
+function approvedLines(approved, repoOf) {
+  const entries = approved.map((item) => approvedEntry(item, repoOf(item)));
+  if (entries.length <= LISTED_MAX) return entries;
+  return [listLine("approved", `${entries.length} approved PRs in the merge queue`, entries)];
+}
+
 // The section Merging, hidden while it has nothing to show.
 function showMergeQueue(repoOf, isShown) {
-  const [merged, unapproved] = [data.merge_queue.merged, data.merge_queue.unapproved]
-    .map((items) => items.filter(isShown));
-  const lines = [];
+  const { approved, merged, unapproved } = Object.fromEntries(
+    Object.entries(data.merge_queue).map(([name, items]) => [name, items.filter(isShown)]));
+  const lines = approvedLines(approved, repoOf);
   if (merged.length) {
     lines.push(listLine("merged", mergedWords(merged),
       merged.map((item) => mergedEntry(item, repoOf(item)))));

@@ -256,6 +256,12 @@ def merge(pr, ago, **changes):
             "batch_pr": None, **changes}
 
 
+def waits(issue, pr, **changes):
+    """An item of merge_queue's approved list: PR #<pr> of issue #<issue> into main."""
+    return {"issue": issue, "title": "Add a cart", "pr": pr, "base": "main", "in_batch": False,
+            **changes}
+
+
 def queue_put(machine, project, repo="acme/shop", queue=None, **lists):
     """The status file of the autopilot <project> for <repo>, with the running issue #1
     and the part merge_queue holding <lists>, or being <queue>."""
@@ -316,7 +322,7 @@ def unapproved(*pairs):
 def test_a_pr_without_an_approval_links_to_itself_and_its_issue(machine):
     queue_put(machine, "shop", unapproved=unapproved((7, 12)))
 
-    assert machine.data()["merge_queue"] == {"merged": [], "unapproved": [{
+    assert machine.data()["merge_queue"] == {"approved": [], "merged": [], "unapproved": [{
         "project": "shop", "issue": 7, "url": "https://github.com/acme/shop/issues/7",
         "title": "Add a cart",
         "pr": {"name": "#12", "url": "https://github.com/acme/shop/pull/12"}}]}
@@ -332,10 +338,32 @@ def test_prs_without_an_approval_are_each_repo_s_oldest_issue_first_the_repos_in
         ("blog", 5), ("shop", 4), ("blog", 7), ("shop", 30), ("blog", 9)]
 
 
+def test_an_approved_pr_links_its_pr_and_its_issue_and_says_where_it_waits(machine):
+    queue_put(machine, "shop", approved=[waits(7, 12, base="uat", in_batch=True)])
+
+    assert machine.data()["merge_queue"]["approved"] == [{
+        "project": "shop", "issue": 7, "url": "https://github.com/acme/shop/issues/7",
+        "title": "Add a cart", "base": "uat", "in_batch": True,
+        "pr": {"name": "#12", "url": "https://github.com/acme/shop/pull/12"}}]
+
+
+def test_the_approved_prs_keep_each_repo_s_order_every_repo_s_first_before_any_second(machine):
+    queue_put(machine, "blog", "acme/blog", approved=[waits(9, 3), waits(2, 1), waits(5, 2)])
+    queue_put(machine, "quiet", "acme/quiet")
+    queue_put(machine, "shop", approved=[waits(4, 8), waits(1, 9)])
+
+    assert [(item["project"], item["pr"]["name"])
+            for item in machine.data()["merge_queue"]["approved"]] == [
+        ("blog", "#3"), ("shop", "#8"), ("blog", "#1"), ("shop", "#9"), ("blog", "#2")]
+
+
 @pytest.mark.parametrize("queue", [
     [], {"read_at": iso(NOW), "items": []}, {"work": [], "approved": [], "merged": []},
     {"read_at": iso(NOW), "work": [], "approved": [], "merged": [{"issue": 7}]},
-], ids=["no object", "another part's", "no read time", "a merge with no PR"])
+    *({"read_at": iso(NOW), "work": [], "approved": [{**waits(7, 12), **change}], "merged": []}
+      for change in ({"pr": "12"}, {"base": None}, {"in_batch": None})),
+], ids=["no object", "another part's", "no read time", "a merge with no PR",
+        "an approved PR's number", "its base", "whether it is in the batch"])
 def test_a_merge_queue_of_a_wrong_shape_costs_only_itself(machine, queue):
     queue_put(machine, "shop", queue=queue)
     queue_put(machine, "zoo", "acme/zoo", merged=[merge(12, 5)])
@@ -353,7 +381,7 @@ def test_a_status_file_without_the_merge_queue_shows_no_merges_and_needs_no_upda
 
     data = machine.data()
 
-    assert data["merge_queue"] == {"merged": [], "unapproved": []}
+    assert data["merge_queue"] == {"approved": [], "merged": [], "unapproved": []}
     assert (data["repos"][0]["state"], len(data["running"])) == ("reporting", 1)
 
 

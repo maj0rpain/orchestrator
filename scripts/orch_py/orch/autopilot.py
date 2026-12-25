@@ -209,8 +209,8 @@ from orch.issue_timeline import (Entry, timeline_answers, timeline_body, timelin
                                  timeline_handoff, timeline_question, timeline_read_or_die,
                                  timeline_read_or_raise, timeline_reentered, timeline_replied)
 from orch.marked_comment import marked_comment_write
-from orch.merge_approval import (MERGE_LABEL, MERGE_LABEL_ENTRY, Approver, OpenPrs,
-                                 OpenPrsReading, QueuedPr, Upkeep)
+from orch.merge_approval import (MERGE_LABEL, MERGE_LABEL_ENTRY, Approvals, Approver, OpenPrs,
+                                 OpenPrsReading, QueuedPr, Upkeep, flow_issue_of)
 from orch.merge_queue import known_tip
 from orch.merge_settle import base_settled
 from orch.merge_step import QueueRun
@@ -1709,7 +1709,7 @@ def breakage_file(watch: BasesWatch, base: str, ci: BaseCi, failing: FailingComm
 
 
 def approvals_tend(tick_run: TickRun, approver: Approver, bases: BaseReadings,
-                   held: Set[str]) -> Optional[List[QueuedPr]]:
+                   held: Set[str]) -> Optional[Approvals]:
     """The tick's upkeep of the merge approvals: one listing of the open PRs
     carrying orch:merge, fork PRs dropped, one read of all their issues, then
     <approver>'s tend on each, <held> naming the issues with a claim held. A PR
@@ -1721,8 +1721,10 @@ def approvals_tend(tick_run: TickRun, approver: Approver, bases: BaseReadings,
     label, so it needs no label check. Then it ends the merge queue's wait on
     every PR it did not find waiting its turn on the approval, and at the
     head, that wait began with; one it could not read keeps its wait. Its
-    answer is the PRs it found holding an approval, the merge queue, None where
-    it tended none for a failed read."""
+    answer is the Approvals it found, None where it tended none for a failed
+    read."""
+    # Taken before the read, so that the approvals are never older than it says.
+    read_at = epoch_iso(int(tick_run.ap.clock()))
     try:
         labelled = approver.labelled_prs()
     except GhFailed as failed:
@@ -1761,7 +1763,10 @@ def approvals_tend(tick_run: TickRun, approver: Approver, bases: BaseReadings,
         if github_paused(tick_run):
             break
     waits_end_but(tick_run.main, QUEUE_WAITS, unread, waiting)
-    return queued
+    on_human = {issue for issue, standing in standings.items() if standing.human}
+    unchecked = {pr.number for pr in labelled
+                 if pr.number in unread and flow_issue_of(pr.head) not in on_human}
+    return Approvals(read_at, queued, unchecked)
 
 
 def queue_part(tick_run: TickRun, readings: TickReadings, held: Set[str],
@@ -1772,24 +1777,21 @@ def queue_part(tick_run: TickRun, readings: TickReadings, held: Set[str],
     queue's steps on the PRs it found approved (queue_steps), on the tick's
     <readings>, by the <settings> and with the <labels_check> of a step's
     claim. The steps put in <left> the PRs they wait for and the
-    bases yet to settle, and tell <status> of each PR they merge; the PRs found
-    approved are told to it before them. Where the upkeep failed, or a GitHub pause
-    holds after it, no step is taken and <left> stays as it was. Once all that is
-    over the status file is written. The issues whose claim a step left held."""
+    bases yet to settle, and tell <status> of the queue and what becomes of its PRs;
+    the PRs found approved are told to it before them. Where the upkeep failed, or a
+    GitHub pause holds after it, no step is taken and <left> stays as it was. Once all
+    that is over the status file is written. The issues whose claim a step left held."""
     approver = Approver(tick_run.gh)
-    # Taken before the read, so that the approvals are never older than it says.
-    approvals_read_at = epoch_iso(int(tick_run.ap.clock()))
-    queued = approvals_tend(tick_run, approver, readings.bases, held)
-    status.approvals_read(pr.number for pr in queued or [])
-    left_held: Optional[Set[str]] = None
-    if queued is not None and not github_paused(tick_run):
+    approvals = approvals_tend(tick_run, approver, readings.bases, held)
+    if approvals is not None:
+        status.approvals_read(pr.number for pr in approvals.queued)
+    left_held: Set[str] = set()
+    if approvals is not None and not github_paused(tick_run):
         queue_run = QueueRun(tick_run, approver, readings, settings.grace, settings.merge_batch,
                              labels_check, left, status)
-        left_held = queue_steps(queue_run, queued)
-    if left_held is not None:
-        status.queue_stepped(approvals_read_at)
+        left_held = queue_steps(queue_run, approvals)
     status.queue_part_over()
-    return left_held or set()
+    return left_held
 
 
 def pr_failed(gh, pr: OpenPr) -> Tuple[str, ...]:
@@ -2910,6 +2912,8 @@ def tick_pass(tick_run: TickRun, settings: TickSettings, status: StatusFile,
             # still next, held back by the pause.
             return True
         status.passed_over(issue)
+        if not claim_kept:
+            status.issue_stopped(issue)
     return False
 
 
