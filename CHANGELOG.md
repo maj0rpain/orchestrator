@@ -1,5 +1,11 @@
 # Changelog
 
+## 7.10.13
+
+The test suite drops one duplicated test case: a root read that fails with an
+empty stderr was asserted by two tests of the entry point, and one of them still
+asserts it. The plugin's behaviour does not change.
+
 ## 7.10.12
 
 Correct the review noun's docstrings, the module's and `ReviewCall`'s, on which path a helper's refusal names: a cross-noun or shared helper handed the checkout's handle names its root, and one handed the directory, or a path under it, names the directory. No behaviour changes.
