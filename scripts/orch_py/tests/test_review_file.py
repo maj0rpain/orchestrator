@@ -13,7 +13,7 @@ import tempfile
 import pytest
 
 from conftest import (CLAUDE, GH_502, hold_flow, labels_doc, lines, orch_review, snapshot,
-                      write_labels_doc, writes_gh)
+                      write, write_labels_doc, writes_gh)
 
 PR_URL = "https://ghe.example.com/x/y/pull/7"
 USAGE = ("orch: usage: orch.sh review file <major|nit> <title> --axis <spec|standards>"
@@ -114,6 +114,20 @@ def test_flags_in_any_order_a_spec_question_a_range_and_padded_values_file_trimm
         ("review:major", "d93f0b", "Review finding filed at major severity"),
         ("needs-triage", "e4e669", "Not yet triaged"),
         ("bug", "d73a4a", "Something isn't working")]
+
+
+def test_a_finding_whose_last_fence_never_closes_files_with_it_closed_before_the_labels(
+        root, seed, filing, parts, tmp_path, capsys):
+    write(tmp_path, "finding.md", "The reviewer quoted:", "", "~~~~sh", "make test")
+    seed.next_issue(19)
+
+    assert orch_review(seed, root, "file", "nit", "Quotes a command", *parts) == 0
+    assert capsys.readouterr() == ("19\n", "")
+    assert seed.body_of(19) == lines(
+        "The reviewer quoted:", "", "~~~~sh", "make test", "~~~~", "", "**Axis:** Standards", "",
+        "**Severity:** nit - Misleads a reader", "", "**Location:** `scripts/a.sh:12` at abc1234",
+        "", "**PR:** " + PR_URL, "", "**Why not fixed in the loop:** found in the final iteration",
+        "")
 
 
 def test_a_nit_files_making_its_label_and_the_triage_label_a_repo_lacks(
