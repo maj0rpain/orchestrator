@@ -90,8 +90,8 @@ class OriginGh(TickCountingGh):
     def commits_compared(self, base, head):
         behind = git_of(self.origin, "rev-list", "%s..%s" % (head, base))
         ahead = git_of(self.origin, "rev-list", "--reverse", "%s..%s" % (base, head)).split()
-        status = "diverged" if behind else "ahead"
-        return Comparison(COMPARE_STATUSES[status], [Commit(sha, "a commit") for sha in ahead])
+        relation = "diverged" if behind else "ahead"
+        return Comparison(COMPARE_STATUSES[relation], [Commit(sha, "a commit") for sha in ahead])
 
 
 def late(head):

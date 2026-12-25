@@ -557,13 +557,15 @@ class StatusFile:
         _batch_over(self._approved_on(base))
         self.work_on(base).batch_gone()
 
-    def base_left(self, base: str, failing: Sequence[str], suspects: Container[int]) -> None:
+    def base_left(self, base: str, failing: Optional[Sequence[str]],
+                  suspects: Container[int]) -> None:
         """The merge queue's step on <base> is over: its item is what the steps told of it
         (work_on) comes to, none where that is nothing, and the last one where they could
-        not judge it. <failing> are the failed checks of its CI by the newest reading, and
-        <suspects> its suspects, by number, which count while they are approved."""
+        not judge it. <failing> are the failed checks of its CI by the newest reading, None
+        where that failed, so that <base> was not judged either, and <suspects> its
+        suspects, by number, which count while they are approved."""
         base_work = self.work_on(base)
-        if base_work.unjudged:
+        if base_work.unjudged or failing is None:
             return
         splitting = self._is_splitting(base, suspects)
         left = base_work.left(bool(self._approved_on(base)), bool(failing), splitting)

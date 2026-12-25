@@ -471,6 +471,42 @@ def test_a_base_that_could_not_be_judged_keeps_its_last_item(t, change, gh_class
     assert work(t) == [item("ci", 12, 13, 14, batch=batch)]
 
 
+def in_a_sync_session(t):
+    """PR #12 is the one approved, in a sync session of another host: the item's PRs."""
+    t.behind(7, 12, "orch:sync")
+    t.claim(7, host="other-host", phase="sync")
+    return ()
+
+
+def a_batch_in_a_session(t):
+    """The open batch, one of whose issues is claimed: the item's PRs."""
+    under_test(t)
+    t.claim(8, host="other-host", phase="sync")
+    return 12, 13, 14
+
+
+def alone_in_a_session(t):
+    """PRs go one at a time, and the one whose turn it is is claimed: the item's PRs."""
+    alone(t)
+    t.claim(7, host="other-host", phase="merge")
+    return ()
+
+
+@pytest.mark.parametrize("wait", [in_a_sync_session, a_batch_in_a_session, alone_in_a_session])
+def test_a_held_base_whose_ci_could_not_be_read_keeps_its_last_item(t, wait):
+    prs = wait(t)
+    failing_base(t)
+    assert t.tick() == 0
+    held = work(t)
+    batch = t.batches()[0] if prs else None
+    assert held == [item("held", *prs, batch=batch, failing=SUITE)]
+
+    t.seed.fail_times("adapter_commit_checks", 1, "HTTP 502")
+    t.after(60)
+    assert t.tick() == 0
+    assert work(t) == held
+
+
 def test_a_base_whose_next_batch_git_could_not_build_keeps_its_last_item(t):
     t.behind(7, 12)
     t.seed.pr_title(12, "Widget 12")

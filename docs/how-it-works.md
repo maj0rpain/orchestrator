@@ -899,8 +899,10 @@ whether or not a dashboard reads them (see **Dashboard**):
   limit pause. A tick that a pause ends early writes it too, with the last data
   of what it did not read. As soon as the merge queue has run, in a tick or
   between two, its part and the file's time are written at once, so a tick that
-  dies later loses no merge. The list of merges and the reasons a batch left PRs
-  out are kept in this file alone: a lost file loses them, and nothing else. For
+  dies later loses no merge. Kept in this file alone are the list of merges, the
+  reasons a batch left PRs out, when each state of the merge queue began, and
+  the last data of what could not be read since. A lost file loses these and
+  nothing else: how long a state has lasted then counts from the next tick. For
   this file alone the tick lists the `needs-human` issues, and reads the
   comments of those that have changed since it last read them.
 - **`history.jsonl`**, the history file: a line for each ended session, with its

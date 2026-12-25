@@ -172,11 +172,13 @@ class BaseReadings:
             raise reading
         return reading
 
-    def known_failed(self, base: str) -> List[str]:
+    def known_failed(self, base: str) -> Optional[List[str]]:
         """The names of the failed checks of the newest BaseCi of the branch <base>, none
-        where this tick holds no BaseCi of it. Reads nothing."""
+        where this tick has not read it; None where that read failed. Reads nothing."""
         reading = self._newest.get(base)
-        return reading.failed if isinstance(reading, BaseCi) else []
+        if isinstance(reading, GhFailed):
+            return None
+        return [] if reading is None else reading.failed
 
     def tip(self, base: str) -> str:
         """The tip of the branch <base>: that of the newest BaseCi, or fetched
