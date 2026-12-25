@@ -458,7 +458,7 @@ def a_refusal(t):
 
 
 def refused_for_a_tick(t):
-    assert t.tick(config_set_through=staticmethod(refused)) == 0
+    assert t.tick(config_set_through=refused) == 0
 
 
 def a_refusal_whose_stop_is_left_unfinished(t):
@@ -470,7 +470,7 @@ def a_refusal_whose_stop_fails_its_read(t):
         t.seed.fail_times("adapter_pr_for_approval", 1, "HTTP 502")
         return refused(key)
 
-    assert t.tick(config_set_through=staticmethod(unread_then_refused)) == 0
+    assert t.tick(config_set_through=unread_then_refused) == 0
 
 
 def into_an_up_to_date_branch_for_a_tick(t, gh_class=OriginGh):
@@ -604,7 +604,7 @@ def a_failed_read_before_the_stop_at_the_limit(t):
         return unanswered_push(lands=False)(land)
 
     t.after(HOUR)
-    assert t.tick(push_through=staticmethod(unread_then_unreached)) == 0
+    assert t.tick(push_through=unread_then_unreached) == 0
 
 
 def the_stop_at_the_limit_left_unfinished(t):
