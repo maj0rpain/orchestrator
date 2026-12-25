@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import API_LIMIT
+from conftest import API_LIMIT, iso
 from orch.gh import GhFailed
 from orch.gh_fake import SeededCheck
 from orch.git import GitFailure
@@ -50,8 +50,10 @@ def test_a_failing_base_has_its_failed_jobs_rerun_once(t, capsys, setting):
         "the CI of main fails at %s: reran the failed jobs of Actions run 42\n"
         "the CI of main fails at %s: reran the failed jobs of Actions run 43\n" % (TIP, TIP), "")
 
-    t.seed.commit_checks(TIP, PASSED, failed(42, attempt=2), failed(42, "lint", 2),
-                         failed(43, "docs", 2))
+    for run in (42, 43):
+        t.seed.run_started(run, iso(NOW))
+    t.seed.commit_checks(TIP, PASSED, SeededCheck("pending", "suite", attempt="2", run="42"),
+                         failed(42, "lint", 2), failed(43, "docs", 2))
     assert t.tick() == 0
     assert t.seed.reruns() == ["42", "43"]
     assert capsys.readouterr() == ("", "")
@@ -104,8 +106,7 @@ def test_a_run_left_out_of_a_human_s_rerun_is_asked_for_and_none_on_another_comm
 @pytest.mark.parametrize("answer, line", [
     ("gh: Resource not accessible by personal access token (HTTP 403)",
      "orch: the CI of main fails at %s: GitHub refused to rerun the failed jobs of Actions run 42:"
-     " gh: Resource not accessible by personal access token (HTTP 403) - the next tick asks"
-     " again\n"),
+     " gh: Resource not accessible by personal access token (HTTP 403)\n"),
     ("gh: Bad Gateway (HTTP 502)",
      "orch: the CI of main fails at %s: GitHub did not answer the rerun of the failed jobs of"
      " Actions run 42: gh: Bad Gateway (HTTP 502) - the next tick asks again\n"),
@@ -190,8 +191,8 @@ def test_open_prs_that_cannot_be_listed_leave_the_configured_base_watched(t, cap
     assert t.tick() == 0
     assert t.seed.reruns() == ["40"]
     assert capsys.readouterr().err == (
-        "orch: could not list the open PRs: HTTP 502 - of the base branches only main is watched"
-        " this tick\n")
+        "orch: could not list the open PRs: HTTP 502 - of the base branches this tick watches"
+        " only main\n")
 
 
 # --- when it runs, and what it reads ------------------------------------------------

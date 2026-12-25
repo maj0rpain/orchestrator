@@ -136,9 +136,15 @@ orch.sh - deterministic operations for the orchestrator flow
                               the issues of merged PRs. Unless an early GitHub
                               pause holds the tick, it then reads the CI of
                               the base branch in effect and of the base of each
-                              flow's open PR and reruns the failed GitHub
-                              Actions jobs of a failing one, once until it is
-                              green again (not with base-breakage off); then it
+                              flow's open PR and open base-broken issue, reruns
+                              the failed GitHub Actions jobs of a failing one,
+                              once until it is green again, and when that does
+                              not help files one issue labelled base-broken: the
+                              failed checks, what the rerun did, the first
+                              failing commit, the PRs merged since the last
+                              green one and the end of the log (with
+                              base-breakage fix, orch:spec too; with off it
+                              reruns and files nothing); then it
                               records the head of each PR given orch:merge by
                               hand and takes the label off, with a comment,
                               where it cannot count or others have pushed
@@ -153,7 +159,7 @@ orch.sh - deterministic operations for the orchestrator flow
                               Then, unless
                               a usage limit pause or an early GitHub pause holds
                               the tick, it runs the hourly housekeeping (first
-                              checks the nine labels, as the tick does
+                              checks the ten labels, as the tick does
                               before its first label write - a stale stop,
                               paused or not, a sync request or a claim, the
                               merge queue's and a recovery sync's included -

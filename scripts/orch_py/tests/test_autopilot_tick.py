@@ -28,6 +28,7 @@ from conftest import (API_LIMIT, PROC_START as START, LabelWritesGh, hold_flow, 
                       main_checkout_lookups, orch_autopilot, proc_add, seed_full_label_page,
                       unreadable)
 from orch import autopilot, liveness, standing
+from orch.breakage_issue import BROKEN_LABEL_ENTRY
 from orch.common import file_write, read_raw
 from orch.gh_fake import FakeGh
 from orch.merge_approval import MERGE_LABEL_ENTRY
@@ -427,7 +428,7 @@ def seed_labels(seed, skip=None, cased=(), **changed):
     each label of <changed>'s keys (underscores for colons) with its
     (colour, description) replaced."""
     spelled = {name.lower(): name for name in cased}
-    for name, colour, description in label_entries() + [MERGE_LABEL_ENTRY]:
+    for name, colour, description in label_entries() + [MERGE_LABEL_ENTRY, BROKEN_LABEL_ENTRY]:
         if name != skip:
             seed.label(spelled.get(name, name),
                        *changed.get(name.replace(":", "_"), (colour, description)))
@@ -470,6 +471,7 @@ def test_a_tick_with_no_stamp_gives_a_repo_with_no_labels_every_flow_label_and_t
 
     assert t.tick() == 0
     assert sorted(t.seed.repo_labels()) == [
+        ("base-broken", "b60205", "The CI of a base branch is broken"),
         ("needs-human", "d93f0b", "Waiting on the human"),
         ("orch:done", "c2e0c6", "Autopilot flow: done"),
         ("orch:implement", "0e8a16", "Autopilot flow: implement phase next"),

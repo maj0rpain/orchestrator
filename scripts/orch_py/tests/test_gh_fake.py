@@ -7,8 +7,8 @@ import pytest
 
 from conftest import (BLOCKER_LISTING, FLOW_LISTING, FOREIGN_BLOCKER, FOREIGN_MERGE,
                       MAIN_MERGE, UAT_MERGE, blocker_line, fake)
-from orch.gh import (ApprovalPr, CommitCheck, GhFailed, IssueBlocker, LabelAddition, ListedPr,
-                     PrStateRefs, Unparsed)
+from orch.gh import (ApprovalPr, AuthoredIssue, Authorship, CommitCheck, GhFailed, IssueBlocker,
+                     LabelAddition, ListedPr, PrStateRefs, Unparsed)
 from orch.gh_fake import FakeGh, SeededCheck
 
 
@@ -412,14 +412,42 @@ def test_a_commit_s_check_run_again_counts_by_its_latest_start_and_keeps_its_sui
     seed.commit_checks("a" * 40, SeededCheck("pass", "suite", rerun, triggered, "2"),
                        SeededCheck("fail", "suite", triggered, triggered), ("skipping", "lint"),
                        SeededCheck("pass", "deploy", triggered, triggered, ""),
-                       SeededCheck("fail", "docs", run="4242"))
+                       SeededCheck("fail", "docs", run="4242", job="7"))
 
     assert fake(seed).commit_checks("a" * 40) == [
         CommitCheck("pass", "suite", "", triggered, triggered, 2),
         CommitCheck("skipping", "lint", "", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z", 1),
         CommitCheck("pass", "deploy", "", triggered, triggered, None),
-        CommitCheck("fail", "docs", "https://github.com/acme/widgets/actions/runs/4242/job/1",
+        CommitCheck("fail", "docs", "https://github.com/acme/widgets/actions/runs/4242/job/7",
                     "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z", 1)]
+
+
+def test_the_prs_merged_by_commits_are_the_stored_ones_with_that_merge_commit_and_base(seed):
+    for n, state, base, sha in [(6, "merged", "main", "a"), (7, "merged", "main", "b"),
+                                (8, "merged", "uat", "a"), (9, "open", "main", "a"),
+                                (10, "merged", "main", "c")]:
+        seed.pr(n, state, "topic", base)
+        seed.pr_merge_commit(n, sha * 40)
+
+    assert fake(seed).prs_merged_by(["b" * 40, "a" * 40], "main") == [7, 6]
+
+
+def test_a_run_started_at_the_epoch_unless_seeded_otherwise(seed):
+    seed.run_started(42, "2026-03-01T12:00:00Z")
+
+    assert [fake(seed).run_started_at(run) for run in (42, 43)] == [
+        "2026-03-01T12:00:00Z", "1970-01-01T00:00:00Z"]
+
+
+def test_an_authored_listing_gives_the_open_issues_with_the_label(seed):
+    seed.issue(7, "open", "base-broken")
+    seed.authorship(7, "eve", "NONE", editor="bob")
+    seed.body(7, "text\n")
+    seed.issue(8, "closed", "base-broken")
+    seed.issue(9, "open", "bug")
+
+    assert fake(seed).issues_labelled_authored("base-broken") == [
+        AuthoredIssue(7, Authorship("eve", "NONE", "bob", ""), "text\n")]
 
 
 def test_a_user_has_write_access_unless_seeded_otherwise(seed):

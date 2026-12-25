@@ -50,7 +50,7 @@ from orch.base_ci import base_ci_verdict
 from orch.branch import discard_own_branch_work
 from orch.checkout import BoundCheckout
 from orch.ci import (FAILING_BUCKETS, RUNS_SEGMENT, CiCall, ci_counted, ci_once, ci_ready_gate,
-                     ci_wait, linked_run)
+                     ci_wait, linked_job, linked_run)
 from orch.filed_finding import (FILED_AXES, FILED_SEVERITIES, FindingBody, category_for_axis,
                                 category_label, filing_labels_ready,
                                 finding_body_parse, finding_body_render, finding_flags_parse,
@@ -465,12 +465,8 @@ def _standards(args: List[str], call: ReviewCall) -> None:
 
 # --- review rerun and review ci-log ---------------------------------------------
 
-# Where an Actions job's id starts in a check's link.
-JOB_SEGMENT = "/job/"
-# A link to an Actions run: the segment, then a digit; and to one of its jobs.
+# A link to an Actions run: the segment, then a digit.
 RUN_LINK = re.compile(re.escape(RUNS_SEGMENT) + "[0-9]")
-JOB_LINK = re.compile(re.escape(RUNS_SEGMENT) + "[0-9].*" + re.escape(JOB_SEGMENT) + "[0-9]")
-JOB_ID = re.compile("[0-9]*")
 # How many of a job log's last lines review ci-log prints.
 LOG_TAIL = 200
 
@@ -495,10 +491,10 @@ def _ci_log(args: List[str], call: ReviewCall) -> None:
     for check in checks:
         if check.bucket not in FAILING_BUCKETS:
             continue
-        if not JOB_LINK.search(check.link):
+        job = linked_job(check.link)
+        if not job:
             stdout_write("check %s is not a GitHub Actions run - no log to read\n" % check.name)
             continue
-        job = JOB_ID.match(check.link.rpartition(JOB_SEGMENT)[2]).group(0)
         try:
             log = gh.job_failed_log(job)
         except GhFailed as failed:

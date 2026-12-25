@@ -267,6 +267,7 @@ PASSED, FAILED, CANCELLED, RUNNING = (
 
 @pytest.mark.parametrize("failed", [FAILED, CANCELLED], ids=["failed", "cancelled"])
 def test_a_failing_base_holds_its_queue_with_one_line_until_a_check_passes(t, capsys, failed):
+    t.unwatched()
     t.approved(7, 12)
     t.approved(8, 13)
     # The tip has no checks and the commit before it still runs some.
@@ -318,6 +319,7 @@ RERUNNING = SeededCheck("pending", "suite", attempt="2")
     ([PASSED], "suite"),
 ], ids=["a failing base", "a green base a human reruns"])
 def test_a_base_being_rerun_holds_its_queue_until_the_rerun_has_passed(t, capsys, others, named):
+    t.unwatched()
     t.approved(7, 12)
     t.base(TIP, OLDER)
     t.seed.commit_checks(TIP, RERUNNING, *others)

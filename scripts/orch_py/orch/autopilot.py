@@ -16,7 +16,8 @@ history file, and the review budget record, and `tick` - the pause checks, the
 claims read and stale cleanup, with a dead session's line in that file,
 the done read, the merged-PR close through the Merged-PR close module
 in-process, the one rerun of a failing base branch's failed jobs, which the
-Base breakage module judges, the upkeep of the merge approvals, the merge
+Base breakage module judges, and the issue filed when that does not help, which
+the Breakage issue module writes, the upkeep of the merge approvals, the merge
 queue's steps, which the Merge queue module judges, the Merge sync module syncs and the Merge wait
 module times, the hourly housekeeping, which drops that file's lines older than
 a year, with the label check, at most once a tick, run first there and
@@ -54,20 +55,23 @@ from orch.agent import autopilot_setting_check, default_plugin_root
 from orch.autopilot_session import (LimitPause, autopilot_active, autopilot_dir, early_pause,
                                     epoch_iso, github_pause, iso_epoch, usage_pause)
 from orch.base import LookupAdapters, base_branch_into
-from orch.base_breakage import reruns_due
+from orch.base_breakage import FailingCommit, failing_commit, newest_green, rerun_results
 from orch.base_ci import base_commits_ci, base_commits_of, base_synced, contained_commit
 from orch.base_notice import base_notice_posted, base_notice_text
 from orch.blockers import open_references
 from orch.branch import branch_name_flow
+from orch.breakage_issue import (BROKEN_LABEL, BROKEN_LABEL_ENTRY, BUG, BreakageIssue,
+                                 breakage_body, breakage_labels, breakage_read, breakage_title,
+                                 open_breakage_issues)
 from orch.checkout import checkout_has_flow, main_checkout_or_die
 from orch.ci import (FAILING_BUCKETS, VERDICT_FAILING, VERDICT_RUNNING, ci_classify, ci_counted,
                      ci_grace_or_die)
 from orch.ci_stop import ci_stop_detail
 from orch.common import (canonical_number, capture, capture_quiet, comment_file_or_die, die,
                          err_line, exit_status, file_or_die, file_write_atomic, is_positive_int,
-                         lines_of, lines_print, plain_number, read_raw, read_text, rm_f,
+                         lines_of, list_join, lines_print, plain_number, read_raw, read_text, rm_f,
                          stderr_write, stdout_write, step_reason, subshell, warn)
-from orch.filed_finding import finding_untriaged
+from orch.filed_finding import filing_labels_ready, finding_untriaged, ready_label
 from orch.flow_state import (flow_state_file, flow_state_get_many, require_state_exists,
                              state_write_many)
 from orch.gh import (LABEL_READ_LIMIT, CandidateRow, ClaimRow, FlowRow, GhFailed, OpenPr, Pool,
@@ -133,9 +137,11 @@ AUTOPILOT_ROUNDS_DEFAULT = 2
 AUTOPILOT_BUDGET_DEFAULT = 3
 AUTOPILOT_GITHUB_RESERVE_DEFAULT = 20
 # What the tick does about a failing base branch: nothing, or rerun its failed
-# checks. file and fix differ only once the breakage has an issue.
+# checks and file an issue when that does not help; fix has autopilot start on
+# that issue at once.
 BASE_BREAKAGE_OFF = "off"
-BASE_BREAKAGES = (BASE_BREAKAGE_OFF, "file", "fix")
+BASE_BREAKAGE_FIX = "fix"
+BASE_BREAKAGES = (BASE_BREAKAGE_OFF, "file", BASE_BREAKAGE_FIX)
 
 # The autopilot setting names, in the order show prints them; settings prints
 # the same list, so the two never disagree.
@@ -1031,8 +1037,8 @@ def labels_ensure(gh, entries: List[Tuple[str, str, str]], outcome: str) -> None
 def labels_check_once(gh) -> Callable[[], None]:
     """The tick's once-per-tick label check over <gh>, run with its hourly
     housekeeping and just before its first label write: its first call runs
-    labels_ensure on the standing labels and the merge approval's, every
-    later call does nothing. A check that died ended the tick, so there is
+    labels_ensure on the standing labels, the merge approval's and the base
+    breakage's, every later call does nothing. A check that died ended the tick, so there is
     no failed check to remember."""
     checked = False
 
@@ -1040,7 +1046,8 @@ def labels_check_once(gh) -> Callable[[], None]:
         nonlocal checked
         if checked:
             return
-        labels_ensure(gh, label_entries() + [MERGE_LABEL_ENTRY], "the tick stops")
+        labels_ensure(gh, label_entries() + [MERGE_LABEL_ENTRY, BROKEN_LABEL_ENTRY],
+                      "the tick stops")
         checked = True
 
     return check
@@ -1275,59 +1282,153 @@ class TickReadings(NamedTuple):
         self.bases.tip_moved(base)
 
 
-def watched_bases(tick_run: TickRun, prs: OpenPrsReading) -> List[str]:
-    """The base branches whose CI the tick watches, each once: the repo's
-    configured one, then those of the flows' open PRs by <prs>, whose failed
-    listing is warned of and leaves the first alone."""
+def watched_bases(tick_run: TickRun, prs: OpenPrsReading, setting: str,
+                  issues: List[BreakageIssue]) -> List[str]:
+    """The base branches whose CI the tick watches, each once: by the
+    base-breakage <setting>, unless it is off, the repo's configured one, then
+    those of the flows' open PRs by <prs>, whose failed listing is warned of and
+    leaves the others; and always those of the open breakage <issues>."""
+    of_issues = [issue.base for issue in issues]
+    if setting == BASE_BREAKAGE_OFF:
+        return list(dict.fromkeys(of_issues))
     ap = tick_run.ap
     configured = base_branch_into(LookupAdapters.of(tick_run.gh, ap.git, ap.env, ap.pin))
     try:
         of_prs = prs.flow_bases()
     except GhFailed as failed:
-        warn("could not list the open PRs: %s - of the base branches only %s is watched this tick"
-             % (gh_reason(failed.stderr), configured))
+        watched = list_join(dict.fromkeys([configured, *of_issues]))
+        warn("could not list the open PRs: %s - of the base branches this tick watches only %s"
+             % (gh_reason(failed.stderr), watched))
         of_prs = []
-    return list(dict.fromkeys([configured, *of_prs]))
+    return list(dict.fromkeys([configured, *of_prs, *of_issues]))
 
 
-def bases_watch(tick_run: TickRun, readings: TickReadings) -> None:
-    """The tick's watch over its base branches (watched_bases), whose CI it
-    reads through <readings>, once each: base_rerun on each. A GitHub pause
-    holding ends it."""
-    for base in watched_bases(tick_run, readings.prs):
+def bases_watch(tick_run: TickRun, readings: TickReadings, setting: str,
+                labels_check: Callable[[], None]) -> None:
+    """The tick's watch over its base branches (watched_bases, by the
+    base-breakage <setting>), whose CI it reads through <readings>, once each:
+    base_watch on each. It lists the open issues of base breakages first, and
+    where that fails it warns and leaves every base for the next tick. A GitHub
+    pause holding ends it."""
+    try:
+        issues = open_breakage_issues(tick_run.gh)
+    except GhFailed as failed:
+        warn("could not list the open issues labelled %s: %s - no failing base branch is rerun and"
+             " no issue is filed this tick" % (BROKEN_LABEL, gh_reason(failed.stderr)))
+        return
+    oldest: Dict[str, BreakageIssue] = {}
+    for issue in issues:
+        oldest.setdefault(issue.base, issue)
+    for base in watched_bases(tick_run, readings.prs, setting, issues):
         if github_paused(tick_run):
             return
-        base_rerun(tick_run, readings.bases, base)
+        base_watch(tick_run, readings.bases, base, oldest.get(base),
+                   setting == BASE_BREAKAGE_FIX, labels_check)
 
 
-def base_rerun(tick_run: TickRun, bases: BaseReadings, base: str) -> None:
-    """Asks GitHub to rerun the failed jobs of each Actions run that is due on
-    the branch <base> by its CI in <bases> (reruns_due): the one rerun of its
-    failing stretch. A run refused or not answered is warned of, and the next
-    tick, which finds it still due, asks again. A failed read warns and leaves
-    the base for the next tick, and a GitHub pause holding after a call ends
-    the calls."""
+def base_watch(tick_run: TickRun, bases: BaseReadings, base: str,
+               issue: Optional[BreakageIssue], fix: bool,
+               labels_check: Callable[[], None]) -> None:
+    """The tick's step on the branch <base>, where its CI in <bases> fails:
+    base_rerun, then, where no answer to it is awaited, breakage_file. With an
+    open <issue> for that base it does neither, and says so. A failed read warns
+    and leaves the base for the next tick."""
     try:
-        due = reruns_due(bases.newest(base))
+        ci = bases.newest(base)
+        if not ci.failed:
+            return
+        if issue is not None:
+            warn(breakage_open_text(base, ci, issue))
+            return
+        failing = failing_commit(ci)
     except GhFailed as failed:
         warn("could not judge the CI of %s: %s - the next tick tries again"
              % (base, gh_reason(failed.stderr)))
         return
-    fails = "the CI of %s fails at %s" % (base, due.commit)
-    for run in due.runs:
+    refused = base_rerun(tick_run, base, failing)
+    if refused is not None:
+        breakage_file(tick_run, base, ci, failing, refused, fix, labels_check)
+
+
+def breakage_open_text(base: str, ci: BaseCi, issue: BreakageIssue) -> str:
+    """Why nothing is done about the failing CI <ci> of the branch <base>, whose
+    open <issue> may be of an earlier breakage. Raises GhFailed on a failed
+    read."""
+    text = "the CI of %s fails at %s: nothing is rerun or filed while issue #%d is open" % (
+        base, ci.judged, issue.number)
+    green = newest_green(ci.commits, issue.commit)
+    if not green:
+        return text
+    return ("%s: it is for an earlier breakage, since %s was green at %s, and this one gets an"
+            " issue of its own once that one is closed" % (text, base, green))
+
+
+def base_rerun(tick_run: TickRun, base: str, failing: FailingCommit) -> Optional[Dict[int, str]]:
+    """Asks GitHub to rerun the failed jobs of each Actions run that is due on
+    the branch <base> at <failing>: the one rerun of its failing stretch. Each
+    run GitHub refused, with its reason; None where it accepted or did not answer
+    one, whose result is still to come. A run refused or not answered is warned
+    of, and the next tick, which finds it still due, asks again. A GitHub pause
+    holding after a call ends the calls."""
+    fails = "the CI of %s fails at %s" % (base, failing.sha)
+    refused: Dict[int, str] = {}
+    awaited = False
+    for run in failing.reruns_due():
         try:
             refusal = tick_run.gh.run_rerun_failed_jobs(run)
         except GhFailed as failed:
             warn("%s: GitHub did not answer the rerun of the failed jobs of Actions run %d: %s"
                  " - the next tick asks again" % (fails, run, gh_reason(failed.stderr)))
             if github_paused(tick_run):
-                return
+                return None
+            awaited = True
             continue
         if refusal is None:
             stdout_write("%s: reran the failed jobs of Actions run %d\n" % (fails, run))
+            awaited = True
         else:
-            warn("%s: GitHub refused to rerun the failed jobs of Actions run %d: %s - the next"
-                 " tick asks again" % (fails, run, refusal))
+            warn("%s: GitHub refused to rerun the failed jobs of Actions run %d: %s"
+                 % (fails, run, refusal))
+            refused[run] = refusal
+    return None if awaited else refused
+
+
+def breakage_file(tick_run: TickRun, base: str, ci: BaseCi, failing: FailingCommit,
+                  refused: Dict[int, str], fix: bool, labels_check: Callable[[], None]) -> None:
+    """Files the issue of the breakage of the branch <base>, whose CI fails as
+    <ci> says, once no rerun on <failing> still runs, <refused> naming the runs
+    GitHub would not rerun; with <fix>, under the label that starts autopilot on
+    it. The tick's <labels_check> runs first, its death ending the tick with
+    nothing filed. A failed read or write warns and files nothing, and the next
+    tick tries again; so does a GitHub pause a read met."""
+    gh = tick_run.gh
+    fails = "the CI of %s fails at %s" % (base, failing.sha)
+    try:
+        results = rerun_results(gh, failing, refused, tick_run.ap.clock())
+        if results is None:
+            return
+        breakage = breakage_read(gh, base, ci, failing, results)
+    except GhFailed as failed:
+        warn("%s: could not read what its issue needs: %s - the next tick tries again"
+             % (fails, gh_reason(failed.stderr)))
+        return
+    if github_paused(tick_run):
+        return
+    labels_check()
+    ready = TriageLabels(lambda: tick_run.main).label("ready-for-agent")
+    unready = subshell(lambda: filing_labels_ready(
+        gh, [BUG, ready_label(ready)], hint="no issue is filed for %s this tick" % base))
+    if unready:
+        return
+    try:
+        filed = gh.issue_create(breakage_title(breakage),
+                                breakage_body(breakage, handle_of(tick_run.ap), fix),
+                                breakage_labels(ready, fix))
+    except GhFailed as failed:
+        warn("%s: could not file its issue: %s - the next tick tries again"
+             % (fails, gh_reason(failed.stderr)))
+        return
+    stdout_write("%s: filed issue #%d\n" % (fails, filed))
 
 
 def approvals_tend(tick_run: TickRun, approver: Approver, held: Set[str]) -> List[QueuedPr]:
@@ -2280,8 +2381,9 @@ def tick_verb(ap: Autopilot) -> int:
     and early pauses never hold it), the reads of the needs-human issues for
     the status file (which the usage pause does not hold), the three
     limit-pause checks (usage, core, graphql), the watch over the base branches'
-    CI unless base-breakage is off (bases_watch, which reruns a failing one's
-    failed jobs), the upkeep of the merge approvals (approvals_tend, which reads
+    CI (bases_watch, which reruns a failing one's failed jobs, or files the issue
+    of its breakage; with base-breakage off it only lists the open ones and
+    follows their bases), the upkeep of the merge approvals (approvals_tend, which reads
     the claims afresh before it withdraws one) and the merge queue's steps on the
     PRs it found approved (merge_queue_run, at most one per base branch), all
     three held by an early pause and not by a usage pause (a held usage or early
@@ -2291,7 +2393,8 @@ def tick_verb(ap: Autopilot) -> int:
     recovery syncs and the stops it makes, then Pickup.
     The label check is no step of its own: one labels_check_once, made here, runs with
     the hourly housekeeping and just before the tick's first label write -
-    its first stale stop, its first sync request filed, or its first claim,
+    its first stale stop, its first breakage issue or sync request filed, or its
+    first claim,
     a merge queue step's, a recovery sync's and a `ci` stop's included -
     at most once a tick, so a tick that reaches none of them reads no
     labels. One listing of the flow issues ranks them, those waiting on an
@@ -2338,9 +2441,9 @@ def tick_verb(ap: Autopilot) -> int:
     # Read first: a bad value dies before any GitHub call.
     cap = int(ap.setting("cap")[0])
     auto_sync = ap.setting("auto-sync")[0] == "true"
-    watches_bases = ap.setting("base-breakage")[0] != BASE_BREAKAGE_OFF
+    base_breakage = ap.setting("base-breakage")[0]
     # The sync slots: half the cap, rounded down.
-    settings = TickSettings(cap, cap // 2, auto_sync, watches_bases, ci_grace_or_die(ap.env))
+    settings = TickSettings(cap, cap // 2, auto_sync, base_breakage, ci_grace_or_die(ap.env))
     main = main_checkout_or_die(ap.git)
     try:
         os.chdir(main)
@@ -2375,14 +2478,14 @@ def claims_left_held(tick_run: TickRun, status: StatusFile, held: Set[str], left
 
 class TickSettings(NamedTuple):
     """The settings one tick runs on: the <cap> and its sync <slots>; whether
-    it looks at the PRs of flows at orch:done, <auto_sync>, and reruns the
-    failed checks of failing base branches, <watches_bases>; and the <grace>, in
-    seconds, the merge queue waits for a PR with no checks."""
+    it looks at the PRs of flows at orch:done, <auto_sync>; what it does about a
+    failing base branch, <base_breakage>, one of BASE_BREAKAGES; and the <grace>,
+    in seconds, the merge queue waits for a PR with no checks."""
 
     cap: int
     slots: int
     auto_sync: bool
-    watches_bases: bool
+    base_breakage: str
     grace: float
 
 
@@ -2417,8 +2520,8 @@ def tick_pass(tick_run: TickRun, settings: TickSettings, status: StatusFile) -> 
     readings = TickReadings(OpenPrsReading(gh), BaseReadings(gh, ap.git))
     # Neither the watch over the bases, the approvals nor the merge queue starts
     # a session, so a usage pause does not hold them.
-    if settings.watches_bases and not early_paused:
-        bases_watch(tick_run, readings)
+    if not early_paused:
+        bases_watch(tick_run, readings, settings.base_breakage, labels_check)
     if not early_paused and not github_paused(tick_run):
         approver = Approver(gh)
         queued = approvals_tend(tick_run, approver, held)

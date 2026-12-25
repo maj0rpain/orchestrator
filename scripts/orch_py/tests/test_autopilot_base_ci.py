@@ -56,6 +56,7 @@ def t(tmp_path, seed, proc, claude_bin, monkeypatch):
 
 
 def test_a_conflicting_pr_gets_its_sync_request_only_once_its_base_is_not_failing(t, capsys):
+    t.unwatched()
     t.pr(7, 12, "CONFLICTING", "green")
     t.seed.commit_checks(TIP, PASSED, FAILED)
     before = t.seed.settled()
@@ -94,6 +95,7 @@ def waits_line(pr, commit, failed):
 
 
 def test_a_failing_pr_on_a_failing_base_gets_one_notice_and_waits_with_no_label(t, capsys):
+    t.unwatched()
     t.pr(7, 12)
     t.seed.commit_checks(TIP, PASSED, FAILED, CANCELLED)
 
@@ -319,6 +321,7 @@ def test_a_base_the_queue_merged_into_is_read_again_and_its_new_tip_counts(t, an
     (lambda t: t.seed.fail("adapter_pr_comments", "HTTP 502"), "HTTP 502"),
 ], ids=["the pr's checks", "the base's checks", "the base's commits", "the pr's comments"])
 def test_a_failed_read_warns_and_changes_nothing(t, capsys, break_read, reason):
+    t.unwatched()
     t.pr(7, 12)
     t.seed.commit_checks(TIP, FAILED)
     before = t.seed.settled()

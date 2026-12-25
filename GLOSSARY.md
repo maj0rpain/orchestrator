@@ -163,7 +163,8 @@ The process that starts each autopilot flow's next phase, or its sync on a sync
 request, in that flow's side checkout, within the repo's cap and its sync slots,
 that works through the merge queue, and that follows up on a failing PR of a
 flow at `done` with a base notice, a recovery sync or a `ci` stop. It also
-reruns the failed checks of a failing base branch once.
+reruns the failed checks of a failing base branch once, and files the issue of a
+base breakage.
 
 **Status file**:
 The file a watcher rewrites on every tick with what it saw and did: what runs,
@@ -951,6 +952,13 @@ The PR waits while the base is failing and is then synced again. It asks nothing
 of the human, unless it ends the third bounded stop in a row.
 _Avoid_: upstream failure, unrelated failure.
 
+**Base breakage**:
+A failing base branch whose failed checks, however many, failed again when they
+were rerun once, did not finish their rerun within an hour, or could not be
+rerun. The watcher files one issue for it, labelled `base-broken`. It ends when
+the base branch is green again or its fix has been merged.
+_Avoid_: broken build, red main.
+
 **Failing stretch**:
 The failing commits of a base branch, among its newest, since its last green
 one. The watcher reruns the failed checks once per failing stretch.
@@ -1147,7 +1155,8 @@ for a docs audit. The closer
 sets it from the finding's axis - `bug` for Spec, `enhancement` for Standards -
 and finding triage keeps or flips it: a Standards finding that
 is a real defect becomes `bug`, a Spec finding that is a nice-to-have becomes
-`enhancement`. A bundle's is `bug` whenever any member's is.
+`enhancement`. A bundle's is `bug` whenever any member's is. The issue of a base
+breakage carries `bug`, set by the watcher.
 
 **Root-cause fix**:
 A fix that removes a defect's cause everywhere that cause acts - every copy of

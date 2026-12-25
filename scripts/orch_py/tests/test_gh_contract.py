@@ -18,8 +18,8 @@ import os
 
 import pytest
 
-from orch.gh import (ApprovalPr, Authorship, CandidateRow, Check, ClaimRow, ClosingPr, Commit,
-                     CommitCheck, Comparison, FlowRow, Gh,
+from orch.gh import (ApprovalPr, AuthoredIssue, Authorship, CandidateRow, Check, ClaimRow,
+                     ClosingPr, Commit, CommitCheck, Comparison, FlowRow, Gh,
                      GhFailed, IssueBlocker, IssueRow, LabelAddition, LabelledBody, LabelledPr,
                      ListedBlocker, ListedPr, Mergeability, MergeRefusal,
                      MergedPr, MergedPrCreated, MergedPrHead, OpenPr, OpenPrBody, Pool,
@@ -28,7 +28,7 @@ from orch.gh import (ApprovalPr, Authorship, CandidateRow, Check, ClaimRow, Clos
                      MERGED_PR_HEAD_LISTING, MERGED_PR_LISTING, OPEN_PR_BODY_LISTING,
                      OPEN_PR_LISTING, STATE_ROW_LISTING, candidate_row, flow_row, gh_die,
                      gh_or_die, gh_or_reason, issue_blocker, issue_row, json_record, json_rows,
-                     parse_comments, parse_sub_issues, pools_parse)
+                     parse_comments, parse_sub_issues, pools_parse, refusal_reason)
 from orch.git import Git
 from orch.git_fake import FakeGit
 from orch.repo import REPO_REMEDY, RepoPin
@@ -412,6 +412,51 @@ def candidate_lines(*numbers):
     never edited, renamed, blocked or parented."""
     return "".join('[%d,"OPEN",[],"ann","OWNER","","","fork/widgets",[],"fork/widgets",null,null]\n'
                    % n for n in numbers)
+
+
+AUTHORED_ISSUES = [
+    "api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
+    "-f", "label=base-broken",
+    "-f", "query=query($owner: String!, $name: String!, $label: String!, $endCursor: String)"
+    " { repository(owner: $owner, name: $name) { issues(states: OPEN, labels: [$label],"
+    " orderBy: {field: CREATED_AT, direction: ASC}, first: 100, after: $endCursor)"
+    " { pageInfo { hasNextPage endCursor } nodes { number"
+    " author { login } authorAssociation editor { login } timelineItems(last: 1,"
+    " itemTypes: [RENAMED_TITLE_EVENT]) { nodes { ... on RenamedTitleEvent {"
+    " actor { login } } } } body } } } }",
+    "--jq", ".data.repository.issues.nodes[] | [.number,"
+            ' (.author.login // ""), (.authorAssociation // ""), (.editor.login // ""),'
+            ' (.timelineItems.nodes[0].actor.login // ""), .body] | tojson']
+
+
+def test_the_open_base_broken_issues_are_listed_each_with_who_wrote_it_and_its_body(
+        fixture_gh, capsys):
+    fixture_gh.reply(AUTHORED_ISSUES, '[7,"ann","OWNER","","","one\\r\\ntwo"]\n'
+                                      '[9,"eve","NONE","bob","cid",""]\n')
+
+    assert real_gh(fixture_gh).issues_labelled_authored("base-broken") == [
+        AuthoredIssue(7, Authorship("ann", "OWNER", "", ""), "one\r\ntwo"),
+        AuthoredIssue(9, Authorship("eve", "NONE", "bob", "cid"), "")]
+    assert (capsys.readouterr().err, fixture_gh.argvs()) == ("", [AUTHORED_ISSUES])
+
+
+def test_a_base_broken_listing_is_cut_at_the_issue_list_limit_with_a_warning(fixture_gh, capsys):
+    fixture_gh.reply(AUTHORED_ISSUES,
+                     "".join('[%d,"ann","OWNER","","",""]\n' % n for n in (4, 5, 6)))
+
+    rows = real_gh(fixture_gh, ORCH_ISSUE_LIST_LIMIT="2").issues_labelled_authored("base-broken")
+    assert [row.number for row in rows] == [4, 5]
+    assert "base-broken" in capsys.readouterr().err
+
+
+def test_a_base_broken_listing_that_fails_or_does_not_parse_is_never_an_empty_one(fixture_gh):
+    fixture_gh.reply(AUTHORED_ISSUES, stderr="gh: Bad Gateway (HTTP 502)\n", exit=1)
+    with pytest.raises(GhFailed):
+        real_gh(fixture_gh).issues_labelled_authored("base-broken")
+
+    fixture_gh.reply(AUTHORED_ISSUES, '[7,"ann","OWNER"]\n')
+    with pytest.raises(Unparsed):
+        real_gh(fixture_gh).issues_labelled_authored("base-broken")
 
 
 def test_issues_open_candidate_rows_reads_both_pages_in_order_each_with_its_blockers(
@@ -2484,6 +2529,42 @@ def test_an_answer_that_is_no_check_of_a_commit_is_unparsed(fixture_gh):
         real_gh(fixture_gh).commit_checks(SHA)
 
 
+MERGED_BY = [
+    "api", "graphql", "-F", "owner={owner}", "-F", "name={repo}",
+    "-f", "query=query($owner: String!, $name: String!)"
+    " { repository(owner: $owner, name: $name) {"
+    ' c0: object(oid: "%s") { ... on Commit { oid associatedPullRequests(first: 100)'
+    " { nodes { number merged baseRefName } } } }"
+    ' c1: object(oid: "%s") { ... on Commit { oid associatedPullRequests(first: 100)'
+    " { nodes { number merged baseRefName } } } } } }" % (SHA, "b" * 40),
+    "--jq", ".data.repository[]"
+            ' | if . == null then error("GitHub holds no such commit") else . end'
+            " | [.oid, [.associatedPullRequests.nodes[] | select(.merged)"
+            " | [.number, .baseRefName]]] | tojson"]
+
+
+def test_the_prs_merged_by_commits_are_those_into_the_base_once_each_in_the_commits_order(
+        fixture_gh):
+    # GitHub's answer comes in any order; #9 was merged into another branch,
+    # and #7 by both commits, as a rebase merge is.
+    fixture_gh.reply(MERGED_BY, '["%s",[[7,"main"],[6,"main"]]]\n["%s",[[9,"uat"],[7,"main"]]]\n'
+                     % ("b" * 40, SHA))
+
+    assert real_gh(fixture_gh).prs_merged_by([SHA, "b" * 40], "main") == [7, 6]
+    assert fixture_gh.argvs() == [MERGED_BY]
+
+
+@pytest.mark.parametrize("answer", [
+    '["%s",[]]\n' % SHA,
+    '["%s",[[7]]]\n["%s",[]]\n' % (SHA, "b" * 40),
+], ids=["a commit left out", "a PR with no base"])
+def test_an_answer_that_is_not_the_prs_of_every_commit_is_unparsed(fixture_gh, answer):
+    fixture_gh.reply(MERGED_BY, answer)
+
+    with pytest.raises(Unparsed):
+        real_gh(fixture_gh).prs_merged_by([SHA, "b" * 40], "main")
+
+
 # --- the CI-evidence reads ---------------------------------------------------
 
 API_UNPARSED = "gh api answered with something jq could not read\n"
@@ -2676,6 +2757,40 @@ def test_a_rerun_with_no_answer_from_github_is_a_failed_call_and_no_refusal(
     with pytest.raises(GhFailed) as failed:
         real_gh(fixture_gh).run_rerun_failed_jobs(4242)
     assert failed.value.stderr.startswith(reason)
+
+
+RUN_STARTED = ["api", "repos/{owner}/{repo}/actions/runs/4242", "--jq", '.run_started_at // ""']
+
+
+def test_a_run_s_start_is_when_its_latest_attempt_started(fixture_gh):
+    fixture_gh.reply(RUN_STARTED, "2026-03-01T12:00:00Z\n")
+
+    assert real_gh(fixture_gh).run_started_at(4242) == "2026-03-01T12:00:00Z"
+
+
+def test_a_run_whose_answer_gives_no_time_is_unparsed(fixture_gh):
+    fixture_gh.reply(RUN_STARTED, "\n")
+
+    with pytest.raises(Unparsed):
+        real_gh(fixture_gh).run_started_at(4242)
+
+
+def test_a_refused_read_of_a_run_s_start_gives_github_s_reason(fixture_gh):
+    refusal = "gh: Resource not accessible by personal access token (HTTP 403)"
+    fixture_gh.reply(RUN_STARTED, '{"message":"no"}', stderr=refusal + "\n", exit=1)
+
+    with pytest.raises(GhFailed) as failed:
+        real_gh(fixture_gh).run_started_at(4242)
+    assert refusal_reason(failed.value) == refusal
+
+
+def test_a_job_s_log_github_refuses_is_a_failed_read(fixture_gh):
+    fixture_gh.reply(["run", "view", "--job", "77", "--log-failed"],
+                     stderr="failed to get run log: log not found\n", exit=1)
+
+    with pytest.raises(GhFailed) as failed:
+        real_gh(fixture_gh).job_failed_log(77)
+    assert failed.value.stderr == "failed to get run log: log not found\n"
 
 
 def test_job_failed_log_is_the_failed_steps_log_as_gh_prints_it(fixture_gh):

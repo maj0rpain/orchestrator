@@ -155,10 +155,11 @@ class OperationsGh(TickCountingGh):
 
 
 # What a tick that starts nothing asks GitHub for: the claims, the done and the
-# needs-human issues, the PRs approved for merging, and the flow issues.
+# needs-human issues, the open base-broken issues, the PRs approved for merging,
+# and the flow issues.
 IDLE_OPERATIONS = ["adapter_claim_list", "adapter_issues_labelled_rows",
-                   "adapter_issues_labelled_rows", "adapter_prs_open_labelled",
-                   "adapter_issues_any_labelled_rows"]
+                   "adapter_issues_labelled_rows", "adapter_issues_labelled_authored",
+                   "adapter_prs_open_labelled", "adapter_issues_any_labelled_rows"]
 
 
 # --- needs the human ----------------------------------------------------------------

@@ -64,7 +64,7 @@ from typing import (
 )
 from urllib.parse import quote
 
-from orch.autopilot_session import epoch_iso, github_limit_record
+from orch.autopilot_session import epoch_iso, github_limit_record, iso_epoch
 from orch.common import die, lines_of, message_line, plain_number, warn
 from orch.git import NO_GIT_REASON, Git, git_push_reason
 from orch.jq import JqUnreadable, jq_alternative, jq_field, jq_tostring
@@ -336,6 +336,16 @@ LABELLED_BODY_LISTING = Listing(
     labels=label_names_column("labels"),
     body=body_column("body"),
 )
+
+
+class AuthoredIssue(NamedTuple):
+    """One open issue of a listing that tells who wrote it: its number, its
+    Authorship, by which the trust rule judges it, and its body as GitHub
+    stores it, carriage returns kept."""
+
+    number: int
+    authorship: Authorship
+    body: str
 
 
 # The completed close reason, spelt alike in gh's --reason and GitHub's
@@ -1058,6 +1068,38 @@ def labelled_pr(value: object) -> LabelledPr:
     return LabelledPr(*_json_fields(value, _json_number, _json_string, _json_flag))
 
 
+def merged_by_query(shas: Sequence[str]) -> str:
+    """The GraphQL query behind prs_merged_by: the PRs associated with each
+    commit of <shas>, each commit under an alias of its own."""
+    commits = "".join(
+        ' c%d: object(oid: "%s") { ... on Commit { oid associatedPullRequests(first: 100)'
+        " { nodes { number merged baseRefName } } } }" % (i, sha) for i, sha in enumerate(shas))
+    return ("query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {"
+            + commits + " } }")
+
+
+# The --jq beside it: one line a commit, its SHA and the number and base branch
+# of each merged PR.
+MERGED_BY_JQ = (
+    ".data.repository[]"
+    ' | if . == null then error("GitHub holds no such commit") else . end'
+    " | [.oid, [.associatedPullRequests.nodes[] | select(.merged)"
+    " | [.number, .baseRefName]]] | tojson"
+)
+
+
+def merged_by_commit(value: object) -> Tuple[str, List[Tuple[int, str]]]:
+    """One decoded MERGED_BY_JQ array as its commit's SHA and the number and
+    base branch of each PR merged by it. Raises Unparsed "gh answered a listing
+    that does not parse" on a value that is not one."""
+    sha, listed = _json_fields(value, _json_filled_string, _json_list)
+    merged = []
+    for pr in listed:
+        number, into = _json_fields(pr, _json_number, _json_string)
+        merged.append((number, into))
+    return sha, merged
+
+
 # A head's status against a base in GitHub's comparison, and whether the head
 # then contains the base.
 COMPARE_STATUSES = {"ahead": True, "identical": True, "behind": False, "diverged": False}
@@ -1126,9 +1168,9 @@ def merge_refusal(failed: GhFailed) -> MergeRefusal:
     return MergeRefusal(refusal_status(failed) == HEAD_MOVED_STATUS, gh_reason(failed.stderr))
 
 
-def rerun_refusal(failed: GhFailed) -> str:
-    """Why GitHub refused the <failed> rerun call. Raises <failed> where
-    GitHub gave no answer (refusal_status)."""
+def refusal_reason(failed: GhFailed) -> str:
+    """Why GitHub refused the <failed> call. Raises <failed> where GitHub gave
+    no answer (refusal_status)."""
     refusal_status(failed)
     return gh_reason(failed.stderr)
 
@@ -1419,6 +1461,31 @@ def candidate_row(value: object) -> Tuple[CandidateRow, Optional[str]]:
                         parent=parent.number,
                         blockers=[_listed_blocker(own, blocker) for blocker in blockers]
                         ), parent.foreign
+
+
+# The GraphQL query and --jq behind issues_labelled_authored: the open issues
+# carrying the label passed as $label, oldest first, 100 a page, on
+# CANDIDATE_ROWS_QUERY's pattern, each with its authorship and its body. No
+# search, whose index trails an issue's creation.
+AUTHORED_ISSUES_QUERY = (
+    "query($owner: String!, $name: String!, $label: String!, $endCursor: String)"
+    " { repository(owner: $owner, name: $name) { issues(states: OPEN, labels: [$label],"
+    " orderBy: {field: CREATED_AT, direction: ASC}, first: 100, after: $endCursor)"
+    " { pageInfo { hasNextPage endCursor } nodes { number " + AUTHORSHIP_SELECTION
+    + " body } } } }"
+)
+AUTHORED_ISSUES_JQ = (
+    ".data.repository.issues.nodes[] | [.number, " + AUTHORSHIP_JQ_FIELDS + ", .body] | tojson"
+)
+
+
+def authored_issue(value: object) -> AuthoredIssue:
+    """One decoded AUTHORED_ISSUES_JQ array as its AuthoredIssue. Raises
+    Unparsed "gh answered a listing that does not parse" on a value that is not
+    one."""
+    number, author, association, editor, renamer, body = _json_fields(
+        value, _json_number, *[_json_string] * 5)
+    return AuthoredIssue(number, Authorship(author, association, editor, renamer), body)
 
 
 # The GraphQL query and --jq behind issues_titled_rows: the open issues
@@ -2198,6 +2265,16 @@ class Gh:
         labelled_limit_warn(self.env, len(rows), *labels)
         return rows
 
+    def issues_labelled_authored(self, label: str) -> List[AuthoredIssue]:
+        """The open issues carrying <label>, oldest first and cut at the
+        issue-list limit - the lesser of it and GitHub's search cap, the newest
+        dropped - each with its Authorship and its body, in one paged GraphQL
+        read, warning when the cut is reached."""
+        rows = self._paged_graphql_cut(AUTHORED_ISSUES_QUERY, AUTHORED_ISSUES_JQ, authored_issue,
+                                       ["label=" + label])
+        labelled_limit_warn(self.env, len(rows), label)
+        return rows
+
     def issue_create(self, title: str, body: str, labels: Sequence[str]) -> int:
         """Files the issue under every label named, its body the text <body>;
         its number. Unparsed where gh succeeded but printed no issue URL."""
@@ -2590,6 +2667,19 @@ class Gh:
         return latest_checks(self._paged_graphql(
             COMMIT_CHECKS_QUERY, COMMIT_CHECKS_JQ, check_row, ["-f", "oid=" + sha]))
 
+    def prs_merged_by(self, shas: Sequence[str], base: str) -> List[int]:
+        """The PRs merged into the branch <base> by the commits <shas>, in the
+        commits' order, each once, in one read. Unparsed on an answer that does
+        not parse or leaves a commit out."""
+        answered = dict(json_rows(self._gh(
+            ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}",
+             "-f", "query=" + merged_by_query(shas), "--jq", MERGED_BY_JQ]
+        ), merged_by_commit))
+        if set(answered) != set(shas):
+            raise Unparsed(LISTING_UNPARSED)
+        return list(dict.fromkeys(
+            number for sha in shas for number, into in answered[sha] if into == base))
+
     def pr_mergeability(self, n: int) -> Mergeability:
         """The PR's Mergeability, in one read. Unparsed on an answer that
         does not parse."""
@@ -2767,8 +2857,17 @@ class Gh:
             self._gh(["api", "--method", "POST",
                       "repos/{owner}/{repo}/actions/runs/%d/rerun-failed-jobs" % run])
         except GhFailed as failed:
-            return rerun_refusal(failed)
+            return refusal_reason(failed)
         return None
+
+    def run_started_at(self, run: int) -> str:
+        """When the latest attempt of Actions run <run> started, a UTC
+        timestamp. Unparsed where GitHub gives none."""
+        started = self._gh(["api", "repos/{owner}/{repo}/actions/runs/%d" % run,
+                            "--jq", '.run_started_at // ""']).rstrip("\n")
+        if iso_epoch(started) is None:
+            raise Unparsed("gh answered no start time of Actions run %d: %r" % (run, started))
+        return started
 
     def job_failed_log(self, job: int) -> str:
         """The failed steps' log of Actions job <job>, as gh prints it."""

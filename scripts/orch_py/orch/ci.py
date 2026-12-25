@@ -71,6 +71,17 @@ def linked_run(link: str) -> str:
     return run if RUNS_SEGMENT in link and plain_number(run) else ""
 
 
+# A link to a job of an Actions run, with the job's id.
+JOB_LINK = re.compile(re.escape(RUNS_SEGMENT) + "[0-9].*/job/([0-9]+)")
+
+
+def linked_job(link: str) -> str:
+    """The id of the Actions job a check's <link> names; "" where it names
+    none."""
+    found = JOB_LINK.search(link)
+    return found.group(1) if found else ""
+
+
 def ci_names_block(names: Sequence[str]) -> str:
     """The checks <names> as a comment lists them: one a line in a code block,
     so that a name, which others chose, @mentions nobody."""

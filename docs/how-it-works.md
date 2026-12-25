@@ -439,8 +439,9 @@ A read that fails, or a notice that cannot be posted, is warned about in the
 log and tried again by the next tick.
 
 The watcher also watches the CI of the base branches it works with: the repo's
-configured one and the base of every open PR from a flow's branch
-(`orch/<issue>-...`). Each is judged on its own, by the merge queue's rule
+configured one, the base of every open PR from a flow's branch
+(`orch/<issue>-...`) and the base of every open `base-broken` issue (see below).
+Each is judged on its own, by the merge queue's rule
 below. When one is failing, the tick reruns the failed jobs of every GitHub
 Actions run behind the failed checks, on the newest failing commit. If they
 pass, the base is green again and the merge queue goes on by itself.
@@ -453,9 +454,41 @@ attempt: one GitHub refused or did not answer, or one you left out of your own
 rerun. When the rerun passes but a newer commit has failed meanwhile, that
 commit gets a rerun of its own. A check outside GitHub Actions cannot be rerun.
 
-Each rerun, refusal and failed read is named in the watcher's log. This needs no
-session, so a usage limit does not hold it; a pause for GitHub's API limits
-does. The `base-breakage` setting turns it off.
+The base is broken when no rerun on that commit is still running and a check
+there still fails. A rerun counts as running for an hour after it started. The
+base also counts as broken when GitHub refuses every rerun, or refuses to say
+when one started, and when no failed check is a GitHub Actions job. While a run
+got no answer or still runs, the watcher waits.
+
+For a **base breakage** the watcher files one issue, which @mentions the handle.
+It has the labels `base-broken`, `bug` and the repo's label for
+`ready-for-agent`, and `orch:spec` too when `base-breakage` is `fix`, so that
+autopilot starts on it. `bug` and the ready label are created where the repo has
+none, and never changed. The issue holds:
+
+- the failed checks, each with a link to its run, and what became of the rerun,
+  with GitHub's reason where it was refused;
+- the first failing commit, the last green one, and the PRs merged after the
+  green one up to the first failing one. When none of the commits read is green,
+  the issue says so and lists the PRs of those that were read;
+- the end of the failed jobs' logs, at most 150 lines in all, each cut at 250
+  characters. It is marked as evidence, not as instructions. A log that cannot
+  be read is replaced by a line saying so;
+- what the fix has to do, and what you can do.
+
+Each base branch has at most one such issue open. While it is, nothing more is
+rerun or filed for that base, and the watcher's log says so on each tick. That
+holds for a new breakage too, when the base was green in between: it gets its
+own issue once the open one is closed. The watcher knows the issue by its label
+and by a hidden marker on the first line of its body, so leave both in place. An
+issue written by someone who is not an owner, member or collaborator does not
+count.
+
+Each rerun, refusal, filed issue and failed read is named in the watcher's log,
+and the next tick tries again what failed. When the open `base-broken` issues
+cannot be listed, the tick reruns and files nothing for any base. None of this
+needs a session, so a usage limit does not hold it; a pause for GitHub's API
+limits does. The `base-breakage` setting turns it off.
 
 The watcher also works through the **merge queue**: the PRs of finished flows
 that you approved for merging (see **Steering**). A tick checks the approvals
@@ -583,7 +616,7 @@ with that line, takes `auto-sync` as false, and still posts its stop.
 | `model` | unset: the session's own default; else one of Claude Code's allowed models, `sonnet`, `opus`, `haiku` or `fable`, or `inherit` | The `--model` the headless phase session runs on. |
 | `auto-sync` | `true`: one of `true`, `false` | Turns the tick's look at the PRs of flows at `done` on or off: the sync request on a PR that conflicts with its base, held while the base's CI is failing, the base notice on a failing PR meanwhile, the recovery sync of a failing PR once its base is not failing, the `sync` stop when that sync is refused or does not get through for an hour, and the `ci` stop on a PR that still fails on a base that does not. It skips PRs approved for merging: the merge queue syncs each in its turn, whatever this is set to. |
 | `github-reserve` | 20: an integer from 0 to 99 | Percent of GitHub's `core` or `graphql` API limit that must be left for the tick to pick anything up; below it, pickup is paused until that pool's reset, never more than an hour ahead. 0 turns the early pause off. |
-| `base-breakage` | `file`: one of `off`, `file`, `fix` | What the tick does when the CI of a base branch it watches fails (see **Lifecycle**). `file` and `fix` rerun its failed GitHub Actions jobs once per failing stretch, and act alike so far. `off` reads no base branch's CI for this and reruns nothing. |
+| `base-breakage` | `file`: one of `off`, `file`, `fix` | What the tick does when the CI of a base branch it watches fails (see **Lifecycle**). `file` reruns its failed GitHub Actions jobs once per failing stretch and files one issue labelled `base-broken` when that does not help. `fix` does the same and gives the issue `orch:spec`, so that autopilot starts on it at once. `off` reruns and files nothing, and reads a base branch's CI for this only while a `base-broken` issue for it is open. |
 | `effort` | unset: the session's own default; else one of Claude Code's allowed efforts, `low`, `medium`, `high`, `xhigh` or `max`, or `inherit` | The `--effort` the headless phase session runs on. |
 
 `rounds` and `budget` are only the defaults a hand-labelled issue's minimal
@@ -618,11 +651,11 @@ container is the boundary. Copy `docker/.env.example` to `docker/.env`
   fine-grained personal access token scoped to the one repo, with actions,
   contents, issues and pull requests read/write. Rerunning a failing base
   branch's jobs needs the actions permission; without it GitHub refuses the
-  rerun, and the watcher's log says so. Merging approved PRs needs the contents
-  permission. A PR that the base branch's protection blocks is never merged,
-  even where the token's owner is exempt from it. A PR that changes workflow
-  files needs workflows read/write too; without it GitHub refuses the merge and
-  the PR is set aside.
+  rerun, and the issue filed for the breakage says so. Merging approved PRs
+  needs the contents permission. A PR that the base branch's protection blocks
+  is never merged, even where the token's owner is exempt from it. A PR that
+  changes workflow files needs workflows read/write too; without it GitHub
+  refuses the merge and the PR is set aside.
 - **`REPO`**, as `owner/name`, or `host/owner/name` on another GitHub host. The
   container refuses to start, with an `orch:` line per missing variable in
   `docker compose logs`, when `REPO`, `GH_TOKEN` or both Claude credentials are
@@ -1049,6 +1082,11 @@ or accept it, then remove `needs-human`):
   a fix, or rerun the checks on GitHub when they look flaky, then remove the
   label.
 
+A **base breakage** comes to you as an issue of its own, labelled `base-broken`:
+the CI of a base branch fails, and one rerun did not help (see **Lifecycle**).
+Add `orch:spec` to it to have autopilot prepare the fix, unless `base-breakage`
+is `fix`, which adds it already, or fix the base by hand.
+
 A merge approval can also come back to you. The watcher then posts one comment
 on the PR and removes `orch:merge`; the issue's labels stay as they are, and
 adding `orch:merge` again approves the PR again.
@@ -1090,8 +1128,9 @@ adding `orch:merge` again approves the PR again.
   `core` or `graphql` with less than `github-reserve` percent of its limit left
   pauses pickup until that pool's reset, cut to an hour from the read when it is
   further out, its note naming the pool. The tick's rerun of a failing base
-  branch's jobs, its checks of merge approvals and the merge queue wait for both
-  GitHub pauses, but not for a usage limit's.
+  branch's jobs, the issue it files for a base breakage, its checks of merge
+  approvals and the merge queue wait for both GitHub pauses, but not for a usage
+  limit's.
   A failed read of the limits pauses nothing. The session log records how much
   `core` and `graphql` usage the session changed.
 
