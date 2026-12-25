@@ -202,9 +202,9 @@ jobs:
           layers='{{range .RootFS.Layers}}{{println .}}{{end}}'
           base_layers="$(docker image inspect --format "$layers" orchestrator-autopilot-base)"
           image_layers="$(docker image inspect --format "$layers" orchestrator-autopilot-packages)"
-          mapfile -t base <<<"$base_layers"
-          mapfile -t image <<<"$image_layers"
-          if [ "${image[*]:0:${#base[@]}}" != "${base[*]}" ]; then
+          # Every digest has the same length, so a string prefix is a
+          # whole-layer prefix. An empty base list fails.
+          if [[ -z "$base_layers" || "$image_layers" != "$base_layers"* ]]; then
             echo "the base stage's layers are not the image's first layers" >&2
             printf 'base stage:\n%s\nimage:\n%s\n' "$base_layers" "$image_layers" >&2
             exit 1

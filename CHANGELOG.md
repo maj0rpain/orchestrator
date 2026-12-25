@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.10.16
+
+In the tests of the ticket noun's landing verbs, `merged`, a test helper with one caller, is inlined at that caller: the reclaim case of a reported, merged ticket now spells its `ticket merge` in its own body. No behaviour change.
+
 ## 7.10.15
 
 `autopilot-up` no longer reads its exit status off the outcome word it prints (#6384). Inside the script, the step that ups a built project now says whether the project failed in a field of its own, so rewording a printed outcome cannot change the exit status. Every summary line and every exit status is as it was.
