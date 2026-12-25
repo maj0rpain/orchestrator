@@ -451,6 +451,19 @@ def test_a_setting_aside_whose_comment_fails_is_finished_by_the_next_tick(t, cap
     assert_set_aside(t, CHECKS_FAILED)
 
 
+@pytest.mark.parametrize("change, held", [
+    (lambda t: t.seed.fail_times("adapter_issue_comment", 1, "HTTP 502"), [(7, "merge")]),
+    (lambda t: None, []),
+    (lambda t: t.seed.pr_labels(12), []),
+], ids=["its stop comment not posted", "its stop landed", "its PR no longer due"])
+def test_a_setting_aside_is_listed_as_running_only_while_its_claim_stays_held(t, change, held):
+    failing(t)
+
+    assert t.tick(gh_class=changing(lambda: change(t))) == 0
+    running = json.loads(t.text("status.json"))["running"]["items"]
+    assert [(item["issue"], item["phase"]) for item in running] == held
+
+
 def test_a_set_aside_pr_is_listed_by_questions_and_tried_again_after_resume(t, capsys):
     failing(t)
     assert t.tick() == 0
