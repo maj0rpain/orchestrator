@@ -335,6 +335,9 @@ class FakeGit:
     def branch_exists(self, name: str) -> bool:
         return name in self.branches
 
+    def local_branches(self) -> Optional[List[str]]:
+        return sorted(self.branches)
+
     def branch_upstream(self, name: str) -> Optional[str]:
         return self.branches.get(name)
 

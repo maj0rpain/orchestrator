@@ -1,6 +1,7 @@
 """orch.sh's ticket-worktree noun (ADR-0067), `add`, `list` and `remove`, and
 the ticket worktree concept the ticket noun's merge, close and reclaim reach:
-a ticket number's check and its worktree's path, ticket_facts - the one read
+a ticket number's check and its worktree's path, the ticket branches of a
+branch (ticket_branches_of), which reclaim gathers, ticket_facts - the one read
 of everything about a ticket, a TicketFacts record in place of bash's
 associative array - and the requirements on it, the merged check of a ticket
 branch, and ticket_worktree_teardown, the one site that tears a ticket
@@ -91,6 +92,20 @@ def ticket_worktree_path(checkout: str, n: str) -> str:
     return os.path.join(ticket_worktrees_dir(checkout), "t%s" % n)
 
 
+def ticket_branches_of(git, parent: str) -> List[str]:
+    """The ticket number of every ticket branch of <parent>: each local
+    branch named <parent>--t<n>, <n> as ticket_worktree_number takes one,
+    whether or not it records a ticket parent, since a killed add leaves the
+    branch before that record is written. Dies when the local branches
+    cannot be read, never reading that as none."""
+    branches = git.local_branches()
+    if branches is None:
+        die("could not read the local branches - git for-each-ref failed")
+    prefix = branch_name_ticket(parent, "")
+    suffixes = [name[len(prefix):] for name in branches if name.startswith(prefix)]
+    return [suffix for suffix in suffixes if plain_positive_number(suffix)]
+
+
 def ticket_facts(checkout: BoundCheckout, n: str) -> TicketFacts:
     """Reads everything about ticket <n> (already validated) under the
     checkout <checkout>, and writes nothing.
@@ -166,7 +181,8 @@ def add(args: List[str], checkout: BoundCheckout) -> None:
     .orchestrator/worktrees/t<n> under <checkout>'s directory and prints the
     path. The exclude entry is written before the branch exists; anything
     failing after that takes the worktree and the branch back out before
-    dying."""
+    dying. A run killed after the branch is made leaves it, and `ticket
+    reclaim` discards it."""
     if len(args) != 1:
         die("usage: orch.sh ticket-worktree add <n>")
     n = ticket_worktree_number(args[0])

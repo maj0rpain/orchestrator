@@ -130,9 +130,9 @@ A collapsed breakdown, a cap of 1, or a host that cannot start a background
 subagent builds one ticket at a time, each in its own ticket worktree
 (ADR-0055); a collapsed breakdown's ticket builds in `t<spec issue>`, merged
 and never closed. The driver saves each returned report but a stop report.
-Leftover ticket worktrees from an interrupted run are reclaimed by
-`orch.sh ticket reclaim` at the next implement phase (ADR-0054);
-`doctor --flow` still reports them.
+Leftover ticket worktrees and ticket branches from an interrupted run are
+reclaimed by `orch.sh ticket reclaim` at the next implement phase (ADR-0054);
+`doctor --flow` still reports the worktrees.
 
 #### Parallel cap
 

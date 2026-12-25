@@ -30,7 +30,8 @@ not merged into its forked-from branch before any gh call (#1146); `merge`,
 which rebases the ticket branch onto its forked-from branch inside the ticket
 worktree and fast-forwards that branch in whichever checkout has it, a conflict
 aborted with exit 3; and `reclaim` (ADR-0054), its guard, the discard rule, then
-each leftover ticket's first matching case, one line per action. Each is behind
+each leftover ticket's first matching case, one line per action, a ticket
+branch with no worktree being a leftover too. Each is behind
 bash's usage line and guard order, and an op it does not run dies with the
 "unknown ticket op" refusal, every op named in it. A saved report keeps the
 layout bash wrote, .orchestrator/reports/<n>.md, so one a bash-era session
@@ -72,7 +73,7 @@ from orch.markdown import section_spans, unclosed_fence
 from orch.repo import REPO_REMEDY, RepoPin
 from orch.ticket_worktree import (NONE, TICKET_TEARDOWN_BRANCH_FAILED, WORKTREE, TicketFacts,
                                   ticket_branch_merged,
-                                  ticket_branch_merged_or_die, ticket_facts,
+                                  ticket_branch_merged_or_die, ticket_branches_of, ticket_facts,
                                   ticket_facts_require_worktree,
                                   ticket_facts_require_wt_branch, ticket_unmerged_args,
                                   ticket_worktree_number, ticket_worktree_teardown)
@@ -854,13 +855,16 @@ def ticket_reclaim(args: List[str], gh_of, checkout: BoundCheckout,
     current branch is the run's own for <parent> (ticket_reclaim_guard). The
     discard rule then runs on that branch, before anything else is touched.
     Then each leftover ticket - a ticket worktree under the checkout
-    <checkout>, or an open sub-issue of <parent> in this repo with a saved report - takes the
-    first case that matches: reported and merged, close it, reset its
-    worktree and remove it; reported and unmerged, reset the tree, `ticket
-    merge` it, close it and remove the worktree (a conflict prints `conflict
-    <n>` and exits 3, both branches at their prior tips, later leftovers
-    untouched); anything else, discard it so it is rebuilt. One line per
-    action; a failed write dies naming the ticket."""
+    <checkout>, a ticket branch of the current branch with or without a
+    worktree, as a killed `ticket-worktree add` leaves one, or an open
+    sub-issue of <parent> in this repo with a saved report - takes the
+    first case that matches, once: reported and merged, close it, reset its
+    worktree and remove it; reported and unmerged with its worktree still
+    there, reset the tree, `ticket merge` it, close it and remove the
+    worktree (a conflict prints `conflict <n>` and exits 3, both branches at
+    their prior tips, later leftovers untouched); anything else, discard it
+    so it is rebuilt, its saved report first, then its worktree and branch.
+    One line per action; a failed write dies naming the ticket."""
     parent = _one_arg(args, "usage: orch.sh ticket reclaim <parent>")
     if not plain_number(parent):
         die(PARENT_NOT_PLAIN + parent)
@@ -891,6 +895,7 @@ def ticket_reclaim(args: List[str], gh_of, checkout: BoundCheckout,
     if not subs and reported(parent):
         leftovers.append(parent)
     leftovers += [n for n, _ in ticket_worktrees_under(git, directory)]
+    leftovers += ticket_branches_of(git, branch)
     # Numerically, each once, as bash's sort -un keeps the first of a run.
     first: Dict[int, str] = {}
     for n in leftovers:
@@ -918,8 +923,11 @@ def ticket_reclaim(args: List[str], gh_of, checkout: BoundCheckout,
             ticket_reclaim_close(gh, n, parent)
             ticket_reclaim_remove(checkout, facts)
         else:
-            ticket_reclaim_remove(checkout, facts)
+            # The report goes first: a discard cut short after it leaves an
+            # unreported leftover, discarded again. A report outliving its
+            # branch would read as landed.
             ticket_report_remove(directory, n)
+            ticket_reclaim_remove(checkout, facts)
             stdout_write("discarded ticket #%s\n" % n)
 
 

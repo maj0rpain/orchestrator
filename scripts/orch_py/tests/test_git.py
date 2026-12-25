@@ -1518,6 +1518,16 @@ def test_a_local_branch_exists_the_same_from_a_real_repo_and_the_fake(retiring):
         assert (git.branch_exists(name), fake.branch_exists(name)) == (exists, exists)
 
 
+def test_the_local_branches_list_the_same_from_a_real_repo_and_the_fake(retiring, tmp_path):
+    git, fake = Git(cwd=str(retiring)), retiring_fake()
+    run_git(retiring, "tag", "tag-only")
+
+    for adapter_ in (git, fake):
+        assert adapter_.branch_create("deep/er--t7", "HEAD") is None
+        assert adapter_.local_branches() == ["deep/er--t7", "gone", "main"]
+    assert Git(cwd=str(tmp_path)).local_branches() is None
+
+
 def test_a_rename_moves_the_branch_and_its_upstream_the_same_from_a_real_repo_and_the_fake(
         retiring):
     git, fake = Git(cwd=str(retiring)), retiring_fake()
