@@ -51,7 +51,7 @@ from orch.wait import Guard, StoredTotal, still_running, wait_block
 # The indent of a classification's detail lines, like doctor's remedies.
 CI_DETAIL_INDENT = "      "
 # The buckets of a failed or cancelled check: what ci_classify calls failing,
-# what review rerun and review ci-log act on, and what the Merge queue module
+# what review rerun and review ci-log act on, and what the Base CI module
 # picks a base branch commit's failed checks by.
 FAILING_BUCKETS = ("fail", "cancel")
 # The bucket of a check that has not finished.

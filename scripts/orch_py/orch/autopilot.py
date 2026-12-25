@@ -58,7 +58,8 @@ from orch.autopilot_session import (LimitPause, autopilot_active, autopilot_dir,
                                     epoch_iso, github_pause, iso_epoch, usage_pause)
 from orch.base import LookupAdapters, base_branch_into, default_branch
 from orch.base_breakage import FailingCommit, failing_commit, newest_green, rerun_results
-from orch.base_ci import base_commits_ci, base_commits_of, base_synced, contained_commit
+from orch.base_ci import (BaseCi, BaseReadings, base_commits_ci, base_commits_of, base_synced,
+                          contained_commit)
 from orch.base_notice import base_notice_posted, base_notice_text
 from orch.blockers import open_references
 from orch.branch import branch_name_flow
@@ -94,8 +95,8 @@ from orch.issue_timeline import (Entry, timeline_answers, timeline_body, timelin
 from orch.marked_comment import marked_comment_write
 from orch.merge_approval import (MERGE_LABEL, MERGE_LABEL_ENTRY, Approver, OpenPrs,
                                  OpenPrsReading, QueuedPr, Upkeep)
-from orch.merge_queue import (WAIT_MAX, WAIT_MAX_WORDS, BaseCi, BaseReadings, Move, base_tip,
-                              queue_fronts, still_queued, turn_of)
+from orch.merge_queue import (WAIT_MAX, WAIT_MAX_WORDS, Move, base_tip, queue_fronts, still_queued,
+                              turn_of)
 from orch.merge_sync import SyncEnd, SyncPr, queue_sync
 from orch.merge_wait import (ON_PR, ON_RECOVERY, ON_SYNC, QUEUE_WAITS, RECOVERY_WAITS, WaitOn,
                              wait_end, wait_over, waits_end_but)

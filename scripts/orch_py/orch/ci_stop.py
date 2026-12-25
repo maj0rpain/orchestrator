@@ -10,11 +10,10 @@ from __future__ import annotations
 
 from typing import Sequence
 
-from orch.base_ci import ci_commit
+from orch.base_ci import BaseCi, ci_commit
 from orch.ci import ci_names_block
 from orch.gh import OpenPr
 from orch.markdown import code_span
-from orch.merge_queue import BaseCi
 
 
 def ci_stop_detail(pr: OpenPr, base: BaseCi, tested_with: str, failed: Sequence[str]) -> str:

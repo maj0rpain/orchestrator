@@ -1,30 +1,160 @@
-"""The Base CI module, a concept module with no noun: what a base branch's CI
-says about a PR into it, so that a failure the PR inherited from its base can
-be told from its own, which every failure of the fix is, the PR repairing that
-base's breakage. It only reads; `review base-ci` prints the answer
-(base_ci_verdict), and the parts under it serve a tick that already holds a
-reading of the base.
+"""The Base CI module, a concept module with no noun: a base branch's newest
+commits (BaseCommits), its own CI (BaseCi, base_ci_read), one tick's readings of
+it (BaseReadings), and which of those commits the CI of a PR into it rests on, so
+that a failure the PR inherited from its base can be told from its own. It only
+reads; the merge queue, the watch over the bases, sync detection and pickup
+judge by it, and `review base-ci` answers from it (orch/review.py).
+
+A base branch's own CI is every check on the newest commit whose checks have all
+finished, among the last BASE_COMMITS on the base's first-parent chain. A newer
+commit that is being rerun is judged instead, and counts as failing until the
+rerun has finished: an older green commit says nothing of it.
 
 Two base commits matter to a PR (base_commits_of): the one it contains
 (contained_commit), and the one its failed checks were tested with, since
 GitHub tests a PR merged with its base as the base is when the checks are triggered. Both times compared are
 the checks' creation times, which a rerun keeps. A commit's CI (commit_ci) is
 that of the newest commit at or before it that has checks (ci_commit), among
-the base's newest ones the Merge queue module reads. A failed read, git's or GitHub's,
-raises GhFailed.
+those newest ones. A failed read, git's or GitHub's, raises GhFailed.
 """
 from __future__ import annotations
 
-from typing import NamedTuple, Optional, Sequence
+from typing import Dict, List, NamedTuple, Optional, Sequence, Union
 
-from orch.breakage_issue import is_fix_among, open_breakage_issues
 from orch.ci import (FAILING_BUCKETS, PENDING_BUCKETS, VERDICT_FAILING, VERDICT_GREEN,
-                     VERDICT_NONE, VERDICT_RUNNING, Verdict, checks_in, ci_classify, ci_counted,
-                     ci_unreachable)
-from orch.gh import GhFailed, gh_reason
+                     VERDICT_RUNNING, Verdict, checks_in)
+from orch.gh import CommitCheck, GhFailed
 from orch.git import git_reason
-from orch.merge_approval import flow_issue_of
-from orch.merge_queue import BaseCi, BaseCommits, base_ci_read
+
+# How many commits of a base branch's first-parent chain are searched for one
+# whose checks have all finished, or that is being rerun.
+BASE_COMMITS = 20
+
+
+class BaseCommits:
+    """The newest commits of a base branch's first-parent chain, <shas>, its
+    tip first, and each one's checks, read from GitHub when first asked for
+    and kept, so that every judgement made of them rests on one reading."""
+
+    def __init__(self, gh, shas: Sequence[str]) -> None:
+        self.shas = list(shas)
+        self._gh = gh
+        self._checks: Dict[str, List[CommitCheck]] = {}
+
+    def checks(self, sha: str) -> List[CommitCheck]:
+        """The checks of the commit <sha>. Raises GhFailed on a failed
+        read."""
+        if sha not in self._checks:
+            self._checks[sha] = self._gh.commit_checks(sha)
+        return self._checks[sha]
+
+
+class BaseCi(NamedTuple):
+    """A base branch's own CI: its newest <commits>; the one <judged>, the
+    newest whose checks have all finished or that is being rerun, "" for none;
+    the names of the <failed> checks there, those being rerun among them; and
+    whether a newer commit <still_runs> some."""
+
+    commits: BaseCommits
+    judged: str
+    failed: List[str]
+    still_runs: bool
+
+    @property
+    def tip(self) -> str:
+        """The base's tip."""
+        return self.commits.shas[0]
+
+    @property
+    def runs_none(self) -> bool:
+        """Whether none of the base's newest commits has a check."""
+        return not self.judged and not self.still_runs
+
+
+def base_chain(git, base: str, count: int) -> List[str]:
+    """The newest <count> commits of the branch <base>'s first-parent chain
+    on origin, fetched now, its tip first. Raises GhFailed where git cannot
+    read them."""
+    failure = git.fetch_branch(base)
+    if failure is not None:
+        raise GhFailed("could not fetch %s: %s" % (base, git_reason(failure.stderr)))
+    chain = git.first_parent_commits("refs/remotes/origin/" + base, count)
+    if not chain:
+        raise GhFailed("git could not list the commits of " + base)
+    return chain
+
+
+def was_rerun(check: CommitCheck) -> bool:
+    """Whether the Actions run behind <check> was rerun, whoever asked for it."""
+    return check.attempt is not None and check.attempt > 1
+
+
+def being_rerun(check: CommitCheck) -> bool:
+    """Whether <check> is unfinished in an Actions run that was rerun."""
+    return check.bucket in PENDING_BUCKETS and was_rerun(check)
+
+
+def failed_checks(checks: Sequence[CommitCheck]) -> Optional[List[CommitCheck]]:
+    """The failed ones of a base commit's <checks>, those being rerun among
+    them, none where it is green; None where it cannot be judged: it has no
+    checks, or it still runs some and is not being rerun."""
+    rerunning = any(map(being_rerun, checks))
+    if not checks or (checks_in(checks, PENDING_BUCKETS) and not rerunning):
+        return None
+    return [check for check in checks if being_rerun(check) or check.bucket in FAILING_BUCKETS]
+
+
+def base_ci_read(gh, git, base: str) -> BaseCi:
+    """The BaseCi of the branch <base>. Raises GhFailed on a failed read."""
+    commits = BaseCommits(gh, base_chain(git, base, BASE_COMMITS))
+    still_runs = False
+    for sha in commits.shas:
+        checks = commits.checks(sha)
+        failed = failed_checks(checks)
+        if failed is not None:
+            return BaseCi(commits, sha, [check.name for check in failed], still_runs)
+        if checks:
+            still_runs = True
+    return BaseCi(commits, "", [], still_runs)
+
+
+class BaseReadings:
+    """One tick's newest reading of each base branch's CI (base_ci_read),
+    through the gh adapter <gh> and the git adapter <git>: the watch over the
+    bases reads first, the merge queue reads afresh, and sync detection and
+    pickup take over what they read. A
+    failed read is kept too, so no base is read again for each PR into it."""
+
+    def __init__(self, gh, git) -> None:
+        self._gh = gh
+        self._git = git
+        self._newest: Dict[str, Union[BaseCi, GhFailed]] = {}
+
+    def read(self, base: str) -> BaseCi:
+        """The BaseCi of the branch <base>, read now. Raises GhFailed on a
+        failed read."""
+        try:
+            reading = base_ci_read(self._gh, self._git, base)
+        except GhFailed as failed:
+            self._newest[base] = failed
+            raise
+        self._newest[base] = reading
+        return reading
+
+    def newest(self, base: str) -> BaseCi:
+        """The newest BaseCi of the branch <base>, read now where this tick
+        holds none. Raises GhFailed where that read failed."""
+        reading = self._newest.get(base)
+        if reading is None:
+            return self.read(base)
+        if isinstance(reading, GhFailed):
+            raise reading
+        return reading
+
+    def tip_moved(self, base: str) -> None:
+        """Drops the reading of the branch <base>, which the tick may just
+        have merged into."""
+        self._newest.pop(base, None)
 
 
 class PrBaseCommits(NamedTuple):
@@ -135,35 +265,3 @@ def base_commits_ci(commits: BaseCommits, two: PrBaseCommits) -> Verdict:
             if verdict.word == word:
                 return verdict
     return Verdict(VERDICT_GREEN)
-
-
-def _verdict_of(base_now: BaseCi, of_commits: Verdict) -> Verdict:
-    """What the CI <base_now> of a base branch says for a PR into it, the CI of
-    whose two base commits is <of_commits>."""
-    if base_now.failed:
-        return Verdict(VERDICT_FAILING, (base_now.judged, *base_now.failed))
-    if base_now.runs_none:
-        return Verdict(VERDICT_NONE)
-    return of_commits
-
-
-def base_ci_verdict(gh, git, pr: int) -> Verdict:
-    """What the CI of PR #<pr>'s base branch says for it, the first that holds
-    of unreachable, a read failed; green, the PR is the fix of that base's
-    breakage; failing, the base is failing now or one of the PR's two base
-    commits is; none, none of the base's newest commits has a check; running,
-    one of the two still runs some; and green."""
-    try:
-        head, branch, base = gh.pr_refs(pr)
-        base_now = base_ci_read(gh, git, base)
-        counted = ci_classify(ci_counted(gh, pr), "")
-        failed = counted.details if counted.word == VERDICT_FAILING else ()
-        contains = contained_commit(git, base_now.tip, pr, head)
-        two = base_commits_of(gh, base_now.commits, pr, head, contains, failed)
-        verdict = _verdict_of(base_now, base_commits_ci(base_now.commits, two))
-        if verdict.word != VERDICT_GREEN and is_fix_among(
-                open_breakage_issues(gh), flow_issue_of(branch), base):
-            return Verdict(VERDICT_GREEN)
-    except GhFailed as failure:
-        return ci_unreachable(gh_reason(failure.stderr))
-    return verdict
