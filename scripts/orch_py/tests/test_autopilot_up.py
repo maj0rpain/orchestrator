@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import fresh_loaded, git_repo, new_template, run_git, stop
+from conftest import fresh_loaded, git_repo, needs_proc, new_template, run_git, stop
 from orch import autopilot_up
 from orch.docker_fake import DockerStore
 
@@ -306,7 +306,7 @@ def live_pid():
     stop(sleeper)
 
 
-@pytest.mark.skipif(not os.path.isdir("/proc/self"), reason="needs /proc")
+@needs_proc
 def test_the_probe_lists_each_live_issue_by_its_run_record_else_its_tick_record(
         probe_sent, tmp_path, live_pid):
     clone = tmp_path / "probe-clone"
@@ -325,7 +325,7 @@ def test_the_probe_lists_each_live_issue_by_its_run_record_else_its_tick_record(
     assert sorted(probed.split("\n")[:-1]) == ["11 ?", "13 ?", "21 pickup", "24 ?"]
 
 
-@pytest.mark.skipif(not os.path.isdir("/proc/self"), reason="needs /proc")
+@needs_proc
 def test_the_probe_reads_what_the_liveness_module_writes(probe_sent, tmp_path, live_pid):
     from orch import liveness
 
