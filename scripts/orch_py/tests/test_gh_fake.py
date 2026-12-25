@@ -413,8 +413,8 @@ def test_a_commit_s_check_run_again_counts_by_its_latest_start_and_keeps_its_sui
                        SeededCheck("fail", "suite", triggered, triggered), ("skipping", "lint"))
 
     assert fake(seed).commit_checks("a" * 40) == [
-        CommitCheck("pass", "suite", "", triggered),
-        CommitCheck("skipping", "lint", "", "2026-01-01T00:00:00Z")]
+        CommitCheck("pass", "suite", "", triggered, triggered),
+        CommitCheck("skipping", "lint", "", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z")]
 
 
 def test_a_user_has_write_access_unless_seeded_otherwise(seed):

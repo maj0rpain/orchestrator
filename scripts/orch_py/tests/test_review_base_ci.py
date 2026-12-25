@@ -142,6 +142,17 @@ def test_a_base_commit_landed_when_the_first_of_its_checks_was_triggered(flow, c
     assert flow.base_ci(capsys) == (1, words("failing", NEWER, "suite"), "")
 
 
+def test_a_base_commit_whose_check_was_triggered_again_landed_when_it_was_first_triggered(
+        flow, capsys):
+    flow.base(TIP, NEWER, OLDER, contained=OLDER)
+    flow.seed.commit_checks(TIP, check("pass", "suite", 20))
+    flow.seed.commit_checks(NEWER, check("fail", "suite", 10), check("fail", "suite", 18))
+    flow.seed.commit_checks(OLDER, check("pass", "suite", 0))
+    flow.pr_failed(15)
+
+    assert flow.base_ci(capsys) == (1, words("failing", NEWER, "suite"), "")
+
+
 def test_a_base_commit_with_no_checks_is_passed_over_as_the_tested_one(flow, capsys):
     flow.base(TIP, NEWER, OLDER, OLDEST, contained=OLDEST)
     flow.seed.commit_checks(TIP, check("pass", "suite", 20))

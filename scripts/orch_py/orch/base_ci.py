@@ -88,10 +88,10 @@ def _triggered(gh, pr: int, head: str, failed: Sequence[str]) -> str:
 
 def _landed_by(commits: BaseCommits, moment: str) -> Optional[str]:
     """The newest of <commits> that had landed at <moment>: a commit landed
-    when the first of its checks was triggered, and one with no checks is
+    when the first of its checks was first triggered, and one with no checks is
     passed over. None where there is none."""
     for sha in commits.shas:
-        times = [check.created for check in commits.checks(sha) if check.created]
+        times = [check.first_created for check in commits.checks(sha) if check.first_created]
         if times and min(times) <= moment:
             return sha
     return None

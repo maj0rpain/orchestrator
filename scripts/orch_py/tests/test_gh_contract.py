@@ -2432,7 +2432,7 @@ def test_a_commit_s_check_goes_in_the_bucket_gh_puts_a_pr_s_check_in(fixture_gh,
     fixture_gh.reply(COMMIT_CHECKS, check_line("build", state))
 
     assert real_gh(fixture_gh).commit_checks(SHA) == [
-        CommitCheck(bucket, "build", "https://ci/build", TRIGGERED)]
+        CommitCheck(bucket, "build", "https://ci/build", TRIGGERED, TRIGGERED)]
 
 
 def test_a_commit_s_check_run_again_counts_by_its_latest_run_alone(fixture_gh):
@@ -2450,7 +2450,7 @@ def test_a_commit_s_check_run_again_keeps_the_time_its_suite_was_created(fixture
                      + check_line("build", "SUCCESS", started=rerun))
 
     assert real_gh(fixture_gh).commit_checks(SHA) == [
-        CommitCheck("pass", "build", "https://ci/build", TRIGGERED)]
+        CommitCheck("pass", "build", "https://ci/build", TRIGGERED, TRIGGERED)]
 
 
 def test_a_commit_with_no_checks_answers_none(fixture_gh):

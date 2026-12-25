@@ -653,14 +653,17 @@ class Check(NamedTuple):
 
 
 class CommitCheck(NamedTuple):
-    """One check of a commit: a Check's fields, and when its check suite was
-    <created>, or the commit status itself - when a push or a PR triggered it,
-    which a rerun keeps - "" where GitHub gives no time."""
+    """One check of a commit, by its latest run: a Check's fields, and when
+    that run's check suite was <created>, or the commit status itself - when a
+    push or a PR triggered it, which a rerun keeps. <first_created> is the
+    earliest such time among all the check's runs, before <created> where it
+    was triggered more than once. Each is "" where GitHub gives no time."""
 
     bucket: str
     name: str
     link: str
     created: str
+    first_created: str
 
 
 class Checks(list):
@@ -1177,14 +1180,19 @@ def check_row(value: object) -> CheckRow:
 def latest_checks(rows: Sequence[CheckRow]) -> List[CommitCheck]:
     """The checks of <rows>, in order of first sight, each counted by its
     latest run: rows of one source and name are runs of one check, as gh pr
-    checks takes them."""
+    checks takes them. The earliest creation time of those runs is kept beside
+    it."""
     latest: Dict[Tuple[str, str], CheckRow] = {}
+    first_created: Dict[Tuple[str, str], str] = {}
     for row in rows:
         key = (row.source, row.name)
         if key not in latest or row.started > latest[key].started:
             latest[key] = row
-    return [CommitCheck(check_bucket(row.state), row.name, row.link, row.created)
-            for row in latest.values()]
+        if row.created:
+            first_created[key] = min(row.created, first_created.get(key, row.created))
+    return [CommitCheck(check_bucket(row.state), row.name, row.link, row.created,
+                        first_created.get(key, ""))
+            for key, row in latest.items()]
 
 
 def label_event(value: object) -> Tuple[str, LabelAddition]:
@@ -2555,8 +2563,8 @@ class Gh:
     def commit_checks(self, sha: str) -> List[CommitCheck]:
         """The checks of the commit <sha>, its check runs and its commit
         statuses, each by its latest run, in the bucket gh pr checks puts it
-        in and with the time it was triggered, read from every page; none for a commit with none. Unparsed on
-        an answer that does not parse."""
+        in and with the times it was triggered, read from every page; none for
+        a commit with none. Unparsed on an answer that does not parse."""
         return latest_checks(self._paged_graphql(
             COMMIT_CHECKS_QUERY, COMMIT_CHECKS_JQ, check_row, ["-f", "oid=" + sha]))
 

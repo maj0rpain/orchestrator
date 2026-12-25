@@ -997,10 +997,12 @@ or accept it, then remove `needs-human`):
   intent. Removing the label accepts the drops (restore a rejected one on the
   branch first). A PR approved for merging then goes on in the merge queue and
   is merged; restoring an intent withdraws the approval, so approve the PR again
-  after that. On any other PR it runs nothing: with `auto-sync` on, the watcher
-  files a new sync request by itself once the PR conflicts with its base and the
-  base's CI is not failing, and `orch.sh autopilot sync <issue>` syncs now; with
-  it off, run that command to sync again;
+  after that. On any other PR no session starts at once: with `auto-sync` on,
+  the watcher follows up on it as on any other PR of a flow at `done` (see
+  **Lifecycle**), with a new sync request once it conflicts with its base and
+  the base's CI is not failing, and with a base notice, a recovery sync or a
+  `ci` stop while its checks fail. `orch.sh autopilot sync <issue>` syncs now;
+  with `auto-sync` off, run that command to sync again;
 - a **merge stop**: the merge queue set an approved PR aside, because its checks
   failed, a wait on it ran too long (see **Lifecycle**), it has no checks at
   all, it could not be synced with its base, the base's protection blocks its
