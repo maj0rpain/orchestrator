@@ -24,9 +24,9 @@ from __future__ import annotations
 import enum
 from typing import Dict, List, NamedTuple, Sequence
 
-from orch.ci import (FAILING_BUCKETS, VERDICT_FAILING, VERDICT_NONE, VERDICT_PENDING,
-                     ci_classify, ci_counted)
-from orch.gh import GhFailed, label_listed
+from orch.ci import (FAILING_BUCKETS, PENDING_BUCKETS, VERDICT_FAILING, VERDICT_NONE,
+                     VERDICT_PENDING, checks_in, ci_classify, ci_counted)
+from orch.gh import CommitCheck, GhFailed, label_listed
 from orch.git import git_reason
 from orch.merge_approval import MERGE_LABEL, Approver, QueuedPr, state_refusal
 from orch.standing import standing_read_or_raise
@@ -70,15 +70,38 @@ class Turn(NamedTuple):
     tip: str = ""
 
 
-class BaseCi(NamedTuple):
-    """A base branch's own CI: its <tip>; the commit <judged>, the newest
-    whose checks have all finished, "" for none; the names of the <failed>
-    checks there; and whether a newer commit <still_runs> some."""
+class BaseCommits:
+    """The newest commits of a base branch's first-parent chain, <shas>, its
+    tip first, and each one's checks, read from GitHub when first asked for
+    and kept, so that every judgement made of them rests on one reading."""
 
-    tip: str
+    def __init__(self, gh, shas: Sequence[str]) -> None:
+        self.shas = list(shas)
+        self._gh = gh
+        self._checks: Dict[str, List[CommitCheck]] = {}
+
+    def checks(self, sha: str) -> List[CommitCheck]:
+        """The checks of the commit <sha>. Raises GhFailed on a failed
+        read."""
+        if sha not in self._checks:
+            self._checks[sha] = self._gh.commit_checks(sha)
+        return self._checks[sha]
+
+
+class BaseCi(NamedTuple):
+    """A base branch's own CI: its newest <commits>; the one <judged>, the
+    newest whose checks have all finished, "" for none; the names of the
+    <failed> checks there; and whether a newer commit <still_runs> some."""
+
+    commits: BaseCommits
     judged: str
     failed: List[str]
     still_runs: bool
+
+    @property
+    def tip(self) -> str:
+        """The base's tip."""
+        return self.commits.shas[0]
 
 
 def queue_fronts(queued: Sequence[QueuedPr]) -> List[QueuedPr]:
@@ -112,16 +135,15 @@ def base_tip(git, base: str) -> str:
 
 def base_ci_read(gh, git, base: str) -> BaseCi:
     """The BaseCi of the branch <base>. Raises GhFailed on a failed read."""
-    chain = base_chain(git, base, BASE_COMMITS)
+    commits = BaseCommits(gh, base_chain(git, base, BASE_COMMITS))
     still_runs = False
-    for sha in chain:
-        checks = gh.commit_checks(sha)
-        if any(check.bucket == "pending" for check in checks):
+    for sha in commits.shas:
+        checks = commits.checks(sha)
+        if checks_in(checks, PENDING_BUCKETS):
             still_runs = True
         elif checks:
-            failed = [check.name for check in checks if check.bucket in FAILING_BUCKETS]
-            return BaseCi(chain[0], sha, failed, still_runs)
-    return BaseCi(chain[0], "", [], still_runs)
+            return BaseCi(commits, sha, checks_in(checks, FAILING_BUCKETS), still_runs)
+    return BaseCi(commits, "", [], still_runs)
 
 
 def turn_of(gh, git, pr: QueuedPr, grace: float) -> Turn:
@@ -141,7 +163,7 @@ def turn_of(gh, git, pr: QueuedPr, grace: float) -> Turn:
     if verdict.word == VERDICT_NONE:
         return Turn(Move.WAIT_LIMITED, NO_CHECKS, grace)
     if verdict.word == VERDICT_PENDING:
-        pending = ", ".join(check.name for check in checks if check.bucket == "pending")
+        pending = ", ".join(checks_in(checks, PENDING_BUCKETS))
         return Turn(Move.WAIT_LIMITED, WAITED_OUT + "checks are still pending: " + pending,
                     WAIT_MAX)
     if verdict.word == VERDICT_FAILING:

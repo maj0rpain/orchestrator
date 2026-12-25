@@ -202,8 +202,10 @@ and 0 is kept:
                     commit the head has and the base does not; absent, GitHub
                     cannot compare the two
   commit_checks/<SHA>
-                    the commit's checks, one "<bucket><TAB><name>" a line;
-                    absent, none
+                    the runs of the commit's checks, one "<bucket><TAB>
+                    <name><TAB><started><TAB><created>" a line: when the run
+                    started and when its check suite was created, a rerun
+                    being one more line with a later start; absent, none
   permissions/<login>
                     the user's permission on the repo: admin, write, read or
                     none; absent, write
@@ -290,14 +292,14 @@ import socket
 import stat
 import time
 import zlib
-from typing import Callable, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
+from typing import Callable, Dict, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 from orch import gh as real
 from orch.autopilot_session import epoch_iso
 from orch.common import (canonical_number, file_lines, file_write, plain_number, read_raw,
                          read_text, rm_f_or_raise, rm_rf_or_raise, stderr_write, trim)
 from orch.gh import (COMPLETED, ApprovalPr, Authorship, CandidateRow, Check, Checks, Commit,
-                     Comparison, FlowRow, GhFailed, IssueRow, LabelAddition, LabelledBody,
+                     CommitCheck, Comparison, FlowRow, GhFailed, IssueRow, LabelAddition, LabelledBody,
                      LabelledPr, Limits, ListedPr, MergedPr, MergedPrCreated, MergedPrHead,
                      Mergeability, MergeRefusal, OpenPr,
                      OpenPrBody, PrStateRefs, StateRow, Unparsed)
@@ -325,6 +327,22 @@ EPOCH = "1970-01-01T00:00:00Z"
 NO_HEAD_OID = "0" * 40
 _RUNS = "https://github.com/acme/widgets/actions/runs"
 _EXT_CI = "https://ci.example.com/build/9"
+# A state GitHub gives a check of each bucket.
+BUCKET_STATES = {"pass": "SUCCESS", "skipping": "SKIPPED", "fail": "FAILURE",
+                 "cancel": "CANCELLED", "pending": "IN_PROGRESS"}
+
+
+class SeededCheck(NamedTuple):
+    """One run of a commit's check as FakeStore's commit_checks seeds it: its
+    bucket, its name, when it <started> and when its check suite was
+    <created>, which a rerun keeps."""
+
+    bucket: str
+    name: str
+    started: str = "2026-01-01T00:00:00Z"
+    created: str = "2026-01-01T00:00:00Z"
+
+
 # gh's line where a PR has no checks.
 NO_CHECKS = "no checks reported on the 'topic' branch\n"
 # The checks each scripted answer stands for (checks/<n>/<scope> in the store
@@ -2091,11 +2109,15 @@ class FakeGh:
         return Comparison(real.COMPARE_STATUSES[stored[0]],
                           [Commit(sha, subject) for sha, subject in commits])
 
-    def commit_checks(self, sha: str) -> List[Check]:
-        """The checks stored of the commit, none with a link."""
+    def commit_checks(self, sha: str) -> List[CommitCheck]:
+        """The checks stored of the commit, each by its latest run, none
+        with a link."""
         self._failing("adapter_commit_checks")
-        stored = [line.split("\t", 1) for line in _lines(_commit_checks_path(self.store, sha))]
-        return [Check(bucket, name, "") for bucket, name in stored]
+        stored = [SeededCheck(*line.split("\t"))
+                  for line in _lines(_commit_checks_path(self.store, sha))]
+        return real.latest_checks([
+            real.CheckRow("", run.name, run.started, run.created, BUCKET_STATES[run.bucket], "")
+            for run in stored])
 
     def pr_mergeability(self, n: int) -> Mergeability:
         self._failing("adapter_pr_mergeability")
@@ -2411,10 +2433,11 @@ class FakeStore:
         file_write(_compare_path(self.store, base, head),
                    "".join(line + "\n" for line in (status, *map("\t".join, commits))))
 
-    def commit_checks(self, sha: str, *checks: Tuple[str, str]) -> None:
-        """The commit's checks: exactly <checks>, each a (bucket, name)."""
+    def commit_checks(self, sha: str, *checks: Tuple[str, ...]) -> None:
+        """The runs of the commit's checks: exactly <checks>, each a
+        SeededCheck or as many of its fields as the case needs."""
         file_write(_commit_checks_path(self.store, sha),
-                   "".join("\t".join(check) + "\n" for check in checks))
+                   "".join("\t".join(SeededCheck(*check)) + "\n" for check in checks))
 
     def clock(self, at: str) -> None:
         """The UTC timestamp every later comment and PR label change the

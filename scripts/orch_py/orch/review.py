@@ -1,10 +1,11 @@
-"""orch.sh's review noun (ADR-0067), all twelve verbs: the verb dispatch,
+"""orch.sh's review noun (ADR-0067), all thirteen verbs: the verb dispatch,
 with its unknown-op refusal and every usage line the bash noun had;
 `review begin`, `path`, `terminal`, `resume` and `retire`; `review file`, built
 on orch/filed_finding.py; `review known-items`, built on
 orch/known_items.py; `review standards`, which prints the Standards
 resolution it reads from orch/standards.py, the Standards module; `review
 ci`, its argument parse here and its wait in orch/ci.py, the CI module;
+`review base-ci`, its answer in orch/base_ci.py, the Base CI module;
 `review rerun` and `review ci-log`, over the failing counted checks' Actions
 links; and `review ready`, the CI module's gate, the PR marked ready, then
 orch/phase.py's finish called in process.
@@ -45,6 +46,7 @@ from typing import Any, Callable, Dict, List, Mapping, NamedTuple, Optional
 
 from orch.common import (canonical_number, die, int_as_test_reads, lines_print, list_join,
                          plain_number, read_existing_or_die, rm_f_or_die, stdout_write, warn)
+from orch.base_ci import base_ci_verdict
 from orch.branch import discard_own_branch_work
 from orch.checkout import BoundCheckout
 from orch.ci import FAILING_BUCKETS, CiCall, ci_counted, ci_once, ci_ready_gate, ci_wait
@@ -92,7 +94,7 @@ class ReviewCall(NamedTuple):
 
 
 # Every op of the review noun, as its unknown-op refusal names them.
-OPS = "begin|path|file|known-items|standards|ci|ci-log|rerun|ready|terminal|resume|retire"
+OPS = "begin|path|file|known-items|standards|ci|base-ci|ci-log|rerun|ready|terminal|resume|retire"
 
 
 def run(argv: List[str], context: RunContext, clock: Callable[[], float] = time.time, gh=None,
@@ -271,12 +273,7 @@ def _ci(args: List[str], call: ReviewCall) -> int:
         pr_arg = arg
     if pr_arg is not None and not plain_number(pr_arg):
         die("not a PR number: %s" % pr_arg, 2)
-    if pr_arg is not None:
-        pr = canonical_number(pr_arg)
-    else:
-        pr = require_state_read(flow_state_file(call.checkout.directory), call.env, ["pr"],
-                                2)["pr"]
-        require_value("pr", pr, 2)
+    pr = _flow_pr(call) if pr_arg is None else canonical_number(pr_arg)
     gh = call.gh_of()
     if not gh.pin():
         die(REPO_REMEDY, 2)
@@ -284,6 +281,29 @@ def _ci(args: List[str], call: ReviewCall) -> int:
     if nowait:
         return ci_once(ci_call, call.clock)
     return ci_wait(ci_call, call.checkout.directory, call.clock, call.sleep)
+
+
+def _flow_pr(call: ReviewCall) -> str:
+    """The flow's recorded PR, for a verb that exits 2 on every refusal: no
+    flow or no PR recorded among them."""
+    pr = require_state_read(flow_state_file(call.checkout.directory), call.env, ["pr"], 2)["pr"]
+    require_value("pr", pr, 2)
+    return pr
+
+
+def _base_ci(args: List[str], call: ReviewCall) -> int:
+    """`review base-ci`: what the base branch's CI says for the flow's PR
+    (base_ci_verdict), in one look that never waits, a rate limit given up on
+    at once. Exit 0 for green, none or running, 1 for failing or unreachable,
+    and every refusal - usage, no flow or PR recorded, no repo - 2."""
+    if args:
+        die("usage: orch.sh review base-ci", 2)
+    pr = _flow_pr(call)
+    gh = call.gh_of()
+    if not gh.pin():
+        die(REPO_REMEDY, 2)
+    gh.limits.no_wait = True
+    return base_ci_verdict(gh, call.checkout.git, recorded_number(pr)).deliver()
 
 
 # --- review file ----------------------------------------------------------------
@@ -591,6 +611,7 @@ _VERBS: Dict[str, Callable[[List[str], ReviewCall], Optional[int]]] = {
     "known-items": _known_items,
     "standards": _standards,
     "ci": _ci,
+    "base-ci": _base_ci,
     "ci-log": _ci_log,
     "rerun": _rerun,
     "ready": _ready,

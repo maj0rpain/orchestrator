@@ -958,6 +958,19 @@ orch.sh - deterministic operations for the orchestrator flow
                               or guard; a GitHub rate limit prints
                               unreachable at once. A refusal (usage, knob,
                               state or Repo) exits 2
+  review base-ci              print what the base branch's CI says for the
+                              flow's PR, in one look that never waits and
+                              writes nothing: unreachable, with the reason;
+                              failing, where the base is failing now, or the
+                              base commit the PR contains or the one its
+                              failed checks were tested with is; none, where
+                              none of the base's last 20 commits has a check;
+                              running, where one of those two still runs some;
+                              or green. On failing and running the first
+                              detail line is the base commit's SHA, then its
+                              failed checks, or those still running, one a
+                              line. Exits 1 on failing and unreachable; a
+                              refusal (usage, state or Repo) exits 2
   review rerun <pr>           rerun the failed jobs of every Actions run
                               behind the failing checks review ci counts;
                               prints each run id. Exits 1 when a failing check

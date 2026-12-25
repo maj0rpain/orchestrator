@@ -103,7 +103,7 @@ ROUTES = {
     "redo": bogus_row("unknown redo op: --bogus (want review|spec)"),
     "repo": bogus_row("unknown repo op: --bogus (want show)"),
     "review": bogus_row("unknown review op: --bogus (want begin|path|file|known-items|standards"
-                        "|ci|ci-log|rerun|ready|terminal|resume|retire)"),
+                        "|ci|base-ci|ci-log|rerun|ready|terminal|resume|retire)"),
     "review-pass": bogus_row("unknown review-pass op: --bogus (want begin|known-items)"),
     "route": bogus_row("unknown route op: --bogus (want show)"),
     "side-checkout": bogus_row(

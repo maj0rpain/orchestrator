@@ -19,7 +19,7 @@ import os
 import pytest
 
 from orch.gh import (ApprovalPr, Authorship, CandidateRow, Check, ClaimRow, ClosingPr, Commit,
-                     Comparison, FlowRow, Gh,
+                     CommitCheck, Comparison, FlowRow, Gh,
                      GhFailed, IssueBlocker, IssueRow, LabelAddition, LabelledBody, LabelledPr,
                      ListedBlocker, ListedPr, Mergeability, MergeRefusal,
                      MergedPr, MergedPrCreated, MergedPrHead, OpenPr, OpenPrBody, Pool,
@@ -2380,22 +2380,25 @@ COMMIT_CHECKS = [
     " statusCheckRollup { contexts(first: 100, after: $endCursor) {"
     " pageInfo { hasNextPage endCursor } nodes { __typename"
     " ... on CheckRun { name status conclusion startedAt detailsUrl"
-    " checkSuite { workflowRun { event workflow { name } } } }"
+    " checkSuite { createdAt workflowRun { event workflow { name } } } }"
     " ... on StatusContext { context state createdAt targetUrl } } } } } } } }",
     "--jq", '.data.repository.object'
             ' | if . == null then error("GitHub holds no such commit") else . end'
             " | .statusCheckRollup.contexts.nodes[]?"
             ' | if .__typename == "StatusContext"'
-            ' then ["status", .context, .createdAt // "", .state, .targetUrl // ""]'
+            ' then ["status", .context, .createdAt // "", .createdAt // "", .state, .targetUrl // ""]'
             ' else [([.checkSuite.workflowRun.workflow.name, .checkSuite.workflowRun.event]'
-            ' | tojson), .name, .startedAt // "",'
+            ' | tojson), .name, .startedAt // "", .checkSuite.createdAt // "",'
             ' (if .status == "COMPLETED" then .conclusion else .status end) // "",'
             ' .detailsUrl // ""] end | tojson']
 
 
-def check_line(name, state, started="2026-01-01T00:00:00Z", source="ci push"):
+TRIGGERED = "2026-01-01T00:00:00Z"
+
+
+def check_line(name, state, started=TRIGGERED, source="ci push", created=TRIGGERED):
     """One check as COMMIT_CHECKS's jq prints it."""
-    return json.dumps([source, name, started, state, "https://ci/" + name]) + "\n"
+    return json.dumps([source, name, started, created, state, "https://ci/" + name]) + "\n"
 
 
 @pytest.mark.parametrize("state, bucket", [
@@ -2407,7 +2410,8 @@ def check_line(name, state, started="2026-01-01T00:00:00Z", source="ci push"):
 def test_a_commit_s_check_goes_in_the_bucket_gh_puts_a_pr_s_check_in(fixture_gh, state, bucket):
     fixture_gh.reply(COMMIT_CHECKS, check_line("build", state))
 
-    assert real_gh(fixture_gh).commit_checks(SHA) == [Check(bucket, "build", "https://ci/build")]
+    assert real_gh(fixture_gh).commit_checks(SHA) == [
+        CommitCheck(bucket, "build", "https://ci/build", TRIGGERED)]
 
 
 def test_a_commit_s_check_run_again_counts_by_its_latest_run_alone(fixture_gh):
@@ -2417,6 +2421,15 @@ def test_a_commit_s_check_run_again_counts_by_its_latest_run_alone(fixture_gh):
                      + check_line("build", "FAILURE", first, source="nightly schedule"))
 
     assert [check.bucket for check in real_gh(fixture_gh).commit_checks(SHA)] == ["pass", "fail"]
+
+
+def test_a_commit_s_check_run_again_keeps_the_time_its_suite_was_created(fixture_gh):
+    rerun = "2026-01-02T00:00:00Z"
+    fixture_gh.reply(COMMIT_CHECKS, check_line("build", "FAILURE")
+                     + check_line("build", "SUCCESS", started=rerun))
+
+    assert real_gh(fixture_gh).commit_checks(SHA) == [
+        CommitCheck("pass", "build", "https://ci/build", TRIGGERED)]
 
 
 def test_a_commit_with_no_checks_answers_none(fixture_gh):

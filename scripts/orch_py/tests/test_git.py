@@ -2281,6 +2281,33 @@ def test_a_first_parent_chain_passes_over_what_a_merge_brought_in_and_stops_at_t
     assert fails_alike(git, "first_parent_commits", "nosuch", 2) is None
 
 
+def test_the_newest_commit_of_a_chain_that_another_commit_holds_reads_the_same_from_both(
+        forked):
+    git = Git(cwd=str(forked))
+    base, ticket = tip(forked, PARENT), tip(forked, TICKET)
+    fork = run_git(forked, "merge-base", base, ticket)
+    run_git(forked, "checkout", "-q", "--detach", ticket)
+    run_git(forked, "merge", "-q", "--no-edit", base)
+    synced = run_git(forked, "rev-parse", "HEAD")
+    run_git(forked, "checkout", "-q", PARENT)
+    # The base moves on by a merge, whose other side is no commit of its chain.
+    run_git(forked, "merge", "-q", "--no-ff", "--no-edit", "refs/heads/" + TICKET)
+    moved = tip(forked, PARENT)
+
+    assert alike(git, "newest_chain_commit_in", PARENT, ticket) == fork
+    assert alike(git, "newest_chain_commit_in", PARENT, synced) == base
+    assert alike(git, "newest_chain_commit_in", PARENT, moved) == moved
+    assert fails_alike(git, "newest_chain_commit_in", PARENT, "nosuch") is None
+
+
+def test_a_chain_that_shares_no_commit_with_another_has_no_newest_one_in_it(forked):
+    git = Git(cwd=str(forked))
+    run_git(forked, "checkout", "-q", "--orphan", "unrelated")
+    run_git(forked, "commit", "-q", "--allow-empty", "-m", "unrelated")
+
+    assert fails_alike(git, "newest_chain_commit_in", PARENT, "unrelated") is None
+
+
 def test_a_branch_is_fetched_from_and_asked_of_the_remote_named_the_same_from_both(
         retiring, tmp_path):
     git = Git(cwd=str(retiring))

@@ -1,0 +1,133 @@
+"""The Base CI module, a concept module with no noun: what a base branch's CI
+says about a PR into it, so that a failure the PR inherited from its base can
+be told from its own. It only reads; `review base-ci` prints the answer
+(base_ci_verdict), and the parts under it serve a tick that already holds a
+reading of the base.
+
+Two base commits matter to a PR (base_commits_of): the one it contains, and
+the one its failed checks were tested with, since GitHub tests a PR merged with
+its base as the base is when the checks are triggered. Both times compared are
+the checks' creation times, which a rerun keeps. A commit's CI (commit_ci) is
+that of the newest commit at or before it that has checks, among the base's
+newest ones the Merge queue module reads. A failed read, git's or GitHub's,
+raises GhFailed.
+"""
+from __future__ import annotations
+
+from typing import NamedTuple, Optional, Sequence
+
+from orch.ci import (FAILING_BUCKETS, PENDING_BUCKETS, VERDICT_FAILING, VERDICT_GREEN,
+                     VERDICT_NONE, VERDICT_RUNNING, Verdict, checks_in, ci_classify, ci_counted,
+                     ci_unreachable)
+from orch.gh import GhFailed, gh_reason
+from orch.git import git_reason
+from orch.merge_queue import BaseCommits, base_ci_read
+
+
+class PrBaseCommits(NamedTuple):
+    """The two commits of a base branch's first-parent chain a PR's CI rests
+    on: the newest its head <contains>, and the newest that had landed when its
+    failed checks were triggered, the one it was <tested_with>."""
+
+    contains: str
+    tested_with: str
+
+
+def base_commits_of(gh, git, commits: BaseCommits, pr: int, head: str,
+                    failed: Sequence[str]) -> PrBaseCommits:
+    """The PrBaseCommits of PR #<pr> at <head> among its base's <commits>,
+    <failed> the names of its failed counted checks. The commit it contains
+    stands for the other where no check failed, or where none of <commits> is
+    known to have landed by then. Raises GhFailed on a failed read."""
+    contains = _contained(git, commits.shas[0], pr, head)
+    if not failed:
+        return PrBaseCommits(contains, contains)
+    tested_with = _landed_by(commits, _triggered(gh, pr, head, failed))
+    return PrBaseCommits(contains, tested_with or contains)
+
+
+def _contained(git, tip: str, pr: int, head: str) -> str:
+    """The newest commit of <tip>'s first-parent chain that <head>, PR #<pr>'s
+    head, has; the head is fetched where the clone lacks it."""
+    if not git.has_commit(head):
+        failure = git.fetch_pr_head(str(pr))
+        if failure is not None:
+            raise GhFailed("could not fetch the head of PR #%s: %s"
+                           % (pr, git_reason(failure.stderr)))
+    contained = git.newest_chain_commit_in(tip, head)
+    if contained is None:
+        raise GhFailed("git found no commit of the base branch in PR #%s" % pr)
+    return contained
+
+
+def _triggered(gh, pr: int, head: str, failed: Sequence[str]) -> str:
+    """When the latest of PR #<pr>'s <failed> checks at <head> was triggered.
+    Raises GhFailed where none tells, as when they were rerun since."""
+    times = [check.created for check in gh.commit_checks(head)
+             if check.name in failed and check.bucket in FAILING_BUCKETS and check.created]
+    if not times:
+        raise GhFailed("GitHub does not say when the failed checks of PR #%s were triggered" % pr)
+    return max(times)
+
+
+def _landed_by(commits: BaseCommits, moment: str) -> Optional[str]:
+    """The newest of <commits> that had landed at <moment>: a commit landed
+    when the first of its checks was triggered, and one with no checks is
+    passed over. None where there is none."""
+    for sha in commits.shas:
+        times = [check.created for check in commits.checks(sha) if check.created]
+        if times and min(times) <= moment:
+            return sha
+    return None
+
+
+def commit_ci(commits: BaseCommits, sha: str) -> Verdict:
+    """The CI of the base commit <sha>: running while any check of the commit
+    it is read from still runs, else failing where one failed or was
+    cancelled, the details that commit and those checks; else green, as it is
+    where none of <commits> at or before <sha> has checks."""
+    held = commits.shas[commits.shas.index(sha):] if sha in commits.shas else []
+    judged = next((commit for commit in held if commits.checks(commit)), None)
+    if judged is None:
+        return Verdict(VERDICT_GREEN)
+    checks = commits.checks(judged)
+    running = checks_in(checks, PENDING_BUCKETS)
+    if running:
+        return Verdict(VERDICT_RUNNING, (judged, *running))
+    failed = checks_in(checks, FAILING_BUCKETS)
+    if failed:
+        return Verdict(VERDICT_FAILING, (judged, *failed))
+    return Verdict(VERDICT_GREEN)
+
+
+def base_commits_ci(commits: BaseCommits, two: PrBaseCommits) -> Verdict:
+    """The CI of a PR's <two> base commits as one Verdict: the failing one's,
+    else the running one's, the commit it was tested with first, else
+    green."""
+    verdicts = [commit_ci(commits, two.tested_with), commit_ci(commits, two.contains)]
+    for word in (VERDICT_FAILING, VERDICT_RUNNING):
+        for verdict in verdicts:
+            if verdict.word == word:
+                return verdict
+    return Verdict(VERDICT_GREEN)
+
+
+def base_ci_verdict(gh, git, pr: int) -> Verdict:
+    """What the CI of PR #<pr>'s base branch says for it, the first that holds
+    of unreachable, a read failed; failing, the base is failing now or one of
+    the PR's two base commits is; none, none of the base's newest commits has a
+    check; running, one of the two still runs some; and green."""
+    try:
+        head, _, base = gh.pr_refs(pr)
+        now = base_ci_read(gh, git, base)
+        counted = ci_classify(ci_counted(gh, pr), "")
+        failed = counted.details if counted.word == VERDICT_FAILING else ()
+        two = base_commits_of(gh, git, now.commits, pr, head, failed)
+        verdict = base_commits_ci(now.commits, two)
+    except GhFailed as failure:
+        return ci_unreachable(gh_reason(failure.stderr))
+    if now.failed:
+        return Verdict(VERDICT_FAILING, (now.judged, *now.failed))
+    if not now.judged and not now.still_runs:
+        return Verdict(VERDICT_NONE)
+    return verdict
