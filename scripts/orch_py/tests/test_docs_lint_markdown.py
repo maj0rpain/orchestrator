@@ -19,7 +19,7 @@ import re
 
 import pytest
 
-from conftest import unreadable, write
+from conftest import readable_once, unreadable, write
 from orch import common
 from orch.common import file_lines, run_cache
 from orch.docs_lint.markdown import (NotRead, file_text, flat_text, judge_files,
@@ -242,9 +242,8 @@ def test_matching_lines_yields_the_unreadable_item_at_its_place_and_nothing_for_
 @PRECHECKS
 def test_matching_lines_reads_each_file_once_so_a_later_failed_read_loses_no_line(
         tmp_path, monkeypatch, pattern, needles):
-    write(tmp_path, "a.md", "hit", "miss")
-    texts = iter(["hit\nmiss\n"])
-    monkeypatch.setattr("orch.docs_lint.markdown.read_raw", lambda path: next(texts, None))
+    path = write(tmp_path, "a.md", "hit", "miss")
+    readable_once(monkeypatch, str(path))
 
     assert list(matching_lines(str(tmp_path), ["a.md"], pattern, needles=needles)) == [
         ("a.md", 1, "hit")]
