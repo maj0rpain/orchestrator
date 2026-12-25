@@ -26,7 +26,7 @@ from conftest import (OTHER_STOP, PROC_START as START, SIGNALS, STOPS, Interrupt
                       stop_raised_once_set)
 from orch import autopilot
 from orch.git_fake import FakeGit
-from orch.wakeup import Wakeup as RealWakeup
+from orch.wakeup import Wakeup as RealWakeup, do_nothing
 from test_autopilot_pickup import BAD_INTEGER
 
 ORIGIN = "https://github.com/o/r.git"
@@ -421,7 +421,7 @@ def test_a_real_sigint_in_the_sleep_after_a_failed_tick_ends_the_watch_with_exit
 
 def test_a_stop_between_installing_the_two_handlers_is_recorded_and_both_come_back(
         root, seed, common, env, capsys, raising_stops, monkeypatch):
-    stop_raised_once_set(monkeypatch, autopilot.do_nothing, OTHER_STOP.get)
+    stop_raised_once_set(monkeypatch, do_nothing, OTHER_STOP.get)
 
     with pytest.raises(Ended):
         watch(seed, checkout(root, common), env, Starter(Tick()), Wakeup())
