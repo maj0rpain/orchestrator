@@ -152,6 +152,15 @@ class BaseReadings:
             raise reading
         return reading
 
+    def tip(self, base: str) -> str:
+        """The tip of the branch <base>: that of the newest BaseCi, or fetched
+        now where this tick holds none, with no GitHub call either way. Raises
+        GhFailed where git cannot read it."""
+        reading = self._newest.get(base)
+        if isinstance(reading, BaseCi):
+            return reading.tip
+        return base_chain(self._git, base, 1)[0]
+
     def tip_moved(self, base: str) -> None:
         """Drops the reading of the branch <base>, which the tick may just
         have merged into."""

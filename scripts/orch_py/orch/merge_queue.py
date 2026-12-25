@@ -1,9 +1,13 @@
 """The Merge queue module, a concept module with no noun: the PRs holding a
 merge approval, as the watcher works through them, one at a time per base
-branch, oldest issue first. It holds the PR whose turn it is on each base
-(queue_fronts), and what that turn comes to (turn_of): the PR waits, is synced
-with its base, is merged or is set aside. It only reads; the Merge step
-module (orch/merge_step.py) takes the claim and makes the writes.
+branch. It holds the PR whose turn it is on each base (queue_fronts), and what
+that turn comes to (turn_of): the PR waits, is synced with its base, is merged
+or is set aside. It only reads; the Merge step module (orch/merge_step.py) takes
+the claim and makes the writes.
+
+The turn is chosen afresh each time, with no record of an earlier choice: a PR up
+to date with its base goes before the others, so that its CI run is used, and
+the oldest issue's first between equals (Place).
 
 A turn reads the base branch's own CI first, from the Base CI module
 (orch/base_ci.py). A failed check there holds the whole queue, so no PR is
@@ -23,11 +27,12 @@ adapter's claim reads do, so a failed read is one thing to the caller.
 from __future__ import annotations
 
 import enum
-from typing import Callable, Dict, List, NamedTuple, Sequence
+from typing import Callable, Dict, List, NamedTuple, Optional, Sequence
 
 from orch.base_ci import BaseReadings, base_chain
 from orch.ci import (PENDING_BUCKETS, VERDICT_FAILING, VERDICT_NONE, VERDICT_PENDING, checks_in,
                      ci_classify, ci_counted)
+from orch.gh import GhFailed
 from orch.merge_approval import QueuedPr
 
 # The longest a PR up to date with its base is waited for, in seconds, but for
@@ -65,16 +70,49 @@ class Turn(NamedTuple):
     tip: str = ""
 
 
-def queue_fronts(queued: Sequence[QueuedPr],
+class Place(enum.IntEnum):
+    """Where a PR stands in the queue of its base branch, the first to go
+    first: the fix of a failing base, a PR up to date with its base, one
+    whose sync is going on, and any other."""
+    FIX = enum.auto()
+    UP_TO_DATE = enum.auto()
+    SYNCING = enum.auto()
+    BEHIND = enum.auto()
+
+
+def queue_fronts(git, bases: BaseReadings, queued: Sequence[QueuedPr],
                  goes_first: Callable[[QueuedPr], bool]) -> List[QueuedPr]:
-    """The PR whose turn it is on each base branch: the one of the oldest
-    issue, those that <goes_first> picks before the others, passing over each
-    whose issue waits on the human."""
+    """The PR whose turn it is on each base branch: the first by its Place,
+    then the one of the oldest issue, passing over each whose issue waits on the
+    human. <goes_first> picks the fix of a failing base. Whether a PR is up to
+    date is read from the clone by <git>, on the tips <bases> knows, with no
+    GitHub call; one whose head the clone does not hold counts as not up to
+    date, which only affects the order, since turn_of judges it afresh."""
+    candidates = [pr for pr in queued if not pr.human]
+    tips = {base: known_tip(bases, base) for base in {pr.base for pr in candidates}}
+
+    def place_of(pr: QueuedPr) -> Place:
+        if goes_first(pr):
+            return Place.FIX
+        tip = tips[pr.base]
+        if tip is not None and git.ancestry(tip, pr.head):
+            return Place.UP_TO_DATE
+        return Place.SYNCING if pr.syncing else Place.BEHIND
+
     fronts: Dict[str, QueuedPr] = {}
-    for pr in sorted(queued, key=lambda pr: (not goes_first(pr), pr.issue, pr.number)):
-        if not pr.human:
-            fronts.setdefault(pr.base, pr)
+    for pr in sorted(candidates, key=lambda pr: (place_of(pr), pr.issue, pr.number)):
+        fronts.setdefault(pr.base, pr)
     return list(fronts.values())
+
+
+def known_tip(bases: BaseReadings, base: str) -> Optional[str]:
+    """The tip of the branch <base> by <bases>, None where git cannot read
+    it."""
+    try:
+        return bases.tip(base)
+    except GhFailed:
+        # The turn reads the base afresh, and warns where that fails too.
+        return None
 
 
 def base_tip(git, base: str) -> str:

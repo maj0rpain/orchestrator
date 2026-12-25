@@ -172,7 +172,7 @@ def front_step(run: QueueRun, pr: QueuedPr) -> bool:
 
 
 def fix_goes_first(readings: TickReadings, pr: QueuedPr) -> bool:
-    """Whether <pr> goes before the older issues' PRs into its base: it is the
+    """Whether <pr> goes before every other PR into its base: it is the
     fix of that base's breakage, and by <readings> the base is failing now."""
     if not readings.breakages.is_fix(pr.issue, pr.base):
         return False
@@ -189,7 +189,9 @@ def queue_steps(run: QueueRun, queued: List[QueuedPr]) -> Set[str]:
     first (fix_goes_first): the issues whose claim a step left held. A GitHub
     pause holding after a step ends them."""
     held: Set[str] = set()
-    for pr in queue_fronts(queued, lambda pr: fix_goes_first(run.readings, pr)):
+    fronts = queue_fronts(run.tick_run.ap.git, run.readings.bases, queued,
+                          lambda pr: fix_goes_first(run.readings, pr))
+    for pr in fronts:
         if front_step(run, pr):
             held.add(str(pr.issue))
         if github_paused(run.tick_run):

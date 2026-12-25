@@ -161,7 +161,9 @@ orch.sh - deterministic operations for the orchestrator flow
                               hand and takes the label off, with a comment,
                               where it cannot count or others have pushed
                               commits since; and per base
-                              branch it takes the oldest approved PR, syncs it
+                              branch it takes one approved PR - one up to date
+                              with its base first, then one being synced, then
+                              the oldest issue's - syncs it
                               in its side checkout when it lacks the base's
                               tip, merges it once its CI is green, or
                               sets it aside with needs-human when its CI failed,

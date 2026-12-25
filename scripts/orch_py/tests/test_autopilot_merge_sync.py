@@ -186,6 +186,10 @@ class SyncRepos(Ticker):
         """Whether the PR's head, or <tip>, contains <sha>."""
         return git_of(self.origin, "merge-base", sha, tip or self.pr_tip()) == sha
 
+    def merged(self, pr):
+        """The merged state assert_set_aside reads, of PR #<pr>."""
+        return [self.seed.pr_state_of(pr) == "MERGED"]
+
 
 class SyncQueue(SyncRepos):
     """The repositories with PR #12 approved and green at FLOW's tip."""
@@ -235,10 +239,6 @@ class SyncQueue(SyncRepos):
         """The (replaced, pushed) tips FLOW's git config stores."""
         record = branch_record(self.git, FLOW)
         return record.replaced_tip, record.pushed_tip
-
-    def merged(self, pr):
-        """The merged state assert_set_aside reads, of PR #<pr>."""
-        return [self.seed.pr_state_of(pr) == "MERGED"]
 
     def approve_again(self):
         """PR #12 approved again at the head it has now."""
@@ -323,6 +323,56 @@ def test_a_sync_with_nothing_to_push_leaves_the_stored_tips_and_the_record(t, ca
     assert capsys.readouterr().err == (
         "orch: PR #12: not synced with main: its side checkout had nothing to push, though GitHub"
         " says the PR lacks main's tip - the next tick tries again\n")
+
+
+# --- the turn across several PRs --------------------------------------------------
+
+# The issues and PRs of 2026-12-25, in the order they were approved.
+FIRST = SideFlow(6654, 6740, "first")
+LATER = (SideFlow(6638, 6709, "later"), SideFlow(6349, 6678, "last"))
+
+
+@pytest.fixture(scope="module")
+def three_flows(tmp_path_factory):
+    """The Template with the flows FIRST and LATER, built once and never
+    changed after."""
+    return repositories(tmp_path_factory.mktemp("merge-turn"), FIRST, *LATER)
+
+
+class TurnQueue(SyncRepos):
+    """The repositories of three_flows, a PR approved where a case says so."""
+
+    flows = (FIRST, *LATER)
+
+    def approve(self, flow):
+        """The PR of <flow>, behind its base and green, approved at its
+        head."""
+        self.seed.issue(flow.issue, "open", "orch:done")
+        self.seed.pr(flow.pr, "open", flow.branch, flow.base)
+        self.seed.checks(flow.pr, "all", "green")
+        self.seed.pr_mergeable(flow.pr, "MERGEABLE")
+        self.seed.pr_labelled(flow.pr, LABEL, "ann", NOON)
+        self.seed.pr_comment(flow.pr, "ann", NOON, record_text(self.pr_tip(flow)))
+
+
+def test_a_pr_just_synced_is_merged_first_though_older_issues_prs_are_approved_meanwhile(
+        three_flows, tmp_path, seed, proc, claude_bin, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    t = TurnQueue(three_flows, tmp_path / "repos", seed, proc, claude_bin)
+    t.approve(FIRST)
+    assert t.tick() == 0
+    assert t.holds(t.main_tip, t.pr_tip(FIRST))
+
+    t.seed.checks(FIRST.pr, "all", "pending")
+    unsynced = [t.pr_tip(flow) for flow in LATER]
+    for flow in LATER:
+        t.approve(flow)
+        assert t.tick() == 0
+        assert [t.pr_tip(later) for later in LATER] == unsynced
+
+    t.seed.checks(FIRST.pr, "all", "green")
+    assert t.tick() == 0
+    assert [t.merged(flow.pr) for flow in t.flows] == [[True], [False], [False]]
 
 
 # --- whose commits a sync extends the approval over -------------------------------

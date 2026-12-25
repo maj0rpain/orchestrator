@@ -499,7 +499,7 @@ count.
 The PR of an open `base-broken` issue, from a branch `orch/<issue>-...` into the
 base that issue names, is not held by the breakage it repairs:
 
-- once you approved it, the merge queue takes it before every older issue while
+- once you approved it, the merge queue takes it before every other PR while
   the base is failing. It is synced with the base first, needs green CI of its
   own, and is merged only at the commit that was tested. The other PRs of that
   base go on waiting;
@@ -569,11 +569,22 @@ first, then takes at most one step per base branch, then picks up sessions. A
 usage limit does not hold the queue, since its steps start no session; a pause
 for GitHub's API limits does.
 
-On each base branch the turn is the oldest issue's, but while the base is
-failing the PR of its open `base-broken` issue goes first. An issue with
-`needs-human` is passed over; one that is claimed, at `orch:running` or
-`orch:sync`, or whose earlier session has not yet exited is waited for. The step
-then reads, in order:
+On each base branch the turn goes, in this order, to:
+
+1. the PR of the base's open `base-broken` issue, while the base is failing;
+2. a PR that contains the base's newest commit, so that its CI run is used;
+3. a PR whose issue is at `orch:sync` or has a sync session running;
+4. any other PR.
+
+Between equals the oldest issue goes first. So you can approve PRs in any order
+and at any time: a newly approved PR that is behind its base never takes the
+turn from one that is up to date. The order is judged afresh on every tick, from
+the clone's git and the issues' labels. A PR whose head commit the clone does
+not have counts as not up to date.
+
+An issue with `needs-human` is passed over; when the turn falls to one that is
+claimed, at `orch:running` or `orch:sync`, or whose earlier session has not yet
+exited, it is waited for. The step then reads, in order:
 
 1. **The base branch's CI**, on the newest commit whose checks have all finished
    among the last 20 of its first-parent history. A failed or cancelled check

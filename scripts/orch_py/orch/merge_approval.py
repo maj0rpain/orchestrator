@@ -109,7 +109,8 @@ class QueuedPr(NamedTuple):
     but where the PR is <busy>: its issue is claimed, running or asked for a
     sync, or it or its approval record changed while it was judged, so the
     queue waits for it. <human> says the issue waits on the human, so the
-    queue passes it over."""
+    queue passes it over, and <syncing> that it is asked for a sync or a sync
+    session of it runs."""
 
     issue: int
     number: int
@@ -118,6 +119,7 @@ class QueuedPr(NamedTuple):
     head: str
     human: bool
     busy: bool
+    syncing: bool
 
 
 class Upkeep(NamedTuple):
@@ -578,7 +580,9 @@ class Approver:
             return self.return_refused(seen, refusal)
         session = standing.running or str(issue) in claimed
         queued = QueuedPr(issue, seen.number, listed.head, pr.base, pr.head_oid, standing.human,
-                          busy=session or standing.sync)
+                          busy=session or standing.sync,
+                          # The only session of an issue at orch:done is a sync's.
+                          syncing=standing.sync or standing.running)
         if mark is None:
             return self.record_hand_added(seen, queued)
         if mark.sha == pr.head_oid or session:

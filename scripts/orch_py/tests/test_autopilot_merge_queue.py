@@ -14,7 +14,7 @@ import os
 import pytest
 
 from conftest import API_LIMIT, iso, marker_of, orch_autopilot
-from orch.gh import GhFailed
+from orch.gh import Gh, GhFailed
 from orch.gh_fake import SeededCheck
 from orch.git import GitFailure
 from orch.merge_approval import withdrawal_text
@@ -32,13 +32,20 @@ class Queue(Ticker):
 
     def approved(self, issue, pr, *labels, base="main", tip=TIP):
         """Issue #issue open at orch:done, carrying <labels> too, and its PR
-        #pr into <base>: approved at its head, which holds <tip>, green and
-        mergeable."""
+        #pr into <base>: approved at its head, which the clone holds and which
+        holds <tip>, green and mergeable."""
         self.seed.issue(issue, "open", "orch:done", *labels)
         self.open_pr(issue, pr, checks="green", base=base)
         self.seed.pr_labelled(pr, LABEL, "ann", NOON)
         self.seed.pr_comment(pr, "ann", NOON, record_text(head_of(pr)))
         self.seed.compared(tip, head_of(pr), "ahead")
+        self.git.seed("ancestry", tip, head_of(pr), answer=True)
+
+    def behind(self, issue, pr, *labels):
+        """The same, but the head lacks main's tip, TIP."""
+        self.approved(issue, pr, *labels)
+        self.seed.compared(TIP, head_of(pr), "diverged")
+        self.git.seed("ancestry", TIP, head_of(pr), answer=False)
 
     def merged(self, *prs):
         """Whether each of PRs <prs> is merged."""
@@ -123,8 +130,7 @@ def test_a_base_that_moves_within_the_tick_means_no_merge_on_that_tick(t, capsys
     # The next tick finds the PR behind its base: a sync, which has no side
     # checkout here, and no merge.
     assert t.tick() == 0
-    assert_set_aside(t, "no side checkout on this host holds issue #7 - run /orchestrator:sync"
-                     " where it lives")
+    assert_sync_was_due(t)
 
 
 def test_a_base_that_moves_as_the_pr_is_read_again_under_the_claim_means_no_merge(t, capsys):
@@ -214,6 +220,102 @@ def test_each_base_branch_s_oldest_issue_is_merged_one_a_tick(t):
 
     assert t.tick() == 0
     assert t.merged(11, 14) == [True, True]
+
+
+@pytest.mark.parametrize("labels", [(), ("orch:sync",)],
+                         ids=["not synced yet", "asked for a sync, approved late"])
+def test_an_up_to_date_pr_is_merged_before_an_older_issue_s_that_is_behind(t, labels):
+    # As a sync session leaves the PR it brought up to date.
+    t.approved(8, 13)
+    t.behind(7, 12, *labels)
+    t.full()
+
+    assert t.tick() == 0
+    assert t.merged(12, 13) == [False, True]
+    assert t.seed.comments_of(7) == []
+
+
+def test_an_up_to_date_pr_goes_first_also_where_no_watch_has_read_its_base(t):
+    t.unwatched()
+    t.behind(7, 12)
+    t.approved(8, 13)
+
+    assert t.tick() == 0
+    assert t.merged(12, 13) == [False, True]
+
+
+@pytest.mark.parametrize("label", ["orch:sync", "orch:running"])
+def test_a_pr_whose_sync_is_going_on_goes_before_an_older_issue_s_that_is_behind(t, capsys, label):
+    t.behind(7, 12)
+    t.behind(8, 13, label)
+    t.full()
+    before = t.seed.settled()
+
+    assert t.tick(gh_class=Claimless) == 0
+    assert t.seed.settled() == before
+    assert capsys.readouterr().err == ""
+
+
+def test_a_pr_whose_head_the_clone_does_not_hold_counts_as_behind(t):
+    t.behind(7, 12)
+    t.approved(8, 13)
+    t.git.seed("ancestry", TIP, head_of(13), answer=None)
+
+    assert t.tick() == 0
+    assert t.merged(13) == [False]
+    assert_sync_was_due(t)
+
+
+def assert_sync_was_due(t):
+    """The turn was that of PR #12 of issue #7, which is behind its base: its
+    sync was due, and there is no side checkout here to make it in."""
+    assert_set_aside(t, "no side checkout on this host holds issue #7 - run /orchestrator:sync"
+                     " where it lives")
+
+
+@pytest.mark.parametrize("seeded", [
+    lambda t: t.approved(6, 11, "needs-human"),
+    lambda t: t.behind(6, 11, "needs-human", "orch:sync"),
+    lambda t: t.behind(6, 11, "needs-human"),
+], ids=["up to date", "asked for a sync", "behind"])
+def test_a_pr_that_waits_on_the_human_is_passed_over_wherever_it_stands(t, seeded):
+    seeded(t)
+    t.behind(7, 12)
+
+    assert t.tick() == 0
+    assert t.merged(11) == [False]
+    assert_sync_was_due(t)
+
+
+def test_choosing_the_turn_makes_no_github_call(t):
+    """Once the approvals are read, the tick makes the same calls for one
+    approved PR as for three."""
+    t.set("auto-sync", "false")
+    t.approved(9, 11)
+    t.seed.checks(11, "all", "pending")
+    calls = []
+
+    class Recording(TickCountingGh):
+        """A GitHub that records the name of each operation called on it."""
+
+        def __getattribute__(self, name):
+            if hasattr(Gh, name):
+                calls.append(name)
+            return super().__getattribute__(name)
+
+    def calls_after_the_approvals():
+        calls.clear()
+        assert t.tick(gh_class=Recording) == 0
+        # The last read of the last PR's approval; a permission is read once.
+        last = max(place for place, name in enumerate(calls)
+                   if name in ("pr_comments", "user_permission"))
+        return calls[last + 1:]
+
+    alone = calls_after_the_approvals()
+    assert "commits_compared" in alone
+    t.behind(7, 12)
+    t.behind(8, 13)
+    assert calls_after_the_approvals() == alone
 
 
 def test_a_pr_whose_issue_waits_on_the_human_is_passed_over(t):
