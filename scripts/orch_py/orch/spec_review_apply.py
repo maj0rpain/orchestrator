@@ -47,13 +47,14 @@ ticket step in full, without running the retire again: it dies when
 tickets.md, or the --ticket-reasons copy of a saved answer that has one, is
 missing, cannot be read or is refused. With no retire logged, the saved
 --tickets answer decides: when it resolves to a retire against tickets.md,
-the resume takes the ticket step as a retire and runs the retire. Deciding
-from the saved answer dies when a file it needs is lost: a tickets.md that
-exists but cannot be read, or a saved retire's --ticket-reasons copy, missing
-or unreadable. Any other resume with an accepted edit and no retire logged,
-one whose tickets.md is missing or refused included, reads the live breakdown
-as a fresh run does. A resume with no accepted edit takes no ticket step, as
-a fresh run takes none.
+and its --ticket-reasons copy, if it has one, is not refused, the resume takes
+the ticket step as a retire and runs the retire. Deciding from the saved
+answer dies when a file it needs is lost: a tickets.md that exists but cannot
+be read, or a saved retire's --ticket-reasons copy, missing or unreadable. Any
+other resume with an accepted edit and no retire logged, one whose tickets.md
+is missing or refused, or whose --ticket-reasons copy is refused, included,
+reads the live breakdown as a fresh run does. A resume with no accepted edit
+takes no ticket step, as a fresh run takes none.
 
 Flow mode, chosen by a missing --issue, takes the issue from one read of the
 Flow state reader and refuses a done flow before any write. Either mode
