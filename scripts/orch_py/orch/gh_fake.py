@@ -220,7 +220,9 @@ and 0 is kept:
                     or all, one per line - green, failing, cancel,
                     external, tworuns, onerun, mixed, badrunid, comma,
                     spaced, pending, none, empty or boom - consumed one
-                    per call, the last repeating; absent, no checks
+                    per call, the last repeating; absent, no checks. The
+                    listing of open PRs gives each PR's checks as the script
+                    for all answers its next call, consuming none
   checks/<n>/<scope>.n
                     how many calls the script has answered
                     (this cursor, comment_reads, prs/<n>/evidence_reads and
@@ -948,6 +950,24 @@ def _checks_cursor_path(store: str, n: int, scope: str) -> str:
     store at <store>: the script's path plus .n, the count of its answers
     read."""
     return _checks_script_path(store, n, scope) + ".n"
+
+
+def _checks_answered(store: str, n: int, scope: str) -> int:
+    """How many calls the script of PR #n's checks for <scope> has answered,
+    in the store at <store>."""
+    return real.number_of(read_raw(_checks_cursor_path(store, n, scope)) or "")
+
+
+def _checks_answer(store: str, n: int, scope: str) -> Optional[str]:
+    """What the script of PR #n's checks for <scope> answers the next call,
+    in the store at <store>, moving nothing: "" for an empty script, None
+    where there is none."""
+    script = _checks_script_path(store, n, scope)
+    if not os.path.isfile(script):
+        return None
+    answers = file_lines(script)
+    i = _checks_answered(store, n, scope)
+    return (answers[i] if i < len(answers) else "") or (answers[-1] if answers else "")
 
 
 def _checks_reads_path(store: str, n: int) -> str:
@@ -1850,12 +1870,17 @@ class FakeGh:
 
     def prs_open_mergeability(self) -> List[OpenPr]:
         """Every open PR, newest first, as OpenPr records, the mergeable the
-        stored mergeable file (UNKNOWN where unset), the flag as prs_open
-        reads it. Cut at the issue-list limit, the oldest dropped, with a
-        warning when the cut is reached."""
+        stored mergeable file (UNKNOWN where unset), the buckets those of the
+        checks the next pr_checks of all would answer, none for boom, the flag
+        as prs_open reads it. Cut at the issue-list limit, the oldest dropped,
+        with a warning when the cut is reached."""
         self._failing("adapter_prs_open_mergeability")
-        rows = [OpenPr(n, _pr_head(self.store, n) or "", _mergeable(self.store, n),
-                       _pr_labels(self.store, n), _cross_repository_flag(self.store, n))
+        rows = [OpenPr(n, _pr_head(self.store, n) or "", _pr_base(self.store, n) or "",
+                       _head_oid(self.store, n), _mergeable(self.store, n),
+                       _pr_labels(self.store, n),
+                       tuple(check.bucket for check in
+                             CHECKS_ANSWERS.get(_checks_answer(self.store, n, "all"), [])),
+                       _cross_repository_flag(self.store, n))
                 for n in self._cut(self._prs("OPEN"), search=False)]
         real.pr_list_limit_warn(self.env, len(rows), "the open PRs", search=False)
         return rows
@@ -2154,16 +2179,11 @@ class FakeGh:
         checks, gh's NO_CHECKS line saying so."""
         self._failing("adapter_pr_checks")
         file_write(_checks_reads_path(self.store, n), "read\n", append=True)
-        script = _checks_script_path(self.store, n, scope)
-        if not os.path.isfile(script):
+        answer = _checks_answer(self.store, n, scope)
+        if answer is None:
             return Checks(reported=NO_CHECKS)
-        answers = file_lines(script)
-        cursor = _checks_cursor_path(self.store, n, scope)
-        i = real.number_of(read_raw(cursor) or "") + 1
-        file_write(cursor, "%d\n" % i)
-        answer = answers[i - 1] if i <= len(answers) else ""
-        if not answer:
-            answer = answers[-1] if answers else ""
+        file_write(_checks_cursor_path(self.store, n, scope),
+                   "%d\n" % (_checks_answered(self.store, n, scope) + 1))
         if answer == "boom":
             raise GhFailed(OFFLINE)
         if answer not in CHECKS_ANSWERS:

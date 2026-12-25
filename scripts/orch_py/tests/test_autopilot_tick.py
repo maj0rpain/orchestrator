@@ -159,7 +159,8 @@ class Children:
 
 class Ticker:
     """The main checkout at tmp_path with no side checkout, GitHub's
-    default branch main, the permission mode acceptEdits, claude on PATH,
+    default branch main, its one commit with no checks, the permission mode
+    acceptEdits, claude on PATH,
     a fake /proc holding this process, the housekeeping stamp fresh, so
     housekeeping runs only where a case removes it, and the fake starter of
     its children."""
@@ -178,6 +179,7 @@ class Ticker:
         self.clock = lambda: NOW
         self.gh = None
         self.children = Children(proc)
+        self.base("1" * 40)
         self.stamp(NOW)
 
     def set(self, name, value):

@@ -159,6 +159,9 @@ orch.sh - deterministic operations for the orchestrator flow
                               pickup), detects
                               done issues whose PR needs a sync (when
                               auto-sync is on) and labels them orch:sync,
+                              or, while the CI of the PR's base branch fails,
+                              files none and posts one base notice per head
+                              commit on a failing PR,
                               leaving approved PRs to the merge queue, then
                               claims each open
                               phase-labelled or orch:sync issue (sync requests

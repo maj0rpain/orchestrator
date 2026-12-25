@@ -197,6 +197,13 @@ def issue_numbers_column(field: str) -> Column:
     return Column(field, "[.%s[].number]" % field, _json_numbers, tuple)
 
 
+def check_buckets_column(field: str) -> Column:
+    """A list of checks, as a tuple of their buckets (check_bucket): a check
+    run's conclusion, "" while it runs, or a commit status's state."""
+    return Column(field, "[.%s[]? | .conclusion // .state]" % field, _json_strings,
+                  lambda states: tuple(map(check_bucket, states)))
+
+
 class Listing(Generic[T]):
     """A `gh issue list` or `gh pr list` listing that answers records,
     declared once, under its record class: a NamedTuple <record> and a Column
@@ -554,14 +561,20 @@ MERGED_PR_CREATED_LISTING = Listing(
 
 
 class OpenPr(NamedTuple):
-    """One PR of the open PRs with their mergeability: its number, its head
-    branch, its mergeability - gh's MERGEABLE, CONFLICTING or UNKNOWN - its
-    labels and whether it comes from a fork (isCrossRepository)."""
+    """One PR of the open PRs with their mergeability and CI state: its
+    number, its head branch, its base branch, its head SHA, its mergeability -
+    gh's MERGEABLE, CONFLICTING or UNKNOWN - its labels, the <buckets> of its
+    head's checks, required or not, a superseded run's among them, and whether
+    it comes from a fork (isCrossRepository). GitHub lists at most the first
+    100 checks of a PR here."""
 
     number: int
     head: str
+    base: str
+    head_oid: str
     mergeable: str
     labels: List[str]
+    buckets: Tuple[str, ...]
     cross_repository: bool
 
 
@@ -569,8 +582,11 @@ OPEN_PR_LISTING = Listing(
     OpenPr,
     number=number_column("number"),
     head=string_column("headRefName"),
+    base=string_column("baseRefName"),
+    head_oid=string_column("headRefOid"),
     mergeable=string_column("mergeable"),
     labels=label_names_column("labels"),
+    buckets=check_buckets_column("statusCheckRollup"),
     cross_repository=flag_column("isCrossRepository"),
 )
 
@@ -1133,6 +1149,11 @@ CHECK_BUCKETS = {
 }
 
 
+def check_bucket(state: str) -> str:
+    """The bucket of a check in <state>, GitHub's word for it."""
+    return CHECK_BUCKETS.get(state, "pending")
+
+
 class CheckRow(NamedTuple):
     """One line of commit_checks's answer: what the check comes from, its
     name, when it started and when its check suite, or the commit status, was
@@ -1162,7 +1183,7 @@ def latest_checks(rows: Sequence[CheckRow]) -> List[CommitCheck]:
         key = (row.source, row.name)
         if key not in latest or row.started > latest[key].started:
             latest[key] = row
-    return [CommitCheck(CHECK_BUCKETS.get(row.state, "pending"), row.name, row.link, row.created)
+    return [CommitCheck(check_bucket(row.state), row.name, row.link, row.created)
             for row in latest.values()]
 
 
@@ -2318,7 +2339,8 @@ class Gh:
     def prs_open_mergeability(self) -> List[OpenPr]:
         """Every open PR, newest first, as OpenPr records - mergeable gh's
         MERGEABLE, CONFLICTING or UNKNOWN (Unparsed on a line that does not
-        parse) - unfiltered: trust_filter_prs drops the fork PRs.
+        parse), its CI state beside it - unfiltered: trust_filter_prs drops
+        the fork PRs.
         Cut at the issue-list limit, the oldest dropped, with a warning when
         the cut is reached. Sync detection reads it at most once a tick
         (#2325), and `autopilot merge` and `autopilot merge-candidates` once

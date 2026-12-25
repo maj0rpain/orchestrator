@@ -353,6 +353,29 @@ and holds up no other issue. The tick says nothing about it: GitHub's own
 one added while a session runs lets that session finish and holds the next
 phase. To release a waiting issue early, remove the dependency on GitHub.
 
+With `auto-sync` on, a tick also looks at the open PR of each flow at `done`,
+oldest issue first, unless the PR is approved for merging or its issue is at
+`orch:running`, `orch:sync` or `needs-human`. It reads the PR's CI with its
+mergeability. Only for a PR that conflicts with its base or is failing does it
+read the base branch's CI too, by the merge queue's rule below and at most once
+per tick: it takes over what the merge queue read, and reads again only when the
+queue has merged into that base since. A PR is failing when a required check
+failed or was cancelled, or any check where none is required.
+
+- **The base is not failing**: a PR that conflicts with it gets a sync request.
+- **The base is failing**: no sync request is filed for a conflict, so the
+  breakage is not copied into the PR; a sync request you add yourself still
+  runs. A failing PR, conflicting or not, gets a **base notice**, one comment
+  per head commit: it names the base commit and its failed checks, and says that
+  the watcher follows up once the base is no longer failing. The PR waits with
+  no time limit, no label and no `needs-human`.
+
+For each PR held on a failing base, the watcher's log says why, one line per
+tick.
+
+A read that fails, or a notice that cannot be posted, is warned about in the
+log and tried again by the next tick.
+
 The watcher also works through the **merge queue**: the PRs of finished flows
 that you approved for merging (see **Steering**). A tick checks the approvals
 first, then takes at most one step per base branch, then picks up sessions. A
@@ -474,7 +497,7 @@ with that line, takes `auto-sync` as false, and still posts its stop.
 | `rounds` | 2 | Spec review rounds. |
 | `budget` | 3 | Review loop iterations. |
 | `model` | unset: the session's own default; else one of Claude Code's allowed models, `sonnet`, `opus`, `haiku` or `fable`, or `inherit` | The `--model` the headless phase session runs on. |
-| `auto-sync` | `true`: one of `true`, `false` | Turns the tick's sync-request detection on or off. Detection skips PRs approved for merging: the merge queue syncs each in its turn, whatever this is set to. |
+| `auto-sync` | `true`: one of `true`, `false` | Turns the tick's look at the PRs of flows at `done` on or off: the sync request on a PR that conflicts with its base, held while the base's CI is failing, and the base notice on a failing PR meanwhile. It skips PRs approved for merging: the merge queue syncs each in its turn, whatever this is set to. |
 | `github-reserve` | 20: an integer from 0 to 99 | Percent of GitHub's `core` or `graphql` API limit that must be left for the tick to pick anything up; below it, pickup is paused until that pool's reset, never more than an hour ahead. 0 turns the early pause off. |
 | `effort` | unset: the session's own default; else one of Claude Code's allowed efforts, `low`, `medium`, `high`, `xhigh` or `max`, or `inherit` | The `--effort` the headless phase session runs on. |
 
@@ -903,9 +926,9 @@ or accept it, then remove `needs-human`):
   branch first). A PR approved for merging then goes on in the merge queue and
   is merged; restoring an intent withdraws the approval, so approve the PR again
   after that. On any other PR it runs nothing: with `auto-sync` on, the watcher
-  files a new sync request by itself once the PR conflicts with its base, and
-  `orch.sh autopilot sync <issue>` syncs now; with it off, run that command
-  to sync again;
+  files a new sync request by itself once the PR conflicts with its base and the
+  base's CI is not failing, and `orch.sh autopilot sync <issue>` syncs now; with
+  it off, run that command to sync again;
 - a **merge stop**: the merge queue set an approved PR aside, because its checks
   failed, a wait on it ran too long (see **Lifecycle**), it has no checks at
   all, it could not be synced with its base, the base's protection blocks its

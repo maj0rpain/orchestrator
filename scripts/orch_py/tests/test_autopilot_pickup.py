@@ -1027,6 +1027,18 @@ def test_with_auto_sync_false_a_hand_added_sync_request_is_still_picked_up(p):
     assert p.runs() == ["7"]
 
 
+def test_a_hand_added_sync_request_runs_while_the_base_is_failing(p):
+    p.side("sync-seven", 7, "done")
+    p.seed.issue(7, "open", "orch:done", "orch:sync")
+    p.seed.pr(12, "open", "orch/7-sync-seven", "main")
+    p.seed.pr_mergeable(12, "CONFLICTING")
+    p.base("1" * 40)
+    p.seed.commit_checks("1" * 40, ("fail", "suite"))
+
+    assert p.tick() == 0
+    assert p.runs() == ["7"]
+
+
 def test_a_sync_request_whose_side_checkout_is_not_at_done_is_refused_naming_it(p):
     p.side("sync-seven", 7, "review")
     p.seed.issue(7, "open", "orch:done", "orch:sync")

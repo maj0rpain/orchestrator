@@ -51,10 +51,11 @@ from orch import history, liveness
 from orch.agent import autopilot_setting_check, default_plugin_root
 from orch.autopilot_session import (LimitPause, autopilot_active, autopilot_dir, early_pause,
                                     epoch_iso, github_pause, iso_epoch, usage_pause)
+from orch.base_notice import base_notice_posted, base_notice_text
 from orch.blockers import open_references
 from orch.branch import branch_name_flow
 from orch.checkout import checkout_has_flow, main_checkout_or_die
-from orch.ci import ci_grace_or_die
+from orch.ci import FAILING_BUCKETS, VERDICT_FAILING, ci_classify, ci_counted, ci_grace_or_die
 from orch.common import (canonical_number, capture, capture_quiet, comment_file_or_die, die,
                          err_line, exit_status, file_or_die, file_write_atomic, is_positive_int,
                          lines_of, lines_print, plain_number, read_raw, read_text, rm_f,
@@ -62,8 +63,8 @@ from orch.common import (canonical_number, capture, capture_quiet, comment_file_
 from orch.filed_finding import finding_untriaged
 from orch.flow_state import (flow_state_file, flow_state_get_many, require_state_exists,
                              state_write_many)
-from orch.gh import (LABEL_READ_LIMIT, CandidateRow, ClaimRow, FlowRow, GhFailed, Pool, StateRow,
-                     Unparsed, adapter_of, any_labels_phrase, claim_ref, gh_die,
+from orch.gh import (LABEL_READ_LIMIT, CandidateRow, ClaimRow, FlowRow, GhFailed, OpenPr, Pool,
+                     StateRow, Unparsed, adapter_of, any_labels_phrase, claim_ref, gh_die,
                      gh_issue_not_found, gh_or_die, gh_reason, label_drifted, label_listed,
                      pools_parse)
 from orch.git_helpers import config_scope_read_or_die
@@ -76,8 +77,8 @@ from orch.issue_timeline import (Entry, timeline_answers, timeline_body, timelin
                                  timeline_read_or_raise, timeline_reentered, timeline_replied)
 from orch.merge_approval import (MERGE_LABEL, MERGE_LABEL_ENTRY, Approver, OpenPrs, QueuedPr,
                                  Upkeep)
-from orch.merge_queue import (WAIT_MAX, WAIT_MAX_WORDS, Move, base_tip, queue_fronts, still_queued,
-                              turn_of)
+from orch.merge_queue import (WAIT_MAX, WAIT_MAX_WORDS, BaseCi, BaseReadings, Move, base_tip,
+                              queue_fronts, still_queued, turn_of)
 from orch.merge_sync import SyncEnd, queue_sync
 from orch.merge_wait import ON_PR, ON_SYNC, wait_end, wait_over, waits_end_but
 from orch.merged_close import close_missed_issues
@@ -1307,12 +1308,14 @@ def merge_still_due(pr: QueuedPr, step: str, holds: Callable[[], bool]) -> bool:
         return False
 
 
-def merge_try(tick_run: TickRun, approver: Approver, pr: QueuedPr, tip: str) -> str:
+def merge_try(tick_run: TickRun, approver: Approver, bases: BaseReadings, pr: QueuedPr,
+              tip: str) -> str:
     """Merges <pr> at its approved head, where <approver> finds it still
     queued and, read last of all, its base's tip is still <tip>, the one it was
     tested on (merge_still_due): why to set it aside where GitHub refuses it,
     else "". A head that moved is left to the approvals' upkeep, and a call
-    with no answer to the next tick, which finds the PR merged or not."""
+    with no answer to the next tick, which finds the PR merged or not. Either
+    a merge or a call with no answer drops the base's reading from <bases>."""
     if not merge_still_due(pr, "merge it", lambda: (
             still_queued(tick_run.gh, approver, pr)
             and base_tip(tick_run.ap.git, pr.base) == tip)):
@@ -1320,10 +1323,12 @@ def merge_try(tick_run: TickRun, approver: Approver, pr: QueuedPr, tip: str) -> 
     try:
         refusal = tick_run.gh.pr_merge(pr.number, pr.head)
     except GhFailed as failed:
+        bases.tip_moved(pr.base)
         warn("PR #%d: GitHub did not answer its merge: %s - the next tick finds whether it merged"
              % (pr.number, gh_reason(failed.stderr)))
         return ""
     if refusal is None:
+        bases.tip_moved(pr.base)
         stdout_write("PR #%d: merged into %s at %s\n" % (pr.number, pr.base, pr.head))
         wait_end(tick_run.main, pr.number, pr.head)
         return ""
@@ -1398,15 +1403,15 @@ def merge_set_aside(tick_run: TickRun, approver: Approver, pr: QueuedPr, why: st
     return True
 
 
-def merge_step(tick_run: TickRun, approver: Approver, pr: QueuedPr, grace: float,
-               labels_check: Callable[[], None]) -> bool:
+def merge_step(tick_run: TickRun, approver: Approver, bases: BaseReadings, pr: QueuedPr,
+               grace: float, labels_check: Callable[[], None]) -> bool:
     """The merge queue's one step on its front <pr> for that PR's base
     branch: whether the claim it took stays held. It waits, silently, while
     the PR is busy or an earlier session of its issue in this clone has not
     yet exited, and a failed read waits with one line. A limited wait that is
-    over sets the PR aside, <grace> the limit of one with no checks. A PR that
-    lacks its base's tip is synced, <approver> moving its record. Only a step that
-    writes takes the claim, after the tick's <labels_check>, so a check that
+    over sets the PR aside, <grace> the limit of one with no checks; the base's
+    CI is read through <bases>. A PR that lacks its base's tip is synced,
+    <approver> moving its record. Only a step that writes takes the claim, after the tick's <labels_check>, so a check that
     dies leaves none held; a claim another watcher holds ends the step
     silently, and one that cannot be created warns. Under the claim the turn is
     judged again, and one that comes out otherwise is left to the next tick."""
@@ -1415,7 +1420,7 @@ def merge_step(tick_run: TickRun, approver: Approver, pr: QueuedPr, grace: float
     if pr.busy or liveness.run_alive(main, issue, ap.env):
         return False
     try:
-        turn = turn_of(gh, ap.git, pr, grace)
+        turn = turn_of(gh, bases, pr, grace)
     except GhFailed as failed:
         warn("PR #%d: could not judge its turn: %s - the merge queue of %s waits for the next tick"
              % (pr.number, gh_reason(failed.stderr), pr.base))
@@ -1437,12 +1442,12 @@ def merge_step(tick_run: TickRun, approver: Approver, pr: QueuedPr, grace: float
         return False
     liveness.tick_begin(main, issue, pid, ap.env)
     if not merge_still_due(pr, "judge its turn again",
-                           lambda: turn_of(gh, ap.git, pr, grace) == turn):
+                           lambda: turn_of(gh, bases, pr, grace) == turn):
         return not merge_claim_release(tick_run, issue)
     if turn.move is Move.SYNC:
         why = merge_sync(tick_run, approver, pr)
     elif turn.move is Move.MERGE:
-        why = merge_try(tick_run, approver, pr, turn.tip)
+        why = merge_try(tick_run, approver, bases, pr, turn.tip)
     else:
         why = turn.why
     if why:
@@ -1450,36 +1455,96 @@ def merge_step(tick_run: TickRun, approver: Approver, pr: QueuedPr, grace: float
     return not merge_claim_release(tick_run, issue)
 
 
-def merge_queue_run(tick_run: TickRun, approver: Approver, queued: List[QueuedPr],
-                    grace: float, labels_check: Callable[[], None]) -> Set[str]:
+def merge_queue_run(tick_run: TickRun, approver: Approver, bases: BaseReadings,
+                    queued: List[QueuedPr], grace: float,
+                    labels_check: Callable[[], None]) -> Set[str]:
     """The tick's steps of the merge queue, at most one per base branch, on
-    the PRs <queued> that <approver> found approved, each PR with no checks
-    waited for <grace> seconds: the issues whose claim a step left held. A GitHub pause
-    holding after a step ends them."""
+    the PRs <queued> that <approver> found approved, their bases' CI read
+    through <bases>, each PR with no checks waited for <grace> seconds: the
+    issues whose claim a step left held. A GitHub pause holding after a step
+    ends them."""
     held: Set[str] = set()
     for pr in queue_fronts(queued):
-        if merge_step(tick_run, approver, pr, grace, labels_check):
+        if merge_step(tick_run, approver, bases, pr, grace, labels_check):
             held.add(str(pr.issue))
         if github_paused(tick_run):
             break
     return held
 
 
-def sync_detect(gh, table: List[Tuple[str, Standing]],
+def done_pr_failing(gh, pr: OpenPr) -> bool:
+    """Whether the open <pr> is failing by `review ci`'s rule for counted
+    checks, which are read only where its listing shows a failed check. Raises
+    GhFailed on a failed read."""
+    if not any(bucket in FAILING_BUCKETS for bucket in pr.buckets):
+        return False
+    return ci_classify(ci_counted(gh, pr.number), "").word == VERDICT_FAILING
+
+
+def conflict_sync_request(gh, issue: str, labels_check: Callable[[], None]) -> None:
+    """Files the sync request on issue #<issue>, whose PR conflicts with its
+    base, <labels_check> run first. A failed write warns."""
+    labels_check()
+    failed_why = standing_sync_request(gh, issue)
+    if failed_why:
+        warn("could not add %s to issue #%s: %s - sync detection skips it"
+             % (STANDING_SYNC_LABEL, issue, failed_why))
+
+
+def base_notice_tend(gh, pr: OpenPr, base: BaseCi) -> None:
+    """Posts the base notice on the failing <pr>, whose base's CI fails as
+    <base> says, where its head has none yet. A failed post warns, and the
+    next tick finds no notice and posts it; a failed read raises GhFailed."""
+    if base_notice_posted(gh, pr.number, pr.head_oid):
+        return
+    try:
+        gh.pr_comment(pr.number, base_notice_text(pr.head_oid, pr.base, base))
+    except GhFailed as failed:
+        warn("PR #%d: could not post its base notice: %s - the next tick tries again"
+             % (pr.number, gh_reason(failed.stderr)))
+
+
+def done_pr_step(gh, bases: BaseReadings, issue: str, pr: OpenPr,
+                 labels_check: Callable[[], None]) -> None:
+    """Sync detection's step on <pr>, the open PR of issue #<issue> at
+    orch:done, not approved for merging. One that neither conflicts nor is
+    failing needs nothing, and its base's CI is not read. While that CI, by
+    <bases>, is failing, a conflicting PR gets no sync request and a failing
+    one waits, each with one line in the log, and a failing one, conflicting or
+    not, gets the base notice. On any other base a conflicting PR gets a sync
+    request. Raises GhFailed on a failed read."""
+    conflicting = pr.mergeable == "CONFLICTING"
+    if not conflicting and not done_pr_failing(gh, pr):
+        return
+    base = bases.newest(pr.base)
+    if not base.failed:
+        if conflicting:
+            conflict_sync_request(gh, issue, labels_check)
+        return
+    held = ("it conflicts with %s, and no sync is requested" % pr.base if conflicting
+            else "its checks fail, and it waits")
+    warn("PR #%d: %s while the CI of %s fails at %s: %s"
+         % (pr.number, held, pr.base, base.judged, ", ".join(base.failed)))
+    if conflicting and not done_pr_failing(gh, pr):
+        return
+    base_notice_tend(gh, pr, base)
+
+
+def sync_detect(gh, bases: BaseReadings, table: List[Tuple[str, Standing]],
                 labels_check: Callable[[], None]) -> None:
-    """The sync request auto-detection, bash autopilot_sync_detect, from the
-    done <table>'s `(<issue>, <standing>)` pairs (it reads no issue
-    itself). Only the issues whose Standing has running, sync and human all
-    false - carrying none of orch:running, orch:sync and needs-human - can
-    take a sync request. When the table holds such an issue, reads the
-    repo's open PRs once, fork PRs dropped (OpenPrs), then files a sync
-    request on every such issue whose one open same-repository PR (head
-    branch `orch/<issue>-`) is CONFLICTING and not approved for merging - the
-    merge queue syncs that one in its turn - the tick's <labels_check> run
-    just before each, its death ending the tick with no orch:sync added; when
-    it holds none, reads nothing. An issue with no such PR is skipped
-    silently, one with several warned about; a failed read or write warns and
-    skips that issue only."""
+    """Sync detection, bash autopilot_sync_detect, from the done <table>'s
+    `(<issue>, <standing>)` pairs (it reads no issue itself). Only the
+    issues whose Standing has running, sync and human all false - carrying
+    none of orch:running, orch:sync and needs-human - are looked at. When the
+    table holds such an issue, reads the repo's open PRs once, fork PRs
+    dropped (OpenPrs), then takes done_pr_step on the one open same-repository
+    PR (head branch `orch/<issue>-`) of every such issue, but on none approved
+    for merging, which the merge queue handles: a sync request on a
+    conflicting one, or, while its base is failing by <bases>, a wait. The
+    tick's <labels_check> runs just before each request, its death ending the
+    tick with no orch:sync added. When the table holds no such issue, reads
+    nothing. An issue with no such PR is skipped silently, one with several
+    warned about; a failed read or write warns and skips that issue only."""
     eligible = [issue for issue, standing in table
                 if not (standing.running or standing.sync or standing.human)]
     if not eligible:
@@ -1505,13 +1570,13 @@ def sync_detect(gh, table: List[Tuple[str, Standing]],
                  % (issue, len(matching), branch_name_flow(issue, "")))
             continue
         pr = matching[0]
-        if pr.mergeable != "CONFLICTING" or label_listed(pr.labels, MERGE_LABEL):
+        if label_listed(pr.labels, MERGE_LABEL):
             continue
-        labels_check()
-        failed_why = standing_sync_request(gh, issue)
-        if failed_why:
-            warn("could not add %s to issue #%s: %s - sync detection skips it"
-                 % (STANDING_SYNC_LABEL, issue, failed_why))
+        try:
+            done_pr_step(gh, bases, issue, pr, labels_check)
+        except GhFailed as failed:
+            warn("PR #%d: could not judge its CI: %s - the next tick tries again"
+                 % (pr.number, gh_reason(failed.stderr)))
 
 
 # How long a housekeeping run holds: the next runs once the stamp is older.
@@ -1889,7 +1954,8 @@ def tick_verb(ap: Autopilot) -> int:
     (merge_queue_run, at most one per base branch), which an early pause holds
     and a usage pause does not (a held usage or early pause ends the tick after
     them), the hourly housekeeping, sync detection when auto-sync is true, from
-    the done table less the issues the close closed, then Pickup.
+    the done table less the issues the close closed and on the merge queue's
+    newest readings of the bases' CI, then Pickup.
     The label check is no step of its own: one labels_check_once, made here, runs with
     the hourly housekeeping and just before the tick's first label write -
     its first stale stop, its first sync request filed, or its first claim,
@@ -1989,13 +2055,14 @@ def tick_pass(tick_run: TickRun, cap: int, slots: int, auto_sync: bool, grace: f
         return True
     usage_paused = pause_until(tick_run, usage_pause(main))
     early_paused = any(pause_until(tick_run, pause) for pause in early_pauses(main, reserve))
+    bases = BaseReadings(gh, ap.git)
     # Neither the approvals nor the merge queue starts a session, so a usage
     # pause does not hold them.
     if not early_paused:
         approver = Approver(gh)
         queued = approvals_tend(tick_run, approver, held)
         if not github_paused(tick_run):
-            merging = merge_queue_run(tick_run, approver, queued, grace, labels_check)
+            merging = merge_queue_run(tick_run, approver, bases, queued, grace, labels_check)
             for issue in sorted(merging):
                 status.claim_taken(claim_now(tick_run, issue, STANDING_MERGE_PHASE))
             held |= merging
@@ -2006,7 +2073,7 @@ def tick_pass(tick_run: TickRun, cap: int, slots: int, auto_sync: bool, grace: f
     if pause_until(tick_run, github_pause(main)):
         return True
     if auto_sync:
-        sync_detect(gh, table, labels_check)
+        sync_detect(gh, bases, table, labels_check)
     flow_rows = flow_read(gh)
     ranked = flow_ranked(flow_rows)
     status.titles_read(flow_rows)

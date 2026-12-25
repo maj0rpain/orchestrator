@@ -192,7 +192,8 @@ The `orch:` label on an issue that records an autopilot flow's phase.
 The `orch:sync` label on an open autopilot issue at `orch:done`, asking a
 watcher for one base sync of its branch. A human or the watcher adds it, the
 watcher also when a merge queue sync conflicts; the sync session removes it once
-the sync lands, or when a resolver of it dropped an intent.
+the sync lands, or when a resolver of it dropped an intent. The watcher adds
+none for a conflict while the base branch's CI is failing.
 _Avoid_: resync label.
 
 **Merge approval**:
@@ -216,6 +217,12 @@ The failure stop, with the phase word `merge`, by which the watcher sets aside a
 PR of the merge queue: `needs-human` and a stop comment on its issue, the
 `orch:merge` label left on the PR. Removing `needs-human` tries the PR again.
 _Avoid_: dequeued, ejected.
+
+**Base notice**:
+The marked comment on the failing PR of a flow at `done`, one per head commit,
+saying that its base branch's CI is failing too and that the watcher follows up
+once it no longer is.
+_Avoid_: base warning.
 
 **Standing**:
 Where an autopilot flow's issue stands: its phase label, whether a session is
@@ -260,16 +267,16 @@ The issue comment tagged `<!-- orch:handoff 01-plan -->` that holds an autopilot
 flow's plan handoff.
 
 **Marked comment**:
-An issue comment, or a merge approval's record or withdrawal on a PR, whose
-first line names its kind to orch.sh: a hidden `<!-- orch:<kind> <arg> -->`
-marker, a limit stop's taking an optional cause after its argument (question,
-limit stop, re-entry, handoff, refusal, failure, approval, withdrawal), or a
-visible opening the human reads too (the spec review's
-`## Spec review` heading, a `Spec ruling:` line). Question comment, Plan comment
-and the rest are kinds of marked comment. Only a trusted comment can be one. A
-PR comment's `Spec ruling:` line, read by the review pass, is not a marked
-comment; the trust filter drops an untrusted PR comment before the review pass
-reads its rulings all the same.
+An issue comment, or a merge approval's record or withdrawal or a base notice on
+a PR, whose first line names its kind to orch.sh: a hidden
+`<!-- orch:<kind> <arg> -->` marker, a limit stop's taking an optional cause
+after its argument (question, limit stop, re-entry, handoff, refusal, failure,
+approval, withdrawal, base notice), or a visible opening the human reads too
+(the spec review's `## Spec review` heading, a `Spec ruling:` line). Question
+comment, Plan comment and the rest are kinds of marked comment. Only a trusted
+comment can be one. A PR comment's `Spec ruling:` line, read by the review pass,
+is not a marked comment; the trust filter drops an untrusted PR comment before
+the review pass reads its rulings all the same.
 
 **Trusted comment**:
 An issue or PR comment whose author is the repo's owner, a member of its

@@ -1854,26 +1854,47 @@ def test_a_line_that_is_no_open_pr_with_its_body_is_unparsed(line):
 
 def open_mergeability_argv(limit="1000"):
     return ["pr", "list", "--state", "open", "--limit", limit,
-            "--json", "number,headRefName,mergeable,labels,isCrossRepository",
-            "--jq", ".[] | [.number, .headRefName, .mergeable, [.labels[].name],"
+            "--json", "number,headRefName,baseRefName,headRefOid,mergeable,labels,"
+                      "statusCheckRollup,isCrossRepository",
+            "--jq", ".[] | [.number, .headRefName, .baseRefName, .headRefOid, .mergeable,"
+                    " [.labels[].name], [.statusCheckRollup[]? | .conclusion // .state],"
                     " .isCrossRepository] | tojson"]
 
 
-def test_prs_open_mergeability_lists_every_open_pr_s_head_mergeability_and_labels_unfiltered(
+OPEN_HEAD = "b" * 40
+
+
+def open_mergeability_line(number=4, mergeable="UNKNOWN", labels=(), states=(), fork=False):
+    """One PR as open_mergeability_argv's jq prints it."""
+    return json.dumps([number, "orch/5-y", "main", OPEN_HEAD, mergeable, list(labels), list(states),
+                       fork]) + "\n"
+
+
+def test_prs_open_mergeability_lists_every_open_pr_s_refs_mergeability_and_labels_unfiltered(
         fixture_gh):
-    fixture_gh.reply(open_mergeability_argv(), '[12,"orch/3-x","CONFLICTING",[],true]\n'
-                                               '[4,"orch/5-y","UNKNOWN",["orch:merge"],false]\n')
+    fixture_gh.reply(open_mergeability_argv(),
+                     open_mergeability_line(12, "CONFLICTING", fork=True)
+                     + open_mergeability_line(4, labels=["orch:merge"]))
     fixture_gh.reply(open_mergeability_argv("7"), "")
 
     assert real_gh(fixture_gh).prs_open_mergeability() == [
-        OpenPr(12, "orch/3-x", "CONFLICTING", [], True),
-        OpenPr(4, "orch/5-y", "UNKNOWN", ["orch:merge"], False)]
+        OpenPr(12, "orch/5-y", "main", OPEN_HEAD, "CONFLICTING", [], (), True),
+        OpenPr(4, "orch/5-y", "main", OPEN_HEAD, "UNKNOWN", ["orch:merge"], (), False)]
     assert real_gh(fixture_gh, ORCH_ISSUE_LIST_LIMIT="7").prs_open_mergeability() == []
+
+
+def test_prs_open_mergeability_puts_each_check_in_the_bucket_gh_pr_checks_gives_it(fixture_gh):
+    # A check run still going has no conclusion.
+    fixture_gh.reply(open_mergeability_argv(), open_mergeability_line(
+        states=["SUCCESS", "SKIPPED", "FAILURE", "ERROR", "CANCELLED", "", "PENDING"]))
+
+    [listed] = real_gh(fixture_gh).prs_open_mergeability()
+    assert listed.buckets == ("pass", "skipping", "fail", "fail", "cancel", "pending", "pending")
 
 
 def test_an_open_mergeability_line_whose_flag_is_a_string_is_unparsed(fixture_gh):
     fixture_gh.reply(open_mergeability_argv(),
-                     '[4,"orch/5-y","UNKNOWN",[],false]\n[12,"orch/3-x","MERGEABLE",[],"false"]\n')
+                     open_mergeability_line() + open_mergeability_line(12, fork="false"))
 
     with pytest.raises(Unparsed) as failed:
         real_gh(fixture_gh).prs_open_mergeability()
@@ -1881,7 +1902,7 @@ def test_an_open_mergeability_line_whose_flag_is_a_string_is_unparsed(fixture_gh
 
 
 def test_a_short_line_is_no_open_pr_with_its_mergeability():
-    assert_listing_unparsed('[4,"orch/5-y","UNKNOWN",[],false]\n[12,"orch/3-x",[],false]\n',
+    assert_listing_unparsed(open_mergeability_line() + '[12,"orch/3-x",[],false]\n',
                             OPEN_PR_LISTING.row)
 
 
@@ -2020,7 +2041,7 @@ PLAIN_PR_LISTINGS = [
     pytest.param(lambda gh: gh.prs_open_bodies(), open_bodies_argv,
                  '[4,"",false]\n', "the open PRs", id="open bodies"),
     pytest.param(lambda gh: gh.prs_open_mergeability(), open_mergeability_argv,
-                 '[4,"topic","UNKNOWN",[],false]\n', "the open PRs", id="open mergeability"),
+                 open_mergeability_line(), "the open PRs", id="open mergeability"),
     pytest.param(lambda gh: gh.prs_merged("topic", "main"),
                  lambda limit: prs_merged_argv("topic", "main", limit),
                  '[4,"abc123",true]\n', "the merged PRs from topic into main", id="merged"),

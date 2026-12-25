@@ -8,7 +8,8 @@ with its base, is merged or is set aside. It only reads; the autopilot noun's
 A turn reads the base branch's own CI first: every check on the newest commit
 whose checks have all finished, among the last BASE_COMMITS on the base's
 first-parent chain. A failed one holds the whole queue, so no PR is blamed for
-it. A PR whose head lacks the base's tip is synced first (orch/merge_sync.py).
+it. Sync detection judges by that CI too, and takes over the turns' newest
+reading of it (BaseReadings). A PR whose head lacks the base's tip is synced first (orch/merge_sync.py).
 Then it reads the PR's counted checks, by `review ci`'s rule, on a head that
 contains that tip, and whether the base's protection blocks its merge. A wait on
 such a PR has a limit, after which it is set aside: the caller times it
@@ -22,7 +23,7 @@ read is one thing to the caller.
 from __future__ import annotations
 
 import enum
-from typing import Dict, List, NamedTuple, Sequence
+from typing import Dict, List, NamedTuple, Sequence, Union
 
 from orch.ci import (FAILING_BUCKETS, PENDING_BUCKETS, VERDICT_FAILING, VERDICT_NONE,
                      VERDICT_PENDING, checks_in, ci_classify, ci_counted)
@@ -146,11 +147,50 @@ def base_ci_read(gh, git, base: str) -> BaseCi:
     return BaseCi(commits, "", [], still_runs)
 
 
-def turn_of(gh, git, pr: QueuedPr, grace: float) -> Turn:
+class BaseReadings:
+    """One tick's newest reading of each base branch's CI (base_ci_read),
+    through the gh adapter <gh> and the git adapter <git>: the merge queue
+    reads afresh, and sync detection takes over what it read. A failed read is
+    kept too, so no base is read again for each PR into it."""
+
+    def __init__(self, gh, git) -> None:
+        self._gh = gh
+        self._git = git
+        self._newest: Dict[str, Union[BaseCi, GhFailed]] = {}
+
+    def read(self, base: str) -> BaseCi:
+        """The BaseCi of the branch <base>, read now. Raises GhFailed on a
+        failed read."""
+        try:
+            reading = base_ci_read(self._gh, self._git, base)
+        except GhFailed as failed:
+            self._newest[base] = failed
+            raise
+        self._newest[base] = reading
+        return reading
+
+    def newest(self, base: str) -> BaseCi:
+        """The newest BaseCi of the branch <base>, read now where this tick
+        holds none. Raises GhFailed where that read failed."""
+        reading = self._newest.get(base)
+        if reading is None:
+            return self.read(base)
+        if isinstance(reading, GhFailed):
+            raise reading
+        return reading
+
+    def tip_moved(self, base: str) -> None:
+        """Drops the reading of the branch <base>, which the tick may just
+        have merged into."""
+        self._newest.pop(base, None)
+
+
+def turn_of(gh, bases: BaseReadings, pr: QueuedPr, grace: float) -> Turn:
     """What the turn of <pr>, the front of its base's queue, comes to on this
-    tick, <grace> the seconds a PR with no checks is waited for. Writes
-    nothing; raises GhFailed on a failed read."""
-    base = base_ci_read(gh, git, pr.base)
+    tick, its base read afresh through <bases>, <grace> the seconds a PR with
+    no checks is waited for. Writes nothing; raises GhFailed on a failed
+    read."""
+    base = bases.read(pr.base)
     if base.failed:
         return Turn(Move.WAIT, "the merge queue of %s waits: its CI fails at %s: %s"
                     % (pr.base, base.judged, ", ".join(base.failed)))
