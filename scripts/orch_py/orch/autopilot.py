@@ -38,7 +38,7 @@ drop of its lines older than a year; and the status file (orch.status_file) a
 tick writes at its start and end, with the needs-human issues read for it
 alone.
 
-Twenty-one departures. The settings and the arguments: (1) `run <issue>` reads
+Twenty-two departures. The settings and the arguments: (1) `run <issue>` reads
 its issue in canonical form (canonical_number), so the messages and paths
 naming it give it without leading zeros, where bash kept them as written. (2)
 The gate `tick` and `watch` start with also checks the `rounds` and `budget`
@@ -74,25 +74,31 @@ bash took a pause as passed and a hit as none. (14) The GitHub pause's line
 says the tick still writes its status file, where bash said it does nothing;
 and a held usage pause ends the tick after the early pauses are looked at, so
 both can be named, where bash's tick ended at the first. (15) A usage limit's
-`resets <time>` that has only just passed is read as passed, where bash took
-the next such time. (16) The label check runs at most once a tick, first in the
-housekeeping and otherwise before the tick's first label write or claim, and
-has more labels to ensure, where bash ran it on every unpaused tick. (17) A
-tick's stop keeps its landed record across ticks, so a retry goes on from the
-first write that did not land, where bash's began again. (18) The backstop
-line of a run whose launcher could not be started ends in `no session ran`,
-where bash's did not say so.
+`resets <time>` that has only just passed is read as passed, where bash took the
+next such time. (16) A session's last reply that its log marks as not an error
+is not searched for a usage limit's message, so a session whose reply only
+quotes one gets a failure stop, where bash searched every last reply and made a
+limit stop of it. (17) The label check runs at most once a tick, first in the
+housekeeping and otherwise before the tick's first label write or claim, and has
+more labels to ensure, where bash ran it on every unpaused tick. (18) A tick's
+stop keeps its landed record across ticks, so a retry goes on from the first
+write that did not land, where bash's began again. (19) The backstop line of a
+run whose launcher could not be started ends in `no session ran`, where bash's
+did not say so.
 
-The tick's choices: (19) sync detection requests no sync while the base's CI is
-failing, nor for a PR approved for merging, where bash requested one for every
-conflicting PR. (20) The ranking puts a base breakage's issue before every
-other, where bash ranked sync requests first, then by phase and age. (21)
-Pickup leaves unstarted, unclaimed, an issue waiting on an open blocker, a sync
-request aside, one whose earlier run in this clone is still alive, and a review
-whose PR and its base are both failing or whose CI cannot be read, where bash
-claimed each. The departures of the modules these run through are named there:
-the Standing module's in orch/standing.py, and those of Pickup's side checkout
-and the housekeeping's sweep in orch/side_checkout.py.
+The tick's choices: (20) sync detection requests no sync while the base's CI is
+failing, unless the PR is the fix of that breakage, nor for a PR approved for
+merging, where bash requested one for every conflicting PR. (21) The ranking
+puts a base breakage's issue before every other, where bash ranked sync requests
+first, then by phase and age. (22) Pickup leaves unstarted, unclaimed, an issue
+waiting on an open blocker, a sync request aside, one whose earlier run in this
+clone is still alive, and a review whose PR and its base are both failing,
+unless the PR is the fix of that breakage, or whose CI cannot be read, where
+bash claimed each; and it passes over an issue a claim already holds with no
+direct read, where bash read it and tried the claim, a failure of either but a
+lost race ending the tick. The departures of the modules these run through are
+named there: the Standing module's in orch/standing.py, and those of Pickup's
+side checkout and the housekeeping's sweep in orch/side_checkout.py.
 
 The orch.sh children it starts: the watch's fresh `orch.sh autopilot tick` per
 tick, a tick's init, `base set --flow` and redo in a side checkout, its runs,

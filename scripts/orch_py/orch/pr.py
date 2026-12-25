@@ -41,13 +41,15 @@ whole leading run of issue lines the PR's body opens with
 file that drops, changes, reorders or adds a line after the first, which bash
 accepted, and names several lines in a message bash never had. Fourth, pr
 open and pr publish look for an open PR on the branch before they push, and
-record and update the one they find, saying so, where bash went on to ask
-GitHub for a second (#5883); and pr open reads a recorded PR once, one message
-for its failure, where bash read its state and its branches apart. Fifth, pr
-release closes only what merged since the last release PR was opened, which
-its nothing-to-close refusal names, where bash went through every merged PR;
-and every PR listing goes to the issue-list limit and warns when it is cut
-there, where bash cut some at gh's own default and warned of none.
+record and update the one they find, saying so, where bash went on to ask GitHub
+for a second (#5883); and pr open reads a recorded PR once, one message for its
+failure, where bash read its state and its branches apart; and pr draft and pr
+ready take the draft flag from the listing that finds the PR, where bash read
+the PR again for it and died `read PR #<n>`, exit 2, when that failed. Fifth, pr
+release closes only what merged since the last release PR was opened, which its
+nothing-to-close refusal names, where bash went through every merged PR; and
+every PR listing goes to the issue-list limit and warns when it is cut there,
+where bash cut some at gh's own default and warned of none.
 
 Bash cached the default branch for its process, so pr open's base fallback
 and its issue-line check - and pr publish's recorded base and its check, and

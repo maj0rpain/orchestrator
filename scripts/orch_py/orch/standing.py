@@ -26,13 +26,16 @@ for ` and each open blocker, where bash printed two lines for every issue.
 Fifth, a claim records, and is matched by, the clone's claim identity
 (host_id), the hostname with a hash of the main checkout's path, where bash
 used the hostname alone; ORCH_HOST_ID replaces either. Sixth, sync dropped's
-comment opens with other words, says `resolvers`, and tells of a merge
-approval where the PR carried one, where bash had one wording. Seventh, a line
-that cannot be written to a landed record ends the attempt, where bash went
-on. Eighth, a comment goes to gh as text, so bash's deaths over a temp file
-for one are gone. The bash module never had the `merge`, `ci` and `base` phase
-words, the stops made under them and their wording, or a landed record's
-`opened` line, the opening stop.
+comment opens `The sync was pushed, but its resolvers dropped`, where bash's
+opened `The sync pushed its merge, but its resolver dropped`; it tells of the
+PR's merge approval where the PR has one or that could not be told, where bash
+knew no approval; and its ending under auto-sync has the next sync request wait
+until the base's CI is not failing, unless the PR repairs the base's breakage,
+where bash's named the conflict alone. Seventh, a line that cannot be written to
+a landed record ends the attempt, where bash went on. Eighth, a comment goes to
+gh as text, so bash's deaths over a temp file for one are gone. The bash module
+never had the `merge`, `ci` and `base` phase words, the stops made under them
+and their wording, or a landed record's `opened` line, the opening stop.
 
 A phase label, `orch:<phase>`, records an autopilot flow's phase on its
 issue. PHASES is the flow's phases in order, read from the phases module
