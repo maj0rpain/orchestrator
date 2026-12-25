@@ -85,7 +85,7 @@ def test_fence_info_reads_a_backtick_free_info_string_and_any_tilde_one(line, in
     (["## Tickets", "## Ticket x"], "## Ticket", []),
     (["a\r", "## Ticket\r", "~~~\r", "# in\r", "~~~\r", "##\r", "## Ticket\r"],
      "## Ticket", [(1, 5), (6, 7)]),
-    # A level-one heading's sections: a deeper heading does not end one.
+    # A level-one heading's sections: a `##` heading ends one too.
     (["# Top", "x", "## Sub", "# Top", "y"], "# Top", [(0, 2), (3, 5)]),
 ])
 def test_section_spans_answers_where_each_section_of_a_heading_starts_and_ends(
