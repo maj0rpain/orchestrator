@@ -21,12 +21,12 @@ import unicodedata
 from typing import List, NamedTuple, Optional, Sequence, Tuple, Union
 
 from orch.base_breakage import FailingCommit, newest_green
+from orch.base_ci import BaseCi
 from orch.ci import linked_job
 from orch.common import first_line
 from orch.filed_finding import category_label
 from orch.gh import AuthoredIssue, CommitCheck, GhFailed, gh_reason
 from orch.markdown import code_block, code_span
-from orch.merge_queue import BaseCi
 from orch.phases import STAGES
 from orch.standing import phase_label
 from orch.trust import authorship_check

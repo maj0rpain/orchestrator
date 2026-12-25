@@ -19,6 +19,7 @@ from orch.cli import run_context
 from orch.git import Git
 from orch.git_fake import FakeGit
 from orch.help import HELP
+from orch.markdown import unfenced_lines
 from conftest import (
     AUDIT_FIXTURES, AUDIT_USAGE, GH_502, committed, edit, fake, git_repo, labels_doc, orch_audit,
     snapshot, write_files, write_labels_doc, writes_gh,
@@ -214,6 +215,50 @@ def test_a_field_s_longer_or_tilde_fence_stays_whole_under_that_field(
     body = seed.body_of(40)
     assert ("**Evidence:** a `tick` and a fence:\n%s\n\n" % fence in body,
             "**Hidden:**" in body) == (True, False)
+
+
+# Each finding's field paragraphs, as (label, value) pairs, and the body's
+# text before its tail.
+@pytest.mark.parametrize("fields, paragraphs", [
+    pytest.param([("Evidence", "```sh\nmake\n```")], "**Evidence:**\n\n```sh\nmake\n```\n\n",
+                 id="begins-with-a-closed-fence"),
+    pytest.param([("Evidence", "```sh\nmake")], "**Evidence:**\n\n```sh\nmake\n```\n\n",
+                 id="begins-with-a-fence-never-closed"),
+    pytest.param([("Evidence", "it runs:\n```sh\nmake")],
+                 "**Evidence:** it runs:\n```sh\nmake\n```\n\n",
+                 id="text-then-a-fence-never-closed"),
+    pytest.param([("Evidence", "~~~\nmake\n~~~")], "**Evidence:**\n\n~~~\nmake\n~~~\n\n",
+                 id="begins-with-a-closed-tilde-fence"),
+    pytest.param([("Evidence", "```make test``` runs.")], "**Evidence:** ```make test``` runs.\n\n",
+                 id="begins-with-backticks-that-are-text"),
+    pytest.param([("Evidence", "it runs:\n```\nmake"), ("Fix", "drop it:\n```\nrm a\n```")],
+                 "**Evidence:** it runs:\n```\nmake\n```\n\n"
+                 "**Fix:** drop it:\n```\nrm a\n```\n\n",
+                 id="left-open-before-a-later-fence"),
+])
+def test_each_field_paragraph_keeps_its_fence_whole_and_closed(fields, paragraphs):
+    finding = audit.Finding()
+    finding.fields = fields
+    finding.locations = ["a.sh:1"]
+
+    assert audit.audit_body(finding, RECORDED) == (
+        paragraphs + "**Location:** `a.sh:1`\n\n**Audited at:** %s\n\n" % RECORDED)
+
+
+def test_a_field_leaving_a_fence_open_hides_no_line_the_filing_writes_after_it(
+        seed, root, batch):
+    edit(batch / "ranked.md", "Evidence: restated <b>evidence</b>\n",
+         "Evidence: restated <b>evidence</b>\nFix: drop it:\n~~~~\nrm a.sh\n")
+    edit(batch / "ranked.md", "Evidence: a `tick` and a fence:\n", "Evidence:\n")
+
+    assert file_run(seed, root, batch, "1,3") == 0
+    left_open, fenced_block = seed.body_of(40), seed.body_of(41)
+    assert "**Fix:** drop it:\n~~~~\nrm a.sh\n~~~~\n\n**Location:** `a.sh:1`\n\n" in left_open
+    assert [line for _, line in unfenced_lines(left_open.split("\n"))
+            if line.startswith(("**Location:**", "**Audited at:**", "**Related:**"))] == [
+        "**Location:** `a.sh:1`", "**Location:** `b.sh:2-3`", "**Location:** `c.sh:9`",
+        "**Audited at:** " + RECORDED, "**Related:** #41"]
+    assert "**Evidence:**\n\n```\nEvidence: not a field\n```\n\n**Location:**" in fenced_block
 
 
 def test_the_other_side_of_a_one_sided_overlap_takes_the_related_line_too(

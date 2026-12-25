@@ -710,7 +710,7 @@ def test_a_new_bundle_closes_its_members_reading_none_of_their_comments(seed, ne
 class CloseDoesNothing(FakeGh):
     """The gh fake, its close reporting success and closing nothing."""
 
-    def issue_close(self, n, reason="", comment="", duplicate_of=None):
+    def issue_close(self, *_args, **_kwargs):
         pass
 
 
