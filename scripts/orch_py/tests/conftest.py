@@ -618,6 +618,14 @@ def _resolve_git_dir(root: Path) -> Path | None:
     return None
 
 
+def _required_git_dir(root: Path) -> Path:
+    """The git directory of <root>, as _resolve_git_dir finds it: one it
+    cannot resolve fails the test, naming <root>."""
+    gitdir = _resolve_git_dir(root)
+    assert gitdir is not None, "no git dir in %s" % root
+    return gitdir
+
+
 def _resolve_common_dir(gitdir: Path) -> Path:
     common = gitdir / "commondir"
     if common.is_file():
@@ -630,9 +638,7 @@ def _resolve_common_dir(gitdir: Path) -> Path:
 
 def append_git_config(repository: Path, block: str) -> None:
     """Appends a raw git-config snippet to <repository>'s common config."""
-    gitdir = _resolve_git_dir(repository)
-    assert gitdir is not None, "no git dir in %s" % repository
-    cfg = _resolve_common_dir(gitdir) / "config"
+    cfg = _resolve_common_dir(_required_git_dir(repository)) / "config"
     with open(str(cfg), "a", encoding="utf-8", errors="surrogateescape") as fh:
         fh.write(block)
 
@@ -1028,8 +1034,7 @@ def relink_worktrees(copied, template):
         gitdir_file = worktree_record / "gitdir"
         old_dotgit = gitdir_file.read_text(encoding="utf-8", errors="surrogateescape").rstrip("\n")
         dotgit = moved(old_dotgit)
-        old_gitdir = _resolve_git_dir(dotgit.parent)
-        assert old_gitdir is not None, "no git dir in %s" % dotgit.parent
+        old_gitdir = _required_git_dir(dotgit.parent)
         gitdir_file.write_text("%s\n" % dotgit, encoding="utf-8", errors="surrogateescape")
         dotgit.write_text("gitdir: %s\n" % moved(old_gitdir),
                           encoding="utf-8", errors="surrogateescape")
