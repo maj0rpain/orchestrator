@@ -41,14 +41,20 @@ The answer is saved (Round.save_answer) before the first write, so `apply
 writes applied.log records; with the changelog comment landed only the
 round's local tail runs (Round.complete). With an accepted edit, a resume
 takes its retire decision from applied.log and the saved answer, never from
-the live breakdown, which the retire itself erases: when applied.log records
-the retire, or the saved --tickets answer resolves to one against tickets.md,
-it takes the ticket step as a retire and runs the retire unless it is logged.
-It dies when a file that decision needs is lost: a tickets.md that exists but
-cannot be read, or a saved retire's --ticket-reasons copy, missing or
-unreadable. Any other resume with an accepted edit, one whose tickets.md is
-missing or refused included, reads the live breakdown as a fresh run does. A
-resume with no accepted edit takes no ticket step, as a fresh run takes none.
+the live breakdown, which the retire itself erases. When applied.log records
+the retire, the resume takes no live read of the breakdown and takes the
+ticket step in full, without running the retire again: it dies when
+tickets.md, or the --ticket-reasons copy of a saved answer that has one, is
+missing, cannot be read or is refused. With no retire logged, the saved
+--tickets answer decides: when it resolves to a retire against tickets.md,
+and its --ticket-reasons copy, if it has one, is not refused, the resume takes
+the ticket step as a retire and runs the retire. Deciding from the saved
+answer dies when a file it needs is lost: a tickets.md that exists but cannot
+be read, or a saved retire's --ticket-reasons copy, missing or unreadable. Any
+other resume with an accepted edit and no retire logged, one whose tickets.md
+is missing or refused, or whose --ticket-reasons copy is refused, included,
+reads the live breakdown as a fresh run does. A resume with no accepted edit
+takes no ticket step, as a fresh run takes none.
 
 Flow mode, chosen by a missing --issue, takes the issue from one read of the
 Flow state reader and refuses a done flow before any write. Either mode
@@ -389,17 +395,30 @@ class _TicketStep(NamedTuple):
     reasons: Dict[int, str]
 
 
+def _tickets_taken(tickets_text: str, answer: str) -> Tuple[Tickets, TicketAnswer]:
+    """<tickets_text>, tickets.md's, parsed, and the --tickets <answer> taken
+    against it: dies when the text does not parse or the answer does not fit
+    it."""
+    items = tickets_parse(tickets_text, Violations(collect=False))
+    return items, tickets_answer(items, answer)
+
+
+def _ticket_reasons_read(path: str, items: Tickets, taken: TicketAnswer) -> Dict[int, str]:
+    """The decline reasons of the --ticket-reasons file <path>, none when it
+    is empty: dies when the file does not fit <items> and the answer <taken>
+    against them."""
+    return reasons_read(
+        "--ticket-reasons", path, [item.n for item in items.items],
+        [taken.dispositions.get(i) == "declined" for i in range(len(items.items))],
+        "ticket item", ROUND_TICKETS, "the --tickets answer")
+
+
 def _ticket_step(tickets_text: str, options: _Options) -> _TicketStep:
     """The ticket step's own checks, which read no GitHub: dies when
     <tickets_text>, tickets.md's, does not parse, or when the --tickets answer
     or the --ticket-reasons file does not fit it."""
-    items = tickets_parse(tickets_text, Violations(collect=False))
-    taken = tickets_answer(items, options.ticket_answer)
-    reasons = reasons_read(
-        "--ticket-reasons", options.ticket_reasons, [item.n for item in items.items],
-        [taken.dispositions.get(i) == "declined" for i in range(len(items.items))],
-        "ticket item", ROUND_TICKETS, "the --tickets answer")
-    return _TicketStep(items, taken, reasons)
+    items, taken = _tickets_taken(tickets_text, options.ticket_answer)
+    return _TicketStep(items, taken, _ticket_reasons_read(options.ticket_reasons, items, taken))
 
 
 def _saved_retire(this_round: Round, options: _Options) -> bool:
@@ -414,14 +433,19 @@ def _saved_retire(this_round: Round, options: _Options) -> bool:
     if not options.ticket_answer or not os.path.isfile(tickets_file):
         return False
     tickets_text = read_existing_or_die(tickets_file)
-    no_reasons = options._replace(ticket_reasons="")
-    step, _, code = capture(lambda: _ticket_step(tickets_text, no_reasons))
-    if code != 0 or not step.taken.retire:
+    parsed, _, code = capture(lambda: _tickets_taken(tickets_text, options.ticket_answer))
+    if code != 0:
         return False
+    items, taken = parsed
+    if not taken.retire:
+        return False
+    # Read outside the capture below, where a lost copy would pass for a
+    # refused one.
     if options.ticket_reasons:
         read_existing_or_die(options.ticket_reasons)
-    _, _, code = capture(lambda: _ticket_step(tickets_text, options))
-    return code == 0
+    _, _, reasons_code = capture(
+        lambda: _ticket_reasons_read(options.ticket_reasons, items, taken))
+    return reasons_code == 0
 
 
 def _write_edges(this_round: Round, applied: Sequence[TicketItem], gh_of: Callable[[], object],
@@ -440,10 +464,12 @@ def _write_edges(this_round: Round, applied: Sequence[TicketItem], gh_of: Callab
             blockers = [item.b for item in edges if item.t == t]
             labels = ["%s #%s by #%s" % (kind, t, b) for b in blockers]
             blocker_of = dict(zip(labels, blockers))
-            this_round.write_group(
-                labels, lambda unwritten, t=t, change=change, blocker_of=blocker_of: change(
-                    gh_of(), t, ",".join(blocker_of[label] for label in unwritten),
-                    parent=parent, listing=listing))
+
+            def change_unwritten(unwritten: List[str]) -> None:
+                unwritten_blockers = ",".join(blocker_of[label] for label in unwritten)
+                change(gh_of(), t, unwritten_blockers, parent=parent, listing=listing)
+
+            this_round.write_group(labels, change_unwritten)
 
 
 def _run(options: _Options, this_round: Round, resume: bool, gh_of: Callable[[], object],
