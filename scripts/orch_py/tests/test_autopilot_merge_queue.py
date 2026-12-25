@@ -1173,6 +1173,12 @@ LOOK = "adapter_pr_look"
 LOOK_RECORD = "queue-look"
 
 
+def main_settles(t):
+    """The look record says main has yet to settle, which the next look finds it has, so
+    the queue part runs between two ticks."""
+    t.put(LOOK_RECORD, '{"waited": {}, "settling": ["main"], "done": []}\n')
+
+
 def between(t, seconds=15, gh_class=OperationsGh):
     """`orch.sh autopilot tick --queue`, <seconds> past NOW: the GitHub
     operations it asked for."""

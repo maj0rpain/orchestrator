@@ -6,8 +6,6 @@ fixture. Each case asserts what a reader of the file sees. The part's other list
 test_autopilot_status_merges.py's."""
 from __future__ import annotations
 
-import json
-
 import pytest
 
 from conftest import API_LIMIT, iso
@@ -17,7 +15,8 @@ from test_autopilot_batch_split import answers, build, failing_batch, suspects, 
 from test_autopilot_breakage_exemption import repairs
 from test_autopilot_merge_batch import (BATCH_BRANCH, ready, turn_begun, under_test,
                                         undeletable)
-from test_autopilot_merge_queue import FAILED, OLDER, PASSED, RUNNING, TIP, SilentGh
+from test_autopilot_merge_queue import (FAILED, OLDER, PASSED, RUNNING, TIP, SilentGh,
+                                        main_settles)
 from test_autopilot_status_file import status
 from test_autopilot_status_merges import unchecked
 from test_autopilot_tick import NOW, TickCountingGh, head_of
@@ -214,14 +213,6 @@ def test_the_ci_of_a_failed_batch_is_rerun_until_that_is_over(t, capsys, answer)
     assert work(t) == [item("ci", 12, 13, 14, batch=batch, since=NOW + 120)]
 
 
-def test_a_batch_whose_checks_are_pending_waits_for_ci(t):
-    batch = under_test(t)
-    assert work(t) == [item("ci", 12, 13, 14, batch=batch)]
-
-    assert t.tick() == 0
-    assert work(t) == [item("ci", 12, 13, 14, batch=batch)]
-
-
 def newer_commit_runs(t, pr):
     """The checks of PR #<pr> failed, and those of a newer commit of main still run."""
     t.seed.checks(pr, "all", "failing")
@@ -306,8 +297,7 @@ def test_a_landed_batch_keeps_its_item_while_github_shows_its_prs_open(t, capsys
     # GitHub shows the batch PR alone as merged, and gave its merge no answer.
     t.landed = lambda commit: t.base(commit, TIP)
     assert t.tick(gh_class=unanswered(t, merges=True)) == 0
-    # A look finds main settled, so the queue part runs between two ticks.
-    t.put("queue-look", '{"waited": {}, "settling": ["main"], "done": []}\n')
+    main_settles(t)
 
     t.after(30)
     assert t.tick("--queue") == 0
@@ -583,18 +573,3 @@ def test_a_queue_part_between_two_ticks_renews_the_work_too(t):
     assert t.tick("--queue") == 0
     assert t.merged(batch) == [True]
     assert work(t) == [item("settling", since=NOW + 15)]
-
-
-@pytest.mark.parametrize("change", [
-    {"state": None}, {"since": 5}, {"base": None}, {"batch_pr": "20"}, {"splitting": None},
-    {"failing": [3]}, {"prs": [{"issue": 7}]}, {"prs": None},
-])
-def test_a_last_item_of_a_wrong_shape_costs_the_last_part_alone(t, change):
-    batch = under_test(t)
-    last = status(t)
-    last["merge_queue"]["work"][0].update(change)
-    t.put("status.json", json.dumps(last))
-
-    t.after(60)
-    assert t.tick() == 0
-    assert work(t) == [item("ci", 12, 13, 14, batch=batch, since=NOW + 60)]

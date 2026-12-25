@@ -411,17 +411,14 @@ def test_the_approved_prs_keep_each_repo_s_order_every_repo_s_first_before_any_s
         ("blog", "#3"), ("shop", "#8"), ("blog", "#1"), ("shop", "#9"), ("blog", "#2")]
 
 
-@pytest.mark.parametrize("queue", [
-    [], {"read_at": iso(NOW), "items": []}, {"work": [], "approved": [], "merged": []},
-    {"read_at": iso(NOW), "work": [], "approved": [], "merged": [{"issue": 7}]},
-    *({"read_at": iso(NOW), "work": [], "approved": [{**waits(7, 12), **change}], "merged": []}
-      for change in ({"pr": "12"}, {"base": None}, {"in_batch": None}, {"reason": 5})),
-    {"read_at": iso(NOW), "work": [works("ci", since=None)], "approved": [], "merged": []},
-], ids=["no object", "another part's", "no read time", "a merge with no PR",
-        "an approved PR's number", "its base", "whether it is in the batch", "its reason",
-        "the start of the work"])
-def test_a_merge_queue_of_a_wrong_shape_costs_only_itself(machine, queue):
-    queue_put(machine, "shop", queue=queue)
+def without(item, name):
+    """<item> with no field <name>."""
+    return {field: value for field, value in item.items() if field != name}
+
+
+def assert_costs_only_itself(machine):
+    """The merge_queue of the autopilot shop counts as left out, and neither its other
+    parts nor another autopilot's merge_queue do."""
     queue_put(machine, "zoo", "acme/zoo", merged=[merge(12, 5)])
 
     data = machine.data()
@@ -430,6 +427,41 @@ def test_a_merge_queue_of_a_wrong_shape_costs_only_itself(machine, queue):
     assert [(repo["state"], repo["parts"]["merge_queue"]) for repo in data["repos"]] == [
         ("reporting", None), ("reporting", {"age": 0, "old": False})]
     assert [item["issue"] for item in data["running"]] == [1, 1]
+
+
+@pytest.mark.parametrize("queue", [
+    [], {"read_at": iso(NOW), "items": []}, {"work": [], "approved": [], "merged": []},
+], ids=["no object", "another part's", "no read time"])
+def test_a_merge_queue_that_is_none_costs_only_itself(machine, queue):
+    queue_put(machine, "shop", queue=queue)
+    assert_costs_only_itself(machine)
+
+
+@pytest.mark.parametrize("change", [
+    {"read_at": 5}, {"work": {}}, {"approved": [3]},
+    *({"merged": [item]} for item in (
+        {"issue": 7}, merge("12", 5), merge(12, 5, merged_at=None))),
+    *({"approved": [item]} for item in (
+        {"issue": 7}, waits(7, "12"), waits(7, 12, base=None), waits(7, 12, in_batch=None),
+        waits(7, 12, batch_pr="20"), waits(7, 12, left_out=[]), waits(7, 12, reason=5),
+        without(waits(7, 12), "reason"))),
+    *({"work": [item]} for item in (
+        works(None), works("ci", base=None), works("ci", since=None), works("ci", since=5),
+        works("ci", batch_pr="20"), works("ci", splitting=None), works("ci", failing=[3]),
+        works("ci", prs=None), works("ci", prs=[{"issue": 7}]))),
+    *({"unapproved": listed} for listed in (
+        [], {"items": []}, {"read_at": iso(NOW), "items": [{"issue": 7}]})),
+], ids=["read time", "work", "approved",
+        "a merge with no PR", "a merge's PR", "a merge's time",
+        "an approved PR with no number", "an approved PR's number", "its base",
+        "whether it is in the batch", "its batch PR", "why the batch left it out", "its reason",
+        "no reason at all",
+        "the state of the work", "its base branch", "no start", "its start", "its batch",
+        "whether a batch is split", "its failed checks", "its PRs", "one of its PRs",
+        "unapproved", "unapproved with no read time", "an unapproved with no PR"])
+def test_a_merge_queue_of_a_wrong_shape_costs_only_itself(machine, change):
+    queue_put(machine, "shop", **change)
+    assert_costs_only_itself(machine)
 
 
 def test_a_status_file_without_the_merge_queue_shows_no_merges_and_needs_no_update(machine):

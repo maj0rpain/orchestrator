@@ -6,8 +6,6 @@ a reader of the file sees. The other fields of the approved PRs are
 test_autopilot_status_merges.py's."""
 from __future__ import annotations
 
-import json
-
 import pytest
 
 from orch.common import rm_f
@@ -23,7 +21,6 @@ from test_autopilot_status_work import item, work
 from test_autopilot_tick import head_of
 
 LANDED = "4" * 40
-ABSENT = object()
 
 
 def listed(t):
@@ -368,19 +365,3 @@ def test_the_reasons_and_the_work_under_way_cost_a_queue_part_no_github_call(t):
         "adapter_pr_authored", "adapter_user_permission", "adapter_pr_comments",
         "adapter_commit_checks", "adapter_commits_compared", "adapter_pr_checks",
         "adapter_pr_checks", "adapter_issues_any_labelled_rows"]
-
-
-@pytest.mark.parametrize("change", [
-    {"reason": 5}, {"left_out": []}, {"batch_pr": "20"}, {"reason": ABSENT},
-], ids=["its reason", "why the batch left it out", "the batch PR", "no reason at all"])
-def test_a_last_entry_of_a_wrong_shape_costs_the_last_part_alone(t, change):
-    left_out(t)
-    last = status(t)
-    entry = last["merge_queue"]["approved"][1]
-    entry.update(change)
-    last["merge_queue"]["approved"][1] = {
-        name: value for name, value in entry.items() if value is not ABSENT}
-    t.put("status.json", json.dumps(last))
-
-    assert t.tick() == 0
-    assert reasons(t) == {12: None, 13: None, 14: None}

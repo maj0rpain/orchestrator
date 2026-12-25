@@ -15,8 +15,9 @@ import pytest
 from conftest import API_LIMIT, iso, marker_of
 from orch.git import GitFailure
 from test_autopilot_batch_landing import merged_note, unanswered
+from test_autopilot_breakage_exemption import repairs
 from test_autopilot_merge_batch import newer_comments, ready, t, under_test  # noqa: F401
-from test_autopilot_merge_queue import OLDER, TIP
+from test_autopilot_merge_queue import FAILED, OLDER, PASSED, TIP, main_settles
 from test_autopilot_status_file import OperationsGh, status
 from test_autopilot_tick import NOW, TickCountingGh, head_of
 from test_review_base_ci import check
@@ -75,8 +76,7 @@ def test_a_batch_merge_with_no_answer_is_listed_by_the_tick_that_finds_it_merged
     assert merges(t) == []
     if queue_part_between:
         t.after(30)
-        # Its look finds main settled, so the queue part runs.
-        t.put("queue-look", '{"waited": {}, "settling": ["main"], "done": []}\n')
+        main_settles(t)
         assert t.tick("--queue") == 0
         assert status(t)["written_at"] == iso(NOW + 30)
         assert merges(t) == []
@@ -200,8 +200,7 @@ def test_a_pr_approved_since_the_listings_leaves_the_prs_without_an_approval(t):
     finished(t, 8, 13)
     assert t.tick() == 0
     t.approved(7, 12)
-    # A look finds main settled, so the queue part runs between two ticks.
-    t.put("queue-look", '{"waited": {}, "settling": ["main"], "done": []}\n')
+    main_settles(t)
 
     t.after(15)
     assert t.tick("--queue") == 0
@@ -245,6 +244,41 @@ def test_a_pr_whose_issue_the_tick_stops_leaves_the_prs_without_an_approval(t, c
     assert comment.startswith(stop)
     assert "needs-human" in t.labels(7)
     assert unapproved(t)["items"] == unapproved_items((8, 13))
+
+
+def stale_with_no_listing(t):
+    """Stale cleanup stops issue #7 in a tick that does not list the open PRs."""
+    t.set("base-breakage", "off")
+    t.set("auto-sync", "false")
+    t.claim(7, phase="sync")
+
+
+def green_with_no_listing(t):
+    """Issue #7 gets the base stop in a tick whose listing of the issues at orch:done
+    fails."""
+    t.seed.commit_checks(TIP, PASSED)
+    t.seed.fail_times(DONE_ISSUES, 1, "HTTP 502")
+
+
+@pytest.mark.parametrize("change, stop", [
+    (stale_with_no_listing, marker_of("failure", "sync")),
+    (green_with_no_listing, marker_of("failure", "base")),
+], ids=["by stale cleanup", "over its green base"])
+def test_a_pr_whose_issue_the_tick_stops_leaves_the_list_a_tick_keeps(t, change, stop):
+    finished(t, 7, 12)
+    finished(t, 8, 13)
+    # Issue #7 is that of a breakage of main, which its PR has yet to repair.
+    repairs(t, 7)
+    t.planned(7)
+    t.seed.commit_checks(TIP, FAILED)
+    assert t.tick() == 0
+    assert unapproved(t)["items"] == unapproved_items((7, 12), (8, 13))
+    change(t)
+
+    t.after(60)
+    assert t.tick() == 0
+    assert t.seed.comments_of(7)[-1].startswith(stop)
+    assert unapproved(t) == {"read_at": iso(NOW), "items": unapproved_items((8, 13))}
 
 
 def test_the_prs_without_an_approval_cost_a_tick_no_github_call(t):
@@ -386,6 +420,21 @@ def test_a_pr_whose_sync_session_the_tick_stops_instead_of_starting_leaves_the_l
     assert [item["pr"] for item in approved(t)] == [12, 14]
 
 
+def test_a_pr_whose_issue_stale_cleanup_stops_leaves_the_approved_prs_a_tick_keeps(t):
+    t.set("merge-batch", "1")
+    t.three()
+    t.claim(7, host="other-host", phase="sync")
+    assert t.tick() == 0
+    assert approved(t) == in_the_batch()
+    t.gh.claim_delete(7)
+    t.claim(7, phase="sync")
+    t.seed.fail("adapter_prs_open_labelled", "HTTP 502")
+
+    assert t.tick() == 0
+    assert "needs-human" in t.labels(7)
+    assert approved(t) == [waits(8, 13), waits(9, 14)]
+
+
 def unchecked(t, pr, error="HTTP 502"):
     """The approval of PR #<pr> takes a read of the PR alone (newer_comments), which
     fails with <error>."""
@@ -499,18 +548,11 @@ def test_a_failed_first_read_leaves_the_part_out(t):
     assert "merge_queue" not in status(t)
 
 
-@pytest.mark.parametrize("change", [
-    {"read_at": 5}, {"work": {}}, {"approved": [3]}, {"approved": [{"issue": 7}]}, {"merged": [{"issue": 7}]},
-    {"merged": [dict(merge(7, 12), pr="12")]}, {"merged": [dict(merge(7, 12), merged_at=None)]},
-    {"unapproved": []}, {"unapproved": {"items": []}},
-    {"unapproved": {"read_at": iso(NOW), "items": [{"issue": 7}]}},
-], ids=["read_at", "work", "approved", "an approved PR with no number",
-        "a merge with no PR", "its PR", "its time", "unapproved",
-        "unapproved with no read time", "an unapproved with no PR"])
-def test_a_last_part_of_a_wrong_shape_is_replaced(t, change):
+def test_a_last_part_of_a_wrong_shape_is_replaced(t):
+    # Each shape that counts as wrong is a case of test_dashboard.py's.
     assert t.tick() == 0
     last = status(t)
-    last["merge_queue"].update(change)
+    last["merge_queue"]["merged"] = [{"issue": 7}]
     t.put("status.json", json.dumps(last))
     merged_alone(t)
 
