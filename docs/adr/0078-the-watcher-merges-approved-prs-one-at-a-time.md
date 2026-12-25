@@ -1,5 +1,8 @@
 # The watcher merges approved PRs one at a time
 
+Amended by #6522: while the base is failing, the queue still takes the approved
+PR of the issue filed for that breakage.
+
 Amends ADR-0038: a conflict the merge queue's sync resolves after the approval
 is merged with no review when the resolver dropped nothing and CI is green. A
 dropped intent still stops for the human. ADR-0038 gains a line pointing here.

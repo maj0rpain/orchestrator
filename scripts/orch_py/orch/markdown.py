@@ -1,10 +1,10 @@
 """The one markdown code-fence rule and what is built on it: the fence state
 of each line (fenced), with its two states IN_FENCE and FENCE_DELIMITER, the
 lines outside every fence (unfenced_lines), the opener of a fence still open
-at the end (unclosed_fence), a fence opener's info string (fence_info), the
-section readers (below), and where a markdown file's frontmatter ends
-(frontmatter_end). The docs linter's own orch.docs_lint.markdown reads its
-files on this rule.
+at the end (unclosed_fence), the line that closes it (fence_closer), a fence
+opener's info string (fence_info), the section readers (below), and where a
+markdown file's frontmatter ends (frontmatter_end). The docs linter's own
+orch.docs_lint.markdown reads its files on this rule.
 
 The section readers find the sections of a text by its headings, a line in a
 code fence never one, each line's one trailing CR dropped, so a CRLF text
@@ -13,9 +13,13 @@ reads as its LF twin. They keep two end rules, which differ on purpose:
   every `## ` heading's Section from one parse. A section ends only at the
   next `## ` heading, so a `# ` line inside it is part of its body.
 - section_spans answers where each section under one `#` or `##` heading
-  starts and ends. A section ends at the next `#` or `##` heading."""
+  starts and ends. A section ends at the next `#` or `##` heading.
+
+And the two writers of text others chose, as code that no backtick in it can
+end: code_span and code_block."""
 from __future__ import annotations
 
+import re
 from collections import namedtuple
 
 from orch.common import lines_of, trim, without_cr
@@ -129,6 +133,17 @@ def unclosed_fence(lines: Sequence[str]) -> Optional[FenceOpener]:
     return FenceOpener(index + 1, _run_of(lines[index], " "), char, run)
 
 
+def fence_closer(lines: Sequence[str]) -> str:
+    """The line that closes the fence still open at the end of <lines>, with
+    no line end: its opener's indent, then the opener's character repeated its
+    run length; "" when no fence is open there. A writer putting lines of its
+    own after free markdown writes it first, so they are outside the fence."""
+    opener = unclosed_fence(lines)
+    if opener is None:
+        return ""
+    return " " * opener.indent + opener.char * opener.run
+
+
 def fence_info(line: str) -> str:
     """The info string of the fence opener <line>, by the fence rule:
     the text after its run of backticks or tildes, trimmed, so "" for a bare
@@ -209,3 +224,25 @@ def frontmatter_end(lines: Sequence[str]) -> int:
     if not lines or lines[0] != "---":
         return 0
     return next((i for i in range(1, len(lines)) if lines[i] == "---"), len(lines))
+
+
+def _longest_backticks(text: str) -> int:
+    """How long the longest run of backticks in <text> is."""
+    return max(map(len, re.findall("`+", text)), default=0)
+
+
+def code_span(text: str) -> str:
+    """<text> as inline code on one line, so that nothing in it is read as
+    markdown or @mentions anybody."""
+    line = " ".join(text.split())
+    ticks = "`" * (_longest_backticks(line) + 1)
+    pad = " " if line.startswith("`") or line.endswith("`") else ""
+    return ticks + pad + line + pad + ticks
+
+
+def code_block(lines: Sequence[str], info: str = "") -> str:
+    """<lines> as a code block that none of them can close, its opener's info
+    string <info>."""
+    text = "".join(line + "\n" for line in lines)
+    fence = "`" * max(3, _longest_backticks(text) + 1)
+    return "%s%s\n%s%s" % (fence, info, text, fence)

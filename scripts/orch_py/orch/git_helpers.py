@@ -84,10 +84,10 @@ def config_scope_read_or_die(git, scope: str, pattern: str) -> Dict[str, str]:
 
 def config_value_or_die(git, key: str) -> Optional[str]:
     """The value of <key>, through the git adapter <git>'s config_value: the
-    trimmed value, or None when it is unset or blank; dies with `cannot read
-    git config` where git cannot read the config, so it never reads as
-    unset. The line names no scope: `git config --get` reads them all and
-    does not say which one failed."""
+    value with its ASCII whitespace trimmed, or None when it is unset or
+    blank; dies with `cannot read git config` where git cannot read the
+    config, so it never reads as unset. The line names no scope: `git config
+    --get` reads them all and does not say which one failed."""
     value = git.config_value(key)
     if value is not None and not isinstance(value, str):
         # Neither a value nor None: the adapter's GitFailure.

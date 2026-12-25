@@ -6,7 +6,8 @@ each one's label, and its issue body parsed back into its fields. It holds
 FilingLabel, the type a filing's label travels as, and a filing's labels made
 ready from one read of the repo's labels - the severity's label upserted only
 when missing or drifted, each create-only label created only when missing -
-for review file, audit file and finding triage's apply and bundle. It also
+for review file, audit file, finding triage's apply and bundle, and the issue
+the watcher files for a base breakage, whose ready label is here too. It also
 holds the filing helpers audit file takes from it: the category names, the
 location test, the needs-triage label and the category label. Review file uses
 only the location test, through the dying location check, the needs-triage
@@ -24,6 +25,7 @@ from typing import List, NamedTuple, Optional, Sequence, Tuple
 
 from orch.common import SPACE, die, file_or_die, trim
 from orch.gh import LABEL_READ_LIMIT, GhFailed, gh_or_die, label_drifted, label_listed
+from orch.markdown import fence_closer
 from orch.space_class import SPACE_CLASS
 from orch.triage_labels import TriageLabels
 
@@ -164,6 +166,12 @@ def needs_triage_label(label: str) -> FilingLabel:
     return FilingLabel(label, "e4e669", "Not yet triaged")
 
 
+def ready_label(label: str) -> FilingLabel:
+    """The repo's ready-for-agent label <label>, as the triage-label mapping
+    names it, with the colour and description a filing makes it with."""
+    return FilingLabel(label, "0e8a16", "Fully specified, ready for an agent")
+
+
 def filing_labels_ready(gh, create_only: Sequence[FilingLabel], severity: str = "",
                         hint: str = "") -> None:
     """Makes a filing's labels ready, writing only what one read of the
@@ -247,14 +255,17 @@ def finding_location_check(location: str) -> None:
 
 def finding_body_render(finding: str, fields: FindingBody) -> str:
     """A filed finding's issue body: the finding text <finding>, its NULs
-    and trailing newlines dropped as bash's $(cat) drops them, a blank line,
+    and trailing newlines dropped as bash's $(cat) drops them, a line closing
+    a code fence it leaves open (fence_closer's, ending in LF), a blank line,
     then each labelled line of <fields> followed by a blank line, so GitHub
     shows each as its own paragraph - the spec question's only when there is
     one. Its pr_number goes unused: the PR line carries the URL alone. The
     labelled lines are the closer's, byte for byte, so a body filed before
     rendering existed parses as one rendered now does."""
+    text = finding.replace("\0", "").rstrip("\n")
+    closer = fence_closer(text.split("\n"))
     axis = fields.axis.lower()
-    parts = [finding.replace("\0", "").rstrip("\n"),
+    parts = [text + "\n" + closer if closer else text,
              "**Axis:** " + axis[:1].upper() + axis[1:],
              "**Severity:** %s - %s" % (fields.severity, fields.reason),
              "**Location:** `%s:%s` at %s" % (fields.file, fields.line, fields.sha),

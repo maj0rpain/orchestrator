@@ -15,8 +15,8 @@ import re
 from typing import List
 
 from orch.common import file_lines
-from orch.docs_lint.markdown import (NotRead, command_files, flat_lines, judge_files, read_file,
-                                     readable_lines, relative, skill_description_of,
+from orch.docs_lint.markdown import (command_files, flat_lines, judge_files, readable_lines,
+                                     relative, skill_description_of, skill_md_lines,
                                      skill_top_files, sorted_glob)
 
 
@@ -30,12 +30,6 @@ def claude_code_only(lines: List[str]) -> bool:
     """Whether the frontmatter description of a SKILL.md of <lines> ends in
     "Claude Code only."."""
     return skill_description_of(lines).endswith("Claude Code only.")
-
-
-def claude_code_only_skill(path: str) -> bool:
-    """Whether the file at <path> is a SKILL.md marked "Claude Code only."
-    (claude_code_only); one that cannot be read is not."""
-    return os.path.basename(path) == "SKILL.md" and claude_code_only(file_lines(path))
 
 
 # Only Claude Code expands CLAUDE_PLUGIN_ROOT in skills (Junie expands it only
@@ -80,8 +74,8 @@ ROOT_JUNIE = "two directories above the `orch.sh` that `ls` printed"
 # file's text with every run of whitespace collapsed to one space.
 ORCH_STEPS = " ".join((ORCH_RELATIVE, ORCH_RELATIVE_TAIL, ORCH_JUNIE, "(the Junie CLI install).",
                        ORCH_JUNIE_ONE, ORCH_JUNIE_MANY))
-# The spellings that name orch.sh: the one source of USES_ORCH, which the
-# commands rule reads line by line, and of uses_orch's whole-file check.
+# The spellings that name orch.sh: the one source of USES_ORCH, the pattern
+# both the commands rule and uses_orch search a file's lines with.
 ORCH_SPELLINGS = ("orch.sh", "$ORCH")
 USES_ORCH = re.compile("|".join(map(re.escape, ORCH_SPELLINGS)))
 
@@ -92,7 +86,7 @@ def uses_orch(path: str) -> bool:
     lines = readable_lines(path)
     if lines is None:
         return False
-    return any(spelling in line for line in lines for spelling in ORCH_SPELLINGS)
+    return any(USES_ORCH.search(line) for line in lines)
 
 
 def skill_uses_orch(path: str) -> bool:
@@ -174,11 +168,10 @@ def scan_orch_resolution(root: str) -> List[str]:
         path = root + "/" + name
         if path not in skills:
             return cross_host_orch_resolution(name, path, lines, command=True)
-        skill_lines = read_file(root, os.path.dirname(name) + "/SKILL.md")
-        if skill_lines is NotRead.UNREAD:
-            # The SKILL.md's own unread finding stands for both files.
+        skill_lines = skill_md_lines(root, name)
+        if skill_lines is None:
             return []
-        if skill_lines is not NotRead.MISSING and claude_code_only(skill_lines):
+        if claude_code_only(skill_lines):
             return cc_orch_resolution(name, path, lines)
         return cross_host_orch_resolution(name, path, lines, command=False)
 
@@ -267,7 +260,7 @@ def scan_stop_text(root: str) -> List[str]:
     found: List[str] = []
     for path in sorted_glob(root, "skills/*/SKILL.md"):
         name = relative(root, path)
-        if claude_code_only_skill(path):
+        if claude_code_only(file_lines(path)):
             if stop_text(path):
                 found.append(name + ": Claude Code only skill carries skills-only stop text")
         elif stop_text(path) != reference:

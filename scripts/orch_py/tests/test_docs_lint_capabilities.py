@@ -6,12 +6,14 @@ name, and the reference's table, its Agent settings section (#1359), its
 Unverified Junie cells (#2003, #1986) and its fallbacks for opening a report
 (#1309), running a subagent pool (#3118) and starting a fresh subagent as a
 defined agent (#4647) keep their shape. Each test asserts only what a rule
-returns."""
+returns, but for the one that the fallback rule's type hints resolve (#6425)."""
 from __future__ import annotations
+
+import typing
 
 import pytest
 
-from conftest import unreadable, write
+from conftest import append_nul_line, unreadable, write
 from orch.common import run_cache
 from orch.docs_lint import capabilities
 from orch.docs_lint.capabilities import (scan_agent_settings_section, scan_ask_tool_names,
@@ -238,6 +240,12 @@ def test_the_report_fallback_accepts_a_reference_with_the_row_and_any_subsection
     assert scan_capability_fallback(str(tmp_path), OPEN_REPORT) == []
 
 
+def test_the_fallback_rules_type_hints_resolve():
+    hints = typing.get_type_hints(scan_capability_fallback)
+
+    assert hints["tokens"] == typing.Tuple[str, str]
+
+
 # --- subagent pool (#3118) ----------------------------------------------------
 
 POOL_ROW = "| Run a subagent pool | Background. | None. **Fallback**. |"
@@ -337,8 +345,7 @@ def test_the_pool_check_reports_an_unreadable_pool_site_skill_alone_in_its_place
 def test_the_pool_check_accepts_a_pool_site_skill_holding_a_nul_byte_as_it_does_without_it(
         tmp_path, binary):
     conforming_pool(tmp_path)
-    with open(tmp_path / binary, "a") as f:
-        f.write("\0\n")
+    append_nul_line(tmp_path / binary)
 
     assert scan_subagent_pool(str(tmp_path)) == []
 

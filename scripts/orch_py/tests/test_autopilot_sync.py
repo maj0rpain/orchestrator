@@ -79,7 +79,8 @@ def dropped_comment(intents, following):
 
 
 AUTO_WORDING = ("Once the label is gone, the watcher files a new sync request by itself once the"
-                " PR conflicts with its base and the base's CI is not failing; or run"
+                " PR conflicts with its base and the base's CI is not failing (a PR that"
+                " repairs the base's breakage does not wait for that CI); or run"
                 " `orch.sh autopilot sync 145` to sync now.")
 MANUAL_WORDING = "To sync again, run `orch.sh autopilot sync 145`."
 
