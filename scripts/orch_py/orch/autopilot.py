@@ -52,7 +52,10 @@ read it as holding nothing. (5) The unknown-op refusal names `merge` and
 The verbs: (6) `start` refuses a closed issue, an issue in a loop of open
 blockers and a failed blocker read, each before the post, and prints a third
 line, `waits for ` and each open blocker, for an issue that has one, where bash
-checked neither the issue's state nor its blockers and printed two. (7) An
+checked neither the issue's state nor its blockers and printed two; and it reads
+the plan file once and posts the text it checked, where bash read the file again
+for the post, so a file changed since the check was posted unchecked, and one
+gone or unreadable by then left a plan comment with no plan in it. (7) An
 eligible `candidates` line ends in ` waits ` and the issue's open blockers,
 where bash's ended at the verdict; a named issue's blockers take a read of their
 own, whose failure is a death bash did not have; `--all` and `--limit` take each
@@ -64,15 +67,16 @@ the merge queue, over its PR's CI or over its green base, where bash listed one
 stopped by a sync alone, and it skips an issue of no flow before it reads its
 comments, where bash read them, a failed read ending the verb. (9) `reply`
 refuses a file of whitespace alone, or one that is no text, where bash refused
-an empty one alone, and one that cannot be read before any GitHub read, where
-bash met that at the post. (10) `sync-finish` and `sync-dropped` first move the
-PR's merge approval to the pushed commit, warning when that fails, where bash
-knew no approval. (11) `watch` holds its pidfile by a lock, so its refusal may
-name no pid and a failed lock is a death of its own, where bash went by the
-pidfile's record alone; and a tick that refuses TERM is a death naming its pid,
-where bash ignored it. A pidfile that cannot be written, like a run record `run`
-cannot write, ends the verb with an `orch:` line naming the file, where bash
-showed the shell's own error.
+an empty one alone, and one that cannot be read before any GitHub read, and
+posts the text it read then, where bash left the file to gh at the post. (10)
+`sync-finish` and `sync-dropped` first move the PR's merge approval to the
+pushed commit, warning when that fails, where bash knew no approval. (11)
+`watch` holds its pidfile by a lock, so its refusal may name no pid and a failed
+lock is a death of its own, where bash went by the pidfile's record alone; and a
+tick that refuses TERM is a death naming its pid, where bash ignored it. A
+pidfile that cannot be written, like a run record `run` cannot write, ends the
+verb with an `orch:` line naming the file, where bash showed the shell's own
+error.
 
 The records and the pauses: (12) a claim is told as this clone's by its claim
 identity, where bash went by the hostname, and an issue's tick record names the
@@ -125,7 +129,10 @@ or in `start`'s file, reads as its LF twin, and a line that opens with an inline
 span in three backticks opens no code fence, where bash found no section in the
 one and read all below the other as fenced; and `start` reports a plan it cannot
 read in one FAIL line, `could not read <path>`, where bash gave FAIL lines for
-every section. (25) A gh that cannot be started is reported as `gh could not be
+every section. In a checkout whose flow state.json exists but cannot be read,
+`start` refuses a plan with no `## Host fallbacks` section and Pickup's minimal
+plan carries one, where bash took that state for a flow's from before 1.0.0 and
+required none. (25) A gh that cannot be started is reported as `gh could not be
 started (<why>); run orch.sh doctor`, where bash gave the shell's error; the
 rate-limit line in an autopilot process names the reset the pause records, an
 hour ahead at most, where bash's named the one it read; a PR listing cut at the
