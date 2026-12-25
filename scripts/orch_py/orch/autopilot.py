@@ -79,35 +79,35 @@ verb with an `orch:` line naming the file, where bash showed the shell's own
 error.
 
 The records and the pauses: (12) a claim is told as this clone's by its claim
-identity, where bash went by the hostname, and an issue's tick record names the
-run once it is started, where bash's went on naming the tick. (13) A pause or
-hit file that exists but cannot be read is a death, the file kept, where bash
-took a pause as passed and a hit as none. (14) The GitHub pause's line says the
-tick still writes its status file, where bash said it does nothing; and a held
-usage pause ends the tick after the early pauses are looked at, so both can be
-named, where bash's tick ended at the first. A GitHub pause that sync detection
-meets stops it at the next PR and ends the tick there, with the pause's line and
-exit 0, where bash's went through the rest of its table and on to the ranking;
-and one met in the done read or the merged-PR close ends the tick before the
-housekeeping, where bash next looked for one after it. (15) A usage limit's
-`resets <time>` that has only just passed is read as passed, where bash took the
-next such time. (16) A session's last reply that its log marks as not an error
-is not searched for a usage limit's message, so a session whose reply only
-quotes one gets a failure stop, where bash searched every last reply and made a
-limit stop of it. (17) The label check runs at most once a tick, first in the
-housekeeping and otherwise before the tick's first label write or claim, and has
-more labels to ensure, where bash ran it on every unpaused tick. (18) A tick's
-stop keeps its landed record across ticks, so a retry goes on from the first
-write that did not land, where bash's began again; a stop taken up again ends as
-the stop that opened the record, so stale cleanup finishes Pickup's stop as
-Pickup's, where bash made one of its own; and a record that cannot be made is
-warned of, the stop running without one. (19) The backstop line of a run whose
-launcher could not be started ends in `no session ran`, where bash's did not say
-so. (20) The plan comment that `rounds`, `budget` and Pickup's minimal plan step
-read or write, the stderr of a step run in-process, gh's output and the text of
-a comment are held in memory, so the deaths and failed steps bash had over a
-temp file for one are gone; the stop chain's state and a child step's stderr
-still take one.
+identity, where bash went by the hostname alone (ORCH_HOST_ID replaces either),
+and an issue's tick record names the run once it is started, where bash's went
+on naming the tick. (13) A pause or hit file that exists but cannot be read is a
+death, the file kept, where bash took a pause as passed and a hit as none. (14)
+The GitHub pause's line says the tick still writes its status file, where bash
+said it does nothing; and a held usage pause ends the tick after the early
+pauses are looked at, so both can be named, where bash's tick ended at the
+first. A GitHub pause that sync detection meets stops it at the next PR and ends
+the tick there, with the pause's line and exit 0, where bash's went through the
+rest of its table and on to the ranking; and one met in the done read or the
+merged-PR close ends the tick before the housekeeping, where bash next looked
+for one after it. (15) A usage limit's `resets <time>` that has only just passed
+is read as passed, where bash took the next such time. (16) A session's last
+reply that its log marks as not an error is not searched for a usage limit's
+message, so a session whose reply only quotes one gets a failure stop, where
+bash searched every last reply and made a limit stop of it. (17) The label check
+runs at most once a tick, first in the housekeeping and otherwise before the
+tick's first label write or claim, and has more labels to ensure, where bash ran
+it on every unpaused tick. (18) A tick's stop keeps its landed record across
+ticks, so a retry goes on from the first write that did not land, where bash's
+began again; a stop taken up again ends as the stop that opened the record, so
+stale cleanup finishes Pickup's stop as Pickup's, where bash made one of its
+own; and a record that cannot be made is warned of, the stop running without
+one. (19) The backstop line of a run whose launcher could not be started ends in
+`no session ran`, where bash's did not say so. (20) The plan comment that
+`rounds`, `budget` and Pickup's minimal plan step read or write, the stderr of a
+step run in-process, gh's output and the text of a comment are held in memory,
+so the deaths and failed steps bash had over a temp file for one are gone; the
+stop chain's state and a child step's stderr still take one.
 
 The tick's choices: (21) sync detection requests no sync while the base's CI
 cannot be read, nor while it is failing, unless the PR is the fix of that
