@@ -930,7 +930,10 @@ orch.sh - deterministic operations for the orchestrator flow
                               finding's resolved fields as bold-labelled
                               paragraphs, a **Location:** line per location
                               and an **Audited at:** line with the commit
-                              audit begin recorded; labelled needs-triage and
+                              audit begin recorded; a field beginning with a
+                              code fence stands below its label, after a blank
+                              line, and a fence a field leaves open is closed
+                              after it. Labelled needs-triage and
                               the category. An open issue with the title
                               files nothing. Then a **Related:** #a #b
                               paragraph is written into each issue whose
@@ -955,7 +958,8 @@ orch.sh - deterministic operations for the orchestrator flow
                               axis),
                               creating the labels if missing; prints the number.
                               The body is rendered from the parts - the finding
-                              file, then one labelled line per flag - and
+                              file, a line closing a code fence it leaves
+                              open, then one labelled line per flag - and
                               refused before any write unless it parses back
                               to them. <line> is N or N-M
   review known-items <path> <loop boundary>
