@@ -1853,6 +1853,10 @@ def number_of(text: str) -> int:
 PoolsReader = Callable[[], str]
 
 
+# The GitHub rate-limit pools the plugin watches, in the order they are shown.
+POOL_NAMES = ("core", "graphql")
+
+
 class Pool(NamedTuple):
     """One GitHub rate-limit pool: its name (core or graphql), the calls
     left in it, its limit, and the epoch second it resets at."""
@@ -2086,7 +2090,7 @@ class Gh:
         and costing no quota."""
         return self._run(
             ["api", "rate_limit", "--jq",
-             ".resources | {core, graphql} | to_entries[] | "
+             ".resources | {" + ", ".join(POOL_NAMES) + "} | to_entries[] | "
              "[.key, .value.remaining, .value.limit, .value.reset] | @tsv"]
         )
 
