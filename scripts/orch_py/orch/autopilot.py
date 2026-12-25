@@ -148,8 +148,9 @@ step module (orch/tick_step.py), those ported from bash among them; their
 departures are named here.
 
 The orch.sh children it starts: the watch's fresh `orch.sh autopilot tick` per
-tick, a tick's init, `base set --flow` and redo in a side checkout, its runs,
-and a run's `verification stop`.
+tick and `orch.sh autopilot tick --queue` every 15 seconds between two, a
+tick's init, `base set --flow` and redo in a side checkout, its runs, and a
+run's `verification stop`.
 """
 from __future__ import annotations
 
@@ -279,6 +280,9 @@ def setting_variable(name: str) -> str:
 
 # The seconds watch waits between ticks unless --every names others.
 AUTOPILOT_WATCH_EVERY_DEFAULT = 60
+# The seconds between two starts of `tick --queue` in watch's pause between two
+# ticks. No setting names others.
+AUTOPILOT_WATCH_QUEUE_EVERY = 15
 
 # The git config section every setting lives under, and the pattern that
 # reads them all.
@@ -928,7 +932,7 @@ def orch_sh() -> str:
 
 class Watch:
     """One watch: the run it serves, the armed wakeup it waits through, and
-    the tick it holds, None between ticks."""
+    the tick it holds, a full one or the queue's alone, None between them."""
 
     def __init__(self, ap: Autopilot, wakeup: Wakeup) -> None:
         self.ap = ap
@@ -936,9 +940,9 @@ class Watch:
         self.tick = None
 
     def until_stopped(self, every: int) -> None:
-        """Ticks, warning of a failed tick, then sleeps <every> seconds
-        through the wakeup, until a wait reads a stop: a stop read in a
-        tick's wait leaves that tick held for stop_tick."""
+        """Ticks, warning of a failed tick, then pauses for <every> seconds,
+        until a wait reads a stop: a stop read in a tick's wait leaves that
+        tick held for stop_tick."""
         while True:
             stops, status = self.tick_status()
             if stops:
@@ -946,17 +950,45 @@ class Watch:
             if status != 0:
                 warn("autopilot watch: the tick failed (exit %d); trying again in %ds"
                      % (status, every))
-            if self.wakeup.sleep(every):
+            if self.stopped_in_pause(every):
                 return
 
-    def tick_status(self) -> Tuple[FrozenSet[signal.Signals], int]:
-        """Starts one tick, a fresh `orch.sh autopilot tick` with stdin from
-        /dev/null and stdout dropped, held as the tick the watch waits on,
-        and waits for it through the wakeup: the stop signals the wait read,
-        and the status. When the wait read a stop, the tick is still held
-        and the status is 0; otherwise the status is the tick's exit status
-        as started reports it."""
-        tick, status = child_start(self.ap, [orch_sh(), "autopilot", "tick"],
+    def stopped_in_pause(self, every: int) -> bool:
+        """The pause between two ticks, <every> seconds from now: whether a
+        wait in it read a stop. In it `tick --queue` is started every
+        AUTOPILOT_WATCH_QUEUE_EVERY seconds, one that fails warned of, and
+        its run counts into the pause. One that runs past the next start, or
+        past the pause's end, is waited for, and what is due then follows at
+        once."""
+        pause_start = self.wakeup.now()
+        tick_due = pause_start + every
+        queue_due = pause_start + AUTOPILOT_WATCH_QUEUE_EVERY
+        while queue_due < tick_due:
+            if self.stopped_before(queue_due):
+                return True
+            started_at = self.wakeup.now()
+            stops, status = self.tick_status("--queue")
+            if stops:
+                return True
+            if status != 0:
+                warn("autopilot watch: the look at the merge queue failed (exit %d); the next"
+                     " tick sees to it" % status)
+            queue_due = max(started_at + AUTOPILOT_WATCH_QUEUE_EVERY, self.wakeup.now())
+        return self.stopped_before(tick_due)
+
+    def stopped_before(self, due: float) -> bool:
+        """Sleeps through the wakeup until its clock reads <due>, not at all
+        when it is past: whether a stop was read."""
+        return bool(self.wakeup.sleep(max(0, due - self.wakeup.now())))
+
+    def tick_status(self, *args: str) -> Tuple[FrozenSet[signal.Signals], int]:
+        """Starts one tick, a fresh `orch.sh autopilot tick <args>` with stdin
+        from /dev/null and stdout dropped, held as the tick the watch waits
+        on, and waits for it through the wakeup: the stop signals the wait
+        read, and the status. When the wait read a stop, the tick is still
+        held and the status is 0; otherwise the status is the tick's exit
+        status as started reports it."""
+        tick, status = child_start(self.ap, [orch_sh(), "autopilot", "tick", *args],
                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
         if tick is None:
             return frozenset(), status
@@ -1009,14 +1041,16 @@ def _stops_installed(undo: contextlib.ExitStack) -> None:
 
 def watch_verb(ap: Autopilot, every: int) -> int:
     """Repeats tick every <every> seconds until interrupted, bash
-    autopilot_watch, after the gate. Holds the clone's watch pidfile by the
-    watch lock for its whole loop (liveness.watch_begin): refuses while
+    autopilot_watch, after the gate, with `tick --queue` every 15 seconds
+    between two ticks, which bash had not. Holds the clone's watch pidfile by
+    the watch lock for its whole loop (liveness.watch_begin): refuses while
     another watch of this clone holds it or is alive, replaces a pidfile
     whose process is gone, reports a failed tick on stderr and carries on.
     It then arms the wakeup and installs do-nothing INT and TERM handlers,
-    so a stop is read from the waits for each tick and the sleeps between
-    them, which a signal that has already arrived still cuts short, and
-    nothing raises between starting a tick and holding it. On INT or TERM
+    so a stop is read from the waits for each tick, `tick --queue` among
+    them, and the sleeps between them, which a signal that has already
+    arrived still cuts short, and nothing raises between starting a tick and
+    holding it. On INT or TERM
     it releases its pidfile, TERMs the tick it holds and waits for it, or
     ends its sleep, and exits 0; a second signal changes nothing. A refused
     TERM dies with exit 1, naming the tick's pid and the error, without the

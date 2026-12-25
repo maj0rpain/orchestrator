@@ -679,20 +679,23 @@ starts a fresh wait. Losing the file only starts the wait again. One that
 cannot be written or removed is named in the watcher's log; while it cannot be
 written, the queue waits.
 
-Between two ticks, `orch.sh autopilot tick --queue` does the queue's part alone.
-It looks once at each PR that the last tick, or the last such run, left waiting
-for its own checks or its mergeability, a PR just synced included, with one
-GitHub request per PR. Checks that are pending or not there yet, and a
-mergeability GitHub has not computed, are waited for on. When the checks that
-count have failed, or have passed and the mergeability is computed, or when the
-PR was closed, pushed to or lost `orch:merge`, the run checks the approvals and
-takes the queue's steps at once, as a tick does, and does nothing else of a
-tick. A PR whose look failed, or whose look started this, is not looked at again
-at that head before the next tick. A pause for GitHub's API limits holds the
-looks; a usage limit does not. What there is to look at is kept in
-`.orchestrator/autopilot/queue-look` in the main checkout. Losing that file only
-means that no PR is looked at before the next tick, and one that cannot be
-written or removed is named in the log.
+Between two ticks, `autopilot watch` starts `orch.sh autopilot tick --queue`
+every 15 seconds, which does the queue's part alone, so a PR is merged within
+seconds of its CI finishing instead of on the next tick. The run looks once at
+each PR that the last tick, or the last such run, left waiting for its own
+checks or its mergeability, a PR just synced included, with one GitHub request
+per PR. Checks that are pending or not there yet, and a mergeability GitHub has
+not computed, are waited for on. When the checks that count have failed, or have
+passed and the mergeability is computed, or when the PR was closed, pushed to or
+lost `orch:merge`, the run checks the approvals and takes the queue's steps at
+once, as a tick does, and does nothing else of a tick. A PR whose look failed,
+or whose look started this, is not looked at again at that head before the next
+tick. A pause for GitHub's API limits holds the looks; a usage limit does not.
+What there is to look at is kept in `.orchestrator/autopilot/queue-look` in the
+main checkout. Losing that file only means that no PR is looked at before the
+next tick, and one that cannot be written or removed is named in the log. Where
+a scheduler runs the ticks instead of `autopilot watch`, there are no such
+looks: the next tick does it all (see **Running it**).
 
 The watcher also writes two files into its clone's `.orchestrator/autopilot/`,
 whether or not a dashboard reads them (see **Dashboard**):
@@ -1004,10 +1007,21 @@ line:
 ### Running it
 
 Run `orch.sh autopilot watch [--every <seconds>]` (60 seconds by default), or
-have a scheduler (cron or similar) call `orch.sh autopilot tick`. The **pickup
-rule**: open, neither `orch:running` nor `needs-human`, and either a phase
-label other than `orch:done` with no open blocker, or `orch:done` with a sync
-request, while no limit pause holds. The issue of a base breakage is taken
+have a scheduler (cron or similar) call `orch.sh autopilot tick`.
+
+`autopilot watch` waits `<seconds>` from the end of one tick to the start of the
+next. In that pause it starts `orch.sh autopilot tick --queue` every 15 seconds,
+which looks at the PRs the merge queue waits for (see **Lifecycle**). It never
+runs two at once, nor one beside a tick: one that takes longer than the pause
+delays the next tick until it has ended. One that fails is named in the
+watcher's log and the watch goes on. The 15 seconds are not a setting, and with
+`--every` at 15 or below there are no looks. A scheduler that runs the ticks
+gets none either, so there the queue moves only on a tick. Stopping the watch
+also stops the tick or the look it is running.
+
+The **pickup rule**: open, neither `orch:running` nor `needs-human`, and either
+a phase label other than `orch:done` with no open blocker, or `orch:done` with a
+sync request, while no limit pause holds. The issue of a base breakage is taken
 before all others. An issue at the review phase also waits while both its PR's
 CI and the base branch's are failing, except for the PR of that base's open
 `base-broken` issue (see **Lifecycle**).
@@ -1308,7 +1322,7 @@ tick there with exit 0.
 | `orch.sh autopilot settings` | Print the setting names, one per line, in the order `show` lists them; reads no config and validates nothing. |
 | `orch.sh autopilot start <issue> <plan-file>` | Post the plan comment and add `orch:spec`; prints the comment's URL and the label added on success, then `waits for #<m>,...` when the issue has open blockers; nothing on stdout on a failure. Refuses issues that wait for each other, naming the chain, with nothing posted. |
 | `orch.sh autopilot candidates [<n>... \| --all \| --limit <k>]` | List, one line per issue, whether a quick autopilot may send it (`eligible none`, `move` or `override`) or why not (`skip <reason>`). A blocked issue stays eligible, and its line ends in its open blockers (`6522 eligible move waits #6521`). Writes nothing. |
-| `orch.sh autopilot watch [--every <seconds>]` | Run the watcher, a tick every `<seconds>`. |
+| `orch.sh autopilot watch [--every <seconds>]` | Run the watcher, a tick every `<seconds>`, with `tick --queue` every 15 seconds between two ticks. |
 | `orch.sh autopilot tick` | Run the watcher once. |
 | `orch.sh autopilot tick --queue` | Between two ticks, look at the approved PRs the last tick left waiting for their CI or mergeability, and run the merge queue alone where one is ready, failed or changed. Makes no GitHub call when none is waiting. |
 | `orch.sh autopilot questions` | List the repo's open `needs-human` autopilot issues: issue, kind (`question`, `replied` or `stop`), phase (`sync`, `merge` or `ci` for a stop at `orch:done`, `base` for a base stop at any phase) and comment URL. |
