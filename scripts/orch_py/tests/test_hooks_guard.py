@@ -15,7 +15,7 @@ import pytest
 
 from orch.hooks import guard
 from conftest import (AGY_WRITE_TOOLS, agy_tool_call, edit_event, git_repo, hold_flow,
-                      hook_marker, run_git, worktree_add, wt_path)
+                      hook_marker, run_git, worktree_add, wt_dir)
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[3]
 
@@ -288,7 +288,7 @@ def add_layout(repo):
     git_repo(nest)
     run_git(repo, "commit", "-q", "--allow-empty", "-m", "init")
     side = worktree_add(repo, repo / ".orchestrator/checkouts/foo", "-b", "side")
-    worktree_add(repo, Path(wt_path(repo, 1)), "-b", "tkt")
+    worktree_add(repo, wt_dir(repo, 1), "-b", "tkt")
     for folder in (side / "src", side / "docs/adr", side / "docs/agents", nest / "src"):
         folder.mkdir(parents=True)
     return nest, side

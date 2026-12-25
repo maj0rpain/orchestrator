@@ -47,7 +47,7 @@ def ssh_host(host: str) -> str:
     """The hostname `ssh -G` resolves <host> to, or <host> as written when ssh
     is missing, fails or prints no hostname line."""
     try:
-        run = subprocess.run(
+        resolved = subprocess.run(
             ["ssh", "-G", "--", host],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
@@ -55,9 +55,9 @@ def ssh_host(host: str) -> str:
         )
     except OSError:
         return host
-    if run.returncode != 0:
+    if resolved.returncode != 0:
         return host
-    for line in run.stdout.decode("utf-8", "replace").split("\n"):
+    for line in resolved.stdout.decode("utf-8", "replace").split("\n"):
         if line.startswith("hostname "):
             return line[len("hostname "):] or host
     return host

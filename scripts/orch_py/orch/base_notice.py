@@ -10,11 +10,11 @@ from __future__ import annotations
 from typing import Optional
 
 from orch import comments
+from orch.base_ci import BaseCi
 from orch.breakage_issue import BreakageIssue
 from orch.ci import ci_names_block
 from orch.markdown import code_span
 from orch.marked_comment import marked_comment_info, marked_comment_write
-from orch.merge_queue import BaseCi
 
 BASE_NOTICE_KIND = "base-notice"
 

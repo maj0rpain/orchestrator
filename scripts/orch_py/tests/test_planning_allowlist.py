@@ -3,11 +3,10 @@ message, the docs lint's Junie planning snippet check and the flow-start
 check read: its matcher, and the dirty-path scan the flow-start check refuses
 with."""
 from __future__ import annotations
-from pathlib import Path
 
 import pytest
 
-from conftest import committed, died_of, git_repo, run_git, worktree_add, write_staged, wt_path
+from conftest import committed, died_of, git_repo, run_git, worktree_add, write_staged, wt_dir
 from orch import planning_allowlist
 from orch.checkout import BoundCheckout
 from orch.git import Git
@@ -46,7 +45,7 @@ def test_the_scan_lists_each_dirty_path_outside_the_allowlist_both_sides_of_a_mo
     (root / "new dir" / "c.sh").write_text("c\n")
     (root / ".scratch").mkdir()
     (root / ".scratch" / "plan.md").write_text("p\n")
-    wt = Path(wt_path(root, 3))
+    wt = wt_dir(root, 3)
     wt.mkdir(parents=True)
     (wt / "x.sh").write_text("x\n")
 

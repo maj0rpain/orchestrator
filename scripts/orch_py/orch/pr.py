@@ -10,7 +10,8 @@ read` and `pr update`, the verbs that act on the branch's open PR's draft
 state, `pr draft` and `pr ready`, and the current branch's open PR,
 current_open_pr, which the review-pass noun uses too. orch.sh hands the noun
 to the package, and the bash pr module is gone: each helper ported from it
-keeps the name it had there, with its messages and its order of steps.
+keeps the name it had there, with its messages and its order of steps, save
+the departures below.
 
 A branch's open PR has one rule, branch_open_listed, which answers the
 listing's record of it; branch_open_pr answers that record's number alone.
@@ -22,18 +23,46 @@ run died between the create and the record - is recorded and updated
 (pr_adopt, publish_found), never opened a second time.
 
 run(argv, context) takes the arguments after `pr`, as orch.sh hands them on,
-and the run's context, and returns the exit code; every error dies through orch.common.die, with bash's
-messages and in bash's order of guards and side effects. An op it does not run
-dies with bash's "unknown pr op" refusal, naming every op. Four
-departures: pr publish reads its issue in canonical form (canonical_number),
-so the messages naming it give it without leading zeros, where bash kept them
-as written; pr release's Closes lines give each referenced issue in
-canonical form, once each, so a merged PR body's `Closes #012` closes issue
-12, where bash kept the first spelling seen; pr comment reads its body
-file whole where it checks it, so one that cannot be read dies `could not
-read <path>`, exit 2, before any GitHub call, where bash had gh fail on it at
-the post; and pr open names and prints a recorded PR in canonical form
-(recorded_number), so state's `007` reads `7`, where bash kept it as written.
+and the run's context, and returns the exit code; every error dies through
+orch.common.die, with bash's messages and in bash's order of guards and side
+effects, save where a departure below says otherwise. An op it does not run
+dies with bash's "unknown pr op" refusal, naming every op. Five departures.
+First, an issue or PR number is read in canonical form (canonical_number,
+recorded_number): the messages and the issue line of pr publish give its issue
+without leading zeros, and pr open names and prints a recorded PR so, state's
+`007` as `7`, where bash kept each as written; and pr release's Closes lines
+give each referenced issue so, once each, so a merged PR body's `Closes #012`
+closes issue 12, where bash kept the first spelling seen. Second, pr comment,
+pr update and pr release read the body file once and hand gh that text, where
+bash sent the file as it stood at the write: a body file pr comment or pr
+update cannot read dies `could not read <path>` before any GitHub call, pr
+comment's exit 2, where bash had gh fail on it at the post, or compared the
+empty line it read; pr open and pr publish still read theirs again after the
+push, as bash did; pr fetch names a file it cannot write; and bash's deaths
+over a temp file for the body are gone from every verb. Third, pr update holds
+the whole leading run of issue lines the PR's body opens with
+(leading_issue_lines), where bash compared the first line alone: it refuses a
+file that drops, changes, reorders or adds a line after the first, which bash
+accepted, and names several lines in a message bash never had; and the body
+check finds a heading below a line that opens with an inline span in three
+backticks, where bash read that line as a code fence and refused the body as
+lacking the heading. Fourth, pr open and pr publish look for an open PR on the
+branch before they push, and record and update the one they find, saying so,
+where bash went on to ask GitHub for a second (#5883); pr open reads a recorded
+PR once, one message for its failure, where bash read its state and its
+branches apart; the open-tickets refusal of both passes over a sub-issue of
+another repository, left out of the listing with a warning, where bash took its
+number as an open ticket of this repo's; and pr draft and pr ready take the
+draft flag from the listing that finds the PR, where bash read the PR again for
+it and died `read PR #<n>`, exit 2, when that failed. Fifth, pr release closes
+only what merged since the last release PR was opened, which its
+nothing-to-close refusal names, where bash went through every merged PR, so a
+failed read of the merged release PRs is a death bash did not have; a git
+config that cannot be read stops pr release, and pr publish too, where bash
+read the base setting or the branch's recorded base as unset; and every PR
+listing goes to the issue-list limit and warns when it is cut there, where bash
+cut some at gh's own default and warned of none. What a gh failure's reason
+says apart from bash, orch/autopilot.py names.
 
 Bash cached the default branch for its process, so pr open's base fallback
 and its issue-line check - and pr publish's recorded base and its check, and
@@ -58,7 +87,7 @@ from __future__ import annotations
 
 import os
 import re
-from typing import List, NamedTuple, Optional, Sequence, Set, Tuple, Union
+from typing import Callable, List, NamedTuple, Optional, Sequence, Set, Tuple, TypeVar, Union
 
 from orch import comments
 from orch.base import CheckoutRun, base_branch_into, default_branch, recorded_base_into
@@ -83,6 +112,8 @@ TYPE_CHECKING = False
 if TYPE_CHECKING:
     from orch.cli import RunContext
 
+T = TypeVar("T")
+
 # Every op of the pr noun, as its unknown-op refusal names them.
 OPS = "open|publish|release|comment|comments|fetch|read|update|draft|ready"
 
@@ -105,6 +136,14 @@ BLAST_RADIUS = "**Blast Radius:**"
 # not every closing form GitHub knows, so prose such as "a quick fix #12" is
 # never mistaken for one.
 _REFERENCE = re.compile(r"(?:^|[^\w])(?:refs|closes|fixes|resolves):?\s+#([0-9]+)", re.IGNORECASE)
+
+
+def listing_or_die(listing: str, read: Callable[..., T], *args, code: int = 1) -> T:
+    """What <read> answers for <args>: a read of the PR listing its messages
+    name by the phrase <listing>. A GitHub that cannot be read, and an answer
+    that does not parse, die with <code>."""
+    return gh_or_die("list " + listing, read, *args, code=code,
+                     unparsed=listing + " could not be read")
 
 
 def current_open_pr(gh, checkout: BoundCheckout, code: int) -> Optional[int]:
@@ -140,9 +179,7 @@ def branch_open_listed(gh, branch: str, code: int) -> Optional[ListedPr]:
     PRs, with its one line when it drops any - or None when the branch has
     none. A GitHub that cannot be read, and a listing that does not parse,
     die with <code>."""
-    listing = open_prs_phrase(branch, "")
-    prs = gh_or_die("list " + listing, gh.prs_open, branch, code=code,
-                    unparsed=listing + " could not be read")
+    prs = listing_or_die(open_prs_phrase(branch, ""), gh.prs_open, branch, code=code)
     kept = trust_filter_prs(branch, prs)
     if not kept:
         return None
@@ -531,18 +568,14 @@ def referenced_issues(bodies: str) -> List[str]:
     return [str(n) for n in sorted(found)]
 
 
-def last_release(cmd: CheckoutRun, base: str, default: str,
-                 base_into_default: str) -> Optional[MergedPrCreated]:
+def last_release(cmd: CheckoutRun, base: str, default: str) -> Optional[MergedPrCreated]:
     """The last release PR from <base> into <default>: of the merged PRs
     between them, fork PRs dropped (trust_filter_prs), the one with the
     greatest creation time, whatever order gh answers in; None when there is
-    none (ADR-0075). <base_into_default> is the caller's "<base> into
-    <default>", which the fork-PR line names. Dies on a failed read or one that
-    does not parse."""
-    listing = merged_prs_from_phrase(base, default)
-    merged = gh_or_die("list " + listing, cmd.adapters.gh().prs_merged_created, base, default,
-                       unparsed=listing + " could not be read")
-    kept = trust_filter_prs(base_into_default, merged)
+    none (ADR-0075). Dies on a failed read or one that does not parse."""
+    merged = listing_or_die(merged_prs_from_phrase(base, default),
+                            cmd.adapters.gh().prs_merged_created, base, default)
+    kept = trust_filter_prs("%s into %s" % (base, default), merged)
     return max(kept, key=lambda pr: pr.created_at, default=None)
 
 
@@ -567,20 +600,17 @@ def pr_release(args: List[str], cmd: CheckoutRun) -> Optional[int]:
         die("the base branch is the default branch (%s) - there is nothing to release;"
             " set another with base set" % default)
     base_into_default = "%s into %s" % (base, default)
-    open_listing = open_prs_phrase(base, default)
-    open_prs = gh_or_die("list " + open_listing, cmd.adapters.gh().prs_open, base, default,
-                         unparsed=open_listing + " could not be read")
+    open_prs = listing_or_die(open_prs_phrase(base, default),
+                              cmd.adapters.gh().prs_open, base, default)
     kept = trust_filter_prs(base, open_prs)
     if kept:
         die("a release PR from %s is already open: #%d" % (base_into_default, kept[0].number))
-    last = last_release(cmd, base, default, base_into_default)
+    last = last_release(cmd, base, default)
     # Read from the merged PRs' bodies rather than GitHub's closing-issue
     # links: GitHub only links closing keywords on PRs into the default
     # branch, and a Refs line never links at all.
-    merged_listing = merged_prs_phrase(base, "")
-    bodies = gh_or_die("list " + merged_listing, cmd.adapters.gh().prs_merged_bodies,
-                       base, last.created_at if last else "",
-                       unparsed=merged_listing + " could not be read")
+    bodies = listing_or_die(merged_prs_phrase(base, ""), cmd.adapters.gh().prs_merged_bodies,
+                            base, last.created_at if last else "")
     refs = referenced_issues(bodies)
     issues: List[str] = []
     # The listing of open issues leaves pull requests out, so a reference to

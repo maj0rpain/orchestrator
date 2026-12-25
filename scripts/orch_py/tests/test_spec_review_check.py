@@ -1,9 +1,14 @@
 """The spec-review noun's check verb without --tickets, run in-process
 against FakeGit with the checkout and its round directory under tmp_path:
 each call checked by its stdout, its exit code, its `orch:` lines and the
-view.md it saves or leaves, as the bash spec-review check answered. The
+view.md it saves or leaves, as the bash spec-review check answered, but for
+the batch parser's departures (orch/spec_review_batch.py): the refusals of an
+item citing no `@@ comment or @@ blocker` and of a quote following neither,
+where bash named the `@@ comment` alone, and that of an anchor matching at two
+overlapping places, which bash took. The
 expected views are the ones the bash spec-review check sections pinned for
-the same batch."""
+the same batch. The cases of the `@@ blocker` line, which bash never had, have
+no bash original."""
 from __future__ import annotations
 
 import re
