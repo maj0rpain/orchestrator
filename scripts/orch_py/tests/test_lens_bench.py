@@ -857,11 +857,11 @@ def test_a_refused_term_passes_its_refusal_on_with_claude_not_waited_for(
     starts.then = raise_term
     terms.steps = list(steps)
 
-    with pytest.raises(lens_bench._Failed) as refused:
+    with pytest.raises(lens_bench._Failed) as failure:
         run_claude(tmp_path, "sleep", "300")
 
     [claude] = starts.claudes
-    assert (str(refused.value), claude.returncode) == (REFUSED_TERM % claude.pid, None)
+    assert (str(failure.value), claude.returncode) == (REFUSED_TERM % claude.pid, None)
     assert len(terms.sent) == len(steps)
 
 
