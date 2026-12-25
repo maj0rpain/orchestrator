@@ -20,7 +20,7 @@ from test_autopilot_tick import TickCountingGh
 NEWEST = "4" * 40
 
 
-class Finished(Queue):
+class Detected(Queue):
     """The merge queue's tick fixture with a PR of a flow at orch:done in reach
     of its helpers."""
 
@@ -49,10 +49,10 @@ def t(tmp_path, seed, proc, claude_bin, monkeypatch):
     # The tick enters the main checkout: the case's directory is restored
     # after it.
     monkeypatch.chdir(tmp_path)
-    finished = Finished(tmp_path, seed, proc, claude_bin)
-    finished.base(TIP)
-    finished.full()
-    return finished
+    detected = Detected(tmp_path, seed, proc, claude_bin)
+    detected.base(TIP)
+    detected.full()
+    return detected
 
 
 # --- a conflicting PR ---------------------------------------------------------------

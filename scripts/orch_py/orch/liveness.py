@@ -18,15 +18,15 @@ bare-pid or malformed one is stale. It answers whether an issue's claim is
 alive (issue_alive, its run record, else its tick record) and whether the
 wrapper this clone started for an issue still runs (run_alive, its run record
 alone), which the tick asks before it picks the issue up and before a merge
-queue step on the issue's PR. It owns too the watch pidfile, under the clone's
-git common directory, holding its watch's record and held by the watch lock -
-an exclusive flock on it, which its watch keeps for its whole life and only
-the holder of which removes it - and the session log naming
-(logs/<issue>-<phase>-<stamp>.log), the session's start as that name gives it
-(log_start), every logged session by name and last change alone
-(logged_sessions), and its retention: a session log last modified more than 14
-days ago is deleted (logs_prune). A session writes the hit file only at the
-path the wrapper hands it.
+queue step, a recovery sync or a `ci` stop on the issue's PR. It owns too the
+watch pidfile, under the clone's git common directory, holding its watch's
+record and held by the watch lock - an exclusive flock on it, which its watch
+keeps for its whole life and only the holder of which removes it - and the
+session log naming (logs/<issue>-<phase>-<stamp>.log), the session's start as
+that name gives it (log_start), every logged session by name and last change
+alone (logged_sessions), and its retention: a session log last modified more
+than 14 days ago is deleted (logs_prune). A session writes the hit file only at
+the path the wrapper hands it.
 """
 from __future__ import annotations
 

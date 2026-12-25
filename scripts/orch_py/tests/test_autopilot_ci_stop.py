@@ -13,22 +13,12 @@ import pytest
 
 from conftest import API_LIMIT, marker_of
 from orch.git import GitFailure
-from test_autopilot_base_ci import NEWEST, CountingGh, Finished, approved_and_failing
+from test_autopilot_base_ci import (NEWEST, CountingGh,  # noqa: F401 - t is a fixture
+                                    approved_and_failing, t)
 from test_autopilot_merge import LABEL
 from test_autopilot_merge_queue import OLDER, OLDEST, TIP, changing, head_of
 from test_autopilot_tick import TickCountingGh
 from test_review_base_ci import check
-
-
-@pytest.fixture
-def t(tmp_path, seed, proc, claude_bin, monkeypatch):
-    # The tick enters the main checkout: the case's directory is restored
-    # after it.
-    monkeypatch.chdir(tmp_path)
-    finished = Finished(tmp_path, seed, proc, claude_bin)
-    finished.base(TIP)
-    finished.full()
-    return finished
 
 
 def stop_text(head, base_words, *failed, pr=12):

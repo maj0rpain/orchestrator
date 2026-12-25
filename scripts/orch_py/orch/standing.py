@@ -743,7 +743,8 @@ def dropped_following(issue: str, auto_sync: bool, approval: PrApproval) -> str:
     sync_now = "orch.sh autopilot sync %s" % issue
     if auto_sync:
         next_sync = ("Once the label is gone, the watcher files a new sync request by itself"
-                     " whenever the PR conflicts with its base; or run `%s` to sync now."
+                     " once the PR conflicts with its base and the base's CI is not failing; or"
+                     " run `%s` to sync now."
                      % sync_now)
     else:
         next_sync = "To sync again, run `%s`." % sync_now

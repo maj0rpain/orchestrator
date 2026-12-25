@@ -141,16 +141,16 @@ def base_ci_verdict(gh, git, pr: int) -> Verdict:
     check; running, one of the two still runs some; and green."""
     try:
         head, _, base = gh.pr_refs(pr)
-        now = base_ci_read(gh, git, base)
+        base_now = base_ci_read(gh, git, base)
         counted = ci_classify(ci_counted(gh, pr), "")
         failed = counted.details if counted.word == VERDICT_FAILING else ()
-        contains = contained_commit(git, now.tip, pr, head)
-        two = base_commits_of(gh, now.commits, pr, head, contains, failed)
-        verdict = base_commits_ci(now.commits, two)
+        contains = contained_commit(git, base_now.tip, pr, head)
+        two = base_commits_of(gh, base_now.commits, pr, head, contains, failed)
+        verdict = base_commits_ci(base_now.commits, two)
     except GhFailed as failure:
         return ci_unreachable(gh_reason(failure.stderr))
-    if now.failed:
-        return Verdict(VERDICT_FAILING, (now.judged, *now.failed))
-    if now.runs_none:
+    if base_now.failed:
+        return Verdict(VERDICT_FAILING, (base_now.judged, *base_now.failed))
+    if base_now.runs_none:
         return Verdict(VERDICT_NONE)
     return verdict

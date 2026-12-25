@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import base_sha_of, commit_of, marker_of, orch_autopilot, run_git
-from orch.git import Git, GitFailure
+from conftest import base_sha_of, commit_of, marker_of, run_git
+from orch.git import GitFailure
 from test_autopilot_merge import LABEL, record_text
 from test_autopilot_merge_queue import HOUR
 from test_autopilot_merge_sync import (NOON, UNANSWERED, WIDGET, OriginGh, SideFlow, SyncRepos,
@@ -395,34 +395,6 @@ def test_a_stop_whose_comment_fails_is_finished_by_the_next_tick_as_the_same_syn
     assert_sync_stopped(t, why)
 
 
-def command(t, *argv):
-    """`orch.sh autopilot <argv>` in the main checkout: its exit code."""
-    gh = t.live(OriginGh)(t.store, t.env, sleep=lambda _: None, now=t.clock)
-    return orch_autopilot(t.seed, Git(cwd=str(t.root)), t.env, *argv, gh=gh, clock=t.clock)
-
-
-def test_a_sync_stop_is_listed_by_questions_and_resume_has_the_sync_made(t, capsys):
-    t.failing(WIDGET)
-    assert t.tick(config_set_through=staticmethod(refused)) == 0
-    capsys.readouterr()
-
-    assert command(t, "questions") == 0
-    assert capsys.readouterr().out.startswith("7\tstop\tsync\t")
-
-    assert command(t, "resume", "7") == 0
-    assert t.labels(7) == ["orch:done"]
-    assert t.tick() == 0
-    assert t.holds(t.main_tip)
-
-
-def test_merge_after_a_sync_stop_approves_the_pr_and_removes_needs_human(t):
-    t.failing(WIDGET)
-    assert t.tick(config_set_through=staticmethod(refused)) == 0
-
-    assert command(t, "merge", "7") == 0
-    assert (t.labels(7), t.seed.pr_labels_of(12)) == (["orch:done"], [LABEL])
-
-
 # --- the hour of syncs that do not get through --------------------------------------
 
 
@@ -526,11 +498,13 @@ def test_a_sync_that_pushes_ends_the_hour(t):
 
 
 @pytest.mark.parametrize("between", [
+    lambda t: t.seed.fail_times("adapter_issues_labelled_rows", 1, "HTTP 502"),
     lambda t: t.seed.fail_times("adapter_prs_open_mergeability", 1, "HTTP 502"),
     lambda t: t.seed.fail_times("adapter_commit_checks", 1, "HTTP 502"),
     lambda t: t.seed.fail_times("adapter_pr_for_approval", 1, "HTTP 502"),
     lambda t: t.seed.fail_times("adapter_claim_create", 1, "HTTP 500 push"),
-], ids=["the open prs", "the base's ci", "the pr under the claim", "the claim"])
+], ids=["the done issues", "the open prs", "the base's ci", "the pr under the claim",
+        "the claim"])
 def test_a_tick_that_cannot_tell_whether_the_pr_is_due_leaves_its_hour_running(t, between):
     t.failing(WIDGET)
     tick_unreached(t)

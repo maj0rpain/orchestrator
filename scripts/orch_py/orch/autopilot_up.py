@@ -62,21 +62,20 @@ from orch.git import Git
 from orch.plugin_manifest import plugin_version
 
 # The busy probe, run by plain sh inside the container so that it works against
-# an image built before this script existed: one "<issue> <phase>" line per
-# live issue. An issue's record is chosen as the Liveness module chooses
-# it: its run record when it has one, alive or not, else its tick record
-# (the record a pickup holds between the claim and the run record, and a merge
-# queue step while it holds its claim). The alive test is the probe's own, not
-# the Liveness module's: a record is
-# alive when it is a pid and start time matching field 22 of the pid's
-# /proc stat, or a bare pid that kill -0 accepts (kept for run records
-# from older images). A run's phase comes from its newest session log by
-# modification time, a name of the shape the Liveness module's LOG_NAME
-# matches (<issue>-<phase>-<YYYYMMDD-HHMMSS>.log; the shell cannot share the
-# pattern, so the glob and the grep -E filter spell it out), or ?; a live
-# tick record prints "pickup", a merge queue step's too, since neither has a
-# log. The text is sent with each container exec, so an image built before it
-# runs it too.
+# an image built before this script existed: one "<issue> <phase>" line per live
+# issue. An issue's record is chosen as the Liveness module chooses it: its run
+# record when it has one, alive or not, else its tick record (the record a
+# pickup holds between the claim and the run record, and a merge queue step, a
+# recovery sync or a `ci` stop while it holds its claim). The alive test is the
+# probe's own, not the Liveness module's: a record is alive when it is a pid and
+# start time matching field 22 of the pid's /proc stat, or a bare pid that kill
+# -0 accepts (kept for run records from older images). A run's phase comes from
+# its newest session log by modification time, a name of the shape the Liveness
+# module's LOG_NAME matches (<issue>-<phase>-<YYYYMMDD-HHMMSS>.log; the shell
+# cannot share the pattern, so the glob and the grep -E filter spell it out), or
+# ?; a live tick record prints "pickup", that of a merge queue step, a recovery
+# sync or a `ci` stop too, since none of them has a log. The text is sent with
+# each container exec, so an image built before it runs it too.
 PROBE = '''d="${ORCH_CLONE_DIR:-/home/orch/repo}/.orchestrator/autopilot"
 alive() {
   read -r p st x <"$1"

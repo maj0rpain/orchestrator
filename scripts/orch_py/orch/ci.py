@@ -114,7 +114,7 @@ def ci_classify(checks: Optional[List[Check]], stderr: str) -> Verdict:
     failed = tuple(c.name for c in checks if c.bucket in FAILING_BUCKETS and c.name)
     if failed:
         return Verdict(VERDICT_FAILING, failed)
-    if any(c.bucket == "pending" for c in checks):
+    if any(c.bucket in PENDING_BUCKETS for c in checks):
         return Verdict(VERDICT_PENDING)
     return Verdict(VERDICT_GREEN)
 

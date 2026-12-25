@@ -130,9 +130,7 @@ def changing(change):
 def test_a_green_pr_that_changed_since_it_was_judged_is_not_merged(t, capsys, change):
     t.approved(7, 12)
     t.seed.permission("eve", "read")
-    # No room for a session, so no pickup of the issue clouds the case.
-    t.set("cap", "1")
-    t.claim(99, host="other-host")
+    t.full()
 
     assert t.tick(gh_class=changing(lambda: change(t))) == 0
     assert (t.merged(12), t.seed.comments_of(7), t.seed.claim_held(7)) == ([False], [], False)
@@ -261,9 +259,7 @@ def test_the_queue_waits_for_a_busy_pr_and_passes_none_over_it(t, capsys, busy):
     t.approved(7, 12)
     t.approved(8, 13)
     busy(t)
-    # No room for a session, so no pickup of the sync request clouds the case.
-    t.set("cap", "1")
-    t.claim(99, host="other-host")
+    t.full()
 
     assert t.tick() == 0
     assert t.merged(12, 13) == [False, False]
