@@ -18,12 +18,14 @@ import pytest
 from conftest import (CLAUDE, GH_502, GITHUB_ORIGIN, PR_LIMIT_WARNING, CountingGh, comments_answer,
                       fake, git_repo, orch_pr, outcome, run_git, snapshot, unreadable)
 from orch import pr
+from orch.batch_pr import batch_body
 from orch.cli import run_context
 from orch.common import read_raw
 from orch.gh import OPEN_PR_BODY_LISTING, Unparsed
 from orch.gh_fake import FakeGh
 from orch.git import Git
 from orch.git_fake import FakeGit
+from orch.merge_approval import QueuedPr
 from orch.repo import REPO_REMEDY, RepoPin
 
 BRANCH = "orch/12-foo"
@@ -175,6 +177,18 @@ def test_release_closes_every_still_open_issue_referred_to_above_the_caller_s_bo
         "## Summary\n\nShips the uat project.\n\nSome detail.\n")
     assert (seed.pr_head_of(71), seed.pr_base_of(71), seed.pr_title_of(71),
             seed.draft_of(71)) == ("uat", "main", "Release uat", False)
+
+
+def test_release_closes_no_issue_that_only_a_title_in_a_merged_batch_pr_names(
+        seed, capsys, released, release_body):
+    held = QueuedPr(issue=5, number=12, title="Undo what closes #6", branch=BRANCH, base="uat",
+                    head="a" * 40, human=False, busy=False, syncing=False)
+    merged(seed, 60, batch_body("this-host", "uat", "b" * 40, [held], closes=False))
+    seed.next_pr(71)
+
+    assert orch_pr(seed, released, "release", "Release", release_body, env=CLAUDE) == 0
+    assert capsys.readouterr() == ("71\n", "")
+    assert seed.pr_body_of(71) == "Closes #5\n\n" + read_raw(release_body)
 
 
 def test_a_failed_release_pr_open_dies_naming_both_branches_opening_nothing(

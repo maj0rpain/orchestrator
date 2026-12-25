@@ -4,8 +4,9 @@ the watcher's label check and `autopilot merge` make exist, and the approval
 record, a marked comment on the PR naming the head it covers. It holds which
 issue and PR a number names (target_of), whether that PR can be approved and
 whether it already is (Approver.judge), the rule by which a record counts
-(Approver.latest_mark), whether the approval of the PR whose turn it is in the
-merge queue still counts (Approver.still_queued), the approval itself
+(Approver.latest_mark), whether the approval of a PR a step of the merge queue
+is about to act on still counts (Approver.still_queued), why a PR is no longer in that
+queue as it was judged (Approver.left_queue), the approval itself
 (Approver.approve), the move of a record to the tip a sync pushed, by the
 tick's own sync (Approver.extend) or a sync session's (Approver.extend_synced),
 and the watcher's upkeep of it (Approver.tend): the record of a label added by hand,
@@ -17,7 +18,8 @@ two do not show that its approval stands, so before every write. It
 also answers which PRs hold an approval (QueuedPr), the merge queue the Merge
 queue module (orch/merge_queue.py) works on. The autopilot noun's `merge`,
 `merge-candidates`, `tick`, `sync-finish` and `sync-dropped` are its callers,
-and so are the merge queue's steps (orch/merge_step.py).
+and so are the merge queue's steps (orch/queue_steps.py, orch/merge_step.py,
+orch/batch_step.py).
 
 The label counts when whoever last added it has write access. A record counts
 when its author has write access, it is no older than that adding, and it is
@@ -32,7 +34,8 @@ from typing import (Container, Dict, List, Mapping, NamedTuple, Optional, Sequen
                     Union)
 
 from orch import comments
-from orch.branch import PushedTips, branch_name_flow
+from orch.base_ci import base_holds
+from orch.branch import PushedTips, branch_name_batch, branch_name_flow
 from orch.branch_record import branch_issue_of, branch_record
 from orch.ci import ci_counted_probe
 from orch.common import capture, err_line
@@ -44,9 +47,10 @@ from orch.issue_timeline import (Entry, timeline_body, timeline_question, timeli
 from orch.markdown import code_block
 from orch.marked_comment import marked_comment_info, marked_comment_write
 from orch.merged_close import prs_by_prefix
-from orch.standing import (DONE_STOP_PHASES, STANDING_HUMAN_LABEL, SYNC_DROPPED_OPENING,
-                           PrApproval, Standing, claim_of, phase_label, standing_of,
-                           standing_read_or_raise, standing_resume)
+from orch.standing import (DONE_STOP_PHASES, STANDING_HUMAN_LABEL, STANDING_RUNNING_LABEL,
+                           STANDING_SYNC_LABEL, SYNC_DROPPED_OPENING, PrApproval, Standing,
+                           claim_of, phase_label, standing_of, standing_read_or_raise,
+                           standing_resume)
 from orch.trust import trust_filter_prs
 
 # The label that approves a PR for merging, as a label check makes it exist:
@@ -108,7 +112,7 @@ class Seen(NamedTuple):
 
 
 class QueuedPr(NamedTuple):
-    """One PR of the merge queue: its <issue>, its <number>, its head
+    """One PR of the merge queue: its <issue>, its <number>, its <title>, its head
     <branch>, its <base> branch, and its <head> SHA, which its approval covers
     but where the PR is <busy>: its issue is claimed, running or asked for a
     sync, or it or its approval record changed while it was judged, so the
@@ -118,6 +122,7 @@ class QueuedPr(NamedTuple):
 
     issue: int
     number: int
+    title: str
     branch: str
     base: str
     head: str
@@ -163,11 +168,15 @@ class OpenPrs:
         once."""
         return list(dict.fromkeys(pr.base for pr in self.own if flow_issue_of(pr.head)))
 
+    def of_batches(self) -> List[OpenPr]:
+        """The PRs that a merge batch's branch is the head of."""
+        return [pr for pr in self.own if pr.head == branch_name_batch(pr.base)]
+
 
 class OpenPrsReading:
     """One tick's one listing of the repo's open PRs through the gh adapter
-    <gh>, made when the first PR is asked for: the watch over the bases, sync
-    detection and pickup share it. A failed listing is kept too, so none is made
+    <gh>, made when the first PR is asked for: the watch over the bases, the
+    merge queue, sync detection and pickup share it. A failed listing is kept too, so none is made
     again for each issue."""
 
     def __init__(self, gh) -> None:
@@ -183,6 +192,11 @@ class OpenPrsReading:
         """The base branches of the flows' open PRs, each once. Raises
         GhFailed where the listing failed."""
         return self._prs().flow_bases()
+
+    def of_batches(self) -> List[OpenPr]:
+        """The open PRs that a merge batch's branch is the head of. Raises
+        GhFailed where the listing failed."""
+        return self._prs().of_batches()
 
     def pr_merged(self) -> None:
         """Drops the listing, one of whose PRs the tick may just have
@@ -369,10 +383,10 @@ def in_session(seen: Seen, claimed: Container[str]) -> bool:
     return seen.standing.running or str(seen.issue) in claimed
 
 
-def queued_of(seen: Seen, branch: str, claimed: Container[str]) -> QueuedPr:
-    """The PR of <seen>, from the head <branch>, as the merge queue takes
-    it."""
-    return QueuedPr(seen.issue, seen.number, branch, seen.pr.base, seen.pr.head_oid,
+def queued_of(seen: Seen, listed: LabelledPr, claimed: Container[str]) -> QueuedPr:
+    """The PR of <seen>, its title and its head branch as <listed>, as the merge
+    queue takes it."""
+    return QueuedPr(seen.issue, seen.number, listed.title, listed.head, seen.pr.base, seen.pr.head_oid,
                     seen.standing.human, busy=in_session(seen, claimed) or seen.standing.sync,
                     # The only session of an issue at orch:done is a sync's.
                     syncing=seen.standing.sync or seen.standing.running)
@@ -523,22 +537,35 @@ class Approver:
         return mark is not None and mark.kind == "approval" and mark.sha == head, False
 
     def still_queued(self, pr: QueuedPr) -> bool:
-        """Whether <pr>, the front of its base's queue, is still as it was
-        judged: at that head and into that base, its approval still counting
-        there, and its issue neither waiting on the human nor running nor
-        asked for a sync. The caller holds the issue's claim, so no other
-        watcher does. Raises GhFailed on a failed read."""
-        current = self.gh.pr_for_approval(pr.number)
-        if (current.head_oid != pr.head or current.base != pr.base
-                or not label_listed(current.labels, MERGE_LABEL)):
-            return False
+        """Whether <pr>, which a step of the merge queue is about to act on, is
+        still as it was judged (left_queue). Raises GhFailed on a failed read."""
+        return not self.left_queue(pr.issue, pr.number, pr.head, pr.base)
+
+    def left_queue(self, issue: int, pr: int, head: str, base: str) -> str:
+        """Why PR #<pr> of issue #<issue> is no longer in the merge queue of <base>
+        at <head>; "" where it is: at that head and into that base, its approval
+        counting there, and its issue neither waiting on the human nor running nor
+        asked for a sync. Raises GhFailed on a failed read."""
+        current = self.gh.pr_for_approval(pr)
+        if current.head_oid != head:
+            return "its head is no longer " + head
+        if current.base != base:
+            return "it is no longer into " + base
+        if not label_listed(current.labels, MERGE_LABEL):
+            return "its merge approval is withdrawn"
         # The record is read last, as approval_read does: a sync session that
         # ended before the issue was read is done with it.
-        standing = standing_read_or_raise(self.gh, pr.issue)
-        if state_refusal(standing, current) or standing.human or standing.running or standing.sync:
-            return False
-        approved, _ = self.label_judged(pr.number, pr.head)
-        return approved
+        standing = standing_read_or_raise(self.gh, issue)
+        refusal = state_refusal(standing, current)
+        if refusal:
+            return refusal
+        for label, carried in ((STANDING_HUMAN_LABEL, standing.human),
+                               (STANDING_RUNNING_LABEL, standing.running),
+                               (STANDING_SYNC_LABEL, standing.sync)):
+            if carried:
+                return "the issue carries " + label
+        approved, _ = self.label_judged(pr, head)
+        return "" if approved else "its merge approval no longer counts"
 
     def candidate_row(self, prs: OpenPrs, number: int, every: bool) -> str:
         """What <number> names among the open PRs <prs>, as one tab-separated
@@ -589,7 +616,7 @@ class Approver:
         return ""
 
     def tend(self, listed: LabelledPr, standings: Mapping[int, Standing],
-             claimed: Container[str], handle: str) -> Upkeep:
+             claimed: Container[str], handle: str, git) -> Upkeep:
         """Keeps the approval on the PR <listed> honest: a label that cannot
         count is returned (return_refused), one with no record gets a record of
         the PR's head (record_hand_added), and one whose record is not of that
@@ -598,14 +625,15 @@ class Approver:
         not yet updated the record. <claimed> names the issues with a claim
         held as the tick began. An approval that stands by the listing and its
         issue among <standings> costs no read of its own; every other is judged
-        by single reads of the PR, so that no write rests on the listing. The
-        Upkeep, naming what did not land, for the caller to try again, and the
-        PR where it holds an approval. Raises GhFailed on a failed read, having
-        written nothing."""
+        by single reads of the PR, so that no write rests on the listing. None is
+        returned or withdrawn while the PR's head is in its base (withdraw), as the
+        git adapter <git> finds it. The Upkeep, naming what did not land, for the
+        caller to try again, and the PR where it holds an approval. Raises GhFailed
+        on a failed read, having written nothing."""
         issue = flow_issue_of(listed.head)
         listed_seen = self.approval_listed(listed, issue, standings)
         if listed_seen is not None and self.stands(listed_seen, claimed):
-            return Upkeep(queued=queued_of(listed_seen, listed.head, claimed))
+            return Upkeep(queued=queued_of(listed_seen, listed, claimed))
         seen = self.approval_read(listed.number, issue)
         if seen is None:
             return Upkeep()
@@ -614,13 +642,13 @@ class Approver:
             return Upkeep(self.label_off(seen))
         refusal = self.refusal(seen)
         if refusal:
-            return self.return_refused(seen, refusal)
-        queued = queued_of(seen, listed.head, claimed)
+            return self.return_refused(seen, refusal, git)
+        queued = queued_of(seen, listed, claimed)
         if seen.mark is None:
             return self.record_hand_added(seen, queued)
         if self.stands(seen, claimed):
             return Upkeep(queued=queued)
-        return self.withdraw_outdated(seen, queued, handle)
+        return self.withdraw_outdated(seen, queued, handle, git)
 
     def approval_listed(self, listed: LabelledPr, issue: Optional[int],
                         standings: Mapping[int, Standing]) -> Optional[Seen]:
@@ -653,7 +681,7 @@ class Approver:
             return False
         return seen.mark.sha == seen.pr.head_oid or in_session(seen, claimed)
 
-    def return_refused(self, seen: Seen, refusal: str) -> Upkeep:
+    def return_refused(self, seen: Seen, refusal: str, git) -> Upkeep:
         """Returns the approval <seen>, which cannot count for <refusal>: its
         withdrawal comment, then the label off. The whole approval is read
         again just before the comment (changed), and one that changed is left
@@ -661,7 +689,7 @@ class Approver:
         written nothing."""
         if self.changed(seen):
             return Upkeep()
-        return Upkeep(self.withdraw(seen, returned_text(seen.pr.head_oid, refusal)))
+        return Upkeep(self.withdraw(seen, returned_text(seen.pr.head_oid, refusal), git))
 
     def record_hand_added(self, seen: Seen, queued: QueuedPr) -> Upkeep:
         """Records the approval <seen>, a label added by hand with no record
@@ -674,7 +702,7 @@ class Approver:
         unposted = self.comment(seen.number, "its approval record", record_text(seen.pr.head_oid))
         return Upkeep(unposted) if unposted else Upkeep(queued=queued, new=True)
 
-    def withdraw_outdated(self, seen: Seen, queued: QueuedPr, handle: str) -> Upkeep:
+    def withdraw_outdated(self, seen: Seen, queued: QueuedPr, handle: str, git) -> Upkeep:
         """Withdraws the approval <seen>, whose record is not of the PR's head,
         @mentioning <handle>: its withdrawal comment, then the label off. Just
         before the comment the claims are read again, then the whole approval
@@ -689,7 +717,7 @@ class Approver:
         # again after the claims.
         if claim_of(self.gh.claim_list(), seen.issue) is not None or self.changed(seen):
             return Upkeep(queued=queued._replace(busy=True))
-        return Upkeep(self.withdraw(seen, withdrawn_text(head, recorded, compared, handle)))
+        return Upkeep(self.withdraw(seen, withdrawn_text(head, recorded, compared, handle), git))
 
     def approval_read(self, number: int, issue: Optional[int]) -> Optional[Seen]:
         """The approval on PR #<number> of flow issue #<issue>, None for no
@@ -724,10 +752,15 @@ class Approver:
         mark = self.latest_mark(seen.number, added)
         return mark is not None and mark.kind == "approval" and mark != seen.mark
 
-    def withdraw(self, seen: Seen, text: str) -> str:
+    def withdraw(self, seen: Seen, text: str, git) -> str:
         """Posts the withdrawal comment <text> on the PR of <seen>, then takes
         the label off, which stays on where the comment did not land: "" or
-        what did not land."""
+        what did not land. A PR whose head is in its base, fetched now through
+        <git>, keeps both: GitHub has yet to show it as merged, and its issue may
+        be closed already. Raises GhFailed where git cannot read that base,
+        having written nothing."""
+        if base_holds(git, seen.pr.base, seen.pr.head_oid):
+            return ""
         return self.comment(seen.number, "its withdrawal", text) or self.label_off(seen)
 
     def label_off(self, seen: Seen) -> str:

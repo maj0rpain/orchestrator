@@ -1,5 +1,7 @@
 """`orch.sh autopilot tick` syncing the approved PR at the head of the merge
-queue with its base, and the end of the sync session it starts on a conflict:
+queue with its base, the end of the sync session it starts on a conflict, and
+merge batches on a real origin - what the batch branch holds and when it goes,
+and which PR is synced or finished before, in or after a batch:
 run in-process through autopilot.run on real temporary repositories - a main
 checkout, the issue's side checkout and a bare origin - because a fake git
 cannot show a push or a merge left in progress, against the gh fake on a
@@ -24,6 +26,7 @@ from orch.branch_record import branch_record
 from orch.cli import run_context
 from orch.common import subshell
 from orch.gh import COMPARE_STATUSES, Commit, Comparison
+from orch.gh_fake import SeededCheck
 from orch.git import Git, GitFailure
 from test_autopilot_merge import LABEL, record_text
 from test_autopilot_merge_queue import HOUR, assert_set_aside, changing, stop_text
@@ -128,13 +131,15 @@ def flow_added(root, first, flow):
 def repositories(base, *flows):
     """The Template under <base>: a main checkout at <base>/repo with the side
     checkout of each of <flows>, and the clone <base>/pusher, all on the bare
-    <base>/origin.git, whose main has one more commit than the flows' branches."""
+    <base>/origin.git, whose main has one more commit than the flows' branches,
+    with the setting merge-batch at 1, for PRs merged one at a time."""
     root, first = origin_main_clone(base, {"a.txt": "a\n"})
     pusher = base / "pusher"
     git_identity(root)
     exclude_orchestrator(root)
     run_git(root, "config", "orchestrator.autopilot.permission-mode", "acceptEdits")
     run_git(root, "config", "orchestrator.autopilot.handle", "ann")
+    run_git(root, "config", "orchestrator.autopilot.merge-batch", "1")
     for flow in flows:
         flow_added(root, first, flow)
     run_git(base, "clone", "-q", str(base / "origin.git"), str(pusher))
@@ -204,6 +209,20 @@ class SyncRepos(Ticker):
         """The merged state assert_set_aside reads, of PR #<pr>."""
         return [self.seed.pr_state_of(pr) == "MERGED"]
 
+    def as_session(self, noun, *argv, flow=WIDGET):
+        """`orch.sh <noun> <argv>` as a sync session runs it, in <flow>'s
+        side checkout: its exit code."""
+        gh = self.live(OriginGh)(self.store, self.env, sleep=lambda _: None, now=self.clock)
+        git, env = Git(cwd=str(self.root / flow.side)), dict(self.env, ORCH_AUTOPILOT="1")
+        if noun == "autopilot":
+            return orch_autopilot(self.seed, git, env, *argv, gh=gh)
+        assert noun == "branch"
+        return subshell(lambda: branch.run(list(argv), run_context(git, env), gh=gh))
+
+    def session_exits(self):
+        """The process of the session's wrapper is gone."""
+        shutil.rmtree(self.proc / str(self.children.started[-1].pid))
+
 
 class SyncQueue(SyncRepos):
     """The repositories with PR #12 approved and green at FLOW's tip."""
@@ -216,16 +235,6 @@ class SyncQueue(SyncRepos):
         self.approved_tip = self.pr_tip()
         self.approved(WIDGET)
 
-    def as_session(self, noun, *argv):
-        """`orch.sh <noun> <argv>` as a sync session runs it, in the side
-        checkout: its exit code."""
-        gh = self.live(OriginGh)(self.store, self.env, sleep=lambda _: None, now=self.clock)
-        git, env = Git(cwd=str(self.side)), dict(self.env, ORCH_AUTOPILOT="1")
-        if noun == "autopilot":
-            return orch_autopilot(self.seed, git, env, *argv, gh=gh)
-        assert noun == "branch"
-        return subshell(lambda: branch.run(list(argv), run_context(git, env), gh=gh))
-
     def session_pushes(self):
         """A tick meets a conflict and starts the sync session, which resolves
         it and pushes: the tip pushed."""
@@ -234,10 +243,6 @@ class SyncQueue(SyncRepos):
         committed(self.side, {"work.txt": "both\n"}, "resolved")
         assert self.as_session("branch", "sync", "--finish") == 0
         return commit_of(self.side)
-
-    def session_exits(self):
-        """The process of the session's wrapper is gone."""
-        shutil.rmtree(self.proc / str(self.children.started[-1].pid))
 
     def stored(self):
         """The (replaced, pushed) tips FLOW's git config stores."""
@@ -381,10 +386,15 @@ class TurnQueue(SyncRepos):
     flows = (FIRST, *LATER)
 
 
-def test_a_pr_just_synced_is_merged_first_though_older_issues_prs_are_approved_meanwhile(
-        three_flows, tmp_path, seed, proc, claude_bin, monkeypatch):
+@pytest.fixture
+def turns(three_flows, tmp_path, seed, proc, claude_bin, monkeypatch):
+    # The tick enters the main checkout: the case's directory is restored
+    # after it.
     monkeypatch.chdir(tmp_path)
-    turns = TurnQueue(three_flows, tmp_path / "repos", seed, proc, claude_bin)
+    return TurnQueue(three_flows, tmp_path / "repos", seed, proc, claude_bin)
+
+
+def test_a_pr_just_synced_is_merged_first_though_older_issues_prs_are_approved_meanwhile(turns):
     turns.approved(FIRST)
     assert turns.tick() == 0
     assert turns.holds(turns.main_tip, turns.pr_tip(FIRST))
@@ -399,6 +409,130 @@ def test_a_pr_just_synced_is_merged_first_though_older_issues_prs_are_approved_m
     turns.seed.checks(FIRST.pr, "all", "green")
     assert turns.tick() == 0
     assert [turns.merged(flow.pr) for flow in turns.flows] == [[True], [False], [False]]
+
+
+# --- a merge batch on a real origin -----------------------------------------------
+
+
+class BatchGh(OriginGh):
+    """The OriginGh on which each PR opened from a batch branch has that branch's
+    tip as head, green and mergeable."""
+
+    def pr_create(self, base, head, title, body, *how):
+        number = super().pr_create(base, head, title, body, *how)
+        self.seed.pr_head(number, tip_of(self.origin, head))
+        self.seed.checks(number, "all", "green")
+        self.seed.pr_mergeable(number, "MERGEABLE")
+        return number
+
+
+def test_a_batch_branch_holds_each_approved_head_and_goes_once_its_pr_is_merged(turns):
+    turns.set("merge-batch", "20")
+    heads = [turns.pr_tip(flow) for flow in turns.flows]
+    for flow in turns.flows:
+        turns.approved(flow)
+    where = run_git(turns.root, "status", "--porcelain=v2", "--branch")
+
+    assert turns.tick(gh_class=BatchGh) == 0
+    [batch] = [n for n in turns.seed.pr_numbers() if turns.seed.pr_head_of(n) == "orch-batch/main"]
+    commit = tip_of(turns.origin, "orch-batch/main")
+    assert all(turns.holds(sha, commit) for sha in [turns.main_tip, *heads])
+
+    assert turns.tick(gh_class=BatchGh) == 0
+    assert turns.merged(batch) == [True]
+    assert git_of(turns.origin, "for-each-ref", "refs/heads/orch-batch", "refs/orch") == ""
+    assert [turns.pr_tip(flow) for flow in turns.flows] == heads
+    assert run_git(turns.root, "status", "--porcelain=v2", "--branch") == where
+
+
+def test_a_batch_branch_left_over_is_deleted_from_origin_once_its_commit_is_in_the_base(turns):
+    run_git(turns.origin, "branch", "orch-batch/main", "main")
+    run_git(turns.origin, "branch", "orch-batch/release/1", turns.pr_tip(FIRST))
+    turns.clock = lambda: int(run_git(turns.origin, "log", "-1", "--format=%ct",
+                                      "orch-batch/release/1"))
+
+    assert turns.tick(gh_class=BatchGh) == 0
+    assert git_of(turns.origin, "for-each-ref", "--format=%(refname)",
+                  "refs/heads/orch-batch") == "refs/heads/orch-batch/release/1"
+
+
+def test_a_pr_whose_conflict_a_session_resolved_joins_a_batch_with_no_further_sync(turns):
+    turns.set("merge-batch", "20")
+    side = turns.root / FIRST.side
+    committed(side, {"own.txt": "ours\n"}, "own")
+    run_git(side, "push", "-q")
+    theirs = turns.advance("own.txt", "theirs\n")
+    turns.approved(FIRST)
+
+    assert turns.tick(gh_class=BatchGh) == 0
+    assert (turns.labels(FIRST.issue), turns.children.runs()) == (
+        ["orch:done", "orch:running", "orch:sync"], [str(FIRST.issue)])
+
+    assert turns.as_session("branch", "sync", flow=FIRST) == branch.SYNC_CONFLICT
+    committed(side, {"own.txt": "both\n"}, "resolved")
+    assert turns.as_session("branch", "sync", "--finish", flow=FIRST) == 0
+    assert turns.as_session("autopilot", "sync-finish", flow=FIRST) == 0
+    turns.session_exits()
+    resolved = turns.pr_tip(FIRST)
+    assert turns.holds(theirs, resolved)
+
+    turns.approved(LATER[0])
+    assert turns.tick(gh_class=BatchGh) == 0
+    assert turns.pr_tip(FIRST) == resolved
+    assert turns.holds(resolved, tip_of(turns.origin, "orch-batch/main"))
+
+
+def test_a_pr_the_queue_has_just_synced_is_finished_before_any_batch(turns):
+    turns.set("merge-batch", "20")
+    turns.approved(FIRST)
+    assert turns.tick(gh_class=BatchGh) == 0
+    assert turns.kept("merge-wait") == ["%d-%s" % (FIRST.pr, turns.pr_tip(FIRST))]
+
+    for flow in LATER:
+        turns.approved(flow)
+    assert turns.tick(gh_class=BatchGh) == 0
+    assert [turns.merged(flow.pr) for flow in turns.flows] == [[True], [False], [False]]
+    assert len(turns.seed.pr_numbers()) == 3
+
+
+def test_a_suspect_the_queue_syncs_in_its_turn_alone_stays_one_until_it_fails(turns):
+    turns.set("merge-batch", "20")
+
+    class FailingGh(BatchGh):
+        """The BatchGh on which the checks of each batch PR fail, outside Actions."""
+
+        def pr_create(self, *what):
+            number = super().pr_create(*what)
+            self.seed.checks(number, "all", "failing")
+            self.seed.commit_checks(self.pr_url_head(number)[1],
+                                    SeededCheck("fail", "build", attempt=""))
+            return number
+
+    def batches():
+        return [n for n in turns.seed.pr_numbers()
+                if (turns.seed.pr_head_of(n) or "").startswith("orch-batch")]
+
+    last, later, first = sorted(turns.flows)
+    for flow in turns.flows:
+        turns.approved(flow)
+    for _ in range(3):
+        assert turns.tick(gh_class=FailingGh) == 0
+    assert turns.holds(turns.main_tip, turns.pr_tip(last))
+    assert not turns.holds(turns.main_tip, turns.pr_tip(later))
+
+    # Pending at the head the sync pushed, it keeps the turn and the others wait.
+    turns.seed.checks(last.pr, "all", "pending")
+    assert turns.tick(gh_class=FailingGh) == 0
+    assert len(batches()) == 1
+    turns.seed.checks(last.pr, "all", "failing")
+    assert turns.tick(gh_class=FailingGh) == 0
+    assert turns.labels(last.issue) == ["needs-human", "orch:done"]
+
+    # It was at fault, so the others are no suspects any more.
+    assert turns.tick(gh_class=FailingGh) == 0
+    assert len(batches()) == 2
+    held = tip_of(turns.origin, "orch-batch/main")
+    assert all(turns.holds(turns.pr_tip(flow), held) for flow in (later, first))
 
 
 # --- whose commits a sync extends the approval over -------------------------------

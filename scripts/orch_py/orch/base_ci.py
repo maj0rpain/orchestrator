@@ -91,6 +91,12 @@ def base_tip(git, base: str) -> str:
     return base_chain(git, base, 1)[0]
 
 
+def base_holds(git, base: str, sha: str) -> bool:
+    """Whether the branch <base> on origin, fetched now, has the commit <sha>, which
+    the clone then has too. Raises GhFailed where git cannot read the branch."""
+    return git.is_ancestor(sha, base_tip(git, base))
+
+
 def was_rerun(check: CommitCheck) -> bool:
     """Whether the Actions run behind <check> was rerun, whoever asked for it."""
     return check.attempt is not None and check.attempt > 1
@@ -168,6 +174,12 @@ class BaseReadings:
             return reading.tip
         return base_tip(self._git, base)
 
+    def holds(self, base: str, sha: str) -> bool:
+        """Whether the branch <base> has the commit <sha>, by its tip as `tip`
+        answers it: an open PR into it with that head is one GitHub has yet to show
+        as merged. Raises GhFailed where git cannot read the branch."""
+        return self._git.is_ancestor(sha, self.tip(base))
+
     def tip_moved(self, base: str) -> None:
         """Drops the reading of the branch <base>, which the tick may just
         have merged into."""
@@ -195,15 +207,21 @@ def base_commits_of(gh, commits: BaseCommits, pr: int, head: str, contains: str,
     return PrBaseCommits(contains, tested_with or contains)
 
 
+def pr_head_fetched(git, pr: int, head: str) -> None:
+    """Fetches <head>, PR #<pr>'s head, where the clone lacks it. Raises GhFailed
+    where git cannot."""
+    if git.has_commit(head):
+        return
+    failure = git.fetch_pr_head(str(pr))
+    if failure is not None:
+        raise GhFailed("could not fetch the head of PR #%s: %s" % (pr, git_reason(failure.stderr)))
+
+
 def contained_commit(git, tip: str, pr: int, head: str) -> str:
     """The newest commit of the first-parent chain of <tip>, a base branch's,
     that <head>, PR #<pr>'s head, has; the head is fetched where the clone
     lacks it. Raises GhFailed where git cannot tell."""
-    if not git.has_commit(head):
-        failure = git.fetch_pr_head(str(pr))
-        if failure is not None:
-            raise GhFailed("could not fetch the head of PR #%s: %s"
-                           % (pr, git_reason(failure.stderr)))
+    pr_head_fetched(git, pr, head)
     contained = git.newest_chain_commit_in(tip, head)
     if contained is None:
         raise GhFailed("git found no commit of the base branch in PR #%s" % pr)

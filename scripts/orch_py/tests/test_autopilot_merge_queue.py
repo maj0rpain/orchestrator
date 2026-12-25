@@ -4,7 +4,8 @@ commit, the merge stop, the longest waits and their files, the claim a step
 takes and the reads that fail - and `tick --queue` between two ticks, which
 looks at the PRs waited for: run in-process through autopilot.run on the tick
 fixture of test_autopilot_tick.py, against the gh fake on a tmp_path store and the git
-fake, whose seeds are each base branch's tip and first-parent chain. Each case
+fake, whose seeds are each base branch's tip and first-parent chain. The setting
+merge-batch is 1, so no merge batch is built. Each case
 asserts the PRs' states, the labels, comments and claims left, and the
 tick's messages."""
 from __future__ import annotations
@@ -30,7 +31,11 @@ TIP, OLDER, OLDEST = "1" * 40, "2" * 40, "3" * 40
 
 class Queue(Ticker):
     """The tick fixture with an approved, green PR up to date with its base
-    in reach of its helpers."""
+    in reach of its helpers, and PRs merged one at a time."""
+
+    def __init__(self, tmp_path, seed, proc, claude_bin):
+        super().__init__(tmp_path, seed, proc, claude_bin)
+        self.set("merge-batch", "1")
 
     def approved(self, issue, pr, *labels, base="main", tip=TIP):
         """Issue #issue open at orch:done, carrying <labels> too, and its PR

@@ -1,34 +1,42 @@
-"""The Merge wait module, a concept module with no noun: how long the merge
-queue has waited on a PR, and how long a PR's recovery sync has not got through.
-A wait start is the tick's clock when a tick first had to wait on a PR whose
-head is up to date with its base. It is kept in a wait file of this clone,
-<autopilot dir>/merge-wait/<pr>-<head SHA>, holding epoch seconds, so each head
-has its own. The first of a head's syncs that a later tick is to finish starts a
-wait of its own, on the syncs, in the file of that name ending in -sync, and for
-a recovery sync in <autopilot dir>/recovery-wait/<pr>-<head SHA>, a folder of its
-own, since the merge queue ends every wait in its folder on a PR it does not
-hold.
+"""The Merge wait module, a concept module with no noun: how long the merge queue
+has waited on a PR, and how long a PR's recovery sync has not got through. A
+wait start is the tick's clock when a tick first had to wait on a PR whose head
+is up to date with its base, or when the queue's sync pushed that head. So it
+also tells that the PR's turn has begun at that head (wait_since). It is kept in
+a wait file of this clone, <autopilot dir>/merge-wait/<pr>-<head SHA>, holding
+epoch seconds, so each head has its own; for a batch PR in <autopilot
+dir>/batch-wait, by the same names, where the rerun of a failed batch's jobs starts
+its wait afresh, in the file of that name ending in -rerun, and each Actions run
+whose rerun GitHub accepted has one of its own, ending in -rerun-<run>. The first
+of a head's syncs that a later tick is to finish starts a wait of its own, on the
+syncs, in the file of that name ending in -sync, and for a recovery sync in
+<autopilot dir>/recovery-wait/<pr>-<head SHA>, a folder of its own, since the merge queue
+ends every wait in its folder on a PR it does not hold.
 
 A step of the tick starts a wait and asks whether it is over in one call
-(wait_started_and_over): the merge queue's (orch/merge_step.py) on a PR, and for
+(wait_started_and_over): the merge queue's (orch/merge_step.py) on a PR, the
+batch step's (orch/batch_step.py) on a batch PR, and for
 a sync that did not finish the Tick step module (orch/tick_step.py). The Merge
 step module ends the wait on a PR it merged or set aside (wait_end), and the
 autopilot noun's `tick` every wait on a PR that has left the queue or is passed
-over, or is no longer due for the recovery sync (waits_end_but). A file
-that is lost, does not read as an epoch or is dated in the future only starts the
-wait again.
+over, or is no longer due for the recovery sync (waits_end_but), as the Queue
+steps module (orch/queue_steps.py) does every wait on a batch PR no longer open.
+A file that is lost, does not read as an epoch or is dated in the future only
+starts the wait again.
 """
 from __future__ import annotations
 
 import os
 import re
-from typing import Container, NamedTuple, Tuple
+from typing import Container, NamedTuple, Optional, Tuple
 
 from orch.autopilot_session import autopilot_dir
-from orch.common import file_write_atomic, is_positive_int, read_text, rm_f_or_raise, warn
+from orch.common import epoch_kept, file_write_atomic, rm_f_or_raise, warn
 
-# The folders of the wait files: the merge queue's, and the recovery syncs'.
+# The folders of the wait files: the merge queue's on the PRs it holds, those on
+# its batch PRs, and the recovery syncs'.
 QUEUE_WAITS = "merge-wait"
+BATCH_WAITS = "batch-wait"
 RECOVERY_WAITS = "recovery-wait"
 
 
@@ -40,13 +48,24 @@ class WaitOn(NamedTuple):
     suffix: str
 
 
-# The merge queue's waits, on an up-to-date PR and on its syncs, and the wait on
-# a PR's recovery syncs.
+# The merge queue's waits, on an up-to-date PR, on its syncs, on a batch PR and on
+# one since its failed jobs were rerun, and the wait on a PR's recovery syncs.
 ON_PR = WaitOn(QUEUE_WAITS, "")
 ON_SYNC = WaitOn(QUEUE_WAITS, "-sync")
+ON_BATCH = WaitOn(BATCH_WAITS, "")
+ON_RERUN = WaitOn(BATCH_WAITS, "-rerun")
 ON_RECOVERY = WaitOn(RECOVERY_WAITS, "")
+
+
+def on_rerun_of(run: int) -> WaitOn:
+    """The wait on a batch PR since GitHub accepted the rerun of the failed jobs of its
+    Actions run <run>."""
+    return WaitOn(BATCH_WAITS, "%s-%d" % (ON_RERUN.suffix, run))
+
+
 # A wait file's name; anything else in a folder is left alone.
-WAIT_NAME = re.compile(r"(?P<pr>[0-9]+)-(?P<head>[0-9a-f]+)(?:%s)?" % ON_SYNC.suffix)
+WAIT_NAME = re.compile(r"(?P<pr>[0-9]+)-(?P<head>[0-9a-f]+)(?:%s|%s(?:-[0-9]+)?)?"
+                       % (ON_SYNC.suffix, ON_RERUN.suffix))
 
 
 def waits_dir(main: str, folder: str) -> str:
@@ -59,26 +78,38 @@ def wait_path(main: str, pr: int, head: str, on: WaitOn) -> str:
     return "%s/%d-%s%s" % (waits_dir(main, on.folder), pr, head, on.suffix)
 
 
+def wait_since(main: str, pr: int, head: str, on: WaitOn, at: int) -> Optional[int]:
+    """When the wait <on> of PR #<pr> at <head> began, by its file as read at the
+    epoch <at>; None where it has no start."""
+    return epoch_kept(wait_path(main, pr, head, on), at)
+
+
+def wait_start(main: str, pr: int, head: str, on: WaitOn, at: int) -> bool:
+    """Starts the wait <on> of PR #<pr> at <head> at the epoch <at>. False, warned
+    of, where its file cannot be written."""
+    path = wait_path(main, pr, head, on)
+    if file_write_atomic(path, "%d\n" % at):
+        return True
+    warn("could not write the wait file %s: PR #%d waits with no limit until it can be"
+         % (path, pr))
+    return False
+
+
 def wait_started_and_over(main: str, pr: int, head: str, on: WaitOn, limit: float,
                           at: int) -> bool:
     """Whether the wait <on> of PR #<pr> at <head> has lasted <limit> seconds at
     the epoch <at>, starting it then where it has no start. A start that cannot be
     written is warned of, and the wait is not over."""
-    path = wait_path(main, pr, head, on)
-    text = read_text(path) or ""
-    if is_positive_int(text) and int(text) <= at:
-        return at - int(text) >= limit
-    if not file_write_atomic(path, "%d\n" % at):
-        warn("could not write the wait file %s: PR #%d waits with no limit until it can be"
-             % (path, pr))
-        return False
-    return limit <= 0
+    since = wait_since(main, pr, head, on, at)
+    if since is not None:
+        return at - since >= limit
+    return wait_start(main, pr, head, on, at) and limit <= 0
 
 
 def wait_end(main: str, pr: int, head: str) -> None:
     """Ends the merge queue's waits on PR #<pr> at <head>, where there are
     any."""
-    for on in (ON_PR, ON_SYNC):
+    for on in (ON_PR, ON_SYNC, ON_BATCH, ON_RERUN):
         _wait_file_remove(wait_path(main, pr, head, on))
 
 
@@ -93,7 +124,7 @@ def _wait_file_remove(path: str) -> None:
 
 def waits_end_but(main: str, folder: str, unread: Container[int],
                   waiting: Container[Tuple[int, str]]) -> None:
-    """Ends every wait in <folder>, QUEUE_WAITS or RECOVERY_WAITS, but those on
+    """Ends every wait in <folder>, one of the folders above, but those on
     the PRs <unread>, whose state is not known, and those on the (PR, head SHA)
     pairs <waiting>."""
     directory = waits_dir(main, folder)

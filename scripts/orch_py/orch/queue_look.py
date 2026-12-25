@@ -7,14 +7,15 @@ and at each of those bases, with a git fetch alone (base_settled, in
 orch/merge_settle.py), and runs the queue part of a tick once a look finds a
 wait over (look_ends_wait) or a base settled.
 
-What there is to look at is kept in the look record of this clone,
-<autopilot dir>/queue-look: per base branch the PR waited for, the base branches
-yet to settle, and the PRs that are done with until the next tick, each at the
-head it was looked at for. It says what to look at and never whose turn it is. A
-tick removes it as it starts and writes it as it ends; the child removes it
-before it looks and writes it as it ends. So nothing is looked at after either
-of them died. autopilot.py's `tick` does both, and the Merge step module
-(orch/merge_step.py) finds the PRs waited for and the bases yet to settle.
+What there is to look at is kept in the look record of this clone, <autopilot
+dir>/queue-look: per base branch the PR waited for, a batch PR or one whose turn
+it is alone, the base branches yet to settle, and the PRs that are done with
+until the next tick, each at the head it was looked at for. It says what to look
+at and never whose turn it is. A tick removes it as it starts and writes it as
+it ends; the child removes it before it looks and writes it as it ends. So
+nothing is looked at after either of them died. autopilot.py's `tick` does both,
+and the Merge step and Batch step modules (orch/merge_step.py,
+orch/batch_step.py) find the PRs waited for and the bases yet to settle.
 """
 from __future__ import annotations
 
@@ -22,18 +23,21 @@ import json
 from typing import Dict, List, NamedTuple, Set
 
 from orch.autopilot_session import autopilot_dir
-from orch.ci import VERDICT_FAILING, VERDICT_GREEN, ci_look_classify
+from orch.ci import (PENDING_BUCKETS, VERDICT_FAILING, VERDICT_GREEN, checks_in, ci_look_classify,
+                     ci_look_counted)
 from orch.common import file_write_atomic, read_text, rm_f_or_raise, warn
 from orch.gh import PrLook, label_listed
 from orch.merge_approval import MERGE_LABEL
 
 
 class WaitedPr(NamedTuple):
-    """One PR the merge queue waits for: its <number>, and the <head> SHA it is
-    waited for at."""
+    """One PR the merge queue waits for: its <number>, the <head> SHA it is
+    waited for at, and whether it is the PR of a merge <batch>, which carries no
+    approval."""
 
     number: int
     head: str
+    batch: bool = False
 
 
 class LookRecord(NamedTuple):
@@ -52,12 +56,12 @@ def look_record_path(main: str) -> str:
 
 
 def _waited_pr(value: object) -> WaitedPr:
-    """One [number, head] pair of the record. Raises ValueError or TypeError on
+    """One [number, head, batch] entry of the record. Raises ValueError or TypeError on
     a value that is not one."""
-    number, head = value
-    if type(number) is not int or not isinstance(head, str):
+    number, head, batch = value
+    if type(number) is not int or not isinstance(head, str) or type(batch) is not bool:
         raise ValueError("no PR and head: %r" % (value,))
-    return WaitedPr(number, head)
+    return WaitedPr(number, head, batch)
 
 
 def _base_name(value: object) -> str:
@@ -104,12 +108,16 @@ def look_record_write(main: str, record: LookRecord) -> None:
              " the next tick" % path)
 
 
-def look_ends_wait(look: PrLook, head: str) -> bool:
-    """Whether <look>, at a PR waited for at <head>, calls for the queue part:
-    the PR is no longer open, at that head or approved, its counted checks
-    failed, or they passed and GitHub has computed whether it can be merged."""
-    if (look.state != "OPEN" or look.head_oid != head
-            or not label_listed(look.labels, MERGE_LABEL)):
+def look_ends_wait(look: PrLook, waited: WaitedPr) -> bool:
+    """Whether <look>, at the PR <waited> for, calls for the queue part: the PR
+    is no longer open, at that head or, but for a batch PR, approved, its counted
+    checks failed, for a batch PR once none of them is pending, or they passed and
+    GitHub has computed whether it can be merged."""
+    if look.state != "OPEN" or look.head_oid != waited.head:
         return True
+    if not waited.batch and not label_listed(look.labels, MERGE_LABEL):
+        return True
+    if waited.batch and checks_in(ci_look_counted(look), PENDING_BUCKETS):
+        return False
     word = ci_look_classify(look).word
     return word == VERDICT_FAILING or (word == VERDICT_GREEN and look.mergeability.computed)

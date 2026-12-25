@@ -186,6 +186,10 @@ class Ticker:
             "orchestrator.autopilot.permission-mode": "acceptEdits"})
         self.set_up(self.clone.git, self.clone.main, seed, proc, claude_bin)
         self.base("1" * 40)
+        # Origin holds no branch of a merge batch.
+        self.git.seed("fetch_prune", "origin",
+                      "+refs/heads/orch-batch/*:refs/remotes/origin/orch-batch/*", answer=None)
+        self.git.seed("refs_commits", "refs/remotes/origin/orch-batch", answer=[])
 
     def set_up(self, git, main, seed, proc, claude_bin):
         """Everything of the fixture that needs no fake git, on the git
@@ -427,7 +431,8 @@ def test_a_usage_limit_passed_unparsed_or_empty_is_removed_and_pauses_nothing(t,
     assert t.text("limit") is None
 
 
-@pytest.mark.parametrize("name, value", [("cap", "0"), ("base-breakage", "on")])
+@pytest.mark.parametrize("name, value", [("cap", "0"), ("base-breakage", "on"),
+                                         ("merge-batch", "0")])
 def test_a_bad_setting_dies_before_any_github_call(t, capsys, name, value):
     t.set(name, value)
 

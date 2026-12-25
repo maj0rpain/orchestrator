@@ -33,8 +33,9 @@ not" value, never raising, on a git failure. The one rule: every command - an op
 effect - answers Optional[GitFailure], None when it is done, else git's status
 and stderr. A read answers its value; on a git failure, its "could not"
 value, or git's own failure where the read hands it on: toplevel_read,
-show, status, tree_state and head_commit_read answer a GitFailure with git's
-status and stderr, and dirty_paths git's reason (git_reason). config_value
+show, status, tree_state, head_commit_read, merge_tree and merge_commit
+answer a GitFailure with git's status and stderr, and dirty_paths git's reason
+(git_reason). config_value
 tells a config git cannot read, a GitFailure, from an unset key, None, so no
 caller takes one for the other; orch.git_helpers' config_value_or_die dies on
 the failure.
@@ -58,6 +59,12 @@ Worktree = namedtuple("Worktree", ("path", "branch"))
 Worktree.__doc__ = (
     """One entry of `git worktree list`: its path, and git's own record of
     the branch checked out there, None on a detached HEAD."""
+)
+
+RefCommit = namedtuple("RefCommit", ("ref", "commit", "at"))
+RefCommit.__doc__ = (
+    """One ref by its full name, the SHA of the commit it names, and the epoch
+    that commit was made <at>."""
 )
 
 GitFailure = namedtuple("GitFailure", ("code", "stderr"))
@@ -128,6 +135,12 @@ def git_push_unanswered(stderr: str) -> bool:
             and any(line.startswith("fatal:") for line in lines))
 
 
+def git_push_ref_held(reason: str) -> bool:
+    """Whether <reason>, a failed create-only push's (git_push_reason), says
+    that the remote already holds a ref it would create."""
+    return "stale info" in reason or "already exists" in reason
+
+
 def git_reason(stderr: str) -> str:
     """The reason a failed git run's <stderr> gives, on one line: its first
     non-empty line, trimmed - for a git that cannot start, the adapter's
@@ -157,6 +170,8 @@ _CONFIG_GET_UNSET = 1
 # `rev-parse --verify -q`'s exit status when the name it is given names no
 # object of the type it asks for, as HEAD on an unborn branch.
 _VERIFY_NAMES_NONE = 1
+# `git merge-tree --write-tree`'s exit status when the two commits conflict.
+_MERGE_TREE_CONFLICT = 1
 # `git -C <path>`'s exit status when it cannot change to <path>.
 _CANNOT_CHANGE_DIRECTORY = 128
 # The status a `git` that cannot start answers: the shell's "command not
@@ -936,6 +951,15 @@ class Git:
         return self._failure(["push", "--force-with-lease=%s:" % ref, remote,
                               "%s:%s" % (commit, ref)])
 
+    def push_new_refs(self, remote: str,
+                      refs: Sequence[Tuple[str, str]]) -> Optional[GitFailure]:
+        """push_new_ref for each (commit, ref) pair of <refs>, in one `git push
+        --atomic`: they land together, and only where <remote> holds none of
+        them. None when they landed, else git's status and stderr."""
+        leases = ["--force-with-lease=%s:" % ref for _, ref in refs]
+        return self._failure(["push", "--atomic", *leases, remote,
+                              *("%s:%s" % pair for pair in refs)])
+
     # The claim list's operations.
 
     def fetch_prune(self, remote: str, refspec: str) -> Optional[GitFailure]:
@@ -955,6 +979,18 @@ class Git:
         # Each ref's record is `<ref>\0<message>\0\n`: the newline opens the
         # next ref's field.
         return [(fields[k].lstrip("\n"), fields[k + 1]) for k in range(0, len(fields) - 1, 2)]
+
+    # The merge queue's listing of the batch branches (orch.batch_step).
+
+    def refs_commits(self, prefix: str) -> Optional[List[RefCommit]]:
+        """The RefCommit of every ref under <prefix>, by name; None when git
+        cannot list them. One that names no commit is left out."""
+        lines = self._output(["for-each-ref", "--format=%(refname) %(objectname)"
+                              " %(committerdate:unix)", prefix])
+        if lines is None:
+            return None
+        rows = (line.split(" ") for line in lines_of(lines))
+        return [RefCommit(ref, commit, int(at)) for ref, commit, at in rows if at]
 
     # Doctor's flow-upstream check's operation (orch.doctor).
 
@@ -1019,6 +1055,11 @@ class Git:
         holds <ref>, else git's status and stderr (its reason:
         git_push_reason)."""
         return self._failure(["push", "-q", remote, "--delete", ref])
+
+    def remote_delete_seen(self, remote: str, ref: str, commit: str) -> Optional[GitFailure]:
+        """remote_delete, landing only while <remote>'s <ref> is at <commit>."""
+        return self._failure(["push", "-q", "--force-with-lease=%s:%s" % (ref, commit), remote,
+                              ":" + ref])
 
     # Branch off's and branch create's operations (orch.branch): a branch
     # checked out, new for the fork, existing for create's restart.
@@ -1110,6 +1151,31 @@ class Git:
         where the adapter is bound to <ref>. None when it moved, else git's
         status and stderr, the branch left at its tip."""
         return self._failure(["merge", "-q", "--ff-only", ref])
+
+    # The merge batch's operations (orch.merge_batch), which write objects alone:
+    # neither changes a branch, an index or a checkout's files. The container has
+    # git 2.39, whose merge-tree knows --write-tree but not yet --merge-base.
+
+    def merge_tree(self, onto: str, head: str) -> Union[str, None, GitFailure]:
+        """The tree merging commit <head> onto commit <onto> gives, by
+        `merge-tree --write-tree`: its name; None where the two conflict; else
+        git's status and stderr. Git exits 1 for a conflict and for a commit it
+        lacks alike, but prints a tree only for the conflict."""
+        run = self._run(["merge-tree", "--write-tree", "--name-only", "--no-messages",
+                         onto, head])
+        if run.returncode == _MERGE_TREE_CONFLICT and run.stdout:
+            return None
+        failure = _run_failure(run)
+        return run.stdout.decode().strip() if failure is None else failure
+
+    def merge_commit(self, tree: str, onto: str, head: str,
+                     subject: str) -> Union[str, GitFailure]:
+        """A merge commit of <tree>, its parents <onto> then <head> and its
+        message <subject>, on no branch: its name, else git's status and
+        stderr."""
+        output = self._output_or_failure(["commit-tree", tree, "-p", onto, "-p", head,
+                                          "-m", subject])
+        return output if isinstance(output, GitFailure) else output.decode().strip()
 
     # Branch sync's operations (orch.branch).
 

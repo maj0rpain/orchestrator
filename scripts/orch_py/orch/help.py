@@ -73,8 +73,8 @@ orch.sh - deterministic operations for the orchestrator flow
                               owner), .rounds (2), .budget (3), .model and
                               .effort (no default; the agent setting's Claude
                               Code values or inherit), .auto-sync (true),
-                              .github-reserve (20) and .base-breakage (off,
-                              file or fix; file).
+                              .github-reserve (20), .base-breakage (off, file
+                              or fix; file) and .merge-batch (20).
                               Dies naming the key and value when one is out
                               of range
   autopilot active            exit 0 in an autopilot session (ORCH_AUTOPILOT=1),
@@ -161,9 +161,23 @@ orch.sh - deterministic operations for the orchestrator flow
                               hand and takes the label off, with a comment,
                               where it cannot count or others have pushed
                               commits since; and per base
-                              branch it takes one approved PR - one up to date
-                              with its base first, then one being synced, then
-                              the oldest issue's - syncs it
+                              branch it labels the issue of each approved PR
+                              that conflicts with the base orch:sync, but with
+                              merge-batch at 1 or, save for the fix, while the
+                              base's CI fails, and takes one step: it combines
+                              the approved PRs that merge cleanly, at most
+                              merge-batch of them, opens one batch PR for them
+                              and merges it once its CI is green, which each
+                              PR in it is told in a comment, one GitHub still
+                              shows open ten minutes later being closed, or
+                              closes it when one of them or the base has
+                              changed, when the repo does not take it, and then
+                              builds none on that base for 24 hours, or when its
+                              CI failed, also after one rerun of the failed
+                              GitHub Actions jobs, and then tests its PRs in
+                              halves until the one at fault is found; or,
+                              where no batch can be built or merge-batch is 1,
+                              it takes one approved PR, syncs it
                               in its side checkout when it lacks the base's
                               tip and the base has settled since the watcher's
                               last merge into it (it has a newer commit, or

@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import answered, committed, git_repo, run_git, write
+from conftest import LINT_VARIABLES, answered, committed, git_repo, run_git, write
 from orch import docs_lint
 from orch.docs_lint.checks import Check, Chosen, Header, Title
 from orch.docs_lint.markdown import text_lines
@@ -177,12 +177,12 @@ def entry_tmp(tmp_path):
 
 
 def entry_env(entry_tmp, **more):
-    """The environment an entry run gets: this process's, quiet off and
-    neither fragment switch set, TMPDIR <entry_tmp> as plain isolation for
+    """The environment an entry run gets: this process's with
+    none of LINT_VARIABLES set, TMPDIR <entry_tmp> as plain isolation for
     the run, PYTHONDONTWRITEBYTECODE set so it writes no bytecode through the
     link into this tree, then <more>."""
     env = {name: value for name, value in os.environ.items()
-           if name not in ("ORCH_TEST_QUIET", "CHANGELOG_BASE", "NO_VERSION_BUMP")}
+           if name not in LINT_VARIABLES}
     return dict(env, TMPDIR=str(entry_tmp), PYTHONDONTWRITEBYTECODE="1", **more)
 
 

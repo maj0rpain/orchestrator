@@ -118,8 +118,10 @@ nothing: `/orchestrator:merge <n>` tries one again.
 
 When at least one PR is approved, end with these two facts:
 
-- **The watcher does the merging**, while it runs: one PR at a time per base
-  branch, each brought up to date with its base and merged once its CI is
-  green.
+- **The watcher does the merging**, while it runs: approved PRs that merge
+  cleanly go together, in a batch PR it opens, tests and merges by itself, and
+  the others one at a time, each brought up to date with its base first.
+  Nothing is merged before CI is green on the result, and a batch PR needs no
+  approval.
 - **Removing the `orch:merge` label from a PR withdraws its approval**, until
   it is merged. New commits pushed by someone else withdraw it too.

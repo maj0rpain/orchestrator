@@ -1,14 +1,16 @@
 """The Merge settle module, a concept module with no noun: how long the merge
 queue leaves a base branch to settle after a merge into it, so that the next PR
-is synced with the release commit an Action may push after the merge, and its CI
-run is not wasted.
+is synced with, or the next batch built on, the release commit an Action may
+push after the merge, and its CI run is not wasted.
 
 The Merge step module (orch/merge_step.py) records each merge it makes
-(settle_start), and asks before a sync whether the base has settled
-(base_settled); `autopilot tick --queue` asks it of each base the look record
-(orch/queue_look.py) says has yet to settle. The last merge into each base branch is kept in a settle file of
-this clone, <autopilot dir>/merge-settle/<base, percent-encoded>, holding its
-epoch seconds and the merge commit. A file that is lost, does not read as such a
+(settle_start), and asks whether the base has settled (base_settled) before a
+sync and, for the Batch step module (orch/batch_step.py), before a batch;
+`autopilot tick --queue` asks it of each base the look record
+(orch/queue_look.py) says has yet to settle. The last merge into each base
+branch is kept in a settle file of this clone, <autopilot
+dir>/merge-settle/<base, percent-encoded>, holding its epoch seconds and the
+merge commit. A file that is lost, does not read as such a
 record or is dated in the future means no wait: a PR synced too early only needs
 a second sync.
 """

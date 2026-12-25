@@ -372,6 +372,16 @@ def standing_claim(gh, claim: ClaimRow) -> Tuple[int, str]:
     return (0, "") if taken else (2, "")
 
 
+def standing_claims(gh, claims: Sequence[ClaimRow]) -> Tuple[int, str]:
+    """standing_claim for each of <claims> together: all of them are taken or
+    none is, the lost race then of any one of them."""
+    try:
+        taken = gh.claims_create(claims)
+    except GhFailed as failed:
+        return 1, gh_reason(failed.stderr)
+    return (0, "") if taken else (2, "")
+
+
 # --- single writes --------------------------------------------------------------
 
 

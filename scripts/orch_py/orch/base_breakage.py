@@ -1,10 +1,11 @@
 """The Base breakage module, a concept module with no noun: what a failing base
 branch asks of the watcher. It reruns the failed checks once per failing stretch
 - on which commit, and which Actions runs are still to be rerun (failing_commit,
-FailingCommit.reruns_due) - and holds the base for broken once no such rerun is
+reruns_due) - and holds the base for broken once no such rerun is
 still running and a check there still fails (rerun_results). It only reads; the
 autopilot noun's `tick` asks for the reruns and files the issue, which the
-Breakage issue module writes (orch/breakage_issue.py).
+Breakage issue module writes (orch/breakage_issue.py). The Batch step module
+(orch/batch_step.py) finds the runs to rerun for a failed merge batch here too.
 
 Whether a rerun has happened is read from GitHub alone, from the attempt number
 of the Actions run behind a check: above 1 once the run was rerun, whoever asked
@@ -12,7 +13,7 @@ for it. A failed read raises GhFailed.
 """
 from __future__ import annotations
 
-from typing import Dict, Iterator, List, Mapping, NamedTuple, Optional
+from typing import Dict, Iterator, List, Mapping, NamedTuple, Optional, Sequence
 
 from orch.autopilot_session import iso_epoch
 from orch.base_ci import BaseCommits, being_rerun, failed_checks, was_rerun
@@ -35,19 +36,21 @@ class FailingCommit(NamedTuple):
     checks: List[CommitCheck]
     first: str
 
-    def runs(self) -> Dict[int, List[CommitCheck]]:
-        """Each Actions run behind a failed check, with its failed checks."""
-        behind: Dict[int, List[CommitCheck]] = {}
-        for check in self.checks:
-            run = linked_run(check.link)
-            if run:
-                behind.setdefault(int(run), []).append(check)
-        return behind
 
-    def reruns_due(self) -> List[int]:
-        """The Actions runs behind a failed check that are still at their first
-        attempt."""
-        return [run for run, checks in self.runs().items() if not any(map(was_rerun, checks))]
+def actions_runs(checks: Sequence[CommitCheck]) -> Dict[int, List[CommitCheck]]:
+    """Each Actions run behind one of <checks>, with those of them it is behind."""
+    behind: Dict[int, List[CommitCheck]] = {}
+    for check in checks:
+        run = linked_run(check.link)
+        if run:
+            behind.setdefault(int(run), []).append(check)
+    return behind
+
+
+def reruns_due(failed: Sequence[CommitCheck]) -> List[int]:
+    """The Actions runs behind the <failed> checks of a commit that are still at
+    their first attempt."""
+    return [run for run, checks in actions_runs(failed).items() if not any(map(was_rerun, checks))]
 
 
 def failing_stretch(commits: BaseCommits, fixed_at: str) -> Iterator[str]:
@@ -112,7 +115,7 @@ def rerun_results(gh, failing: FailingCommit, refused: Mapping[int, str],
     GitHub's reason; None while a rerun is still running. Raises GhFailed on a
     failed read."""
     results = []
-    for run, checks in failing.runs().items():
+    for run, checks in actions_runs(failing.checks).items():
         if run in refused:
             result = ("Actions run %d was not rerun: GitHub refused: %s"
                       % (run, code_span(refused[run])))

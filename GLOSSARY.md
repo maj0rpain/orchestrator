@@ -195,10 +195,10 @@ The `orch:` label on an issue that records an autopilot flow's phase.
 **Sync request**:
 The `orch:sync` label on an open autopilot issue at `orch:done`, asking a
 watcher for one base sync of its branch. A human or the watcher adds it, the
-watcher also when a merge queue sync or a recovery sync conflicts; the sync
-session removes it once the sync lands, or when a resolver of it dropped an
-intent. The watcher adds none for a conflict while the base branch's CI is
-failing, except for the PR of that base's base breakage.
+watcher also when an approved PR conflicts with its base or a recovery sync
+conflicts; the sync session removes it once the sync lands, or when a resolver
+of it dropped an intent. The watcher adds none for a conflict while the base
+branch's CI is failing, except for the PR of that base's base breakage.
 _Avoid_: resync label.
 
 **Merge approval**:
@@ -211,13 +211,24 @@ other new commit withdraws the approval.
 _Avoid_: approving review, auto-merge.
 
 **Merge queue**:
-The PRs holding a merge approval, merged one at a time per base branch, each
-after a base sync and green CI on the result. A PR up to date with its base goes
-first, then one whose sync is going on, then the oldest issue's. One whose issue
-carries `needs-human` stays in the queue and is passed over. The plugin's own,
-not GitHub's feature of that name. While the base branch is failing it takes
-only the approved PR of that base's base breakage.
+The PRs holding a merge approval, merged per base branch in merge batches, or
+alone where no batch can be built, each time after green CI on the result with
+the base's newest commit in it. A PR up to date with its base whose turn has
+begun, the queue having synced it to its head or waited on it there, is finished
+first; otherwise the oldest issue's goes first. One with a conflict is resolved
+beside the queue, or in its own turn where PRs go one at a time, and one whose
+issue carries `needs-human` is passed over. The plugin's own, not GitHub's
+feature of that name. While the base branch is failing it takes only the
+approved PR of that base's base breakage.
 _Avoid_: merge train.
+
+**Merge batch**:
+Approved PRs of one base branch that the watcher has combined to test and merge
+together, in a temporary PR of its own, the batch PR. It holds each PR at the
+head its merge approval covers and needs no approval itself. The PRs of one that
+failed, also after a rerun where one is possible, are its suspects until the one
+at fault is found; meanwhile no other PR of that base is batched.
+_Avoid_: merge train, bundle.
 
 **Merge stop**:
 The failure stop, with the phase word `merge`, by which the watcher sets aside a
@@ -289,17 +300,19 @@ The issue comment tagged `<!-- orch:handoff 01-plan -->` that holds an autopilot
 flow's plan handoff.
 
 **Marked comment**:
-An issue comment, or a merge approval's record or withdrawal or a base notice on
-a PR, whose first line names its kind to orch.sh: a hidden
-`<!-- orch:<kind> <arg> -->` marker, a limit stop's taking an optional cause
-after its argument and a `ci` stop's its PR's head SHA (question, limit stop,
-re-entry, handoff, refusal, failure, approval, withdrawal, base notice,
-duplicate), or a visible opening the human reads too (the spec review's `## Spec
-review` heading, a `Spec ruling:` line). Question comment, Plan comment and the
-rest are kinds of marked comment. Only a trusted comment can be one. A PR
-comment's `Spec ruling:` line, read by the review pass, is not a marked comment;
-the trust filter drops an untrusted PR comment before the review pass reads its
-rulings all the same.
+An issue comment, or a merge approval's record or withdrawal, a base notice or a
+merge batch's comment on a PR, whose first line names its kind to orch.sh: a
+hidden `<!-- orch:<kind> <arg> -->` marker, a limit stop's taking an optional
+cause after its argument and a `ci` stop's its PR's head SHA (question, limit
+stop, re-entry, handoff, refusal, failure, approval, withdrawal, base notice,
+duplicate, and a merge batch's three: `batch-merged` on a PR it merged,
+`batch-closed` on one of those the watcher closes since GitHub still shows it
+open, `given-up` on a batch PR given up), or a visible opening the human reads
+too (the spec review's `## Spec review` heading, a `Spec ruling:` line).
+Question comment, Plan comment and the rest are kinds of marked comment. Only a
+trusted comment can be one. A PR comment's `Spec ruling:` line, read by the
+review pass, is not a marked comment; the trust filter drops an untrusted PR
+comment before the review pass reads its rulings all the same.
 
 **Trusted comment**:
 An issue or PR comment whose author is the repo's owner, a member of its
@@ -377,10 +390,10 @@ limit or a GitHub quota below its reserve does.
 
 **Cap**:
 The most autopilot sessions a repo runs at once, sync slots aside, counted as
-the claim refs on origin, the brief claim of a merge queue step, a recovery
-sync, a `ci` stop or a base stop among them. It is soft: watchers acting in the
-same instant can overshoot it. A sync request may also take a sync slot beyond
-it.
+the claim refs on origin, the brief claims of a merge queue step (one for each
+PR of a merge batch), a recovery sync, a `ci` stop or a base stop among them. It
+is soft: watchers acting in the same instant can overshoot it. A sync request
+may also take a sync slot beyond it.
 
 **Sync slots**:
 The sessions beyond the cap, half the cap rounded down, that only sync requests
@@ -419,9 +432,10 @@ moving its base SHA to that tip. When the branch is already on the remote, it
 first takes in any commits the remote's copy has and the checkout lacks. A
 conflict is resolved by what each side meant, never by picking a side. It runs
 before the change is first reviewed, at the start of every review-loop
-iteration, on demand, on a sync request, before a merge queue merge, and by the
-watcher on the failing PR of a flow at `done`, while its base is not failing or
-the PR is the one of that base's base breakage.
+iteration, on demand, on a sync request, before the merge queue merges a PR that
+has its turn alone, never for one in a merge batch, and by the watcher on the
+failing PR of a flow at `done`, while its base is not failing or the PR is the
+one of that base's base breakage.
 _Avoid_: rebase, update branch.
 
 **Resolver**:

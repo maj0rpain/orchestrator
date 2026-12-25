@@ -81,10 +81,12 @@ CHANGELOG prose. The fragment is named for the PR's issue - in a flow or a quick
 implementation, the spec issue, never a ticket - and is written once: by the one
 ticket subagent when the breakdown collapsed onto the issue, else by the session
 driving the flow or quick implementation after its last ticket lands; no other
-ticket subagent writes or edits it. Use semver judgment: patch for fixes/docs,
-minor for new features, major for breaking changes. On merge, the version-bump
-Action runs `scripts/version-bump.py`, which bumps the version and writes the
-CHANGELOG entry from the fragments. CI (`scripts/test/docs_lint.py`) enforces
-the rule; a pure CI or repo-hygiene PR carries the `no-version-bump` label and
-adds no fragment.
+ticket subagent writes or edits it. The one PR not held to one fragment is the
+watcher's batch PR, from a branch of this repo named `orch-batch/...`: it adds
+any number, none included, each held to the same rules. Use semver judgment:
+patch for fixes/docs, minor for new features, major for breaking changes. On
+merge, the version-bump Action runs `scripts/version-bump.py`, which bumps the
+version and writes the CHANGELOG entry from the fragments. CI
+(`scripts/test/docs_lint.py`) enforces the rule; a pure CI or repo-hygiene PR
+carries the `no-version-bump` label and adds no fragment.
 See CONTRIBUTING.md's Develop section.

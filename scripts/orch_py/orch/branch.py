@@ -1,6 +1,6 @@
 """The branch concept's module and the branch noun (ADR-0067), its one copy
 since the noun converted and the bash branch module went: the flow's branch
-name and its redo form, a ticket branch's name, the discard rule's
+name and its redo form, a merge batch's and a ticket branch's name, the discard rule's
 own-branch proof and discard (as bash's discard_own_branch_work was),
 branch_retire, every arm of `branch retire <old> <new>`, the start-point
 decision and the fork branch off and branch create share, branch create's
@@ -41,6 +41,16 @@ def branch_name_flow(issue: str, slug: str) -> str:
     """The flow's branch name for <issue> and <slug>: the one place the
     `orch/<issue>-<slug>` format lives."""
     return "orch/%s-%s" % (issue, slug)
+
+
+# What the name of a merge batch's branch starts with, its base following: a
+# name no flow uses.
+BATCH_BRANCH_PREFIX = "orch-batch/"
+
+
+def branch_name_batch(base: str) -> str:
+    """The name of the branch of a merge batch of the branch <base>."""
+    return BATCH_BRANCH_PREFIX + base
 
 
 def branch_name_redo(issue: str, slug: str, redo_count: str) -> str:

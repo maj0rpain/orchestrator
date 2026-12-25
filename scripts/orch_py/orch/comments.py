@@ -1,10 +1,11 @@
 """The Comments module, holding what the issue, finding-triage, review-pass
-and pr nouns, the issue timeline, the Merge approval module and the ticket
-module's `ticket retire` (run by spec-review apply) use: the one reader of an
-issue's or a PR's trusted comments, which raises where it fails, the two
-forms that wrap it - a dying one and one that hands its failure back - its
-answer from comments a listing already read (trusted_among), the
-rendered shape every comments read writes, and the rendered read.
+and pr nouns, the issue timeline, the Merge approval, Base notice, Batch
+landing and Batch step modules and the ticket module's `ticket retire` (run by
+spec-review apply) use: the one reader of an issue's or a PR's trusted comments,
+which raises where it fails, the two forms that wrap it - a dying one and one
+that hands its failure back - its answer from comments a listing already read
+(trusted_among), whether a PR has a marked comment (marked_posted), the rendered
+shape every comments read writes, and the rendered read.
 
 The adapter answers gh's raw comment objects; here they are normalised to
 {author, createdAt, body, url}, the author its login, and the untrusted ones
@@ -18,6 +19,7 @@ from orch import trust
 from orch.flow_state import recorded_number
 from orch.gh import Unparsed, gh_or_die, gh_or_reason
 from orch.jq import jq_tostring
+from orch.marked_comment import marked_comment_info
 
 # The kinds of thing a comment read reads the comments of.
 KINDS = ("issue", "pr")
@@ -77,6 +79,13 @@ def trusted_among(n: str, comments: List[object]) -> List[dict]:
     for comment in kept:
         del comment["authorAssociation"]
     return kept
+
+
+def marked_posted(gh, pr: int, kind: str, arg: str) -> bool:
+    """Whether PR #<pr> has a marked comment of <kind> naming <arg>, a trusted
+    comment. Raises GhFailed on a failed read."""
+    infos = map(marked_comment_info, trusted_or_raise(gh, str(pr), "pr"))
+    return any((info.kind, info.arg) == (kind, arg) for info in infos)
 
 
 def trusted_read(gh, n: str, kind: str = "issue") -> Tuple[Optional[List[dict]], str]:

@@ -1,6 +1,6 @@
 """The Merge sync module, a concept module with no noun: the sync the tick
 makes of a PR with its base, in its issue's side checkout on this host, for the
-PR at the front of the merge queue and for a recovery sync alike. It is `branch
+PR that has its turn alone in the merge queue and for a recovery sync alike. It is `branch
 sync` run in-process, starting no session (queue_sync), once the side checkout
 is found to hold that PR's branch and to record the base GitHub gives the PR. It
 writes to git alone: its caller - the Merge step module (orch/merge_step.py) for
