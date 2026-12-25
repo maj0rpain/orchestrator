@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.11.1
+
+Six tests that were merged or cut to one case are renamed so that each name says what the test checks (#6658). Four now name both halves: `test_an_edit_to_an_older_changelog_entry_adding_a_fenced_version_heading_is_spared`, `test_with_no_version_bump_a_refused_manifest_and_its_changed_version_are_still_flagged`, `test_run_starts_claude_on_the_snapshot_and_collects_each_run_s_transcript_and_map_beside_what_it_records` and `test_a_hook_call_that_returns_at_once_and_the_autopilot_session_import_load_only_what_they_need`. Two now name the one case left: `test_a_failed_state_and_labels_read_dies_with_ghs_first_line` and `test_a_pgrep_poll_is_denied_under_bypass_permissions`. Their parameters, ids and assertions are unchanged. No change in behaviour.
+
 ## 7.11.0
 
 The merge queue finishes the PR it is working on, and merges a green PR within seconds of its CI (#6771). On each base branch, a PR that is up to date with its base now goes first, then one whose sync is going on, then the oldest issue's, so approving an older issue's PR no longer wastes the sync and CI run of the PR the queue has just synced. The fix of a failing base still goes before all of them. A tick reads all merge approvals in one listing, so its GitHub calls no longer grow with the number of approved PRs, and it reads a PR on its own again before it writes anything about it. Between two ticks, `autopilot watch` looks every 15 seconds at the PR whose turn it is, through the new `orch.sh autopilot tick --queue`, and runs the queue's part of a tick once that PR's checks have finished; with `--every` at 15 or below, or with ticks run by a scheduler, there are no such looks. After a merge, the queue syncs no PR with that base until the base has a newer commit, such as a release commit, or 30 seconds have passed. What may be merged does not change.
