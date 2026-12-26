@@ -395,9 +395,10 @@ class QueueStatus:
         self.part["work"] = sorted(items, key=lambda item: item["base"])
 
     def _work_item(self, base: str, work: Work) -> Item:
-        """What <work> alone says of <base>. The state goes on since the last file's item
-        where that is in it with the same PRs, or the same batch PR, but that a merge has
-        <base> settle anew."""
+        """What <work> alone says of <base>. Each PR has the newest title known of it by its
+        number, as the one in the subject may be missing or older. The state goes on since
+        the last file's item where that is in it with the same PRs, or the same batch PR, but
+        that a merge has <base> settle anew."""
         prs = [_pr_item(pr._replace(title=self.pr_titles.get(pr.number)))
                for pr in work.subject.prs]
         item = {"base": base, "state": work.state.value, "since": now(self.clock),
@@ -493,6 +494,8 @@ class QueueStatus:
         open_prs = self.done and self.done.open_prs()
         if open_prs is None:
             return None
+        # This list shows the issue's title, so the FlowPr holds that on purpose, in place
+        # of the PR's.
         items = [_pr_item(FlowPr(issue, pr.number, titles.get(issue)))
                  for issue in self.done.issues for pr in open_prs.of_issue(issue)
                  if not (pr.draft or label_listed(pr.labels, MERGE_LABEL))]
