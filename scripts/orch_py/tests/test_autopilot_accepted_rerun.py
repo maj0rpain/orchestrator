@@ -16,12 +16,11 @@ from conftest import API_LIMIT, iso
 from orch.gh_fake import SeededCheck
 from test_autopilot_base_breakage import RERUN, failed
 from test_autopilot_breakage_issue import FILED, FORBIDDEN, t  # noqa: F401 - t is a fixture
-from test_autopilot_merge_queue import OLDER, PASSED, TIP
+from test_autopilot_merge_queue import HOUR, OLDER, PASSED, TIP
 from test_autopilot_session import refuse_replace_onto
 from test_autopilot_tick import NOW
 
 NEWER = "4" * 40
-HOUR = 3600
 NOT_SHOWN = "GitHub accepted the rerun of Actions run %d but showed none within an hour."
 RERAN = "the CI of main fails at %s: reran the failed jobs of Actions run %d\n"
 
@@ -47,7 +46,7 @@ def test_an_accepted_rerun_not_shown_yet_is_waited_for_and_not_asked_for_again(t
     assert_waits(t, capsys, HOUR - 1, 42)
 
 
-def test_a_rerun_accepted_an_hour_ago_and_still_not_shown_files_the_issue(t, capsys):
+def test_a_rerun_accepted_an_hour_ago_and_still_not_shown_files_the_issue(t):
     t.broken(failed(42))
     assert t.tick() == 0
 
