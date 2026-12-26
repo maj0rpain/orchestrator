@@ -254,6 +254,7 @@ def test_an_other_ticket_list_edits_before_its_edge_with_its_reasons(root, seed)
 
     assert apply(root, seed, d, "recommended", "--tickets", "1, 2, 4", "--ticket-reasons",
                  str(d / "treasons")) == 0
+    assert seed.body_of(20) == T20.replace("Build alpha.", "Build alpha prime.")
     assert seed.body_of(21) == T21.replace("Build gamma.", "Build gamma twice.").replace(
         "- #20", "None (can start immediately)")
     assert seed.blockers_of(20) == []
