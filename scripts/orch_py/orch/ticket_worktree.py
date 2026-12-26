@@ -4,7 +4,8 @@ a ticket number's check and its worktree's path, the ticket branches of a
 branch (ticket_branches_of), which reclaim gathers, ticket_facts - the one read
 of everything about a ticket, a TicketFacts record in place of bash's
 associative array - and the requirements on it, the merged check of a ticket
-branch, where a ticket's saved report lives and its removal, and
+branch, where a ticket's saved report lives and its removal, which the ticket
+noun's report, reset, retire and reclaim reach, and
 ticket_worktree_teardown, the one site that tears a ticket worktree down.
 orch.sh hands the noun to the package, and the bash
 ticket-worktree module is gone: each helper keeps the name it had there, with

@@ -24,8 +24,9 @@ import pytest
 
 from conftest import (TICKET7, TICKET_PARENT, added, am_stopped, committed, died_of, files_under,
                       git_of, has_branch, has_report, lock_ref, mid_rebase, move_elsewhere,
-                      no_worktrees, orch_tw, read_only, rebasing, run_git, run_git_failing,
-                      save_report, stopped_am, stopped_am_in_rebase, tip, worktree_add, wt_path)
+                      no_worktrees, orch_tw, read_only, rebasing, report_path, run_git,
+                      run_git_failing, save_report, stopped_am, stopped_am_in_rebase, tip,
+                      worktree_add, wt_path)
 from orch import ticket_worktree
 from orch.checkout import BoundCheckout
 from orch.cli import run_context
@@ -681,7 +682,7 @@ def test_remove_unmerged_stops_when_the_saved_report_cannot_be_removed(ticket7_r
     worked(wt_path(ticket7_repo, 7))
     save_report(ticket7_repo, 7)
 
-    with read_only(ticket7_repo / ".orchestrator" / "reports"):
+    with read_only(report_path(ticket7_repo, 7).parent):
         assert died_of(capsys, lambda: orch_tw("remove", "7", "--unmerged")) == (
             1, "", "orch: could not remove ticket #7's saved report\n")
 
