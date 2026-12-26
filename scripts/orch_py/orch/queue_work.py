@@ -1,6 +1,6 @@
 """The Queue work module, a concept module with no noun: what the merge queue's steps
-leave each base branch in, for the status file (orch/status_file.py), which keeps it as
-the work under way. It holds the states (WorkState), in the order in which the first
+leave each base branch in, for the Queue status module (orch/queue_status.py), which
+keeps it as the work under way. It holds the states (WorkState), in the order in which the first
 that holds is the one told, what one queue part finds on one base (BaseWork), and the
 reasons an approved PR waits beside that work (LeftOut).
 
