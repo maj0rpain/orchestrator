@@ -15,8 +15,9 @@ A caller dies through gh_or_die - naming its own words for an unparsed
 answer, where it has them, in its `unparsed` message - or gh_die; it hands
 the failure back through gh_or_reason, the non-dying form, which answers
 (answer, reason), or reacts another way through gh_reason; a caller reacting
-to an unparsed answer apart catches Unparsed above its GhFailed arm. The
-CI-evidence reads take gh api's whole answer, as the bash review noun did
+to an unparsed answer apart catches Unparsed above its GhFailed arm. KeptRead
+makes a read once for the steps that share it, and keeps its answer or its
+GhFailed. The CI-evidence reads take gh api's whole answer, as the bash review noun did
 while it stood, and read it here the way its jq expression did, so an error
 body GitHub answers with is read too. The claim operations - the claim list, the
 claim create, the create of several claims in one push and the claim delete -
@@ -810,6 +811,37 @@ class Unparsed(GhFailed):
 
     def __init__(self, message: str) -> None:
         super().__init__(message)
+
+
+class KeptRead(Generic[T]):
+    """The GitHub read <read>, made when its value is first asked for and kept,
+    a failure too, for every later ask. <read> never answers None; an empty
+    answer is a value like any other."""
+
+    def __init__(self, read: Callable[[], T]) -> None:
+        self._read = read
+        # None where nothing is kept.
+        self._kept: Optional[Union[T, GhFailed]] = None
+
+    def value(self) -> T:
+        """The value kept, read now where nothing is. Raises the GhFailed the
+        read raised, again on every ask."""
+        if self._kept is None:
+            try:
+                self._kept = self._read()
+            except GhFailed as failed:
+                self._kept = failed
+        if isinstance(self._kept, GhFailed):
+            raise self._kept
+        return self._kept
+
+    def keep(self, value: T) -> None:
+        """Keeps <value> in place of what is kept."""
+        self._kept = value
+
+    def drop(self) -> None:
+        """Drops what is kept, so that the next ask reads again."""
+        self._kept = None
 
 
 def gh_reason(stderr: str) -> str:
