@@ -1,6 +1,6 @@
 """The Queue work module, a concept module with no noun: what the merge queue's steps
-leave each base branch in, for the status file (orch/status_file.py), which keeps it as
-the work under way. It holds the states (WorkState), in the order in which the first
+leave each base branch in, for the Queue status module (orch/queue_status.py), which
+keeps it as the work under way. It holds the states (WorkState), in the order in which the first
 that holds is the one told, what one queue part finds on one base (BaseWork), and the
 reasons an approved PR waits beside that work (LeftOut).
 
@@ -8,7 +8,9 @@ The modules of the steps (orch/queue_steps.py, orch/merge_step.py, orch/batch_st
 tell the BaseWork what they leave the PR or batch that has the turn in, where they leave
 it. Once the step on the base is over, BaseWork.left picks the state from that and from
 what the base itself is in. Nothing here reads anything: a state rests on what the steps
-read for themselves.
+read for themselves, but that a base whose CI the tick did not read counts as failing
+where it was last known to, unless the tick may just have merged into it: a failure read
+before that says nothing of its new tip.
 """
 from __future__ import annotations
 
@@ -201,7 +203,7 @@ class BaseWork:
     def left(self, waiting: bool, failing: bool, splitting: bool) -> Optional[Work]:
         """The first state that holds as the step ends, with its subject; None where
         none does. <waiting> says that approved PRs wait for the base, <failing> that
-        its CI fails by the newest reading, and <splitting> that it has suspects."""
+        its CI fails as far as is known, and <splitting> that it has suspects."""
         of_batch = self._batch or THE_BASE
         holding: List[Work] = []
         if self._turn is not None and (waiting or self._turn.state is not WorkState.LEFTOVER):
