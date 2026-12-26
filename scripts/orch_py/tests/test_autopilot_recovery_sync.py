@@ -18,7 +18,8 @@ from test_autopilot_breakage_exemption import repairs
 from test_autopilot_merge import LABEL, record_text
 from test_autopilot_merge_queue import HOUR, changing
 from test_autopilot_merge_sync import (NOON, UNANSWERED, WIDGET, OriginGh, SideFlow, SyncRepos,
-                                       conflicting, late, refused, repositories, rewritten)
+                                       conflicting, late, refused, refused_for_a_tick,
+                                       repositories, rewritten)
 from test_autopilot_tick import NOW, assert_untouched
 from test_review_base_ci import check
 
@@ -304,7 +305,7 @@ def test_a_refused_sync_is_stopped_and_made_at_the_same_head_once_the_label_is_g
     t.failing(WIDGET)
     before = t.pr_tip()
 
-    assert t.tick(config_set_through=refused) == 0
+    refused_for_a_tick(t)
     assert_sync_stopped(t, REFUSED)
     assert (t.pr_tip(), t.children.calls) == (before, [])
     assert capsys.readouterr() == ("", "")
@@ -443,13 +444,9 @@ def auto_sync_off_for_a_tick(t):
 
 
 def a_refusal(t):
-    assert t.tick(config_set_through=refused) == 0
+    refused_for_a_tick(t)
     assert t.labels(7) == ["needs-human", "orch:done"]
     t.seed.labels(7, "orch:done")
-
-
-def refused_for_a_tick(t):
-    assert t.tick(config_set_through=refused) == 0
 
 
 def a_refusal_whose_stop_is_left_unfinished(t):
