@@ -1,5 +1,11 @@
 # Changelog
 
+## 7.15.4
+
+In a fork, the issue the watcher files for a base breakage lists only the fork's own PRs among those merged since the last green commit (#6724). GitHub links a commit synced from the upstream to the upstream's merged PR too, and that PR was listed as the fork's own `#<n>`, which pointed at an unrelated issue or PR, or at none. Such a PR is now left out without a warning, also when it has the same number as one of the fork's PRs. When no PR is left to list, the issue says "None: no PR of this repository merged them." In a repo that is no fork, the same PRs are listed as before.
+
+The ticket-body write of `spec-review apply` is spelled like the writes after it, as a plain `lambda:` that reads the loop's current ticket (#6729). It bound the ticket number as a default argument, which suggested a call that runs later, though the round's write runs it at once. Behaviour does not change.
+
 ## 7.15.3
 
 A base branch or ticket parent whose name starts or ends in non-ASCII whitespace, such as a no-break space, is read back whole from a branch's record (#6741). The record's read dropped that whitespace, so a base sync, a PR or a ticket merge could act on another branch. Spaces, tabs and line ends around a recorded value are still trimmed.
