@@ -198,15 +198,10 @@ def test_a_base_that_has_yet_to_settle_goes_before_the_sync_that_waits_for_it(t)
     assert work(t) == [item("settling")]
 
 
-RERUN = "adapter_run_rerun_failed_jobs"
-
-
-@pytest.mark.parametrize("answer", [
-    lambda t: None, lambda t: t.seed.fail_times(RERUN, 1, "HTTP 502"),
-], ids=["accepted", "not answered"])
-def test_the_ci_of_a_failed_batch_is_rerun_until_that_is_over(t, capsys, answer):
-    batch = failing_batch(t, capsys)
-    answer(t)
+@pytest.mark.parametrize("failed_batch", [failing_batch, unanswered_rerun],
+                         ids=["accepted", "not answered"])
+def test_the_ci_of_a_failed_batch_is_rerun_until_that_is_over(t, capsys, failed_batch):
+    batch = failed_batch(t, capsys)
     assert t.tick() == 0
     assert work(t) == [item("rerun", 12, 13, 14, batch=batch)]
 
@@ -224,10 +219,8 @@ def test_the_ci_of_a_failed_batch_is_rerun_until_that_is_over(t, capsys, answer)
 def test_an_unanswered_rerun_is_still_told_once_its_base_is_held_no_more(t, capsys):
     batch = unanswered_rerun(t, capsys)
     assert t.tick() == 0
-    answers(t, batch, "pending", build("pending", 2), PASSED)
     failing_base(t)
-    t.after(60)
-    assert t.tick() == 0
+    rerun_pending(t, batch, 60)
     assert told(t) == ("held", [12, 13, 14], batch, False)
 
     t.seed.commit_checks(TIP, PASSED)

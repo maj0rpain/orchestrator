@@ -861,12 +861,13 @@ is named in the watcher's log; while it cannot be written, the queue waits. The
 clock of a batch's rerun is an exception to both: without it the batch PR's
 first clock counts on, or starts at the next wait where it has none yet, so the
 wait stays limited. Two more files in `batch-wait/` do not limit the batch's
-wait. The one of an Actions run whose rerun GitHub accepted only times the grace
-before that rerun is asked for again. Without it, the rerun may be asked for
-again at once, and the batch given up where GitHub refuses it. Without the one
-of a rerun GitHub did not answer, no wait changes. Once neither that file nor
-the rerun's clock is there, the status file tells the batch as waiting for CI,
-not for a rerun.
+wait. The one of an Actions run whose rerun GitHub accepted times the grace
+before that rerun is asked for again, and keeps the batch waiting, up to its
+limit, where GitHub refuses that. Without it, the rerun may be asked for again
+at once, and the batch given up where GitHub refuses it. Without the one of a
+rerun GitHub did not answer, no wait changes. Once neither that file nor the
+rerun's clock is there, the status file tells the batch as waiting for CI, not
+for a rerun.
 
 Between two ticks, `autopilot watch` starts `orch.sh autopilot tick --queue`
 every 15 seconds, which does the queue's part alone, so a PR is merged within

@@ -134,8 +134,7 @@ def test_a_failure_that_one_rerun_clears_splits_nothing(t, capsys):
         "PR #%d: this merge batch fails at %s: reran the failed jobs of Actions run %s\n"
         % (batch, t.head(batch), RUN), "")
 
-    answers(t, batch, "pending", build("pending", 2), PASSED)
-    assert t.tick() == 0
+    rerun_pending(t, batch, 0)
     assert_going_on(t, batch)
 
     answers(t, batch, "green", build("pass", 2), PASSED)
@@ -335,19 +334,13 @@ def test_a_batch_whose_checks_never_finish_is_given_up_after_an_hour_with_no_rer
 
 
 def test_the_wait_limit_starts_again_with_the_rerun(t, capsys):
-    batch = under_test(t)
-    assert t.tick() == 0
-    t.after(HOUR - 1)
-    answers(t, batch, "failing", build("fail"))
+    batch = waited_for_before_it_failed(t, capsys)
     assert t.tick() == 0
     assert t.seed.reruns() == [RUN]
 
-    answers(t, batch, "pending", build("pending", 2))
-    t.after(2 * HOUR - 2)
-    assert t.tick() == 0
+    rerun_pending(t, batch, 2 * HOUR - 3)
     assert_going_on(t, batch)
-    t.after(2 * HOUR - 1)
-    assert t.tick() == 0
+    rerun_pending(t, batch, 2 * HOUR - 2)
     assert_given_up(t, batch, PENDING_TOO_LONG + "build")
 
 
