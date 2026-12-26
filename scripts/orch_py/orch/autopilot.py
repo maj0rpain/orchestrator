@@ -167,6 +167,7 @@ from typing import (Any, Callable, Dict, FrozenSet, List, Mapping, NamedTuple,
                     Optional, Sequence, Set, Tuple)
 
 from orch import history, liveness
+from orch.accepted_rerun import accepted_reruns, accepted_reruns_add
 from orch.agent import autopilot_setting_check, default_plugin_root
 from orch.autopilot_session import (LimitPause, autopilot_active, autopilot_dir, early_pause,
                                     epoch_iso, github_pause, iso_epoch, usage_pause)
@@ -1545,14 +1546,15 @@ def failing_base_step(watch: BasesWatch, base: str, ci: BaseCi) -> None:
         warn("%s: nothing is rerun or filed until %s has been green again, since issue #%d was"
              " filed for this breakage" % (fails, base, left.number))
         return
-    failing = failing_commit(ci.commits, fixed_at)
+    accepted = accepted_reruns(watch.tick_run.main, int(watch.tick_run.ap.clock()))
+    failing = failing_commit(ci.commits, fixed_at, accepted)
     if failing is None:
         # The last fix is merged, and no commit since has failed.
         return
-    refused = base_rerun(watch, base, failing)
+    refused = base_rerun(watch, base, failing, accepted)
     if refused is None:
         return
-    filed = breakage_file(watch, base, ci, failing, refused)
+    filed = breakage_file(watch, base, ci, failing, refused, accepted)
     if filed is not None:
         breakages.filed(filed)
 
@@ -1661,32 +1663,38 @@ def breakage_open_text(base: str, ci: BaseCi, issue: BreakageIssue) -> str:
             " issue of its own once that one is closed" % (text, base, green))
 
 
-def base_rerun(watch: BasesWatch, base: str, failing: FailingCommit) -> Optional[Dict[int, str]]:
+def base_rerun(watch: BasesWatch, base: str, failing: FailingCommit,
+               accepted: Mapping[int, int]) -> Optional[Dict[int, str]]:
     """<watch>'s asking GitHub to rerun the failed jobs of each Actions run that is
-    due on the branch <base> at <failing> (failed_jobs_rerun): the one rerun of its
-    failing stretch. Each run GitHub refused, with its reason; None where it accepted
+    due on the branch <base> at <failing>, given the <accepted> reruns
+    (failed_jobs_rerun): the one rerun of its failing stretch. The runs GitHub accepted
+    now go on record. Each run GitHub refused, with its reason; None where it accepted
     or did not answer one, whose result is still to come. The next tick, which finds a
     run refused or not answered still due, asks again."""
-    reruns = failed_jobs_rerun(watch.tick_run, "the CI of %s fails at %s" % (base, failing.sha),
-                               reruns_due(failing.checks))
+    tick_run = watch.tick_run
+    reruns = failed_jobs_rerun(tick_run, "the CI of %s fails at %s" % (base, failing.sha),
+                               reruns_due(failing.checks, accepted))
+    if reruns.accepted:
+        accepted_reruns_add(tick_run.main, reruns.accepted, int(tick_run.ap.clock()))
     return None if reruns.accepted or reruns.unanswered else reruns.refused
 
 
 def breakage_file(watch: BasesWatch, base: str, ci: BaseCi, failing: FailingCommit,
-                  refused: Dict[int, str]) -> Optional[BreakageIssue]:
+                  refused: Dict[int, str],
+                  accepted: Mapping[int, int]) -> Optional[BreakageIssue]:
     """Files, for <watch>, the issue of the breakage of the branch <base>, whose CI
-    fails as <ci> says, once no rerun on <failing> still runs, <refused> naming the
-    runs GitHub would not rerun; with the setting `fix`, under the label that starts
-    autopilot on it. The issue filed, None for none. The label check runs first, its
-    death ending the tick with nothing filed. A failed read or write warns and
-    files nothing, and the next tick tries again; so does a GitHub pause a read
-    met."""
+    fails as <ci> says, once no rerun on <failing> still runs or, <accepted> by GitHub,
+    has yet to show, <refused> naming the runs GitHub would not rerun; with the setting
+    `fix`, under the label that starts autopilot on it. The issue filed, None for none.
+    The label check runs first, its death ending the tick with nothing filed. A failed
+    read or write warns and files nothing, and the next tick tries again; so does a
+    GitHub pause a read met."""
     tick_run = watch.tick_run
     gh = tick_run.gh
     fix = watch.setting == BASE_BREAKAGE_FIX
     fails = "the CI of %s fails at %s" % (base, failing.sha)
     try:
-        results = rerun_results(gh, failing, refused, tick_run.ap.clock())
+        results = rerun_results(gh, failing, refused, accepted, tick_run.ap.clock())
         if results is None:
             return None
         breakage = breakage_read(gh, base, ci, failing, results)

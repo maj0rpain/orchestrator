@@ -456,18 +456,32 @@ pass, the base is green again and the merge queue goes on by itself.
 
 It does so once per **failing stretch**, the failing commits since the last
 green one or since the merge of the last breakage's fix (see below), so ten
-failing merges in a row get one rerun. Once a run in the
-stretch has been rerun, by the watcher or by you, no run on another commit is.
-On that commit, each tick asks again for a run that is still at its first
-attempt: one GitHub refused or did not answer, or one you left out of your own
-rerun. When the rerun passes but a newer commit has failed meanwhile, that
-commit gets a rerun of its own. A check outside GitHub Actions cannot be rerun.
+failing merges in a row get one rerun. Once a run in the stretch has been rerun,
+by the watcher or by you, no run on another commit is. A run whose rerun GitHub
+accepted from the watcher counts as rerun from then on, also while GitHub does
+not show it yet, which can take longer than one tick. On that commit, each tick
+asks again for a run that does not count as rerun: one GitHub refused or did not
+answer, or one you left out of your own rerun. When the rerun passes but a newer
+commit has failed meanwhile, that commit gets a rerun of its own. A check
+outside GitHub Actions cannot be rerun.
 
 The base is broken when no rerun on that commit is still running and a check
-there still fails. A rerun counts as running for an hour after it started. The
-base also counts as broken when GitHub refuses every rerun, or refuses to say
-when one started, and when no failed check is a GitHub Actions job. While a run
-got no answer or still runs, the watcher waits.
+there still fails. A rerun counts as running for an hour after it started. One
+that GitHub accepted from the watcher and does not show yet is waited for until
+an hour after it was accepted; then the base counts as broken, and the issue
+says that GitHub showed none. Once GitHub shows it, only its own start counts.
+The base also counts as broken when GitHub refuses every rerun, or refuses to
+say when one started, and when no failed check is a GitHub Actions job. While a
+run got no answer, still runs or is waited for to show, the watcher waits,
+whatever the other runs came to.
+
+When GitHub accepted each rerun is kept for a day at least, in the file
+`.orchestrator/autopilot/base-reruns` in the main checkout, so a restarted
+watcher still knows of them. Losing the file, or damaging it, costs no more than
+an early issue: the watcher then goes by what GitHub shows, asks for a rerun not
+shown yet once more, and takes a refusal of that for an answer. The next
+accepted rerun writes the file anew, so it needs no repair. One that cannot be
+written is named in the watcher's log.
 
 For a **base breakage** the watcher files one issue, which @mentions the handle.
 It has the labels `base-broken`, `bug` and the repo's label for
