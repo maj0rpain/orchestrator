@@ -317,11 +317,6 @@ def worked(wt, message="ticket work"):
     return run_git(wt, "rev-parse", "HEAD")
 
 
-def forget_parent(repo):
-    """Ticket 7's branch left recording no forked-from branch."""
-    run_git(repo, "config", "--unset", "branch.%s.orchestrator-ticket-parent" % TICKET7)
-
-
 def test_remove_of_a_merged_clean_ticket_takes_the_worktree_and_branch(ticket7_repo, capsys,
                                                                        tmp_path, monkeypatch):
     wt = wt_path(ticket7_repo, 7)
@@ -365,7 +360,7 @@ def test_remove_refuses_an_unmerged_branch_and_unmerged_discards_it(ticket7_repo
 def test_remove_refuses_a_branch_that_records_no_forked_from_branch(ticket7_repo, capsys):
     wt = wt_path(ticket7_repo, 7)
     work = worked(wt)
-    forget_parent(ticket7_repo)
+    run_git(ticket7_repo, "config", "--unset", "branch.%s.orchestrator-ticket-parent" % TICKET7)
 
     assert died_of(capsys, lambda: orch_tw("remove", "7")) == (
         1, "", "orch: branch %s records no forked-from branch - pass --unmerged to discard it\n"
@@ -462,8 +457,6 @@ def test_a_branch_whose_worktree_is_gone_is_judged_alone(ticket7_repo, capsys):
 
 def test_a_branch_that_cannot_be_deleted_returns_the_branch_step_s_status(ticket7_repo, capsys):
     wt = wt_path(ticket7_repo, 7)
-    # git fails on the held lock at once, not after its 100 ms retry.
-    run_git(ticket7_repo, "config", "core.filesRefLockTimeout", "0")
     lock_ref(ticket7_repo, TICKET7)
 
     assert teardown_of(ticket7_repo) == ticket_worktree.TICKET_TEARDOWN_BRANCH_FAILED == 11
@@ -639,7 +632,8 @@ def test_remove_unmerged_drops_the_saved_report_of_the_work_it_discards(ticket7_
                                                                         records_parent):
     worked(wt_path(ticket7_repo, 7))
     if not records_parent:
-        forget_parent(ticket7_repo)
+        run_git(ticket7_repo, "config", "--unset",
+                "branch.%s.orchestrator-ticket-parent" % TICKET7)
     save_report(ticket7_repo, 7)
 
     assert orch_tw("remove", "7", "--unmerged") == 0
@@ -711,8 +705,6 @@ def test_remove_unmerged_cut_short_at_a_locked_worktree_leaves_no_saved_report(t
 def test_remove_unmerged_cut_short_at_the_branch_leaves_no_saved_report(ticket7_repo, capsys):
     worked(wt_path(ticket7_repo, 7))
     save_report(ticket7_repo, 7)
-    # git fails on the held lock at once, not after its 100 ms retry.
-    run_git(ticket7_repo, "config", "core.filesRefLockTimeout", "0")
     lock_ref(ticket7_repo, TICKET7)
 
     code, out, err = died_of(capsys, lambda: orch_tw("remove", "7", "--unmerged"))

@@ -1382,7 +1382,10 @@ def record_base(root, branch, base=None, sha=None):
 
 def lock_ref(repo, branch):
     """A lock file on local branch <branch>'s ref, as a git run holding it
-    leaves one, so no git can delete the branch."""
+    leaves one, so no git can delete the branch: its path. Sets <repo>'s
+    git config so git fails on the held lock at once, not after its 100 ms
+    retry."""
+    run_git(repo, "config", "core.filesRefLockTimeout", "0")
     return write(repo, Path(".git", "refs", "heads", branch + ".lock"), raw="")
 
 

@@ -773,8 +773,6 @@ def test_a_ticket_whose_remove_unmerged_was_cut_short_at_the_branch_is_left_open
                                                                                  capsys):
     reclaim_setup(ticket7_repo, seed, capsys, 1)
     save_report(ticket7_repo, 7)
-    # git fails on the held lock at once, not after its 100 ms retry.
-    run_git(ticket7_repo, "config", "core.filesRefLockTimeout", "0")
     lock = lock_ref(ticket7_repo, TICKET7)
     assert died_of(capsys, lambda: orch_tw("remove", "7", "--unmerged"))[0] == 1
     lock.unlink()

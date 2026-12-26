@@ -26,8 +26,8 @@ import pytest
 from conftest import (AUTOPILOT, CLAUDE, FOREIGN_BLOCKER, FOREIGN_LEFT_OUT, FOREIGN_PARENT_NONE,
                       GH_502, RECLAIM_ACTIVE, RECLAIM_DONE, TICKET_PARENT,
                       CloseReasonsRecorded, died_of, fake, hold_flow, labels_doc, no_worktrees,
-                      seed_foreign_12, snapshot, sub_issue_line, unreadable, write_labels_doc,
-                      wt_path)
+                      save_report, seed_foreign_12, snapshot, sub_issue_line, unreadable,
+                      write_labels_doc, wt_path)
 from orch import ticket
 from orch.cli import run_context
 from orch.git_fake import FakeGit
@@ -659,9 +659,8 @@ def test_reset_through_the_noun_reopens_the_completed_and_drops_their_reports(ro
                              (602, "open", ""), (603, "closed", "not planned")):
         seed.issue(n, state, reason=reason)
         seed.sub_issue(90, n)
-    saved_report(root, 90).parent.mkdir(parents=True)
     for n in (90, 600, 602, 603):
-        saved_report(root, n).write_text("R\n")
+        save_report(root, n)
 
     assert orch_ticket(root, seed, "reset", "90") == 0
 
@@ -679,13 +678,11 @@ def local_12(root, seed):
     and report."""
     seed.issue(12, "closed", reason="completed")
     seed_foreign_12(seed)
-    reports = root / ".orchestrator" / "reports"
-    reports.mkdir(parents=True)
     for n in (12, 41):
-        (reports / ("%d.md" % n)).write_text("report %d\n" % n)
+        save_report(root, n)
     return lambda: (seed.state_of(12), seed.reason_of(12), seed.comments_of(12),
                     seed.sub_issues_of(30), seed.blockers_of(12),
-                    (reports / "12.md").read_text())
+                    saved_report(root, 12).read_text())
 
 
 def test_retire_leaves_the_local_issue_a_foreign_sub_issue_shares_its_number_with(
