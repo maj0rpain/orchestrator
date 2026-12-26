@@ -28,10 +28,16 @@ def test_a_branch_recording_nothing_reads_an_empty_record():
 
 
 @pytest.mark.parametrize("value, base", [("  main \t", "main"), ("", None), ("   ", None),
-                                         (None, None)],
-                         ids=["padded", "empty", "whitespace-only", "valueless"])
+                                         (None, None), ("foo\u00a0", "foo\u00a0"),
+                                         ("\u00a0", "\u00a0")],
+                         ids=["padded", "empty", "whitespace-only", "valueless",
+                              "ending-in-a-no-break-space", "no-break-space-alone"])
 def test_a_recorded_value_reads_stripped_and_a_blank_one_reads_as_none(value, base):
     assert branch_record(recording(base=value), B).base == base
+
+
+def test_a_recorded_ticket_parent_ending_in_a_no_break_space_reads_whole():
+    assert branch_record(recording(ticket_parent="foo\u00a0"), B).ticket_parent == "foo\u00a0"
 
 
 @pytest.mark.parametrize("value, retired", [("true", True), (" true\n", True), ("false", False),

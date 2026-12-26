@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Mapping, NamedTuple, Optional
 
-from orch.common import plain_number
+from orch.common import plain_number, trim
 from orch.git import GitFailure
 from orch.git_helpers import config_scope_read_or_die
 
@@ -94,10 +94,11 @@ class BranchRecords(NamedTuple):
     entries: Mapping[str, str]
 
     def of(self, branch: str) -> BranchRecord:
-        """<branch>'s record: each value stripped, a blank one read as none,
+        """<branch>'s record: each value with its ASCII whitespace trimmed -
+        any other can be part of a branch name - a blank one read as none,
         retired only for the value true."""
         def recorded(field: str) -> Optional[str]:
-            value = self.entries.get(branch_record_key(branch, field), "").strip()
+            value = trim(self.entries.get(branch_record_key(branch, field), ""))
             return value or None
 
         return BranchRecord(branch, base=recorded("base"), base_sha=recorded("base_sha"),
