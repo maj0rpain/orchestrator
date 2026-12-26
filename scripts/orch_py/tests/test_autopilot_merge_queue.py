@@ -456,26 +456,34 @@ def assert_set_aside(t, why):
     assert (t.merged(12), t.seed.pr_labels_of(12)) == ([False], [LABEL])
 
 
-CHECKS_FAILED = "its checks failed: build, test"
+CHECKS_FAILED = "its checks failed: `build`, `test`"
+# The gh fake's oddly named checks as a comment shows them.
+ODD_NAMES = "`@octocat/build`, ``te`st``"
 
 
-def failing(t):
-    """PR #12 of issue #7 approved, two of its checks failed."""
+def failing(t, answer="tworuns"):
+    """PR #12 of issue #7 approved, two of its checks failed, those of the gh fake's
+    <answer>."""
     t.approved(7, 12)
-    t.seed.checks(12, "all", "tworuns")
+    t.seed.checks(12, "all", answer)
 
 
-def test_a_failing_pr_is_set_aside_naming_its_failed_checks_and_the_queue_goes_on(t, capsys):
-    failing(t)
+@pytest.mark.parametrize("answer, why", [
+    ("tworuns", CHECKS_FAILED),
+    ("oddnames", "its checks failed: " + ODD_NAMES),
+], ids=["plain names", "an @ and a backtick in them"])
+def test_a_failing_pr_is_set_aside_naming_its_failed_checks_and_the_queue_goes_on(
+        t, capsys, answer, why):
+    failing(t, answer)
     t.approved(8, 13)
 
     assert t.tick() == 0
-    assert_set_aside(t, CHECKS_FAILED)
+    assert_set_aside(t, why)
     assert t.merged(13) == [False]
     assert capsys.readouterr().err == ""
 
     assert t.tick() == 0
-    assert_set_aside(t, CHECKS_FAILED)
+    assert_set_aside(t, why)
     assert t.merged(13) == [True]
 
 
@@ -486,7 +494,7 @@ def test_a_pr_the_base_s_protection_blocks_is_set_aside_not_merged_past_it(t):
 
     assert t.tick() == 0
     assert t.merged(12) == [False]
-    assert_set_aside(t, "the protection of main blocks its merge, such as over a missing review"
+    assert_set_aside(t, "the protection of `main` blocks its merge, such as over a missing review"
                      " or a required check that has not reported")
 
 
@@ -496,7 +504,7 @@ def test_a_merge_github_refuses_sets_the_pr_aside_with_its_reason(t):
     t.seed.fail("adapter_pr_merge", refusal + "\n")
 
     assert t.tick() == 0
-    assert_set_aside(t, "GitHub refused to merge it: " + refusal)
+    assert_set_aside(t, "GitHub refused to merge it: `%s`" % refusal)
 
 
 @pytest.mark.parametrize("change", [
@@ -563,7 +571,7 @@ HOUR = 3600
 GRACE = 60
 # PR #12's wait file.
 WAIT_FILE = "12-" + head_of(12)
-PENDING_TOO_LONG = "an hour after it was up to date with its base, checks are still pending: build"
+PENDING_TOO_LONG = "an hour after it was up to date with its base, checks are still pending: "
 
 
 def waiting(t, checks="pending"):
@@ -574,8 +582,13 @@ def waiting(t, checks="pending"):
     assert t.tick() == 0
 
 
-def test_checks_pending_after_an_hour_set_the_pr_aside_naming_them(t):
-    waiting(t)
+@pytest.mark.parametrize("answer, names", [
+    ("pending", "`build`"),
+    ("oddpending", ODD_NAMES),
+    ("nameless", "one with no name"),
+], ids=["a plain name", "an @ and a backtick in them", "no name"])
+def test_checks_pending_after_an_hour_set_the_pr_aside_naming_them(t, answer, names):
+    waiting(t, answer)
 
     t.after(HOUR - 1)
     assert t.tick() == 0
@@ -583,7 +596,7 @@ def test_checks_pending_after_an_hour_set_the_pr_aside_naming_them(t):
 
     t.after(HOUR)
     assert t.tick() == 0
-    assert_set_aside(t, PENDING_TOO_LONG)
+    assert_set_aside(t, PENDING_TOO_LONG + names)
 
 
 def test_a_failing_pr_waits_an_hour_at_most_for_the_base_s_running_checks(t):
@@ -703,7 +716,7 @@ def test_a_lost_wait_file_only_starts_the_wait_again(t, capsys, text):
 
     t.after(2 * HOUR)
     assert t.tick() == 0
-    assert_set_aside(t, PENDING_TOO_LONG)
+    assert_set_aside(t, PENDING_TOO_LONG + "`build`")
 
 
 def test_a_wait_file_that_cannot_be_written_is_warned_of_and_the_queue_waits(t, capsys):

@@ -636,6 +636,13 @@ def closed(t, pr):
     t.seed.pr_labels(pr, LABEL)
 
 
+def moved_to_uat(t, pr):
+    """The PR is into uat now, approved there too, its checks still pending."""
+    t.base(OLDER, name="uat")
+    t.approved(flow_issue_of(t.seed.pr_head_of(pr)), pr, base="uat", tip=OLDER)
+    t.seed.checks(pr, "all", "pending")
+
+
 def issue_labelled(label):
     """The change that gives the issue of a PR <label> beside orch:done."""
     return lambda t, pr: t.seed.labels(flow_issue_of(t.seed.pr_head_of(pr)), "orch:done", label)
@@ -654,6 +661,7 @@ LEAVINGS = [
     Leaving("its label removed", unlabelled, "PR #13: its merge approval is withdrawn"),
     Leaving("a new commit", new_commit, "PR #13: its head is no longer %s" % head_of(13)),
     Leaving("closed", closed, "PR #13: the PR is not open"),
+    Leaving("another base", moved_to_uat, "PR #13: it is no longer into `main`"),
     Leaving("needs-human", issue_labelled("needs-human"), "PR #13: the issue carries needs-human"),
     Leaving("orch:sync", issue_labelled("orch:sync"), "PR #13: the issue carries orch:sync"),
     Leaving("running", issue_labelled("orch:running"), "PR #13: the issue carries orch:running"),

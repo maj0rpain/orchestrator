@@ -44,7 +44,7 @@ from orch.gh import (WRITE_PERMISSIONS, ApprovalPr, Commit, Comparison, GhFailed
                      label_listed)
 from orch.issue_timeline import (Entry, timeline_body, timeline_question, timeline_read_or_raise,
                                  timeline_stop)
-from orch.markdown import code_block
+from orch.markdown import code_block, code_span
 from orch.marked_comment import marked_comment_info, marked_comment_write
 from orch.merged_close import prs_by_prefix
 from orch.standing import (DONE_STOP_PHASES, STANDING_HUMAN_LABEL, STANDING_RUNNING_LABEL,
@@ -573,14 +573,15 @@ class Approver:
 
     def left_queue(self, issue: int, pr: int, head: str, base: str) -> str:
         """Why PR #<pr> of issue #<issue> is no longer in the merge queue of <base>
-        at <head>; "" where it is: at that head and into that base, its approval
-        counting there, and its issue neither waiting on the human nor running nor
-        asked for a sync. Raises GhFailed on a failed read."""
+        at <head>, for a comment, so <base> stands in it as a code span; "" where it
+        is: at that head and into that base, its approval counting there, and its
+        issue neither waiting on the human nor running nor asked for a sync. Raises
+        GhFailed on a failed read."""
         current = self.gh.pr_for_approval(pr)
         if current.head_oid != head:
             return "its head is no longer " + head
         if current.base != base:
-            return "it is no longer into " + base
+            return "it is no longer into " + code_span(base)
         if not label_listed(current.labels, MERGE_LABEL):
             return "its merge approval is withdrawn"
         # The record is read last, as approval_read does: a sync session that

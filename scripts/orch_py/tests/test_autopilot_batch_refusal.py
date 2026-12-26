@@ -15,7 +15,7 @@ from test_autopilot_merge_queue import GRACE, HOUR, OLDER, TIP, assert_sync_was_
 from test_autopilot_tick import head_of
 
 ONE_AT_A_TIME = "the merge queue of `main` takes one PR at a time for the next 24 hours"
-BLOCKED = ("the protection of main blocks its merge, such as over a missing review or a required"
+BLOCKED = ("the protection of `main` blocks its merge, such as over a missing review or a required"
            " check that has not reported")
 DAY = 24 * 3600
 
@@ -84,7 +84,7 @@ def test_a_batch_pr_github_refuses_to_merge_ends_the_same_way_and_leaves_no_clai
     refusal = "gh: Merge commits are not allowed on this repository. (HTTP 405)"
     t.seed.fail_times("adapter_pr_merge", 1, refusal + "\n")
 
-    assert_one_at_a_time(t, capsys, batch, "GitHub refused to merge it: " + refusal)
+    assert_one_at_a_time(t, capsys, batch, "GitHub refused to merge it: `%s`" % refusal)
 
 
 # --- a batch PR that cannot be opened ---------------------------------------------

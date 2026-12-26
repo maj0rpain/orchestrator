@@ -16,8 +16,8 @@ from orch.gh import GhFailed
 from orch.gh_fake import SeededCheck
 from orch.git import GitFailure
 from test_autopilot_merge_batch import Batches, assert_given_up, each_leaving, under_test
-from test_autopilot_merge_queue import (GRACE, HOUR, LOOK, OLDER, PASSED, RUNNING, TIP, between,
-                                        stop_text)
+from test_autopilot_merge_queue import (GRACE, HOUR, LOOK, ODD_NAMES, OLDER, PASSED,
+                                        PENDING_TOO_LONG, RUNNING, TIP, between, stop_text)
 from test_autopilot_tick import NOW, TickCountingGh, head_of
 
 RERUN = "adapter_run_rerun_failed_jobs"
@@ -143,7 +143,7 @@ def test_a_failure_that_one_rerun_clears_splits_nothing(t, capsys):
     assert t.seed.reruns() == [RUN]
 
 
-FAILED_AGAIN = "its checks failed: build, also after a rerun of its failed jobs"
+FAILED_AGAIN = "its checks failed: `build`, also after a rerun of its failed jobs"
 
 
 def test_a_batch_that_fails_again_is_given_up_naming_its_failed_checks(t, capsys):
@@ -191,9 +191,11 @@ def refused(t):
 
 @pytest.mark.parametrize("answer, checks, change, names", [
     ("external", [SeededCheck("fail", "build", attempt=""),
-                  SeededCheck("fail", "ext-ci", attempt="")], lambda t: None, "ext-ci, build"),
-    ("failing", [build("fail")], refused, "build"),
-], ids=["checks outside Actions", "GitHub refuses it"])
+                  SeededCheck("fail", "ext-ci", attempt="")], lambda t: None, "`ext-ci`, `build`"),
+    ("oddnames", [SeededCheck("fail", "@octocat/build", attempt=""),
+                  SeededCheck("fail", "te`st", attempt="")], lambda t: None, ODD_NAMES),
+    ("failing", [build("fail")], refused, "`build`"),
+], ids=["checks outside Actions", "an @ and a backtick in their names", "GitHub refuses it"])
 def test_a_batch_that_fails_where_nothing_can_be_rerun_is_given_up_at_once(
         t, answer, checks, change, names):
     batch = under_test(t)
@@ -219,7 +221,7 @@ def test_a_rerun_not_shown_yet_whose_repeat_is_refused_is_waited_for_up_to_the_l
     refused(t)
     assert t.tick() == 0
     assert t.seed.reruns() == [RUN]
-    assert_given_up(t, batch, "its checks failed: build")
+    assert_given_up(t, batch, "its checks failed: `build`")
 
 
 BOTH_FAILED = [build("fail"), SeededCheck("fail", "test", attempt="1", run=OTHER_RUN)]
@@ -237,7 +239,7 @@ def test_a_batch_is_split_once_its_accepted_rerun_is_over_where_another_run_s_wa
     answers(t, batch, "failing", *OTHER_PASSED)
     refused(t)
     assert t.tick() == 0
-    assert_given_up(t, batch, "its checks failed: build")
+    assert_given_up(t, batch, "its checks failed: `build`")
 
 
 def test_an_accepted_rerun_not_shown_yet_is_waited_for_where_another_run_s_is_over(t):
@@ -293,10 +295,10 @@ def test_a_failed_batch_with_checks_still_pending_is_neither_rerun_nor_split(t, 
 
 
 @pytest.mark.parametrize("answer, checks, names", [
-    ("failing", [build("pending", 2)], "build"),
-    ("failing", [build("pass", 2)], "build"),
+    ("failing", [build("pending", 2)], "`build`"),
+    ("failing", [build("pass", 2)], "`build`"),
     ("tworuns", [build("pending", 2), SeededCheck("fail", "test", attempt="2", run=OTHER_RUN)],
-     "build, test"),
+     "`build`, `test`"),
 ], ids=["it runs", "it passed", "it runs beside a check that failed again"])
 def test_a_rerun_that_shows_only_on_the_commit_yet_is_waited_for_up_to_the_limit(
         t, capsys, answer, checks, names):
@@ -312,12 +314,9 @@ def test_a_rerun_that_shows_only_on_the_commit_yet_is_waited_for_up_to_the_limit
     assert_given_up(t, batch, "its checks failed: " + names)
 
 
-PENDING_TOO_LONG = "an hour after it was up to date with its base, checks are still pending: "
-
-
 @pytest.mark.parametrize("answer, why", [
-    ("pending", PENDING_TOO_LONG + "build"),
-    ("unfinished", PENDING_TOO_LONG + "lint, and others failed: build"),
+    ("pending", PENDING_TOO_LONG + "`build`"),
+    ("unfinished", PENDING_TOO_LONG + "`lint`, and others failed: `build`"),
 ], ids=["none failed", "one failed"])
 def test_a_batch_whose_checks_never_finish_is_given_up_after_an_hour_with_no_rerun(
         t, answer, why):
@@ -348,7 +347,7 @@ def test_the_wait_limit_starts_again_with_the_rerun(t, capsys):
     assert_going_on(t, batch)
     t.after(2 * HOUR - 1)
     assert t.tick() == 0
-    assert_given_up(t, batch, PENDING_TOO_LONG + "build")
+    assert_given_up(t, batch, PENDING_TOO_LONG + "`build`")
 
 
 def test_a_failure_does_not_count_while_a_newer_base_commit_still_runs_checks(t, capsys):
@@ -388,7 +387,7 @@ def test_a_failed_batch_whose_commit_s_checks_cannot_be_read_waits(t, capsys):
 # --- the split --------------------------------------------------------------------
 
 
-def assert_blamed(t, pr, why="its checks failed: build"):
+def assert_blamed(t, pr, why="its checks failed: `build`"):
     """PR #<pr> of issue #<pr - 10> is set aside for <why>, still approved and not
     merged, its claim released."""
     issue = pr - 10
@@ -672,7 +671,7 @@ def test_a_closing_comment_that_fails_leaves_the_same_suspects_once_the_batch_is
     t.ticks(1)
     assert_going_on(t, batch)
     t.ticks(1)
-    assert_given_up(t, batch, "its checks failed: build")
+    assert_given_up(t, batch, "its checks failed: `build`")
     t.ticks(1)
     assert t.built == [[11, 12, 13, 14], [11, 12]]
 
@@ -686,7 +685,7 @@ def test_a_suspects_record_that_cannot_be_written_is_warned_of_and_the_batch_giv
     capsys.readouterr()
 
     t.ticks(1)
-    assert_given_up(t, t.batches()[0], "its checks failed: build")
+    assert_given_up(t, t.batches()[0], "its checks failed: `build`")
     assert capsys.readouterr().err == (
         "orch: could not write the suspects record %s: the search for the PR of main at fault may"
         " start again\n" % t.path("batch-suspects"))

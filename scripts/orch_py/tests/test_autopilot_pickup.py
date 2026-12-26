@@ -797,7 +797,7 @@ def test_an_init_refusal_stops_the_issue_keeping_its_side_checkout_and_the_tick_
     assert p.runs() == []
     assert p.labels(7) == ["needs-human", "orch:spec"]
     assert p.seed.claim_held(7) is False
-    assert ("step init failed: orch: issue #7 does not carry ready-for-agent"
+    assert ("step init failed: `orch: issue #7 does not carry ready-for-agent`"
             in p.seed.comments_of(7)[-1])
     assert "spec phase" in p.seed.comments_of(7)[-1]
 
@@ -819,8 +819,8 @@ def test_a_failed_side_checkout_add_is_a_failure_its_report_on_the_tick_s_stderr
 
     assert p.tick() == 0
     comment = p.seed.comments_of(8)[-1]
-    assert ("step side-checkout add failed: orch: could not fetch base branch main from origin"
-            " - no side checkout was made") in comment
+    assert ("step side-checkout add failed: `orch: could not fetch base branch main from origin"
+            " - no side checkout was made`") in comment
     assert "no finished side checkouts" not in comment
     assert "no finished side checkouts\n" in capsys.readouterr().err
     assert (p.labels(8), p.seed.claim_held(8)) == (HUMAN_SPEC, False)
@@ -843,8 +843,8 @@ def test_a_worktree_list_that_cannot_be_read_is_a_failed_side_checkout_add(p):
     p.git.seed("worktree_list", answer=None)
 
     assert p.tick() == 0
-    assert ("step side-checkout add failed: orch: could not read the checkouts - git worktree"
-            " list failed") in p.seed.comments_of(8)[-1]
+    assert ("step side-checkout add failed: `orch: could not read the checkouts - git worktree"
+            " list failed`") in p.seed.comments_of(8)[-1]
     assert (p.labels(8), p.seed.claim_held(8), p.runs()) == (HUMAN_SPEC, False, [])
 
 
@@ -853,8 +853,8 @@ def test_a_failed_plan_comment_post_is_a_failure(p):
     p.seed.fail_times("adapter_issue_comment", 1, "HTTP 500 comment")
 
     assert p.tick() == 0
-    assert ("step minimal plan comment failed: orch: gh could not post the 01-plan handoff on"
-            " issue #9: HTTP 500 comment") in p.seed.comments_of(9)[-1]
+    assert ("step minimal plan comment failed: `orch: gh could not post the 01-plan handoff on"
+            " issue #9: HTTP 500 comment`") in p.seed.comments_of(9)[-1]
     assert (p.labels(9), p.seed.claim_held(9), p.runs()) == (HUMAN_SPEC, False, [])
 
 
@@ -873,7 +873,7 @@ def test_a_step_s_reason_is_its_last_orch_line_the_other_lines_reaching_stderr(p
     p.children.fails["init"] = "warning one\norch: first\nwarning two\norch: the real cause\n"
 
     assert p.tick() == 0
-    assert "step init failed: orch: the real cause" in p.seed.comments_of(7)[-1]
+    assert "step init failed: `orch: the real cause`" in p.seed.comments_of(7)[-1]
     assert "warning one\norch: first\nwarning two\n" in capsys.readouterr().err
 
 
@@ -886,7 +886,7 @@ def test_with_no_orch_line_the_reason_is_the_last_non_empty_line_or_none_given(p
     p.children.fails["init"] = err
 
     assert p.tick() == 0
-    assert "step init failed: %s\n" % reason in p.seed.comments_of(7)[-1]
+    assert "step init failed: `%s`\n" % reason in p.seed.comments_of(7)[-1]
 
 
 def test_a_succeeding_step_passes_its_stderr_on(p, capsys):
@@ -932,7 +932,7 @@ def test_a_redo_refusal_is_a_refusal(p):
 
     assert p.tick() == 0
     comment = p.seed.comments_of(7)[-1]
-    assert ("redo review refused: orch: the review loop has not reached a terminal state"
+    assert ("redo review refused: `orch: the review loop has not reached a terminal state`"
             in comment)
     assert "refused to run the implement phase" in comment
     assert p.runs() == []
@@ -943,7 +943,7 @@ def test_an_unreadable_state_file_stops_the_issue_with_the_plain_reason(p):
     (Path(side) / ".orchestrator" / "state.json").write_text('{"phase": "sp')
 
     assert p.tick() == 0
-    assert ("step reading the recorded phase failed: state.json in %s cannot be read - run"
+    assert ("step reading the recorded phase failed: state.json in `%s` cannot be read - run"
             " orch.sh doctor --flow" % side) in p.seed.comments_of(7)[-1]
     assert (p.labels(7), p.seed.claim_held(7), p.runs()) == (HUMAN_SPEC, False, [])
 
@@ -1130,7 +1130,7 @@ def test_a_failed_step_whose_stop_cannot_land_is_contained_and_the_next_issue_pi
     assert p.tick() == 0
     err = capsys.readouterr().err
     warning = ("orch: could not stop issue #7 - its claim stays held; failure: step init failed:"
-               " orch: not ready; a later tick's stale cleanup stops it\n")
+               " `orch: not ready`; a later tick's stale cleanup stops it\n")
     assert warning in err
     assert "orch: could not " in err[:err.index(warning)]
     assert p.seed.claim_held(7) is True
@@ -1153,7 +1153,7 @@ def test_a_failed_step_whose_release_fails_is_resumed_by_stale_cleanup_posting_o
     p.over(7)
     assert p.tick() == 0
     assert_stopped_once(p, 7)
-    assert "step init failed: orch: not ready" in p.seed.comments_of(7)[0]
+    assert "step init failed: `orch: not ready`" in p.seed.comments_of(7)[0]
     assert not stop_record_kept(p, 7)
 
 
@@ -1211,7 +1211,7 @@ def test_a_failed_step_whose_comment_did_not_land_is_finished_with_the_step_s_re
     p.over(7)
     assert p.tick() == 0
     assert_stopped_once(p, 7)
-    assert "step init failed: orch: not ready" in p.seed.comments_of(7)[0]
+    assert "step init failed: `orch: not ready`" in p.seed.comments_of(7)[0]
     assert "is gone" not in p.seed.comments_of(7)[0]
 
 
@@ -1226,7 +1226,7 @@ def test_a_failed_step_whose_comment_landed_but_errored_is_not_posted_again(p):
     p.over(7)
     assert p.tick(gh_class=LosingGh) == 0
     assert_stopped_once(p, 7)
-    assert "step init failed: orch: not ready" in p.seed.comments_of(7)[0]
+    assert "step init failed: `orch: not ready`" in p.seed.comments_of(7)[0]
 
 
 def test_a_pickup_whose_stop_meets_a_github_limit_ends_the_tick(p, capsys):

@@ -14,9 +14,9 @@ finish, sync dropped, limit stop, claim release, the pause a spec review round
 makes and a finished phase's close (standing_finish, with its label move),
 which the phase noun's finish runs for phase advance and for review ready.
 Each keeps the writes, order and messages of the bash standing_ function it was
-ported from, save ten departures; label_verdict, standing_pause, standing_finish
-and standing_move_label had no bash copy left before standing.sh went. First,
-start refuses a closed issue, whose state bash never checked. Second, start
+ported from, save eleven departures; label_verdict, standing_pause,
+standing_finish and standing_move_label had no bash copy left before standing.sh
+went. First, start refuses a closed issue, whose state bash never checked. Second, start
 reads the blockers of the issue before it posts, and a failed read is refused
 with nothing posted, where bash read none. Third, start refuses an issue in a
 loop of open blockers, naming the chain (`these issues wait for each other:
@@ -38,10 +38,15 @@ whose answer does not parse ends in `its comments did not parse`, where bash's
 ended in `the comments could not be read`. Tenth, start reads the plan file once
 and posts the text it checked, where bash read the file again for the post, so a
 file changed since the check was posted unchecked, and one gone or unreadable by
-then left a plan comment with no plan in it. How start's check of its plan, and
-a gh failure's reason, differ from bash's, orch/autopilot.py names. The bash
-module never had the `merge`, `ci` and `base` phase words, the stops made under
-them and their wording, or a landed record's `opened` line, the opening stop.
+then left a plan comment with no plan in it. Eleventh, a code fence left open by
+the text that ask, reenter, stop or sync dropped is given is closed before the
+lines the transition adds after it, and a stop's detail beginning with a fence
+goes on a line of its own, after a blank line, where bash posted each text as it
+came, a detail on the line of the words before it. How start's check of its
+plan, and a gh failure's reason, differ from bash's, orch/autopilot.py names.
+The bash module never had the `merge`, `ci` and `base` phase words, the stops
+made under them and their wording, or a landed record's `opened` line, the
+opening stop.
 
 A phase label, `orch:<phase>`, records an autopilot flow's phase on its
 issue. PHASES is the flow's phases in order, read from the phases module
@@ -89,6 +94,7 @@ from orch.gh import ClaimRow, FlowRow, GhFailed, gh_or_die, gh_reason, label_lis
 from orch.handoff import handoff_comment_post_url, handoff_read_checked
 from orch.issue_timeline import (timeline_has_body, timeline_limit_count, timeline_read,
                                  timeline_reentry_count)
+from orch.markdown import after_label, fence_closed
 from orch.marked_comment import marked_comment_write
 from orch.phases import PHASES
 
@@ -678,12 +684,13 @@ def standing_finish(gh, issue: str, phase: str, reason: str, state_file: str,
 
 def standing_ask(chain: Chain, phase: str, text: str, handle: str) -> None:
     """Posts <text> as <phase>'s question comment - the hidden marker line,
-    <handle> @mentioned, <text>, then the reply instructions - adds
-    needs-human, then releases the claim. The marker is written first, so a
-    phase it refuses dies before any write."""
+    <handle> @mentioned, <text>, a code fence it leaves open closed, then the
+    reply instructions - adds needs-human, then releases the claim. The marker
+    is written first, so a phase it refuses dies before any write."""
     marker = marked_comment_write("question", phase)
     body = ("%s@%s\n\n%s\nReply in one comment like `1: A, 2: recommended, 3: <free text>`"
-            " (`all: recommended` accepts everything).\n" % (marker, handle, text))
+            " (`all: recommended` accepts everything).\n"
+            % (marker, handle, fence_closed(text)))
     chain.comment("posted the %s question comment" % phase,
                   "post the %s question comment" % phase, body)
     chain.relabel(add=[STANDING_HUMAN_LABEL])
@@ -695,15 +702,19 @@ def standing_reenter(chain: Chain, phase: str, text: str, handle: Callable[[], s
     comments of <phase> in a row it posts <text> as a re-entry comment - no
     @mention, no label change - then releases the claim; with two or more
     it asks instead, @mentioning the handle <handle> answers, noting that.
+    Either way a code fence <text> leaves open is closed before the note
+    after it.
     A timeline that cannot be read dies with the claim held and no write."""
     entries = chain.timeline("count the automatic re-entries in a row")
     if timeline_reentry_count(entries, phase) >= 2:
-        standing_ask(chain, phase, text + "\n\nThis follows two automatic re-entries of the %s"
-                     " loop, so it asks instead of starting another.\n" % phase, handle())
+        question = ("%s\n\nThis follows two automatic re-entries of the %s loop, so it asks"
+                    " instead of starting another.\n" % (fence_closed(text), phase))
+        standing_ask(chain, phase, question, handle())
         return
     marker = marked_comment_write("reentry", phase)
     chain.comment("posted the %s re-entry comment" % phase, "post the re-entry comment",
-                  "%s%s\n\nThe watcher starts another %s loop.\n" % (marker, text, phase))
+                  "%s%s\n\nThe watcher starts another %s loop.\n"
+                  % (marker, fence_closed(text), phase))
     chain.release()
 
 
@@ -736,19 +747,22 @@ def standing_stop(chain: Chain, kind: str, phase: str, detail: str, head: str = 
     (failure): adds needs-human and removes orch:limited, comments - the
     hidden marker line, naming the PR's <head> on a `ci` stop, then the phase
     and <detail>, or on a `base` stop, after which nothing failed, <detail>
-    alone - then releases the claim. The marker is written first: a
-    refusal of the writer dies before any write."""
+    alone - then releases the claim. A code fence <detail> leaves open is
+    closed, so the next steps after it are text, and a <detail> beginning with
+    a fence goes on a line of its own, after a blank line, so its opener stays
+    one. The marker is written first: a refusal of the writer dies before any
+    write."""
     marker = marked_comment_write(kind, phase, head)
     what = phase_text(phase)
     if kind == "refusal":
-        text = ("%sAutopilot refused to run %s: %s\n\nThe issue is labelled %s. Remove the label"
-                " once this is settled and the watcher picks %s up again.\n"
-                % (marker, what, detail, STANDING_HUMAN_LABEL, what))
+        text = ("%sAutopilot refused to run %s:%s\n\nThe issue is labelled %s. Remove the"
+                " label once this is settled and the watcher picks %s up again.\n"
+                % (marker, what, after_label(detail), STANDING_HUMAN_LABEL, what))
     elif phase == STANDING_BASE_PHASE:
-        text = "%s%s\n" % (marker, detail)
+        text = "%s%s\n" % (marker, fence_closed(detail))
     else:
-        text = "%sAutopilot failed in %s: %s\n\n%s\n" % (
-            marker, what, detail, failure_closing(phase, head))
+        text = "%sAutopilot failed in %s:%s\n\n%s\n" % (
+            marker, what, after_label(detail), failure_closing(phase, head))
     standing_stop_write(chain, kind, text, STANDING_HUMAN_LABEL, STANDING_LIMITED_LABEL)
 
 
@@ -808,12 +822,13 @@ def standing_sync_dropped(chain: Chain, intents: str, auto_sync: bool,
                           approval: PrApproval) -> None:
     """The dropped-intent stop of a sync that was pushed: orch:sync removed
     and needs-human added in one edit, a failure-kind stop comment marked
-    with the phase word sync listing <intents>, then the claim released. It
-    asks nothing; <auto_sync> and <approval>, the PR's, pick what the comment
-    says follows."""
+    with the phase word sync listing <intents>, a code fence they leave open
+    closed before what follows, then the claim released. It asks nothing;
+    <auto_sync> and <approval>, the PR's, pick what the comment says
+    follows."""
     text = "%s%s\n\n%s\n\nNo reply is needed. %s\n" % (
-        marked_comment_write("failure", STANDING_SYNC_PHASE), SYNC_DROPPED_OPENING, intents,
-        dropped_following(chain.issue, auto_sync, approval))
+        marked_comment_write("failure", STANDING_SYNC_PHASE), SYNC_DROPPED_OPENING,
+        fence_closed(intents), dropped_following(chain.issue, auto_sync, approval))
     standing_stop_write(chain, "failure", text, STANDING_HUMAN_LABEL, STANDING_SYNC_LABEL)
 
 

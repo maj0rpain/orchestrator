@@ -364,7 +364,7 @@ def test_a_sync_with_nothing_to_push_leaves_the_stored_tips_and_the_record(t, ca
     assert_approval_stands(t, pushed)
     assert capsys.readouterr().err == (
         "orch: PR #12: not synced with main: its side checkout had nothing to push, though GitHub"
-        " says the PR lacks main's tip - the next tick tries again\n")
+        " says the PR lacks `main`'s tip - the next tick tries again\n")
 
 
 # --- the turn across several PRs --------------------------------------------------
@@ -658,8 +658,8 @@ def test_a_push_with_no_answer_that_landed_keeps_the_approval(t):
     assert_approval_stands(t, t.pr_tip())
 
 
-UNANSWERED = ("could not push %s - the merge and base SHA are recorded; rerun orch.sh branch sync"
-              " to push: %s" % (FLOW, CUT_OFF))
+UNANSWERED = ("`could not push %s - the merge and base SHA are recorded; rerun orch.sh branch sync"
+              " to push: %s`" % (FLOW, CUT_OFF))
 
 
 def test_a_push_that_did_not_land_is_made_by_a_later_tick(t, capsys):
@@ -683,7 +683,7 @@ def test_an_hour_of_syncs_not_reaching_origin_sets_the_pr_aside_with_the_last_re
     t.after(HOUR)
     assert t.tick(push_through=unanswered_push(lands=False)) == 0
 
-    assert_set_aside(t, "for an hour it could not be synced with main; the last reason: "
+    assert_set_aside(t, "for an hour it could not be synced with `main`; the last reason: "
                      + UNANSWERED)
 
     # Tried again, it has a fresh hour.
@@ -698,7 +698,7 @@ def test_a_failed_fetch_of_the_branch_is_retried_too(t, capsys):
 
     assert t.tick() == 0
     assert capsys.readouterr().err.endswith(
-        "orch: PR #12: not synced with main: could not fetch %s from fork - nothing was synced -"
+        "orch: PR #12: not synced with main: `could not fetch %s from fork - nothing was synced` -"
         " the next tick tries again\n" % FLOW)
     assert_approval_stands(t, t.approved_tip)
 
@@ -931,7 +931,7 @@ def refused(key):
 
 def test_tips_that_cannot_be_stored_leave_nothing_pushed_and_set_the_pr_aside(t):
     assert t.tick(config_set_through=refused) == 0
-    assert_set_aside(t, "it could not be synced with main: error: no space")
+    assert_set_aside(t, "it could not be synced with `main`: `error: no space`")
     assert t.pr_tip() == t.approved_tip
 
 
@@ -949,7 +949,7 @@ def test_a_re_approved_pr_whose_branch_was_rewritten_is_set_aside_with_the_sync_
 
     assert t.tick() == 0
     [stop] = t.seed.comments_of(7)
-    assert stop.startswith(stop_text("it could not be synced with main: origin/%s was rewritten:"
+    assert stop.startswith(stop_text("it could not be synced with `main`: `origin/%s was rewritten:"
                                      " it is at %s and no longer holds %s"
                                      % (FLOW, new, t.approved_tip)).split("\n\nThe issue")[0])
     assert (t.labels(7), t.pr_tip()) == (["needs-human", "orch:done"], new)
@@ -981,8 +981,8 @@ def test_a_pr_retargeted_on_github_is_set_aside_before_any_sync_naming_both_base
     before = commit_of(t.side)
 
     assert t.tick() == 0
-    assert_set_aside(t, "its base on GitHub is uat, but the flow in its side checkout %s records"
-                     " main" % t.side)
+    assert_set_aside(t, "its base on GitHub is `uat`, but the flow in its side checkout `%s`"
+                     " records `main`" % t.side)
     assert (commit_of(t.side), t.pr_tip()) == (before, t.approved_tip)
 
 
@@ -992,7 +992,7 @@ def test_a_side_checkout_on_another_branch_than_the_pr_s_is_set_aside_before_any
     record_base(t.root, other, "main")
 
     assert t.tick() == 0
-    assert_set_aside(t, "its branch is %s, but its side checkout %s is on %s"
+    assert_set_aside(t, "its branch is `%s`, but its side checkout `%s` is on `%s`"
                      % (FLOW, t.side, other))
     assert t.pr_tip() == t.approved_tip
 

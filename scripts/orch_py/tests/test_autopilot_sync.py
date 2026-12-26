@@ -12,7 +12,7 @@ import pytest
 
 from conftest import AUTOPILOT, CLAUDE, hold_flow, marker_of, orch_autopilot, snapshot
 from test_autopilot import checkout
-from test_autopilot_questions import held, run_ap, text_file
+from test_autopilot_questions import OPEN_FENCE, held, run_ap, shown_as_text, text_file
 
 AUTO_SYNC = "orchestrator.autopilot.auto-sync"
 
@@ -133,6 +133,15 @@ def test_sync_dropped_posts_the_intents_with_the_auto_sync_wording_and_releases(
     assert seed.claim_held(145) is False
 
 
+def test_sync_dropped_shows_its_next_steps_as_text_after_intents_leaving_a_fence_open(
+        root, seed, tmp_path, syncing):
+    assert run_ap(seed, root, AUTOPILOT, "sync-dropped",
+                  text_file(tmp_path, "open.txt", OPEN_FENCE)) == 0
+    [comment] = seed.comments_of(145)
+    assert shown_as_text(comment) == [
+        line for line in dropped_comment("Before it:", AUTO_WORDING).split("\n") if line]
+
+
 def test_sync_dropped_with_a_bad_auto_sync_warns_and_still_lands_the_manual_stop(
         root, seed, capsys, syncing, dropped):
     git = checkout(root, local={AUTO_SYNC: "maybe"})
@@ -177,6 +186,23 @@ def test_sync_fail_stops_the_sync_keeping_orch_sync_and_resume_lifts_it(
 
     assert run_ap(seed, root, CLAUDE, "resume", "145") == 0
     assert sorted(seed.labels_of(145)) == ["orch:done", "orch:sync"]
+
+
+# Each reason and the lines before the next steps shown as text; the rest of
+# the reason is code.
+@pytest.mark.parametrize("reason, opening", [
+    ("push rejected:\n```\nmake", ["Autopilot failed in the sync: push rejected:"]),
+    ("```sh\nmake", ["Autopilot failed in the sync:"]),
+    ("```sh\nmake\n```\nrejected", ["Autopilot failed in the sync:", "rejected"]),
+], ids=["text, then an open fence", "begins with an open fence", "begins with a closed fence"])
+def test_sync_fail_shows_its_next_steps_as_text_and_a_fence_in_the_reason_as_code(
+        root, seed, syncing, reason, opening):
+    assert run_ap(seed, root, AUTOPILOT, "sync-fail", reason) == 0
+    [comment] = seed.comments_of(145)
+    assert shown_as_text(comment) == [marker_of("failure", "sync"), *opening, (
+        "The issue is labelled needs-human; nothing is retried automatically except a usage-limit"
+        " stop labelled `orch:limited`. Remove the label to have the watcher start the sync"
+        " again.")]
 
 
 def test_sync_fail_with_an_empty_reason_is_refused_before_any_read(

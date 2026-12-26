@@ -215,7 +215,7 @@ def tick_unreached(t, seconds=0):
     assert t.tick(push_through=unanswered_push(lands=False)) == 0
 
 
-NOT_REACHED = "for an hour it could not be synced with main; the last reason: " + UNANSWERED
+NOT_REACHED = "for an hour it could not be synced with `main`; the last reason: " + UNANSWERED
 
 
 def test_an_hour_of_syncs_not_reaching_origin_makes_the_sync_stop(t):
@@ -259,7 +259,7 @@ def test_a_sync_that_finds_nothing_to_push_is_warned_of(t, capsys):
     assert_untouched(t)
     assert capsys.readouterr().err == (
         "orch: PR #12: not synced with main: its side checkout had nothing to push, though GitHub"
-        " says the PR lacks main's tip - the next tick tries again\n")
+        " says the PR lacks `main`'s tip - the next tick tries again\n")
 
 
 def test_an_hour_of_syncs_that_find_nothing_to_push_makes_the_sync_stop(t):
@@ -273,8 +273,8 @@ def test_an_hour_of_syncs_that_find_nothing_to_push_makes_the_sync_stop(t):
         assert_untouched(t)
     t.after(HOUR)
     assert t.tick(gh_class=late(behind)) == 0
-    assert_sync_stopped(t, "for an hour it could not be synced with main; the last reason: its side"
-                           " checkout had nothing to push, though GitHub says the PR lacks main's"
+    assert_sync_stopped(t, "for an hour it could not be synced with `main`; the last reason: its side"
+                           " checkout had nothing to push, though GitHub says the PR lacks `main`'s"
                            " tip")
 
 
@@ -297,7 +297,7 @@ def assert_sync_stopped(t, why, stops=1):
     assert (t.labels(7), t.seed.claim_held(7)) == (["needs-human", "orch:done"], False)
 
 
-REFUSED = "it could not be synced with main: error: no space"
+REFUSED = "it could not be synced with `main`: `error: no space`"
 
 
 def test_a_refused_sync_is_stopped_and_made_at_the_same_head_once_the_label_is_gone(t, capsys):
@@ -325,7 +325,7 @@ def test_a_branch_rewritten_on_origin_is_never_pushed_over_only_stopped(t):
     assert t.tick() == 0
     assert t.pr_tip() == new
     [stop] = t.seed.comments_of(7)
-    assert ("it could not be synced with main: origin/%s was rewritten: it is at %s and no longer"
+    assert ("it could not be synced with `main`: `origin/%s was rewritten: it is at %s and no longer"
             " holds %s" % (WIDGET.branch, new, before)) in stop
     assert t.labels(7) == ["needs-human", "orch:done"]
 

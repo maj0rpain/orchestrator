@@ -26,6 +26,7 @@ from orch.batch_pr import BatchPr
 from orch.batch_suspects import suspect_failed, suspect_synced
 from orch.common import stdout_write, warn
 from orch.gh import GhFailed, Merged, gh_reason
+from orch.markdown import code_span
 from orch.merge_approval import Approver, QueuedPr
 from orch.merge_queue import Move, turn_of
 from orch.merge_settle import LastMerge, base_settled, settle_start
@@ -95,8 +96,9 @@ def pr_left_in(run: QueueRun, pr: QueuedPr, state: WorkState) -> None:
 
 class MergeEnd(NamedTuple):
     """What a call to merge a PR came to: whether GitHub <merged> it, and its
-    <refusal>, why it did not; "" too for a head that moved and for a call that is
-    <unanswered>, which may have merged it."""
+    <refusal>, why it did not, for a comment, GitHub's reason in it a code span; ""
+    too for a head that moved and for a call that is <unanswered>, which may have
+    merged it."""
 
     merged: bool
     refusal: str = ""
@@ -128,7 +130,7 @@ def merge_at_head(run: QueueRun, pr: Union[QueuedPr, BatchPr]) -> MergeEnd:
     if answer.head_moved:
         warn("PR #%d: not merged: its head is no longer %s" % (pr.number, pr.head))
         return MergeEnd(False)
-    return MergeEnd(False, "GitHub refused to merge it: " + answer.reason)
+    return MergeEnd(False, "GitHub refused to merge it: " + code_span(answer.reason))
 
 
 def front_merge(run: QueueRun, pr: QueuedPr, tip: str) -> str:

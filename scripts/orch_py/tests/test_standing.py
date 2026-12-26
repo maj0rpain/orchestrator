@@ -442,6 +442,18 @@ def test_a_stop_adds_needs_human_drops_limited_comments_under_its_marker_and_rel
     assert seed.comments_of(56) == [marker_of(kind, phase) + "\n" + prose]
 
 
+def test_a_refusal_puts_a_detail_beginning_with_a_fence_on_its_own_line_and_closes_it(
+        seed, chain_of):
+    tr_seed(seed, 56, "orch:spec", "orch:running")
+
+    standing_stop(chain_of(56), "refusal", "spec", "```\nno plan")
+
+    assert seed.comments_of(56) == [
+        marker_of("refusal", "spec") + "\nAutopilot refused to run the spec phase:\n\n```\nno plan"
+        "\n```\n\nThe issue is labelled needs-human. Remove the label once this is settled and the"
+        " watcher picks the spec phase up again.\n"]
+
+
 @pytest.mark.parametrize("fail, landed", [
     (("adapter_issue_relabel", 0),
      "could not add needs-human, remove orch:limited on issue #57: HTTP 500 - writes that"
