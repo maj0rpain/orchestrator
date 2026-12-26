@@ -102,9 +102,9 @@ from orch.common import (capture, err_line, file_write_atomic, json_object, plai
 from orch.flow_state import now
 from orch.gh import ClaimRow, FlowRow, StateRow, label_listed
 from orch.issue_timeline import Entry
-from orch.merge_approval import MERGE_LABEL, LandedPr, OpenPrs, QueuedPr
+from orch.merge_approval import MERGE_LABEL, FlowPr, LandedPr, OpenPrs, QueuedPr
 from orch.needs_human import Pending, may_need_human, pending_of, pending_unknown
-from orch.queue_work import BaseWork, LeftOut, Subject, Work, WorkPr, WorkState, subject_of
+from orch.queue_work import BaseWork, LeftOut, Subject, Work, WorkState
 from orch.standing import (STANDING_HUMAN_LABEL, STANDING_SYNC_PHASE, Standing, host_id,
                            standing_of)
 
@@ -129,15 +129,6 @@ Part = Dict[str, Any]
 CONFLICTS = (LeftOut.BASE_CONFLICT.value, LeftOut.CONFLICT_IN_SESSION.value)
 # What the last file says of a PR it does not list, where it already held the batch.
 NEWLY_APPROVED: Item = {"in_batch": False, "left_out": LeftOut.LATER.value}
-
-
-class MergedPr(NamedTuple):
-    """A PR the watcher merged, as merge_queue names it: the <issue> of its flow, its
-    <number> and its <title>."""
-
-    issue: int
-    number: int
-    title: str
 
 
 class DoneListing(NamedTuple):
@@ -269,6 +260,43 @@ def _human_item_now(row: StateRow, standing: Standing, last_item: Optional[Item]
     if last_item is None and (last_seen_at is None or standing.session_phase()):
         return _human_item(row, pending_unknown(standing)), last_seen_at
     return last_item, last_seen_at
+
+
+def _pr_item(pr: FlowPr) -> Item:
+    """What each item of merge_queue that names <pr> opens with."""
+    return {"issue": pr.issue, "title": pr.title, "pr": pr.number}
+
+
+def _approved_items(queued: Iterable[QueuedPr], last: Part, unchecked: Container[int],
+                    ) -> List[Item]:
+    """The approved PRs: those of <queued>, then the <unchecked>, by number, each of which
+    keeps its entry in <last>, the last file's part."""
+    items = [{**_pr_item(pr.flow_pr()), "base": pr.base} for pr in queued]
+    return items + [item for item in last["approved"] if item["pr"] in unchecked]
+
+
+def _open_batches_carried_over(approved: Iterable[Item], last: Part,
+                               batches: Mapping[str, int]) -> List[Item]:
+    """The items <approved>, each with the open batch PR of its base, by <batches>, and
+    what <last>, the last file's part, says of the PR and that batch, none having a reason
+    yet. A batch PR that <last> already has holds the PRs it held, until batch_open or
+    batch_gone tells. It left out each other PR for the reason <last> has, or before the PR
+    was approved where <last> does not list it. Of any other batch PR nothing is known
+    yet."""
+    last_items = {(item["base"], item["pr"]): item for item in last["approved"]}
+    last_batches = {item["base"]: item["batch_pr"]
+                    for item in [*last["work"], *last["approved"]] if item["batch_pr"]}
+    items = []
+    for item in approved:
+        base = item["base"]
+        batch_pr = batches.get(base)
+        last_item = last_items.get((base, item["pr"]), NEWLY_APPROVED)
+        is_last_batch = batch_pr is not None and last_batches.get(base) == batch_pr
+        items.append({**item, "in_batch": is_last_batch and last_item["in_batch"],
+                      "batch_pr": batch_pr,
+                      "left_out": last_item["left_out"] if is_last_batch else None,
+                      "reason": None})
+    return items
 
 
 def _batch_over(items: Iterable[Item]) -> None:
@@ -454,61 +482,66 @@ class StatusFile:
     def queue_read(self, read_at: str, queued: Iterable[QueuedPr], unchecked: Container[int],
                    batches: Mapping[str, int], bases: Container[str]) -> None:
         """The merge queue is about to take its steps on the approvals read at
-        <read_at>: <queued> are its PRs, those of each base in its queue's order, and
-        <unchecked>, by number, those whose approval could not be checked, which keep
-        their last entry, after the others of their base. <batches> are the open batch
-        PRs, by base, each of which holds the PRs it held until batch_open or batch_gone
-        tells. One the last file already held left out each other PR for the reason the
-        file has, or before it was approved where the file has none of it. <bases> are
-        those the queue takes a step on. The work under way on each of them stays until
-        base_left tells, as it does on the base of a PR of <unchecked>; on any other there
-        is none."""
+        <read_at>: <queued> are its PRs, those of each base in its queue's order,
+        <unchecked>, by number, those whose approval could not be checked, <batches> the
+        open batch PRs, by base, and <bases> those the queue takes a step on. The work
+        under way on each of <bases> stays until base_left tells, as it does on the base
+        of a PR of <unchecked>; on any other there is none."""
         # The approvals are newer than every listing made so far.
         self.on_human_since_queue.clear()
         last = self.parts.get(MERGE_QUEUE, {"work": [], "approved": [], "merged": []})
-        items = [{"issue": pr.issue, "title": pr.title, "pr": pr.number, "base": pr.base}
-                 for pr in queued]
-        items += [dict(item) for item in last["approved"] if item["pr"] in unchecked]
-        last_items = {(item["base"], item["pr"]): item for item in last["approved"]}
-        last_batches = {item["base"]: item["batch_pr"]
-                        for item in [*last["work"], *last["approved"]] if item["batch_pr"]}
-        for item in items:
-            batch_pr = batches.get(item["base"])
-            last_item = last_items.get((item["base"], item["pr"]), NEWLY_APPROVED)
-            is_last_batch = batch_pr is not None and last_batches.get(item["base"]) == batch_pr
-            item.update(in_batch=is_last_batch and last_item["in_batch"], batch_pr=batch_pr,
-                        left_out=last_item["left_out"] if is_last_batch else None, reason=None)
-        self.unchecked_prs = {item["pr"] for item in items if item["pr"] in unchecked}
-        self.unchecked_bases = {item["base"] for item in items if item["pr"] in unchecked}
-        self.base_conflicts = {item["pr"]: item["reason"] in CONFLICTS
-                               for item in last["approved"] if item["pr"] in unchecked}
-        self.last_work = {item["base"]: item for item in last["work"]}
-        worked = [pr for item in last["work"] for pr in item["prs"]]
-        self.pr_titles = {pr["pr"]: pr.get("title") for pr in [*worked, *last["approved"], *items]}
+        listed = _approved_items(queued, last, unchecked)
+        approved = _open_batches_carried_over(listed, last, batches)
+        self._unchecked_keep(approved, last, unchecked)
+        self._last_work_keep(approved, last)
         work = [item for base, item in self.last_work.items()
                 if base in bases or base in self.unchecked_bases]
         self.parts[MERGE_QUEUE] = {**last, "read_at": read_at, "work": work,
-                                   "approved": sorted(items, key=lambda item: item["base"])}
+                                   "approved": sorted(approved, key=lambda item: item["base"])}
 
-    def pr_landed(self, pr: LandedPr) -> None:
-        """The base of <pr> has its head, and GitHub has yet to show it as merged. It
-        landed in the batch the last file has it in, if any. One the list of merges has as
-        merged in a batch is no work of its own, so it is passed by."""
+    def _unchecked_keep(self, approved: Sequence[Item], last: Part,
+                        unchecked: Container[int]) -> None:
+        """Keeps what the steps ask of the PRs of <approved> that are <unchecked>, by
+        number: which they are, their bases, and whether each conflicts with its base. That
+        is by the reason it has in <last>, the last file's part, as <approved> has none
+        yet."""
+        unchecked_items = [item for item in approved if item["pr"] in unchecked]
+        self.unchecked_prs = {item["pr"] for item in unchecked_items}
+        self.unchecked_bases = {item["base"] for item in unchecked_items}
+        self.base_conflicts = {item["pr"]: item["reason"] in CONFLICTS
+                               for item in last["approved"] if item["pr"] in unchecked}
+
+    def _last_work_keep(self, approved: Sequence[Item], last: Part) -> None:
+        """Keeps what the items of the work under way are built from: that of <last>, the
+        last file's part, by base, and the newest title known of each PR. A title in
+        <approved> is newer than one of the approved PRs of <last>, and that newer than one
+        of its work, which may be of a PR no longer approved."""
+        self.last_work = {item["base"]: item for item in last["work"]}
+        worked = [pr for item in last["work"] for pr in item["prs"]]
+        self.pr_titles = {item["pr"]: item.get("title")
+                          for item in [*worked, *last["approved"], *approved]}
+
+    def pr_landed(self, landed: LandedPr) -> None:
+        """The base of the PR <landed> has its head, and GitHub has yet to show it as
+        merged. It landed in the batch the last file has it in, if any. One the list of
+        merges has as merged in a batch is no work of its own, so it is passed by."""
+        pr = landed.pr
         merges = [*self.parts[MERGE_QUEUE]["merged"], *self.merges]
         if any(item["pr"] == pr.number and item.get("batch_pr") for item in merges):
             return
         self.pr_titles[pr.number] = pr.title
-        self.work_on(pr.base).landed(self._last_batch_of(pr) or subject_of([pr]))
+        self.work_on(landed.base).landed(self._last_batch_of(landed) or Subject(prs=(pr,)))
 
-    def _last_batch_of(self, pr: LandedPr) -> Optional[Subject]:
-        """The batch that holds <pr> by the last file's work under way on its base, None
-        where that has it in none."""
-        last = self.last_work.get(pr.base)
+    def _last_batch_of(self, landed: LandedPr) -> Optional[Subject]:
+        """The batch that holds the PR <landed> by the last file's work under way on its
+        base, None where that has it in none. The PR is told by its issue and number alone,
+        as it may have been renamed since."""
+        last = self.last_work.get(landed.base)
         if last is None or last["batch_pr"] is None:
             return None
-        batch = Subject(last["batch_pr"],
-                        tuple(WorkPr(held["issue"], held["pr"]) for held in last["prs"]))
-        return batch if WorkPr(pr.issue, pr.number) in batch.prs else None
+        prs = tuple(FlowPr(held["issue"], held["pr"], held.get("title")) for held in last["prs"])
+        is_held = any((pr.issue, pr.number) == (landed.pr.issue, landed.pr.number) for pr in prs)
+        return Subject(last["batch_pr"], prs) if is_held else None
 
     def conflict_judged(self, pr: int, found: bool) -> None:
         """Whether PR #<pr> conflicts with the newest commit of its base: <found>."""
@@ -595,7 +628,7 @@ class StatusFile:
         """What <work> alone says of <base>. The state goes on since the last file's item
         where that is in it with the same PRs, or the same batch PR, but that a merge has
         <base> settle anew."""
-        prs = [{"issue": pr.issue, "title": self.pr_titles.get(pr.number), "pr": pr.number}
+        prs = [_pr_item(pr._replace(title=self.pr_titles.get(pr.number)))
                for pr in work.subject.prs]
         item = {"base": base, "state": work.state.value, "since": now(self.clock),
                 "batch_pr": work.subject.batch_pr, "prs": prs}
@@ -613,7 +646,7 @@ class StatusFile:
         self.on_human.add(int(issue))
         self._prs_leave(lambda of, _: of == int(issue))
 
-    def prs_merged(self, prs: Sequence[MergedPr], at: int, batch_pr: Optional[int]) -> None:
+    def prs_merged(self, prs: Sequence[FlowPr], at: int, batch_pr: Optional[int]) -> None:
         """The watcher merged <prs> at the epoch <at>, in the batch PR #<batch_pr>, None
         for a PR merged alone, and none is approved any more. Telling it again changes
         nothing."""
@@ -621,8 +654,8 @@ class StatusFile:
         self._prs_leave(lambda _, pr: pr in merged)
         if batch_pr is not None:
             _batch_over(item for item in self._approved() if item["batch_pr"] == batch_pr)
-        self.merges += [{"issue": pr.issue, "title": pr.title, "pr": pr.number,
-                         "merged_at": epoch_iso(at), "batch_pr": batch_pr} for pr in prs]
+        self.merges += [{**_pr_item(pr), "merged_at": epoch_iso(at), "batch_pr": batch_pr}
+                        for pr in prs]
 
     # --- the merge queue ---
 
@@ -695,7 +728,7 @@ class StatusFile:
         open_prs = self.done and self.done.open_prs()
         if open_prs is None:
             return None
-        items = [{"issue": issue, "title": self.titles.get(issue), "pr": pr.number}
+        items = [_pr_item(FlowPr(issue, pr.number, self.titles.get(issue)))
                  for issue in self.done.issues for pr in open_prs.of_issue(issue)
                  if not (pr.draft or label_listed(pr.labels, MERGE_LABEL))]
         return {"read_at": self.done.read_at, "items": items}

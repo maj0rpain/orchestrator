@@ -20,7 +20,7 @@ from typing import Any, List, NamedTuple, Optional, Sequence
 
 from orch.markdown import code_span
 from orch.marked_comment import marked_comment_write
-from orch.merge_approval import QueuedPr
+from orch.merge_approval import FlowPr, QueuedPr
 
 # The kind of the marked comment, naming the batch PR, that gives its batch up.
 GIVEN_UP_KIND = "given-up"
@@ -45,6 +45,10 @@ class BatchedPr(NamedTuple):
     issue: int
     number: int
     head: str
+
+    def flow_pr(self) -> FlowPr:
+        """Which PR of a flow it is. The batch record names no title."""
+        return FlowPr(self.issue, self.number, None)
 
 
 class BatchRecord(NamedTuple):

@@ -35,8 +35,8 @@ from orch.common import (file_write_atomic, plain_number, read_text, rm_f_or_rai
 from orch.gh import GhFailed, gh_reason
 from orch.markdown import code_span
 from orch.marked_comment import marked_comment_write
-from orch.merge_approval import QueuedPr
-from orch.status_file import MergedPr, StatusFile
+from orch.merge_approval import FlowPr, QueuedPr
+from orch.status_file import StatusFile
 from orch.tick_step import TickRun, github_paused
 
 # The kinds of the marked comments on a PR of a merged batch: that it was merged,
@@ -61,7 +61,7 @@ class Landing(NamedTuple):
     at: int
     untold: List[int]
     unlooked: List[int]
-    prs: List[MergedPr]
+    prs: List[FlowPr]
 
     def due(self, now: int) -> bool:
         """Whether anything owed can be paid at the epoch <now>."""
@@ -87,7 +87,7 @@ def landing_start(main: str, batch: BatchPr, prs: Sequence[QueuedPr], at: int) -
     the epoch <at>, its record written under <main>."""
     numbers = [pr.number for pr in prs]
     landing = Landing(batch.number, batch.base, batch.head, at, untold=numbers, unlooked=numbers,
-                      prs=[MergedPr(pr.issue, pr.number, pr.title) for pr in prs])
+                      prs=[pr.flow_pr() for pr in prs])
     _landing_keep(main, landing)
     return landing
 
@@ -120,7 +120,7 @@ def _landing_read(main: str, batch: int) -> Optional[Landing]:
     where it does not read as one."""
     try:
         kept = json.loads(read_text(landing_path(main, batch)) or "")
-        prs = [MergedPr(issue, number, title) for issue, number, title in kept.get("prs", [])]
+        prs = [FlowPr(issue, number, title) for issue, number, title in kept.get("prs", [])]
         landing = Landing(batch, kept["base"], kept["commit"], kept["at"], list(kept["untold"]),
                           list(kept["unlooked"]), prs)
     except (ValueError, RecursionError, KeyError, TypeError, AttributeError):

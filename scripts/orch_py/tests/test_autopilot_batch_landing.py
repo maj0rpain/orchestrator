@@ -7,6 +7,8 @@ Each case asserts the PRs' states, comments and labels, the claims and records
 left, and the tick's messages."""
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from orch.common import rm_rf_or_raise
@@ -188,10 +190,18 @@ def test_a_merge_that_did_not_happen_leaves_no_pr_with_a_comment(t, capsys, answ
     assert (t.merged(12, 13, 14), [t.notes(pr) for pr in (12, 13, 14)]) == ([False] * 3, [[]] * 3)
 
 
+def untitled(t, batch):
+    """The landing record of the batch PR #<batch> names PR #12 with no title."""
+    record = json.loads(t.text("batch-landing/%d" % batch))
+    record["prs"][0] = [7, 12, None]
+    t.put("batch-landing/%d" % batch, json.dumps(record))
+
+
 @pytest.mark.parametrize("lose", [
     lambda t, batch: rm_rf_or_raise(t.path("batch-landing")),
     lambda t, batch: t.put("batch-landing/%d" % batch, "{"),
-], ids=["gone", "unreadable"])
+    untitled,
+], ids=["gone", "unreadable", "a PR with no title"])
 def test_a_lost_record_costs_only_the_comments_still_missing(t, capsys, lose):
     batch = ready(t, capsys)
     t.seed.fail_times("adapter_pr_comment", 1, "HTTP 502")
