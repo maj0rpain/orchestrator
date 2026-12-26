@@ -25,7 +25,7 @@ from test_autopilot_breakage_exemption import repairs
 from test_autopilot_merge import LABEL
 from test_autopilot_merge_queue import (FAILED, LOOK, MERGE_COMMIT, NOON, OLDER, OLDEST,
                                         QUEUE_PART, RELEASE, TIP, Queue, SilentGh,
-                                        assert_sync_was_due, between)
+                                        assert_sync_was_due, between, fixture_at_tip)
 from test_autopilot_status_file import OperationsGh
 from test_autopilot_tick import NOW, TickCountingGh, head_of
 
@@ -170,14 +170,7 @@ class Batches(Queue):
         self.seed.checks(batch, "all", "green")
 
 
-@pytest.fixture
-def t(tmp_path, seed, proc, claude_bin, monkeypatch):
-    # The tick enters the main checkout: the case's directory is restored
-    # after it.
-    monkeypatch.chdir(tmp_path)
-    queue = Batches(tmp_path, seed, proc, claude_bin)
-    queue.base(TIP)
-    return queue
+t = fixture_at_tip(Batches)
 
 
 def newer_comments(t, pr):
