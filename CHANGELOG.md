@@ -1,5 +1,11 @@
 # Changelog
 
+## 7.15.8
+
+The docstring of `ci_counted_scopes` no longer calls itself the one owner of which checks count for a PR (#6796). It names `ci_look_counted`, which applies the same rule to a look that already holds both scopes, says a change to the rule is made in both, and gives the reason they share no helper. Behaviour does not change.
+
+The dashboard page's code for the repo buttons and the card of the chosen repo is tidied (#6855). A repo whose autopilot and history both need an update is recognised by its states and no longer by two texts being spelled alike, one test says whether a history is known, the pause helpers are named for where their text shows, the card is given its repo, and the look of a card is declared once in the stylesheet. What the page shows and how it looks do not change.
+
 ## 7.15.7
 
 The lens bench no longer leaves a git running when INT or TERM reaches it while it adds the snapshot's worktree or reads the lens definition (#6785). A stop that arrives while one of those gits runs is now recorded instead of raised: the bench waits for that git to end, then cleans up and exits 130 before its next step, printing no git error even when the same Ctrl-C ended git too.
