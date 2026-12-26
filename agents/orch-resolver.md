@@ -190,7 +190,8 @@ checked out in the driver's checkout.
    it, or one whose step 3 `ticket merge` exits 3 again - falls back to
    rebuilding the ticket alone: `bash "$ORCH" ticket-worktree remove <n>
    --unmerged`, which first aborts a `git am`, then a rebase, left in
-   progress and removes nothing with force, and queue the ticket to run
+   progress, drops the ticket's saved report before it deletes the unmerged
+   branch, and removes nothing with force, and queue the ticket to run
    alone.
 
 ## Merge resolutions

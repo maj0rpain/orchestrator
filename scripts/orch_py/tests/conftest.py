@@ -1299,6 +1299,16 @@ def wt_path(root, n):
     return str(wt_dir(root, n))
 
 
+def save_report(repo, n):
+    """Ticket <n>'s report saved where `ticket report save` keeps it."""
+    write(repo, Path(".orchestrator", "reports", "%s.md" % n), "Ticket: #%s" % n)
+
+
+def has_report(repo, n):
+    """Whether ticket <n> has a saved report under the checkout at <repo>."""
+    return (repo / ".orchestrator" / "reports" / ("%s.md" % n)).exists()
+
+
 def no_worktrees(root, fake_class=FakeGit):
     """A checkout at <root> on TICKET_PARENT, its worktree list holding no
     worktrees, held by a <fake_class> fake, FakeGit unless another is

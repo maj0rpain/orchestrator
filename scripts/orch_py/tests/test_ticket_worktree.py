@@ -5,9 +5,10 @@ same-named tag (#2337) and a ticket branch with no upstream (#1152). The
 cases of the bash ticket-worktree sections: `add`, `list` and `remove`, the
 ticket facts read with no ticket worktree, on a detached HEAD and through an
 adapter in another checkout, the back-out after a failed add, the teardown's
-refusals, its failed worktree step through `remove` and its failed branch
-step called directly. The cases that read no real git state - the argument
-and usage refusals of `add` and `list`, list with no ticket worktrees,
+refusals, its failed worktree step through `remove`, its failed branch
+step called directly, and what `remove` does with the ticket's saved report.
+The cases that read no real git state - the argument and usage
+refusals of `add` and `list`, list with no ticket worktrees,
 remove's refusals of an unknown flag and of a ticket with no worktree at all -
 run through fake_tw instead, on a FakeGit listing no worktrees. Three more run
 through tw_in on a fake: add's refusals of an existing ticket branch, on
@@ -22,9 +23,9 @@ from pathlib import Path
 import pytest
 
 from conftest import (TICKET7, TICKET_PARENT, added, am_stopped, committed, died_of, files_under,
-                      git_of, has_branch, lock_ref, mid_rebase, move_elsewhere, no_worktrees,
-                      orch_tw, rebasing, run_git, run_git_failing, stopped_am,
-                      stopped_am_in_rebase, tip, worktree_add, wt_path)
+                      git_of, has_branch, has_report, lock_ref, mid_rebase, move_elsewhere,
+                      no_worktrees, orch_tw, read_only, rebasing, run_git, run_git_failing,
+                      save_report, stopped_am, stopped_am_in_rebase, tip, worktree_add, wt_path)
 from orch import ticket_worktree
 from orch.checkout import BoundCheckout
 from orch.cli import run_context
@@ -316,6 +317,11 @@ def worked(wt, message="ticket work"):
     return run_git(wt, "rev-parse", "HEAD")
 
 
+def forget_parent(repo):
+    """Ticket 7's branch left recording no forked-from branch."""
+    run_git(repo, "config", "--unset", "branch.%s.orchestrator-ticket-parent" % TICKET7)
+
+
 def test_remove_of_a_merged_clean_ticket_takes_the_worktree_and_branch(ticket7_repo, capsys,
                                                                        tmp_path, monkeypatch):
     wt = wt_path(ticket7_repo, 7)
@@ -359,7 +365,7 @@ def test_remove_refuses_an_unmerged_branch_and_unmerged_discards_it(ticket7_repo
 def test_remove_refuses_a_branch_that_records_no_forked_from_branch(ticket7_repo, capsys):
     wt = wt_path(ticket7_repo, 7)
     work = worked(wt)
-    run_git(ticket7_repo, "config", "--unset", "branch.%s.orchestrator-ticket-parent" % TICKET7)
+    forget_parent(ticket7_repo)
 
     assert died_of(capsys, lambda: orch_tw("remove", "7")) == (
         1, "", "orch: branch %s records no forked-from branch - pass --unmerged to discard it\n"
@@ -617,6 +623,103 @@ def test_a_gone_directory_whose_ticket_branch_is_gone_is_cleared_only_by_unmerge
     assert listed(capsys) == "7 %s\n" % wt
     assert teardown_of(ticket7_repo, unmerged=True) == 0
     assert listed(capsys) == ""
+
+
+# --- the saved report of a ticket whose worktree is removed ---------------------------
+
+
+def left_of(repo):
+    """Which of ticket 7's worktree, ticket branch and saved report are
+    there, in that order."""
+    return os.path.exists(wt_path(repo, 7)), has_branch(repo, TICKET7), has_report(repo, 7)
+
+
+@pytest.mark.parametrize("records_parent", [True, False], ids=["unmerged", "no-forked-from-branch"])
+def test_remove_unmerged_drops_the_saved_report_of_the_work_it_discards(ticket7_repo, capsys,
+                                                                        records_parent):
+    worked(wt_path(ticket7_repo, 7))
+    if not records_parent:
+        forget_parent(ticket7_repo)
+    save_report(ticket7_repo, 7)
+
+    assert orch_tw("remove", "7", "--unmerged") == 0
+
+    assert capsys.readouterr() == ("", "")
+    assert left_of(ticket7_repo) == (False, False, False)
+
+
+@pytest.mark.parametrize("flags", [(), ("--unmerged",)], ids=["plain", "unmerged-flag"])
+def test_remove_of_a_merged_ticket_keeps_the_saved_report_that_says_it_landed(ticket7_repo, capsys,
+                                                                              flags):
+    worked(wt_path(ticket7_repo, 7))
+    run_git(ticket7_repo, "merge", "-q", "--ff-only", TICKET7)
+    save_report(ticket7_repo, 7)
+
+    assert orch_tw("remove", "7", *flags) == 0
+
+    assert capsys.readouterr() == ("", "")
+    assert left_of(ticket7_repo) == (False, False, True)
+
+
+def test_remove_unmerged_keeps_the_saved_report_when_there_is_no_ticket_branch(ticket7_repo):
+    run_git(wt_path(ticket7_repo, 7), "checkout", "-q", "--detach")
+    run_git(ticket7_repo, "branch", "-q", "-D", TICKET7)
+    save_report(ticket7_repo, 7)
+
+    assert orch_tw("remove", "7", "--unmerged") == 0
+
+    assert left_of(ticket7_repo) == (False, False, True)
+
+
+def test_remove_unmerged_refused_over_a_dirty_worktree_keeps_the_saved_report(ticket7_repo, capsys):
+    wt = wt_path(ticket7_repo, 7)
+    worked(wt)
+    Path(wt, "README.md").write_text("dirty\n")
+    save_report(ticket7_repo, 7)
+
+    code, _, err = died_of(capsys, lambda: orch_tw("remove", "7", "--unmerged"))
+
+    assert code == 1 and "is dirty" in err
+    assert left_of(ticket7_repo) == (True, True, True)
+
+
+def test_remove_unmerged_stops_when_the_saved_report_cannot_be_removed(ticket7_repo, capsys):
+    worked(wt_path(ticket7_repo, 7))
+    save_report(ticket7_repo, 7)
+
+    with read_only(ticket7_repo / ".orchestrator" / "reports"):
+        assert died_of(capsys, lambda: orch_tw("remove", "7", "--unmerged")) == (
+            1, "", "orch: could not remove ticket #7's saved report\n")
+
+    assert left_of(ticket7_repo) == (True, True, True)
+
+
+def test_remove_unmerged_cut_short_at_a_locked_worktree_leaves_no_saved_report(ticket7_repo,
+                                                                               capsys):
+    wt = wt_path(ticket7_repo, 7)
+    worked(wt)
+    save_report(ticket7_repo, 7)
+    run_git(ticket7_repo, "worktree", "lock", wt)
+
+    code, out, err = died_of(capsys, lambda: orch_tw("remove", "7", "--unmerged"))
+
+    assert (code, out) == (1, "")
+    assert err.endswith("orch: could not remove ticket worktree %s\n" % wt)
+    assert left_of(ticket7_repo) == (True, True, False)
+
+
+def test_remove_unmerged_cut_short_at_the_branch_leaves_no_saved_report(ticket7_repo, capsys):
+    worked(wt_path(ticket7_repo, 7))
+    save_report(ticket7_repo, 7)
+    # git fails on the held lock at once, not after its 100 ms retry.
+    run_git(ticket7_repo, "config", "core.filesRefLockTimeout", "0")
+    lock_ref(ticket7_repo, TICKET7)
+
+    code, out, err = died_of(capsys, lambda: orch_tw("remove", "7", "--unmerged"))
+
+    assert (code, out) == (1, "")
+    assert err.endswith("orch: could not delete branch %s\n" % TICKET7)
+    assert left_of(ticket7_repo) == (False, True, False)
 
 
 # --- the merged check beside a same-named tag (#2337) ---------------------------------
