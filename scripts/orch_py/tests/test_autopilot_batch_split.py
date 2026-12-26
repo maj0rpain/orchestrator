@@ -4,7 +4,7 @@ found and set aside, and what becomes of the suspects meanwhile - run in-process
 through autopilot.run on test_autopilot_merge_batch.py's fixture. The sync of a
 suspect that has its turn alone is test_autopilot_merge_sync.py's. Each case
 asserts the reruns asked for, the batches built, the PRs' states and comments, the
-labels left, and the tick's messages."""
+labels left, the work under way in the status file, and the tick's messages."""
 from __future__ import annotations
 
 import os
@@ -171,8 +171,7 @@ def test_a_rerun_that_does_not_show_yet_is_waited_for_and_then_asked_for_again(t
 
 
 def test_a_rerun_with_no_answer_is_asked_for_again_by_the_next_tick(t, capsys):
-    batch = failing_batch(t, capsys)
-    t.seed.fail_times(RERUN, 1, "HTTP 502")
+    batch = unanswered_rerun(t, capsys)
 
     assert t.tick() == 0
     assert_going_on(t, batch)

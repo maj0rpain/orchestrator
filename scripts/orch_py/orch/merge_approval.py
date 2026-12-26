@@ -716,8 +716,8 @@ class Approver:
         """Returns the approval <seen>, which cannot count for <refusal>: its
         withdrawal comment, then the label off. The whole approval is read
         again just before the comment (changed), and one that changed is left
-        for the next tick to judge. Raises GhFailed on a failed read, having
-        written nothing."""
+        for the watcher's next check of the approvals. Raises GhFailed on a
+        failed read, having written nothing."""
         if self.changed(seen):
             return Upkeep()
         return Upkeep(self.withdraw(seen, returned_text(seen.pr.head_oid, refusal), git))
@@ -726,8 +726,9 @@ class Approver:
         """Records the approval <seen>, a label added by hand with no record
         yet, at the PR's head, which puts the PR in the merge queue as
         <queued>. The whole approval is read again just before the comment
-        (changed), and one that changed is left for the next tick to judge.
-        Raises GhFailed on a failed read, having written nothing."""
+        (changed), and one that changed is left for the watcher's next check of
+        the approvals. Raises GhFailed on a failed read, having written
+        nothing."""
         if self.changed(seen):
             return Upkeep()
         unposted = self.comment(seen.number, "its approval record", record_text(seen.pr.head_oid))
@@ -738,8 +739,9 @@ class Approver:
         @mentioning <handle>: its withdrawal comment, then the label off. Just
         before the comment the claims are read again, then the whole approval
         (changed); where the issue is claimed or the approval changed, the PR
-        stays in the merge queue as <queued>, busy, for the next tick to judge.
-        Raises GhFailed on a failed read, having written nothing."""
+        stays in the merge queue as <queued>, busy, for the watcher's next check
+        of the approvals. Raises GhFailed on a failed read, having written
+        nothing."""
         head, recorded = seen.pr.head_oid, seen.mark.sha
         compared = self.gh.commits_compared(recorded, head)
         # Another watcher may have claimed the issue and synced the PR since
