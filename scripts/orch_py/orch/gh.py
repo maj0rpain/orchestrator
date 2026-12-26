@@ -1228,34 +1228,44 @@ def state_labels_by_issue(text: str) -> Dict[int, Tuple[str, List[str]]]:
 
 
 def merged_by_query(shas: Sequence[str]) -> str:
-    """The GraphQL query behind prs_merged_by: the PRs associated with each
-    commit of <shas>, each commit under an alias of its own."""
+    """The GraphQL query behind prs_merged_by: the queried repository's name
+    and the PRs associated with each commit of <shas>, each commit under an
+    alias of its own and each PR with its repository's name, since GitHub also
+    associates a fork's commit with the upstream's PR that merged it."""
     commits = "".join(
         ' c%d: object(oid: "%s") { ... on Commit { oid associatedPullRequests(first: 100)'
-        " { nodes { number merged baseRefName } } } }" % (i, sha) for i, sha in enumerate(shas))
+        " { nodes { number repository { nameWithOwner } merged baseRefName } } } }" % (i, sha)
+        for i, sha in enumerate(shas))
     return ("query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {"
-            + commits + " } }")
+            " nameWithOwner" + commits + " } }")
 
 
-# The --jq beside it: one line a commit, its SHA and the number and base branch
-# of each merged PR.
+# The --jq beside it: one line a commit, the queried repository's name, the
+# commit's SHA and, for each merged PR, those of another repository included,
+# its number, its repository's name and its base branch. The queried
+# repository's name is taken out first, which leaves the commits alone to walk.
 MERGED_BY_JQ = (
-    ".data.repository[]"
+    ".data.repository | .nameWithOwner as $repository | del(.nameWithOwner)[]"
     ' | if . == null then error("GitHub holds no such commit") else . end'
-    " | [.oid, [.associatedPullRequests.nodes[] | select(.merged)"
-    " | [.number, .baseRefName]]] | tojson"
+    " | [$repository, .oid, [.associatedPullRequests.nodes[] | select(.merged)"
+    " | [.number, .repository.nameWithOwner, .baseRefName]]] | tojson"
 )
 
 
 def merged_by_commit(value: object) -> Tuple[str, List[Tuple[int, str]]]:
     """One decoded MERGED_BY_JQ array as its commit's SHA and the number and
-    base branch of each PR merged by it. Raises Unparsed "gh answered a listing
-    that does not parse" on a value that is not one."""
-    sha, listed = _json_fields(value, _json_filled_string, _json_list)
+    base branch of each PR of the queried repository that merged it, one of
+    another repository left out. Raises Unparsed "gh answered a listing that
+    does not parse" on a value that is not one, a missing repository name
+    included, which is never read as local or as foreign."""
+    own, sha, listed = _json_fields(
+        value, _json_filled_string, _json_filled_string, _json_list)
     merged = []
     for pr in listed:
-        number, into = _json_fields(pr, _json_number, _json_string)
-        merged.append((number, into))
+        number, repository, into = _json_fields(
+            pr, _json_number, _json_filled_string, _json_string)
+        if foreign_end(own, repository, number) is None:
+            merged.append((number, into))
     return sha, merged
 
 
@@ -1792,8 +1802,9 @@ def parse_numbered_lines(text: str) -> List[Tuple[int, str]]:
 def foreign_end(own: str, other: str, n: int) -> Optional[str]:
     """The <owner>/<name>#<n> of issue or PR #n of the repo <other>, where
     that is another repo than <own>, else None. #n is a link's other end,
-    which makes the link a foreign link, or, neither of them a link, the
-    issue of a PR's closing reference or a PR that closed an issue."""
+    which makes the link a foreign link, or, none of them a link, the issue
+    of a PR's closing reference, a PR that closed an issue or a PR that
+    merged a commit."""
     return None if same_repo(own, other) else "%s#%d" % (other, n)
 
 
@@ -2995,9 +3006,10 @@ class Gh:
             COMMIT_CHECKS_QUERY, COMMIT_CHECKS_JQ, check_row, ["oid=" + sha]))
 
     def prs_merged_by(self, shas: Sequence[str], base: str) -> List[int]:
-        """The PRs merged into the branch <base> by the commits <shas>, in the
-        commits' order, each once, in one read. Unparsed on an answer that does
-        not parse or leaves a commit out."""
+        """The Repo's PRs merged into the branch <base> by the commits <shas>,
+        in the commits' order, each once, in one read; a PR of another
+        repository, as a fork's synced commits have, is left out silently.
+        Unparsed on an answer that does not parse or leaves a commit out."""
         answered = dict(json_rows(self._gh(
             ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}",
              "-f", "query=" + merged_by_query(shas), "--jq", MERGED_BY_JQ]

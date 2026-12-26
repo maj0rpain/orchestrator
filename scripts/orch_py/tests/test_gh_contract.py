@@ -2875,37 +2875,73 @@ def test_an_answer_that_is_no_look_at_a_pr_is_unparsed(fixture_gh, answer):
 MERGED_BY = [
     "api", "graphql", "-F", "owner={owner}", "-F", "name={repo}",
     "-f", "query=query($owner: String!, $name: String!)"
-    " { repository(owner: $owner, name: $name) {"
+    " { repository(owner: $owner, name: $name) { nameWithOwner"
     ' c0: object(oid: "%s") { ... on Commit { oid associatedPullRequests(first: 100)'
-    " { nodes { number merged baseRefName } } } }"
+    " { nodes { number repository { nameWithOwner } merged baseRefName } } } }"
     ' c1: object(oid: "%s") { ... on Commit { oid associatedPullRequests(first: 100)'
-    " { nodes { number merged baseRefName } } } } } }" % (SHA, "b" * 40),
-    "--jq", ".data.repository[]"
+    " { nodes { number repository { nameWithOwner } merged baseRefName } } } } } }"
+    % (SHA, "b" * 40),
+    "--jq", ".data.repository | .nameWithOwner as $repository | del(.nameWithOwner)[]"
             ' | if . == null then error("GitHub holds no such commit") else . end'
-            " | [.oid, [.associatedPullRequests.nodes[] | select(.merged)"
-            " | [.number, .baseRefName]]] | tojson"]
+            " | [$repository, .oid, [.associatedPullRequests.nodes[] | select(.merged)"
+            " | [.number, .repository.nameWithOwner, .baseRefName]]] | tojson"]
 
 
 def test_the_prs_merged_by_commits_are_those_into_the_base_once_each_in_the_commits_order(
         fixture_gh):
     # GitHub's answer comes in any order; #9 was merged into another branch,
     # and #7 by both commits, as a rebase merge is.
-    fixture_gh.reply(MERGED_BY, '["%s",[[7,"main"],[6,"main"]]]\n["%s",[[9,"uat"],[7,"main"]]]\n'
-                     % ("b" * 40, SHA))
+    fixture_gh.reply(MERGED_BY, (
+        '["fork/widgets","%s",[[7,"fork/widgets","main"],[6,"fork/widgets","main"]]]\n'
+        '["fork/widgets","%s",[[9,"fork/widgets","uat"],[7,"fork/widgets","main"]]]\n'
+        % ("b" * 40, SHA)))
 
     assert real_gh(fixture_gh).prs_merged_by([SHA, "b" * 40], "main") == [7, 6]
     assert fixture_gh.argvs() == [MERGED_BY]
 
 
+@pytest.mark.parametrize("prs, listed", [
+    ('[8,"other-owner/other-repo","main"],[7,"fork/widgets","main"]', [7]),
+    ('[8,"other-owner/other-repo","main"]', []),
+    ('[7,"other-owner/other-repo","main"],[7,"fork/widgets","main"]', [7]),
+], ids=["beside the Repo's own", "alone", "with the number of the Repo's own"])
+def test_a_pr_of_another_repository_that_merged_a_commit_is_left_out_silently(
+        fixture_gh, capsys, prs, listed):
+    fixture_gh.reply(MERGED_BY, (
+        '["fork/widgets","%s",[%s]]\n["fork/widgets","%s",[]]\n' % (SHA, prs, "b" * 40)))
+
+    assert real_gh(fixture_gh).prs_merged_by([SHA, "b" * 40], "main") == listed
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("own, repository", [
+    ("fork/widgets", "Fork/Widgets"),
+    # The checkout's origin still names the repo by its old name.
+    ("fork/gadgets", "fork/gadgets"),
+], ids=["letter-case", "renamed"])
+def test_a_pr_of_the_repository_github_answers_is_kept_in_one_request(
+        fixture_gh, own, repository):
+    fixture_gh.reply(MERGED_BY, '["%s","%s",[[7,"%s","main"]]]\n["%s","%s",[]]\n'
+                     % (own, SHA, repository, own, "b" * 40))
+
+    assert real_gh(fixture_gh).prs_merged_by([SHA, "b" * 40], "main") == [7]
+    assert fixture_gh.argvs() == [MERGED_BY]
+
+
 @pytest.mark.parametrize("answer", [
-    '["%s",[]]\n' % SHA,
-    '["%s",[[7]]]\n["%s",[]]\n' % (SHA, "b" * 40),
-], ids=["a commit left out", "a PR with no base"])
+    '["fork/widgets","%s",[]]\n' % SHA,
+    '["fork/widgets","%s",[[7,"fork/widgets"]]]\n["fork/widgets","%s",[]]\n' % (SHA, "b" * 40),
+    '["fork/widgets","%s",[[7,null,"main"]]]\n["fork/widgets","%s",[]]\n' % (SHA, "b" * 40),
+    '["fork/widgets","%s",[[7,"","main"]]]\n["fork/widgets","%s",[]]\n' % (SHA, "b" * 40),
+    '[null,"%s",[]]\n[null,"%s",[]]\n' % (SHA, "b" * 40),
+    '["","%s",[]]\n["","%s",[]]\n' % (SHA, "b" * 40),
+], ids=["a commit left out", "a PR with no base", "a PR with no repository",
+        "a PR with an empty repository", "no queried repository", "an empty queried repository"])
 def test_an_answer_that_is_not_the_prs_of_every_commit_is_unparsed(fixture_gh, answer):
     fixture_gh.reply(MERGED_BY, answer)
 
-    with pytest.raises(Unparsed):
-        real_gh(fixture_gh).prs_merged_by([SHA, "b" * 40], "main")
+    assert_listing_unparsed(
+        lambda: real_gh(fixture_gh).prs_merged_by([SHA, "b" * 40], "main"))
 
 
 # --- the CI-evidence reads ---------------------------------------------------

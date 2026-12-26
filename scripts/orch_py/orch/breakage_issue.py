@@ -255,7 +255,8 @@ def _where_text(breakage: Breakage) -> str:
                        % (len(breakage.read), breakage.read[-1]))
         opening = ("The PRs merged by the commits that were read, up to and including the first"
                    " failing one:")
-    merged = bullets(["#%d" % pr for pr in breakage.merged]) or "None: no PR merged them."
+    merged = (bullets(["#%d" % pr for pr in breakage.merged])
+              or "None: no PR of this repository merged them.")
     return "%s\n\n%s\n\n%s" % (bullets(commits), opening, merged)
 
 
