@@ -1326,11 +1326,11 @@ def needs_human_read(tick_run: TickRun, status: StatusFile) -> None:
     one that such a read recorded included. A failed one is warned about and
     stops nothing."""
     gh = tick_run.gh
-    held, err, code = capture(lambda: pauses_held(tick_run.ap, tick_run.main))
+    held, err, code = capture(lambda: github_or_early_held(tick_run.ap, tick_run.main))
     if code:
         warn("the status file keeps its last needs-human issues: " + err_line(err))
         return
-    if any(kind != "usage" for kind, _ in held):
+    if held:
         return
 
     def entries_of(issue: int) -> Optional[List[Entry]]:
@@ -2608,12 +2608,13 @@ def pauses_held(ap: Autopilot, main: str) -> List[Tuple[str, str]]:
     return [(kind, end) for kind, end in ends if end is not None]
 
 
-def looks_held(ap: Autopilot, main: str) -> bool:
-    """Whether a GitHub limit pause or an early pause under the main checkout <main>
-    holds the merge queue's looks between two ticks, changing and saying nothing. The
-    github-reserve and the early pauses are read only where the GitHub limit pause does
-    not hold, and a usage pause, which holds no look, never is. Dies as LimitPause.ends
-    does, and on a github-reserve out of range."""
+def github_or_early_held(ap: Autopilot, main: str) -> bool:
+    """Whether a GitHub limit pause or an early pause holds under the main checkout
+    <main>, changing and saying nothing. Either holds the merge queue's looks between
+    two ticks and the tick's needs-human read for the status file; a usage pause holds
+    neither and is never read. The github-reserve and the early pauses are read only
+    where the GitHub limit pause does not hold. Dies as LimitPause.ends does, and on a
+    github-reserve out of range."""
     now = ap.clock()
     if github_pause(main).ends(now) is not None:
         return True
@@ -2703,8 +2704,8 @@ def tick_verb(ap: Autopilot) -> int:
     end of one that dies; nothing about it stops the tick. The look record
     (orch/queue_look.py), which `tick --queue` reads, is removed as the tick starts
     and written once it is over, but not by one that dies or leaves a GitHub or early
-    pause holding (looks_held); a base it says has yet to settle stays in it until a step
-    finds the base settled."""
+    pause holding (github_or_early_held); a base it says has yet to settle stays in it
+    until a step finds the base settled."""
     settings, main = tick_set_up(ap)
     status = status_file_of(ap, main, settings.cap, settings.slots)
     status.begin()
@@ -2716,7 +2717,7 @@ def tick_verb(ap: Autopilot) -> int:
     # the tick still makes none.
     tick_run = tick_run_of(ap, main)
     end = tick_pass(tick_run, settings, status, record)
-    if not looks_held(ap, main):
+    if not github_or_early_held(ap, main):
         look_record_write(main, end.left)
     status.end(end.paused, lambda: pauses_held(ap, main))
     return 0
@@ -2751,8 +2752,8 @@ def queue_tick_verb(ap: Autopilot) -> int:
     each base branch it says has yet to settle after a merge, and where a look
     finds the wait over or a base settled runs the queue part of a tick at once,
     and nothing else of one. The GitHub limit pause and the early pauses hold
-    it (looks_held), silently, with the record left as it is; a usage pause does not. With no
-    PR to look at and no base settled it makes no GitHub call. With anything to
+    it (github_or_early_held), silently, with the record left as it is; a usage pause does
+    not. With no PR to look at and no base settled it makes no GitHub call. With anything to
     look at it removes the record before it looks and writes it again as it
     ends, so one that dies leaves nothing to look at. A PR whose look failed, or
     started the queue part, is done with until the next tick, whatever the queue
@@ -2760,7 +2761,7 @@ def queue_tick_verb(ap: Autopilot) -> int:
     written as that part is over, its merge_queue alone (StatusFile.queue_part_over),
     and left alone where there was none."""
     settings, main = tick_set_up(ap)
-    if looks_held(ap, main):
+    if github_or_early_held(ap, main):
         return 0
     record = look_record_read(main)
     if not (record.waited or record.settling):
