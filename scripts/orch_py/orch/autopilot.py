@@ -1430,10 +1430,11 @@ def bases_watch(tick_run: TickRun, readings: TickReadings, setting: str,
                 labels_check: Callable[[], None], status: StatusFile) -> BasesWatch:
     """The tick's watch over its base branches (watched_bases, by the
     base-breakage <setting>), whose CI it reads through <readings>, once each:
-    base_watch on each. It lists the open issues of base breakages first, and
-    where that fails it warns and leaves every base for the next tick. A GitHub
-    pause holding ends it. The issues it closes or files it takes from or adds
-    to <readings>. Its BasesWatch, with the issues it stopped and left held."""
+    watched_base_step on each. It lists the open issues of base breakages
+    first, and where that fails it warns and leaves every base for the next
+    tick. A GitHub pause holding ends it. The issues it closes or files it takes
+    from or adds to <readings>. Its BasesWatch, with the issues it stopped and
+    left held."""
     watch = BasesWatch(tick_run, readings, setting, labels_check, status, set(), set())
     try:
         issues = readings.breakages.listed()
@@ -1445,11 +1446,11 @@ def bases_watch(tick_run: TickRun, readings: TickReadings, setting: str,
     for base in watched_bases(tick_run, readings.prs, setting, issues):
         if github_paused(tick_run):
             break
-        base_watch(watch, base, [issue for issue in issues if issue.base == base])
+        watched_base_step(watch, base, [issue for issue in issues if issue.base == base])
     return watch
 
 
-def base_watch(watch: BasesWatch, base: str, issues: List[BreakageIssue]) -> None:
+def watched_base_step(watch: BasesWatch, base: str, issues: List[BreakageIssue]) -> None:
     """<watch>'s step on the branch <base>, whose open breakage issues, oldest
     first, are <issues>. Whatever the base's CI, the newer ones are closed as
     duplicates of the oldest (duplicates_close) and those whose fix was merged are
@@ -1519,6 +1520,12 @@ def work_unread_warn(issue: BreakageIssue, failed: GhFailed) -> None:
          % (issue.number, gh_reason(failed.stderr)))
 
 
+def failing_ci_text(base: str, commit: str) -> str:
+    """How the watcher's messages say that the CI of the branch <base> fails at
+    <commit>."""
+    return "the CI of %s fails at %s" % (base, commit)
+
+
 def failing_base_step(watch: BasesWatch, base: str, ci: BaseCi) -> None:
     """<watch>'s step on the branch <base>, whose CI fails as <ci> says:
     base_rerun, then, where no answer to it is awaited, breakage_file, whose
@@ -1534,7 +1541,7 @@ def failing_base_step(watch: BasesWatch, base: str, ci: BaseCi) -> None:
     if watch.setting == BASE_BREAKAGE_OFF:
         # Watched only for an issue that the tick has just closed.
         return
-    fails = "the CI of %s fails at %s" % (base, ci.judged)
+    fails = failing_ci_text(base, ci.judged)
     try:
         left, fixed_at = aftermath(watch.tick_run.gh, base, ci.commits)
     except GhFailed as failed:
@@ -1652,8 +1659,8 @@ def breakage_open_text(base: str, ci: BaseCi, issue: BreakageIssue) -> str:
     """Why nothing is done about the failing CI <ci> of the branch <base>, whose
     open <issue> may be of an earlier breakage. Raises GhFailed on a failed
     read."""
-    text = "the CI of %s fails at %s: nothing is rerun or filed while issue #%d is open" % (
-        base, ci.judged, issue.number)
+    text = "%s: nothing is rerun or filed while issue #%d is open" % (
+        failing_ci_text(base, ci.judged), issue.number)
     green = newest_green(ci.commits, issue.commit)
     if not green:
         return text
@@ -1667,7 +1674,7 @@ def base_rerun(watch: BasesWatch, base: str, failing: FailingCommit) -> Optional
     failing stretch. Each run GitHub refused, with its reason; None where it accepted
     or did not answer one, whose result is still to come. The next tick, which finds a
     run refused or not answered still due, asks again."""
-    reruns = failed_jobs_rerun(watch.tick_run, "the CI of %s fails at %s" % (base, failing.sha),
+    reruns = failed_jobs_rerun(watch.tick_run, failing_ci_text(base, failing.sha),
                                reruns_due(failing.checks))
     return None if reruns.accepted or reruns.unanswered else reruns.refused
 
@@ -1684,7 +1691,7 @@ def breakage_file(watch: BasesWatch, base: str, ci: BaseCi, failing: FailingComm
     tick_run = watch.tick_run
     gh = tick_run.gh
     fix = watch.setting == BASE_BREAKAGE_FIX
-    fails = "the CI of %s fails at %s" % (base, failing.sha)
+    fails = failing_ci_text(base, failing.sha)
     try:
         results = rerun_results(gh, failing, refused, tick_run.ap.clock())
         if results is None:
@@ -1816,7 +1823,7 @@ def pr_failed(gh, pr: OpenPr) -> Tuple[str, ...]:
 def base_failure(pr: OpenPr, base: BaseCi) -> str:
     """The failing CI <base> of <pr>'s base branch, as a held PR's line in the
     log names it."""
-    return "the CI of %s fails at %s: %s" % (pr.base, base.judged, ", ".join(base.failed))
+    return "%s: %s" % (failing_ci_text(pr.base, base.judged), ", ".join(base.failed))
 
 
 def reported_conflict_sync_request(gh, issue: str, labels_check: Callable[[], None]) -> None:
