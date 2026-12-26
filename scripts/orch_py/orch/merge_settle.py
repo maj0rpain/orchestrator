@@ -27,7 +27,8 @@ from orch.gh import GhFailed, gh_reason
 
 # The longest a base branch is given to settle after a merge, in seconds.
 SETTLE_MAX = 30
-# A settle file's text; the commit is missing where GitHub did not name it.
+# A settle file's text; the commit is missing where GitHub did not name it. Twelve
+# digits at most: a longer number is no epoch, and int may refuse it.
 SETTLE_TEXT = re.compile(r"(?P<at>[0-9]{1,12}) (?P<commit>[0-9a-f]*)")
 
 

@@ -26,6 +26,7 @@ from orch.batch_pr import BatchPr
 from orch.batch_suspects import suspect_failed, suspect_synced
 from orch.common import stdout_write, warn
 from orch.gh import GhFailed, Merged, gh_reason
+from orch.markdown import code_span
 from orch.merge_approval import Approver, QueuedPr
 from orch.merge_queue import Move, turn_of
 from orch.merge_settle import LastMerge, base_settled, settle_start
@@ -54,10 +55,11 @@ class QueueRun(NamedTuple):
     <approver> that found the PRs approved; the tick's <readings>, of the
     bases' CI among them; the <grace>, in seconds, a PR with no checks is waited
     for; the most PRs a merge batch holds, <batch_limit>, 1 for no batches; the
-    tick's <labels_check>, run just before a step's claim; what is <left> to look
-    at before the next tick, a record of this run's own, in which the steps fill in the PRs
-    or batch PRs waited for with only their own CI or mergeability still missing, and the
-    bases yet to settle after a merge; and the <status> of the queue for the status
+    tick's <labels_check>, run before the claim of a step on a PR alone and before a
+    sync request, not before the claims for the merge of a merge batch; what is <left> to
+    look at before the next tick, a record of this run's own, in which the steps fill in
+    the PRs or batch PRs waited for with only their own CI or mergeability still missing,
+    and the bases yet to settle after a merge; and the <status> of the queue for the status
     file, which they tell of the queue, what each open batch PR holds, each PR they merge
     and what they leave each base in (QueueStatus.work_on), and hand to the merge stop,
     which tells it of the PR set aside (stop_contained in orch/tick_step.py)."""
@@ -96,8 +98,9 @@ def pr_left_in(run: QueueRun, pr: QueuedPr, state: WorkState) -> None:
 
 class MergeEnd(NamedTuple):
     """What a call to merge a PR came to: whether GitHub <merged> it, and its
-    <refusal>, why it did not; "" too for a head that moved and for a call that is
-    <unanswered>, which may have merged it."""
+    <refusal>, why it did not, for a comment, GitHub's reason in it a code span; ""
+    too for a head that moved and for a call that is <unanswered>, which may have
+    merged it."""
 
     merged: bool
     refusal: str = ""
@@ -128,7 +131,7 @@ def merge_at_head(run: QueueRun, pr: Union[QueuedPr, BatchPr]) -> MergeEnd:
     if answer.head_moved:
         warn("PR #%d: not merged: its head is no longer %s" % (pr.number, pr.head))
         return MergeEnd(False)
-    return MergeEnd(False, "GitHub refused to merge it: " + answer.reason)
+    return MergeEnd(False, "GitHub refused to merge it: " + code_span(answer.reason))
 
 
 def front_merge(run: QueueRun, pr: QueuedPr, tip: str) -> str:
@@ -155,8 +158,8 @@ def front_sync(run: QueueRun, pr: QueuedPr) -> str:
     files a sync request. A PR synced has its turn begun at its new head, where its
     wait starts at once, so it is finished before any batch, and stays a suspect
     where it was one. A record
-    that could not be moved is warned of: the approval is then withdrawn, by the
-    next tick."""
+    that could not be moved is warned of: the watcher then withdraws the approval
+    when it next checks it."""
     if not still_due("PR #%d" % pr.number, "sync it with " + pr.base,
                      lambda: run.approver.still_queued(pr)):
         return ""

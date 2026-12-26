@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.15.15
+
+The watcher's comments show text from outside as it is, and their next steps stay readable (#6860). A check name, a branch name, GitHub's reason for refusing a merge, a failed step's reason and a session's final reply now stand in a stop comment or a merge batch's give-up comment as inline code. Before, a check named `@octocat/build` mentioned that user, and a name with markdown in it was shown changed. When a question, a re-entry text, a list of dropped intents or a `sync-fail` reason leaves a code fence open, the fence is closed before the plugin's own lines, which GitHub used to show as code. A stop reason that begins with a code fence now starts on a line of its own, so its code is shown as code. The same quoted reasons appear in the watcher's log.
+
+## 7.15.14
+
+The docs and one warning of the merge queue say what it does (#6804, #6806, #6825, #6844). The warning for a wait file of a batch's rerun that cannot be written now names what is lost: the rerun's new wait limit, the note that an Actions run's rerun was accepted, or the status file's word that a rerun is waited for. It said that the PR waits with no limit, which is not true of these files. The glossary and how-it-works say that an approval label added by hand may also be recorded by the merge queue's run between two ticks, so a push after that is not covered, and `orch.sh help` that the tick's label check does not run before the claims for the merge of a merge batch. What the merge queue does is unchanged.
+
 ## 7.15.13
 
 The watcher files no `base-broken` issue while a rerun of a base's failed jobs that GitHub accepted has yet to show (#6819). GitHub can take longer than one tick to show an accepted rerun. The next tick then asked for the same run again, took GitHub's refusal for "could not be rerun" and filed the issue, and with `base-breakage` at `fix` a flow started on it. The watcher now keeps when GitHub accepted each rerun, in `.orchestrator/autopilot/base-reruns` in the main checkout. Such a rerun counts as the failing stretch's one rerun at once, so neither its run nor a newer failing commit is asked for another, and it is waited for until an hour after it was accepted. If GitHub still shows none by then, the issue is filed and says so. Losing the file costs no more than an early issue, as before.

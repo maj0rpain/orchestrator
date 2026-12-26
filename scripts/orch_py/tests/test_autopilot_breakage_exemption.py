@@ -106,7 +106,7 @@ def test_a_fix_with_failing_ci_of_its_own_is_set_aside_and_not_merged(q, newer):
     assert q.tick() == 0
     assert q.merged(14) == [False]
     assert "needs-human" in q.labels(9)
-    assert "its checks failed: build" in q.seed.comments_of(9)[0]
+    assert "its checks failed: `build`" in q.seed.comments_of(9)[0]
 
 
 def test_a_fix_behind_its_failing_base_is_synced_before_it_is_merged(q):

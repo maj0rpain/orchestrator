@@ -196,8 +196,10 @@ orch.sh - deterministic operations for the orchestrator flow
                               checks the ten labels, as the tick does
                               before its first label write - a stale stop,
                               paused or not, a breakage's issue filed, a sync
-                              request or a claim, the merge queue's, a recovery
-                              sync's and a ci or base stop's included -
+                              request or a claim, a recovery sync's, a ci or
+                              base stop's and the merge queue's on a PR alone
+                              included, but not the queue's claims for the
+                              merge of a merge batch -
                               at most once a tick; then deletes session logs
                               older than 14 days and drops history file lines
                               older than a year, then the finished sweep
