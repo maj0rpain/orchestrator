@@ -929,8 +929,13 @@ def refused(key):
     return GitFailure(255, "error: no space\n") if key.endswith("-pushed-tip") else None
 
 
-def test_tips_that_cannot_be_stored_leave_nothing_pushed_and_set_the_pr_aside(t):
+def refused_for_a_tick(t):
+    """A tick whose sync is refused."""
     assert t.tick(config_set_through=refused) == 0
+
+
+def test_tips_that_cannot_be_stored_leave_nothing_pushed_and_set_the_pr_aside(t):
+    refused_for_a_tick(t)
     assert_set_aside(t, "it could not be synced with main: error: no space")
     assert t.pr_tip() == t.approved_tip
 

@@ -983,9 +983,9 @@ def resolve(repo):
 
 def resolved(repo, seed):
     """A conflict's merge resolved and committed, FLOW tracking origin's
-    FLOW, built on <repo> as it stands - for a test starting from another
-    history than resolved_repo's: (the merge commit, origin's main tip it
-    merged)."""
+    FLOW: (the merge commit, origin's main tip it merged). A test takes
+    resolved_repo instead, unless it starts from another history: this builds
+    on <repo> as it stands."""
     tracking(repo)
     theirs = conflicted(repo, seed)
     return resolve(repo), theirs
@@ -994,16 +994,13 @@ def resolved(repo, seed):
 @pytest.fixture(scope="module")
 def resolved_template(repo_template, tmp_path_factory):
     """The resolved_repo fixture's repositories, built once for the module by
-    resolved's steps on a copy of repo_template, a real sync stopping on the
-    conflict: (their directory, the merge commit, origin's main tip it
-    merged). The sync's gh fake has a store of its own, never asked, as the
-    flow records its base."""
+    resolved on a copy of repo_template: (their directory, the merge commit,
+    origin's main tip it merged). The sync's gh fake has a store of its own,
+    never asked, as the flow records its base."""
     base = tmp_path_factory.mktemp("resolved")
-    repo = copied_repo(repo_template, base)
     unasked = FakeStore(str(tmp_path_factory.mktemp("resolved_store")))
-    tracking(repo)
-    theirs = conflicted(repo, unasked)
-    return base, resolve(repo), theirs
+    merge, theirs = resolved(copied_repo(repo_template, base), unasked)
+    return base, merge, theirs
 
 
 @pytest.fixture
