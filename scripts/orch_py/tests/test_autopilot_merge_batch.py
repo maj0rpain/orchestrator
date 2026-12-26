@@ -1044,9 +1044,9 @@ def test_claims_that_cannot_be_pushed_are_warned_of_and_the_batch_is_kept(t, cap
 
 
 def assert_not_merged_after(t, capsys, monkeypatch, change):
-    """The <change> on a batch PR, given as its number, made once the batch was judged
-    and its claims are taken, keeps it from being merged, silently, and the claims are
-    released."""
+    """The <change> on a batch PR, given as its number, made once the batch was judged,
+    just before its claims are taken, keeps it from being merged, silently, and the
+    claims are released."""
     t.full()
     batch = ready(t, capsys)
     t.seed.compared(OLDER, t.head(batch), "diverged")
