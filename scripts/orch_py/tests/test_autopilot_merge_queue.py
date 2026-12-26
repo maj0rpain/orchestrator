@@ -54,6 +54,16 @@ class Queue(Ticker):
         self.seed.compared(TIP, head_of(pr), "diverged")
         self.git.seed("ancestry", TIP, head_of(pr), answer=False)
 
+    def holds(self, pr, contained, merged=None, tip=TIP):
+        """PR #pr's head holds <contained> as the newest commit of its base's
+        chain, whose tip is <tip>; the head is the merge of the commit <merged>
+        of that base, no merge without one."""
+        self.git.commits[head_of(pr)] = {}
+        self.git.seed("newest_chain_commit_in", tip, head_of(pr), answer=contained)
+        self.git.seed("second_parent", head_of(pr), answer=merged)
+        if merged is not None:
+            self.git.seed("ancestry", merged, tip, answer=True)
+
     def merged(self, *prs):
         """Whether each of PRs <prs> is merged."""
         return [self.seed.pr_state_of(pr) == "MERGED" for pr in prs]
@@ -409,12 +419,17 @@ def test_a_base_whose_unfinished_check_is_outside_actions_is_not_being_rerun(t):
     assert t.merged(12) == [True]
 
 
-def test_a_failing_pr_waits_while_a_newer_base_commit_still_runs_checks(t, capsys):
-    t.approved(7, 12)
-    t.seed.checks(12, "all", "failing")
+def newer_commit_runs(t, pr):
+    """The checks of PR #<pr> failed, and those of a newer commit of main still run."""
+    t.seed.checks(pr, "all", "failing")
     t.base(TIP, OLDER)
     t.seed.commit_checks(TIP, RUNNING)
     t.seed.commit_checks(OLDER, PASSED)
+
+
+def test_a_failing_pr_waits_while_a_newer_base_commit_still_runs_checks(t, capsys):
+    t.approved(7, 12)
+    newer_commit_runs(t, 12)
 
     assert t.tick(gh_class=Claimless) == 0
     assert (t.labels(7), t.seed.comments_of(7)) == (["orch:done"], [])
@@ -1173,6 +1188,12 @@ LOOK = "adapter_pr_look"
 LOOK_RECORD = "queue-look"
 
 
+def main_settles(t):
+    """The look record says main has yet to settle, which the next look finds it has, so
+    the queue part runs between two ticks."""
+    t.put(LOOK_RECORD, '{"waited": {}, "settling": ["main"], "done": []}\n')
+
+
 def between(t, seconds=15, gh_class=OperationsGh):
     """`orch.sh autopilot tick --queue`, <seconds> past NOW: the GitHub
     operations it asked for."""
@@ -1670,7 +1691,6 @@ def test_a_github_limit_a_look_meets_leaves_a_settled_base_to_the_next_run(t):
 
 def test_between_ticks_only_the_queue_part_of_a_tick_runs(t):
     waiting(t)
-    status = t.text("status.json")
     t.seed.checks(12, "all", "green")
     t.seed.issue(5, "open", "orch:spec")
     t.seed.issue(8, "open", "orch:done")
@@ -1681,11 +1701,11 @@ def test_between_ticks_only_the_queue_part_of_a_tick_runs(t):
 
     assert t.tick("--queue") == 0
     assert t.merged(12) == [True]
-    # No pickup, sync request, stale cleanup, housekeeping or status file.
+    # No pickup, sync request, stale cleanup or housekeeping.
     assert (t.children.calls, t.seed.claim_held(5)) == ([], False)
     assert (t.labels(5), t.labels(8)) == (["orch:spec"], ["orch:done"])
     assert t.seed.claim_held(9) is True
-    assert (t.text("housekeeping"), t.text("status.json")) == (None, status)
+    assert t.text("housekeeping") is None
 
 
 def test_the_fix_unknown_for_a_failed_listing_is_warned_of_and_merges_nothing(t, capsys):

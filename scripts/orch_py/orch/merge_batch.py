@@ -22,10 +22,12 @@ from orch.merge_approval import QueuedPr
 
 class Batch(NamedTuple):
     """PRs combined on their base's tip: the batch <commit>, the tip itself
-    where no PR was taken, and the PRs <taken>, in the order they were merged."""
+    where no PR was taken, the PRs <taken>, in the order they were merged, and those
+    left out as <conflicting> with that tip or a PR taken before them."""
 
     commit: str
     taken: List[QueuedPr]
+    conflicting: List[QueuedPr]
 
 
 def combined(git, base_tip: str, prs: Iterable[QueuedPr], limit: int) -> Batch:
@@ -35,15 +37,17 @@ def combined(git, base_tip: str, prs: Iterable[QueuedPr], limit: int) -> Batch:
     once the batch is full. Raises GhFailed where git cannot merge one."""
     commit = base_tip
     taken: List[QueuedPr] = []
+    conflicting: List[QueuedPr] = []
     for pr in prs:
         tree = _merged_tree(git, commit, pr)
         if tree is None:
+            conflicting.append(pr)
             continue
         commit = _merge_commit(git, tree, commit, pr)
         taken.append(pr)
         if len(taken) == limit:
             break
-    return Batch(commit, taken)
+    return Batch(commit, taken, conflicting)
 
 
 def conflicts(git, onto: str, pr: QueuedPr) -> bool:

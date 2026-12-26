@@ -5,6 +5,7 @@
 
 const ASK_EVERY_MS = 10_000;
 const ANSWER_WITHIN_MS = 8_000;
+const LISTED_MAX = 5; // the most waiting PRs that are not folded behind a line
 const USAGE_FRESH_SECONDS = 3600; // an older reading of the usage shows its age
 
 const STATES = {
@@ -31,6 +32,37 @@ const REASONS = {
   "ending": "an earlier session is still ending",
   "ci": "held over failing CI, see the watcher's log",
 };
+// What the merge queue leaves a base branch in: <of> is that branch as the line names it.
+const WORK_STATES = {
+  "other-clone": () => "waiting for another autopilot's batch",
+  "leftover": () => "waiting for a leftover batch branch to be deleted",
+  "held": ({ of, failing }) => `held, ${of} CI is failing: ${failing.join(", ")}`,
+  "settling": () => "waiting for the base branch to settle after a merge",
+  "conflict": () => "a conflict is being resolved",
+  "giving-up": () => "the batch is being given up",
+  "session": () => "waiting for a session",
+  "syncing": () => "being synced with its base branch",
+  "rerun": () => "its failed CI is being rerun",
+  "ci": () => "waiting for CI",
+  "merging": () => "being merged",
+  "splitting": () => "a failed batch is being split",
+};
+// Why an approved PR is left out. Those of a batch are as they were when it was built.
+const LEFT_OUT = {
+  "base-conflict": "conflicts with its base branch, and no session is resolving that yet",
+  "conflict-in-session": "conflicts with its base branch, and a session is resolving that",
+  "split": "a failed batch is being split, and the PRs under test go first",
+  "batch-conflict": "left out: it conflicts with a PR of the batch",
+  "checks-failed": "left out: its own checks had failed",
+  "checks-running": "left out: its own checks were still running",
+  "no-checks": "left out: its own checks were missing",
+  "workflows": "left out: it changes workflow files",
+  "batch-full": "left out: the batch is full",
+  "session": "left out: its issue was claimed or in a session",
+  "unread": "left out: it could not be read",
+  "landed": "left out: its base branch had its commits already",
+  "approved-later": "approved after the batch was built",
+};
 const RESULTS = {
   finished: "finished",
   continues: "goes on in another session",
@@ -54,6 +86,7 @@ let answeredAt = null; // when it came
 let chosen = null; // the project the page is narrowed to
 let releases = []; // the changelog entries last asked for, the newest first
 const shownSteps = new Set(); // the running issues whose last steps are shown
+const shownLists = new Set(); // the lists of the section Merging that are shown
 const shownReleases = new Set(); // the projects whose changelog entries are shown
 let asking = false;
 let timer = null;
@@ -377,9 +410,14 @@ function upNextDetails(item) {
   return [item.blockers.length ? [`${reason} `, ...links(item.blockers)] : [reason]];
 }
 
-function issueLine(item) {
+// The line of <item> that links to <url> as <name>, its title behind it.
+function titleLine(item, name, url) {
   const title = item.title === null ? [] : [" ", item.title];
-  return element("p", "", link(`#${item.issue}`, item.url), ...title);
+  return element("p", "", link(name, url), ...title);
+}
+
+function issueLine(item) {
+  return titleLine(item, `#${item.issue}`, item.url);
 }
 
 function itemEntry(section, item, repo) {
@@ -389,6 +427,109 @@ function itemEntry(section, item, repo) {
   if (item.times !== null) entry.append(stagesRow(item.times));
   entry.append(...runningSteps(item));
   return entry;
+}
+
+function mergedEntry(item, repo) {
+  const details = [[`merged ${ago(item.age)}`]];
+  if (item.batch_pr !== null) {
+    details.push(["in the batch ", link(item.batch_pr.name, item.batch_pr.url)]);
+  }
+  return prEntry(item, repo, details);
+}
+
+// A PR with its links, and <details> behind them.
+function prEntry(item, repo, details = []) {
+  return element("li", "", titleLine(item, `PR ${item.pr.name}`, item.pr.url),
+    quietLine([[repoName(repo)], ["issue ", link(`#${item.issue}`, item.url)], ...details]));
+}
+
+// The line that says <words> of the list <name> and shows its <entries> when it
+// is tapped.
+function listLine(name, words, entries) {
+  const line = element("li", "", expander(name, "", [words], shownLists, name));
+  if (shownLists.has(name)) line.append(element("ol", "steps", ...entries));
+  return line;
+}
+
+function mergedWords(merged) {
+  return `${merged.length} merged in the last 24 hours, the last one ${ago(merged[0].age)}`;
+}
+
+function unapprovedWords({ length }) {
+  return length === 1
+    ? "1 finished PR waits for your approval" : `${length} finished PRs wait for your approval`;
+}
+
+function approvedEntry(item, repo) {
+  const details = [[`into ${item.base}`]];
+  if (item.in_batch) details.push(["in the batch being tested"]);
+  if (item.reason !== null) details.push([LEFT_OUT[item.reason] ?? "left out"]);
+  return prEntry(item, repo, details);
+}
+
+// What the line of the work <item> says after what it names: that a failed batch is
+// being split, the state in words, and for how long.
+function workWords(item) {
+  const of = item.prs.length ? `${item.base}'s` : "its";
+  const state = WORK_STATES[item.state] ?? (() => "at work");
+  const words = [state({ of, failing: item.failing })];
+  if (item.splitting && item.state !== "splitting") words.unshift(WORK_STATES.splitting());
+  if (item.failing.length && item.state !== "held") {
+    words.push(`${of} CI is failing: ${item.failing.join(", ")}`);
+  }
+  if (item.age !== null) words.push(duration(item.age));
+  return words.join(", ");
+}
+
+// The work under way on a base branch: a batch, which opens to its PRs when it is
+// tapped, one PR by its title, or with neither the branch.
+function workEntry(item, repo) {
+  const words = workWords(item);
+  const details = [[repoName(repo)]];
+  if (item.prs.length) details.push([`into ${item.base}`]);
+  if (item.batch_pr !== null) {
+    details.push(["batch ", link(`PR ${item.batch_pr.name}`, item.batch_pr.url)]);
+  }
+  if (!item.prs.length) {
+    return element("li", "", element("p", "", `${item.base}: ${words}`), quietLine(details));
+  }
+  if (item.prs.length === 1) {
+    const [pr] = item.prs;
+    const line = titleLine(pr, `PR ${pr.pr.name}`, pr.pr.url);
+    line.append(`: ${words}`);
+    details.push(["issue ", link(`#${pr.issue}`, pr.url)]);
+    return element("li", "", line, quietLine(details));
+  }
+  const entry = listLine(`work ${item.project} ${item.base}`,
+    `Batch of ${item.prs.length}: ${words}`,
+    item.prs.map((pr) => prEntry(pr, repo)));
+  entry.firstChild.after(quietLine(details));
+  return entry;
+}
+
+// The approved PRs in the queue's order, more than LISTED_MAX of them folded.
+function approvedLines(approved, repoOf) {
+  const entries = approved.map((item) => approvedEntry(item, repoOf(item)));
+  if (entries.length <= LISTED_MAX) return entries;
+  return [listLine("approved", `${entries.length} approved PRs in the merge queue`, entries)];
+}
+
+// The section Merging, hidden while it has nothing to show.
+function showMergeQueue(repoOf, isShown) {
+  const { work, approved, merged, unapproved } = Object.fromEntries(
+    Object.entries(data.merge_queue).map(([name, items]) => [name, items.filter(isShown)]));
+  const lines = [...work.map((item) => workEntry(item, repoOf(item))),
+    ...approvedLines(approved, repoOf)];
+  if (merged.length) {
+    lines.push(listLine("merged", mergedWords(merged),
+      merged.map((item) => mergedEntry(item, repoOf(item)))));
+  }
+  if (unapproved.length) {
+    lines.push(listLine("unapproved", unapprovedWords(unapproved),
+      unapproved.map((item) => prEntry(item, repoOf(item)))));
+  }
+  document.getElementById("merge_queue").hidden = !lines.length;
+  fill("merge_queue", lines);
 }
 
 function doneEntry(item, repo, longest) {
@@ -482,6 +623,7 @@ function show() {
       ...items.map((item) => itemEntry(section, item, repoOf(item))),
       ...sectionNotes(section, data.repos.filter(isShown), !items.length)]);
   }
+  showMergeQueue(repoOf, isShown);
   showHistory(data.repos.filter(isShown), repoOf, isShown);
   showVersions();
   document.getElementById("sections").hidden = false;

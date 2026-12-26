@@ -71,7 +71,8 @@ class Turn(NamedTuple):
     seconds, and whether it is a wait on the PR's <own> CI or mergeability
     alone, which a look at the PR between two ticks can find over. <barred> says
     that <why> is what the repo does to the PR and not what its checks found, so
-    that another PR would fare no better. For a merge, <tip> is the base's tip that
+    that another PR would fare no better, and <landed> that the PR waits for no more
+    than GitHub to show it as merged. For a merge, <tip> is the base's tip that
     the PR was tested on. Where the PR's checks decide it by having failed or not
     finished, <ci> is VERDICT_FAILING or VERDICT_PENDING, and <failed> names those
     that failed."""
@@ -81,6 +82,7 @@ class Turn(NamedTuple):
     limit: float = 0
     own: bool = False
     barred: bool = False
+    landed: bool = False
     tip: str = ""
     ci: str = ""
     failed: Tuple[str, ...] = ()
@@ -157,7 +159,7 @@ def turn_of(gh, bases: BaseReadings, pr: Union[QueuedPr, BatchPr], grace: float,
         return Turn(Move.WAIT, "the merge queue of %s waits: its CI fails at %s: %s"
                     % (pr.base, base.judged, ", ".join(base.failed)))
     if bases.holds(pr.base, pr.head):
-        return Turn(Move.WAIT, LANDED % (pr.base, pr.number))
+        return Turn(Move.WAIT, LANDED % (pr.base, pr.number), landed=True)
     compared = gh.commits_compared(base.tip, pr.head)
     # Commits GitHub cannot compare are the sync's to judge.
     if compared is None or not compared.contains:

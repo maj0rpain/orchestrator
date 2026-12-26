@@ -1917,30 +1917,31 @@ def test_a_line_that_is_no_open_pr_with_its_body_is_unparsed(line):
 def open_mergeability_argv(limit="1000"):
     return ["pr", "list", "--state", "open", "--limit", limit,
             "--json", "number,headRefName,baseRefName,headRefOid,mergeable,labels,"
-                      "statusCheckRollup,isCrossRepository",
+                      "statusCheckRollup,isDraft,isCrossRepository",
             "--jq", ".[] | [.number, .headRefName, .baseRefName, .headRefOid, .mergeable,"
                     " [.labels[].name], [.statusCheckRollup[]? | .conclusion // .state],"
-                    " .isCrossRepository] | tojson"]
+                    " .isDraft, .isCrossRepository] | tojson"]
 
 
 OPEN_HEAD = "b" * 40
 
 
-def open_mergeability_line(number=4, mergeable="UNKNOWN", labels=(), states=(), fork=False):
+def open_mergeability_line(number=4, mergeable="UNKNOWN", labels=(), states=(), draft=False,
+                           fork=False):
     """One PR as open_mergeability_argv's jq prints it."""
     return json.dumps([number, "orch/5-y", "main", OPEN_HEAD, mergeable, list(labels), list(states),
-                       fork]) + "\n"
+                       draft, fork]) + "\n"
 
 
-def test_prs_open_mergeability_lists_every_open_pr_s_refs_mergeability_and_labels_unfiltered(
+def test_prs_open_mergeability_lists_every_open_pr_s_refs_mergeability_labels_and_draft_flag(
         fixture_gh):
     fixture_gh.reply(open_mergeability_argv(),
                      open_mergeability_line(12, "CONFLICTING", fork=True)
-                     + open_mergeability_line(4, labels=["orch:merge"]))
+                     + open_mergeability_line(4, labels=["orch:merge"], draft=True))
 
     assert real_gh(fixture_gh).prs_open_mergeability() == [
-        OpenPr(12, "orch/5-y", "main", OPEN_HEAD, "CONFLICTING", [], (), True),
-        OpenPr(4, "orch/5-y", "main", OPEN_HEAD, "UNKNOWN", ["orch:merge"], (), False)]
+        OpenPr(12, "orch/5-y", "main", OPEN_HEAD, "CONFLICTING", [], (), False, True),
+        OpenPr(4, "orch/5-y", "main", OPEN_HEAD, "UNKNOWN", ["orch:merge"], (), True, False)]
 
 
 def test_prs_open_mergeability_puts_each_check_in_the_bucket_gh_pr_checks_gives_it(fixture_gh):

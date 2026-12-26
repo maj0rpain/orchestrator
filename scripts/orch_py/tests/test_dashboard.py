@@ -249,6 +249,232 @@ def test_the_items_of_all_repos_are_mixed(machine):
     assert order("up_next") == [("blog", 5), ("shop", 9), ("blog", 6), ("shop", 8)]
 
 
+def merge(pr, ago, **changes):
+    """An item of merge_queue's merged list: PR #<pr> of issue #7, merged alone <ago>
+    seconds before NOW."""
+    return {"issue": 7, "title": "Add a cart", "pr": pr, "merged_at": iso(NOW - ago),
+            "batch_pr": None, **changes}
+
+
+def waits(issue, pr, **changes):
+    """An item of merge_queue's approved list: PR #<pr> of issue #<issue> into main."""
+    return {"issue": issue, "title": "Add a cart", "pr": pr, "base": "main", "in_batch": False,
+            "batch_pr": None, "left_out": None, "reason": None, **changes}
+
+
+def works(state, *prs, **changes):
+    """An item of merge_queue's work list: main in <state> for 90 seconds, holding the PRs
+    of <prs>, (issue, PR) each."""
+    return {"base": "main", "state": state, "since": iso(NOW - 90), "batch_pr": None,
+            "prs": [{"issue": issue, "title": "Add a cart", "pr": pr} for issue, pr in prs],
+            "failing": [], "splitting": False, **changes}
+
+
+def queue_put(machine, project, repo="acme/shop", queue=None, **lists):
+    """The status file of the autopilot <project> for <repo>, with the running issue #1
+    and the part merge_queue holding <lists>, or being <queue>."""
+    path = machine.status(project, repo=repo, running=[running(1)])
+    status = json.loads(path.read_text())
+    if queue is None:
+        queue = {"read_at": iso(NOW), "work": [], "approved": [], "merged": [], **lists}
+    status["merge_queue"] = queue
+    path.write_text(json.dumps(status))
+
+
+def merged_order(machine):
+    """The project and the PR of each recent merge the page shows, in its order."""
+    return [(item["project"], item["pr"]["name"])
+            for item in machine.data()["merge_queue"]["merged"]]
+
+
+def test_a_recent_merge_links_its_pr_its_issue_and_its_batch_pr(machine):
+    queue_put(machine, "shop", merged=[merge(12, 90, batch_pr=20)])
+
+    assert machine.data()["merge_queue"]["merged"] == [{
+        "project": "shop", "issue": 7, "url": "https://github.com/acme/shop/issues/7",
+        "title": "Add a cart", "age": 90,
+        "pr": {"name": "#12", "url": "https://github.com/acme/shop/pull/12"},
+        "batch_pr": {"name": "#20", "url": "https://github.com/acme/shop/pull/20"}}]
+
+
+def test_a_pr_merged_alone_names_no_batch_pr(machine):
+    queue_put(machine, "shop", merged=[merge(12, 90)])
+
+    [item] = machine.data()["merge_queue"]["merged"]
+
+    assert item["batch_pr"] is None
+
+
+def test_recent_merges_are_the_newest_first_whatever_their_repo(machine):
+    queue_put(machine, "blog", "acme/blog", merged=[merge(1, 300), merge(2, 100)])
+    queue_put(machine, "quiet", "acme/quiet")
+    queue_put(machine, "shop", merged=[merge(3, 200), merge(4, 50)])
+
+    assert merged_order(machine) == [
+        ("shop", "#4"), ("blog", "#2"), ("shop", "#3"), ("blog", "#1")]
+
+
+def test_a_merge_older_than_24_hours_is_left_out(machine):
+    queue_put(machine, "shop", merged=[merge(1, 0), merge(2, 1)])
+
+    machine.now = NOW + 86400
+    assert merged_order(machine) == [("shop", "#1")]
+
+
+def unapproved(*pairs):
+    """merge_queue's list of the PRs without an approval, of <pairs>, (issue, PR) each."""
+    return {"read_at": iso(NOW), "items": [
+        {"issue": issue, "title": "Add a cart", "pr": pr} for issue, pr in pairs]}
+
+
+def test_a_pr_without_an_approval_links_to_itself_and_its_issue(machine):
+    queue_put(machine, "shop", unapproved=unapproved((7, 12)))
+
+    assert machine.data()["merge_queue"] == {
+        "work": [], "approved": [], "merged": [], "unapproved": [{
+            "project": "shop", "issue": 7, "url": "https://github.com/acme/shop/issues/7",
+            "title": "Add a cart",
+            "pr": {"name": "#12", "url": "https://github.com/acme/shop/pull/12"}}]}
+
+
+def test_prs_without_an_approval_are_each_repo_s_oldest_issue_first_the_repos_in_turn(machine):
+    queue_put(machine, "blog", "acme/blog", unapproved=unapproved((9, 1), (5, 2), (7, 3)))
+    queue_put(machine, "quiet", "acme/quiet")
+    queue_put(machine, "shop", unapproved=unapproved((30, 5), (4, 6)))
+
+    assert [(item["project"], item["issue"])
+            for item in machine.data()["merge_queue"]["unapproved"]] == [
+        ("blog", 5), ("shop", 4), ("blog", 7), ("shop", 30), ("blog", 9)]
+
+
+def test_an_approved_pr_links_its_pr_and_its_issue_and_says_where_it_waits(machine):
+    queue_put(machine, "shop", approved=[waits(7, 12, base="uat", in_batch=True)])
+
+    assert machine.data()["merge_queue"]["approved"] == [{
+        "project": "shop", "issue": 7, "url": "https://github.com/acme/shop/issues/7",
+        "title": "Add a cart", "base": "uat", "in_batch": True, "reason": None,
+        "pr": {"name": "#12", "url": "https://github.com/acme/shop/pull/12"}}]
+
+
+def test_an_approved_pr_left_out_of_the_batch_says_why(machine):
+    queue_put(machine, "shop", approved=[
+        waits(7, 12, batch_pr=20, left_out="checks-failed", reason="base-conflict"),
+        waits(8, 13, batch_pr=20, left_out="workflows", reason="workflows")])
+
+    assert [(item["pr"]["name"], item["reason"])
+            for item in machine.data()["merge_queue"]["approved"]] == [
+        ("#12", "base-conflict"), ("#13", "workflows")]
+
+
+def test_the_work_under_way_links_its_prs_and_its_batch_pr_and_says_for_how_long(machine):
+    queue_put(machine, "shop", work=[works("held", (7, 12), (8, 13), batch_pr=20,
+                                           failing=["pytest"], splitting=True)])
+
+    assert machine.data()["merge_queue"]["work"] == [{
+        "project": "shop", "base": "main", "state": "held", "age": 90,
+        "failing": ["pytest"], "splitting": True,
+        "batch_pr": {"name": "#20", "url": "https://github.com/acme/shop/pull/20"},
+        "prs": [{"project": "shop", "issue": issue, "title": "Add a cart",
+                 "url": "https://github.com/acme/shop/issues/%d" % issue,
+                 "pr": {"name": "#%d" % pr, "url": "https://github.com/acme/shop/pull/%d" % pr}}
+                for issue, pr in ((7, 12), (8, 13))]}]
+
+
+def test_the_work_under_way_comes_by_project_and_each_repo_s_by_base(machine):
+    queue_put(machine, "shop", work=[works("ci", (7, 12)), works("leftover", base="uat")])
+    queue_put(machine, "blog", "acme/blog", work=[works("settling")])
+
+    work = machine.data()["merge_queue"]["work"]
+
+    assert [(item["project"], item["base"], item["batch_pr"]) for item in work] == [
+        ("blog", "main", None), ("shop", "main", None), ("shop", "uat", None)]
+
+
+def test_an_approved_pr_the_work_under_way_holds_is_not_among_the_waiting_ones(machine):
+    queue_put(machine, "blog", "acme/blog", approved=[waits(7, 12)])
+    queue_put(machine, "shop", work=[works("ci", (7, 12), (8, 13), batch_pr=20)],
+              approved=[waits(7, 12, in_batch=True), waits(8, 13, in_batch=True), waits(9, 14)])
+
+    # PR #12 of the other repo is another one.
+    assert [(item["project"], item["pr"]["name"])
+            for item in machine.data()["merge_queue"]["approved"]] == [
+        ("blog", "#12"), ("shop", "#14")]
+
+
+def test_the_approved_prs_keep_each_repo_s_order_every_repo_s_first_before_any_second(machine):
+    queue_put(machine, "blog", "acme/blog", approved=[waits(9, 3), waits(2, 1), waits(5, 2)])
+    queue_put(machine, "quiet", "acme/quiet")
+    queue_put(machine, "shop", approved=[waits(4, 8), waits(1, 9)])
+
+    assert [(item["project"], item["pr"]["name"])
+            for item in machine.data()["merge_queue"]["approved"]] == [
+        ("blog", "#3"), ("shop", "#8"), ("blog", "#1"), ("shop", "#9"), ("blog", "#2")]
+
+
+def without(item, name):
+    """<item> with no field <name>."""
+    return {field: value for field, value in item.items() if field != name}
+
+
+def assert_costs_only_itself(machine):
+    """The merge_queue of the autopilot shop counts as left out, and neither its other
+    parts nor another autopilot's merge_queue do."""
+    queue_put(machine, "zoo", "acme/zoo", merged=[merge(12, 5)])
+
+    data = machine.data()
+
+    assert merged_order(machine) == [("zoo", "#12")]
+    assert [(repo["state"], repo["parts"]["merge_queue"]) for repo in data["repos"]] == [
+        ("reporting", None), ("reporting", {"age": 0, "old": False})]
+    assert [item["issue"] for item in data["running"]] == [1, 1]
+
+
+@pytest.mark.parametrize("queue", [
+    [], {"read_at": iso(NOW), "items": []}, {"work": [], "approved": [], "merged": []},
+], ids=["no object", "another part's", "no read time"])
+def test_a_merge_queue_that_is_none_costs_only_itself(machine, queue):
+    queue_put(machine, "shop", queue=queue)
+    assert_costs_only_itself(machine)
+
+
+@pytest.mark.parametrize("change", [
+    {"read_at": 5}, {"work": {}}, {"approved": [3]},
+    *({"merged": [item]} for item in (
+        {"issue": 7}, merge("12", 5), merge(12, 5, merged_at=None))),
+    *({"approved": [item]} for item in (
+        {"issue": 7}, waits(7, "12"), waits(7, 12, base=None), waits(7, 12, in_batch=None),
+        waits(7, 12, batch_pr="20"), waits(7, 12, left_out=[]), waits(7, 12, reason=5),
+        without(waits(7, 12), "reason"))),
+    *({"work": [item]} for item in (
+        works(None), works("ci", base=None), works("ci", since=None), works("ci", since=5),
+        works("ci", batch_pr="20"), works("ci", splitting=None), works("ci", failing=[3]),
+        works("ci", prs=None), works("ci", prs=[{"issue": 7}]),
+        without(works("ci"), "batch_pr"))),
+    *({"unapproved": listed} for listed in (
+        [], {"items": []}, {"read_at": iso(NOW), "items": [{"issue": 7}]})),
+], ids=["read time", "work", "approved",
+        "a merge with no PR", "a merge's PR", "a merge's time",
+        "an approved PR with no number", "an approved PR's number", "its base",
+        "whether it is in the batch", "its batch PR", "why the batch left it out", "its reason",
+        "no reason at all",
+        "the state of the work", "its base branch", "no start", "its start", "its batch",
+        "whether a batch is split", "its failed checks", "its PRs", "one of its PRs",
+        "no batch at all",
+        "unapproved", "unapproved with no read time", "an unapproved with no PR"])
+def test_a_merge_queue_of_a_wrong_shape_costs_only_itself(machine, change):
+    queue_put(machine, "shop", **change)
+    assert_costs_only_itself(machine)
+
+
+def test_a_status_file_without_the_merge_queue_shows_no_merges_and_needs_no_update(machine):
+    machine.status("shop", running=[running(1)])
+
+    data = machine.data()
+
+    assert data["merge_queue"] == {"work": [], "approved": [], "merged": [], "unapproved": []}
+    assert (data["repos"][0]["state"], len(data["running"])) == ("reporting", 1)
+
+
 def test_a_repo_shows_the_pauses_that_hold(machine):
     machine.status("shop", pauses=[{"kind": "usage", "until": iso(NOW + 3600)}])
 
@@ -267,7 +493,7 @@ def test_a_part_left_out_has_no_data_yet_and_an_older_one_its_age(machine):
 
     assert repo["parts"] == {"running": {"age": 180, "old": False},
                              "needs_human": {"age": 181, "old": True},
-                             "up_next": None, "pauses": None}
+                             "up_next": None, "pauses": None, "merge_queue": None}
 
 
 def test_a_part_that_is_none_counts_as_left_out(machine):
@@ -637,7 +863,7 @@ def test_the_sections_stand_in_order(machine):
     _, body = machine.ask("/")
 
     assert re.findall("<h2[^>]*>([^<]*)</h2>", body.decode()) == [
-        "Repos", "Needs you", "Running now", "Up next", "Done in the last 24 hours",
+        "Repos", "Needs you", "Running now", "Merging", "Up next", "Done in the last 24 hours",
         "Typical times"]
 
 

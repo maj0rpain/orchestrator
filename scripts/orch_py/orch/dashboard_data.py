@@ -36,6 +36,25 @@ dashboard_data answers one JSON-ready object:
                  longest waiting comes first
     up_next      reason, and blockers. Every repo's first comes before any
                  repo's second, so each keeps its own order
+  merge_queue  what the section Merging shows, a list of each kind:
+    work         the work under way, by project and then by base branch, at most one
+                 item for each: project, base, state (a word of orch.queue_work's
+                 WorkState), age (since that state began), prs, the PRs held (each with
+                 project, issue, url, title and pr), two or more for a batch and none
+                 where the state is of the base itself, batch_pr, the open batch PR, null
+                 for none, failing, the names of the base's failed checks, and
+                 splitting, whether a failed batch of the base is being split
+    approved     each approved PR that no item of work holds, mixed as up_next is,
+                 so that each repo keeps its own order: project, issue, url, title,
+                 pr, base, in_batch, whether the open batch PR of that base holds it,
+                 and reason, why it is left out (a word of orch.queue_work's LeftOut),
+                 null where none is known
+    merged       each PR a watcher merged in the last 24 hours, the newest first
+                 whatever its repo: project, issue, url, title, age (since the
+                 merge), pr, and batch_pr, null for a PR merged alone
+    unapproved   each finished PR that waits for the maintainer's approval: project,
+                 issue, url, title (the issue's) and pr. Each repo's are by issue,
+                 the oldest first, and the repos take turns as in up_next
   done         each flow that became done in the last 24 hours, the newest
                first: project, issue, url, title, age (since it was done) and
                times, as a running one's
@@ -49,7 +68,7 @@ dashboard_data answers one JSON-ready object:
                median and slow (what the slowest tenth exceeds) of each stage
                and of the total, null for a stage no flow had; times is null
                for too few flows
-A ticket or a blocker is a name and a url. Every age is in seconds, and a value
+A ticket, a blocker or a PR is a name and a url. Every age is in seconds, and a value
 a file does not tell, or tells in a shape that is none, is null. All text is
 the files' own, never markup: showing it as text is the page's part.
 
@@ -77,8 +96,8 @@ from orch.dashboard_times import DoneFlow, flows_done, running_times, typical_ti
 from orch.dashboard_versions import Changelog, Release
 from orch.history import UNKNOWN, HistoryLine, history_lines, history_path
 from orch.repo import PRINTABLE_NAME_PATTERN, repo_host
-from orch.status_file import (FORMAT, NEEDS_HUMAN, PARTS, PAUSES, RUNNING, UP_NEXT, Item, Part,
-                              parts_of, status_path)
+from orch.status_file import (FORMAT, MERGE_QUEUE, NEEDS_HUMAN, PARTS, PAUSES, RUNNING, UP_NEXT,
+                              Item, Part, parts_of, recent_merges, status_path)
 
 # What an autopilot's status file says of it: its watcher reports; it has
 # stopped reporting; the file is missing or of a format not known, so its
@@ -157,6 +176,12 @@ def _issue_url(repo: Optional[str], issue: int) -> Optional[str]:
     """The web address of issue #<issue> of <repo>, None as _repo_url."""
     url = _repo_url(repo)
     return url and "%s/issues/%d" % (url, issue)
+
+
+def _pr_link(repo: Optional[str], number: int) -> Dict[str, Optional[str]]:
+    """PR #<number> of <repo>, its url None as _repo_url."""
+    url = _repo_url(repo)
+    return {"name": "#%d" % number, "url": url and "%s/pull/%d" % (url, number)}
 
 
 def _reference_link(repo: Optional[str], name: str) -> Dict[str, Optional[str]]:
@@ -322,6 +347,61 @@ OWN_FIELDS = {RUNNING: _running_fields, NEEDS_HUMAN: _needs_human_fields,
               UP_NEXT: _up_next_fields}
 
 
+def _queue_items(status: Status, name: str) -> List[Item]:
+    """The list <name> of the part merge_queue; none while it has not been read."""
+    return status.parts[MERGE_QUEUE][name] if MERGE_QUEUE in status.parts else []
+
+
+def _pr_fields(item: Item, volume: Volume) -> Dict[str, Any]:
+    """What the section Merging shows of every PR: the <item> of <volume>'s part
+    merge_queue, with its issue, its title and its links."""
+    repo = volume.status.repo
+    return {"project": volume.project, "issue": item["issue"],
+            "url": _issue_url(repo, item["issue"]), "title": _text(item.get("title")),
+            "pr": _pr_link(repo, item["pr"])}
+
+
+def _batch_pr_link(volume: Volume, item: Item) -> Optional[Dict[str, Any]]:
+    """The batch PR that <item> of <volume>'s part merge_queue names, None for none."""
+    batch_pr = item.get("batch_pr")
+    return _pr_link(volume.status.repo, batch_pr) if isinstance(batch_pr, int) else None
+
+
+def _work_items(volume: Volume, now: float) -> List[Dict[str, Any]]:
+    """The work under way on each base branch of <volume>'s repo."""
+    return [{"project": volume.project, "base": item["base"], "state": item["state"],
+             "age": _age(item["since"], now), "batch_pr": _batch_pr_link(volume, item),
+             "prs": [_pr_fields(pr, volume) for pr in item["prs"]],
+             "failing": item["failing"], "splitting": item["splitting"]}
+            for item in _queue_items(volume.status, "work")]
+
+
+def _approved_items(volume: Volume) -> List[Dict[str, Any]]:
+    """The approved PRs of <volume>'s repo that the work under way does not hold, in its
+    order."""
+    held = {pr["pr"] for work in _queue_items(volume.status, "work") for pr in work["prs"]}
+    return [{**_pr_fields(item, volume), "base": item["base"], "in_batch": item["in_batch"],
+             "reason": item["reason"]}
+            for item in _queue_items(volume.status, "approved") if item["pr"] not in held]
+
+
+def _merged_items(volume: Volume, now: float) -> List[Dict[str, Any]]:
+    """The PRs the watcher of <volume> merged in the last 24 hours."""
+    shown = []
+    for item in recent_merges(_queue_items(volume.status, "merged"), now):
+        shown.append({**_pr_fields(item, volume), "age": _age(item["merged_at"], now),
+                      "batch_pr": _batch_pr_link(volume, item)})
+    return shown
+
+
+def _unapproved_items(volume: Volume) -> List[Dict[str, Any]]:
+    """The PRs of <volume>'s repo that wait for an approval, the oldest issue first;
+    none while they have not been read."""
+    unapproved = volume.status.parts.get(MERGE_QUEUE, {}).get("unapproved", {"items": []})
+    items = sorted(unapproved["items"], key=lambda item: (item["issue"], item["pr"]))
+    return [_pr_fields(item, volume) for item in items]
+
+
 def _ended_items(volume: Volume, flows: Sequence[DoneFlow],
                  now: float) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """What <volume>'s history tells of the last 24 hours: those of its done
@@ -350,6 +430,13 @@ def _typical_entry(volume: Volume, flows: Sequence[DoneFlow], now: float) -> Dic
     return {"project": volume.project, "flows": len(recent),
             "times": times and {name: typical and typical._asdict()
                                 for name, typical in times.items()}}
+
+
+def _in_turns(by_repo: Sequence[List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
+    """The items of <by_repo>, a list per repo, mixed: every repo's first before any
+    repo's second, so that each keeps its own order."""
+    ranks = itertools.zip_longest(*by_repo)
+    return [item for item in itertools.chain(*ranks) if item is not None]
 
 
 def _oldest_first(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -410,6 +497,7 @@ def dashboard_data(directory: str, reader: LogReader, now: float,
         return [_issue_items(volume, name, now) for volume in volumes]
 
     running = [_running_items(volume, now) for volume in volumes]
+    merged = [item for volume in volumes for item in _merged_items(volume, now)]
     done, others, typical = [], [], []
     for volume in volumes:
         if volume.history.state != KNOWN:
@@ -419,14 +507,17 @@ def dashboard_data(directory: str, reader: LogReader, now: float,
         done += repo_done
         others += repo_others
         typical.append(_typical_entry(volume, flows, now))
-    ranks = itertools.zip_longest(*by_repo(UP_NEXT))
     return {
         "repos": [_repo_entry(volume, now, changelog) for volume in volumes],
         "newest": _newest_entry(changelog, now),
         "usage": _usage_shown(reader.newest_usage(logs), now),
         RUNNING: _oldest_first(list(itertools.chain(*running))),
         NEEDS_HUMAN: _oldest_first(list(itertools.chain(*by_repo(NEEDS_HUMAN)))),
-        UP_NEXT: [item for item in itertools.chain(*ranks) if item is not None],
+        UP_NEXT: _in_turns(by_repo(UP_NEXT)),
+        MERGE_QUEUE: {"work": [item for volume in volumes for item in _work_items(volume, now)],
+                      "approved": _in_turns([_approved_items(volume) for volume in volumes]),
+                      "merged": sorted(merged, key=lambda item: item["age"]),
+                      "unapproved": _in_turns([_unapproved_items(volume) for volume in volumes])},
         "done": sorted(done, key=lambda item: item["age"]),
         "other_sessions": sorted(others, key=lambda item: item["age"]),
         "typical_times": typical}

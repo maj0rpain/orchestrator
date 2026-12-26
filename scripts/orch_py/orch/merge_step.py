@@ -32,13 +32,21 @@ from orch.merge_settle import LastMerge, base_settled, settle_start
 from orch.merge_sync import SyncEnd, SyncPr, queue_sync
 from orch.merge_wait import ON_PR, ON_SYNC, wait_end, wait_start, wait_started_and_over
 from orch.queue_look import LookRecord, WaitedPr
+from orch.queue_work import WorkState
 from orch.standing import STANDING_MERGE_PHASE, OpeningStop
+from orch.status_file import MergedPr, StatusFile
 from orch.tick_step import (TickRun, hit_conflict_sync_request, step_claim, step_claim_release,
                             step_stop, still_due, sync_unfinished)
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from orch.autopilot import TickReadings
+
+
+# What a PR is left in where what its turn came to is left to a later tick. A failing base
+# holds any other wait, and one to be set aside is in no state of its own.
+LEFT_IN = {Move.WAIT_LIMITED: WorkState.CI, Move.SYNC: WorkState.SYNCING,
+           Move.MERGE: WorkState.MERGING}
 
 
 class QueueRun(NamedTuple):
@@ -49,7 +57,9 @@ class QueueRun(NamedTuple):
     tick's <labels_check>, run just before a step's claim; and what is
     <left> to look at before the next tick, in which the steps fill in the PRs
     or batch PRs waited for with only their own CI or mergeability still missing, and the
-    bases yet to settle after a merge."""
+    bases yet to settle after a merge; and the <status> file, which they tell of the
+    queue, what each open batch PR holds, each PR they merge or set aside and what they
+    leave each base in (StatusFile.work_on)."""
 
     tick_run: TickRun
     approver: Approver
@@ -58,6 +68,7 @@ class QueueRun(NamedTuple):
     batch_limit: int
     labels_check: Callable[[], None]
     left: LookRecord
+    status: StatusFile
 
 
 def pr_in_session(run: QueueRun, pr: QueuedPr) -> bool:
@@ -67,11 +78,19 @@ def pr_in_session(run: QueueRun, pr: QueuedPr) -> bool:
     return pr.busy or liveness.run_alive(tick_run.main, str(pr.issue), tick_run.ap.env)
 
 
-def turn_unjudged(pr: Union[QueuedPr, BatchPr], failed: GhFailed) -> None:
+def turn_unjudged(run: QueueRun, pr: Union[QueuedPr, BatchPr], failed: GhFailed) -> None:
     """Says that a read of <pr>, whose turn it is, <failed>, so that its queue
     waits."""
+    run.status.work_on(pr.base).not_judged()
     warn("PR #%d: could not judge its turn: %s - the merge queue of %s waits for the next tick"
          % (pr.number, gh_reason(failed.stderr), pr.base))
+
+
+def pr_left_in(run: QueueRun, pr: QueuedPr, state: WorkState) -> None:
+    """Tells <run>'s status file that <pr>, which has the turn alone, is left in
+    <state>."""
+    fix = run.readings.breakages.is_fix(pr.issue, pr.base)
+    run.status.work_on(pr.base).prs_in(state, [pr], fix=fix)
 
 
 class MergeEnd(NamedTuple):
@@ -102,6 +121,7 @@ def merge_at_head(run: QueueRun, pr: Union[QueuedPr, BatchPr]) -> MergeEnd:
         settle_start(tick_run.main, pr.base,
                      LastMerge(int(tick_run.ap.clock()), answer.commit))
         run.left.settling.add(pr.base)
+        run.status.work_on(pr.base).merged_into()
         stdout_write("PR #%d: merged into %s at %s\n" % (pr.number, pr.base, pr.head))
         wait_end(tick_run.main, pr.number, pr.head)
         return MergeEnd(True)
@@ -120,7 +140,11 @@ def front_merge(run: QueueRun, pr: QueuedPr, tip: str) -> str:
     if not still_due("PR #%d" % pr.number, "merge it", lambda: (
             run.approver.still_queued(pr) and base_tip(tick_run.ap.git, pr.base) == tip)):
         return ""
-    return merge_at_head(run, pr).refusal
+    end = merge_at_head(run, pr)
+    if end.merged:
+        run.status.prs_merged([MergedPr(pr.issue, pr.number, pr.title)],
+                              int(tick_run.ap.clock()), None)
+    return end.refusal
 
 
 def front_sync(run: QueueRun, pr: QueuedPr) -> str:
@@ -144,6 +168,7 @@ def front_sync(run: QueueRun, pr: QueuedPr) -> str:
         return sync.why
     if sync.end is SyncEnd.CONFLICT:
         hit_conflict_sync_request(tick_run.gh, issue, pr.number, pr.base)
+        pr_left_in(run, pr, WorkState.CONFLICT)
         return ""
     if sync.end is SyncEnd.RETRY:
         return sync_unfinished(tick_run, pr.number, pr.head, pr.base, ON_SYNC, sync.why)
@@ -152,6 +177,7 @@ def front_sync(run: QueueRun, pr: QueuedPr) -> str:
     wait_start(tick_run.main, pr.number, sync.tips.pushed, ON_PR, int(ap.clock()))
     suspect_synced(tick_run.main, pr.base, pr.number, sync.tips.pushed)
     run.left.waited[pr.base] = WaitedPr(pr.number, sync.tips.pushed)
+    pr_left_in(run, pr, WorkState.CI)
     extension = run.approver.extend(pr.number, sync.tips, ap.git)
     if extension.undone:
         warn("PR #%d: %s - the approval will be withdrawn" % (pr.number, extension.undone))
@@ -167,6 +193,7 @@ def sync_free(run: QueueRun, base: str) -> bool:
         run.left.settling.discard(base)
         return True
     run.left.settling.add(base)
+    run.status.work_on(base).unsettled()
     return False
 
 
@@ -187,6 +214,7 @@ def set_aside(run: QueueRun, pr: QueuedPr, why: str, failure: bool) -> bool:
     detail = "PR #%d is set aside from the merge queue: %s" % (pr.number, why)
     if not step_stop(tick_run, issue, OpeningStop("failure", STANDING_MERGE_PHASE, detail)):
         return True
+    run.status.issue_stopped(issue)
     wait_end(tick_run.main, pr.number, pr.head)
     return False
 
@@ -209,13 +237,18 @@ def front_step(run: QueueRun, pr: QueuedPr) -> bool:
     ap, main, gh = tick_run.ap, tick_run.main, tick_run.gh
     issue = str(pr.issue)
     if pr_in_session(run, pr):
+        pr_left_in(run, pr, WorkState.CONFLICT if pr.syncing else WorkState.SESSION)
         return False
     fix = readings.breakages.is_fix(pr.issue, pr.base)
     try:
         turn = turn_of(gh, readings.bases, pr, run.grace, fix)
     except GhFailed as failed:
-        turn_unjudged(pr, failed)
+        turn_unjudged(run, pr, failed)
         return False
+    # Told before the step on it, which tells what it changes.
+    left_in = WorkState.MERGING if turn.landed else LEFT_IN.get(turn.move)
+    if left_in is not None:
+        pr_left_in(run, pr, left_in)
     if turn.move is Move.WAIT:
         warn(turn.why)
         return False

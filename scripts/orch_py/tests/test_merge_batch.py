@@ -117,7 +117,7 @@ def test_the_first_pr_conflicting_leaves_the_base_s_commit_with_none_taken(clone
 
     batch = combined(clone.git, clone.base, [on_base], 20)
 
-    assert batch == (clone.base, [])
+    assert batch == (clone.base, [], [on_base])
 
 
 def test_the_limit_counts_the_prs_taken_and_ends_the_batch_there(clone):

@@ -30,7 +30,7 @@ run.
 """
 from __future__ import annotations
 
-from typing import (Container, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple,
+from typing import (Container, Dict, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple,
                     Union)
 
 from orch import comments
@@ -131,6 +131,29 @@ class QueuedPr(NamedTuple):
     syncing: bool
 
 
+class LandedPr(NamedTuple):
+    """One PR with the label that has landed, its head being in its <base> branch, while
+    GitHub still lists it as open: its <issue>, its <number> and its <title>."""
+
+    issue: int
+    number: int
+    title: str
+    base: str
+
+
+class Approvals(NamedTuple):
+    """The merge approvals as one upkeep of them, begun at <read_at>, found them:
+    the PRs that hold one, <queued>, the merge queue; by number those listed with
+    the label whose approval could not be checked, <unchecked>; and those that have
+    <landed>, the oldest issue's first. The last two are without a PR whose issue waits
+    on the human."""
+
+    read_at: str
+    queued: List[QueuedPr]
+    unchecked: Set[int]
+    landed: List[LandedPr]
+
+
 class Upkeep(NamedTuple):
     """What the upkeep of one approval came to: what did not land,
     <undone>, "" for nothing; the PR as <queued>, None where it is not in
@@ -182,6 +205,7 @@ class OpenPrsReading:
     def __init__(self, gh) -> None:
         self._gh = gh
         self._answer: Optional[Union[OpenPrs, GhFailed]] = None
+        self._newest: Optional[OpenPrs] = None
 
     def of_issue(self, issue: int) -> List[OpenPr]:
         """The open PRs of flow issue #<issue>. Raises GhFailed where the
@@ -203,11 +227,17 @@ class OpenPrsReading:
         merged."""
         self._answer = None
 
+    def newest(self) -> Optional[OpenPrs]:
+        """The newest listing that worked, one dropped since included; None where
+        there was none. It makes no listing."""
+        return self._newest
+
     def _prs(self) -> OpenPrs:
         if self._answer is None:
             self._answer = self._listed()
         if isinstance(self._answer, GhFailed):
             raise self._answer
+        self._newest = self._answer
         return self._answer
 
     def _listed(self) -> Union[OpenPrs, GhFailed]:

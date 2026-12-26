@@ -4,7 +4,7 @@ fixture: a FakeGit main checkout under tmp_path, the gh fake on a tmp_path
 store, a clock each case may move, and the fake starter. Each case asserts
 what a reader of the file sees after a whole tick - its head, and its parts
 running, needs_human, up_next and pauses, each with the time its data was
-read - and, where the file could disturb the tick, the tick's exit code and
+read, the part merge_queue being test_autopilot_status_merges.py's - and, where the file could disturb the tick, the tick's exit code and
 messages, with the GitHub reads made for the file alone counted."""
 from __future__ import annotations
 
@@ -84,6 +84,8 @@ def test_a_tick_leaves_the_repo_the_version_the_cap_and_each_running_issue(p):
         "needs_human": {"read_at": iso(NOW), "items": [], "seen": {}},
         "up_next": {"read_at": iso(NOW), "items": []},
         "pauses": {"read_at": iso(NOW), "items": []},
+        "merge_queue": {"read_at": iso(NOW), "work": [], "approved": [], "merged": [],
+                        "unapproved": {"read_at": iso(NOW), "items": []}},
     }
 
 
@@ -698,15 +700,22 @@ def test_a_pause_file_that_cannot_be_read_is_warned_of_and_pauses_keep_their_las
     assert status(p)["pauses"] == before["pauses"]
 
 
-# --- the write at the start ---------------------------------------------------------
+# --- a tick that dies ---------------------------------------------------------------
 
 
-def test_a_tick_that_dies_midway_leaves_the_last_parts_and_a_renewed_time(p):
+@pytest.mark.parametrize("failing, queue_read_at", [
+    ("adapter_claim_list", NOW), ("adapter_issues_any_labelled_rows", NOW + 60),
+], ids=["before-its-queue-part", "after-its-queue-part"])
+def test_a_tick_that_dies_midway_leaves_the_last_parts_and_a_renewed_time(
+        p, failing, queue_read_at):
     before = busy_tick(p)
-    p.seed.fail("adapter_issues_any_labelled_rows", "HTTP 502")
+    p.seed.fail(failing, "HTTP 502")
 
     assert p.tick() == 1
-    assert status(p) == dict(before, written_at=iso(NOW + 60))
+    assert status(p) == dict(
+        before, written_at=iso(NOW + 60),
+        merge_queue=dict(before["merge_queue"], read_at=iso(queue_read_at),
+                         unapproved={"read_at": iso(queue_read_at), "items": []}))
 
 
 @pytest.mark.parametrize("last", [

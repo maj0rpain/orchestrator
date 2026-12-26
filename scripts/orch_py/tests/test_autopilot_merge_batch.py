@@ -180,6 +180,13 @@ def t(tmp_path, seed, proc, claude_bin, monkeypatch):
     return queue
 
 
+def newer_comments(t, pr):
+    """PR #<pr> has too many newer comments for the listing to tell of its approval, so
+    the PR is read alone."""
+    for _ in range(20):
+        t.seed.pr_comment(pr, "ann", iso(NOW), "Nice.")
+
+
 def under_test(t):
     """PRs #12, #13 and #14 in a batch PR whose checks are pending: its
     number."""
@@ -767,9 +774,7 @@ def test_a_change_that_cannot_be_read_keeps_the_batch(t, capsys):
 def test_a_pr_whose_approval_could_not_be_checked_gives_no_batch_up(t, capsys):
     batch = under_test(t)
     t.green(batch)
-    # Too many newer comments for the listing to tell, so the PR is read alone.
-    for _ in range(20):
-        t.seed.pr_comment(13, "ann", iso(NOW), "Nice.")
+    newer_comments(t, 13)
     t.seed.fail_times("adapter_pr_label_added", 1, "HTTP 502")
     capsys.readouterr()
 

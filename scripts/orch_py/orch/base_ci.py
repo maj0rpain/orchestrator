@@ -85,6 +85,13 @@ def base_chain(git, base: str, count: int) -> List[str]:
     return chain
 
 
+def base_tip_held(git, base: str) -> Optional[str]:
+    """The tip of the branch <base> on origin as the clone last fetched it, None where
+    git cannot read it. Fetches nothing."""
+    chain = git.first_parent_commits("refs/remotes/origin/" + base, 1)
+    return chain[0] if chain else None
+
+
 def base_tip(git, base: str) -> str:
     """The tip of the branch <base> on origin, fetched now. Raises GhFailed
     where git cannot read it."""
@@ -164,6 +171,14 @@ class BaseReadings:
         if isinstance(reading, GhFailed):
             raise reading
         return reading
+
+    def known_failed(self, base: str) -> Optional[List[str]]:
+        """The names of the failed checks of the newest BaseCi of the branch <base>, none
+        where this tick has not read it; None where that read failed. Reads nothing."""
+        reading = self._newest.get(base)
+        if isinstance(reading, GhFailed):
+            return None
+        return [] if reading is None else reading.failed
 
     def tip(self, base: str) -> str:
         """The tip of the branch <base>: that of the newest BaseCi, or fetched

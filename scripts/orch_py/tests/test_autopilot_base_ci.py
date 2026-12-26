@@ -30,16 +30,6 @@ class Detected(Queue):
         self.seed.issue(issue, "open", "orch:done")
         self.open_pr(issue, pr, mergeable, checks, base)
 
-    def holds(self, pr, contained, merged=None, tip=TIP):
-        """PR #pr's head holds <contained> as the newest commit of its base's
-        chain, whose tip is <tip>; the head is the merge of the commit <merged>
-        of that base, no merge without one."""
-        self.git.commits[head_of(pr)] = {}
-        self.git.seed("newest_chain_commit_in", tip, head_of(pr), answer=contained)
-        self.git.seed("second_parent", head_of(pr), answer=merged)
-        if merged is not None:
-            self.git.seed("ancestry", merged, tip, answer=True)
-
 
 @pytest.fixture
 def t(tmp_path, seed, proc, claude_bin, monkeypatch):
