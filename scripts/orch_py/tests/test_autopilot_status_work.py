@@ -71,6 +71,17 @@ def alone(t, *labels):
     t.seed.pr_title(12, "Widget 12")
 
 
+def landed_shown_open(t, capsys):
+    """Land the batch of #12, #13 and #14, main settled, while GitHub shows its PRs open:
+    the batch PR's number."""
+    batch = ready(t, capsys)
+    # GitHub shows the batch PR alone as merged, and gave its merge no answer.
+    t.landed = lambda commit: t.base(commit, TIP)
+    assert t.tick(gh_class=unanswered(t, merges=True)) == 0
+    main_settles(t)
+    return batch
+
+
 # --- the twelve states ------------------------------------------------------------
 
 # What the CI of main comes to under a state that goes before the one it tells, with the
@@ -316,11 +327,7 @@ def test_a_pr_alone_that_has_landed_is_being_merged_until_github_shows_it_merged
 
 
 def test_a_landed_batch_keeps_its_item_while_github_shows_its_prs_open(t, capsys):
-    batch = ready(t, capsys)
-    # GitHub shows the batch PR alone as merged, and gave its merge no answer.
-    t.landed = lambda commit: t.base(commit, TIP)
-    assert t.tick(gh_class=unanswered(t, merges=True)) == 0
-    main_settles(t)
+    batch = landed_shown_open(t, capsys)
 
     t.after(30)
     assert t.tick("--queue") == 0
@@ -329,11 +336,7 @@ def test_a_landed_batch_keeps_its_item_while_github_shows_its_prs_open(t, capsys
 
 
 def test_a_landed_batch_keeps_its_prs_also_where_one_was_renamed_since(t, capsys):
-    batch = ready(t, capsys)
-    # GitHub shows the batch PR alone as merged, and gave its merge no answer.
-    t.landed = lambda commit: t.base(commit, TIP)
-    assert t.tick(gh_class=unanswered(t, merges=True)) == 0
-    main_settles(t)
+    batch = landed_shown_open(t, capsys)
     # The first landed PR told, the lowest issue's, decides the item.
     t.seed.pr_title(12, "Gadget 12")
 
