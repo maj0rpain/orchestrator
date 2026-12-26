@@ -126,11 +126,12 @@ def _wait_file_remove(path: str) -> None:
              % (path, failed.strerror))
 
 
-def waits_end_but(main: str, folder: str, unread: Container[int],
+def waits_end_but(main: str, folder: str, kept: Container[int],
                   waiting: Container[Tuple[int, str]]) -> None:
     """Ends every wait in <folder>, one of the folders above, but those on
-    the PRs <unread>, whose state is not known, and those on the (PR, head SHA)
-    pairs <waiting>."""
+    the PRs <kept>, all of whose waits stay, at any head, and those on the (PR,
+    head SHA) pairs <waiting>. A caller keeps the PRs whose state it does not know,
+    or the batch PRs it has just listed as open."""
     directory = waits_dir(main, folder)
     try:
         names = sorted(os.listdir(directory))
@@ -145,5 +146,5 @@ def waits_end_but(main: str, folder: str, unread: Container[int],
         if wait is None:
             continue
         pr, head = int(wait.group("pr")), wait.group("head")
-        if pr not in unread and (pr, head) not in waiting:
+        if pr not in kept and (pr, head) not in waiting:
             _wait_file_remove("%s/%s" % (directory, name))

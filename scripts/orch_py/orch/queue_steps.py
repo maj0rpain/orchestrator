@@ -32,8 +32,9 @@ from typing import Dict, List, Optional, Sequence, Set
 from orch.base_ci import base_tip_held, pr_head_fetched
 from orch.batch_pr import BatchedPr
 from orch.batch_refusal import refusal_holds
-from orch.batch_step import (all_ready, base_failing, batch_branches, batch_build, batch_ended,
-                             batch_read, batch_turn, leftover_cleared, suspects_left)
+from orch.batch_step import (all_ready, base_failing, batch_branches, batch_build_ends_step,
+                             batch_read, batch_turn, batch_upkeep_ends_step, leftover_cleared,
+                             suspects_left)
 from orch.batch_suspects import suspects_forget, suspects_read
 from orch.common import warn
 from orch.gh import GhFailed, OpenPr, gh_reason
@@ -208,7 +209,7 @@ def _suspects_step(run: QueueRun, base: str, suspects: Sequence[BatchedPr],
     first PR has its turn alone. It waits, silently, while one of the half has to be
     waited for (all_ready). The issues whose claim it left held."""
     half = all_ready(run, base, suspects[:max(1, len(suspects) // 2)], queued)
-    if not half or (len(half) > 1 and batch_build(run, base, half)):
+    if not half or (len(half) > 1 and batch_build_ends_step(run, base, half)):
         return set()
     return _alone(run, half[0])
 
@@ -262,7 +263,7 @@ def _base_step(run: QueueRun, base: str, queue: List[Placed], listed: Optional[O
              " queue waits for the next tick" % (base, gh_reason(failed.stderr)))
         work.not_judged()
         return set()
-    if batch is not None and batch_ended(run, batch, queued):
+    if batch is not None and batch_upkeep_ends_step(run, batch, queued):
         return set()
     if not order:
         if batch is not None or (not queue and base in run.status.unchecked_bases):
@@ -282,6 +283,6 @@ def _base_step(run: QueueRun, base: str, queue: List[Placed], listed: Optional[O
     if suspects:
         return _suspects_step(run, base, suspects, queued)
     syncing = [placed.pr for placed in queue if placed not in free]
-    if not free or batch_build(run, base, [placed.pr for placed in free], syncing):
+    if not free or batch_build_ends_step(run, base, [placed.pr for placed in free], syncing):
         return set()
     return _alone(run, free[0].pr)

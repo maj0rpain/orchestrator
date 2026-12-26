@@ -211,7 +211,7 @@ from orch.issue_timeline import (Entry, timeline_answers, timeline_body, timelin
 from orch.marked_comment import marked_comment_write
 from orch.merge_approval import (MERGE_LABEL, MERGE_LABEL_ENTRY, Approvals, Approver, LandedPr,
                                  OpenPrs, OpenPrsReading, QueuedPr, Upkeep, flow_issue_of)
-from orch.merge_queue import known_tip
+from orch.merge_queue import known_tip, known_tip_holds
 from orch.merge_settle import base_settled
 from orch.merge_step import QueueRun
 from orch.merge_sync import SyncEnd, SyncPr, queue_sync
@@ -1752,8 +1752,7 @@ def approvals_tend(tick_run: TickRun, approver: Approver, bases: BaseReadings,
     git = tick_run.ap.git
     tips = {base: known_tip(bases, base) for base in {pr.pr.base for pr in labelled}}
     for pr in labelled:
-        tip = tips[pr.pr.base]
-        if tip is not None and git.is_ancestor(pr.pr.head_oid, tip):
+        if known_tip_holds(git, tips[pr.pr.base], pr.pr.head_oid):
             unread.remove(pr.number)
             issue = flow_issue_of(pr.head)
             if issue is not None and issue not in on_human:

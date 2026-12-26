@@ -60,6 +60,7 @@ class BatchGit(FakeGit):
         return True
 
     def is_ancestor(self, commit, of):
+        assert of is not None, "git was asked of a tip that could not be read"
         return commit in self.merged.get(of, []) or super().is_ancestor(commit, of)
 
     def merge_base(self, one, other):
@@ -919,6 +920,22 @@ def test_a_batch_branch_whose_commit_is_in_the_base_is_deleted_at_once(t):
 
     assert t.tick() == 0
     assert t.git.origin == {}
+
+
+@pytest.mark.parametrize("age, left, said", [
+    (BRANCH_AGE - 1, {BATCH_BRANCH: OLDEST}, LEFT_ALONE),
+    (BRANCH_AGE, {}, ""),
+], ids=["younger than ten minutes", "ten minutes old"])
+def test_a_leftover_branch_goes_by_its_age_alone_where_the_base_cannot_be_read(
+        t, capsys, age, left, said):
+    t.unwatched()
+    t.git.origin[BATCH_BRANCH] = OLDEST
+    t.git.seed("fetch_branch", "main", answer=GitFailure(128, "fatal: no route\n"))
+
+    t.after(age)
+    assert t.tick() == 0
+    assert t.git.origin == left
+    assert capsys.readouterr() == ("", said)
 
 
 def test_a_leftover_branch_that_moved_since_it_was_seen_is_not_deleted(t, capsys):

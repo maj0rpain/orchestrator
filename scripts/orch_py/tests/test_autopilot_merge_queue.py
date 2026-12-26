@@ -239,6 +239,29 @@ def test_each_base_branch_s_oldest_issue_is_merged_one_a_tick(t):
     assert t.merged(11, 14) == [True, True]
 
 
+def test_a_second_approved_pr_into_a_base_adds_no_fetch_of_it(t):
+    t.unwatched()
+    fetch, fetched = t.git.fetch_branch, []
+
+    def counted_fetch(name):
+        fetched.append(name)
+        return fetch(name)
+    t.git.fetch_branch = counted_fetch
+
+    t.approved(7, 12)
+    t.claim(7, host="other-host")
+    assert t.tick() == 0
+    with_one = list(fetched)
+    assert set(with_one) == {"main"}
+
+    fetched.clear()
+    t.approved(8, 13)
+    t.claim(8, host="other-host")
+    assert t.tick() == 0
+    assert fetched == with_one
+    assert t.merged(12, 13) == [False, False]
+
+
 @pytest.mark.parametrize("labels", [(), ("orch:sync",)],
                          ids=["not synced yet", "asked for a sync, approved late"])
 def test_an_up_to_date_pr_is_merged_before_an_older_issue_s_that_is_behind(t, labels):
