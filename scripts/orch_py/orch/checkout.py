@@ -286,8 +286,9 @@ class BoundCheckout:
         return status
 
     def require_clean(self, dirty: str) -> None:
-        """As bash's require_clean_tree was: returns when the working tree is
-        clean (tree_status). Dies with <dirty> when it is dirty, and with
+        """As bash's require_clean_tree was, save the departures of tree_status,
+        which its docstring names: returns when the working tree is clean
+        (tree_status). Dies with <dirty> when it is dirty, and with
         tree_status's own line when git status cannot run: that must refuse,
         never read as a clean tree."""
         if self.tree_status_or_die():

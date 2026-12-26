@@ -15,8 +15,10 @@ removed on any other exit, a wakeup that cannot be armed's included. Ported
 from the bash autopilot watch section, save the cases of orch.autopilot's
 departures from bash, which have no bash original, among them the tick that
 refuses TERM and the bad rounds or budget. The looks at the merge queue are
-something bash never had, so their cases have no bash original either. The
-end-to-end checks through orch.sh are test_autopilot_cli.py's."""
+something bash never had, so their cases have no bash original either, nor have
+cases the Python suite added, among them the handlers put back and the wakeup
+that cannot be armed. The end-to-end checks through orch.sh are
+test_autopilot_cli.py's."""
 from __future__ import annotations
 
 import errno

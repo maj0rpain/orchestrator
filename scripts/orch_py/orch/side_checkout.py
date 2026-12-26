@@ -203,9 +203,10 @@ class Verdict(NamedTuple):
 def finished_flow(gh, state_file: str, default: Callable[[], str]
                   ) -> Tuple[Verdict, str, List[Tuple[str, str]]]:
     """Whether the flow at <state_file> is finished, as bash finished_flow
-    judged it: at done, and its recorded PR merged into its own base branch
-    (the default branch <default> names where the flow recorded none), the
-    PR read once through the gh adapter <gh>. With
+    judged it, save what a gh failure's reason says, which the gh adapter's
+    module docstring (orch/gh.py) states: at done, and its recorded PR merged
+    into its own base branch (the default branch <default> names where the
+    flow recorded none), the PR read once through the gh adapter <gh>. With
     the verdict, the flow's branch and the one merged PR - its number as
     recorded and its head SHA, as tip_covered takes them - the branch tip is
     judged against."""

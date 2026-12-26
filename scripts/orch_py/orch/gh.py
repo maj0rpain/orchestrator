@@ -42,10 +42,10 @@ in how a listing and an issue are read. First, a gh that cannot be started is
 reported as `gh could not be started (<why>); run orch.sh doctor`, where bash
 gave the shell's error. Second, the rate-limit line in an autopilot process
 names the reset the GitHub limit pause records, an hour ahead at most, where
-bash's named the one it read. Third, every PR listing is read to the issue-list
-limit (pr_list_limit) and warns when it is cut there, where bash cut some at
-gh's own default and warned of none. Fourth, an issue read whose answer does not
-parse is a failed read, where bash took its lines as they came.
+bash's named the one it read. Third, every `gh pr list` listing is read to the
+issue-list limit (pr_list_limit) and warns when it is cut there, where bash cut
+some at gh's own default and warned of none. Fourth, an issue read whose answer
+does not parse is a failed read, where bash took its lines as they came.
 
 adapter() is the factory: the fake (orch.gh_fake) whenever ORCH_GH_FAKE_STORE
 is set, else the real adapter.

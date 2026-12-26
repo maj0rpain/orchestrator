@@ -23,7 +23,8 @@ The cases are bash's save those of orch.ticket's departures from bash, which
 have no bash original, among them `publish` of a body file that cannot be read.
 Nor have those of an issue of another repository, whose bare number bash took as
 one of this repo's, and of the reads and the body edit `publish` no longer makes
-around its link, which orch.breakdown names."""
+around its link, which orch.breakdown names, nor cases the Python suite added,
+among them those under a relative root."""
 from __future__ import annotations
 
 import pytest

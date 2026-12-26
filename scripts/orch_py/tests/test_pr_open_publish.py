@@ -7,11 +7,13 @@ the branch record and its warning, the state record failing on a PR found open,
 the labels read back, the update path (#1609) with its refusals, base warning
 and "already written" hints, publish's plain-issue-number refusal, --draft and
 --label values, the PR-writing standard's body check (#1387), the open-tickets
-refusal (#1734), and each verb's usage line - save the cases of orch.pr's
-departures from bash, which have no bash original, among them the open PR found
-on the branch (#5883), recorded and updated rather than opened again, by open
-where state does not record it and by publish with --draft's hold on it, and the
-recorded PR number with leading zeros."""
+refusal (#1734), and each verb's usage line - save those with no bash original:
+the cases of orch.pr's departures from bash, among them the open PR found on the
+branch (#5883), recorded and updated rather than opened again, by open where
+state does not record it and by publish with --draft's hold on it, and the
+recorded PR number with leading zeros; and cases the Python suite added, among
+them the checkout handed from another repository's directory and the body file
+gone after the push."""
 from __future__ import annotations
 
 import json
