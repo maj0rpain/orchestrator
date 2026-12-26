@@ -32,12 +32,15 @@ RERUN_MAX_WORDS = "an hour"
 
 class FailingCommit(NamedTuple):
     """The base commit <sha> that a failing stretch's one rerun is on, and its
-    failed <checks>, those being rerun among them; and the <first> commit of
-    that stretch."""
+    failed <checks>, those being rerun among them; the <first> commit of that
+    stretch; and the <accepted> reruns the commit was chosen by, all that
+    failing_commit was given: by Actions run, the epoch second GitHub accepted its
+    rerun at."""
 
     sha: str
     checks: List[CommitCheck]
     first: str
+    accepted: Mapping[int, int]
 
 
 def actions_runs(checks: Sequence[CommitCheck]) -> Dict[int, List[CommitCheck]]:
@@ -50,18 +53,18 @@ def actions_runs(checks: Sequence[CommitCheck]) -> Dict[int, List[CommitCheck]]:
     return behind
 
 
-def counts_as_rerun(check: CommitCheck, accepted: Mapping[int, int]) -> bool:
-    """Whether the Actions run behind <check> counts as rerun: GitHub shows a rerun of
-    it, or it is one of the <accepted> reruns."""
-    run = linked_run(check.link)
-    return was_rerun(check) or (run != "" and int(run) in accepted)
+def counts_as_rerun(run: int, checks: Sequence[CommitCheck],
+                    accepted: Mapping[int, int]) -> bool:
+    """Whether the Actions run <run>, behind <checks>, counts as rerun: it is one of
+    the <accepted> reruns, or one of those checks shows a rerun of it."""
+    return run in accepted or any(map(was_rerun, checks))
 
 
-def reruns_due(failed: Sequence[CommitCheck], accepted: Mapping[int, int]) -> List[int]:
-    """The Actions runs behind the <failed> checks of a commit that do not count as
-    rerun, given the <accepted> reruns."""
-    return [run for run, checks in actions_runs(failed).items()
-            if not any(counts_as_rerun(check, accepted) for check in checks)]
+def reruns_due(failing: FailingCommit) -> List[int]:
+    """The Actions runs behind the failed checks of <failing> that do not count as
+    rerun, given its accepted reruns."""
+    return [run for run, checks in actions_runs(failing.checks).items()
+            if not counts_as_rerun(run, checks, failing.accepted)]
 
 
 def failing_stretch(commits: BaseCommits, fixed_at: str) -> Iterator[str]:
@@ -95,16 +98,19 @@ def failing_commit(commits: BaseCommits, fixed_at: str,
                    accepted: Mapping[int, int]) -> Optional[FailingCommit]:
     """The FailingCommit of the failing stretch among <commits>, a base's
     newest, the last fix merged by <fixed_at> (failing_stretch): its newest
-    commit with an Actions run that counts as rerun, given the <accepted> reruns,
-    else its newest one; None where no commit since that fix fails. Raises GhFailed
-    on a failed read."""
+    commit with an Actions run, behind any of its checks, that counts as rerun,
+    given the <accepted> reruns, else its newest one. It carries those reruns, all
+    of them. None where no commit since that fix fails. Raises GhFailed on a failed
+    read."""
     stretch = list(failing_stretch(commits, fixed_at))
     if not stretch:
         return None
     rerun = (sha for sha in stretch
-             if any(counts_as_rerun(check, accepted) for check in commits.checks(sha)))
+             if any(counts_as_rerun(run, checks, accepted)
+                    for run, checks in actions_runs(commits.checks(sha)).items()))
     commit = next(rerun, stretch[0])
-    return FailingCommit(commit, commit_verdict(commits.checks(commit)).failed, stretch[-1])
+    return FailingCommit(commit, commit_verdict(commits.checks(commit)).failed, stretch[-1],
+                         accepted)
 
 
 def unfinished_result(gh, run: int, now: float) -> str:
@@ -132,12 +138,13 @@ def unshown_result(run: int, accepted_at: int, now: float) -> str:
 
 
 def rerun_results(gh, failing: FailingCommit, refused: Mapping[int, str],
-                  accepted: Mapping[int, int], now: float) -> Optional[List[str]]:
+                  now: float) -> Optional[List[str]]:
     """What the one rerun of the checks of <failing> came to at <now>, epoch
     seconds, a sentence for each Actions run and for each check outside
-    Actions, once every run counts as rerun, given the <accepted> reruns, or is one of
-    those <refused>, by GitHub's reason; None while a rerun is still running or, being
-    accepted, is waited for to show. Raises GhFailed on a failed read."""
+    Actions, once every run counts as rerun, given the accepted reruns of <failing>,
+    or is one of those <refused>, by GitHub's reason; None while a rerun is still
+    running or, being accepted, is waited for to show. Raises GhFailed on a failed
+    read."""
     results = []
     for run, checks in actions_runs(failing.checks).items():
         if run in refused:
@@ -145,8 +152,8 @@ def rerun_results(gh, failing: FailingCommit, refused: Mapping[int, str],
                       % (run, code_span(refused[run])))
         elif any(map(being_rerun, checks)):
             result = unfinished_result(gh, run, now)
-        elif run in accepted and not any(map(was_rerun, checks)):
-            result = unshown_result(run, accepted[run], now)
+        elif run in failing.accepted and not any(map(was_rerun, checks)):
+            result = unshown_result(run, failing.accepted[run], now)
         else:
             result = "The failed jobs of Actions run %d were rerun once and failed again." % run
         if not result:

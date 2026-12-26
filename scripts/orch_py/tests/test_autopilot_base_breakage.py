@@ -103,6 +103,16 @@ def test_a_run_left_out_of_a_human_s_rerun_is_asked_for_and_none_on_another_comm
     assert t.seed.reruns() == ["41"]
 
 
+def test_a_rerun_that_only_a_passed_check_shows_makes_its_commit_the_one_rerun(t):
+    t.base(TIP, OLDER)
+    t.seed.commit_checks(TIP, failed(42))
+    t.seed.commit_checks(OLDER, failed(41),
+                         SeededCheck("pass", "docs", attempt="2", run="40"))
+
+    assert t.tick() == 0
+    assert t.seed.reruns() == ["41"]
+
+
 @pytest.mark.parametrize("answer, line", [
     ("gh: Resource not accessible by personal access token (HTTP 403)",
      "orch: the CI of main fails at %s: GitHub refused to rerun the failed jobs of Actions run 42:"
