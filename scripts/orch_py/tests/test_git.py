@@ -326,6 +326,44 @@ def test_a_reflog_s_tips_name_nothing_before_the_entry_that_made_the_ref_in_both
     assert fails_alike(git, "reflog_tips", "refs/remotes/origin/gone") is None
 
 
+LINE_BREAK_TOPICS = [TOPIC + ending for ending in ("\u0085", "\u2028", "\u2029")]
+over_line_break_topics = pytest.mark.parametrize(
+    "ref", LINE_BREAK_TOPICS, ids=["next-line", "line-separator", "paragraph-separator"])
+
+
+@pytest.fixture(scope="module")
+def line_break_tracked(tmp_path_factory):
+    """A repository, built once for this file and only read, each of whose
+    remote-tracking refs LINE_BREAK_TOPICS was made at commit one with no
+    reflog entry, as git clone does, then updated to two at unix second
+    1700000060 and to three at 1700000120. Its adapter and the three SHAs."""
+    root = tmp_path_factory.mktemp("line-break-tracked")
+    git = git_repo(root)
+    one, two, three = (committed(root, {"f.txt": text}, text) for text in "abc")
+    for ref in LINE_BREAK_TOPICS:
+        run_git(root, "-c", "core.logAllRefUpdates=false", "update-ref", ref, one)
+        for date, sha in ((1700000060, two), (1700000120, three)):
+            run_git(root, "update-ref", ref, sha,
+                    env=dict(os.environ, GIT_COMMITTER_DATE="@%d +0000" % date))
+    return git, one, two, three
+
+
+@over_line_break_topics
+def test_the_reflog_of_a_ref_whose_name_ends_in_a_unicode_line_break_keeps_every_entry(
+        line_break_tracked, ref):
+    git, _, two, three = line_break_tracked
+
+    assert alike(git, "reflog_dates", ref) == [(three, 1700000120), (two, 1700000060)]
+
+
+@over_line_break_topics
+def test_the_tips_of_a_ref_whose_name_ends_in_a_unicode_line_break_hold_the_older_ones(
+        line_break_tracked, ref):
+    git, one, two, three = line_break_tracked
+
+    assert alike(git, "reflog_tips", ref) == {one, two, three}
+
+
 def test_a_full_tree_listing_under_a_path_reads_the_same_from_both_from_any_directory(
         tracked, where):
     root, one, two = tracked

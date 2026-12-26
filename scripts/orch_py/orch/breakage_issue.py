@@ -40,7 +40,7 @@ BUG = category_label("bug")
 START_LABEL = phase_label(STAGES[0])
 
 MARKER = "<!-- orch:base-broken %s %s -->"
-_MARKER = re.compile(MARKER % (r"(?P<base>\S+)", "(?P<commit>[0-9a-f]{40})"))
+_MARKER = re.compile(MARKER % (r"(?P<base>[^ ]+)", "(?P<commit>[0-9a-f]{40})"))
 
 # GitHub's longest issue title, in characters.
 TITLE_MAX = 256

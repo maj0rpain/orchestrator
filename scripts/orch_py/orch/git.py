@@ -481,7 +481,7 @@ class Git:
         if run.returncode != 0:
             return None
         entries = []
-        for line in run.stdout.decode("utf-8", "surrogateescape").splitlines():
+        for line in lines_of(run.stdout.decode("utf-8", "surrogateescape")):
             sha, _, selector = line.partition(" ")
             date = selector.rpartition("@{")[2][:-1] if selector.endswith("}") else ""
             if date.isdigit():

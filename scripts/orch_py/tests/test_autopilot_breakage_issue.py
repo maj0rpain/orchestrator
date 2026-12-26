@@ -462,6 +462,19 @@ def test_an_issue_that_is_no_trusted_one_of_this_base_does_not_count(t, spoil):
     assert t.filed() == [FILED]
 
 
+@pytest.mark.parametrize("base", ["foo\u00a0", "foo\u0085", "foo\u2028", "foo\u2029"],
+                         ids=["no-break-space", "next-line", "line-separator",
+                              "paragraph-separator"])
+def test_no_second_issue_is_filed_for_a_base_whose_name_ends_in_unicode_whitespace(t, base):
+    breakage_issue(t, 50, base=base)
+    t.broken(tip="5" * 40, name=base)
+    # The PR has the tick watch its base, whether or not issue #50 is known.
+    t.open_pr(7, 12, base=base)
+
+    assert t.tick() == 0
+    assert t.filed() == []
+
+
 def test_two_failing_bases_get_one_issue_each(t):
     t.broken()
     t.broken(failed(43, attempt=2), tip="5" * 40, name="uat")
