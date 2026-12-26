@@ -126,9 +126,9 @@ def read_file(root: str, path: str,
 
 def skill_md_lines(root: str, path: str) -> Optional[List[str]]:
     """The lines of the SKILL.md in the directory of <path>, a file relative
-    to <root>: none when there is no such file on disk, None when it is one
-    that cannot be read. A rule judging <path> by it gives no finding on
-    None: the SKILL.md's own unread finding stands for both files."""
+    to <root>: an empty list when there is no such file on disk, None when
+    the file is there but cannot be read. A rule judging <path> by it gives no
+    finding on None: the SKILL.md's own unread finding stands for both files."""
     lines = read_file(root, os.path.dirname(path) + "/SKILL.md")
     if lines is NotRead.UNREAD:
         return None
