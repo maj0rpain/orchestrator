@@ -146,14 +146,21 @@ def known_tip(bases: BaseReadings, base: str) -> Optional[str]:
         return None
 
 
+def known_tip_holds(git, tip: Optional[str], sha: str) -> bool:
+    """Whether <tip>, a base branch's as known_tip answers it, has the commit <sha>:
+    a tip that could not be read has none. It is given the tip, so that a caller with
+    many PRs into one base reads that once."""
+    return tip is not None and git.is_ancestor(sha, tip)
+
+
 def turn_of(gh, bases: BaseReadings, pr: Union[QueuedPr, BatchPr], grace: float,
-            fix: bool, whole: bool = False) -> Turn:
+            fix: bool, failure_waits_for_pending: bool = False) -> Turn:
     """What the turn of <pr>, one of its base's queue or a batch PR, comes to on this
     tick, its base read afresh through <bases>, <grace> the seconds a PR with
     no checks is waited for. For the <fix> of its base's breakage that base
-    counts as green. With <whole>, as for a batch PR, a failed check counts only
-    once none of the PR's counted checks is pending. Writes nothing; raises
-    GhFailed on a failed read."""
+    counts as green. With <failure_waits_for_pending>, as for a batch PR, a failed
+    check counts only once none of the PR's counted checks is pending. Writes
+    nothing; raises GhFailed on a failed read."""
     base = bases.read(pr.base)
     if base.failed and not fix:
         return Turn(Move.WAIT, "the merge queue of %s waits: its CI fails at %s: %s"
@@ -170,7 +177,7 @@ def turn_of(gh, bases: BaseReadings, pr: Union[QueuedPr, BatchPr], grace: float,
         return Turn(Move.WAIT_LIMITED, NO_CHECKS, grace, own=True, barred=True)
     failed = ", ".join(verdict.details)
     pending = ", ".join(checks_in(checks, PENDING_BUCKETS))
-    if verdict.word == VERDICT_PENDING or (whole and pending):
+    if verdict.word == VERDICT_PENDING or (failure_waits_for_pending and pending):
         why = WAITED_OUT + "checks are still pending: " + pending
         if failed:
             why += ", and others failed: " + failed

@@ -12,6 +12,7 @@ from orch.git import NO_GIT_REASON
 from orch.git_fake import FakeGit
 from orch.merge_approval import QueuedPr
 from orch.merge_batch import combined, conflicts
+from orch.queue_work import LeftOut
 
 SHARED = "one\ntwo\nthree\n"
 MISSING = "1" * 40
@@ -62,6 +63,24 @@ def queued(number, head):
                     head=head, human=False, busy=False, syncing=False)
 
 
+def joins(pr):
+    """Why <pr> may not join the batch: it may."""
+    return None
+
+
+class Asked:
+    """Says why a PR may not join a batch by <reasons>, by number, None for any
+    other, and keeps the numbers it was <asked> of, in order."""
+
+    def __init__(self, reasons):
+        self.reasons = reasons
+        self.asked = []
+
+    def __call__(self, pr):
+        self.asked.append(pr.number)
+        return self.reasons.get(pr.number)
+
+
 def outside_objects(root):
     """Every file under <root> with its bytes, but for git's object store: in a
     clone its checkout's files, and its branches, HEADs and indexes, those of
@@ -80,9 +99,9 @@ def test_each_head_is_merged_onto_the_base_in_the_queue_s_order(clone):
     prs = [clone.pr(9, {"nine.txt": "9\n"}), clone.pr(3, {"three.txt": "3\n"}),
            clone.pr(5, {"shared.txt": SHARED + "four\n"})]
 
-    batch = combined(clone.git, clone.base, prs, 20)
+    batch = combined(clone.git, clone.base, prs, joins, 20)
 
-    assert batch.taken == prs
+    assert (batch.taken, batch.left_out) == (prs, {})
     assert clone.merges(batch.commit) == [pr.head for pr in prs]
     assert commit_of(clone.root, batch.commit + "^{tree}") == clone.merged_in_turn(prs)
 
@@ -92,9 +111,9 @@ def test_a_pr_that_conflicts_leaves_no_trace_and_the_next_is_tried(clone):
     on_base = clone.pr(4, {"base.txt": "mine\n", "four.txt": "4\n"})
     last = clone.pr(5, {"five.txt": "5\n"})
 
-    batch = combined(clone.git, clone.base, [first, on_base, last], 20)
+    batch = combined(clone.git, clone.base, [first, on_base, last], joins, 20)
 
-    assert batch.taken == [first, last]
+    assert (batch.taken, batch.left_out) == ([first, last], {4: LeftOut.BATCH_CONFLICT})
     assert clone.merges(batch.commit) == [first.head, last.head]
     assert commit_of(clone.root, batch.commit + "^{tree}") == clone.merged_in_turn([first, last])
     assert on_base.head not in run_git(clone.root, "rev-list", batch.commit).split()
@@ -105,9 +124,10 @@ def test_a_conflict_with_the_base_is_told_from_one_with_a_pr_taken_before(clone)
     on_batch = clone.pr(4, {"shared.txt": "1\ntwo\nthree\n"})
     on_base = clone.pr(5, {"base.txt": "mine\n"})
 
-    batch = combined(clone.git, clone.base, [taken, on_batch, on_base], 20)
+    batch = combined(clone.git, clone.base, [taken, on_batch, on_base], joins, 20)
 
     assert batch.taken == [taken]
+    assert batch.left_out == {4: LeftOut.BATCH_CONFLICT, 5: LeftOut.BATCH_CONFLICT}
     assert [conflicts(clone.git, clone.base, pr) for pr in (taken, on_batch, on_base)] == [
         False, False, True]
 
@@ -115,19 +135,24 @@ def test_a_conflict_with_the_base_is_told_from_one_with_a_pr_taken_before(clone)
 def test_the_first_pr_conflicting_leaves_the_base_s_commit_with_none_taken(clone):
     on_base = clone.pr(4, {"base.txt": "mine\n"})
 
-    batch = combined(clone.git, clone.base, [on_base], 20)
+    batch = combined(clone.git, clone.base, [on_base], joins, 20)
 
-    assert batch == (clone.base, [], [on_base])
+    assert batch == (clone.base, [], {4: LeftOut.BATCH_CONFLICT})
 
 
-def test_the_limit_counts_the_prs_taken_and_ends_the_batch_there(clone):
+def test_the_limit_counts_the_prs_taken_and_those_after_it_are_left_out_unasked(clone):
     on_base = clone.pr(2, {"base.txt": "mine\n"})
+    barred = clone.pr(7, {"seven.txt": "7\n"})
     prs = [clone.pr(n, {"%d.txt" % n: "new\n"}) for n in (3, 4, 5)]
     late = clone.pr(6, {"base.txt": "mine too\n"})
+    why_left_out = Asked({7: LeftOut.CHECKS_FAILED, 5: LeftOut.CHECKS_RUNNING})
 
-    batch = combined(clone.git, clone.base, [on_base, *prs, late], 2)
+    batch = combined(clone.git, clone.base, [on_base, barred, *prs, late], why_left_out, 2)
 
+    assert why_left_out.asked == [2, 7, 3, 4]
     assert batch.taken == prs[:2]
+    assert batch.left_out == {2: LeftOut.BATCH_CONFLICT, 7: LeftOut.CHECKS_FAILED,
+                              5: LeftOut.FULL, 6: LeftOut.FULL}
     assert clone.merges(batch.commit) == [pr.head for pr in prs[:2]]
 
 
@@ -136,7 +161,7 @@ def test_a_head_the_clone_lacks_is_a_failure_and_no_conflict(clone, taken_before
     before = [clone.pr(3, {"three.txt": "3\n"})] if taken_before else []
 
     with pytest.raises(GhFailed) as failed:
-        combined(clone.git, clone.base, [*before, queued(4, MISSING)], 20)
+        combined(clone.git, clone.base, [*before, queued(4, MISSING)], joins, 20)
 
     assert failed.value.stderr == (
         "git could not merge PR #4: merge-tree: %s - not something we can merge" % MISSING)
@@ -147,7 +172,7 @@ def test_a_merge_commit_git_cannot_make_is_a_failure():
     git.seed("merge_tree", "base", "head", answer="tree")
 
     with pytest.raises(GhFailed) as failed:
-        combined(git, "base", [queued(3, "head")], 20)
+        combined(git, "base", [queued(3, "head")], joins, 20)
 
     assert failed.value.stderr == "git could not merge PR #3: " + NO_GIT_REASON
 
@@ -162,7 +187,7 @@ def test_no_checkout_s_branch_index_or_files_change(clone):
         (checkout / "untracked.txt").write_text("untracked\n")
     before = outside_objects(clone.root), outside_objects(side)
 
-    batch = combined(clone.git, clone.base, prs, 20)
+    batch = combined(clone.git, clone.base, prs, joins, 20)
 
     assert batch.taken == prs[:1]
     assert (outside_objects(clone.root), outside_objects(side)) == before

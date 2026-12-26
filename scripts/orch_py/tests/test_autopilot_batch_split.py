@@ -203,6 +203,7 @@ def test_a_batch_that_fails_where_nothing_can_be_rerun_is_given_up_at_once(
     assert t.tick() == 0
     assert t.seed.reruns() == []
     assert_given_up(t, batch, "its checks failed: " + names)
+    assert t.kept("batch-wait") == []
 
 
 def test_a_rerun_not_shown_yet_whose_repeat_is_refused_is_waited_for_up_to_the_limit(t, capsys):

@@ -15,7 +15,7 @@ import os
 
 import pytest
 
-from conftest import API_LIMIT, iso, marker_of, orch_autopilot, unreadable
+from conftest import API_LIMIT, CountingGit, iso, marker_of, orch_autopilot, unreadable
 from orch.gh import Check, GhFailed, Merged
 from orch.gh_fake import SeededCheck
 from orch.git import GitFailure
@@ -237,6 +237,22 @@ def test_each_base_branch_s_oldest_issue_is_merged_one_a_tick(t):
 
     assert t.tick() == 0
     assert t.merged(11, 14) == [True, True]
+
+
+def test_a_second_approved_pr_into_a_base_adds_no_fetch_of_it(t):
+    t.unwatched()
+    t.git = CountingGit(t.git)
+    t.approved(7, 12)
+    t.claim(7, host="other-host")
+    assert t.tick() == 0
+    with_one = t.git.by_method["fetch_branch"]
+    assert with_one > 0
+
+    t.approved(8, 13)
+    t.claim(8, host="other-host")
+    assert t.tick() == 0
+    assert t.git.by_method["fetch_branch"] == 2 * with_one
+    assert t.merged(12, 13) == [False, False]
 
 
 @pytest.mark.parametrize("labels", [(), ("orch:sync",)],
