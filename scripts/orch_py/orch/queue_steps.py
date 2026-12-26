@@ -1,9 +1,9 @@
 """The Queue steps module, a concept module with no noun: the merge queue's steps
 as a tick of the watcher takes them, at most one per base branch (queue_steps),
-and whose turn it is there. autopilot.py's `tick` makes the one QueueRun the
+and whose turn it is there. autopilot.py's queue_part makes the one QueueRun the
 steps share, on the PRs its upkeep of the merge approvals found approved, and
-hands what they left to look at before the next tick to the Queue look module
-(orch/queue_look.py).
+returns what they left to look at before the next tick (QueueEnd), which its callers
+hand to the Queue look module (orch/queue_look.py).
 
 On each base the first of these that there is has the turn: this clone's batch PR
 where its batch is to be given up; a batch branch with no open batch PR, which
@@ -27,7 +27,7 @@ which imports it, for type checking only, never at run time.
 """
 from __future__ import annotations
 
-from typing import Dict, List, Optional, Sequence, Set
+from typing import Dict, List, NamedTuple, Optional, Sequence, Set
 
 from orch.base_ci import base_tip_held, pr_head_fetched
 from orch.batch_pr import BatchedPr
@@ -43,6 +43,7 @@ from orch.merge_batch import conflicts
 from orch.merge_queue import Place, Placed, known_tip, queue_order
 from orch.merge_step import QueueRun, front_step
 from orch.merge_wait import BATCH_WAITS, ON_PR, wait_since, waits_end_but
+from orch.queue_look import LookRecord
 from orch.standing import host_id
 from orch.tick_step import conflict_sync_request, github_paused, still_due
 
@@ -64,18 +65,24 @@ def fix_goes_first(readings: TickReadings, pr: QueuedPr) -> bool:
         return False
 
 
-def queue_steps(run: QueueRun, approvals: Approvals) -> Set[str]:
+class QueueEnd(NamedTuple):
+    """What the merge queue's steps, or the whole queue part, came to: the issues whose
+    claim a step left <held>, and what is <left> to look at before the next tick."""
+
+    held: Set[str]
+    left: LookRecord
+
+
+def queue_steps(run: QueueRun, approvals: Approvals) -> QueueEnd:
     """The tick's steps of the merge queue, at most one per base branch, on
     the PRs that <run>'s approver found approved, by <approvals>, a failing base's fix
-    first (fix_goes_first): the issues whose claim a step left held. A base with a
-    batch branch, suspects or a landed PR has a step also where none of its PRs is
-    queued. The PRs <run> leaves waited for are then those these steps found. A GitHub
+    first (fix_goes_first): the issues whose claim a step left held, and <run>'s record of
+    what is left to look at, as the steps filled it in. A base with a batch branch,
+    suspects or a landed PR has a step also where none of its PRs is queued. A GitHub
     pause holding after a step ends them. Where the batch branches, or the open PRs where there is
     such a branch, cannot be listed, no step is taken. Else the status file is told
     of the queue before the first one, after each what it left its base in, and after the
     last which PRs conflict with their base (_conflicts_told), so why each one waits."""
-    held: Set[str] = set()
-    run.left.waited.clear()
     queues = queue_order(run.tick_run.ap.git, run.readings.bases, approvals.queued,
                          lambda pr: fix_goes_first(run.readings, pr))
     try:
@@ -85,7 +92,7 @@ def queue_steps(run: QueueRun, approvals: Approvals) -> Set[str]:
     except GhFailed as failed:
         warn("could not list the merge batches: %s - the merge queue waits for the next tick"
              % gh_reason(failed.stderr))
-        return held
+        return QueueEnd(set(), run.left)
     main = run.tick_run.main
     bases = list(dict.fromkeys([*queues, *branches, *suspects_read(main),
                                 *(pr.base for pr in approvals.landed)]))
@@ -96,6 +103,7 @@ def queue_steps(run: QueueRun, approvals: Approvals) -> Set[str]:
     for pr in approvals.landed:
         run.status.pr_landed(pr)
     waits_end_but(main, BATCH_WAITS, {pr.number for pr in batches.values()}, ())
+    held: Set[str] = set()
     for base in bases:
         held |= _base_step(run, base, queues.get(base, []), batches.get(base), branches.get(base))
         run.status.base_left(base, run.readings.bases.known_failed(base),
@@ -105,7 +113,7 @@ def queue_steps(run: QueueRun, approvals: Approvals) -> Set[str]:
     for base, queue in queues.items():
         _conflicts_told(run, base, queue)
     run.status.queue_left(_suspect_numbers(main))
-    return held
+    return QueueEnd(held, run.left)
 
 
 def _suspect_numbers(main: str) -> Dict[str, Set[int]]:
