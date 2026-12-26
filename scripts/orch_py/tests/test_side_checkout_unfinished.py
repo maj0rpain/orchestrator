@@ -199,9 +199,17 @@ def clearing(path):
             % path)
 
 
+def untracked_file(path):
+    (path / "wip.txt").write_text("wip\n")
+
+
+def index_git_cannot_read(path):
+    (git_dir_of(path) / "index").write_text("no index\n")
+
+
 def test_an_unfinished_worktree_holding_changes_is_refused_naming_what_clears_it(orch, clone):
     path = unfinished(clone)
-    (path / "wip.txt").write_text("wip\n")
+    untracked_file(path)
 
     assert orch("add", "alpha") == (1, "", SWEPT + (
         "orch: the worktree an earlier add left at %s cannot be finished: it holds uncommitted"
@@ -213,7 +221,7 @@ def test_an_unfinished_worktree_holding_changes_is_refused_naming_what_clears_it
 def test_an_unfinished_worktree_whose_status_cannot_be_read_is_refused_with_git_s_reason(
         orch, clone):
     path = unfinished(clone)
-    (git_dir_of(path) / "index").write_text("no index\n")
+    index_git_cannot_read(path)
 
     code, out, err = orch("add", "alpha")
 
@@ -422,26 +430,32 @@ def test_a_lock_failing_other_than_by_being_held_dies_naming_the_record_and_leav
     assert (path_of(clone).exists(), record_of(clone).exists()) == (False, True)
 
 
-def record_linked_to_nothing(monkeypatch, record):
+def record_linked_to_nothing(record):
     """A symlink whose target does not exist stands where <record> goes."""
     record.unlink()
     record.symlink_to(record.parent / "no-such-file")
 
 
 def test_a_record_that_is_a_symlink_to_nothing_dies_naming_it_and_makes_no_worktree(
-        orch, clone, monkeypatch):
+        orch, clone):
     record = recorded(clone)
-    record_linked_to_nothing(monkeypatch, record)
+    record_linked_to_nothing(record)
 
     assert orch("add", "alpha") == (1, "", SWEPT + (
         "orch: could not write %s - no side checkout was made\n" % record))
     assert (path_of(clone).exists(), worktree_count(clone)) == (False, 1)
 
 
+def plain_file_for_records_folder(clone):
+    """A plain file stands where the folder of the clone's add records goes."""
+    folder = record_of(clone).parent
+    folder.parent.mkdir()
+    folder.write_text("")
+
+
 def test_a_record_that_cannot_be_written_dies_naming_it_and_makes_no_worktree(orch, clone):
     record = record_of(clone)
-    record.parent.parent.mkdir()
-    record.parent.write_text("")
+    plain_file_for_records_folder(clone)
 
     assert orch("add", "alpha") == (1, "", SWEPT + (
         "orch: could not write %s - no side checkout was made\n" % record))
@@ -593,14 +607,6 @@ def test_a_name_another_run_is_adding_counts_as_taken_before_and_after_its_workt
         assert chosen(clone) == "alpha-31"
 
 
-def untracked_file(path):
-    (path / "wip.txt").write_text("wip\n")
-
-
-def index_git_cannot_read(path):
-    (git_dir_of(path) / "index").write_text("no index\n")
-
-
 @pytest.mark.parametrize("spoil", [untracked_file, index_git_cannot_read])
 def test_an_unfinished_worktree_add_would_refuse_counts_as_taken(clone, spoil):
     path = unfinished(clone)
@@ -610,7 +616,7 @@ def test_an_unfinished_worktree_add_would_refuse_counts_as_taken(clone, spoil):
     assert (marker_of(path), record_of(clone).exists()) == (None, True)
 
 
-def record_no_file_can_be_opened_at(monkeypatch, record):
+def record_no_file_can_be_opened_at(record):
     """A folder stands where <record> was, which no open to append takes."""
     record.unlink()
     record.mkdir()
@@ -618,7 +624,10 @@ def record_no_file_can_be_opened_at(monkeypatch, record):
 
 @pytest.mark.parametrize("spoil", [
     pytest.param(lambda monkeypatch, record: fail_every_lock(monkeypatch), id="fail_every_lock"),
-    record_no_file_can_be_opened_at, record_linked_to_nothing])
+    pytest.param(lambda monkeypatch, record: record_no_file_can_be_opened_at(record),
+                 id="record_no_file_can_be_opened_at"),
+    pytest.param(lambda monkeypatch, record: record_linked_to_nothing(record),
+                 id="record_linked_to_nothing")])
 def test_a_record_whose_lock_cannot_be_tried_makes_its_name_count_as_taken(
         clone, monkeypatch, spoil):
     record = recorded(clone)
@@ -630,8 +639,7 @@ def test_a_record_whose_lock_cannot_be_tried_makes_its_name_count_as_taken(
 
 def test_a_records_folder_that_cannot_be_read_takes_no_name_and_is_left_to_add(orch, clone):
     record = record_of(clone)
-    record.parent.parent.mkdir()
-    record.parent.write_text("")
+    plain_file_for_records_folder(clone)
 
     assert chosen(clone) == "alpha"
     assert orch("add", "alpha")[2].endswith(
