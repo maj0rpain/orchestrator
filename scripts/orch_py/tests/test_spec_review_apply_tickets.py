@@ -8,9 +8,12 @@ before any write, a failure at each GitHub write naming what landed, and
 tickets_follow directly, with no listing handed in, the seam no apply run
 reaches: it lists the breakdown once itself and refuses an item naming no
 sub-issue of it. The cases and messages
-are the ones the bash spec-review apply section's ticket step pinned, save
-those of the edges grouped per ticket and kind, which bash wrote one at a
-time; the fixture batch is test_spec_review_apply.py's."""
+are the ones the bash spec-review apply section's ticket step pinned, save the
+cases of orch.spec_review_apply's departures from bash, which have no bash
+original, among them the edges grouped per ticket and kind, which bash wrote one
+at a time, the edge refused over a blocker of another repository, and the resume
+of a retire ended by a lost copy of its ticket reasons; the fixture batch is
+test_spec_review_apply.py's."""
 from __future__ import annotations
 
 import contextlib

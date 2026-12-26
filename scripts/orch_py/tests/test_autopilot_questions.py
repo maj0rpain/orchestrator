@@ -6,7 +6,10 @@ gh fake on a tmp_path store: their output, comments, labels, claims, messages an
 codes. Ported from the bash autopilot sections that held them - autopilot
 ask and answer, autopilot reenter, autopilot questions, reply and resume,
 the phase argument, answer on a truncated state.json, the label casing,
-answer with no repo, and the session ops' issue read."""
+answer with no repo, and the session ops' issue read - save the cases of
+orch.autopilot's departures from bash, which have no bash original, among them
+no comments read for an issue its labels rule out, a merge-queue or CI stop
+listed, and a reply file of whitespace alone or one that does not decode."""
 from __future__ import annotations
 
 import pytest

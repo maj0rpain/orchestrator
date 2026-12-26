@@ -12,8 +12,11 @@ after a failed tick - INT and TERM during a tick, TERM as it starts and during
 the sleep, a second one changing nothing, the INT and TERM handlers put back
 also when another signal's handler raises as they are restored, and the pidfile
 removed on any other exit, a wakeup that cannot be armed's included. Ported
-from the bash autopilot watch section; the end-to-end checks through orch.sh
-are test_autopilot_cli.py's."""
+from the bash autopilot watch section, save the cases of orch.autopilot's
+departures from bash, which have no bash original, among them the tick that
+refuses TERM and the bad rounds or budget. The looks at the merge queue are
+something bash never had, so their cases have no bash original either. The
+end-to-end checks through orch.sh are test_autopilot_cli.py's."""
 from __future__ import annotations
 
 import errno
