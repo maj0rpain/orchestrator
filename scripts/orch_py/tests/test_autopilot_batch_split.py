@@ -15,9 +15,10 @@ from orch.common import rm_rf_or_raise
 from orch.gh import GhFailed
 from orch.gh_fake import SeededCheck
 from orch.git import GitFailure
+from test_autopilot_batch_conflicts import conflict
 from test_autopilot_merge_batch import Batches, assert_given_up, each_leaving, under_test
 from test_autopilot_merge_queue import (GRACE, HOUR, LOOK, OLDER, PASSED, RUNNING, TIP, between,
-                                        stop_text)
+                                        fixture_at_tip, stop_text)
 from test_autopilot_tick import NOW, TickCountingGh, head_of
 
 RERUN = "adapter_run_rerun_failed_jobs"
@@ -73,14 +74,7 @@ class Splits(Batches):
             assert self.tick() == 0
 
 
-@pytest.fixture
-def t(tmp_path, seed, proc, claude_bin, monkeypatch):
-    # The tick enters the main checkout: the case's directory is restored
-    # after it.
-    monkeypatch.chdir(tmp_path)
-    queue = Splits(tmp_path, seed, proc, claude_bin)
-    queue.base(TIP)
-    return queue
+t = fixture_at_tip(Splits)
 
 
 def answers(t, batch, answer, *checks):
@@ -571,7 +565,7 @@ def test_a_suspect_that_cannot_be_read_holds_the_base_and_stays_one(t, capsys):
 def test_a_suspect_that_conflicts_with_the_base_gets_a_sync_request_and_is_none(t):
     t.full()
     suspects(t, 11, 12, 13, 14)
-    t.git.conflict.add(frozenset({TIP, head_of(11)}))
+    conflict(t, TIP, head_of(11))
 
     t.ticks(1)
     assert t.labels(1) == ["orch:done", "orch:sync"]
@@ -581,7 +575,7 @@ def test_a_suspect_that_conflicts_with_the_base_gets_a_sync_request_and_is_none(
 
 def test_the_first_suspect_has_its_turn_alone_where_no_batch_of_the_half_can_be_built(t):
     suspects(t, 11, 12, 13, 14)
-    t.git.conflict.add(frozenset({head_of(11), head_of(12)}))
+    conflict(t, head_of(11), head_of(12))
 
     t.ticks(1)
     assert (t.built, t.merged(11, 12, 13)) == ([[11, 12, 13, 14]], [True, False, False])

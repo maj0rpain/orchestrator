@@ -7,10 +7,12 @@ from __future__ import annotations
 
 import pytest
 
+from conftest import CUT_OFF
 from orch.common import rm_rf_or_raise
 from orch.git import GitFailure
-from test_autopilot_merge_batch import (BRANCH_AGE, UNDELETED, Batches, assert_given_up, undeletable,
-                                        under_test)
+from test_autopilot_batch_conflicts import conflict
+from test_autopilot_merge_batch import (BRANCH_AGE, UNDELETED, assert_given_up, t,  # noqa: F401
+                                        undeletable, under_test)
 from test_autopilot_merge_queue import GRACE, HOUR, OLDER, TIP, assert_sync_was_due
 from test_autopilot_tick import head_of
 
@@ -18,16 +20,6 @@ ONE_AT_A_TIME = "the merge queue of `main` takes one PR at a time for the next 2
 BLOCKED = ("the protection of main blocks its merge, such as over a missing review or a required"
            " check that has not reported")
 DAY = 24 * 3600
-
-
-@pytest.fixture
-def t(tmp_path, seed, proc, claude_bin, monkeypatch):
-    # The tick enters the main checkout: the case's directory is restored
-    # after it.
-    monkeypatch.chdir(tmp_path)
-    queue = Batches(tmp_path, seed, proc, claude_bin)
-    queue.base(TIP)
-    return queue
 
 
 # --- how a batch ends there -------------------------------------------------------
@@ -158,13 +150,13 @@ def test_a_refused_opening_whose_branch_cannot_be_deleted_has_the_base_wait_for_
 
 def test_a_push_with_no_answer_has_the_next_tick_try_a_batch_again(t, capsys):
     t.three()
-    pushable = pushes_answer(t, "fatal: the remote end hung up unexpectedly\n")
+    pushable = pushes_answer(t, CUT_OFF + "\n")
 
     assert t.tick() == 0
     assert (t.batches(), t.labels(7)) == ([], ["orch:done"])
     assert capsys.readouterr().err == (
-        "orch: could not push the merge batch of main: fatal: the remote end hung up unexpectedly"
-        " - the next tick finds whether the branch is there\n")
+        "orch: could not push the merge batch of main: %s"
+        " - the next tick finds whether the branch is there\n" % CUT_OFF)
 
     pushable()
     assert t.tick() == 0
@@ -274,7 +266,7 @@ def test_the_other_bases_go_on_with_batches(t):
 
 def test_a_conflict_is_met_only_in_a_pr_s_own_turn_meanwhile(t):
     refused(t)
-    t.git.conflict.add(frozenset({TIP, head_of(13)}))
+    conflict(t, TIP, head_of(13))
 
     assert t.tick() == 0
     assert t.labels(8) == ["orch:done"]
