@@ -10,11 +10,12 @@ The `measure` tests assert its stdout, stderr and exit status. Between them
 the `run` tests assert what a run leaves - its stdout, stderr and exit
 status, the output directory, the worktree list and the temporary directory -
 and how claude was started: its arguments, its working directory and the
-commit checked out there. The `claude_runner` tests assert claude's exit
-status when nothing stops it; on a stop at each moment of claude's start, wait
-and stop, that `_Signalled` is raised with claude waited for; on a refused
-TERM, that the refusal comes out with claude not waited for; and that the
-run's handlers are back."""
+commit checked out there. On a real stop in the start of a git of the runs
+collection, they assert that git was waited for. The `claude_runner` tests
+assert claude's exit status when nothing stops it; on a stop at each moment of
+claude's start, wait and stop, that `_Signalled` is raised with claude waited
+for; on a refused TERM, that the refusal comes out with claude not waited for;
+and that the run's handlers are back."""
 from __future__ import annotations
 
 import errno
@@ -654,6 +655,96 @@ def test_a_worktree_that_cannot_be_added_stops_run_leaving_no_temp_or_output_dir
         " worktree\n" % bench.snapshot)
     assert (claude.calls, out.exists(), bench.worktrees(), bench.leftovers()) == (
         [], False, 1, [])
+
+
+# The two gits of the runs collection, each by its operation on the git
+# adapter and the first arguments git gets.
+COLLECTION_GITS = {"worktree_add_detached": ["git", "worktree", "add"], "show": ["git", "show"]}
+
+
+class GitStarts:
+    """The runs collection's gits a run started: <gits>, a (operation, real
+    Popen) pair for each in order; <withheld>, the stops blocked or ignored
+    as each started; and <stops>, by operation, the signal raised for real as
+    that git's start ends, before it returns."""
+
+    def __init__(self):
+        self.gits = []
+        self.withheld = []
+        self.stops = {}
+
+    def ended(self):
+        """Each git's operation and returncode, None when it was not waited
+        for."""
+        return [(operation, git.returncode) for operation, git in self.gits]
+
+
+@pytest.fixture
+def git_starts(monkeypatch):
+    """The GitStarts, a stand-in for the process class keeping each of those
+    gits in it and starting every other child untouched. A git still running
+    after the test is killed: it alone, as its process group is the test's
+    own."""
+    made = GitStarts()
+
+    class Started(subprocess.Popen):
+        def __init__(self, args, **kwargs):
+            operation = next((name for name, head in COLLECTION_GITS.items()
+                              if args[:len(head)] == head), None)
+            if operation is None:
+                super().__init__(args, **kwargs)
+                return
+            blocked = signal.pthread_sigmask(signal.SIG_BLOCK, ())
+            made.withheld += [signum for signum in STOPS if signum in blocked
+                              or signal.getsignal(signum) == signal.SIG_IGN]
+            super().__init__(args, **kwargs)
+            made.gits.append((operation, self))
+            if operation in made.stops:
+                signal.raise_signal(made.stops[operation])
+
+    monkeypatch.setattr(subprocess, "Popen", Started)
+    yield made
+    stop(*(git for _, git in made.gits))
+
+
+def assert_stopped_before_claude(bench, capfd):
+    """A `run` a stop ends during the runs collection's gits: it exits 130
+    printing nothing, claude never started, and leaves no output directory,
+    worktree or temporary directory."""
+    claude = FakeClaude(bench.config)
+    out = bench.outs / "runs"
+
+    assert bench_run(bench, capfd, "implementability", "--definition", bench.definition,
+                     "--out", str(out), runner=claude) == (130, "", "")
+    assert (claude.calls, out.exists(), bench.worktrees(), bench.leftovers()) == (
+        [], False, 1, [])
+
+
+@SIGNALS
+@pytest.mark.parametrize("operation, ended", [
+    ("worktree_add_detached", [("worktree_add_detached", 0)]),
+    ("show", [("worktree_add_detached", 0), ("show", 0)]),
+], ids=list(COLLECTION_GITS))
+def test_a_stop_inside_the_start_of_a_git_waits_for_it_and_exits_130_before_the_next_step(
+        bench, capfd, git_starts, operation, ended, signum):
+    git_starts.stops[operation] = signum
+
+    assert_stopped_before_claude(bench, capfd)
+
+    assert (git_starts.ended(), git_starts.withheld) == (ended, [])
+
+
+@SIGNALS
+@pytest.mark.parametrize("operation", list(COLLECTION_GITS))
+def test_a_stop_while_a_git_fails_exits_130_and_prints_no_git_error(
+        bench, capfd, monkeypatch, operation, signum):
+    def stopped_and_failed(*_):
+        signal.raise_signal(signum)
+        return GitFailure(128, "fatal: stopped\n")
+
+    monkeypatch.setattr(Git, operation, stopped_and_failed)
+
+    assert_stopped_before_claude(bench, capfd)
 
 
 # --- claude_runner ---------------------------------------------------------------------
