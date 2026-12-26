@@ -62,7 +62,7 @@ appended, where bash appended the section inside the fence. The eighth is a Repo
 that does not resolve, met by publish at its first unlinked ticket: it dies with
 the remedy alone, where bash printed the failed gh call and the draft ticket's
 failed create or link above it. What a gh failure's reason says apart from bash,
-orch/autopilot.py names.
+orch/gh.py names.
 """
 from __future__ import annotations
 

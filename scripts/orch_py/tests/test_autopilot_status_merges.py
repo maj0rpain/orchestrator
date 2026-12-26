@@ -109,6 +109,19 @@ def test_a_landing_record_of_an_older_version_lists_nothing_and_is_paid(t, capsy
     assert [t.seed.pr_comments_of(pr) for pr in (12, 13, 14)] == [[merged_note(batch)]] * 3
 
 
+def test_a_landing_record_that_lists_its_prs_is_read_and_paid(t, capsys):
+    batch = ready(t, capsys)
+    assert t.tick(gh_class=unanswered(t, merges=True)) == 0
+    t.put("batch-landing/%d" % batch, json.dumps({
+        "batch": batch, "base": "main", "commit": t.head(batch), "at": NOW,
+        "untold": [12, 13, 14], "unlooked": [12, 13, 14],
+        "prs": [[7, 12, "Widget 12"], [8, 13, "Widget 13"], [9, 14, "Widget 14"]]}))
+
+    assert t.tick() == 0
+    assert merges(t) == of_the_batch(batch)
+    assert [t.seed.pr_comments_of(pr) for pr in (12, 13, 14)] == [[merged_note(batch)]] * 3
+
+
 DAY = 24 * 3600
 
 

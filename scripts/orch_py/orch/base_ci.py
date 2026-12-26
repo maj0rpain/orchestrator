@@ -1,9 +1,10 @@
 """The Base CI module, a concept module with no noun: a base branch's newest
-commits (BaseCommits), its own CI (BaseCi, base_ci_read), one tick's readings of
-it (BaseReadings), and which of those commits the CI of a PR into it rests on, so
-that a failure the PR inherited from its base can be told from its own. It only
-reads; the merge queue, the watch over the bases, sync detection and pickup
-judge by it, and `review base-ci` answers from it (orch/review.py).
+commits (BaseCommits), whether one of them can be judged, is green or is failing
+(CommitVerdict, commit_verdict), its own CI (BaseCi, base_ci_read), one tick's
+readings of it (BaseReadings), and which of those commits the CI of a PR into it
+rests on, so that a failure the PR inherited from its base can be told from its
+own. It only reads; the merge queue, the watch over the bases, sync detection and
+pickup judge by it, and `review base-ci` answers from it (orch/review.py).
 
 A base branch's own CI is every check on the newest commit whose checks have all
 finished, among the last BASE_COMMITS on the base's first-parent chain. A newer
@@ -114,14 +115,33 @@ def being_rerun(check: CommitCheck) -> bool:
     return check.bucket in PENDING_BUCKETS and was_rerun(check)
 
 
-def failed_checks(checks: Sequence[CommitCheck]) -> Optional[List[CommitCheck]]:
-    """The failed ones of a base commit's <checks>, those being rerun among
-    them, none where it is green; None where it cannot be judged: it has no
-    checks, or it still runs some and is not being rerun."""
+class CommitVerdict(NamedTuple):
+    """What the checks of a base commit say of it: whether it can be <judged>,
+    and its <failed> checks, those being rerun among them, none where it cannot
+    be judged. It is in one of three states: not judged, green or failing."""
+
+    judged: bool
+    failed: List[CommitCheck]
+
+    @property
+    def green(self) -> bool:
+        """Whether the commit can be judged and no check of it failed."""
+        return self.judged and not self.failed
+
+    @property
+    def failing(self) -> bool:
+        """Whether the commit can be judged and some check of it failed."""
+        return self.judged and bool(self.failed)
+
+
+def commit_verdict(checks: Sequence[CommitCheck]) -> CommitVerdict:
+    """The CommitVerdict of a base commit by its <checks>. It cannot be judged
+    where it has no checks, or still runs some and is not being rerun."""
     rerunning = any(map(being_rerun, checks))
     if not checks or (checks_in(checks, PENDING_BUCKETS) and not rerunning):
-        return None
-    return [check for check in checks if being_rerun(check) or check.bucket in FAILING_BUCKETS]
+        return CommitVerdict(judged=False, failed=[])
+    failed = [check for check in checks if being_rerun(check) or check.bucket in FAILING_BUCKETS]
+    return CommitVerdict(judged=True, failed=failed)
 
 
 def base_ci_read(gh, git, base: str) -> BaseCi:
@@ -130,9 +150,9 @@ def base_ci_read(gh, git, base: str) -> BaseCi:
     still_runs = False
     for sha in commits.shas:
         checks = commits.checks(sha)
-        failed = failed_checks(checks)
-        if failed is not None:
-            return BaseCi(commits, sha, [check.name for check in failed], still_runs)
+        verdict = commit_verdict(checks)
+        if verdict.judged:
+            return BaseCi(commits, sha, [check.name for check in verdict.failed], still_runs)
         if checks:
             still_runs = True
     return BaseCi(commits, "", [], still_runs)

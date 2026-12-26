@@ -1,5 +1,27 @@
 # Changelog
 
+## 7.15.13
+
+The watcher files no `base-broken` issue while a rerun of a base's failed jobs that GitHub accepted has yet to show (#6819). GitHub can take longer than one tick to show an accepted rerun. The next tick then asked for the same run again, took GitHub's refusal for "could not be rerun" and filed the issue, and with `base-breakage` at `fix` a flow started on it. The watcher now keeps when GitHub accepted each rerun, in `.orchestrator/autopilot/base-reruns` in the main checkout. Such a rerun counts as the failing stretch's one rerun at once, so neither its run nor a newer failing commit is asked for another, and it is waited for until an hour after it was accepted. If GitHub still shows none by then, the issue is filed and says so. Losing the file costs no more than an early issue, as before.
+
+The CI of a base commit is answered by a `CommitVerdict`, which says by name whether the commit can be judged, is green or is failing (#6670). It replaces `failed_checks`, whose optional list read an unjudged commit as green under `if not failed`. Behaviour does not change.
+
+## 7.15.12
+
+The Python package's docstrings state truthfully where the package departs from the bash it replaced (#6854). Nine test modules, the breakdown save point, the ticket parser and the side checkout's docstrings claimed more parity with bash than they had. Departures of shared behaviour, such as how a `gh` or git failure's reason is worded, are now each written once, on the function or module whose code makes them, and callers point there. Only docstring text changes; behaviour does not.
+
+## 7.15.11
+
+The code by which the watcher's status file keeps the merge queue is easier to follow (#6850). One record, `FlowPr`, says which PR of a flow is meant, in place of three that carried the same fields, one of which had the name of an unrelated record. One function writes a PR's entry in each of the file's lists, and what the file takes in as the merge queue starts its steps is a short list of named steps. What the watcher does and writes does not change.
+
+## 7.15.10
+
+`ticket reclaim` no longer closes an open ticket whose work was discarded (#6761). When a ticket's merge conflict could not be resolved, `ticket-worktree remove <n> --unmerged` deleted its branch but left its saved report, so a session that died before the rebuild made the next `ticket reclaim` read the ticket as landed. The command now drops the saved report before it deletes an unmerged branch, and the ticket stays open to be rebuilt. If the report cannot be removed, the command stops with the worktree and branch in place. A merged ticket's report is kept, and so is the report when the removal is refused.
+
+## 7.15.9
+
+The watcher's merge queue code shows its writes and decisions where they happen (#6847). The queue part returns what it leaves to look at between two ticks instead of changing its caller's record, one test decides for `autopilot tick` and `autopilot tick --queue` alike whether a pause holds those looks, and an approval read alone is judged once. PRs are merged, synced and set aside as before, but for three edges. A base branch yet to settle after a merge is still looked at where an early GitHub pause held the merge queue but was over by the tick's end. `autopilot tick --queue` no longer fails on a usage pause file it cannot read, nor, while a GitHub limit pause holds, on a bad `github-reserve` or an early pause file it cannot read. And at its end a tick leaves a GitHub limit pause file that has passed, or that names a time more than an hour ahead, for the next check to remove or cut.
+
 ## 7.15.8
 
 The docstring of `ci_counted_scopes` no longer calls itself the one owner of which checks count for a PR (#6796). It names `ci_look_counted`, which applies the same rule to a look that already holds both scopes, says a change to the rule is made in both, and gives the reason they share no helper. Behaviour does not change.
