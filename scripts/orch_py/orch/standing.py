@@ -89,6 +89,7 @@ from orch.gh import ClaimRow, FlowRow, GhFailed, gh_or_die, gh_reason, label_lis
 from orch.handoff import handoff_comment_post_url, handoff_read_checked
 from orch.issue_timeline import (timeline_has_body, timeline_limit_count, timeline_read,
                                  timeline_reentry_count)
+from orch.markdown import FENCE_DELIMITER, fence_closed, fenced
 from orch.marked_comment import marked_comment_write
 from orch.phases import PHASES
 
@@ -678,12 +679,13 @@ def standing_finish(gh, issue: str, phase: str, reason: str, state_file: str,
 
 def standing_ask(chain: Chain, phase: str, text: str, handle: str) -> None:
     """Posts <text> as <phase>'s question comment - the hidden marker line,
-    <handle> @mentioned, <text>, then the reply instructions - adds
-    needs-human, then releases the claim. The marker is written first, so a
-    phase it refuses dies before any write."""
+    <handle> @mentioned, <text>, a code fence it leaves open closed, then the
+    reply instructions - adds needs-human, then releases the claim. The marker
+    is written first, so a phase it refuses dies before any write."""
     marker = marked_comment_write("question", phase)
     body = ("%s@%s\n\n%s\nReply in one comment like `1: A, 2: recommended, 3: <free text>`"
-            " (`all: recommended` accepts everything).\n" % (marker, handle, text))
+            " (`all: recommended` accepts everything).\n"
+            % (marker, handle, fence_closed(text)))
     chain.comment("posted the %s question comment" % phase,
                   "post the %s question comment" % phase, body)
     chain.relabel(add=[STANDING_HUMAN_LABEL])
@@ -695,15 +697,19 @@ def standing_reenter(chain: Chain, phase: str, text: str, handle: Callable[[], s
     comments of <phase> in a row it posts <text> as a re-entry comment - no
     @mention, no label change - then releases the claim; with two or more
     it asks instead, @mentioning the handle <handle> answers, noting that.
+    Either way a code fence <text> leaves open is closed before the note
+    after it.
     A timeline that cannot be read dies with the claim held and no write."""
     entries = chain.timeline("count the automatic re-entries in a row")
     if timeline_reentry_count(entries, phase) >= 2:
-        standing_ask(chain, phase, text + "\n\nThis follows two automatic re-entries of the %s"
-                     " loop, so it asks instead of starting another.\n" % phase, handle())
+        question = ("%s\n\nThis follows two automatic re-entries of the %s loop, so it asks"
+                    " instead of starting another.\n" % (fence_closed(text), phase))
+        standing_ask(chain, phase, question, handle())
         return
     marker = marked_comment_write("reentry", phase)
     chain.comment("posted the %s re-entry comment" % phase, "post the re-entry comment",
-                  "%s%s\n\nThe watcher starts another %s loop.\n" % (marker, text, phase))
+                  "%s%s\n\nThe watcher starts another %s loop.\n"
+                  % (marker, fence_closed(text), phase))
     chain.release()
 
 
@@ -736,19 +742,24 @@ def standing_stop(chain: Chain, kind: str, phase: str, detail: str, head: str = 
     (failure): adds needs-human and removes orch:limited, comments - the
     hidden marker line, naming the PR's <head> on a `ci` stop, then the phase
     and <detail>, or on a `base` stop, after which nothing failed, <detail>
-    alone - then releases the claim. The marker is written first: a
-    refusal of the writer dies before any write."""
+    alone - then releases the claim. A code fence <detail> leaves open is
+    closed, so the next steps after it are text, and a <detail> beginning with
+    a fence goes on a line of its own, after a blank line, so its opener stays
+    one. The marker is written first: a refusal of the writer dies before any
+    write."""
     marker = marked_comment_write(kind, phase, head)
     what = phase_text(phase)
+    gap = "\n\n" if fenced(detail.split("\n"))[0] == FENCE_DELIMITER else " "
+    closed_detail = fence_closed(detail)
     if kind == "refusal":
-        text = ("%sAutopilot refused to run %s: %s\n\nThe issue is labelled %s. Remove the label"
-                " once this is settled and the watcher picks %s up again.\n"
-                % (marker, what, detail, STANDING_HUMAN_LABEL, what))
+        text = ("%sAutopilot refused to run %s:%s%s\n\nThe issue is labelled %s. Remove the"
+                " label once this is settled and the watcher picks %s up again.\n"
+                % (marker, what, gap, closed_detail, STANDING_HUMAN_LABEL, what))
     elif phase == STANDING_BASE_PHASE:
-        text = "%s%s\n" % (marker, detail)
+        text = "%s%s\n" % (marker, closed_detail)
     else:
-        text = "%sAutopilot failed in %s: %s\n\n%s\n" % (
-            marker, what, detail, failure_closing(phase, head))
+        text = "%sAutopilot failed in %s:%s%s\n\n%s\n" % (
+            marker, what, gap, closed_detail, failure_closing(phase, head))
     standing_stop_write(chain, kind, text, STANDING_HUMAN_LABEL, STANDING_LIMITED_LABEL)
 
 
@@ -808,12 +819,13 @@ def standing_sync_dropped(chain: Chain, intents: str, auto_sync: bool,
                           approval: PrApproval) -> None:
     """The dropped-intent stop of a sync that was pushed: orch:sync removed
     and needs-human added in one edit, a failure-kind stop comment marked
-    with the phase word sync listing <intents>, then the claim released. It
-    asks nothing; <auto_sync> and <approval>, the PR's, pick what the comment
-    says follows."""
+    with the phase word sync listing <intents>, a code fence they leave open
+    closed before what follows, then the claim released. It asks nothing;
+    <auto_sync> and <approval>, the PR's, pick what the comment says
+    follows."""
     text = "%s%s\n\n%s\n\nNo reply is needed. %s\n" % (
-        marked_comment_write("failure", STANDING_SYNC_PHASE), SYNC_DROPPED_OPENING, intents,
-        dropped_following(chain.issue, auto_sync, approval))
+        marked_comment_write("failure", STANDING_SYNC_PHASE), SYNC_DROPPED_OPENING,
+        fence_closed(intents), dropped_following(chain.issue, auto_sync, approval))
     standing_stop_write(chain, "failure", text, STANDING_HUMAN_LABEL, STANDING_SYNC_LABEL)
 
 

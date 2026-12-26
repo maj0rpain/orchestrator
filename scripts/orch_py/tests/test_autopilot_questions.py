@@ -16,12 +16,17 @@ from conftest import (AUTOPILOT, CLAUDE, GH_502, flow_state, git_repo, hold_flow
 from orch import autopilot
 from orch.cli import run_context
 from orch.git import Git
+from orch.markdown import unfenced_lines
 from orch.repo import REPO_REMEDY
 from test_autopilot import ORIGIN, checkout
 
 QUESTION = "1. Keep it? Recommended: yes\n\nReply like `1: A`.\n"
 REPLY_FORMAT = ("Reply in one comment like `1: A, 2: recommended, 3: <free text>`"
                 " (`all: recommended` accepts everything).\n")
+
+
+# A text a session wrote that leaves a code fence open.
+OPEN_FENCE = "Before it:\n\n~~~~sh\nmake\n"
 
 
 def text_file(tmp_path, name, text):
@@ -36,6 +41,12 @@ def bytes_file(tmp_path, name, data):
     path = tmp_path / name
     path.write_bytes(data)
     return str(path)
+
+
+def shown_as_text(comment):
+    """The lines of <comment> GitHub shows as text, outside every fence, the
+    blank ones left out."""
+    return [line for _, line in unfenced_lines(comment.split("\n")) if line]
 
 
 def held(seed, n, *labels):
@@ -68,6 +79,15 @@ def test_ask_posts_the_marked_question_to_the_handle_adds_needs_human_and_releas
         "<!-- orch:question spec -->\n@o\n\n" + QUESTION + "\n" + REPLY_FORMAT]
     assert sorted(seed.labels_of(7)) == ["needs-human", "orch:spec", "ready-for-agent"]
     assert seed.claim_held(7) is False
+
+
+def test_ask_shows_the_reply_format_as_text_after_a_question_leaving_a_fence_open(
+        root, seed, tmp_path, asking):
+    assert run_ap(seed, root, AUTOPILOT, "ask", "spec",
+                  text_file(tmp_path, "q.md", OPEN_FENCE)) == 0
+    [comment] = seed.comments_of(7)
+    assert shown_as_text(comment) == [
+        marker_of("question", "spec"), "@o", "Before it:", REPLY_FORMAT.rstrip("\n")]
 
 
 def test_ask_mentions_the_handle_setting_when_one_is_set(root, seed, tmp_path, asking):
@@ -278,8 +298,8 @@ def test_answer_and_reenter_each_read_the_issue_s_comments_once(
 RE_TEXT = "Stop: final iteration not clean. Filed #99.\n"
 
 
-def reenter(seed, root, tmp_path, phase="review"):
-    return run_ap(seed, root, AUTOPILOT, "reenter", phase, text_file(tmp_path, "re.md", RE_TEXT))
+def reenter(seed, root, tmp_path, phase="review", text=RE_TEXT):
+    return run_ap(seed, root, AUTOPILOT, "reenter", phase, text_file(tmp_path, "re.md", text))
 
 
 def newest_comment(seed, n):
@@ -293,6 +313,13 @@ def test_reenter_posts_the_marked_re_entry_comment_and_releases_the_claim(
         "<!-- orch:reentry review -->\n" + RE_TEXT + "\n\nThe watcher starts another review"
         " loop.\n"]
     assert (seed.labels_of(80), seed.claim_held(80)) == (["orch:review"], False)
+
+
+def test_reenter_shows_its_own_line_as_text_after_a_text_leaving_a_fence_open(
+        root, seed, tmp_path, reviewed):
+    assert reenter(seed, root, tmp_path, text=OPEN_FENCE) == 0
+    assert shown_as_text(newest_comment(seed, 80)) == [
+        marker_of("reentry", "review"), "Before it:", "The watcher starts another review loop."]
 
 
 def test_with_one_earlier_re_entry_it_re_enters_again(root, seed, tmp_path, reviewed):
@@ -315,6 +342,18 @@ def test_with_two_earlier_re_entries_it_asks_instead(root, seed, tmp_path, revie
         + REPLY_FORMAT)
     assert (sorted(seed.labels_of(80)), seed.claim_held(80)) == (
         ["needs-human", "orch:review"], False)
+
+
+def test_the_question_a_re_entry_turns_into_shows_its_own_lines_as_text_after_an_open_fence(
+        root, seed, tmp_path, reviewed):
+    seed.comment(80, "o", "2026-01-01T00:00:00Z", marker_of("reentry", "review") + "\nfirst")
+    seed.comment(80, "o", "2026-01-02T00:00:00Z", marker_of("reentry", "review") + "\nsecond")
+
+    assert reenter(seed, root, tmp_path, text=OPEN_FENCE) == 0
+    assert shown_as_text(newest_comment(seed, 80)) == [
+        marker_of("question", "review"), "@o", "Before it:",
+        "This follows two automatic re-entries of the review loop, so it asks instead of starting"
+        " another.", REPLY_FORMAT.rstrip("\n")]
 
 
 @pytest.mark.parametrize("association, opening", [

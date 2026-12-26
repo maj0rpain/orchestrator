@@ -1,14 +1,14 @@
 """orch.markdown: the code-fence rule - the state of each line, the
-unfenced-line reader, the opener of a fence never closed, the line closing it
-and the fence info string - and the section readers built on it: the spans of
-a heading's sections (section_spans), and the difference kept between where
-they end and where section_body's do."""
+unfenced-line reader, the opener of a fence never closed, the line closing it,
+the text with that line added and the fence info string - and the section
+readers built on it: the spans of a heading's sections (section_spans), and
+the difference kept between where they end and where section_body's do."""
 from __future__ import annotations
 
 import pytest
 
-from orch.markdown import (fence_closer, fence_info, fenced, section_body, section_spans,
-                           unclosed_fence, unfenced_lines)
+from orch.markdown import (fence_closed, fence_closer, fence_info, fenced, section_body,
+                           section_spans, unclosed_fence, unfenced_lines)
 
 
 def test_fenced_marks_delimiters_and_fenced_lines_through_a_fence_never_closed():
@@ -64,6 +64,23 @@ def test_unclosed_fence_answers_the_opener_of_the_fence_open_at_the_end(lines, o
 ])
 def test_fence_closer_answers_the_line_closing_the_fence_open_at_the_end(lines, closer):
     assert fence_closer(lines) == closer
+
+
+# Each text and what stands in for it before a line of a writer's own.
+@pytest.mark.parametrize("text, closed", [
+    ("", ""),
+    ("a\n", "a\n"),
+    ("a\r\n```sh\nin\n```\n\n", "a\r\n```sh\nin\n```\n\n"),
+    ("a\n```sh\nin", "a\n```sh\nin\n```"),
+    ("a\n```sh\nin\n", "a\n```sh\nin\n```"),
+    ("~~~~~ md\nin\n~~~", "~~~~~ md\nin\n~~~\n~~~~~"),
+    ("- a\n  ```sh\n  in\n", "- a\n  ```sh\n  in\n  ```"),
+    ("a\n```", "a\n```\n```"),
+], ids=["empty", "no fence", "a closed fence", "open, no final newline",
+        "open, a final newline", "a longer tilde run", "an indented fence",
+        "the opener is the last line"])
+def test_fence_closed_closes_a_fence_left_open_and_changes_no_other_text(text, closed):
+    assert fence_closed(text) == closed
 
 
 # Each line and the info string the fence rule reads from it.
