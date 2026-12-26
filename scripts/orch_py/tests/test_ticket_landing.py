@@ -27,8 +27,8 @@ from conftest import (AUTOPILOT, CLAUDE, FOREIGN_LEFT_OUT, GH_502, GITHUB_ORIGIN
                       RECLAIM_DONE, TICKET7, TICKET_PARENT, CloseReasonsRecorded, added, am_stopped,
                       committed, conflicting, died_of, fake, git_dir_of, git_repo, has_branch,
                       has_report, hold_flow, lock_ref, mid_rebase, move_elsewhere, orch_tw,
-                      read_only, rebasing, run_git, save_report, seed_foreign_12, stopped_am, tip,
-                      write, wt_dir, wt_path)
+                      read_only, rebasing, report_path, run_git, save_report, seed_foreign_12,
+                      stopped_am, tip, write, wt_dir, wt_path)
 from orch import ticket
 from orch.cli import run_context
 from orch.git import Git, GitFailure
@@ -602,7 +602,7 @@ def test_a_collapsed_ticket_already_landed_keeps_its_report_and_the_spec_open(ti
     assert reclaim(seed) == 0
 
     assert capsys.readouterr() == ("ticket #90 already landed\n", "")
-    assert (ticket_repo / ".orchestrator" / "reports" / "90.md").read_text() == "Ticket: #90\n"
+    assert report_path(ticket_repo, SPEC).read_text() == "Ticket: #90\n"
     assert seed.state_of(SPEC) == "OPEN"
 
 
@@ -619,7 +619,7 @@ def test_reclaim_leaves_the_local_issue_a_foreign_sub_issue_shares_its_number_wi
 
     assert capsys.readouterr() == ("", FOREIGN_LEFT_OUT % 40)
     assert seed.settled() == before
-    assert (ticket_repo / ".orchestrator" / "reports" / "12.md").read_text() == "Ticket: #12\n"
+    assert report_path(ticket_repo, 12).read_text() == "Ticket: #12\n"
 
 
 def test_a_failed_close_dies_naming_the_ticket_touching_no_later_leftover(ticket7_repo, seed,

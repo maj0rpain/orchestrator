@@ -1299,14 +1299,20 @@ def wt_path(root, n):
     return str(wt_dir(root, n))
 
 
+def report_path(repo, n):
+    """Where ticket <n>'s saved report lives under the checkout at <repo>: its
+    Path."""
+    return repo / ".orchestrator" / "reports" / ("%s.md" % n)
+
+
 def save_report(repo, n):
     """Ticket <n>'s report saved where `ticket report save` keeps it."""
-    write(repo, Path(".orchestrator", "reports", "%s.md" % n), "Ticket: #%s" % n)
+    write(repo, report_path(repo, n).relative_to(repo), "Ticket: #%s" % n)
 
 
 def has_report(repo, n):
     """Whether ticket <n> has a saved report under the checkout at <repo>."""
-    return (repo / ".orchestrator" / "reports" / ("%s.md" % n)).exists()
+    return report_path(repo, n).exists()
 
 
 def no_worktrees(root, fake_class=FakeGit):

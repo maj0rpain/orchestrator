@@ -25,9 +25,9 @@ import pytest
 
 from conftest import (AUTOPILOT, CLAUDE, FOREIGN_BLOCKER, FOREIGN_LEFT_OUT, FOREIGN_PARENT_NONE,
                       GH_502, RECLAIM_ACTIVE, RECLAIM_DONE, TICKET_PARENT,
-                      CloseReasonsRecorded, died_of, fake, hold_flow, labels_doc, no_worktrees,
-                      save_report, seed_foreign_12, snapshot, sub_issue_line, unreadable,
-                      write_labels_doc, wt_path)
+                      CloseReasonsRecorded, died_of, fake, has_report, hold_flow, labels_doc,
+                      no_worktrees, report_path, save_report, seed_foreign_12, snapshot,
+                      sub_issue_line, unreadable, write_labels_doc, wt_path)
 from orch import ticket
 from orch.cli import run_context
 from orch.git_fake import FakeGit
@@ -176,12 +176,6 @@ def test_parent_refuses_a_ticket_that_is_no_plain_number(root, seed, capsys):
 # --- ticket report --------------------------------------------------------------------
 
 
-def saved_report(root, n):
-    """The path of ticket <n>'s saved report under the checkout at <root>, a
-    Path."""
-    return root / ".orchestrator" / "reports" / ("%s.md" % n)
-
-
 def test_a_saved_report_shows_byte_for_byte_and_a_resave_replaces_it(root, seed,
                                                                        capsysbinary, tmp_path):
     seed.offline()
@@ -195,7 +189,7 @@ def test_a_saved_report_shows_byte_for_byte_and_a_resave_replaces_it(root, seed,
     assert orch_ticket(root, seed, "report", "show", "700") == 0
 
     assert capsysbinary.readouterr() == (b"Ticket: #2\ncaf\xc3\xa9 \xff", b"")
-    assert sorted(p.name for p in saved_report(root, 700).parent.iterdir()) == ["700.md"]
+    assert sorted(p.name for p in report_path(root, 700).parent.iterdir()) == ["700.md"]
 
 
 def test_show_with_no_report_saved_dies(root, seed, capsys):
@@ -209,8 +203,8 @@ def test_show_with_no_report_saved_dies(root, seed, capsys):
 def test_a_missing_or_empty_report_file_is_refused_writing_nothing(root, seed, capsys, tmp_path,
                                                                   name, content):
     seed.offline()
-    saved_report(root, 700).parent.mkdir(parents=True)
-    saved_report(root, 700).write_bytes(b"kept\n")
+    report_path(root, 700).parent.mkdir(parents=True)
+    report_path(root, 700).write_bytes(b"kept\n")
     report = tmp_path / name
     if content is not None:
         report.write_bytes(content)
@@ -218,8 +212,8 @@ def test_a_missing_or_empty_report_file_is_refused_writing_nothing(root, seed, c
     assert died_of(capsys, lambda: orch_ticket(root, seed, "report", "save", "700",
                                                str(report))) == (
         1, "", "orch: report file %s is missing or empty - nothing saved\n" % report)
-    assert saved_report(root, 700).read_bytes() == b"kept\n"
-    assert not saved_report(root, 701).exists()
+    assert report_path(root, 700).read_bytes() == b"kept\n"
+    assert not has_report(root, 701)
 
 
 def test_under_a_relative_root_a_report_saves_and_shows_at_the_checkout_s_directory(
@@ -232,7 +226,7 @@ def test_under_a_relative_root_a_report_saves_and_shows_at_the_checkout_s_direct
     assert orch_ticket(root, seed, "report", "show", "700", relative=True) == 0
 
     assert capsys.readouterr() == ("Ticket: #700\n", "")
-    assert saved_report(root, 700).read_text() == "Ticket: #700\n"
+    assert report_path(root, 700).read_text() == "Ticket: #700\n"
     assert list(elsewhere.iterdir()) == [elsewhere / ".git"]
 
 
@@ -666,7 +660,7 @@ def test_reset_through_the_noun_reopens_the_completed_and_drops_their_reports(ro
 
     assert capsys.readouterr() == ("", "")
     assert [seed.state_of(n) for n in (600, 601, 602, 603)] == ["OPEN"] * 3 + ["CLOSED"]
-    assert sorted(p.name for p in saved_report(root, 90).parent.iterdir()) == [
+    assert sorted(p.name for p in report_path(root, 90).parent.iterdir()) == [
         "602.md", "603.md"]
 
 
@@ -682,7 +676,7 @@ def local_12(root, seed):
         save_report(root, n)
     return lambda: (seed.state_of(12), seed.reason_of(12), seed.comments_of(12),
                     seed.sub_issues_of(30), seed.blockers_of(12),
-                    saved_report(root, 12).read_text())
+                    report_path(root, 12).read_text())
 
 
 def test_retire_leaves_the_local_issue_a_foreign_sub_issue_shares_its_number_with(
@@ -732,7 +726,7 @@ def test_under_a_relative_root_reset_and_retire_drop_the_report_the_report_verb_
 
     assert orch_ticket(root, seed, verb, "90", relative=True) == 0
 
-    assert list(saved_report(root, 90).parent.iterdir()) == []
+    assert list(report_path(root, 90).parent.iterdir()) == []
 
 
 # --- usage lines ------------------------------------------------------------------------
