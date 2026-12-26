@@ -54,6 +54,16 @@ class Queue(Ticker):
         self.seed.compared(TIP, head_of(pr), "diverged")
         self.git.seed("ancestry", TIP, head_of(pr), answer=False)
 
+    def holds(self, pr, contained, merged=None, tip=TIP):
+        """PR #pr's head holds <contained> as the newest commit of its base's
+        chain, whose tip is <tip>; the head is the merge of the commit <merged>
+        of that base, no merge without one."""
+        self.git.commits[head_of(pr)] = {}
+        self.git.seed("newest_chain_commit_in", tip, head_of(pr), answer=contained)
+        self.git.seed("second_parent", head_of(pr), answer=merged)
+        if merged is not None:
+            self.git.seed("ancestry", merged, tip, answer=True)
+
     def merged(self, *prs):
         """Whether each of PRs <prs> is merged."""
         return [self.seed.pr_state_of(pr) == "MERGED" for pr in prs]

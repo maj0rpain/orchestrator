@@ -268,6 +268,7 @@ def _batch_open(run: QueueRun, base: str, commit: str, taken: List[QueuedPr],
         unpushed = "could not push the merge batch of %s: %s" % (base, reason)
         if git_push_unanswered(failure.stderr):
             warn(unpushed + " - the next tick finds whether the branch is there")
+            run.status.work_on(base).not_judged()
             return True
         _unopened(run, base, unpushed)
         return False

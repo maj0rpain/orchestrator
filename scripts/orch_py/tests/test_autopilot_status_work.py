@@ -11,6 +11,7 @@ import pytest
 from conftest import API_LIMIT, iso
 from orch.gh import GhFailed
 from test_autopilot_batch_landing import unanswered
+from test_autopilot_batch_refusal import pushes_answer
 from test_autopilot_batch_split import answers, build, failing_batch, suspects, t  # noqa: F401
 from test_autopilot_breakage_exemption import repairs
 from test_autopilot_merge_batch import (BATCH_BRANCH, ready, turn_begun, under_test,
@@ -507,14 +508,23 @@ def test_a_held_base_whose_ci_could_not_be_read_keeps_its_last_item(t, wait):
     assert work(t) == held
 
 
-def test_a_base_whose_next_batch_git_could_not_build_keeps_its_last_item(t):
+def unbuildable(t):
+    """Git can put no batch commit together."""
+    t.git.merge_commit = failing_read
+
+
+@pytest.mark.parametrize("fail", [
+    unbuildable,
+    lambda t: pushes_answer(t, "fatal: the remote end hung up unexpectedly\n"),
+], ids=["git could not build it", "no answer to the push of its branch"])
+def test_a_base_whose_next_batch_is_not_known_to_be_there_keeps_its_last_item(t, fail):
     t.behind(7, 12)
     t.seed.pr_title(12, "Widget 12")
     t.claim(7, host="other-host", phase="merge")
     assert t.tick() == 0
     t.behind(8, 13)
     t.behind(9, 14)
-    t.git.merge_commit = failing_read
+    fail(t)
 
     t.after(60)
     assert t.tick() == 0

@@ -223,9 +223,7 @@ def fails_its_checks(t, newest):
     t.seed.checks(12, "all", "failing")
     t.seed.commit_checks(head_of(12), check("fail", "build", 10))
     t.seed.commit_checks(TIP, check("pass", "build", 0))
-    t.git.commits[head_of(12)] = {}
-    t.git.seed("newest_chain_commit_in", TIP, head_of(12), answer=newest)
-    t.git.seed("second_parent", head_of(12), answer=None)
+    t.holds(12, newest)
 
 
 @pytest.mark.parametrize("change, stop", [

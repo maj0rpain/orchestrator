@@ -125,7 +125,8 @@ class BaseWork:
     """What one queue part finds on one base branch, as its steps tell it."""
 
     def __init__(self) -> None:
-        # Whether a failed read or a GitHub pause ended the step before it was judged.
+        # Whether a failed read, a GitHub pause or a push of the batch branch with no answer
+        # ended the step before it was judged.
         self.unjudged = False
         # Whether the watcher has just merged into the base.
         self.merged = False
@@ -182,7 +183,8 @@ class BaseWork:
         self._settling = True
 
     def not_judged(self) -> None:
-        """A failed read or a GitHub pause ended the step before it was judged."""
+        """A failed read, a GitHub pause or a push of the batch branch with no answer ended
+        the step before it was judged."""
         self.unjudged = True
 
     def prs_leave(self, leaves: Callable[[int, int], bool]) -> None:
