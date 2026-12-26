@@ -14,7 +14,7 @@ finish, sync dropped, limit stop, claim release, the pause a spec review round
 makes and a finished phase's close (standing_finish, with its label move),
 which the phase noun's finish runs for phase advance and for review ready.
 Each keeps the writes, order and messages of the bash standing_ function it was
-ported from, save eleven departures; label_verdict, standing_pause,
+ported from, save twelve departures; label_verdict, standing_pause,
 standing_finish and standing_move_label had no bash copy left before standing.sh
 went. First, start refuses a closed issue, whose state bash never checked. Second, start
 reads the blockers of the issue before it posts, and a failed read is refused
@@ -42,11 +42,13 @@ then left a plan comment with no plan in it. Eleventh, a code fence left open by
 the text that ask, reenter, stop or sync dropped is given is closed before the
 lines the transition adds after it, and a stop's detail beginning with a fence
 goes on a line of its own, after a blank line, where bash posted each text as it
-came, a detail on the line of the words before it. How start's check of its plan
-differs from bash's, orch/autopilot.py names, and how a gh failure's reason
-does, orch/gh.py. The bash module never had the `merge`, `ci` and `base` phase
-words, the stops made under them and their wording, or a landed record's
-`opened` line, the opening stop.
+came, a detail on the line of the words before it. Twelfth, limit stop's
+comments and its third-in-a-row failure stop give the session log's path as a
+code span, where bash gave it as it came. How start's check of its plan differs
+from bash's, orch/autopilot.py names, and how a gh failure's reason does,
+orch/gh.py. The bash module never had the `merge`, `ci` and `base` phase words,
+the stops made under them and their wording, or a landed record's `opened` line,
+the opening stop.
 
 A phase label, `orch:<phase>`, records an autopilot flow's phase on its
 issue. PHASES is the flow's phases in order, read from the phases module
