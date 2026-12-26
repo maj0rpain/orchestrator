@@ -69,14 +69,21 @@ class Queue(Ticker):
         return [self.seed.pr_state_of(pr) == "MERGED" for pr in prs]
 
 
-@pytest.fixture
-def t(tmp_path, seed, proc, claude_bin, monkeypatch):
-    # The tick enters the main checkout: the case's directory is restored
-    # after it.
-    monkeypatch.chdir(tmp_path)
-    queue = Queue(tmp_path, seed, proc, claude_bin)
-    queue.base(TIP)
-    return queue
+def fixture_at_tip(fixture_class):
+    """The pytest fixture of a <fixture_class>, main's tip at TIP. A test file
+    binds it to the name its tests take."""
+    @pytest.fixture
+    def at_tip(tmp_path, seed, proc, claude_bin, monkeypatch):
+        # The tick enters the main checkout: the case's directory is restored
+        # after it.
+        monkeypatch.chdir(tmp_path)
+        ticker = fixture_class(tmp_path, seed, proc, claude_bin)
+        ticker.base(TIP)
+        return ticker
+    return at_tip
+
+
+t = fixture_at_tip(Queue)
 
 
 # --- the merge --------------------------------------------------------------------

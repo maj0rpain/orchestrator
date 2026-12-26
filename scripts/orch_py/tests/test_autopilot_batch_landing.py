@@ -14,7 +14,7 @@ from orch.gh import GhFailed
 from orch.gh_fake import FakeGh
 from test_autopilot_merge import LABEL, record_text
 from test_autopilot_merge_batch import Batches, ready
-from test_autopilot_merge_queue import MERGE_COMMIT, OLDEST, TIP
+from test_autopilot_merge_queue import MERGE_COMMIT, OLDEST, TIP, fixture_at_tip
 from test_autopilot_tick import TickCountingGh, assert_untouched, head_of
 
 
@@ -47,14 +47,7 @@ class Landings(Batches):
         return [body for body in self.seed.pr_comments_of(pr) if body != record_text(head_of(pr))]
 
 
-@pytest.fixture
-def t(tmp_path, seed, proc, claude_bin, monkeypatch):
-    # The tick enters the main checkout: the case's directory is restored
-    # after it.
-    monkeypatch.chdir(tmp_path)
-    queue = Landings(tmp_path, seed, proc, claude_bin)
-    queue.base(TIP)
-    return queue
+t = fixture_at_tip(Landings)
 
 
 def merged_note(batch, base="main"):

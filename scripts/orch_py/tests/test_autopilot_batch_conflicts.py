@@ -12,7 +12,7 @@ import pytest
 
 from orch.git import GitFailure
 from test_autopilot_breakage_exemption import repairs
-from test_autopilot_merge_batch import Batches, moved, under_test
+from test_autopilot_merge_batch import moved, t, under_test  # noqa: F401
 from test_autopilot_merge_queue import FAILED, OLDEST, TIP
 from test_autopilot_tick import TickCountingGh, head_of
 
@@ -20,15 +20,10 @@ ASKED = ["orch:done", "orch:sync"]
 NOT_ASKED = ["orch:done"]
 
 
-@pytest.fixture
-def t(tmp_path, seed, proc, claude_bin, monkeypatch):
-    # The tick enters the main checkout: the case's directory is restored
-    # after it.
-    monkeypatch.chdir(tmp_path)
-    queue = Batches(tmp_path, seed, proc, claude_bin)
-    queue.base(TIP)
-    queue.full()
-    return queue
+@pytest.fixture(autouse=True)
+def no_room_for_a_session(t):
+    """No tick here has room for a session, so none picks a sync request up."""
+    t.full()
 
 
 def conflict(t, one, other):
