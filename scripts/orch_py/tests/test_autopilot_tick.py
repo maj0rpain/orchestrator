@@ -1153,27 +1153,12 @@ def test_a_failing_sync_label_write_warns_and_the_next_issue_is_still_tried(t, c
 
 # Each way the listing of the open PRs fails, PR #130 among them, with the
 # reason a warning gives.
-unreadable_open_prs = pytest.mark.parametrize("break_read,reason", [
+@pytest.mark.parametrize("break_read,reason", [
     (lambda t: t.seed.fail("adapter_prs_open_mergeability", "HTTP 502"), "HTTP 502"),
     (lambda t: t.seed.pr_cross(130, "maybe"),
      "the open PRs could not be read: a malformed line"),
 ], ids=["failed", "malformed"])
-
-
-@unreadable_open_prs
-def test_an_unreadable_pr_listing_warns_per_issue_and_files_nothing(
-        t, capsys, break_read, reason):
-    done_pr(t, 30, "open", "CONFLICTING")
-    break_read(t)
-
-    assert t.tick() == 0
-    assert ("orch: could not read the PR of issue #30: %s - sync detection skips it\n"
-            % reason) in capsys.readouterr().err
-    assert t.labels(30) == ["orch:done"]
-
-
-@unreadable_open_prs
-def test_a_failed_listing_of_the_open_prs_is_not_made_again_for_the_next_issue(
+def test_a_failed_listing_of_the_open_prs_warns_per_issue_files_nothing_and_is_made_once(
         t, capsys, break_read, reason):
     done_pr(t, 30, "open", "CONFLICTING")
     done_pr(t, 41, "open", "CONFLICTING")
@@ -1184,6 +1169,7 @@ def test_a_failed_listing_of_the_open_prs_is_not_made_again_for_the_next_issue(
     for issue in (30, 41):
         assert ("orch: could not read the PR of issue #%d: %s - sync detection skips it\n"
                 % (issue, reason)) in err
+        assert t.labels(issue) == ["orch:done"]
     assert t.gh.open_pr_reads == 1
 
 
