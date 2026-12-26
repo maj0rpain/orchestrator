@@ -1,5 +1,23 @@
 # Changelog
 
+## 7.15.7
+
+The lens bench no longer leaves a git running when INT or TERM reaches it while it adds the snapshot's worktree or reads the lens definition (#6785). A stop that arrives while one of those gits runs is now recorded instead of raised: the bench waits for that git to end, then cleans up and exits 130 before its next step, printing no git error even when the same Ctrl-C ended git too.
+
+The part of `branch sync` that says what stands when a sync fails, and its tests, are tidied: whether anything stands is decided in one place, the text with its rerun and the one without are built together and have names that tell them apart, and the tests share their helpers (#6845). Messages, exit codes and git calls do not change.
+
+The code of the watcher's watch over the base branches says each thing once (#6846). A GitHub read kept for the tick, its failure included, is one class, `KeptRead`, shared by the listings of the open breakage issues and of the open PRs. The wording "the CI of <base> fails at <commit>" has one home, and the step on one base is named `watched_base_step`, so it no longer reads like the whole watch, `bases_watch`. Behaviour does not change.
+
+The tests of the watcher's tick assert each repeated case once, name what they check, and run a change just before a call through the one shared helper, `before_first_call`, in place of three factories and two repeated classes (#6851). The change is test-only: nothing the plugin does changes.
+
+The support code that the autopilot tests repeated is written once (#6852): the tick fixture the merge queue, batch and held pickup tests share, the helper that makes two commits conflict, and git's line on a push that was cut off. A variable in the status work tests no longer has the name of that file's helper. The change is test-only.
+
+In the end-to-end tests of `all.sh`, the constant holding the docs linter's path is now `DOCS_LINT_PATH`, so `DOCS_LINT` names only the planted python's exit code. The verdict-line test drops its all-pass row, a run the test without a minimum version venv already makes and asserts in full, and asserts exit 1 directly. Test-only; no behaviour change.
+
+A docstring and three code comments no longer mislead a reader (#6858). The two comments on the review budget say it is the number recorded in state, whether a human, the autopilot plan or the review loop's driver chose it. The docstring of the docs linter's `skill_md_lines` tells its empty list, for a missing SKILL.md, from its None, for one that cannot be read. The stored-total tests' `forget` test says why it lists the wait folder by hand. Only a docstring and comments changed; behaviour does not change.
+
+The tests of `orch.sh branch sync` and of the autopilot's syncs call their helpers in place of writing the same steps out again (#6863). The branch sync tests' template of a resolved merge is built by the helper that resolves one, and a tick whose sync is refused is written in one place for the merge sync and recovery sync tests. Every test keeps its name, its cases and what it asserts. The change is test-only: no behaviour of `orch.sh` changes.
+
 ## 7.15.6
 
 The helpers behind `side-checkout add` pass one record holding the side checkout's path, its add record and its issue, where they passed the three apart (#6853). One helper builds that record from the name, for add and for the name choice of a picked-up issue alike, and the helper that makes the worktree is now named for that action. The tests of an unfinished add plant each spoiled state through one helper. Behaviour does not change.
