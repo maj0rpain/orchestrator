@@ -448,9 +448,7 @@ def test_a_record_that_is_a_symlink_to_nothing_dies_naming_it_and_makes_no_workt
 
 def plain_file_for_records_folder(clone):
     """A plain file stands where the folder of the clone's add records goes."""
-    folder = record_of(clone).parent
-    folder.parent.mkdir()
-    folder.write_text("")
+    plain_file(clone, record_of(clone).parent)
 
 
 def test_a_record_that_cannot_be_written_dies_naming_it_and_makes_no_worktree(orch, clone):
