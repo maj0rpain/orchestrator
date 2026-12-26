@@ -238,7 +238,7 @@ class OpenPrsReading:
         try:
             return OpenPrs(self._gh.prs_open_mergeability())
         except Unparsed:
-            raise GhFailed("the open PRs could not be read: a malformed line")
+            raise GhFailed("the open PRs could not be read: a malformed line") from None
 
 
 def flow_issue_of(head: str) -> Optional[int]:
