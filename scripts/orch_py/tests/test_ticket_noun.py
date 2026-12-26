@@ -621,10 +621,11 @@ def test_an_edge_change_on_a_ticket_with_a_blocker_of_another_repository_dies_be
 
 def test_retire_removes_the_parent_s_save_point_and_report_keeping_another_s(root, seed, capsys):
     seed.issue(50, "open")
-    for folder in ("breakdown/50", "breakdown/51", "reports"):
+    for folder in ("breakdown/50", "breakdown/51"):
         (root / ".orchestrator" / folder).mkdir(parents=True)
-    for name in ("breakdown/50/draft.md", "breakdown/51/draft.md", "reports/50.md"):
+    for name in ("breakdown/50/draft.md", "breakdown/51/draft.md"):
         (root / ".orchestrator" / name).write_text("x\n")
+    save_report(root, 50)
 
     assert orch_ticket(root, seed, "retire", "50") == 0
 

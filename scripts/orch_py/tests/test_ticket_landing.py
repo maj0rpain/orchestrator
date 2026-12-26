@@ -731,7 +731,7 @@ def test_a_saved_report_that_cannot_be_removed_keeps_its_unmerged_branch(ticket7
     save_report(ticket7_repo, 7)
     branch_alone(ticket7_repo)
 
-    with read_only(ticket7_repo / ".orchestrator" / "reports"):
+    with read_only(report_path(ticket7_repo, 7).parent):
         assert died_of(capsys, lambda: reclaim(seed)) == (
             1, "", "orch: could not remove ticket #7's saved report\n")
     assert (has_branch(ticket7_repo, TICKET7), has_report(ticket7_repo, 7)) == (True, True)
