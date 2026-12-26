@@ -913,7 +913,11 @@ def _worktree_made(main: BoundCheckout, path: str, base: str, record: str, issue
     origin/<base>, recording <issue>, through the main checkout <main>, and
     deletes its add record <record>, whose lock the caller holds. A failed
     marker write takes the fresh worktree back out; where git refuses that,
-    the worktree and the record stay."""
+    the worktree and the record stay.
+
+    A departure from bash: a refused removal is told, the message giving git's
+    reason and where the worktree still is, where bash ignored it and said the
+    worktree was removed."""
     if git_failed(main.git.worktree_add_detached(path, "refs/remotes/origin/" + base)):
         _failed_add_dies(main.git, path, record)
     gitdir = BoundCheckout.at(main.git, path).git_dir()
@@ -988,7 +992,8 @@ def side_checkout_add(argv: Sequence[str], side_run: SideCheckoutRun) -> str:
     resolves, a sweep that must ask GitHub fails with the remedy and add goes
     on to make the side checkout, where bash's add died with the remedy and
     made nothing. The rest are stated at their owners: a git config that
-    cannot be read, verdict_reads; and its sweep's, side_checkout_prune."""
+    cannot be read, verdict_reads; a fresh worktree git would not take back
+    out, _worktree_made; and its sweep's, side_checkout_prune."""
     if not argv or not argv[0]:
         die(ADD_USAGE)
     slug, rest, issue = argv[0], list(argv[1:]), ""
