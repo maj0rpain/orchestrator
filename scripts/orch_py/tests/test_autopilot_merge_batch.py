@@ -771,6 +771,19 @@ def test_a_change_that_cannot_be_read_keeps_the_batch(t, capsys):
         " queue of main waits for the next tick\n" % batch)
 
 
+def test_a_batch_pr_that_cannot_be_read_is_warned_of_and_its_queue_waits(t, capsys):
+    batch = under_test(t)
+    t.green(batch)
+    capsys.readouterr()
+    t.seed.fail_times("adapter_pr_authored", 1, "HTTP 502")
+
+    assert t.tick() == 0
+    assert (t.merged(batch), t.batches()) == ([False], [batch])
+    assert capsys.readouterr().err == (
+        "orch: PR #%d: could not read this merge batch: HTTP 502 - the merge queue of main waits"
+        " for the next tick\n" % batch)
+
+
 def test_a_pr_whose_approval_could_not_be_checked_gives_no_batch_up(t, capsys):
     batch = under_test(t)
     t.green(batch)
