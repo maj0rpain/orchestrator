@@ -279,6 +279,21 @@ def test_a_pr_whose_issue_the_tick_stops_leaves_the_list_a_tick_keeps(t, change,
     assert unapproved(t) == {"read_at": iso(NOW), "items": unapproved_items((8, 13))}
 
 
+def test_a_pr_whose_issue_got_needs_human_since_leaves_the_list_a_tick_keeps(t):
+    finished(t, 7, 12)
+    finished(t, 8, 13)
+    assert t.tick() == 0
+    assert unapproved(t)["items"] == unapproved_items((7, 12), (8, 13))
+    # Nothing asks for the listing of the open PRs from here on.
+    t.set("base-breakage", "off")
+    t.set("auto-sync", "false")
+    t.seed.labels(7, "orch:done", "needs-human")
+
+    t.after(60)
+    assert t.tick() == 0
+    assert unapproved(t) == {"read_at": iso(NOW), "items": unapproved_items((8, 13))}
+
+
 def test_the_prs_without_an_approval_cost_a_tick_no_github_call(t):
     finished(t, 7, 12)
 

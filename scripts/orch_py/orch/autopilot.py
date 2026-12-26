@@ -2839,7 +2839,7 @@ def tick_pass(tick_run: TickRun, settings: TickSettings, status: StatusFile,
     done_read_at = epoch_iso(int(ap.clock()))
     done_listing = done_read(gh)
     done_rows = done_listing or []
-    status.titles_read(done_rows)
+    status.issues_listed(done_rows)
     table = close_missed(tick_run, done_table(done_rows))
     needs_human_read(tick_run, status)
     if pause_until(tick_run, github_pause(main)):
@@ -2883,7 +2883,7 @@ def tick_pass(tick_run: TickRun, settings: TickSettings, status: StatusFile,
     count = len(held)
     flow_rows = flow_read(gh)
     ranked = flow_ranked(flow_rows, readings.breakages.known())
-    status.titles_read(flow_rows)
+    status.issues_listed(flow_rows)
     status.flow_listed(ranked, flow_blocked(flow_rows))
     history_filled(tick_run, done_rows, flow_rows)
     pid = os.getpid()

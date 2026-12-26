@@ -598,6 +598,19 @@ def test_a_base_in_no_state_any_more_has_no_item(t, change):
     assert work(t) == []
 
 
+def test_a_pr_whose_issue_got_needs_human_leaves_a_queue_whose_approvals_are_unread(t):
+    alone(t)
+    t.claim(7, host="other-host", phase="merge")
+    assert t.tick() == 0
+    assert [pr["pr"] for item in work(t) for pr in item["prs"]] == [12]
+    t.seed.labels(7, "orch:done", "needs-human")
+    t.seed.fail("adapter_prs_open_labelled", "HTTP 502")
+
+    assert t.tick() == 0
+    queue = status(t)["merge_queue"]
+    assert (queue["work"], queue["approved"]) == ([], [])
+
+
 @pytest.mark.parametrize("change", [lambda t: None, base_ci_unread],
                          ids=["alone", "with the base's CI unread"])
 def test_a_batch_given_up_leaves_its_base_in_no_state(t, change):
