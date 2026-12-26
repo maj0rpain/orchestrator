@@ -2856,8 +2856,7 @@ class Gh:
         own_closing = tuple(
             reference.number for reference in answer.closing
             if self._foreign_end(reference.repository, reference.number) is None)
-        return MergedPr(answer.number, answer.head, answer.merged_at, own_closing,
-                        answer.cross_repository, answer.merge_commit)
+        return MergedPr(**answer._replace(closing=own_closing)._asdict())
 
     def prs_merged_bodies(self, base: str, since: str) -> str:
         """The body of every PR merged into <base> - at or after the UTC
