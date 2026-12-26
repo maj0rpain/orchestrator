@@ -51,7 +51,9 @@ def flow_lines(root: str, state_file: str, adapters: LookupAdapters,
         "branch:    " + (state["branch"] or "-"),
         "PR:        " + (state["pr"] or "-"),
         # Against the budget, not alone: "iteration 3" does not say how far
-        # along the loop is, and the budget is the one number a human chose.
+        # along the loop is, and the budget is the number recorded in state,
+        # whether a human, the autopilot plan or the review loop's driver
+        # chose it.
         "review:    iteration %s of %s" % (state["iteration"],
                                            review_budget_fallback(state["budget"])),
         # Unconditional, like every other line here: a flow never redone
