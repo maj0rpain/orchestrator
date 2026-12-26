@@ -3,10 +3,12 @@ combines approved PRs of one base branch, for the watcher to test and merge
 together, with why each PR it does not take is left out (combined), and whether
 one of them conflicts with a commit (conflicts). It works on the objects of the
 clone the git adapter is bound to, and changes no branch, index or file of any
-checkout. The callers have fetched the base's tip and every PR's head into that
-clone: the Batch step module (orch/batch_step.py), which gives the batch commit a
-branch, and the Queue steps module (orch/queue_steps.py), which files the sync
-request for a PR that conflicts with its base.
+checkout. Its callers see to it that the base's tip is in that clone from the start,
+and each PR's head by the time it is merged: the Batch step module
+(orch/batch_step.py), which gives the batch commit a branch, fetches a head before it
+answers that the PR may join, and the Queue steps module (orch/queue_steps.py), which
+files the sync request for a PR that conflicts with its base, has the head before it
+asks.
 
 A git call that fails raises GhFailed with git's reason, as the merge queue's
 other git reads do (orch/merge_queue.py), so it is never taken for a conflict.
@@ -36,9 +38,10 @@ def combined(git, base_tip: str, prs: Sequence[QueuedPr],
     """The Batch of at most <limit> of <prs>, tried in their order: each head is
     merged, by a merge commit, onto the commit <base_tip> and the PRs taken
     before it. One is left out where <why_left_out> gives a reason, None where the
-    PR may join, or where it conflicts there. Once the batch is full each PR after
-    it is left out as FULL, and <why_left_out>, which may read GitHub, is not called
-    for it. Raises GhFailed where git cannot merge one."""
+    PR may join, its head then being in the clone, or where it conflicts there. Once
+    the batch is full each PR after it is left out as FULL, and <why_left_out>, which
+    may read GitHub and fetch, is not called for it. Raises GhFailed where git cannot
+    merge one."""
     commit = base_tip
     taken: List[QueuedPr] = []
     left_out: Dict[int, LeftOut] = {}

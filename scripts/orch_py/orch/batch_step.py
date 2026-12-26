@@ -464,17 +464,6 @@ def _checks_awaited(run: QueueRun, batch: BatchPr) -> None:
     run.status.work_on(batch.base).batch_in(WorkState.RERUN if rerun else WorkState.CI)
 
 
-def _limited_wait_told(run: QueueRun, batch: BatchPr, turn: Turn) -> None:
-    """Tells what <batch> waits for by its <turn>, a limited wait not over yet: the
-    status file, and the look between two ticks where that can find the wait over."""
-    if turn.own:
-        run.left.waited[batch.base] = WaitedPr(batch.number, batch.head, batch=True)
-    if turn.ci == VERDICT_PENDING:
-        _checks_awaited(run, batch)
-    else:
-        run.status.work_on(batch.base).batch_in(WorkState.CI)
-
-
 def batch_turn(run: QueueRun, batch: OpenBatch, queued: Sequence[QueuedPr]) -> Set[str]:
     """The merge queue's step on the <batch> of this clone, the open PR its base's
     queue waits for, whose upkeep left the step to it (batch_upkeep_ends_step),
@@ -506,7 +495,12 @@ def batch_turn(run: QueueRun, batch: OpenBatch, queued: Sequence[QueuedPr]) -> S
     if turn.move is Move.WAIT_LIMITED:
         # An `if` of its own, since the call writes: it starts the wait.
         if not _wait_started_and_over(run, pr, turn.limit):
-            _limited_wait_told(run, pr, turn)
+            if turn.own:
+                run.left.waited[pr.base] = WaitedPr(pr.number, pr.head, batch=True)
+            if turn.ci == VERDICT_PENDING:
+                _checks_awaited(run, pr)
+            else:
+                work.batch_in(WorkState.CI)
             return set()
     if turn.barred:
         _repo_refused(run, pr, turn.why)
