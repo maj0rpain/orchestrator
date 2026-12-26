@@ -71,7 +71,7 @@ from the cwd.
 PRs as feature requests; `/triage` reads this flag.)_
 
 When set to `yes`, PRs run through the same labels and states as issues, using
-the `gh pr` equivalents:
+these recipes:
 
 - **Read a PR**: `gh pr view <number> -R "$repo" --json
   title,body,comments > <file>`, into a temporary file outside the repo
