@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.15.3
+
+A base branch or ticket parent whose name starts or ends in non-ASCII whitespace, such as a no-break space, is read back whole from a branch's record (#6741). The record's read dropped that whitespace, so a base sync, a PR or a ticket merge could act on another branch. Spaces, tabs and line ends around a recorded value are still trimmed.
+
 ## 7.15.2
 
 The GitHub adapter's conversion of a merged PR into the record its callers get names only the field it changes, the closing issues, and carries every other field over by name (#6723). A new merged-PR fact so needs no edit there. Behaviour does not change.
