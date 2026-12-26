@@ -341,9 +341,10 @@ class Ticker:
         return self.seed.state_of(n) or ""
 
 
-def unreadable_pause(t, monkeypatch, name):
-    """The pause file <name>, there but not to be read: its path."""
-    t.pause(name, NOW + 600)
+def unreadable_pause(t, monkeypatch, name, end=NOW + 600):
+    """The pause file <name>, ending at <end>, there but not to be read: its
+    path."""
+    t.pause(name, end)
     unreadable(monkeypatch, t.path(name))
     return t.path(name)
 
@@ -407,11 +408,10 @@ def test_a_github_pause_over_an_hour_ahead_is_cut_to_an_hour_warned_and_held(t, 
 def test_an_unreadable_github_pause_fails_the_tick_keeps_the_file_and_makes_no_github_call(
         t, capsys, monkeypatch):
     t.seed.issue(7, "open", "ready-for-agent", "orch:spec")
-    t.pause("github-limit", NOW + 7200)
-    unreadable(monkeypatch, t.path("github-limit"))
+    limit = unreadable_pause(t, monkeypatch, "github-limit", NOW + 7200)
 
     assert t.tick() == 1
-    assert capsys.readouterr() == ("", "orch: could not read %s\n" % t.path("github-limit"))
+    assert capsys.readouterr() == ("", "orch: could not read %s\n" % limit)
     assert t.text("github-limit") == iso(NOW + 7200) + "\n"
     assert (t.gh.claim_reads, t.labels(7), t.children.calls) == (
         0, ["orch:spec", "ready-for-agent"], [])
