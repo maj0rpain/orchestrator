@@ -1299,6 +1299,22 @@ def wt_path(root, n):
     return str(wt_dir(root, n))
 
 
+def report_path(repo, n):
+    """Where ticket <n>'s saved report lives under the checkout at <repo>: its
+    Path."""
+    return repo / ".orchestrator" / "reports" / ("%s.md" % n)
+
+
+def save_report(repo, n):
+    """Ticket <n>'s report saved where `ticket report save` keeps it."""
+    write(repo, report_path(repo, n).relative_to(repo), "Ticket: #%s" % n)
+
+
+def has_report(repo, n):
+    """Whether ticket <n> has a saved report under the checkout at <repo>."""
+    return report_path(repo, n).exists()
+
+
 def no_worktrees(root, fake_class=FakeGit):
     """A checkout at <root> on TICKET_PARENT, its worktree list holding no
     worktrees, held by a <fake_class> fake, FakeGit unless another is
@@ -1372,7 +1388,10 @@ def record_base(root, branch, base=None, sha=None):
 
 def lock_ref(repo, branch):
     """A lock file on local branch <branch>'s ref, as a git run holding it
-    leaves one, so no git can delete the branch."""
+    leaves one, so no git can delete the branch: its path. Sets <repo>'s
+    git config so git fails on the held lock at once, not after its 100 ms
+    retry."""
+    run_git(repo, "config", "core.filesRefLockTimeout", "0")
     return write(repo, Path(".git", "refs", "heads", branch + ".lock"), raw="")
 
 

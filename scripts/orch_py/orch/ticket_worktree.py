@@ -4,8 +4,9 @@ a ticket number's check and its worktree's path, the ticket branches of a
 branch (ticket_branches_of), which reclaim gathers, ticket_facts - the one read
 of everything about a ticket, a TicketFacts record in place of bash's
 associative array - and the requirements on it, the merged check of a ticket
-branch, and ticket_worktree_teardown, the one site that tears a ticket
-worktree down. orch.sh hands the noun to the package, and the bash
+branch, where a ticket's saved report lives and its removal, and
+ticket_worktree_teardown, the one site that tears a ticket worktree down.
+orch.sh hands the noun to the package, and the bash
 ticket-worktree module is gone: each helper keeps the name it had there, with
 its messages and its order of steps. ticket_worktrees_under and
 refuse_ticket_worktrees are orch.checkout's, their bash copies gone with the
@@ -38,7 +39,8 @@ from orch.branch import branch_name_ticket
 from orch.branch_record import branch_record, branch_record_set
 from orch.checkout import (BoundCheckout, ticket_worktrees_dir, ticket_worktrees_under,
                            worktree_list_or_die)
-from orch.common import die, lines_print, plain_positive_number, stdout_write, warn
+from orch.common import (ORCH_DIR_NAME, die, lines_print, plain_positive_number, rm_f_or_die,
+                         stdout_write, warn)
 from orch.git import git_failed
 from orch.git_helpers import exclude_orch_dirs
 
@@ -90,6 +92,24 @@ def ticket_worktree_path(checkout: str, n: str) -> str:
     """The path of ticket #<n>'s worktree under <checkout>: t<n> directly in
     its ticket_worktrees_dir."""
     return os.path.join(ticket_worktrees_dir(checkout), "t%s" % n)
+
+
+def ticket_reports_dir(root: str) -> str:
+    """The directory the driver's saved ticket reports live in, under the
+    checkout at <root>: .orchestrator/reports, one <n>.md each."""
+    return "%s/%s/reports" % (root, ORCH_DIR_NAME)
+
+
+def ticket_report_path(root: str, n: str) -> str:
+    """Where ticket <n>'s saved report lives, under the checkout at <root>,
+    in ticket_reports_dir."""
+    return "%s/%s.md" % (ticket_reports_dir(root), n)
+
+
+def ticket_report_remove(root: str, n: str) -> None:
+    """Ticket <n>'s saved report, under the checkout at <root>, dropped if it
+    has one."""
+    rm_f_or_die(ticket_report_path(root, n), "could not remove ticket #%s's saved report" % n)
 
 
 def ticket_branches_of(git, parent: str) -> List[str]:
@@ -216,7 +236,8 @@ TICKET_TEARDOWN_BRANCH_FAILED = 11
 
 
 def ticket_worktree_teardown(checkout: BoundCheckout, facts: TicketFacts,
-                             unmerged: bool = False, discard: bool = False) -> int:
+                             unmerged: bool = False, discard: bool = False,
+                             drop_report: bool = False) -> int:
     """The one site that tears a ticket worktree down, from the <facts> its
     caller read with ticket_facts under the checkout <checkout>; it reads
     none itself. The branch it
@@ -227,13 +248,16 @@ def ticket_worktree_teardown(checkout: BoundCheckout, facts: TicketFacts,
     check of the ticket branch, which otherwise runs before anything is
     removed. The am's abort runs alone, so uncommitted edits git refuses it
     over are kept and the teardown dies. A dirty worktree is refused and
-    nothing is ever forced; the worktree is then removed and the ticket branch deleted with -D (the merged check, when it
-    applies, already proved it merged into its forked-from branch, where -d
-    would judge it against this checkout's HEAD). A refusal before anything
-    is removed dies. A failed removal step prints its message and returns its
-    own result, TICKET_TEARDOWN_WORKTREE_FAILED or
-    TICKET_TEARDOWN_BRANCH_FAILED, leaving what already happened in place;
-    0 when both steps are done."""
+    nothing is ever forced. <drop_report> then drops the ticket's saved
+    report when its ticket branch exists and is not merged, dying with the
+    worktree and branch in place when it cannot; a merged ticket's report,
+    the record that it landed, is kept. The worktree is then removed and the
+    ticket branch deleted with -D (the merged check, when it applies, already
+    proved it merged into its forked-from branch, where -d would judge it
+    against this checkout's HEAD). A refusal before anything is removed dies.
+    A failed removal step prints its message and returns its own result,
+    TICKET_TEARDOWN_WORKTREE_FAILED or TICKET_TEARDOWN_BRANCH_FAILED, leaving
+    what already happened in place; 0 when both steps are done."""
     ticket_facts_require_parent(checkout, facts)
     git, path = checkout.git, facts.path
     # Only a worktree at the path itself: a leftover t<n> directory's
@@ -256,6 +280,10 @@ def ticket_worktree_teardown(checkout: BoundCheckout, facts: TicketFacts,
         die("no ticket worktree or branch for ticket %s at %s" % (facts.n, path))
     if not unmerged:
         ticket_branch_merged_or_die(git, facts.own_branch, "discard it")
+    # The report goes first: one outliving its unmerged branch would read as
+    # landed to `ticket reclaim`.
+    if drop_report and facts.own_exists and not ticket_branch_merged(git, facts.own_branch):
+        ticket_report_remove(checkout.directory, facts.n)
     if facts.worktree != NONE and git_failed(git.worktree_remove(path)):
         warn("could not remove ticket worktree %s" % path)
         return TICKET_TEARDOWN_WORKTREE_FAILED
@@ -298,9 +326,9 @@ REMOVE_USAGE = "usage: orch.sh ticket-worktree remove <n> [--unmerged]"
 
 def remove(args: List[str], checkout: BoundCheckout) -> None:
     """Removes ticket <n>'s worktree under <checkout> and deletes its
-    branch, never with force: argument parsing over
-    ticket_worktree_teardown, dying when there is no worktree and exiting 1
-    when either removal step fails."""
+    branch, never with force, --unmerged dropping an unmerged ticket's saved
+    report first: argument parsing over ticket_worktree_teardown, dying when
+    there is no worktree and exiting 1 when either removal step fails."""
     n, unmerged = ticket_unmerged_args(args, REMOVE_USAGE)
     # Only that a worktree or git's record of one exists is required here:
     # its branch cannot be read, while a rebase leaves HEAD detached, until
@@ -309,7 +337,8 @@ def remove(args: List[str], checkout: BoundCheckout) -> None:
     n = ticket_worktree_number(n)
     facts = ticket_facts(checkout, n)
     ticket_facts_require_worktree(facts, WORKTREE, GONE, OCCUPIED)
-    if ticket_worktree_teardown(checkout, facts, unmerged=unmerged) != 0:
+    status = ticket_worktree_teardown(checkout, facts, unmerged=unmerged, drop_report=unmerged)
+    if status != 0:
         sys.exit(1)
 
 

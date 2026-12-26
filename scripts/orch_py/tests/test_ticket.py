@@ -10,8 +10,8 @@ import os
 
 import pytest
 
-from conftest import (FOREIGN_PARENT_NONE, GH_502, blocker_line, died_of, fake, snapshot,
-                      sub_issue_line)
+from conftest import (FOREIGN_PARENT_NONE, GH_502, blocker_line, died_of, fake, save_report,
+                      snapshot, sub_issue_line)
 from orch.gh import SubIssue
 from orch.ticket import (blocked_by_section_numbers, has_ticket_heading,
                          rewrite_blocked_by_section, strip_ticket_sections, ticket_block,
@@ -481,9 +481,8 @@ def retiring(seed, tmp_path):
     for n in (20, 21, 22):
         seed.sub_issue(14, n)
     root = tmp_path / "repo"
-    (root / ".orchestrator" / "reports").mkdir(parents=True)
     for n in (14, 20, 99):
-        (root / ".orchestrator" / "reports" / ("%d.md" % n)).write_text("report\n")
+        save_report(root, n)
     (root / ".orchestrator" / "breakdown" / "14").mkdir(parents=True)
     (root / ".orchestrator" / "breakdown" / "14" / "order").write_text("1\n")
     return root
@@ -563,9 +562,8 @@ def resetting(seed, tmp_path):
     for n in (20, 21, 22):
         seed.sub_issue(14, n)
     root = tmp_path / "repo"
-    (root / ".orchestrator" / "reports").mkdir(parents=True)
     for n in (14, 20, 21, 22, 99):
-        (root / ".orchestrator" / "reports" / ("%d.md" % n)).write_text("report\n")
+        save_report(root, n)
     return root
 
 
@@ -582,7 +580,7 @@ def test_reset_leaves_a_ticket_closed_any_way_but_completed_closed_with_its_repo
     for n, reason in ((23, "not planned"), (24, "duplicate"), (25, "")):
         seed.issue(n, "closed", reason=reason)
         seed.sub_issue(14, n)
-        (resetting / ".orchestrator" / "reports" / ("%d.md" % n)).write_text("report\n")
+        save_report(resetting, n)
 
     ticket_reset(fake(seed), "14", str(resetting))
 
