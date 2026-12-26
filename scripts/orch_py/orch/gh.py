@@ -15,9 +15,9 @@ A caller dies through gh_or_die - naming its own words for an unparsed
 answer, where it has them, in its `unparsed` message - or gh_die; it hands
 the failure back through gh_or_reason, the non-dying form, which answers
 (answer, reason), or reacts another way through gh_reason; a caller reacting
-to an unparsed answer apart catches Unparsed above its GhFailed arm. A read
-several steps share is made once through KeptRead, which keeps its answer or
-its GhFailed. The CI-evidence reads take gh api's whole answer, as the bash review noun did
+to an unparsed answer apart catches Unparsed above its GhFailed arm. KeptRead
+makes a read once for the steps that share it, and keeps its answer or its
+GhFailed. The CI-evidence reads take gh api's whole answer, as the bash review noun did
 while it stood, and read it here the way its jq expression did, so an error
 body GitHub answers with is read too. The claim operations - the claim list, the
 claim create, the create of several claims in one push and the claim delete -
