@@ -75,8 +75,8 @@ been taken once, and holds:
             between two ticks never does, the last ones stay, but for those the
             approvals show as approved by now
 A PR whose issue a listing of the tick shows with needs-human, or the tick stopped, is
-in none of the last approved, unapproved and work that a tick keeps, but for an item of
-work that holds another PR too.
+in none of approved, unapproved and work, but for an item of work that holds another PR
+too, and but for approved and work where the approvals were read after that listing.
 Every time is a UTC timestamp, YYYY-MM-DDTHH:MM:SSZ. A title nothing has read
 yet is null.
 
@@ -315,11 +315,12 @@ class StatusFile:
         self.merges: List[Item] = []
         # The issues at orch:done, None until the tick has listed them, the PRs its
         # approvals show as approved, the issues that carry needs-human, by its listings
-        # or as it stopped them, and whether merge_queue is of its own approvals.
+        # or as it stopped them, and those its listings have shown with it since the
+        # approvals that merge_queue is of were read.
         self.done: Optional[DoneListing] = None
         self.approved_prs: Set[int] = set()
         self.on_human: Set[int] = set()
-        self.is_queue_read = False
+        self.on_human_since_queue: Set[int] = set()
         # What the merge queue's steps tell of each base branch, the last file's work
         # under way by base, the title of each PR of the queue it or the approvals name,
         # and the listed PRs whose approval could not be checked, with their bases.
@@ -374,8 +375,9 @@ class StatusFile:
     def issues_listed(self, rows: Sequence[Union[StateRow, FlowRow]]) -> None:
         """A listing answered <rows>: their titles, and which carry needs-human."""
         self.titles.update((row.number, row.title) for row in rows)
-        self.on_human.update(row.number for row in rows
-                             if label_listed(row.labels, STANDING_HUMAN_LABEL))
+        on_human = {row.number for row in rows if label_listed(row.labels, STANDING_HUMAN_LABEL)}
+        self.on_human |= on_human
+        self.on_human_since_queue |= on_human
 
     def needs_human_listed(self, rows: Sequence[StateRow],
                            entries_of: Callable[[int], Optional[List[Entry]]]) -> None:
@@ -461,7 +463,8 @@ class StatusFile:
         those the queue takes a step on. The work under way on each of them stays until
         base_left tells, as it does on the base of a PR of <unchecked>; on any other there
         is none."""
-        self.is_queue_read = True
+        # The approvals are newer than every listing made so far.
+        self.on_human_since_queue.clear()
         last = self.parts.get(MERGE_QUEUE, {"work": [], "approved": [], "merged": []})
         items = [{"issue": pr.issue, "title": pr.title, "pr": pr.number, "base": pr.base}
                  for pr in queued]
@@ -655,13 +658,13 @@ class StatusFile:
     def _merge_queue_build(self) -> None:
         """merge_queue with the merges found added, each PR once, and those no longer
         recent dropped, and the PRs without an approval, less those approved or of an
-        issue on the human since. The last file's queue loses the PRs of such issues too;
-        one this tick read has none, the approvals being newer than the listings. It
-        stays left out while no step of the merge queue was ever taken."""
+        issue on the human since. The approved PRs and the work under way lose the PRs of
+        the issues that a listing newer than their approvals shows with needs-human; an
+        older listing drops none, as the approvals tell better. It stays left out while no
+        step of the merge queue was ever taken."""
         if MERGE_QUEUE not in self.parts:
             return
-        if not self.is_queue_read:
-            self._prs_leave(lambda issue, _: issue in self.on_human)
+        self._prs_leave(lambda issue, _: issue in self.on_human_since_queue)
         queue = self.parts[MERGE_QUEUE]
         merged: Dict[int, Item] = {}
         for item in [*queue["merged"], *self.merges]:

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import API_LIMIT, iso
+from conftest import API_LIMIT, before_first_call, iso
 from orch.gh import GhFailed
 from test_autopilot_batch_landing import unanswered
 from test_autopilot_batch_refusal import pushes_answer
@@ -609,6 +609,23 @@ def test_a_pr_whose_issue_got_needs_human_leaves_a_queue_whose_approvals_are_unr
     assert t.tick() == 0
     queue = status(t)["merge_queue"]
     assert (queue["work"], queue["approved"]) == ([], [])
+
+
+@pytest.mark.parametrize("before, listing, after, left", [
+    ((), "issues_any_labelled_rows", ("needs-human",), []),
+    (("needs-human",), "prs_open_labelled", (), [12]),
+], ids=["added after the approvals were read", "removed before they were read"])
+def test_a_listing_newer_than_the_approvals_alone_takes_a_pr_off_the_queue(
+        t, monkeypatch, before, listing, after, left):
+    alone(t, "orch:sync", *before)
+    t.claim(7, host="other-host", phase="merge")
+    before_first_call(monkeypatch, TickCountingGh, listing,
+                      lambda: t.seed.labels(7, "orch:done", "orch:sync", *after))
+
+    assert t.tick() == 0
+    queue = status(t)["merge_queue"]
+    assert [pr["pr"] for base in queue["work"] for pr in base["prs"]] == left
+    assert [pr["pr"] for pr in queue["approved"]] == left
 
 
 @pytest.mark.parametrize("change", [lambda t: None, base_ci_unread],
