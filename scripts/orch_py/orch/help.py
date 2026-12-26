@@ -142,8 +142,8 @@ orch.sh - deterministic operations for the orchestrator flow
                               once until it is green again, and when that does
                               not help files one issue labelled base-broken: the
                               failed checks, what the rerun did, the first
-                              failing commit, the PRs merged since the last
-                              green one and the end of the log (with
+                              failing commit, the repo's PRs merged since the
+                              last green one and the end of the log (with
                               base-breakage fix, orch:spec too; with off it
                               reruns and files nothing). Once a human closed
                               that issue, it reruns and files nothing for the
