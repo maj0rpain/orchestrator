@@ -14,12 +14,15 @@ BlockReader), through the parser base the batch parser shares
 (#2547). A structure violation stops; a content violation - an item lacking
 its summary or its edit - is collected under check (Violations).
 
-A departure from bash: the issue numbers in tickets.md - an `@@ item`'s
-ticket number, its `by` number and an `@@ closed` number - are read in
+Two departures from bash. First, the issue numbers in tickets.md - an `@@
+item`'s ticket number, its `by` number and an `@@ closed` number - are read in
 canonical form (orch/common.py's canonical_number) right after their
 plain-number guard, so `012` means ticket #12 in the breakdown check, the
 `## Blocked by` test, the ticket-<t>.md copy path and the never-blocks-itself
-check. The `@@ item <n>` positions are kept as written.
+check. The `@@ item <n>` positions are kept as written. Second, an anchor that
+matches at two overlapping places is refused, through the edit code this parser
+shares with the batch parser (Edited); orch/spec_review_batch.py's
+docstring says what bash did.
 
 The offline checks read no GitHub: every text item's anchor is visited
 against the copy apply would edit - ticket-<t>.md's base, by Round's

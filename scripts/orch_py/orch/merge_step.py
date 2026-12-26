@@ -32,7 +32,7 @@ from orch.merge_settle import LastMerge, base_settled, settle_start
 from orch.merge_sync import SyncEnd, SyncPr, queue_sync
 from orch.merge_wait import ON_PR, ON_SYNC, wait_end, wait_start, wait_started_and_over
 from orch.queue_look import LookRecord, WaitedPr
-from orch.queue_status import MergedPr, QueueStatus
+from orch.queue_status import QueueStatus
 from orch.queue_work import WorkState
 from orch.standing import STANDING_MERGE_PHASE, OpeningStop
 from orch.tick_step import (TickRun, hit_conflict_sync_request, step_claim, step_claim_release,
@@ -55,10 +55,10 @@ class QueueRun(NamedTuple):
     bases' CI among them; the <grace>, in seconds, a PR with no checks is waited
     for; the most PRs a merge batch holds, <batch_limit>, 1 for no batches; the
     tick's <labels_check>, run before the claim of a step on a PR alone and before a
-    sync request, not before the claims for the merge of a merge batch; and what is
-    <left> to look at before the next tick, in which the steps fill in the PRs
-    or batch PRs waited for with only their own CI or mergeability still missing, and the
-    bases yet to settle after a merge; and the <status> of the queue for the status
+    sync request, not before the claims for the merge of a merge batch; what is <left> to
+    look at before the next tick, a record of this run's own, in which the steps fill in
+    the PRs or batch PRs waited for with only their own CI or mergeability still missing,
+    and the bases yet to settle after a merge; and the <status> of the queue for the status
     file, which they tell of the queue, what each open batch PR holds, each PR they merge
     and what they leave each base in (QueueStatus.work_on), and hand to the merge stop,
     which tells it of the PR set aside (stop_contained in orch/tick_step.py)."""
@@ -144,8 +144,7 @@ def front_merge(run: QueueRun, pr: QueuedPr, tip: str) -> str:
     end = merge_at_head(run, pr)
     if end.merged:
         wait_end(tick_run.main, pr.number, pr.head)
-        run.status.prs_merged([MergedPr(pr.issue, pr.number, pr.title)],
-                              int(tick_run.ap.clock()), None)
+        run.status.prs_merged([pr.flow_pr()], int(tick_run.ap.clock()), None)
     return end.refusal
 
 
@@ -261,8 +260,10 @@ def front_step(run: QueueRun, pr: QueuedPr) -> bool:
             if turn.own:
                 run.left.waited[pr.base] = WaitedPr(pr.number, pr.head)
             return False
-    if turn.move is Move.SYNC and not sync_free(run, pr.base):
-        return False
+    if turn.move is Move.SYNC:
+        # An `if` of its own, since the call writes: it marks the base as settling or settled.
+        if not sync_free(run, pr.base):
+            return False
     run.labels_check()
     if not step_claim(tick_run, issue, STANDING_MERGE_PHASE, "merge PR #%d" % pr.number):
         return False
