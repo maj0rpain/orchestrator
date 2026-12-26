@@ -1348,7 +1348,7 @@ def _collect_then_clean(plan: _Plan, runner: Runner) -> None:
 def run(args: List[str], bench_dir: str, runner: Runner = claude_runner) -> int:
     """`run` on <args>, the fixtures under <bench_dir>/lens-bench/, the
     checkout the one <bench_dir> is in, each `claude -p` started through
-    <runner>: the exit status. From the worktree's checkout on, an INT or
+    <runner>: the exit status. From its handlers' install on, an INT or
     TERM ends in _Signalled, which exits 130: its handler raises it, but
     while the temporary directory is made, or a git of the runs collection or
     claude_runner's claude runs, the stop is recorded, and raised once that
