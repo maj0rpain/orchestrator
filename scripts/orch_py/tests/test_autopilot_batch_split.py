@@ -268,6 +268,61 @@ def test_a_failed_check_whose_run_is_not_over_is_waited_for(t, capsys):
     assert t.seed.reruns() == [RUN]
 
 
+def test_a_failed_check_whose_run_stays_unfinished_splits_the_batch_at_the_limit(t):
+    batch = under_test(t)
+    t.seed.checks(batch, "required", "failing")
+    answers(t, batch, "failing", build("fail"), SeededCheck("pending", "docs", run=RUN))
+    assert t.tick() == 0
+
+    t.after(HOUR - 1)
+    assert t.tick() == 0
+    assert_going_on(t, batch)
+    t.after(HOUR)
+    assert t.tick() == 0
+    assert t.seed.reruns() == []
+    assert_given_up(t, batch, "its checks failed: build")
+
+
+def test_an_accepted_rerun_whose_wait_file_cannot_be_written_splits_nothing(t, capsys):
+    batch = failing_batch(t, capsys)
+    # A directory in its place, which no file can be renamed over.
+    blocked = t.path("batch-wait", "%d-%s-rerun" % (batch, t.head(batch)))
+    os.makedirs(blocked)
+
+    assert t.tick() == 0
+    assert t.seed.reruns() == [RUN]
+    assert_going_on(t, batch)
+    assert capsys.readouterr().err == (
+        "orch: could not write the wait file %s: PR #%d waits with no limit until it can be\n"
+        % (blocked, batch))
+
+
+@pytest.mark.parametrize("answer, looks", [
+    (lambda t: None, [LOOK]),
+    (lambda t: t.seed.fail_times(RERUN, 1, "HTTP 502"), []),
+], ids=["accepted", "not answered"])
+def test_only_after_an_accepted_rerun_is_the_batch_pr_looked_at_between_two_ticks(
+        t, capsys, answer, looks):
+    batch = failing_batch(t, capsys)
+    answer(t)
+    assert t.tick() == 0
+
+    answers(t, batch, "pending", build("pending", 2), PASSED)
+    assert between(t) == looks
+
+
+def test_every_wait_on_a_batch_merged_after_a_rerun_is_over_with_the_next_tick(t, capsys):
+    batch = rerun_batch(t, capsys)
+    wait = "%d-%s-rerun" % (batch, t.head(batch))
+    assert t.kept("batch-wait") == [wait, "%s-%s" % (wait, RUN)]
+
+    answers(t, batch, "green", build("pass", 2), PASSED)
+    assert t.tick() == 0
+    assert t.merged(batch) == [True]
+    assert t.tick() == 0
+    assert t.kept("batch-wait") == []
+
+
 # --- when a failure counts --------------------------------------------------------
 
 
