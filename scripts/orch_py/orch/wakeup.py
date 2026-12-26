@@ -21,7 +21,8 @@ it, and so are stops_recorded and the lens bench's run.
 stops_recorded is the one way a caller records stops instead of having them
 raise: entered inside an armed Wakeup, it leaves an INT or TERM only in the
 pipe, for the next wait to read. The autopilot watch holds its ticks under
-it, and the lens bench its claude and the gits of its runs collection.
+it, and the lens bench its claude, the gits of its runs collection and the
+making of its temporary directory.
 """
 from __future__ import annotations
 

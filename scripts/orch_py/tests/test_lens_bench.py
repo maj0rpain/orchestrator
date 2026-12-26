@@ -11,7 +11,8 @@ the `run` tests assert what a run leaves - its stdout, stderr and exit
 status, the output directory, the worktree list and the temporary directory -
 and how claude was started: its arguments, its working directory and the
 commit checked out there. On a real stop in the start of a git of the runs
-collection, they assert that git was waited for. The `claude_runner` tests
+collection, they assert that git was waited for, and on one as the temporary
+directory is made, that it is removed. The `claude_runner` tests
 assert claude's exit status when nothing stops it; on a stop at each moment of
 claude's start, wait and stop, that `_Signalled` is raised with claude waited
 for; on a refused TERM, that the refusal comes out with claude not waited for;
@@ -26,6 +27,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from typing import NamedTuple
@@ -708,9 +710,9 @@ def git_starts(monkeypatch):
 
 
 def assert_stopped_before_claude(bench, capfd):
-    """A `run` a stop ends during the runs collection's gits: it exits 130
-    printing nothing, claude never started, and leaves no output directory,
-    worktree or temporary directory."""
+    """A `run` a stop ends before the runs collection's gits are done: it
+    exits 130 printing nothing, claude never started, and leaves no output
+    directory, worktree or temporary directory."""
     claude = FakeClaude(bench.config)
     out = bench.outs / "runs"
 
@@ -745,6 +747,23 @@ def test_a_stop_while_a_git_fails_exits_130_and_prints_no_git_error(
     monkeypatch.setattr(Git, operation, stopped_and_failed)
 
     assert_stopped_before_claude(bench, capfd)
+
+
+@SIGNALS
+def test_a_stop_as_the_temporary_directory_is_made_leaves_none_behind(
+        bench, capfd, monkeypatch, signum):
+    made = []
+
+    def made_then_stopped(*args, _real=tempfile.mkdtemp, **kwargs):
+        made.append(_real(*args, **kwargs))
+        signal.raise_signal(signum)
+        return made[-1]
+
+    monkeypatch.setattr(tempfile, "mkdtemp", made_then_stopped)
+
+    assert_stopped_before_claude(bench, capfd)
+
+    assert len(made) == 1
 
 
 # --- claude_runner ---------------------------------------------------------------------

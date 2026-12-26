@@ -144,9 +144,9 @@ class _Exited(Exception):
 
 class _Signalled(BaseException):
     """An INT or TERM during `run`, raised by its handler, or on a stop
-    recorded while claude or a git of the runs collection ran
-    (_with_stops_recorded), that child ended by then: exit 130 through the
-    cleanup."""
+    recorded while claude or a git of the runs collection ran, or the
+    temporary directory was made (_with_stops_recorded), that child ended or
+    that directory kept by then: exit 130 through the cleanup."""
 
 
 # --- jq's values ----------------------------------------------------------------------
@@ -1241,6 +1241,13 @@ class _Scratch:
         self.tmp: Optional[str] = None
         self.partial: Optional[str] = None
 
+    def make_tmp(self) -> str:
+        """Makes the temporary directory, keeps its path for clean and
+        answers it. Run it under _with_stops_recorded: a stop raised between
+        the making and the keeping would lose the path."""
+        self.tmp = tempfile.mkdtemp(prefix="lens-bench.", dir=os.environ.get("TMPDIR") or "/tmp")
+        return self.tmp
+
     def clean(self) -> None:
         """Force-removes the worktree, deletes the temporary directory and
         prunes the worktree list, each step's failure ignored, and removes
@@ -1256,12 +1263,11 @@ class _Scratch:
 
 def _collect(plan: _Plan, scratch: _Scratch, runner: Runner) -> None:
     """Checks the snapshot out in a temporary worktree and collects the runs
-    into the output directory. Each git is a step of its own under
-    _with_stops_recorded, never ended on a stop: one that lands while it runs
-    raises _Signalled once it has ended, whatever it answered, before the
-    next step."""
-    scratch.tmp = tempfile.mkdtemp(prefix="lens-bench.", dir=os.environ.get("TMPDIR") or "/tmp")
-    worktree = scratch.tmp + "/repo"
+    into the output directory. Making the temporary directory and each git is
+    a step of its own under _with_stops_recorded, never ended on a stop: one
+    that lands while it runs raises _Signalled once it has ended, whatever it
+    answered, before the next step."""
+    worktree = _with_stops_recorded(lambda _: scratch.make_tmp()) + "/repo"
     git = Git().at(plan.repo)
     added = _with_stops_recorded(lambda _: git.worktree_add_detached(worktree, plan.snapshot))
     if git_failed(added):
@@ -1344,11 +1350,11 @@ def run(args: List[str], bench_dir: str, runner: Runner = claude_runner) -> int:
     checkout the one <bench_dir> is in, each `claude -p` started through
     <runner>: the exit status. From the worktree's checkout on, an INT or
     TERM ends in _Signalled, which exits 130: its handler raises it, but
-    while a git of the runs collection or claude_runner's claude runs the
-    stop is recorded, and raised once that child has ended. It is built on
-    held_steps: an
-    outer one installs the INT and TERM handlers, each previous handler's
-    restore kept the moment it is replaced, and an inner one around the
+    while the temporary directory is made, or a git of the runs collection or
+    claude_runner's claude runs, the stop is recorded, and raised once that
+    step has ended. It is built on held_steps: an outer one installs the INT
+    and TERM handlers, each previous handler's restore kept the moment it is
+    replaced, and an inner one around the
     runs collection swaps each stop to "ignore" as its own undo, held and
     retried until it has run; the scratch cleanup runs after the inner one
     is left, with both stops ignored. A stop landing in the install exits
