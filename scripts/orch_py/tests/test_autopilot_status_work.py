@@ -10,6 +10,7 @@ import pytest
 
 from conftest import API_LIMIT, before_first_call, iso
 from orch.gh import GhFailed
+from test_autopilot_batch_conflicts import conflict
 from test_autopilot_batch_landing import unanswered
 from test_autopilot_batch_refusal import pushes_answer
 from test_autopilot_batch_split import answers, build, failing_batch, suspects, t  # noqa: F401
@@ -485,6 +486,19 @@ def test_a_base_that_could_not_be_judged_keeps_its_last_item(t, change, gh_class
 
     t.after(60)
     assert t.tick(gh_class=gh_class) == 0
+    assert work(t) == [item("ci", 12, 13, 14, batch=batch)]
+
+
+def test_a_pause_after_a_sync_request_ends_the_step_and_keeps_the_last_item(t):
+    batch = under_test(t)
+    t.green(batch)
+    t.behind(10, 11)
+    conflict(t, TIP, head_of(11))
+    t.seed.fail_times("adapter_issue_relabel", 1, API_LIMIT)
+
+    t.after(60)
+    assert t.tick() == 0
+    assert t.merged(batch) == [False]
     assert work(t) == [item("ci", 12, 13, 14, batch=batch)]
 
 

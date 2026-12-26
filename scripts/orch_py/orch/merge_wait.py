@@ -19,10 +19,11 @@ A step of the tick starts a wait and asks whether it is over in one call
 (wait_started_and_over): the merge queue's (orch/merge_step.py) on a PR, the
 batch step's (orch/batch_step.py) on a batch PR, and for
 a sync that did not finish the Tick step module (orch/tick_step.py). The Merge
-step module ends the wait on a PR it merged or set aside (wait_end), and the
-autopilot noun's `tick` every wait on a PR that has left the queue or is passed
-over, or is no longer due for the recovery sync (waits_end_but), as the Queue
-steps module (orch/queue_steps.py) does every wait on a batch PR no longer open.
+step module ends the waits on a PR of the queue it merged or set aside (wait_end),
+and the autopilot noun's `tick` every wait on a PR that has left the queue or is
+passed over, or is no longer due for the recovery sync (waits_end_but). The waits on
+a batch PR, of whatever kind, end in one place alone: that same sweep, which the Queue
+steps module (orch/queue_steps.py) makes over those of each batch PR no longer open.
 A file that is lost, does not read as an epoch or is dated in the future only
 starts the wait again.
 """
@@ -111,9 +112,10 @@ def wait_started_and_over(main: str, pr: int, head: str, on: WaitOn, limit: floa
 
 
 def wait_end(main: str, pr: int, head: str) -> None:
-    """Ends the merge queue's waits on PR #<pr> at <head>, where there are
-    any."""
-    for on in (ON_PR, ON_SYNC, ON_BATCH, ON_RERUN, ON_RERUN_UNANSWERED):
+    """Ends the merge queue's waits on its PR #<pr> at <head>, on the PR and on its
+    syncs, where there are any. The waits on a batch PR end with the sweep
+    (waits_end_but) once that PR is no longer open."""
+    for on in (ON_PR, ON_SYNC):
         _wait_file_remove(wait_path(main, pr, head, on))
 
 

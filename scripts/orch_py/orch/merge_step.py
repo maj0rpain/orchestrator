@@ -123,7 +123,6 @@ def merge_at_head(run: QueueRun, pr: Union[QueuedPr, BatchPr]) -> MergeEnd:
         run.left.settling.add(pr.base)
         run.status.work_on(pr.base).merged_into()
         stdout_write("PR #%d: merged into %s at %s\n" % (pr.number, pr.base, pr.head))
-        wait_end(tick_run.main, pr.number, pr.head)
         return MergeEnd(True)
     if answer.head_moved:
         warn("PR #%d: not merged: its head is no longer %s" % (pr.number, pr.head))
@@ -142,6 +141,7 @@ def front_merge(run: QueueRun, pr: QueuedPr, tip: str) -> str:
         return ""
     end = merge_at_head(run, pr)
     if end.merged:
+        wait_end(tick_run.main, pr.number, pr.head)
         run.status.prs_merged([MergedPr(pr.issue, pr.number, pr.title)],
                               int(tick_run.ap.clock()), None)
     return end.refusal
