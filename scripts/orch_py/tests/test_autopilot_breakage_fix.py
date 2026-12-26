@@ -152,6 +152,13 @@ def test_the_fix_of_another_base_than_the_configured_one_has_that_base_recorded(
     assert f.runs() == ["50"]
 
 
+def test_the_fix_of_a_base_whose_name_ends_in_a_no_break_space_has_it_recorded_whole(f):
+    f.breakage(50, base="foo\u00a0")
+
+    assert f.tick() == 0
+    assert (f.runs(), f.base_recorded(f.side_of(50))) == (["50"], "foo\u00a0")
+
+
 def test_the_fix_of_the_configured_base_has_nothing_recorded_afresh(f):
     f.breakage(50)
 

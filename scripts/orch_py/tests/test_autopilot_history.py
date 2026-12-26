@@ -249,7 +249,7 @@ def test_a_run_whose_log_cannot_be_opened_or_whose_wait_raises_is_stopped_with_e
 
     assert w.run() == 0
     assert w.labels() == HUMAN
-    assert ("Autopilot failed in the spec phase: the session exited with code 1; log: %s\n"
+    assert ("Autopilot failed in the spec phase: the session exited with code 1; log: `%s`\n"
             % w.log_path()) in w.last_comment()
     assert len(starter.sessions()) == sessions
     assert history(w) == added

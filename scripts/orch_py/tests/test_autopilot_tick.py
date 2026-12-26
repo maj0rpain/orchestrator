@@ -341,6 +341,14 @@ class Ticker:
         return self.seed.state_of(n) or ""
 
 
+def unreadable_pause(t, monkeypatch, name, end=NOW + 600):
+    """The pause file <name>, ending at <end>, there but not to be read: its
+    path."""
+    t.pause(name, end)
+    unreadable(monkeypatch, t.path(name))
+    return t.path(name)
+
+
 def assert_untouched(t, issue=7):
     """Issue #<issue> has no stop and no new label, and no claim is held on
     it."""
@@ -400,11 +408,10 @@ def test_a_github_pause_over_an_hour_ahead_is_cut_to_an_hour_warned_and_held(t, 
 def test_an_unreadable_github_pause_fails_the_tick_keeps_the_file_and_makes_no_github_call(
         t, capsys, monkeypatch):
     t.seed.issue(7, "open", "ready-for-agent", "orch:spec")
-    t.pause("github-limit", NOW + 7200)
-    unreadable(monkeypatch, t.path("github-limit"))
+    limit = unreadable_pause(t, monkeypatch, "github-limit", NOW + 7200)
 
     assert t.tick() == 1
-    assert capsys.readouterr() == ("", "orch: could not read %s\n" % t.path("github-limit"))
+    assert capsys.readouterr() == ("", "orch: could not read %s\n" % limit)
     assert t.text("github-limit") == iso(NOW + 7200) + "\n"
     assert (t.gh.claim_reads, t.labels(7), t.children.calls) == (
         0, ["orch:spec", "ready-for-agent"], [])
@@ -671,7 +678,7 @@ def test_a_stale_stop_names_the_gone_pid_and_quotes_the_session_log_s_backstop_l
     assert t.tick() == 0
     assert ('the session\'s process (pid 999999) is gone and the claim was never released -'
             ' the session log says: "the stop chain failed after 3 attempts - failure: Autopilot'
-            ' failed; the session exited with code 3"; log: %s\n' % log
+            ' failed; the session exited with code 3"; log: `%s`\n' % log
             ) in t.seed.comments_of(10)[-1]
     assert t.text("run/10.pid") is None
 
