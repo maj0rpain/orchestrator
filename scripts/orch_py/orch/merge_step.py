@@ -59,7 +59,8 @@ class QueueRun(NamedTuple):
     or batch PRs waited for with only their own CI or mergeability still missing, and the
     bases yet to settle after a merge; and the <status> of the queue for the status
     file, which they tell of the queue, what each open batch PR holds, each PR they merge
-    or set aside and what they leave each base in (QueueStatus.work_on)."""
+    and what they leave each base in (QueueStatus.work_on), and hand to the merge stop,
+    which tells it of the PR set aside (stop_contained in orch/tick_step.py)."""
 
     tick_run: TickRun
     approver: Approver
@@ -212,9 +213,9 @@ def set_aside(run: QueueRun, pr: QueuedPr, why: str, failure: bool) -> bool:
     if failure:
         suspect_failed(tick_run.main, pr.base, pr.number)
     detail = "PR #%d is set aside from the merge queue: %s" % (pr.number, why)
-    if not step_stop(tick_run, issue, OpeningStop("failure", STANDING_MERGE_PHASE, detail)):
+    opening = OpeningStop("failure", STANDING_MERGE_PHASE, detail)
+    if not step_stop(tick_run, issue, opening, run.status):
         return True
-    run.status.issue_stopped(issue)
     wait_end(tick_run.main, pr.number, pr.head)
     return False
 

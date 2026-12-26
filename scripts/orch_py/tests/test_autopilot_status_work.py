@@ -659,6 +659,21 @@ def test_a_pr_whose_sync_session_the_tick_stops_instead_of_starting_has_no_item(
     assert work(t) == []
 
 
+def test_the_item_of_a_batch_stays_with_all_its_prs_once_the_issue_of_one_is_stopped(t):
+    under_test(t)
+    assert t.tick() == 0
+    before = work(t)
+    assert [pr["pr"] for pr in before[0]["prs"]] == [12, 13, 14]
+    # Stale cleanup stops issue #7 in a tick whose queue takes no step.
+    t.claim(7, phase="sync")
+    t.seed.fail("adapter_prs_open_labelled", "HTTP 502")
+
+    assert t.tick() == 0
+    assert "needs-human" in t.labels(7)
+    assert [pr["pr"] for pr in status(t)["merge_queue"]["approved"]] == [13, 14]
+    assert work(t) == before
+
+
 def test_a_queue_part_between_two_ticks_renews_the_work_too(t):
     batch = under_test(t)
     t.behind(10, 11)

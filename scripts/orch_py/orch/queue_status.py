@@ -1,8 +1,10 @@
 """The Queue status module, a concept module with no noun: the part merge_queue of the
 status file (orch/status_file.py), what the merge queue does and why its PRs wait. A
 tick's one QueueStatus holds the part and all that is kept for it alone. The merge
-queue's steps, and the other steps of a tick that merge or stop, tell it what they do,
-and the Status file module writes what its build then gives.
+queue's steps and the batch landings tell it what they do, and each stop of the tick,
+whichever step makes it, is told to it by stop_contained in the Tick step module
+(orch/tick_step.py) once it has landed. The Status file module writes what its build then
+gives.
 
 The part has no items. It is left out until the merge queue's steps have been taken once,
 and holds:
@@ -375,7 +377,8 @@ class QueueStatus:
 
     def issue_stopped(self, issue: str) -> None:
         """A stop put needs-human on <issue>, so its PR waits in no queue and for no
-        approval."""
+        approval. The tick's one way to run a stop (stop_contained in orch/tick_step.py)
+        tells it, never a step itself."""
         self.on_human.add(int(issue))
         self._prs_leave(lambda of, _: of == int(issue))
 

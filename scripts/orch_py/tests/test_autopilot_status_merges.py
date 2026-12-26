@@ -216,6 +216,14 @@ def test_a_pr_still_without_an_approval_after_a_merge_in_the_tick_is_listed(t):
     assert unapproved(t)["items"] == unapproved_items((8, 13))
 
 
+def waiting(t):
+    """The numbers of the PRs that any of the queue's lists has as still waiting: the
+    approved ones, those without an approval and those of the work under way."""
+    queue = status(t)["merge_queue"]
+    worked = [pr for item in queue["work"] for pr in item["prs"]]
+    return {pr["pr"] for pr in [*queue["approved"], *queue["unapproved"]["items"], *worked]}
+
+
 def fails_its_checks(t, newest):
     """PR #12, which is no merge and holds <newest> as main's newest commit, fails the
     check build, which main's tip passed."""
@@ -242,12 +250,16 @@ def test_a_pr_whose_issue_the_tick_stops_leaves_the_prs_without_an_approval(t, c
     assert comment.startswith(stop)
     assert "needs-human" in t.labels(7)
     assert unapproved(t)["items"] == unapproved_items((8, 13))
+    assert 12 not in waiting(t)
 
 
 def stale_with_no_listing(t):
-    """Stale cleanup stops issue #7 in a tick that does not list the open PRs."""
+    """Stale cleanup stops issue #7 in a tick that does not list the open PRs and whose
+    listings of the issues at orch:done and of the needs-human ones, which would show
+    the stop too, fail."""
     t.set("base-breakage", "off")
     t.set("auto-sync", "false")
+    t.seed.fail_times(DONE_ISSUES, 2, "HTTP 502")
     t.claim(7, phase="sync")
 
 
@@ -277,6 +289,7 @@ def test_a_pr_whose_issue_the_tick_stops_leaves_the_list_a_tick_keeps(t, change,
     assert t.tick() == 0
     assert t.seed.comments_of(7)[-1].startswith(stop)
     assert unapproved(t) == {"read_at": iso(NOW), "items": unapproved_items((8, 13))}
+    assert 12 not in waiting(t)
 
 
 def test_a_pr_whose_issue_got_needs_human_since_leaves_the_list_a_tick_keeps(t):
@@ -413,6 +426,19 @@ def test_a_pr_that_was_set_aside_leaves_the_list(t, verb):
     assert t.tick(*verb) == 0
     assert "needs-human" in t.labels(7)
     assert approved(t) == [waits(8, 13)]
+    assert 12 not in waiting(t)
+
+
+def test_a_pr_whose_setting_aside_did_not_land_stays_among_the_approved_ones(t):
+    t.set("merge-batch", "1")
+    merged_alone(t)
+    t.seed.checks(12, "all", "failing")
+    # The stop's first write, which adds needs-human.
+    t.seed.fail_times("adapter_issue_relabel", 1, "HTTP 502")
+
+    assert t.tick() == 0
+    assert (t.labels(7), t.seed.claim_held(7)) == (["orch:done"], True)
+    assert approved(t) == [waits(7, 12)]
 
 
 def test_a_pr_whose_issue_waits_on_the_human_is_not_listed(t):
