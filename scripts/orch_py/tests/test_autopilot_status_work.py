@@ -34,6 +34,12 @@ def item(state, *prs, batch=None, base="main", since=NOW, failing=(), splitting=
             "failing": list(failing), "splitting": splitting}
 
 
+def renamed(item_of, pr, title):
+    """<item_of>, an item, with <title> as that of its PR #<pr>."""
+    prs = [{**held, "title": title} if held["pr"] == pr else held for held in item_of["prs"]]
+    return {**item_of, "prs": prs}
+
+
 def work(t):
     """The work under way the file lists."""
     return status(t)["merge_queue"]["work"]
@@ -322,6 +328,20 @@ def test_a_landed_batch_keeps_its_item_while_github_shows_its_prs_open(t, capsys
     assert work(t) == [item("merging", 12, 13, 14, batch=batch)]
 
 
+def test_a_landed_batch_keeps_its_prs_also_where_one_was_renamed_since(t, capsys):
+    batch = ready(t, capsys)
+    # GitHub shows the batch PR alone as merged, and gave its merge no answer.
+    t.landed = lambda commit: t.base(commit, TIP)
+    assert t.tick(gh_class=unanswered(t, merges=True)) == 0
+    main_settles(t)
+    # The first landed PR told, the lowest issue's, decides the item.
+    t.seed.pr_title(12, "Gadget 12")
+
+    t.after(30)
+    assert t.tick("--queue") == 0
+    assert work(t) == [renamed(item("merging", 12, 13, 14, batch=batch), 12, "Gadget 12")]
+
+
 def test_the_prs_of_a_batch_the_file_lists_as_merged_are_no_work_while_still_shown_open(
         t, capsys):
     ready(t, capsys)
@@ -427,6 +447,15 @@ def test_a_state_began_when_it_was_first_told_and_a_new_one_when_it_changed(t):
     t.after(120)
     assert t.tick() == 0
     assert work(t) == [item("session", 12, 13, 14, batch=batch, since=NOW + 120)]
+
+
+def test_a_pr_of_the_open_batch_renamed_since_the_last_file_has_its_new_title(t):
+    batch = under_test(t)
+    t.seed.pr_title(13, "Gadget 13")
+
+    t.after(60)
+    assert t.tick() == 0
+    assert work(t) == [renamed(item("ci", 12, 13, 14, batch=batch), 13, "Gadget 13")]
 
 
 def test_a_state_begins_anew_with_another_pr(t):
