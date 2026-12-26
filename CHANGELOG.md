@@ -1,5 +1,11 @@
 # Changelog
 
+## 7.15.17
+
+The issue tracker doc introduces its pull request recipes as "these recipes" (#6865). It called them the `gh pr` equivalents, which is not true of the recipe that lists external PRs for triage, a `gh api` call. The recipes are unchanged.
+
+In the tests of the watcher's tick, one test over two `orch:done` issues takes the place of the two that covered an unreadable listing of the open PRs (#6883). It asserts what both did, for a failed call and for a malformed line: a warning for each issue, neither issue's labels changed, and the listing made once. Test-only; no behaviour change.
+
 ## 7.15.16
 
 The helpers of the watcher's merge batches are named for what they do, answer or start, the rule for a base branch's tip that cannot be read stands in one helper, and combining a batch returns why each PR it did not take is left out (#6848). It bundles #6816, #6817, #6818, #6820, #6826 and #6838. What the watcher does, says and shows does not change.
