@@ -23,7 +23,8 @@ from orch.git import GitFailure
 from orch.merge_approval import withdrawal_text
 from test_autopilot_merge import LABEL, record_text
 from test_autopilot_status_file import OperationsGh
-from test_autopilot_tick import NOW, TickCountingGh, Ticker, assert_untouched, head_of
+from test_autopilot_tick import (NOW, TickCountingGh, Ticker, assert_untouched, head_of,
+                                 unreadable_pause)
 
 NOON = iso(NOW - 6 * 3600)
 # The base's tip and the commits before it, newest first.
@@ -1590,8 +1591,7 @@ def test_a_usage_pause_holds_neither_the_look_nor_the_queue_part(t):
 
 def test_a_usage_pause_file_that_cannot_be_read_does_not_hold_the_look(t, monkeypatch):
     waiting(t)
-    t.pause("limit", NOW + 600)
-    unreadable(monkeypatch, t.path("limit"))
+    unreadable_pause(t, monkeypatch, "limit")
 
     assert between(t) == [LOOK]
 
