@@ -18,7 +18,7 @@ from typing import NamedTuple
 
 import pytest
 
-from conftest import (CUT_OFF, InterceptingGit, RealGit, advance_remote, base_sha_of,
+from conftest import (CUT_OFF, CountingGit, InterceptingGit, RealGit, advance_remote, base_sha_of,
                       commit_of, committed, copied_origin, exclude_orchestrator, fake,
                       git_identity, git_of, hold_flow, maintenance_off, on_remote_tip,
                       orch_branch_from_elsewhere, origin_main_clone, outcome, record_base,
@@ -46,11 +46,16 @@ MERGING = ("orch: a merge is in progress on %s - commit it (or git merge --abort
            " orch.sh branch sync\n" % FLOW)
 
 
+def stands_unpushed(*sources):
+    """What a failed sync says of what it took in from <sources> that the
+    remote's copy lacks, without the rerun."""
+    return "what was taken in from %s stands, not pushed" % " and ".join(sources)
+
+
 def unpushed_resolution(source):
     """What a failed --finish says of a resolved merge of <source> that the
     remote's copy lacks."""
-    return ("what was taken in from %s stands, not pushed; rerun orch.sh branch sync --finish"
-            % source)
+    return stands_unpushed(source) + "; rerun orch.sh branch sync --finish"
 
 
 class Repo(NamedTuple):
@@ -126,6 +131,15 @@ def advance(repo, name, text, branch="main", remote="origin"):
     """Commits <text> to <name> on <remote>'s <branch>, from the pusher clone:
     its new tip there."""
     return advance_remote(repo.pusher, name, text, branch, remote)
+
+
+def advance_fetched(repo, name, text):
+    """Commits <text> to <name> on origin's main and fetches it into the
+    checkout, which leaves refs/remotes/origin/main already naming the moved
+    base, as a stopped sync's own fetch does: main's new tip."""
+    new_tip = advance(repo, name, text)
+    run_git(repo.root, "fetch", "-q", "origin")
+    return new_tip
 
 
 def git_failing(repo, read, *args):
@@ -614,18 +628,11 @@ def test_a_sync_that_takes_commits_in_and_succeeds_lists_the_unpushed_merges_onc
     tracking(repo)
     committed(repo.root, {"ours.txt": "ours\n"}, "ours")
     advance(repo, "theirs.txt", "theirs\n", FLOW)
-    listings = []
+    git = CountingGit(Git(str(repo.root)))
 
-    class CountingGit(RealGit):
-        """The real adapter, keeping each listing of merges asked of it."""
-
-        def merges_not_on(self, rev, exclude):
-            listings.append((rev, exclude))
-            return super().merges_not_on(rev, exclude)
-
-    assert sync_on(capsys, CountingGit(str(repo.root)), seed) == (
+    assert sync_on(capsys, git, seed) == (
         0, took_in("1 commit") + synced(FLOW, main_tip), "")
-    assert len(listings) == 1
+    assert git.by_method["merges_not_on"] == 1
 
 
 # --- a conflict ------------------------------------------------------------------------
@@ -836,7 +843,7 @@ def unpushed_repo(unpushed_template, tmp_path):
     return copied_repo(template, tmp_path), merged, theirs, main_tip
 
 
-UNPUSHED = "what was taken in from origin/%s and origin/main stands, not pushed" % FLOW
+UNPUSHED = stands_unpushed("origin/" + FLOW, "origin/main")
 
 
 @pytest.mark.parametrize("moved", ["main", FLOW], ids=["base", "copy"])
@@ -1020,9 +1027,7 @@ def test_finish_records_the_merge_s_second_parent_and_pushes_never_fetching_the_
         resolved_repo, seed, capsys, elsewhere):
     repo, merge, theirs = resolved_repo
     # origin's main moves on again, fetched, then again, not fetched.
-    advance(repo, "again.txt", "again\n")
-    run_git(repo.root, "fetch", "-q", "origin")
-    fetched = commit_of(repo.root, "refs/remotes/origin/main")
+    fetched = advance_fetched(repo, "again.txt", "again\n")
     advance(repo, "unfetched.txt", "unfetched\n")
 
     assert orch_branch_from_elsewhere(capsys, seed, repo.root, "sync", "--finish") == (
@@ -1249,8 +1254,7 @@ def test_finish_after_the_remote_s_copy_stops_on_a_second_conflict_with_it(
 def test_finish_prints_the_line_again_after_a_failed_push_until_the_merge_is_on_the_remote(
         copy_resolved_repo, seed, capsys):
     repo, _, theirs = copy_resolved_repo
-    main_tip = advance(repo, "moved.txt", "moved\n")
-    run_git(repo.root, "fetch", "-q", "origin")
+    main_tip = advance_fetched(repo, "moved.txt", "moved\n")
     unpushed = sync_rejected(capsys, repo, seed, "--finish")
 
     assert (unpushed[:2], commit_of(repo.root, "HEAD^2")) == ((1, took_in("1 commit")), main_tip)
@@ -1279,17 +1283,15 @@ def test_finish_after_the_remote_s_copy_keeps_the_merge_when_the_base_cannot_be_
 def test_finish_after_the_remote_s_copy_names_what_stands_when_git_could_not_merge_the_base(
         copy_resolved_repo, seed, capsys, monkeypatch):
     repo, merge, theirs = copy_resolved_repo
-    advance(repo, "moved.txt", "moved\n")
-    run_git(repo.root, "fetch", "-q", "origin")
+    advance_fetched(repo, "moved.txt", "moved\n")
     sha_before = base_sha_of(repo.root, FLOW)
     only_fast_forwards(monkeypatch)
 
     code, out, err = sync(capsys, repo, seed, "--finish")
 
     assert (code, out) == (1, took_in("1 commit"))
-    assert err.endswith("\norch: git could not merge origin/main into %s - what was taken in from"
-                        " origin/%s stands, not pushed; rerun orch.sh branch sync --finish\n"
-                        % (FLOW, FLOW))
+    assert err.endswith("\norch: git could not merge origin/main into %s - %s\n"
+                        % (FLOW, unpushed_resolution("origin/" + FLOW)))
     assert (commit_of(repo.root), base_sha_of(repo.root, FLOW)) == (merge, sha_before)
     assert remote_tip(repo) == theirs
 
@@ -1367,7 +1369,7 @@ def test_finish_refuses_a_branch_reset_to_an_older_commit_meanwhile(
     older = sha_before
     run_git(repo.pusher, "push", "-q", "--force", "origin", "%s:refs/heads/%s" % (older, FLOW))
 
-    stands = "what was taken in from %s stands, not pushed" % RESOLVED_SOURCE[resolved_kind]
+    stands = stands_unpushed(RESOLVED_SOURCE[resolved_kind])
     assert sync(capsys, repo, seed, "--finish") == (
         1, "", rewrite_refusal(dropped, older, stands=stands))
     assert (commit_of(repo.root), base_sha_of(repo.root, FLOW)) == (merge, sha_before)

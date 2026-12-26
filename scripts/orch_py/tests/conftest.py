@@ -1927,15 +1927,12 @@ class RealGit(Git):
     def at(self, path):
         return type(self)(super().at(path).cwd)
 
-    def at_top(self, path):
-        return self.at(path)
-
 
 class CountingGit:
-    """<git>, a FakeGit, counting every method call made on it or on an
-    adapter bound from it: <calls> all of them, <by_method> each adapter
-    method's, one tally <by_method> shared with every adapter bound from
-    it."""
+    """<git>, an adapter, real or fake, counting every method call made on it
+    or on an adapter bound from it: <calls> all of them, <by_method> each
+    adapter method's, one tally <by_method> shared with every adapter bound
+    from it."""
 
     def __init__(self, git, by_method=None):
         self._git = git
