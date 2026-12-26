@@ -308,11 +308,11 @@ def test_with_no_green_commit_among_those_read_the_issue_says_so_and_lists_what_
         " one:\n\n- #13\n- #12" % (OLDER, OLDEST))
 
 
-def test_commits_no_pr_merged_are_said_to_have_none(t):
+def test_commits_no_pr_of_the_repository_merged_are_said_to_have_none(t):
     t.broken()
 
     assert t.tick() == 0
-    assert t.section("Where it broke").endswith("None: no PR merged them.")
+    assert t.section("Where it broke").endswith("None: no PR of this repository merged them.")
 
 
 def log_block(t):
