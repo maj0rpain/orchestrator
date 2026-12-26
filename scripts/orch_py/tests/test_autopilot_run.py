@@ -441,8 +441,8 @@ def test_an_unreadable_plan_budget_stops_the_issue_with_the_reader_s_own_cause(b
     assert w.run() == 0
     assert w.starter.calls == []
     assert w.labels() == HUMAN
-    assert ("could not record the plan's Budget as the review budget: orch: issue #7's plan"
-            " comment has no valid ## Autopilot Budget line") in w.last_comment()
+    assert ("could not record the plan's Budget as the review budget: `orch: issue #7's"
+            " plan comment has no valid ## Autopilot Budget line`") in w.last_comment()
     assert w.seed.claim_held(7) is False
     assert budget_of(w) == 4
 
@@ -581,11 +581,12 @@ def test_other_limit_wordings_are_a_failure_with_no_limit_file(w, wording):
     ("x" * 500, "x" * 500),
     ("x" * 500 + "y", "x" * 500 + "…"),
     ("one\n\n  two\tthree", "one two three"),
+    ("@octocat must *review* this_one", "@octocat must *review* this_one"),
 ])
-def test_an_exit_0_session_s_final_reply_is_quoted(w, reply, quoted):
+def test_an_exit_0_session_s_final_reply_is_quoted_as_inline_code(w, reply, quoted):
     ended(w, result_log(reply), 0)
 
-    assert ("the session exited with code 0; it ended on: *%s*; log: %s"
+    assert ("the session exited with code 0; it ended on: `%s`; log: %s"
             % (quoted, w.log_path())) in w.last_comment()
 
 
@@ -692,15 +693,18 @@ def test_a_limit_message_in_the_last_result_event_is_a_limit_stop(w):
     assert (kind(w), w.limit()) == ("limited", iso(R2) + "\n")
 
 
-@pytest.mark.parametrize("reply", [
-    "Added the retry for the 'usage limit reached' message; tests still fail.",
-    "The log said `usage limit reached|%d`; tests still fail." % R2,
+@pytest.mark.parametrize("reply,quoted", [
+    ("Added the retry for the 'usage limit reached' message; tests still fail.",
+     "`Added the retry for the 'usage limit reached' message; tests still fail.`"),
+    ("The log said `usage limit reached|%d`; tests still fail." % R2,
+     "``The log said `usage limit reached|%d`; tests still fail.``" % R2),
 ], ids=["no-reset", "quoted-epoch"])
-def test_limit_wording_only_in_a_result_marked_not_an_error_is_a_failure_quoting_it(w, reply):
+def test_limit_wording_only_in_a_result_marked_not_an_error_is_a_failure_quoting_it(
+        w, reply, quoted):
     ended(w, result_log(reply, is_error=False))
 
     assert (kind(w), w.limit()) == ("failure", None)
-    assert "it ended on: *%s*" % reply in w.last_comment()
+    assert "it ended on: %s; log: " % quoted in w.last_comment()
 
 
 def test_a_log_line_of_json_nested_too_deep_does_not_keep_a_limit_stop_from_landing(w):

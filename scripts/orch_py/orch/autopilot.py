@@ -208,6 +208,7 @@ from orch.host import CLAUDE, host_detect
 from orch.issue_timeline import (Entry, timeline_answers, timeline_body, timeline_ci_stop_head,
                                  timeline_handoff, timeline_question, timeline_read_or_die,
                                  timeline_read_or_raise, timeline_reentered, timeline_replied)
+from orch.markdown import code_span
 from orch.marked_comment import marked_comment_write
 from orch.merge_approval import (MERGE_LABEL, MERGE_LABEL_ENTRY, Approvals, Approver, LandedPr,
                                  OpenPrs, OpenPrsReading, QueuedPr, Upkeep, flow_issue_of)
@@ -2314,11 +2315,12 @@ def settled(kind: str, detail: str, code: int, err: str) -> None:
     """The tail of a captured step that exited <code> with the stderr
     <err>, bash autopilot_pickup_settle: a success passes every stderr line
     on; a failure raises PickupStop(<kind>, "<detail>: <reason>"), the
-    reason taken by step_reason's rule."""
+    reason taken by step_reason's rule and quoted whole as one code span,
+    since the stop's comment is markdown."""
     if code == 0:
         stderr_write(err)
         return
-    raise PickupStop(kind, "%s: %s" % (detail, step_reason(err)))
+    raise PickupStop(kind, "%s: %s" % (detail, code_span(step_reason(err))))
 
 
 def contained(kind: str, detail: str, call: Callable[[], object]) -> object:
@@ -3179,8 +3181,9 @@ def session_end(tick_run: TickRun, issue: str, phase: str, log: str, rc: int, mi
     resetsAt when its utilization is 0.9 or more, whatever the outcome; the
     usage pause file is extended once, with the later. A hit file naming a
     reset, with no usage limit, is a GitHub limit stop extending the GitHub
-    pause. Every stop goes through stop_attempts: 1 when the chain gives up,
-    the claim held. Dies, before any write, when the claims cannot be
+    pause. Any other failure stop shows the session's final reply, when it
+    gave one, as a code span. Every stop goes through stop_attempts: 1 when
+    the chain gives up, the claim held. Dies, before any write, when the claims cannot be
     read, or `could not read <path>` when a hit file that exists cannot be
     read (liveness.hit_take), the hit file kept, no pause written and no
     stop posted. <ended>, the session's history line with its result still
@@ -3237,7 +3240,7 @@ def session_end(tick_run: TickRun, issue: str, phase: str, log: str, rc: int, mi
             chain, phase, shown, shown, rc, log, "github"))
     detail = closing + "; "
     if said.reply:
-        detail += "it ended on: *%s*; " % said.reply
+        detail += "it ended on: %s; " % code_span(said.reply)
     # The backstop line alone says that the launcher could not be started.
     ending = closing if ended is not None else "%s; %s" % (closing, NO_SESSION_RAN)
     return stop_attempts(tick_run, issue, log, ending, lambda chain: standing_stop(
@@ -3313,7 +3316,7 @@ def run_session(tick_run: TickRun, side: str, issue: str, recorded: str, mode: s
                                    " review's budget record met a GitHub limit")
                 return 0
             detail = ("could not record the plan's Budget as the review budget: "
-                      + step_reason(err))
+                      + code_span(step_reason(err)))
             stop_attempts(tick_run, issue, log, NO_SESSION_RAN, lambda chain: standing_stop(
                 chain, "failure", "review", detail))
             return 0
