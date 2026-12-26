@@ -16,8 +16,8 @@ from test_autopilot_batch_split import answers, build, failing_batch, suspects, 
 from test_autopilot_breakage_exemption import repairs
 from test_autopilot_merge_batch import (BATCH_BRANCH, ready, turn_begun, under_test,
                                         undeletable)
-from test_autopilot_merge_queue import (FAILED, OLDER, PASSED, RUNNING, TIP, SilentGh,
-                                        main_settles)
+from test_autopilot_merge_queue import (FAILED, OLDER, PASSED, TIP, SilentGh, main_settles,
+                                        newer_commit_runs)
 from test_autopilot_status_file import status
 from test_autopilot_status_merges import unchecked
 from test_autopilot_tick import NOW, TickCountingGh, head_of
@@ -51,6 +51,11 @@ def failing_base(t):
     t.seed.commit_checks(TIP, FAILED)
 
 
+def base_ci_unread(t):
+    """The tick's first read of the CI of main fails."""
+    t.seed.fail_times("adapter_commit_checks", 1, "HTTP 502")
+
+
 def alone(t, *labels):
     """PRs go one at a time, and PR #12 of issue #7, carrying <labels> too, is behind
     main."""
@@ -62,9 +67,13 @@ def alone(t, *labels):
 
 # --- the twelve states ------------------------------------------------------------
 
+# What the CI of main comes to under a state that goes before the one it tells, with the
+# failed checks the item then names.
+BASE_CI = [(lambda t: None, ()), (failing_base, SUITE), (base_ci_unread, ())]
+BASE_CI_IDS = ["alone", "before a failing base", "before a base whose CI could not be read"]
 
-@pytest.mark.parametrize("change, failing", [(lambda t: None, ()), (failing_base, SUITE)],
-                         ids=["alone", "before a failing base"])
+
+@pytest.mark.parametrize("change, failing", BASE_CI, ids=BASE_CI_IDS)
 def test_a_base_under_another_clone_s_batch_waits_for_it_and_lists_no_pr(t, change, failing):
     batch = under_test(t)
     t.env["ORCH_HOST_ID"] = "other-host"
@@ -74,8 +83,7 @@ def test_a_base_under_another_clone_s_batch_waits_for_it_and_lists_no_pr(t, chan
     assert work(t) == [item("other-clone", batch=batch, failing=failing)]
 
 
-@pytest.mark.parametrize("change, failing", [(lambda t: None, ()), (failing_base, SUITE)],
-                         ids=["alone", "before a failing base"])
+@pytest.mark.parametrize("change, failing", BASE_CI, ids=BASE_CI_IDS)
 def test_a_base_with_a_leftover_batch_branch_waits_for_its_delete(t, change, failing):
     t.three()
     t.git.origin[BATCH_BRANCH] = "3" * 40
@@ -214,12 +222,20 @@ def test_the_ci_of_a_failed_batch_is_rerun_until_that_is_over(t, capsys, answer)
     assert work(t) == [item("ci", 12, 13, 14, batch=batch, since=NOW + 120)]
 
 
-def newer_commit_runs(t, pr):
-    """The checks of PR #<pr> failed, and those of a newer commit of main still run."""
-    t.seed.checks(pr, "all", "failing")
-    t.base(TIP, OLDER)
-    t.seed.commit_checks(TIP, RUNNING)
-    t.seed.commit_checks(OLDER, PASSED)
+def test_an_unanswered_rerun_is_still_told_once_its_base_is_held_no_more(t, capsys):
+    batch = failing_batch(t, capsys)
+    t.seed.fail_times(RERUN, 1, "HTTP 502")
+    assert t.tick() == 0
+    answers(t, batch, "pending", build("pending", 2), PASSED)
+    failing_base(t)
+    t.after(60)
+    assert t.tick() == 0
+    assert told(t) == ("held", [12, 13, 14], batch, False)
+
+    t.seed.commit_checks(TIP, PASSED)
+    t.after(120)
+    assert t.tick() == 0
+    assert work(t) == [item("rerun", 12, 13, 14, batch=batch, since=NOW + 120)]
 
 
 @pytest.mark.parametrize("change", [
@@ -502,7 +518,7 @@ def test_a_held_base_whose_ci_could_not_be_read_keeps_its_last_item(t, wait):
     batch = t.batches()[0] if prs else None
     assert held == [item("held", *prs, batch=batch, failing=SUITE)]
 
-    t.seed.fail_times("adapter_commit_checks", 1, "HTTP 502")
+    base_ci_unread(t)
     t.after(60)
     assert t.tick() == 0
     assert work(t) == held
@@ -582,9 +598,12 @@ def test_a_base_in_no_state_any_more_has_no_item(t, change):
     assert work(t) == []
 
 
-def test_a_batch_given_up_leaves_its_base_in_no_state(t):
+@pytest.mark.parametrize("change", [lambda t: None, base_ci_unread],
+                         ids=["alone", "with the base's CI unread"])
+def test_a_batch_given_up_leaves_its_base_in_no_state(t, change):
     under_test(t)
     t.seed.pr_labels(13)
+    change(t)
 
     assert t.tick() == 0
     assert work(t) == []

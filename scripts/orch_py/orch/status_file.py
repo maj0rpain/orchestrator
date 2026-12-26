@@ -551,11 +551,6 @@ class StatusFile:
             item.update(batch_pr=number, left_out=why and why.value)
         self.batch_open(base, number, prs)
 
-    def batch_was_in(self, state: WorkState, base: str, number: int) -> bool:
-        """Whether the last file has the batch PR #<number> of <base> in <state>."""
-        last = self.last_work.get(base)
-        return last is not None and (last["state"], last["batch_pr"]) == (state.value, number)
-
     def batch_gone(self, base: str) -> None:
         """No batch PR of <base> is open."""
         _batch_over(self._approved_on(base))
@@ -566,17 +561,22 @@ class StatusFile:
         """The merge queue's step on <base> is over: its item is what the steps told of it
         (work_on) comes to, none where that is nothing, and the last one where they could
         not judge it. <failing> are the failed checks of its CI by the newest reading, None
-        where that failed, so that <base> was not judged either, and <suspects> its
-        suspects, by number, which count while they are approved."""
+        where that failed: they are then those of the last item, so a base held over them
+        stays held. <suspects> are its suspects, by number, which count while they are
+        approved."""
         base_work = self.work_on(base)
-        if base_work.unjudged or failing is None:
+        if base_work.unjudged:
             return
+        if failing is None:
+            known_failing = self.last_work[base]["failing"] if base in self.last_work else []
+        else:
+            known_failing = list(failing)
         splitting = self._is_splitting(base, suspects)
-        left = base_work.left(bool(self._approved_on(base)), bool(failing), splitting)
+        left = base_work.left(bool(self._approved_on(base)), bool(known_failing), splitting)
         queue = self.parts[MERGE_QUEUE]
         items = [item for item in queue["work"] if item["base"] != base]
         if left is not None:
-            items.append({**self._work_item(base, left), "failing": list(failing),
+            items.append({**self._work_item(base, left), "failing": known_failing,
                           "splitting": splitting})
         queue["work"] = sorted(items, key=lambda item: item["base"])
 

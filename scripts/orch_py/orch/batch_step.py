@@ -57,8 +57,8 @@ from orch.merge_approval import QueuedPr
 from orch.merge_batch import combined
 from orch.merge_queue import LANDED, WAIT_MAX, Move, Turn, known_tip, turn_of
 from orch.merge_step import QueueRun, merge_at_head, pr_in_session, sync_free, turn_unjudged
-from orch.merge_wait import (ON_BATCH, ON_RERUN, on_rerun_of, wait_since, wait_start,
-                             wait_started_and_over)
+from orch.merge_wait import (ON_BATCH, ON_RERUN, ON_RERUN_UNANSWERED, on_rerun_of, wait_since,
+                             wait_start, wait_started_and_over)
 from orch.queue_look import WaitedPr
 from orch.queue_work import LeftOut, WorkState
 from orch.standing import STANDING_MERGE_PHASE, host_id
@@ -465,11 +465,11 @@ def _wait_over(run: QueueRun, batch: BatchPr, limit: float) -> bool:
 
 def _checks_awaited(run: QueueRun, batch: BatchPr) -> None:
     """Tells the status file that <batch> waits for its checks: for a rerun of its
-    failed jobs, where GitHub accepted one or, by the last file, did not answer the
-    request, else for its CI."""
-    now = int(run.tick_run.ap.clock())
-    rerun = (wait_since(run.tick_run.main, batch.number, batch.head, ON_RERUN, now) is not None
-             or run.status.batch_was_in(WorkState.RERUN, batch.base, batch.number))
+    failed jobs, where GitHub accepted one or did not answer the request, else for its
+    CI."""
+    main, now = run.tick_run.main, int(run.tick_run.ap.clock())
+    rerun = any(wait_since(main, batch.number, batch.head, on, now) is not None
+                for on in (ON_RERUN, ON_RERUN_UNANSWERED))
     run.status.work_on(batch.base).batch_in(WorkState.RERUN if rerun else WorkState.CI)
 
 
@@ -579,6 +579,8 @@ def _rerun_awaited(run: QueueRun, batch: BatchPr, failed: Sequence[CommitCheck],
         for on in (ON_RERUN, *map(on_rerun_of, reruns.accepted)):
             wait_start(main, batch.number, batch.head, on, now)
         run.left.waited[batch.base] = WaitedPr(batch.number, batch.head, batch=True)
+    if reruns.unanswered:
+        wait_start(main, batch.number, batch.head, ON_RERUN_UNANSWERED, now)
     if reruns.accepted or reruns.unanswered:
         run.status.work_on(batch.base).batch_in(WorkState.RERUN)
         return True

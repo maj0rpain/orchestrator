@@ -419,12 +419,17 @@ def test_a_base_whose_unfinished_check_is_outside_actions_is_not_being_rerun(t):
     assert t.merged(12) == [True]
 
 
-def test_a_failing_pr_waits_while_a_newer_base_commit_still_runs_checks(t, capsys):
-    t.approved(7, 12)
-    t.seed.checks(12, "all", "failing")
+def newer_commit_runs(t, pr):
+    """The checks of PR #<pr> failed, and those of a newer commit of main still run."""
+    t.seed.checks(pr, "all", "failing")
     t.base(TIP, OLDER)
     t.seed.commit_checks(TIP, RUNNING)
     t.seed.commit_checks(OLDER, PASSED)
+
+
+def test_a_failing_pr_waits_while_a_newer_base_commit_still_runs_checks(t, capsys):
+    t.approved(7, 12)
+    newer_commit_runs(t, 12)
 
     assert t.tick(gh_class=Claimless) == 0
     assert (t.labels(7), t.seed.comments_of(7)) == (["orch:done"], [])
