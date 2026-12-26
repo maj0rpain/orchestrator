@@ -18,6 +18,7 @@ from orch.branch import (SYNC_CONFLICT, SYNC_UNREACHED, PushedTips, SyncTarget, 
                          sync_target)
 from orch.checkout import BoundCheckout
 from orch.common import capture_quiet, err_line, stderr_write, step_reason
+from orch.markdown import code_span
 from orch.side_checkout import side_checkout_for_issue, side_checkout_missing
 
 
@@ -41,7 +42,8 @@ class SyncPr(NamedTuple):
 
 class QueueSync(NamedTuple):
     """What the sync of a PR came to: its <end>; <why> it did not push, ""
-    where it did; and the <tips> of its push, None where it made none."""
+    where it did, for a comment, so what others chose or a step said stands in it
+    as code spans; and the <tips> of its push, None where it made none."""
 
     end: SyncEnd
     why: str = ""
@@ -49,20 +51,20 @@ class QueueSync(NamedTuple):
 
 
 def _reason(err: str) -> str:
-    """step_reason's reason in <err>, its `orch: ` dropped, for quoting in a
-    message of our own."""
-    return err_line(step_reason(err))
+    """step_reason's reason in <err>, its `orch: ` dropped, whole as one code span,
+    for quoting in a comment of our own."""
+    return code_span(err_line(step_reason(err)))
 
 
 def _mismatch(side: str, target: SyncTarget, pr: SyncPr) -> str:
     """Why a sync of <target>, what the side checkout at <side> would sync, is
-    no sync of <pr>; "" where it is one."""
+    no sync of <pr>, each name in it a code span; "" where it is one."""
     if target.branch != pr.branch:
         return "its branch is %s, but its side checkout %s is on %s" % (
-            pr.branch, side, target.branch)
+            code_span(pr.branch), code_span(side), code_span(target.branch))
     if target.base != pr.base:
         return "its base on GitHub is %s, but the flow in its side checkout %s records %s" % (
-            pr.base, side, target.base)
+            code_span(pr.base), code_span(side), code_span(target.base))
     return ""
 
 
@@ -77,7 +79,7 @@ def queue_sync(gh, git, pin, env: Mapping[str, str], pr: SyncPr) -> QueueSync:
         return QueueSync(SyncEnd.REFUSED, side_checkout_missing(pr.issue, env))
     checkout = BoundCheckout.at(git, side)
     cmd = CheckoutRun(LookupAdapters.of(gh, checkout.git, env, pin), checkout, env)
-    refused = "it could not be synced with %s: " % pr.base
+    refused = "it could not be synced with %s: " % code_span(pr.base)
     target, err, code = capture_quiet(lambda: sync_target(cmd))
     if code:
         return QueueSync(SyncEnd.REFUSED, refused + _reason(err))
@@ -94,5 +96,5 @@ def queue_sync(gh, git, pin, env: Mapping[str, str], pr: SyncPr) -> QueueSync:
     stderr_write(err)
     if synced.tips is None:
         return QueueSync(SyncEnd.RETRY, "its side checkout had nothing to push, though GitHub says"
-                                        " the PR lacks %s's tip" % pr.base)
+                                        " the PR lacks %s's tip" % code_span(pr.base))
     return QueueSync(SyncEnd.PUSHED, tips=synced.tips)

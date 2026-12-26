@@ -38,6 +38,7 @@ from orch.batch_pr import BatchPr
 from orch.ci import (PENDING_BUCKETS, VERDICT_FAILING, VERDICT_NONE, VERDICT_PENDING, checks_in,
                      ci_classify, ci_counted)
 from orch.gh import GhFailed
+from orch.markdown import code_span
 from orch.merge_approval import QueuedPr
 
 # The longest a PR up to date with its base is waited for, in seconds, but for
@@ -75,7 +76,8 @@ class Turn(NamedTuple):
     than GitHub to show it as merged. For a merge, <tip> is the base's tip that
     the PR was tested on. Where the PR's checks decide it by having failed or not
     finished, <ci> is VERDICT_FAILING or VERDICT_PENDING, and <failed> names those
-    that failed."""
+    that failed, as GitHub does. <why>, but for a wait's line to log, goes into a
+    comment, so it holds each name others chose as a code span."""
 
     move: Move
     why: str = ""
@@ -146,6 +148,11 @@ def known_tip(bases: BaseReadings, base: str) -> Optional[str]:
         return None
 
 
+def _check_spans(names: Sequence[str]) -> str:
+    """The check <names> for a comment, each a code span of its own."""
+    return ", ".join(map(code_span, names))
+
+
 def turn_of(gh, bases: BaseReadings, pr: Union[QueuedPr, BatchPr], grace: float,
             fix: bool, whole: bool = False) -> Turn:
     """What the turn of <pr>, one of its base's queue or a batch PR, comes to on this
@@ -168,8 +175,8 @@ def turn_of(gh, bases: BaseReadings, pr: Union[QueuedPr, BatchPr], grace: float,
     verdict = ci_classify(checks, "")
     if verdict.word == VERDICT_NONE:
         return Turn(Move.WAIT_LIMITED, NO_CHECKS, grace, own=True, barred=True)
-    failed = ", ".join(verdict.details)
-    pending = ", ".join(checks_in(checks, PENDING_BUCKETS))
+    failed = _check_spans(verdict.details)
+    pending = _check_spans(checks_in(checks, PENDING_BUCKETS))
     if verdict.word == VERDICT_PENDING or (whole and pending):
         why = WAITED_OUT + "checks are still pending: " + pending
         if failed:
@@ -189,5 +196,5 @@ def turn_of(gh, bases: BaseReadings, pr: Union[QueuedPr, BatchPr], grace: float,
                     own=True, barred=True)
     # GitHub would not refuse this merge to an admin the protection exempts.
     if mergeability.blocked:
-        return Turn(Move.SET_ASIDE, PROTECTED % pr.base, barred=True)
+        return Turn(Move.SET_ASIDE, PROTECTED % code_span(pr.base), barred=True)
     return Turn(Move.MERGE, tip=base.tip)
