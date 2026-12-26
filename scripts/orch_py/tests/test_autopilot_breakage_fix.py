@@ -167,7 +167,7 @@ def test_a_base_that_could_not_be_recorded_stops_the_issue_and_a_later_pickup_re
     assert (f.runs(), f.labels(50)) == ([], sorted(["base-broken", "needs-human", *READY_SPEC]))
     [stop] = f.seed.comments_of(50)
     assert stop.startswith("<!-- orch:failure spec -->\n")
-    assert "step base set failed: orch: could not reach origin" in stop
+    assert "step base set failed: `orch: could not reach origin`" in stop
 
     f.children.fails.clear()
     f.added("breakage-50")
