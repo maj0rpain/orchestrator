@@ -16,11 +16,11 @@ from typing import NamedTuple
 
 import pytest
 
-from conftest import (CUT_OFF, InterceptingGit, advance_remote, base_sha_of, commit_of,
-                      committed, copied_origin, exclude_orchestrator, git_identity, git_of,
-                      hold_flow, iso, maintenance_off, mark_side, orch_autopilot,
-                      origin_main_clone, record_base, relink_worktrees, run_git,
-                      unanswered_push, worktree_add)
+from conftest import (CUT_OFF, InterceptingGit, advance_remote, base_sha_of,
+                      before_first_call, commit_of, committed, copied_origin,
+                      exclude_orchestrator, git_identity, git_of, hold_flow, iso,
+                      maintenance_off, mark_side, orch_autopilot, origin_main_clone,
+                      record_base, relink_worktrees, run_git, unanswered_push, worktree_add)
 from orch import branch
 from orch.branch_record import branch_record
 from orch.cli import run_context
@@ -29,7 +29,7 @@ from orch.gh import COMPARE_STATUSES, Commit, Comparison
 from orch.gh_fake import SeededCheck
 from orch.git import Git, GitFailure
 from test_autopilot_merge import LABEL, record_text
-from test_autopilot_merge_queue import HOUR, assert_set_aside, changing, stop_text
+from test_autopilot_merge_queue import HOUR, assert_set_aside, stop_text
 from test_autopilot_questions import text_file
 from test_autopilot_status_file import status
 from test_autopilot_tick import NOW, TickCountingGh, Ticker, assert_untouched
@@ -332,8 +332,9 @@ def test_a_base_that_moved_before_a_look_has_the_pr_synced_and_looked_at_again(t
     assert t.merged(12) == [True]
 
 
-def test_a_pr_whose_approval_is_withdrawn_as_its_step_begins_is_not_synced(t):
-    assert t.tick(gh_class=changing(lambda: t.seed.pr_labels(12), gh_class=OriginGh)) == 0
+def test_a_pr_whose_approval_is_withdrawn_as_its_step_begins_is_not_synced(t, monkeypatch):
+    before_first_call(monkeypatch, OriginGh, "claim_create", lambda: t.seed.pr_labels(12))
+    assert t.tick() == 0
     assert (t.pr_tip(), t.seed.claim_held(7)) == (t.approved_tip, False)
 
 

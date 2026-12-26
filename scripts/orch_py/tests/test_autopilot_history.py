@@ -218,7 +218,7 @@ def test_a_run_that_starts_no_session_adds_no_line(w, prevent):
     assert history(w) is None
 
 
-# --- a session's start or wait that raises ------------------------------------------
+# --- a log that cannot be opened or a wait that raises ------------------------------
 
 
 def log_not_openable(w):
@@ -242,7 +242,7 @@ def wait_raises(w):
 @pytest.mark.parametrize("breaking,sessions,added", [
     (log_not_openable, 0, None), (wait_raises, 1, line("failed", title="")),
 ], ids=["log-not-openable", "wait-raises"])
-def test_a_session_whose_start_or_wait_raises_is_stopped_with_exit_code_1(
+def test_a_run_whose_log_cannot_be_opened_or_whose_wait_raises_is_stopped_with_exit_code_1(
         w, breaking, sessions, added):
     starter = w.starter
     breaking(w)

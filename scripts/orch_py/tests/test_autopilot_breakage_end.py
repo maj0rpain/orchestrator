@@ -11,13 +11,13 @@ import json
 
 import pytest
 
-from conftest import API_LIMIT, iso, orch_autopilot
+from conftest import API_LIMIT, before_first_call, iso, orch_autopilot
 from orch.gh import GhFailed
 from test_autopilot_base_breakage import failed
 from test_autopilot_breakage_fix import Fixing
 from test_autopilot_breakage_issue import FILED, LISTING, breakage_issue
 from test_autopilot_merge import LABEL
-from test_autopilot_merge_queue import FAILED, PASSED, RUNNING, TIP, changing
+from test_autopilot_merge_queue import FAILED, PASSED, RUNNING, TIP
 from test_autopilot_status_file import OperationsGh
 from test_autopilot_tick import NOW, TickCountingGh
 
@@ -376,11 +376,14 @@ def with_pr(e):
     e.open_pr(50, 12, checks="green")
 
 
-def test_a_claim_that_cannot_be_released_is_released_by_the_next_tick_with_no_stop(e, capsys):
+def test_a_claim_that_cannot_be_released_is_released_by_the_next_tick_with_no_stop(
+        e, capsys, monkeypatch):
     with_pr(e)
     e.seed.fail_times("adapter_claim_delete", 1, "HTTP 500 push")
 
-    assert e.tick(gh_class=changing(lambda: e.seed.pr_labels(12, LABEL))) == 0
+    before_first_call(monkeypatch, TickCountingGh, "claim_create",
+                      lambda: e.seed.pr_labels(12, LABEL))
+    assert e.tick() == 0
     assert (len(e.seed.comments_of(50)), e.seed.claim_held(50)) == (1, True)
     assert "orch: could not release the base claim on issue #50: HTTP 500 push - the next tick" \
            " tries again\n" in capsys.readouterr().err
@@ -398,10 +401,11 @@ def test_a_claim_that_cannot_be_released_is_released_by_the_next_tick_with_no_st
     lambda e: e.seed.issue(50, "closed", "base-broken", "orch:done"),
     lambda e: e.seed.comment(50, "fake-gh", NOON, BASE_STOP),
 ], ids=["its pr merged", "its pr approved", "running", "closed", "stopped by another watcher"])
-def test_an_issue_that_changed_before_the_claim_was_taken_gets_no_stop(e, change):
+def test_an_issue_that_changed_before_the_claim_was_taken_gets_no_stop(e, monkeypatch, change):
     with_pr(e)
 
-    assert e.tick(gh_class=changing(lambda: change(e))) == 0
+    before_first_call(monkeypatch, TickCountingGh, "claim_create", lambda: change(e))
+    assert e.tick() == 0
     assert e.seed.comments_of(50)[1:] in ([], [BASE_STOP])
     assert ("needs-human" in e.labels(50), e.seed.claim_held(50)) == (False, False)
 
