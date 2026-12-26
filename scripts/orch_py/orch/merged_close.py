@@ -201,7 +201,10 @@ def close_missed_finish_read(adapters: LookupAdapters, skip: str, issue: str,
     then the merged PRs that may close <issue> - <recorded_pr> as
     pr_merged_recorded reads it, or, when it is None, the listing read's
     merges whose head is exactly <branch>. None after the read's warning
-    ending in <skip>, the caller's words for what it gives up."""
+    ending in <skip>, the caller's words for what it gives up.
+
+    A departure from bash: a flow's recorded PR alone is read, where bash read
+    when the issue was created and every PR merged since."""
     if recorded_pr is not None:
         return pr_merged_recorded(adapters, skip, issue, recorded_pr)
     read = pr_merged_closing_read(adapters, skip, issue)

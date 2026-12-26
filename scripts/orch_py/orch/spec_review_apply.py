@@ -50,7 +50,7 @@ last fence never closes has it closed before a `## Blocked by` section is
 appended, where bash read the one as a fence and appended inside the other; and
 a ticket's rewritten body and a retirement's comment are held in memory, so
 bash's deaths over a temp file for them are gone. What a gh failure's reason
-says apart from bash, orch/autopilot.py names.
+says apart from bash, orch/gh.py names.
 
 Outside both counts is the batch's `@@ blocker` line, which the bash noun
 never had: the refusals of its malformed reference and of its missing quote,

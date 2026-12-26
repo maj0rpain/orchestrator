@@ -261,12 +261,16 @@ class BoundCheckout:
         return paths
 
     def tree_status(self) -> Tuple[Optional[str], str]:
-        """As bash's tree_status was: the working tree's `git status
-        --porcelain --untracked-files=normal` text - empty when it is clean,
-        untracked files counted whatever the user's git config - and "". A
+        """The working tree's `git status --porcelain
+        --untracked-files=normal` text - empty when it is clean - and "". A
         git status that cannot run must never read as a clean tree, so
         instead (None, the line saying why, naming git's reason as
-        git_reason words it)."""
+        git_reason words it).
+
+        As bash's tree_status was, save two departures: untracked files are
+        counted whatever git's `status.showUntrackedFiles` says, where bash
+        followed it; and the wording of a failed `git status`, which
+        git_reason's docstring (orch/git.py) states."""
         status = self.git.status()
         if not isinstance(status, str):
             return None, TREE_UNREADABLE + git_reason(status.stderr)
@@ -282,8 +286,9 @@ class BoundCheckout:
         return status
 
     def require_clean(self, dirty: str) -> None:
-        """As bash's require_clean_tree was: returns when the working tree is
-        clean (tree_status). Dies with <dirty> when it is dirty, and with
+        """As bash's require_clean_tree was, save the departures of tree_status,
+        which its docstring names: returns when the working tree is clean
+        (tree_status). Dies with <dirty> when it is dirty, and with
         tree_status's own line when git status cannot run: that must refuse,
         never read as a clean tree."""
         if self.tree_status_or_die():
