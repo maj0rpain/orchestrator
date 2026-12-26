@@ -9,7 +9,8 @@ tell the BaseWork what they leave the PR or batch that has the turn in, where th
 it. Once the step on the base is over, BaseWork.left picks the state from that and from
 what the base itself is in. Nothing here reads anything: a state rests on what the steps
 read for themselves, but that a base whose CI the tick did not read counts as failing
-where it was last known to.
+where it was last known to, unless the tick may just have merged into it: a failure read
+before that says nothing of its new tip.
 """
 from __future__ import annotations
 
