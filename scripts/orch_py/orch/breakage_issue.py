@@ -75,8 +75,8 @@ class FailedLogs(NamedTuple):
 class Breakage(NamedTuple):
     """The facts of one base breakage, of the branch <base>: the <failing>
     commit the rerun was on, and its <results>; the last <green> commit, ""
-    where none is among the <read> ones; the PRs merged after that, or by all
-    those read, up to the first failing one, <merged>; and the failed <logs>."""
+    where none is among the <read> ones; the Repo's PRs merged after that, or by
+    all those read, up to the first failing one, <merged>; and the failed <logs>."""
 
     base: str
     failing: FailingCommit
@@ -243,7 +243,7 @@ def _check_item(check: CommitCheck) -> str:
 
 def _where_text(breakage: Breakage) -> str:
     """Where the base broke: the first failing commit, the last green one and
-    the PRs merged since."""
+    the Repo's PRs merged since."""
     commits = ["First failing commit: " + breakage.failing.first]
     if breakage.green:
         commits.append("Last green commit: " + breakage.green)
