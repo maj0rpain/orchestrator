@@ -18,14 +18,14 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from typing import List, NamedTuple, Optional, Sequence, Tuple, Union
+from typing import List, NamedTuple, Optional, Sequence, Tuple
 
 from orch.base_breakage import FailingCommit, newest_green
 from orch.base_ci import BaseCi
 from orch.ci import linked_job
 from orch.common import first_line
 from orch.filed_finding import category_label
-from orch.gh import AuthoredIssue, CommitCheck, GhFailed, gh_reason
+from orch.gh import AuthoredIssue, CommitCheck, GhFailed, KeptRead, gh_reason
 from orch.markdown import code_block, code_span
 from orch.phases import STAGES
 from orch.standing import phase_label
@@ -117,25 +117,17 @@ def is_fix_among(issues: Sequence[BreakageIssue], issue: Optional[int], base: st
 
 class OpenBreakages:
     """One tick's one listing of the open issues of base breakages through the
-    gh adapter <gh>, made when first asked for, with those the tick files since
-    and without those it closes.
-    A failed listing is kept too: no PR is then known as a fix in that tick."""
+    gh adapter <gh>, a KeptRead, with those the tick files since and without
+    those it closes. Where the listing failed, no PR is known as a fix in that
+    tick."""
 
     def __init__(self, gh) -> None:
-        self._gh = gh
-        self._answer: Optional[Union[List[BreakageIssue], GhFailed]] = None
+        self._listing = KeptRead(lambda: open_breakage_issues(gh))
 
     def listed(self) -> List[BreakageIssue]:
         """The open issues, oldest first. Raises GhFailed where the listing
         failed."""
-        if self._answer is None:
-            try:
-                self._answer = open_breakage_issues(self._gh)
-            except GhFailed as failed:
-                self._answer = failed
-        if isinstance(self._answer, GhFailed):
-            raise self._answer
-        return self._answer
+        return self._listing.value()
 
     def known(self) -> List[BreakageIssue]:
         """The open issues, oldest first; none where the listing failed, which
@@ -153,7 +145,7 @@ class OpenBreakages:
     def closed(self, issue: BreakageIssue) -> None:
         """Drops the <issue> the tick just closed, leaving a list already handed
         out as it is. Raises GhFailed where the listing failed."""
-        self._answer = [other for other in self.listed() if other.number != issue.number]
+        self._listing.keep([other for other in self.listed() if other.number != issue.number])
 
     def of_base(self, base: str) -> Optional[BreakageIssue]:
         """The oldest open issue for the branch <base>, None for none. Raises
