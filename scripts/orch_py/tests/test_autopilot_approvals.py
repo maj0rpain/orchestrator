@@ -497,20 +497,17 @@ def test_with_nothing_to_write_twenty_approvals_cost_the_calls_of_two(t):
     assert [t.left(pr) for pr in range(12, 32)] == [([LABEL], [record_text(HEAD)])] * 20
 
 
-def singly_read(gh_class=TickCountingGh):
-    """A <gh_class> keeping, in <read_singly>, the number of each PR the tick
-    reads alone."""
+class SinglyRead(TickCountingGh):
+    """A GitHub keeping, in <read_singly>, the number of each PR the tick reads
+    alone."""
 
-    class SinglyRead(gh_class):
-        def __init__(self, *args, **kwargs):
-            super().__init__(*args, **kwargs)
-            self.read_singly = []
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.read_singly = []
 
-        def pr_for_approval(self, n):
-            self.read_singly.append(n)
-            return super().pr_for_approval(n)
-
-    return SinglyRead
+    def pr_for_approval(self, n):
+        self.read_singly.append(n)
+        return super().pr_for_approval(n)
 
 
 def waiting(t):
@@ -539,7 +536,7 @@ def test_an_approval_older_than_the_listing_answers_is_found_by_a_single_read(t,
     cut_off(t)
     before = t.left()
 
-    assert t.tick(gh_class=singly_read()) == 0
+    assert t.tick(gh_class=SinglyRead) == 0
     assert (t.left(), t.gh.read_singly) == (before, [12])
     assert capsys.readouterr().err == ""
 
@@ -548,7 +545,7 @@ def test_only_the_pr_whose_issue_the_one_request_does_not_answer_is_read_singly(
     approved_and_recorded(t, 12, 13)
     waiting(t)
 
-    class Unanswering(singly_read()):
+    class Unanswering(SinglyRead):
         """A GitHub whose answer for the issues lacks #112."""
 
         def issues_state_labels(self, numbers):

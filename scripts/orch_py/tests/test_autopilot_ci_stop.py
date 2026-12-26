@@ -11,12 +11,12 @@ import json
 
 import pytest
 
-from conftest import API_LIMIT, marker_of
+from conftest import API_LIMIT, before_first_call, marker_of
 from orch.git import GitFailure
 from test_autopilot_base_ci import (NEWEST, CountingGh,  # noqa: F401 - t is a fixture
                                     approved_and_failing, t)
 from test_autopilot_merge import LABEL
-from test_autopilot_merge_queue import OLDER, OLDEST, TIP, changing
+from test_autopilot_merge_queue import OLDER, OLDEST, TIP
 from test_autopilot_tick import TickCountingGh, assert_untouched, head_of
 from test_review_base_ci import check
 
@@ -289,20 +289,24 @@ def test_the_stop_is_made_under_a_claim_at_the_phase_word_ci(t):
     lambda t: t.seed.issue(7, "closed", "orch:done"),
 ], ids=["pushed to", "retargeted", "merged", "approved", "set to wait on the human",
         "asked for a sync", "running", "no longer done", "its issue closed"])
-def test_a_pr_that_changed_before_the_claim_was_taken_is_left_alone(t, capsys, change):
+def test_a_pr_that_changed_before_the_claim_was_taken_is_left_alone(
+        t, capsys, monkeypatch, change):
     failing(t)
 
-    assert t.tick(gh_class=changing(lambda: change(t))) == 0
+    before_first_call(monkeypatch, TickCountingGh, "claim_create", lambda: change(t))
+    assert t.tick() == 0
     assert (t.seed.comments_of(7), t.seed.claim_held(7)) == ([], False)
     assert capsys.readouterr() == ("", "")
 
 
 @pytest.mark.parametrize("operation", ["adapter_pr_for_approval", "adapter_issue_state_labels"])
-def test_a_failed_second_read_warns_and_leaves_the_pr_to_the_next_tick(t, capsys, operation):
+def test_a_failed_second_read_warns_and_leaves_the_pr_to_the_next_tick(
+        t, capsys, monkeypatch, operation):
     failing(t)
-    breaking = changing(lambda: t.seed.fail_times(operation, 1, "HTTP 502"))
 
-    assert t.tick(gh_class=breaking) == 0
+    before_first_call(monkeypatch, TickCountingGh, "claim_create",
+                      lambda: t.seed.fail_times(operation, 1, "HTTP 502"))
+    assert t.tick() == 0
     assert_untouched(t)
     assert capsys.readouterr().err == (
         "orch: PR #12: could not stop it over its CI: HTTP 502 - the next tick tries again\n")
@@ -343,11 +347,14 @@ def test_a_claim_that_cannot_be_created_is_warned_of_and_the_next_tick_stops(t, 
     assert_stopped(t)
 
 
-def test_a_claim_that_cannot_be_released_is_released_by_the_next_tick_with_no_stop(t, capsys):
+def test_a_claim_that_cannot_be_released_is_released_by_the_next_tick_with_no_stop(
+        t, capsys, monkeypatch):
     failing(t)
     t.seed.fail_times("adapter_claim_delete", 1, "HTTP 500 push")
 
-    assert t.tick(gh_class=changing(lambda: t.seed.pr_head(12, OLDEST))) == 0
+    before_first_call(monkeypatch, TickCountingGh, "claim_create",
+                      lambda: t.seed.pr_head(12, OLDEST))
+    assert t.tick() == 0
     assert (t.seed.comments_of(7), t.seed.claim_held(7)) == ([], True)
     assert capsys.readouterr().err == (
         "orch: could not release the ci claim on issue #7: HTTP 500 push - the next tick tries"
