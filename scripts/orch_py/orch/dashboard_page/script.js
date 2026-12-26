@@ -228,7 +228,8 @@ function hasEnded({ until }) {
   return until !== null && new Date(until) <= new Date();
 }
 
-function pausesText(repo) {
+// What the card of <repo> says of its watcher's limit pauses.
+function cardPauses(repo) {
   if (repo.parts.pauses === null) return "pauses: no data yet";
   const held = repo.pauses.map(pauseText);
   if (!repo.parts.pauses.old) return held.join(", ");
@@ -240,11 +241,12 @@ function hasStatus(repo) {
   return repo.state === "reporting" || repo.state === "silent";
 }
 
-// What is wrong with the watcher of <repo> and with its history, in words.
+// What is wrong with the watcher of <repo> and with its history, in words. That
+// both need an update is one problem; that neither can be read is two.
 function stateProblems(repo) {
   const problems = repo.state === "reporting" ? [] : [STATES[repo.state](repo)];
-  const history = STATES_OF_HISTORY[repo.history]; // undefined for a known one
-  if (history !== undefined && !problems.includes(history)) problems.push(history);
+  const isSaid = repo.state === "needs-update" && repo.history === "needs-update";
+  if (repo.history !== "known" && !isSaid) problems.push(STATES_OF_HISTORY[repo.history]);
   return problems;
 }
 
@@ -295,7 +297,7 @@ function releaseEntries(repo) {
 
 // What the button of <repo> says of its pauses. That their data is old or
 // missing goes without saying where the watcher does not report.
-function pauseWords(repo) {
+function buttonPauses(repo) {
   // A watcher that stopped reporting leaves pauses that have ended since.
   const words = repo.pauses.filter((pause) => !hasEnded(pause)).map(pauseText);
   if (repo.state !== "reporting") return words;
@@ -309,7 +311,7 @@ function pauseWords(repo) {
 function repoButton(repo) {
   const isChosen = repo.project === chosen;
   const name = shortName(repo);
-  const asides = pauseWords(repo);
+  const asides = buttonPauses(repo);
   if (isBehind(repo)) asides.push(`${repo.behind} behind`);
   const words = [...stateProblems(repo), ...asides];
 
@@ -326,10 +328,10 @@ function repoButton(repo) {
   return button;
 }
 
-// The card of the repo the page is narrowed to, hidden while there is none.
-function showChosenRepo() {
+// Shows the card of <repo>, the one the page is narrowed to, or hides it where
+// <repo> is undefined: the page is narrowed to none.
+function showChosenRepo(repo) {
   const card = document.getElementById("chosen_repo");
-  const repo = data.repos.find(({ project }) => project === chosen);
   card.hidden = repo === undefined;
   if (repo === undefined) return;
   card.className = isFine(repo) ? "" : "alarm";
@@ -338,7 +340,7 @@ function showChosenRepo() {
     element("p", "state", stateText(repo))];
   if (hasStatus(repo)) {
     const version = versionLine(repo);
-    const pauses = pausesText(repo);
+    const pauses = cardPauses(repo);
     details.push(quietLine(pauses ? [[version], [pauses]] : [[version]]));
   }
   document.getElementById("chosen_details").replaceChildren(...details);
@@ -613,7 +615,7 @@ function show() {
   fill("repos", data.repos.length
     ? data.repos.map((repo) => element("li", "", repoButton(repo)))
     : [note("There are no autopilots on this machine.")]);
-  showChosenRepo();
+  showChosenRepo(byProject.get(chosen));
   showUsage();
   const repoOf = ({ project }) => byProject.get(project);
   const isShown = ({ project }) => chosen === null || project === chosen;
