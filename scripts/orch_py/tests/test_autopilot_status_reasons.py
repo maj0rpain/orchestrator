@@ -184,6 +184,22 @@ def test_with_the_last_file_lost_no_pr_has_a_reason_until_the_next_batch(t):
     assert reasons(t) == {11: "approved-later", 12: None, 13: None, 14: None}
 
 
+def test_a_last_file_of_an_earlier_batch_gives_no_reason_beside_the_open_one(t):
+    earlier = left_out(t)
+    earlier_file = t.text("status.json")
+    t.seed.pr_labels(12)
+    assert t.tick() == 0
+    t.behind(10, 11)
+    assert t.tick() == 0
+    assert (t.batches()[0], t.held(t.batches()[-1])) == (earlier, [14, 11])
+    assert reasons(t) == {11: None, 13: "checks-failed", 14: None}
+    # As after a tick that opened the batch and died before it wrote the file.
+    t.put("status.json", earlier_file)
+
+    assert t.tick() == 0
+    assert reasons(t) == {11: None, 13: None, 14: None}
+
+
 def test_a_batch_that_cannot_be_read_keeps_the_reasons(t):
     left_out(t)
     t.seed.fail("adapter_pr_authored", "HTTP 502")

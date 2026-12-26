@@ -34,7 +34,7 @@ from orch.merge_wait import ON_PR, ON_SYNC, wait_end, wait_start, wait_started_a
 from orch.queue_look import LookRecord, WaitedPr
 from orch.queue_work import WorkState
 from orch.standing import STANDING_MERGE_PHASE, OpeningStop
-from orch.status_file import MergedPr, StatusFile
+from orch.status_file import StatusFile
 from orch.tick_step import (TickRun, hit_conflict_sync_request, step_claim, step_claim_release,
                             step_stop, still_due, sync_unfinished)
 
@@ -142,8 +142,7 @@ def front_merge(run: QueueRun, pr: QueuedPr, tip: str) -> str:
         return ""
     end = merge_at_head(run, pr)
     if end.merged:
-        run.status.prs_merged([MergedPr(pr.issue, pr.number, pr.title)],
-                              int(tick_run.ap.clock()), None)
+        run.status.prs_merged([pr.flow_pr()], int(tick_run.ap.clock()), None)
     return end.refusal
 
 

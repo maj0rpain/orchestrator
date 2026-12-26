@@ -111,6 +111,15 @@ class Seen(NamedTuple):
     mark: Optional[Mark]
 
 
+class FlowPr(NamedTuple):
+    """Which PR of a flow is meant: the <issue> of the flow, the PR's <number> and its
+    <title>, None where the source has none."""
+
+    issue: int
+    number: int
+    title: Optional[str]
+
+
 class QueuedPr(NamedTuple):
     """One PR of the merge queue: its <issue>, its <number>, its <title>, its head
     <branch>, its <base> branch, and its <head> SHA, which its approval covers
@@ -130,14 +139,17 @@ class QueuedPr(NamedTuple):
     busy: bool
     syncing: bool
 
+    def flow_pr(self) -> FlowPr:
+        """Which PR of a flow it is."""
+        return FlowPr(self.issue, self.number, self.title)
+
 
 class LandedPr(NamedTuple):
     """One PR with the label that has landed, its head being in its <base> branch, while
-    GitHub still lists it as open: its <issue>, its <number> and its <title>."""
+    GitHub still lists it as open: which <pr> it is, first, so that landed PRs sort by
+    issue, then number."""
 
-    issue: int
-    number: int
-    title: str
+    pr: FlowPr
     base: str
 
 

@@ -16,7 +16,7 @@ import enum
 from typing import Callable, List, NamedTuple, Optional, Sequence, Tuple, Union
 
 from orch.batch_pr import BatchedPr
-from orch.merge_approval import LandedPr, QueuedPr
+from orch.merge_approval import FlowPr, QueuedPr
 
 
 class WorkState(enum.Enum):
@@ -85,19 +85,12 @@ class LeftOut(enum.Enum):
     LATER = "approved-later"
 
 
-class WorkPr(NamedTuple):
-    """One PR of the work under way: the <issue> of its flow and its <number>."""
-
-    issue: int
-    number: int
-
-
 class Subject(NamedTuple):
     """What a state is of: the <prs> held, in the number <batch_pr> of their batch PR,
     None for no batch PR. With neither it is of the base branch itself."""
 
     batch_pr: Optional[int] = None
-    prs: Tuple[WorkPr, ...] = ()
+    prs: Tuple[FlowPr, ...] = ()
 
     def all_leave(self, leaves: Callable[[int, int], bool]) -> bool:
         """Whether each of its PRs, of which there are some, <leaves>, asked with the
@@ -115,10 +108,10 @@ class Work(NamedTuple):
     subject: Subject
 
 
-def subject_of(prs: Sequence[Union[QueuedPr, BatchedPr, LandedPr]],
+def subject_of(prs: Sequence[Union[QueuedPr, BatchedPr]],
                batch_pr: Optional[int] = None) -> Subject:
     """The Subject of <prs>, in the batch PR #<batch_pr>, None for none."""
-    return Subject(batch_pr, tuple(WorkPr(pr.issue, pr.number) for pr in prs))
+    return Subject(batch_pr, tuple(pr.flow_pr() for pr in prs))
 
 
 class BaseWork:

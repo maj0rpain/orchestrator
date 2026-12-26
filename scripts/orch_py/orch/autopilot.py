@@ -209,8 +209,9 @@ from orch.issue_timeline import (Entry, timeline_answers, timeline_body, timelin
                                  timeline_handoff, timeline_question, timeline_read_or_die,
                                  timeline_read_or_raise, timeline_reentered, timeline_replied)
 from orch.marked_comment import marked_comment_write
-from orch.merge_approval import (MERGE_LABEL, MERGE_LABEL_ENTRY, Approvals, Approver, LandedPr,
-                                 OpenPrs, OpenPrsReading, QueuedPr, Upkeep, flow_issue_of)
+from orch.merge_approval import (MERGE_LABEL, MERGE_LABEL_ENTRY, Approvals, Approver, FlowPr,
+                                 LandedPr, OpenPrs, OpenPrsReading, QueuedPr, Upkeep,
+                                 flow_issue_of)
 from orch.merge_queue import known_tip
 from orch.merge_settle import base_settled
 from orch.merge_step import QueueRun
@@ -1757,7 +1758,7 @@ def approvals_tend(tick_run: TickRun, approver: Approver, bases: BaseReadings,
             unread.remove(pr.number)
             issue = flow_issue_of(pr.head)
             if issue is not None and issue not in on_human:
-                landed.append(LandedPr(issue, pr.number, pr.title, pr.pr.base))
+                landed.append(LandedPr(FlowPr(issue, pr.number, pr.title), pr.pr.base))
             continue
         try:
             upkeep = approver.tend(pr, standings, held, handle, git)
