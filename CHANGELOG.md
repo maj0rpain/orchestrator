@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.15.6
+
+The helpers behind `side-checkout add` pass one record holding the side checkout's path, its add record and its issue, where they passed the three apart (#6853). One helper builds that record from the name, for add and for the name choice of a picked-up issue alike, and the helper that makes the worktree is now named for that action. The tests of an unfinished add plant each spoiled state through one helper. Behaviour does not change.
+
+Two statements in the 7.10.6 release note were wrong and are corrected in place (#6857). `spec-review apply` decides a resumed retire by parsing `tickets.md` once and checking the saved `--ticket-reasons` copy once; the note counted one pass over that copy, but the code also reads it ahead of the check, on purpose, so that a missing or unreadable copy ends the run. The `branch sync --finish` fault came from a file named `HEAD` at the checkout's top level, whichever directory the command was run in; the note blamed one in the directory the command was run in, but a `HEAD` only in a subdirectory never caused it. No behaviour changes.
+
+The merge queue's base step, the rerun of a failed merge batch and the end of its waits are each structured so that one function answers one question (#6861). What stands on a base branch is found by one function and whose turn it is chosen by another, which alone states the order of turns. The state of a failed batch's Actions runs is told by a check that writes nothing, apart from the function that asks GitHub for the reruns. Every wait on a batch PR now ends in one sweep, so all the wait files of a merged batch PR, not only some, stay until the next tick that finds it no longer open. Batches are tested, rerun, split and merged as before.
+
 ## 7.15.5
 
 The dashboard no longer restarts the time a base branch has been held over its failing CI (#6862). The merge queue also runs between two ticks, and where it ended before it read the base's CI, as while a session has the turn, the status file said that no check failed. The next tick then found the same failure as if it were new. The status file now keeps the failed checks it last knew until the base's CI is read again, with no extra GitHub calls. So a base that turned green meanwhile can go on showing its old failed checks until then, longest with `base-breakage` at `off`. A base the watcher may just have merged into names none until it is read again, so a base whose fix was just merged shows as settling.
