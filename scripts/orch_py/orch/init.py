@@ -4,7 +4,10 @@ run(argv, context) takes the arguments after `init`, as orch.sh hands them on,
 and the run's context, and returns the exit code; every error dies through orch.common.die, exit 1, but the
 busy-checkout refusal's exit 3 and make_folders' failure, which prints mkdir's
 own bare message and exits 1 without die. It keeps the bash noun's usage line,
-stdout, exit codes and `orch:` messages.
+stdout, exit codes and `orch:` messages, but for its departures from bash,
+among them archive_flow's two, which its docstring (orch/archive.py) states,
+and the wording of a failed `git status` in the planning-allowlist check,
+which git_reason's docstring (orch/git.py) states.
 """
 from __future__ import annotations
 

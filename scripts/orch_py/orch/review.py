@@ -29,9 +29,12 @@ words for another to raise, names the checkout by what that helper is handed:
 by the handle's root when it is handed the handle, by the directory when it is
 handed the directory or a path under it. orch.sh hands every
 `review` verb here; the bash noun is gone, and nothing here calls back into
-bash. One departure: `review retire <n>` and `review ci <pr>` read their
+bash. Among its departures from bash:
+`review retire <n>` and `review ci <pr>` read their
 number in canonical form (canonical_number), so the messages and paths naming
-it give it without leading zeros, where bash kept them as written.
+it give it without leading zeros, where bash kept them as written; and a
+failed `git status`, met when `review resume` looks for work to discard, is
+worded as git_reason's docstring (orch/git.py) states.
 
 The verbs `begin`, `path`, `terminal`, `resume` and `retire` read the
 review-record module (orch/review_record.py): the review loop's
