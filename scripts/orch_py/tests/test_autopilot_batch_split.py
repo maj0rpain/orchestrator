@@ -277,7 +277,7 @@ def test_a_failed_check_whose_run_stays_unfinished_splits_the_batch_at_the_limit
     t.after(HOUR)
     assert t.tick() == 0
     assert t.seed.reruns() == []
-    assert_given_up(t, batch, "its checks failed: build")
+    assert_given_up(t, batch, "its checks failed: `build`")
 
 
 def test_an_accepted_rerun_whose_wait_file_cannot_be_written_splits_nothing(t, capsys):
