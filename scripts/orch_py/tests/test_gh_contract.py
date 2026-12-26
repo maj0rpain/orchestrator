@@ -576,9 +576,10 @@ def test_a_candidate_listing_is_cut_at_github_s_search_cap(fixture_gh, capsys):
         1000, 1000, LIMIT_WARNING % 1000)
 
 
-# An issue's own repository and its parent's, one repository, as GitHub names
-# them to a gh pinned to fork/widgets.
-OWN_REPOSITORY_NAMES = pytest.mark.parametrize("repository, parent", [
+# One repository as GitHub names it twice in an answer to a gh pinned to
+# fork/widgets: as an issue's own and its parent's, or as the queried one and
+# a PR's.
+OWN_REPOSITORY_NAMES = pytest.mark.parametrize("own, other", [
     ("Fork/Widgets", "fork/widgets"),
     # The checkout's origin still names the repo by its old name.
     ("fork/gadgets", "fork/gadgets"),
@@ -613,8 +614,8 @@ def test_a_listed_parent_of_another_repository_is_none_with_a_warning_naming_bot
 @PARENTED_LISTINGS
 @OWN_REPOSITORY_NAMES
 def test_a_listed_parent_of_the_queried_repository_is_local_however_the_pin_spells_it(
-        fixture_gh, capsys, argv, read, fields, repository, parent):
-    fixture_gh.reply(argv, '[%s,"%s",12,"%s"]\n' % (fields % 5, repository, parent))
+        fixture_gh, capsys, argv, read, fields, own, other):
+    fixture_gh.reply(argv, '[%s,"%s",12,"%s"]\n' % (fields % 5, own, other))
 
     assert [row.parent for row in read(real_gh(fixture_gh))] == [12]
     assert capsys.readouterr().err == ""
@@ -870,8 +871,8 @@ def test_a_parent_of_another_repository_is_none_with_a_warning_naming_both_ends(
 
 @OWN_REPOSITORY_NAMES
 def test_a_parent_of_the_issue_s_own_repository_is_local_however_the_pin_spells_it(
-        fixture_gh, capsys, repository, parent):
-    fixture_gh.reply(parent_argv(5), "%s%s\t%s%s/issues/12\n" % (GHE_API, repository, GHE_API, parent))
+        fixture_gh, capsys, own, other):
+    fixture_gh.reply(parent_argv(5), "%s%s\t%s%s/issues/12\n" % (GHE_API, own, GHE_API, other))
 
     assert real_gh(fixture_gh).issue_parent(5) == 12
     assert capsys.readouterr().err == ""
@@ -963,9 +964,9 @@ def test_a_parsed_sub_issue_listing_answers_the_foreign_ends_beside_its_rows_sil
 
 @OWN_REPOSITORY_NAMES
 def test_a_sub_issue_of_the_parent_s_own_repository_is_local_however_the_pin_spells_it(
-        fixture_gh, capsys, repository, parent):
+        fixture_gh, capsys, own, other):
     fixture_gh.reply(SUB_ISSUES, "11\tOPEN\t0\t\t%s%s\t%s%s/issues/5\n"
-                     % (API, repository, API, parent))
+                     % (API, own, API, other))
 
     assert real_gh(fixture_gh).sub_issues(5) == [SubIssue(11, "OPEN", 0, "")]
     assert capsys.readouterr().err == ""
@@ -2914,15 +2915,11 @@ def test_a_pr_of_another_repository_that_merged_a_commit_is_left_out_silently(
     assert capsys.readouterr().err == ""
 
 
-@pytest.mark.parametrize("own, repository", [
-    ("fork/widgets", "Fork/Widgets"),
-    # The checkout's origin still names the repo by its old name.
-    ("fork/gadgets", "fork/gadgets"),
-], ids=["letter-case", "renamed"])
+@OWN_REPOSITORY_NAMES
 def test_a_pr_of_the_repository_github_answers_is_kept_in_one_request(
-        fixture_gh, own, repository):
+        fixture_gh, own, other):
     fixture_gh.reply(MERGED_BY, '["%s","%s",[[7,"%s","main"]]]\n["%s","%s",[]]\n'
-                     % (own, SHA, repository, own, "b" * 40))
+                     % (own, SHA, other, own, "b" * 40))
 
     assert real_gh(fixture_gh).prs_merged_by([SHA, "b" * 40], "main") == [7]
     assert fixture_gh.argvs() == [MERGED_BY]
