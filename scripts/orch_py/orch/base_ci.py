@@ -20,7 +20,7 @@ GitHub's, raises GhFailed.
 """
 from __future__ import annotations
 
-from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple, Union
+from typing import Dict, List, NamedTuple, Optional, Sequence, Set, Tuple, Union
 
 from orch.ci import (FAILING_BUCKETS, PENDING_BUCKETS, VERDICT_FAILING, VERDICT_GREEN,
                      VERDICT_RUNNING, checks_in)
@@ -150,6 +150,8 @@ class BaseReadings:
         self._gh = gh
         self._git = git
         self._newest: Dict[str, Union[BaseCi, GhFailed]] = {}
+        # The bases the tick may have merged into.
+        self._moved: Set[str] = set()
 
     def read(self, base: str) -> BaseCi:
         """The BaseCi of the branch <base>, read now. Raises GhFailed on a
@@ -173,12 +175,14 @@ class BaseReadings:
         return reading
 
     def known_failed(self, base: str) -> Optional[List[str]]:
-        """The names of the failed checks of the newest BaseCi of the branch <base>, none
-        where this tick has not read it; None where that read failed. Reads nothing."""
+        """The names of the failed checks of the newest BaseCi of the branch <base>. Where
+        this tick holds none, not having read it or its read having failed, they are not
+        known, None, but for a base the tick may have merged into (tip_moved): none then,
+        as a failure read before says nothing of its new tip. Reads nothing."""
         reading = self._newest.get(base)
-        if isinstance(reading, GhFailed):
-            return None
-        return [] if reading is None else reading.failed
+        if isinstance(reading, BaseCi):
+            return reading.failed
+        return [] if base in self._moved else None
 
     def tip(self, base: str) -> str:
         """The tip of the branch <base>: that of the newest BaseCi, or fetched
@@ -197,8 +201,9 @@ class BaseReadings:
 
     def tip_moved(self, base: str) -> None:
         """Drops the reading of the branch <base>, which the tick may just
-        have merged into."""
+        have merged into, and keeps that it may have."""
         self._newest.pop(base, None)
+        self._moved.add(base)
 
 
 class PrBaseCommits(NamedTuple):

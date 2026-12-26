@@ -855,19 +855,20 @@ a file under `.orchestrator/autopilot/merge-wait/` in the main checkout, or
 under `batch-wait/` beside it for a batch PR, where the rerun of a failed batch
 starts a new clock. The file also tells that a PR's turn has begun, so losing it
 can also let the PR join a batch. It is removed when the PR is merged, set aside
-or no longer approved, so removing `needs-human` starts a fresh wait. Losing the
-file otherwise only starts the wait again. One that cannot be written or removed
-is named in the watcher's log; while it cannot be written, the queue waits. The
-clock of a batch's rerun is an exception to both: without it the batch PR's
-first clock counts on, or starts at the next wait where it has none yet, so the
-wait stays limited. Two more files in `batch-wait/` do not limit the batch's
-wait. The one of an Actions run whose rerun GitHub accepted times the grace
-before that rerun is asked for again, and keeps the batch waiting, up to its
-limit, where GitHub refuses that. Without it, the rerun may be asked for again
-at once, and the batch given up where GitHub refuses it. Without the one of a
-rerun GitHub did not answer, no wait changes. Once neither that file nor the
-rerun's clock is there, the status file tells the batch as waiting for CI, not
-for a rerun.
+or no longer approved, so removing `needs-human` starts a fresh wait. The clocks
+of a batch PR are removed by the next tick that finds that PR no longer open.
+Losing the file otherwise only starts the wait again. One that cannot be written
+or removed is named in the watcher's log; while it cannot be written, the queue
+waits. The clock of a batch's rerun is an exception to both: without it the
+batch PR's first clock counts on, or starts at the next wait where it has none
+yet, so the wait stays limited. Two more files in `batch-wait/` do not limit the
+batch's wait. The one of an Actions run whose rerun GitHub accepted times the
+grace before that rerun is asked for again, and keeps the batch waiting, up to
+its limit, where GitHub refuses that. Without it, the rerun may be asked for
+again at once, and the batch given up where GitHub refuses it. Without the one
+of a rerun GitHub did not answer, no wait changes. Once neither that file nor
+the rerun's clock is there, the status file tells the batch as waiting for CI,
+not for a rerun.
 
 Between two ticks, `autopilot watch` starts `orch.sh autopilot tick --queue`
 every 15 seconds, which does the queue's part alone, so a PR is merged within

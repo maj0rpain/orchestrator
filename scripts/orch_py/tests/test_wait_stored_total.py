@@ -88,6 +88,7 @@ def test_forget_removes_the_total_and_its_limited_mark(tmp_path):
 
     total.forget()
 
+    # Not `waits`: it answers [] for an absent folder too, so would pass with the folder gone.
     assert sorted(p.name for p in wait_dir(tmp_path).iterdir()) == []
     assert total.mark == total.file + ".limited"
 

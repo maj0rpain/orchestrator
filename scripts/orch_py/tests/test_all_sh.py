@@ -45,7 +45,7 @@ esac
 Call = namedtuple("Call", "python cwd quiet no_bytecode path args")
 
 ALL_PASS = "docs_lint's own output\npytest's own output\nall.sh: PASS\n"
-DOCS_LINT = str(REPO / "scripts" / "test" / "docs_lint.py")
+DOCS_LINT_PATH = str(REPO / "scripts" / "test" / "docs_lint.py")
 
 
 def plant(directory, name, **answers):
@@ -105,24 +105,23 @@ def venv(tmp_path):
     return path
 
 
-@pytest.mark.parametrize("docs_lint_exit, pytest_exit, verdict, code", [
-    (0, 0, "all.sh: PASS", 0),
-    (1, 0, "all.sh: FAIL (docs_lint)", 1),
-    (0, 5, "all.sh: FAIL (pytest)", 1),
-    (1, 1, "all.sh: FAIL (docs_lint, pytest)", 1),
-], ids=["both pass", "docs_lint fails", "pytest has no result", "both fail"])
+@pytest.mark.parametrize("docs_lint_exit, pytest_exit, verdict", [
+    (1, 0, "all.sh: FAIL (docs_lint)"),
+    (0, 5, "all.sh: FAIL (pytest)"),
+    (1, 1, "all.sh: FAIL (docs_lint, pytest)"),
+], ids=["docs_lint fails", "pytest has no result", "both fail"])
 def test_the_verdict_line_follows_each_part_s_own_output_and_names_each_failed_part(
-        tmp_path, venv, docs_lint_exit, pytest_exit, verdict, code):
+        tmp_path, venv, docs_lint_exit, pytest_exit, verdict):
     run = Run(tmp_path, venv, docs_lint_exit=docs_lint_exit, pytest_exit=pytest_exit)
 
     assert (run.code, run.out) == (
-        code, "docs_lint's own output\npytest's own output\n%s\n" % verdict)
+        1, "docs_lint's own output\npytest's own output\n%s\n" % verdict)
 
 
 def test_the_docs_linter_runs_from_the_repo_root_and_pytest_from_the_package_quietly(
         tmp_path, venv):
     run = Run(tmp_path, venv)
-    linter = run.call(DOCS_LINT)
+    linter = run.call(DOCS_LINT_PATH)
     suite = run.call("-m")
 
     python = str(venv / "bin" / "python")
@@ -178,7 +177,7 @@ def test_with_a_minimum_version_venv_the_suite_runs_on_it_last_as_its_own_part(
 
     python, min_python = (str(path / "bin" / "python") for path in (venv, min_venv))
     assert (run.parts, run.out.splitlines()[-1], run.code) == (
-        [(python, DOCS_LINT), (python, "-m"), (min_python, "-m")], verdict, code)
+        [(python, DOCS_LINT_PATH), (python, "-m"), (min_python, "-m")], verdict, code)
 
 
 def test_a_default_python_of_the_minimum_version_does_not_run_the_suite_on_it_twice(
@@ -187,7 +186,7 @@ def test_a_default_python_of_the_minimum_version_does_not_run_the_suite_on_it_tw
 
     python = str(venv / "bin" / "python")
     assert (run.parts, run.out, run.err, run.code) == (
-        [(python, DOCS_LINT), (python, "-m")], ALL_PASS, "", 0)
+        [(python, DOCS_LINT_PATH), (python, "-m")], ALL_PASS, "", 0)
 
 
 @pytest.mark.parametrize("min_venv", ["", "missing", "not-executable"])
@@ -198,7 +197,7 @@ def test_without_a_minimum_version_venv_the_run_makes_its_usual_calls_and_no_oth
     run = Run(tmp_path, venv, min_venv=min_venv and tmp_path / min_venv)
 
     assert ([call.args[0] for call in run.calls], run.out, run.err, run.code) == (
-        ["-c", DOCS_LINT, "-m"], ALL_PASS, "", 0)
+        ["-c", DOCS_LINT_PATH, "-m"], ALL_PASS, "", 0)
 
 
 def test_a_minimum_version_venv_without_the_test_tools_fails_its_part_alone_and_is_named(
@@ -209,7 +208,7 @@ def test_a_minimum_version_venv_without_the_test_tools_fails_its_part_alone_and_
 
     python = str(venv / "bin" / "python")
     assert (run.parts, run.out.splitlines()[-1], run.code, run.err) == (
-        [(python, DOCS_LINT), (python, "-m")], "all.sh: FAIL (pytest-3.9)", 1,
+        [(python, DOCS_LINT_PATH), (python, "-m")], "all.sh: FAIL (pytest-3.9)", 1,
         "all.sh: %s cannot import pytest, pytest-xdist and pytest-timeout; install"
         " scripts/orch_py/requirements-dev.txt\n" % (min_venv / "bin" / "python"))
 
