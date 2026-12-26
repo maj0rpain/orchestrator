@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.15.2
+
+The GitHub adapter's conversion of a merged PR into the record its callers get names only the field it changes, the closing issues, and carries every other field over by name (#6723). A new merged-PR fact so needs no edit there. Behaviour does not change.
+
+## 7.15.1
+
+The issue tracker doc's "List external PRs for triage" recipe works again (#6667). It asked `gh pr list` for the author's role, a field that command does not offer, so it stopped with an error and listed no PR. It now reads the open PRs through `gh api` and lists every one whose author is not the repo's owner, a member or a collaborator, including authors new to GitHub, whom the old recipe left out. The doc now explains how to pin a `gh api` call to the repo and its host once, under "Conventions".
+
 ## 7.15.0
 
 The dashboard shows the merge queue (#6772). A new section, "Merging", stands between "Running now" and "Up next". It starts with what the queue is doing on each base branch and for how long, such as "Batch of 16: waiting for CI, 2 min", so you can tell a slow queue from a stopped one; tap a batch for its PRs. The other approved PRs follow in the order the queue will take them, each with the reason if it was left out of the batch, such as a conflict with the base branch or failed checks. Then come the PRs the watcher merged in the last 24 hours, and how many finished PRs still wait for your approval, both of which open to a list of links. A PR whose issue carries `needs-human` stays under "Needs you" alone. The section is hidden while it has nothing to show, and the dashboard still changes nothing on GitHub. The watcher's status file gains the part `merge_queue` for this, also written as soon as the merge queue has run, with no extra GitHub calls. You can update an autopilot and the dashboard in any order: an older autopilot shows nothing in this section, and an older dashboard ignores the new part.
