@@ -26,12 +26,13 @@ since its PR gets no checks, is blocked by the base's protection, is never compu
 to be mergeable, or its merge is refused for any reason but a moved head
 (_repo_refused). A call with no answer is no refusal, and is left to the next tick.
 
-A batch whose checks fail, or do not finish in time, has its failed Actions jobs
-rerun once: _batch_failed decides between that, a wait and the split, by the state its
-failed runs are in (_rerun_state), and _reruns_ask asks GitHub for the reruns. A batch
-that is split is given up with its PRs the suspects of its base (_split), which the
-Batch suspects module (orch/batch_suspects.py) keeps until the one at fault is found,
-and from which each one that changed is dropped (suspects_left).
+A batch whose checks do not finish in time is split with no rerun. One whose checks
+fail has its failed Actions jobs rerun once: _batch_failed decides between that, a wait
+and the split, by the state its failed runs are in (_rerun_state), and _reruns_ask asks
+GitHub for the reruns. A batch that is split is given up with its PRs the suspects of
+its base (_split), which the Batch suspects module (orch/batch_suspects.py) keeps until
+the one at fault is found, and from which each one that changed is dropped
+(suspects_left).
 """
 from __future__ import annotations
 
