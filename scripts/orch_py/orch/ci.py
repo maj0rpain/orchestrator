@@ -162,14 +162,17 @@ def ci_read_classify(read: Callable[[], List[Check]]) -> Verdict:
 
 
 def ci_counted_scopes(gh, pr: int, required_none: bool) -> Tuple[List[Check], bool]:
-    """The one owner of which checks count for a PR: the required checks
-    where any are reported, else every check. <required_none> True says the
-    required scope is already known to answer none, so it is not asked
-    again and every check is read alone. Returns the counted checks and
-    whether the required scope answered none - True when its read was
-    skipped - for a caller that keeps that answer. A failed read raises
-    GhFailed, so it stays apart from an empty answer. No grace: a caller
-    that waits does so before calling it."""
+    """Which checks count for a PR: the required checks where any are
+    reported, else every check. ci_look_counted applies the same rule to a
+    look that already holds both scopes, so a change to the rule is made in
+    both. They share no helper: this one must not read every check where
+    required ones are reported. <required_none> True says the required scope
+    is already known to answer none, so it is not asked again and every
+    check is read alone. Returns the counted checks and whether the required
+    scope answered none - True when its read was skipped - for a caller that
+    keeps that answer. A failed read raises GhFailed, so it stays apart from
+    an empty answer. No grace: a caller that waits does so before calling
+    it."""
     if not required_none:
         required = gh.pr_checks(pr, "required")
         if required:
