@@ -22,7 +22,7 @@ from orch.plugin_manifest import plugin_version
 from orch.standing import claims_read_or_die
 from test_autopilot_pickup import READY_SPEC, RacedGh, p, ready_spec_line  # noqa: F401
 from test_autopilot_questions import question_of, url_of
-from test_autopilot_tick import NOW, TickCountingGh
+from test_autopilot_tick import NOW, TickCountingGh, unreadable_pause
 
 CLAIMED = "2026-06-01T11:00:00Z"
 
@@ -362,17 +362,23 @@ def test_a_failed_first_listing_leaves_the_part_out(p):
     assert "needs_human" not in status(p)
 
 
+def replied_since_last_tick(p):
+    """A tick at NOW that finds issue #11 with its question open, which the human then
+    answers: the needs_human part it leaves, and the clock moved on a minute."""
+    needing(p, 11, "Asked eleven")
+    p.seed.comment(11, "o", ASKED, question_of("spec"))
+    assert p.tick() == 0
+    p.seed.comment(11, "h", ANSWERED, "1: A")
+    p.clock = lambda: NOW + 60
+    return status(p)["needs_human"]
+
+
 @pytest.mark.parametrize("name, read_anew", [
     ("limit", True), ("github-limit", False), ("github-early-core", False),
     ("github-early-graphql", False)])
 def test_needs_human_is_read_anew_under_a_usage_pause_and_under_no_other(p, name, read_anew):
-    needing(p, 11, "Asked eleven")
-    p.seed.comment(11, "o", ASKED, question_of("spec"))
-    assert p.tick() == 0
-    before = status(p)["needs_human"]
-    p.seed.comment(11, "h", ANSWERED, "1: A")
+    before = replied_since_last_tick(p)
     p.pause(name, NOW + 600)
-    p.clock = lambda: NOW + 60
 
     assert p.tick() == 0
     if read_anew:
@@ -391,41 +397,22 @@ def test_under_a_usage_and_an_early_pause_no_read_is_made_for_the_file(p):
     assert p.gh.operations == ["adapter_claim_list", "adapter_issues_labelled_rows"]
 
 
+KEEPS_NEEDS_HUMAN = "the status file keeps its last needs-human issues"
+KEEPS_PAUSES = "orch: the status file keeps its last pauses: could not read %s\n"
+
+
 def test_an_early_pause_file_that_cannot_be_read_ends_the_tick_before_the_merge_queue(
         p, capsys, monkeypatch):
     # A usage pause does not hold the merge queue, so the tick needs to know
     # whether an early pause does.
     p.pause("limit", NOW + 600)
-    p.pause("github-early-core", NOW + 600)
-    unreadable(monkeypatch, p.path("github-early-core"))
+    core = unreadable_pause(p, monkeypatch, "github-early-core")
 
     assert p.tick() == 1
     assert "needs_human" not in status(p)
     assert capsys.readouterr().err == (
-        "orch: the status file keeps its last needs-human issues: could not read {0}\n"
-        "orch: could not read {0}\n".format(p.path("github-early-core")))
-
-
-def replied_since_last_tick(p):
-    """A tick at NOW that finds issue #11 with its question open, which the human then
-    answers: the needs_human part it leaves, and the clock moved on a minute."""
-    needing(p, 11, "Asked eleven")
-    p.seed.comment(11, "o", ASKED, question_of("spec"))
-    assert p.tick() == 0
-    p.seed.comment(11, "h", ANSWERED, "1: A")
-    p.clock = lambda: NOW + 60
-    return status(p)["needs_human"]
-
-
-def unreadable_pause(p, monkeypatch, name):
-    """The pause file <name>, there but not to be read: its path."""
-    p.pause(name, NOW + 600)
-    unreadable(monkeypatch, p.path(name))
-    return p.path(name)
-
-
-KEEPS_NEEDS_HUMAN = "the status file keeps its last needs-human issues"
-KEEPS_PAUSES = "orch: the status file keeps its last pauses: could not read %s\n"
+        "orch: {0}: could not read {1}\n"
+        "orch: could not read {1}\n".format(KEEPS_NEEDS_HUMAN, core))
 
 
 def test_a_usage_pause_file_that_cannot_be_read_does_not_hold_the_needs_human_read(
@@ -772,13 +759,11 @@ def test_a_pause_file_that_cannot_be_read_is_warned_of_and_pauses_keep_their_las
         p, capsys, monkeypatch):
     before = busy_tick(p)
     p.pause("github-limit", NOW + 600)
-    p.pause("limit", NOW + 600)
-    unreadable(monkeypatch, p.path("limit"))
+    limit = unreadable_pause(p, monkeypatch, "limit")
     capsys.readouterr()
 
     assert p.tick() == 0
-    assert capsys.readouterr().err.endswith(
-        "orch: the status file keeps its last pauses: could not read %s\n" % p.path("limit"))
+    assert capsys.readouterr().err.endswith(KEEPS_PAUSES % limit)
     assert status(p)["pauses"] == before["pauses"]
 
 

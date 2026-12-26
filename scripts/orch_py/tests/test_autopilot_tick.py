@@ -341,6 +341,13 @@ class Ticker:
         return self.seed.state_of(n) or ""
 
 
+def unreadable_pause(t, monkeypatch, name):
+    """The pause file <name>, there but not to be read: its path."""
+    t.pause(name, NOW + 600)
+    unreadable(monkeypatch, t.path(name))
+    return t.path(name)
+
+
 def assert_untouched(t, issue=7):
     """Issue #<issue> has no stop and no new label, and no claim is held on
     it."""
