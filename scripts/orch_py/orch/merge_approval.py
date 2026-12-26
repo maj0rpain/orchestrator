@@ -468,15 +468,16 @@ class Approver:
         sync pushed, one of <tips>, where the approval covers all that sync
         built on: the recorded SHA is or contains the tip replaced, and the
         pushed one contains it, as the git adapter <git> finds them. Any other
-        record is left alone, and whether it covers the PR's head is then the
-        next tick's to tell."""
+        record is left alone, and whether it covers the PR's head is then told
+        by the watcher's next check of the approvals, on a tick or between two."""
         try:
             added = self.gh.pr_label_added(pr, MERGE_LABEL)
             if added is None or not self.writer(added.login):
                 return Extension(PrApproval.NONE)
             mark = self.latest_mark(pr, added)
             if mark is None:
-                # The next tick records the approval, at the head of then.
+                # The next tick records the approval, at the head of then, or the merge
+                # queue's run between two ticks when one comes first.
                 return Extension(PrApproval.GIVEN)
             if mark.kind == "withdrawal":
                 return Extension(PrApproval.NONE)
@@ -668,7 +669,7 @@ class Approver:
         if seen is None:
             return Upkeep()
         if seen.mark is not None and seen.mark.kind == "withdrawal":
-            # An earlier tick posted it and could not remove the label.
+            # An earlier check of the approvals posted it and could not remove the label.
             return Upkeep(self.label_off(seen))
         refusal = self.refusal(seen)
         if refusal:
@@ -715,8 +716,8 @@ class Approver:
         """Returns the approval <seen>, which cannot count for <refusal>: its
         withdrawal comment, then the label off. The whole approval is read
         again just before the comment (changed), and one that changed is left
-        for the next tick to judge. Raises GhFailed on a failed read, having
-        written nothing."""
+        for the watcher's next check of the approvals. Raises GhFailed on a
+        failed read, having written nothing."""
         if self.changed(seen):
             return Upkeep()
         return Upkeep(self.withdraw(seen, returned_text(seen.pr.head_oid, refusal), git))
@@ -725,8 +726,9 @@ class Approver:
         """Records the approval <seen>, a label added by hand with no record
         yet, at the PR's head, which puts the PR in the merge queue as
         <queued>. The whole approval is read again just before the comment
-        (changed), and one that changed is left for the next tick to judge.
-        Raises GhFailed on a failed read, having written nothing."""
+        (changed), and one that changed is left for the watcher's next check of
+        the approvals. Raises GhFailed on a failed read, having written
+        nothing."""
         if self.changed(seen):
             return Upkeep()
         unposted = self.comment(seen.number, "its approval record", record_text(seen.pr.head_oid))
@@ -737,8 +739,9 @@ class Approver:
         @mentioning <handle>: its withdrawal comment, then the label off. Just
         before the comment the claims are read again, then the whole approval
         (changed); where the issue is claimed or the approval changed, the PR
-        stays in the merge queue as <queued>, busy, for the next tick to judge.
-        Raises GhFailed on a failed read, having written nothing."""
+        stays in the merge queue as <queued>, busy, for the watcher's next check
+        of the approvals. Raises GhFailed on a failed read, having written
+        nothing."""
         head, recorded = seen.pr.head_oid, seen.mark.sha
         compared = self.gh.commits_compared(recorded, head)
         # Another watcher may have claimed the issue and synced the PR since

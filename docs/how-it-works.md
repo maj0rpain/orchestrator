@@ -797,8 +797,8 @@ merge is pushed, and the approval record on the PR is moved to the pushed
 commit, so the approval stands and the next ticks wait for CI on that commit.
 The record is moved only when the approval covers everything the sync built on.
 Commits that somebody pushed without a new approval are taken in but not
-covered, so the next tick withdraws the approval, as it does when the record
-could not be moved (see **When it needs you**).
+covered, so the watcher withdraws the approval when it next checks it, as it
+does when the record could not be moved (see **When it needs you**).
 
 After the watcher has merged a PR into a base branch, that base is given time to
 settle, so that the next PR is not synced, and its CI not run, just before a
@@ -857,7 +857,17 @@ starts a new clock. The file also tells that a PR's turn has begun, so losing it
 can also let the PR join a batch. It is removed when the PR is merged, set aside
 or no longer approved, so removing `needs-human` starts a fresh wait. Losing the
 file otherwise only starts the wait again. One that cannot be written or removed
-is named in the watcher's log; while it cannot be written, the queue waits.
+is named in the watcher's log; while it cannot be written, the queue waits. The
+clock of a batch's rerun is an exception to both: without it the batch PR's
+first clock counts on, or starts at the next wait where it has none yet, so the
+wait stays limited. Two more files in `batch-wait/` do not limit the batch's
+wait. The one of an Actions run whose rerun GitHub accepted times the grace
+before that rerun is asked for again, and keeps the batch waiting, up to its
+limit, where GitHub refuses that. Without it, the rerun may be asked for again
+at once, and the batch given up where GitHub refuses it. Without the one of a
+rerun GitHub did not answer, no wait changes. Once neither that file nor the
+rerun's clock is there, the status file tells the batch as waiting for CI, not
+for a rerun.
 
 Between two ticks, `autopilot watch` starts `orch.sh autopilot tick --queue`
 every 15 seconds, which does the queue's part alone, so a PR is merged within
@@ -1520,11 +1530,12 @@ adding `orch:merge` again approves the PR again.
 - Approve a finished flow's PR for merging by adding the `orch:merge` label to
   the PR, or with `orch.sh autopilot merge`. The approval covers one commit,
   the PR's head when it is recorded in a comment on the PR. The command records
-  it at once. For a label added by hand the next tick does, so a push between
-  the two is approved too. The approval counts only when the person who added
-  the label has write access. The watcher then merges the PR when its turn
-  comes in the merge queue, together with others in a batch PR or alone (see
-  **Lifecycle**). The batch PR needs no approval: leave it to the watcher.
+  it at once. For a label added by hand the next tick does, or the merge
+  queue's run between two ticks when one comes first, so a push before that is
+  approved too. The approval counts only when the person who added the label has
+  write access. The watcher then merges the PR when its turn comes in the merge
+  queue, together with others in a batch PR or alone (see **Lifecycle**). The
+  batch PR needs no approval: leave it to the watcher.
 - Removing `needs-human` after a `ci` stop starts nothing by itself: the watcher
   does not look at that head commit again. A new commit on the PR is looked at
   afresh, and stopped again when it fails too.

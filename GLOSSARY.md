@@ -205,10 +205,11 @@ _Avoid_: resync label.
 **Merge approval**:
 The `orch:merge` label on an autopilot flow's open PR, its issue at
 `orch:done`, asking the watcher to merge it. Only a human with write access
-gives one, and it covers the PR's head when it is recorded, by the approval
-command at once or by the first watcher tick that can, plus the watcher's own
-syncs. The approval record, a marked comment on the PR, holds that head. Any
-other new commit withdraws the approval.
+gives one, and it covers the PR's head when it is recorded, plus the watcher's
+own syncs. The approval command records it at once; for a label added by hand
+the watcher does, on the first tick that can, or sooner where the merge queue
+runs between two ticks. The approval record, a marked comment on the PR, holds
+that head. Any other new commit withdraws the approval.
 _Avoid_: approving review, auto-merge.
 
 **Merge queue**:

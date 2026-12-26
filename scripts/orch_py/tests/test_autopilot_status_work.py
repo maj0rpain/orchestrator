@@ -12,7 +12,8 @@ from conftest import API_LIMIT, before_first_call, iso
 from orch.gh import GhFailed
 from test_autopilot_batch_landing import unanswered
 from test_autopilot_batch_refusal import pushes_answer
-from test_autopilot_batch_split import answers, build, failing_batch, suspects, t  # noqa: F401
+from test_autopilot_batch_split import (answers, build, failing_batch, rerun_pending,  # noqa: F401
+                                        suspects, t, unanswered_rerun)
 from test_autopilot_breakage_exemption import repairs
 from test_autopilot_merge_batch import (BATCH_BRANCH, ready, turn_begun, under_test,
                                         undeletable)
@@ -197,21 +198,14 @@ def test_a_base_that_has_yet_to_settle_goes_before_the_sync_that_waits_for_it(t)
     assert work(t) == [item("settling")]
 
 
-RERUN = "adapter_run_rerun_failed_jobs"
-
-
-@pytest.mark.parametrize("answer", [
-    lambda t: None, lambda t: t.seed.fail_times(RERUN, 1, "HTTP 502"),
-], ids=["accepted", "not answered"])
-def test_the_ci_of_a_failed_batch_is_rerun_until_that_is_over(t, capsys, answer):
-    batch = failing_batch(t, capsys)
-    answer(t)
+@pytest.mark.parametrize("failed_batch", [failing_batch, unanswered_rerun],
+                         ids=["accepted", "not answered"])
+def test_the_ci_of_a_failed_batch_is_rerun_until_that_is_over(t, capsys, failed_batch):
+    batch = failed_batch(t, capsys)
     assert t.tick() == 0
     assert work(t) == [item("rerun", 12, 13, 14, batch=batch)]
 
-    answers(t, batch, "pending", build("pending", 2), PASSED)
-    t.after(60)
-    assert t.tick() == 0
+    rerun_pending(t, batch, 60)
     assert work(t) == [item("rerun", 12, 13, 14, batch=batch)]
 
     # It has passed, and GitHub computes whether the PR can be merged.
@@ -223,13 +217,10 @@ def test_the_ci_of_a_failed_batch_is_rerun_until_that_is_over(t, capsys, answer)
 
 
 def test_an_unanswered_rerun_is_still_told_once_its_base_is_held_no_more(t, capsys):
-    batch = failing_batch(t, capsys)
-    t.seed.fail_times(RERUN, 1, "HTTP 502")
+    batch = unanswered_rerun(t, capsys)
     assert t.tick() == 0
-    answers(t, batch, "pending", build("pending", 2), PASSED)
     failing_base(t)
-    t.after(60)
-    assert t.tick() == 0
+    rerun_pending(t, batch, 60)
     assert told(t) == ("held", [12, 13, 14], batch, False)
 
     t.seed.commit_checks(TIP, PASSED)

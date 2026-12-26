@@ -24,7 +24,13 @@ autopilot noun's `tick` every wait on a PR that has left the queue or is passed
 over, or is no longer due for the recovery sync (waits_end_but), as the Queue
 steps module (orch/queue_steps.py) does every wait on a batch PR no longer open.
 A file that is lost, does not read as an epoch or is dated in the future only
-starts the wait again.
+starts the wait again, except the rerun files. Without a batch's rerun clock
+(-rerun), its first clock counts on, or starts the next time a tick has to wait on
+the batch where it has none yet. Without an accepted run's file (-rerun-<run>), the
+rerun may be asked for again, and the batch given up where GitHub refuses that.
+Without the unanswered rerun's file (-rerun-unanswered), no wait changes. The status
+file tells the batch as waiting for CI, not for a rerun, once neither the rerun clock
+nor the unanswered rerun's file is there.
 """
 from __future__ import annotations
 
@@ -43,11 +49,13 @@ RECOVERY_WAITS = "recovery-wait"
 
 
 class WaitOn(NamedTuple):
-    """What a wait is on: the <folder> its file is in, and how the file's name
-    ends, <suffix>."""
+    """What a wait is on: the <folder> its file is in, how the file's name ends,
+    <suffix>, and what becomes of a PR while the file cannot be written,
+    <unwritten>, as the warning of it words that."""
 
     folder: str
     suffix: str
+    unwritten: str = "waits with no limit until it can be"
 
 
 # The merge queue's waits, on an up-to-date PR, on its syncs, on a batch PR, on one
@@ -56,15 +64,19 @@ class WaitOn(NamedTuple):
 ON_PR = WaitOn(QUEUE_WAITS, "")
 ON_SYNC = WaitOn(QUEUE_WAITS, "-sync")
 ON_BATCH = WaitOn(BATCH_WAITS, "")
-ON_RERUN = WaitOn(BATCH_WAITS, "-rerun")
-ON_RERUN_UNANSWERED = WaitOn(BATCH_WAITS, "-rerun-unanswered")
+ON_RERUN = WaitOn(BATCH_WAITS, "-rerun",
+                  "gets no new wait limit for its rerun, and may be told in the status file as"
+                  " waiting for CI")
+ON_RERUN_UNANSWERED = WaitOn(BATCH_WAITS, "-rerun-unanswered",
+                             "may be told in the status file as waiting for CI, not for a rerun")
 ON_RECOVERY = WaitOn(RECOVERY_WAITS, "")
 
 
 def on_rerun_of(run: int) -> WaitOn:
     """The wait on a batch PR since GitHub accepted the rerun of the failed jobs of its
     Actions run <run>."""
-    return WaitOn(BATCH_WAITS, "%s-%d" % (ON_RERUN.suffix, run))
+    return WaitOn(BATCH_WAITS, "%s-%d" % (ON_RERUN.suffix, run),
+                  "may be given up before the rerun of Actions run %d is over" % run)
 
 
 # A wait file's name; anything else in a folder is left alone.
@@ -94,8 +106,7 @@ def wait_start(main: str, pr: int, head: str, on: WaitOn, at: int) -> bool:
     path = wait_path(main, pr, head, on)
     if file_write_atomic(path, "%d\n" % at):
         return True
-    warn("could not write the wait file %s: PR #%d waits with no limit until it can be"
-         % (path, pr))
+    warn("could not write the wait file %s: PR #%d %s" % (path, pr, on.unwritten))
     return False
 
 

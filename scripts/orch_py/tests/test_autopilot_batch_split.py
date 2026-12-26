@@ -4,7 +4,7 @@ found and set aside, and what becomes of the suspects meanwhile - run in-process
 through autopilot.run on test_autopilot_merge_batch.py's fixture. The sync of a
 suspect that has its turn alone is test_autopilot_merge_sync.py's. Each case
 asserts the reruns asked for, the batches built, the PRs' states and comments, the
-labels left, and the tick's messages."""
+labels left, the work under way in the status file, and the tick's messages."""
 from __future__ import annotations
 
 import os
@@ -18,6 +18,7 @@ from orch.git import GitFailure
 from test_autopilot_merge_batch import Batches, assert_given_up, each_leaving, under_test
 from test_autopilot_merge_queue import (GRACE, HOUR, LOOK, OLDER, PASSED, RUNNING, TIP, between,
                                         stop_text)
+from test_autopilot_status_file import status
 from test_autopilot_tick import NOW, TickCountingGh, head_of
 
 RERUN = "adapter_run_rerun_failed_jobs"
@@ -133,8 +134,7 @@ def test_a_failure_that_one_rerun_clears_splits_nothing(t, capsys):
         "PR #%d: this merge batch fails at %s: reran the failed jobs of Actions run %s\n"
         % (batch, t.head(batch), RUN), "")
 
-    answers(t, batch, "pending", build("pending", 2), PASSED)
-    assert t.tick() == 0
+    rerun_pending(t, batch, 0)
     assert_going_on(t, batch)
 
     answers(t, batch, "green", build("pass", 2), PASSED)
@@ -170,8 +170,7 @@ def test_a_rerun_that_does_not_show_yet_is_waited_for_and_then_asked_for_again(t
 
 
 def test_a_rerun_with_no_answer_is_asked_for_again_by_the_next_tick(t, capsys):
-    batch = failing_batch(t, capsys)
-    t.seed.fail_times(RERUN, 1, "HTTP 502")
+    batch = unanswered_rerun(t, capsys)
 
     assert t.tick() == 0
     assert_going_on(t, batch)
@@ -335,20 +334,103 @@ def test_a_batch_whose_checks_never_finish_is_given_up_after_an_hour_with_no_rer
 
 
 def test_the_wait_limit_starts_again_with_the_rerun(t, capsys):
-    batch = under_test(t)
-    assert t.tick() == 0
-    t.after(HOUR - 1)
-    answers(t, batch, "failing", build("fail"))
+    batch = waited_for_before_it_failed(t, capsys)
     assert t.tick() == 0
     assert t.seed.reruns() == [RUN]
 
-    answers(t, batch, "pending", build("pending", 2))
-    t.after(2 * HOUR - 2)
+    rerun_pending(t, batch, 2 * HOUR - 3)
+    assert_going_on(t, batch)
+    rerun_pending(t, batch, 2 * HOUR - 2)
+    assert_given_up(t, batch, PENDING_TOO_LONG + "build")
+
+
+def waited_for_before_it_failed(t, capsys):
+    """The batch PR of PRs #12, #13 and #14, waited for since a tick at NOW, its check
+    "build" failed two seconds before that wait is over: its number."""
+    batch = under_test(t)
+    assert t.tick() == 0
+    t.after(HOUR - 2)
+    answers(t, batch, "failing", build("fail"), PASSED)
+    return batch
+
+
+def unanswered_rerun(t, capsys):
+    """failing_batch, and a GitHub that does not answer the next rerun."""
+    batch = failing_batch(t, capsys)
+    t.seed.fail_times(RERUN, 1, "HTTP 502")
+    return batch
+
+
+def rerun_pending(t, batch, seconds):
+    """A tick <seconds> after NOW finds the rerun of the batch PR #<batch> pending."""
+    answers(t, batch, "pending", build("pending", 2), PASSED)
+    t.after(seconds)
+    assert t.tick() == 0
+
+
+def assert_told_as_ci(t, batch):
+    """The batch PR #<batch> goes on, and the status file has it wait for its CI."""
+    assert_going_on(t, batch)
+    [work] = status(t)["merge_queue"]["work"]
+    assert (work["state"], work["batch_pr"]) == ("ci", batch)
+
+
+def the_first_clock_counts_on(t, batch):
+    rerun_pending(t, batch, HOUR - 1)
+    assert_told_as_ci(t, batch)
+    rerun_pending(t, batch, HOUR)
+    assert_given_up(t, batch, PENDING_TOO_LONG + "build")
+
+
+def the_first_clock_starts_at_the_next_wait(t, batch):
+    for seconds in (60, 60 + HOUR - 1):
+        rerun_pending(t, batch, seconds)
+        assert_told_as_ci(t, batch)
+    rerun_pending(t, batch, 60 + HOUR)
+    assert_given_up(t, batch, PENDING_TOO_LONG + "build")
+
+
+def a_refused_repeat_ends_the_batch(t, batch):
+    refused(t)
+    assert t.tick() == 0
+    assert_given_up(t, batch, "its checks failed: build")
+
+
+def the_rerun_is_told_as_ci(t, batch):
+    rerun_pending(t, batch, 60)
+    assert_told_as_ci(t, batch)
+
+
+NO_NEW_LIMIT = ("gets no new wait limit for its rerun, and may be told in the status file as"
+                " waiting for CI")
+
+
+@pytest.mark.parametrize("failed_batch, suffix, lost, assert_lost", [
+    (waited_for_before_it_failed, "-rerun", NO_NEW_LIMIT, the_first_clock_counts_on),
+    (failing_batch, "-rerun", NO_NEW_LIMIT, the_first_clock_starts_at_the_next_wait),
+    (failing_batch, "-rerun-" + RUN,
+     "may be given up before the rerun of Actions run %s is over" % RUN,
+     a_refused_repeat_ends_the_batch),
+    (unanswered_rerun, "-rerun-unanswered",
+     "may be told in the status file as waiting for CI, not for a rerun",
+     the_rerun_is_told_as_ci),
+], ids=["the clock, after a first one", "the clock, with no first one", "an accepted run",
+        "an unanswered rerun"])
+def test_a_rerun_file_that_cannot_be_written_is_warned_of_with_what_is_lost(
+        t, capsys, failed_batch, suffix, lost, assert_lost):
+    batch = failed_batch(t, capsys)
+    # A directory in its place, which no file can be renamed over.
+    blocked = t.path("batch-wait", "%d-%s%s" % (batch, t.head(batch), suffix))
+    os.makedirs(blocked)
+    capsys.readouterr()
+
     assert t.tick() == 0
     assert_going_on(t, batch)
-    t.after(2 * HOUR - 1)
-    assert t.tick() == 0
-    assert_given_up(t, batch, PENDING_TOO_LONG + "build")
+    warned = [line for line in capsys.readouterr().err.splitlines() if "wait file" in line]
+    assert warned == [
+        "orch: could not write the wait file %s: PR #%d %s" % (blocked, batch, lost)]
+
+    assert_lost(t, batch)
 
 
 def test_a_failure_does_not_count_while_a_newer_base_commit_still_runs_checks(t, capsys):
