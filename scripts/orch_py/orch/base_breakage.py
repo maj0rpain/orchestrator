@@ -16,7 +16,7 @@ from __future__ import annotations
 from typing import Dict, Iterator, List, Mapping, NamedTuple, Optional, Sequence
 
 from orch.autopilot_session import iso_epoch
-from orch.base_ci import BaseCommits, being_rerun, failed_checks, was_rerun
+from orch.base_ci import BaseCommits, being_rerun, commit_verdict, was_rerun
 from orch.ci import linked_run
 from orch.gh import CommitCheck, GhFailed, refusal_reason
 from orch.markdown import code_span
@@ -59,10 +59,10 @@ def failing_stretch(commits: BaseCommits, fixed_at: str) -> Iterator[str]:
     fix, "" for none. One that cannot be judged yet, or that has no checks, is
     passed over. Raises GhFailed on a failed read."""
     for sha in commits.shas:
-        failed = failed_checks(commits.checks(sha))
-        if failed == []:
+        verdict = commit_verdict(commits.checks(sha))
+        if verdict.green:
             return
-        if failed:
+        if verdict.failing:
             yield sha
         if sha == fixed_at:
             return
@@ -73,7 +73,7 @@ def newest_green(commits: BaseCommits, since: str = "") -> str:
     that commit, which a later rerun may have turned green, or a newer one
     counts. Raises GhFailed on a failed read."""
     for sha in commits.shas:
-        if failed_checks(commits.checks(sha)) == []:
+        if commit_verdict(commits.checks(sha)).green:
             return sha
         if sha == since:
             break
@@ -90,7 +90,7 @@ def failing_commit(commits: BaseCommits, fixed_at: str) -> Optional[FailingCommi
         return None
     rerun = (sha for sha in stretch if any(map(was_rerun, commits.checks(sha))))
     commit = next(rerun, stretch[0])
-    return FailingCommit(commit, failed_checks(commits.checks(commit)) or [], stretch[-1])
+    return FailingCommit(commit, commit_verdict(commits.checks(commit)).failed, stretch[-1])
 
 
 def unfinished_result(gh, run: int, now: float) -> str:
