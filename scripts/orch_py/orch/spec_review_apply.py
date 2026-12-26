@@ -632,8 +632,8 @@ def _run(options: _Options, this_round: Round, resume: bool, gh_of: Callable[[],
     for item in applied:
         if item.kind == "ticket" and item.t not in done:
             done.append(item.t)
-            this_round.write("ticket #%s's body" % item.t, lambda t=item.t: issues.update(
-                [t, this_round.path(this_round.ticket_file(t))]))
+            this_round.write("ticket #%s's body" % item.t, lambda: issues.update(
+                [item.t, this_round.path(this_round.ticket_file(item.t))]))
     _write_edges(this_round, applied, gh_of, issue, listing)
     if changed:
         this_round.write("the body of issue #" + issue,

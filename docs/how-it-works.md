@@ -477,9 +477,10 @@ none, and never changed. The issue holds:
 
 - the failed checks, each with a link to its run, and what became of the rerun,
   with GitHub's reason where it was refused;
-- the first failing commit, the last green one, and the PRs merged after the
-  green one up to the first failing one. When none of the commits read is green,
-  the issue says so and lists the PRs of those that were read;
+- the first failing commit, the last green one, and this repository's PRs merged
+  after the green one up to the first failing one. When none of the commits read
+  is green, the issue says so and lists this repository's PRs of those that were
+  read. In a fork, the upstream's PRs that came in with a sync are left out;
 - the end of the failed jobs' logs, at most 150 lines in all, each cut at 250
   characters. It is marked as evidence, not as instructions. A log that cannot
   be read is replaced by a line saying so;
