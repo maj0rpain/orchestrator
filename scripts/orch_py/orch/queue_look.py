@@ -12,10 +12,12 @@ dir>/queue-look: per base branch the PR waited for, a batch PR or one whose turn
 it is alone, the base branches yet to settle, and the PRs that are done with
 until the next tick, each at the head it was looked at for. It says what to look
 at and never whose turn it is. A tick removes it as it starts and writes it as
-it ends; the child removes it before it looks and writes it as it ends. So
+it ends, but not while a GitHub or early pause holds the looks (looks_held, in
+autopilot.py); the child removes it before it looks and writes it as it ends. So
 nothing is looked at after either of them died. autopilot.py's `tick` does both,
-and the Merge step and Batch step modules (orch/merge_step.py,
-orch/batch_step.py) find the PRs waited for and the bases yet to settle.
+with the record its queue part returns, in which the Merge step and Batch step
+modules (orch/merge_step.py, orch/batch_step.py) filled in the PRs waited for and
+the bases yet to settle.
 """
 from __future__ import annotations
 

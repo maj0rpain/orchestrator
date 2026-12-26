@@ -1291,6 +1291,8 @@ def test_a_pr_that_waits_for_something_else_than_its_own_ci_is_not_looked_at(t, 
 
 # What the queue part of a tick starts with.
 QUEUE_PART = "adapter_prs_open_labelled"
+# The upkeep's read of one PR alone, where the listing does not show that its approval stands.
+READ_ALONE = "adapter_pr_for_approval"
 
 
 @pytest.mark.parametrize("change", [
@@ -1507,6 +1509,37 @@ def test_a_queue_part_whose_listing_fails_leaves_the_other_base_s_pr_looked_at(t
     assert between(t, 30) == [LOOK]
 
 
+def test_a_github_limit_met_as_an_approval_is_read_leaves_the_other_base_s_pr_looked_at(t):
+    two_waiting(t)
+    # Its record is no longer of its head, so the upkeep reads PR #12 alone.
+    gains_a_commit(t)
+    t.seed.fail_times(READ_ALONE, 1, API_LIMIT + "\n")
+
+    assert between(t)[-1] == READ_ALONE
+    assert t.text("github-limit") is not None
+    assert between(t, HOUR + 1) == [LOOK]
+
+
+def test_a_queue_part_that_cannot_list_the_batch_branches_keeps_only_the_settling_base(
+        t, monkeypatch):
+    t.base(OLDEST, name="dev")
+    t.approved(10, 15, base="dev", tip=OLDEST)
+    t.seed.checks(15, "all", "pending")
+    one_waiting_beside_a_settling_base(t)
+    t.seed.checks(15, "all", "green")
+
+    with monkeypatch.context() as unlisted:
+        unlisted.setattr(t.git, "fetch_prune",
+                         lambda *what: GitFailure(1, "fatal: no route\n"))
+        assert QUEUE_PART in between(t)
+    assert t.merged(14, 15) == [False, False]
+    assert between(t, 20) == []
+
+    released(t)
+    assert QUEUE_PART in between(t, 29)
+    assert_sync_was_due(t)
+
+
 @pytest.mark.parametrize("name", ["github-limit", "github-early-core", "github-early-graphql"])
 def test_a_github_pause_holds_the_look_and_leaves_the_record_as_it_is(t, capsys, name):
     waiting(t)
@@ -1518,6 +1551,17 @@ def test_a_github_pause_holds_the_look_and_leaves_the_record_as_it_is(t, capsys,
     assert between(t, 30) == [LOOK]
 
 
+def test_under_a_github_limit_pause_a_reserve_out_of_range_does_not_stop_the_look_s_run(
+        t, capsys):
+    waiting(t)
+    record = t.text(LOOK_RECORD)
+    t.pause("github-limit", NOW + 20)
+    t.set("github-reserve", "100")
+
+    assert between(t) == []
+    assert (t.text(LOOK_RECORD), capsys.readouterr()) == (record, ("", ""))
+
+
 def test_a_usage_pause_holds_neither_the_look_nor_the_queue_part(t):
     t.pause("limit", NOW + 600)
     waiting(t)
@@ -1525,6 +1569,14 @@ def test_a_usage_pause_holds_neither_the_look_nor_the_queue_part(t):
 
     between(t)
     assert t.merged(12) == [True]
+
+
+def test_a_usage_pause_file_that_cannot_be_read_does_not_hold_the_look(t, monkeypatch):
+    waiting(t)
+    t.pause("limit", NOW + 600)
+    unreadable(monkeypatch, t.path("limit"))
+
+    assert between(t) == [LOOK]
 
 
 def test_a_github_limit_a_look_meets_is_recorded_and_ends_the_looks(t):
@@ -1677,6 +1729,26 @@ def test_a_tick_a_github_pause_held_leaves_no_base_to_settle(t, name):
 
     released(t)
     assert between(t, 25) == []
+
+
+def test_an_early_pause_over_by_the_tick_s_end_leaves_the_base_to_settle(t, capsys):
+    merged_before_the_next(t)
+    t.pause("github-early-core", NOW + 20)
+    t.after(10)
+    capsys.readouterr()
+    said = []
+
+    def past_the_pause_once_it_is_named():
+        said.append(capsys.readouterr().err)
+        return NOW + (21 if "no issue is picked up until" in "".join(said) else 10)
+
+    t.clock = past_the_pause_once_it_is_named
+    assert t.tick(gh_class=OperationsGh) == 0
+    assert QUEUE_PART not in t.gh.operations
+
+    released(t)
+    assert QUEUE_PART in between(t, 25)
+    assert_sync_was_due(t)
 
 
 def test_a_github_limit_a_look_meets_leaves_a_settled_base_to_the_next_run(t):
