@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.15.9
+
+The watcher's merge queue code shows its writes and decisions where they happen (#6847). The queue part returns what it leaves to look at between two ticks instead of changing its caller's record, one test decides for `autopilot tick` and `autopilot tick --queue` alike whether a pause holds those looks, and an approval read alone is judged once. PRs are merged, synced and set aside as before, but for three edges. A base branch yet to settle after a merge is still looked at where an early GitHub pause held the merge queue but was over by the tick's end. `autopilot tick --queue` no longer fails on a usage pause file it cannot read, nor, while a GitHub limit pause holds, on a bad `github-reserve` or an early pause file it cannot read. And at its end a tick leaves a GitHub limit pause file that has passed, or that names a time more than an hour ahead, for the next check to remove or cut.
+
 ## 7.15.8
 
 The docstring of `ci_counted_scopes` no longer calls itself the one owner of which checks count for a PR (#6796). It names `ci_look_counted`, which applies the same rule to a look that already holds both scopes, says a change to the rule is made in both, and gives the reason they share no helper. Behaviour does not change.
