@@ -669,7 +669,7 @@ class Approver:
         if seen is None:
             return Upkeep()
         if seen.mark is not None and seen.mark.kind == "withdrawal":
-            # An earlier tick posted it and could not remove the label.
+            # An earlier check of the approvals posted it and could not remove the label.
             return Upkeep(self.label_off(seen))
         refusal = self.refusal(seen)
         if refusal:
