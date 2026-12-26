@@ -15,7 +15,7 @@ from conftest import API_LIMIT, iso, orch_autopilot
 from orch.gh import GhFailed
 from test_autopilot_base_breakage import failed
 from test_autopilot_breakage_fix import Fixing
-from test_autopilot_breakage_issue import FILED, LISTING, breakage_issue
+from test_autopilot_breakage_issue import FILED, LISTING
 from test_autopilot_merge import LABEL
 from test_autopilot_merge_queue import FAILED, PASSED, RUNNING, TIP, changing
 from test_autopilot_status_file import OperationsGh
