@@ -4,7 +4,9 @@ autopilot.run in a FakeGit checkout under tmp_path, against the gh fake on a
 tmp_path store: their labels, comments, claims, messages and exit codes.
 Ported from the bash autopilot sections that held them - the sync request
 cases of autopilot questions, reply and resume, and autopilot sync-finish,
-sync-dropped and sync-fail. The Standing transitions under them are tested
+sync-dropped and sync-fail - save the cases of orch.autopilot's departures from
+bash, which have no bash original, among them the merge-approval cases of
+`sync-finish` and `sync-dropped`. The Standing transitions under them are tested
 in test_standing.py; the unknown-op refusal in test_autopilot.py."""
 from __future__ import annotations
 

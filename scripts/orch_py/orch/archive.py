@@ -31,7 +31,10 @@ run(argv, context) takes the arguments after `archive`, as orch.sh hands them
 on, and ignores them, as the bash noun did, and the run's context, which it
 works in; it returns the exit code, and every error dies through
 orch.common.die, exit 1, a refused archive with its full message. It keeps the
-bash noun's stdout, exit codes and `orch:` messages.
+bash noun's stdout, exit codes and `orch:` messages, save archive_flow's two
+departures from bash, which its docstring states, and the wording of a refused
+removal, which orch.side_checkout's side_checkout_remove_worktree points to the
+owner of.
 """
 from __future__ import annotations
 
@@ -195,7 +198,13 @@ def archive_flow(checkout: BoundCheckout, here_root: str,
     the flow recognisable where it stands - the entries already moved stay in
     the new archive directory, the rest in place, the reason naming both -
     and a rerun archives what is left into a fresh directory. There is no
-    rollback."""
+    rollback.
+
+    Two departures from bash's archive_flow. A flow is archived into a
+    directory of its own, where bash shared one with a flow of the same slug
+    archived in the same second. And the archive is refused when
+    `.orchestrator/` cannot be listed, where bash archived state.json
+    alone."""
     orch = os.path.join(checkout.directory, ORCH_DIR_NAME)
     state_file = flow_state_file(checkout.directory)
     archive_refuse_ticket_worktrees(checkout)

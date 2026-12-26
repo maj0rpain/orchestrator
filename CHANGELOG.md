@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.15.12
+
+The Python package's docstrings state truthfully where the package departs from the bash it replaced (#6854). Nine test modules, the breakdown save point, the ticket parser and the side checkout's docstrings claimed more parity with bash than they had. Departures of shared behaviour, such as how a `gh` or git failure's reason is worded, are now each written once, on the function or module whose code makes them, and callers point there. Only docstring text changes; behaviour does not.
+
+## 7.15.11
+
+The code by which the watcher's status file keeps the merge queue is easier to follow (#6850). One record, `FlowPr`, says which PR of a flow is meant, in place of three that carried the same fields, one of which had the name of an unrelated record. One function writes a PR's entry in each of the file's lists, and what the file takes in as the merge queue starts its steps is a short list of named steps. What the watcher does and writes does not change.
+
 ## 7.15.10
 
 `ticket reclaim` no longer closes an open ticket whose work was discarded (#6761). When a ticket's merge conflict could not be resolved, `ticket-worktree remove <n> --unmerged` deleted its branch but left its saved report, so a session that died before the rebuild made the next `ticket reclaim` read the ticket as landed. The command now drops the saved report before it deletes an unmerged branch, and the ticket stays open to be rebuilt. If the report cannot be removed, the command stops with the worktree and branch in place. A merged ticket's report is kept, and so is the report when the removal is refused.
