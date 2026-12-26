@@ -18,8 +18,7 @@ from __future__ import annotations
 
 import os
 from enum import Enum
-from functools import partial
-from typing import Callable, Dict, List, Mapping, NamedTuple, NoReturn, Optional, Set
+from typing import Callable, Dict, List, Mapping, NamedTuple, NoReturn, Optional, Set, Tuple
 
 from orch.base import CheckoutRun, LookupAdapters, base_branch_into, base_of_record
 from orch.branch_record import branch_record, branch_record_key, branch_record_set
@@ -714,12 +713,11 @@ def _finish_base_merge(sync: BaseSync, tip: str, seen: Set[str]) -> str:
     if copy is None:
         _record_base_sha(sync, tip)
         return ""
-    stands = partial(_kept_merges_text, sync, seen, took_in=False)
+    stands, kept = _kept_before_take_in(sync, seen)
     copy_tip = _fetched(sync, copy, stands)
     new = []
     if copy_tip:
-        new = _commits_to_take_in(sync, copy, seen, stands,
-                                  lambda: _kept_merges(sync, seen, took_in=False).text)
+        new = _commits_to_take_in(sync, copy, seen, stands, kept)
         _print_unpushed_take_ins(sync, copy, seen, stands)
     if new:
         _require_clean(sync, stands)
@@ -738,7 +736,7 @@ def _sync_both(sync: BaseSync, seen: Set[str]) -> Merged:
     dirty tree, a rewritten copy, and, after git's stderr, a failed fetch or
     a merge git could not start, saying what stands."""
     git, branch, base, copy = sync.checkout.git, sync.branch, sync.base, sync.copy
-    stands = partial(_kept_merges_text, sync, seen, took_in=False)
+    stands, kept = _kept_before_take_in(sync, seen)
     _require_clean(sync, stands)
     copy_tip = "" if copy is None else _fetched(sync, copy, stands)
     if git_failed(git.fetch_branch(base)):
@@ -748,8 +746,7 @@ def _sync_both(sync: BaseSync, seen: Set[str]) -> Merged:
             1 if gone else SYNC_UNREACHED)
     new = []
     if copy_tip:
-        new = _commits_to_take_in(sync, copy, seen, stands,
-                                  lambda: _kept_merges(sync, seen, took_in=False).text)
+        new = _commits_to_take_in(sync, copy, seen, stands, kept)
         _print_unpushed_take_ins(sync, copy, seen, stands)
     if new:
         _take_in(sync, copy, new, stands)
@@ -760,7 +757,7 @@ def _sync_both(sync: BaseSync, seen: Set[str]) -> Merged:
         _die_unresolved("merging %s hit a conflict" % _merge_name(sync, MergeKind.BASE))
     if git_failed(failure):
         die("git could not merge origin/%s into %s - %s"
-            % (base, branch, _kept_merges_text(sync, seen, took_in=bool(new))))
+            % (base, branch, _kept_merges_and_rerun(sync, seen, took_in=bool(new))))
     _record_base_sha(sync, tip)
     return Merged(tip, copy_tip)
 
@@ -925,12 +922,19 @@ class KeptMerges(NamedTuple):
     resolved: bool
 
     @property
+    def anything_stands(self) -> bool:
+        """Whether the branch holds anything a rerun goes on from."""
+        return bool(self.sources) or self.resolved
+
+    @property
     def text(self) -> str:
-        """What stands, as a failure's message says it."""
+        """What stands, without a rerun, as a failure's message says it."""
+        if not self.anything_stands:
+            return NOTHING_SYNCED
         if self.sources:
             return ("what was taken in from %s stands%s"
                     % (" and ".join(self.sources), ", not pushed" if self.unpushed else ""))
-        return "the resolved merge stands" if self.resolved else NOTHING_SYNCED
+        return "the resolved merge stands"
 
 
 def _kept_merges(sync: BaseSync, seen: Set[str], *, took_in: bool) -> KeptMerges:
@@ -947,12 +951,22 @@ def _kept_merges(sync: BaseSync, seen: Set[str], *, took_in: bool) -> KeptMerges
     return KeptMerges(sources, bool(merges), sync.finish)
 
 
-def _kept_merges_text(sync: BaseSync, seen: Set[str], *, took_in: bool) -> str:
+def _kept_merges_and_rerun(sync: BaseSync, seen: Set[str], *, took_in: bool) -> str:
     """What stands, and the rerun that goes on from it where anything does."""
     kept = _kept_merges(sync, seen, took_in=took_in)
-    if kept.sources or kept.resolved:
+    if kept.anything_stands:
         return "%s; rerun %s" % (kept.text, sync.command)
     return kept.text
+
+
+def _kept_before_take_in(
+        sync: BaseSync, seen: Set[str]) -> Tuple[Callable[[], str], Callable[[], str]]:
+    """What stands in a run that has taken nothing in yet, the remote's copy
+    <seen> at those tips before its fetch, as two deferred texts: first the
+    one with its rerun, then the same without it. The unpushed merges are
+    listed only when a text is called for."""
+    return (lambda: _kept_merges_and_rerun(sync, seen, took_in=False),
+            lambda: _kept_merges(sync, seen, took_in=False).text)
 
 
 def _print_unpushed_take_ins(sync: BaseSync, copy: RemoteCopy, seen: Set[str],

@@ -13,7 +13,7 @@ import pytest
 from conftest import API_LIMIT, marker_of
 from orch.git import GitFailure
 from test_autopilot_base_ci import CountingGh
-from test_autopilot_merge_queue import FAILED, OLDER, PASSED, RUNNING, TIP
+from test_autopilot_merge_queue import FAILED, OLDER, PASSED, RUNNING, TIP, fixture_at_tip
 from test_autopilot_pickup import NOW_PAST, Picker
 from test_autopilot_status_file import items, next_item
 from test_autopilot_tick import head_of
@@ -29,14 +29,7 @@ class Reviews(Picker):
         self.open_pr(issue, pr, checks=checks, base=base)
 
 
-@pytest.fixture
-def r(tmp_path, seed, proc, claude_bin, monkeypatch):
-    # The tick enters the main checkout: the case's directory is restored
-    # after it.
-    monkeypatch.chdir(tmp_path)
-    reviews = Reviews(tmp_path, seed, proc, claude_bin)
-    reviews.base(TIP)
-    return reviews
+r = fixture_at_tip(Reviews)
 
 
 def held_line(issue, pr, commit=TIP, failed="suite", base="main"):

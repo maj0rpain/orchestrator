@@ -855,9 +855,11 @@ a file under `.orchestrator/autopilot/merge-wait/` in the main checkout, or
 under `batch-wait/` beside it for a batch PR, where the rerun of a failed batch
 starts a new clock. The file also tells that a PR's turn has begun, so losing it
 can also let the PR join a batch. It is removed when the PR is merged, set aside
-or no longer approved, so removing `needs-human` starts a fresh wait. Losing the
-file otherwise only starts the wait again. One that cannot be written or removed
-is named in the watcher's log; while it cannot be written, the queue waits.
+or no longer approved, so removing `needs-human` starts a fresh wait. The clocks
+of a batch PR are removed by the next tick that finds that PR no longer open.
+Losing the file otherwise only starts the wait again. One that cannot be written
+or removed is named in the watcher's log; while it cannot be written, the queue
+waits.
 
 Between two ticks, `autopilot watch` starts `orch.sh autopilot tick --queue`
 every 15 seconds, which does the queue's part alone, so a PR is merged within

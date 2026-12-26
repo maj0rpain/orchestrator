@@ -240,7 +240,8 @@ def review_retire(checkout: BoundCheckout, n: str) -> str:
 # before the key existed, or a value nothing can count. The bound lives here
 # rather than in the skill's prose: a session that has spent four iterations
 # arguing with itself is exactly the one that would re-remember five as six.
-# The number itself is the human's, read from state.
+# The number itself is the one recorded in state, whether a human, the
+# autopilot plan or the review loop's driver chose it.
 DEFAULT_BUDGET = "5"
 
 
