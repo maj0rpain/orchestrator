@@ -16,9 +16,11 @@ and holds:
             its issue, title and pr (its number), none where the state is of the base
             itself; batch_pr, the number of the open batch PR, null for none; failing,
             the names of the failed checks of the base's CI, none where it is not known
-            to fail; and splitting, whether a failed batch of the base is being split. A
-            base in no such state has no item, and one the merge queue could not judge
-            keeps its last one
+            to fail: where the tick did not read that CI they are those last known, the
+            last item's, but none where the tick may just have merged into the base; and
+            splitting, whether a failed batch of the base is being split. A base in no
+            such state has no item, and one the merge queue could not judge keeps its
+            last one
   approved  each approved PR, the bases by name and each base's PRs in its queue's
             order: issue, title (the PR's), pr (its number), base, batch_pr, the
             number of the open batch PR of that base, null for none, in_batch,
@@ -340,10 +342,10 @@ class QueueStatus:
                   suspects: Container[int]) -> None:
         """The merge queue's step on <base> is over: its item is what the steps told of it
         (work_on) comes to, none where that is nothing, and the last one where they could
-        not judge it. <failing> are the failed checks of its CI by the newest reading, None
-        where that failed: they are then those of the last item, so a base held over them
-        stays held. <suspects> are its suspects, by number, which count while they are
-        approved."""
+        not judge it. <failing> are the failed checks of its CI, None where they are not
+        known (BaseReadings.known_failed): they are then those of the last item, so a base
+        held over them stays held. <suspects> are its suspects, by number, which count
+        while they are approved."""
         base_work = self.work_on(base)
         if base_work.unjudged:
             return
