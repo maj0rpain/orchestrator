@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import API_LIMIT, before_first_call, iso
+from conftest import API_LIMIT, CUT_OFF, before_first_call, iso
 from orch.gh import GhFailed
+from test_autopilot_batch_conflicts import conflict
 from test_autopilot_batch_landing import unanswered
 from test_autopilot_batch_refusal import pushes_answer
 from test_autopilot_batch_split import answers, build, failing_batch, suspects, t  # noqa: F401
@@ -495,6 +496,19 @@ def test_a_base_that_could_not_be_judged_keeps_its_last_item(t, change, gh_class
     assert work(t) == [item("ci", 12, 13, 14, batch=batch)]
 
 
+def test_a_pause_after_a_sync_request_ends_the_step_and_keeps_the_last_item(t):
+    batch = under_test(t)
+    t.green(batch)
+    t.behind(10, 11)
+    conflict(t, TIP, head_of(11))
+    t.seed.fail_times("adapter_issue_relabel", 1, API_LIMIT)
+
+    t.after(60)
+    assert t.tick() == 0
+    assert t.merged(batch) == [False]
+    assert work(t) == [item("ci", 12, 13, 14, batch=batch)]
+
+
 def in_a_sync_session(t):
     """PR #12 is the one approved, in a sync session of another host: the item's PRs."""
     t.behind(7, 12, "orch:sync")
@@ -669,7 +683,7 @@ def unbuildable(t):
 
 @pytest.mark.parametrize("fail", [
     unbuildable,
-    lambda t: pushes_answer(t, "fatal: the remote end hung up unexpectedly\n"),
+    lambda t: pushes_answer(t, CUT_OFF + "\n"),
 ], ids=["git could not build it", "no answer to the push of its branch"])
 def test_a_base_whose_next_batch_is_not_known_to_be_there_keeps_its_last_item(t, fail):
     t.behind(7, 12)
@@ -740,7 +754,7 @@ def test_a_pr_whose_issue_got_needs_human_leaves_a_queue_whose_approvals_are_unr
     alone(t)
     t.claim(7, host="other-host", phase="merge")
     assert t.tick() == 0
-    assert [pr["pr"] for item in work(t) for pr in item["prs"]] == [12]
+    assert work(t) == [item("session", 12)]
     t.seed.labels(7, "orch:done", "needs-human")
     t.seed.fail("adapter_prs_open_labelled", "HTTP 502")
 
