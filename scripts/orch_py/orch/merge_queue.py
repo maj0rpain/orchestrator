@@ -149,8 +149,9 @@ def known_tip(bases: BaseReadings, base: str) -> Optional[str]:
 
 
 def _check_spans(names: Sequence[str]) -> str:
-    """The check <names> for a comment, each a code span of its own."""
-    return ", ".join(map(code_span, names))
+    """The check <names> for a comment, each a code span of its own, and a
+    blank one, which no code span can show, said in words."""
+    return ", ".join(code_span(name) if name.strip() else "one with no name" for name in names)
 
 
 def turn_of(gh, bases: BaseReadings, pr: Union[QueuedPr, BatchPr], grace: float,
@@ -175,20 +176,20 @@ def turn_of(gh, bases: BaseReadings, pr: Union[QueuedPr, BatchPr], grace: float,
     verdict = ci_classify(checks, "")
     if verdict.word == VERDICT_NONE:
         return Turn(Move.WAIT_LIMITED, NO_CHECKS, grace, own=True, barred=True)
-    failed = _check_spans(verdict.details)
-    pending = _check_spans(checks_in(checks, PENDING_BUCKETS))
+    failed = verdict.details
+    pending = checks_in(checks, PENDING_BUCKETS)
     if verdict.word == VERDICT_PENDING or (whole and pending):
-        why = WAITED_OUT + "checks are still pending: " + pending
+        why = WAITED_OUT + "checks are still pending: " + _check_spans(pending)
         if failed:
-            why += ", and others failed: " + failed
+            why += ", and others failed: " + _check_spans(failed)
         return Turn(Move.WAIT_LIMITED, why, WAIT_MAX, own=True, ci=VERDICT_PENDING,
-                    failed=verdict.details)
+                    failed=failed)
     if verdict.word == VERDICT_FAILING:
-        why = "its checks failed: " + failed
+        why = "its checks failed: " + _check_spans(failed)
         if base.still_runs and not fix:
             return Turn(Move.WAIT_LIMITED, why, WAIT_MAX, ci=VERDICT_FAILING,
-                        failed=verdict.details)
-        return Turn(Move.SET_ASIDE, why, ci=VERDICT_FAILING, failed=verdict.details)
+                        failed=failed)
+        return Turn(Move.SET_ASIDE, why, ci=VERDICT_FAILING, failed=failed)
     mergeability = gh.pr_mergeability(pr.number)
     if not mergeability.computed:
         return Turn(Move.WAIT_LIMITED,

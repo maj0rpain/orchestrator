@@ -943,7 +943,7 @@ def test_an_unreadable_state_file_stops_the_issue_with_the_plain_reason(p):
     (Path(side) / ".orchestrator" / "state.json").write_text('{"phase": "sp')
 
     assert p.tick() == 0
-    assert ("step reading the recorded phase failed: state.json in %s cannot be read - run"
+    assert ("step reading the recorded phase failed: state.json in `%s` cannot be read - run"
             " orch.sh doctor --flow" % side) in p.seed.comments_of(7)[-1]
     assert (p.labels(7), p.seed.claim_held(7), p.runs()) == (HUMAN_SPEC, False, [])
 

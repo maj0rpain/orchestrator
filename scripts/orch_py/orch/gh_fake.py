@@ -227,9 +227,9 @@ and 0 is kept:
                     PR #n's scripted checks answers for a scope, required
                     or all, one per line - green, failing, cancel,
                     external, tworuns, onerun, mixed, badrunid, comma,
-                    spaced, oddnames, pending, oddpending, unfinished, none,
-                    empty or boom - consumed one per call, the last
-                    repeating; absent, no checks. The
+                    spaced, oddnames, pending, oddpending, nameless,
+                    unfinished, none, empty or boom - consumed one per call,
+                    the last repeating; absent, no checks. The
                     listing of open PRs gives each PR's checks as the script
                     for all answers its next call, and the look at a PR as both
                     scripts do, consuming none
@@ -384,6 +384,7 @@ CHECKS_ANSWERS = {
     "oddnames": [Check("fail", "@octocat/build", _EXT_CI), Check("fail", "te`st", _EXT_CI)],
     "pending": [Check("pending", "build", "")],
     "oddpending": [Check("pending", "@octocat/build", ""), Check("pending", "te`st", "")],
+    "nameless": [Check("pending", "", "")],
     "unfinished": [Check("fail", "build", _RUNS + "/4242/job/77"), Check("pending", "lint", "")],
     "none": [],
     "empty": [],

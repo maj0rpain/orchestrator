@@ -141,11 +141,13 @@ answer does not parse is a failed read, where bash took its lines as they came.
 (26) Stale cleanup's stop names, as the session's log, only a file named in full
 as one, `<issue>-<phase>-<stamp>.log`, where bash took any
 `<issue>-<phase>-*.log`. (27) A stop gives the reason of a captured Pickup
-step (settled), the reason the plan's Budget could not be recorded and a
-session's final reply each as one code span, where bash gave the reasons as they
-came and set the reply in asterisks. The departures of the modules these run
-through are named there: the Standing module's in orch/standing.py, and those of
-Pickup's side checkout and the housekeeping's sweep in orch/side_checkout.py.
+step (settled), the path of a side checkout whose state cannot be read
+(flow_values), the reason the plan's Budget could not be recorded and a
+session's final reply each as one code span, where bash gave the reasons and the
+path as they came and set the reply in asterisks. The departures of the modules
+these run through are named there: the Standing module's in orch/standing.py, and
+those of Pickup's side checkout and the housekeeping's sweep in
+orch/side_checkout.py.
 
 The helpers that the tick's several kinds of step share are held by the Tick
 step module (orch/tick_step.py), those ported from bash among them; their
@@ -2441,7 +2443,7 @@ def flow_values(side: str, keys: Sequence[str], detail: str) -> Dict[str, str]:
     values = flow_state_get_many(flow_state_file(side), keys)
     if values is None:
         raise PickupStop("failure", "%s: state.json in %s cannot be read - run orch.sh"
-                         " doctor --flow" % (detail, side))
+                         " doctor --flow" % (detail, code_span(side)))
     return values
 
 

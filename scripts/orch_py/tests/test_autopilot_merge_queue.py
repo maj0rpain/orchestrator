@@ -585,7 +585,8 @@ def waiting(t, checks="pending"):
 @pytest.mark.parametrize("answer, names", [
     ("pending", "`build`"),
     ("oddpending", ODD_NAMES),
-], ids=["a plain name", "an @ and a backtick in them"])
+    ("nameless", "one with no name"),
+], ids=["a plain name", "an @ and a backtick in them", "no name"])
 def test_checks_pending_after_an_hour_set_the_pr_aside_naming_them(t, answer, names):
     waiting(t, answer)
 
