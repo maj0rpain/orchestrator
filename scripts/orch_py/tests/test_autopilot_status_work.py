@@ -47,6 +47,12 @@ def told(t):
     return only["state"], [pr["pr"] for pr in only["prs"]], only["batch_pr"], only["splitting"]
 
 
+def state_and_failing(t):
+    """The state and the failed checks of the one item the file lists."""
+    [only] = work(t)
+    return only["state"], only["failing"]
+
+
 def failing_base(t):
     """The check "suite" fails on main's tip."""
     t.seed.commit_checks(TIP, FAILED)
@@ -601,8 +607,11 @@ def test_a_base_stays_held_over_its_failed_checks_as_a_queue_part_gives_its_batc
     main_settles(t)
     assert QUEUE_PART in between(t)
     assert t.seed.pr_state_of(batch) == "CLOSED"
-    [only] = work(t)
-    assert (only["state"], only["failing"]) == ("held", SUITE)
+    assert state_and_failing(t) == ("held", SUITE)
+
+    t.after(60)
+    assert t.tick() == 0
+    assert state_and_failing(t) == ("held", SUITE)
 
 
 def breakage_issue_closed(t):
