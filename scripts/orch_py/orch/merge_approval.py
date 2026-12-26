@@ -417,7 +417,7 @@ def in_session(seen: Seen, claimed: Container[str]) -> bool:
     return seen.standing.running or str(seen.issue) in claimed
 
 
-def record_current(seen: Seen, claimed: Container[str]) -> bool:
+def record_current_or_moving(seen: Seen, claimed: Container[str]) -> bool:
     """Whether the approval record of <seen> is of the PR's head, or may yet be moved
     there by a session of its issue (in_session, <claimed> as there)."""
     return seen.mark.sha == seen.pr.head_oid or in_session(seen, claimed)
@@ -688,7 +688,7 @@ class Approver:
         queued = queued_of(seen, listed, claimed)
         if seen.mark is None:
             return self.record_hand_added(seen, queued)
-        if record_current(seen, claimed):
+        if record_current_or_moving(seen, claimed):
             return Upkeep(queued=queued)
         return self.withdraw_outdated(seen, queued, handle, git)
 
@@ -716,11 +716,11 @@ class Approver:
 
     def stands(self, seen: Seen, claimed: Container[str]) -> bool:
         """Whether the approval <seen> needs no write: it can count, and its
-        record is of the PR's head or may yet be, by <claimed> (record_current).
+        record is of the PR's head or may yet be, by <claimed> (record_current_or_moving).
         Raises GhFailed on a failed read."""
         if seen.mark is None or seen.mark.kind != "approval" or self.refusal(seen):
             return False
-        return record_current(seen, claimed)
+        return record_current_or_moving(seen, claimed)
 
     def return_refused(self, seen: Seen, refusal: str, git) -> Upkeep:
         """Returns the approval <seen>, which cannot count for <refusal>: its
