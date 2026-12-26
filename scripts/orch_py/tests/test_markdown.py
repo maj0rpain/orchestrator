@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import pytest
 
-from orch.markdown import (fence_closed, fence_closer, fence_info, fenced, section_body,
-                           section_spans, unclosed_fence, unfenced_lines)
+from orch.markdown import (after_label, fence_closed, fence_closer, fence_info, fenced,
+                           section_body, section_spans, unclosed_fence, unfenced_lines)
 
 
 def test_fenced_marks_delimiters_and_fenced_lines_through_a_fence_never_closed():
@@ -81,6 +81,19 @@ def test_fence_closer_answers_the_line_closing_the_fence_open_at_the_end(lines, 
         "the opener is the last line"])
 def test_fence_closed_closes_a_fence_left_open_and_changes_no_other_text(text, closed):
     assert fence_closed(text) == closed
+
+
+# Each text and what stands in for it straight after a label.
+@pytest.mark.parametrize("text, placed", [
+    ("", " "),
+    ("a\n```sh\nin", " a\n```sh\nin\n```"),
+    ("```sh\nin\n```\nb", "\n\n```sh\nin\n```\nb"),
+    ("```sh\nin", "\n\n```sh\nin\n```"),
+    ("```make test``` runs.", " ```make test``` runs."),
+], ids=["empty", "a fence later on, open", "begins with a closed fence",
+        "begins with an open fence", "begins with an inline span"])
+def test_after_label_puts_a_beginning_fence_after_a_blank_line(text, placed):
+    assert after_label(text) == placed
 
 
 # Each line and the info string the fence rule reads from it.

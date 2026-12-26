@@ -2,10 +2,11 @@
 of each line (fenced), with its two states IN_FENCE and FENCE_DELIMITER, the
 lines outside every fence (unfenced_lines), the opener of a fence still open
 at the end (unclosed_fence), the line that closes it (fence_closer), a text
-with that line added where it needs one (fence_closed), a fence opener's info
-string (fence_info), the section readers (below), and where a markdown file's
-frontmatter ends (frontmatter_end). The docs linter's own orch.docs_lint.markdown
-reads its files on this rule.
+with that line added where it needs one (fence_closed), that text as it
+follows a label (after_label), a fence opener's info string (fence_info), the
+section readers (below), and where a markdown file's frontmatter ends
+(frontmatter_end). The docs linter's own orch.docs_lint.markdown reads its
+files on this rule.
 
 The section readers find the sections of a text by its headings, a line in a
 code fence never one, each line's one trailing CR dropped, so a CRLF text
@@ -156,6 +157,15 @@ def fence_closed(text: str) -> str:
         return text
     line_end = "" if text.endswith("\n") else "\n"
     return text + line_end + closing_line
+
+
+def after_label(text: str) -> str:
+    """<text>, closed by fence_closed, as a writer puts it straight after a
+    label: after a space, on the label's line, or, when <text> begins with a
+    code fence, after a blank line, so the fence's opener stays one."""
+    begins_with_fence = fenced(text.split("\n"))[0] == FENCE_DELIMITER
+    gap = "\n\n" if begins_with_fence else " "
+    return gap + fence_closed(text)
 
 
 def fence_info(line: str) -> str:

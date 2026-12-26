@@ -14,9 +14,9 @@ finish, sync dropped, limit stop, claim release, the pause a spec review round
 makes and a finished phase's close (standing_finish, with its label move),
 which the phase noun's finish runs for phase advance and for review ready.
 Each keeps the writes, order and messages of the bash standing_ function it was
-ported from, save ten departures; label_verdict, standing_pause, standing_finish
-and standing_move_label had no bash copy left before standing.sh went. First,
-start refuses a closed issue, whose state bash never checked. Second, start
+ported from, save eleven departures; label_verdict, standing_pause,
+standing_finish and standing_move_label had no bash copy left before standing.sh
+went. First, start refuses a closed issue, whose state bash never checked. Second, start
 reads the blockers of the issue before it posts, and a failed read is refused
 with nothing posted, where bash read none. Third, start refuses an issue in a
 loop of open blockers, naming the chain (`these issues wait for each other:
@@ -38,10 +38,15 @@ whose answer does not parse ends in `its comments did not parse`, where bash's
 ended in `the comments could not be read`. Tenth, start reads the plan file once
 and posts the text it checked, where bash read the file again for the post, so a
 file changed since the check was posted unchecked, and one gone or unreadable by
-then left a plan comment with no plan in it. How start's check of its plan, and
-a gh failure's reason, differ from bash's, orch/autopilot.py names. The bash
-module never had the `merge`, `ci` and `base` phase words, the stops made under
-them and their wording, or a landed record's `opened` line, the opening stop.
+then left a plan comment with no plan in it. Eleventh, a code fence left open by
+the text that ask, reenter, stop or sync dropped is given is closed before the
+lines the transition adds after it, and a stop's detail beginning with a fence
+goes on a line of its own, after a blank line, where bash posted each text as it
+came, a detail on the line of the words before it. How start's check of its
+plan, and a gh failure's reason, differ from bash's, orch/autopilot.py names.
+The bash module never had the `merge`, `ci` and `base` phase words, the stops
+made under them and their wording, or a landed record's `opened` line, the
+opening stop.
 
 A phase label, `orch:<phase>`, records an autopilot flow's phase on its
 issue. PHASES is the flow's phases in order, read from the phases module
@@ -89,7 +94,7 @@ from orch.gh import ClaimRow, FlowRow, GhFailed, gh_or_die, gh_reason, label_lis
 from orch.handoff import handoff_comment_post_url, handoff_read_checked
 from orch.issue_timeline import (timeline_has_body, timeline_limit_count, timeline_read,
                                  timeline_reentry_count)
-from orch.markdown import FENCE_DELIMITER, fence_closed, fenced
+from orch.markdown import after_label, fence_closed
 from orch.marked_comment import marked_comment_write
 from orch.phases import PHASES
 
@@ -749,17 +754,15 @@ def standing_stop(chain: Chain, kind: str, phase: str, detail: str, head: str = 
     write."""
     marker = marked_comment_write(kind, phase, head)
     what = phase_text(phase)
-    gap = "\n\n" if fenced(detail.split("\n"))[0] == FENCE_DELIMITER else " "
-    closed_detail = fence_closed(detail)
     if kind == "refusal":
-        text = ("%sAutopilot refused to run %s:%s%s\n\nThe issue is labelled %s. Remove the"
+        text = ("%sAutopilot refused to run %s:%s\n\nThe issue is labelled %s. Remove the"
                 " label once this is settled and the watcher picks %s up again.\n"
-                % (marker, what, gap, closed_detail, STANDING_HUMAN_LABEL, what))
+                % (marker, what, after_label(detail), STANDING_HUMAN_LABEL, what))
     elif phase == STANDING_BASE_PHASE:
-        text = "%s%s\n" % (marker, closed_detail)
+        text = "%s%s\n" % (marker, fence_closed(detail))
     else:
-        text = "%sAutopilot failed in %s:%s%s\n\n%s\n" % (
-            marker, what, gap, closed_detail, failure_closing(phase, head))
+        text = "%sAutopilot failed in %s:%s\n\n%s\n" % (
+            marker, what, after_label(detail), failure_closing(phase, head))
     standing_stop_write(chain, kind, text, STANDING_HUMAN_LABEL, STANDING_LIMITED_LABEL)
 
 

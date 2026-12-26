@@ -38,7 +38,7 @@ drop of its lines older than a year; and the status file (orch.status_file) a
 tick writes at its start, after the merge queue's steps and at its end, with the
 needs-human issues read for it alone.
 
-Twenty-six departures. The settings and the arguments: (1) `run <issue>` reads
+Twenty-seven departures. The settings and the arguments: (1) `run <issue>` reads
 its issue in canonical form (canonical_number), so the messages and paths naming
 it give it without leading zeros, where bash kept them as written. (2) The gate
 `tick` and `watch` start with also checks the `rounds` and `budget` settings,
@@ -140,9 +140,12 @@ issue-list limit is warned of, where bash said nothing; and an issue read whose
 answer does not parse is a failed read, where bash took its lines as they came.
 (26) Stale cleanup's stop names, as the session's log, only a file named in full
 as one, `<issue>-<phase>-<stamp>.log`, where bash took any
-`<issue>-<phase>-*.log`. The departures of the modules these run through are
-named there: the Standing module's in orch/standing.py, and those of Pickup's
-side checkout and the housekeeping's sweep in orch/side_checkout.py.
+`<issue>-<phase>-*.log`. (27) A stop gives the reason of a captured Pickup
+step (settled), the reason the plan's Budget could not be recorded and a
+session's final reply each as one code span, where bash gave the reasons as they
+came and set the reply in asterisks. The departures of the modules these run
+through are named there: the Standing module's in orch/standing.py, and those of
+Pickup's side checkout and the housekeeping's sweep in orch/side_checkout.py.
 
 The helpers that the tick's several kinds of step share are held by the Tick
 step module (orch/tick_step.py), those ported from bash among them; their
