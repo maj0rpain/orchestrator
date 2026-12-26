@@ -10,12 +10,12 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import breakage_issue_body, marker_of
+from conftest import before_first_call, breakage_issue_body, marker_of
 from test_autopilot_base_ci import Detected
 from test_autopilot_breakage_issue import LISTING
 from test_autopilot_held_pickup import Reviews
-from test_autopilot_merge_queue import FAILED, OLDER, PASSED, TIP, Queue, changing
-from test_autopilot_tick import head_of
+from test_autopilot_merge_queue import FAILED, OLDER, PASSED, TIP, Queue
+from test_autopilot_tick import TickCountingGh, head_of
 from test_review_base_ci import check
 
 
@@ -120,11 +120,13 @@ def test_a_fix_behind_its_failing_base_is_synced_before_it_is_merged(q):
     assert "no side checkout on this host holds issue #9" in q.seed.comments_of(9)[0]
 
 
-def test_a_fix_whose_head_moved_since_it_was_judged_is_not_merged(q):
+def test_a_fix_whose_head_moved_since_it_was_judged_is_not_merged(q, monkeypatch):
     q.approved(9, 14)
     repairs(q, 9)
 
-    assert q.tick(gh_class=changing(lambda: q.seed.pr_head(14, OLDER))) == 0
+    before_first_call(monkeypatch, TickCountingGh, "claim_create",
+                      lambda: q.seed.pr_head(14, OLDER))
+    assert q.tick() == 0
     assert q.merged(14) == [False]
 
 
