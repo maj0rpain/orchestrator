@@ -526,9 +526,8 @@ def test_a_held_base_whose_ci_could_not_be_read_keeps_its_last_item(t, wait):
 
 
 def held_batch_in_a_session(t):
-    batch = under_test(t)
-    t.claim(8, host="other-host", phase="sync")
-    return item("held", 12, 13, 14, batch=batch, failing=SUITE)
+    prs = a_batch_in_a_session(t)
+    return item("held", *prs, batch=t.batches()[0], failing=SUITE)
 
 
 def held_pr_in_a_session(t):
