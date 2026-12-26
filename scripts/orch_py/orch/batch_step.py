@@ -231,7 +231,10 @@ def batch_build_ends_step(run: QueueRun, base: str, prs: Sequence[QueuedPr],
     if len(batch.taken) < BATCH_MIN:
         return False
     left_out.update(batch.left_out)
-    return not settled or _batch_open_ends_step(run, base, batch.commit, batch.taken, left_out)
+    if not settled:
+        return True
+    # A `return` of its own, since the call writes: it pushes the batch branch and opens its PR.
+    return _batch_open_ends_step(run, base, batch.commit, batch.taken, left_out)
 
 
 def _batch_open_ends_step(run: QueueRun, base: str, commit: str, taken: List[QueuedPr],

@@ -215,8 +215,12 @@ def _suspects_step(run: QueueRun, base: str, suspects: Sequence[BatchedPr],
     first PR has its turn alone. It waits, silently, while one of the half has to be
     waited for (all_ready). The issues whose claim it left held."""
     half = all_ready(run, base, suspects[:max(1, len(suspects) // 2)], queued)
-    if not half or (len(half) > 1 and batch_build_ends_step(run, base, half)):
+    if not half:
         return set()
+    if len(half) > 1:
+        # An `if` of its own, since the call writes: it pushes a batch branch and opens its PR.
+        if batch_build_ends_step(run, base, half):
+            return set()
     return _alone(run, half[0])
 
 
@@ -250,9 +254,11 @@ def _base_step(run: QueueRun, base: str, queue: List[Placed], listed: Optional[O
 def _base_found(run: QueueRun, base: str, queue: List[Placed], listed: Optional[OpenPr],
                 branch: Optional[RefCommit], one_at_a_time: bool) -> Optional[BaseFound]:
     """What stands on <base>, given as _base_step has it, once the PRs that conflict
-    with it are sent off, unless PRs go <one_at_a_time>. None where the step is over for
-    this tick: the base itself waits (_base_waits), or a failed read or a GitHub pause
-    leaves open whose turn it is, which the status file is told."""
+    with it are sent off, unless PRs go <one_at_a_time>. It tells the status file of an
+    open batch, and with none open deletes a batch <branch> left over from origin
+    (leftover_cleared). None where the step is over for this tick: the open batch is
+    another clone's, which is warned of, the branch left over is still there, or a failed
+    read or a GitHub pause leaves open whose turn it is. The status file is told which."""
     work = run.status.work_on(base)
     batch = None
     if listed is not None:
@@ -265,8 +271,17 @@ def _base_found(run: QueueRun, base: str, queue: List[Placed], listed: Optional[
             return None
         if batch is None:
             run.status.batch_gone(base)
-    if _base_waits(run, base, batch, branch):
-        return None
+    if batch is not None:
+        run.status.batch_open(base, batch.pr.number, batch.record.prs)
+        if batch.record.clone != host_id(run.tick_run.ap.env, run.tick_run.main):
+            warn("the merge queue of %s waits: PR #%d is the merge batch of another clone, %s"
+                 % (base, batch.pr.number, batch.record.clone))
+            work.batch_of_another_clone(batch.pr.number)
+            return None
+    elif branch is not None:
+        # An `if` of its own, since the call writes: it deletes the branch from origin.
+        if not leftover_cleared(run, base, branch):
+            return None
     order = queue
     if not one_at_a_time:
         order = _conflicts_sent_off(run, base, queue)
@@ -281,23 +296,6 @@ def _base_found(run: QueueRun, base: str, queue: List[Placed], listed: Optional[
         work.not_judged()
         return None
     return BaseFound(batch, queue, order, suspects)
-
-
-def _base_waits(run: QueueRun, base: str, batch: Optional[OpenBatch],
-                branch: Optional[RefCommit]) -> bool:
-    """Whether no PR of <base> may have a turn: its open <batch>, which the status file
-    is told of, is another clone's, or with none open its batch <branch> is left over and
-    could not be cleared (leftover_cleared)."""
-    if batch is None:
-        return branch is not None and not leftover_cleared(run, base, branch)
-    run.status.batch_open(base, batch.pr.number, batch.record.prs)
-    tick_run = run.tick_run
-    if batch.record.clone == host_id(tick_run.ap.env, tick_run.main):
-        return False
-    warn("the merge queue of %s waits: PR #%d is the merge batch of another clone, %s"
-         % (base, batch.pr.number, batch.record.clone))
-    run.status.work_on(base).batch_of_another_clone(batch.pr.number)
-    return True
 
 
 def _turn_taken(run: QueueRun, base: str, found: BaseFound, one_at_a_time: bool) -> Set[str]:
@@ -317,8 +315,10 @@ def _turn_taken(run: QueueRun, base: str, found: BaseFound, one_at_a_time: bool)
     A PR whose sync is going on gets none by 6, 8 or 9."""
     batch, order = found.batch, found.order
     queued = [placed.pr for placed in order]
-    if batch is not None and batch_upkeep_ends_step(run, batch, queued):
-        return set()
+    if batch is not None:
+        # An `if` of its own, since the call writes: it comments, closes the PR, deletes its branch.
+        if batch_upkeep_ends_step(run, batch, queued):
+            return set()
     if not order:
         if batch is not None or (not found.queue and base in run.status.unchecked_bases):
             # The approvals of all that the turn could be of were not checked.
@@ -339,6 +339,9 @@ def _turn_taken(run: QueueRun, base: str, found: BaseFound, one_at_a_time: bool)
     if found.suspects:
         return _suspects_step(run, base, found.suspects, queued)
     syncing = [placed.pr for placed in found.queue if placed not in free]
-    if not free or batch_build_ends_step(run, base, [placed.pr for placed in free], syncing):
+    if not free:
+        return set()
+    # An `if` of its own, since the call writes: it pushes a batch branch and opens its PR.
+    if batch_build_ends_step(run, base, [placed.pr for placed in free], syncing):
         return set()
     return _alone(run, free[0].pr)
