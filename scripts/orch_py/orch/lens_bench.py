@@ -94,7 +94,7 @@ import sys
 import tempfile
 from decimal import Decimal
 from typing import (IO, Any, AnyStr, Callable, Dict, Iterator, List, NamedTuple, Optional, Sequence,
-                    Tuple)
+                    Tuple, TypeVar)
 
 from orch.common import (SPACE, exit_status, file_write, lines_of, plain_positive_number,
                          read_bytes, read_bytes_opt, read_raw, read_text, rm_rf, stderr_write,
@@ -117,6 +117,8 @@ PROMPT_HEAD = ("Start the lens-new subagent with exactly this prompt and nothing
 # A `claude -p` runner: (argument list, working directory, stdout file) to
 # its exit status.
 Runner = Callable[[List[str], str, IO[bytes]], int]
+# What a step run by _with_stops_recorded answers.
+T = TypeVar("T")
 
 _JQ_TRIM = re.compile("^[%s]+|[%s]+$" % (JQ_WHITESPACE, JQ_WHITESPACE))
 _JQ_NO_SPACE = re.compile("[^%s]+" % JQ_WHITESPACE)
@@ -141,9 +143,10 @@ class _Exited(Exception):
 
 
 class _Signalled(BaseException):
-    """An INT or TERM during `run`, raised by its handler, or by
-    claude_runner on a stop recorded while it ran claude, no claude left
-    running by then: exit 130 through the cleanup."""
+    """An INT or TERM during `run`, raised by its handler, or on a stop
+    recorded while claude or a git of the runs collection ran, or the
+    temporary directory was made (_with_stops_recorded), that child ended or
+    that directory kept by then: exit 130 through the cleanup."""
 
 
 # --- jq's values ----------------------------------------------------------------------
@@ -996,6 +999,23 @@ class _Stdout:
 # --- run -------------------------------------------------------------------------------
 
 
+def _with_stops_recorded(step: Callable[[Wakeup], T],
+                         wakeup: Callable[[], Wakeup] = Wakeup) -> T:
+    """Runs <step> under stops_recorded, inside the Wakeup <wakeup> makes and
+    handed to it, and returns its answer. An INT or TERM meanwhile never
+    raises inside <step>, so a child it starts is always held: a stop no wait
+    of <step>'s own read raises _Signalled in place of the answer, once
+    <step> has returned. An exception out of <step> passes on unchanged."""
+    with wakeup() as armed:
+        with stops_recorded():
+            answer = step(armed)
+        # The previous handlers are back, so a stop from here on is theirs to
+        # raise: this read finds only one recorded since the last wait.
+        if armed.sleep(0):
+            raise _Signalled()
+        return answer
+
+
 def _term_group(child: "subprocess.Popen[bytes]") -> None:
     """TERMs <child>'s process group, a group already gone included. Any
     other failure to TERM it is the refusal naming the group and the
@@ -1044,23 +1064,17 @@ def claude_runner(argv: List[str], cwd: str, stdout: IO[bytes], *,
                   wakeup: Callable[[], Wakeup] = Wakeup) -> int:
     """Runs <argv> in <cwd>, its stdout <stdout>, reading nothing, in a
     session of its own: its exit status, 127 when it cannot start. It
-    starts, waits for and stops the child under stops_recorded, inside the
-    Wakeup <wakeup> makes, so an INT or TERM at any moment of that is
-    recorded, never raised, and the next wait reads it. A stop read ends in
+    starts, waits for and stops the child as one step of
+    _with_stops_recorded, inside the Wakeup <wakeup> makes, so an INT or TERM
+    at any moment of that is recorded, never raised, and the next wait reads
+    it. A stop read ends in
     _Signalled, once the child's process group, what the child started
     included, is TERMed and the child waited for (_stop). Any other
     exception out of the wait passes on after the same. A refused TERM
     passes the refusal on in their place, the child not waited for. A stop
     recorded after the last wait, or during a start that failed, raises
     _Signalled too, with nothing left to TERM."""
-    with wakeup() as armed:
-        with stops_recorded():
-            status = _claude_status(argv, cwd, stdout, armed)
-        # The previous handlers are back, so a stop from here on is theirs to
-        # raise: this read finds only one recorded since the last wait.
-        if armed.sleep(0):
-            raise _Signalled()
-        return status
+    return _with_stops_recorded(lambda armed: _claude_status(argv, cwd, stdout, armed), wakeup)
 
 
 def _on_signal(signum: int, frame: Any) -> None:
@@ -1227,6 +1241,13 @@ class _Scratch:
         self.tmp: Optional[str] = None
         self.partial: Optional[str] = None
 
+    def make_tmp(self) -> str:
+        """Makes the temporary directory, keeps its path for clean and
+        answers it. Run it under _with_stops_recorded: a stop raised between
+        the making and the keeping would lose the path."""
+        self.tmp = tempfile.mkdtemp(prefix="lens-bench.", dir=os.environ.get("TMPDIR") or "/tmp")
+        return self.tmp
+
     def clean(self) -> None:
         """Force-removes the worktree, deletes the temporary directory and
         prunes the worktree list, each step's failure ignored, and removes
@@ -1242,13 +1263,16 @@ class _Scratch:
 
 def _collect(plan: _Plan, scratch: _Scratch, runner: Runner) -> None:
     """Checks the snapshot out in a temporary worktree and collects the runs
-    into the output directory."""
-    scratch.tmp = tempfile.mkdtemp(prefix="lens-bench.", dir=os.environ.get("TMPDIR") or "/tmp")
-    worktree = scratch.tmp + "/repo"
+    into the output directory. Making the temporary directory and each git is
+    a step of its own under _with_stops_recorded, never ended on a stop: one
+    that lands while it runs raises _Signalled once it has ended, whatever it
+    answered, before the next step."""
+    worktree = _with_stops_recorded(lambda _: scratch.make_tmp()) + "/repo"
     git = Git().at(plan.repo)
-    if git_failed(git.worktree_add_detached(worktree, plan.snapshot)):
+    added = _with_stops_recorded(lambda _: git.worktree_add_detached(worktree, plan.snapshot))
+    if git_failed(added):
         raise _Failed("%s: cannot check out the snapshot in a worktree" % plan.snapshot)
-    shown = git.show("%s:%s" % (plan.sha, plan.definition))
+    shown = _with_stops_recorded(lambda _: git.show("%s:%s" % (plan.sha, plan.definition)))
     if isinstance(shown, GitFailure):
         stderr_write(shown.stderr)
         raise _Exited(shown.code)
@@ -1324,10 +1348,13 @@ def _collect_then_clean(plan: _Plan, runner: Runner) -> None:
 def run(args: List[str], bench_dir: str, runner: Runner = claude_runner) -> int:
     """`run` on <args>, the fixtures under <bench_dir>/lens-bench/, the
     checkout the one <bench_dir> is in, each `claude -p` started through
-    <runner>: the exit status. From the worktree's checkout on, an INT or
-    TERM raises _Signalled, which exits 130. It is built on held_steps: an
-    outer one installs the INT and TERM handlers, each previous handler's
-    restore kept the moment it is replaced, and an inner one around the
+    <runner>: the exit status. From its handlers' install on, an INT or
+    TERM ends in _Signalled, which exits 130: its handler raises it, but
+    while the temporary directory is made, or a git of the runs collection or
+    claude_runner's claude runs, the stop is recorded, and raised once that
+    step has ended. It is built on held_steps: an outer one installs the INT
+    and TERM handlers, each previous handler's restore kept the moment it is
+    replaced, and an inner one around the
     runs collection swaps each stop to "ignore" as its own undo, held and
     retried until it has run; the scratch cleanup runs after the inner one
     is left, with both stops ignored. A stop landing in the install exits

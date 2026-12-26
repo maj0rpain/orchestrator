@@ -10,6 +10,7 @@ import pytest
 
 from orch.common import rm_f
 from orch.git import GitFailure
+from test_autopilot_batch_conflicts import conflict
 from test_autopilot_batch_landing import unanswered
 from test_autopilot_batch_split import suspects, t  # noqa: F401
 from test_autopilot_breakage_exemption import repairs
@@ -37,7 +38,7 @@ def reasons(t):
 
 
 @pytest.mark.parametrize("change, reason", [
-    (lambda t: t.git.conflict.add(frozenset({head_of(12), head_of(13)})), "batch-conflict"),
+    (lambda t: conflict(t, head_of(12), head_of(13)), "batch-conflict"),
     (lambda t: t.seed.checks(13, "all", "failing"), "checks-failed"),
     (lambda t: t.seed.checks(13, "all", "pending"), "checks-running"),
     (lambda t: t.seed.checks(13, "all", "none"), "no-checks"),
@@ -206,15 +207,10 @@ def test_a_pr_that_waits_behind_one_alone_has_no_reason(t):
 # --- a conflict with the base -----------------------------------------------------
 
 
-def conflict(t, pr):
-    """PR #<pr> conflicts with main's newest commit."""
-    t.git.conflict.add(frozenset({TIP, head_of(pr)}))
-
-
 def test_a_conflict_with_the_base_is_told_with_whether_a_session_is_resolving_it(t):
     t.full()
     t.three()
-    conflict(t, 13)
+    conflict(t, TIP, head_of(13))
 
     assert t.tick() == 0
     assert "orch:sync" in t.labels(8)
@@ -231,7 +227,7 @@ def test_a_conflict_with_the_base_is_told_with_whether_a_session_is_resolving_it
 def test_a_queue_part_between_two_ticks_tells_of_the_session_too(t):
     t.full()
     t.three()
-    conflict(t, 13)
+    conflict(t, TIP, head_of(13))
     assert t.tick() == 0
     t.claim(8, host="other-host", phase="sync")
 
@@ -243,7 +239,7 @@ def test_a_queue_part_between_two_ticks_tells_of_the_session_too(t):
 
 def test_a_conflict_is_found_afresh_and_the_reason_of_the_batch_is_told_once_it_is_gone(t):
     left_out(t)
-    conflict(t, 13)
+    conflict(t, TIP, head_of(13))
     t.full()
     assert t.tick() == 0
     assert reasons(t) == {12: None, 13: "base-conflict", 14: None}
@@ -257,7 +253,7 @@ def test_a_pr_approved_later_that_conflicts_first_is_still_told_as_approved_late
     under_test(t)
     t.full()
     t.behind(10, 11)
-    conflict(t, 11)
+    conflict(t, TIP, head_of(11))
     assert t.tick() == 0
     assert reasons(t)[11] == "base-conflict"
 
@@ -271,7 +267,7 @@ def test_a_conflict_is_told_with_no_batch_open_also_where_prs_go_one_at_a_time(t
     t.three()
     t.approved(7, 12)
     t.seed.checks(12, "all", "pending")
-    conflict(t, 13)
+    conflict(t, TIP, head_of(13))
 
     assert t.tick() == 0
     assert t.batches() == []
@@ -281,7 +277,7 @@ def test_a_conflict_is_told_with_no_batch_open_also_where_prs_go_one_at_a_time(t
 def test_a_conflict_is_told_beside_the_batch_of_another_clone(t):
     under_test(t)
     t.behind(10, 11)
-    conflict(t, 11)
+    conflict(t, TIP, head_of(11))
     t.env["ORCH_HOST_ID"] = "another-host"
 
     assert t.tick() == 0
@@ -292,7 +288,7 @@ def test_the_pr_that_has_the_turn_alone_is_not_left_out_over_its_conflict(t):
     t.set("merge-batch", "1")
     t.full()
     t.behind(7, 12, "orch:sync")
-    conflict(t, 12)
+    conflict(t, TIP, head_of(12))
 
     assert t.tick() == 0
     assert reasons(t) == {12: None}
@@ -301,7 +297,7 @@ def test_the_pr_that_has_the_turn_alone_is_not_left_out_over_its_conflict(t):
 def test_a_pr_whose_approval_was_not_checked_keeps_its_conflict(t):
     t.full()
     t.three()
-    conflict(t, 13)
+    conflict(t, TIP, head_of(13))
     assert t.tick() == 0
     unchecked(t, 13)
 
@@ -335,7 +331,7 @@ def test_while_a_failed_batch_is_split_every_pr_not_under_test_waits_for_that(t)
     assert reasons(t) == {11: None, 12: None, 13: "split", 14: "split", 19: "split"}
 
     # A conflict with the base goes before it.
-    conflict(t, 19)
+    conflict(t, TIP, head_of(19))
     t.ticks(1)
     assert reasons(t)[19] == "base-conflict"
 
@@ -370,7 +366,7 @@ def test_the_reasons_and_the_work_under_way_cost_a_queue_part_no_github_call(t):
     batch = left_out(t)
     t.full()
     t.behind(10, 11)
-    conflict(t, 13)
+    conflict(t, TIP, head_of(13))
     assert t.tick() == 0
 
     assert t.tick(gh_class=OperationsGh) == 0

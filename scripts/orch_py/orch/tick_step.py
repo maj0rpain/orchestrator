@@ -7,11 +7,12 @@ a GitHub pause holds (github_paused), and the claim a step takes: its fields
 (claim_now), which Pickup's claim has too, taken (step_claim), or the claims on
 several issues together (step_claims), what the step rests on read again under
 it (still_due), and released with no word (step_claim_release) or by a stop
-(step_stop), the tick's one way to run a stop beneath that (stop_contained). For
-a failing base branch and a failed merge batch it asks GitHub for the rerun of
-their failed Actions jobs (failed_jobs_rerun). For
-the two kinds of step that sync a PR, a merge queue step and a recovery sync, it
-holds what an unfinished sync comes to: one left to a later tick
+(step_stop), the tick's one way to run a stop beneath that (stop_contained), which
+tells the status file's QueueStatus (orch/queue_status.py) of each stop that landed, so
+that no step tells it itself. For a failing base branch and a failed merge batch it asks
+GitHub for the rerun of their failed Actions jobs (failed_jobs_rerun). For the two kinds
+of step that sync a PR, a merge queue step and a recovery sync, it holds
+what an unfinished sync comes to: one left to a later tick
 (sync_unfinished), or a sync request for the conflict it stopped on
 (hit_conflict_sync_request), which the merge queue also files for one it finds
 with no sync (conflict_sync_request). The Queue steps module (orch/queue_steps.py)
@@ -29,6 +30,7 @@ from orch.common import stdout_write, subshell, warn
 from orch.gh import ClaimRow, GhFailed, gh_reason
 from orch.merge_queue import WAIT_MAX, WAIT_MAX_WORDS
 from orch.merge_wait import WaitOn, wait_started_and_over
+from orch.queue_status import QueueStatus
 from orch.standing import (STANDING_SYNC_LABEL, Chain, OpeningStop, host_id, standing_claim,
                            standing_claims, standing_stop, standing_sync_request)
 
@@ -57,7 +59,8 @@ def github_paused(tick_run: TickRun) -> bool:
     return github_pause(tick_run.main).held(tick_run.ap.clock()) is not None
 
 
-def stop_contained(tick_run: TickRun, issue: str, tail: str, opening: OpeningStop) -> bool:
+def stop_contained(tick_run: TickRun, issue: str, tail: str, opening: OpeningStop,
+                   status: QueueStatus) -> bool:
     """The tick's one way to run a stop, bash autopilot_stop_contained: a
     single standing_stop attempt, a death inside it ending the stop and not
     the tick (the next tick is the retry). The stop's own failure line
@@ -73,7 +76,8 @@ def stop_contained(tick_run: TickRun, issue: str, tail: str, opening: OpeningSto
     cleanup finishes it. A record that cannot be made (stop_record_make)
     warns "could not write the stop record for issue #<issue> - the stop
     runs with no landed record" first, and the stop runs with none, as the
-    caller's stop."""
+    caller's stop. Tells <status> of the stop once it has landed, and of no
+    unfinished one, so no caller tells it."""
     record = liveness.stop_path(tick_run.main, issue)
     if not liveness.stop_record_make(tick_run.main, issue):
         warn("could not write the stop record for issue #%s - the stop runs with no landed"
@@ -86,6 +90,7 @@ def stop_contained(tick_run: TickRun, issue: str, tail: str, opening: OpeningSto
         standing_stop(chain, stop.kind, stop.phase, stop.detail, stop.head)
 
     if subshell(attempt) == 0:
+        status.issue_stopped(issue)
         liveness.stop_forget(tick_run.main, issue)
         return True
     warn("could not stop issue #%s - its claim stays held; %s" % (issue, tail))
@@ -147,12 +152,13 @@ def step_claim_release(tick_run: TickRun, issue: str, phase: str) -> bool:
     return True
 
 
-def step_stop(tick_run: TickRun, issue: str, opening: OpeningStop) -> bool:
+def step_stop(tick_run: TickRun, issue: str, opening: OpeningStop, status: QueueStatus) -> bool:
     """Stops issue #<issue> as <opening> says, under the claim a step of the
-    tick took on it, which the stop releases, and removes the issue's records.
+    tick took on it, which the stop releases, telling <status> of it
+    (stop_contained), and removes the issue's records.
     False, warned of, where the stop is unfinished: it keeps the claim for the
     next tick's stale cleanup, which finishes it."""
-    if not stop_contained(tick_run, issue, "the next tick tries again", opening):
+    if not stop_contained(tick_run, issue, "the next tick tries again", opening, status):
         return False
     liveness.issue_forget(tick_run.main, issue)
     return True

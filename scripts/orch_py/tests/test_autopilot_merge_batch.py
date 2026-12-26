@@ -14,7 +14,7 @@ from typing import Callable, NamedTuple
 
 import pytest
 
-from conftest import iso
+from conftest import before_first_call, iso
 from orch.autopilot_session import autopilot_dir
 from orch.common import rm_rf_or_raise
 from orch.gh import GhFailed
@@ -25,7 +25,7 @@ from test_autopilot_breakage_exemption import repairs
 from test_autopilot_merge import LABEL
 from test_autopilot_merge_queue import (FAILED, LOOK, MERGE_COMMIT, NOON, OLDER, OLDEST,
                                         QUEUE_PART, RELEASE, TIP, Queue, SilentGh,
-                                        assert_sync_was_due, between)
+                                        assert_sync_was_due, between, fixture_at_tip)
 from test_autopilot_status_file import OperationsGh
 from test_autopilot_tick import NOW, TickCountingGh, head_of
 
@@ -170,14 +170,7 @@ class Batches(Queue):
         self.seed.checks(batch, "all", "green")
 
 
-@pytest.fixture
-def t(tmp_path, seed, proc, claude_bin, monkeypatch):
-    # The tick enters the main checkout: the case's directory is restored
-    # after it.
-    monkeypatch.chdir(tmp_path)
-    queue = Batches(tmp_path, seed, proc, claude_bin)
-    queue.base(TIP)
-    return queue
+t = fixture_at_tip(Batches)
 
 
 def newer_comments(t, pr):
@@ -771,6 +764,19 @@ def test_a_change_that_cannot_be_read_keeps_the_batch(t, capsys):
         " queue of main waits for the next tick\n" % batch)
 
 
+def test_a_batch_pr_that_cannot_be_read_is_warned_of_and_its_queue_waits(t, capsys):
+    batch = under_test(t)
+    t.green(batch)
+    capsys.readouterr()
+    t.seed.fail_times("adapter_pr_authored", 1, "HTTP 502")
+
+    assert t.tick() == 0
+    assert (t.merged(batch), t.batches()) == ([False], [batch])
+    assert capsys.readouterr().err == (
+        "orch: PR #%d: could not read this merge batch: HTTP 502 - the merge queue of main waits"
+        " for the next tick\n" % batch)
+
+
 def test_a_pr_whose_approval_could_not_be_checked_gives_no_batch_up(t, capsys):
     batch = under_test(t)
     t.green(batch)
@@ -1018,20 +1024,12 @@ def retargeted(t, batch):
     t.seed.pr_body(batch, body)
 
 
-def claiming(change):
-    """A TickCountingGh on which <change> runs just before the claims of a batch
-    are taken."""
-    class Claiming(TickCountingGh):
-        def claims_create(self, claims):
-            change()
-            return super().claims_create(claims)
-    return Claiming
-
-
-def test_a_claim_another_watcher_wins_leaves_none_taken_silently(t, capsys):
+def test_a_claim_another_watcher_wins_leaves_none_taken_silently(t, capsys, monkeypatch):
     batch = ready(t, capsys)
 
-    assert t.tick(gh_class=claiming(lambda: t.claim(8, host="other-host"))) == 0
+    before_first_call(monkeypatch, TickCountingGh, "claims_create",
+                      lambda: t.claim(8, host="other-host"))
+    assert t.tick() == 0
     assert (t.batches(), t.merged(12, 13, 14, batch)) == ([batch], [False] * 4)
     assert [t.seed.claim_held(issue) for issue in (7, 8, 9)] == [False, True, False]
     assert capsys.readouterr() == ("", "")
@@ -1051,23 +1049,25 @@ def test_claims_that_cannot_be_pushed_are_warned_of_and_the_batch_is_kept(t, cap
     assert t.merged(batch) == [True]
 
 
-def assert_not_merged_after(t, capsys, change):
-    """The <change> on a batch PR, given as its number, made once the batch was judged
-    and its claims are taken, keeps it from being merged, silently, and the claims are
-    released."""
+def assert_not_merged_after(t, capsys, monkeypatch, change):
+    """The <change> on a batch PR, given as its number, made once the batch was judged,
+    just before its claims are taken, keeps it from being merged, silently, and the
+    claims are released."""
     t.full()
     batch = ready(t, capsys)
     t.seed.compared(OLDER, t.head(batch), "diverged")
 
-    assert t.tick(gh_class=claiming(lambda: change(batch))) == 0
+    before_first_call(monkeypatch, TickCountingGh, "claims_create", lambda: change(batch))
+    assert t.tick() == 0
     assert "MERGED" not in [t.seed.pr_state_of(pr) for pr in (12, 13, 14, batch)]
     assert_none_claimed(t)
     assert capsys.readouterr() == ("", "")
 
 
 @each_leaving
-def test_a_batch_one_of_whose_prs_changed_since_it_was_judged_is_not_merged(t, capsys, leaving):
-    assert_not_merged_after(t, capsys, lambda batch: leaving.change(t, 13))
+def test_a_batch_one_of_whose_prs_changed_since_it_was_judged_is_not_merged(
+        t, capsys, monkeypatch, leaving):
+    assert_not_merged_after(t, capsys, monkeypatch, lambda batch: leaving.change(t, 13))
 
 
 @pytest.mark.parametrize("change", [
@@ -1077,8 +1077,8 @@ def test_a_batch_one_of_whose_prs_changed_since_it_was_judged_is_not_merged(t, c
     retargeted,
 ], ids=["the base moved", "pushed to", "its checks run again and failed", "retargeted"])
 def test_a_batch_that_changed_since_it_was_judged_is_not_merged_and_its_claims_are_released(
-        t, capsys, change):
-    assert_not_merged_after(t, capsys, lambda batch: change(t, batch))
+        t, capsys, monkeypatch, change):
+    assert_not_merged_after(t, capsys, monkeypatch, lambda batch: change(t, batch))
 
 
 def test_the_claims_are_released_after_a_merge_with_no_answer(t, capsys):
