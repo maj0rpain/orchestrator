@@ -144,7 +144,13 @@ def git_push_ref_held(reason: str) -> bool:
 def git_reason(stderr: str) -> str:
     """The reason a failed git run's <stderr> gives, on one line: its first
     non-empty line, trimmed - for a git that cannot start, the adapter's
-    `git could not be started (<reason>)` line; else `NO_GIT_REASON`."""
+    `git could not be started (<reason>)` line; else `NO_GIT_REASON`.
+
+    A departure from bash wherever the side checkout words a git failure: a
+    failed `git status`, a refused removal and a refused branch delete give
+    git's first line that is not blank, or `git gave no reason` where git
+    printed none, where bash's side checkout gave the first line as it was
+    and left the reason empty when there was none."""
     for line in stderr.split("\n"):
         reason = trim(line)
         if reason:

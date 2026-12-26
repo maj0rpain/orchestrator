@@ -38,10 +38,11 @@ whose answer does not parse ends in `its comments did not parse`, where bash's
 ended in `the comments could not be read`. Tenth, start reads the plan file once
 and posts the text it checked, where bash read the file again for the post, so a
 file changed since the check was posted unchecked, and one gone or unreadable by
-then left a plan comment with no plan in it. How start's check of its plan, and
-a gh failure's reason, differ from bash's, orch/autopilot.py names. The bash
-module never had the `merge`, `ci` and `base` phase words, the stops made under
-them and their wording, or a landed record's `opened` line, the opening stop.
+then left a plan comment with no plan in it. How start's check of its plan
+differs from bash's, orch/autopilot.py names, and how a gh failure's reason
+does, orch/gh.py. The bash module never had the `merge`, `ci` and `base` phase
+words, the stops made under them and their wording, or a landed record's
+`opened` line, the opening stop.
 
 A phase label, `orch:<phase>`, records an autopilot flow's phase on its
 issue. PHASES is the flow's phases in order, read from the phases module

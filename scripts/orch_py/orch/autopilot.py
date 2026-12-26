@@ -38,7 +38,7 @@ drop of its lines older than a year; and the status file (orch.status_file) a
 tick writes at its start, after the merge queue's steps and at its end, with the
 needs-human issues read for it alone.
 
-Twenty-six departures. The settings and the arguments: (1) `run <issue>` reads
+Twenty-five departures. The settings and the arguments: (1) `run <issue>` reads
 its issue in canonical form (canonical_number), so the messages and paths naming
 it give it without leading zeros, where bash kept them as written. (2) The gate
 `tick` and `watch` start with also checks the `rounds` and `budget` settings,
@@ -132,17 +132,12 @@ read in one FAIL line, `could not read <path>`, where bash gave FAIL lines for
 every section. In a checkout whose flow state.json exists but cannot be read,
 `start` refuses a plan with no `## Host fallbacks` section and Pickup's minimal
 plan carries one, where bash took that state for a flow's from before 1.0.0 and
-required none. (25) A gh that cannot be started is reported as `gh could not be
-started (<why>); run orch.sh doctor`, where bash gave the shell's error; the
-rate-limit line in an autopilot process names the reset the pause records, an
-hour ahead at most, where bash's named the one it read; a PR listing cut at the
-issue-list limit is warned of, where bash said nothing; and an issue read whose
-answer does not parse is a failed read, where bash took its lines as they came.
-(26) Stale cleanup's stop names, as the session's log, only a file named in full
-as one, `<issue>-<phase>-<stamp>.log`, where bash took any
+required none. (25) Stale cleanup's stop names, as the session's log, only a
+file named in full as one, `<issue>-<phase>-<stamp>.log`, where bash took any
 `<issue>-<phase>-*.log`. The departures of the modules these run through are
-named there: the Standing module's in orch/standing.py, and those of Pickup's
-side checkout and the housekeeping's sweep in orch/side_checkout.py.
+named there: the Standing module's in orch/standing.py, those of Pickup's side
+checkout and the housekeeping's sweep in orch/side_checkout.py, and those of a
+gh failure's reason and of the gh adapter's reads in orch/gh.py.
 
 The helpers that the tick's several kinds of step share are held by the Tick
 step module (orch/tick_step.py), those ported from bash among them; their
@@ -210,8 +205,9 @@ from orch.issue_timeline import (Entry, timeline_answers, timeline_body, timelin
                                  timeline_handoff, timeline_question, timeline_read_or_die,
                                  timeline_read_or_raise, timeline_reentered, timeline_replied)
 from orch.marked_comment import marked_comment_write
-from orch.merge_approval import (MERGE_LABEL, MERGE_LABEL_ENTRY, Approvals, Approver, LandedPr,
-                                 OpenPrs, OpenPrsReading, QueuedPr, Upkeep, flow_issue_of)
+from orch.merge_approval import (MERGE_LABEL, MERGE_LABEL_ENTRY, Approvals, Approver, FlowPr,
+                                 LandedPr, OpenPrs, OpenPrsReading, QueuedPr, Upkeep,
+                                 flow_issue_of)
 from orch.merge_queue import known_tip
 from orch.merge_settle import base_settled
 from orch.merge_step import QueueRun
@@ -1771,7 +1767,7 @@ def approvals_tend(tick_run: TickRun, approver: Approver, bases: BaseReadings,
             unread.remove(pr.number)
             issue = flow_issue_of(pr.head)
             if issue is not None and issue not in on_human:
-                landed.append(LandedPr(issue, pr.number, pr.title, pr.pr.base))
+                landed.append(LandedPr(FlowPr(issue, pr.number, pr.title), pr.pr.base))
             continue
         try:
             upkeep = approver.tend(pr, standings, held, handle, git)
