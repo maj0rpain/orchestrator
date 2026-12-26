@@ -191,5 +191,5 @@ def test_a_tick_starts_the_run_detached_and_the_run_outlives_the_tick_and_its_gr
     # failure.
     assert seed.comments_of(7)[-1].startswith(
         "<!-- orch:failure spec -->\nAutopilot failed in the spec phase: the session exited"
-        " with code 0; log: ")
+        " with code 0; log: `")
     assert "needs-human" in seed.labels_of(7)

@@ -1275,7 +1275,7 @@ def cleanup_stale(tick_run: TickRun, claims, labels_check: Callable[[], None],
         if backstop:
             detail = '%s - the session log says: "%s"' % (
                 detail[:-len(unknown)], backstop[len("autopilot run: "):])
-        detail += "; log: " + log if log else "; no session log"
+        detail += "; log: " + code_span(log) if log else "; no session log"
         tail = ("the next tick tries again; if the issue is gone for good, delete the claim ref"
                 " by hand: git push origin :" + claim_ref(int(claim.issue)))
         labels_check()
@@ -3285,7 +3285,7 @@ def session_end(tick_run: TickRun, issue: str, phase: str, log: str, rc: int, mi
     # The backstop line alone says that the launcher could not be started.
     ending = closing if ended is not None else "%s; %s" % (closing, NO_SESSION_RAN)
     return stop_attempts(tick_run, issue, log, ending, lambda chain: standing_stop(
-        chain, "failure", phase, detail + "log: " + log))
+        chain, "failure", phase, detail + "log: " + code_span(log)))
 
 
 def run_verb(ap: Autopilot, issue: str) -> int:

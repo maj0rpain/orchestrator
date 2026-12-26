@@ -94,7 +94,7 @@ from orch.gh import ClaimRow, FlowRow, GhFailed, gh_or_die, gh_reason, label_lis
 from orch.handoff import handoff_comment_post_url, handoff_read_checked
 from orch.issue_timeline import (timeline_has_body, timeline_limit_count, timeline_read,
                                  timeline_reentry_count)
-from orch.markdown import after_label, fence_closed
+from orch.markdown import after_label, code_span, fence_closed
 from orch.marked_comment import marked_comment_write
 from orch.phases import PHASES
 
@@ -855,14 +855,15 @@ def standing_limit_stop(chain: Chain, phase: str, reset: str, pause: str, rc: in
         chain.put("plan", plan)
     if plan == "third":
         standing_stop(chain, "failure", phase, "%s, the third in a row in %s; log: %s"
-                      % (stopped, phase_text(phase), log))
+                      % (stopped, phase_text(phase), code_span(log)))
         return
     retry = int(plan[len("count:"):]) + 1
     marker = marked_comment_write("limited", phase, cause)
     if cause:
         text = ("%sThe session stopped on the GitHub API rate limit in %s, which resets %s.\n\n"
                 "Retry %d of 2: the issue is picked up again by the next tick, no label is"
-                " added.\n\nLog: %s\n" % (marker, phase_text(phase), reset or pause, retry, log))
+                " added.\n\nLog: %s\n"
+                % (marker, phase_text(phase), reset or pause, retry, code_span(log)))
         chain.stop_note("limit stop", text)
         chain.comment("posted the limit stop comment", "post the limit stop comment", text)
         chain.release()
@@ -872,7 +873,7 @@ def standing_limit_stop(chain: Chain, phase: str, reset: str, pause: str, rc: in
           + pause)
     text = ("%sThe session stopped on a usage limit in %s%s.\n\nThe issue is labelled %s; retry"
             " %d of 2, started once the limit pause has passed.\n\nLog: %s\n"
-            % (marker, phase_text(phase), at, STANDING_LIMITED_LABEL, retry, log))
+            % (marker, phase_text(phase), at, STANDING_LIMITED_LABEL, retry, code_span(log)))
     standing_stop_write(chain, "limit stop", text, STANDING_LIMITED_LABEL)
 
 

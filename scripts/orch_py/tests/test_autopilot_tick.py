@@ -671,7 +671,7 @@ def test_a_stale_stop_names_the_gone_pid_and_quotes_the_session_log_s_backstop_l
     assert t.tick() == 0
     assert ('the session\'s process (pid 999999) is gone and the claim was never released -'
             ' the session log says: "the stop chain failed after 3 attempts - failure: Autopilot'
-            ' failed; the session exited with code 3"; log: %s\n' % log
+            ' failed; the session exited with code 3"; log: `%s`\n' % log
             ) in t.seed.comments_of(10)[-1]
     assert t.text("run/10.pid") is None
 
