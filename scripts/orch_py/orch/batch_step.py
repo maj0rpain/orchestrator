@@ -552,11 +552,10 @@ def _batch_failed(run: QueueRun, batch: OpenBatch, turn: Turn) -> None:
         hopeless = _wait_over(run, batch.pr, WAIT_MAX)
     elif rerun.stage is RerunStage.NOT_SHOWN_YET:
         hopeless = False
-    elif _reruns_ask(run, batch.pr, failed):
-        hopeless = False
-    else:
+    elif rerun.stage is RerunStage.DUE:
+        refused = not _reruns_ask(run, batch.pr, failed)
         # A rerun accepted before may be why GitHub refuses this one: its run is in progress.
-        hopeless = not rerun.accepted_before or _wait_over(run, batch.pr, WAIT_MAX)
+        hopeless = refused and (not rerun.accepted_before or _wait_over(run, batch.pr, WAIT_MAX))
     if hopeless:
         _split(run, batch, turn.why)
 
