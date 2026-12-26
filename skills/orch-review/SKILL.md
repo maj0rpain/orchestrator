@@ -1,14 +1,15 @@
 ---
 name: orch-review
-description: Run one review loop over an orchestrator flow's draft PR - a budget of iterations, chosen by the human or, in an autopilot flow, taken from the plan, each a fresh review from the base SHA, fixing every blocking finding plus the majors and mechanical nits that need no decision, filing the rest as issues at the end, and either marking the PR ready or stopping with the reason recorded. Use from orch-flow's review phase, and when re-entering a flow that is already sitting at that phase after a bounded stop. Not the review pass - one look by the same two reviewers with no loop around it, quick or standalone - which is the orch-review-pass skill.
+description: Run one review loop over an orchestrator flow's draft PR - a budget of iterations, chosen by the human or, in an autopilot flow, taken from the plan or, for a further loop, sized by the driver, each a fresh review from the base SHA, fixing every blocking finding plus the majors and mechanical nits that need no decision, filing the rest as issues at the end, and either marking the PR ready or stopping with the reason recorded. Use from orch-flow's review phase, and when re-entering a flow that is already sitting at that phase after a bounded stop. Not the review pass - one look by the same two reviewers with no loop around it, quick or standalone - which is the orch-review-pass skill.
 ---
 
 # Orchestrator review loop
 
 One loop, one session, a **budget** of iterations: the human names it before
-the first one runs, or in an autopilot flow the plan sets it. Every iteration
-is an independent look at the whole change; the loop fixes what is
-**blocking** and whatever **major** or **nit** needs no
+the first one runs, or in an autopilot flow the plan sets the first loop's and
+the driver sizes each further loop's, unless the human's reply names one.
+Every iteration is an independent look at the whole change; the loop fixes
+what is **blocking** and whatever **major** or **nit** needs no
 decision, runs its whole budget whatever any iteration finds, files every
 other major and nit as a GitHub issue when it ends, and ends in exactly one
 of two places: the PR marked **ready**, or a **bounded stop** with the reason
