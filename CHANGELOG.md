@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.15.2
+
+The GitHub adapter's conversion of a merged PR into the record its callers get names only the field it changes, the closing issues, and carries every other field over by name (#6723). A new merged-PR fact so needs no edit there. Behaviour does not change.
+
 ## 7.15.1
 
 The issue tracker doc's "List external PRs for triage" recipe works again (#6667). It asked `gh pr list` for the author's role, a field that command does not offer, so it stopped with an error and listed no PR. It now reads the open PRs through `gh api` and lists every one whose author is not the repo's owner, a member or a collaborator, including authors new to GitHub, whom the old recipe left out. The doc now explains how to pin a `gh api` call to the repo and its host once, under "Conventions".
