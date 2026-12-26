@@ -139,6 +139,34 @@ def test_a_breakage_with_no_failed_check_in_actions_is_filed_at_once(t):
         "- `deploy` has no log here: it is no GitHub Actions job.")
 
 
+def test_a_nameless_check_outside_actions_is_named_in_words(t):
+    t.broken(SeededCheck("fail", "", attempt=""))
+
+    assert t.tick() == 0
+    assert t.seed.title_of(FILED) == "The CI of main fails: a check with no name"
+    assert t.section("What failed") == (
+        "The checks that failed at the commit %s:\n\n- a check with no name" % TIP)
+    assert t.section("What the rerun did") == (
+        "- a check with no name was not rerun: it is no GitHub Actions job.")
+    assert t.section("The end of the log") == (
+        "- a check with no name has no log here: it is no GitHub Actions job.")
+
+
+def test_nameless_actions_jobs_are_named_in_words_and_once_in_the_title(t):
+    # The log of job 1 is empty, and that of job 2 cannot be read.
+    t.broken(failed(42, "", 2), failed(42, "  ", 2)._replace(job="2"))
+    t.seed.job_log(1, "")
+
+    assert t.tick() == 0
+    assert t.seed.title_of(FILED) == "The CI of main fails: a check with no name"
+    assert t.section("What failed").endswith(
+        ":\n\n- a check with no name: <https://github.com/acme/widgets/actions/runs/42/job/1>\n"
+        "- a check with no name: <https://github.com/acme/widgets/actions/runs/42/job/2>")
+    assert t.section("The end of the log") == (
+        "- The log of a check with no name is empty.\n"
+        "- The log of a check with no name could not be read: `log not found`")
+
+
 def test_a_mix_of_failed_refused_unfinished_and_outside_checks_says_what_became_of_each(t):
     t.broken(failed(42, attempt=2), failed(43, "docs"),
              SeededCheck("pending", "lint", attempt="3", run="44"),

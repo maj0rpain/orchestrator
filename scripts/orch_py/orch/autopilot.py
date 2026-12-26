@@ -138,13 +138,13 @@ required none. (25) Stale cleanup's stop names, as the session's log, only a
 file named in full as one, `<issue>-<phase>-<stamp>.log`, where bash took any
 `<issue>-<phase>-*.log`. (26) A stop gives the reason of a captured Pickup
 step (settled), the path of a side checkout whose state cannot be read
-(flow_values), the reason the plan's Budget could not be recorded and a
-session's final reply each as one code span, where bash gave the reasons and the
-path as they came and set the reply in asterisks. The departures of the modules
-these run through are named there: the Standing module's in orch/standing.py,
-those of Pickup's side checkout and the housekeeping's sweep in
-orch/side_checkout.py, and those of a gh failure's reason and of the gh
-adapter's reads in orch/gh.py.
+(flow_values), the reason the plan's Budget could not be recorded, the
+session log's path and a session's final reply each as one code span, where bash
+gave the reasons and the paths as they came and set the reply in asterisks. The
+departures of the modules these run through are named there: the Standing
+module's in orch/standing.py, those of Pickup's side checkout and the
+housekeeping's sweep in orch/side_checkout.py, and those of a gh failure's
+reason and of the gh adapter's reads in orch/gh.py.
 
 The helpers that the tick's several kinds of step share are held by the Tick
 step module (orch/tick_step.py), those ported from bash among them; their
@@ -1275,7 +1275,7 @@ def cleanup_stale(tick_run: TickRun, claims, labels_check: Callable[[], None],
         if backstop:
             detail = '%s - the session log says: "%s"' % (
                 detail[:-len(unknown)], backstop[len("autopilot run: "):])
-        detail += "; log: " + log if log else "; no session log"
+        detail += "; log: " + code_span(log) if log else "; no session log"
         tail = ("the next tick tries again; if the issue is gone for good, delete the claim ref"
                 " by hand: git push origin :" + claim_ref(int(claim.issue)))
         labels_check()
@@ -3286,7 +3286,7 @@ def session_end(tick_run: TickRun, issue: str, phase: str, log: str, rc: int, mi
     # The backstop line alone says that the launcher could not be started.
     ending = closing if ended is not None else "%s; %s" % (closing, NO_SESSION_RAN)
     return stop_attempts(tick_run, issue, log, ending, lambda chain: standing_stop(
-        chain, "failure", phase, detail + "log: " + log))
+        chain, "failure", phase, detail + "log: " + code_span(log)))
 
 
 def run_verb(ap: Autopilot, issue: str) -> int:

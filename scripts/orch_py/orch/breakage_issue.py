@@ -22,7 +22,7 @@ from typing import List, NamedTuple, Optional, Sequence, Tuple
 
 from orch.base_breakage import FailingCommit, newest_green
 from orch.base_ci import BaseCi
-from orch.ci import linked_job
+from orch.ci import NAMELESS_CHECK, check_span, linked_job
 from orch.common import first_line
 from orch.filed_finding import category_label
 from orch.gh import AuthoredIssue, CommitCheck, GhFailed, KeptRead, gh_reason
@@ -178,7 +178,7 @@ def failed_logs(gh, checks: Sequence[CommitCheck]) -> FailedLogs:
     logs: List[List[str]] = []
     missing = []
     for check in checks:
-        name = code_span(check.name)
+        name = check_span(check.name)
         job = linked_job(check.link)
         if not job:
             missing.append("%s has no log here: it is no GitHub Actions job." % name)
@@ -217,7 +217,8 @@ def breakage_read(gh, base: str, ci: BaseCi, failing: FailingCommit,
 def breakage_title(breakage: Breakage) -> str:
     """The issue's title: the base branch and the failed checks, cut at
     GitHub's limit."""
-    names = dict.fromkeys(" ".join(check.name.split()) for check in breakage.failing.checks)
+    names = dict.fromkeys(" ".join(check.name.split()) or NAMELESS_CHECK
+                          for check in breakage.failing.checks)
     title = "The CI of %s fails: %s" % (breakage.base, ", ".join(names))
     return title if len(title) <= TITLE_MAX else title[:TITLE_MAX - 1] + "…"
 
@@ -230,7 +231,7 @@ def bullets(items: Sequence[str]) -> str:
 def _check_item(check: CommitCheck) -> str:
     """The failed <check> with a link to its run, where it has one."""
     link = re.fullmatch(r"https?://[^\s<>]+", check.link)
-    return code_span(check.name) + (": <%s>" % check.link if link else "")
+    return check_span(check.name) + (": <%s>" % check.link if link else "")
 
 
 def _where_text(breakage: Breakage) -> str:
