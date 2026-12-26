@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.15.16
+
+The helpers of the watcher's merge batches are named for what they do, answer or start, the rule for a base branch's tip that cannot be read stands in one helper, and combining a batch returns why each PR it did not take is left out (#6848). It bundles #6816, #6817, #6818, #6820, #6826 and #6838. What the watcher does, says and shows does not change.
+
 ## 7.15.15
 
 The watcher's comments show text from outside as it is, and their next steps stay readable (#6860). A check name, a branch name, GitHub's reason for refusing a merge, a failed step's reason and a session's final reply now stand in a stop comment or a merge batch's give-up comment as inline code. Before, a check named `@octocat/build` mentioned that user, and a name with markdown in it was shown changed. When a question, a re-entry text, a list of dropped intents or a `sync-fail` reason leaves a code fence open, the fence is closed before the plugin's own lines, which GitHub used to show as code. A stop reason that begins with a code fence now starts on a line of its own, so its code is shown as code. The same quoted reasons appear in the watcher's log.
