@@ -752,10 +752,11 @@ def test_a_stop_while_a_git_fails_exits_130_and_prints_no_git_error(
 @SIGNALS
 def test_a_stop_as_the_temporary_directory_is_made_leaves_none_behind(
         bench, capfd, monkeypatch, signum):
+    real = tempfile.mkdtemp
     made = []
 
-    def made_then_stopped(*args, _real=tempfile.mkdtemp, **kwargs):
-        made.append(_real(*args, **kwargs))
+    def made_then_stopped(*args, **kwargs):
+        made.append(real(*args, **kwargs))
         signal.raise_signal(signum)
         return made[-1]
 
