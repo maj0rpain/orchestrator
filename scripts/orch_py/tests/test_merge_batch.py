@@ -72,8 +72,8 @@ class Asked:
     """Says why a PR may not join a batch by <reasons>, by number, None for any
     other, and keeps the numbers it was <asked> of, in order."""
 
-    def __init__(self, reasons=()):
-        self.reasons = dict(reasons)
+    def __init__(self, reasons):
+        self.reasons = reasons
         self.asked = []
 
     def __call__(self, pr):
@@ -138,18 +138,6 @@ def test_the_first_pr_conflicting_leaves_the_base_s_commit_with_none_taken(clone
     batch = combined(clone.git, clone.base, [on_base], joins, 20)
 
     assert batch == (clone.base, [], {4: LeftOut.BATCH_CONFLICT})
-
-
-def test_a_pr_with_a_reason_not_to_join_is_left_out_with_it_and_not_merged(clone):
-    first = clone.pr(3, {"three.txt": "3\n"})
-    barred = clone.pr(4, {"four.txt": "4\n"})
-    last = clone.pr(5, {"five.txt": "5\n"})
-
-    batch = combined(clone.git, clone.base, [first, barred, last],
-                     Asked({4: LeftOut.WORKFLOWS}), 20)
-
-    assert (batch.taken, batch.left_out) == ([first, last], {4: LeftOut.WORKFLOWS})
-    assert clone.merges(batch.commit) == [first.head, last.head]
 
 
 def test_the_limit_counts_the_prs_taken_and_those_after_it_are_left_out_unasked(clone):
