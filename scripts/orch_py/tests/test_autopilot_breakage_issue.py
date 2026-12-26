@@ -139,6 +139,34 @@ def test_a_breakage_with_no_failed_check_in_actions_is_filed_at_once(t):
         "- `deploy` has no log here: it is no GitHub Actions job.")
 
 
+def test_a_nameless_check_outside_actions_is_named_in_words(t):
+    t.broken(SeededCheck("fail", "", attempt=""))
+
+    assert t.tick() == 0
+    assert t.seed.title_of(FILED) == "The CI of main fails: a check with no name"
+    assert t.section("What failed") == (
+        "The checks that failed at the commit %s:\n\n- a check with no name" % TIP)
+    assert t.section("What the rerun did") == (
+        "- a check with no name was not rerun: it is no GitHub Actions job.")
+    assert t.section("The end of the log") == (
+        "- a check with no name has no log here: it is no GitHub Actions job.")
+
+
+def test_nameless_actions_jobs_are_named_in_words_and_once_in_the_title(t):
+    # The log of job 1 is empty, and that of job 2 cannot be read.
+    t.broken(failed(42, "", 2), failed(42, "  ", 2)._replace(job="2"))
+    t.seed.job_log(1, "")
+
+    assert t.tick() == 0
+    assert t.seed.title_of(FILED) == "The CI of main fails: a check with no name"
+    assert t.section("What failed").endswith(
+        ":\n\n- a check with no name: <https://github.com/acme/widgets/actions/runs/42/job/1>\n"
+        "- a check with no name: <https://github.com/acme/widgets/actions/runs/42/job/2>")
+    assert t.section("The end of the log") == (
+        "- The log of a check with no name is empty.\n"
+        "- The log of a check with no name could not be read: `log not found`")
+
+
 def test_a_mix_of_failed_refused_unfinished_and_outside_checks_says_what_became_of_each(t):
     t.broken(failed(42, attempt=2), failed(43, "docs"),
              SeededCheck("pending", "lint", attempt="3", run="44"),
@@ -432,6 +460,19 @@ def test_an_issue_that_is_no_trusted_one_of_this_base_does_not_count(t, spoil):
 
     assert t.tick() == 0
     assert t.filed() == [FILED]
+
+
+@pytest.mark.parametrize("base", ["foo\u00a0", "foo\u0085", "foo\u2028", "foo\u2029"],
+                         ids=["no-break-space", "next-line", "line-separator",
+                              "paragraph-separator"])
+def test_no_second_issue_is_filed_for_a_base_whose_name_ends_in_unicode_whitespace(t, base):
+    breakage_issue(t, 50, base=base)
+    t.broken(tip="5" * 40, name=base)
+    # The PR has the tick watch its base, whether or not issue #50 is known.
+    t.open_pr(7, 12, base=base)
+
+    assert t.tick() == 0
+    assert t.filed() == []
 
 
 def test_two_failing_bases_get_one_issue_each(t):

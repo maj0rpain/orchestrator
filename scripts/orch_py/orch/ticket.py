@@ -14,14 +14,20 @@ the pr noun's `pr open` and `pr publish` call too. The Blockers module
 grammar of `block` and `unblock`, and the comma list `publish --blocked-by`
 takes. orch.sh hands the noun to the package, and the bash ticket module is
 gone: each helper keeps the name it had there, with its messages and its order
-of steps, and no bash code calls into it. Two departures. Close, report, reset, retire and reclaim
+of steps, but for its departures from bash, and no bash code calls into it.
+Among those departures: close, report, reset, retire and reclaim
 read their number argument in canonical form (canonical_number), so the
 messages and paths naming it give it without leading zeros, where bash kept
 them as written; parent, next, list, block, unblock, exists and publish
 keep it as written; and merge refuses a number with a leading zero
-(ticket_worktree_number). And publish reads its body file whole where it
+(ticket_worktree_number). Publish reads its body file whole where it
 checks it, so one that cannot be read dies `could not read <path>` before any
-GitHub call, where bash had gh fail on it at the create.
+GitHub call, where bash had gh fail on it at the create. The clean-tree checks
+of merge, and of the teardown reclaim runs, read the working tree as
+BoundCheckout.tree_status does, whose docstring (orch/checkout.py) states how
+that departs. And the reason given for merge's failed rebase, and for a failed
+`git status` in the discard rule reclaim runs after its guard, is worded by
+git_reason, whose docstring (orch/git.py) states how that departs.
 
 run(argv, context) takes the arguments after `ticket`, as orch.sh hands them
 on, and the run's context, and returns the exit code; every error dies through orch.common.die. Its verbs

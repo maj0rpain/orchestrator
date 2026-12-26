@@ -32,7 +32,7 @@ def test_a_branch_recording_nothing_reads_an_empty_record():
                                          ("\u00a0", "\u00a0")],
                          ids=["padded", "empty", "whitespace-only", "valueless",
                               "ending-in-a-no-break-space", "no-break-space-alone"])
-def test_a_recorded_value_reads_stripped_and_a_blank_one_reads_as_none(value, base):
+def test_a_recorded_value_trims_ascii_whitespace_only_and_a_blank_one_reads_as_none(value, base):
     assert branch_record(recording(base=value), B).base == base
 
 

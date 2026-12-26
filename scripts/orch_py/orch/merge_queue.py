@@ -35,8 +35,8 @@ from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple, 
 
 from orch.base_ci import BaseReadings
 from orch.batch_pr import BatchPr
-from orch.ci import (PENDING_BUCKETS, VERDICT_FAILING, VERDICT_NONE, VERDICT_PENDING, checks_in,
-                     ci_classify, ci_counted)
+from orch.ci import (PENDING_BUCKETS, VERDICT_FAILING, VERDICT_NONE, VERDICT_PENDING, check_span,
+                     checks_in, ci_classify, ci_counted)
 from orch.gh import GhFailed
 from orch.markdown import code_span
 from orch.merge_approval import QueuedPr
@@ -155,12 +155,6 @@ def known_tip_holds(git, tip: Optional[str], sha: str) -> bool:
     return tip is not None and git.is_ancestor(sha, tip)
 
 
-def _check_spans(names: Sequence[str]) -> str:
-    """The check <names> for a comment, each a code span of its own, and a
-    blank one, which no code span can show, said in words."""
-    return ", ".join(code_span(name) if name.strip() else "one with no name" for name in names)
-
-
 def turn_of(gh, bases: BaseReadings, pr: Union[QueuedPr, BatchPr], grace: float,
             fix: bool, failure_waits_for_pending: bool = False) -> Turn:
     """What the turn of <pr>, one of its base's queue or a batch PR, comes to on this
@@ -186,13 +180,13 @@ def turn_of(gh, bases: BaseReadings, pr: Union[QueuedPr, BatchPr], grace: float,
     failed = verdict.details
     pending = checks_in(checks, PENDING_BUCKETS)
     if verdict.word == VERDICT_PENDING or (failure_waits_for_pending and pending):
-        why = WAITED_OUT + "checks are still pending: " + _check_spans(pending)
+        why = WAITED_OUT + "checks are still pending: " + ", ".join(map(check_span, pending))
         if failed:
-            why += ", and others failed: " + _check_spans(failed)
+            why += ", and others failed: " + ", ".join(map(check_span, failed))
         return Turn(Move.WAIT_LIMITED, why, WAIT_MAX, own=True, ci=VERDICT_PENDING,
                     failed=failed)
     if verdict.word == VERDICT_FAILING:
-        why = "its checks failed: " + _check_spans(failed)
+        why = "its checks failed: " + ", ".join(map(check_span, failed))
         if base.still_runs and not fix:
             return Turn(Move.WAIT_LIMITED, why, WAIT_MAX, ci=VERDICT_FAILING,
                         failed=failed)

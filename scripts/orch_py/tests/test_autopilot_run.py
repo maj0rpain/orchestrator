@@ -254,7 +254,7 @@ def test_a_session_that_exits_with_its_claim_held_is_a_failure_stop(w):
     assert w.labels() == HUMAN
     assert w.seed.claim_held(7) is False
     assert "session output line" in w.log()
-    assert ("Autopilot failed in the spec phase: the session exited with code 3; log: %s\n"
+    assert ("Autopilot failed in the spec phase: the session exited with code 3; log: `%s`\n"
             % w.log_path()) in w.last_comment()
     assert w.limit() is None
 
@@ -572,7 +572,7 @@ def test_other_limit_wordings_are_a_failure_with_no_limit_file(w, wording):
     ended(w, ndjson_with(wording))
 
     assert (kind(w), w.limit()) == ("failure", None)
-    assert ("Autopilot failed in the spec phase: the session exited with code 1; log: %s\n"
+    assert ("Autopilot failed in the spec phase: the session exited with code 1; log: `%s`\n"
             % w.log_path()) in w.last_comment()
 
 
@@ -586,7 +586,7 @@ def test_other_limit_wordings_are_a_failure_with_no_limit_file(w, wording):
 def test_an_exit_0_session_s_final_reply_is_quoted_as_inline_code(w, reply, quoted):
     ended(w, result_log(reply), 0)
 
-    assert ("the session exited with code 0; it ended on: `%s`; log: %s"
+    assert ("the session exited with code 0; it ended on: `%s`; log: `%s`"
             % (quoted, w.log_path())) in w.last_comment()
 
 
@@ -594,7 +594,7 @@ def test_an_empty_final_reply_keeps_the_plain_failure_comment(w):
     ended(w, result_log(""), 0)
 
     assert "it ended on" not in w.last_comment()
-    assert "the session exited with code 0; log: %s" % w.log_path() in w.last_comment()
+    assert "the session exited with code 0; log: `%s`" % w.log_path() in w.last_comment()
 
 
 # The pinned dates are in July, away from a clock change, but for the clock-change
@@ -1017,6 +1017,17 @@ def test_a_stop_whose_every_attempt_fails_keeps_the_claim_and_writes_one_backsto
         "autopilot run: the stop chain failed after 3 attempts - limit stop: The session stopped"
         " on a usage limit")
     assert w.log().splitlines()[-1].endswith("; the session exited with code 1")
+
+
+def test_the_backstop_of_a_failure_stop_holds_the_log_s_path_as_its_comment_quotes_it(w):
+    w.seed.fail("adapter_issue_relabel", "HTTP 500 relabel")
+    w.starter.exit = 3
+
+    assert w.run() == 1
+    assert w.log().splitlines()[-1] == (
+        "autopilot run: the stop chain failed after 3 attempts - failure: Autopilot failed in the"
+        " spec phase: the session exited with code 3; log: `%s`; the session exited with code 3"
+        % w.log_path())
 
 
 def test_a_stop_chain_that_fails_before_noting_its_stop_writes_the_fallback_backstop(

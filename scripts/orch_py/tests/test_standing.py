@@ -523,8 +523,8 @@ def test_reenter_failing_partway_names_the_writes_that_landed_the_claim_held(
 PAUSE = "2026-01-01T01:00:00Z"
 
 
-def limit_stop(chain, cause="", reset=""):
-    standing_limit_stop(chain, "spec", reset, PAUSE, 1, "log", cause)
+def limit_stop(chain, cause="", reset="", log="log"):
+    standing_limit_stop(chain, "spec", reset, PAUSE, 1, log, cause)
 
 
 def test_a_usage_limit_stop_adds_limited_comments_and_releases(seed, chain_of):
@@ -537,7 +537,7 @@ def test_a_usage_limit_stop_adds_limited_comments_and_releases(seed, chain_of):
         marker_of("limited", "spec") + "\nThe session stopped on a usage limit in the spec phase;"
         " it gave no reset time, so the watcher falls back to a one-hour limit pause, until "
         + PAUSE + ".\n\nThe issue is labelled orch:limited; retry 1 of 2, started once the limit"
-        " pause has passed.\n\nLog: log\n"]
+        " pause has passed.\n\nLog: `log`\n"]
 
 
 def test_the_second_limit_stop_in_a_row_stays_limited(seed, chain_of):
@@ -561,7 +561,7 @@ def test_the_third_limit_stop_in_a_row_is_a_needs_human_failure_stop(seed, chain
     assert seed.comments_of(67)[-1].startswith(
         marker_of("failure", "spec") + "\nAutopilot failed in the spec phase: the session"
         " stopped on a usage limit (the session gave no reset time) and exited with code 1, the"
-        " third in a row in the spec phase; log: log\n")
+        " third in a row in the spec phase; log: `log`\n")
 
 
 @pytest.mark.parametrize("prepare, reason", [
@@ -591,7 +591,7 @@ def test_a_github_limit_stop_adds_no_label_and_names_the_rate_limit_and_its_rese
     assert seed.comments_of(95) == [
         marker_of("limited", "spec", "github") + "\nThe session stopped on the GitHub API rate"
         " limit in the spec phase, which resets " + PAUSE + ".\n\nRetry 1 of 2: the issue is"
-        " picked up again by the next tick, no label is added.\n\nLog: log\n"]
+        " picked up again by the next tick, no label is added.\n\nLog: `log`\n"]
 
 
 def test_the_third_limit_stop_whatever_its_causes_fails_naming_the_github_cause(
@@ -605,6 +605,22 @@ def test_the_third_limit_stop_whatever_its_causes_fails_naming_the_github_cause(
     assert (flags(seed, 97), seed.claim_held(97)) == (("spec", False, True, False), False)
     assert ("stopped on the GitHub API rate limit (resets %s) and exited with code 1, the third"
             " in a row" % PAUSE) in seed.comments_of(97)[-1]
+
+
+@pytest.mark.parametrize("earlier, cause, words", [
+    (0, "", "\n\nLog: "),
+    (0, "github", "\n\nLog: "),
+    (2, "", "the third in a row in the spec phase; log: "),
+], ids=["a usage limit", "a GitHub rate limit", "the third in a row"])
+def test_a_limit_stop_shows_a_log_path_with_markdown_in_it_whole_as_code(
+        seed, chain_of, earlier, cause, words):
+    tr_seed(seed, 98, "orch:spec", "orch:running")
+    for day in range(earlier):
+        seed.comment(98, "o", "2026-01-0%dT00:00:00Z" % (day + 1), marker_of("limited", "spec"))
+
+    limit_stop(chain_of(98), cause, PAUSE, log="/_build_/*all*/a`b/7.log")
+
+    assert words + "``/_build_/*all*/a`b/7.log``\n" in seed.comments_of(98)[-1]
 
 
 # --- the resumable chain ---------------------------------------------------------------

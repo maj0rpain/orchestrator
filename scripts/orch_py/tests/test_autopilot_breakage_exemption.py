@@ -85,6 +85,15 @@ def test_the_fix_of_another_base_s_breakage_waits_as_any_other_pr(q):
     assert q.merged(14) == [False]
 
 
+def test_the_fix_of_a_failing_base_whose_name_ends_in_a_no_break_space_is_merged(q):
+    q.base(TIP, name="foo\u00a0")
+    q.approved(9, 14, base="foo\u00a0")
+    repairs(q, 9, base="foo\u00a0")
+
+    assert q.tick() == 0
+    assert q.merged(14) == [True]
+
+
 def test_an_unapproved_fix_is_not_merged(q):
     q.approved(9, 14)
     repairs(q, 9)

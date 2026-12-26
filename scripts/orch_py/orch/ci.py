@@ -46,7 +46,7 @@ from orch.common import (ORCH_DIR_NAME, die, is_number, lines_print, plain_numbe
                          require_poll_knobs, warn)
 from orch.flow_state import recorded_number
 from orch.gh import Check, CommitCheck, GhFailed, PrLook, gh_reason
-from orch.markdown import code_block
+from orch.markdown import code_block, code_span
 from orch.wait import Guard, StoredTotal, still_running, wait_block
 
 # --- the CI gate ---------------------------------------------------------------
@@ -89,10 +89,23 @@ def linked_job(link: str) -> str:
     return found.group(1) if found else ""
 
 
+# What a check whose name is empty or only whitespace is called in a comment or
+# an issue.
+NAMELESS_CHECK = "a check with no name"
+
+
+def check_span(name: str) -> str:
+    """The check <name> as a comment names it: a code span, or, for a blank
+    name, which no code span can show, the words NAMELESS_CHECK."""
+    return code_span(name) if name.strip() else NAMELESS_CHECK
+
+
 def ci_names_block(names: Sequence[str]) -> str:
     """The checks <names> as a comment lists them: one a line in a code block,
-    so that a name, which others chose, @mentions nobody."""
-    return code_block(["- " + " ".join(name.split()) for name in names], "text")
+    so that a name, which others chose, @mentions nobody, and a blank one said
+    in words."""
+    return code_block(["- " + (" ".join(name.split()) or NAMELESS_CHECK) for name in names],
+                      "text")
 
 
 # The verdict words, printed as they are: every Verdict carries one. A

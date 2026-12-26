@@ -1,5 +1,29 @@
 # Changelog
 
+## 7.15.18
+
+A usage pause file that cannot be read no longer stops the watcher's tick from reading the `needs-human` issues for the status file, a read that a usage pause does not hold (#6885). Nor does the tick say any more that the status file keeps its last `needs-human` issues because of a pause file that read does not need: the usage pause's, an early pause's while the GitHub limit pause holds, or the graphql pool's early pause's while the core pool's holds. It still names a file it cannot read where it needs it. The rule on which pauses hold this read and the merge queue's looks between two ticks now stands in one predicate.
+
+Section 3 of the coding standards is narrowed to the functions a variable's own file defines at file level or imports, the only ones a variable can shadow (#6940). It bundles #6886 and #6933. The section forbade the name of "a function defined at file level" without saying in which file, and gave `now` as an example, so a local `now` was reported where nothing was shadowed. `now` is now the example of a free name, in any file that neither imports it nor defines its own at file level. The exception for a pytest fixture's name covers a file that imports the fixture too. No variable is renamed and no command behaves differently.
+
+What the watcher posts to GitHub shows a session log's path and a check with no name correctly (#6941). Every stop comment that names the session log now shows its path as inline code, so a checkout path with underscores, asterisks or backticks in it is no longer read as markdown (#6924). A failed or pending check whose name is empty or only whitespace is called "a check with no name" in the issue of a base breakage, its title included, in a base notice and a CI stop, and in the merge queue's reasons, which said "one with no name" (#6927). The watcher's own log lines keep the plain path, and a check that has a name is shown as before.
+
+A branch whose name holds Unicode whitespace that git allows, such as a no-break space or U+2028, is read whole in two more places (#6942). It bundles #6869, #6870 and #6871. The reflog of a branch whose name holds U+0085, U+2028 or U+2029 no longer reads as empty, so the CI wait counts its grace from the push and base sync knows every tip this clone has seen. The watcher recognises the issue it filed for the breakage of a base branch whose name holds any such whitespace: it files no second one, merges the fix while the base fails, and starts autopilot on the issue with that base recorded. Issues already open are recognised too, and every other branch name reads as before.
+
+In the merge queue's steps, each call that pushes a merge batch's branch, opens its PR, gives a batch up or deletes a leftover batch branch now has a statement of its own, with a comment that says what it writes (#6944). Before, some stood as the second half of a compound condition, and one hid behind a helper whose name only asked whether the base waits. It bundles #6892 and #6932. What the watcher does, says and shows does not change.
+
+The docstrings of the Python package say truthfully where it departs from the bash it replaced (#6945). Those of the branch, ticket, ticket-worktree, review, init, doctor, issue and spec nouns now point to the functions that state how the working tree is read, how a git failure is worded and how a done flow is archived, and `side-checkout add`'s name its longer message for a failed `git worktree add`. It bundles #6909, #6910 and #6911. Only docstring text changes: no behaviour or message does.
+
+Two notes in the queue status module say which title a PR record holds, and why (#6946). The docstring of `_work_item` says that each PR has the newest title known of it by its number, as the one in the subject may be missing or older. A comment in `_unapproved_read` says that its `FlowPr` holds the issue's title in place of the PR's on purpose, as that list shows the issue's title. Only a docstring and a comment changed; behaviour does not change.
+
+Three names in the code the watcher's tick runs say what they hold: the check of whether an approval record is of the PR's head or may yet be moved there, the answer of the tick's merge queue part, and the merge queue's status where the status file stands beside it (#6947). It bundles #6887, #6888 and #6936. What the watcher does, writes, logs and shows does not change.
+
+The docs say who chooses the review loop's budget in every kind of flow (#6948). The Review section of how-it-works and the `orch-review` skill's description and opening paragraph now name the human in an interactive flow, and in an autopilot flow the plan for the first loop and the driver for a further one. One named only the human, and two left out the driver. The skill's opening also says that a budget the human's reply names wins. It bundles #6913 and #6914. How a budget is chosen does not change.
+
+The module map and the ticket worktree module's docstring name the verbs that reach the helpers for a ticket's saved report: the ticket noun's report, reset, retire and reclaim (#6949). It bundles #6876 and #6877. The ticket tests take a saved report's location from the shared test helpers. Nothing `orch.sh` does or prints changes.
+
+Three helpers of the lens bench and merge batch tests read plainly (#6950). The real `mkdtemp` is saved in a local above its stand-in, the one test that used the class `Asked` holds its reasons and the numbers asked about itself, and the helper that leaves no PR out is named `no_reason`. It bundles #6878, #6891 and #6893. Every test keeps its name, its cases and what it asserts. The change is test-only: nothing the plugin does changes.
+
 ## 7.15.17
 
 The issue tracker doc introduces its pull request recipes as "these recipes" (#6865). It called them the `gh pr` equivalents, which is not true of the recipe that lists external PRs for triage, a `gh api` call. The recipes are unchanged.

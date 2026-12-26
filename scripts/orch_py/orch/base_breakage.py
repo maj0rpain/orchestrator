@@ -19,7 +19,7 @@ from typing import Dict, Iterator, List, Mapping, NamedTuple, Optional, Sequence
 
 from orch.autopilot_session import iso_epoch
 from orch.base_ci import BaseCommits, being_rerun, commit_verdict, was_rerun
-from orch.ci import linked_run
+from orch.ci import check_span, linked_run
 from orch.gh import CommitCheck, GhFailed, refusal_reason
 from orch.markdown import code_span
 
@@ -159,5 +159,5 @@ def rerun_results(gh, failing: FailingCommit, refused: Mapping[int, str],
         if not result:
             return None
         results.append(result)
-    return results + ["%s was not rerun: it is no GitHub Actions job." % code_span(check.name)
+    return results + ["%s was not rerun: it is no GitHub Actions job." % check_span(check.name)
                       for check in failing.checks if not linked_run(check.link)]

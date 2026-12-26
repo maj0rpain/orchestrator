@@ -9,7 +9,10 @@ reads, a relative path under an unbound fake, and the detached-HEAD refusal's
 exit code and suffix.
 Each failure message is the deleted bash Checkout module's, from its own
 helpers or those deleted with the bash branch noun, or the deleted bash
-ticket-worktree module's, verbatim."""
+ticket-worktree module's, verbatim, save those of two kinds of case. One shows
+a departure, where bash's message differed, such as tree_status's for a failed
+`git status` whose first line is blank. The other has no bash original at all,
+such as the discard's refusal over what git clean left."""
 from __future__ import annotations
 
 import shutil

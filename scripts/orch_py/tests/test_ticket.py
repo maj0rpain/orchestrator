@@ -6,12 +6,10 @@ and `ticket exists`, `ticket block`, `ticket unblock`, `ticket retire` and
 injection under the bash operation name."""
 from __future__ import annotations
 
-import os
-
 import pytest
 
-from conftest import (FOREIGN_PARENT_NONE, GH_502, blocker_line, died_of, fake, save_report,
-                      snapshot, sub_issue_line)
+from conftest import (FOREIGN_PARENT_NONE, GH_502, blocker_line, died_of, fake, report_path,
+                      save_report, snapshot, sub_issue_line)
 from orch.gh import SubIssue
 from orch.ticket import (blocked_by_section_numbers, has_ticket_heading,
                          rewrite_blocked_by_section, strip_ticket_sections, ticket_block,
@@ -497,7 +495,7 @@ def test_retire_closes_comments_unlinks_and_cuts_the_breakdown(seed, retiring):
     assert seed.comments_of(22) == [RETIRED_BY_REDO]
     assert seed.sub_issues_of(14) == []
     assert seed.body_of(14) == "# Spec\n\nBody.\n"
-    assert sorted(os.listdir(str(retiring / ".orchestrator" / "reports"))) == ["99.md"]
+    assert reports(retiring) == ["99.md"]
     assert not (retiring / ".orchestrator" / "breakdown" / "14").exists()
 
 
@@ -568,7 +566,7 @@ def resetting(seed, tmp_path):
 
 
 def reports(root):
-    return sorted(os.listdir(str(root / ".orchestrator" / "reports")))
+    return sorted(p.name for p in report_path(root, 14).parent.iterdir())
 
 
 def states(seed, *numbers):

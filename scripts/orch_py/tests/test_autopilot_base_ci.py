@@ -163,6 +163,15 @@ def test_a_check_whose_name_holds_a_mention_stands_in_the_notice_s_code_block(t)
         "```text\n- @octo ```\n```", "````text\n- @octo ```\n````")]
 
 
+def test_a_failed_check_with_no_name_is_listed_in_the_notice_in_words(t):
+    t.pr(7, 12)
+    t.seed.commit_checks(TIP, FAILED, ("fail", ""))
+
+    assert t.tick() == 0
+    assert t.seed.pr_comments_of(12) == [
+        notice_text(head_of(12), TIP, "suite", "a check with no name")]
+
+
 # --- which PRs, and which failure -----------------------------------------------------
 
 
