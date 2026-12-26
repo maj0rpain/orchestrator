@@ -3,7 +3,10 @@ directly - and add, the issue lookup and the sweep, against real
 repositories under tmp_path: git's worktree semantics are git's, so no fake
 models them; of the git-reading cases, only the teardown's unreadable
 worktree list runs on FakeGit, as a real repository's cannot be made to fail
-there. Each message is the one the bash side-checkout noun gave, verbatim."""
+there. The cases and their messages are the bash side-checkout noun's - save
+the cases of orch.side_checkout's departures from bash, which have no bash
+original, among them the teardown of a flow-less side checkout refused over a
+ticket worktree left under it, and over a worktree list that cannot be read."""
 from __future__ import annotations
 
 import os

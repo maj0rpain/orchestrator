@@ -44,6 +44,9 @@ without them in the warnings about its read, where bash kept it as written.
 Fifth, add finishes an unfinished add, where bash refused its path, and
 refuses a name another run is still adding; the name for a picked-up issue
 follows it in both.
+Each of the five shows through more than one of the module's functions, so
+they are stated here alone. Each function's docstring names its own departures
+beyond them, or points to the owner that states them.
 """
 from __future__ import annotations
 
@@ -280,17 +283,23 @@ class VerdictReads(NamedTuple):
 def verdict_reads(git, default: Callable[[], str], setting: Callable[[], str]) -> VerdictReads:
     """One sweep's VerdictReads through the git adapter <git>, which reads
     the branch records, <default> answering the default branch and <setting>
-    the base setting: the one place the base memo is made."""
+    the base setting: the one place the base memo is made.
+
+    A departure from bash, for the sweep, add and doctor, which all read
+    through it: a git config that cannot be read is a death, which stops add
+    or its sweep, where bash read the base setting or the branch's record as
+    unset."""
     return VerdictReads(default, functools.cache(lambda: base_in_effect(setting, default)),
                         functools.cache(lambda: branch_records(git)))
 
 
 def side_checkout_finished(gh, git, checkout: Checkout, reads: VerdictReads) -> Verdict:
     """Whether the side checkout <checkout>, as the checkout scan found it, is
-    finished, as bash side_checkout_finished judged it, save the flow arm's
-    branch test, the module docstring's second departure - the sweep's own
-    test and the glossary's **Finished**: the verdict side_checkout_verdict
-    gives, without its branch."""
+    finished - the sweep's own test and the glossary's **Finished**: the
+    verdict side_checkout_verdict gives, without its branch. As bash
+    side_checkout_finished judged it, save the flow arm's branch test, the
+    module docstring's second departure, and the verdict's others, which
+    side_checkout_verdict's docstring points to."""
     return side_checkout_verdict(gh, git, checkout, reads)[0]
 
 
@@ -311,7 +320,15 @@ def side_checkout_verdict(gh, git, checkout: Checkout, reads: VerdictReads
     branch's own PRs say. Read
     through the gh adapter <gh> and the git adapter <git>. A git status that
     cannot run is unread, as an unreadable GitHub is, so nothing is removed
-    on a tree that could not be read."""
+    on a tree that could not be read.
+
+    As bash side_checkout_finished judged it, save departures stated at their
+    owners: the branch test, the module docstring's second; untracked files
+    counted, BoundCheckout.tree_status (orch/checkout.py); the wording of a
+    failed `git status`, git_reason (orch/git.py); how a branch's merged PRs
+    are listed and what a gh failure's reason says, the gh adapter's module
+    docstring (orch/gh.py); and a git config that cannot be read,
+    verdict_reads."""
     path = checkout.path
     status, why = BoundCheckout.at(git, path).tree_status()
     if status is None:
@@ -365,7 +382,9 @@ def side_checkout_remove_worktree(main: BoundCheckout, side: BoundCheckout, here
     has none to give - and dies with it under the `die` <policy>; under
     `warn` it warns and gives False.
     The teardown's other refusals, raised as ArchiveRefused before this
-    removal, are worded by side_checkout_archive_and_remove's callers."""
+    removal, are worded by side_checkout_archive_and_remove's callers.
+    How the reason departs from bash's, git_reason's docstring (orch/git.py)
+    states."""
     refused = main.git.worktree_remove(side.directory)
     if refused is not None:
         message = ("could not remove side checkout %s: %s - left as it stands. Commit or"
@@ -399,7 +418,12 @@ def side_checkout_archive_and_remove(main: BoundCheckout, side: BoundCheckout, h
     checkout holding no flow, or the worktree list could not be read - lets
     the ArchiveRefused through, the worktree standing whatever the policy,
     for the caller to word. A made archive is noted here, before the
-    removal."""
+    removal.
+
+    A departure from bash: a flow-less side checkout with ticket worktrees
+    left under it is kept, and so is one when the worktree list cannot be
+    read, where bash's teardown checked neither, so its sweep removed the
+    side checkout with them."""
     if checkout_has_flow(side.directory):
         stdout_write(archive_flow(side, here_root, clock, home=main.directory) + "\n")
     else:
@@ -509,11 +533,8 @@ def _in_main_checkout(main_root: str) -> Iterator[None]:
 
 def side_checkout_close_missed(side_run: SideCheckoutRun, path: str, branch: str) -> None:
     """The merged-PR backstop (#2477) for a checkout the sweep judged
-    finished, run before it is archived or removed, as bash
-    side_checkout_close_missed ran it, save the module docstring's fourth
-    departure and what side_checkout_add's docstring says of the close and of
-    a gh failure's reason. A flow's issue and PR are the ones its state
-    records; a flow-less checkout's PR is the newest merged from <branch>
+    finished, run before it is archived or removed. A flow's issue and PR are
+    the ones its state records; a flow-less checkout's PR is the newest merged from <branch>
     and its issue the one a `quick/<issue>-` branch names - any other branch
     is skipped. Reads the issue's state through gh's state-and-labels read,
     and closes it, when open, through orch.merged_close's
@@ -522,7 +543,15 @@ def side_checkout_close_missed(side_run: SideCheckoutRun, path: str, branch: str
     and the recorded value, and closes nothing. <side_run> is the sweep's,
     at the main checkout (at_main), since the sweep may already have removed
     the checkout the command ran in. A failed read or close warns and never
-    fails the sweep: a death in the close is the close's alone."""
+    fails the sweep: a death in the close is the close's alone.
+
+    As bash side_checkout_close_missed ran it, save the module docstring's
+    fourth departure and one of its own: a recorded issue that is no plain
+    number is passed over, where bash asked GitHub for it and warned. Two
+    more are stated at their owners: the read of a recorded PR,
+    close_missed_finish_read (orch/merged_close.py); and how its reads fail,
+    what a gh failure's reason says and an issue read whose answer does not
+    parse, the gh adapter's module docstring (orch/gh.py)."""
     if checkout_has_flow(path):
         state = flow_state_get_many(flow_state_file(path), ("issue", "pr"))
         if state is None or not state["issue"] or not state["pr"]:
@@ -556,14 +585,10 @@ def side_checkout_close_missed(side_run: SideCheckoutRun, path: str, branch: str
 
 def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun,
                         reads: Optional[VerdictReads] = None) -> int:
-    """`side-checkout prune`, the sweep behind /orchestrator:finish, as the
-    bash noun ran it, save the module docstring's second departure, a flow
-    checkout off its flow's branch left standing, its fourth, how the
-    merged-PR close reads a recorded PR, and what side_checkout_add's
-    docstring says of the sweep, of a gh failure's reason and of a git config
-    that cannot be read. Every verdict is read
-    first, so a GitHub that cannot be read removes nothing at all. Then each finished side checkout,
-    in git's order, has its merged-PR close run, its flow archived into the
+    """`side-checkout prune`, the sweep behind /orchestrator:finish. Every
+    verdict is read first, so a GitHub that cannot be read removes nothing at
+    all. Then each finished side checkout, in git's order, has its merged-PR
+    close run, its flow archived into the
     main checkout, its worktree removed - never with force - and its local
     branch deleted with -D, which -d would refuse for a squash merge; a
     failure is reported, that checkout left as it stands, and the sweep
@@ -582,7 +607,20 @@ def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun,
     the main checkout (at_main). Before the first removal the repo pin, which
     reads origin through the adapter it was made on, resolves, and the gh
     adapter's GitHub limit record is answered the main checkout: no read
-    runs in a checkout the sweep removed."""
+    runs in a checkout the sweep removed.
+
+    As the bash noun ran it, save the module docstring's second departure, a
+    flow checkout off its flow's branch left standing, its fourth, how the
+    merged-PR close reads a recorded PR, and one of its own: an archive
+    refused over ticket worktrees names each one left and the command that
+    removes it, where bash gave the refusal's first line alone. The rest are
+    stated at their owners: the wording of a refused branch delete,
+    git_reason (orch/git.py); and those of the verdict
+    (side_checkout_verdict), of its reads (verdict_reads), of the teardown
+    (side_checkout_archive_and_remove, and side_checkout_remove_worktree for
+    a refused removal), of the archive (orch.archive's archive_flow) and of
+    the merged-PR close (side_checkout_close_missed), each in or through its
+    own docstring."""
     if argv:
         die(PRUNE_USAGE)
     root, clock = side_run.root, side_run.clock
@@ -915,41 +953,8 @@ def _fresh_add(main: BoundCheckout, path: str, base: str, record: str, issue: st
 
 
 def side_checkout_add(argv: Sequence[str], side_run: SideCheckoutRun) -> str:
-    """`side-checkout add <slug> [--issue N]`, as the bash noun ran it, save
-    the module docstring's five departures: the first, --issue's number
-    written into the marker in canonical form; the second, its sweep leaving
-    standing a flow checkout off its flow's branch; the third, a name git
-    still records a worktree at refused; the fourth, how its sweep's
-    merged-PR close reads a recorded PR; and the fifth, an unfinished add
-    finished and a name another run is still adding refused. Beyond those
-    five, a git config that cannot be read stops add or its sweep, where bash
-    read the base setting or the branch's record as unset; a failed fetch of the base branch shows
-    git's own error above add's refusal, where bash dropped it; and with no
-    Repo that resolves, a sweep that must ask GitHub fails with the remedy and
-    add goes on to make the side checkout, where bash's add died with the
-    remedy and made nothing. Its sweep has more. It keeps a flow-less side
-    checkout with ticket worktrees left under it, where bash removed it with
-    them. It words a failed
-    `git status` and a refused archive, removal or branch delete more fully:
-    an archive refused over ticket worktrees names each one left and the
-    command that removes it, where bash gave the refusal's first line alone, and
-    a git failure gives git's first line that is not blank, or `git gave no
-    reason` where git printed none, where bash gave the first line as it was and
-    left the reason empty when there was none. It archives a flow into a
-    directory
-    of its own, where bash shared one with a flow of the same slug archived in
-    the same second, and refuses the archive when `.orchestrator/` cannot be
-    listed, where bash archived state.json alone. It counts untracked files
-    whatever git's `status.showUntrackedFiles` says, where bash followed it.
-    It lists a branch's merged PRs up to the issue-list limit and warns at the
-    cut, where bash cut at gh's own default and said nothing. And its merged-PR
-    close reads a flow's recorded PR alone, where bash read when the issue was
-    created and every PR merged since, and passes over a recorded issue that is
-    no plain number, where bash asked GitHub for it and warned. What a gh
-    failure's reason says apart from bash, in the sweep and its merged-PR
-    close, and how the close's issue read takes an answer that does not parse,
-    orch/autopilot.py names. What it does: the finished sweep first, its report
-    on stderr, a failed one warned of and never stopping add; then a worktree
+    """`side-checkout add <slug> [--issue N]`: the finished sweep first, its
+    report on stderr, a failed one warned of and never stopping add; then a worktree
     under the main checkout's side checkouts directory, on no branch
     at origin/<base>, the base branch in effect, freshly fetched - git refuses
     one branch in two worktrees, and the main checkout usually holds the base -
@@ -969,7 +974,20 @@ def side_checkout_add(argv: Sequence[str], side_run: SideCheckoutRun) -> str:
     failed marker write takes the fresh worktree back out, and the record
     with it, unless git refuses to remove it, when both stay (_worktree_made),
     as both do when an unfinished add's marker cannot be written
-    (_unfinished_add_finish)."""
+    (_unfinished_add_finish).
+
+    As the bash noun ran it, save the module docstring's five departures: the
+    first, --issue's number written into the marker in canonical form; the
+    second, its sweep leaving standing a flow checkout off its flow's branch;
+    the third, a name git still records a worktree at refused; the fourth, how
+    its sweep's merged-PR close reads a recorded PR; and the fifth, an
+    unfinished add finished and a name another run is still adding refused.
+    It has two of its own. A failed fetch of the base branch shows git's own
+    error above add's refusal, where bash dropped it. And with no Repo that
+    resolves, a sweep that must ask GitHub fails with the remedy and add goes
+    on to make the side checkout, where bash's add died with the remedy and
+    made nothing. The rest are stated at their owners: a git config that
+    cannot be read, verdict_reads; and its sweep's, side_checkout_prune."""
     if not argv or not argv[0]:
         die(ADD_USAGE)
     slug, rest, issue = argv[0], list(argv[1:]), ""
@@ -1063,21 +1081,25 @@ def issue_verb(argv: Sequence[str], git) -> int:
 
 
 def remove_verb(argv: Sequence[str], git, root: str, clock: Callable[[], float]) -> int:
-    """`side-checkout remove <slug>`, as the bash noun ran it, save how it
-    counts untracked files, archives a flow and words a git failure, each as
-    side_checkout_add's docstring says of its sweep; a refused archive, and a
-    refusal over ticket worktrees, showed its whole message in bash too. It
-    removes side checkout <slug> by hand, never with force, through the main
-    checkout. Every refusal runs before anything moves, in this order: the
-    usage, an unknown slug (no worktree has <main-root>/.orchestrator/
-    checkouts/<slug>, the slug normalised as add normalises it, as its top
+    """`side-checkout remove <slug>`: removes side checkout <slug> by hand,
+    never with force, through the main checkout. Every refusal runs before
+    anything moves, in this order: the usage, an unknown slug (no worktree has
+    <main-root>/.orchestrator/checkouts/<slug>, the slug normalised as add normalises it, as its top
     level), a worktree without the marker, uncommitted changes or untracked
     files, and ticket worktrees left inside it - that last refused by the
     teardown site, side_checkout_archive_and_remove, which guards every
     caller. Then any flow is archived into the main checkout, its directory
     shown from <root>, and the worktree is removed, the branch left in
     place; a refused teardown dies with the refusal's full message, removing
-    nothing, and a failed removal dies with the archive standing."""
+    nothing, and a failed removal dies with the archive standing.
+
+    As the bash noun ran it, save departures stated at their owners: how
+    untracked files are counted and a failed `git status` is worded,
+    BoundCheckout.tree_status (orch/checkout.py); how a flow is archived,
+    orch.archive's archive_flow; and how a refused removal is worded,
+    side_checkout_remove_worktree. The refusal over ticket worktrees is none:
+    bash's remove made it too, flow or no flow, and showed it, as any refused
+    archive, whole."""
     if len(argv) != 1:
         die(REMOVE_USAGE)
     here = _here()
