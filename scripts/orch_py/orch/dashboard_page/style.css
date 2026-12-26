@@ -67,12 +67,18 @@ ul {
   list-style: none;
 }
 
-li {
-  margin-bottom: 0.5rem;
+/* The look of a card. */
+li,
+.repo,
+#chosen_repo {
   padding: 0.6rem 0.8rem;
   border: 1px solid var(--line);
   border-radius: 0.5rem;
   background: var(--card);
+}
+
+li {
+  margin-bottom: 0.5rem;
 }
 
 p {
@@ -170,9 +176,6 @@ button {
   width: auto;
   max-width: 100%;
   padding: 0.3rem 0.7rem;
-  border: 1px solid var(--line);
-  border-radius: 0.5rem;
-  background: var(--card);
 }
 
 .repo .title {
@@ -198,10 +201,6 @@ button {
 
 #chosen_repo {
   margin-top: 0.5rem;
-  padding: 0.6rem 0.8rem;
-  border: 1px solid var(--line);
-  border-radius: 0.5rem;
-  background: var(--card);
 }
 
 #usage {

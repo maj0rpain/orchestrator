@@ -16,8 +16,8 @@ record costs what is still owed, and the PRs of a merge that got no answer in th
 file's list of merges.
 
 The record also names the issue and title of each PR and the time of the merge, from
-which landing_pay tells the status file (orch/status_file.py) of the PRs merged, also
-those of a merge that got no answer. A record of an older version names none of them,
+which landing_pay tells the tick's QueueStatus (orch/queue_status.py) of the PRs merged,
+also those of a merge that got no answer. A record of an older version names none of them,
 tells it nothing and is paid like any other.
 """
 from __future__ import annotations
@@ -36,7 +36,7 @@ from orch.gh import GhFailed, gh_reason
 from orch.markdown import code_span
 from orch.marked_comment import marked_comment_write
 from orch.merge_approval import QueuedPr
-from orch.status_file import MergedPr, StatusFile
+from orch.queue_status import MergedPr, QueueStatus
 from orch.tick_step import TickRun, github_paused
 
 # The kinds of the marked comments on a PR of a merged batch: that it was merged,
@@ -157,7 +157,7 @@ def _landings_kept(main: str) -> List[Landing]:
     return landings
 
 
-def landings_tend(tick_run: TickRun, status: StatusFile) -> None:
+def landings_tend(tick_run: TickRun, status: QueueStatus) -> None:
     """Pays what the landing records say is owed and due, for each batch PR that
     GitHub shows as merged, and tells <status> of its PRs (landing_pay). The record
     of one that was not merged is dropped, but not while GitHub still shows it open
@@ -180,7 +180,7 @@ def landings_tend(tick_run: TickRun, status: StatusFile) -> None:
                  " tries again" % (landing.batch, gh_reason(failed.stderr)))
 
 
-def landing_pay(tick_run: TickRun, landing: Landing, status: StatusFile) -> None:
+def landing_pay(tick_run: TickRun, landing: Landing, status: QueueStatus) -> None:
     """Pays what <landing> owes and is due, its batch PR merged, and keeps what is
     left for a later tick. First it tells <status> of the PRs merged."""
     status.prs_merged(landing.prs, landing.at, landing.batch)

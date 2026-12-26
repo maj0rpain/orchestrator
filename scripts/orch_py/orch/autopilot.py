@@ -223,7 +223,8 @@ from orch.phases import PHASES, STAGES
 from orch.plugin_manifest import plugin_version
 from orch.queue_look import (LookRecord, WaitedPr, look_ends_wait, look_record_read,
                              look_record_remove, look_record_write)
-from orch.queue_steps import queue_steps
+from orch.queue_status import DoneListing, QueueStatus
+from orch.queue_steps import QueueEnd, queue_steps
 from orch.repo import REPO_REMEDY, RepoPin, owner_name
 from orch.session_log import log_append, log_warn, session_log_read
 from orch.side_checkout import (SideCheckoutRun, finished_sweep, side_checkout_add,
@@ -240,7 +241,7 @@ from orch.standing import (STANDING_BASE_PHASE, STANDING_CI_PHASE, STANDING_HUMA
                            standing_reenter, standing_resume,
                            standing_start, standing_stop, standing_sync_dropped,
                            standing_sync_finish, standing_sync_request, startable_standing)
-from orch.status_file import DoneListing, StatusFile
+from orch.status_file import StatusFile
 from orch.tick_step import (TickRun, claim_now, failed_jobs_rerun, github_paused,
                             hit_conflict_sync_request, step_claim, step_claim_release, step_stop,
                             still_due, stop_contained, sync_unfinished)
@@ -1224,7 +1225,7 @@ def dead_session(main: str, claim: ClaimRow, backstop: str) -> Optional[history.
 
 
 def cleanup_stale(tick_run: TickRun, claims, labels_check: Callable[[], None],
-                  status: StatusFile) -> Set[str]:
+                  status: QueueStatus) -> Set[str]:
     """Stale claims released, bash autopilot_cleanup_stale: every claim of
     <claims> - as read when the tick began - held by this clone (its claim identity,
     standing.host_id) whose process is gone (liveness's to name) is a
@@ -1246,9 +1247,9 @@ def cleanup_stale(tick_run: TickRun, claims, labels_check: Callable[[], None],
     machine's - are never touched. The dead session's line (dead_session)
     is added to the history file before its stop, one that cannot be written
     warned about and changing nothing else; a later tick's cleanup finds
-    the line and adds no second. <status> is told of each stop made. The issues
-    whose claims it released, by number as <claims> gives them: every other
-    issue <claims> lists stays held."""
+    the line and adds no second. stop_contained tells <status> of each stop
+    made. The issues whose claims it released, by number as <claims> gives them:
+    every other issue <claims> lists stays held."""
     ap, main = tick_run.ap, tick_run.main
     me = host_id(ap.env, main)
     released: Set[str] = set()
@@ -1280,9 +1281,8 @@ def cleanup_stale(tick_run: TickRun, claims, labels_check: Callable[[], None],
             if unrecorded:
                 warn(unrecorded_text(main, dead, unrecorded))
         if stop_contained(tick_run, claim.issue, tail,
-                          OpeningStop("failure", claim.phase, detail)):
+                          OpeningStop("failure", claim.phase, detail), status):
             liveness.issue_forget(main, claim.issue)
-            status.issue_stopped(claim.issue)
             released.add(claim.issue)
         elif github_paused(tick_run):
             break
@@ -1414,27 +1414,28 @@ class BasesWatch(NamedTuple):
     """What the steps of one tick's watch over its base branches share: the
     <tick_run>; the tick's <readings>; the base-breakage <setting>; the tick's
     <labels_check>, run just before the first label write; the tick's <status>
-    file, told of each stop made; and, by number as text, what the watch leaves:
-    the issues it made or began the base stop on, <stopped>, and those whose
-    claim it left <held>."""
+    of the merge queue, which step_stop tells of each stop made; and, by number as
+    text, what the watch leaves: the issues it made or began the base stop on,
+    <stopped>, and those whose claim it left <held>."""
 
     tick_run: TickRun
     readings: TickReadings
     setting: str
     labels_check: Callable[[], None]
-    status: StatusFile
+    status: QueueStatus
     stopped: Set[str]
     held: Set[str]
 
 
 def bases_watch(tick_run: TickRun, readings: TickReadings, setting: str,
-                labels_check: Callable[[], None], status: StatusFile) -> BasesWatch:
+                labels_check: Callable[[], None], status: QueueStatus) -> BasesWatch:
     """The tick's watch over its base branches (watched_bases, by the
     base-breakage <setting>), whose CI it reads through <readings>, once each:
-    base_watch on each. It lists the open issues of base breakages first, and
-    where that fails it warns and leaves every base for the next tick. A GitHub
-    pause holding ends it. The issues it closes or files it takes from or adds
-    to <readings>. Its BasesWatch, with the issues it stopped and left held."""
+    watched_base_step on each. It lists the open issues of base breakages
+    first, and where that fails it warns and leaves every base for the next
+    tick. A GitHub pause holding ends it. The issues it closes or files it takes
+    from or adds to <readings>. Its BasesWatch, with the issues it stopped and
+    left held."""
     watch = BasesWatch(tick_run, readings, setting, labels_check, status, set(), set())
     try:
         issues = readings.breakages.listed()
@@ -1446,11 +1447,11 @@ def bases_watch(tick_run: TickRun, readings: TickReadings, setting: str,
     for base in watched_bases(tick_run, readings.prs, setting, issues):
         if github_paused(tick_run):
             break
-        base_watch(watch, base, [issue for issue in issues if issue.base == base])
+        watched_base_step(watch, base, [issue for issue in issues if issue.base == base])
     return watch
 
 
-def base_watch(watch: BasesWatch, base: str, issues: List[BreakageIssue]) -> None:
+def watched_base_step(watch: BasesWatch, base: str, issues: List[BreakageIssue]) -> None:
     """<watch>'s step on the branch <base>, whose open breakage issues, oldest
     first, are <issues>. Whatever the base's CI, the newer ones are closed as
     duplicates of the oldest (duplicates_close) and those whose fix was merged are
@@ -1520,6 +1521,12 @@ def work_unread_warn(issue: BreakageIssue, failed: GhFailed) -> None:
          % (issue.number, gh_reason(failed.stderr)))
 
 
+def failing_ci_text(base: str, commit: str) -> str:
+    """How the watcher's messages say that the CI of the branch <base> fails at
+    <commit>."""
+    return "the CI of %s fails at %s" % (base, commit)
+
+
 def failing_base_step(watch: BasesWatch, base: str, ci: BaseCi) -> None:
     """<watch>'s step on the branch <base>, whose CI fails as <ci> says:
     base_rerun, then, where no answer to it is awaited, breakage_file, whose
@@ -1535,7 +1542,7 @@ def failing_base_step(watch: BasesWatch, base: str, ci: BaseCi) -> None:
     if watch.setting == BASE_BREAKAGE_OFF:
         # Watched only for an issue that the tick has just closed.
         return
-    fails = "the CI of %s fails at %s" % (base, ci.judged)
+    fails = failing_ci_text(base, ci.judged)
     try:
         left, fixed_at = aftermath(watch.tick_run.gh, base, ci.commits)
     except GhFailed as failed:
@@ -1603,9 +1610,8 @@ def base_stop(watch: BasesWatch, issue: BreakageIssue, green: str, prs: List[Ope
                  lambda: base_stop_holds(tick_run.gh, issue.number, prs)):
         watch.stopped.add(number)
         text = base_stop_text(handle_of(tick_run.ap), issue.base, green)
-        released = step_stop(tick_run, number, OpeningStop("failure", STANDING_BASE_PHASE, text))
-        if released:
-            watch.status.issue_stopped(number)
+        opening = OpeningStop("failure", STANDING_BASE_PHASE, text)
+        released = step_stop(tick_run, number, opening, watch.status)
     else:
         released = step_claim_release(tick_run, number, STANDING_BASE_PHASE)
     if not released:
@@ -1654,8 +1660,8 @@ def breakage_open_text(base: str, ci: BaseCi, issue: BreakageIssue) -> str:
     """Why nothing is done about the failing CI <ci> of the branch <base>, whose
     open <issue> may be of an earlier breakage. Raises GhFailed on a failed
     read."""
-    text = "the CI of %s fails at %s: nothing is rerun or filed while issue #%d is open" % (
-        base, ci.judged, issue.number)
+    text = "%s: nothing is rerun or filed while issue #%d is open" % (
+        failing_ci_text(base, ci.judged), issue.number)
     green = newest_green(ci.commits, issue.commit)
     if not green:
         return text
@@ -1672,7 +1678,7 @@ def base_rerun(watch: BasesWatch, base: str, failing: FailingCommit,
     or did not answer one, whose result is still to come. The next tick, which finds a
     run refused or not answered still due, asks again."""
     tick_run = watch.tick_run
-    reruns = failed_jobs_rerun(tick_run, "the CI of %s fails at %s" % (base, failing.sha),
+    reruns = failed_jobs_rerun(tick_run, failing_ci_text(base, failing.sha),
                                reruns_due(failing.checks, accepted))
     if reruns.accepted:
         accepted_reruns_add(tick_run.main, reruns.accepted, int(tick_run.ap.clock()))
@@ -1692,7 +1698,7 @@ def breakage_file(watch: BasesWatch, base: str, ci: BaseCi, failing: FailingComm
     tick_run = watch.tick_run
     gh = tick_run.gh
     fix = watch.setting == BASE_BREAKAGE_FIX
-    fails = "the CI of %s fails at %s" % (base, failing.sha)
+    fails = failing_ci_text(base, failing.sha)
     try:
         results = rerun_results(gh, failing, refused, accepted, tick_run.ap.clock())
         if results is None:
@@ -1788,28 +1794,33 @@ def approvals_tend(tick_run: TickRun, approver: Approver, bases: BaseReadings,
 
 
 def queue_part(tick_run: TickRun, readings: TickReadings, held: Set[str],
-               settings: TickSettings, labels_check: Callable[[], None], left: LookRecord,
-               status: StatusFile) -> Set[str]:
+               settings: TickSettings, labels_check: Callable[[], None], record: LookRecord,
+               status: StatusFile) -> QueueEnd:
     """The tick's queue part: the upkeep of the merge approvals
     (approvals_tend), <held> naming the issues with a claim held, then the merge
     queue's steps on the PRs it found approved (queue_steps), on the tick's
     <readings>, by the <settings> and with the <labels_check> of a step's
-    claim. The steps put in <left> the PRs they wait for and the
-    bases yet to settle, and tell <status> of the queue and what becomes of its PRs;
-    the PRs found approved are told to it before them. Where the upkeep failed, or a
-    GitHub pause holds after it, no step is taken and <left> stays as it was. Once all
-    that is over the status file is written. The issues whose claim a step left held."""
+    claim. The steps tell the QueueStatus of <status> of the queue and what becomes of
+    its PRs; the PRs found approved are told to it before them. Once all that is over the
+    status file is written. The issues whose claim a step left held, and what is left to
+    look at: the PRs the steps wait for, the bases yet to settle, those of <record> among
+    them until a step finds one settled, and the PRs <record> is done with. <record> itself
+    is never changed, and is what is left where the upkeep failed, or a GitHub pause holds
+    after it, as no step is then taken."""
     approver = Approver(tick_run.gh)
     approvals = approvals_tend(tick_run, approver, readings.bases, held)
     if approvals is not None:
-        status.approvals_read(pr.number for pr in approvals.queued)
-    left_held: Set[str] = set()
-    if approvals is not None and not github_paused(tick_run):
+        status.queue.approvals_read(pr.number for pr in approvals.queued)
+    if approvals is None or github_paused(tick_run):
+        end = QueueEnd(set(), record)
+    else:
+        # The steps fill in a record of their own.
+        left = LookRecord({}, set(record.settling), list(record.done))
         queue_run = QueueRun(tick_run, approver, readings, settings.grace, settings.merge_batch,
-                             labels_check, left, status)
-        left_held = queue_steps(queue_run, approvals)
+                             labels_check, left, status.queue)
+        end = queue_steps(queue_run, approvals)
     status.queue_part_over()
-    return left_held
+    return end
 
 
 def pr_failed(gh, pr: OpenPr) -> Tuple[str, ...]:
@@ -1824,7 +1835,7 @@ def pr_failed(gh, pr: OpenPr) -> Tuple[str, ...]:
 def base_failure(pr: OpenPr, base: BaseCi) -> str:
     """The failing CI <base> of <pr>'s base branch, as a held PR's line in the
     log names it."""
-    return "the CI of %s fails at %s: %s" % (pr.base, base.judged, ", ".join(base.failed))
+    return "%s: %s" % (failing_ci_text(pr.base, base.judged), ", ".join(base.failed))
 
 
 def reported_conflict_sync_request(gh, issue: str, labels_check: Callable[[], None]) -> None:
@@ -1883,13 +1894,13 @@ class SyncDetection(NamedTuple):
     """What the steps of one tick's sync detection share: the <tick_run>; the
     tick's <readings>, of the bases' CI among them; the tick's <labels_check>,
     run just before each label write or the claim ahead of it; the <status>
-    file, which is told of each stop; and the base branches the tick has made its
-    one recovery sync on, <synced>."""
+    of the merge queue, which step_stop tells of each stop; and the base branches the
+    tick has made its one recovery sync on, <synced>."""
 
     tick_run: TickRun
     readings: TickReadings
     labels_check: Callable[[], None]
-    status: StatusFile
+    status: QueueStatus
     synced: Set[str]
 
 
@@ -1949,15 +1960,6 @@ def ci_step(detection: SyncDetection, detected: DetectedPr, step: str,
     return act()
 
 
-def detection_stop(detection: SyncDetection, issue: str, opening: OpeningStop) -> bool:
-    """Makes <detection>'s stop on issue #<issue>, as <opening> says (step_stop), and
-    tells the status file. False where the stop is unfinished."""
-    if not step_stop(detection.tick_run, issue, opening):
-        return False
-    detection.status.issue_stopped(issue)
-    return True
-
-
 def recovery_sync_stop(detection: SyncDetection, detected: DetectedPr, why: str) -> StepEnd:
     """Makes the `sync` stop on the issue of <detected>, the recovery sync of
     whose failing PR was not made for <why>, under the claim ci_step took: a
@@ -1971,7 +1973,7 @@ def recovery_sync_stop(detection: SyncDetection, detected: DetectedPr, why: str)
     issue, pr = detected
     detail = "the recovery sync of the failing PR #%d was not made: %s" % (pr.number, why)
     opening = OpeningStop("failure", STANDING_SYNC_PHASE, detail)
-    stopped = detection_stop(detection, issue, opening)
+    stopped = step_stop(detection.tick_run, issue, opening, detection.status)
     return StepEnd(held=not stopped, waits=not stopped)
 
 
@@ -2044,7 +2046,7 @@ def ci_stop_step(detection: SyncDetection, detected: DetectedPr, detail: str) ->
     opening = OpeningStop("failure", STANDING_CI_PHASE, detail, detected.pr.head_oid)
 
     def stop() -> StepEnd:
-        stopped = detection_stop(detection, detected.issue, opening)
+        stopped = step_stop(detection.tick_run, detected.issue, opening, detection.status)
         return StepEnd(held=not stopped, waits=False)
 
     return ci_step(detection, detected, "stop %s over its CI", stop)._replace(waits=False)
@@ -2138,7 +2140,7 @@ def detection_prs(prs: OpenPrsReading, issues: List[str]) -> Optional[List[Detec
 
 
 def sync_detect(tick_run: TickRun, readings: TickReadings, table: List[Tuple[str, Standing]],
-                labels_check: Callable[[], None], status: StatusFile) -> Set[str]:
+                labels_check: Callable[[], None], status: QueueStatus) -> Set[str]:
     """Sync detection, bash autopilot_sync_detect, from the done <table>'s
     `(<issue>, <standing>)` pairs. Only the issues detects_sync takes are looked
     at. When the table holds such an issue, reads the repo's open PRs through
@@ -2151,7 +2153,7 @@ def sync_detect(tick_run: TickRun, readings: TickReadings, table: List[Tuple[str
     reads nothing. A failed read or write warns and skips that issue only. A
     GitHub pause holding after a step ends them. Then it ends the wait on the
     recovery syncs of every PR no longer due for one, keeping those of PRs it
-    could not judge. <status> is told of each stop. The issues whose claim a step
+    could not judge. step_stop tells <status> of each stop. The issues whose claim a step
     left held."""
     detection = SyncDetection(tick_run, readings, labels_check, status, set())
     held: Set[str] = set()
@@ -2546,12 +2548,12 @@ def spawn_run(tick_run: TickRun, issue: str) -> None:
         child.wait()
 
 
-def pickup(tick_run: TickRun, issue: str, standing: Standing) -> bool:
+def pickup(tick_run: TickRun, issue: str, standing: Standing, status: QueueStatus) -> bool:
     """Steps 2 to 5 of a tick for the claimed issue #<issue>, whose direct read
     gave <standing>, bash autopilot_pickup. A refusal or a failed step ends in one stop and the
-    tick goes on; a stop that cannot land is contained (stop_contained) and
-    the claim stays held for a later tick's stale cleanup. A step that
-    failed on a GitHub API rate limit - a GitHub pause holds once it has
+    tick goes on; stop_contained tells <status> of a stop that lands, and
+    contains one that cannot, whose claim stays held for a later tick's stale
+    cleanup. A step that failed on a GitHub API rate limit - a GitHub pause holds once it has
     failed - only deletes the claim ref (no stop, no label, nothing
     counted); if that fails the claim stays held for stale cleanup. A GitHub
     pause file that exists but cannot be read dies `could not read <path>`
@@ -2572,7 +2574,8 @@ def pickup(tick_run: TickRun, issue: str, standing: Standing) -> bool:
             return False
         return not stop_contained(
             tick_run, issue, "%s: %s; a later tick's stale cleanup stops it"
-            % (stop.kind, stop.text), OpeningStop(stop.kind, standing.session_phase(), stop.text))
+            % (stop.kind, stop.text), OpeningStop(stop.kind, standing.session_phase(), stop.text),
+            status)
     spawn_run(tick_run, issue)
     return True
 
@@ -2598,6 +2601,19 @@ def pauses_held(ap: Autopilot, main: str) -> List[Tuple[str, str]]:
     pauses += [("early", pause) for pause in early_pauses(main, reserve)]
     ends = [(kind, pause.ends(ap.clock())) for kind, pause in pauses]
     return [(kind, end) for kind, end in ends if end is not None]
+
+
+def looks_held(ap: Autopilot, main: str) -> bool:
+    """Whether a GitHub limit pause or an early pause under the main checkout <main>
+    holds the merge queue's looks between two ticks, changing and saying nothing. The
+    github-reserve and the early pauses are read only where the GitHub limit pause does
+    not hold, and a usage pause, which holds no look, never is. Dies as LimitPause.ends
+    does, and on a github-reserve out of range."""
+    now = ap.clock()
+    if github_pause(main).ends(now) is not None:
+        return True
+    reserve = int(ap.setting("github-reserve")[0])
+    return any(pause.ends(now) is not None for pause in early_pauses(main, reserve))
 
 
 def status_file_of(ap: Autopilot, main: str, cap: int, slots: int) -> StatusFile:
@@ -2681,22 +2697,22 @@ def tick_verb(ap: Autopilot) -> int:
     end of one that dies; nothing about it stops the tick. The look record
     (orch/queue_look.py), which `tick --queue` reads, is removed as the tick starts
     and written once it is over, but not by one that dies or leaves a GitHub or early
-    pause holding; a base it says has yet to settle stays in it until a step finds
-    the base settled."""
+    pause holding (looks_held); a base it says has yet to settle stays in it until a step
+    finds the base settled."""
     settings, main = tick_set_up(ap)
     status = status_file_of(ap, main, settings.cap, settings.slots)
     status.begin()
     # The PRs the last tick or child left to look at are judged afresh by this one;
     # a base goes on settling until a step finds that it has.
-    left = LookRecord({}, look_record_read(main).settling, [])
+    record = LookRecord({}, look_record_read(main).settling, [])
     look_record_remove(main)
     # Making the adapter makes no GitHub call: while a GitHub pause holds,
     # the tick still makes none.
     tick_run = tick_run_of(ap, main)
-    paused = tick_pass(tick_run, settings, status, left)
-    if not github_paused(tick_run):
-        look_record_write(main, left)
-    status.end(paused, lambda: pauses_held(ap, main))
+    end = tick_pass(tick_run, settings, status, record)
+    if not looks_held(ap, main):
+        look_record_write(main, end.left)
+    status.end(end.paused, lambda: pauses_held(ap, main))
     return 0
 
 
@@ -2729,7 +2745,7 @@ def queue_tick_verb(ap: Autopilot) -> int:
     each base branch it says has yet to settle after a merge, and where a look
     finds the wait over or a base settled runs the queue part of a tick at once,
     and nothing else of one. The GitHub limit pause and the early pauses hold
-    it, silently, with the record left as it is; a usage pause does not. With no
+    it (looks_held), silently, with the record left as it is; a usage pause does not. With no
     PR to look at and no base settled it makes no GitHub call. With anything to
     look at it removes the record before it looks and writes it again as it
     ends, so one that dies leaves nothing to look at. A PR whose look failed, or
@@ -2738,20 +2754,23 @@ def queue_tick_verb(ap: Autopilot) -> int:
     written as that part is over, its merge_queue alone (StatusFile.queue_part_over),
     and left alone where there was none."""
     settings, main = tick_set_up(ap)
-    if any(kind != "usage" for kind, _ in pauses_held(ap, main)):
+    if looks_held(ap, main):
         return 0
     record = look_record_read(main)
-    if not (record.waited or record.settling) or not look_record_remove(main):
+    if not (record.waited or record.settling):
+        return 0
+    # An `if` of its own, since the call writes: it removes the record.
+    if not look_record_remove(main):
         return 0
     now = int(ap.clock())
     settled_bases = {base for base in record.settling if base_settled(ap.git, main, base, now)}
     tick_run = tick_run_of(ap, main)
     ended, failed = looks_made(tick_run, list(record.waited.values()))
-    left = LookRecord(dict(record.waited), set(record.settling), record.done + failed)
     if (ended or settled_bases) and not github_paused(tick_run):
-        left.done.extend(ended)
-        left.settling.difference_update(settled_bases)
-        queue_part_alone(tick_run, settings, left)
+        left = queue_part_alone(tick_run, settings, LookRecord(
+            record.waited, record.settling - settled_bases, record.done + failed + ended))
+    else:
+        left = record._replace(done=record.done + failed)
     still_waited = {base: pr for base, pr in left.waited.items() if pr not in left.done}
     look_record_write(main, left._replace(waited=still_waited))
     return 0
@@ -2779,10 +2798,12 @@ def looks_made(tick_run: TickRun,
     return ended, failed
 
 
-def queue_part_alone(tick_run: TickRun, settings: TickSettings, left: LookRecord) -> None:
-    """queue_part with no tick around it, <settings> and <left> as there: on the
-    claims and the readings it needs, read now, and on the last status file. A claim
-    a step leaves held is the next tick's stale cleanup's."""
+def queue_part_alone(tick_run: TickRun, settings: TickSettings,
+                     record: LookRecord) -> LookRecord:
+    """queue_part with no tick around it, <settings> and <record> as there: on the
+    claims and the readings it needs, read now, and on the last status file. What is
+    left to look at alone, since a claim a step leaves held is the next tick's stale
+    cleanup's."""
     claims = claims_read_or_die(tick_run.gh)
     readings = TickReadings.of(tick_run)
     try:
@@ -2793,8 +2814,9 @@ def queue_part_alone(tick_run: TickRun, settings: TickSettings, left: LookRecord
              " failing base" % (BROKEN_LABEL, gh_reason(failed.stderr)))
     status = status_file_of(tick_run.ap, tick_run.main, settings.cap, settings.slots)
     status.claims_read(claims)
-    queue_part(tick_run, readings, {claim.issue for claim in claims}, settings,
-               labels_check_once(tick_run.gh), left, status)
+    end = queue_part(tick_run, readings, {claim.issue for claim in claims}, settings,
+                     labels_check_once(tick_run.gh), record, status)
+    return end.left
 
 
 def held_claims_record(tick_run: TickRun, status: StatusFile, held: Set[str], left: Set[str],
@@ -2822,15 +2844,23 @@ class TickSettings(NamedTuple):
     merge_batch: int
 
 
+class PassEnd(NamedTuple):
+    """What a tick's pass came to: whether a Limit pause ended it early, <paused>, and
+    what is <left> to look at before the next tick."""
+
+    paused: bool
+    left: LookRecord
+
+
 def tick_pass(tick_run: TickRun, settings: TickSettings, status: StatusFile,
-              left: LookRecord) -> bool:
+              record: LookRecord) -> PassEnd:
     """tick_verb's steps from the GitHub limit pause check on, by <settings>,
-    telling <status> what they read and do, and putting in <left> what the
-    merge queue leaves to look at (queue_part). Whether a Limit pause ended them
-    early."""
+    telling <status> what they read and do. What the merge queue leaves to look at
+    is queue_part's answer to <record>, or <record> itself where that part was not
+    run."""
     ap, main, gh = tick_run.ap, tick_run.main, tick_run.gh
     if pause_until(tick_run, github_pause(main)):
-        return True
+        return PassEnd(True, record)
     reserve = int(ap.setting("github-reserve")[0])
     github_early(tick_run, reserve)
     labels_check = labels_check_once(gh)
@@ -2838,11 +2868,11 @@ def tick_pass(tick_run: TickRun, settings: TickSettings, status: StatusFile,
     status.claims_read(claims)
     # The held issues are the read's claims less those cleanup released: a
     # claim create on any of them is rejected by origin, whoever holds it.
-    released = cleanup_stale(tick_run, claims, labels_check, status)
+    released = cleanup_stale(tick_run, claims, labels_check, status.queue)
     status.claims_released(released)
     held = {claim.issue for claim in claims} - released
     if pause_until(tick_run, github_pause(main)):
-        return True
+        return PassEnd(True, record)
     # Taken before the read, so that the listing is never older than it says.
     done_read_at = epoch_iso(int(ap.clock()))
     done_listing = done_read(gh)
@@ -2851,43 +2881,44 @@ def tick_pass(tick_run: TickRun, settings: TickSettings, status: StatusFile,
     table = close_missed(tick_run, done_table(done_rows))
     needs_human_read(tick_run, status)
     if pause_until(tick_run, github_pause(main)):
-        return True
+        return PassEnd(True, record)
     usage_paused = pause_until(tick_run, usage_pause(main))
     early_paused = any(pause_until(tick_run, pause) for pause in early_pauses(main, reserve))
     readings = TickReadings.of(tick_run)
     # Neither the watch over the bases, the approvals nor the merge queue starts
     # a session, so a usage pause does not hold them.
     if not early_paused:
-        watched = bases_watch(tick_run, readings, settings.base_breakage, labels_check, status)
+        watched = bases_watch(tick_run, readings, settings.base_breakage, labels_check,
+                              status.queue)
         held_claims_record(tick_run, status, held, watched.held, STANDING_BASE_PHASE)
         # A stop put needs-human on the issue after the done table was read.
         table = [row for row in table if row[0] not in watched.stopped]
         if not github_paused(tick_run):
-            landings_tend(tick_run, status)
+            landings_tend(tick_run, status.queue)
     if done_listing is not None:
-        status.done_listed(DoneListing(
+        status.queue.done_listed(DoneListing(
             [int(issue) for issue, standing in table if not standing.human], done_read_at,
             readings.prs.newest))
-    if early_paused:
-        # This pause ends the tick early, which leaves nothing to look at.
-        left.settling.clear()
-    elif not github_paused(tick_run):
-        merging = queue_part(tick_run, readings, held, settings, labels_check, left, status)
-        held_claims_record(tick_run, status, held, merging, STANDING_MERGE_PHASE)
+    if early_paused or github_paused(tick_run):
+        left = record
+    else:
+        merging = queue_part(tick_run, readings, held, settings, labels_check, record, status)
+        held_claims_record(tick_run, status, held, merging.held, STANDING_MERGE_PHASE)
+        left = merging.left
     if usage_paused or early_paused or pause_until(tick_run, github_pause(main)):
-        return True
+        return PassEnd(True, left)
     housekeeping(tick_run, labels_check)
     if pause_until(tick_run, github_pause(main)):
-        return True
+        return PassEnd(True, left)
     if not settings.auto_sync:
         # No PR is one to sync, so no wait on a recovery sync goes on.
         waits_end_but(main, RECOVERY_WAITS, (), ())
     elif done_listing is not None:
         # Without the listing no PR can be judged, so every such wait goes on.
-        stopping = sync_detect(tick_run, readings, table, labels_check, status)
+        stopping = sync_detect(tick_run, readings, table, labels_check, status.queue)
         held_claims_record(tick_run, status, held, stopping, STANDING_CI_PHASE)
         if pause_until(tick_run, github_pause(main)):
-            return True
+            return PassEnd(True, left)
     count = len(held)
     flow_rows = flow_read(gh)
     ranked = flow_ranked(flow_rows, readings.breakages.known())
@@ -2923,7 +2954,7 @@ def tick_pass(tick_run: TickRun, settings: TickSettings, status: StatusFile,
         if phase == "review" and review_held(gh, readings, issue):
             status.review_held(issue)
             if pause_until(tick_run, github_pause(main)):
-                return True
+                return PassEnd(True, left)
             continue
         # Before the claim: a check that dies leaves no claim held.
         labels_check()
@@ -2936,17 +2967,15 @@ def tick_pass(tick_run: TickRun, settings: TickSettings, status: StatusFile,
             die("could not claim issue #%s: %s - the tick stops" % (issue, reason))
         liveness.tick_begin(main, issue, pid, ap.env)
         count += 1
-        claim_kept = pickup(tick_run, issue, standing)
+        claim_kept = pickup(tick_run, issue, standing, status.queue)
         if claim_kept:
             status.claim_taken(claim)
         if pause_until(tick_run, github_pause(main)):
             # A pickup that met the limit gave its claim back: the issue is
             # still next, held back by the pause.
-            return True
+            return PassEnd(True, left)
         status.passed_over(issue)
-        if not claim_kept:
-            status.issue_stopped(issue)
-    return False
+    return PassEnd(False, left)
 
 
 # --- run ------------------------------------------------------------------------

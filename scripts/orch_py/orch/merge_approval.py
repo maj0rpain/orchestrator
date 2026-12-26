@@ -30,8 +30,7 @@ run.
 """
 from __future__ import annotations
 
-from typing import (Container, Dict, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple,
-                    Union)
+from typing import Container, Dict, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
 
 from orch import comments
 from orch.base_ci import base_holds
@@ -39,9 +38,9 @@ from orch.branch import PushedTips, branch_name_batch, branch_name_flow
 from orch.branch_record import branch_issue_of, branch_record
 from orch.ci import ci_counted_probe
 from orch.common import capture, err_line
-from orch.gh import (WRITE_PERMISSIONS, ApprovalPr, Commit, Comparison, GhFailed, LabelAddition,
-                     LabelledPr, OpenPr, Unparsed, comment_id, gh_issue_not_found, gh_reason,
-                     label_listed)
+from orch.gh import (WRITE_PERMISSIONS, ApprovalPr, Commit, Comparison, GhFailed, KeptRead,
+                     LabelAddition, LabelledPr, OpenPr, Unparsed, comment_id, gh_issue_not_found,
+                     gh_reason, label_listed)
 from orch.issue_timeline import (Entry, timeline_body, timeline_question, timeline_read_or_raise,
                                  timeline_stop)
 from orch.markdown import code_block
@@ -198,13 +197,12 @@ class OpenPrs:
 
 class OpenPrsReading:
     """One tick's one listing of the repo's open PRs through the gh adapter
-    <gh>, made when the first PR is asked for: the watch over the bases, the
-    merge queue, sync detection and pickup share it. A failed listing is kept too, so none is made
-    again for each issue."""
+    <gh>, a KeptRead: the watch over the bases, the merge queue, sync detection
+    and pickup share it, so none is made again for each issue."""
 
     def __init__(self, gh) -> None:
         self._gh = gh
-        self._answer: Optional[Union[OpenPrs, GhFailed]] = None
+        self._listing = KeptRead(self._listed)
         self._newest: Optional[OpenPrs] = None
 
     def of_issue(self, issue: int) -> List[OpenPr]:
@@ -225,7 +223,7 @@ class OpenPrsReading:
     def pr_merged(self) -> None:
         """Drops the listing, one of whose PRs the tick may just have
         merged."""
-        self._answer = None
+        self._listing.drop()
 
     def newest(self) -> Optional[OpenPrs]:
         """The newest listing that worked, one dropped since included; None where
@@ -233,20 +231,14 @@ class OpenPrsReading:
         return self._newest
 
     def _prs(self) -> OpenPrs:
-        if self._answer is None:
-            self._answer = self._listed()
-        if isinstance(self._answer, GhFailed):
-            raise self._answer
-        self._newest = self._answer
-        return self._answer
+        self._newest = self._listing.value()
+        return self._newest
 
-    def _listed(self) -> Union[OpenPrs, GhFailed]:
+    def _listed(self) -> OpenPrs:
         try:
             return OpenPrs(self._gh.prs_open_mergeability())
         except Unparsed:
-            return GhFailed("the open PRs could not be read: a malformed line")
-        except GhFailed as failed:
-            return failed
+            raise GhFailed("the open PRs could not be read: a malformed line") from None
 
 
 def flow_issue_of(head: str) -> Optional[int]:
@@ -411,6 +403,12 @@ def in_session(seen: Seen, claimed: Container[str]) -> bool:
     """Whether a session of the issue of <seen> may be syncing the PR: the
     issue is running, or among <claimed>, the issues with a claim held."""
     return seen.standing.running or str(seen.issue) in claimed
+
+
+def record_current(seen: Seen, claimed: Container[str]) -> bool:
+    """Whether the approval record of <seen> is of the PR's head, or may yet be moved
+    there by a session of its issue (in_session, <claimed> as there)."""
+    return seen.mark.sha == seen.pr.head_oid or in_session(seen, claimed)
 
 
 def queued_of(seen: Seen, listed: LabelledPr, claimed: Container[str]) -> QueuedPr:
@@ -676,7 +674,7 @@ class Approver:
         queued = queued_of(seen, listed, claimed)
         if seen.mark is None:
             return self.record_hand_added(seen, queued)
-        if self.stands(seen, claimed):
+        if record_current(seen, claimed):
             return Upkeep(queued=queued)
         return self.withdraw_outdated(seen, queued, handle, git)
 
@@ -704,12 +702,11 @@ class Approver:
 
     def stands(self, seen: Seen, claimed: Container[str]) -> bool:
         """Whether the approval <seen> needs no write: it can count, and its
-        record is of the PR's head, or may yet be moved there by a session of
-        its issue, as <claimed> and the issue tell. Raises GhFailed on a failed
-        read."""
+        record is of the PR's head or may yet be, by <claimed> (record_current).
+        Raises GhFailed on a failed read."""
         if seen.mark is None or seen.mark.kind != "approval" or self.refusal(seen):
             return False
-        return seen.mark.sha == seen.pr.head_oid or in_session(seen, claimed)
+        return record_current(seen, claimed)
 
     def return_refused(self, seen: Seen, refusal: str, git) -> Upkeep:
         """Returns the approval <seen>, which cannot count for <refusal>: its
