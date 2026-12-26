@@ -32,9 +32,9 @@ from orch.merge_settle import LastMerge, base_settled, settle_start
 from orch.merge_sync import SyncEnd, SyncPr, queue_sync
 from orch.merge_wait import ON_PR, ON_SYNC, wait_end, wait_start, wait_started_and_over
 from orch.queue_look import LookRecord, WaitedPr
+from orch.queue_status import MergedPr, QueueStatus
 from orch.queue_work import WorkState
 from orch.standing import STANDING_MERGE_PHASE, OpeningStop
-from orch.status_file import MergedPr, StatusFile
 from orch.tick_step import (TickRun, hit_conflict_sync_request, step_claim, step_claim_release,
                             step_stop, still_due, sync_unfinished)
 
@@ -57,9 +57,10 @@ class QueueRun(NamedTuple):
     tick's <labels_check>, run just before a step's claim; and what is
     <left> to look at before the next tick, in which the steps fill in the PRs
     or batch PRs waited for with only their own CI or mergeability still missing, and the
-    bases yet to settle after a merge; and the <status> file, which they tell of the
-    queue, what each open batch PR holds, each PR they merge or set aside and what they
-    leave each base in (StatusFile.work_on)."""
+    bases yet to settle after a merge; and the <status> of the queue for the status
+    file, which they tell of the queue, what each open batch PR holds, each PR they merge
+    and what they leave each base in (QueueStatus.work_on), and hand to the merge stop,
+    which tells it of the PR set aside (stop_contained in orch/tick_step.py)."""
 
     tick_run: TickRun
     approver: Approver
@@ -68,7 +69,7 @@ class QueueRun(NamedTuple):
     batch_limit: int
     labels_check: Callable[[], None]
     left: LookRecord
-    status: StatusFile
+    status: QueueStatus
 
 
 def pr_in_session(run: QueueRun, pr: QueuedPr) -> bool:
@@ -87,7 +88,7 @@ def turn_unjudged(run: QueueRun, pr: Union[QueuedPr, BatchPr], failed: GhFailed)
 
 
 def pr_left_in(run: QueueRun, pr: QueuedPr, state: WorkState) -> None:
-    """Tells <run>'s status file that <pr>, which has the turn alone, is left in
+    """Tells <run>'s status that <pr>, which has the turn alone, is left in
     <state>."""
     fix = run.readings.breakages.is_fix(pr.issue, pr.base)
     run.status.work_on(pr.base).prs_in(state, [pr], fix=fix)
@@ -212,9 +213,9 @@ def set_aside(run: QueueRun, pr: QueuedPr, why: str, failure: bool) -> bool:
     if failure:
         suspect_failed(tick_run.main, pr.base, pr.number)
     detail = "PR #%d is set aside from the merge queue: %s" % (pr.number, why)
-    if not step_stop(tick_run, issue, OpeningStop("failure", STANDING_MERGE_PHASE, detail)):
+    opening = OpeningStop("failure", STANDING_MERGE_PHASE, detail)
+    if not step_stop(tick_run, issue, opening, run.status):
         return True
-    run.status.issue_stopped(issue)
     wait_end(tick_run.main, pr.number, pr.head)
     return False
 

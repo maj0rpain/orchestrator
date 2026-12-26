@@ -14,12 +14,13 @@ from test_autopilot_batch_landing import unanswered
 from test_autopilot_batch_refusal import pushes_answer
 from test_autopilot_batch_split import answers, build, failing_batch, suspects, t  # noqa: F401
 from test_autopilot_breakage_exemption import repairs
+from test_autopilot_breakage_issue import FILED, LISTING
 from test_autopilot_merge_batch import (BATCH_BRANCH, ready, turn_begun, under_test,
                                         undeletable)
-from test_autopilot_merge_queue import (FAILED, OLDER, PASSED, TIP, SilentGh, main_settles,
-                                        newer_commit_runs)
-from test_autopilot_status_file import status
-from test_autopilot_status_merges import unchecked
+from test_autopilot_merge_queue import (FAILED, OLDER, PASSED, QUEUE_PART, TIP, SilentGh, between,
+                                        main_settles, newer_commit_runs)
+from test_autopilot_status_file import OperationsGh, status
+from test_autopilot_status_merges import OPEN_PRS, unchecked
 from test_autopilot_tick import NOW, TickCountingGh, head_of
 
 ISSUES = {12: 7, 13: 8, 14: 9}
@@ -44,6 +45,12 @@ def told(t):
     one item the file lists."""
     [only] = work(t)
     return only["state"], [pr["pr"] for pr in only["prs"]], only["batch_pr"], only["splitting"]
+
+
+def state_and_failing(t):
+    """The state and the failed checks of the one item the file lists."""
+    [only] = work(t)
+    return only["state"], only["failing"]
 
 
 def failing_base(t):
@@ -524,6 +531,137 @@ def test_a_held_base_whose_ci_could_not_be_read_keeps_its_last_item(t, wait):
     assert work(t) == held
 
 
+def held_batch_in_a_session(t):
+    prs = a_batch_in_a_session(t)
+    return item("held", *prs, batch=t.batches()[0], failing=SUITE)
+
+
+def held_pr_in_a_session(t):
+    alone_in_a_session(t)
+    return item("held", failing=SUITE)
+
+
+def another_clone_s_batch(t):
+    batch = under_test(t)
+    t.env["ORCH_HOST_ID"] = "other-host"
+    return item("other-clone", batch=batch, failing=SUITE)
+
+
+def leftover_branch(t):
+    t.three()
+    t.git.origin[BATCH_BRANCH] = "3" * 40
+    return item("leftover", failing=SUITE)
+
+
+def given_up_but_github_fails(operation):
+    """A batch is given up, and GitHub does not take the write <operation>."""
+    def given_up(t):
+        batch = under_test(t)
+        t.seed.pr_labels(13)
+        t.seed.fail(operation, "HTTP 502")
+        return item("held", 12, 13, 14, batch=batch, failing=SUITE)
+    return given_up
+
+
+def batch_the_base_has(t):
+    batch = under_test(t)
+    # GitHub still shows every PR as open.
+    landed = "4" * 40
+    t.git.merged[landed] = [t.head(batch), head_of(12), head_of(13), head_of(14)]
+    t.base(landed, TIP)
+    return item("held", 12, 13, 14, batch=batch, failing=SUITE)
+
+
+@pytest.mark.parametrize("prepare", [
+    held_batch_in_a_session, held_pr_in_a_session, another_clone_s_batch, leftover_branch,
+    given_up_but_github_fails("adapter_pr_comment"), given_up_but_github_fails("adapter_pr_close"),
+    batch_the_base_has,
+], ids=["a batch in a session", "a PR in a session", "another clone's batch",
+        "a leftover batch branch", "a given up batch's comment", "a given up batch's close",
+        "a batch the base has"])
+def test_a_queue_part_that_ends_before_the_base_s_ci_keeps_its_failed_checks_and_start(t, prepare):
+    expected = prepare(t)
+    failing_base(t)
+    assert t.tick() == 0
+    assert work(t) == [expected]
+
+    main_settles(t)
+    operations = between(t)
+    assert QUEUE_PART in operations
+    assert "adapter_commit_checks" not in operations
+    assert status(t)["written_at"] == iso(NOW + 15)
+    assert work(t) == [expected]
+
+    t.after(60)
+    assert t.tick() == 0
+    assert work(t) == [expected]
+
+
+def test_a_base_stays_held_over_its_failed_checks_as_a_queue_part_gives_its_batch_up(t):
+    batch = under_test(t)
+    failing_base(t)
+    assert t.tick() == 0
+    assert work(t) == [item("held", 12, 13, 14, batch=batch, failing=SUITE)]
+    t.seed.pr_labels(13)
+
+    main_settles(t)
+    assert QUEUE_PART in between(t)
+    assert t.seed.pr_state_of(batch) == "CLOSED"
+    assert state_and_failing(t) == ("held", SUITE)
+
+    t.after(60)
+    assert t.tick() == 0
+    assert state_and_failing(t) == ("held", SUITE)
+
+
+def breakage_issue_closed(t):
+    """The issue the tick before filed for the breakage of the base is closed."""
+    assert "base-broken" in t.labels(FILED)
+    t.seed.issue(FILED, "closed", "base-broken")
+
+
+@pytest.mark.parametrize("prepare", [held_batch_in_a_session, held_pr_in_a_session],
+                         ids=["a batch in a session", "a PR in a session"])
+@pytest.mark.parametrize("unwatch", [
+    lambda t: (breakage_issue_closed(t), t.unwatched()),
+    lambda t: t.seed.fail_times(LISTING, 1, "HTTP 502"),
+    lambda t: t.seed.fail("adapter_prs_merged_closing", "HTTP 502"),
+], ids=["the watch off", "the breakage issues unread", "the merged PRs unread"])
+def test_a_tick_whose_watch_does_not_read_a_held_base_keeps_its_failed_checks_and_start(
+        t, prepare, unwatch):
+    expected = prepare(t)
+    failing_base(t)
+    t.seed.next_issue(FILED)
+    assert t.tick() == 0
+    assert work(t) == [expected]
+    unwatch(t)
+
+    t.after(60)
+    assert t.tick(gh_class=OperationsGh) == 0
+    assert "adapter_commit_checks" not in t.gh.operations
+    assert status(t)["merge_queue"]["read_at"] == iso(NOW + 60)
+    assert work(t) == [expected]
+
+
+def test_a_held_base_that_is_not_watched_keeps_its_failed_checks_and_start(t):
+    t.base(OLDER, name="uat")
+    t.approved(8, 13, base="uat", tip=OLDER)
+    t.claim(8, host="other-host", phase="merge")
+    t.seed.commit_checks(OLDER, FAILED)
+    t.seed.next_issue(FILED)
+    assert t.tick() == 0
+    held = item("held", base="uat", failing=SUITE)
+    assert work(t) == [held]
+    breakage_issue_closed(t)
+    # The tick then watches the configured base, main, alone.
+    t.seed.fail(OPEN_PRS, "HTTP 502")
+
+    t.after(60)
+    assert t.tick() == 0
+    assert status(t)["merge_queue"]["read_at"] == iso(NOW + 60)
+    assert work(t) == [held]
+
+
 def unbuildable(t):
     """Git can put no batch commit together."""
     t.git.merge_commit = failing_read
@@ -659,6 +797,21 @@ def test_a_pr_whose_sync_session_the_tick_stops_instead_of_starting_has_no_item(
     assert work(t) == []
 
 
+def test_the_item_of_a_batch_stays_with_all_its_prs_once_the_issue_of_one_is_stopped(t):
+    under_test(t)
+    assert t.tick() == 0
+    before = work(t)
+    assert [pr["pr"] for pr in before[0]["prs"]] == [12, 13, 14]
+    # Stale cleanup stops issue #7 in a tick whose queue takes no step.
+    t.claim(7, phase="sync")
+    t.seed.fail("adapter_prs_open_labelled", "HTTP 502")
+
+    assert t.tick() == 0
+    assert "needs-human" in t.labels(7)
+    assert [pr["pr"] for pr in status(t)["merge_queue"]["approved"]] == [13, 14]
+    assert work(t) == before
+
+
 def test_a_queue_part_between_two_ticks_renews_the_work_too(t):
     batch = under_test(t)
     t.behind(10, 11)
@@ -668,3 +821,44 @@ def test_a_queue_part_between_two_ticks_renews_the_work_too(t):
     assert t.tick("--queue") == 0
     assert t.merged(batch) == [True]
     assert work(t) == [item("settling", since=NOW + 15)]
+
+
+# --- what ends the kept failure ---------------------------------------------------
+
+
+def test_a_base_read_as_green_loses_the_failed_checks_a_queue_part_kept(t):
+    held = held_batch_in_a_session(t)
+    failing_base(t)
+    assert t.tick() == 0
+    main_settles(t)
+    between(t)
+    assert work(t) == [held]
+
+    t.seed.commit_checks(TIP, PASSED)
+    t.after(60)
+    assert t.tick() == 0
+    assert work(t) == [item("session", 12, 13, 14, batch=held["batch_pr"], since=NOW + 60)]
+
+
+@pytest.mark.parametrize("argv", [(), ("--queue",)], ids=["a tick", "a queue part"])
+def test_a_base_whose_fix_was_just_merged_settles_and_names_no_failed_check(t, argv):
+    fix_waits(t)
+    t.behind(8, 13)
+    assert t.tick() == 0
+    assert work(t) == [item("ci", 12, failing=SUITE)]
+    t.seed.checks(12, "all", "green")
+
+    t.after(15)
+    assert t.tick(*argv) == 0
+    assert t.merged(12, 13) == [True, False]
+    assert work(t) == [item("settling", since=NOW + 15)]
+
+
+def test_a_base_never_read_with_no_last_item_names_no_failed_check(t):
+    t.unwatched()
+    alone_in_a_session(t)
+    failing_base(t)
+
+    assert t.tick(gh_class=OperationsGh) == 0
+    assert "adapter_commit_checks" not in t.gh.operations
+    assert work(t) == [item("session", 12)]
