@@ -16,9 +16,10 @@ through the Standing module's chain. Every verb keeps the bash module's
 arguments, usage lines, stdout, exit codes, `orch:` messages and check order,
 but for its departures from bash, among them the reason fetch's audit drift
 line gives where git fails to read HEAD, which git_reason's docstring
-(orch/git.py) states, and refuses before any write. round-dir prepares a
-flow's round directory and writes the round marker last; round reads the marker back
-for a resumed spec phase.
+(orch/git.py) states,
+and refuses before any write. round-dir prepares a flow's round directory and
+writes the round marker last; round reads the marker back for a resumed spec
+phase.
 
 The two markers sit in the handoff folder, and neither is a handoff - no
 phase table entry names it, so handoff validate and doctor never look at it -

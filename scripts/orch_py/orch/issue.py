@@ -9,8 +9,8 @@ call dies through orch.common.die. Every verb but blockers, block, unblock and
 titles, which the bash noun never had, keeps the bash noun's usage lines, the
 order it checks its arguments in, its stdout, its exit codes and its `orch:`
 messages, and every verb checks every argument before its first gh call, so no write
-lands before a usage error. Among its departures from bash: close reads its
-issue and --duplicate-of numbers in canonical form (canonical_number), so `close 12
+lands before a usage error. Among its departures from bash: close reads its issue and
+--duplicate-of numbers in canonical form (canonical_number), so `close 12
 --duplicate-of 012` dies as a duplicate of itself, where bash went ahead;
 update, comment and publish read their body file whole where they check it, as
 bytes, and hand gh that text, so one that cannot be read dies `could not read
