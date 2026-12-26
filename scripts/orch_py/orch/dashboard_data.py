@@ -95,9 +95,10 @@ from orch.dashboard_logs import (LogFile, LogReader, Step, Usage, log_files,
 from orch.dashboard_times import DoneFlow, flows_done, running_times, typical_times
 from orch.dashboard_versions import Changelog, Release
 from orch.history import UNKNOWN, HistoryLine, history_lines, history_path
+from orch.queue_status import MERGE_QUEUE, Item, Part, recent_merges
 from orch.repo import PRINTABLE_NAME_PATTERN, repo_host
-from orch.status_file import (FORMAT, MERGE_QUEUE, NEEDS_HUMAN, PARTS, PAUSES, RUNNING, UP_NEXT,
-                              Item, Part, parts_of, recent_merges, status_path)
+from orch.status_file import (FORMAT, NEEDS_HUMAN, PARTS, PAUSES, RUNNING, UP_NEXT, parts_of,
+                              status_path)
 
 # What an autopilot's status file says of it: its watcher reports; it has
 # stopped reporting; the file is missing or of a format not known, so its
