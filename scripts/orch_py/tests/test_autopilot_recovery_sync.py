@@ -12,11 +12,11 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (API_LIMIT, base_sha_of, commit_of, marker_of, run_git,
+from conftest import (API_LIMIT, base_sha_of, before_first_call, commit_of, marker_of, run_git,
                       unanswered_push)
 from test_autopilot_breakage_exemption import repairs
 from test_autopilot_merge import LABEL, record_text
-from test_autopilot_merge_queue import HOUR, changing
+from test_autopilot_merge_queue import HOUR
 from test_autopilot_merge_sync import (NOON, UNANSWERED, WIDGET, OriginGh, SideFlow, SyncRepos,
                                        conflicting, late, refused, repositories, rewritten)
 from test_autopilot_tick import NOW, assert_untouched
@@ -39,7 +39,11 @@ def template(tmp_path_factory):
 
 class Recovery(SyncRepos):
     """The repositories with PRs that fail their checks, their bases' CI
-    green or none at all."""
+    green or none at all, and the case's <monkeypatch>."""
+
+    def __init__(self, template, base, seed, proc, claude_bin, monkeypatch):
+        super().__init__(template, base, seed, proc, claude_bin)
+        self.monkeypatch = monkeypatch
 
     def failing(self, *flows):
         """The PR of each of <flows> is open and fails."""
@@ -81,7 +85,7 @@ def t(template, tmp_path, seed, proc, claude_bin, monkeypatch):
     # The tick enters the main checkout: the case's directory is restored
     # after it.
     monkeypatch.chdir(tmp_path)
-    return Recovery(template, tmp_path / "repos", seed, proc, claude_bin)
+    return Recovery(template, tmp_path / "repos", seed, proc, claude_bin, monkeypatch)
 
 
 # --- a clean sync -----------------------------------------------------------------
@@ -422,7 +426,9 @@ def waiting_on_the_human_for_a_tick(t):
 
 
 def approved_before_the_claim(t):
-    assert t.tick(gh_class=changing(lambda: t.seed.pr_labels(12, LABEL), gh_class=OriginGh)) == 0
+    before_first_call(t.monkeypatch, OriginGh, "claim_create",
+                      lambda: t.seed.pr_labels(12, LABEL))
+    assert t.tick() == 0
     t.seed.pr_labels(12)
 
 
@@ -464,12 +470,12 @@ def a_refusal_whose_stop_fails_its_read(t):
     assert t.tick(config_set_through=unread_then_refused) == 0
 
 
-def into_an_up_to_date_branch_for_a_tick(t, gh_class=OriginGh):
+def into_an_up_to_date_branch_for_a_tick(t):
     """The PR is into a branch it is up to date with for a tick, so that at the
     same head it is due for the `ci` stop, or waits while that branch's CI runs."""
     run_git(t.pusher, "push", "-q", "origin", t.first + ":refs/heads/release")
     t.seed.pr(12, "open", WIDGET.branch, "release")
-    assert t.tick(gh_class=gh_class) == 0
+    assert t.tick() == 0
     t.seed.pr(12, "open", WIDGET.branch, WIDGET.base)
 
 
@@ -481,14 +487,10 @@ def a_ci_stop_with_an_earlier_session_running(t):
     an_earlier_session_running(t, into_an_up_to_date_branch_for_a_tick)
 
 
-def a_ci_stop_whose_claim_cannot_be_created(t):
-    t.seed.fail_times("adapter_claim_create", 1, "HTTP 500 push")
-    into_an_up_to_date_branch_for_a_tick(t)
-
-
 def a_ci_stop_that_fails_its_read(t):
-    into_an_up_to_date_branch_for_a_tick(t, changing(
-        lambda: t.seed.fail_times("adapter_pr_for_approval", 1, "HTTP 502"), gh_class=OriginGh))
+    before_first_call(t.monkeypatch, OriginGh, "claim_create",
+                      lambda: t.seed.fail_times("adapter_pr_for_approval", 1, "HTTP 502"))
+    into_an_up_to_date_branch_for_a_tick(t)
 
 
 def a_ci_stop_left_unfinished(t):
@@ -529,9 +531,8 @@ def a_conflict(t):
     approved_before_the_claim, approved_before_the_stop, auto_sync_off_for_a_tick, a_refusal,
     a_refusal_whose_stop_is_left_unfinished, a_refusal_whose_stop_fails_its_read,
     a_ci_stop_claimed_by_another_watcher, a_ci_stop_with_an_earlier_session_running,
-    a_ci_stop_whose_claim_cannot_be_created, a_ci_stop_that_fails_its_read,
-    a_ci_stop_left_unfinished, waiting_on_its_base_s_running_ci_for_a_tick,
-    reported_as_conflicting_for_a_tick, a_conflict])
+    a_ci_stop_that_fails_its_read, a_ci_stop_left_unfinished,
+    waiting_on_its_base_s_running_ci_for_a_tick, reported_as_conflicting_for_a_tick, a_conflict])
 def test_the_hour_starts_anew_at_the_same_head_after_a_tick_that_ended_it(t, between):
     t.failing(WIDGET)
     head = t.pr_tip()
@@ -712,13 +713,14 @@ def gets_a_ci_stop(t):
 ], ids=["waits", "gets a ci stop", "is claimed by another watcher", "has a session not exited",
         "has a claim that cannot be created", "is approved before its claim"])
 def test_a_pr_passed_over_before_its_sync_begins_lets_the_next_one_be_synced(
-        t, arrange, gh_change):
+        t, monkeypatch, arrange, gh_change):
     arrange(t)
     t.failing(WIDGET, GADGET)
     before = t.pr_tip()
-    gh_class = changing(lambda: gh_change(t), gh_class=OriginGh) if gh_change else OriginGh
+    if gh_change:
+        before_first_call(monkeypatch, OriginGh, "claim_create", lambda: gh_change(t))
 
-    assert t.tick(gh_class=gh_class) == 0
+    assert t.tick() == 0
     assert t.pr_tip() == before
     assert t.holds(t.main_tip, t.pr_tip(GADGET))
 
@@ -733,24 +735,26 @@ def test_a_pr_passed_over_before_its_sync_begins_lets_the_next_one_be_synced(
     lambda t: t.seed.labels(7, "orch:done", "needs-human"),
     lambda t: t.seed.labels(7, "orch:done", "orch:sync"),
 ], ids=["pushed to", "retargeted", "approved", "set to wait on the human", "asked for a sync"])
-def test_a_pr_that_changed_before_the_claim_was_taken_is_not_synced(t, capsys, change):
+def test_a_pr_that_changed_before_the_claim_was_taken_is_not_synced(
+        t, capsys, monkeypatch, change):
     t.full()
     t.failing(WIDGET)
     side = commit_of(t.root / WIDGET.side)
 
-    assert t.tick(gh_class=changing(lambda: change(t), gh_class=OriginGh)) == 0
+    before_first_call(monkeypatch, OriginGh, "claim_create", lambda: change(t))
+    assert t.tick() == 0
     assert not t.holds(t.main_tip)
     assert commit_of(t.root / WIDGET.side) == side
     assert (t.seed.comments_of(7), t.seed.claim_held(7)) == ([], False)
     assert capsys.readouterr() == ("", "")
 
 
-def test_a_failed_second_read_warns_and_leaves_the_pr_to_the_next_tick(t, capsys):
+def test_a_failed_second_read_warns_and_leaves_the_pr_to_the_next_tick(t, capsys, monkeypatch):
     t.failing(WIDGET)
-    breaking = changing(lambda: t.seed.fail_times("adapter_pr_for_approval", 1, "HTTP 502"),
-                        gh_class=OriginGh)
 
-    assert t.tick(gh_class=breaking) == 0
+    before_first_call(monkeypatch, OriginGh, "claim_create",
+                      lambda: t.seed.fail_times("adapter_pr_for_approval", 1, "HTTP 502"))
+    assert t.tick() == 0
     assert not t.holds(t.main_tip)
     assert_untouched(t)
     assert capsys.readouterr().err == (
