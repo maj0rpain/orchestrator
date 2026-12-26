@@ -5,16 +5,26 @@ operations.
 
 ## Conventions
 
-Resolve the repo first, and pin every `gh` call to it with `-R`, never to `gh`'s
-default repo: `repo="$(bash "<orch.sh>" repo show --name)"`. When `repo show`
-fails, stop: an empty `-R` would fall back to the default. Every recipe in this
-file assumes `$repo` is set this way.
+Resolve the repo first, and pin every `gh` call to it, never to `gh`'s default
+repo: `repo="$(bash "<orch.sh>" repo show --name)"`. When `repo show` fails,
+stop: an empty pin would fall back to the default. Every recipe in this file
+assumes `$repo` is set this way.
 
-Every listing in this file passes `--limit 1000`: `gh` answers 30 rows by
-default, cut before a recipe filters the answer. A listing that answers 1000
-rows has reached the limit: before relying on it, say that the list may be
-incomplete, and narrow it with `gh`'s own `--label`, `--state` or `--search`
-filters, which apply before the cut.
+Every `gh` command but `gh api` takes the pin as `-R "$repo"`. `gh api` takes no
+`-R`: pin it with `GH_REPO="$repo"`, which fills its `{owner}`/`{repo}`
+placeholders, and `--hostname "$host"`, which `GH_REPO` does not set, where
+`host` is the repo's host: `host="$(bash "<orch.sh>" repo show --host)"`, which
+prints `github.com` for an `OWNER/REPO` repo, or your `GH_HOST` when you set
+both it and an `OWNER/REPO` `GH_REPO`. When it fails, stop, as for `repo show
+--name`. Every `gh api` recipe in this file assumes `$host` is set this way.
+
+Every listing in this file made with `gh`'s own listing commands (`gh issue
+list`, `gh pr list`) passes `--limit 1000`: `gh` answers 30 rows by default, cut
+before a recipe filters the answer. A listing that answers 1000 rows has reached
+the limit: before relying on it, say that the list may be incomplete, and narrow
+it with `gh`'s own `--label`, `--state` or `--search` filters, which apply
+before the cut. A `gh api` listing passes `--paginate` instead, which reads
+every page.
 
 - **Create an issue**: `gh issue create -R "$repo" --title "..." --body "..."`.
   Use a heredoc for multi-line bodies.
@@ -67,11 +77,19 @@ the `gh pr` equivalents:
   title,body,comments > <file>`, into a temporary file outside the repo
   (`mktemp`), then read that file, and `gh pr diff <number> -R "$repo"` for the
   diff.
-- **List external PRs for triage**: `gh pr list -R "$repo" --state open
-  --limit 1000 --json
-  number,title,body,labels,author,authorAssociation,comments` then keep only
-  `authorAssociation` of `CONTRIBUTOR`, `FIRST_TIME_CONTRIBUTOR`, or `NONE`
-  (drop `OWNER`/`MEMBER`/`COLLABORATOR`).
+- **List external PRs for triage**: every open PR whose author's role on the
+  repo is not `OWNER`, `MEMBER` or `COLLABORATOR`, one JSON object per PR:
+
+  ```bash
+  GH_REPO="$repo" gh api --hostname "$host" --paginate \
+    'repos/{owner}/{repo}/pulls?state=open&per_page=100' --jq '.[]
+    | select(.author_association
+      | IN("OWNER", "MEMBER", "COLLABORATOR") | not)
+    | {number, title, body, labels: [.labels[].name], author: .user.login,
+      authorAssociation: .author_association}'
+  ```
+
+  It lists no comments: read a PR's with **Read a PR** above.
 - **Comment / label / close**: `gh pr comment -R "$repo"`, `gh pr edit -R
   "$repo" --add-label`/`--remove-label`, `gh pr close -R "$repo"`.
 
@@ -104,13 +122,8 @@ tickets.
   body. Labels: `wayfinder:<type>` (`research`/`prototype`/`grilling`/`task`).
   Once claimed, the ticket is assigned to the driving dev.
 - **Blocking**: GitHub's **native issue dependencies**, the canonical,
-  UI-visible representation. `gh api` takes no `-R`: pin it with
-  `GH_REPO="$repo"`, which fills its `{owner}`/`{repo}` placeholders, and
-  `--hostname "$host"`, which `GH_REPO` does not set, where `host` is the repo's
-  host: `host="$(bash "<orch.sh>" repo show --host)"`, which prints `github.com`
-  for an `OWNER/REPO` repo, or your `GH_HOST` when you set both it and an
-  `OWNER/REPO` `GH_REPO`. When it fails, stop, as for `repo show --name`. Add
-  an edge with `GH_REPO="$repo" gh api --hostname "$host" --method POST
+  UI-visible representation. Add an edge with `GH_REPO="$repo" gh api --hostname
+  "$host" --method POST
   'repos/{owner}/{repo}/issues/<child>/dependencies/blocked_by' -F
   issue_id=<blocker-db-id>`, where `<blocker-db-id>` is the blocker's numeric
   **database id** (`GH_REPO="$repo" gh api --hostname "$host"
