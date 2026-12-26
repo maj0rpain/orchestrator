@@ -97,7 +97,9 @@ message, so a session whose reply only quotes one gets a failure stop, where
 bash searched every last reply and made a limit stop of it. (17) The label check
 runs at most once a tick, first in the housekeeping and otherwise before the
 tick's first label write or claim, and has more labels to ensure, where bash ran
-it on every unpaused tick. (18) A tick's stop keeps its landed record across
+it on every unpaused tick; of the merge queue, it runs before the claim of a step
+on a PR alone and before a sync request, not before the claims for the merge of a
+merge batch, which adds no label. (18) A tick's stop keeps its landed record across
 ticks, so a retry goes on from the first write that did not land, where bash's
 began again; a stop taken up again ends as the stop that opened the record, so
 stale cleanup finishes Pickup's stop as Pickup's, where bash made one of its
@@ -1785,9 +1787,10 @@ def queue_part(tick_run: TickRun, readings: TickReadings, held: Set[str],
     """The tick's queue part: the upkeep of the merge approvals
     (approvals_tend), <held> naming the issues with a claim held, then the merge
     queue's steps on the PRs it found approved (queue_steps), on the tick's
-    <readings>, by the <settings> and with the <labels_check> of a step's
-    claim. The steps put in <left> the PRs they wait for and the
-    bases yet to settle, and tell <status> of the queue and what becomes of its PRs;
+    <readings>, by the <settings> and with the <labels_check>, which runs before
+    the claim of a step on a PR alone and before a sync request, not before the
+    claims for the merge of a merge batch. The steps put in <left> the PRs they
+    wait for and the bases yet to settle, and tell <status> of the queue and what becomes of its PRs;
     the PRs found approved are told to it before them. Where the upkeep failed, or a
     GitHub pause holds after it, no step is taken and <left> stays as it was. Once all
     that is over the status file is written. The issues whose claim a step left held."""
@@ -2629,9 +2632,10 @@ def tick_verb(ap: Autopilot) -> int:
     The label check is no step of its own: one labels_check_once, made here, runs with
     the hourly housekeeping and just before the tick's first label write -
     its first stale stop, its first breakage issue or sync request filed, or its
-    first claim,
-    a merge queue step's, a recovery sync's, a `ci` and a `base` stop's included -
-    at most once a tick, so a tick that reaches none of them reads no
+    first claim, a recovery sync's, a `ci` and a `base` stop's included -
+    at most once a tick; of the merge queue, before the claim of a step on a PR
+    alone and before a sync request, not before the claims for the merge of a
+    merge batch. So a tick that reaches none of them reads no
     labels. One listing of the flow issues ranks them, the issues of base
     breakages the watch listed or filed first and those waiting on an
     open blocker dropped before the cap is looked at (flow_ranked), and tells

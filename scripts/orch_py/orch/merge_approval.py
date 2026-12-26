@@ -468,15 +468,16 @@ class Approver:
         sync pushed, one of <tips>, where the approval covers all that sync
         built on: the recorded SHA is or contains the tip replaced, and the
         pushed one contains it, as the git adapter <git> finds them. Any other
-        record is left alone, and whether it covers the PR's head is then the
-        next tick's to tell."""
+        record is left alone, and whether it covers the PR's head is then told
+        by the watcher's next check of the approvals, on a tick or between two."""
         try:
             added = self.gh.pr_label_added(pr, MERGE_LABEL)
             if added is None or not self.writer(added.login):
                 return Extension(PrApproval.NONE)
             mark = self.latest_mark(pr, added)
             if mark is None:
-                # The next tick records the approval, at the head of then.
+                # The next tick records the approval, at the head of then, or the merge
+                # queue's run between two ticks when one comes first.
                 return Extension(PrApproval.GIVEN)
             if mark.kind == "withdrawal":
                 return Extension(PrApproval.NONE)

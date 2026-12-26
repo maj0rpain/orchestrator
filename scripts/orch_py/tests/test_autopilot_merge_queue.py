@@ -878,7 +878,9 @@ SETTLE_FILE = "merge-settle/main"
 
 @pytest.mark.parametrize("text", [
     None, "", "soon\n", "%d %s\n" % (NOW + 9 * HOUR, MERGE_COMMIT),
-], ids=["lost", "empty", "no epoch", "dated in the future"])
+    # More digits than the 4300 that Python's int takes by default.
+    "%s %s\n" % ("1" * 5000, MERGE_COMMIT),
+], ids=["lost", "empty", "no epoch", "dated in the future", "an epoch of 5000 digits"])
 def test_after_a_merge_whose_record_is_lost_the_next_pr_is_synced_at_once(t, capsys, text):
     merged_before_the_next(t)
     os.remove(t.path(SETTLE_FILE))

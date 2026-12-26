@@ -54,7 +54,8 @@ class QueueRun(NamedTuple):
     <approver> that found the PRs approved; the tick's <readings>, of the
     bases' CI among them; the <grace>, in seconds, a PR with no checks is waited
     for; the most PRs a merge batch holds, <batch_limit>, 1 for no batches; the
-    tick's <labels_check>, run just before a step's claim; and what is
+    tick's <labels_check>, run before the claim of a step on a PR alone and before a
+    sync request, not before the claims for the merge of a merge batch; and what is
     <left> to look at before the next tick, in which the steps fill in the PRs
     or batch PRs waited for with only their own CI or mergeability still missing, and the
     bases yet to settle after a merge; and the <status> file, which they tell of the
@@ -155,8 +156,8 @@ def front_sync(run: QueueRun, pr: QueuedPr) -> str:
     files a sync request. A PR synced has its turn begun at its new head, where its
     wait starts at once, so it is finished before any batch, and stays a suspect
     where it was one. A record
-    that could not be moved is warned of: the approval is then withdrawn, by the
-    next tick."""
+    that could not be moved is warned of: the watcher then withdraws the approval
+    when it next checks it."""
     if not still_due("PR #%d" % pr.number, "sync it with " + pr.base,
                      lambda: run.approver.still_queued(pr)):
         return ""
