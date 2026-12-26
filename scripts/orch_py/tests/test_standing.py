@@ -4,9 +4,13 @@ rule, the phase labels, the claims read and create, the single writes (begin,
 sync request, resume) and the chain transitions (stop, sync finish, sync
 dropped, limit stop, claim release, the finished phase's close), each failure
 dying with the writes that landed and the claim held, and the resumable chain's
-landed record - the cases the deleted bash Standing sections held. Ask and
-re-entry are driven through autopilot.run in test_autopilot_questions.py, their
-partway failures here."""
+landed record - the cases the deleted bash Standing sections held, save those
+with no bash original: the cases of orch.standing's departures from bash, among
+them the claim identity with its hash of the main checkout's path, the
+dropped-intent wording for an approved PR, and the landed record that cannot be
+written; and cases the Python suite added, among them the stop read back through
+Chain.noted_stop. Ask and re-entry are driven through autopilot.run in
+test_autopilot_questions.py, their partway failures here."""
 from __future__ import annotations
 
 import hashlib

@@ -21,11 +21,12 @@ found for position 1; a position field that is not a plain number is kept as
 written and matches no draft position.
 
 A save point file that exists but cannot be read dies `could not read
-<path>`, where bash read it as empty, so a rerun never takes an unreadable
-record for none and creates a ticket twice. The numbers file dies through
+<path>`, so a rerun never takes an unreadable record for none and creates a
+ticket twice. Bash read an unreadable numbers file as empty, and refused an
+unreadable draft as malformed, with awk's error. The numbers file dies through
 orch.common's read_or_die; draft.md is read with read_existing_or_die after
-its existence check, so one gone after that check dies too rather than reading
-as empty.
+its existence check, so one gone after that check is refused as an unreadable
+one is, as it was in bash.
 
 Standard library only, Python 3.9+ (ADR-0067).
 """

@@ -62,7 +62,7 @@ config that cannot be read stops pr release, and pr publish too, where bash
 read the base setting or the branch's recorded base as unset; and every PR
 listing goes to the issue-list limit and warns when it is cut there, where bash
 cut some at gh's own default and warned of none. What a gh failure's reason
-says apart from bash, orch/autopilot.py names.
+says apart from bash, orch/gh.py names.
 
 Bash cached the default branch for its process, so pr open's base fallback
 and its issue-line check - and pr publish's recorded base and its check, and

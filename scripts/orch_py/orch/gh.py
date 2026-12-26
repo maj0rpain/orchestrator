@@ -37,6 +37,16 @@ The three calls the autopilot container makes before any clone exists - the
 credential helper setup, the token owner read and the clone - are the
 exception: unpinned, they never read the pin, and run outside that handling.
 
+Four departures from the bash gh adapter, in what a failure's reason says and
+in how a listing and an issue are read. First, a gh that cannot be started is
+reported as `gh could not be started (<why>); run orch.sh doctor`, where bash
+gave the shell's error. Second, the rate-limit line in an autopilot process
+names the reset the GitHub limit pause records, an hour ahead at most, where
+bash's named the one it read. Third, every `gh pr list` listing is read to the
+issue-list limit (pr_list_limit) and warns when it is cut there, where bash cut
+some at gh's own default and warned of none. Fourth, an issue read whose answer
+does not parse is a failed read, where bash took its lines as they came.
+
 adapter() is the factory: the fake (orch.gh_fake) whenever ORCH_GH_FAKE_STORE
 is set, else the real adapter.
 """

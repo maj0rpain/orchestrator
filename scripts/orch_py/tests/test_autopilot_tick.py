@@ -15,7 +15,12 @@ and asserts what it sleeps and prints. Ported from the bash autopilot sections
 that held them: autopilot tick and run, the usage limit, limited issues, the
 pause store, the label check, sync detection, the merged-PR close backstop, one
 read of the done issues, the GitHub limit pause, contained stops, one read of
-the claims, the early GitHub pause, housekeeping's log prune and its sweep."""
+the claims, the early GitHub pause, housekeeping's log prune and its sweep -
+save those with no bash original: the cases of orch.autopilot's departures from
+bash, among them the GitHub pause that cannot be read, another clone's claim
+under this hostname, the stale stop resumed from its record, and the approved PR
+given no sync request; and cases the Python suite added, among them the main
+checkout that cannot be read."""
 from __future__ import annotations
 
 import json
