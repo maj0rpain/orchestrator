@@ -142,11 +142,13 @@ reclaimed by `orch.sh ticket reclaim` at the next implement phase (ADR-0054);
 
 ### Review
 
-The review phase is a bounded loop: a budget of iterations the human chooses
-at the start (suggested from the size of the change), a fresh review from the
-base SHA every one of them by the plugin's own two reviewer agents (standards
-and spec), a
-blocking/major/nit rubric applied on top of their reports, and every blocking
+The review phase is a bounded loop: a budget of iterations, chosen at
+the start by the human (suggested from the size of the change, or for a
+further loop from what the loop before it left) or, in an autopilot flow,
+taken from the plan for the first loop and sized by the driver for a further
+one; a fresh review from the base SHA every one of them by the plugin's own
+two reviewer agents (standards and spec); a
+blocking/major/nit rubric applied on top of their reports; and every blocking
 finding fixed along with the majors and mechanical nits that need no
 decision - one fix commit per iteration that fixed anything. The driving
 session only triages and decides: a fresh fixer agent makes each fix commit,
