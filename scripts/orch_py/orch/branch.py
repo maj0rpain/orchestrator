@@ -1,14 +1,19 @@
 """The branch concept's module and the branch noun (ADR-0067), its one copy
 since the noun converted and the bash branch module went: the flow's branch
 name and its redo form, a merge batch's and a ticket branch's name, the discard rule's
-own-branch proof and discard (as bash's discard_own_branch_work was),
+own-branch proof and discard (as bash's discard_own_branch_work was, but for
+the departures its docstring points to),
 branch_retire, every arm of `branch retire <old> <new>`, the start-point
 decision and the fork branch off and branch create share, branch create's
 own discard-rule decision, its death on a fork that made no branch and the
 record fields its restart completes, and
 the noun's run: its dispatch over the six verbs and its create, off, busy,
 base-sha, sync and retire verbs, each with the bash noun's usage line,
-output, exit codes and `orch: ` messages, its bash body gone. A branch's
+output, exit codes and `orch: ` messages, but for its departures from bash,
+its bash body gone. Among those departures are how `branch sync` reads the
+working tree, which BoundCheckout.tree_status's docstring (orch/checkout.py)
+states, and how a failed `git status` is worded in create, off and busy, which
+git_reason's (orch/git.py) states. A branch's
 record - its base, base SHA, PR, retirement, ticket parent and the tips its
 last base sync's push replaced and pushed, and the branch kinds read off it -
 is the Branch record module's, which alone spells those keys; the verbs read
@@ -66,7 +71,9 @@ def branch_name_ticket(parent: str, n: str) -> str:
 def discard_own_branch_work(checkout: BoundCheckout, env: Mapping[str, str], who: str,
                             branch: str, recorded: str, active: bool) -> None:
     """The discard rule's prelude and the discard in one, as bash's
-    discard_own_branch_work was, its bash copy gone: proves <branch> is the
+    discard_own_branch_work was but for its departures, among them the
+    wording of a failed `git status`, which git_reason's docstring
+    (orch/git.py) states, its bash copy gone: proves <branch> is the
     caller's own, its record read through the handle's adapter, then runs
     the flow-branch discard in the checkout <checkout>, <env> telling an
     autopilot session.

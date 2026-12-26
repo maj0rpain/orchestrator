@@ -8,7 +8,10 @@ branch, where a ticket's saved report lives and its removal, and
 ticket_worktree_teardown, the one site that tears a ticket worktree down.
 orch.sh hands the noun to the package, and the bash
 ticket-worktree module is gone: each helper keeps the name it had there, with
-its messages and its order of steps. ticket_worktrees_under and
+its messages and its order of steps, but for its departures from bash, among
+them how the teardown's clean-tree check reads the working tree and words a
+failed `git status`, which BoundCheckout.tree_status's docstring
+(orch/checkout.py) states. ticket_worktrees_under and
 refuse_ticket_worktrees are orch.checkout's, their bash copies gone with the
 bash side-checkout noun. Doctor's leftover-ticket-worktree check (orch/doctor.py)
 picks from its kept worktree list through orch.checkout's

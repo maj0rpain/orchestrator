@@ -1,5 +1,9 @@
 """orch.sh's doctor noun (ADR-0067), and its alias health: diagnostics for
-the orchestrator plugin, reported as they were before the noun was converted.
+the orchestrator plugin, reported as they were before the noun was converted,
+save the wording of a failed `git status` in the working-tree check, which
+git_reason's docstring (orch/git.py) states, and how the check for finished
+side checkouts judges one, side_checkout_finished's docstring
+(orch/side_checkout.py) naming the owners of its departures.
 Scopes are named for the content they
 cover, never for the caller that asks - `--env` and `--flow` - so a check's
 home does not move when a caller changes. The flow scope is the flow state

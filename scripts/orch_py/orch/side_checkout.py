@@ -906,7 +906,14 @@ def _failed_add_dies(git, add: _SideAdd) -> NoReturn:
     shown already. git can fail with the worktree made, as when a
     post-checkout hook fails: the message then says what comes next and
     <add>'s add record stays, as it does where the git adapter <git> cannot
-    read the worktree list. With nothing made the record is deleted."""
+    read the worktree list. With nothing made the record is deleted.
+
+    A departure from bash: where git failed with the worktree already made,
+    the message says so, and then either to run the command again or why the
+    worktree cannot be finished and the command that clears it, where bash
+    died `could not add side checkout <path>` alone whatever git had left.
+    With nothing made, or a worktree list that cannot be read, the message is
+    bash's."""
     failed = "could not add side checkout " + add.path
     worktrees = git.worktree_list()
     if worktrees is None:
@@ -1008,7 +1015,8 @@ def side_checkout_add(argv: Sequence[str], side_run: SideCheckoutRun) -> str:
     resolves, a sweep that must ask GitHub fails with the remedy and add goes
     on to make the side checkout, where bash's add died with the remedy and
     made nothing. The rest are stated at their owners: a git config that
-    cannot be read, verdict_reads; a fresh worktree git would not take back
+    cannot be read, verdict_reads; a `git worktree add` that failed with the
+    worktree made, _failed_add_dies; a fresh worktree git would not take back
     out, _worktree_make; and its sweep's, side_checkout_prune."""
     if not argv or not argv[0]:
         die(ADD_USAGE)
