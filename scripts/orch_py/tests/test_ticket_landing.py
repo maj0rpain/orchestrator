@@ -26,8 +26,9 @@ import pytest
 from conftest import (AUTOPILOT, CLAUDE, FOREIGN_LEFT_OUT, GH_502, GITHUB_ORIGIN, RECLAIM_ACTIVE,
                       RECLAIM_DONE, TICKET7, TICKET_PARENT, CloseReasonsRecorded, added, am_stopped,
                       committed, conflicting, died_of, fake, git_dir_of, git_repo, has_branch,
-                      hold_flow, mid_rebase, move_elsewhere, orch_tw, read_only, rebasing,
-                      run_git, seed_foreign_12, stopped_am, tip, write, wt_dir, wt_path)
+                      has_report, hold_flow, lock_ref, mid_rebase, move_elsewhere, orch_tw,
+                      read_only, rebasing, report_path, run_git, save_report, seed_foreign_12,
+                      stopped_am, tip, write, wt_dir, wt_path)
 from orch import ticket
 from orch.cli import run_context
 from orch.git import Git, GitFailure
@@ -427,15 +428,6 @@ def reclaim_setup(repo, seed, capsys, count):
     hold_flow(repo, phase="implement", branch=TICKET_PARENT, issue=SPEC)
 
 
-def report(repo, n):
-    """Ticket <n>'s report saved where `ticket report save` keeps it."""
-    write(repo, Path(".orchestrator", "reports", "%s.md" % n), "Ticket: #%s" % n)
-
-
-def has_report(repo, n):
-    return (repo / ".orchestrator" / "reports" / ("%s.md" % n)).exists()
-
-
 def reclaim(seed, env=None):
     """`ticket reclaim 90`: its exit code."""
     return orch_ticket(seed, "reclaim", str(SPEC), env=env)
@@ -456,7 +448,7 @@ def test_a_reported_merged_ticket_is_closed_and_removed_and_a_rerun_does_nothing
                                                                                  capsys, tmp_path,
                                                                                  monkeypatch):
     reclaim_setup(ticket7_repo, seed, capsys, 1)
-    report(ticket7_repo, 7)
+    save_report(ticket7_repo, 7)
     assert orch_ticket(seed, "merge", "7") == 0
     gh = CloseReasonsRecorded(seed)
     move_elsewhere(tmp_path, monkeypatch)
@@ -474,7 +466,7 @@ def test_a_reported_merged_ticket_is_closed_and_removed_and_a_rerun_does_nothing
 def test_a_reported_unmerged_dirty_ticket_is_reset_merged_closed_and_removed(ticket7_repo, seed,
                                                                              capsys):
     reclaim_setup(ticket7_repo, seed, capsys, 1)
-    report(ticket7_repo, 7)
+    save_report(ticket7_repo, 7)
     (wt_dir(ticket7_repo, 7) / "untracked.txt").write_text("junk\n")
     (wt_dir(ticket7_repo, 7) / "t7.txt").write_text("work 7\nmore\n")
     work(ticket7_repo, "other.txt", "landed-first")
@@ -494,8 +486,8 @@ CONFLICT = ("orch: rebasing %s onto %s hit a conflict - aborted; both branches a
 def test_a_conflict_exits_3_with_both_tips_kept_and_later_leftovers_untouched(ticket7_repo, seed,
                                                                               capsys):
     reclaim_setup(ticket7_repo, seed, capsys, 2)
-    report(ticket7_repo, 7)
-    report(ticket7_repo, 8)
+    save_report(ticket7_repo, 7)
+    save_report(ticket7_repo, 8)
     conflicting(ticket7_repo, 7)
     before = tips(ticket7_repo)
 
@@ -508,7 +500,7 @@ def test_a_conflict_exits_3_with_both_tips_kept_and_later_leftovers_untouched(ti
 def test_a_reported_worktree_left_mid_rebase_is_reset_then_its_conflict_reported(ticket7_repo, seed,
                                                                                  capsys):
     reclaim_setup(ticket7_repo, seed, capsys, 1)
-    report(ticket7_repo, 7)
+    save_report(ticket7_repo, 7)
     mid_rebase(ticket7_repo, wt_path(ticket7_repo, 7))
 
     assert died_of(capsys, lambda: reclaim(seed)) == (3, "conflict 7\n", CONFLICT)
@@ -537,7 +529,7 @@ def test_a_ticket_worktree_holding_a_nested_repository_is_reclaimed(ticket7_repo
                                                                     is_reported, printed, state):
     reclaim_setup(ticket7_repo, seed, capsys, 1)
     if is_reported:
-        report(ticket7_repo, 7)
+        save_report(ticket7_repo, 7)
     git_repo(wt_dir(ticket7_repo, 7) / "fixture")
 
     assert reclaim(seed) == 0
@@ -555,7 +547,7 @@ def test_a_ticket_worktree_holding_a_stopped_am_is_reclaimed_landing_none_of_its
         ticket7_repo, seed, capsys, is_reported, printed, state):
     reclaim_setup(ticket7_repo, seed, capsys, 1)
     if is_reported:
-        report(ticket7_repo, 7)
+        save_report(ticket7_repo, 7)
     stopped_am(wt_path(ticket7_repo, 7), "feature.txt")
 
     assert reclaim(seed) == 0
@@ -569,7 +561,7 @@ def test_a_ticket_worktree_holding_a_stopped_am_is_reclaimed_landing_none_of_its
 def test_a_reported_ticket_whose_leftover_outlives_the_discard_is_kept_naming_it(ticket7_repo, seed,
                                                                                  capsys):
     reclaim_setup(ticket7_repo, seed, capsys, 1)
-    report(ticket7_repo, 7)
+    save_report(ticket7_repo, 7)
     wt = wt_path(ticket7_repo, 7)
     # A gitlink on the ticket branch: the discard's reset never reaches into it.
     nested = Path(wt, "fixture")
@@ -592,7 +584,7 @@ def test_a_collapsed_breakdown_s_merged_ticket_is_removed_never_closing_the_spec
                                                                                  capsys):
     reclaim_setup(ticket_repo, seed, capsys, 0)
     work(added(capsys, SPEC), "t90.txt", "work")
-    report(ticket_repo, SPEC)
+    save_report(ticket_repo, SPEC)
     run_git(ticket_repo, "merge", "-q", "--ff-only", "%s--t%s" % (TICKET_PARENT, SPEC))
 
     assert reclaim(seed) == 0
@@ -605,12 +597,12 @@ def test_a_collapsed_breakdown_s_merged_ticket_is_removed_never_closing_the_spec
 def test_a_collapsed_ticket_already_landed_keeps_its_report_and_the_spec_open(ticket_repo, seed,
                                                                               capsys):
     reclaim_setup(ticket_repo, seed, capsys, 0)
-    report(ticket_repo, SPEC)
+    save_report(ticket_repo, SPEC)
 
     assert reclaim(seed) == 0
 
     assert capsys.readouterr() == ("ticket #90 already landed\n", "")
-    assert (ticket_repo / ".orchestrator" / "reports" / "90.md").read_text() == "Ticket: #90\n"
+    assert report_path(ticket_repo, SPEC).read_text() == "Ticket: #90\n"
     assert seed.state_of(SPEC) == "OPEN"
 
 
@@ -620,21 +612,21 @@ def test_reclaim_leaves_the_local_issue_a_foreign_sub_issue_shares_its_number_wi
     seed_foreign_12(seed)
     exclude_orch_dirs(Git())
     hold_flow(ticket_repo, phase="implement", branch=TICKET_PARENT, issue=40)
-    report(ticket_repo, 12)
+    save_report(ticket_repo, 12)
     before = seed.settled()
 
     assert orch_ticket(seed, "reclaim", "40") == 0
 
     assert capsys.readouterr() == ("", FOREIGN_LEFT_OUT % 40)
     assert seed.settled() == before
-    assert (ticket_repo / ".orchestrator" / "reports" / "12.md").read_text() == "Ticket: #12\n"
+    assert report_path(ticket_repo, 12).read_text() == "Ticket: #12\n"
 
 
 def test_a_failed_close_dies_naming_the_ticket_touching_no_later_leftover(ticket7_repo, seed,
                                                                           capsys):
     reclaim_setup(ticket7_repo, seed, capsys, 2)
-    report(ticket7_repo, 7)
-    report(ticket7_repo, 8)
+    save_report(ticket7_repo, 7)
+    save_report(ticket7_repo, 8)
     run_git(ticket7_repo, "merge", "-q", "--ff-only", TICKET7)
     seed.fail("adapter_issue_close", GH_502)
 
@@ -651,7 +643,7 @@ def branch_alone(repo):
 def test_a_branch_left_with_no_worktree_is_deleted_and_only_the_branch_noted(ticket7_repo, seed,
                                                                              capsys):
     reclaim_setup(ticket7_repo, seed, capsys, 1)
-    report(ticket7_repo, 7)
+    save_report(ticket7_repo, 7)
     run_git(ticket7_repo, "merge", "-q", "--ff-only", TICKET7)
     branch_alone(ticket7_repo)
 
@@ -684,7 +676,7 @@ def test_an_unmerged_branch_with_no_worktree_is_discarded_with_its_report(ticket
                                                                           capsys, is_reported):
     reclaim_setup(ticket7_repo, seed, capsys, 1)
     if is_reported:
-        report(ticket7_repo, 7)
+        save_report(ticket7_repo, 7)
     branch_alone(ticket7_repo)
 
     assert reclaim(seed) == 0
@@ -697,7 +689,7 @@ def test_an_unmerged_branch_with_no_worktree_is_discarded_with_its_report(ticket
 def test_a_closed_ticket_s_merged_branch_with_no_worktree_is_deleted_discarding_nothing(
         ticket7_repo, seed, capsys):
     reclaim_setup(ticket7_repo, seed, capsys, 1)
-    report(ticket7_repo, 7)
+    save_report(ticket7_repo, 7)
     assert orch_ticket(seed, "merge", "7") == 0
     assert orch_ticket(seed, "close", "7") == 0
     branch_alone(ticket7_repo)
@@ -736,7 +728,7 @@ def test_a_branch_list_git_cannot_read_dies_naming_the_read_discarding_nothing(
 def test_a_saved_report_that_cannot_be_removed_keeps_its_unmerged_branch(ticket7_repo, seed,
                                                                          capsys):
     reclaim_setup(ticket7_repo, seed, capsys, 1)
-    report(ticket7_repo, 7)
+    save_report(ticket7_repo, 7)
     branch_alone(ticket7_repo)
 
     with read_only(ticket7_repo / ".orchestrator" / "reports"):
@@ -748,7 +740,7 @@ def test_a_saved_report_that_cannot_be_removed_keeps_its_unmerged_branch(ticket7
 def test_a_discard_cut_short_at_the_branch_is_discarded_again_never_read_as_landed(
         ticket7_repo, seed, capsys, tmp_path):
     reclaim_setup(ticket7_repo, seed, capsys, 1)
-    report(ticket7_repo, 7)
+    save_report(ticket7_repo, 7)
     branch_alone(ticket7_repo)
     # Git refuses to delete a branch another worktree has checked out.
     holder = str(tmp_path / "holder")
@@ -763,6 +755,46 @@ def test_a_discard_cut_short_at_the_branch_is_discarded_again_never_read_as_land
     assert reclaim(seed) == 0
     assert capsys.readouterr() == (DISCARDED_BRANCH, "")
     assert not has_branch(ticket7_repo, TICKET7)
+    assert seed.state_of(7) == "OPEN"
+
+
+def test_a_ticket_whose_attempt_remove_unmerged_discarded_is_left_open(ticket7_repo, seed, capsys):
+    reclaim_setup(ticket7_repo, seed, capsys, 1)
+    save_report(ticket7_repo, 7)
+    assert orch_tw("remove", "7", "--unmerged") == 0
+
+    assert reclaim(seed) == 0
+
+    assert capsys.readouterr() == ("", "")
+    assert seed.state_of(7) == "OPEN"
+
+
+def test_a_ticket_whose_remove_unmerged_was_cut_short_at_the_branch_is_left_open(ticket7_repo, seed,
+                                                                                 capsys):
+    reclaim_setup(ticket7_repo, seed, capsys, 1)
+    save_report(ticket7_repo, 7)
+    lock = lock_ref(ticket7_repo, TICKET7)
+    assert died_of(capsys, lambda: orch_tw("remove", "7", "--unmerged"))[0] == 1
+    lock.unlink()
+
+    assert reclaim(seed) == 0
+
+    assert capsys.readouterr() == (DISCARDED_BRANCH, "")
+    assert not has_branch(ticket7_repo, TICKET7)
+    assert seed.state_of(7) == "OPEN"
+
+
+def test_a_ticket_readded_with_no_commit_after_remove_unmerged_is_left_open(ticket7_repo, seed,
+                                                                            capsys):
+    reclaim_setup(ticket7_repo, seed, capsys, 1)
+    save_report(ticket7_repo, 7)
+    assert orch_tw("remove", "7", "--unmerged") == 0
+    added(capsys, 7)
+
+    assert reclaim(seed) == 0
+
+    assert capsys.readouterr() == (removed(7) + "discarded ticket #7\n", "")
+    assert not has_worktree(ticket7_repo, 7) and not has_branch(ticket7_repo, TICKET7)
     assert seed.state_of(7) == "OPEN"
 
 
@@ -850,7 +882,7 @@ def test_a_leftover_whose_directory_is_gone_has_its_record_cleared(ticket7_repo,
         # Another record whose directory is gone, which is no leftover.
         run_git(ticket7_repo, "worktree", "add", "-q", "-b", "rc-stale", stale)
         shutil.rmtree(stale)
-        report(ticket7_repo, 7)
+        save_report(ticket7_repo, 7)
         run_git(ticket7_repo, "merge", "-q", "--ff-only", TICKET7)
     if not branch:
         run_git(wt, "checkout", "-q", "--detach")
@@ -871,7 +903,7 @@ def test_a_leftover_whose_directory_is_gone_has_its_record_cleared(ticket7_repo,
 def test_a_dirty_flow_branch_is_refused_in_a_plain_main_checkout_and_discarded_by_autopilot(
         ticket7_repo, seed, capsys):
     reclaim_setup(ticket7_repo, seed, capsys, 1)
-    report(ticket7_repo, 7)
+    save_report(ticket7_repo, 7)
     run_git(ticket7_repo, "branch", "-q", TICKET8)
     (ticket7_repo / "README.md").write_text("# repo\nhand\n")
 

@@ -64,10 +64,9 @@ from orch.branch_record import branch_issue_of, branch_record
 from orch.breakdown_save_point import BreakdownSavePoint
 from orch.checkout import (BoundCheckout, branch_checkout, require_flow_branch,
                            ticket_worktrees_under)
-from orch.common import (ORCH_DIR_NAME, canonical_number, die, file_or_die,
-                         file_write_atomic, lines_of, lines_print, mkdir_p_or_die, nonempty_file,
-                         plain_number, read_raw, rm_f_or_die, state_word, stdout_write,
-                         subshell, without_cr)
+from orch.common import (canonical_number, die, file_or_die, file_write_atomic, lines_of,
+                         lines_print, mkdir_p_or_die, nonempty_file, plain_number, read_raw,
+                         state_word, stdout_write, subshell, without_cr)
 from orch.flow_state import flow_state_file, require_state_read
 from orch.gh import (COMPLETED, GhFailed, SubIssue, adapter_of, gh_die, gh_or_die,
                      verify_twice)
@@ -78,7 +77,8 @@ from orch.ticket_worktree import (NONE, TICKET_TEARDOWN_BRANCH_FAILED, WORKTREE,
                                   ticket_branch_merged,
                                   ticket_branch_merged_or_die, ticket_branches_of, ticket_facts,
                                   ticket_facts_require_worktree,
-                                  ticket_facts_require_wt_branch, ticket_unmerged_args,
+                                  ticket_facts_require_wt_branch, ticket_report_path,
+                                  ticket_report_remove, ticket_reports_dir, ticket_unmerged_args,
                                   ticket_worktree_number, ticket_worktree_teardown)
 from orch.triage_labels import TriageLabels
 
@@ -418,24 +418,6 @@ def ticket_unblock(gh, n: str, by: str, *, parent: Optional[str] = None,
     removed for every --by issue it has; <parent> and <listing> as
     ticket_edges_change takes them."""
     ticket_edges_change(gh, "unblock", n, by, parent=parent, listing=listing)
-
-
-def ticket_reports_dir(root: str) -> str:
-    """The directory the driver's saved ticket reports live in, under the
-    checkout at <root>: .orchestrator/reports, one <n>.md each."""
-    return "%s/%s/reports" % (root, ORCH_DIR_NAME)
-
-
-def ticket_report_path(root: str, n: str) -> str:
-    """Where ticket <n>'s saved report lives, under the checkout at <root>,
-    in ticket_reports_dir."""
-    return "%s/%s.md" % (ticket_reports_dir(root), n)
-
-
-def ticket_report_remove(root: str, n: str) -> None:
-    """Ticket <n>'s saved report, under the checkout at <root>, dropped if it
-    has one."""
-    rm_f_or_die(ticket_report_path(root, n), "could not remove ticket #%s's saved report" % n)
 
 
 def ticket_reset(gh, parent: str, root: str) -> None:

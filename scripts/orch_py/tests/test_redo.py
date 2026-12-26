@@ -18,8 +18,9 @@ from pathlib import Path
 import pytest
 
 from conftest import (ARCHIVE_STAMP, AUTOPILOT, CLAUDE, GH_502, PINNED_CLOCK, committed,
-                      declined_push, died_of, fake, files_under, hold_flow, origin_clone,
-                      read_only, record, run_git, snapshot, state_json, write, wt_path)
+                      declined_push, died_of, fake, files_under, has_report, hold_flow,
+                      origin_clone, read_only, record, run_git, save_report, snapshot, state_json,
+                      write, wt_path)
 from orch import redo
 from orch.cli import run_context
 from orch.git import Git, GitFailure, Worktree
@@ -361,15 +362,15 @@ def test_redo_review_reopens_exactly_the_tickets_the_implement_phase_closed(
                              (42, "open", ""), (43, "closed", "not planned")):
         seed.issue(n, state, reason=reason)
         seed.sub_issue(ISSUE, n)
-    write(root, dot("reports", "40.md"), "landed")
-    write(root, dot("reports", "21.md"), "landed")
+    save_report(root, 40)
+    save_report(root, 21)
 
     assert orch_redo(root, seed, checkout(root, BRANCH), "review") == 0
 
     assert capsys.readouterr() == ("1\n", "")
     assert [seed.state_of(n) for n in (40, 41, 42, 43)] == ["OPEN"] * 3 + ["CLOSED"]
-    assert not orch(root, "reports", "40.md").exists()
-    assert not orch(root, "reports", "21.md").exists()
+    assert not has_report(root, 40)
+    assert not has_report(root, 21)
 
 
 # --- redo spec ----------------------------------------------------------------
