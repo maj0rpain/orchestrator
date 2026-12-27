@@ -140,8 +140,8 @@ it has none.
 - The phase, category and bundle labels: created on first use (see
   `docs/how-it-works.md`).
 - The label of the outcome or bundle state finding triage sets: created where
-  the repo lacks it. The other commands that apply a triage label still need
-  it set up (see "Triage labels").
+  the repo lacks it. Some other commands that apply a triage label, the spec
+  phase among them, still need it set up (see "Triage labels").
 - The base branch: resolved by `orch.sh base` (see `docs/how-it-works.md`).
 - Agent settings: `orch.sh agent` reads them, and doctor reports them (see
   `docs/how-it-works.md`).
