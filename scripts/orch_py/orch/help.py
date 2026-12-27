@@ -251,7 +251,9 @@ orch.sh - deterministic operations for the orchestrator flow
                               while a GitHub pause holds
   autopilot watch [--every <seconds>]
                               repeat tick (default 60 s) until interrupted,
-                              with tick --queue every 15 s between two ticks;
+                              with tick --queue every 15 s between two ticks
+                              while the last tick or look left it something to
+                              look at;
                               one live watch per clone (a pidfile under the
                               git common directory), a failed tick reported
                               on stderr and the loop carried on

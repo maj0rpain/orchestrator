@@ -1476,6 +1476,18 @@ def test_a_failed_look_is_warned_of_and_not_made_again_before_the_next_tick(t, c
     assert between(t, 75) == [LOOK]
 
 
+@pytest.mark.parametrize("change", [
+    lambda t: t.seed.fail_times(LOOK, 1, "HTTP 502"),
+    lambda t: t.seed.pr_labels(12),
+], ids=["the look failed", "the look started the queue part"])
+def test_a_look_that_leaves_only_a_pr_done_with_leaves_no_look_record(t, change):
+    waiting(t)
+    change(t)
+
+    between(t)
+    assert t.text(LOOK_RECORD) is None
+
+
 def look_ahead(pr):
     """A GitHub whose look at PR #<pr> answers checks that passed, ahead of its
     other reads."""

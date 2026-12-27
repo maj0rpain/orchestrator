@@ -14,7 +14,10 @@ until the next tick, each at the head it was looked at for. It says what to look
 at and never whose turn it is. A tick removes it as it starts and writes it as
 it ends, but not while a GitHub or early pause holds the looks
 (github_or_early_held, in autopilot.py); the child removes it before it looks and
-writes it as it ends. So nothing is looked at after either of them died.
+writes it as it ends. So nothing is looked at after either of them died. It is
+written only where it names a PR waited for or a base yet to settle, so the file
+is there only while there is something to look at, and `autopilot watch` starts
+the child only while it is.
 autopilot.py's `tick` does both, with the record its queue part returns, in which
 the Merge step and Batch step modules (orch/merge_step.py, orch/batch_step.py)
 filled in the PRs waited for and the bases yet to settle.
@@ -99,9 +102,10 @@ def look_record_remove(main: str) -> bool:
 
 
 def look_record_write(main: str, record: LookRecord) -> None:
-    """Writes <record> under <main>, but for one that holds nothing. One that
+    """Writes <record> under <main>, but for one with nothing to look at: no PR
+    waited for and no base yet to settle, whatever PRs are done with. One that
     cannot be written is warned of."""
-    if not any(record):
+    if not (record.waited or record.settling):
         return
     path = look_record_path(main)
     kept = {"waited": record.waited, "settling": sorted(record.settling), "done": record.done}
