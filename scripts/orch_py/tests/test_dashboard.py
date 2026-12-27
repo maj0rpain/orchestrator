@@ -625,6 +625,16 @@ def steps_shown(machine):
     return [step["text"] for step in item["steps"]]
 
 
+def test_an_event_that_names_the_assistant_but_is_no_answer_shows_no_step(machine):
+    machine.status("shop", running=[running(7)])
+    machine.log_put(
+        "shop", LOG, said(text("an answer")),
+        {"type": "user", "message": {"role": "assistant", "content": [
+            text("no step"), tool("Bash", command="no step")]}})
+
+    assert steps_shown(machine) == ["an answer"]
+
+
 def test_a_large_log_shows_its_last_twenty_steps(machine):
     machine.status("shop", running=[running(7)])
     machine.log_put("shop", LOG, *[event for n in range(300) for event in
