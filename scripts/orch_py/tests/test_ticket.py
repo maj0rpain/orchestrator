@@ -381,11 +381,11 @@ def test_an_unblock_whose_edge_removal_fails_dies_naming_it(seed, capsys):
 
 def test_a_read_back_wrong_once_is_retried_and_wrong_twice_dies(seed, capsys):
     breakdown(seed, 801, 802, 803)
-    seed.lag_after("adapter_blockers", 1, 1, blocker_line(999999, "OPEN"))
+    seed.lag_after("adapter_blockers", 1, 1, blocker_line(999999))
     ticket_block(fake(seed), "802", "801")
     assert seed.blockers_of(802) == [801]
 
-    seed.lag_after("adapter_blockers", 1, 2, blocker_line(999999, "OPEN"))
+    seed.lag_after("adapter_blockers", 1, 2, blocker_line(999999))
     assert died_of(capsys, lambda: ticket_block(fake(seed), "803", "801")) == (
         1, "", "orch: ticket #803's blocking edges did not verify - checked twice, both"
                " failed\n")

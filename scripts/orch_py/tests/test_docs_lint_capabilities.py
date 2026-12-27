@@ -246,6 +246,35 @@ def test_the_fallback_rules_type_hints_resolve():
     assert hints["tokens"] == typing.Tuple[str, str]
 
 
+# --- the reference not read (#7084) -------------------------------------------
+
+# A rule over the reference, the arguments it is called with, and what it
+# leaves unchecked in a reference that cannot be read.
+REFERENCE_RULES = [
+    pytest.param(scan_capability_fallback, (OPEN_REPORT,),
+                 "its Open a report in the browser row and fallback", id="fallback"),
+    pytest.param(scan_agent_settings_section, (),
+                 "its ## Agent settings section and Start a fresh subagent row",
+                 id="agent settings"),
+    pytest.param(scan_capability_table, (), "its capability table", id="table"),
+    pytest.param(scan_row_unverified, ("Run a long command",),
+                 "its Run a long command row", id="unverified row")]
+
+
+@pytest.mark.parametrize("rule, args, what", REFERENCE_RULES)
+def test_a_missing_reference_draws_its_missing_line_alone(tmp_path, rule, args, what):
+    assert rule(str(tmp_path), *args) == [REFERENCE + ": missing"]
+
+
+@pytest.mark.parametrize("rule, args, what", REFERENCE_RULES)
+def test_an_unreadable_reference_draws_its_unread_line_alone(
+        tmp_path, monkeypatch, rule, args, what):
+    unreadable(monkeypatch, str(write(tmp_path, REFERENCE, "| Bare | |")))
+
+    assert rule(str(tmp_path), *args) == [
+        "%s: could not be read, so %s is unchecked" % (REFERENCE, what)]
+
+
 # --- subagent pool (#3118) ----------------------------------------------------
 
 POOL_ROW = "| Run a subagent pool | Background. | None. **Fallback**. |"
@@ -320,6 +349,28 @@ def test_the_pool_check_flags_a_missing_pool_site_skill(tmp_path):
     (tmp_path / TESTS).unlink()
 
     assert scan_subagent_pool(str(tmp_path)) == ["skills/orch-audit-tests/SKILL.md: missing"]
+
+
+def test_the_pool_check_gives_a_missing_reference_one_line_and_still_judges_the_sites(tmp_path):
+    conforming_pool(tmp_path)
+    (tmp_path / REFERENCE).unlink()
+    write(tmp_path, CODE, "# A")
+
+    assert scan_subagent_pool(str(tmp_path)) == [
+        "docs/host-capabilities.md: missing",
+        "skills/orch-audit-code/SKILL.md: the Hunt step does not name Run a subagent pool"]
+
+
+def test_the_pool_check_gives_an_unreadable_reference_one_line_and_still_judges_the_sites(
+        tmp_path, monkeypatch):
+    conforming_pool(tmp_path)
+    unreadable(monkeypatch, str(tmp_path / REFERENCE))
+    write(tmp_path, CODE, "# A")
+
+    assert scan_subagent_pool(str(tmp_path)) == [
+        "docs/host-capabilities.md: could not be read, so its Run a subagent pool row and fallback"
+        " is unchecked",
+        "skills/orch-audit-code/SKILL.md: the Hunt step does not name Run a subagent pool"]
 
 
 # Each pool site's skill and the step the rule reads it for.

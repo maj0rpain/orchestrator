@@ -151,24 +151,26 @@ and 0 is kept:
                     writes it
   blocked_by/<n>    the issues #n is blocked by, one number per line, in the
                     order the edges were added. The blocker listings and the
-                    open-blocker counts skip an empty line and raise Unparsed
-                    on one that is not a plain number
+                    sub-issue listing's open-blocker count skip an empty line
+                    and raise Unparsed on one that is not a plain number
   foreign_blocked_by/<n>
                     the issues of other repositories #n is blocked by, one
                     "<owner>/<name>#<n>" per line, in the order they were
                     seeded: foreign links, held apart from blocked_by/<n>.
-                    Each blocker listing skips an empty line; blockers and
-                    blockers_states refuse the first of the others, and
-                    issue_blockers, issues_any_labelled_rows,
+                    Each blocker listing skips an empty line; blockers
+                    refuses the first of the others, and issue_blockers,
+                    issues_titled_rows, issues_any_labelled_rows,
                     issues_open_candidate_rows and issue_flow_row list them
-                    after #n's own blockers; the open-blocker counts ignore
-                    them, which claims nothing about GitHub's own count, and
-                    no other operation reads or writes them
+                    after #n's own blockers; the sub-issue listing's
+                    open-blocker count ignores them, which claims nothing
+                    about GitHub's own count, and no other operation reads or
+                    writes them
   foreign_issues/<owner>/<name>/<n>/{state,title,reason}
                     issue #n of another repository, its files as an issue's,
                     read by issue_blockers, and its state and reason by
-                    issues_any_labelled_rows, issues_open_candidate_rows and
-                    issue_flow_row; absent, it is open with an empty title
+                    issues_titled_rows, issues_any_labelled_rows,
+                    issues_open_candidate_rows and issue_flow_row; absent,
+                    it is open with an empty title
   foreign_issues/<owner>/<name>/<n>/closing_prs
                     the merged PRs of its own repository that closed it, one
                     "<pr><TAB><base branch><TAB><merge commit>" per line;
@@ -227,9 +229,9 @@ and 0 is kept:
                     PR #n's scripted checks answers for a scope, required
                     or all, one per line - green, failing, cancel,
                     external, tworuns, onerun, mixed, badrunid, comma,
-                    spaced, oddnames, pending, oddpending, nameless,
-                    unfinished, none, empty or boom - consumed one per call,
-                    the last repeating; absent, no checks. The
+                    spaced, oddnames, namelessfail, pending, oddpending,
+                    nameless, unfinished, none, empty or boom - consumed one
+                    per call, the last repeating; absent, no checks. The
                     listing of open PRs gives each PR's checks as the script
                     for all answers its next call, and the look at a PR as both
                     scripts do, consuming none
@@ -261,10 +263,6 @@ and 0 is kept:
                     absent, the issue is unclaimed
   local_default     gh's own local default repo, as OWNER/REPO; absent,
                     none is set
-  no_dependency_summary
-                    issue numbers, one per line, whose dependency summary
-                    GitHub leaves off: adapter_issue_open_blockers
-                    answers no blocker count for them
   user              the token owner read's answer (gh api user's JSON);
                     absent, {"login":"octo","id":4242}
   clone             the repo clone's canned failure, one word: leftover
@@ -304,8 +302,8 @@ import socket
 import stat
 import time
 import zlib
-from typing import (Callable, Dict, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Tuple,
-                    Union)
+from typing import (Callable, Dict, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Set,
+                    Tuple, Union)
 
 from orch import gh as real
 from orch.autopilot_session import epoch_iso
@@ -382,6 +380,7 @@ CHECKS_ANSWERS = {
     "comma": [Check("fail", "build (linux, x64)", _RUNS + "/4242/job/77")],
     "spaced": [Check("fail", " build", _RUNS + "/4242/job/77"), Check("fail", "   ", "")],
     "oddnames": [Check("fail", "@octocat/build", _EXT_CI), Check("fail", "te`st", _EXT_CI)],
+    "namelessfail": [Check("fail", "", ""), Check("pass", "lint", _RUNS + "/1/job/1")],
     "pending": [Check("pending", "build", "")],
     "oddpending": [Check("pending", "@octocat/build", ""), Check("pending", "te`st", "")],
     "nameless": [Check("pending", "", "")],
@@ -1384,9 +1383,12 @@ class FakeGh:
                           editor=stored("editor", ""), renamer=stored("renamer", ""))
 
     def issue_state(self, n: int) -> str:
+        self._failing("adapter_issue_state")
+        return self._state_or_pull(n)
+
+    def _state_or_pull(self, n: int) -> str:
         """PULL for a PR the store holds or an issue number marked pull, the
         stored state otherwise."""
-        self._failing("adapter_issue_state")
         if os.path.isdir(_pr_path(self.store, n)):
             return "PULL"
         self._known(n)
@@ -1444,7 +1446,8 @@ class FakeGh:
         else:
             rows = [
                 IssueRow(n, _state(self.store, n), _title(self.store, n) or "",
-                         _labels(self.store, n), self._parent_of(n))
+                         _labels(self.store, n), self._parent_of(n),
+                         self._flow_row(n).blockers)
                 for n in self._labelled_open(label)
             ]
         real.labelled_limit_warn(self.env, len(rows), label)
@@ -1726,17 +1729,6 @@ class FakeGh:
         self._failing("adapter_issue_parent")
         return self._parent_of(n)
 
-    def issue_open_blockers(self, n: int) -> Optional[int]:
-        """The count of stored blockers still open - None where
-        no_dependency_summary lists n. Fails as gh does where the store holds
-        no issue #n: the real read of the issue fails there, and a stand-in 0
-        would hide that."""
-        self._failing("adapter_issue_open_blockers")
-        self._known(n)
-        if str(n) in file_lines(_store_path(self.store, "no_dependency_summary")):
-            return None
-        return self._open_count(n)
-
     def _parent_of(self, n: int) -> Optional[int]:
         """The numerically first stored parent listing #n, or None. A stored
         parent in another repository reads as None, warning as the real
@@ -1783,14 +1775,6 @@ class FakeGh:
         real.foreign_sub_issues_warn(parent, foreign)
         return rows
 
-    def _local_blockers(self, n: int) -> List[int]:
-        """#n's stored blockers; a stored one of another repository is
-        refused, as the real adapter refuses it."""
-        foreign = _foreign_blockers(self.store, n)
-        if foreign:
-            raise real.foreign_blocker_refusal(n, foreign[0])
-        return _blockers(self.store, n)
-
     def _repo_name(self) -> str:
         """The owner/name of the repo the fake answers for, its pin's taken
         as the one GitHub uses."""
@@ -1809,12 +1793,17 @@ class FakeGh:
         return [row.number for row in rows]
 
     def blockers(self, n: int) -> List[int]:
+        """#n's stored blockers; a stored one of another repository is
+        refused, as the real adapter refuses it."""
         self._failing("adapter_blockers")
         stale = self._lagging("adapter_blockers")
         if stale is not None:
             return self._stale_blockers(n, stale)
         self._known(n)
-        return self._local_blockers(n)
+        foreign = _foreign_blockers(self.store, n)
+        if foreign:
+            raise real.foreign_blocker_refusal(n, foreign[0])
+        return _blockers(self.store, n)
 
     def issue_api_id(self, n: int) -> str:
         """#n's number, which stands for the id GitHub gives an issue: the
@@ -1822,6 +1811,12 @@ class FakeGh:
         self._failing("adapter_issue_api_id")
         self._known(n)
         return str(n)
+
+    def issue_state_keeping_id(self, n: int) -> str:
+        """issue_state's answer. There is no id to keep: the fake's own writes
+        name the other issue by its number."""
+        self._failing("adapter_issue_state_keeping_id")
+        return self._state_or_pull(n)
 
     def sub_issue_link(self, parent: int, child: int) -> None:
         """The child appended to the parent's stored sub-issues, once."""
@@ -1851,11 +1846,6 @@ class FakeGh:
         self._known(n)
         self._known(blocker)
         _lines_drop(_blocked_by_path(self.store, n), str(blocker))
-
-    def blockers_states(self, n: int) -> List[Tuple[int, str]]:
-        self._failing("adapter_blockers_states")
-        self._known(n)
-        return [(b, _state(self.store, b)) for b in self._local_blockers(n)]
 
     def issue_blockers(self, n: int) -> List[real.IssueBlocker]:
         """#n's stored blockers, then its stored ones of other repositories,
@@ -2248,6 +2238,11 @@ class FakeGh:
                           int(check.attempt) if check.attempt else None)
             for check in stored])
 
+    def commits_with_checks(self, shas: Sequence[str]) -> Set[str]:
+        """Those of <shas> with a check stored."""
+        self._failing("adapter_commits_with_checks")
+        return {sha for sha in shas if _lines(_commit_checks_path(self.store, sha))}
+
     def prs_merged_by(self, shas: Sequence[str], base: str) -> List[int]:
         """The stored PRs merged into <base> whose merge commit is one of
         <shas>, in the order of <shas>."""
@@ -2552,11 +2547,6 @@ class FakeStore:
         that closed <repo>'s issue #n."""
         file_write(_foreign_issue_path(self.store, repo, n, "closing_prs"),
                    "%d\t%s\t%s\n" % (pr, base, merge_commit), append=True)
-
-    def no_dependency_summary(self, n: int) -> None:
-        """GitHub leaves #n's dependency summary off, so only its blocked-by
-        listing answers."""
-        file_write(_store_path(self.store, "no_dependency_summary"), "%d\n" % n, append=True)
 
     def pr(self, n: int, state: str, head: str, base: str) -> None:
         """PR #n afresh, open, closed or merged, from <head> into <base> - no

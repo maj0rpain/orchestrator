@@ -20,7 +20,7 @@ from test_autopilot_merge_batch import Batches, assert_given_up, each_leaving, u
 from test_autopilot_merge_queue import (GRACE, HOUR, LOOK, ODD_NAMES, OLDER, PASSED,
                                         PENDING_TOO_LONG, RUNNING, TIP, between, fixture_at_tip,
                                         stop_text)
-from test_autopilot_status_file import status
+from test_autopilot_status_file import OperationsGh, status
 from test_autopilot_tick import NOW, TickCountingGh, head_of
 
 RERUN = "adapter_run_rerun_failed_jobs"
@@ -198,8 +198,11 @@ def refused(t):
                   SeededCheck("fail", "ext-ci", attempt="")], lambda t: None, "`ext-ci`, `build`"),
     ("oddnames", [SeededCheck("fail", "@octocat/build", attempt=""),
                   SeededCheck("fail", "te`st", attempt="")], lambda t: None, ODD_NAMES),
+    ("namelessfail", [SeededCheck("fail", "", attempt="")], lambda t: None,
+     "a check with no name"),
     ("failing", [build("fail")], refused, "`build`"),
-], ids=["checks outside Actions", "an @ and a backtick in their names", "GitHub refuses it"])
+], ids=["checks outside Actions", "an @ and a backtick in their names", "a check with no name",
+        "GitHub refuses it"])
 def test_a_batch_that_fails_where_nothing_can_be_rerun_is_given_up_at_once(
         t, answer, checks, change, names):
     batch = under_test(t)
@@ -209,6 +212,7 @@ def test_a_batch_that_fails_where_nothing_can_be_rerun_is_given_up_at_once(
     assert t.tick() == 0
     assert t.seed.reruns() == []
     assert_given_up(t, batch, "its checks failed: " + names)
+    assert t.merged(12, 13, 14) == [False] * 3
     assert t.kept("batch-wait") == []
 
 
@@ -604,6 +608,21 @@ def test_a_suspect_set_aside_for_no_failure_of_its_checks_leaves_the_others_susp
     t.ticks(1)
     assert_blamed(t, 12)
     assert t.built == [[11, 12]]
+
+
+def test_no_batch_of_the_first_half_is_built_until_the_base_has_settled_after_a_merge(t):
+    t.eight(18)
+    t.ticks(4)
+    assert t.merged(11, 12, 13, 14) == [True] * 4
+    built, commits = list(t.built), dict(t.git.merged)
+
+    t.after(t.clock() - NOW + 29)
+    assert t.tick(gh_class=OperationsGh) == 0
+    assert LOOK not in t.gh.operations
+    assert (t.built, t.git.merged, t.git.origin) == (built, commits, {})
+
+    t.ticks(1)
+    assert t.built == [*built, [15, 16]]
 
 
 # --- a suspect that changes -------------------------------------------------------

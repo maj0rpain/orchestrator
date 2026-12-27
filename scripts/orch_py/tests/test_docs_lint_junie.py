@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import write
+from conftest import unreadable, write
 from orch import planning_allowlist
 from orch.docs_lint.junie import (scan_junie_interview_agents, scan_junie_planning,
                                   scan_junie_review_pass, scan_junie_snippet_drift,
@@ -103,7 +103,9 @@ def test_the_planning_check_spares_a_snippet_marked_once_listing_the_package_lis
     assert scan_junie_planning(str(tmp_path)) == []
 
 
-def test_the_planning_check_flags_a_missing_snippet_on_every_count(tmp_path):
+def test_the_planning_check_flags_an_empty_snippet_on_every_count(tmp_path):
+    write(tmp_path, SNIPPET, raw="")
+
     assert scan_junie_planning(str(tmp_path)) == [
         "docs/junie/AGENTS.md: has 0 begin markers, not 1",
         "docs/junie/AGENTS.md: has 0 end markers, not 1",
@@ -183,3 +185,35 @@ def test_a_complete_runners_sentence_wrapped_across_lines_is_not_flagged(tmp_pat
                    " runs it with the", "same agents.")
 
     assert scan_junie_spec_review_runners(str(tmp_path)) == []
+
+
+# --- the snippet not read (#7084) ---------------------------------------------
+
+# Each rule over the snippet, and what it leaves unchecked in one that cannot
+# be read.
+SNIPPET_RULES = [
+    pytest.param(rule, what, id=rule.__name__) for rule, what in (
+        (scan_junie_snippet_drift, "its agent names"),
+        (scan_junie_snippet_lookup, "its '## orchestrator plugin: finding the plugin' section"),
+        (scan_junie_planning, "its markers and planning lists"),
+        (scan_junie_review_pass, "its orch-review-pass dependency sentence"),
+        (scan_junie_interview_agents, "its orch-interview dependency sentence"),
+        (scan_junie_spec_review_runners, "its orch-spec-review runners sentence"))]
+
+
+@pytest.mark.parametrize("rule, what", SNIPPET_RULES)
+def test_a_missing_snippet_draws_its_missing_line_alone(tmp_path, rule, what):
+    for agent in ("orch-a", "orch-b"):
+        write(tmp_path, "agents/%s.md" % agent, "# A")
+
+    assert rule(str(tmp_path)) == [SNIPPET + ": missing"]
+
+
+@pytest.mark.parametrize("rule, what", SNIPPET_RULES)
+def test_an_unreadable_snippet_draws_its_unread_line_alone(tmp_path, monkeypatch, rule, what):
+    for agent in ("orch-a", "orch-b"):
+        write(tmp_path, "agents/%s.md" % agent, "# A")
+    unreadable(monkeypatch, str(write(tmp_path, SNIPPET, "# S")))
+
+    assert rule(str(tmp_path)) == [
+        "%s: could not be read, so %s is unchecked" % (SNIPPET, what)]

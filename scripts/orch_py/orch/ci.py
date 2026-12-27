@@ -32,10 +32,9 @@ It also holds the CI gate `pr ready` and `review ready` run before they
 mark a PR ready (ci_ready_gate), with the helpers under it - which checks count
 (ci_counted_scopes, and ci_counted, its one look that always asks the
 required scope), one look at them (ci_counted_probe), its classification
-(ci_classify) and the unreachable verdict (ci_unreachable) - each as the
-bash noun's were, messages included. Every classification is a Verdict
-record, its word one of the VERDICT_* words and its details unindented,
-turned into the lines printed only by its lines().
+(ci_classify) and the unreachable verdict (ci_unreachable). Every
+classification is a Verdict record, its word one of the VERDICT_* words and
+its details unindented, turned into the lines printed only by its lines().
 """
 from __future__ import annotations
 
@@ -89,9 +88,15 @@ def linked_job(link: str) -> str:
     return found.group(1) if found else ""
 
 
-# What a check whose name is empty or only whitespace is called in a comment or
-# an issue.
+# What a check whose name is empty or only whitespace is called in a comment, an
+# issue or printed output.
 NAMELESS_CHECK = "a check with no name"
+
+
+def check_words(name: str) -> str:
+    """The check <name> as plain text names it: as it is, or, for a blank name,
+    the words NAMELESS_CHECK."""
+    return name if name.strip() else NAMELESS_CHECK
 
 
 def check_span(name: str) -> str:
@@ -104,8 +109,7 @@ def ci_names_block(names: Sequence[str]) -> str:
     """The checks <names> as a comment lists them: one a line in a code block,
     so that a name, which others chose, @mentions nobody, and a blank one said
     in words."""
-    return code_block(["- " + (" ".join(name.split()) or NAMELESS_CHECK) for name in names],
-                      "text")
+    return code_block(["- " + check_words(" ".join(name.split())) for name in names], "text")
 
 
 # The verdict words, printed as they are: every Verdict carries one. A
@@ -117,6 +121,8 @@ VERDICT_PENDING = "pending"
 VERDICT_FAILING = "failing"
 VERDICT_UNREACHABLE = "unreachable"
 VERDICT_RUNNING = "running"
+# The words whose details name checks; those of the others are reasons or notes.
+CHECK_NAMING_VERDICTS = (VERDICT_FAILING, VERDICT_RUNNING)
 
 
 class Verdict(NamedTuple):
@@ -128,8 +134,12 @@ class Verdict(NamedTuple):
     details: Tuple[str, ...] = ()
 
     def lines(self) -> List[str]:
-        """The verdict as printed: its word, then each detail indented."""
-        return [self.word] + [CI_DETAIL_INDENT + detail for detail in self.details]
+        """The verdict as printed: its word, then each detail indented, a blank
+        one said in words (check_words) where the details name checks."""
+        details = list(self.details)
+        if self.word in CHECK_NAMING_VERDICTS:
+            details = [check_words(name) for name in self.details]
+        return [self.word] + [CI_DETAIL_INDENT + detail for detail in details]
 
     def deliver(self) -> int:
         """Prints the verdict's lines and returns the exit code they end a
@@ -145,16 +155,16 @@ def ci_unreachable(detail: str) -> Verdict:
 
 
 def ci_classify(checks: Optional[List[Check]], stderr: str) -> Verdict:
-    """One read of a PR's checks classified, as bash's ci_classify was, its
-    bash copy gone, into a Verdict. <checks> is None for a read that failed,
-    with gh's <stderr>: unreachable, its detail the reason. No checks is
-    none; any failed or cancelled check with a name is failing, each name a
-    detail; else any pending one is pending; else green."""
+    """One read of a PR's checks classified into a Verdict. <checks> is None
+    for a read that failed, with gh's <stderr>: unreachable, its detail the
+    reason. No checks is none; any failed or cancelled check is failing, each
+    name a detail, as it is, "" for a check with no name; else any pending one
+    is pending; else green."""
     if checks is None:
         return ci_unreachable(gh_reason(stderr))
     if not checks:
         return Verdict(VERDICT_NONE)
-    failed = tuple(c.name for c in checks if c.bucket in FAILING_BUCKETS and c.name)
+    failed = tuple(checks_in(checks, FAILING_BUCKETS))
     if failed:
         return Verdict(VERDICT_FAILING, failed)
     if any(c.bucket in PENDING_BUCKETS for c in checks):
@@ -233,14 +243,13 @@ def ci_ready_gate(gh, pr: int, code: int = 1, hint: str = "") -> None:
     appended where one is given; pending ones warn on stderr and return;
     green or none return silently."""
     verdict = ci_counted_probe(gh, pr)
-    # The details, each stripped of its leading spaces, comma-separated,
-    # empty ones skipped.
-    stripped = (detail.lstrip(" ") for detail in verdict.details)
-    checks = ", ".join(detail for detail in stripped if detail)
     if verdict.word == VERDICT_FAILING:
-        message = "PR #%s has failed checks: %s" % (pr, checks)
+        # Each name stripped of its leading spaces, a blank one said in words.
+        names = ", ".join(check_words(name).lstrip(" ") for name in verdict.details)
+        message = "PR #%s has failed checks: %s" % (pr, names)
     elif verdict.word == VERDICT_UNREACHABLE:
-        message = "PR #%s checks cannot be read: %s" % (pr, checks)
+        [reason] = verdict.details
+        message = "PR #%s checks cannot be read: %s" % (pr, reason.lstrip(" "))
     else:
         if verdict.word == VERDICT_PENDING:
             warn("PR #%s checks are still pending" % pr)

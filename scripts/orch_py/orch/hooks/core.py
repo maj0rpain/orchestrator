@@ -1,8 +1,10 @@
-"""What every hook shares: the payload reader, the hook-host rule
-(payload_host), the deny, block and context output each host reads, each
-host's ask tool, agy's read and shell tools, marker paths, the tool-path
-handling, the plugin root and its skill files, and the entry-point grammar of
-the grilling and quick-implementation hooks.
+"""What every hook shares: the raw-text test a hook makes before it parses
+anything (raw_text_may_hold, with the JSON escape rule it rests on,
+holds_json_escape), the payload reader, the hook-host rule (payload_host),
+the deny, block and context output each host reads, each host's ask tool,
+agy's read and shell tools, marker paths, the tool-path handling, the plugin
+root and its skill files, and the entry-point grammar of the grilling and
+quick-implementation hooks.
 
 Every hook reads the same JSON payload from stdin and, when it decides or
 injects context, writes one JSON object. Hosts differ in both: Junie's
@@ -293,6 +295,24 @@ def names_entry_point(prompt: str, build_pattern: Callable[[], Pattern[str]],
     <build_pattern>, the getter of their entry_pattern, is called and
     searched only once the prompt holds a name, so most prompts build none."""
     return holds_entry_name(prompt, names, exact) and bool(build_pattern().search(prompt))
+
+
+def holds_json_escape(stdin_text: str) -> bool:
+    """Whether the raw payload <stdin_text> holds a JSON `\\u` escape. Such
+    an escape can spell any character, so any name: a hook that judges the raw
+    text alone must parse a payload that holds one, or an escaped spelling
+    would slip past it."""
+    return "\\u" in stdin_text
+
+
+def raw_text_may_hold(stdin_text: str, *needles: str) -> bool:
+    """Whether a decoded string of the raw payload <stdin_text> may hold one
+    of <needles>: the text holds one as a plain substring, or
+    holds_json_escape. False proves that none does, so a hook that acts only
+    on those names can return before it parses anything. A needle must be text
+    JSON has no other escape for: no `/`, quote, backslash or control
+    character."""
+    return any(needle in stdin_text for needle in needles) or holds_json_escape(stdin_text)
 
 
 # The tool each host asks the human a question with, by read_payload's host
