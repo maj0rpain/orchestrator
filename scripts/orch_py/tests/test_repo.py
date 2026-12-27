@@ -28,6 +28,17 @@ def identity(host):
     ("-oProxyCommand=x:fork/widgets", None),
     ("git@:fork/widgets", None),
     ("https://github.com", None),
+    ("https://github.com/o/r?access_token=XYZ", None),
+    ("https://github.com/o/r.git?access_token=XYZ", None),
+    ("https://github.com/o/r#readme", None),
+    ("https://github.com/o/r%20x", None),
+    ("git@github.com:o/r?access_token=XYZ", None),
+    ("https://github.com?token=x/o/r", None),
+    ("https://github.com:443?token=x/o/r", None),
+    ("https://github.com?t=x@github.com/o/r", None),
+    ("https://github.com#t=x@github.com/o/r", None),
+    ("https://x%y.github.com/o/r", None),
+    ("git@my+work:o/r", None),
 ])
 def test_an_origin_url_reads_as_its_repo_name(url, name):
     assert repo_from_url(url, identity) == name
@@ -44,9 +55,17 @@ def test_an_ssh_form_s_host_is_translated_and_a_plain_one_is_not():
     assert repo_from_url("https://work/fork/widgets.git", alias) == "work/fork/widgets"
     assert repo_from_url("https://GitHub.com/fork/widgets", alias) == "fork/widgets"
     for unsafe in ("../mirror:old/repo", "-oProxyCommand=x:fork/widgets",
-                   "ssh://git@-oProxyCommand=x/fork/widgets"):
+                   "ssh://git@-oProxyCommand=x/fork/widgets",
+                   "git@work:o/r?t=x", "ssh://git@work/o/r#readme",
+                   "ssh://git@work?t=x/o/r", "ssh://git@work:22#t=x/o/r"):
         assert repo_from_url(unsafe, alias) is None
     assert asked == ["work"]
+
+
+def test_an_ssh_alias_may_hold_any_character_but_the_lookup_s_answer_may_not():
+    assert repo_from_url("git@my+work:o/r", lambda _: "github.com") == "o/r"
+    for answer in ("ghe?t=x", "x%y.github.com"):
+        assert repo_from_url("git@work:o/r", lambda _: answer) is None
 
 
 def test_a_preset_gh_repo_wins_over_origin_and_pins_its_own_host():
