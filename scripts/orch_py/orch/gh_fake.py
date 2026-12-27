@@ -2103,24 +2103,12 @@ class FakeGh:
         self._pr_known(n)
         return _pr_labels(self.store, n)
 
-    def pr_refs(self, n: int) -> Tuple[str, str, str]:
-        """The stored head SHA (_head_oid), head and base."""
-        self._failing("adapter_pr_refs")
-        self._pr_known(n)
-        return (_head_oid(self.store, n), _pr_head(self.store, n) or "",
-                _pr_base(self.store, n) or "")
-
     def pr_url_head(self, n: int) -> Tuple[str, str]:
         """The stored url - https://github.com/o/r/pull/<n> where none is
         stored - and the head SHA (_head_oid)."""
         self._failing("adapter_pr_url_head")
         self._pr_known(n)
         return _pr_url(self.store, n), _head_oid(self.store, n)
-
-    def pr_state_draft(self, n: int) -> Tuple[str, bool]:
-        self._failing("adapter_pr_state_draft")
-        self._pr_known(n)
-        return _pr_state(self.store, n), _draft(self.store, n)
 
     def pr_state_refs(self, n: int) -> PrStateRefs:
         """The stored state and draft flag, head SHA (_head_oid), head and

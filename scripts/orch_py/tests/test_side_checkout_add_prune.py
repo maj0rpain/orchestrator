@@ -285,8 +285,6 @@ def test_a_github_read_that_fails_removes_nothing_naming_gh_s_first_line(
 
 def test_a_finished_flow_is_judged_on_one_read_of_its_pr(capsys, clone):
     fl = clone.flow("fl", 41)
-    clone.seed.fail("adapter_pr_state_draft")
-    clone.seed.fail("adapter_pr_refs")
     clone.seed.fail_after("adapter_pr_state_refs", 1)
 
     assert prune(capsys, clone) == (0, "".join(line + "\n" for line in [

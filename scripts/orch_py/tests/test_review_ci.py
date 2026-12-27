@@ -424,7 +424,7 @@ def test_a_commit_newer_than_the_refs_head_is_judged_as_an_earlier_one(evidence_
 
 
 def test_a_pr_that_will_not_say_what_its_head_is_keeps_the_grace(evidence_flow, seed, capsys):
-    seed.fail("adapter_pr_refs")
+    seed.fail("adapter_pr_state_refs")
 
     assert no_ci(evidence_flow, seed, capsys) == (0, "green\n", "")
 
@@ -526,7 +526,7 @@ def test_a_new_head_commit_starts_its_own_total_and_the_old_one_keeps_its_own(fl
 
 def test_a_head_that_cannot_be_read_keys_the_total_by_the_pr_alone(flow, seed, capsys):
     seed.checks(7, "all", "pending")
-    seed.fail("adapter_pr_refs")
+    seed.fail("adapter_pr_state_refs")
     clock = FakeClock()
 
     codes = [ci(flow, seed, env=SPEND, clock=clock) for _ in range(5)]

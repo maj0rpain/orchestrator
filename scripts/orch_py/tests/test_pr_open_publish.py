@@ -627,11 +627,8 @@ def old_pr(github, branch):
 
 
 def one_combined_read(github):
-    """Seed <github> so a PR's state, draft flag and refs can be read once,
-    by the combined read alone: a second one, and each of the two reads it
-    combines, fails."""
-    github.fail("adapter_pr_state_draft", GH_502)
-    github.fail("adapter_pr_refs", GH_502)
+    """Seed <github> so a PR's state, draft flag and refs can be read once:
+    a second read fails."""
     github.fail_after("adapter_pr_state_refs", 1, GH_502)
 
 

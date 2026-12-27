@@ -38,15 +38,16 @@ The three calls the autopilot container makes before any clone exists - the
 credential helper setup, the token owner read and the clone - are the
 exception: unpinned, they never read the pin, and run outside that handling.
 
-Four departures from the bash gh adapter, in what a failure's reason says and
-in how a listing and an issue are read. First, a gh that cannot be started is
+Four departures from the bash gh adapter, in what a failure's reason says and in
+how a listing, an issue and a PR are read. First, a gh that cannot be started is
 reported as `gh could not be started (<why>); run orch.sh doctor`, where bash
 gave the shell's error. Second, the rate-limit line in an autopilot process
 names the reset the GitHub limit pause records, an hour ahead at most, where
 bash's named the one it read. Third, every `gh pr list` listing is read to the
 issue-list limit (pr_list_limit) and warns when it is cut there, where bash cut
-some at gh's own default and warned of none. Fourth, an issue read whose answer
-does not parse is a failed read, where bash took its lines as they came.
+some at gh's own default and warned of none. Fourth, an issue read or a PR read
+whose answer does not parse is a failed read, where bash took its lines as they
+came.
 
 adapter() is the factory: the fake (orch.gh_fake) whenever ORCH_GH_FAKE_STORE
 is set, else the real adapter.
@@ -135,7 +136,7 @@ ISSUE_AUTHORSHIP_QUERY = (
     " $owner, name: $name) { issue(number: $number) { " + AUTHORSHIP_SELECTION
     + " } } }"
 )
-ISSUE_AUTHORSHIP_JQ = ".data.repository.issue | " + AUTHORSHIP_JQ_FIELDS
+ISSUE_AUTHORSHIP_JQ = ".data.repository.issue | [" + AUTHORSHIP_JQ_FIELDS + "] | tojson"
 
 
 # --- a listing, declared once ------------------------------------------------
@@ -1087,14 +1088,6 @@ def _captured_lines(text: str) -> List[str]:
     return lines_of(text.rstrip("\n"))
 
 
-def _padded_lines(text: str, count: int) -> List[str]:
-    """The _captured_lines of an answer, padded with "" up to <count>, so a
-    field its dropped trailing newlines left out reads as empty. A longer
-    answer is returned whole."""
-    lines = _captured_lines(text)
-    return lines + [""] * (count - len(lines))
-
-
 def _json_lines(text: str) -> List[object]:
     """The non-empty lines of a JSON-lines answer, each decoded. Raises
     Unparsed "gh answered a listing that does not parse" on a line that is
@@ -1180,6 +1173,29 @@ def state_labels_title(value: object) -> Tuple[str, List[str], str]:
     parse" on a value that is not one."""
     state, labels, title = _json_fields(value, _json_string, _json_strings, _json_string)
     return state, labels, title
+
+
+def authorship_record(value: object) -> Authorship:
+    """One decoded ISSUE_AUTHORSHIP_JQ array as its Authorship. Raises Unparsed
+    "gh answered a listing that does not parse" on a value that is not one."""
+    return Authorship(*_json_fields(
+        value, _json_string, _json_string, _json_string, _json_string))
+
+
+def url_and_head(value: object) -> Tuple[str, str]:
+    """One decoded [url, head SHA] array as the URL and the head SHA. Raises
+    Unparsed "gh answered a listing that does not parse" on a value that is
+    not one."""
+    url, head_oid = _json_fields(value, _json_string, _json_string)
+    return url, head_oid
+
+
+def state_and_refs(value: object) -> PrStateRefs:
+    """One decoded [state, draft, head SHA, head, base] array as its
+    PrStateRefs. Raises Unparsed "gh answered a listing that does not parse"
+    on a value that is not one, one with an empty state included."""
+    return PrStateRefs(*_json_fields(
+        value, _json_filled_string, _json_flag, _json_string, _json_string, _json_string))
 
 
 def approval_pr(value: object) -> ApprovalPr:
@@ -2495,12 +2511,10 @@ class Gh:
 
     def issue_authorship(self, n: int) -> Authorship:
         """The issue's Authorship, in one GraphQL read, for the Trust
-        module."""
-        lines = _padded_lines(
+        module; Unparsed on an answer that does not parse."""
+        return json_record(
             self._issue_graphql(n, ISSUE_AUTHORSHIP_QUERY, ISSUE_AUTHORSHIP_JQ),
-            len(Authorship._fields))
-        return Authorship(author=lines[0], association=lines[1], editor=lines[2],
-                          renamer=lines[3])
+            authorship_record)
 
     def issue_state(self, n: int) -> str:
         """OPEN or CLOSED - or PULL where <n> is a pull request's number,
@@ -2999,41 +3013,22 @@ class Gh:
         return _captured_lines(self._gh(["pr", "view", str(n), "--json", "labels",
                                          "--jq", ".labels[].name"]))
 
-    def pr_refs(self, n: int) -> Tuple[str, str, str]:
-        """The PR's head SHA, head branch and base branch, each "" where
-        GitHub leaves it unset."""
-        lines = _padded_lines(self._gh(
-            ["pr", "view", str(n), "--json", "headRefOid,headRefName,baseRefName",
-             "--jq", '(.headRefOid // ""), (.headRefName // ""), (.baseRefName // "")']
-        ), 3)
-        return lines[0], lines[1], lines[2]
-
     def pr_url_head(self, n: int) -> Tuple[str, str]:
         """The PR's canonical URL and its remote head SHA, each "" where
-        GitHub leaves it unset."""
-        lines = _padded_lines(self._gh(
+        GitHub leaves it unset; Unparsed on an answer that does not parse."""
+        return json_record(self._gh(
             ["pr", "view", str(n), "--json", "url,headRefOid",
-             "--jq", '(.url // ""), (.headRefOid // "")']
-        ), 2)
-        return lines[0], lines[1]
-
-    def pr_state_draft(self, n: int) -> Tuple[str, bool]:
-        """The PR's state - OPEN, CLOSED or MERGED - and whether it is a
-        draft: only gh's "true" is one."""
-        lines = _padded_lines(self._gh(["pr", "view", str(n), "--json", "state,isDraft",
-                                        "--jq", ".state, .isDraft"]), 2)
-        return lines[0], lines[1] == "true"
+             "--jq", '[(.url // ""), (.headRefOid // "")] | tojson']
+        ), url_and_head)
 
     def pr_state_refs(self, n: int) -> PrStateRefs:
-        """The PR's state, draft flag - only gh's "true" is a draft - head
-        SHA, head branch and base branch, in one read."""
-        lines = _padded_lines(self._gh(
+        """The PR's PrStateRefs, in one read; Unparsed on an answer that does
+        not parse, one with no state or no draft flag included."""
+        return json_record(self._gh(
             ["pr", "view", str(n), "--json", "state,isDraft,headRefOid,headRefName,baseRefName",
-             "--jq", '.state, .isDraft, (.headRefOid // ""), (.headRefName // ""),'
-                     ' (.baseRefName // "")']
-        ), 5)
-        return PrStateRefs(state=lines[0], draft=lines[1] == "true", head_oid=lines[2],
-                           head=lines[3], base=lines[4])
+             "--jq", '[.state, .isDraft, (.headRefOid // ""), (.headRefName // ""),'
+                     ' (.baseRefName // "")] | tojson']
+        ), state_and_refs)
 
     def pr_for_approval(self, n: int) -> ApprovalPr:
         """The PR's ApprovalPr, in one read, so its labels and its head are of

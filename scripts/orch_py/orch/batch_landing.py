@@ -154,7 +154,7 @@ def landings_tend(tick: Tick) -> None:
         if not landing.due(now):
             continue
         try:
-            state, _ = tick_run.gh.pr_state_draft(landing.batch)
+            state = tick_run.gh.pr_state_refs(landing.batch).state
             if state == "MERGED":
                 landing_pay(tick, landing)
             elif state != "OPEN" or not base_holds(tick_run.ap.git, landing.base, landing.commit):
