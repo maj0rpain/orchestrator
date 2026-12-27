@@ -70,6 +70,7 @@ from typing import (
     NoReturn,
     Optional,
     Sequence,
+    Set,
     Tuple,
     Type,
     TypeVar,
@@ -1269,17 +1270,31 @@ def state_labels_by_issue(text: str) -> Dict[int, Tuple[str, List[str]]]:
     return answered
 
 
+def commits_query(shas: Sequence[str], commit_fields: str, repository_fields: str = "") -> str:
+    """The GraphQL query that asks each commit of <shas>, under an alias of its
+    own, for its SHA and the <commit_fields>, and the queried repository for
+    the <repository_fields>, which open with a space."""
+    commits = "".join(
+        ' c%d: object(oid: "%s") { ... on Commit { oid %s } }' % (i, sha, commit_fields)
+        for i, sha in enumerate(shas))
+    return ("query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {"
+            + repository_fields + commits + " } }")
+
+
+# The --jq step that refuses a commit GitHub does not hold, so that gh fails.
+HELD_COMMIT_JQ = ' | if . == null then error("GitHub holds no such commit") else . end'
+
+
 def merged_by_query(shas: Sequence[str]) -> str:
     """The GraphQL query behind prs_merged_by: the queried repository's name
     and the PRs associated with each commit of <shas>, each commit under an
     alias of its own and each PR with its repository's name, since GitHub also
     associates a fork's commit with the upstream's PR that merged it."""
-    commits = "".join(
-        ' c%d: object(oid: "%s") { ... on Commit { oid associatedPullRequests(first: 100)'
-        " { nodes { number repository { nameWithOwner } merged baseRefName } } } }" % (i, sha)
-        for i, sha in enumerate(shas))
-    return ("query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {"
-            " nameWithOwner" + commits + " } }")
+    return commits_query(
+        shas,
+        "associatedPullRequests(first: 100)"
+        " { nodes { number repository { nameWithOwner } merged baseRefName } }",
+        " nameWithOwner")
 
 
 # The --jq beside it: one line a commit, the queried repository's name, the
@@ -1288,8 +1303,8 @@ def merged_by_query(shas: Sequence[str]) -> str:
 # repository's name is taken out first, which leaves the commits alone to walk.
 MERGED_BY_JQ = (
     ".data.repository | .nameWithOwner as $repository | del(.nameWithOwner)[]"
-    ' | if . == null then error("GitHub holds no such commit") else . end'
-    " | [$repository, .oid, [.associatedPullRequests.nodes[] | select(.merged)"
+    + HELD_COMMIT_JQ
+    + " | [$repository, .oid, [.associatedPullRequests.nodes[] | select(.merged)"
     " | [.number, .repository.nameWithOwner, .baseRefName]]] | tojson"
 )
 
@@ -1309,6 +1324,21 @@ def merged_by_commit(value: object) -> Tuple[str, List[Tuple[int, str]]]:
         if foreign_end(own, repository, number) is None:
             merged.append((number, into))
     return sha, merged
+
+
+# The --jq behind commits_with_checks: one line a commit, its SHA and the state
+# of its checks' rollup, null for a commit with no check.
+COMMITS_WITH_CHECKS_JQ = (
+    ".data.repository[]" + HELD_COMMIT_JQ + " | [.oid, .statusCheckRollup.state] | tojson"
+)
+
+
+def commit_has_checks(value: object) -> Tuple[str, bool]:
+    """One decoded COMMITS_WITH_CHECKS_JQ array as its commit's SHA and whether
+    the commit has a check. Raises Unparsed "gh answered a listing that does
+    not parse" on a value that is not one."""
+    sha, state = _json_fields(value, _json_filled_string, _json_string_or_null)
+    return sha, state is not None
 
 
 # A head's status against a base in GitHub's comparison, and whether the head
@@ -1446,9 +1476,8 @@ COMMIT_CHECKS_QUERY = (
     + checks_selection("") + " } } } }"
 )
 COMMIT_CHECKS_JQ = (
-    ".data.repository.object"
-    ' | if . == null then error("GitHub holds no such commit") else . end'
-    " | .statusCheckRollup.contexts.nodes[]? | " + CHECK_ROW_JQ + " | tojson"
+    ".data.repository.object" + HELD_COMMIT_JQ
+    + " | .statusCheckRollup.contexts.nodes[]? | " + CHECK_ROW_JQ + " | tojson"
 )
 
 # The GraphQL query and --jq behind pr_look: the PR $number and the checks of
@@ -3046,17 +3075,33 @@ class Gh:
         return latest_checks(self._paged_graphql(
             COMMIT_CHECKS_QUERY, COMMIT_CHECKS_JQ, check_row, ["oid=" + sha]))
 
+    def _by_commit(self, shas: Sequence[str], query: str, jq: str,
+                   build: Callable[[object], Tuple[str, T]]) -> Dict[str, T]:
+        """What <build> makes of each commit of <shas>, by its SHA, in one
+        read of <query>, a commits_query, filtered by <jq>. Unparsed on an
+        answer that does not parse or leaves a commit out."""
+        answered = dict(json_rows(self._gh(
+            ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}",
+             "-f", "query=" + query, "--jq", jq]
+        ), build))
+        if set(answered) != set(shas):
+            raise Unparsed(LISTING_UNPARSED)
+        return answered
+
+    def commits_with_checks(self, shas: Sequence[str]) -> Set[str]:
+        """Those of the commits <shas> that have a check run or a commit
+        status, in one read. Unparsed on an answer that does not parse or
+        leaves a commit out."""
+        answered = self._by_commit(shas, commits_query(shas, "statusCheckRollup { state }"),
+                                   COMMITS_WITH_CHECKS_JQ, commit_has_checks)
+        return {sha for sha, has_checks in answered.items() if has_checks}
+
     def prs_merged_by(self, shas: Sequence[str], base: str) -> List[int]:
         """The Repo's PRs merged into the branch <base> by the commits <shas>,
         in the commits' order, each once, in one read; a PR of another
         repository, as a fork's synced commits have, is left out silently.
         Unparsed on an answer that does not parse or leaves a commit out."""
-        answered = dict(json_rows(self._gh(
-            ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}",
-             "-f", "query=" + merged_by_query(shas), "--jq", MERGED_BY_JQ]
-        ), merged_by_commit))
-        if set(answered) != set(shas):
-            raise Unparsed(LISTING_UNPARSED)
+        answered = self._by_commit(shas, merged_by_query(shas), MERGED_BY_JQ, merged_by_commit)
         return list(dict.fromkeys(
             number for sha in shas for number, into in answered[sha] if into == base))
 

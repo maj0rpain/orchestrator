@@ -1,5 +1,35 @@
 # Changelog
 
+## 7.15.24
+
+The dashboard reads an autopilot's session history again only once the file has changed (#6992). Before, every open page made the server read each history in full, and work out its done flows and its titles, every 10 seconds, although a history changes only when a session ends. The server now keeps what each volume's history told until the file's size or modification time changes, and forgets it when the volume is gone. What the page shows does not change.
+
+## 7.15.23
+
+A failed `ticket-worktree add` no longer says it removed the ticket branch when git refused to (#6986). When git refuses to take the new ticket worktree or its branch back out, the message now says what is still there, gives git's reason and names the commands that clear it, so the add can be run again. Nothing is removed with force. When everything was taken back out, the message is the same as before.
+
+A base branch that runs no CI of its own no longer costs 20 GitHub requests each time the watcher or `orch.sh review base-ci` reads its CI (#6990). One request now first tells which of the base's 20 newest commits have any check, and only those commits have their checks read, so such a base costs one request a reading. Commits without checks between checked ones, such as release commits, are passed without a request each too. A base whose newest commit can be judged at once costs two requests instead of one. Every verdict, message and exit code stays as it was.
+
+A waiting `verification run` call reads whether its runner is still alive at most about once a second, plus once when its block is spent, instead of at every poll interval (#6991). On a machine with no `/proc` (macOS) each of those reads starts a `ps`, so a waiting call now starts about one a second instead of five. A finished run is delivered as quickly as before; a runner that died leaving no status is noticed up to about a second later, and is never reported as still running.
+
+## 7.15.22
+
+`orch.sh state set` checks the value against the key it is stored under before it writes (#6978). `issue` and `budget` take a plain number of 1 or more, or `null`, and `flake_rerun_used` takes `true` or `false`. Any other value is refused with `state set <key> wants <shape>, got: <value>`, and `state.json` is left as it was. A mistyped value used to be stored as text: `state set budget three` made the review loop run the default 5 iterations without a message, and `state set issue '#12'` let the flow leave the spec phase and die later.
+
+`spec-review begin`, the first step of a standalone spec review, makes every check before it writes anything (#6979). It adds the plugin's git exclude lines before it writes under `.orchestrator/`, so a review in a clone where no flow was initialised no longer shows its files as untracked or lets `git add -A` pick them up. It refuses a round whose apply died, with or without `--carry`: before, it deleted the saved answer, the record of the GitHub writes that landed and the changelog, and exited 0. The message names what landed, the command that resumes the round and how to drop it. An unfinished round whose writes landed but that has no saved answer to resume from still starts over, now with a warning naming what landed. Every other round is reset as before, and a flow's `spec round-dir` and redo do not change.
+
+On the dashboard, one autopilot's odd text no longer takes the page away for every autopilot (#6980). A blocker or a ticket whose number has more than nine digits is shown as text with no link; one with more than 4300 digits made every read of the page's data fail. A word the page does not know shows its place's fallback text ("at work", "left out", "not started" and so on) even where every JavaScript object has a member of that name, such as `valueOf` or `constructor`; before, such a word showed a function's source text, or as the state of a merge queue's work kept the page from being drawn. The page's script now has a test that runs it in `node`, skipped where there is none.
+
+An empty bullet in a record (`-` alone on its line) no longer becomes a known item reading `-` in the file the reviewers read (#6981). It is left out, and the bullets around it are unchanged. A bullet whose text starts on its next, indented line now reads as one item holding that text, where before the dash and the text became separate items, and one whose next-line text is `None.` counts as nothing. Both `review-pass known-items` and `review known-items` read records this way.
+
+`redo review` on a flow still at the review phase whose loop ended ready now says so (#6982): the loop ended ready, not in a bounded stop, redo is only for a loop that stopped, and `orch.sh review ready` finishes the flow, though it refuses while the PR's checks have failed or cannot be read. Before, it died with `review_terminal answered something redo does not know: ready`, which read as a bug in the plugin and named no next step. It still refuses, and still changes nothing. The flow skill's Redo section lists this refusal, and `orch.sh help` says that `redo review` needs a loop that ended in a bounded stop.
+
+A PR's failed or cancelled check with no name now counts as failed, as one with a name does (#6983). Before, a PR whose only failed check had no name read as green: the merge queue merged it or took it into a merge batch, no CI stop was made for it, `review ci` printed `green`, and `pr ready` and `review ready` let it through. A CI stop, the merge queue's reasons, `review ci`, `review base-ci`, `doctor` and the refusals of `pr ready` and `review ready` now name such a check as "a check with no name".
+
+## 7.15.21
+
+Handoff validation refuses a handoff that holds a required section's heading more than once, with the line `FAIL repeated section: ## <heading>` (#6976). Such a handoff passed, so the flow moved on and the next phase's session was refused by `handoff section`, after the session that wrote the handoff was over. The rule covers a plan's `## Autopilot` block too, where that block is required: two blocks were accepted when `Rounds` stood in one and `Budget` in the other. `phase advance`, `handoff validate`, `handoff post`, `autopilot start` and `doctor --flow` all follow it. A heading inside a code fence is not counted, and a heading validation does not require may still repeat.
+
 ## 7.15.20
 
 In the tests of `finding-triage apply`, the seven parameters that hold a triage outcome are named `triage_outcome` (#6955). They were named `outcome`, the name of a test helper the module imports, which section 3 of the coding standards forbids. Every test keeps its name, its cases and what it asserts. The change is test-only: nothing the plugin does changes.

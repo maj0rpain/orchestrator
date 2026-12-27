@@ -371,9 +371,12 @@ orch.sh - deterministic operations for the orchestrator flow
                               store - lowercase, non-alphanumeric runs collapsed
                               to a hyphen, trimmed
   state get [key]             print state.json, or one key
-  state set <key> <value>     update one of issue, budget, flake_rerun_used
-                              (all digits store a number). Any other key is
-                              refused, naming the command that owns it -
+  state set <key> <value>     update one of issue, budget (each a plain
+                              number of 1 or more, or null) and
+                              flake_rerun_used (true or false). Any other
+                              value is refused, naming what the key takes.
+                              Any other key is refused, naming the command
+                              that owns it -
                               phase moves only through phase advance,
                               review ready, and redo
   phase advance               leave the current phase: validate the handoff
@@ -402,7 +405,8 @@ orch.sh - deterministic operations for the orchestrator flow
   handoff fetch <name> <file> in an autopilot flow: write the newest such
                               comment's body, marker stripped, to <file>; a
                               newest one tagged retired is no handoff
-  handoff validate <file>     check required sections exist and are non-empty
+  handoff validate <file>     check each required section stands exactly once
+                              and is non-empty
   handoff section <file> <heading>
                               print the body of the section headed
                               `## <heading>`, blank lines trimmed; a missing
@@ -866,10 +870,13 @@ orch.sh - deterministic operations for the orchestrator flow
                               checkout's top level, git-exclude .orchestrator/
                               in the clone's shared info/exclude, and print
                               the worktree's absolute path. Refuses when that
-                              worktree or branch already exists; a failure
-                              after the branch is made leaves nothing behind,
-                              and a branch a killed run left is discarded by
-                              ticket reclaim
+                              worktree or branch already exists. A failure
+                              after the branch is made takes the worktree and
+                              the branch back out, never with --force; where
+                              git refuses part of that, the message says what
+                              is still there, git's reason and the commands
+                              that clear it. A branch a killed run left is
+                              discarded by ticket reclaim
   ticket-worktree list        print <n> <path> for each ticket worktree under
                               this checkout's .orchestrator/worktrees/ only;
                               nothing, exit 0, when there are none
@@ -1161,10 +1168,15 @@ orch.sh - deterministic operations for the orchestrator flow
                               start a standalone spec review of issue <n>:
                               refuse while an active flow holds <n> - at spec
                               (pointing at next) or at implement or review
-                              (pointing at redo) - and otherwise empty
-                              .orchestrator/spec-review/<n>/ and print its
-                              path. --carry, on rounds 2 and later, keeps
-                              its map-implementability.md and settled.md
+                              (pointing at redo) - or while its directory
+                              holds a round whose apply died, naming the
+                              resume and how to drop it; otherwise
+                              git-exclude .orchestrator/ in the clone's shared
+                              info/exclude, empty .orchestrator/spec-review/<n>/
+                              and print its path, warning what landed when it
+                              holds an unfinished round whose writes landed.
+                              --carry, on rounds 2 and later, keeps its
+                              map-implementability.md and settled.md
                               through the wipe, each when it exists. Either
                               way the directory then holds a new round-token,
                               the lens wait's own file.
@@ -1385,8 +1397,8 @@ orch.sh - deterministic operations for the orchestrator flow
                               loop, retire the implement handoff (orch.sh
                               handoff path review) into handoff/pre-redo-<n>/,
                               and step the flow back to implement - refuses
-                              unless the review loop has reached a terminal
-                              state
+                              unless the review loop ended in a bounded
+                              stop
   redo spec [--new-issue]     step the flow back to spec, keeping the existing
                               issue by default and retiring its ticket
                               breakdown (ticket retire) so the redone spec is
