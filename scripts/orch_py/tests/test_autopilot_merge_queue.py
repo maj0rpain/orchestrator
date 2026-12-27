@@ -472,7 +472,7 @@ ODD_NAMES = "`@octocat/build`, ``te`st``"
 
 
 def failing(t, answer="tworuns"):
-    """PR #12 of issue #7 approved, two of its checks failed, those of the gh fake's
+    """PR #12 of issue #7 approved, its failed checks those of the gh fake's
     <answer>."""
     t.approved(7, 12)
     t.seed.checks(12, "all", answer)
@@ -481,7 +481,8 @@ def failing(t, answer="tworuns"):
 @pytest.mark.parametrize("answer, why", [
     ("tworuns", CHECKS_FAILED),
     ("oddnames", "its checks failed: " + ODD_NAMES),
-], ids=["plain names", "an @ and a backtick in them"])
+    ("namelessfail", "its checks failed: a check with no name"),
+], ids=["plain names", "an @ and a backtick in them", "no name"])
 def test_a_failing_pr_is_set_aside_naming_its_failed_checks_and_the_queue_goes_on(
         t, capsys, answer, why):
     failing(t, answer)

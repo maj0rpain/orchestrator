@@ -188,8 +188,11 @@ def refused(t):
                   SeededCheck("fail", "ext-ci", attempt="")], lambda t: None, "`ext-ci`, `build`"),
     ("oddnames", [SeededCheck("fail", "@octocat/build", attempt=""),
                   SeededCheck("fail", "te`st", attempt="")], lambda t: None, ODD_NAMES),
+    ("namelessfail", [SeededCheck("fail", "", attempt="")], lambda t: None,
+     "a check with no name"),
     ("failing", [build("fail")], refused, "`build`"),
-], ids=["checks outside Actions", "an @ and a backtick in their names", "GitHub refuses it"])
+], ids=["checks outside Actions", "an @ and a backtick in their names", "a check with no name",
+        "GitHub refuses it"])
 def test_a_batch_that_fails_where_nothing_can_be_rerun_is_given_up_at_once(
         t, answer, checks, change, names):
     batch = under_test(t)
@@ -199,6 +202,7 @@ def test_a_batch_that_fails_where_nothing_can_be_rerun_is_given_up_at_once(
     assert t.tick() == 0
     assert t.seed.reruns() == []
     assert_given_up(t, batch, "its checks failed: " + names)
+    assert t.merged(12, 13, 14) == [False] * 3
     assert t.kept("batch-wait") == []
 
 

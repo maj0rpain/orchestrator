@@ -22,7 +22,7 @@ from typing import List, NamedTuple, Optional, Sequence, Tuple
 
 from orch.base_breakage import FailingCommit, newest_green
 from orch.base_ci import BaseCi
-from orch.ci import NAMELESS_CHECK, check_span, linked_job
+from orch.ci import check_span, check_words, linked_job
 from orch.common import first_line
 from orch.filed_finding import category_label
 from orch.gh import AuthoredIssue, CommitCheck, GhFailed, KeptRead, gh_reason
@@ -217,7 +217,7 @@ def breakage_read(gh, base: str, ci: BaseCi, failing: FailingCommit,
 def breakage_title(breakage: Breakage) -> str:
     """The issue's title: the base branch and the failed checks, cut at
     GitHub's limit."""
-    names = dict.fromkeys(" ".join(check.name.split()) or NAMELESS_CHECK
+    names = dict.fromkeys(check_words(" ".join(check.name.split()))
                           for check in breakage.failing.checks)
     title = "The CI of %s fails: %s" % (breakage.base, ", ".join(names))
     return title if len(title) <= TITLE_MAX else title[:TITLE_MAX - 1] + "…"
