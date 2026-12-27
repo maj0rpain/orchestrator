@@ -4,9 +4,10 @@ numbered-step reader, the skill listers and the whitespace-flattening
 helper, each reading a file as awk, grep, sed and tr read one, the grep line
 reader and grep -n matcher telling a file that exists but cannot be read
 apart from one grep prints no line of, the matched-line
-function giving a rule its finding lines, and the per-file reader and
+function giving a rule its finding lines, the per-file reader and
 judge_files giving a missing, an unreadable and a read file each its own
-answer. Then the run cache they share with the readable-lines reader and the
+answer, judge_together giving files compared with each other one answer, and
+the name: line and body readers over lines. Then the run cache they share with the readable-lines reader and the
 glob, tree and walk listers: a first read or listing, an unreadable file's
 None included, held as each caller's own copy until the run ends, and a
 nested run starting empty. The markdown section reader's self-tests live
@@ -23,10 +24,11 @@ from conftest import readable_once, unreadable, write
 from orch import common
 from orch.common import file_lines, run_cache
 from orch.docs_lint.markdown import (NotRead, file_text, flat_text, judge_files,
-                                     matched_findings, matching_lines, md_section,
-                                     md_section_first_block, read_file, readable_lines,
-                                     skill_entry_files, skill_top_files, sorted_glob, step_section,
-                                     text_lines, tree_files, walked_files)
+                                     judge_together, matched_findings, matching_lines, md_section,
+                                     md_section_first_block, name_line_of, read_file,
+                                     readable_lines, skill_body_of, skill_entry_files,
+                                     skill_top_files, sorted_glob, step_section, text_lines,
+                                     tree_files, walked_files)
 
 DOC = ("# Doc", "", "## Brief  ", "", "Body.", "", "### Detail", "", "Deeper.", "",
        "## Next", "", "Other.", "", "## Empty", "# Top")
@@ -479,3 +481,59 @@ def test_judge_files_given_a_bytes_reader_judges_bytes_and_still_gives_the_unrea
     # Looked up on orch.common at the call, where unreadable blocks it.
     assert judge_files(root, ["readable.md", "unread.md"], "its hit", shown,
                        reader=common.read_bytes_opt) == ["readable.md: b'hit\\n'", HIT_UNREAD]
+
+
+def parts(*paths):
+    """A judge_together part for each of <paths>, what it judges in a file
+    named for the file."""
+    return [(path, "its %s part" % path) for path in paths]
+
+
+def shown_together(*values):
+    """A judge's one line showing the values it is given, in their order."""
+    return [repr(values)]
+
+
+def test_judge_together_hands_judge_every_file_s_lines_in_the_order_of_the_parts(
+        grep_files, tmp_path):
+    root, _ = grep_files
+    write(tmp_path, "a.md", "a")
+
+    assert judge_together(root, parts("readable.md", "empty.md", "a.md"), shown_together) == [
+        "(['hit'], [], ['a'])"]
+
+
+@pytest.mark.parametrize("paths, found", [
+    (["unread.md", "missing.md", "readable.md"], ["missing.md: missing"]),
+    (["z.md", "readable.md", "missing.md"], ["z.md: missing", "missing.md: missing"]),
+    (["unread.md", "readable.md", "blocked.md"],
+     ["unread.md: could not be read, so its unread.md part is unchecked",
+      "blocked.md: could not be read, so its blocked.md part is unchecked"]),
+], ids=["one missing, one unread", "two missing", "two unread"])
+def test_judge_together_gives_the_missing_lines_alone_else_the_unread_lines_alone(
+        grep_files, tmp_path, monkeypatch, paths, found):
+    root, _ = grep_files
+    write(tmp_path, "blocked.md", "hit")
+    unreadable(monkeypatch, root + "/unread.md", root + "/blocked.md")
+
+    assert judge_together(root, parts(*paths), shown_together) == found
+
+
+@pytest.mark.parametrize("lines, name", [
+    (["---", "name: orch-flow", "---", "name: later"], "orch-flow"),
+    (["# Doc", "", " name: indented", "name: in-the-body"], "in-the-body"),
+    (["---", "name:orch-flow", "---"], ""),
+    ([], ""),
+], ids=["the first of two", "outside the frontmatter", "no space after the colon", "no lines"])
+def test_name_line_of_gives_what_follows_the_first_name_line_of_the_lines(lines, name):
+    assert name_line_of(lines) == name
+
+
+@pytest.mark.parametrize("lines, body", [
+    (["---", "name: orch-flow", "---", "", "Body."], ["", "Body."]),
+    (["# Doc", "---", "Body."], ["# Doc", "---", "Body."]),
+    (["---", "name: orch-flow"], []),
+    ([], []),
+], ids=["after the frontmatter", "no frontmatter", "a fence never closed", "no lines"])
+def test_skill_body_of_gives_the_lines_after_the_frontmatter(lines, body):
+    assert skill_body_of(lines) == body

@@ -11,7 +11,7 @@ from typing import List, Pattern
 
 from orch.common import SPACE, file_lines
 from orch.docs_lint.markdown import (NotRead, file_text, judge_files, md_section,
-                                     md_section_first_block, read_file, relative,
+                                     md_section_first_block, missing_finding, read_file, relative,
                                      skill_and_agent_tree_files, sorted_glob, text_lines,
                                      tree_files, unread_finding)
 from orch.space_class import SPACE_CLASS
@@ -72,7 +72,7 @@ def scan_driver_loop(root: str) -> List[str]:
         rel = relative(root, full)
         lines = read_file(root, rel, text_lines)
         if lines is NotRead.MISSING:
-            found.append(rel + ": missing")
+            found.append(missing_finding(rel))
             continue
         if lines is NotRead.UNREAD:
             found.append(unread_finding(rel, "its driver loop step labels"))
