@@ -10,6 +10,7 @@ from that origin. Each case asserts the tip on origin, the approval record,
 the labels, comments and claims left, and the messages."""
 from __future__ import annotations
 
+import os
 import shutil
 from pathlib import Path
 from typing import NamedTuple
@@ -33,6 +34,7 @@ from test_autopilot_merge_queue import HOUR, assert_set_aside, stop_text
 from test_autopilot_questions import text_file
 from test_autopilot_status_file import status
 from test_autopilot_tick import NOW, TickCountingGh, Ticker, assert_untouched
+from test_review_base_ci import check
 
 NOON = iso(NOW - 6 * 3600)
 
@@ -201,6 +203,11 @@ class SyncRepos(Ticker):
         self.seed.pr_mergeable(flow.pr, "MERGEABLE")
         self.seed.pr_labelled(flow.pr, LABEL, "ann", NOON)
         self.seed.pr_comment(flow.pr, "ann", NOON, record_text(self.pr_tip(flow)))
+
+    def ran(self, commit, bucket, minute=0):
+        """The check of the base commit <commit>, triggered at <minute>, came
+        to <bucket>."""
+        self.seed.commit_checks(commit, check(bucket, "build", minute))
 
     def holds(self, sha, tip=None):
         """Whether the PR's head, or <tip>, contains <sha>."""
@@ -661,6 +668,13 @@ def test_a_push_with_no_answer_that_landed_keeps_the_approval(t):
 
 UNANSWERED = ("`could not push %s - the merge and base SHA are recorded; rerun orch.sh branch sync"
               " to push: %s`" % (FLOW, CUT_OFF))
+NOT_REACHED = "for an hour it could not be synced with `main`; the last reason: " + UNANSWERED
+
+
+def tick_unreached(t, seconds=0):
+    """A tick <seconds> past NOW whose push does not reach origin."""
+    t.after(seconds)
+    assert t.tick(push_through=unanswered_push(lands=False)) == 0
 
 
 def test_a_push_that_did_not_land_is_made_by_a_later_tick(t, capsys):
@@ -693,14 +707,100 @@ def test_an_hour_of_syncs_not_reaching_origin_sets_the_pr_aside_with_the_last_re
     assert len(t.seed.comments_of(7)) == 1
 
 
-def test_a_failed_fetch_of_the_branch_is_retried_too(t, capsys):
+def base_failing_for_a_tick(t):
+    t.ran(t.main_tip, "fail")
+    assert t.tick() == 0
+    t.ran(t.main_tip, "pass")
+
+
+@pytest.mark.parametrize("between", [base_failing_for_a_tick, lambda t: None],
+                         ids=["a failing base", "no tick"])
+def test_a_failed_sync_over_an_hour_after_the_last_one_leaves_the_pr_to_the_next_tick(
+        t, capsys, between):
+    tick_unreached(t)
+    t.after(HOUR // 2)
+    between(t)
+    capsys.readouterr()
+
+    tick_unreached(t, HOUR + 1)
+    assert_approval_stands(t, t.approved_tip)
+    assert capsys.readouterr().err == (
+        "orch: PR #12: not synced with main: %s - the next tick tries again\n" % UNANSWERED)
+
+    assert t.tick() == 0
+    assert t.holds(t.main_tip)
+
+
+def fetched_from_a_missing_fork(t):
+    """FLOW is fetched from a remote that does not exist, from now on."""
     run_git(t.root, "remote", "add", "fork", str(t.origin) + ".missing")
     run_git(t.root, "config", "branch.%s.remote" % FLOW, "fork")
 
+
+NOT_FETCHED = "`could not fetch %s from fork - nothing was synced`" % FLOW
+
+
+def test_an_hour_of_failed_syncs_after_such_a_gap_sets_the_pr_aside_with_the_last_reason(t):
+    for seconds in (0, HOUR + 1, 2 * HOUR):
+        tick_unreached(t, seconds)
+        assert_approval_stands(t, t.approved_tip)
+
+    fetched_from_a_missing_fork(t)
+    t.after(2 * HOUR + 1)
+    assert t.tick() == 0
+    assert_set_aside(t, "for an hour it could not be synced with `main`; the last reason: "
+                     + NOT_FETCHED)
+
+
+def test_two_failed_syncs_exactly_an_hour_apart_set_the_pr_aside(t):
+    tick_unreached(t)
+    tick_unreached(t, HOUR)
+    assert_set_aside(t, NOT_REACHED)
+
+
+def stop_left_unfinished(t, tick):
+    """The stop a <tick> makes on issue #7 fails at its first write, and its
+    claim, left held, is deleted by hand."""
+    t.seed.fail_times("adapter_issue_relabel", 1, "HTTP 502")
+    tick(t)
+    assert t.seed.claim_held(7)
+    t.gh.claim_delete(7)
+
+
+def test_a_stop_left_unfinished_at_the_limit_is_made_at_the_next_failed_sync(t):
+    tick_unreached(t)
+    stop_left_unfinished(t, lambda t: tick_unreached(t, HOUR))
+    assert_approval_stands(t, t.approved_tip)
+
+    tick_unreached(t, HOUR + 60)
+    assert_set_aside(t, NOT_REACHED)
+
+
+@pytest.mark.parametrize("text", [
+    None, "", "%d\n" % NOW, "soon later\n", "%d %d\n" % (NOW, NOW + 9 * HOUR),
+    "%d %d\n" % (NOW + HOUR // 2, NOW + HOUR // 4),
+], ids=["lost", "empty", "one epoch", "no epoch", "dated in the future",
+        "its latest failure before its first"])
+def test_a_damaged_wait_file_of_syncs_only_starts_the_hour_again(t, text):
+    tick_unreached(t)
+    [name] = t.kept("merge-wait")
+    os.remove(t.path("merge-wait", name))
+    if text is not None:
+        t.put("merge-wait/" + name, text)
+
+    for seconds in (HOUR, 2 * HOUR - 1):
+        tick_unreached(t, seconds)
+        assert_approval_stands(t, t.approved_tip)
+    tick_unreached(t, 2 * HOUR)
+    assert_set_aside(t, NOT_REACHED)
+
+
+def test_a_failed_fetch_of_the_branch_is_retried_too(t, capsys):
+    fetched_from_a_missing_fork(t)
+
     assert t.tick() == 0
     assert capsys.readouterr().err.endswith(
-        "orch: PR #12: not synced with main: `could not fetch %s from fork - nothing was synced` -"
-        " the next tick tries again\n" % FLOW)
+        "orch: PR #12: not synced with main: %s - the next tick tries again\n" % NOT_FETCHED)
     assert_approval_stands(t, t.approved_tip)
 
 

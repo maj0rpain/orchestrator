@@ -30,7 +30,7 @@ from orch.common import stdout_write, subshell, warn
 from orch.gh import ClaimRow, GhFailed, gh_reason
 from orch.markdown import code_span
 from orch.merge_queue import WAIT_MAX, WAIT_MAX_WORDS
-from orch.merge_wait import WaitOn, wait_started_and_over
+from orch.merge_wait import WaitOn, sync_failed_and_over
 from orch.queue_status import QueueStatus
 from orch.standing import (STANDING_SYNC_LABEL, Chain, OpeningStop, host_id, standing_claim,
                            standing_claims, standing_stop, standing_sync_request)
@@ -216,10 +216,11 @@ def failed_jobs_rerun(tick_run: TickRun, fails: str, runs: Sequence[int]) -> Rer
 
 def sync_unfinished(tick_run: TickRun, pr: int, head: str, base: str, on: WaitOn, why: str) -> str:
     """What the sync of PR #<pr> at <head> with <base>, left to a later tick for
-    <why>, comes to: why to give it up once the wait <on> such syncs has lasted
-    WAIT_MAX seconds, else "", with a warning. <why> comes quoted for a comment, as
-    queue_sync builds it, and goes into both as it is."""
-    if wait_started_and_over(tick_run.main, pr, head, on, WAIT_MAX, int(tick_run.ap.clock())):
+    <why>, comes to: why to give it up once the run of such syncs, kept in the wait
+    <on>, has lasted WAIT_MAX seconds, else "", with a warning. One that comes more
+    than WAIT_MAX seconds after the last begins a new run. <why> comes quoted for a
+    comment, as queue_sync builds it, and goes into both as it is."""
+    if sync_failed_and_over(tick_run.main, pr, head, on, WAIT_MAX, int(tick_run.ap.clock())):
         return "for %s it could not be synced with %s; the last reason: %s" % (
             WAIT_MAX_WORDS, code_span(base), why)
     warn("PR #%d: not synced with %s: %s - the next tick tries again" % (pr, base, why))
