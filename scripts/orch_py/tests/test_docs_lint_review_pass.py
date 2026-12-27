@@ -5,10 +5,16 @@ declines and both reviewer prompts are the seven variables (#418, #1532), a
 standalone pass takes --no-smells (#419, #4524), the test-cost paragraph and
 smells sit where they belong (#1307), the pass lives in its own skill
 (#1138), and the three homes of the spec-named tests rule name Testing
-Decisions (#4516). Each test asserts only what a rule returns."""
+Decisions (#4516). A file one of these rules reads that is missing or cannot
+be read draws that line in place of findings about its content (#7082). Each
+test asserts only what a rule returns."""
 from __future__ import annotations
 
-from conftest import write
+import os
+
+import pytest
+
+from conftest import unreadable, write
 from orch.docs_lint.review_pass import (scan_cheapest_test, scan_previously_declined,
                                         scan_review_loop_prompt, scan_review_loop_sheds_pass,
                                         scan_review_pass, scan_review_pass_callers,
@@ -65,6 +71,22 @@ def test_a_review_pass_defined_once_and_run_by_step_6_is_spared(tmp_path):
           "Run the `orch-review-pass` skill's **Review", "pass** section.")
 
     assert scan_review_pass(str(tmp_path)) == []
+
+
+def test_a_missing_quick_implementation_is_reported_missing_beside_the_judged_pass(tmp_path):
+    write(tmp_path, PASS, "# R", "", "## Review pass")
+
+    assert scan_review_pass(str(tmp_path)) == [
+        PASS + ": ## Review pass does not name review-pass begin", QUICK + ": missing"]
+
+
+def test_an_unreadable_quick_implementation_leaves_its_step_6_unchecked(tmp_path, monkeypatch):
+    write(tmp_path, PASS, "# R", "", "## Review pass")
+    unreadable(monkeypatch, str(write(tmp_path, QUICK, "# Q")))
+
+    assert scan_review_pass(str(tmp_path)) == [
+        PASS + ": ## Review pass does not name review-pass begin",
+        QUICK + ": could not be read, so its step 6 is unchecked"]
 
 
 # --- previously declined (#418) -----------------------------------------------
@@ -374,3 +396,109 @@ def test_an_orch_review_with_no_frontmatter_keeps_its_whole_file_as_its_body(tmp
 
     assert REVIEW + ": body does not name orch-review-pass" not in scan_review_loop_sheds_pass(
         str(tmp_path))
+
+
+# --- files not read (#7082) ---------------------------------------------------
+
+IMPLEMENTER = "agents/orch-implementer.md"
+FIXER = "agents/orch-fixer.md"
+STANDALONE_SECTION = "its ## Standalone review pass section"
+CHEAPEST_PART = "its **Cheapest sufficient test.** paragraph"
+
+
+def missing(path):
+    """The line of a missing <path>."""
+    return path + ": missing"
+
+
+def unread(path, what):
+    """The line of an unreadable <path>, <what> being left unchecked."""
+    return "%s: could not be read, so %s is unchecked" % (path, what)
+
+
+def plant_clean(root):
+    """Writes every file the rules below read, each sparing all of them."""
+    write(root, PASS, "---", "name: orch-review-pass",
+          "description: One look, from orch-quick-implement or /orchestrator:review-pass <issue>.",
+          "---", "", "## Review pass", "", "Start them with `subagent_type`, or"
+          " `docs/host-capabilities.md`'s **Start a fresh subagent**:", "", "```", *PASS_PROMPT,
+          "Known items: <prefix>-known.md", STANDARDS_LINE, "```", "", *DECLINES, HIDDEN, ZEN)
+    write(root, REVIEW, "---", "name: orch-review",
+          "description: The loop. The review pass is orch-review-pass.", "---", "",
+          "A review pass lives in the `orch-review-pass` skill.", "", "## The reviewers", "",
+          "```", *LOOP_PROMPT, STANDARDS_LINE, "```")
+    write(root, COMMAND, "---", NO_SMELLS_HINT, "---", "",
+          "Follow `orch-review-pass`'s **Standalone review pass**.")
+    write(root, QUICK, "# Q", "", "## 6. Review", "", "Run `orch-review-pass`'s **Review pass**.")
+    write(root, SYNC, "# S", "", "## 3. Offer a review pass", "",
+          "Follow `orch-review-pass`'s **Standalone review pass**.")
+    for agent in (IMPLEMENTER, FIXER):
+        write(root, agent, "# A", "", "## Test-driven development", "", *CHEAPEST)
+    write(root, STANDARDS, "# S", "", "## Smell baseline", "", "## Test-cost smells", "",
+          "**Duplicated coverage** **Expensive seam** **Per-test setup** **Waiting**")
+
+
+# A rule, one file it reads, and what each of its checks of that file leaves
+# unchecked, in the order it makes them.
+NOT_READ = [
+    pytest.param(rule, path, whats, id="%s-%s" % (rule.__name__, path))
+    for rule, path, whats in (
+        (scan_previously_declined, PASS,
+         (STANDALONE_SECTION, STANDALONE_SECTION, "its ## Review pass prompt block")),
+        (scan_review_loop_prompt, REVIEW, ("its ## The reviewers prompt block",)),
+        (scan_standalone_smells, PASS, (STANDALONE_SECTION,) * 3),
+        (scan_standalone_smells, COMMAND, ("its argument-hint",)),
+        (scan_cheapest_test, IMPLEMENTER, (CHEAPEST_PART,)),
+        (scan_cheapest_test, FIXER, (CHEAPEST_PART,)),
+        (scan_test_cost_smells, STANDARDS,
+         ("its ## Test-cost smells and ## Smell baseline sections",)),
+        (scan_review_pass_self_contained, PASS,
+         ("its orch-review references, reviewer start and description",)),
+        (scan_review_pass_callers, COMMAND, ("its **Standalone review pass** reference",)),
+        (scan_review_pass_callers, QUICK, ("its ## 6. Review section's orch-review reference",)),
+        (scan_review_pass_callers, SYNC, ("its ## 3. Offer a review pass section",)),
+        (scan_review_loop_sheds_pass, REVIEW,
+         ("its review pass copies and orch-review-pass pointers",)))]
+
+
+@pytest.mark.parametrize("rule, path, whats", NOT_READ)
+def test_a_missing_file_draws_its_missing_line_alone(tmp_path, rule, path, whats):
+    plant_clean(tmp_path)
+    os.remove(str(tmp_path / path))
+
+    assert rule(str(tmp_path)) == [missing(path)] * len(whats)
+
+
+@pytest.mark.parametrize("rule, path, whats", NOT_READ)
+def test_an_unreadable_file_draws_its_unread_line_alone(tmp_path, monkeypatch, rule, path, whats):
+    plant_clean(tmp_path)
+    unreadable(monkeypatch, str(tmp_path / path))
+
+    assert rule(str(tmp_path)) == [unread(path, what) for what in whats]
+
+
+@pytest.mark.parametrize("unread_agent, other", [(IMPLEMENTER, FIXER), (FIXER, IMPLEMENTER)])
+def test_an_agent_lacking_the_cheapest_paragraph_is_flagged_beside_an_unreadable_one(
+        tmp_path, monkeypatch, unread_agent, other):
+    plant_clean(tmp_path)
+    write(tmp_path, other, "# A", "", "## Test-driven development")
+    unreadable(monkeypatch, str(tmp_path / unread_agent))
+
+    lines = {unread_agent: unread(unread_agent, CHEAPEST_PART),
+             other: other + ": ## Test-driven development has no paragraph led by"
+                            " **Cheapest sufficient test.**"}
+    assert scan_cheapest_test(str(tmp_path)) == [lines[IMPLEMENTER], lines[FIXER]]
+
+
+@pytest.mark.parametrize("not_read", [COMMAND, QUICK, SYNC])
+def test_a_caller_not_read_leaves_the_other_two_judged(tmp_path, not_read):
+    write(tmp_path, COMMAND, "Follow `orch-review-pass`.")
+    write(tmp_path, QUICK, "# Q", "", "## 6. Review", "", "Invoke `orch-review`.")
+    write(tmp_path, SYNC, "# S", "", "## 3. Offer a review pass", "", "Invoke `orch-review-pass`.")
+    os.remove(str(tmp_path / not_read))
+
+    lines = {COMMAND: COMMAND + ": does not name orch-review-pass's **Standalone review pass**",
+             QUICK: QUICK + ": step 6 names the orch-review skill",
+             SYNC: SYNC + ": step 3 does not name orch-review-pass's **Standalone review pass**"}
+    lines[not_read] = missing(not_read)
+    assert scan_review_pass_callers(str(tmp_path)) == [lines[COMMAND], lines[QUICK], lines[SYNC]]

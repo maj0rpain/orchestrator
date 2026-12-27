@@ -5,10 +5,11 @@ clock each case may move."""
 from __future__ import annotations
 
 import json
+import os
 
 import pytest
 
-from conftest import iso
+from conftest import chmodded, iso
 from test_dashboard import (  # noqa: F401 - machine is a fixture
     NOW, machine, running, said, text, tool)
 
@@ -34,12 +35,13 @@ def flow_done(issue, done_at, spec=4 * MINUTE, implement=8 * MINUTE, review=6 * 
             + ended(issue, "review", reviewed, done_at, "finished", **changes))
 
 
-def history_put(machine, project, *lines, first=FORMAT_LINE):
+def history_put(machine, project, *lines, first=FORMAT_LINE, changed=NOW):
     """<lines> as the history file of the autopilot <project>, after the line
-    <first>."""
+    <first>, last changed at <changed>."""
     path = machine.directory / project / ".orchestrator" / "autopilot" / "history.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(first + "".join(lines))
+    os.utime(path, (changed, changed))
     return path
 
 
@@ -296,3 +298,176 @@ def test_a_history_file_that_is_a_link_is_not_read(machine, tmp_path):
     data = machine.data()
 
     assert ([repo["history"] for repo in data["repos"]], data["done"]) == (["broken"], [])
+
+
+# --- a history already read ------------------------------------------------------
+
+
+def history_shown(data):
+    """The state of the one repo's history in <data>, and its done flows' issues."""
+    [repo] = data["repos"]
+    return repo["history"], [item["issue"] for item in data["done"]]
+
+
+def test_a_history_is_read_again_only_once_it_has_changed(machine):
+    machine.status("shop", running=[running(8, started_at=iso(NOW - 10 * MINUTE))])
+    old = (flow_done(7, NOW - 2 * HOUR, title="Old name"),
+           ended(8, "spec", NOW - 40 * MINUTE, NOW - 30 * MINUTE))
+    new = (flow_done(7, NOW - HOUR, title="New name"),
+           ended(8, "spec", NOW - 50 * MINUTE, NOW - 30 * MINUTE))
+    history_put(machine, "shop", *old)
+    machine.data()
+
+    # Other words in a file of the same size and time: only a read would tell.
+    history_put(machine, "shop", *new)
+    unchanged = machine.data()
+    history_put(machine, "shop", *new, changed=NOW + 1)
+    changed = machine.data()
+
+    def told(data):
+        [flow], [item] = data["done"], data["running"]
+        return flow["title"], flow["age"], item["times"]["stages"]["spec"]
+
+    assert (told(unchanged), told(changed)) == (
+        ("Old name", 2 * HOUR, 10 * MINUTE), ("New name", HOUR, 20 * MINUTE))
+
+
+def test_the_history_of_a_removed_volume_is_forgotten(machine, tmp_path):
+    machine.status("shop")
+    history_put(machine, "shop", flow_done(7, NOW - 2 * HOUR))
+    machine.data()
+
+    (machine.directory / "shop").rename(tmp_path / "removed")
+    gone = machine.data()
+    (tmp_path / "removed").rename(machine.directory / "shop")
+    history_put(machine, "shop", flow_done(8, NOW - HOUR))
+    put_back = machine.data()
+
+    assert gone["done"] == []
+    assert [item["issue"] for item in put_back["done"]] == [8]
+
+
+def test_a_session_added_to_a_history_already_read_shows_at_the_next_request(machine):
+    machine.status("shop")
+    path = history_put(machine, "shop", flow_done(7, NOW - 2 * HOUR))
+    machine.data()
+
+    with path.open("a") as f:
+        f.write(ended(8, "spec", NOW - 2 * MINUTE, NOW - MINUTE))
+
+    assert [item["issue"] for item in machine.data()["other_sessions"]] == [8]
+
+
+def test_ages_and_running_times_grow_while_the_history_is_unchanged(machine):
+    machine.status("shop", running=[running(8, started_at=iso(NOW - 10 * MINUTE))])
+    history_put(machine, "shop", flow_done(7, NOW - 2 * HOUR),
+                ended(8, "spec", NOW - 14 * MINUTE, NOW - 10 * MINUTE))
+
+    def told(data):
+        [flow], [session], [item] = data["done"], data["other_sessions"], data["running"]
+        return flow["age"], session["age"], item["times"]["total"]
+
+    assert told(machine.data()) == (2 * HOUR, 10 * MINUTE, 14 * MINUTE)
+    machine.now = NOW + MINUTE
+    assert told(machine.data()) == (2 * HOUR + MINUTE, 11 * MINUTE, 15 * MINUTE)
+
+
+def test_old_entries_drop_out_while_the_history_is_unchanged(machine):
+    machine.status("shop")
+    history_put(machine, "shop",
+                flow_done(1, NOW - 30 * DAY + HOUR),
+                *(flow_done(n, NOW - n * DAY) for n in (2, 3, 4)),
+                flow_done(7, NOW - DAY + HOUR),
+                ended(8, "spec", NOW - DAY, NOW - DAY + HOUR))
+
+    def told(data):
+        [typical] = data["typical_times"]
+        done = [item["issue"] for item in data["done"]]
+        others = [item["issue"] for item in data["other_sessions"]]
+        return done, others, typical["flows"], typical["times"] is None
+
+    assert told(machine.data()) == ([7], [8], 5, False)
+    machine.now = NOW + HOUR + 1
+    assert told(machine.data()) == ([], [], 4, True)
+
+
+def test_a_history_that_can_no_longer_be_read_shows_as_broken_until_it_can(machine):
+    machine.status("shop")
+    path = history_put(machine, "shop", flow_done(7, NOW - HOUR))
+    machine.data()
+
+    with chmodded(path, 0o000, "reads any file"):
+        assert history_shown(machine.data()) == ("broken", [])
+
+    assert history_shown(machine.data()) == ("known", [7])
+
+
+def test_a_history_replaced_by_a_link_to_the_same_file_shows_as_broken(machine, tmp_path):
+    machine.status("shop")
+    path = history_put(machine, "shop", flow_done(7, NOW - HOUR))
+    machine.data()
+
+    path.rename(tmp_path / "elsewhere.jsonl")
+    path.symlink_to(tmp_path / "elsewhere.jsonl")
+
+    assert history_shown(machine.data()) == ("broken", [])
+
+
+def test_a_deleted_history_tells_nothing_more(machine):
+    machine.status("shop")
+    path = history_put(machine, "shop", flow_done(7, NOW - HOUR))
+    assert history_shown(machine.data()) == ("known", [7])
+
+    path.unlink()
+
+    assert history_shown(machine.data()) == ("known", [])
+
+
+def test_a_history_that_was_missing_shows_once_it_is_there(machine):
+    machine.status("shop")
+    assert history_shown(machine.data()) == ("known", [])
+
+    history_put(machine, "shop", flow_done(7, NOW - HOUR))
+
+    assert history_shown(machine.data()) == ("known", [7])
+
+
+def test_a_history_that_was_broken_shows_once_it_can_be_read(machine):
+    machine.status("shop")
+    path = history_put(machine, "shop")
+    path.unlink()
+    path.mkdir()
+    assert history_shown(machine.data()) == ("broken", [])
+
+    path.rmdir()
+    history_put(machine, "shop", flow_done(7, NOW - HOUR))
+
+    assert history_shown(machine.data()) == ("known", [7])
+
+
+def test_a_history_of_an_unknown_format_needs_an_update_until_it_changes(machine):
+    machine.status("shop")
+    flow = flow_done(7, NOW - HOUR)
+    history_put(machine, "shop", flow, first='{"format": 2}\n')
+    machine.data()
+
+    history_put(machine, "shop", flow)
+    unchanged = machine.data()
+    history_put(machine, "shop", flow, changed=NOW + 1)
+    changed = machine.data()
+
+    assert (history_shown(unchanged), history_shown(changed)) == (
+        ("needs-update", []), ("known", [7]))
+
+
+def test_a_changed_history_costs_no_other_volume_a_read(machine):
+    for project in "blog", "shop":
+        machine.status(project)
+        history_put(machine, project, flow_done(1, NOW - HOUR))
+    machine.data()
+
+    history_put(machine, "blog", flow_done(2, NOW - HOUR), changed=NOW + 1)
+    history_put(machine, "shop", flow_done(3, NOW - HOUR))
+
+    assert {item["project"]: item["issue"] for item in machine.data()["done"]} == {
+        "blog": 2, "shop": 1}

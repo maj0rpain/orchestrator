@@ -43,6 +43,7 @@ from orch.common import (DIR_STAMP_FORMAT, DIR_STAMP_PATTERN, dir_stamp, die, fi
                          file_write_atomic, mkdir_p_or_die, plain_number, read_raw, read_text,
                          read_text_or_die, rm_f, rm_f_or_raise, warn)
 from orch.file_lock import file_lock_try
+from orch.git_helpers import git_common_dir_or_die
 
 
 def proc_start(pid: int, env: Mapping[str, str]) -> Optional[str]:
@@ -415,10 +416,7 @@ def clone_orchestrator_dir(git) -> str:
     """The clone's orchestrator directory, under the git common directory
     the git adapter <git> reads, made absolute, which every worktree of the
     clone reaches alike. Dies when there is none."""
-    common = git.git_common_dir()
-    if not common or not os.path.isdir(common):
-        die("could not find the clone's git common directory")
-    return os.path.realpath(common) + "/orchestrator"
+    return os.path.realpath(git_common_dir_or_die(git)) + "/orchestrator"
 
 
 def watch_pidfile(git) -> str:

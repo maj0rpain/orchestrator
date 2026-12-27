@@ -150,12 +150,15 @@ def git_reason(stderr: str) -> str:
     git's first line as it was, words a git failure through this: a failed
     `git status`, whichever noun reads the tree (BoundCheckout.tree_status,
     and the dirty-path scan behind the planning allowlist, dirty_paths); the
-    side checkout's refused removal and refused branch delete; and `ticket
-    merge`'s failed rebase. Each gives git's first line that is not blank,
-    trimmed, or `git gave no reason` where git printed none, where bash left
-    the reason empty, save in the failed rebase, where bash already said
-    `git gave no reason`. In the planning allowlist's scan the wording is the
-    only departure: bash's scan listed untracked files too (`-uall`).
+    side checkout's refused removal and refused branch delete; the refused
+    removal and refused branch delete of a failed `ticket-worktree add`'s
+    rollback; and `ticket merge`'s failed rebase. Each gives git's first line
+    that is not blank, trimmed, or `git gave no reason` where git printed
+    none, where bash left the reason empty, save in the failed rebase, where
+    bash already said `git gave no reason`, and in the failed add's rollback,
+    where bash gave no reason at all. In the planning allowlist's scan the
+    wording is the only departure: bash's scan listed untracked files too
+    (`-uall`).
 
     The audit drift line, which `issue fetch` prints, is a case of its own:
     where git fails to read HEAD it gives git's reason, where bash gave the
@@ -364,6 +367,13 @@ class Git:
         if run.returncode != 0:
             return None
         return run.stdout.decode("utf-8", "surrogateescape").rstrip("\n")
+
+    def _absolute_path(self, args: List[str]) -> Optional[str]:
+        """The absolute path a `git` run prints: None when it fails, and when
+        it prints anything else, as a git too old to know a `rev-parse` flag
+        does: it echoes the flag and exits 0."""
+        path = self._output(args)
+        return path if path is not None and os.path.isabs(path) else None
 
     def _line(self, args: List[str]) -> Optional[str]:
         """The one line a `git` run prints, its ASCII whitespace trimmed: a
@@ -838,8 +848,10 @@ class Git:
 
     def absolute_git_dir(self) -> Optional[str]:
         """The checkout's git folder, as `rev-parse --absolute-git-dir`
-        prints it; None outside a checkout."""
-        return self._output(["rev-parse", "--absolute-git-dir"])
+        prints it. None when git fails, as outside a checkout, and when it
+        prints anything but an absolute path: a git older than 2.13 echoes
+        the flag it does not know."""
+        return self._absolute_path(["rev-parse", "--absolute-git-dir"])
 
     # The edit guard's probes (orch.hooks.guard).
 
@@ -923,8 +935,10 @@ class Git:
         """The clone's common directory, whose info/exclude is the one git
         reads for every worktree of it, as `rev-parse --path-format=absolute
         --git-common-dir` prints it: absolute, whatever the adapter's
-        directory. None outside a repository."""
-        return self._output(["rev-parse", "--path-format=absolute", "--git-common-dir"])
+        directory. None when git fails, as outside a repository, and when it
+        prints anything but an absolute path: a git older than 2.31 echoes
+        the --path-format flag it does not know."""
+        return self._absolute_path(["rev-parse", "--path-format=absolute", "--git-common-dir"])
 
     # The bound-checkout handle's branch read (orch.checkout's
     # BoundCheckout.branch).

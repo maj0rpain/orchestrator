@@ -25,10 +25,12 @@ if TYPE_CHECKING:
 REPO_MISSING = "no GitHub repo to work on"
 REPO_CAUSE = REPO_MISSING + ": origin is missing or not a GitHub owner/name"
 REPO_REMEDY = REPO_CAUSE + " - set GH_REPO=<owner>/<repo>"
-# A [HOST/]OWNER/REPO name, each segment only characters a GitHub host, owner
-# or repo name can hold: what a refusal may print of a URL, whose query or
-# fragment may carry a credential, and what a link may be built from.
-PRINTABLE_NAME_PATTERN = r"[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+){1,2}"
+# One segment of a name: only characters a GitHub host, owner or repo name can
+# hold.
+SEGMENT_PATTERN = r"[A-Za-z0-9._-]+"
+# A [HOST/]OWNER/REPO name of such segments: what a link may be built from.
+PRINTABLE_NAME_PATTERN = "%s(/%s){1,2}" % (SEGMENT_PATTERN, SEGMENT_PATTERN)
+OWNER_NAME_PATTERN = "%s/%s" % (SEGMENT_PATTERN, SEGMENT_PATTERN)
 
 
 class Repo(NamedTuple):
@@ -105,10 +107,13 @@ def api_url_repo(url: str) -> Optional[str]:
 
 def repo_from_url(url: str, lookup: Callable[[str], str] = ssh_host) -> Optional[str]:
     """[HOST/]OWNER/REPO from a clone URL in any of its forms, with or without
-    .git; None for a URL with no host, a host starting with "-", or a path
-    that is not exactly owner/name. An SSH form's host is first translated
-    through <lookup> (`ssh -G`); every host is then lowercased, *.github.com
-    becomes github.com, and github.com is left implicit."""
+    .git; None for a URL with no host, a host starting with "-", a path that
+    is not exactly owner/name, an owner, name or host that is not wholly of
+    SEGMENT_PATTERN's characters, or a "?" or "#" anywhere before the path of a
+    :// URL. An SSH form's host is first translated through <lookup>
+    (`ssh -G`), and the answer is what is checked; every host is then
+    lowercased, *.github.com becomes github.com, and github.com is left
+    implicit."""
     form = url_form(url)
     if not form:
         return None
@@ -116,8 +121,12 @@ def repo_from_url(url: str, lookup: Callable[[str], str] = ssh_host) -> Optional
         rest = url.split("://", 1)[1]
         if "/" not in rest:
             return None
-        host, path = rest.split("/", 1)
-        host = host.rsplit("@", 1)[-1].split(":", 1)[0]
+        authority, path = rest.split("/", 1)
+        # Checked before the cuts below, which could drop a query or fragment
+        # and leave a good host.
+        if "?" in authority or "#" in authority:
+            return None
+        host = authority.rsplit("@", 1)[-1].split(":", 1)[0]
     else:
         host, path = url.split(":", 1)
         host = host.rsplit("@", 1)[-1]
@@ -125,12 +134,15 @@ def repo_from_url(url: str, lookup: Callable[[str], str] = ssh_host) -> Optional
         path = path[:-1]
     if path.endswith(".git"):
         path = path[: -len(".git")]
-    if path.count("/") != 1 or path.startswith("/") or path.endswith("/"):
+    if not re.fullmatch(OWNER_NAME_PATTERN, path):
         return None
     if not host or host.startswith("-"):
         return None
     if form == "ssh":
         host = lookup(host)
+    # Checked before *.github.com is folded, which would hide a bad host.
+    if not re.fullmatch(SEGMENT_PATTERN, host):
+        return None
     host = host.lower()
     if host.endswith(".github.com"):
         host = "github.com"

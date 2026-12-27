@@ -49,8 +49,16 @@ PLAIN_GOLDENS = pytest.mark.parametrize("name, text, state, expected, status", [
      ["ok ## Spec issue"], 0),
     ("02-spec.md", "# Spec\n\n## Spec issue\n\n#7\n", '{"slug":"s","host_fallbacks":true}',
      ["ok ## Spec issue", "FAIL missing section: ## Host fallbacks"], 1),
+    ("02-spec.md", "# Spec\n\n## Spec issue\n\n#7\n\n## Host fallbacks\n\nNone.\n\n"
+     "## Spec issue\n\n#8\n", None,
+     ["FAIL repeated section: ## Spec issue", "ok ## Host fallbacks"], 1),
+    ("02-spec.md", "# Spec\n\n## Spec issue\n\n## Spec issue\n\n## Host fallbacks\n\nNone.\n", None,
+     ["FAIL repeated section: ## Spec issue", "ok ## Host fallbacks"], 1),
+    ("01-plan.md", PLAN_BASE + "\n## Suggested skills\n\n- tdd\n\n## Suggested skills\n\n- tdd\n",
+     None, PLAN_OK, 0),
 ], ids=["valid-implement", "plan-outside-autopilot", "missing-section", "empty-section",
-        "fenced-heading", "host-fallbacks-not-required", "host-fallbacks-required"])
+        "fenced-heading", "host-fallbacks-not-required", "host-fallbacks-required",
+        "repeated-section", "repeated-empty-section", "repeated-section-not-required"])
 AUTOPILOT_GOLDENS = pytest.mark.parametrize("tail, env, switch, tail_lines, status", [
     ("\n## Autopilot\n\nRounds:   3  \nBudget:\t12\n", {"ORCH_AUTOPILOT": "1"}, "",
      ["ok ## Autopilot"], 0),
@@ -63,12 +71,17 @@ AUTOPILOT_GOLDENS = pytest.mark.parametrize("tail, env, switch, tail_lines, stat
         "FAIL ## Autopilot Rounds is three - it must be a whole number of 1 or more",
         "FAIL ## Autopilot Budget is 0 - it must be a whole number of 1 or more",
     ], 1),
-    ("\n## Autopilot\n\nRounds: 3\nBudget: 4\nBudget: 5\n\n## Autopilot\n\nRounds: 6\n",
-     {}, "autopilot", [
+    ("\n## Autopilot\n\nRounds: 3\nBudget: 4\nBudget: 5\nRounds: 6\n", {}, "autopilot", [
         "FAIL ## Autopilot repeats its Rounds line",
         "FAIL ## Autopilot repeats its Budget line",
     ], 1),
-], ids=["good-session", "missing", "no-lines", "non-numeric", "repeated"])
+    ("\n## Autopilot\n\nRounds: 3\n\n## Autopilot\n\nBudget: 4\n", {}, "autopilot",
+     ["FAIL repeated section: ## Autopilot"], 1),
+    ("\n## Autopilot\n\nRounds: 3\nBudget: 4\nBudget: 5\n\n## Autopilot\n\nRounds: 6\n",
+     {}, "autopilot", ["FAIL repeated section: ## Autopilot"], 1),
+    ("\n## Autopilot\n\nRounds: 3\n\n## Autopilot\n\nBudget: 4\n", {}, "", [], 0),
+], ids=["good-session", "missing", "no-lines", "non-numeric", "repeated-lines",
+        "two-blocks-keys-split", "two-blocks-keys-repeated", "two-blocks-not-required"])
 
 
 @PLAIN_GOLDENS

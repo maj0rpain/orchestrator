@@ -93,9 +93,10 @@ def pushed(git, head, age):
     ("green", 0, "green\n"),
     ("failing", 1, "failing\n%sbuild\n" % INDENT),
     ("cancel", 1, "failing\n%sbuild\n" % INDENT),
+    ("namelessfail", 1, "failing\n%sa check with no name\n" % INDENT),
     ("none", 0, "none\n%snothing reported before the 0.3s grace ran out\n" % INDENT),
     ("boom", 1, "unreachable\n%sdial tcp: lookup api.github.com: no such host\n" % INDENT),
-], ids=["green", "failing", "cancel", "none", "unreachable"])
+], ids=["green", "failing", "cancel", "a failed check with no name", "none", "unreachable"])
 def test_each_verdict_prints_its_word_and_detail_lines_with_its_exit(flow, seed, capsys,
                                                                       answer, code, out):
     seed.checks(7, "all", answer)
@@ -796,15 +797,33 @@ def test_a_verdict_renders_its_word_then_each_detail_indented():
     assert verdict.lines() == ["failing", INDENT + "build", INDENT + "test"]
 
 
+@pytest.mark.parametrize("word, printed", [
+    ("failing", [" build", "a check with no name", "a check with no name"]),
+    ("running", [" build", "a check with no name", "a check with no name"]),
+    ("unreachable", [" build", "", "  "]),
+    ("none", [" build", "", "  "]),
+])
+def test_a_blank_detail_is_said_in_words_only_where_details_name_checks(word, printed):
+    verdict = Verdict(word, (" build", "", "  "))
+
+    assert verdict.lines() == [word] + [INDENT + detail for detail in printed]
+
+
 @pytest.mark.parametrize("checks, stderr, verdict", [
     ([Check("pass", "build", "")], "", Verdict("green")),
     ([], "", Verdict("none")),
     ([Check("pending", "build", ""), Check("pass", "lint", "")], "", Verdict("pending")),
     ([Check("fail", "build", ""), Check("pass", "lint", ""), Check("cancel", "test", "")], "",
      Verdict("failing", ("build", "test"))),
+    ([Check("fail", "", ""), Check("pass", "lint", "")], "", Verdict("failing", ("",))),
+    ([Check("cancel", "", ""), Check("pass", "lint", "")], "", Verdict("failing", ("",))),
+    ([Check("fail", "", ""), Check("fail", "build", "")], "", Verdict("failing", ("", "build"))),
+    ([Check("pending", "", ""), Check("pass", "lint", "")], "", Verdict("pending")),
     (None, "error connecting to api.github.com\n",
      Verdict("unreachable", ("error connecting to api.github.com",))),
-], ids=["green", "none", "pending", "failing", "unreachable"])
+], ids=["green", "none", "pending", "failing", "a failed check with no name",
+        "a cancelled check with no name", "a failed check with no name before a named one",
+        "a pending check with no name", "unreachable"])
 def test_a_read_classifies_as_its_verdict_with_details_unindented(checks, stderr, verdict):
     assert ci_classify(checks, stderr) == verdict
 
@@ -817,11 +836,16 @@ def test_a_widened_none_carries_its_added_detail_unindented(root, seed):
                              False)
 
 
-def test_the_ready_gate_names_failed_checks_stripped_skipping_blank_ones(seed, capsys):
-    seed.checks(7, "required", "spaced")
+@pytest.mark.parametrize("answer, names", [
+    ("spaced", "build, a check with no name"),
+    ("namelessfail", "a check with no name"),
+], ids=["a name of only whitespace beside a named one", "no name"])
+def test_the_ready_gate_names_failed_checks_stripped_and_blank_ones_in_words(
+        seed, capsys, answer, names):
+    seed.checks(7, "required", answer)
 
     with pytest.raises(SystemExit) as died:
         ci_ready_gate(fake(seed), 7)
 
     assert (died.value.code, capsys.readouterr().err) == (
-        1, "orch: PR #7 has failed checks: build\n")
+        1, "orch: PR #7 has failed checks: %s\n" % names)
