@@ -33,7 +33,7 @@ from __future__ import annotations
 
 from orch.common import rm_f_or_raise
 from orch.hooks import core
-from orch.host import ANTIGRAVITY
+from orch.host import ANTIGRAVITY, HOSTS
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -74,7 +74,7 @@ def _antigravity_lifts(payload: core.Payload, env: Mapping[str, str]) -> bool:
     copy lifts nothing (ADR-0023); or a PreInvocation whose lastUserInput
     names /orch-quick-implement as its own word."""
     if payload.event == "PostToolUse":
-        return payload.tool == core.ANTIGRAVITY_READ_TOOL and \
+        return payload.tool == HOSTS[ANTIGRAVITY].read_tool and \
             core.tool_path(payload) == core.own_skill_file(env, SKILL)
     if payload.event == "PreInvocation":
         return _names_lift(payload.prompt)

@@ -14,8 +14,8 @@ from pathlib import Path
 import pytest
 
 from orch.hooks import guard
-from conftest import (AGY_WRITE_TOOLS, agy_tool_call, edit_event, git_repo, hold_flow,
-                      hook_marker, run_git, worktree_add, wt_dir)
+from conftest import (AGY_WRITE_TOOLS, FLAG_ECHOED, agy_tool_call, common_dir_git, edit_event,
+                      git_repo, hold_flow, hook_marker, run_git, worktree_add, wt_dir)
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[3]
 
@@ -42,7 +42,8 @@ def assert_denied(reason, expected):
     elif kind == "agy_source":
         assert "'%s' should not be edited yet." % rel in reason
         assert "/orch-flow" in reason
-        assert "%s/skills/orch-quick-implement/SKILL.md" % PLUGIN_ROOT in reason
+        assert ("read %s/skills/orch-quick-implement/SKILL.md with the read_file tool."
+                % PLUGIN_ROOT) in reason
     elif kind == "agy_flow_state":
         assert "'%s' is flow state" % rel in reason
         assert "run /orch-flow." in reason
@@ -398,6 +399,19 @@ def test_a_file_outside_the_core_worktree_working_tree_is_allowed(hook_env, tmp_
     (cwt / "outside").mkdir()
 
     assert judged(hook_env, cwt.resolve() / "outside/x.ts", "/") is None
+
+
+def test_a_file_inside_a_git_dir_whose_common_directory_git_cannot_tell_is_allowed(
+        repo, hook_env, tmp_path):
+    # Only a working tree inside the git dir makes git say it is in a git dir
+    # and still answer a top level holding the file, so only there would an
+    # echoed flag, taken for the common directory, deny the edit.
+    tree = repo / ".git" / "tree"
+    tree.mkdir()
+    run_git(repo, "config", "core.worktree", str(tree))
+    old_git = common_dir_git(tmp_path, *FLAG_ECHOED)
+
+    assert judged(dict(hook_env, PATH=old_git.env["PATH"]), tree / "x.ts", "/") is None
 
 
 @pytest.mark.parametrize("bare", ["bare.git", "repo/vendor/bare.git"],

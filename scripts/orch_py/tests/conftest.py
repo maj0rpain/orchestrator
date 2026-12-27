@@ -721,6 +721,21 @@ def wrapped_git(tmp_path, other_runs='exec "$REAL" "$@"', cwd=None):
     return Git(cwd=None if cwd is None else str(cwd), env=env), log
 
 
+# What a git with no --path-format option, one older than 2.31, prints for
+# `rev-parse --path-format=absolute --git-common-dir` at a clone's top: the
+# flag it does not know, echoed, then the relative common directory.
+FLAG_ECHOED = ("--path-format=absolute", ".git")
+
+
+def common_dir_git(tmp_path, *printed, cwd=None):
+    """wrapped_git's adapter in <cwd>, whose common-directory read prints the
+    lines <printed> and exits 0; every other run is the real git's."""
+    return wrapped_git(
+        tmp_path,
+        'case "$*" in *--git-common-dir*) printf %%s \'%s\'; exit 0;; esac\n'
+        'exec "$REAL" "$@"' % lines(*printed), cwd)[0]
+
+
 def fixture_ssh(tmp_path, monkeypatch, script):
     """A stand-in `ssh`, the shell <script>, planted in tmp_path/bin and put
     first on the process's PATH."""
@@ -876,8 +891,8 @@ def start_event(source, session, **more):
 
 
 # agy's write and edit tools, the CLI's and the IDE's, spelled out here,
-# independent of guard.ANTIGRAVITY_WRITE_TOOLS, so a tool dropped from the
-# guard is caught.
+# independent of the host table's Antigravity row, so a tool dropped from the
+# row is caught.
 AGY_WRITE_TOOLS = ("write_file", "edit_file", "replace_file_content",
                    "multi_replace_file_content", "write_to_file")
 
@@ -2360,15 +2375,17 @@ def pause_of(main):
 def orch_spec_review(root, *argv, seed=None, env=None, clock=None, sleep=None):
     """`orch.sh spec-review <argv>` in-process, in a context made at the
     checkout at <root> (a FakeGit's toplevel, its common directory
-    <root>/.git), under <env> (empty when None), with the gh fake on
-    <seed>'s store when one is given, and the clock and sleep a wait reads
-    when given: its exit code, a SystemExit's included."""
+    <root>/.git, made when it is not there), under <env> (empty when None),
+    with the gh fake on <seed>'s store when one is given, and the clock and
+    sleep a wait reads when given: its exit code, a SystemExit's included."""
     env = {} if env is None else env
     gh = None if seed is None else FakeGh(seed.store, env, sleep=lambda _: None)
     timing = {name: value for name, value in (("clock", clock), ("sleep", sleep))
               if value is not None}
     git = FakeGit(toplevel=str(root))
-    git.seed("git_common_dir", answer=str(root / ".git"))
+    common = root / ".git"
+    common.mkdir(exist_ok=True)
+    git.seed("git_common_dir", answer=str(common))
     try:
         context = run_context(git, env, str(root))
         return spec_review.run(list(argv), context, gh=gh, **timing)

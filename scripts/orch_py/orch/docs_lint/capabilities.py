@@ -17,6 +17,7 @@ from typing import Callable, List, Pattern, Sequence, Tuple
 from orch.docs_lint.markdown import (agent_files, flat_lines, judge_files, matched_findings,
                                      md_section, relative, skill_and_agent_top_files,
                                      skill_entry_files, step_section_of)
+from orch.host import HOSTS
 from orch.markdown import unfenced_lines
 from orch.space_class import SPACE_CLASS
 
@@ -70,15 +71,15 @@ def scan_claude_scoped_names(root: str) -> List[str]:
 
 
 # Skills and agents describe the ask capability and point at the reference,
-# never naming a host's ask tool. The names are the one source of both the
-# pattern and the scan's needles.
-ASK_TOOL_NAMES = ("AskUserQuestion", "ask_user", "ask_question")
+# never naming a host's ask tool. The names, every host table row's, are the
+# one source of both the pattern and the scan's needles.
+ASK_TOOL_NAMES = tuple(row.ask_tool for row in HOSTS.values())
 ASK_TOOL = re.compile(r"\b(%s)\b" % "|".join(map(re.escape, ASK_TOOL_NAMES)))
 
 
 def scan_ask_tool_names(root: str) -> List[str]:
     """Each line of a skill or agent file that hardcodes a host ask-tool name
-    (AskUserQuestion, ask_user, ask_question), with its number."""
+    (ASK_TOOL_NAMES), with its number."""
     return skill_and_agent_lines(
         root, ASK_TOOL, ASK_TOOL_NAMES, "its ask-tool names",
         lambda path, number, _:
