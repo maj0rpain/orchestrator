@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.15.21
+
+Handoff validation refuses a handoff that holds a required section's heading more than once, with the line `FAIL repeated section: ## <heading>` (#6976). Such a handoff passed, so the flow moved on and the next phase's session was refused by `handoff section`, after the session that wrote the handoff was over. The rule covers a plan's `## Autopilot` block too, where that block is required: two blocks were accepted when `Rounds` stood in one and `Budget` in the other. `phase advance`, `handoff validate`, `handoff post`, `autopilot start` and `doctor --flow` all follow it. A heading inside a code fence is not counted, and a heading validation does not require may still repeat.
+
 ## 7.15.20
 
 In the tests of `finding-triage apply`, the seven parameters that hold a triage outcome are named `triage_outcome` (#6955). They were named `outcome`, the name of a test helper the module imports, which section 3 of the coding standards forbids. Every test keeps its name, its cases and what it asserts. The change is test-only: nothing the plugin does changes.
