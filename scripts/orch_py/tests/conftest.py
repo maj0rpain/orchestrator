@@ -891,8 +891,8 @@ def start_event(source, session, **more):
 
 
 # agy's write and edit tools, the CLI's and the IDE's, spelled out here,
-# independent of guard.ANTIGRAVITY_WRITE_TOOLS, so a tool dropped from the
-# guard is caught.
+# independent of the host table's Antigravity row, so a tool dropped from the
+# row is caught.
 AGY_WRITE_TOOLS = ("write_file", "edit_file", "replace_file_content",
                    "multi_replace_file_content", "write_to_file")
 
