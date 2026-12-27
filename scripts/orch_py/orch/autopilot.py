@@ -1995,9 +1995,9 @@ def recovery_sync(detection: SyncDetection, detected: DetectedPr) -> StepEnd:
     ci_step took. It uses up the tick's one recovery sync on the PR's base,
     whatever it comes to. A conflict files a sync request, and a refused sync
     makes the `sync` stop. One that does not reach origin or finds nothing to
-    push is warned of and tried again by the next tick, until for WAIT_MAX
-    seconds each one came to that: then it makes the `sync` stop too. Any other
-    end ends that wait."""
+    push is warned of and tried again by the next tick, until a run of such syncs,
+    no two in a row more than WAIT_MAX seconds apart, has lasted WAIT_MAX seconds:
+    then it makes the `sync` stop too. Any other end ends that wait."""
     tick_run = detection.tick_run
     ap = tick_run.ap
     issue, pr = detected
