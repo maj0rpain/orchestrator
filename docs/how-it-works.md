@@ -1769,8 +1769,10 @@ the session's marker file when
 changing. The guard arms on Claude Code and on Antigravity. On Antigravity
 it covers `agy`'s write and edit tools, guards the root session's subagents
 too, and lifts on a `read_file` of this plugin's own
-`orch-quick-implement/SKILL.md` or a prompt naming `/orch-quick-implement`;
-its deny names that file and `/orch-flow` (ADR-0072). Through T3 Code it arms
+`orch-quick-implement/SKILL.md` by a path that, as the call gives it, names
+`orch-quick-implement`, or on a prompt naming `/orch-quick-implement`; a read
+through an alias that does not name it may leave the guard armed. Its deny
+names that file and `/orch-flow` (ADR-0072). Through T3 Code it arms
 only from a workspace install at `.agents/plugins/orchestrator/`. The guard
 does not arm on Junie (ADR-0025): there the planning message and the
 snippet's standing planning section steer planning away from source edits,

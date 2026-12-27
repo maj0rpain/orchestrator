@@ -7,10 +7,11 @@ And what every hook call loads before its hook says anything: hook.py run as a
 hook line runs it, once per call in a second fresh interpreter, leaves the
 standard library's slow starters unloaded (#5224), and each hook call that
 returns at once - a guard call that allows, or a grilling call on Claude Code
-that names no entry point and so returns before it parses its payload (#5498)
-- leaves json and its own later branches' modules unloaded too. That
-interpreter's last step imports the Autopilot session module, as the bash
-guard does in every autopilot session, which leaves typing unloaded (#5508).
+or a quick-implementation call on any host that names no entry point and so
+returns before it parses its payload (#5498, #6999) - leaves json and its own
+later branches' modules unloaded too. That interpreter's last step imports the
+Autopilot session module, as the bash guard does in every autopilot session,
+which leaves typing unloaded (#5508).
 And orch.sh help, in an interpreter of its own, leaves typing and dataclasses
 unloaded (#5222).
 
@@ -22,8 +23,9 @@ import json
 import subprocess
 import sys
 
-from conftest import (PACKAGE_ROOT, STEP_ROWS, agy_prompt, bash_event, claude_prompt_event,
-                      edit_event, fresh_loaded, hook_marker, prompt_event, skill_event)
+from conftest import (PACKAGE_ROOT, STEP_ROWS, agy_prompt, agy_read, bash_event,
+                      claude_prompt_event, edit_event, fresh_loaded, hook_marker, prompt_event,
+                      skill_event)
 
 
 # The planning message's stack: the flow state, git and triage-label modules,
@@ -57,10 +59,11 @@ def test_a_hook_main_with_nothing_to_send_leaves_the_message_stack_unloaded(
     sent_env = with_own_markers(hook_env, tmp_path / "already-sent")
     hook_marker(sent_env["TMPDIR"], "grilling", "sent").write_text("")
     # The quick-implementation hook goes first: it alone watches the grilling
-    # hook, which every later case loads.
+    # hook, which every later case loads. Its prompt is non-ASCII, so a \u
+    # escape in the payload, and the call is parsed.
     cases = [
         ("quick-implement-agy-prompt-naming-no-entry-point", "orch.hooks.quick_implement",
-         agy_prompt("hello", "c1", "/"), with_own_markers(agy_env, tmp_path / "quick-agy"),
+         agy_prompt("h\u00e9llo", "c1", "/"), with_own_markers(agy_env, tmp_path / "quick-agy"),
          ("orch.hooks.grilling",) + MESSAGE_STACK),
         ("grilling-claude-other-skill", "orch.hooks.grilling",
          skill_event("mattpocock-skills:tdd", "s1", "/"),
@@ -115,27 +118,28 @@ def run_entry(entry, arg, payload, env, watched, cwd=None):
 
 
 # Runs hook.py, argv[1], as its own program once per case, its directory first
-# on sys.path as Python puts a script's, each case four arguments: its name,
-# the hook, the payload and the watched modules, space-separated. Each run has
-# in-memory standard streams, and its row gives its exit status, stdout,
-# stderr and the watched modules loaded then. The last row is the Autopilot
-# session module's import. The script itself imports only io and sys, so json
-# stays watchable: the cases come as arguments and the rows go out as text.
+# on sys.path as Python puts a script's, each case five arguments: its name,
+# the hook, the host its `--host` names ("" for no `--host`), the payload and
+# the watched modules, space-separated. Each run has in-memory standard
+# streams, and its row gives its exit status, stdout, stderr and the watched
+# modules loaded then. The last row is the Autopilot session module's import.
+# The script itself imports only io and sys, so json stays watchable: the
+# cases come as arguments and the rows go out as text.
 RUN_HOOK_ENTRY = STEP_ROWS + """
 import io
 
 entry, *fields = sys.argv[1:]
-cases = [fields[start:start + 4] for start in range(0, len(fields), 4)]
+cases = [fields[start:start + 5] for start in range(0, len(fields), 5)]
 sys.path[0] = entry.rpartition("/")[0]
 program = compile(open(entry, encoding="utf-8").read(), entry, "exec")
 
 def text_stream(content=b""):
     return io.TextIOWrapper(io.BytesIO(content), encoding="utf-8")
 
-def run_program(hook, payload, watched):
+def run_program(hook, host, payload, watched):
     real_streams = sys.stdin, sys.stdout, sys.stderr
     out, err = text_stream(), text_stream()
-    sys.argv = [entry, hook]
+    sys.argv = [entry, hook] + (["--host", host] if host else [])
     sys.stdin, sys.stdout, sys.stderr = text_stream(payload.encode("utf-8")), out, err
     status = 0
     try:
@@ -149,8 +153,8 @@ def run_program(hook, payload, watched):
     return "exit %r, stdout %r, stderr %r, loaded %r" % (
         status, out.buffer.getvalue(), err.buffer.getvalue(), loaded_of(watched.split()))
 
-for name, hook, payload, watched in cases:
-    report_step(name, run_program, hook, payload, watched)
+for name, hook, host, payload, watched in cases:
+    report_step(name, run_program, hook, host, payload, watched)
 report_step("orch.autopilot_session", import_step, "orch.autopilot_session", ["typing"])
 """
 
@@ -161,20 +165,27 @@ def test_a_hook_call_that_returns_at_once_and_the_autopilot_session_import_load_
     # The unarmed edit guard goes first: it alone watches the git and flow
     # state modules.
     cases = [
-        ("guard-unarmed", "guard", edit_event("/tmp/a.py", "/"),
+        ("guard-unarmed", "guard", "", edit_event("/tmp/a.py", "/"),
          at_once + ("orch.git", "orch.flow_state")),
-        ("bash-guard-main-session", "bash_guard", bash_event("git status", agent=None), at_once),
-        ("paste-guard-naming-no-transcript", "paste_guard",
+        ("bash-guard-main-session", "bash_guard", "",
+         bash_event("git status", agent=None), at_once),
+        ("paste-guard-naming-no-transcript", "paste_guard", "",
          json.dumps({"hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion"}), at_once),
-        ("paste-stop-guard-naming-no-transcript", "paste_stop_guard",
+        ("paste-stop-guard-naming-no-transcript", "paste_stop_guard", "",
          json.dumps({"hook_event_name": "Stop"}), at_once),
-        ("grilling-claude-other-skill", "grilling",
+        ("grilling-claude-other-skill", "grilling", "",
          skill_event("mattpocock-skills:tdd", "s1", "/"), at_once),
-        ("grilling-claude-prompt-naming-no-entry-point", "grilling",
+        ("grilling-claude-prompt-naming-no-entry-point", "grilling", "",
          claude_prompt_event("hello", "s1", "/"), at_once),
+        ("quick-implement-claude-other-skill", "quick_implement", "",
+         skill_event("mattpocock-skills:tdd", "s1", "/"), at_once),
+        ("quick-implement-agy-prompt-not-naming-it", "quick_implement", "antigravity",
+         agy_prompt("hello", "c1", "/"), at_once),
+        ("quick-implement-agy-read-not-naming-it", "quick_implement", "antigravity",
+         agy_read("/tmp/a.py", "c1", "/"), at_once),
     ]
-    fields = [field for name, hook, payload, watched in cases
-              for field in (name, hook, payload, " ".join(watched))]
+    fields = [field for name, hook, host, payload, watched in cases
+              for field in (name, hook, host, payload, " ".join(watched))]
 
     run = subprocess.run(
         [sys.executable, "-S", "-B", "-c", RUN_HOOK_ENTRY, str(PACKAGE_ROOT / "hook.py"), *fields],

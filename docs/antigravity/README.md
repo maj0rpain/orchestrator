@@ -179,8 +179,10 @@ its root session's planning. On Antigravity:
   flow and the absolute path of `orch-quick-implement/SKILL.md`.
 - **Quick-implementation lift** (`quick_implement`, on `PostToolUse` for
   `read_file` and on `PreInvocation`): a `read_file` of this plugin's own
-  `orch-quick-implement/SKILL.md`, or a prompt naming `/orch-quick-implement`,
-  lifts the edit guard.
+  `orch-quick-implement/SKILL.md` by a path that, as the call gives it, names
+  `orch-quick-implement`, or a prompt naming `/orch-quick-implement`, lifts the
+  edit guard. A read through an alias that does not name it may leave the guard
+  armed.
 - **Paste guard** (`paste_guard` on `PreToolUse` for `ask_question`, and
   `paste_stop_guard` on `Stop`): in an attended spec review, an
   `ask_question` is refused, and the turn kept going, until `spec-review
