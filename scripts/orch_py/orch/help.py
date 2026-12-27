@@ -870,10 +870,13 @@ orch.sh - deterministic operations for the orchestrator flow
                               checkout's top level, git-exclude .orchestrator/
                               in the clone's shared info/exclude, and print
                               the worktree's absolute path. Refuses when that
-                              worktree or branch already exists; a failure
-                              after the branch is made leaves nothing behind,
-                              and a branch a killed run left is discarded by
-                              ticket reclaim
+                              worktree or branch already exists. A failure
+                              after the branch is made takes the worktree and
+                              the branch back out, never with --force; where
+                              git refuses part of that, the message says what
+                              is still there, git's reason and the commands
+                              that clear it. A branch a killed run left is
+                              discarded by ticket reclaim
   ticket-worktree list        print <n> <path> for each ticket worktree under
                               this checkout's .orchestrator/worktrees/ only;
                               nothing, exit 0, when there are none
@@ -1357,8 +1360,9 @@ orch.sh - deterministic operations for the orchestrator flow
                               (close-fixed) or as not planned labelled wontfix,
                               or label it with that state, keeping
                               review:<severity> and leaving exactly the one
-                              category - created only where missing, never
-                              with --force. --category is required on the open
+                              category - the outcome's label and the category
+                              each created only where missing, never with
+                              --force. --category is required on the open
                               outcomes and refused on the closing ones; state
                               labels are the repo's names for the roles
   finding-triage bundle --title <t> --body-file <f> --state <ready-for-agent|ready-for-human>
@@ -1366,9 +1370,9 @@ orch.sh - deterministic operations for the orchestrator flow
   finding-triage bundle --into <B> <member>...
                               group already-triaged filed findings: create
                               one bundle issue, titled <t> with <f> as its
-                              body, labelled finding-bundle (created where
-                              missing), the state and the category - never a
-                              review: label - and print its number; then
+                              body, labelled finding-bundle, the state and the
+                              category, each created only where missing -
+                              never a review: label - and print its number; then
                               comment each member "Bundled into #B" under the
                               AI disclaimer and close it as a duplicate of the
                               bundle (gh 2.102 or newer), keeping its labels.

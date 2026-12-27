@@ -542,7 +542,7 @@ def test_a_sync_that_pushes_ends_the_hour(t):
 @pytest.mark.parametrize("between", [
     lambda t: t.seed.fail_times("adapter_issues_labelled_rows", 1, "HTTP 502"),
     lambda t: t.seed.fail_times("adapter_prs_open_mergeability", 1, "HTTP 502"),
-    lambda t: t.seed.fail_times("adapter_commit_checks", 1, "HTTP 502"),
+    lambda t: t.seed.fail_times("adapter_commits_with_checks", 1, "HTTP 502"),
     lambda t: t.seed.fail_times("adapter_pr_for_approval", 1, "HTTP 502"),
     lambda t: t.seed.fail_times("adapter_claim_create", 1, "HTTP 500 push"),
 ], ids=["the done issues", "the open prs", "the base's ci", "the pr under the claim",

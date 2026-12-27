@@ -51,6 +51,7 @@ from orch.autopilot_session import autopilot_active
 from orch.common import (AT_LINE_ESCAPE_HINT, IFS, die, is_at_line, lines_of, plain_number,
                          plain_positive_number, read_raw, read_words, trim, warn,
                          without_cr)
+from orch.repo import OWNER_NAME_PATTERN
 from orch.spec_round import ROUND_BATCH, Round
 
 # The lenses, in the lens table's order - the changelog's section order.
@@ -68,7 +69,7 @@ SUMMARY_WORDS = 30
 
 # A @@ blocker line's reference, as `issue blockers` prints one: #<m>, or
 # <owner>/<name>#<m> for an issue of another repository.
-BLOCKER_REFERENCE = re.compile(r"([\w.-]+/[\w.-]+)?#[1-9][0-9]*", re.ASCII)
+BLOCKER_REFERENCE = re.compile("(%s)?#[1-9][0-9]*" % OWNER_NAME_PATTERN)
 
 
 def lens_known(name: str) -> bool:

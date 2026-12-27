@@ -1,5 +1,35 @@
 # Changelog
 
+## 7.15.27
+
+An origin URL that carries a query, a fragment or any other character no GitHub host, owner or repo name can hold no longer resolves to a repo (#6988). With origin `https://github.com/o/r?access_token=XYZ`, `orch.sh repo show` printed the query, credential included, and every `gh` call failed on gh's own format error. Now every command that needs a repo ends with "no GitHub repo to work on", which names `GH_REPO` as the way out and prints nothing of the URL. Every proper clone URL resolves as before, and so does an SSH Host alias, however it is spelled. The autopilot container's check of `REPO` relies on the same parser instead of a guard of its own, and its messages keep their wording.
+
+## 7.15.26
+
+After the watcher has merged a PR, it no longer builds a merge batch on the base branch before that base has settled, only to throw it away (#6996). The merge queue's step there now ends as soon as it finds the base unsettled, which saves a GitHub read and several git processes for each approved PR, and leaves no unused merge commits in the clone. The batch, also that of the first half of a failed batch's suspects, is built once, when the base has settled. While a base that is not failing settles, with two or more PRs free for a batch, a PR whose turn has not begun is no longer merged alone; it waits for the base, at most 30 seconds after the merge.
+
+## 7.15.25
+
+When the watcher stops an issue whose session died holding its claim, the stop now names and quotes only that session's own log (#6977). Before, when the session died before it opened a log, the stop named the log of an earlier session of the same issue and phase, and could quote that log's last words as the reason. Such a stop now says "no session log", in agreement with the history file.
+
+Finding triage now creates a triage label the repo lacks before it applies it (#6984). On a repo with no `ready-for-human` label, `finding-triage apply <n> ready-for-human` posted its comment and then died at the relabel, so the finding stayed in `needs-triage` under a comment saying it was triaged, and every rerun died the same way; `ready-for-agent` and `wontfix` did too. A new `finding-triage bundle` whose state label the repo lacked could not be created. Both now create the missing label, under the repo's own name for the role, before their first other write, as they already did for the category label. A label the repo has is never changed, and a finding left half-triaged is finished by running the same `apply` again, with no second comment.
+
+The quick-implementation hook now returns at once, without decoding its payload, on a call that does not name `orch-quick-implement`, so other Skill calls on Claude Code, and most model calls and file reads on Antigravity, no longer pay for a JSON parse (#6999). On Antigravity, a read of the plugin's `orch-quick-implement/SKILL.md` through a symlink whose path does not name the skill may no longer lift the edit guard: the guard then stays armed, and its refusal names the absolute path whose read lifts it. A read through a symlinked plugin root still lifts it. The rule that a JSON `\u` escape can spell any name, so a payload holding one is always parsed, is now stated once, in the hooks' shared core module, and the Bash hook, the grilling hook, the edit guard and the paste guard use it with no change in what they decide.
+
+The docs linter gives one answer for a file it could not read, whichever rule needed the file (#7002). A missing file is reported as `<path>: missing`, and an unreadable one as `<path>: could not be read, so <what> is unchecked`. Before, many rules read such a file as an empty one and reported headings, steps or tokens it lacks, and three rules over `docs/host-capabilities.md` reported nothing, so an unchecked file passed. A rule that compares files with each other reports only the files it could not read. What the linter reports when it can read every file does not change.
+
+## 7.15.24
+
+The dashboard reads an autopilot's session history again only once the file has changed (#6992). Before, every open page made the server read each history in full, and work out its done flows and its titles, every 10 seconds, although a history changes only when a session ends. The server now keeps what each volume's history told until the file's size or modification time changes, and forgets it when the volume is gone. What the page shows does not change.
+
+## 7.15.23
+
+A failed `ticket-worktree add` no longer says it removed the ticket branch when git refused to (#6986). When git refuses to take the new ticket worktree or its branch back out, the message now says what is still there, gives git's reason and names the commands that clear it, so the add can be run again. Nothing is removed with force. When everything was taken back out, the message is the same as before.
+
+A base branch that runs no CI of its own no longer costs 20 GitHub requests each time the watcher or `orch.sh review base-ci` reads its CI (#6990). One request now first tells which of the base's 20 newest commits have any check, and only those commits have their checks read, so such a base costs one request a reading. Commits without checks between checked ones, such as release commits, are passed without a request each too. A base whose newest commit can be judged at once costs two requests instead of one. Every verdict, message and exit code stays as it was.
+
+A waiting `verification run` call reads whether its runner is still alive at most about once a second, plus once when its block is spent, instead of at every poll interval (#6991). On a machine with no `/proc` (macOS) each of those reads starts a `ps`, so a waiting call now starts about one a second instead of five. A finished run is delivered as quickly as before; a runner that died leaving no status is noticed up to about a second later, and is never reported as still running.
+
 ## 7.15.22
 
 `orch.sh state set` checks the value against the key it is stored under before it writes (#6978). `issue` and `budget` take a plain number of 1 or more, or `null`, and `flake_rerun_used` takes `true` or `false`. Any other value is refused with `state set <key> wants <shape>, got: <value>`, and `state.json` is left as it was. A mistyped value used to be stored as text: `state set budget three` made the review loop run the default 5 iterations without a message, and `state set issue '#12'` let the flow leave the spec phase and die later.

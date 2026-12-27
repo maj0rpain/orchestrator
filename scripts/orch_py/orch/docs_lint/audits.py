@@ -11,8 +11,7 @@ from __future__ import annotations
 import re
 from typing import List
 
-from orch.docs_lint.markdown import (flat_lines, judge_files, md_section, step_section,
-                                     step_section_of)
+from orch.docs_lint.markdown import flat_lines, judge_files, md_section, step_section_of
 from orch.docs_lint.skills import AUDIT_CODE_SKILL, AUDIT_DOCS_SKILL, AUDIT_TESTS_SKILL
 from orch.markdown import unfenced_lines
 
@@ -31,16 +30,18 @@ _NUMBERED_STEP = re.compile("## [0-9]+\\. ")
 def scan_hand_off_batch(root: str, skill: str) -> List[str]:
     """One line when <skill>'s Hand off step does not file its picks through
     audit file --run."""
-    if "audit file --run" in step_section(root + "/" + skill, "Hand off"):
-        return []
-    return [skill + ": the Hand off step does not file through audit file --run"]
+    def judge(path: str, lines: List[str]) -> List[str]:
+        if "audit file --run" in step_section_of(lines, "Hand off"):
+            return []
+        return [path + ": the Hand off step does not file through audit file --run"]
+
+    return judge_files(root, (skill,), "its Hand off step", judge)
 
 
 def scan_audit_hunt(root: str) -> List[str]:
-    """One line per audit skill missing, one per skill whose Hunt step does
-    not name agent get auditor, and one per skill that runs an agent sync
-    command - a sentence saying it runs none is allowed. A skill that exists
-    but cannot be read gets its failed-read finding alone."""
+    """One line per audit skill whose Hunt step does not name agent get
+    auditor, and one per skill that runs an agent sync command - a sentence
+    saying it runs none is allowed."""
     def judge(skill: str, lines: List[str]) -> List[str]:
         found: List[str] = []
         if "agent get auditor" not in step_section_of(lines, "Hunt"):
@@ -53,10 +54,9 @@ def scan_audit_hunt(root: str) -> List[str]:
 
 
 def scan_audit_hunt_run(root: str) -> List[str]:
-    """One line per audit skill missing, then, per present skill, one when
-    its Hunt step does not name audit begin and one when it does not name the
-    area-<k>.md findings file (ADR-0064). A skill that exists but cannot be
-    read gets its failed-read finding alone."""
+    """Per audit skill, one line when its Hunt step does not name audit begin
+    and one when it does not name the area-<k>.md findings file (ADR-0064).
+    Every missing skill's line comes before the other skills' lines."""
     def judge(skill: str, lines: List[str]) -> List[str]:
         found: List[str] = []
         section = step_section_of(lines, "Hunt")
@@ -70,16 +70,14 @@ def scan_audit_hunt_run(root: str) -> List[str]:
 
 
 def scan_audit_rank_report(root: str) -> List[str]:
-    """One line per audit skill missing, then, per present skill, one when
-    its Report step does not run audit report and one per category it files
-    under that its Rank step does not state in the literal form Category:
-    <c>. The Category: check is structural under ADR-0027 and ADR-0077:
-    Category: is a field of the ranked-findings body format that orch.sh's
-    audit filing parses (the audit noun, orch/audit.py, dies on a finding
-    without it), the same token reading the linter gives flag names and the
-    closer's labels.
-    A skill that exists but cannot be read gets its failed-read finding
-    alone."""
+    """Per audit skill, one line when its Report step does not run audit
+    report and one per category it files under that its Rank step does not
+    state in the literal form Category: <c>. The Category: check is
+    structural under ADR-0027 and ADR-0077: Category: is a field of the
+    ranked-findings body format that orch.sh's audit filing parses (the audit
+    noun, orch/audit.py, dies on a finding without it), the same token reading
+    the linter gives flag names and the closer's labels. Every missing skill's
+    line comes before the other skills' lines."""
     def judge(skill: str, lines: List[str]) -> List[str]:
         found: List[str] = []
         if "audit report" not in step_section_of(lines, "Report"):
@@ -104,9 +102,7 @@ def scan_quality_rule_home(root: str) -> List[str]:
     """One line when orch-audit-tests' opening - its text before the first
     numbered step heading outside a fence (unfenced_lines) - does not name
     agents/orch-test-auditor.md, and one when that agent's Brief section
-    lacks the bolded label **The quality rule.** (#2528); a "<file>: missing"
-    line for either file absent, and its failed-read line for either file
-    that exists but cannot be read."""
+    lacks the bolded label **The quality rule.** (#2528)."""
     def judge_opening(skill: str, lines: List[str]) -> List[str]:
         if TEST_AUDITOR in flat_lines(_opening(lines)):
             return []
