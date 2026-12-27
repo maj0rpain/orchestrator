@@ -126,9 +126,7 @@ def scan_required_headings(root: str,
     """Each heading of <pairs> missing from its file, or found above the
     heading listed before it in that file. A heading counts only on a line
     outside a fenced code block (unfenced_lines): a fenced copy is no
-    heading. Each run of consecutive pairs of one file is judged on its own,
-    so a missing or unreadable file gives one line per run, not per
-    heading."""
+    heading. Each run of consecutive pairs of one file is judged on its own."""
     found: List[str] = []
     for name, run in itertools.groupby(pairs, key=lambda pair: pair[0]):
         judge = functools.partial(_heading_findings, headings=[heading for _, heading in run])

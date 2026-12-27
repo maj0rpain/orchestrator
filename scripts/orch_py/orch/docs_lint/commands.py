@@ -62,8 +62,7 @@ def scan_command_runs_orch(root: str) -> List[str]:
 def scan_command_routes(root: str) -> List[str]:
     """Each command whose first route goes to no orch- skill, to a missing
     skill, or to a missing section of its skill. The route may wrap across
-    lines, so the file is read as one line. A routed skill that exists but
-    cannot be read gets its failed-read line in place of the section check."""
+    lines, so the file is read as one line."""
     def judge(command: str, lines: List[str]) -> List[str]:
         match = ROUTE.search(flat_lines(lines))
         if not match:

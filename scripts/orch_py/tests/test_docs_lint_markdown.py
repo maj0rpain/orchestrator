@@ -23,11 +23,11 @@ import pytest
 from conftest import readable_once, unreadable, write
 from orch import common
 from orch.common import file_lines, run_cache
-from orch.docs_lint.markdown import (NotRead, file_text, flat_text, judge_files,
-                                     judge_together, matched_findings, matching_lines, md_section,
+from orch.docs_lint.markdown import (NotRead, flat_lines, judge_files, judge_together,
+                                     matched_findings, matching_lines, md_section,
                                      md_section_first_block, name_line_of, read_file,
                                      readable_lines, skill_body_of, skill_entry_files,
-                                     skill_top_files, sorted_glob, step_section, text_lines,
+                                     skill_top_files, sorted_glob, step_section_of, text_lines,
                                      tree_files, walked_files)
 
 DOC = ("# Doc", "", "## Brief  ", "", "Body.", "", "### Detail", "", "Deeper.", "",
@@ -74,10 +74,11 @@ def test_md_section_of_a_heading_present_only_inside_a_fence_is_missing(tmp_path
 
 
 def test_step_section_skips_a_fenced_step_heading_and_reads_the_real_one(tmp_path):
-    path = write(tmp_path, "skill.md", "# S", "", "```markdown", "## 2. Hunt", "Fenced.", "```",
-                 "", "## 4. Hunt", "", "Real.", "", "## 5. Rank")
+    lines = file_lines(str(write(tmp_path, "skill.md", "# S", "", "```markdown", "## 2. Hunt",
+                                 "Fenced.", "```", "", "## 4. Hunt", "", "Real.", "",
+                                 "## 5. Rank")))
 
-    assert step_section(str(path), "Hunt") == " Real. "
+    assert step_section_of(lines, "Hunt") == " Real. "
 
 
 def test_md_section_first_block_gives_the_first_fenced_block_its_indent_stripped(tmp_path):
@@ -147,11 +148,12 @@ def test_skill_entry_files_lists_only_each_skill_directory_s_skill_md_file_in_by
         "skills/orch-review/SKILL.md"]
 
 
-def test_flat_text_collapses_each_space_tab_and_newline_run_to_one_space_keeping_other_whitespace(
+def test_flat_lines_collapses_each_space_tab_and_newline_run_to_one_space_keeping_other_whitespace(
         tmp_path):
-    path = write(tmp_path, "doc.md", raw="  Run `audit\n\t begin`\r\n\nthen\fstop.\n")
+    lines = file_lines(str(write(tmp_path, "doc.md",
+                                 raw="  Run `audit\n\t begin`\r\n\nthen\fstop.\n")))
 
-    assert flat_text(file_text(str(path))) == " Run `audit begin`\r then\fstop. "
+    assert flat_lines(lines) == " Run `audit begin`\r then\fstop. "
 
 
 # matching_lines skips a file its pattern does not search as a whole text,

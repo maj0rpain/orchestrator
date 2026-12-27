@@ -202,8 +202,8 @@ SPEC_NAMED_HOMES = (Site(STANDARDS, "## Test-cost smells"),
 
 
 def scan_spec_named_tests(root: str) -> List[str]:
-    """One line per home of the spec-named tests rule that is missing or
-    no longer names Testing Decisions."""
+    """One line per home of the spec-named tests rule whose section is
+    missing or no longer names Testing Decisions."""
     return scan_names_token(root, SPEC_NAMED_HOMES, "Testing Decisions")
 
 

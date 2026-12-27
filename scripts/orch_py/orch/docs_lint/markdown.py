@@ -1,23 +1,34 @@
 """The docs linter's readers and listers of Markdown and text files, the ones
-most rules share: the file-text and text-file line readers, the grep -n walk
-that keeps a file list's lines a pattern matches and the matched-line
-function, matched_findings, that gives a rule its finding lines from it, the
-Markdown section
-reader and its first-block form, the sorted glob, the listers - each skill directory's top-level files
-and its SKILL.md alone, the agent files, the skill-and-agent top-level and
-whole-tree files and the command files - the
-file-tree walk, the grep -r walk, the root-relative path, a skill file's
-frontmatter description, its name: line and its body, the numbered-step
-reader, the checked-file line reader and its failed-read finding, the
-per-file reader read_file, which tells a missing file, an unread one and what
-was read apart, a missing file's finding, skill_md_lines, the lines of the
-SKILL.md beside a skill file, judge_files, which gives a rule each file's
-missing line, unread line or judged lines, judge_together, which gives a rule
-comparing files their missing lines, else their unread lines, else its judged
-lines, and the whitespace-flattening helpers. Each
-reads a file as awk, find, grep, sed and tr read one: lines split on newlines
-alone, and whitespace POSIX [[:space:]] (orch.common's SPACE) unless a reader
-names its own."""
+most rules share.
+
+A failed read has one answer. A file a rule needs gives "<path>: missing" when
+it is no file on disk, "<path>: could not be read, so <what> is unchecked" when
+it is there but cannot be read, and the rule's own findings only when it was
+read. An empty file was read. A rule's docstring speaks of a failed read only
+where the rule departs from this or fixes a place for the line.
+
+The judged readers give a rule that answer. judge_files judges each file on its
+own. judge_together judges files compared with each other. matched_findings
+greps a file list through matching_lines, and passes over a path that is no
+file on disk. A rule none of those fits calls read_file, which tells the three
+cases apart, and words the first two with missing_finding and unread_finding.
+skill_md_lines reads the SKILL.md beside a file a rule judges.
+
+The line readers read one file: readable_lines, and text_lines, which reads as
+grep does. Each answers None for a failed read, so judge_files and read_file
+take either as their reader.
+
+The section readers take lines, never a path: md_section,
+md_section_first_block and step_section_of. So do the frontmatter readers,
+skill_description_of, name_line_of and skill_body_of. flat_text and flat_lines
+put a text or lines on one line.
+
+The listers give a root's files: the skill, agent and command files,
+sorted_glob, tree_files and walked_files. relative drops the root from a path.
+
+Each reads a file as awk, find, grep, sed and tr read one: lines split on
+newlines alone, and whitespace POSIX [[:space:]] (orch.common's SPACE) unless a
+reader names its own."""
 from __future__ import annotations
 
 import enum
@@ -28,7 +39,7 @@ import re
 from typing import (Callable, Iterable, Iterator, List, Optional, Pattern, Sequence, Tuple,
                     TypeVar, Union)
 
-from orch.common import SPACE, file_lines, lines_of, read_raw, run_memo
+from orch.common import SPACE, lines_of, read_raw, run_memo
 from orch.markdown import FENCE_DELIMITER, fenced, frontmatter_end, unfenced_lines
 from orch.space_class import SPACE_CLASS
 
@@ -66,12 +77,6 @@ def _grep_text(path: str) -> Optional[str]:
         return "" if "\0" in raw else raw
 
     return run_memo("_grep_text", path, read)
-
-
-def file_text(path: str) -> str:
-    """The text of the file at <path>, read through surrogateescape; empty
-    when it cannot be read."""
-    return read_raw(path) or ""
 
 
 def readable_lines(path: str) -> Optional[List[str]]:
@@ -282,15 +287,6 @@ def md_section_first_block(lines: List[str], heading: str) -> List[str]:
     return block or []
 
 
-def step_section(path: str, step: str) -> str:
-    """step_section_of the lines of the file at <path>, read as orch.common's
-    file_lines reads them: "" when the file cannot be read, as for one with
-    no such heading. A rule that must tell the two apart reads the file
-    through judge_files and calls step_section_of on the lines it is
-    given."""
-    return step_section_of(file_lines(path), step)
-
-
 def step_section_of(lines: List[str], step: str) -> str:
     """The section of the first "## <n>. <step>" heading of <lines> (trailing
     whitespace allowed), whatever number the step sits at, on one line as
@@ -400,15 +396,6 @@ def walked_files(root: str, path: str) -> List[str]:
     return list(run_memo("walked_files", (root, path), walked))
 
 
-def skill_description(path: str) -> str:
-    """skill_description_of the lines of the file at <path>, read as
-    orch.common's file_lines reads them: "" when the file cannot be read, as
-    for one with no description. A rule that must tell the two apart reads
-    the file through judge_files and calls skill_description_of on the lines
-    it is given."""
-    return skill_description_of(file_lines(path))
-
-
 def skill_description_of(lines: List[str]) -> str:
     """The description: lines of the frontmatter of <lines> - the lines
     between a `---` fence on line 1 and the next `---`, every line after line
@@ -418,12 +405,6 @@ def skill_description_of(lines: List[str]) -> str:
     return "\n".join(line for line in frontmatter if line.startswith("description:"))
 
 
-def name_line(path: str) -> str:
-    """name_line_of the lines of the file at <path>, read as orch.common's
-    file_lines reads them: "" when the file cannot be read."""
-    return name_line_of(file_lines(path))
-
-
 def name_line_of(lines: List[str]) -> str:
     """What follows "name: " on the first of <lines> that starts with it,
     inside the frontmatter or not; "" when none does."""
@@ -431,12 +412,6 @@ def name_line_of(lines: List[str]) -> str:
         if line.startswith("name: "):
             return line[len("name: "):]
     return ""
-
-
-def skill_body(path: str) -> List[str]:
-    """skill_body_of the lines of the file at <path>, read as orch.common's
-    file_lines reads them: none when the file cannot be read."""
-    return skill_body_of(file_lines(path))
 
 
 def skill_body_of(lines: List[str]) -> List[str]:

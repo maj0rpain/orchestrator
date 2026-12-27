@@ -158,9 +158,8 @@ def scan_orch_resolution(root: str) -> List[str]:
     uses it); sibling skill reference files are spared that block, while every
     skill file and command is held to the CLAUDE_PLUGIN_ROOT and plugin-root
     fallback rules. Checked on the flat text, so a sentence wrapped at 80
-    columns still counts. A file that cannot be read gets one unread finding
-    in place of its resolution, and a readable skill file whose SKILL.md, the
-    file that picks its form, cannot be read is not judged."""
+    columns still counts. A readable skill file whose SKILL.md, the file that
+    picks its form, cannot be read is not judged."""
     skills = set(skill_top_files(root))
 
     def judge(name: str, lines: List[str]) -> List[str]:

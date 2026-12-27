@@ -80,9 +80,7 @@ def tracked_pattern_lines(root: str, label: str, pattern: Pattern[str],
     When git cannot list the tracked files - a failing git, or <root> in no
     repository - one "<scope>: git could not list its tracked files, so the
     <label> scan is unchecked" finding, scanning nothing: <scope> is the
-    pathspecs not ':(exclude)' ones, each with a trailing slash, or "./". A
-    file that cannot be read gives "<file>: could not be read, so its
-    <label>s is unchecked" instead, at its place in that order."""
+    pathspecs not ':(exclude)' ones, each with a trailing slash, or "./"."""
     paths = Git(cwd=root).tracked_paths(pathspecs)
     if paths is None:
         scope = " ".join(spec + "/" for spec in pathspecs if not spec.startswith(":(exclude)"))
@@ -95,12 +93,10 @@ def tracked_pattern_lines(root: str, label: str, pattern: Pattern[str],
 
 def scan_old_names(root: str) -> List[str]:
     """Each old skill or command name in a tracked file outside history, and
-    each old command file or skill directory. A tracked file that cannot be
-    read gives its unread finding, "its old skill or command names" unchecked,
-    at its place among the names. When git cannot list the tracked files, a
-    "./: git could not list its tracked files, so the old skill or command
-    name scan is unchecked" finding stands for the names, and the old command
-    file and skill directory checks still run."""
+    each old command file or skill directory. When git cannot list the
+    tracked files, a "./: git could not list its tracked files, so the old
+    skill or command name scan is unchecked" finding stands for the names, and
+    the old command file and skill directory checks still run."""
     found = tracked_pattern_lines(root, "old skill or command name", OLD_NAMES, HISTORY,
                                   needles=_OLD_NAME_NEEDLES)
     found += [path + ": old command file" for path in OLD_COMMAND_FILES
@@ -159,9 +155,7 @@ OLD_GLOSSARY_NAMES = re.compile(r"CONTEXT(-MAP)?\.md")
 
 def scan_old_glossary_names(root: str) -> List[str]:
     """Each CONTEXT.md or CONTEXT-MAP.md in a tracked file under skills/ or
-    agents/, and a tracked file there that cannot be read as its unread
-    finding, "its old glossary names" unchecked, at its place among them;
-    when git cannot list the tracked files, the one finding "skills/
+    agents/; when git cannot list the tracked files, the one finding "skills/
     agents/: git could not list its tracked files, so the old glossary name
     scan is unchecked"."""
     return tracked_pattern_lines(root, "old glossary name", OLD_GLOSSARY_NAMES,
