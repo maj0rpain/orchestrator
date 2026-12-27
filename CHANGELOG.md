@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.15.26
+
+After the watcher has merged a PR, it no longer builds a merge batch on the base branch before that base has settled, only to throw it away (#6996). The merge queue's step there now ends as soon as it finds the base unsettled, which saves a GitHub read and several git processes for each approved PR, and leaves no unused merge commits in the clone. The batch, also that of the first half of a failed batch's suspects, is built once, when the base has settled. While a base that is not failing settles, with two or more PRs free for a batch, a PR whose turn has not begun is no longer merged alone; it waits for the base, at most 30 seconds after the merge.
+
 ## 7.15.25
 
 When the watcher stops an issue whose session died holding its claim, the stop now names and quotes only that session's own log (#6977). Before, when the session died before it opened a log, the stop named the log of an earlier session of the same issue and phase, and could quote that log's last words as the reason. Such a stop now says "no session log", in agreement with the history file.
