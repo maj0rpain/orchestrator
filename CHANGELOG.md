@@ -1,5 +1,18 @@
 # Changelog
 
+## 7.15.20
+
+In the tests of `finding-triage apply`, the seven parameters that hold a triage outcome are named `triage_outcome` (#6955). They were named `outcome`, the name of a test helper the module imports, which section 3 of the coding standards forbids. Every test keeps its name, its cases and what it asserts. The change is test-only: nothing the plugin does changes.
+
+One statement in the 7.15.18 release note was wrong and is corrected in place (#6958). The note on #6941 said that a failed check whose name is empty or only whitespace is called "a check with no name" in a CI stop and in the merge queue's reasons. Both call it so only when the name is only whitespace, and leave out a failed check whose name is empty. The merge queue's reasons also call a pending check so, whether its name is empty or only whitespace. The issue of a base breakage and a base notice call a failed check so in both cases, as the note said. No behaviour changes.
+
+The git adapter's tests build one repository fewer: the case of a reflog's tips
+for an ordinary ref name is now a row of the test over the line-break ref names,
+on the shared fixture `clone_tracked`, which makes both kinds of ref once for the
+file. No behaviour changes.
+
+In the watcher, the calls that close a duplicate base breakage issue and the one that takes the label off a withdrawn merge approval now each have a statement of their own, with a comment that says what they write (#6961). Before, each stood as the second half of a compound condition. What the watcher does, says and shows does not change.
+
 ## 7.15.19
 
 The failing commit by which the watcher judges a base breakage carries the accepted reruns it was chosen by, and whether an Actions run counts as rerun is asked of the run and its checks everywhere (#6943). It bundles #6922 and #6923. What the watcher reruns, waits for, prints, records and files does not change.
