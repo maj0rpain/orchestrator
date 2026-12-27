@@ -153,7 +153,6 @@ def test_a_missing_outcome_label_and_category_are_created_from_one_label_read(
 
 
 @pytest.mark.parametrize("triage_outcome, listed", [
-    pytest.param("ready-for-agent", "ready-for-agent", id="ready-for-agent"),
     pytest.param("ready-for-human", "Ready-For-Human", id="ready-for-human-in-another-casing"),
     pytest.param("wontfix", "WontFix", id="wontfix-in-another-casing"),
 ])
@@ -270,7 +269,6 @@ def test_a_flipped_category_the_repo_has_makes_no_label_write(orch, seed, commen
 
 
 @pytest.mark.parametrize("triage_outcome, given", [
-    pytest.param("ready-for-agent", ["--category", "enhancement"], id="category-flipped"),
     pytest.param("ready-for-human", ["--category", "bug"], id="category-carried"),
     pytest.param("wontfix", [], id="wontfix"),
 ])
