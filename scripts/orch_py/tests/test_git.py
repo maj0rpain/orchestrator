@@ -307,17 +307,6 @@ def test_a_remote_tracking_reflog_reads_newest_first_with_unix_dates_from_both(t
     assert fails_alike(git, "reflog_dates", "refs/remotes/origin/gone") is None
 
 
-def test_a_reflog_s_tips_hold_what_its_oldest_entry_moved_the_ref_from_in_both(tmp_path):
-    git = git_repo(tmp_path)
-    cloned, moved, latest = (committed(tmp_path, {"f.txt": text}, text) for text in "abc")
-    # As git clone does, the ref is made with no entry.
-    run_git(tmp_path, "-c", "core.logAllRefUpdates=false", "update-ref", TOPIC, cloned)
-    for sha in (moved, latest):
-        run_git(tmp_path, "update-ref", TOPIC, sha)
-
-    assert alike(git, "reflog_tips", TOPIC) == {cloned, moved, latest}
-
-
 def test_a_reflog_s_tips_name_nothing_before_the_entry_that_made_the_ref_in_both(tracked, where):
     root, one, two = tracked
     git = adapter(root, where)
@@ -327,20 +316,21 @@ def test_a_reflog_s_tips_name_nothing_before_the_entry_that_made_the_ref_in_both
 
 
 LINE_BREAK_TOPICS = [TOPIC + ending for ending in ("\u0085", "\u2028", "\u2029")]
-over_line_break_topics = pytest.mark.parametrize(
-    "ref", LINE_BREAK_TOPICS, ids=["next-line", "line-separator", "paragraph-separator"])
+LINE_BREAK_IDS = ["next-line", "line-separator", "paragraph-separator"]
+CLONE_TOPICS = [TOPIC, *LINE_BREAK_TOPICS]
 
 
 @pytest.fixture(scope="module")
-def line_break_tracked(tmp_path_factory):
+def clone_tracked(tmp_path_factory):
     """A repository, built once for this file and only read, each of whose
-    remote-tracking refs LINE_BREAK_TOPICS was made at commit one with no
-    reflog entry, as git clone does, then updated to two at unix second
-    1700000060 and to three at 1700000120. Its adapter and the three SHAs."""
-    root = tmp_path_factory.mktemp("line-break-tracked")
+    remote-tracking refs, TOPIC and those of LINE_BREAK_TOPICS, was made at
+    commit one with no reflog entry, as git clone does, then updated to two at
+    unix second 1700000060 and to three at 1700000120. Its adapter and the
+    three SHAs."""
+    root = tmp_path_factory.mktemp("clone-tracked")
     git = git_repo(root)
     one, two, three = (committed(root, {"f.txt": text}, text) for text in "abc")
-    for ref in LINE_BREAK_TOPICS:
+    for ref in CLONE_TOPICS:
         run_git(root, "-c", "core.logAllRefUpdates=false", "update-ref", ref, one)
         for date, sha in ((1700000060, two), (1700000120, three)):
             run_git(root, "update-ref", ref, sha,
@@ -348,18 +338,17 @@ def line_break_tracked(tmp_path_factory):
     return git, one, two, three
 
 
-@over_line_break_topics
+@pytest.mark.parametrize("ref", LINE_BREAK_TOPICS, ids=LINE_BREAK_IDS)
 def test_the_reflog_of_a_ref_whose_name_ends_in_a_unicode_line_break_keeps_every_entry(
-        line_break_tracked, ref):
-    git, _, two, three = line_break_tracked
+        clone_tracked, ref):
+    git, _, two, three = clone_tracked
 
     assert alike(git, "reflog_dates", ref) == [(three, 1700000120), (two, 1700000060)]
 
 
-@over_line_break_topics
-def test_the_tips_of_a_ref_whose_name_ends_in_a_unicode_line_break_hold_the_older_ones(
-        line_break_tracked, ref):
-    git, one, two, three = line_break_tracked
+@pytest.mark.parametrize("ref", CLONE_TOPICS, ids=["ordinary", *LINE_BREAK_IDS])
+def test_a_reflog_s_tips_hold_what_its_oldest_entry_moved_the_ref_from_in_both(clone_tracked, ref):
+    git, one, two, three = clone_tracked
 
     assert alike(git, "reflog_tips", ref) == {one, two, three}
 
