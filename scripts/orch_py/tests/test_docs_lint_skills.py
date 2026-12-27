@@ -9,6 +9,8 @@ glossary (#874), and orch-interview's Closing holds four route options
 (#1980). Each test asserts only what a rule returns."""
 from __future__ import annotations
 
+import pytest
+
 from conftest import unreadable, write
 from orch.common import run_cache
 from orch.docs_lint.skills import (AUDIT_TESTS_SKILL, AUDIT_TESTS_STEPS, scan_interview_closing,
@@ -50,6 +52,41 @@ def test_a_fenced_copy_of_a_later_required_heading_above_an_earlier_one_is_no_or
 
     assert scan_required_headings(str(tmp_path), (("skills/a/SKILL.md", "## One"),
                                                   ("skills/a/SKILL.md", "## Two"))) == []
+
+
+HEADING_PAIRS = tuple((name, heading) for name in ("docs/a.md", "docs/b.md", "docs/c.md")
+                      for heading in ("## One", "## Two"))
+
+
+def test_a_missing_file_gives_one_line_in_place_of_a_line_per_required_heading(tmp_path):
+    write(tmp_path, "docs/a.md", "## One")
+    write(tmp_path, "docs/c.md", raw="")
+
+    assert scan_required_headings(str(tmp_path), HEADING_PAIRS) == [
+        "docs/a.md: missing required heading: ## Two",
+        "docs/b.md: missing",
+        "docs/c.md: missing required heading: ## One",
+        "docs/c.md: missing required heading: ## Two"]
+
+
+def test_an_unreadable_file_gives_one_line_in_place_of_a_line_per_required_heading(
+        tmp_path, monkeypatch):
+    for name in ("docs/a.md", "docs/b.md", "docs/c.md"):
+        write(tmp_path, name, "## One")
+    unreadable(monkeypatch, str(tmp_path / "docs/b.md"))
+
+    assert scan_required_headings(str(tmp_path), HEADING_PAIRS) == [
+        "docs/a.md: missing required heading: ## Two",
+        "docs/b.md: could not be read, so its required headings is unchecked",
+        "docs/c.md: missing required heading: ## Two"]
+
+
+def test_a_missing_file_listed_in_two_runs_of_pairs_gives_a_line_for_each(tmp_path):
+    write(tmp_path, "docs/b.md", "## One")
+
+    assert scan_required_headings(str(tmp_path), (("docs/a.md", "## One"), ("docs/b.md", "## One"),
+                                                  ("docs/a.md", "## Two"))) == [
+        "docs/a.md: missing", "docs/a.md: missing"]
 
 
 # --- audit tests (#1309, #2499) -----------------------------------------------
@@ -133,6 +170,31 @@ def test_a_reference_file_its_skill_md_does_not_name_is_flagged_in_any_skill(tmp
         "skills/orch-y/SKILL.md: does not name lost.md"]
 
 
+def test_a_skill_with_reference_files_and_no_skill_md_gives_one_missing_line(tmp_path):
+    write(tmp_path, "skills/orch-bare/notes.txt", raw="")
+    write(tmp_path, "skills/orch-x/one.md", raw="")
+    write(tmp_path, "skills/orch-x/two.md", raw="")
+    write(tmp_path, "skills/orch-y/SKILL.md", raw="")
+    write(tmp_path, "skills/orch-y/one.md", raw="")
+    write(tmp_path, "skills/orch-y/two.md", raw="")
+
+    assert scan_skill_refs(str(tmp_path)) == [
+        "skills/orch-x/SKILL.md: missing",
+        "skills/orch-y/SKILL.md: does not name one.md",
+        "skills/orch-y/SKILL.md: does not name two.md"]
+
+
+def test_an_unreadable_skill_md_gives_one_line_only_beside_a_reference_file(tmp_path, monkeypatch):
+    blocked = [str(write(tmp_path, "skills/%s/SKILL.md" % skill, "# S"))
+               for skill in ("orch-alone", "orch-x")]
+    write(tmp_path, "skills/orch-x/one.md", raw="")
+    write(tmp_path, "skills/orch-x/two.md", raw="")
+    unreadable(monkeypatch, *blocked)
+
+    assert scan_skill_refs(str(tmp_path)) == [
+        "skills/orch-x/SKILL.md: could not be read, so its reference file names is unchecked"]
+
+
 def test_a_spec_phase_step_4_that_does_not_name_spec_phase_md_is_flagged(tmp_path):
     write(tmp_path, "skills/orch-flow/phase-spec.md", "# Phase: spec", "",
           "4. Invoke `orch-spec-review`.", "5. Then read spec-phase.md.")
@@ -175,6 +237,40 @@ def test_a_spec_review_whose_sites_name_their_files_and_command_however_worded_i
     assert scan_spec_review_refs(str(tmp_path)) == []
 
 
+PHASE_SPEC = "skills/orch-flow/phase-spec.md"
+APPLYING = "skills/orch-spec-review/applying.md"
+NO_SPEC_PHASE = PHASE_SPEC + (": spec phase step 4 does not name orch-spec-review's"
+                              " spec-phase.md")
+
+
+@pytest.mark.parametrize("missing, found", [
+    (PHASE_SPEC, [PHASE_SPEC + ": missing", APPLYING + ": no ## Applying the answer section"]),
+    (APPLYING, [NO_SPEC_PHASE, APPLYING + ": missing"]),
+])
+def test_a_missing_spec_review_site_is_reported_and_the_other_still_judged(
+        tmp_path, missing, found):
+    for name in (PHASE_SPEC, APPLYING):
+        if name != missing:
+            write(tmp_path, name, raw="")
+
+    assert scan_spec_review_refs(str(tmp_path)) == found
+
+
+@pytest.mark.parametrize("unread, found", [
+    (PHASE_SPEC, [PHASE_SPEC + ": could not be read, so its spec phase step 4 is unchecked",
+                  APPLYING + ": no ## Applying the answer section"]),
+    (APPLYING, [NO_SPEC_PHASE, APPLYING + ": could not be read, so its ## Applying the answer"
+                               " section is unchecked"]),
+])
+def test_an_unreadable_spec_review_site_is_reported_and_the_other_still_judged(
+        tmp_path, monkeypatch, unread, found):
+    write(tmp_path, PHASE_SPEC, raw="")
+    write(tmp_path, APPLYING, raw="")
+    unreadable(monkeypatch, str(tmp_path / unread))
+
+    assert scan_spec_review_refs(str(tmp_path)) == found
+
+
 # --- unattended modes (#616) --------------------------------------------------
 
 def test_steps_1_2_and_3_that_do_not_run_their_unattended_modes_are_flagged(tmp_path):
@@ -198,6 +294,18 @@ def test_steps_1_2_and_3_that_run_the_unattended_modes_wrapped_or_not_are_spared
           "Run `orch-to-tickets` in its **Unattended breakdown**.")
 
     assert scan_unattended_modes(str(tmp_path)) == []
+
+
+def test_a_missing_quick_implementation_gives_one_line_for_its_three_steps(tmp_path):
+    assert scan_unattended_modes(str(tmp_path)) == [QUICK + ": missing"]
+
+
+def test_an_unreadable_quick_implementation_gives_one_line_for_its_three_steps(
+        tmp_path, monkeypatch):
+    unreadable(monkeypatch, str(write(tmp_path, QUICK, "# Q")))
+
+    assert scan_unattended_modes(str(tmp_path)) == [
+        QUICK + ": could not be read, so its steps 1 to 3 is unchecked"]
 
 
 # --- skill descriptions and bodies fit their caps (#4054) ---------------------
@@ -338,6 +446,52 @@ def test_skills_and_a_glossary_that_carry_the_recorded_issue_are_spared(tmp_path
     assert scan_side_checkout_issue(str(tmp_path)) == []
 
 
+NO_STEP_1 = QUICK + ": step 1 does not name side-checkout issue"
+NO_QUICK_PREFILL = (QUICK + ": ## Starting in a side checkout does not prefill claude"
+                            " \"/orchestrator:quick-implement <issue>\"")
+NO_ISSUE_FLAG = QUICK + ": ## Starting in a side checkout does not pass --issue"
+NO_FLOW_PREFILL = (FLOW + ": ### Starting in a side checkout does not prefill claude"
+                          " \"/orchestrator:next\"")
+QUICK_BREAKS = [NO_STEP_1, NO_QUICK_PREFILL, NO_ISSUE_FLAG]
+
+
+def test_empty_side_checkout_skills_are_flagged_for_each_site_they_lack(tmp_path):
+    write(tmp_path, QUICK, raw="")
+    write(tmp_path, FLOW, raw="")
+    write(tmp_path, "GLOSSARY.md", raw="")
+
+    assert scan_side_checkout_issue(str(tmp_path)) == [
+        *QUICK_BREAKS, NO_FLOW_PREFILL, NO_SENTENCE]
+
+
+@pytest.mark.parametrize("missing, found", [
+    (QUICK, [QUICK + ": missing", NO_FLOW_PREFILL, NO_SENTENCE]),
+    (FLOW, [*QUICK_BREAKS, FLOW + ": missing", NO_SENTENCE]),
+])
+def test_a_missing_side_checkout_skill_is_reported_and_the_other_and_the_glossary_still_judged(
+        tmp_path, missing, found):
+    for name in (QUICK, FLOW, "GLOSSARY.md"):
+        if name != missing:
+            write(tmp_path, name, raw="")
+
+    assert scan_side_checkout_issue(str(tmp_path)) == found
+
+
+@pytest.mark.parametrize("unread, found", [
+    (QUICK, [QUICK + ": could not be read, so its step 1 and ## Starting in a side checkout"
+                     " section is unchecked", NO_FLOW_PREFILL, NO_SENTENCE]),
+    (FLOW, [*QUICK_BREAKS, FLOW + ": could not be read, so its ### Starting in a side checkout"
+                                  " section is unchecked", NO_SENTENCE]),
+])
+def test_an_unreadable_side_checkout_skill_is_reported_and_the_other_and_the_glossary_still_judged(
+        tmp_path, monkeypatch, unread, found):
+    for name in (QUICK, FLOW, "GLOSSARY.md"):
+        write(tmp_path, name, raw="")
+    unreadable(monkeypatch, str(tmp_path / unread))
+
+    assert scan_side_checkout_issue(str(tmp_path)) == found
+
+
 # --- orch-interview's Closing section (#1980) ---------------------------------
 
 INTERVIEW = "skills/orch-interview/SKILL.md"
@@ -347,6 +501,17 @@ def test_a_missing_closing_section_is_left_to_the_required_headings_check(tmp_pa
     write(tmp_path, INTERVIEW, "# I", "", "## The interview")
 
     assert scan_interview_closing(str(tmp_path)) == []
+
+
+def test_a_missing_interview_skill_is_left_to_the_required_headings_check(tmp_path):
+    assert scan_interview_closing(str(tmp_path)) == []
+
+
+def test_an_unreadable_interview_skill_leaves_its_closing_section_unchecked(tmp_path, monkeypatch):
+    unreadable(monkeypatch, str(write(tmp_path, INTERVIEW, "# I")))
+
+    assert scan_interview_closing(str(tmp_path)) == [
+        INTERVIEW + ": could not be read, so its ## Closing section is unchecked"]
 
 
 def test_a_closing_section_with_three_numbered_route_options_is_flagged(tmp_path):

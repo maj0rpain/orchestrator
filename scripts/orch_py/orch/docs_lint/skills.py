@@ -10,15 +10,16 @@ in the glossary (#874); and orch-interview's Closing holds its four route
 options (#1980). Structure only, never wording (ADR-0027)."""
 from __future__ import annotations
 
+import functools
+import itertools
 import os
 import re
-from typing import List, Sequence, Tuple
+from typing import Dict, List, NamedTuple, Sequence, Tuple
 
 from orch import glossary
-from orch.common import byte_lines, file_lines, read_bytes_opt
-from orch.docs_lint.markdown import (file_text, flat_lines, flat_text, judge_files, md_section,
-                                     relative, skill_description_of, skill_entry_files,
-                                     skill_top_files)
+from orch.common import byte_lines, read_bytes_opt
+from orch.docs_lint.markdown import (flat_lines, flat_text, judge_files, md_section, relative,
+                                     skill_description_of, skill_entry_files, skill_top_files)
 from orch.docs_lint.tokens import Site, scan_names_token
 from orch.markdown import unfenced_lines
 from orch.space_class import SPACE_CLASS
@@ -100,31 +101,38 @@ REQUIRED_HEADINGS: Tuple[Tuple[str, str], ...] = (
 )
 
 
+def _heading_findings(name: str, lines: List[str], headings: Sequence[str]) -> List[str]:
+    """scan_required_headings' lines for the one run of <headings> listed for
+    the file <name>, whose lines are <lines>."""
+    first_at: Dict[str, int] = {}
+    for number, line in unfenced_lines(lines):
+        if line.startswith("#"):
+            first_at.setdefault(line, number)
+    found: List[str] = []
+    previous = 0
+    for heading in headings:
+        number = first_at.get(heading)
+        if number is None:
+            found.append("%s: missing required heading: %s" % (name, heading))
+        elif number < previous:
+            found.append("%s: required heading out of order: %s" % (name, heading))
+        else:
+            previous = number
+    return found
+
+
 def scan_required_headings(root: str,
                            pairs: Sequence[Tuple[str, str]] = REQUIRED_HEADINGS) -> List[str]:
     """Each heading of <pairs> missing from its file, or found above the
     heading listed before it in that file. A heading counts only on a line
     outside a fenced code block (unfenced_lines): a fenced copy is no
+    heading. Each run of consecutive pairs of one file is judged on its own,
+    so a missing or unreadable file gives one line per run, not per
     heading."""
     found: List[str] = []
-    last, prev = "", 0
-    heading_lines: dict = {}
-    for name, heading in pairs:
-        if not name:
-            continue
-        if name != last:
-            last, prev = name, 0
-            heading_lines = {}
-            for n, line in unfenced_lines(file_lines(root + "/" + name)):
-                if line.startswith("#") and line not in heading_lines:
-                    heading_lines[line] = n
-        number = heading_lines.get(heading, 0)
-        if not number:
-            found.append("%s: missing required heading: %s" % (name, heading))
-        elif number < prev:
-            found.append("%s: required heading out of order: %s" % (name, heading))
-        else:
-            prev = number
+    for name, run in itertools.groupby(pairs, key=lambda pair: pair[0]):
+        judge = functools.partial(_heading_findings, headings=[heading for _, heading in run])
+        found += judge_files(root, (name,), "its required headings", judge)
     return found
 
 
@@ -138,9 +146,9 @@ AUDIT_STEPS = ("Scope", "Partition", "Hunt", "Rank", "Report", "Hand off")
 
 
 def scan_skill_steps(root: str, name: str, skill: str, steps: Sequence[str]) -> List[str]:
-    """One line when commands/<name>.md is missing, cannot be read or routes
-    elsewhere than orch-<name>, and one per step heading (## <n>. <step>, one per step of
-    <steps>) missing from <skill> or out of order."""
+    """One line when commands/<name>.md routes elsewhere than orch-<name>,
+    then one per step heading (## <n>. <step>, one per step of <steps>)
+    missing from <skill> or out of order."""
     def judge(command: str, lines: List[str]) -> List[str]:
         if "`orchestrator:orch-%s` and follow it" % name in flat_lines(lines):
             return []
@@ -151,6 +159,14 @@ def scan_skill_steps(root: str, name: str, skill: str, steps: Sequence[str]) -> 
             + scan_required_headings(root, pairs))
 
 
+def _unnamed_references(name: str, lines: List[str], references: Sequence[str]) -> List[str]:
+    """scan_skill_refs' lines for the one SKILL.md <name>, whose lines are
+    <lines>, beside the files <references>."""
+    text = "\n".join(lines)
+    return ["%s: does not name %s" % (name, reference) for reference in references
+            if reference not in text]
+
+
 # A skill's SKILL.md is the entrypoint (capped at 24000 body bytes); path-only
 # or shared detail sections sit in reference files beside it, read on demand.
 # A reference file is a .md file directly in skills/<name>/ other than
@@ -159,12 +175,13 @@ def scan_skill_steps(root: str, name: str, skill: str, steps: Sequence[str]) -> 
 def scan_skill_refs(root: str) -> List[str]:
     """One line per reference file its skill's SKILL.md does not name."""
     found: List[str] = []
-    for path in skill_top_files(root):
-        directory, base = os.path.split(path)
-        if base == "SKILL.md":
-            continue
-        if base not in file_text(directory + "/SKILL.md"):
-            found.append("%s/SKILL.md: does not name %s" % (relative(root, directory), base))
+    for directory, paths in itertools.groupby(skill_top_files(root), key=os.path.dirname):
+        names = [os.path.basename(path) for path in paths]
+        references = [name for name in names if name != "SKILL.md"]
+        if references:
+            judge = functools.partial(_unnamed_references, references=references)
+            found += judge_files(root, (relative(root, directory) + "/SKILL.md",),
+                                 "its reference file names", judge)
     return found
 
 
@@ -177,58 +194,74 @@ def scan_spec_review_refs(root: str) -> List[str]:
     alone needs orch-spec-review's spec-phase.md, names it in its step 4,
     where it invokes the review; orch-spec-review's Applying the answer names
     the spec-review apply command."""
-    found: List[str] = []
-    step: List[str] = []
-    inside = False
-    for line in md_section(file_lines(root + "/" + SPEC_PHASE), "# Phase: spec") or []:
-        if _NUMBERED.match(line):
-            inside = line.startswith("4. ")
-        if inside:
-            step.append(line)
-    if "spec-phase.md" not in flat_lines(step):
-        found.append(SPEC_PHASE + ": spec phase step 4 does not name orch-spec-review's"
-                     " spec-phase.md")
-    return found + scan_names_token(
-        root, (Site("skills/orch-spec-review/applying.md", "## Applying the answer"),),
-        "spec-review apply")
+    def judge(path: str, lines: List[str]) -> List[str]:
+        step: List[str] = []
+        inside = False
+        for line in md_section(lines, "# Phase: spec") or []:
+            if _NUMBERED.match(line):
+                inside = line.startswith("4. ")
+            if inside:
+                step.append(line)
+        if "spec-phase.md" in flat_lines(step):
+            return []
+        return [path + ": spec phase step 4 does not name orch-spec-review's spec-phase.md"]
+
+    applying = Site("skills/orch-spec-review/applying.md", "## Applying the answer")
+    return (judge_files(root, (SPEC_PHASE,), "its spec phase step 4", judge)
+            + scan_names_token(root, (applying,), "spec-review apply"))
 
 
 QUICK = "skills/orch-quick-implement/SKILL.md"
 
 
-def quick_step_refers(root: str, heading: str, skill: str, section: str, noun: str) -> List[str]:
-    """One line when quick implementation's <heading> step does not name
-    `<skill>` and its **<section>**, the <noun> it runs. A name ending in one
-    s (orch-to-tickets) takes a bare apostrophe."""
-    owner = skill + ("'" if skill.endswith("s") and not skill.endswith("ss") else "'s")
-    body = flat_lines(md_section(file_lines(root + "/" + QUICK), heading))
-    if "`%s`" % skill in body and "**%s**" % section in body:
-        return []
-    number = heading[len("## "):].split(".")[0]
-    return ["%s: step %s does not refer to %s **%s** %s" % (QUICK, number, owner, section, noun)]
+class StepRun(NamedTuple):
+    """What a step of quick implementation runs: <heading>, the step's; the
+    <skill> that owns it; and the <section> of that skill, in bold there."""
+
+    heading: str
+    skill: str
+    section: str
+
+
+def quick_steps_refer(root: str, steps: Sequence[StepRun], what: str, noun: str) -> List[str]:
+    """One line per step of <steps> in quick implementation that does not name
+    its `<skill>` and that skill's **<section>**, the <noun> it runs; <what>
+    names the steps in an unread line. A name ending in one s
+    (orch-to-tickets) takes a bare apostrophe."""
+    def judge(path: str, lines: List[str]) -> List[str]:
+        found: List[str] = []
+        for heading, skill, section in steps:
+            body = flat_lines(md_section(lines, heading))
+            if "`%s`" % skill in body and "**%s**" % section in body:
+                continue
+            owner = skill + ("'" if skill.endswith("s") and not skill.endswith("ss") else "'s")
+            number = heading[len("## "):].split(".")[0]
+            found.append("%s: step %s does not refer to %s **%s** %s"
+                         % (path, number, owner, section, noun))
+        return found
+
+    return judge_files(root, (QUICK,), what, judge)
 
 
 # Quick implementation runs hands-off through three unattended modes, each
 # defined once in its own skill; its steps 1, 2 and 3 run those modes rather
 # than keeping their own copies, as step 6 runs the Review pass.
-UNATTENDED_MODES = (("## 1. Require a linked issue", "orch-to-spec", "Unattended rewrite"),
-                    ("## 2. Run an unattended spec review", "orch-spec-review",
-                     "Unattended spec review"),
-                    ("## 3. Publish the ticket breakdown", "orch-to-tickets",
-                     "Unattended breakdown"))
+UNATTENDED_MODES = (
+    StepRun("## 1. Require a linked issue", "orch-to-spec", "Unattended rewrite"),
+    StepRun("## 2. Run an unattended spec review", "orch-spec-review", "Unattended spec review"),
+    StepRun("## 3. Publish the ticket breakdown", "orch-to-tickets", "Unattended breakdown"))
 
 
 def scan_unattended_modes(root: str) -> List[str]:
     """One line per step 1, 2 or 3 that does not refer to its mode."""
-    return [line for heading, skill, section in UNATTENDED_MODES
-            for line in quick_step_refers(root, heading, skill, section, "mode")]
+    return quick_steps_refer(root, UNATTENDED_MODES, "its steps 1 to 3", "mode")
 
 
 # The Agent Skills spec caps a skill's frontmatter description at 1024
 # characters - characters, not bytes.
 def scan_skill_description_length(root: str) -> List[str]:
     """One line per skill whose frontmatter description is over 1024
-    characters, and one unread finding per SKILL.md that cannot be read."""
+    characters."""
     def judge(path: str, lines: List[str]) -> List[str]:
         line = skill_description_of(lines)
         text = line[len("description: "):] if line.startswith("description: ") else line
@@ -259,8 +292,7 @@ def frontmatter_bytes(data: bytes) -> int:
 # is at most 24000 bytes; the reference files beside it are loaded on demand
 # and are not capped.
 def scan_skill_body_size(root: str) -> List[str]:
-    """One line per SKILL.md whose body is over 24000 bytes, and one unread
-    finding per SKILL.md that cannot be read."""
+    """One line per SKILL.md whose body is over 24000 bytes."""
     def judge(path: str, data: bytes) -> List[str]:
         size = max(len(data) - frontmatter_bytes(data), 0)
         if size > 24000:
@@ -285,21 +317,29 @@ def scan_side_checkout_issue(root: str) -> List[str]:
     """One line per break of the recorded-issue rule. The glossary entry is
     read through orch.glossary's show_file, so its grammar is never
     re-derived here."""
-    found: List[str] = []
-    quick = file_lines(root + "/" + QUICK)
-    if "side-checkout issue" not in flat_lines(md_section(quick, "## 1. Require a linked issue")):
-        found.append(QUICK + ": step 1 does not name side-checkout issue")
-    quick_side = flat_lines(md_section(quick, "## Starting in a side checkout"))
-    if 'claude "/orchestrator:quick-implement <issue>"' not in quick_side:
-        found.append(QUICK + ': ## Starting in a side checkout does not prefill claude'
-                     ' "/orchestrator:quick-implement <issue>"')
-    if "--issue" not in quick_side:
-        found.append(QUICK + ": ## Starting in a side checkout does not pass --issue")
-    flow_side = flat_lines(md_section(file_lines(root + "/" + FLOW),
-                                      "### Starting in a side checkout"))
-    if 'claude "/orchestrator:next"' not in flow_side:
-        found.append(FLOW + ': ### Starting in a side checkout does not prefill claude'
-                     ' "/orchestrator:next"')
+    def judge_quick(path: str, lines: List[str]) -> List[str]:
+        found: List[str] = []
+        step = flat_lines(md_section(lines, "## 1. Require a linked issue"))
+        if "side-checkout issue" not in step:
+            found.append(path + ": step 1 does not name side-checkout issue")
+        side = flat_lines(md_section(lines, "## Starting in a side checkout"))
+        if 'claude "/orchestrator:quick-implement <issue>"' not in side:
+            found.append(path + ': ## Starting in a side checkout does not prefill claude'
+                         ' "/orchestrator:quick-implement <issue>"')
+        if "--issue" not in side:
+            found.append(path + ": ## Starting in a side checkout does not pass --issue")
+        return found
+
+    def judge_flow(path: str, lines: List[str]) -> List[str]:
+        side = flat_lines(md_section(lines, "### Starting in a side checkout"))
+        if 'claude "/orchestrator:next"' in side:
+            return []
+        return [path + ': ### Starting in a side checkout does not prefill claude'
+                ' "/orchestrator:next"']
+
+    found = judge_files(root, (QUICK,), "its step 1 and ## Starting in a side checkout section",
+                        judge_quick)
+    found += judge_files(root, (FLOW,), "its ### Starting in a side checkout section", judge_flow)
     entry = flat_text(glossary.show_file(root + "/GLOSSARY.md", "Side checkout"))
     if SIDE_CHECKOUT_SENTENCE not in entry:
         found.append("GLOSSARY.md: the **Side checkout** entry does not carry the recorded-issue"
@@ -313,12 +353,15 @@ _ROUTE_OPTION = re.compile(SPACE_CLASS + "*[0-9]+\\. ")
 
 def scan_interview_closing(root: str) -> List[str]:
     """One line when orch-interview's ## Closing section does not hold
-    exactly four numbered route options. A missing section is
-    scan_required_headings' to report."""
-    section = md_section(file_lines(root + "/" + INTERVIEW), "## Closing")
-    if section is None:
-        return []
-    count = sum(1 for line in section if _ROUTE_OPTION.match(line))
-    if count == 4:
-        return []
-    return ["%s: the ## Closing section has %d numbered route options, not 4" % (INTERVIEW, count)]
+    exactly four numbered route options. A missing section or a missing file
+    is scan_required_headings' to report."""
+    def judge(path: str, lines: List[str]) -> List[str]:
+        section = md_section(lines, "## Closing")
+        if section is None:
+            return []
+        count = sum(1 for line in section if _ROUTE_OPTION.match(line))
+        if count == 4:
+            return []
+        return ["%s: the ## Closing section has %d numbered route options, not 4" % (path, count)]
+
+    return judge_files(root, (INTERVIEW,), "its ## Closing section", judge, required=False)

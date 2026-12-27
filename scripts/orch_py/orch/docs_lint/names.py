@@ -9,7 +9,7 @@ import os
 import re
 from typing import List, Pattern, Sequence
 
-from orch.docs_lint.markdown import (command_files, judge_files, matched_findings, name_line,
+from orch.docs_lint.markdown import (command_files, judge_files, matched_findings, name_line_of,
                                      sorted_glob, text_lines, walked_files)
 from orch.git import Git
 
@@ -170,15 +170,20 @@ def scan_old_glossary_names(root: str) -> List[str]:
 
 def scan_skill_names(root: str) -> List[str]:
     """Each skill directory off the rule: it carries the orch- prefix, and
-    its SKILL.md declares the directory's name."""
+    its SKILL.md declares the directory's name. A missing or unread SKILL.md's
+    line comes after its directory's prefix line."""
+    def judge(path: str, lines: List[str]) -> List[str]:
+        name = name_line_of(lines)
+        if name == os.path.basename(os.path.dirname(path)):
+            return []
+        return ["%s: name: is '%s', not its directory" % (path, name)]
+
     found: List[str] = []
     for path in sorted_glob(root, "skills/*/"):
         skill = os.path.basename(path.rstrip("/"))
         if not skill.startswith("orch-"):
             found.append("skills/%s/: no orch- prefix" % skill)
-        name = name_line(os.path.join(path, "SKILL.md"))
-        if name != skill:
-            found.append("skills/%s/SKILL.md: name: is '%s', not its directory" % (skill, name))
+        found += judge_files(root, ("skills/%s/SKILL.md" % skill,), "its name: line", judge)
     return found
 
 
@@ -192,9 +197,7 @@ ORCH_NAME_PLACES = ("skills", "agents", "commands", "docs", "README.md", "CONTRI
 def scan_orch_names(root: str) -> List[str]:
     """Each backticked orch- name, every one on a line, in skills/, agents/,
     commands/, docs/ outside docs/adr/, README.md or CONTRIBUTING.md that
-    resolves to neither a skill nor an agent, with its file and line. A file
-    that cannot be read gives its unread finding instead, at its place among
-    the files."""
+    resolves to neither a skill nor an agent, with its file and line."""
     def resolves(name: str) -> bool:
         return (os.path.isdir(os.path.join(root, "skills", name))
                 or os.path.isfile(os.path.join(root, "agents", name + ".md")))

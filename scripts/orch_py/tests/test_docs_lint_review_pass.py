@@ -73,6 +73,22 @@ def test_a_review_pass_defined_once_and_run_by_step_6_is_spared(tmp_path):
     assert scan_review_pass(str(tmp_path)) == []
 
 
+def test_a_missing_quick_implementation_is_reported_missing_beside_the_judged_pass(tmp_path):
+    write(tmp_path, PASS, "# R", "", "## Review pass")
+
+    assert scan_review_pass(str(tmp_path)) == [
+        PASS + ": ## Review pass does not name review-pass begin", QUICK + ": missing"]
+
+
+def test_an_unreadable_quick_implementation_leaves_its_step_6_unchecked(tmp_path, monkeypatch):
+    write(tmp_path, PASS, "# R", "", "## Review pass")
+    unreadable(monkeypatch, str(write(tmp_path, QUICK, "# Q")))
+
+    assert scan_review_pass(str(tmp_path)) == [
+        PASS + ": ## Review pass does not name review-pass begin",
+        QUICK + ": could not be read, so its step 6 is unchecked"]
+
+
 # --- previously declined (#418) -----------------------------------------------
 
 def test_a_standalone_pass_dropping_declines_and_a_prompt_carrying_them_inline_are_flagged(

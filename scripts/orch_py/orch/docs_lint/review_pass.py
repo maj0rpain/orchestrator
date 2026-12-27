@@ -19,7 +19,7 @@ from typing import List, Sequence, Tuple
 from orch.common import trim
 from orch.docs_lint.markdown import (flat_lines, judge_files, md_section, md_section_first_block,
                                      skill_body_of, skill_description_of)
-from orch.docs_lint.skills import QUICK, quick_step_refers
+from orch.docs_lint.skills import QUICK, StepRun, quick_steps_refer
 from orch.docs_lint.tokens import Site, scan_names_token
 
 PASS = "skills/orch-review-pass/SKILL.md"
@@ -37,9 +37,9 @@ def names_with_bold(text: str, token: str, bold: str) -> bool:
 # section rather than keeping its own copy.
 def scan_review_pass(root: str) -> List[str]:
     """One line per break of that rule."""
+    step = StepRun("## 6. Review", "orch-review-pass", "Review pass")
     return (scan_names_token(root, (Site(PASS, "## Review pass"),), "review-pass begin")
-            + quick_step_refers(root, "## 6. Review", "orch-review-pass", "Review pass",
-                                "section"))
+            + quick_steps_refer(root, (step,), "its step 6", "section"))
 
 
 def holds_prompt(lines: List[str], heading: str, prompt: Sequence[str]) -> bool:
