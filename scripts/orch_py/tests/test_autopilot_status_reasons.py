@@ -394,5 +394,5 @@ def test_the_reasons_and_the_work_under_way_cost_a_queue_part_no_github_call(t):
     assert t.gh.operations[start:] == [
         "adapter_prs_open_labelled", "adapter_issues_state_labels", "adapter_user_permission",
         "adapter_pr_authored", "adapter_user_permission", "adapter_pr_comments",
-        "adapter_commit_checks", "adapter_commits_compared", "adapter_pr_checks",
+        "adapter_commits_with_checks", "adapter_commits_compared", "adapter_pr_checks",
         "adapter_pr_checks", "adapter_issues_any_labelled_rows"]

@@ -227,6 +227,33 @@ def test_an_issue_up_next_shows_its_reason_and_its_blockers_with_links(machine):
         {"name": "soon", "url": None}]
 
 
+OVER_LONG = "9" * 5000  # more digits than Python converts to a number
+
+
+@pytest.mark.parametrize("section, item, field", [
+    ("up_next", upcoming(5, reason="blocked", blockers=["#" + OVER_LONG]), "blockers"),
+    ("running", running(5, tickets=[OVER_LONG]), "tickets"),
+], ids=["blocker", "ticket"])
+def test_an_over_long_reference_is_a_name_with_no_link(machine, section, item, field):
+    machine.status("blog", repo="acme/blog", **{section: [item]})
+    machine.status("shop", **{section: [{**item, field: []}]})
+
+    [odd, other] = machine.data()[section]
+
+    assert odd[field] == [{"name": "#" + OVER_LONG, "url": None}]
+    assert (other["project"], other["issue"]) == ("shop", 5)
+
+
+def test_a_reference_is_linked_up_to_nine_digits(machine):
+    machine.status("shop", up_next=[upcoming(5, blockers=["#123456789", "#1234567890"])])
+
+    [item] = machine.data()["up_next"]
+
+    assert item["blockers"] == [
+        {"name": "#123456789", "url": "https://github.com/acme/shop/issues/123456789"},
+        {"name": "#1234567890", "url": None}]
+
+
 def test_the_items_of_all_repos_are_mixed(machine):
     machine.status("blog", repo="acme/blog",
                    running=[running(1, started_at=iso(NOW - 60)), running(2, started_at=None)],

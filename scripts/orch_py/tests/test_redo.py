@@ -188,19 +188,24 @@ NEXT = {"claude": "/orchestrator:next",
     ("claude", 5, 5, (), "the review loop's last iteration (5) has no recorded terminal state - the"
                          " session looks interrupted, not stopped. Resume it with {next}; redo"
                          " only runs once a loop actually ends."),
-    ("claude", 1, 1, ("ready",), "review_terminal answered something redo does not know: ready"),
+    ("claude", 1, 1, ("ready",), "the review loop's last iteration (1) ended ready, not in a bounded"
+                                 " stop - redo is only for a loop that stopped. Finish the flow with"
+                                 " orch.sh review ready, which refuses while the PR's checks have"
+                                 " failed or cannot be read."),
 ], ids=["none", "pending-junie", "interrupted", "ready"])
 def test_redo_review_refuses_every_terminal_state_but_stop_touching_nothing(
         root, seed, store, capsys, host, iteration, budget, records, message):
     reviewing(root, seed, iteration=iteration, budget=budget)
     for terminal in records:
         record(root, iteration, "## Terminal state", terminal)
+    git = checkout(root, BRANCH)
     before = untouched(root, store)
 
-    assert died_of(capsys, lambda: orch_redo(root, seed, checkout(root, BRANCH), "review",
+    assert died_of(capsys, lambda: orch_redo(root, seed, git, "review",
                                              env={"ORCHESTRATOR_HOST": host})) == (
         1, "", "orch: %s\n" % message.format(next=NEXT[host]))
     assert untouched(root, store) == before
+    assert git.branch_exists(BRANCH)
 
 
 @pytest.mark.parametrize("iteration, budget, branch, redo_count, under", [

@@ -70,7 +70,10 @@ The noun's terms:
   both are left by a call that died partway.
 
 A call blocks ORCH_WAIT_BLOCK seconds (default 570), looking for status every
-ORCH_VERIFICATION_INTERVAL seconds (default 0.2). A run that finishes inside
+ORCH_VERIFICATION_INTERVAL seconds (default 0.2). It reads the runner's
+liveness, which can start a `ps`, less often: on its first look, then at most
+once every LIVENESS_TURN (a second), and once more when its block is spent,
+so a dead run is never said to be still running. A run that finishes inside
 the call is delivered whole, with its status - a command's own 75 as 1 - and
 its record removed once printed; one still going leaves stdout empty, says so
 on stderr and exits 75, and the same line run again attaches to it.
@@ -189,6 +192,11 @@ LEFTOVER_AGE = 60
 
 # How often a stop looks whether its groups are gone, in seconds.
 STOP_TURN = 0.05
+
+# How often, at most, a waiting call reads its runner's liveness, in seconds:
+# without /proc each read starts a `ps`, where the look for status starts
+# nothing.
+LIVENESS_TURN = 1.0
 
 ENDED = "the run ended without a status - run the same command again"
 
@@ -610,17 +618,23 @@ class Verification:
 
     def wait(self, record: RunRecord) -> int:
         """Waits for the run in <record> to end, until the block is spent:
-        its delivery, or the still-running exit."""
+        its delivery, or the still-running exit. Whether it died is checked on
+        the first turn, then once LIVENESS_TURN has passed since the last
+        check, and always on the turn that finds the block spent."""
+        check_due = time.monotonic()
         while True:
             reap_runners()
             if record.has("status"):
                 return self.deliver(record)
             if not record.exists():
                 die(ENDED)
-            if self.died(record):
-                record.remove()
-                die(ENDED)
+            now = time.monotonic()
             left = self.left()
+            if now >= check_due or left <= 0:
+                if self.died(record):
+                    record.remove()
+                    die(ENDED)
+                check_due = now + LIVENESS_TURN
             if left <= 0:
                 return still_running(self.block_text)
             time.sleep(min(self.interval, left))

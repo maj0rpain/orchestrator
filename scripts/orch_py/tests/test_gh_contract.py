@@ -3001,6 +3001,54 @@ def test_an_answer_that_is_not_the_prs_of_every_commit_is_unparsed(fixture_gh, a
         lambda: real_gh(fixture_gh).prs_merged_by([SHA, "b" * 40], "main"))
 
 
+COMMITS_WITH_CHECKS = [
+    "api", "graphql", "-F", "owner={owner}", "-F", "name={repo}",
+    "-f", "query=query($owner: String!, $name: String!)"
+    " { repository(owner: $owner, name: $name) {"
+    ' c0: object(oid: "%s") { ... on Commit { oid statusCheckRollup { state } } }'
+    ' c1: object(oid: "%s") { ... on Commit { oid statusCheckRollup { state } } } } }'
+    % (SHA, "b" * 40),
+    "--jq", ".data.repository[]"
+            ' | if . == null then error("GitHub holds no such commit") else . end'
+            " | [.oid, .statusCheckRollup.state] | tojson"]
+
+
+def test_the_commits_with_checks_are_those_with_a_rollup_whatever_its_state_in_one_request(
+        fixture_gh):
+    fixture_gh.reply(COMMITS_WITH_CHECKS, '["%s",null]\n["%s","FAILURE"]\n' % (SHA, "b" * 40))
+
+    assert real_gh(fixture_gh).commits_with_checks([SHA, "b" * 40]) == {"b" * 40}
+    assert fixture_gh.argvs() == [COMMITS_WITH_CHECKS]
+
+
+@pytest.mark.parametrize("stderr", [
+    "gh: Bad Gateway (HTTP 502)\n",
+    # What the --jq's refusal comes to.
+    "GitHub holds no such commit\n",
+], ids=["a failed request", "a commit GitHub does not hold"])
+def test_a_failed_read_of_which_commits_have_checks_is_never_an_empty_one(fixture_gh, stderr):
+    fixture_gh.reply(COMMITS_WITH_CHECKS, '["%s",null]\n' % SHA, stderr, exit=1)
+
+    with pytest.raises(GhFailed) as failed:
+        real_gh(fixture_gh).commits_with_checks([SHA, "b" * 40])
+    assert failed.value.stderr == stderr
+
+
+@pytest.mark.parametrize("answer", [
+    "",
+    '["%s","SUCCESS"]\n' % SHA,
+    '["%s","SUCCESS"]\n["%s"]\n' % (SHA, "b" * 40),
+    '["%s","SUCCESS"]\n[null,null]\n' % SHA,
+    '["%s","SUCCESS"]\n["%s",\n' % (SHA, "b" * 40),
+], ids=["nothing", "a commit left out", "a commit with no rollup field", "no commit's SHA",
+        "a line cut short"])
+def test_an_answer_that_does_not_tell_of_every_commit_s_checks_is_unparsed(fixture_gh, answer):
+    fixture_gh.reply(COMMITS_WITH_CHECKS, answer)
+
+    assert_listing_unparsed(
+        lambda: real_gh(fixture_gh).commits_with_checks([SHA, "b" * 40]))
+
+
 # --- the CI-evidence reads ---------------------------------------------------
 
 API_UNPARSED = "gh api answered with something jq could not read\n"
