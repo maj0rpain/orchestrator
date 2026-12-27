@@ -96,7 +96,9 @@ The reader is a fresh agent with no memory of this session.
   happened.
 - **Redact.** No keys, tokens, or personal data.
 - Every required section must have content. "None" is a valid answer; blank is
-  not, because a blank section reads as "not yet considered".
+  not, because a blank section reads as "not yet considered". Each required
+  section appears exactly once, since validation refuses a repeated heading: to
+  add to a section, edit the one that is there.
 - **Record every host fallback.** Each template ends in **Host fallbacks**: one
   line per capability this phase ran through its documented fallback in the
   host capabilities reference (`docs/host-capabilities.md` under the plugin

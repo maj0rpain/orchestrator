@@ -18,8 +18,8 @@ import pytest
 
 from conftest import (PACKAGE_ROOT, advance_remote, archive_clock, before_first_call,
                       exclude_orchestrator, fail_every_lock, fake, git_dir_of, git_repo,
-                      kill_recorded, mark_side, origin_main_clone, outcome, read_only, run_git,
-                      worktree_add)
+                      kill_recorded, mark_side, origin_main_clone, outcome, post_checkout,
+                      read_only, run_git, worktree_add)
 from orch import side_checkout as module
 from orch.cli import run_context
 from orch.git import Git
@@ -461,15 +461,6 @@ def test_a_record_that_cannot_be_written_dies_naming_it_and_makes_no_worktree(or
 
 
 # --- an add that fails -----------------------------------------------------------
-
-
-def post_checkout(clone, script):
-    """A failing post-checkout hook of the clone, running <script> in the new
-    worktree first."""
-    hook = clone / ".git" / "hooks" / "post-checkout"
-    hook.parent.mkdir(exist_ok=True)
-    hook.write_text("#!/bin/sh\necho 'hook says no' >&2\n%s\nexit 1\n" % script)
-    hook.chmod(0o755)
 
 
 def test_a_failing_checkout_hook_is_shown_once_and_a_rerun_finishes_the_side_checkout(

@@ -181,6 +181,20 @@ def test_the_configured_base_and_those_of_the_flows_open_prs_are_watched(t):
     assert t.seed.reruns() == ["41", "42"]
 
 
+def test_a_failed_read_of_which_commits_have_checks_is_warned_of_and_the_next_tick_reads_again(
+        t, capsys):
+    t.seed.commit_checks(TIP, failed(42))
+    t.seed.fail_times("adapter_commits_with_checks", 1, "HTTP 502")
+
+    assert t.tick() == 0
+    assert t.seed.reruns() == []
+    assert capsys.readouterr() == (
+        "", "orch: could not judge the CI of main: HTTP 502 - the next tick tries again\n")
+
+    assert t.tick() == 0
+    assert t.seed.reruns() == ["42"]
+
+
 def test_a_base_that_cannot_be_read_is_warned_of_and_the_next_one_is_handled(t, capsys):
     failing_bases(t, main=40, uat=41)
     t.git.seed("fetch_branch", "main", answer=GitFailure(128, "fatal: no route\n"))
@@ -246,7 +260,8 @@ def test_a_tick_reads_each_base_once_and_lists_the_open_prs_once(t):
         t.open_pr(issue, pr, base=base)
 
     assert t.tick(gh_class=CountingGh) == 0
-    assert t.gh.commits_read == ["%040x" % 40, "%040x" % 41]
+    tips = ["%040x" % 40, "%040x" % 41]
+    assert (t.gh.readings, t.gh.commits_read) == ([[tip] for tip in tips], tips)
     assert t.gh.open_pr_reads == 1
 
 
@@ -270,4 +285,4 @@ def test_a_merge_has_the_open_prs_listed_and_its_base_read_once_more(t, answered
     assert t.gh.open_pr_reads == 2
     # The watch, the queue's turn, the same again under its claim, then sync
     # detection.
-    assert t.gh.commits_read == [TIP] * 4
+    assert (t.gh.readings, t.gh.commits_read) == ([[TIP]] * 4, [])

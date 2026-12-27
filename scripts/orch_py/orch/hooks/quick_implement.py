@@ -18,8 +18,16 @@ lifts the guard on a read_file of this plugin's own orch-quick-implement
 SKILL.md, compared physically, so another checkout's copy lifts nothing
 (ADR-0023's rule), and on a PreInvocation whose lastUserInput names
 /orch-quick-implement as its own word, by core's entry-point grammar, the
-one the grilling hook's trigger is built from. Markers are keyed on rootConversationId, so a subagent's read lifts
-its root session's guard.
+one the grilling hook's trigger is built from. Markers are keyed on
+rootConversationId, so a subagent's read lifts its root session's guard.
+
+On every host, main first tests the raw stdin text with
+core.raw_text_may_hold: a payload that neither spells the skill's name nor
+holds a JSON `\\u` escape lifts nothing, and returns before it is parsed,
+loading neither json nor re. So a read of the skill file through an alias
+whose path does not name the skill lifts nothing either, unless the payload
+spells the name elsewhere or holds an escape; a read through a symlinked
+plugin root names it, and lifts.
 """
 from __future__ import annotations
 
@@ -40,6 +48,8 @@ def _names_lift(prompt: str) -> bool:
 
 
 def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
+    if not core.raw_text_may_hold(stdin_text, SKILL):
+        return core.Result()
     payload = core.read_payload(stdin_text, env)
     if payload.host == ANTIGRAVITY:
         lifts = _antigravity_lifts(payload, env)

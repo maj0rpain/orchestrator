@@ -1,6 +1,6 @@
 """Tests for orch.hooks.core, what every hook shares: the payload reader, the
 output shapes each host reads, marker paths, the tool-path handling, the
-plugin root and the entry-name helpers."""
+plugin root, the entry-name helpers and the raw-text test."""
 from __future__ import annotations
 
 import json
@@ -378,3 +378,24 @@ def test_the_entry_point_check_refuses_a_bare_string_as_its_names():
 def test_a_prompt_naming_an_entry_point_builds_its_pattern(no_entry_pattern):
     with pytest.raises(AssertionError, match="entry pattern built for"):
         core.names_entry_point("/orch-quick-implement 1", ("orch-quick-implement",))
+
+
+# --- raw text -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("text, expected", [
+    (r'{"skill": "orch\u002dquick-implement"}', True),
+    (r'{"prompt": "a\nb \"c\""}', False),
+], ids=["a-u-escape", "only-other-escapes"])
+def test_a_raw_payload_holds_a_json_escape_only_when_it_has_a_u_escape(text, expected):
+    assert core.holds_json_escape(text) is expected
+
+
+@pytest.mark.parametrize("text, expected", [
+    ('{"skill": "tdd"}', False),
+    ('{"skill": "wayfinder"}', True),
+    ('{"skill": "orch:grill-me"}', True),
+    (r'{"skill": "grill\u002dme"}', True),
+], ids=["neither", "the-first-needle", "the-second-needle", "an-escape-and-no-needle"])
+def test_a_raw_payload_may_hold_a_needle_it_spells_or_could_spell_by_an_escape(text, expected):
+    assert core.raw_text_may_hold(text, "wayfinder", "grill-me") is expected

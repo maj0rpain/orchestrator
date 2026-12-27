@@ -178,6 +178,17 @@ def test_an_empty_routed_skill_has_no_routed_section(tmp_path):
         "commands/solo.md: routes to a missing orch-y section: Solo run"]
 
 
+def test_an_unreadable_command_is_reported_in_place_of_its_route(tmp_path, monkeypatch):
+    routes_root(tmp_path)
+    unreadable(monkeypatch, str(tmp_path / "commands/doctor.md"))
+
+    assert scan_command_routes(str(tmp_path)) == [
+        "commands/deep.md: routes to a missing orch-y section: Deep run",
+        "commands/doctor.md: could not be read, so its route's skill and section is unchecked",
+        "commands/none.md: routes to no orch- skill",
+        "commands/w.md: routes to a missing skill: orch-w"]
+
+
 # --- sub-issue endpoints (#179) -----------------------------------------------
 
 def test_an_agent_or_skill_calling_a_sub_issue_endpoint_is_flagged_and_ticket_parent_is_not(
@@ -456,8 +467,25 @@ def test_a_row_noun_with_no_module_dispatches_none_of_its_row_verbs(tmp_path, mo
         " scripts/orch_py/orch/ghost.py no longer dispatches it"]
 
 
-def test_a_root_with_no_cli_conventions_flags_every_routed_noun(tmp_path, monkeypatch):
+def test_a_root_with_no_cli_conventions_is_flagged_for_the_missing_file(tmp_path, monkeypatch):
     routes(monkeypatch, "base", aliases={"health": "doctor"})
+
+    assert scan_cli_nouns(str(tmp_path)) == [CONVENTIONS + ": missing"]
+
+
+def test_an_unreadable_cli_conventions_file_draws_its_unread_line_alone(tmp_path, monkeypatch):
+    routes(monkeypatch, "base", aliases={"health": "doctor"})
+    write(tmp_path, CONVENTIONS, "# CLI")
+    unreadable(monkeypatch, str(tmp_path / CONVENTIONS))
+
+    assert scan_cli_nouns(str(tmp_path)) == [
+        CONVENTIONS + ": could not be read, so its Current nouns table and Exceptions section"
+        " is unchecked"]
+
+
+def test_an_empty_cli_conventions_file_flags_every_routed_noun(tmp_path, monkeypatch):
+    routes(monkeypatch, "base", aliases={"health": "doctor"})
+    write(tmp_path, CONVENTIONS, raw="")
 
     assert scan_cli_nouns(str(tmp_path)) == [
         CONVENTIONS + ": routed noun base is in neither the Current nouns table nor Exceptions",
