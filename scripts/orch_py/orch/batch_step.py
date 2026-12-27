@@ -29,21 +29,23 @@ to be mergeable, or its merge is refused for any reason but a moved head
 
 A batch whose checks do not finish in time is split with no rerun. One whose checks
 fail has its failed Actions jobs rerun once: _batch_failed decides between that, a wait
-and the split, by the state its failed runs are in (_rerun_state), and _reruns_ask asks
-GitHub for the reruns. A batch that is split is given up with its PRs the suspects of
-its base (_split), which the Batch suspects module (orch/batch_suspects.py) keeps until
-the one at fault is found, and from which each one that changed is dropped
-(suspects_left).
+and the split, by the stages the Rerun module gives its failed runs (orch/rerun.py),
+judged together, and _reruns_ask has that module ask GitHub for the reruns. The limit
+for an accepted rerun not shown yet is the CI grace here, after which it is asked for
+again: a batch holds up the merge queue meanwhile. A base branch waits an hour and does
+not ask again, since its next step is an issue for a human (orch/base_breakage.py).
+
+A batch that is split is given up with its PRs the suspects of its base (_split), which
+the Batch suspects module (orch/batch_suspects.py) keeps until the one at fault is
+found, and from which each one that changed is dropped (suspects_left).
 """
 from __future__ import annotations
 
-import enum
 from typing import Dict, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
 
 from orch import comments
 from orch.base import LookupAdapters, default_branch
-from orch.base_breakage import actions_runs
-from orch.base_ci import base_tip, pr_head_fetched, was_rerun
+from orch.base_ci import base_tip, pr_head_fetched
 from orch.batch_landing import Landing, landing_drop, landing_pay, landing_start
 from orch.batch_pr import (GIVEN_UP_KIND, BatchedPr, BatchPr, BatchRecord, batch_body,
                            batch_record, batch_title, given_up_text)
@@ -53,7 +55,7 @@ from orch.branch import BATCH_BRANCH_PREFIX, branch_name_batch
 from orch.ci import (FAILING_BUCKETS, PENDING_BUCKETS, VERDICT_FAILING, VERDICT_GREEN,
                      VERDICT_NONE, VERDICT_PENDING, ci_look_classify)
 from orch.common import stdout_write, warn
-from orch.gh import CommitCheck, GhFailed, gh_reason, pr_create_refused
+from orch.gh import GhFailed, gh_reason, pr_create_refused
 from orch.git import (RefCommit, git_push_reason, git_push_ref_held, git_push_unanswered,
                       git_reason)
 from orch.markdown import code_span
@@ -62,12 +64,13 @@ from orch.merge_batch import combined
 from orch.merge_queue import (LANDED, WAIT_MAX, Move, Turn, known_tip, known_tip_holds,
                               turn_of)
 from orch.merge_step import QueueRun, merge_at_head, pr_in_session, sync_free, turn_unjudged
-from orch.merge_wait import (ON_BATCH, ON_RERUN, ON_RERUN_UNANSWERED, on_rerun_of, wait_since,
-                             wait_start, wait_started_and_over)
+from orch.merge_wait import (ON_BATCH, ON_RERUN, ON_RERUN_UNANSWERED, wait_since, wait_start,
+                             wait_started_and_over)
 from orch.queue_look import WaitedPr
 from orch.queue_work import LeftOut, WorkState
+from orch.rerun import RerunStage, accepted_reruns, failed_jobs_rerun, rerun_stages
 from orch.standing import STANDING_MERGE_PHASE, host_id
-from orch.tick_step import failed_jobs_rerun, step_claim_release, step_claims, still_due
+from orch.tick_step import step_claim_release, step_claims, still_due
 
 # The fewest PRs a merge batch holds.
 BATCH_MIN = 2
@@ -524,7 +527,7 @@ def _batch_failed(run: QueueRun, batch: OpenBatch, turn: Turn) -> None:
     failure: each Actions run is rerun once, and checks that did not finish are
     not. Where the commit's checks, read after the <turn> was judged, show a rerun
     of a failed one, the next tick judges the batch again, up to the wait limit.
-    Else the state of the failed runs decides (_rerun_state)."""
+    Else the stages of the failed runs' reruns decide, those runs judged together."""
     if turn.ci == VERDICT_PENDING:
         _split(run, batch, turn.why)
         return
@@ -542,20 +545,25 @@ def _batch_failed(run: QueueRun, batch: OpenBatch, turn: Turn) -> None:
         if _wait_started_and_over(run, batch.pr, WAIT_MAX):
             _split(run, batch, turn.why)
         return
-    if any(map(was_rerun, failed)):
+    now = int(run.tick_run.ap.clock())
+    reruns = rerun_stages(failed, unfinished, accepted_reruns(run.tick_run.main, now), now,
+                          run.grace)
+    stages = set(reruns.values())
+    if RerunStage.OVER in stages:
         _split(run, batch, turn.why + ", also after a rerun of its failed jobs")
         return
-    rerun = _rerun_state(run, batch.pr, failed, unfinished)
-    if rerun.stage is RerunStage.NONE:
+    if not stages:
         hopeless = True
-    elif rerun.stage is RerunStage.RUN_UNFINISHED:
+    elif RerunStage.RUN_UNFINISHED in stages:
         hopeless = _wait_started_and_over(run, batch.pr, WAIT_MAX)
-    elif rerun.stage is RerunStage.NOT_SHOWN_YET:
+    elif RerunStage.NOT_SHOWN_YET in stages:
         hopeless = False
-    elif rerun.stage is RerunStage.DUE:
-        refused = not _reruns_ask(run, batch.pr, failed)
-        if refused and rerun.accepted_before:
-            # That rerun may be why GitHub refuses this one: its run is in progress.
+    else:
+        # Every run is due or was not shown in time, and all of them are asked for.
+        refused = not _reruns_ask(run, batch.pr, list(reruns))
+        if refused and RerunStage.NOT_SHOWN_IN_TIME in stages:
+            # The rerun accepted before may be why GitHub refuses this one: its run is in
+            # progress.
             hopeless = _wait_started_and_over(run, batch.pr, WAIT_MAX)
         else:
             hopeless = refused
@@ -571,55 +579,17 @@ def _split(run: QueueRun, batch: OpenBatch, why: str) -> None:
     _give_up(run, batch.pr, why)
 
 
-class RerunStage(enum.Enum):
-    """How far the one rerun of the Actions runs behind a batch's failed checks is, the
-    first of these that holds: there is no such run; one of them has an unfinished check,
-    so GitHub would refuse to rerun it; GitHub accepted a rerun of one less than the grace
-    ago and does not show it yet; or a rerun is due."""
-    NONE = enum.auto()
-    RUN_UNFINISHED = enum.auto()
-    NOT_SHOWN_YET = enum.auto()
-    DUE = enum.auto()
-
-
-class RerunState(NamedTuple):
-    """The <stage> of the rerun of a batch's failed Actions runs, and whether GitHub
-    <accepted_before> a rerun of any of them, which is told only of the stages
-    NOT_SHOWN_YET and DUE."""
-
-    stage: RerunStage
-    accepted_before: bool = False
-
-
-def _rerun_state(run: QueueRun, batch: BatchPr, failed: Sequence[CommitCheck],
-                 unfinished: Sequence[CommitCheck]) -> RerunState:
-    """The state of the Actions runs behind the <failed> checks of <batch>, none of which
-    shows a rerun yet, beside its <unfinished> checks, by the wait files of those runs. It
-    writes nothing and starts no wait."""
-    runs = actions_runs(failed)
-    if not runs:
-        return RerunState(RerunStage.NONE)
-    if runs.keys() & actions_runs(unfinished).keys():
-        return RerunState(RerunStage.RUN_UNFINISHED)
-    main, now = run.tick_run.main, int(run.tick_run.ap.clock())
-    asked = [wait_since(main, batch.number, batch.head, on_rerun_of(failed_run), now)
-             for failed_run in runs]
-    accepted = [since for since in asked if since is not None]
-    fresh = any(now - since < run.grace for since in accepted)
-    return RerunState(RerunStage.NOT_SHOWN_YET if fresh else RerunStage.DUE, bool(accepted))
-
-
-def _reruns_ask(run: QueueRun, batch: BatchPr, failed: Sequence[CommitCheck]) -> bool:
-    """Asks GitHub to rerun the Actions runs behind the <failed> checks of <batch>:
-    whether it accepted one or left one unanswered, so that the batch waits. An accepted
-    one starts the wait limit again, and has the batch PR looked at between two ticks."""
+def _reruns_ask(run: QueueRun, batch: BatchPr, failed_runs: Sequence[int]) -> bool:
+    """Asks GitHub to rerun the <failed_runs>, the Actions runs behind the failed checks
+    of <batch>, and records what it accepted (failed_jobs_rerun): whether it accepted one
+    or left one unanswered, so that the batch waits. An accepted one starts the wait limit
+    again, and has the batch PR looked at between two ticks."""
     main, now = run.tick_run.main, int(run.tick_run.ap.clock())
     reruns = failed_jobs_rerun(
         run.tick_run, "PR #%d: this merge batch fails at %s" % (batch.number, batch.head),
-        list(actions_runs(failed)))
+        failed_runs)
     if reruns.accepted:
-        for on in (ON_RERUN, *map(on_rerun_of, reruns.accepted)):
-            wait_start(main, batch.number, batch.head, on, now)
+        wait_start(main, batch.number, batch.head, ON_RERUN, now)
         run.left.waited[batch.base] = WaitedPr(batch.number, batch.head, batch=True)
     if reruns.unanswered:
         wait_start(main, batch.number, batch.head, ON_RERUN_UNANSWERED, now)

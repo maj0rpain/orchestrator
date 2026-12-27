@@ -9,11 +9,9 @@ several issues together (step_claims), what the step rests on read again under
 it (still_due), and released with no word (step_claim_release) or by a stop
 (step_stop), the tick's one way to run a stop beneath that (stop_contained), which
 tells the status file's QueueStatus (orch/queue_status.py) of each stop that landed, so
-that no step tells it itself. For a failing base branch and a failed merge batch it asks
-GitHub for the rerun of their failed Actions jobs (failed_jobs_rerun). For the two kinds
-of step that sync a PR, a merge queue step and a recovery sync, it holds
-what an unfinished sync comes to: one left to a later tick
-(sync_unfinished), or a sync request for the conflict it stopped on
+that no step tells it itself. For the two kinds of step that sync a PR, a merge queue
+step and a recovery sync, it holds what an unfinished sync comes to: one left to a later
+tick (sync_unfinished), or a sync request for the conflict it stopped on
 (hit_conflict_sync_request), which the merge queue also files for one it finds
 with no sync (conflict_sync_request). The Queue steps module (orch/queue_steps.py)
 decides which of the merge queue's steps are due, and autopilot.py's `tick`
@@ -22,7 +20,7 @@ which of the others; `autopilot run` uses the run and the pause too.
 from __future__ import annotations
 
 import os
-from typing import Any, Callable, Dict, List, NamedTuple, Optional, Sequence
+from typing import Any, Callable, NamedTuple, Optional, Sequence
 
 from orch import liveness
 from orch.autopilot_session import epoch_iso, github_pause
@@ -175,43 +173,6 @@ def still_due(what: str, step: str, holds: Callable[[], bool]) -> Optional[bool]
         warn("%s: could not %s: %s - the next tick tries again"
              % (what, step, gh_reason(failed.stderr)))
         return None
-
-
-class Reruns(NamedTuple):
-    """What asking GitHub to rerun Actions runs came to: the runs it <accepted>;
-    whether one is <unanswered>, or was not asked for since a GitHub pause holds; and
-    each run it <refused>, with its reason."""
-
-    accepted: List[int]
-    unanswered: bool
-    refused: Dict[int, str]
-
-
-def failed_jobs_rerun(tick_run: TickRun, fails: str, runs: Sequence[int]) -> Reruns:
-    """Asks GitHub to rerun the failed jobs of each of the Actions <runs>, for what
-    <fails>, as a message opens. A run refused or not answered is warned of. A
-    GitHub pause holding after a call ends the calls."""
-    accepted: List[int] = []
-    unanswered = False
-    refused: Dict[int, str] = {}
-    for run in runs:
-        try:
-            refusal = tick_run.gh.run_rerun_failed_jobs(run)
-        except GhFailed as failed:
-            warn("%s: GitHub did not answer the rerun of the failed jobs of Actions run %d: %s"
-                 " - the next tick asks again" % (fails, run, gh_reason(failed.stderr)))
-            unanswered = True
-            if github_paused(tick_run):
-                break
-            continue
-        if refusal is None:
-            stdout_write("%s: reran the failed jobs of Actions run %d\n" % (fails, run))
-            accepted.append(run)
-        else:
-            warn("%s: GitHub refused to rerun the failed jobs of Actions run %d: %s"
-                 % (fails, run, refusal))
-            refused[run] = refusal
-    return Reruns(accepted, unanswered, refused)
 
 
 def sync_unfinished(tick_run: TickRun, pr: int, head: str, base: str, on: WaitOn, why: str) -> str:
