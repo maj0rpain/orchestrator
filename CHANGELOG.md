@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.15.32
+
+The watcher no longer gives a PR up after two failed syncs that lie far apart (#6985). The hour after which it stops the issue, in the merge queue and for a recovery sync, ran by wall clock from the first failed sync, so time in which no sync was tried - the base was failing, the watcher was stopped, its host was suspended - counted as failing. Now a sync that fails more than an hour after the last failed one starts the hour again and is tried again by the next tick. A PR whose syncs do fail for an hour is still given up, with the same words. A wait file written before this change starts its hour again once.
+
+## 7.15.31
+
+The hooks' shared check for a prompt that names an entry point, `names_entry_point`, now takes the prompt, the names and an optional exact command, and builds the entry pattern from them itself (#7000). Before, each caller also passed a function that built the pattern, which could have been built from other names than the ones it passed. When a hook sends the planning message or lifts the edit guard does not change.
+
 ## 7.15.30
 
 Each host's tool names now stand on its row of the host table, `HOSTS` in `scripts/orch_py/orch/host.py`: its ask tool and, for Antigravity, its read, shell, write and edit tools (#7001). The hooks, the agent noun's tool map and the docs linter read them from there; before, each spelled its own copies. A new test compares the tool matchers of Antigravity's root `hooks.json` with that row, so a name changed on one side alone fails the suite. What the hooks answer, what an agent copy holds and what the docs linter reports do not change.

@@ -17,9 +17,11 @@ from conftest import (API_LIMIT, base_sha_of, before_first_call, commit_of, mark
 from test_autopilot_breakage_exemption import repairs
 from test_autopilot_merge import LABEL, record_text
 from test_autopilot_merge_queue import HOUR
-from test_autopilot_merge_sync import (NOON, UNANSWERED, WIDGET, OriginGh, SideFlow, SyncRepos,
-                                       conflicting, late, refused, refused_for_a_tick,
-                                       repositories, rewritten)
+from test_autopilot_merge_sync import (NOON, NOT_REACHED, UNANSWERED, WIDGET, OriginGh, SideFlow,
+                                       SyncRepos, base_failing_for_a_tick, conflicting, late,
+                                       refused, refused_for_a_tick, repositories, rewritten,
+                                       stop_left_unfinished, tick_unreached)
+from test_autopilot_session import refuse_replace_onto
 from test_autopilot_status_file import assert_running_as_on_origin, items
 from test_autopilot_tick import NOW, TickCountingGh, assert_untouched
 from test_review_base_ci import check
@@ -61,11 +63,6 @@ class Recovery(SyncRepos):
         now, failed."""
         self.seed.checks(flow.pr, "all", "failing")
         self.seed.commit_checks(self.pr_tip(flow), check("fail", "build", minute))
-
-    def ran(self, commit, bucket, minute=0):
-        """The check of the base commit <commit>, triggered at <minute>, came
-        to <bucket>."""
-        self.seed.commit_checks(commit, check(bucket, "build", minute))
 
     def merged_by_hand(self, flow=WIDGET):
         """Somebody merges main's tip into <flow>'s branch and pushes it."""
@@ -254,15 +251,6 @@ def test_a_sync_request_that_cannot_be_filed_is_filed_by_the_next_tick(t, capsys
     assert t.labels(7) == ["orch:done", "orch:sync"]
 
 
-def tick_unreached(t, seconds=0):
-    """A tick <seconds> past NOW whose push does not reach origin."""
-    t.after(seconds)
-    assert t.tick(push_through=unanswered_push(lands=False)) == 0
-
-
-NOT_REACHED = "for an hour it could not be synced with `main`; the last reason: " + UNANSWERED
-
-
 def test_an_hour_of_syncs_not_reaching_origin_makes_the_sync_stop(t):
     t.failing(WIDGET)
     for seconds in (0, 60, HOUR - 1):
@@ -278,11 +266,22 @@ def test_an_hour_of_syncs_not_reaching_origin_makes_the_sync_stop(t):
     assert t.labels(7) == ["orch:done"]
 
 
+def test_a_failed_sync_over_an_hour_after_the_last_one_starts_a_new_hour(t):
+    t.failing(WIDGET)
+    tick_unreached(t)
+    for seconds in (HOUR + 1, 2 * HOUR):
+        tick_unreached(t, seconds)
+        assert_untouched(t)
+
+    tick_unreached(t, 2 * HOUR + 1)
+    assert_sync_stopped(t, NOT_REACHED)
+
+
 def test_a_push_that_does_not_reach_origin_is_warned_of_and_made_by_the_next_tick(t, capsys):
     t.failing(WIDGET)
     before = t.pr_tip()
 
-    assert t.tick(push_through=unanswered_push(lands=False)) == 0
+    tick_unreached(t)
     assert t.pr_tip() == before
     assert_untouched(t)
     assert capsys.readouterr() == ("", (
@@ -439,21 +438,6 @@ def an_earlier_session_running(t, tick=tick_unreached):
     (t.proc / t.text("run/7.pid").split()[0] / "stat").unlink()
 
 
-def stop_left_unfinished(t, tick):
-    """The stop a <tick> makes on issue #7 fails at its first write, and its
-    claim, left held, is deleted by hand."""
-    t.seed.fail_times("adapter_issue_relabel", 1, "HTTP 502")
-    tick(t)
-    assert t.seed.claim_held(7)
-    t.gh.claim_delete(7)
-
-
-def base_failing_for_a_tick(t):
-    t.ran(t.main_tip, "fail")
-    assert t.tick() == 0
-    t.ran(t.main_tip, "pass")
-
-
 def pr_running_for_a_tick(t):
     t.seed.checks(12, "all", "pending")
     assert t.tick() == 0
@@ -578,9 +562,9 @@ def test_the_hour_starts_anew_at_the_same_head_after_a_tick_that_ended_it(t, bet
     between(t)
     stops = len(t.seed.comments_of(7))
 
-    tick_unreached(t, HOUR + 60)
+    tick_unreached(t, HOUR)
     assert (t.pr_tip(), t.labels(7), len(t.seed.comments_of(7))) == (head, ["orch:done"], stops)
-    tick_unreached(t, 2 * HOUR + 60)
+    tick_unreached(t, 2 * HOUR)
     assert_sync_stopped(t, NOT_REACHED, stops + 1)
 
 
@@ -640,17 +624,20 @@ def the_stop_at_the_limit_left_unfinished(t):
     stop_left_unfinished(t, lambda t: tick_unreached(t, HOUR))
 
 
-@pytest.mark.parametrize("between", [
-    passed_over_for_an_older_pr_on_its_base, claimed_by_another_watcher,
-    an_earlier_session_running, github_paused_before_its_turn,
-    a_failed_read_before_the_stop_at_the_limit, the_stop_at_the_limit_left_unfinished])
-def test_the_hour_runs_on_over_a_tick_that_leaves_the_pr_due_for_a_sync(t, between):
+# The last two fail a sync at the limit themselves: the next one, over an hour after the
+# first, makes the stop only where that failure was recorded.
+@pytest.mark.parametrize("between, seconds", [
+    (passed_over_for_an_older_pr_on_its_base, HOUR), (claimed_by_another_watcher, HOUR),
+    (an_earlier_session_running, HOUR), (github_paused_before_its_turn, HOUR),
+    (a_failed_read_before_the_stop_at_the_limit, HOUR + 60),
+    (the_stop_at_the_limit_left_unfinished, HOUR + 60)])
+def test_the_hour_runs_on_over_a_tick_that_leaves_the_pr_due_for_a_sync(t, between, seconds):
     t.failing(WIDGET)
     tick_unreached(t)
     between(t)
     assert_untouched(t)
 
-    tick_unreached(t, HOUR + 60)
+    tick_unreached(t, seconds)
     assert_sync_stopped(t, NOT_REACHED)
 
 
@@ -665,6 +652,25 @@ def test_a_start_of_the_hour_that_cannot_be_written_is_warned_of_and_makes_no_st
         assert_untouched(t)
         assert ("orch: could not write the wait file %s: PR #12 waits with no limit until it can"
                 " be\n" % blocked) in capsys.readouterr().err
+
+
+def test_a_failed_sync_that_cannot_be_recorded_is_warned_of_and_judged_by_the_run_on_file(
+        t, capsys, monkeypatch):
+    t.failing(WIDGET)
+    tick_unreached(t)
+    kept = t.path("recovery-wait", "12-" + t.pr_tip())
+    refuse_replace_onto(monkeypatch, kept)
+    unwritten = ("orch: could not write the wait file %s: PR #12 waits with no limit until it can"
+                 " be\n" % kept)
+    capsys.readouterr()
+
+    tick_unreached(t, HOUR - 1)
+    assert_untouched(t)
+    assert unwritten in capsys.readouterr().err
+
+    tick_unreached(t, HOUR)
+    assert_sync_stopped(t, NOT_REACHED)
+    assert unwritten in capsys.readouterr().err
 
 
 def test_a_start_that_cannot_be_removed_is_warned_of_and_removed_by_a_later_tick(t, capsys):

@@ -37,21 +37,14 @@ from orch.host import ANTIGRAVITY, HOSTS
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from typing import Mapping, Pattern
+    from typing import Mapping
 
 SKILL = "orch-quick-implement"
 
 
-def lift_trigger() -> Pattern[str]:
-    """The pattern of a prompt naming SKILL, built by core from (SKILL,)
-    each time it is called, with no cache."""
-    return core.entry_pattern((SKILL,))
-
-
 def _names_lift(prompt: str) -> bool:
-    """Whether <prompt> names SKILL as an entry point: lift_trigger, searched
-    only once the prompt holds SKILL."""
-    return core.names_entry_point(prompt, lift_trigger, (SKILL,))
+    """Whether <prompt> names SKILL as an entry point."""
+    return core.names_entry_point(prompt, (SKILL,))
 
 
 def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
