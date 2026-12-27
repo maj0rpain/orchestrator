@@ -32,10 +32,9 @@ It also holds the CI gate `pr ready` and `review ready` run before they
 mark a PR ready (ci_ready_gate), with the helpers under it - which checks count
 (ci_counted_scopes, and ci_counted, its one look that always asks the
 required scope), one look at them (ci_counted_probe), its classification
-(ci_classify) and the unreachable verdict (ci_unreachable) - each as the
-bash noun's were, messages included. Every classification is a Verdict
-record, its word one of the VERDICT_* words and its details unindented,
-turned into the lines printed only by its lines().
+(ci_classify) and the unreachable verdict (ci_unreachable). Every
+classification is a Verdict record, its word one of the VERDICT_* words and
+its details unindented, turned into the lines printed only by its lines().
 """
 from __future__ import annotations
 
@@ -157,12 +156,11 @@ def ci_unreachable(detail: str) -> Verdict:
 
 
 def ci_classify(checks: Optional[List[Check]], stderr: str) -> Verdict:
-    """One read of a PR's checks classified, as bash's ci_classify was, its
-    bash copy gone, into a Verdict. <checks> is None for a read that failed,
-    with gh's <stderr>: unreachable, its detail the reason. No checks is
-    none; any failed or cancelled check is failing, each name a detail, as it
-    is, "" for a check with no name; else any pending one is pending; else
-    green."""
+    """One read of a PR's checks classified into a Verdict. <checks> is None
+    for a read that failed, with gh's <stderr>: unreachable, its detail the
+    reason. No checks is none; any failed or cancelled check is failing, each
+    name a detail, as it is, "" for a check with no name; else any pending one
+    is pending; else green."""
     if checks is None:
         return ci_unreachable(gh_reason(stderr))
     if not checks:
