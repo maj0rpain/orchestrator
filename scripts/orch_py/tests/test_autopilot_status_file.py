@@ -559,9 +559,7 @@ def test_an_issue_the_tick_picks_up_started_when_its_claim_on_origin_says(p):
     p.ticking()
 
     assert p.tick() == 0
-    [claim] = claims_read_or_die(fake(p.seed))
-    assert [(item["issue"], item["started_at"]) for item in items(p, "running")] == [
-        (7, claim.started)]
+    assert_running_as_on_origin(p, 7)
 
 
 def test_a_sync_request_past_the_sync_slots_waits_for_a_place_as_sync(p):

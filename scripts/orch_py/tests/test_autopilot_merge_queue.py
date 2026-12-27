@@ -1620,13 +1620,13 @@ def test_a_usage_pause_file_that_cannot_be_read_does_not_hold_the_look(t, monkey
 
 def test_a_github_limit_a_look_meets_is_recorded_and_ends_the_looks(t):
     two_waiting(t)
-    status = t.text("status.json")
+    before = t.text("status.json")
     t.seed.checks(13, "all", "green")
     t.seed.fail_times(LOOK, 1, API_LIMIT + "\n")
 
     assert between(t) == [LOOK]
     assert t.text("github-limit") is not None
-    assert t.text("status.json") == status
+    assert t.text("status.json") == before
     assert t.merged(13) == [False]
 
 
