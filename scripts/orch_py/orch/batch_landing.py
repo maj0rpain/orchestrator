@@ -5,15 +5,17 @@ whether GitHub shows it as merged too. One still open then although its head is 
 its base is closed with a comment that says so. Until then such a PR is left as it
 is: the upkeep of the approvals, the merge queue and sync detection each pass it by.
 
-What is owed is kept in a landing record of this clone, <autopilot
-dir>/batch-landing/<batch PR's number>, a JSON object. The Batch step module
-(orch/batch_step.py) writes it just before the merge (landing_start), pays what
-it can once GitHub has answered that it merged (landing_pay), and drops the
-record where GitHub did not merge it (landing_drop). autopilot.py's `tick` does the rest
-from the records kept (landings_tend). Each comment is a marked comment naming
-the batch PR, looked for before it is posted, so none is posted twice. A lost
-record costs what is still owed, and the PRs of a merge that got no answer in the status
-file's list of merges.
+What is owed is kept in a landing record, a JSON record of the Clone record module
+(orch/clone_record.py) in the folder batch-landing by the batch PR's number. The
+Batch step module (orch/batch_step.py) writes it just before the merge
+(landing_start), pays what it can once GitHub has answered that it merged
+(landing_pay), and drops the record where GitHub did not merge it (landing_drop).
+autopilot.py's `tick` does the rest from the records kept (landings_tend). Each
+comment is a marked comment naming the batch PR, looked for before it is posted, so
+none is posted twice. A lost record costs what is still owed, and the PRs of a merge
+that got no answer in the status file's list of merges. So an unreadable one is
+warned of as it is dropped, and one dated in the future is kept, since dropping it
+would lose what is still owed.
 
 The record also names the issue and title of each PR and the time of the merge, from
 which landing_pay tells the tick's QueueStatus (orch/queue_status.py) of the PRs merged,
@@ -22,16 +24,14 @@ tells it nothing and is paid like any other.
 """
 from __future__ import annotations
 
-import json
-import os
-from typing import Callable, List, NamedTuple, Optional, Sequence
+from functools import partial
+from typing import Any, Callable, List, NamedTuple, Sequence
 
 from orch import comments
-from orch.autopilot_session import autopilot_dir
 from orch.base_ci import base_holds
 from orch.batch_pr import BatchPr
-from orch.common import (file_write_atomic, plain_number, read_text, rm_f_or_raise, stdout_write,
-                         warn)
+from orch.clone_record import JsonRecord, record_names
+from orch.common import plain_number, stdout_write, warn
 from orch.gh import GhFailed, gh_reason
 from orch.markdown import code_span
 from orch.marked_comment import marked_comment_write
@@ -47,6 +47,9 @@ CLOSED_KIND = "batch-closed"
 # seconds; and that time as its comment words it.
 LOOK_AFTER = 600
 LOOK_AFTER_WORDS = "ten minutes"
+# What a message calls a landing record, and the folder of them.
+LANDING_WORDS = "landing record"
+LANDINGS = "batch-landing"
 
 
 class Landing(NamedTuple):
@@ -72,14 +75,25 @@ class Landing(NamedTuple):
         return bool(self.unlooked) and now - self.at >= LOOK_AFTER
 
 
-def landings_dir(main: str) -> str:
-    """Where the landing records live under the main checkout <main>."""
-    return autopilot_dir(main) + "/batch-landing"
+def _landing_in(batch: int, kept: Any) -> Landing:
+    """The Landing of the batch PR #<batch> that the JSON value <kept> gives. Raises
+    ValueError, KeyError, TypeError or AttributeError where it gives none."""
+    prs = [FlowPr(issue, number, title) for issue, number, title in kept.get("prs", [])]
+    landing = Landing(batch, kept["base"], kept["commit"], kept["at"], list(kept["untold"]),
+                      list(kept["unlooked"]), prs)
+    texts = [landing.base, landing.commit, *(pr.title for pr in prs)]
+    numbers = [landing.at, *landing.untold, *landing.unlooked,
+               *(number for pr in prs for number in (pr.issue, pr.number))]
+    if not (all(isinstance(text, str) for text in texts)
+            and all(type(number) is int for number in numbers)):
+        raise ValueError("no landing: %r" % (kept,))
+    return landing
 
 
-def landing_path(main: str, batch: int) -> str:
-    """The landing record of the batch PR #<batch> under <main>."""
-    return "%s/%d" % (landings_dir(main), batch)
+def _landing_record(main: str, batch: int) -> JsonRecord[Landing]:
+    """The landing record of the batch PR #<batch> under the main checkout <main>."""
+    return JsonRecord(main, LANDING_WORDS, str(batch), partial(_landing_in, batch),
+                      folder=LANDINGS)
 
 
 def landing_start(main: str, batch: BatchPr, prs: Sequence[QueuedPr], at: int) -> Landing:
@@ -98,59 +112,29 @@ def _landing_keep(main: str, landing: Landing) -> None:
     if not (landing.untold or landing.unlooked):
         landing_drop(main, landing.batch)
         return
-    path = landing_path(main, landing.batch)
-    if not file_write_atomic(path, json.dumps(landing._asdict()) + "\n"):
-        warn("could not write the landing record %s: a PR of the batch PR #%d may get no comment"
-             " or stay open" % (path, landing.batch))
+    _landing_record(main, landing.batch).keep(
+        landing._asdict(),
+        "a PR of the batch PR #%d may get no comment or stay open" % landing.batch)
 
 
 def landing_drop(main: str, batch: int) -> None:
     """Drops the landing record of the batch PR #<batch> under <main>, where
     there is one."""
-    path = landing_path(main, batch)
-    try:
-        rm_f_or_raise(path)
-    except OSError as failed:
-        warn("could not remove the landing record %s: %s - the next tick tries again"
-             % (path, failed.strerror))
-
-
-def _landing_read(main: str, batch: int) -> Optional[Landing]:
-    """The Landing the record of the batch PR #<batch> under <main> holds, None
-    where it does not read as one."""
-    try:
-        kept = json.loads(read_text(landing_path(main, batch)) or "")
-        prs = [FlowPr(issue, number, title) for issue, number, title in kept.get("prs", [])]
-        landing = Landing(batch, kept["base"], kept["commit"], kept["at"], list(kept["untold"]),
-                          list(kept["unlooked"]), prs)
-    except (ValueError, RecursionError, KeyError, TypeError, AttributeError):
-        return None
-    texts = [landing.base, landing.commit, *(pr.title for pr in prs)]
-    if not all(isinstance(text, str) for text in texts):
-        return None
-    numbers = [landing.at, *landing.untold, *landing.unlooked,
-               *(number for pr in prs for number in (pr.issue, pr.number))]
-    return landing if all(type(number) is int for number in numbers) else None
+    _landing_record(main, batch).remove(" - the next tick tries again")
 
 
 def _landings_kept(main: str) -> List[Landing]:
     """The Landings whose records are kept under <main>, the oldest batch PR's
     first. A record that does not read as one is warned of and dropped."""
-    try:
-        names = os.listdir(landings_dir(main))
-    except FileNotFoundError:
-        return []
-    except OSError as failed:
-        warn("could not list the landing records in %s: %s - the next tick tries again"
-             % (landings_dir(main), failed.strerror))
-        return []
+    names = record_names(main, LANDING_WORDS, LANDINGS)
     landings = []
     # Any other name is a record being written, which a dead tick left.
     for batch in sorted(int(name) for name in names if plain_number(name)):
-        landing = _landing_read(main, batch)
+        record = _landing_record(main, batch)
+        landing = record.read()
         if landing is None:
-            warn("could not read the landing record %s: what was owed to the PRs of the batch PR"
-                 " #%d is given up" % (landing_path(main, batch), batch))
+            warn("could not read the %s %s: what was owed to the PRs of the batch PR #%d is given"
+                 " up" % (record.words, record.path, batch))
             landing_drop(main, batch)
         else:
             landings.append(landing)

@@ -2,19 +2,24 @@
 keeps of its clone, a file in the clone's autopilot directory, is named, read, dated,
 written, removed and listed.
 
-A record that is lost or unreadable, or whose epoch is no epoch or still to come, holds
-nothing, and one that cannot be written, removed or listed is warned of: none of them
-ends a tick. The module that keeps a record says what it holds and what losing it costs.
+A record that is lost or unreadable, whose epoch is no epoch or still to come, or whose
+JSON value its module cannot take, holds nothing, and one that cannot be written,
+removed or listed is warned of: none of them ends a tick. The module that keeps a record
+says what it holds and what losing it costs.
 """
 from __future__ import annotations
 
+import json
 import os
 import re
-from typing import List, Optional
+from typing import Any, Callable, Generic, List, Optional, TypeVar
 from urllib.parse import quote
 
 from orch.autopilot_session import autopilot_dir
 from orch.common import file_write_atomic, read_text, rm_f_or_raise, warn
+
+# What the decoder of a JSON record makes of the value it holds.
+T = TypeVar("T")
 
 # An epoch as a record's text spells it. Twelve digits at most: a longer number is no
 # epoch, and int may refuse it.
@@ -103,3 +108,27 @@ class EpochRecord(CloneRecord):
     def start(self, at: int, follows: str) -> bool:
         """Records the epoch <at>. Whether it succeeded, warned of as write does."""
         return self.write("%d\n" % at, follows)
+
+
+class JsonRecord(CloneRecord, Generic[T]):
+    """A record that holds one JSON value on one line, which <decode> turns into what
+    its module takes it for. A value that is not one, <decode> refuses with a
+    ValueError, TypeError, AttributeError or LookupError."""
+
+    def __init__(self, main: str, words: str, name: str, decode: Callable[[Any], T],
+                 folder: str = "") -> None:
+        super().__init__(main, words, name, folder)
+        self.decode = decode
+
+    def read(self) -> Optional[T]:
+        """What the record holds; None, silently, where it holds nothing."""
+        try:
+            return self.decode(json.loads(self.text()))
+        except (ValueError, RecursionError, TypeError, AttributeError, LookupError):
+            # A text nested too deep is a RecursionError.
+            return None
+
+    def keep(self, value: Any, follows: str) -> bool:
+        """Records <value>, which JSON can hold. Whether it succeeded, warned of as
+        write does."""
+        return self.write(json.dumps(value) + "\n", follows)

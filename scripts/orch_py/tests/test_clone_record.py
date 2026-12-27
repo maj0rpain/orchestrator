@@ -9,7 +9,7 @@ import os
 import pytest
 
 from conftest import read_only, unreadable
-from orch.clone_record import EpochRecord, record_names
+from orch.clone_record import EpochRecord, JsonRecord, record_names
 from orch.common import file_write
 
 NOW = 1_700_000_000
@@ -50,6 +50,52 @@ def test_an_epoch_record_that_cannot_be_read_holds_nothing(tmp_path, monkeypatch
     unreadable(monkeypatch, record.path)
 
     assert record.since(NOW) is None
+
+
+def look_record(main, decode=dict):
+    """A JSON record under the main checkout <main>, its value decoded by <decode>."""
+    return JsonRecord(str(main), "look record", "queue-look", decode)
+
+
+def test_a_json_record_kept_is_read_back_decoded_and_kept_as_one_line(tmp_path):
+    record = look_record(tmp_path, decode=lambda kept: set(kept["done"]))
+    assert record.keep({"done": [12, 13]}, "nothing is looked at")
+
+    assert record.read() == {12, 13}
+    kept = tmp_path / ".orchestrator" / "autopilot" / "queue-look"
+    assert kept.read_text() == '{"done": [12, 13]}\n'
+
+
+@pytest.mark.parametrize("text", [None, "", '{"done": [12', "[" * 100_000],
+                         ids=["lost", "empty", "cut short", "nested too deep"])
+def test_a_json_record_that_does_not_read_holds_nothing_and_is_not_told(tmp_path, capsys, text):
+    record = look_record(tmp_path)
+    if text is not None:
+        file_write(record.path, text)
+
+    assert record.read() is None
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("raised", [ValueError, TypeError, AttributeError, KeyError, IndexError])
+def test_a_json_record_its_decoder_refuses_holds_nothing_and_is_not_told(
+        tmp_path, capsys, raised):
+    def refusing(kept):
+        raise raised("no look record: %r" % (kept,))
+
+    record = look_record(tmp_path, decode=refusing)
+    record.keep({"done": []}, "nothing is looked at")
+
+    assert record.read() is None
+    assert capsys.readouterr().err == ""
+
+
+def test_a_json_record_that_cannot_be_read_holds_nothing(tmp_path, monkeypatch):
+    record = look_record(tmp_path)
+    record.keep({"done": []}, "nothing is looked at")
+    unreadable(monkeypatch, record.path)
+
+    assert record.read() is None
 
 
 def test_a_name_with_a_slash_is_one_file_in_its_folder(tmp_path):

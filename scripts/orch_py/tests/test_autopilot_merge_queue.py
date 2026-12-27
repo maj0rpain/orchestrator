@@ -15,8 +15,7 @@ import os
 
 import pytest
 
-from conftest import (API_LIMIT, CountingGit, before_first_call, iso, marker_of, orch_autopilot,
-                      unreadable)
+from conftest import API_LIMIT, CountingGit, before_first_call, iso, marker_of, orch_autopilot
 from orch.gh import Check, GhFailed, Merged
 from orch.gh_fake import SeededCheck
 from orch.git import GitFailure
@@ -1387,12 +1386,21 @@ def test_a_child_that_died_leaves_nothing_to_look_at(t):
     assert t.merged(12) == [False]
 
 
+def test_the_pr_of_a_look_record_in_the_format_on_disk_is_looked_at(t):
+    t.approved(7, 12)
+    t.seed.checks(12, "all", "pending")
+    t.put(LOOK_RECORD, '{"waited": {"main": [12, "%s", false]}, "settling": [], "done": []}\n'
+          % head_of(12))
+
+    assert between(t) == [LOOK]
+
+
 @pytest.mark.parametrize("text", [
-    None, "", "soon\n", "[]\n", '{"waited": {}, "settling": ["main"]}\n',
+    None, '{"waited": {}, "settling": ["main"]}\n',
     '{"waited": {"main": [12]}, "settling": ["main"], "done": []}\n',
     '{"waited": {"main": ["12", "abc"]}, "settling": ["main"], "done": []}\n',
     '{"waited": {}, "settling": [12], "done": []}\n',
-], ids=["lost", "empty", "no JSON", "no record", "cut", "no head", "no number", "no base"])
+], ids=["lost", "nothing done", "no head", "no number", "no base"])
 def test_with_a_look_record_that_does_not_read_nothing_is_looked_at(t, capsys, text):
     waiting(t)
     os.remove(t.path(LOOK_RECORD))
@@ -1401,13 +1409,6 @@ def test_with_a_look_record_that_does_not_read_nothing_is_looked_at(t, capsys, t
 
     assert between(t) == []
     assert capsys.readouterr().err == ""
-
-
-def test_with_a_look_record_that_cannot_be_read_nothing_is_looked_at(t, monkeypatch):
-    waiting(t)
-    unreadable(monkeypatch, t.path(LOOK_RECORD))
-
-    assert between(t) == []
 
 
 UNWRITTEN = ("orch: could not write the look record %s: the merge queue's PRs are not looked at"
@@ -1433,7 +1434,7 @@ def test_a_look_record_the_child_cannot_remove_is_warned_of_and_nothing_is_looke
     def refused(path):
         raise PermissionError(13, "Permission denied")
 
-    monkeypatch.setattr("orch.queue_look.rm_f_or_raise", refused)
+    monkeypatch.setattr("orch.clone_record.rm_f_or_raise", refused)
     assert between(t) == []
     assert capsys.readouterr().err == (
         "orch: could not remove the look record %s: Permission denied\n" % t.path(LOOK_RECORD))
