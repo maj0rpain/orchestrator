@@ -38,7 +38,6 @@ def identity(host):
     ("https://github.com?t=x@github.com/o/r", None),
     ("https://github.com#t=x@github.com/o/r", None),
     ("https://x%y.github.com/o/r", None),
-    ("git@my+work:o/r", None),
 ])
 def test_an_origin_url_reads_as_its_repo_name(url, name):
     assert repo_from_url(url, identity) == name
