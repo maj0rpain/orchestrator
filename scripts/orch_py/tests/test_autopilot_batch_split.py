@@ -20,7 +20,7 @@ from test_autopilot_merge_batch import Batches, assert_given_up, each_leaving, u
 from test_autopilot_merge_queue import (GRACE, HOUR, LOOK, ODD_NAMES, OLDER, PASSED,
                                         PENDING_TOO_LONG, RUNNING, TIP, between, fixture_at_tip,
                                         stop_text)
-from test_autopilot_status_file import status
+from test_autopilot_status_file import OperationsGh, status
 from test_autopilot_tick import NOW, TickCountingGh, head_of
 
 RERUN = "adapter_run_rerun_failed_jobs"
@@ -594,6 +594,21 @@ def test_a_suspect_set_aside_for_no_failure_of_its_checks_leaves_the_others_susp
     t.ticks(1)
     assert_blamed(t, 12)
     assert t.built == [[11, 12]]
+
+
+def test_no_batch_of_the_first_half_is_built_until_the_base_has_settled_after_a_merge(t):
+    t.eight(18)
+    t.ticks(4)
+    assert t.merged(11, 12, 13, 14) == [True] * 4
+    built, commits = list(t.built), dict(t.git.merged)
+
+    t.after(t.clock() - NOW + 29)
+    assert t.tick(gh_class=OperationsGh) == 0
+    assert LOOK not in t.gh.operations
+    assert (t.built, t.git.merged, t.git.origin) == (built, commits, {})
+
+    t.ticks(1)
+    assert t.built == [*built, [15, 16]]
 
 
 # --- a suspect that changes -------------------------------------------------------
