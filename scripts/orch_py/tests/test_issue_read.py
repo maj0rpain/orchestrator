@@ -180,6 +180,10 @@ def test_next_is_the_oldest_open_ready_issue_with_no_phase_label_parent_or_open_
     titled(seed, 108, "Blocker", "open", "needs-triage")
     seed.sub_issue(106, 102)
     seed.blocked_by(103, 108)
+    # The listing answers it all: a read of any one issue would fail the command.
+    for operation in ("issue_parent", "issue_blockers", "blockers", "issue_flow_row",
+                      "issue_state", "issue_state_labels"):
+        seed.fail("adapter_" + operation, GH_502)
 
     assert orch_issue(seed, "next") == 0
     assert capsys.readouterr() == ("106\tThe parent\n", "")
@@ -259,21 +263,6 @@ def test_a_failed_next_listing_exits_2_with_nothing_on_stdout(seed, capsys):
     assert capsys.readouterr() == (
         "", "orch: gh could not list the open issues labelled ready-for-agent:"
             " HTTP 502: Bad Gateway\n")
-
-
-def test_next_makes_no_per_issue_read(seed, capsys):
-    titled(seed, 141, "Sub", "open", "ready-for-agent")
-    titled(seed, 142, "Blocked", "open", "ready-for-agent")
-    titled(seed, 143, "The parent", "open", "needs-triage")
-    titled(seed, 144, "Unblocked", "open", "ready-for-agent")
-    seed.sub_issue(143, 141)
-    seed.blocked_by(142, 143)
-    for operation in ("issue_parent", "issue_blockers", "blockers", "issue_flow_row",
-                      "issue_state", "issue_state_labels"):
-        seed.fail("adapter_" + operation, GH_502)
-
-    assert orch_issue(seed, "next") == 0
-    assert capsys.readouterr() == ("144\tUnblocked\n", "")
 
 
 def test_next_with_no_repo_exits_2_with_the_remedy(seed, capsys):

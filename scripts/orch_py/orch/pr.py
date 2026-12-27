@@ -57,12 +57,15 @@ draft flag from the listing that finds the PR, where bash read the PR again for
 it and died `read PR #<n>`, exit 2, when that failed. Fifth, pr release closes
 only what merged since the last release PR was opened, which its
 nothing-to-close refusal names, where bash went through every merged PR, so a
-failed read of the merged release PRs is a death bash did not have; a git
-config that cannot be read stops pr release, and pr publish too, where bash
-read the base setting or the branch's recorded base as unset; and every PR
-listing goes to the issue-list limit and warns when it is cut there, where bash
-cut some at gh's own default and warned of none. What a gh failure's reason
-says apart from bash, orch/gh.py names.
+failed read of the merged release PRs is a death bash did not have; it reads
+the state of the referenced issues alone, and dies `gh could not read the state
+of the referenced issues` when that fails, where bash listed every open issue
+and died `gh could not list the open issues`; a git config that
+cannot be read stops pr release, and pr publish too, where bash read the base
+setting or the branch's recorded base as unset; and every PR listing goes to
+the issue-list limit and warns when it is cut there, where bash cut some at
+gh's own default and warned of none. What a gh failure's reason says apart from
+bash, orch/gh.py names.
 
 Bash cached the default branch for its process, so pr open's base fallback
 and its issue-line check - and pr publish's recorded base and its check, and
