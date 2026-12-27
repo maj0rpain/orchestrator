@@ -52,12 +52,13 @@ where bash went on to ask GitHub for a second (#5883); pr open reads a recorded
 PR once, one message for its failure, where bash read its state and its
 branches apart; the open-tickets refusal of both passes over a sub-issue of
 another repository, left out of the listing with a warning, where bash took its
-number as an open ticket of this repo's; and pr draft and pr ready take the
+number as an open ticket of this repo's; pr draft and pr ready take the
 draft flag from the listing that finds the PR, where bash read the PR again for
-it and died `read PR #<n>`, exit 2, when that failed. Fifth, pr release closes
-only what merged since the last release PR was opened, which its
-nothing-to-close refusal names, where bash went through every merged PR, so a
-failed read of the merged release PRs is a death bash did not have; a git
+it and died `read PR #<n>`, exit 2, when that failed; and pr ready refuses over
+a failed check with no name, said in words, where bash passed over it. Fifth,
+pr release closes only what merged since the last release PR was opened, which
+its nothing-to-close refusal names, where bash went through every merged PR, so
+a failed read of the merged release PRs is a death bash did not have; a git
 config that cannot be read stops pr release, and pr publish too, where bash
 read the base setting or the branch's recorded base as unset; and every PR
 listing goes to the issue-list limit and warns when it is cut there, where bash

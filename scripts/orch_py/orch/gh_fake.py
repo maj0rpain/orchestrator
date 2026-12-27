@@ -227,9 +227,9 @@ and 0 is kept:
                     PR #n's scripted checks answers for a scope, required
                     or all, one per line - green, failing, cancel,
                     external, tworuns, onerun, mixed, badrunid, comma,
-                    spaced, oddnames, pending, oddpending, nameless,
-                    unfinished, none, empty or boom - consumed one per call,
-                    the last repeating; absent, no checks. The
+                    spaced, oddnames, namelessfail, pending, oddpending,
+                    nameless, unfinished, none, empty or boom - consumed one
+                    per call, the last repeating; absent, no checks. The
                     listing of open PRs gives each PR's checks as the script
                     for all answers its next call, and the look at a PR as both
                     scripts do, consuming none
@@ -304,8 +304,8 @@ import socket
 import stat
 import time
 import zlib
-from typing import (Callable, Dict, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Tuple,
-                    Union)
+from typing import (Callable, Dict, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Set,
+                    Tuple, Union)
 
 from orch import gh as real
 from orch.autopilot_session import epoch_iso
@@ -382,6 +382,7 @@ CHECKS_ANSWERS = {
     "comma": [Check("fail", "build (linux, x64)", _RUNS + "/4242/job/77")],
     "spaced": [Check("fail", " build", _RUNS + "/4242/job/77"), Check("fail", "   ", "")],
     "oddnames": [Check("fail", "@octocat/build", _EXT_CI), Check("fail", "te`st", _EXT_CI)],
+    "namelessfail": [Check("fail", "", ""), Check("pass", "lint", _RUNS + "/1/job/1")],
     "pending": [Check("pending", "build", "")],
     "oddpending": [Check("pending", "@octocat/build", ""), Check("pending", "te`st", "")],
     "nameless": [Check("pending", "", "")],
@@ -2247,6 +2248,11 @@ class FakeGh:
                           "%s/%s/job/%s" % (_RUNS, check.run, check.job) if check.run else "",
                           int(check.attempt) if check.attempt else None)
             for check in stored])
+
+    def commits_with_checks(self, shas: Sequence[str]) -> Set[str]:
+        """Those of <shas> with a check stored."""
+        self._failing("adapter_commits_with_checks")
+        return {sha for sha in shas if _lines(_commit_checks_path(self.store, sha))}
 
     def prs_merged_by(self, shas: Sequence[str], base: str) -> List[int]:
         """The stored PRs merged into <base> whose merge commit is one of

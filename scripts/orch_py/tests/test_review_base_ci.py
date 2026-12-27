@@ -7,13 +7,14 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import (GITHUB_ORIGIN, NOW, FakeClock, answered, breakage_issue_body, hold_flow,
+from conftest import (CLAUDE, GITHUB_ORIGIN, NOW, FakeClock, answered, breakage_issue_body, hold_flow,
                       iso, orch_review, snapshot)
 from orch.base_ci import BASE_COMMITS
 from orch.gh_fake import SeededCheck
 from orch.git import GitFailure
 from orch.git_fake import FakeGit
-from orch.repo import REPO_REMEDY
+from orch.repo import REPO_REMEDY, RepoPin
+from test_autopilot_base_ci import CountingGh
 
 HEAD = "a" * 40
 # The base's commits, newest first.
@@ -62,10 +63,10 @@ class Flow:
         self.seed.commit_checks(HEAD, check("fail", "build", minute, rerun),
                                 check("pass", "lint", minute))
 
-    def base_ci(self, capsys, *argv, clock=None, git=None):
+    def base_ci(self, capsys, *argv, clock=None, git=None, gh=None):
         """`review base-ci <argv>`: its exit code, stdout and stderr."""
         return answered(capsys, orch_review(self.seed, self.root, "base-ci", *argv,
-                                            git=git or self.git, clock=clock))
+                                            git=git or self.git, clock=clock, gh=gh))
 
 
 @pytest.fixture
@@ -170,8 +171,10 @@ def test_a_base_commit_with_no_checks_is_passed_over_as_the_tested_one(flow, cap
     flow.seed.commit_checks(OLDER, check("fail", "suite", 10))
     flow.seed.commit_checks(OLDEST, check("pass", "suite", 0))
     flow.pr_failed(15)
+    gh = CountingGh(flow.seed.store, CLAUDE, pin=RepoPin(CLAUDE, flow.git), sleep=lambda _: None)
 
-    assert flow.base_ci(capsys) == (1, words("failing", OLDER, "suite"), "")
+    assert flow.base_ci(capsys, gh=gh) == (1, words("failing", OLDER, "suite"), "")
+    assert [sha for sha in gh.commits_read if sha != HEAD] == [TIP, OLDER, OLDEST]
 
 
 def test_the_latest_triggered_of_the_failed_counted_checks_times_the_pr(flow, capsys):
@@ -338,7 +341,7 @@ def test_a_failed_read_is_unreachable_for_the_fix_s_pr_too(flow, capsys, operati
 
 
 @pytest.mark.parametrize("operation", ["adapter_pr_refs", "adapter_pr_checks",
-                                       "adapter_commit_checks"])
+                                       "adapter_commits_with_checks", "adapter_commit_checks"])
 def test_a_read_github_fails_is_unreachable_with_its_reason(flow, capsys, operation):
     flow.base(TIP, contained=TIP)
     # Unreachable is told before the base's own failure.
