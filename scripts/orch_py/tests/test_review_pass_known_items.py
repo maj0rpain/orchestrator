@@ -242,6 +242,43 @@ def test_with_no_entry_either_heading_reads_none(seed, git, files_dir, issue):
         "## Deviations", "None.", "## Known items", "None.")
 
 
+@pytest.fixture
+def deviations_side(seed, git, files_dir, issue):
+    """Runs known-items on a deviations file holding <record>, answering what
+    the written file has under `## Deviations`."""
+    def written(record):
+        (files_dir / "dev.md").write_text(record)
+        assert known_items(seed, git, "21", str(files_dir / "known.md"),
+                           "--deviations", str(files_dir / "dev.md")) == 0
+        text = (files_dir / "known.md").read_text()
+        return text[len("## Deviations\n"):text.index("## Known items\n")]
+    return written
+
+
+@pytest.mark.parametrize("marker", ["-", "- "], ids=["bare", "trailing-space"])
+def test_an_empty_bullet_alone_is_no_entry(deviations_side, marker):
+    assert deviations_side(lines(marker)) == "None.\n"
+
+
+def test_an_empty_bullet_between_two_others_costs_neither(deviations_side):
+    assert deviations_side(lines("- Kept the cache", "- ", "- Built the key,", "  from the slug")) \
+        == lines("- Kept the cache", "- Built the key, from the slug")
+
+
+def test_a_bullet_whose_text_starts_on_its_next_line_is_one_entry(deviations_side):
+    assert deviations_side(lines("-", "  Built the key from the slug,", "  not from the member")) \
+        == lines("- Built the key from the slug, not from the member")
+
+
+def test_a_bullet_whose_next_line_text_is_none_is_dropped(deviations_side):
+    assert deviations_side(lines("-", "  None.")) == "None.\n"
+
+
+def test_a_lone_dash_in_a_code_fence_stays_fence_text(deviations_side):
+    assert deviations_side(lines("- Kept a fence:", "```", "-", "```", "- Kept the cache")) \
+        == lines("- Kept a fence: ``` - ```", "- Kept the cache")
+
+
 def test_issue_rulings_drop_none_and_lose_a_leading_bullet(seed, git, files_dir, issue):
     seed.comment(21, "pat", "2026-10-07T09:00:00Z", RULING + " None.")
     seed.comment(21, "pat", "2026-10-08T09:00:00Z", RULING + " - foo")
