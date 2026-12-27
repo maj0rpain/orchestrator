@@ -1618,7 +1618,7 @@ def listed_parent(own: Optional[str], number: Optional[int],
 
 # The connection of an issue's blockers, foreign ones included, as every GraphQL
 # read of them opens it: in the order the links were added, which is the order
-# the REST blocker listings answer. The first 100 are every one: GitHub allows
+# the REST blocker listing answers. The first 100 are every one: GitHub allows
 # an issue 50 blockers.
 BLOCKED_BY_CONNECTION = (
     "blockedBy(first: 100, orderBy: {field: DEPENDENCY_ADDED_AT, direction: ASC})")
@@ -1824,9 +1824,8 @@ TITLED_ROWS_QUERY = (
     " { repository(owner: $owner, name: $name) { nameWithOwner"
     " issues(states: OPEN, labels: [$label],"
     " orderBy: {field: CREATED_AT, direction: ASC}, first: 100, after: $endCursor)"
-    " { pageInfo { hasNextPage endCursor } nodes { number state title"
-    " labels(first: 100) { nodes { name } } "
-    + BLOCKED_BY_SELECTION + " " + PARENT_SELECTION + " } } } }"
+    " { pageInfo { hasNextPage endCursor } nodes { "
+    + FLOW_ROW_SELECTION + " " + PARENT_SELECTION + " } } } }"
 )
 TITLED_ROWS_JQ = (
     LISTED_ISSUES_JQ + " | [.number, .state, .title, [.labels.nodes[].name], "

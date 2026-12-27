@@ -515,6 +515,7 @@ def test_a_reported_worktree_whose_rebase_stopped_without_a_conflict_is_reset_th
     work(ticket7_repo, "other.txt", "landed-first")
     run_git_failing(wt, "rebase", "-q", "--exec", "false", TICKET_PARENT)
     assert rebasing(wt)
+    seed.fail("adapter_issue_state", GH_502)
 
     assert reclaim(seed) == 0
 
@@ -615,26 +616,13 @@ def test_a_collapsed_ticket_already_landed_keeps_its_report_and_the_spec_open(ti
                                                                               capsys):
     reclaim_setup(ticket_repo, seed, capsys, 0)
     save_report(ticket_repo, SPEC)
+    seed.fail("adapter_issue_state", GH_502)
 
     assert reclaim(seed) == 0
 
     assert capsys.readouterr() == ("ticket #90 already landed\n", "")
     assert report_path(ticket_repo, SPEC).read_text() == "Ticket: #90\n"
     assert seed.state_of(SPEC) == "OPEN"
-
-
-def test_a_closed_spec_issue_s_saved_report_still_makes_it_a_leftover_its_state_never_read(
-        ticket_repo, seed, capsys):
-    reclaim_setup(ticket_repo, seed, capsys, 0)
-    seed.issue(SPEC, "closed")
-    save_report(ticket_repo, SPEC)
-    seed.fail("adapter_issue_state", GH_502)
-    gh = CloseReasonsRecorded(seed)
-
-    assert orch_ticket(seed, "reclaim", str(SPEC), gh=gh) == 0
-
-    assert capsys.readouterr() == ("ticket #90 already landed\n", "")
-    assert gh.closes == []
 
 
 def test_reclaim_leaves_the_local_issue_a_foreign_sub_issue_shares_its_number_with(
@@ -664,18 +652,6 @@ def test_a_failed_close_dies_naming_the_ticket_touching_no_later_leftover(ticket
     assert died_of(capsys, lambda: reclaim(seed)) == (
         1, "", "orch: gh could not close ticket #7: HTTP 502: Bad Gateway\n")
     assert (has_worktree(ticket7_repo, 8), seed.state_of(8)) == (True, "OPEN")
-
-
-def test_a_leftover_the_listing_holds_is_closed_with_no_state_read_of_its_own(ticket7_repo, seed,
-                                                                              capsys):
-    reclaim_setup(ticket7_repo, seed, capsys, 1)
-    save_report(ticket7_repo, 7)
-    seed.fail("adapter_issue_state", GH_502)
-
-    assert reclaim(seed) == 0
-
-    assert capsys.readouterr() == ("merged ticket #7\nclosed ticket #7\n" + removed(7), "")
-    assert seed.state_of(7) == "CLOSED"
 
 
 def test_a_leftover_the_listing_lacks_whose_state_read_fails_once_merged_is_closed_by_a_rerun(
