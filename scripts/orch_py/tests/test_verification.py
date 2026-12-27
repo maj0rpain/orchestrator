@@ -656,7 +656,7 @@ def test_a_stale_live_run_whose_group_survives_the_kill_is_refused(
     signalling_nothing_to(monkeypatch, group)
     (repo / "README.md").write_text("edited\n")
 
-    code = verify(repo, "run", command, ORCH_VERIFICATION_GRACE="0.1")
+    code = verify(repo, "run", command, ORCH_VERIFICATION_GRACE="0.01")
 
     assert (code, capsys.readouterr().err) == (
         1, "orch: the stale run of this command (process group %d) could not be stopped"
@@ -679,7 +679,7 @@ def test_the_orphan_sweep_drops_a_record_whose_group_survives_the_kill_warning_o
     git(repo, "worktree", "remove", "--force", str(wt))
     signalling_nothing_to(monkeypatch, group)
 
-    code = verify(repo, "run", "true", ORCH_VERIFICATION_GRACE="0.1")
+    code = verify(repo, "run", "true", ORCH_VERIFICATION_GRACE="0.01")
 
     assert (code, capsys.readouterr().err, records(repo)) == (
         0, "orch: the run in %s (process group %d) could not be stopped - its record is"
@@ -1253,7 +1253,7 @@ def test_a_replacement_whose_group_survives_the_kill_keeps_its_record_and_dies_a
     record = bash_record(repo, "true", state="stale\n", replaced="\n", pid=proc_record(group))
     signalling_nothing_to(monkeypatch, group)
 
-    code = verify(repo, "run", "true", ORCH_VERIFICATION_GRACE="0.1")
+    code = verify(repo, "run", "true", ORCH_VERIFICATION_GRACE="0.01")
 
     assert (code, capsys.readouterr().err, records(repo)) == (
         1, "orch: the stale run of this command (process group %d) could not be stopped"

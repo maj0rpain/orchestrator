@@ -340,7 +340,7 @@ def test_a_failed_read_is_unreachable_for_the_fix_s_pr_too(flow, capsys, operati
 # --- a read that fails ------------------------------------------------------------
 
 
-@pytest.mark.parametrize("operation", ["adapter_pr_refs", "adapter_pr_checks",
+@pytest.mark.parametrize("operation", ["adapter_pr_state_refs", "adapter_pr_checks",
                                        "adapter_commits_with_checks", "adapter_commit_checks"])
 def test_a_read_github_fails_is_unreachable_with_its_reason(flow, capsys, operation):
     flow.base(TIP, contained=TIP)
