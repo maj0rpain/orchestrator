@@ -194,14 +194,20 @@ def collation_key(path: bytes):
     return (locale.strxfrm(os.fsdecode(path)), path)
 
 
+def covered_files(root: StrOrBytesPath) -> List[bytes]:
+    """The path, inside <root>, of every covered file under <root>, a
+    directory, in the order the locale's collation gives them."""
+    return sorted((rel for rel in _candidates(os.fsencode(root))
+                   if b"\n" not in rel and covered(rel)),
+                  key=collation_key)
+
+
 def root_findings(root: StrOrBytesPath) -> List[bytes]:
-    """The findings of every covered file under <root>, a directory, in the
-    order the locale's collation gives their paths."""
+    """The findings of every covered file under <root>, a directory, in
+    covered_files' order."""
     top = os.fsencode(root)
-    names = sorted((rel for rel in _candidates(top) if b"\n" not in rel and covered(rel)),
-                   key=collation_key)
     findings: List[bytes] = []
-    for rel in names:
+    for rel in covered_files(top):
         findings.extend(_file_findings(top, rel))
     return findings
 

@@ -8,9 +8,14 @@ itself, across two calls. A run that is only a test's starting state is
 planted as a record (bash_record); real processes stay wherever process
 lifetime is what is tested. A group surviving the KILL, which no
 real process can show, is made with os.killpg monkeypatched to signal
-nothing. Two refusals run on FakeGit instead: a git config git cannot read,
-since a real broken config fails an earlier read before the ceiling read, and
-a working tree git cannot read, since a file's mode denies root nothing."""
+nothing. The cases of how often a waiting call looks at its run put the
+module on a clock only its own sleeps move (on_clock). Those of them that need
+the runner alive, or found dead, at a chosen moment of that clock answer the
+liveness reads themselves (on_clock's <alive>), since a real process lives and
+dies in real time. Two refusals run on FakeGit instead: a git config git
+cannot read, since a real broken config fails an earlier read before the
+ceiling read, and a working tree git cannot read, since a file's mode denies
+root nothing."""
 from __future__ import annotations
 
 import os
@@ -19,11 +24,13 @@ import subprocess
 import sys
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 
 from conftest import (
     VERIFICATION_KNOBS,
+    FakeClock,
     before_first_call,
     committed,
     died_of,
@@ -64,6 +71,9 @@ REPLACED_TWICE = ("orch: the working tree changed under two runs of this command
 DISCARDED = ("orch: the working tree is not the one this command's finished run was on - its"
              " result is discarded and the command run again\n")
 STILL = "orch: still running after 0.05s - run the same command again\n"
+
+# The line a call dies with when its run ended leaving no status.
+ENDED = "orch: the run ended without a status - run the same command again\n"
 
 
 def one_commit_repo(root):
@@ -323,11 +333,79 @@ def test_a_run_of_another_command_is_left_alone(repo, tmp_path, capsys):
         0, "other\n", 75, False, 1)
 
 
-def test_a_call_waiting_on_a_run_whose_runner_died_dies_saying_so(repo, capsys):
+def on_clock(monkeypatch, alive=None, on_sleep=None):
+    """Puts the verification module on a FakeClock that starts at 0 and that
+    only the module's own sleeps move, each followed by <on_sleep> when given;
+    the time of day, which a record's age is read against, stays real. Its
+    liveness reads are answered by <alive>, handed the clock's time, or by the
+    real reader when None. The clock, and the list its time at each liveness
+    read is added to."""
+    clock, reads, real = FakeClock(now=0.0, on_sleep=on_sleep), [], verification.record_alive
+
+    def read(record, env):
+        reads.append(clock.now)
+        return real(record, env) if alive is None else alive(clock.now)
+
+    monkeypatch.setattr(verification, "time", SimpleNamespace(
+        monotonic=clock, sleep=clock.sleep, time=time.time))
+    monkeypatch.setattr(verification, "record_alive", read)
+    return clock, reads
+
+
+@pytest.mark.parametrize("attached, block, interval, expected", [
+    (False, "2.5", "0.25", [0, 1, 2, 2.5]),
+    (True, "2.5", "0.25", [0, 0, 1, 2, 2.5]),
+    (False, "0.5", "0.25", [0, 0.5]),
+    (False, "5", "2", [0, 2, 4, 5]),
+], ids=["started", "attached", "block-under-a-second", "interval-over-a-second"])
+def test_a_waiting_call_reads_liveness_once_a_second_and_when_its_block_is_spent(
+        repo, tmp_path, capsys, monkeypatch, attached, block, interval, expected):
+    command = endless(tmp_path)
+    if attached:
+        started(capsys, repo, tmp_path, command)
+    _, reads = on_clock(monkeypatch)
+
+    code = verify(repo, "run", command, ORCH_WAIT_BLOCK=block,
+                  ORCH_VERIFICATION_INTERVAL=interval)
+
+    assert (code, reads) == (75, expected)
+
+
+def test_a_call_waiting_on_a_run_whose_runner_died_dies_saying_so(repo, capsys, monkeypatch):
+    monkeypatch.setattr(verification, "LIVENESS_TURN", 0.005)
+
     code = verify(repo, "run", "kill -KILL 0")
 
-    assert (code, capsys.readouterr().err, records(repo)) == (
-        1, "orch: the run ended without a status - run the same command again\n", [])
+    assert (code, capsys.readouterr().err, records(repo)) == (1, ENDED, [])
+
+
+def test_a_runner_found_dead_only_as_the_block_is_spent_is_never_said_to_be_still_running(
+        repo, capsys, monkeypatch):
+    bash_record(repo, "true", pid=DEAD_RUNNER)
+    clock, _ = on_clock(monkeypatch, alive=lambda now: now < 2.5)
+
+    code = verify(repo, "run", "true", ORCH_WAIT_BLOCK="2.5", ORCH_VERIFICATION_INTERVAL="0.25")
+
+    assert (code, capsys.readouterr(), records(repo), clock.now) == (1, ("", ENDED), [], 2.5)
+
+
+def write_status(record):
+    (record / "status").write_text("0\n")
+
+
+@pytest.mark.parametrize("between, outcome", [
+    (write_status, (0, ("done\n", ""))),
+    (shutil.rmtree, (1, ("", ENDED))),
+], ids=["status-written", "record-removed"])
+def test_a_run_s_end_between_two_liveness_reads_is_noticed_on_the_next_turn(
+        repo, capsys, monkeypatch, between, outcome):
+    record = bash_record(repo, "true", pid=DEAD_RUNNER, out="done\n", err="")
+    clock, reads = on_clock(monkeypatch, alive=lambda now: True,
+                            on_sleep=lambda count: between(record))
+
+    code = verify(repo, "run", "true", ORCH_WAIT_BLOCK="2.5", ORCH_VERIFICATION_INTERVAL="0.25")
+
+    assert ((code, capsys.readouterr()), clock.now, reads) == (outcome, 0.25, [0, 0])
 
 
 def test_a_run_whose_runner_died_is_met_by_a_fresh_run(repo, tmp_path, capsys):
@@ -896,7 +974,7 @@ def test_a_runner_whose_identity_token_is_rewritten_stops_and_its_waiting_call_d
     assert watch_stop(tmp_path, record, group) == WATCH_STOPPED
     waiting.join(timeout=5)
     assert (waited, capsys.readouterr().err) == (
-        [1], "orch: the run ended without a status - run the same command again\n")
+        [1], ENDED)
 
 
 def identity(root):

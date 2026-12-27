@@ -26,6 +26,13 @@ Steps 1 to 4 below run at the start of every round, as **Rounds** says.
    If it dies, stop and relay its message - when an active flow holds this
    issue, the message names the command to run instead. This is the review's
    only read of `state.json`, and it goes through `orch.sh`.
+   It also refuses, with or without `--carry`, while the directory holds a
+   round whose apply died: the message names what landed, the command that
+   resumes the round and how to drop it. The human chooses between the two;
+   never resume the round or delete the directory unasked.
+   When an unfinished round's writes landed but it has no saved answer to
+   resume from, `begin` starts it over and warns on stderr which writes
+   landed: relay the warning, and go on.
 2. **Fetch**: `bash "$ORCH" issue fetch <issue> <dir>/spec.md`, opened
    with the Read tool wherever this session reads it, never `cat`. A failure
    stops the review: say what blocked it. There is no flow to abort,

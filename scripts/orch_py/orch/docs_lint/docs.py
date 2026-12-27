@@ -9,11 +9,11 @@ import os
 import re
 from typing import List, Pattern
 
-from orch.common import SPACE, file_lines
-from orch.docs_lint.markdown import (NotRead, file_text, judge_files, md_section,
-                                     md_section_first_block, read_file, relative,
+from orch.common import SPACE
+from orch.docs_lint.markdown import (NotRead, judge_files, md_section, md_section_first_block,
+                                     not_read_finding, read_file, relative,
                                      skill_and_agent_tree_files, sorted_glob, text_lines,
-                                     tree_files, unread_finding)
+                                     tree_files)
 from orch.space_class import SPACE_CLASS
 
 # --- docs/ paths resolve (#901) -----------------------------------------------
@@ -30,8 +30,7 @@ DOCS_PATH = re.compile("(^|[^A-Za-z0-9_./-]|[}>]/)docs/[A-Za-z0-9_./<>*-]*\\.md"
 def scan_docs_paths(root: str) -> List[str]:
     """Each docs/<path>.md a file under skills/ or agents/ names that does
     not exist, as "<file>:<line>: names missing <path>", one line per
-    naming. A file that cannot be read gives its unread finding instead, at
-    its place among the files."""
+    naming."""
     def judge(path: str, lines: List[str]) -> List[str]:
         found: List[str] = []
         for number, line in enumerate(lines, 1):
@@ -57,25 +56,29 @@ DRIVER_LOOP = "docs/driver-loop.md"
 LOOP_LABELS = ("**a. Entry check.**", "**b. Pick the path.**", "**c. Fill the free slots.**",
                "**d. As each report returns**", "**e. On a merge conflict**",
                "**f. Verify the combined branch**")
+# What an unread line names as unchecked, in the doc and outside it.
+LABELS_PART = "its driver loop step labels"
 
 
 def scan_driver_loop(root: str) -> List[str]:
     """For each loop step label in turn: a line when docs/driver-loop.md
     lacks it, then one per line of a file under skills/ or agents/ that
-    carries it. A file under skills/ or agents/ that cannot be read gives
-    its unread finding instead, or its missing line when it is gone by the
-    time it is read, all of them first, in file order."""
+    carries it. The doc's missing or unread line comes first and stands for
+    all its labels; the missing or unread lines of the files under skills/
+    and agents/ come next, in file order."""
     found: List[str] = []
-    doc = file_text(root + "/" + DRIVER_LOOP)
+    lacking: List[str] = []
+    doc = read_file(root, DRIVER_LOOP)
+    if isinstance(doc, NotRead):
+        found.append(not_read_finding(DRIVER_LOOP, doc, LABELS_PART))
+    else:
+        lacking = [label for label in LOOP_LABELS if not any(label in line for line in doc)]
     hits_by_label = {label: [] for label in LOOP_LABELS}
     for full in skill_and_agent_tree_files(root):
         rel = relative(root, full)
         lines = read_file(root, rel, text_lines)
-        if lines is NotRead.MISSING:
-            found.append(rel + ": missing")
-            continue
-        if lines is NotRead.UNREAD:
-            found.append(unread_finding(rel, "its driver loop step labels"))
+        if isinstance(lines, NotRead):
+            found.append(not_read_finding(rel, lines, LABELS_PART))
             continue
         for label in LOOP_LABELS:
             hits_by_label[label].extend(
@@ -84,7 +87,7 @@ def scan_driver_loop(root: str) -> List[str]:
                 if label in line
             )
     for label in LOOP_LABELS:
-        if label not in doc:
+        if label in lacking:
             found.append("%s: missing loop step label %s" % (DRIVER_LOOP, label))
         found.extend(hits_by_label[label])
     return found
@@ -100,10 +103,10 @@ def scan_driver_loop(root: str) -> List[str]:
 _AWK_FIELDS = re.compile("[ \t]+")
 
 
-def layout_paths(root: str) -> List[str]:
-    """The first word of each line of the Layout map's code block, as awk
-    splits it on blanks."""
-    block = md_section_first_block(file_lines(root + "/CONTRIBUTING.md"), "## Layout")
+def layout_paths(lines: List[str]) -> List[str]:
+    """The first word of each line of the Layout map's code block in <lines>,
+    as awk splits it on blanks."""
+    block = md_section_first_block(lines, "## Layout")
     words = (_AWK_FIELDS.split(line.strip(" \t")) for line in block)
     return [fields[0] for fields in words if fields[0]]
 
@@ -117,24 +120,29 @@ def files_under(root: str, folder: str) -> List[str]:
 def scan_layout_map(root: str) -> List[str]:
     """Each docs/*.md and docs/<dir>/ the Layout map does not list, as
     "CONTRIBUTING.md: the Layout map does not list <path>", a partly listed
-    directory followed by its unlisted files."""
+    directory followed by its unlisted files. A root with no docs directory
+    gives nothing, its CONTRIBUTING.md never read."""
     if not os.path.isdir(root + "/docs"):
         return []
-    listed = set(layout_paths(root))
-    unlisted = "CONTRIBUTING.md: the Layout map does not list "
-    found = [unlisted + relative(root, path) for path in sorted_glob(root, "docs/*.md")
-             if os.path.isfile(path) and relative(root, path) not in listed]
-    for path in sorted_glob(root, "docs/*/"):
-        folder = relative(root, path)
-        if not os.path.isdir(path) or folder in listed:
-            continue
-        files = files_under(root, folder)
-        missing = [name for name in files if name not in listed]
-        if missing == files:
-            found.append(unlisted + folder)
-        elif missing:
-            found.append("%s%s (unlisted: %s)" % (unlisted, folder, " ".join(missing)))
-    return found
+
+    def judge(contributing: str, lines: List[str]) -> List[str]:
+        listed = set(layout_paths(lines))
+        unlisted = contributing + ": the Layout map does not list "
+        found = [unlisted + relative(root, path) for path in sorted_glob(root, "docs/*.md")
+                 if os.path.isfile(path) and relative(root, path) not in listed]
+        for path in sorted_glob(root, "docs/*/"):
+            folder = relative(root, path)
+            if not os.path.isdir(path) or folder in listed:
+                continue
+            files = files_under(root, folder)
+            missing = [name for name in files if name not in listed]
+            if missing == files:
+                found.append(unlisted + folder)
+            elif missing:
+                found.append("%s%s (unlisted: %s)" % (unlisted, folder, " ".join(missing)))
+        return found
+
+    return judge_files(root, ("CONTRIBUTING.md",), "its Layout map", judge)
 
 
 # --- this repo's verification commands (#1980) --------------------------------
@@ -163,20 +171,22 @@ def scan_repo_verification(root: str) -> List[str]:
     and one for a Branch verification line outside the Testing section, each
     fault named once. Structure only, never wording
     (ADR-0027)."""
-    lines = file_lines(root + "/CLAUDE.md")
-    found: List[str] = []
-    body = md_section(lines, "## Testing")
-    if body is None:
-        body = []
-        found.append("CLAUDE.md: has no ## Testing section")
-    else:
-        if not any(_FULL_COMMAND.match(line) for line in body):
-            found.append("CLAUDE.md: the ## Testing section has no '%s: <command>' line" % FULL)
-    branch_lines = [line for line in lines if line.startswith(BRANCH)]
-    if not branch_lines:
+    def judge(path: str, lines: List[str]) -> List[str]:
+        found: List[str] = []
+        body = md_section(lines, "## Testing")
+        if body is None:
+            body = []
+            found.append(path + ": has no ## Testing section")
+        else:
+            if not any(_FULL_COMMAND.match(line) for line in body):
+                found.append("%s: the ## Testing section has no '%s: <command>' line" % (path, FULL))
+        branch_lines = [line for line in lines if line.startswith(BRANCH)]
+        if not branch_lines:
+            return found
+        if not all(_BRANCH_COMMAND.match(line) for line in branch_lines):
+            found.append(path + ": a 'Branch verification:' line has no command")
+        if sum(1 for line in body if line.startswith(BRANCH)) != len(branch_lines):
+            found.append(path + ": a 'Branch verification:' line is outside the ## Testing section")
         return found
-    if not all(_BRANCH_COMMAND.match(line) for line in branch_lines):
-        found.append("CLAUDE.md: a 'Branch verification:' line has no command")
-    if sum(1 for line in body if line.startswith(BRANCH)) != len(branch_lines):
-        found.append("CLAUDE.md: a 'Branch verification:' line is outside the ## Testing section")
-    return found
+
+    return judge_files(root, ("CLAUDE.md",), "its verification lines", judge)

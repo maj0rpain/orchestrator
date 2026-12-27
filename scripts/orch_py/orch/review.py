@@ -63,7 +63,7 @@ from orch.ci import (FAILING_BUCKETS, RUNS_SEGMENT, VERDICT_FAILING, VERDICT_GRE
 from orch.filed_finding import (FILED_AXES, FILED_SEVERITIES, FindingBody, category_for_axis,
                                 category_label, filing_labels_ready,
                                 finding_body_parse, finding_body_render, finding_flags_parse,
-                                finding_input_read, finding_location_check, needs_triage_label)
+                                finding_input_read, finding_location_check, triage_role_label)
 from orch.flow_state import (flow_state_file, recorded_number, require_state,
                              require_state_read, require_value, state_write_many)
 from orch.gh import GhFailed, adapter_of, gh_or_die, gh_reason
@@ -426,7 +426,8 @@ def _file(args: List[str], call: ReviewCall) -> None:
             die("the rendered body does not parse back: %s (given '%s', parsed '%s')"
                 % (field, value, parsed))
     triage = TriageLabels(lambda: call.checkout.directory).label("needs-triage")
-    filing_labels_ready(gh, [needs_triage_label(triage), category_label(category)], severity)
+    filing_labels_ready(gh, [triage_role_label("needs-triage", triage), category_label(category)],
+                        severity)
     # The title carries no severity prefix: the label holds it, where
     # triage can change it, and the title reads as an issue.
     n = gh_or_die("create the issue", gh.issue_create, title,
