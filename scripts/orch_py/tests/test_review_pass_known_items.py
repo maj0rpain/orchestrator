@@ -161,15 +161,22 @@ def test_a_pr_edited_on_the_web_reads_as_its_lf_twin(seed, git, files_dir, issue
     )
 
 
-def test_the_deviations_file_takes_the_place_of_the_pr_body_s_deviations(seed, git, files_dir, pr):
-    (files_dir / "dev.md").write_text(lines("- Built the key from the slug,",
-                                            "  not from the member"))
+@pytest.fixture
+def deviations_side(seed, git, files_dir, issue):
+    """Runs known-items on a deviations file holding <record>, answering what
+    the written file has under `## Deviations`."""
+    def written(record):
+        (files_dir / "dev.md").write_text(record)
+        assert known_items(seed, git, "21", str(files_dir / "known.md"),
+                           "--deviations", str(files_dir / "dev.md")) == 0
+        text = (files_dir / "known.md").read_text()
+        return text[len("## Deviations\n"):text.index("## Known items\n")]
+    return written
 
-    assert known_items(seed, git, "21", str(files_dir / "known.md"),
-                       "--deviations", str(files_dir / "dev.md")) == 0
-    text = (files_dir / "known.md").read_text()
-    assert text[:text.index("## Known items\n")] == lines(
-        "## Deviations", "- Built the key from the slug, not from the member")
+
+def test_the_deviations_file_takes_the_place_of_the_pr_body_s_deviations(deviations_side, pr):
+    assert deviations_side(lines("- Built the key from the slug,", "  not from the member")) \
+        == lines("- Built the key from the slug, not from the member")
 
 
 def test_a_fenced_heading_or_bullet_is_never_structure(seed, git, files_dir, pr):
@@ -240,19 +247,6 @@ def test_with_no_entry_either_heading_reads_none(seed, git, files_dir, issue):
                        "--deviations", str(files_dir / "empty.md")) == 0
     assert (files_dir / "known.md").read_text() == lines(
         "## Deviations", "None.", "## Known items", "None.")
-
-
-@pytest.fixture
-def deviations_side(seed, git, files_dir, issue):
-    """Runs known-items on a deviations file holding <record>, answering what
-    the written file has under `## Deviations`."""
-    def written(record):
-        (files_dir / "dev.md").write_text(record)
-        assert known_items(seed, git, "21", str(files_dir / "known.md"),
-                           "--deviations", str(files_dir / "dev.md")) == 0
-        text = (files_dir / "known.md").read_text()
-        return text[len("## Deviations\n"):text.index("## Known items\n")]
-    return written
 
 
 @pytest.mark.parametrize("marker", ["-", "- "], ids=["bare", "trailing-space"])
