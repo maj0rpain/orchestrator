@@ -1394,8 +1394,8 @@ orch.sh - deterministic operations for the orchestrator flow
                               loop, retire the implement handoff (orch.sh
                               handoff path review) into handoff/pre-redo-<n>/,
                               and step the flow back to implement - refuses
-                              unless the review loop has reached a terminal
-                              state
+                              unless the review loop ended in a bounded
+                              stop
   redo spec [--new-issue]     step the flow back to spec, keeping the existing
                               issue by default and retiring its ticket
                               breakdown (ticket retire) so the redone spec is
