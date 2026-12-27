@@ -1384,9 +1384,12 @@ class FakeGh:
                           editor=stored("editor", ""), renamer=stored("renamer", ""))
 
     def issue_state(self, n: int) -> str:
+        self._failing("adapter_issue_state")
+        return self._state_or_pull(n)
+
+    def _state_or_pull(self, n: int) -> str:
         """PULL for a PR the store holds or an issue number marked pull, the
         stored state otherwise."""
-        self._failing("adapter_issue_state")
         if os.path.isdir(_pr_path(self.store, n)):
             return "PULL"
         self._known(n)
@@ -1822,6 +1825,12 @@ class FakeGh:
         self._failing("adapter_issue_api_id")
         self._known(n)
         return str(n)
+
+    def issue_state_keeping_id(self, n: int) -> str:
+        """issue_state's answer. There is no id to keep: the fake's own writes
+        name the other issue by its number."""
+        self._failing("adapter_issue_state_keeping_id")
+        return self._state_or_pull(n)
 
     def sub_issue_link(self, parent: int, child: int) -> None:
         """The child appended to the parent's stored sub-issues, once."""

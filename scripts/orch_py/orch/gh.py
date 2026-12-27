@@ -109,6 +109,11 @@ BLOCKERS_JQ = ('.[] | "\\(.number)\\t\\(.state | ascii_upcase)\\t'
 # issue has no parent.
 ISSUE_PARENT_JQ = '"\\(.repository_url // "")\\t\\(.parent_issue_url // "")"'
 
+# An issue's state and id as issue_state_keeping_id reads them from its REST
+# object, which holds a pull_request only for a pull request's number.
+ISSUE_STATE_ID_JQ = ('[if has("pull_request") then "PULL" else (.state | ascii_upcase) end, .id]'
+                     ' | tojson')
+
 # An issue's authorship as the trust rule reads it - its author's login and
 # authorAssociation, its body's last editor and its title's latest renamer -
 # selected once, so the named and listed trust paths read the same fields: the
@@ -1152,6 +1157,13 @@ def field_labels(value: object) -> Tuple[str, List[str]]:
     listing that does not parse" on a value that is not one."""
     field, labels = _json_fields(value, _json_string, _json_strings)
     return field, labels
+
+
+def state_and_id(value: object) -> Tuple[str, int]:
+    """One decoded [state, id] array as the state and the id. Raises Unparsed
+    "gh answered a listing that does not parse" on a value that is not one."""
+    state, api_id = _json_fields(value, _json_string, _json_number)
+    return state, api_id
 
 
 def state_labels_body(value: object) -> Tuple[str, List[str], str]:
@@ -3478,12 +3490,24 @@ class Gh:
     def issue_api_id(self, n: int) -> str:
         """The issue's REST id, which the sub-issue and dependency writes name
         the other issue by - a caller that must have no read fail between its
-        writes calls this for each first. It never changes, so a successful
-        read is kept and #n is read once; a failed read keeps nothing and is asked again."""
+        writes calls this, or issue_state_keeping_id, for each first. It never
+        changes, so a successful read is kept and #n is read once; a failed
+        read keeps nothing and is asked again."""
         if n not in self._api_ids:
             answer = self._gh(["api", "repos/{owner}/{repo}/issues/%d" % n, "--jq", ".id"])
             self._api_ids[n] = answer.rstrip("\n")
         return self._api_ids[n]
+
+    def issue_state_keeping_id(self, n: int) -> str:
+        """issue_state's answer, OPEN, CLOSED or PULL, from one read of the
+        issue's REST object, whose id is kept as issue_api_id keeps it: a
+        write that names #n after this makes no id read. The state is never
+        kept, so each call asks again."""
+        state, api_id = json_record(self._gh(
+            ["api", "repos/{owner}/{repo}/issues/%d" % n, "--jq", ISSUE_STATE_ID_JQ]
+        ), state_and_id)
+        self._api_ids[n] = str(api_id)
+        return state
 
     def sub_issue_link(self, parent: int, child: int) -> None:
         """Links the child as a sub-issue of the parent."""

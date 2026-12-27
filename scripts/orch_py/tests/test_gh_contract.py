@@ -1226,6 +1226,40 @@ def test_an_api_id_read_that_failed_is_asked_again_by_the_next_write(fixture_gh)
     assert fixture_gh.argvs() == [api_id_argv(7), api_id_argv(7), BLOCKER_ADD]
 
 
+def state_and_id_argv(number):
+    return ["api", "repos/{owner}/{repo}/issues/%d" % number,
+            "--jq", '[if has("pull_request") then "PULL" else (.state | ascii_upcase) end, .id]'
+            ' | tojson']
+
+
+@pytest.mark.parametrize("state", ["OPEN", "CLOSED", "PULL"])
+def test_the_state_read_that_keeps_the_id_leaves_an_edge_write_no_id_read(fixture_gh, state):
+    fixture_gh.reply(state_and_id_argv(7), '["%s",9007]\n' % state)
+    fixture_gh.reply(BLOCKER_ADD, "{}\n")
+    gh = real_gh(fixture_gh)
+
+    assert gh.issue_state_keeping_id(7) == state
+    gh.blocker_add(5, 7)
+
+    assert fixture_gh.argvs() == [state_and_id_argv(7), BLOCKER_ADD]
+
+
+def test_a_second_state_read_that_keeps_the_id_asks_again(fixture_gh):
+    fixture_gh.reply(state_and_id_argv(7), '["OPEN",9007]\n', then=[('["CLOSED",9007]\n', "", 0)])
+    gh = real_gh(fixture_gh)
+
+    assert [gh.issue_state_keeping_id(7), gh.issue_state_keeping_id(7)] == ["OPEN", "CLOSED"]
+    assert fixture_gh.argvs() == [state_and_id_argv(7), state_and_id_argv(7)]
+
+
+@pytest.mark.parametrize("answer", ["", "null", '["OPEN"]', '["OPEN",null]', '[null,9007]',
+                                    '["OPEN","9007"]'])
+def test_a_state_and_id_that_do_not_parse_are_unparsed(fixture_gh, answer):
+    fixture_gh.reply(state_and_id_argv(7), answer + "\n")
+
+    assert_listing_unparsed(lambda: real_gh(fixture_gh).issue_state_keeping_id(7))
+
+
 OPEN_TITLES = ["api", "--paginate", "repos/{owner}/{repo}/issues?state=open&per_page=100",
                "--jq", '.[] | select(has("pull_request") | not) | "\\(.number)\\t\\(.title)"']
 

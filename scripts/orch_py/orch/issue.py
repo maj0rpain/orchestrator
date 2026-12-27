@@ -26,7 +26,7 @@ primitive: fold-in choreography belongs in the calling skill's prose.
 from __future__ import annotations
 
 import os
-from typing import List, Mapping, Optional, Tuple
+from typing import Callable, List, Mapping, Optional, Tuple
 
 from orch import audit, comments, marked_comment, standing, trust
 from orch.blockers import (blocker_args, blocker_usage, blockers_named, own_blockers, reference,
@@ -293,7 +293,10 @@ class Issue:
             die("issue #%d cannot be blocked by itself" % n)
         self.require_can_wait(n)
         # Every --by is read, for unblock too: one that is no issue is refused.
-        open_by = [b for b in by if self.state_of_issue(b) == "OPEN"]
+        # A write names its blocker by id. The adapter keeps each id read here,
+        # so no read is left to fail between two writes.
+        open_by = [b for b in by
+                   if self.state_of_issue(b, self.gh.issue_state_keeping_id) == "OPEN"]
         if block:
             loop = waiting_loop(self.gh, n, open_by)
             if loop is not None:
@@ -301,10 +304,6 @@ class Issue:
         what = "read the blockers of issue #%d" % n
         before = {row.number for row in gh_or_die(what, own_blockers, self.gh, n)}
         changing = [b for b in by if (b in before) != block]
-        # A write names its blocker by id. The adapter keeps each id read here,
-        # so no read is left to fail between two writes.
-        for b in changing:
-            gh_or_die("read the id of issue #%d" % b, self.gh.issue_api_id, b)
         for b in changing:
             if block:
                 gh_or_die("mark issue #%d as blocked by #%d" % (n, b), self.gh.blocker_add, n, b)
@@ -319,10 +318,10 @@ class Issue:
                      verified)
         return 0
 
-    def state_of_issue(self, n: int) -> str:
-        """Issue #n's state, OPEN or CLOSED; a pull request's number is
-        refused."""
-        state = gh_or_die("read issue #%d" % n, self.gh.issue_state, n)
+    def state_of_issue(self, n: int, read: Callable[[int], str]) -> str:
+        """Issue #n's state, OPEN or CLOSED, by <read>, the adapter's state
+        read to make; a pull request's number is refused."""
+        state = gh_or_die("read issue #%d" % n, read, n)
         if state == "PULL":
             die("#%d is a pull request, not an issue" % n)
         return state
@@ -331,7 +330,7 @@ class Issue:
         """Dies unless #n is an issue whose blockers a watcher heeds: open,
         and no ticket of a breakdown, whose edges are `ticket block`'s and
         whose parent issue is the one work starts by."""
-        if self.state_of_issue(n) == "CLOSED":
+        if self.state_of_issue(n, self.gh.issue_state) == "CLOSED":
             die("issue #%d is closed - its blockers can no longer change anything" % n)
         parent = gh_or_die("read issue #%d's parent" % n, self.gh.issue_parent, n)
         if parent is not None:
