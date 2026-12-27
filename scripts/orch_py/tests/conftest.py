@@ -2374,15 +2374,17 @@ def pause_of(main):
 def orch_spec_review(root, *argv, seed=None, env=None, clock=None, sleep=None):
     """`orch.sh spec-review <argv>` in-process, in a context made at the
     checkout at <root> (a FakeGit's toplevel, its common directory
-    <root>/.git), under <env> (empty when None), with the gh fake on
-    <seed>'s store when one is given, and the clock and sleep a wait reads
-    when given: its exit code, a SystemExit's included."""
+    <root>/.git, made when it is not there), under <env> (empty when None),
+    with the gh fake on <seed>'s store when one is given, and the clock and
+    sleep a wait reads when given: its exit code, a SystemExit's included."""
     env = {} if env is None else env
     gh = None if seed is None else FakeGh(seed.store, env, sleep=lambda _: None)
     timing = {name: value for name, value in (("clock", clock), ("sleep", sleep))
               if value is not None}
     git = FakeGit(toplevel=str(root))
-    git.seed("git_common_dir", answer=str(root / ".git"))
+    common = root / ".git"
+    common.mkdir(exist_ok=True)
+    git.seed("git_common_dir", answer=str(common))
     try:
         context = run_context(git, env, str(root))
         return spec_review.run(list(argv), context, gh=gh, **timing)
