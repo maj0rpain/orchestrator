@@ -303,15 +303,10 @@ def test_a_history_file_that_is_a_link_is_not_read(machine, tmp_path):
 # --- a history already read ------------------------------------------------------
 
 
-def issues_done(data):
-    """The issues of the done flows <data> lists."""
-    return [item["issue"] for item in data["done"]]
-
-
 def history_shown(data):
     """The state of the one repo's history in <data>, and its done flows' issues."""
     [repo] = data["repos"]
-    return repo["history"], issues_done(data)
+    return repo["history"], [item["issue"] for item in data["done"]]
 
 
 def test_a_history_is_read_again_only_once_it_has_changed(machine):
@@ -348,7 +343,8 @@ def test_the_history_of_a_removed_volume_is_forgotten(machine, tmp_path):
     history_put(machine, "shop", flow_done(8, NOW - HOUR))
     put_back = machine.data()
 
-    assert (issues_done(gone), issues_done(put_back)) == ([], [8])
+    assert gone["done"] == []
+    assert [item["issue"] for item in put_back["done"]] == [8]
 
 
 def test_a_session_added_to_a_history_already_read_shows_at_the_next_request(machine):
@@ -386,8 +382,9 @@ def test_old_entries_drop_out_while_the_history_is_unchanged(machine):
 
     def told(data):
         [typical] = data["typical_times"]
+        done = [item["issue"] for item in data["done"]]
         others = [item["issue"] for item in data["other_sessions"]]
-        return issues_done(data), others, typical["flows"], typical["times"] is None
+        return done, others, typical["flows"], typical["times"] is None
 
     assert told(machine.data()) == ([7], [8], 5, False)
     machine.now = NOW + HOUR + 1

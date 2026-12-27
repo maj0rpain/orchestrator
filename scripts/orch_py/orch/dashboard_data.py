@@ -215,16 +215,11 @@ def _own_open(volume: str, path: str) -> BinaryIO:
     return open(path, "rb")
 
 
-def _text_read(f: BinaryIO) -> str:
-    """The text of the open file <f>."""
-    return f.read().decode("utf-8", "replace")
-
-
 def _status_read(volume: str, now: float) -> Status:
     """What the status file of the clone at <volume> tells at <now>."""
     try:
         with _own_open(volume, status_path(volume)) as f:
-            status = json.loads(_text_read(f))
+            status = json.loads(f.read().decode("utf-8", "replace"))
     except (FileNotFoundError, NotADirectoryError):
         return Status(NEEDS_UPDATE)
     except (OSError, ValueError, RecursionError):
@@ -274,7 +269,7 @@ class HistoryReader:
                 kept = self._kept.get(volume)
                 if kept is not None and kept[0] == mark:
                     return kept[1]
-                text = _text_read(f)
+                text = f.read().decode("utf-8", "replace")
         except (FileNotFoundError, NotADirectoryError):
             return History(KNOWN)
         except OSError:
