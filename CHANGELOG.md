@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.15.38
+
+What makes a handoff valid is now one function of its text, its name and a small value, `HandoffRule`, that says which conditional sections are required (#7006). Before, the rule read `state.json` and the environment itself through a stack of wrappers, so `phase advance`, `handoff post`, `handoff validate`, `doctor --flow` and the watcher's minimal plan opened `state.json` again for each handoff they checked. Each now builds the rule from one state read, as `autopilot start` does. Every command prints and exits as before.
+
 ## 7.15.37
 
 In the watcher, one module now holds the rule for rerunning failed GitHub Actions jobs once, for a failing base branch and for a failed merge batch: how far each rerun is, the request to GitHub and the record of the reruns GitHub accepted (#7004). Before, a base and a batch each had a copy of the rule and a record of their own. When the watcher reruns, waits, files an issue or splits a batch stays as it was, but the accepted reruns of a batch are now kept in `.orchestrator/autopilot/base-reruns` beside those of the bases, no longer in a wait file per run. When that record cannot be written, the log says so for a batch as for a base, and when it is lost, a batch's rerun may be asked for again at once and the batch split where GitHub refuses that. A batch whose accepted rerun GitHub does not show yet at the very update to this version may have it asked for again once, at the same cost. The wait files an older version left are removed with their batch PR's others.
