@@ -32,8 +32,9 @@ env-file setting: compose sets it to the repo volume's mount target and the
 tests use it to place the clone. ORCH_SH names the installed plugin's orch.sh.
 A variable set to the empty string counts as unset. The environment check
 also refuses a REPO of any other form - a clone URL, whose line names the
-value to set where that is of PRINTABLE_NAME_PATTERN's form, else the accepted
-form, and never echoes the URL, or a bare name - and a set
+value to set where repo_from_url reads one, else the accepted form, and never
+echoes the URL, a bare name, or a name holding a character no GitHub name can
+hold, whose line shows it unless a `?` or a `#` marks it as a URL - and a set
 ORCH_PARALLEL that is not a positive integer, as `parallel show` rules,
 before gh or any orch call runs. ORCH_PARALLEL is the parallel
 cap, written to the global orchestrator.parallel key (not an autopilot
@@ -76,7 +77,7 @@ from orch.autopilot import AUTOPILOT_SETTING_NAMES, SETTING_PREFIX, setting_vari
 from orch.gh import GhFailed, Unparsed, adapter
 from orch.git import Git, GitFailure, git_failed, git_reason
 from orch.parallel import PARALLEL_KEY
-from orch.repo import PRINTABLE_NAME_PATTERN, repo_from_url, same_repo
+from orch.repo import SEGMENT_PATTERN, repo_from_url, same_repo
 
 # The clone's directory when ORCH_CLONE_DIR is unset: the repo volume's mount
 # target.
@@ -95,9 +96,13 @@ PERMISSION_MODE_DEFAULT = "bypassPermissions"
 # outside orchestrator.autopilot.*.
 PARALLEL_VARIABLE = "ORCH_PARALLEL"
 
-# The names REPO may be: owner/name or host/owner/name, no segment empty or
-# holding whitespace, `:` or `@`.
-REPO_NAME_PATTERN = r"[^/\s:@]+(/[^/\s:@]+){1,2}"
+# The names REPO may be: owner/name or host/owner/name, each segment one a
+# GitHub name can hold.
+REPO_NAME_PATTERN = "%s(/%s){1,2}" % (SEGMENT_PATTERN, SEGMENT_PATTERN)
+# The characters that mark a refused REPO as a URL, which may carry a
+# credential: a scheme's or port's `:`, a userinfo's `@`, a query's `?` and a
+# fragment's `#`.
+URL_MARK = re.compile("[:@?#]")
 # What a refused REPO's line ends with where it cannot name the value to set.
 REPO_FORM = "it must be owner/name or host/owner/name"
 
@@ -162,18 +167,18 @@ def run_orch(argv: Sequence[str], directory: str, env: Mapping[str, str],
 
 def _repo_refusal(repo: str) -> Optional[str]:
     """What is wrong with <repo>, the REPO given, or None for a name of
-    REPO_NAME_PATTERN's form. A value holding a `:` or an `@` counts as a URL
-    and is never echoed, as it may carry a credential; a clone URL's refusal
-    names the value to set where that is of PRINTABLE_NAME_PATTERN's form, an
-    SSH form's host as written, so no ssh runs."""
+    REPO_NAME_PATTERN's form. A value holding a URL_MARK counts as a URL and is
+    never echoed, as it may carry a credential; a clone URL's refusal names the
+    value to set where repo_from_url reads one, an SSH form's host as written,
+    so no ssh runs."""
     if not repo:
         return "REPO is not set"
     if re.fullmatch(REPO_NAME_PATTERN, repo):
         return None
-    if ":" not in repo and "@" not in repo:
+    if not URL_MARK.search(repo):
         return "REPO is %s - %s" % (repo, REPO_FORM)
     name = repo_from_url(repo, lookup=lambda host: host)
-    if name is not None and re.fullmatch(PRINTABLE_NAME_PATTERN, name):
+    if name is not None:
         return "REPO is a clone URL - set it to " + name
     return "REPO is a URL - " + REPO_FORM
 

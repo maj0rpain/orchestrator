@@ -167,6 +167,9 @@ class OperationsGh(TickCountingGh):
         super()._failing(operation, compound)
 
 
+# The operations of a reading of a base branch's own CI.
+BASE_CI_READS = {"adapter_commits_with_checks", "adapter_commit_checks"}
+
 # What a tick that starts nothing asks GitHub for: the claims, the done and the
 # needs-human issues, the open base-broken issues, the PRs approved for merging,
 # and the flow issues.

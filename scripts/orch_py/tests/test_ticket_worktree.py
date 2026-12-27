@@ -4,9 +4,9 @@ semantics: a fork, a rebase left in progress, the merged check beside a
 same-named tag (#2337) and a ticket branch with no upstream (#1152). The
 cases of the bash ticket-worktree sections: `add`, `list` and `remove`, the
 ticket facts read with no ticket worktree, on a detached HEAD and through an
-adapter in another checkout, the back-out after a failed add, the teardown's
-refusals, its failed worktree step through `remove`, its failed branch
-step called directly, and what `remove` does with the ticket's saved report.
+adapter in another checkout, the back-out after a failed add and what is told
+where git refuses it, the teardown's refusals, its failed worktree step through
+`remove`, its failed branch step called directly, and what `remove` does with the ticket's saved report.
 The cases that read no real git state - the argument and usage
 refusals of `add` and `list`, list with no ticket worktrees,
 remove's refusals of an unknown flag and of a ticket with no worktree at all -
@@ -17,16 +17,17 @@ checkout list, on a FakeGit whose unseeded worktree list answers None."""
 from __future__ import annotations
 
 import os
+import re
 import shutil
 from pathlib import Path
 
 import pytest
 
-from conftest import (TICKET7, TICKET_PARENT, added, am_stopped, committed, died_of, files_under,
-                      git_of, has_branch, has_report, lock_ref, mid_rebase, move_elsewhere,
-                      no_worktrees, orch_tw, read_only, rebasing, report_path, run_git,
-                      run_git_failing, save_report, stopped_am, stopped_am_in_rebase, tip,
-                      worktree_add, wt_path)
+from conftest import (TICKET7, TICKET_PARENT, added, am_stopped, chmodded, committed, died_of,
+                      files_under, git_of, has_branch, has_report, lock_ref, mid_rebase,
+                      move_elsewhere, no_worktrees, orch_tw, post_checkout, read_only, rebasing,
+                      report_path, run_git, run_git_failing, save_report, stopped_am,
+                      stopped_am_in_rebase, tip, worktree_add, wt_path)
 from orch import ticket_worktree
 from orch.checkout import BoundCheckout
 from orch.cli import run_context
@@ -198,6 +199,94 @@ def test_a_failed_parent_record_takes_the_worktree_and_branch_back_out(ticket_re
         % (wt_path(ticket_repo, 3), TICKET_PARENT + "--t3"))
     assert not os.path.exists(wt_path(ticket_repo, 3))
     assert not has_branch(ticket_repo, TICKET_PARENT + "--t3")
+
+
+def both_refused(repo, n):
+    """The `orch:` line of an add of ticket <n> in <repo> whose rollback git
+    refused over an untracked file in the new worktree."""
+    path, branch = wt_path(repo, n), "%s--t%s" % (TICKET_PARENT, n)
+    return ("orch: could not add ticket worktree %s, and git would not take it back out: fatal:"
+            " '%s' contains modified or untracked files, use --force to delete it - the worktree"
+            " is still at %s, and branch %s is still there: run git worktree remove --force"
+            " --force %s, then git branch -D %s, then add it again\n"
+            % (path, path, path, branch, path, branch))
+
+
+def test_an_add_whose_rollback_git_refuses_names_the_worktree_the_branch_and_what_clears_them(
+        ticket_repo, capsys):
+    hook = post_checkout(ticket_repo, "touch left.txt")
+    path = wt_path(ticket_repo, 7)
+
+    assert died_of(capsys, lambda: orch_tw("add", "7")) == (
+        1, "", "hook says no\n" + both_refused(ticket_repo, 7))
+    assert os.path.exists(os.path.join(path, "left.txt"))
+    assert has_branch(ticket_repo, TICKET7)
+
+    hook.unlink()
+    run_git(ticket_repo, "worktree", "remove", "--force", "--force", path)
+    run_git(ticket_repo, "branch", "-D", TICKET7)
+    assert added(capsys, 7) == path
+
+
+def test_an_add_whose_worktree_directory_git_cannot_delete_names_the_directory_and_what_clears_it(
+        ticket_repo, capsys):
+    path = wt_path(ticket_repo, 7)
+    worktrees = Path(path).parent
+    worktrees.mkdir(parents=True)
+
+    # The hook makes the directory read-only; the block makes it writable again.
+    with chmodded(worktrees, 0o700, "deletes in any directory"):
+        hook = post_checkout(ticket_repo, "chmod 500 ..")
+        died = died_of(capsys, lambda: orch_tw("add", "7"))
+
+    assert died == (
+        1, "", "hook says no\norch: could not add ticket worktree %s, and git would not take it back"
+        " out: error: failed to delete '%s': Permission denied - the directory is still at %s, and"
+        " branch %s was removed: delete the directory, run git worktree prune, then add it again\n"
+        % (path, path, path, TICKET7))
+    assert os.path.isdir(path)
+    assert not has_branch(ticket_repo, TICKET7)
+
+    hook.unlink()
+    shutil.rmtree(path)
+    run_git(ticket_repo, "worktree", "prune")
+    assert added(capsys, 7) == path
+
+
+def test_an_add_whose_worktree_is_gone_and_branch_git_keeps_names_the_branch_and_what_clears_it(
+        ticket_repo, capsys):
+    hook = post_checkout(ticket_repo, 'rm -rf "$PWD"')
+    path = wt_path(ticket_repo, 7)
+
+    code, out, err = died_of(capsys, lambda: orch_tw("add", "7"))
+
+    # git's reason alone is matched loosely: its wording differs between versions.
+    message = re.fullmatch(
+        "hook says no\norch: could not add ticket worktree (.+), and git would not delete branch"
+        " (.+): error: [Cc]annot delete branch '(.+)' .+ - the branch is still there: run git"
+        " worktree prune, then git branch -D (.+), then add it again\n", err)
+    assert (code, out) == (1, "")
+    assert message is not None, err
+    assert message.groups() == (path, TICKET7, TICKET7, TICKET7)
+    assert not os.path.exists(path)
+    assert has_branch(ticket_repo, TICKET7)
+
+    hook.unlink()
+    run_git(ticket_repo, "worktree", "prune")
+    run_git(ticket_repo, "branch", "-D", TICKET7)
+    assert added(capsys, 7) == path
+
+
+def test_a_failed_parent_record_whose_rollback_git_refuses_gives_git_s_error_then_what_is_left(
+        ticket_repo, capsys):
+    post_checkout(ticket_repo, "touch left.txt\nexit 0")
+    (ticket_repo / ".git" / "config.lock").write_text("")
+
+    assert died_of(capsys, lambda: orch_tw("add", "7")) == (
+        1, "", "error: could not lock config file .git/config: File exists\n"
+        + both_refused(ticket_repo, 7))
+    assert os.path.exists(wt_path(ticket_repo, 7))
+    assert has_branch(ticket_repo, TICKET7)
 
 
 def test_a_branch_git_will_not_create_dies_handing_git_s_stderr_on(ticket_repo, capsys,

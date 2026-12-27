@@ -34,8 +34,9 @@ if TYPE_CHECKING:
 def repo_root(env: Mapping[str, str], directory: str) -> Optional[str]:
     """The root of the repo whose files the existing, physical <directory>
     holds, physical too; None when the file is somebody else's business: in
-    no git repo, or in a git dir with no working tree of its own, or where
-    git cannot run in <env>.
+    no git repo, or in a git dir with no working tree of its own, or in a git
+    dir whose common directory git does not name as an absolute path, or
+    where git cannot run in <env>.
 
     Inside a git dir the file belongs to the repo whose git dir it is (a hook
     is code). A git dir with core.worktree set, a submodule's absorbed one,
@@ -126,7 +127,7 @@ def _unarmed_fast_path(stdin_text: str, env: Mapping[str, str]) -> bool:
     <env>, avoiding importing `json` on the common unguarded Edit/Write path.
     Returns False (deferring to full JSON parsing) on any ambiguity, escape,
     duplicate key or existing grilling marker."""
-    if "\\u" in stdin_text:
+    if core.holds_json_escape(stdin_text):
         return False
     key = '"rootConversationId"' if core.payload_host(env) == ANTIGRAVITY else '"session_id"'
     idx = stdin_text.find(key)

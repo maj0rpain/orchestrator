@@ -214,6 +214,20 @@ def test_advance_refuses_an_invalid_handoff_printing_its_fail_lines(root, seed, 
     assert state_of(root) == "spec"
 
 
+def test_advance_refuses_a_handoff_with_a_repeated_required_section_leaving_the_phase(
+        root, seed, capsys):
+    flow(root, "spec")
+    path = handoff(root, "02-spec.md")
+    path.parent.mkdir(parents=True)
+    path.write_text("## Spec issue\n#7\n\n## Host fallbacks\nNone.\n\n## Spec issue\n#7\n")
+
+    assert died_of(capsys, lambda: orch_phase(root, seed, "advance")) == (
+        1, "FAIL  repeated section: ## Spec issue\n",
+        "orch: %s is not valid - fix it, then run phase advance again; the flow stays at spec\n"
+        % path)
+    assert state_of(root) == "spec"
+
+
 def test_advance_refuses_to_leave_spec_with_no_issue_recorded(root, seed, capsys):
     flow(root, "spec", issue=None)
     complete(handoff(root, "02-spec.md"))
