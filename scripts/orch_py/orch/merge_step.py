@@ -154,7 +154,7 @@ def front_sync(run: QueueRun, pr: QueuedPr) -> str:
     """Syncs <pr> with its base, under the claim on its issue and where it is
     still due (still_due), and has <run>'s approver move the approval record to
     the tip pushed: why to set the PR aside where the sync is refused, or where
-    for WAIT_MAX seconds each one was left to a later tick, else "". A conflict
+    a run of syncs left to a later tick has lasted WAIT_MAX seconds, else "". A conflict
     files a sync request. A PR synced has its turn begun at its new head, where its
     wait starts at once, so it is finished before any batch, and stays a suspect
     where it was one. A record

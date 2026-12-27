@@ -9,16 +9,21 @@ PR in the folder batch-wait, by the same names, where the rerun of a failed batc
 jobs starts its wait afresh, in the file of that name ending in -rerun, and each
 Actions run whose rerun GitHub accepted has one of its own, ending in -rerun-<run>. A
 rerun GitHub did not answer has the file ending in -rerun-unanswered, which limits no
-wait and only tells the status file of that rerun. The first of a head's syncs that a
-later tick is to finish starts a wait of its own, on the syncs, in the file of that
-name ending in -sync, and for a recovery sync in the folder recovery-wait by the name
-<pr>-<head SHA>, a folder of its own, since the merge queue ends every wait in its
-folder on a PR it does not hold.
+wait and only tells the status file of that rerun.
+
+A head's syncs that a later tick is to finish have a wait of their own, in the file
+of that name ending in -sync, and for a recovery sync in the folder recovery-wait by
+the name <pr>-<head SHA>, a folder of its own, since the merge queue ends every wait in
+its folder on a PR it does not hold. It counts only while syncs are tried and keep
+failing, so its file holds two epochs, in a text format of its own: when the present
+run of failed syncs began and its latest failed sync. A sync that fails longer after
+that one than the wait may last begins a new run.
 
 A step of the tick starts a wait and asks whether it is over in one call
-(wait_started_and_over): the merge queue's (orch/merge_step.py) on a PR, the
-batch step's (orch/batch_step.py) on a batch PR, and for
-a sync that did not finish the Tick step module (orch/tick_step.py). The Merge
+(wait_started_and_over): the merge queue's (orch/merge_step.py) on a PR and the
+batch step's (orch/batch_step.py) on a batch PR. For a sync that did not finish, the
+Tick step module (orch/tick_step.py) records the failure and asks whether the run of
+them is over in one call too (sync_failed_and_over). The Merge
 step module ends the waits on a PR of the queue it merged or set aside (wait_end),
 and the autopilot noun's `tick` every wait on a PR that has left the queue or is
 passed over, or is no longer due for the recovery sync (waits_end_but). The waits on
@@ -38,7 +43,7 @@ from __future__ import annotations
 import re
 from typing import Container, NamedTuple, Optional, Tuple
 
-from orch.clone_record import EpochRecord, record_names
+from orch.clone_record import CloneRecord, EpochRecord, epoch_in, record_names
 
 # What a message calls a wait file, and how the warning of one not removed ends.
 WAIT_WORDS = "wait file"
@@ -63,7 +68,9 @@ class WaitOn(NamedTuple):
 
 # The merge queue's waits, on an up-to-date PR, on its syncs, on a batch PR, on one
 # since its failed jobs were rerun and since GitHub did not answer a request for that,
-# and the wait on a PR's recovery syncs.
+# and the wait on a PR's recovery syncs. The files of the two waits on failed syncs,
+# ON_SYNC and ON_RECOVERY, hold two epochs and not a start, so only
+# sync_failed_and_over reads and writes them.
 ON_PR = WaitOn(QUEUE_WAITS, "")
 ON_SYNC = WaitOn(QUEUE_WAITS, "-sync")
 ON_BATCH = WaitOn(BATCH_WAITS, "")
@@ -89,31 +96,75 @@ WAIT_NAME = re.compile(r"(?P<pr>[0-9]+)-(?P<head>[0-9a-f]+)(?:%s|%s|%s(?:-[0-9]+
 
 def _wait_file(main: str, pr: int, head: str, on: WaitOn) -> EpochRecord:
     """The file of the wait <on> of PR #<pr> at the head SHA <head>, under the main
-    checkout <main>."""
+    checkout <main>. That of a wait on failed syncs is used as a CloneRecord alone,
+    since it holds no single epoch."""
     return EpochRecord(main, WAIT_WORDS, "%d-%s%s" % (pr, head, on.suffix), folder=on.folder)
 
 
 def wait_since(main: str, pr: int, head: str, on: WaitOn, at: int) -> Optional[int]:
     """When the wait <on> of PR #<pr> at <head> began, by its file as read at the
-    epoch <at>; None where it has no start."""
+    epoch <at>; None where it has no start. Not for a wait on failed syncs, whose
+    file sync_failed_and_over alone reads."""
     return _wait_file(main, pr, head, on).since(at)
 
 
 def wait_start(main: str, pr: int, head: str, on: WaitOn, at: int) -> bool:
     """Starts the wait <on> of PR #<pr> at <head> at the epoch <at>. False, warned
-    of, where its file cannot be written."""
-    return _wait_file(main, pr, head, on).start(at, "PR #%d %s" % (pr, on.unwritten))
+    of, where its file cannot be written. Not for a wait on failed syncs, whose
+    file sync_failed_and_over alone writes."""
+    return _wait_file(main, pr, head, on).start(at, _unwritten_follows(pr, on))
+
+
+def _unwritten_follows(pr: int, on: WaitOn) -> str:
+    """How the warning of a file of the wait <on> of PR #<pr> not written ends."""
+    return "PR #%d %s" % (pr, on.unwritten)
 
 
 def wait_started_and_over(main: str, pr: int, head: str, on: WaitOn, limit: float,
                           at: int) -> bool:
     """Whether the wait <on> of PR #<pr> at <head> has lasted <limit> seconds at
     the epoch <at>, starting it then where it has no start. A start that cannot be
-    written is warned of, and the wait is not over."""
+    written is warned of, and the wait is not over. Not for a wait on failed syncs,
+    which sync_failed_and_over judges."""
     since = wait_since(main, pr, head, on, at)
     if since is not None:
         return at - since >= limit
     return wait_start(main, pr, head, on, at) and limit <= 0
+
+
+class FailedSyncs(NamedTuple):
+    """A run of failed syncs, no two in a row further apart than the limit on it:
+    the epochs at which it <began> and of its <latest> failed sync."""
+
+    began: int
+    latest: int
+
+
+def _failed_syncs_kept(record: CloneRecord, at: int) -> Optional[FailedSyncs]:
+    """The run of failed syncs the wait file <record> holds, as read at the epoch
+    <at>; None where it does not hold two epochs, in order and neither still to
+    come."""
+    epochs = [epoch_in(text, at) for text in record.text().split()]
+    if len(epochs) != 2:
+        return None
+    began, latest = epochs
+    if began is None or latest is None or began > latest:
+        return None
+    return FailedSyncs(began, latest)
+
+
+def sync_failed_and_over(main: str, pr: int, head: str, on: WaitOn, limit: float,
+                         at: int) -> bool:
+    """Records that a sync of PR #<pr> at <head> failed at the epoch <at>, in the wait
+    <on>, and answers whether the run of failed syncs it belongs to has lasted <limit>
+    seconds. It begins a new run where none is kept, or where the latest failure kept
+    is more than <limit> seconds ago. A failure that cannot be recorded is warned of
+    and judged all the same, by the run on file."""
+    record = _wait_file(main, pr, head, on)
+    kept = _failed_syncs_kept(record, at)
+    began = at if kept is None or at - kept.latest > limit else kept.began
+    record.write("%d %d\n" % (began, at), _unwritten_follows(pr, on))
+    return at - began >= limit
 
 
 def wait_end(main: str, pr: int, head: str) -> None:
