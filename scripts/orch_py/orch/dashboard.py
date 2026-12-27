@@ -1,9 +1,10 @@
 """The dashboard: the read-only web page over every autopilot on a machine, run
 by its entry script scripts/orch_py/dashboard.py. It serves the page - the
 files of orch/dashboard_page, read once at the start - and what
-orch.dashboard_data reads for it from the autopilots' volumes at each request:
-at /data.json what the page shows, and at /changelog.json the changelog entries
-it shows on a tap. Both rest on the plugin's public changelog, the one thing
+orch.dashboard_data takes for it from the autopilots' volumes at each request,
+where a history or a session log is read again only once it has changed: at
+/data.json what the page shows, and at /changelog.json the changelog entries it
+shows on a tap. Both rest on the plugin's public changelog, the one thing
 the server reads from outside (orch.dashboard_versions).
 Its tests: tests/test_dashboard.py.
 
@@ -37,7 +38,7 @@ from typing import Callable, Dict, Mapping, NamedTuple, Tuple
 from orch.agent import default_plugin_root
 from orch.common import die, plain_number, stdout_write
 from orch.dashboard_compose import DIRECTORY_DEFAULT, PORT_DEFAULT
-from orch.dashboard_data import changelog_data, dashboard_data
+from orch.dashboard_data import HistoryReader, changelog_data, dashboard_data
 from orch.dashboard_logs import LogReader
 from orch.dashboard_versions import ChangelogReader, changelog_read
 from orch.plugin_manifest import plugin_version
@@ -115,7 +116,8 @@ class DashboardServer(ThreadingHTTPServer):
         self.clock = clock
         self.page = _page_read()
         self.logs = LogReader()
-        self.logs_lock = threading.Lock()
+        self.histories = HistoryReader()
+        self.readers_lock = threading.Lock()
         self.changelog = ChangelogReader(read)
         # Read once: an update of the dashboard starts it anew.
         self.version = plugin_version(default_plugin_root()) or None
@@ -134,9 +136,10 @@ class DashboardServer(ThreadingHTTPServer):
         if path == DATA_PATH:
             now = self.clock()
             changelog = self.changelog.at(now)
-            # One request at a time: they share what has been read of the logs.
-            with self.logs_lock:
-                data = dashboard_data(self.directory, self.logs, now, changelog)
+            # One request at a time: they share what has been read of the logs
+            # and of the histories.
+            with self.readers_lock:
+                data = dashboard_data(self.directory, self.logs, self.histories, now, changelog)
             return _json_answer({**data, "dashboard_version": self.version})
         if path == CHANGELOG_PATH:
             now = self.clock()
