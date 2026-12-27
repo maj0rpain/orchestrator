@@ -101,17 +101,17 @@ def test_wontfix_closes_as_not_planned_into_wontfix(orch, seed, comment):
     assert sorted(seed.labels_of(3)) == ["enhancement", "review:nit", "wontfix"]
 
 
-@pytest.mark.parametrize("outcome", ["ready-for-agent", "ready-for-human"])
+@pytest.mark.parametrize("triage_outcome", ["ready-for-agent", "ready-for-human"])
 def test_a_ready_outcome_labels_the_finding_and_leaves_it_open(
-    orch, seed, comment, outcome
+    orch, seed, comment, triage_outcome
 ):
     triaged(seed, 2, "review:major", "needs-triage", "bug")
 
-    assert orch("apply", "2", outcome, "--category", "bug",
+    assert orch("apply", "2", triage_outcome, "--category", "bug",
                 "--comment-file", str(comment)) == (0, "", "")
     assert seed.comments_of(2) == [POSTED]
     assert state_and_reason(seed, 2) == ("OPEN", None)
-    assert sorted(seed.labels_of(2)) == ["bug", outcome, "review:major"]
+    assert sorted(seed.labels_of(2)) == ["bug", triage_outcome, "review:major"]
 
 
 def test_a_flipped_category_leaves_exactly_the_one_asked_for_creating_its_label(
@@ -151,20 +151,20 @@ def test_a_flipped_category_s_label_create_that_fails_is_forgiven(orch, seed, co
     assert seed.repo_labels() == []
 
 
-@pytest.mark.parametrize("outcome, category, carried", [
+@pytest.mark.parametrize("triage_outcome, category, carried", [
     pytest.param("ready-for-agent", "bug", "bug", id="category-kept"),
     pytest.param("ready-for-human", "bug", "Bug", id="category-kept-in-another-casing"),
     pytest.param("close-fixed", None, "bug", id="close-fixed"),
     pytest.param("wontfix", None, "bug", id="wontfix"),
 ])
 def test_an_outcome_adding_no_category_reads_and_writes_no_label(
-    orch, seed, comment, outcome, category, carried
+    orch, seed, comment, triage_outcome, category, carried
 ):
     triaged(seed, 2, "review:major", "needs-triage", carried)
     seed.fail("adapter_labels_detail", GH_502)
     given = ["--category", category] if category else []
 
-    assert orch("apply", "2", outcome, *given, "--comment-file", str(comment))[0] == 0
+    assert orch("apply", "2", triage_outcome, *given, "--comment-file", str(comment))[0] == 0
     assert seed.repo_labels() == []
 
 
@@ -194,21 +194,22 @@ def test_a_failed_label_read_dies_before_the_comment_leaving_the_finding(orch, s
 EVERY_ROLE = ("needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "wontfix")
 
 
-def outcome_args(outcome):
+def outcome_args(triage_outcome):
     """The --category an outcome takes: bug for a ready one, none for a
     closing one."""
-    return ["--category", "bug"] if outcome.startswith("ready-") else []
+    return ["--category", "bug"] if triage_outcome.startswith("ready-") else []
 
 
-@pytest.mark.parametrize("outcome", ["close-fixed", "wontfix", "ready-for-agent", "ready-for-human"])
+@pytest.mark.parametrize(
+    "triage_outcome", ["close-fixed", "wontfix", "ready-for-agent", "ready-for-human"])
 def test_a_finding_carrying_every_triage_role_ends_in_the_one_its_outcome_sets(
-    orch, seed, comment, outcome
+    orch, seed, comment, triage_outcome
 ):
     triaged(seed, 6, "review:major", *EVERY_ROLE, "bug")
 
-    assert orch("apply", "6", outcome, *outcome_args(outcome),
+    assert orch("apply", "6", triage_outcome, *outcome_args(triage_outcome),
                 "--comment-file", str(comment))[0] == 0
-    left = {"close-fixed": [], "wontfix": ["wontfix"]}.get(outcome, [outcome])
+    left = {"close-fixed": [], "wontfix": ["wontfix"]}.get(triage_outcome, [triage_outcome])
     assert sorted(seed.labels_of(6)) == sorted(["bug", "review:major"] + left)
 
 
@@ -224,19 +225,19 @@ class RelabelLog(FakeGh):
 
 
 @pytest.mark.parametrize(
-    "outcome, labels, removed",
+    "triage_outcome, labels, removed",
     [("close-fixed", ["ready-for-agent"], ["ready-for-agent"]),
      ("ready-for-agent", ["ready-for-agent"], [])],
     ids=["close-fixed", "own-state"],
 )
 def test_apply_removes_only_the_triage_labels_the_finding_carries(
-    orch, seed, comment, outcome, labels, removed
+    orch, seed, comment, triage_outcome, labels, removed
 ):
     triaged(seed, 7, "review:nit", *labels, "bug")
     orch.gh_class = RelabelLog
     RelabelLog.removed = []
 
-    assert orch("apply", "7", outcome, *outcome_args(outcome),
+    assert orch("apply", "7", triage_outcome, *outcome_args(triage_outcome),
                 "--comment-file", str(comment))[0] == 0
     assert RelabelLog.removed == removed
 
@@ -253,18 +254,18 @@ def test_a_finding_already_out_of_triage_closes_fixed_with_no_relabel(
 
 
 @pytest.mark.parametrize(
-    "outcome, labels, left",
+    "triage_outcome, labels, left",
     [("ready-for-agent", ["review:major", "triage me", "bug"], ["afk", "bug", "review:major"]),
      ("wontfix", ["review:nit", "triage me", "enhancement"], ["enhancement", "nope", "review:nit"])],
     ids=["ready", "wontfix"],
 )
 def test_every_state_label_is_the_repos_name_for_its_role(
-    orch, seed, comment, outcome, labels, left
+    orch, seed, comment, triage_outcome, labels, left
 ):
     orch.labels_doc(("needs-triage", "triage me"), ("ready-for-agent", "afk"), ("wontfix", "nope"))
     triaged(seed, 2, *labels)
 
-    assert orch("apply", "2", outcome, *outcome_args(outcome),
+    assert orch("apply", "2", triage_outcome, *outcome_args(triage_outcome),
                 "--comment-file", str(comment))[0] == 0
     assert sorted(seed.labels_of(2)) == left
 
@@ -308,20 +309,20 @@ NOT_A_FINDING = (
 
 
 @pytest.mark.parametrize(
-    "outcome, labels, state, message",
+    "triage_outcome, labels, state, message",
     [("close-fixed", ("review:major", "needs-triage", "bug"), "closed", NOT_OPEN),
      ("ready-for-agent", ("needs-triage", "bug"), "open", NOT_A_FINDING),
      ("close-fixed", ("finding-bundle", "ready-for-agent", "bug"), "open", NOT_A_FINDING)],
     ids=["closed", "no-review-label", "bundle"],
 )
 def test_apply_refuses_a_closed_or_non_finding_issue_before_any_write(
-    orch, seed, store, comment, outcome, labels, state, message
+    orch, seed, store, comment, triage_outcome, labels, state, message
 ):
     triaged(seed, 2, *labels, state=state)
     seed.fail("adapter_issue_comments", GH_502)
     before = snapshot(store)
 
-    assert orch("apply", "2", outcome, *outcome_args(outcome),
+    assert orch("apply", "2", triage_outcome, *outcome_args(triage_outcome),
                 "--comment-file", str(comment)) == (1, "", message)
     assert snapshot(store) == before
 
