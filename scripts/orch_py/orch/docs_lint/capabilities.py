@@ -11,15 +11,12 @@ report (#1309), running a subagent pool (#3118), named at each pool site, and
 starting a fresh subagent, whose first tier is a defined agent (#4647)."""
 from __future__ import annotations
 
-import os
 import re
-from typing import Callable, List, Optional, Pattern, Sequence, Tuple
+from typing import Callable, List, Pattern, Sequence, Tuple
 
-from orch.common import file_lines
-from orch.docs_lint.markdown import (agent_files, file_text, flat_lines, judge_files,
-                                     matched_findings, md_section, readable_lines, relative,
-                                     skill_and_agent_top_files, skill_entry_files,
-                                     step_section_of)
+from orch.docs_lint.markdown import (agent_files, flat_lines, judge_files, matched_findings,
+                                     md_section, relative, skill_and_agent_top_files,
+                                     skill_entry_files, step_section_of)
 from orch.markdown import unfenced_lines
 from orch.space_class import SPACE_CLASS
 
@@ -34,8 +31,7 @@ MATTPOCOCK_SKILL = re.compile("mattpocock-skills:[a-z]")
 
 def scan_capability_pointer(root: str) -> List[str]:
     """Each skill, and each agent that invokes a mattpocock-skills skill,
-    that never points at the reference. A file that cannot be read gets one
-    unread finding in place of its pointer."""
+    that never points at the reference."""
     def judge(path: str, lines: List[str]) -> List[str]:
         text = "".join(line + "\n" for line in lines)
         is_agent = path.startswith("agents/")
@@ -67,8 +63,7 @@ CLAUDE_SCOPED = re.compile("|".join(map(re.escape, CLAUDE_SCOPED_PREFIXES)))
 
 def scan_claude_scoped_names(root: str) -> List[str]:
     """Each line of a skill or agent file that names a skill by its
-    Claude-scoped name, with its number and text. A file that cannot be read
-    gets one unread finding in place of its names."""
+    Claude-scoped name, with its number and text."""
     return skill_and_agent_lines(
         root, CLAUDE_SCOPED, CLAUDE_SCOPED_PREFIXES, "its Claude-scoped skill names",
         lambda path, number, line:
@@ -84,22 +79,11 @@ ASK_TOOL = re.compile(r"\b(%s)\b" % "|".join(map(re.escape, ASK_TOOL_NAMES)))
 
 def scan_ask_tool_names(root: str) -> List[str]:
     """Each line of a skill or agent file that hardcodes a host ask-tool name
-    (AskUserQuestion, ask_user, ask_question), with its number. A file that
-    cannot be read gets one unread finding in place of its names."""
+    (AskUserQuestion, ask_user, ask_question), with its number."""
     return skill_and_agent_lines(
         root, ASK_TOOL, ASK_TOOL_NAMES, "its ask-tool names",
         lambda path, number, _:
             "%s:%d: hardcodes host ask-tool name (use %s)" % (path, number, REFERENCE))
-
-
-def reference_lines(root: str) -> Optional[List[str]]:
-    """The lines of <root>'s reference: None when the file cannot be
-    opened, so a check that reads it reports nothing; none for a directory,
-    which reads as empty."""
-    path = os.path.join(root, REFERENCE)
-    if os.path.isdir(path):
-        return []
-    return readable_lines(path)
 
 
 def cell(line: str, number: int) -> str:
@@ -121,28 +105,25 @@ def scan_agent_settings_section(root: str) -> List[str]:
     line outside a fence is read as either heading (unfenced_lines); the row
     is read on any line, fenced or not.
     Structure only (ADR-0027): the rule's wording is left to review."""
-    lines = reference_lines(root)
-    if lines is None:
-        return []
-    unfenced = list(unfenced_lines(lines))
-    settings = next((number for number, line in unfenced if AGENT_SETTINGS.fullmatch(line)), 0)
-    fallbacks = next((number for number, line in unfenced if FALLBACKS.fullmatch(line)), 0)
-    row = linked = False
-    for line in lines:
-        if line.startswith("| Start a fresh subagent |"):
-            row = True
-            linked = linked or "(#agent-settings)" in cell(line, 3)
-    found: List[str] = []
-    if not settings:
-        found.append(REFERENCE + ": has no ## Agent settings section")
-    elif fallbacks and fallbacks < settings:
-        found.append(REFERENCE + ": ## Agent settings is not before ## Fallbacks")
-    if not row:
-        found.append(REFERENCE + ": has no Start a fresh subagent row")
-    elif not linked:
-        found.append(REFERENCE + ": the Start a fresh subagent Claude Code cell does not link to"
-                     " #agent-settings")
-    return found
+    def judge(path: str, lines: List[str]) -> List[str]:
+        unfenced = list(unfenced_lines(lines))
+        settings = next((number for number, line in unfenced if AGENT_SETTINGS.fullmatch(line)), 0)
+        fallbacks = next((number for number, line in unfenced if FALLBACKS.fullmatch(line)), 0)
+        rows = [line for line in lines if line.startswith("| Start a fresh subagent |")]
+        found: List[str] = []
+        if not settings:
+            found.append(path + ": has no ## Agent settings section")
+        elif fallbacks and fallbacks < settings:
+            found.append(path + ": ## Agent settings is not before ## Fallbacks")
+        if not rows:
+            found.append(path + ": has no Start a fresh subagent row")
+        elif not any("(#agent-settings)" in cell(row, 3) for row in rows):
+            found.append(path + ": the Start a fresh subagent Claude Code cell does not link to"
+                         " #agent-settings")
+        return found
+
+    return judge_files(root, (REFERENCE,),
+                       "its ## Agent settings section and Start a fresh subagent row", judge)
 
 
 # The reference maps each capability to each host, so every row carries the
@@ -154,17 +135,19 @@ BLANK_CELL = re.compile(" *")
 def scan_capability_table(root: str) -> List[str]:
     """Each table row of the reference off the rule, with its line: one
     whose pipes do not give four cells, or one with a cell of spaces alone."""
-    found: List[str] = []
-    for number, line in enumerate(reference_lines(root) or [], 1):
-        if not line.startswith("|") or SEPARATOR.match(line):
-            continue
-        fields = line.split("|")
-        if len(fields) != 6:
-            found.append("%s:%d: a row with %d cells, not 4"
-                         % (REFERENCE, number, len(fields) - 2))
-        elif any(BLANK_CELL.fullmatch(field) for field in fields[1:5]):
-            found.append("%s:%d: a row with an empty cell" % (REFERENCE, number))
-    return found
+    def judge(path: str, lines: List[str]) -> List[str]:
+        found: List[str] = []
+        for number, line in enumerate(lines, 1):
+            if not line.startswith("|") or SEPARATOR.match(line):
+                continue
+            fields = line.split("|")
+            if len(fields) != 6:
+                found.append("%s:%d: a row with %d cells, not 4" % (path, number, len(fields) - 2))
+            elif any(BLANK_CELL.fullmatch(field) for field in fields[1:5]):
+                found.append("%s:%d: a row with an empty cell" % (path, number))
+        return found
+
+    return judge_files(root, (REFERENCE,), "its capability table", judge)
 
 
 # The rows whose Junie cell is **Unverified**: a stray stdin read ending
@@ -177,19 +160,16 @@ def scan_row_unverified(root: str, row: str) -> List[str]:
     """One line when no table row of the reference has the Capability cell
     <row>, matched with its spaces trimmed and exactly, or when a row that
     has it lacks **Unverified** in its Junie CLI cell."""
-    lines = reference_lines(root)
-    if lines is None:
+    def judge(path: str, lines: List[str]) -> List[str]:
+        named = [line for line in lines
+                 if line.startswith("|") and cell(line, 2).strip(" ") == row]
+        if not named:
+            return ["%s: no %s row" % (path, row)]
+        if any("**Unverified**" not in cell(line, 4) for line in named):
+            return ["%s: %s row's Junie cell not **Unverified**" % (path, row)]
         return []
-    seen = bad = False
-    for line in lines:
-        if line.startswith("|") and cell(line, 2).strip(" ") == row:
-            seen = True
-            bad = bad or "**Unverified**" not in cell(line, 4)
-    if not seen:
-        return ["%s: no %s row" % (REFERENCE, row)]
-    if bad:
-        return ["%s: %s row's Junie cell not **Unverified**" % (REFERENCE, row)]
-    return []
+
+    return judge_files(root, (REFERENCE,), "its %s row" % row, judge)
 
 
 def scan_capability_fallback(root: str, capability: str,
@@ -198,18 +178,18 @@ def scan_capability_fallback(root: str, capability: str,
     Fallbacks have no ### subsection of that name, and, for each (token,
     complaint) pair of <tokens> in order, one when that subsection, read
     flattened, lacks the token in any case, ending in the complaint words."""
-    path = os.path.join(root, REFERENCE)
-    found: List[str] = []
-    if "| %s |" % capability not in file_text(path):
-        found.append("%s: no row for %s" % (REFERENCE, capability))
-    fallback = md_section(file_lines(path), "### " + capability)
-    if fallback is None:
-        found.append("%s: no fallback for %s" % (REFERENCE, capability))
-        return found
-    text = flat_lines(fallback).lower()
-    found += ["%s: the fallback for %s %s" % (REFERENCE, capability, complaint)
-              for token, complaint in tokens if token.lower() not in text]
-    return found
+    def judge(path: str, lines: List[str]) -> List[str]:
+        found: List[str] = []
+        if not any("| %s |" % capability in line for line in lines):
+            found.append("%s: no row for %s" % (path, capability))
+        fallback = md_section(lines, "### " + capability)
+        if fallback is None:
+            return found + ["%s: no fallback for %s" % (path, capability)]
+        text = flat_lines(fallback).lower()
+        return found + ["%s: the fallback for %s %s" % (path, capability, complaint)
+                        for token, complaint in tokens if token.lower() not in text]
+
+    return judge_files(root, (REFERENCE,), "its %s row and fallback" % capability, judge)
 
 
 # Opening an audit's report is a host capability: a row in the reference,
@@ -225,8 +205,8 @@ POOL_SITES = (("quick-autopilot", "Run one agent per issue"), ("audit-code", "Hu
 
 
 def _scan_pool_site(root: str, skill: str, step: str) -> List[str]:
-    """The line of the pool site orch-<skill>, whose <step> starts the pool:
-    its skill missing or unread, or that step not naming the capability."""
+    """One line when the <step> of the pool site orch-<skill>, which starts
+    the pool, does not name the capability."""
     def judge(path: str, lines: List[str]) -> List[str]:
         if POOL in step_section_of(lines, step):
             return []
@@ -238,9 +218,7 @@ def _scan_pool_site(root: str, skill: str, step: str) -> List[str]:
 def scan_subagent_pool(root: str) -> List[str]:
     """scan_capability_fallback for running a subagent pool, then one line per
     pool site (orch-quick-autopilot's step 3, the Hunt step of each audit
-    skill) whose skill is missing or whose step does not name the capability.
-    A site's skill that exists but cannot be read gets its failed-read finding
-    alone. Structure only, never a site's wording (ADR-0027): the capability's
+    skill) whose step does not name the capability. Structure only, never a site's wording (ADR-0027): the capability's
     name is a token (ADR-0077)."""
     found = scan_capability_fallback(root, POOL)
     for skill, step in POOL_SITES:

@@ -11,8 +11,8 @@ import re
 from typing import List
 
 from orch import autopilot, autopilot_container
-from orch.common import file_lines, lines_of, trim
-from orch.docs_lint.markdown import judge_together
+from orch.common import lines_of, trim
+from orch.docs_lint.markdown import judge_files, judge_together
 
 COMPOSE = "docker/compose.yaml"
 ENV_EXAMPLE = "docker/.env.example"
@@ -29,12 +29,13 @@ _BUILD_ARG = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)")
 SECRETS_HEADER = "# Secrets"
 
 
-def secrets_patterns(root: str) -> List[str]:
-    """The lines of .gitignore's # Secrets block: those after its header line
-    (trailing whitespace allowed), up to the first blank or comment line."""
+def secrets_patterns(lines: List[str]) -> List[str]:
+    """The lines of the # Secrets block of .gitignore's <lines>: those after
+    its header line (trailing whitespace allowed), up to the first blank or
+    comment line."""
     found: List[str] = []
     inside = False
-    for line in file_lines(root + "/.gitignore"):
+    for line in lines:
         if line.startswith(SECRETS_HEADER) and not trim(line[len(SECRETS_HEADER):]):
             inside = True
         elif inside and (not trim(line) or line.startswith("#")):
@@ -61,12 +62,15 @@ def scan_dockerignore_secrets(root: str) -> List[str]:
     .dockerignore form .dockerignore does not list, or one line when
     .gitignore has no # Secrets block. The build context is the plugin root,
     so .dockerignore must keep the filled-in secrets out of the image."""
-    patterns = secrets_patterns(root)
-    if not patterns:
-        return [".gitignore: no # Secrets block"]
-    listed = file_lines(root + "/.dockerignore")
-    return [".dockerignore: does not list " + want
-            for want in map(dockerignore_form, patterns) if want not in listed]
+    def judge(gitignore: List[str], dockerignore: List[str]) -> List[str]:
+        patterns = secrets_patterns(gitignore)
+        if not patterns:
+            return [".gitignore: no # Secrets block"]
+        return [".dockerignore: does not list " + want
+                for want in map(dockerignore_form, patterns) if want not in dockerignore]
+
+    return judge_together(root, ((".gitignore", "its # Secrets block"),
+                                 (".dockerignore", "its secrets patterns")), judge)
 
 
 def indent(line: str) -> int:
@@ -109,11 +113,9 @@ def names_variable(lines: List[str], variable: str) -> bool:
 
 
 def scan_build_args(root: str) -> List[str]:
-    """One line per docker file missing, else one unread finding per docker
-    file that cannot be read, else one per variable compose interpolates in a
-    build.args block that docker/.env.example does not name, each once in
-    byte order: compose reads build.args from the project env file
-    (#1569)."""
+    """One line per variable compose interpolates in a build.args block that
+    docker/.env.example does not name, each once in byte order: compose reads
+    build.args from the project env file (#1569)."""
     def judge(compose: List[str], example: List[str]) -> List[str]:
         block = compose_block(compose, "args")
         interpolated = sorted({name for line in block for name in _BUILD_ARG.findall(line)})
@@ -129,14 +131,20 @@ def compose_limit_breaks(root: str, variable: str, *keys: str) -> List[str]:
     <key>, indented, to ${<variable>:-0} (0 = no limit when unset) and
     docker/.env.example mentions <variable>. The one scanner behind the CPU
     and memory rules."""
-    compose = file_lines(root + "/" + COMPOSE)
-    found = ["%s: autopilot has no %s: ${%s:-0} line" % (COMPOSE, key, variable)
-             for key in keys
-             if not any(re.fullmatch(" +%s: \\$\\{%s:-0\\}" % (re.escape(key), re.escape(variable)),
-                                     line) for line in compose)]
-    if not any(variable in line for line in file_lines(root + "/" + ENV_EXAMPLE)):
-        found.append("%s: does not mention %s" % (ENV_EXAMPLE, variable))
-    return found
+    def judge_limits(path: str, lines: List[str]) -> List[str]:
+        return ["%s: autopilot has no %s: ${%s:-0} line" % (path, key, variable)
+                for key in keys
+                if not any(re.fullmatch(" +%s: \\$\\{%s:-0\\}"
+                                        % (re.escape(key), re.escape(variable)), line)
+                           for line in lines)]
+
+    def judge_mention(path: str, lines: List[str]) -> List[str]:
+        if any(variable in line for line in lines):
+            return []
+        return ["%s: does not mention %s" % (path, variable)]
+
+    return (judge_files(root, (COMPOSE,), "its %s limits" % variable, judge_limits)
+            + judge_files(root, (ENV_EXAMPLE,), "its %s mention" % variable, judge_mention))
 
 
 def setting_names() -> List[str]:
@@ -159,11 +167,14 @@ def scan_autopilot_env(root: str) -> List[str]:
     names = setting_names()
     if not names:
         return [SETTINGS_MODULE + ": no AUTOPILOT_SETTING_NAMES read"]
-    example = file_lines(root + "/" + ENV_EXAMPLE)
     variables = [autopilot.setting_variable(name) for name in names]
     variables.append(autopilot_container.PARALLEL_VARIABLE)
-    return [ENV_EXAMPLE + ": does not name " + variable
-            for variable in variables if not names_variable(example, variable)]
+
+    def judge(path: str, lines: List[str]) -> List[str]:
+        return [path + ": does not name " + variable
+                for variable in variables if not names_variable(lines, variable)]
+
+    return judge_files(root, (ENV_EXAMPLE,), "its autopilot setting names", judge)
 
 
 def autopilot_service(lines: List[str]) -> List[str]:
@@ -199,13 +210,10 @@ def first_match(lines: List[str], pattern) -> str:
     return ""
 
 
-def scan_clone_dir(root: str) -> List[str]:
-    """One line per break of the rule that the clone is always on the repo
-    volume (#3046): the autopilot service pins ORCH_CLONE_DIR in its
-    environment to the volume's mount target, and the entrypoint's default
-    (orch.autopilot_container's CLONE_DIR_DEFAULT) and the directory the image
-    creates are that path."""
-    service = autopilot_service(file_lines(root + "/" + COMPOSE))
+def _clone_dir_breaks(compose: List[str], dockerfile: List[str]) -> List[str]:
+    """scan_clone_dir's lines for the compose file's lines <compose> and the
+    Dockerfile's lines <dockerfile>."""
+    service = autopilot_service(compose)
     pin = first_match(compose_block(service, "environment"), _PIN)
     mount = ""
     for line in service:
@@ -214,7 +222,7 @@ def scan_clone_dir(root: str) -> List[str]:
             break
     default = clone_dir_default()
     image = ""
-    for line in file_lines(root + "/" + DOCKERFILE):
+    for line in dockerfile:
         if "mkdir -p /home" in line:
             image = _IMAGE_DIR.match(line).group(1)
             break
@@ -237,3 +245,13 @@ def scan_clone_dir(root: str) -> List[str]:
         found.append("%s: the directory the image creates (%s) is not the pinned %s"
                      % (DOCKERFILE, image or "none", pin))
     return found
+
+
+def scan_clone_dir(root: str) -> List[str]:
+    """One line per break of the rule that the clone is always on the repo
+    volume (#3046): the autopilot service pins ORCH_CLONE_DIR in its
+    environment to the volume's mount target, and the entrypoint's default
+    (orch.autopilot_container's CLONE_DIR_DEFAULT) and the directory the image
+    creates are that path."""
+    return judge_together(root, ((COMPOSE, "its autopilot service"),
+                                 (DOCKERFILE, "its clone directory")), _clone_dir_breaks)
