@@ -3,9 +3,11 @@ hooks/hooks.json and Antigravity's root hooks.json, end to end: each command
 line is read from its file and run in a subprocess as its host runs it,
 through `sh -c` - a hooks/hooks.json line with CLAUDE_PLUGIN_ROOT set to this
 checkout's root, a root hooks.json line from that root with PLUGIN_ROOT set to
-it. Asserted in-process, through the entry's `main`: the argument refusals,
-which return before stdin is read or any hook imported; a word after the hook
-name ignored; and a payload that is not UTF-8 read as no object."""
+it. The root hooks.json's tool matchers are also compared, no line run, with
+the tool names on the host table's Antigravity row. Asserted in-process,
+through the entry's `main`: the argument refusals, which return before stdin
+is read or any hook imported; a word after the hook name ignored; and a
+payload that is not UTF-8 read as no object."""
 from __future__ import annotations
 
 import io
