@@ -1083,6 +1083,16 @@ def run_git_failing(root, *args):
     assert ran.returncode != 0, "git %s succeeded in %s" % (" ".join(args), root)
 
 
+def post_checkout(clone, script):
+    """A failing post-checkout hook of the clone, running <script> in the new
+    worktree first: the hook's Path, for a test that takes it away again."""
+    hook = clone / ".git" / "hooks" / "post-checkout"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text("#!/bin/sh\necho 'hook says no' >&2\n%s\nexit 1\n" % script)
+    hook.chmod(0o755)
+    return hook
+
+
 def declined_push(ref_line):
     """git's failure for a push origin's hook declined: its ` ! ` <ref_line>
     among git's lines."""
