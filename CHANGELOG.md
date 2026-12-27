@@ -1,5 +1,15 @@
 # Changelog
 
+## 7.15.25
+
+When the watcher stops an issue whose session died holding its claim, the stop now names and quotes only that session's own log (#6977). Before, when the session died before it opened a log, the stop named the log of an earlier session of the same issue and phase, and could quote that log's last words as the reason. Such a stop now says "no session log", in agreement with the history file.
+
+Finding triage now creates a triage label the repo lacks before it applies it (#6984). On a repo with no `ready-for-human` label, `finding-triage apply <n> ready-for-human` posted its comment and then died at the relabel, so the finding stayed in `needs-triage` under a comment saying it was triaged, and every rerun died the same way; `ready-for-agent` and `wontfix` did too. A new `finding-triage bundle` whose state label the repo lacked could not be created. Both now create the missing label, under the repo's own name for the role, before their first other write, as they already did for the category label. A label the repo has is never changed, and a finding left half-triaged is finished by running the same `apply` again, with no second comment.
+
+The quick-implementation hook now returns at once, without decoding its payload, on a call that does not name `orch-quick-implement`, so other Skill calls on Claude Code, and most model calls and file reads on Antigravity, no longer pay for a JSON parse (#6999). On Antigravity, a read of the plugin's `orch-quick-implement/SKILL.md` through a symlink whose path does not name the skill may no longer lift the edit guard: the guard then stays armed, and its refusal names the absolute path whose read lifts it. A read through a symlinked plugin root still lifts it. The rule that a JSON `\u` escape can spell any name, so a payload holding one is always parsed, is now stated once, in the hooks' shared core module, and the Bash hook, the grilling hook, the edit guard and the paste guard use it with no change in what they decide.
+
+The docs linter gives one answer for a file it could not read, whichever rule needed the file (#7002). A missing file is reported as `<path>: missing`, and an unreadable one as `<path>: could not be read, so <what> is unchecked`. Before, many rules read such a file as an empty one and reported headings, steps or tokens it lacks, and three rules over `docs/host-capabilities.md` reported nothing, so an unchecked file passed. A rule that compares files with each other reports only the files it could not read. What the linter reports when it can read every file does not change.
+
 ## 7.15.24
 
 The dashboard reads an autopilot's session history again only once the file has changed (#6992). Before, every open page made the server read each history in full, and work out its done flows and its titles, every 10 seconds, although a history changes only when a session ends. The server now keeps what each volume's history told until the file's size or modification time changes, and forgets it when the volume is gone. What the page shows does not change.

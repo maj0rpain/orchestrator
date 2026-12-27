@@ -548,6 +548,58 @@ def test_a_role_mapped_agent_whose_tools_line_is_no_flow_list_is_flagged_once(
         "agents/orch-reviewer-x.md: tools: is not a YAML flow list"]
 
 
+UNREAD_FRONTMATTER = ": could not be read, so its name: and tools: lines is unchecked"
+
+
+def test_an_unreadable_implementer_draws_its_unread_line_at_its_place_and_no_comparison(
+        tmp_path, monkeypatch):
+    for name in ("orch-closer", "orch-fixer", "orch-implementer"):
+        agent_file(tmp_path, name, "name: " + name, "tools: [Read, Bash]")
+    agent_file(tmp_path, "orch-a", "name: orch-a")
+    agent_file(tmp_path, "orch-z", "name: orch-z")
+    unreadable(monkeypatch, str(tmp_path / "agents/orch-implementer.md"))
+
+    assert scan_agent_frontmatter(str(tmp_path)) == [
+        "agents/orch-a.md: declares no tools:",
+        "agents/orch-implementer.md" + UNREAD_FRONTMATTER,
+        "agents/orch-z.md: declares no tools:"]
+
+
+@pytest.mark.parametrize("copies", [("orch-fixer",), ("orch-closer",),
+                                    ("orch-fixer", "orch-closer")])
+def test_a_missing_implementer_is_reported_once_and_first_beside_a_copy_declaring_tools(
+        tmp_path, copies):
+    for name in copies:
+        agent_file(tmp_path, name, "name: " + name, "tools: [Read, Bash]")
+    agent_file(tmp_path, "orch-a", "name: orch-a")
+
+    assert scan_agent_frontmatter(str(tmp_path)) == [
+        "agents/orch-implementer.md: missing", "agents/orch-a.md: declares no tools:"]
+
+
+def test_a_missing_implementer_is_not_reported_beside_a_fixer_with_no_tools_line(tmp_path):
+    agent_file(tmp_path, "orch-fixer", "name: orch-fixer")
+
+    assert scan_agent_frontmatter(str(tmp_path)) == ["agents/orch-fixer.md: declares no tools:"]
+
+
+def test_a_missing_implementer_is_not_reported_beside_an_unreadable_fixer(tmp_path, monkeypatch):
+    agent_file(tmp_path, "orch-fixer", "name: orch-fixer", "tools: [Read, Bash]")
+    unreadable(monkeypatch, str(tmp_path / "agents/orch-fixer.md"))
+
+    assert scan_agent_frontmatter(str(tmp_path)) == ["agents/orch-fixer.md" + UNREAD_FRONTMATTER]
+
+
+def test_a_fixer_declaring_tools_is_flagged_beside_an_empty_implementer(tmp_path):
+    agent_file(tmp_path, "orch-fixer", "name: orch-fixer", "tools: [Read, Bash]")
+    write(tmp_path, "agents/orch-implementer.md", raw="")
+
+    assert scan_agent_frontmatter(str(tmp_path)) == [
+        "agents/orch-fixer.md: tools: is not the implementer's",
+        "agents/orch-implementer.md: name: is '', not its file",
+        "agents/orch-implementer.md: declares no tools:"]
+
+
 # --- closer's filed body lines -----------------------------------------------
 
 def test_the_filing_scan_flags_a_labelled_line_the_section_drops(tmp_path):
@@ -570,3 +622,15 @@ def test_the_filing_scan_spares_a_section_naming_all_six_wrapped_across_lines(tm
           "in the loop:** **Spec question:**")
 
     assert scan_closer_filing(str(tmp_path)) == []
+
+
+def test_a_missing_closer_draws_its_missing_line_alone(tmp_path):
+    assert scan_closer_filing(str(tmp_path)) == [CLOSER + ": missing"]
+
+
+def test_an_unreadable_closer_draws_its_unread_line_alone(tmp_path, monkeypatch):
+    write(tmp_path, CLOSER, "# C", "", "## Filing")
+    unreadable(monkeypatch, str(tmp_path / CLOSER))
+
+    assert scan_closer_filing(str(tmp_path)) == [
+        CLOSER + ": could not be read, so its ## Filing section is unchecked"]
