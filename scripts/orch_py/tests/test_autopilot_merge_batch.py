@@ -339,14 +339,16 @@ def test_a_lost_wait_file_only_lets_the_pr_join_a_batch(t):
 
 @pytest.mark.parametrize("change", [
     lambda t: t.seed.checks(13, "all", "failing"),
+    lambda t: t.seed.checks(13, "all", "namelessfail"),
     lambda t: t.seed.checks(13, "all", "pending"),
     lambda t: t.seed.checks(13, "all", "none"),
     lambda t: t.seed.labels(8, "orch:done", "needs-human"),
     lambda t: t.claim(8, host="other-host", phase="sync"),
     lambda t: t.wrapping(8),
     lambda t: t.git.workflows.update({head_of(13): [".github/workflows/ci.yml"]}),
-], ids=["its checks failed", "its checks pending", "no checks", "waiting on the human", "claimed",
-        "an earlier session still exiting", "a workflow file changed"])
+], ids=["its checks failed", "a check with no name failed", "its checks pending", "no checks",
+        "waiting on the human", "claimed", "an earlier session still exiting",
+        "a workflow file changed"])
 def test_a_pr_that_does_not_qualify_is_left_out_of_the_batch(t, change):
     t.three()
     change(t)

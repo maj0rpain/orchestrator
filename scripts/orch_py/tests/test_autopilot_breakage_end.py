@@ -18,7 +18,7 @@ from test_autopilot_breakage_fix import Fixing
 from test_autopilot_breakage_issue import FILED, LISTING
 from test_autopilot_merge import LABEL
 from test_autopilot_merge_queue import FAILED, PASSED, RUNNING, TIP
-from test_autopilot_status_file import OperationsGh
+from test_autopilot_status_file import BASE_CI_READS, OperationsGh
 from test_autopilot_tick import NOW, TickCountingGh
 
 NOON = "2026-01-01T12:00:00Z"
@@ -540,4 +540,4 @@ def test_a_github_limit_met_by_one_merged_fix_s_close_leaves_its_base_to_a_later
 
     assert e.tick(gh_class=OperationsGh) == 0
     assert (e.state(50), e.state(51)) == ("OPEN", "OPEN")
-    assert "adapter_commit_checks" not in e.gh.operations
+    assert not BASE_CI_READS & set(e.gh.operations)
