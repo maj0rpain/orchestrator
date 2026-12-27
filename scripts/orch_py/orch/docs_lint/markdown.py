@@ -1,21 +1,36 @@
 """The docs linter's readers and listers of Markdown and text files, the ones
-most rules share: the file-text and text-file line readers, the grep -n walk
-that keeps a file list's lines a pattern matches and the matched-line
-function, matched_findings, that gives a rule its finding lines from it, the
-Markdown section
-reader and its first-block form, the sorted glob, the listers - each skill directory's top-level files
-and its SKILL.md alone, the agent files, the skill-and-agent top-level and
-whole-tree files and the command files - the
-file-tree walk, the grep -r walk, the root-relative path, a skill file's
-frontmatter description, its name: line and its body, the numbered-step
-reader, the checked-file line reader and its failed-read finding, the
-per-file reader read_file, which tells a missing file, an unread one and what
-was read apart, skill_md_lines, the lines of the SKILL.md beside a skill
-file, judge_files, which gives a rule each file's missing line,
-unread line or judged lines, and the whitespace-flattening helpers. Each
-reads a file as awk, find, grep, sed and tr read one: lines split on newlines
-alone, and whitespace POSIX [[:space:]] (orch.common's SPACE) unless a reader
-names its own."""
+most rules share.
+
+A failed read has one answer. A file a rule needs gives "<path>: missing" when
+it is no file on disk, "<path>: could not be read, so <what> is unchecked" when
+it is there but cannot be read, and the rule's own findings only when it was
+read. An empty file was read. A rule's docstring speaks of a failed read only
+where the rule departs from this or fixes a place for the line.
+
+The judged readers give a rule that answer. judge_files judges each file on its
+own. judge_together judges files compared with each other. matched_findings
+greps a file list through matching_lines, and passes over a path that is no
+file on disk. A rule none of those fits calls read_file, which tells the three
+cases apart, and words the first two with not_read_finding.
+skill_md_lines reads the SKILL.md beside a file a rule judges.
+
+The line readers read one file: readable_lines, and text_lines, which reads as
+grep does. Each answers None for a file on disk that cannot be read, so
+judge_files and read_file take either as their reader. For a path that is no
+file on disk text_lines gives no lines, as for an empty file, so read_file
+checks for one before it calls its reader.
+
+The section readers take lines, never a path: md_section,
+md_section_first_block and step_section_of. So do the frontmatter readers,
+skill_description_of, name_line_of and skill_body_of. flat_text and flat_lines
+put a text or lines on one line.
+
+The listers give a root's files: the skill, agent and command files,
+sorted_glob, tree_files and walked_files. relative drops the root from a path.
+
+Each reads a file as awk, find, grep, sed and tr read one: lines split on
+newlines alone, and whitespace POSIX [[:space:]] (orch.common's SPACE) unless a
+reader names its own."""
 from __future__ import annotations
 
 import enum
@@ -26,7 +41,7 @@ import re
 from typing import (Callable, Iterable, Iterator, List, Optional, Pattern, Sequence, Tuple,
                     TypeVar, Union)
 
-from orch.common import SPACE, file_lines, lines_of, read_raw, run_memo
+from orch.common import SPACE, lines_of, read_raw, run_memo
 from orch.markdown import FENCE_DELIMITER, fenced, frontmatter_end, unfenced_lines
 from orch.space_class import SPACE_CLASS
 
@@ -66,12 +81,6 @@ def _grep_text(path: str) -> Optional[str]:
     return run_memo("_grep_text", path, read)
 
 
-def file_text(path: str) -> str:
-    """The text of the file at <path>, read through surrogateescape; empty
-    when it cannot be read."""
-    return read_raw(path) or ""
-
-
 def readable_lines(path: str) -> Optional[List[str]]:
     """The lines of the file at <path>, as orch.common's file_lines reads
     them; None when it cannot be read, so a caller that checked the file
@@ -85,6 +94,12 @@ def unread_finding(name: str, what: str) -> str:
     not be read: <what>, the part of it a rule would have judged, is
     unchecked."""
     return "%s: could not be read, so %s is unchecked" % (name, what)
+
+
+def missing_finding(name: str) -> str:
+    """The finding for the file <name>, root-relative, that a rule needs and
+    that is no file on disk."""
+    return name + ": missing"
 
 
 def text_lines(path: str) -> Optional[List[str]]:
@@ -105,6 +120,13 @@ class NotRead(enum.Enum):
     UNREAD, it is one and could not be read."""
     MISSING = "missing"
     UNREAD = "unread"
+
+
+def not_read_finding(name: str, why: NotRead, what: str) -> str:
+    """The finding for the file <name>, root-relative, that read_file read
+    nothing of for the reason <why>: its missing_finding or its
+    unread_finding, <what> being the part a rule would have judged."""
+    return missing_finding(name) if why is NotRead.MISSING else unread_finding(name, what)
 
 
 # What a reader reads a file as: its lines, or its bytes.
@@ -148,17 +170,34 @@ def judge_files(root: str, paths: Iterable[str], what: str,
     lines."""
     first: List[str] = []
     found: List[str] = []
-    missing = first if missing_first else found
     for path in paths:
         value = read_file(root, path, reader)
-        if value is NotRead.MISSING:
-            if required:
-                missing.append(path + ": missing")
-        elif value is NotRead.UNREAD:
-            found.append(unread_finding(path, what))
-        else:
+        if not isinstance(value, NotRead):
             found += judge(path, value)
+        elif value is NotRead.UNREAD or required:
+            goes_first = missing_first and value is NotRead.MISSING
+            place = first if goes_first else found
+            place.append(not_read_finding(path, value, what))
     return first + found
+
+
+def judge_together(root: str, parts: Sequence[Tuple[str, str]],
+                   judge: Callable[..., List[str]]) -> List[str]:
+    """The finding lines of a rule that compares files with each other.
+    <parts> is the files, relative to <root>, each a (path, what) pair,
+    <what> being the part of it the rule judges: the missing line of each
+    file that is no file on disk, alone; when none is missing, the
+    unread_finding of each that cannot be read, alone; else the lines
+    <judge>(*lines) returns, given each file's lines in the order of
+    <parts>."""
+    values = [read_file(root, path) for path, _ in parts]
+    missing = [missing_finding(path) for (path, _), value in zip(parts, values)
+               if value is NotRead.MISSING]
+    if missing:
+        return missing
+    unread = [unread_finding(path, what) for (path, what), value in zip(parts, values)
+              if value is NotRead.UNREAD]
+    return unread or judge(*values)
 
 
 def matching_lines(root: str, paths: Iterable[str],
@@ -253,15 +292,6 @@ def md_section_first_block(lines: List[str], heading: str) -> List[str]:
         elif block is not None:
             block.append(line.lstrip(SPACE))
     return block or []
-
-
-def step_section(path: str, step: str) -> str:
-    """step_section_of the lines of the file at <path>, read as orch.common's
-    file_lines reads them: "" when the file cannot be read, as for one with
-    no such heading. A rule that must tell the two apart reads the file
-    through judge_files and calls step_section_of on the lines it is
-    given."""
-    return step_section_of(file_lines(path), step)
 
 
 def step_section_of(lines: List[str], step: str) -> str:
@@ -373,15 +403,6 @@ def walked_files(root: str, path: str) -> List[str]:
     return list(run_memo("walked_files", (root, path), walked))
 
 
-def skill_description(path: str) -> str:
-    """skill_description_of the lines of the file at <path>, read as
-    orch.common's file_lines reads them: "" when the file cannot be read, as
-    for one with no description. A rule that must tell the two apart reads
-    the file through judge_files and calls skill_description_of on the lines
-    it is given."""
-    return skill_description_of(file_lines(path))
-
-
 def skill_description_of(lines: List[str]) -> str:
     """The description: lines of the frontmatter of <lines> - the lines
     between a `---` fence on line 1 and the next `---`, every line after line
@@ -391,22 +412,19 @@ def skill_description_of(lines: List[str]) -> str:
     return "\n".join(line for line in frontmatter if line.startswith("description:"))
 
 
-def name_line(path: str) -> str:
-    """What follows "name: " on the first line of the file at <path> that
-    starts with it, anywhere in the file; "" when no line does or the file
-    cannot be read."""
-    for line in file_lines(path):
+def name_line_of(lines: List[str]) -> str:
+    """What follows "name: " on the first of <lines> that starts with it,
+    inside the frontmatter or not; "" when none does."""
+    for line in lines:
         if line.startswith("name: "):
             return line[len("name: "):]
     return ""
 
 
-def skill_body(path: str) -> List[str]:
-    """The lines of the file at <path> after its frontmatter: every line
-    after the `---` fence closing a `---` fence on line 1, the whole file
-    when line 1 is no fence, none when that fence never closes or the file
-    cannot be read."""
-    lines = file_lines(path)
+def skill_body_of(lines: List[str]) -> List[str]:
+    """The lines of <lines> after their frontmatter: every line after the
+    `---` fence closing a `---` fence on line 1, all of them when line 1 is
+    no fence, none when that fence never closes."""
     end = frontmatter_end(lines)
     closes = 0 < end < len(lines)
     head = end + 1 if closes else end

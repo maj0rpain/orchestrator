@@ -833,17 +833,15 @@ def test_a_write_failing_partway_names_its_link_and_a_second_run_completes_the_r
 
 @pytest.mark.parametrize("op, operation, reads, what", [
     ("block", "adapter_issue_state", 0, "read issue #5"),
-    ("block", "adapter_issue_state", 2, "read issue #8"),
+    ("block", "adapter_issue_state_keeping_id", 1, "read issue #8"),
     ("block", "adapter_issue_parent", 0, "read issue #5's parent"),
     ("block", "adapter_issue_blockers", 0, "read the blockers of issue #7"),
     ("block", "adapter_issue_blockers", 1, "read the blockers of issue #8"),
     ("block", "adapter_issue_blockers", 2, "read the blockers of issue #5"),
-    ("block", "adapter_issue_api_id", 1, "read the id of issue #8"),
     ("unblock", "adapter_issue_state", 0, "read issue #5"),
-    ("unblock", "adapter_issue_state", 2, "read issue #8"),
+    ("unblock", "adapter_issue_state_keeping_id", 1, "read issue #8"),
     ("unblock", "adapter_issue_parent", 0, "read issue #5's parent"),
     ("unblock", "adapter_issue_blockers", 0, "read the blockers of issue #5"),
-    ("unblock", "adapter_issue_api_id", 1, "read the id of issue #8"),
 ])
 def test_a_failed_read_before_the_writes_dies_naming_it_with_nothing_written(
         orch, seed, op, operation, reads, what):
@@ -855,6 +853,19 @@ def test_a_failed_read_before_the_writes_dies_naming_it_with_nothing_written(
     assert orch(op, "5", "--by", "7,8") == (
         1, "", "orch: gh could not %s: HTTP 502: Bad Gateway\n" % what)
     assert seed.blockers_of(5) == before
+
+
+@pytest.mark.parametrize("op, before, after", [("block", [], [7, 8]), ("unblock", [7, 8], [])])
+def test_each_blocker_named_is_read_once_for_its_state_and_its_id(orch, seed, op, before, after):
+    issues(seed, 5, 7, 8)
+    seed.blocked_by(5, *before)
+    # The issue being blocked takes the one state read, #7 and #8 one read each.
+    seed.fail_after("adapter_issue_state", 1)
+    seed.fail_after("adapter_issue_state_keeping_id", 2)
+    seed.fail("adapter_issue_api_id")
+
+    assert orch(op, "5", "--by", "7,8") == (0, "", "")
+    assert seed.blockers_of(5) == after
 
 
 # An op, #5's blockers before it and after it, how many blocker reads come

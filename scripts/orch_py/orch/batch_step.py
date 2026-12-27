@@ -212,17 +212,21 @@ def batch_build_ends_step(run: QueueRun, base: str, prs: Sequence[QueuedPr],
     is then the one waited for on <base>. The status file is told why each of the others
     is left out, <syncing>, those of the queue asked for a sync, being left to their
     sessions. False where no batch can be built, so that a PR may have its turn alone:
-    fewer than BATCH_MIN PRs can be combined, <base> is failing, or the repo refused the
-    push of the batch branch or the PR. True also with no batch built, where the base has
-    yet to settle, where the branch is there already, and where git or GitHub failed,
-    which is warned of: the queue of <base> then waits for the next tick."""
+    fewer than BATCH_MIN PRs are free, <base> is failing, fewer than BATCH_MIN can be
+    combined, which is found out on a settled base only, or the repo refused the push of
+    the batch branch or the PR. True also with no batch built: where <base> has yet to
+    settle, which ends the step before anything is read for a batch, where the branch is
+    there already, and where git or GitHub failed, which is warned of. The queue of <base>
+    then waits for the next tick."""
     tick_run = run.tick_run
     git = tick_run.ap.git
     free = [pr for pr in prs if not pr_in_session(run, pr)]
     left_out = {pr.number: LeftOut.SESSION for pr in (*prs, *syncing) if pr not in free}
     if len(free) < BATCH_MIN or base_failing(run, base):
         return False
-    settled = sync_free(run, base)
+    # An `if` of its own, since the call writes: it marks the base as settling or settled.
+    if not sync_free(run, base):
+        return True
     try:
         tip = base_tip(git, base)
         batch = combined(git, tip, free, lambda pr: _why_left_out(run, tip, pr), run.batch_limit)
@@ -234,8 +238,6 @@ def batch_build_ends_step(run: QueueRun, base: str, prs: Sequence[QueuedPr],
     if len(batch.taken) < BATCH_MIN:
         return False
     left_out.update(batch.left_out)
-    if not settled:
-        return True
     # A `return` of its own, since the call writes: it pushes the batch branch and opens its PR.
     return _batch_open_ends_step(run, base, batch.commit, batch.taken, left_out)
 

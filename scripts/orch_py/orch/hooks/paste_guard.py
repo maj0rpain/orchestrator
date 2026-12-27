@@ -87,7 +87,7 @@ import os
 import time
 
 from orch.hooks import core
-from orch.host import ANTIGRAVITY, JUNIE
+from orch.host import ANTIGRAVITY, HOSTS, JUNIE
 from orch.jq import JQ_WHITESPACE, JqUnreadable, jq_alternative, jq_field
 
 TYPE_CHECKING = False
@@ -111,6 +111,10 @@ NEEDLE = "; it is saved in "
 # The command text that disarms the guard in a Bash tool_use. The scan's
 # search and its decode both read it.
 APPLY = "spec-review apply"
+
+# The payload keys that name a transcript, Claude Code's and Antigravity's: a
+# payload whose raw text may hold neither has nothing for either leg to read.
+TRANSCRIPT_KEYS = ("transcript_path", "transcriptPath")
 
 # agy's transcript file, which its payload's transcriptPath leads to.
 TRANSCRIPT_FULL = "transcript_full.jsonl"
@@ -349,7 +353,8 @@ def _applies(call) -> bool:
     """Whether agy's tool call <call> is a run_command whose CommandLine
     holds APPLY. Raises JqUnreadable on a call or args that is no object."""
     command = jq_field(jq_field(call, "args"), "CommandLine")
-    return jq_field(call, "name") == core.ANTIGRAVITY_SHELL_TOOL and APPLY in core.jq_text_or_empty(command)
+    return (jq_field(call, "name") == HOSTS[ANTIGRAVITY].shell_tool
+            and APPLY in core.jq_text_or_empty(command))
 
 
 def agy_scan(transcript: str) -> Optional[Tuple[str, List[str]]]:
@@ -512,12 +517,11 @@ def main(stdin_text: str, env: Mapping[str, str],
     """PreToolUse on the ask tool, AskUserQuestion or Antigravity's
     ask_question: denies the ask while the guard is armed and the view is
     not pasted."""
-    if ("transcript_path" not in stdin_text and "transcriptPath" not in stdin_text
-            and "\\u" not in stdin_text):
+    if not core.raw_text_may_hold(stdin_text, *TRANSCRIPT_KEYS):
         return core.Result()
     payload = core.read_payload(stdin_text, env)
     # Not on Junie, whose pass line's nudge is the whole enforcement there.
-    if payload.host == JUNIE or payload.tool != core.ASK_TOOLS[payload.host]:
+    if payload.host == JUNIE or payload.tool != HOSTS[payload.host].ask_tool:
         return core.Result()
     view = _check_host_transcript(payload, env, sleep)
     if view is None:
@@ -529,8 +533,7 @@ def stop_main(stdin_text: str, env: Mapping[str, str],
               sleep: Callable[[float], None] = time.sleep) -> core.Result:
     """Stop: blocks the turn's end while the guard is armed and the final
     reply does not hold the view."""
-    if ("transcript_path" not in stdin_text and "transcriptPath" not in stdin_text
-            and "\\u" not in stdin_text):
+    if not core.raw_text_may_hold(stdin_text, *TRANSCRIPT_KEYS):
         return core.Result()
     payload = core.read_payload(stdin_text, env)
     if _going_on(payload):

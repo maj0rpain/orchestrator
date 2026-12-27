@@ -10,9 +10,10 @@ agent from when the session has no current copy of it. Every agent-only
 host difference - setting kinds and copy fields - lives in that table's
 rows, keyed by the host constants, but for the one host agent definition
 serves, DEFINITION_HOST; each host's display name is the host table's
-(orch.host.HOSTS). Doctor's reading of Junie's own session index and logs
-is orch.junie_session's, which settings_report imports only when it
-reaches the Junie row."""
+(orch.host.HOSTS), and so are the names of agy's read, edit, write and shell
+tools that ANTIGRAVITY_TOOL_MAP translates to. Doctor's reading of Junie's
+own session index and logs is orch.junie_session's, which settings_report
+imports only when it reaches the Junie row."""
 from __future__ import annotations
 
 import os
@@ -85,14 +86,15 @@ AGENT_COPY_MARKER = "# written by orch.sh agent sync"
 
 # The Antigravity CLI name of each Claude Code tool a plugin agent's tools:
 # list may name: the map's one definition, which agent sync translates
-# through.
+# through. The read, edit, write and shell tools' names are the host table's;
+# the search tools', which only this noun uses, are spelled here.
 ANTIGRAVITY_TOOL_MAP: Mapping[str, str] = MappingProxyType({
-    "Read": "read_file",
-    "Edit": "edit_file",
-    "Write": "write_file",
+    "Read": HOSTS[ANTIGRAVITY].read_tool,
+    "Edit": HOSTS[ANTIGRAVITY].edit_tool,
+    "Write": HOSTS[ANTIGRAVITY].write_tool,
     "Grep": "grep_search",
     "Glob": "find_by_name",
-    "Bash": "run_command",
+    "Bash": HOSTS[ANTIGRAVITY].shell_tool,
 })
 
 

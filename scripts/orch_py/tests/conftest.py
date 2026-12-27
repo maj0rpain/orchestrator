@@ -721,6 +721,21 @@ def wrapped_git(tmp_path, other_runs='exec "$REAL" "$@"', cwd=None):
     return Git(cwd=None if cwd is None else str(cwd), env=env), log
 
 
+# What a git with no --path-format option, one older than 2.31, prints for
+# `rev-parse --path-format=absolute --git-common-dir` at a clone's top: the
+# flag it does not know, echoed, then the relative common directory.
+FLAG_ECHOED = ("--path-format=absolute", ".git")
+
+
+def common_dir_git(tmp_path, *printed, cwd=None):
+    """wrapped_git's adapter in <cwd>, whose common-directory read prints the
+    lines <printed> and exits 0; every other run is the real git's."""
+    return wrapped_git(
+        tmp_path,
+        'case "$*" in *--git-common-dir*) printf %%s \'%s\'; exit 0;; esac\n'
+        'exec "$REAL" "$@"' % lines(*printed), cwd)[0]
+
+
 def fixture_ssh(tmp_path, monkeypatch, script):
     """A stand-in `ssh`, the shell <script>, planted in tmp_path/bin and put
     first on the process's PATH."""
@@ -876,8 +891,8 @@ def start_event(source, session, **more):
 
 
 # agy's write and edit tools, the CLI's and the IDE's, spelled out here,
-# independent of guard.ANTIGRAVITY_WRITE_TOOLS, so a tool dropped from the
-# guard is caught.
+# independent of the host table's Antigravity row, so a tool dropped from the
+# row is caught.
 AGY_WRITE_TOOLS = ("write_file", "edit_file", "replace_file_content",
                    "multi_replace_file_content", "write_to_file")
 
@@ -1081,6 +1096,16 @@ def run_git_failing(root, *args):
     ran = subprocess.run(git_argv(root, *args), stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     assert ran.returncode != 0, "git %s succeeded in %s" % (" ".join(args), root)
+
+
+def post_checkout(clone, script):
+    """A failing post-checkout hook of the clone, running <script> in the new
+    worktree first: the hook's Path, for a test that takes it away again."""
+    hook = clone / ".git" / "hooks" / "post-checkout"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text("#!/bin/sh\necho 'hook says no' >&2\n%s\nexit 1\n" % script)
+    hook.chmod(0o755)
+    return hook
 
 
 def declined_push(ref_line):
@@ -1832,10 +1857,10 @@ def sub_issue_line(parent, n, state, blockers="", reason="", repo="acme/widgets"
                       "%sacme/widgets/issues/%d" % (repos, parent)))
 
 
-def blocker_line(n, state, repo="acme/widgets"):
+def blocker_line(n, repo="acme/widgets"):
     """The line gh prints for blocker #n of <repo>, in BLOCKERS_JQ's
     fields."""
-    return "%d\t%s\thttps://api.github.com/repos/%s" % (n, state, repo)
+    return "%d\thttps://api.github.com/repos/%s" % (n, repo)
 
 
 def issue_blocker_line(n, state, repo="acme/widgets"):
@@ -2110,7 +2135,8 @@ def assert_listing_unparsed(read):
 # The modules whose bytes read unreadable blocks: orch.common's, the one its
 # read_bytes and read_raw look up, and each module that imports
 # read_bytes_opt by name for a read a test makes unreadable.
-BYTES_READERS = ("orch.common", "orch.docs_lint.skills", "orch.lens_bench")
+BYTES_READERS = ("orch.common", "orch.docs_lint.skills", "orch.docs_lint.width",
+                 "orch.lens_bench")
 
 
 def unreadable(monkeypatch, *paths):
@@ -2348,15 +2374,20 @@ def pause_of(main):
 
 def orch_spec_review(root, *argv, seed=None, env=None, clock=None, sleep=None):
     """`orch.sh spec-review <argv>` in-process, in a context made at the
-    checkout at <root> (a FakeGit's toplevel), under <env> (empty when None), with the gh fake on
-    <seed>'s store when one is given, and the clock and sleep a wait reads
-    when given: its exit code, a SystemExit's included."""
+    checkout at <root> (a FakeGit's toplevel, its common directory
+    <root>/.git, made when it is not there), under <env> (empty when None),
+    with the gh fake on <seed>'s store when one is given, and the clock and
+    sleep a wait reads when given: its exit code, a SystemExit's included."""
     env = {} if env is None else env
     gh = None if seed is None else FakeGh(seed.store, env, sleep=lambda _: None)
     timing = {name: value for name, value in (("clock", clock), ("sleep", sleep))
               if value is not None}
+    git = FakeGit(toplevel=str(root))
+    common = root / ".git"
+    common.mkdir(exist_ok=True)
+    git.seed("git_common_dir", answer=str(common))
     try:
-        context = run_context(FakeGit(toplevel=str(root)), env, str(root))
+        context = run_context(git, env, str(root))
         return spec_review.run(list(argv), context, gh=gh, **timing)
     except SystemExit as died:
         return died.code

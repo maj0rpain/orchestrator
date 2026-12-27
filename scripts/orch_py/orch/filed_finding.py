@@ -7,11 +7,13 @@ FilingLabel, the type a filing's label travels as, and a filing's labels made
 ready from one read of the repo's labels - the severity's label upserted only
 when missing or drifted, each create-only label created only when missing -
 for review file, audit file, finding triage's apply and bundle, and the issue
-the watcher files for a base breakage, whose ready label is here too. It also
+the watcher files for a base breakage. The triage-role labels all of them
+create where a repo lacks them are here too: one table of each role's colour
+and description, and the one function that reads it. It also
 holds the filing helpers audit file takes from it: the category names, the
-location test, the needs-triage label and the category label. Review file uses
-only the location test, through the dying location check, the needs-triage
-label and the category label; the category names are audit file's alone. What
+location test and the category label. Review file uses only the location test,
+through the dying location check, and the category label; the category names
+are audit file's alone. What
 review file alone needs is here as well: the flag parse, the finding-file
 input check, the dying location check, each severity's label, the category a
 review axis starts in, and the body rendered from its parts. Last, the
@@ -72,6 +74,16 @@ FILED_CATEGORIES = (
 
 # The category table's names alone, in its order.
 FILED_CATEGORY_NAMES = tuple(label.name for label in FILED_CATEGORIES)
+
+# The triage-role table: each triage role whose label the plugin creates where
+# a repo lacks it, when it files an issue or triages a finding, with that
+# label's colour and description. No needs-info: neither applies it.
+TRIAGE_ROLE_TABLE = {
+    "needs-triage": ("e4e669", "Not yet triaged"),
+    "ready-for-agent": ("0e8a16", "Fully specified, ready for an agent"),
+    "ready-for-human": ("1d76db", "Requires human implementation"),
+    "wontfix": ("ffffff", "This will not be worked on"),
+}
 
 # The opposite category, the one a finding loses when triage settles on the
 # other: bug and enhancement alone have one.
@@ -160,16 +172,11 @@ def category_label(category: str) -> FilingLabel:
     return next(label for label in FILED_CATEGORIES if label.name == category)
 
 
-def needs_triage_label(label: str) -> FilingLabel:
-    """The repo's needs-triage label <label>, as the triage-label mapping
-    names it, with the colour and description a filing makes it with."""
-    return FilingLabel(label, "e4e669", "Not yet triaged")
-
-
-def ready_label(label: str) -> FilingLabel:
-    """The repo's ready-for-agent label <label>, as the triage-label mapping
-    names it, with the colour and description a filing makes it with."""
-    return FilingLabel(label, "0e8a16", "Fully specified, ready for an agent")
+def triage_role_label(role: str, label: str) -> FilingLabel:
+    """The repo's label <label> for triage role <role>, as the triage-label
+    mapping names it, with the triage-role table's colour and description."""
+    colour, description = TRIAGE_ROLE_TABLE[role]
+    return FilingLabel(label, colour, description)
 
 
 def filing_labels_ready(gh, create_only: Sequence[FilingLabel], severity: str = "",

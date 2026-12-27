@@ -100,3 +100,8 @@ def test_with_no_repo_show_dies_with_the_repo_remedy(capsys):
 
 def test_an_origin_with_no_owner_name_path_does_not_resolve(capsys):
     assert orch(capsys, "show", origin="https://example.invalid/notgithub") == (1, "", REMEDY)
+
+
+def test_an_origin_with_a_credential_in_its_query_does_not_resolve_or_print(capsys):
+    assert orch(capsys, "show", origin="https://github.com/o/r?access_token=XYZ") == (
+        1, "", REMEDY)

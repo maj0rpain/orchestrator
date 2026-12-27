@@ -21,7 +21,7 @@ from test_autopilot_merge_batch import (BATCH_BRANCH, ready, turn_begun, under_t
                                         undeletable)
 from test_autopilot_merge_queue import (FAILED, OLDER, PASSED, QUEUE_PART, TIP, SilentGh, between,
                                         main_settles, newer_commit_runs)
-from test_autopilot_status_file import OperationsGh, status
+from test_autopilot_status_file import BASE_CI_READS, OperationsGh, status
 from test_autopilot_status_merges import OPEN_PRS, unchecked
 from test_autopilot_tick import NOW, TickCountingGh, head_of
 
@@ -68,7 +68,7 @@ def failing_base(t):
 
 def base_ci_unread(t):
     """The tick's first read of the CI of main fails."""
-    t.seed.fail_times("adapter_commit_checks", 1, "HTTP 502")
+    t.seed.fail_times("adapter_commits_with_checks", 1, "HTTP 502")
 
 
 def alone(t, *labels):
@@ -625,7 +625,7 @@ def test_a_queue_part_that_ends_before_the_base_s_ci_keeps_its_failed_checks_and
     main_settles(t)
     operations = between(t)
     assert QUEUE_PART in operations
-    assert "adapter_commit_checks" not in operations
+    assert not BASE_CI_READS & set(operations)
     assert status(t)["written_at"] == iso(NOW + 15)
     assert work(t) == [expected]
 
@@ -675,7 +675,7 @@ def test_a_tick_whose_watch_does_not_read_a_held_base_keeps_its_failed_checks_an
 
     t.after(60)
     assert t.tick(gh_class=OperationsGh) == 0
-    assert "adapter_commit_checks" not in t.gh.operations
+    assert not BASE_CI_READS & set(t.gh.operations)
     assert status(t)["merge_queue"]["read_at"] == iso(NOW + 60)
     assert work(t) == [expected]
 
@@ -897,5 +897,5 @@ def test_a_base_never_read_with_no_last_item_names_no_failed_check(t):
     failing_base(t)
 
     assert t.tick(gh_class=OperationsGh) == 0
-    assert "adapter_commit_checks" not in t.gh.operations
+    assert not BASE_CI_READS & set(t.gh.operations)
     assert work(t) == [item("session", 12)]
