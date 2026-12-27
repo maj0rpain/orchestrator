@@ -156,6 +156,10 @@ def _last_steps(lines: List[bytes]) -> List[Step]:
     """The last STEPS_MAX steps of <lines>, in order."""
     steps: List[Step] = []
     for line in reversed(lines):
+        # Looked for as text first: the lines between answers are mostly tool
+        # results, the largest of a log.
+        if b'"assistant"' not in line:
+            continue
         steps = _event_steps(_event(line)) + steps
         if len(steps) >= STEPS_MAX:
             break
@@ -209,13 +213,15 @@ def _last_usage(lines: List[bytes], started: int) -> Optional[Usage]:
 
 
 def _log_read(log: LogFile) -> LogTold:
-    """What <log> tells, read from its start and its end alone. An OSError
-    where it cannot be read."""
+    """What <log> tells, read from its end, and from its start only where the
+    end tells no usage reading. An OSError where it cannot be read."""
     with open(log.path, "rb") as f:
-        start = f.read(START_BYTES).split(b"\n")
         f.seek(max(0, log.size - END_BYTES))
         end = f.read(END_BYTES).split(b"\n")
-    usage = _last_usage(end, log.started) or _last_usage(start, log.started)
+        usage = _last_usage(end, log.started)
+        if usage is None:
+            f.seek(0)
+            usage = _last_usage(f.read(START_BYTES).split(b"\n"), log.started)
     return LogTold(_last_steps(end), usage)
 
 
