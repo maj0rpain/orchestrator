@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.15.29
+
+A command that keeps the plugin's directories out of `git status` now refuses, with `orch: could not find the clone's git common directory`, when git does not say where that directory is (#6987). Before, on a git older than 2.31, which has no `--path-format` option, it wrote the exclude lines into a junk directory it made in the checkout and reported success. When the read failed, it tried to write `/info/exclude`. Doctor's git-exclude check now warns that the lines are missing even when such a junk file holds them, and the edit guard no longer takes git's unusable answer for a path. A junk directory an earlier run left is not removed. Where git names the directory, nothing changes.
+
 ## 7.15.28
 
 Five kinds of `orch.sh` command ask GitHub or git once where they asked several times (#6993). `pr release` reads the state of the referenced issues alone, 100 to a request, in place of every open issue of the repo. `issue labels` reads all its issues the same way. `issue block` and `issue unblock` read each `--by` issue once. `issue next` takes each ready issue's blockers from its one listing. `ticket reclaim` takes the state of each listed ticket from the sub-issue listing, and reads git's worktree list once for all it finds left over; `ticket merge` and the discard of a ticket worktree still make their own read.

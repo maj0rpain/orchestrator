@@ -3,9 +3,11 @@ hooks/hooks.json and Antigravity's root hooks.json, end to end: each command
 line is read from its file and run in a subprocess as its host runs it,
 through `sh -c` - a hooks/hooks.json line with CLAUDE_PLUGIN_ROOT set to this
 checkout's root, a root hooks.json line from that root with PLUGIN_ROOT set to
-it. Asserted in-process, through the entry's `main`: the argument refusals,
-which return before stdin is read or any hook imported; a word after the hook
-name ignored; and a payload that is not UTF-8 read as no object."""
+it. The root hooks.json's tool matchers are also compared, no line run, with
+the tool names on the host table's Antigravity row. Asserted in-process,
+through the entry's `main`: the argument refusals, which return before stdin
+is read or any hook imported; a word after the hook name ignored; and a
+payload that is not UTF-8 read as no object."""
 from __future__ import annotations
 
 import io
@@ -22,6 +24,7 @@ from conftest import (agy_event, agy_read, agy_tool_call, ask_payload, bash_even
                       start_event, stop_payload)
 from hook import main as hook_main
 from orch.hooks import bash_guard
+from orch.host import ANTIGRAVITY, HOSTS
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[3]
 HOOK_PY = PLUGIN_ROOT / "scripts" / "orch_py" / "hook.py"
@@ -199,16 +202,39 @@ def root_commands():
     return commands
 
 
+def root_hook_of(command):
+    """The hook a root hooks.json <command> line runs: the word after its
+    hook.py."""
+    words = command.split(" ")
+    return words[words.index("scripts/orch_py/hook.py") + 1]
+
+
 def root_command_of(hook):
     """The one root hooks.json command line running hook.py <hook>."""
-    lines = set()
-    for command in root_commands():
-        parts = command.split(" ")
-        for idx, token in enumerate(parts[:-1]):
-            if token.endswith("/hook.py") and parts[idx + 1] == hook:
-                lines.add(command)
+    lines = {command for command in root_commands() if root_hook_of(command) == hook}
     assert len(lines) == 1, lines
     return lines.pop()
+
+
+def root_tool_matchers():
+    """Every tool matcher of the root hooks.json, as (event, matcher, the
+    hooks it runs in the file's order), sorted."""
+    events = json.loads(ROOT_HOOKS_JSON.read_text())["hooks"]
+    return sorted(
+        (event, entry["matcher"], [root_hook_of(handler["command"]) for handler in entry["hooks"]])
+        for event, entries in events.items() for entry in entries if "matcher" in entry)
+
+
+def test_the_root_tool_matchers_are_the_tool_names_of_the_antigravity_row():
+    agy = HOSTS[ANTIGRAVITY]
+    guarded = (agy.write_tool, agy.edit_tool, *agy.more_edit_tools)
+
+    assert root_tool_matchers() == sorted([
+        ("PreToolUse", agy.shell_tool, ["bash_guard"]),
+        ("PreToolUse", agy.ask_tool, ["paste_guard"]),
+        *(("PreToolUse", tool, ["guard"]) for tool in guarded),
+        ("PostToolUse", agy.read_tool, ["grilling", "quick_implement"]),
+    ])
 
 
 def run_agy_line(command, stdin_text, tmp_path):

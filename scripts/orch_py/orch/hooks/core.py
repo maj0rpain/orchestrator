@@ -1,10 +1,9 @@
 """What every hook shares: the raw-text test a hook makes before it parses
 anything (raw_text_may_hold, with the JSON escape rule it rests on,
 holds_json_escape), the payload reader, the hook-host rule (payload_host),
-the deny, block and context output each host reads, each host's ask tool,
-agy's read and shell tools, marker paths, the tool-path handling, the plugin
-root and its skill files, and the entry-point grammar of the grilling and
-quick-implementation hooks.
+the deny, block and context output each host reads, marker paths, the
+tool-path handling, the plugin root and its skill files, and the entry-point
+grammar of the grilling and quick-implementation hooks.
 
 Every hook reads the same JSON payload from stdin and, when it decides or
 injects context, writes one JSON object. Hosts differ in both: Junie's
@@ -23,7 +22,7 @@ import os
 from collections import namedtuple
 
 from orch.common import json_object
-from orch.host import ANTIGRAVITY, CLAUDE, JUNIE, hook_host
+from orch.host import ANTIGRAVITY, hook_host
 from orch.jq import jq_alternative, jq_tostring
 
 TYPE_CHECKING = False
@@ -313,18 +312,6 @@ def raw_text_may_hold(stdin_text: str, *needles: str) -> bool:
     JSON has no other escape for: no `/`, quote, backslash or control
     character."""
     return any(needle in stdin_text for needle in needles) or holds_json_escape(stdin_text)
-
-
-# The tool each host asks the human a question with, by read_payload's host
-# name: the planning message names it, and the paste guard refuses it.
-ASK_TOOLS = {CLAUDE: "AskUserQuestion", JUNIE: "ask_user", ANTIGRAVITY: "ask_question"}
-
-# Antigravity's (agy's) read tool and shell tool, each named once: the edit
-# guard's deny tells the model to lift it with the read tool, and the hooks
-# that check a read or a shell call on agy compare the payload's tool, or a
-# transcript call's name, to these.
-ANTIGRAVITY_READ_TOOL = "read_file"
-ANTIGRAVITY_SHELL_TOOL = "run_command"
 
 
 # The two marker kinds: grilling, which arms the edit guard, and planning,
