@@ -26,7 +26,7 @@ from test_autopilot_merge import LABEL
 from test_autopilot_merge_queue import (FAILED, LOOK, MERGE_COMMIT, NOON, OLDER, OLDEST,
                                         QUEUE_PART, RELEASE, TIP, Queue, SilentGh,
                                         assert_sync_was_due, between, fixture_at_tip)
-from test_autopilot_status_file import OperationsGh
+from test_autopilot_status_file import OperationsGh, assert_running_as_on_origin
 from test_autopilot_tick import NOW, TickCountingGh, head_of
 
 BATCH_BRANCH = "refs/heads/orch-batch/main"
@@ -1131,6 +1131,15 @@ def test_a_claim_that_cannot_be_released_holds_back_none_of_the_others(t, capsys
     t.over(7)
     assert t.tick() == 0
     assert_none_claimed(t)
+
+
+def test_a_claim_a_batch_s_merge_leaves_held_started_when_the_claim_on_origin_says(t, capsys):
+    ready(t, capsys)
+    t.seed.fail_times("adapter_claim_delete", 1, "HTTP 500 push")
+    t.ticking()
+
+    assert t.tick() == 0
+    assert_running_as_on_origin(t, 7)
 
 
 # --- the branch after the merge ---------------------------------------------------

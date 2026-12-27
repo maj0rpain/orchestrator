@@ -23,6 +23,7 @@ given no sync request; and cases the Python suite added, among them the main
 checkout that cannot be read."""
 from __future__ import annotations
 
+import itertools
 import json
 import os
 from pathlib import Path
@@ -274,6 +275,11 @@ class Ticker:
         """The clock <seconds> past NOW, no hourly housekeeping due."""
         self.clock = lambda: NOW + seconds
         self.stamp(NOW + seconds)
+
+    def ticking(self):
+        """The clock at NOW, moved on a second by each reading of it."""
+        moments = itertools.count(NOW)
+        self.clock = lambda: next(moments)
 
     def pause(self, name, epoch):
         self.put(name, iso(epoch) + "\n")

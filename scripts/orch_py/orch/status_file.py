@@ -48,7 +48,7 @@ from __future__ import annotations
 
 import json
 import os
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from orch import liveness
 from orch.autopilot_session import autopilot_dir
@@ -192,14 +192,15 @@ class StatusFile:
         self.claims = [claim for claim in claims if plain_number(claim.issue)]
         self.claims_read_at = now(self.clock)
 
-    def claims_released(self, issues: Iterable[str]) -> None:
-        """The claims on <issues> are gone."""
-        gone = set(issues)
-        self.claims = [claim for claim in self.claims or [] if claim.issue not in gone]
+    def claim_gone(self, issue: str) -> None:
+        """The claim on <issue> is gone."""
+        self.claims = [claim for claim in self.claims or [] if claim.issue != issue]
 
     def claim_taken(self, claim: ClaimRow) -> None:
-        """The tick took <claim>, and it is still held."""
-        self.claims = [*(self.claims or []), claim]
+        """The tick took <claim>, which takes the place of any other on its issue: one
+        the claims read listed there was freed since."""
+        self.claim_gone(claim.issue)
+        self.claims.append(claim)
 
     def issues_listed(self, rows: Sequence[Union[StateRow, FlowRow]]) -> None:
         """A listing answered <rows>: their titles, and which carry needs-human."""

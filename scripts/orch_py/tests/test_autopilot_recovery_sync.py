@@ -20,7 +20,8 @@ from test_autopilot_merge_queue import HOUR
 from test_autopilot_merge_sync import (NOON, UNANSWERED, WIDGET, OriginGh, SideFlow, SyncRepos,
                                        conflicting, late, refused, refused_for_a_tick,
                                        repositories, rewritten)
-from test_autopilot_tick import NOW, assert_untouched
+from test_autopilot_status_file import assert_running_as_on_origin, items
+from test_autopilot_tick import NOW, TickCountingGh, assert_untouched
 from test_review_base_ci import check
 
 GEAR = SideFlow(6, 11, "gear")
@@ -192,6 +193,45 @@ def test_a_conflict_leaves_its_merge_in_progress_and_files_a_sync_request(t, cap
         ["orch:done", "orch:sync"], [], False)
     assert capsys.readouterr() == (
         "PR #12: syncing it with main hit a conflict - filed a sync request on issue #7\n", "")
+
+
+def conflicting_once_freed(t, then=lambda: None):
+    """The recovery sync of issue #7's failing PR hits a conflict, under a claim taken
+    once another watcher's, which the tick's claims read listed, is freed, <then> called
+    right after."""
+    t.failing(WIDGET)
+    t.seed.title(7, "Widget seven")
+    conflicting(t)
+    t.claim(7, host="other-host", phase="sync")
+
+    def freed():
+        t.gh.claim_delete(7)
+        then()
+    before_first_call(t.monkeypatch, TickCountingGh, "issues_labelled_rows", freed)
+
+
+def test_an_issue_whose_listed_claim_was_freed_waits_for_the_next_tick_once_its_step_is_over(t):
+    conflicting_once_freed(t)
+
+    assert t.tick() == 0
+    assert (t.labels(7), t.seed.claim_held(7)) == (["orch:done", "orch:sync"], False)
+    assert (t.children.calls, items(t, "running")) == ([], [])
+    assert items(t, "up_next") == [{"issue": 7, "title": "Widget seven", "phase": "sync",
+                                    "reason": "no-place", "blockers": []}]
+
+    assert t.tick() == 0
+    assert t.children.runs() == ["7"]
+
+
+def test_an_issue_whose_listed_claim_was_freed_is_running_once_by_the_claim_its_step_left_held(t):
+    conflicting_once_freed(
+        t, then=lambda: t.seed.fail_times("adapter_claim_delete", 1, "HTTP 500 push"))
+    t.ticking()
+
+    assert t.tick() == 0
+    assert t.labels(7) == ["orch:done", "orch:sync"]
+    assert_running_as_on_origin(t, 7)
+    assert (t.children.calls, items(t, "up_next")) == ([], [])
 
 
 @pytest.mark.parametrize("mergeable", ["MERGEABLE", "CONFLICTING"])
