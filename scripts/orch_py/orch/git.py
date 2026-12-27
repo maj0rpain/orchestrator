@@ -365,6 +365,13 @@ class Git:
             return None
         return run.stdout.decode("utf-8", "surrogateescape").rstrip("\n")
 
+    def _absolute_path(self, args: List[str]) -> Optional[str]:
+        """The absolute path a `git` run prints: None when it fails, and when
+        it prints anything else, as a git too old to know a `rev-parse` flag
+        does: it echoes the flag and exits 0."""
+        path = self._output(args)
+        return path if path is not None and os.path.isabs(path) else None
+
     def _line(self, args: List[str]) -> Optional[str]:
         """The one line a `git` run prints, its ASCII whitespace trimmed: a
         ref's name may end in non-ASCII whitespace, never in ASCII. None when
@@ -838,8 +845,10 @@ class Git:
 
     def absolute_git_dir(self) -> Optional[str]:
         """The checkout's git folder, as `rev-parse --absolute-git-dir`
-        prints it; None outside a checkout."""
-        return self._output(["rev-parse", "--absolute-git-dir"])
+        prints it. None when git fails, as outside a checkout, and when it
+        prints anything but an absolute path: a git older than 2.13 echoes
+        the flag it does not know."""
+        return self._absolute_path(["rev-parse", "--absolute-git-dir"])
 
     # The edit guard's probes (orch.hooks.guard).
 
@@ -926,8 +935,7 @@ class Git:
         directory. None when git fails, as outside a repository, and when it
         prints anything but an absolute path: a git older than 2.31 echoes
         the --path-format flag it does not know."""
-        common = self._output(["rev-parse", "--path-format=absolute", "--git-common-dir"])
-        return common if common is not None and os.path.isabs(common) else None
+        return self._absolute_path(["rev-parse", "--path-format=absolute", "--git-common-dir"])
 
     # The bound-checkout handle's branch read (orch.checkout's
     # BoundCheckout.branch).

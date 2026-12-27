@@ -1372,6 +1372,16 @@ def test_a_bound_worktree_s_absolute_git_dir_reads_the_same_from_a_real_repo_and
     assert fails_alike(git.at(str(tmp_path / "gone")), "absolute_git_dir") is None
 
 
+def test_a_git_dir_flag_git_echoes_is_no_git_dir(read_only_worked, tmp_path):
+    # A git older than 2.13 does not know the flag: it prints it and exits 0.
+    git, _ = wrapped_git(
+        tmp_path,
+        'case "$*" in *--absolute-git-dir*) echo --absolute-git-dir; exit 0;; esac\n'
+        'exec "$REAL" "$@"', cwd=read_only_worked)
+
+    assert git.absolute_git_dir() is None
+
+
 # --- the edit guard's operations ----------------------------------------------
 
 
