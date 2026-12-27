@@ -209,9 +209,10 @@ the originating issue and is not expanded here.
 **From `review`**: `bash "$ORCH" redo review`. It refuses unless the review loop
 has reached a **bounded stop**, detected from the `## Terminal state` heading
 the review skill's Termination step writes into the final iteration's
-record. A PR marked ready has already moved `state.phase` to `done` as part
-of that same termination - out of scope per above - so `stop` is the only
-terminal state redo actually acts on. On a refusal, report the message and
+record. `stop` is the only terminal state redo acts on: a loop recorded
+`ready` usually has its flow at `done` already - out of scope per above - but
+stays at `review` when `review ready` refused or failed after the record was
+written, and redo refuses that loop too. On a refusal, report the message and
 stop rather than doing anything destructive:
 
 - No loop has run yet: offer `/orchestrator:next` to start one.
@@ -222,6 +223,10 @@ stop rather than doing anything destructive:
 - The last iteration's terminal state is `malformed` - present, but its first
   line is not in the shape the message quotes: tell the user to rewrite the
   record's first line in that shape, not to run `/orchestrator:next`.
+- The loop ended `ready`, but its flow is still at `review`: offer
+  `bash "$ORCH" review ready`, which finishes the flow, not
+  `/orchestrator:next`. It refuses while the PR's checks have failed or cannot
+  be read, so if it refuses again, look at the checks.
 
 Once confirmed terminal, it runs without asking anything further - retiring
 and closing are not destructive: the old branch is renamed aside
