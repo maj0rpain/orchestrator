@@ -3104,8 +3104,9 @@ def claim_release_only(tick_run: TickRun, issue: str, fallback: str, closing: st
 def review_budget_record(ap: Autopilot, gh, side: str) -> None:
     """Records the plan's Budget as the side checkout <side>'s review
     budget: the plan read through the gh adapter <gh> for that checkout's
-    issue, as `autopilot budget` run there reads it, then written with
-    `state set budget`'s refusals. Dies with the step's own reason."""
+    issue, as `autopilot budget` run there reads it, already checked as 1 or
+    more, then written with `state set`'s refusals of no flow and of a failed
+    write. Dies with the step's own reason."""
     budget = plan_number(ap, gh, side, "Budget")
     state_file = flow_state_file(side)
     require_state_exists(state_file, ap.env)

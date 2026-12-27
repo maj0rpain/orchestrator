@@ -371,9 +371,12 @@ orch.sh - deterministic operations for the orchestrator flow
                               store - lowercase, non-alphanumeric runs collapsed
                               to a hyphen, trimmed
   state get [key]             print state.json, or one key
-  state set <key> <value>     update one of issue, budget, flake_rerun_used
-                              (all digits store a number). Any other key is
-                              refused, naming the command that owns it -
+  state set <key> <value>     update one of issue, budget (each a plain
+                              number of 1 or more, or null) and
+                              flake_rerun_used (true or false). Any other
+                              value is refused, naming what the key takes.
+                              Any other key is refused, naming the command
+                              that owns it -
                               phase moves only through phase advance,
                               review ready, and redo
   phase advance               leave the current phase: validate the handoff
