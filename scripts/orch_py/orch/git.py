@@ -923,8 +923,11 @@ class Git:
         """The clone's common directory, whose info/exclude is the one git
         reads for every worktree of it, as `rev-parse --path-format=absolute
         --git-common-dir` prints it: absolute, whatever the adapter's
-        directory. None outside a repository."""
-        return self._output(["rev-parse", "--path-format=absolute", "--git-common-dir"])
+        directory. None when git fails, as outside a repository, and when it
+        prints anything but an absolute path: a git older than 2.31 echoes
+        the --path-format flag it does not know."""
+        common = self._output(["rev-parse", "--path-format=absolute", "--git-common-dir"])
+        return common if common is not None and os.path.isabs(common) else None
 
     # The bound-checkout handle's branch read (orch.checkout's
     # BoundCheckout.branch).

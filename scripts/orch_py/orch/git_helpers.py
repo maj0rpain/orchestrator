@@ -1,6 +1,7 @@
 """The helpers that take the git adapter, beside it: the directories the
 plugin keeps out of git status (EXCLUDED_DIRS) and the git exclude writer that
-keeps them out (exclude_orch_dirs, exclude_line, exclude_missing), the keys
+keeps them out (exclude_orch_dirs, exclude_line, exclude_missing), the clone's
+common directory, dying where there is none (git_common_dir_or_die), the keys
 a git config scope holds, dying where git cannot read it
 (config_scope_read_or_die), and one key's value, dying the same way
 (config_value_or_die). orch.git stays the
@@ -20,11 +21,19 @@ if TYPE_CHECKING:
 EXCLUDED_DIRS = (ORCH_DIR_NAME + "/", ".scratch/")
 
 
-def _exclude_file(git) -> str:
-    """The clone's shared info/exclude, under the common directory the git
-    adapter <git> reads - the only one git reads, so a linked worktree writes
-    it too. Under "" when the read fails."""
-    return (git.git_common_dir() or "") + "/info/exclude"
+def git_common_dir_or_die(git) -> str:
+    """The clone's common directory, an existing one, as the git adapter
+    <git> reads it; dies when git answers none, or one that is not there."""
+    common = git.git_common_dir()
+    if common is None or not os.path.isdir(common):
+        die("could not find the clone's git common directory")
+    return common
+
+
+def _exclude_file(common: str) -> str:
+    """The clone's shared info/exclude, under its common directory <common> -
+    the only one git reads, so a linked worktree writes it too."""
+    return common + "/info/exclude"
 
 
 def exclude_orch_dirs(git) -> None:
@@ -39,9 +48,10 @@ def exclude_line(lines: Sequence[str], git) -> None:
     through the git adapter <git>: appends those exclude_missing finds absent,
     making the file's directory first and ending an unterminated last line
     first, so the first line added is never glued onto the user's pattern.
-    Does nothing when none is missing; dies naming the missing lines and the
+    Does nothing when none is missing; dies as git_common_dir_or_die does,
+    before it makes or writes anything, and naming the missing lines and the
     file when the write fails."""
-    path = _exclude_file(git)
+    path = _exclude_file(git_common_dir_or_die(git))
     missing = _exclude_missing_at(lines, path)
     if not missing:
         return
@@ -59,8 +69,10 @@ def exclude_line(lines: Sequence[str], git) -> None:
         die("cannot add %s to the git exclude file %s" % (list_join(missing), path))
 
 
-def _exclude_missing_at(lines: Sequence[str], path: str) -> List[str]:
-    text = read_raw(path)
+def _exclude_missing_at(lines: Sequence[str], path: Optional[str]) -> List[str]:
+    """Each of the non-empty <lines> the file at <path> lacks as a whole
+    line: every one when it cannot be read, or <path> is None."""
+    text = None if path is None else read_raw(path)
     present = set() if text is None else set(text.split("\n"))
     return [line for line in lines if line and line not in present]
 
@@ -68,8 +80,9 @@ def _exclude_missing_at(lines: Sequence[str], path: str) -> List[str]:
 def exclude_missing(lines: Sequence[str], git) -> List[str]:
     """Each of the non-empty <lines> the clone's shared info/exclude, read
     through the git adapter <git>, lacks as a whole line, in order: every one
-    when the file cannot be read."""
-    return _exclude_missing_at(lines, _exclude_file(git))
+    when the file cannot be read, or git answers no common directory."""
+    common = git.git_common_dir()
+    return _exclude_missing_at(lines, None if common is None else _exclude_file(common))
 
 
 def config_scope_read_or_die(git, scope: str, pattern: str) -> Dict[str, str]:

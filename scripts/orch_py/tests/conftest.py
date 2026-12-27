@@ -721,6 +721,21 @@ def wrapped_git(tmp_path, other_runs='exec "$REAL" "$@"', cwd=None):
     return Git(cwd=None if cwd is None else str(cwd), env=env), log
 
 
+# What a git with no --path-format option, one older than 2.31, prints for
+# `rev-parse --path-format=absolute --git-common-dir` at a clone's top: the
+# flag it does not know, echoed, then the relative common directory.
+FLAG_ECHOED = ("--path-format=absolute", ".git")
+
+
+def common_dir_git(tmp_path, *printed, cwd=None):
+    """wrapped_git's adapter in <cwd>, whose common-directory read prints the
+    lines <printed> and exits 0; every other run is the real git's."""
+    return wrapped_git(
+        tmp_path,
+        'case "$*" in *--git-common-dir*) printf %%s \'%s\'; exit 0;; esac\n'
+        'exec "$REAL" "$@"' % lines(*printed), cwd)[0]
+
+
 def fixture_ssh(tmp_path, monkeypatch, script):
     """A stand-in `ssh`, the shell <script>, planted in tmp_path/bin and put
     first on the process's PATH."""

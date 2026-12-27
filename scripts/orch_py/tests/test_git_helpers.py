@@ -3,9 +3,13 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import committed, git_repo, worktree_add
+from conftest import (FLAG_ECHOED, committed, common_dir_git, died_of, git_repo, worktree_add,
+                      write)
 from orch.git import Git
-from orch.git_helpers import exclude_line
+from orch.git_fake import FakeGit
+from orch.git_helpers import exclude_line, exclude_missing
+
+NO_COMMON_DIR = (1, "", "orch: could not find the clone's git common directory\n")
 
 # --- the git exclude writer ----------------------------------------------------
 
@@ -23,3 +27,52 @@ def test_the_exclude_writer_writes_the_clone_s_shared_exclude_file_from_any_chec
 
     assert (main / ".git" / "info" / "exclude").read_text().splitlines()[-1] == "probe/"
     assert not (main / ".git" / "worktrees" / "linked" / "info").exists()
+
+
+@pytest.fixture
+def clone(tmp_path, monkeypatch):
+    """A fresh repository at tmp_path/clone, the process's directory: its
+    Path."""
+    path = tmp_path / "clone"
+    git_repo(path)
+    monkeypatch.chdir(path)
+    return path
+
+
+def leave_junk_file(clone):
+    """Writes the exclude file an earlier run made under <clone> from the
+    flag an old git echoed, holding probe/."""
+    write(clone, "\n".join(FLAG_ECHOED) + "/info/exclude", "probe/")
+
+
+def test_every_line_is_missing_when_git_echoes_the_flag_whatever_an_earlier_run_s_junk_file_holds(
+        clone, tmp_path):
+    leave_junk_file(clone)
+
+    assert exclude_missing(["probe/", "", "other/"], common_dir_git(tmp_path, *FLAG_ECHOED)) == [
+        "probe/", "other/"]
+
+
+@pytest.mark.parametrize("earlier_run", [False, True], ids=["first-run", "junk-left"])
+def test_the_exclude_writer_refuses_and_writes_nothing_when_git_echoes_the_flag(
+        clone, tmp_path, capsys, earlier_run):
+    if earlier_run:
+        leave_junk_file(clone)
+    exclude = clone / ".git" / "info" / "exclude"
+    paths, excluded = sorted(clone.rglob("*")), exclude.read_text()
+    old_git = common_dir_git(tmp_path, *FLAG_ECHOED)
+
+    assert died_of(capsys, lambda: exclude_line(["probe/"], old_git)) == NO_COMMON_DIR
+
+    assert (sorted(clone.rglob("*")), exclude.read_text()) == (paths, excluded)
+
+
+@pytest.mark.parametrize("common", [None, "gone"], ids=["failed-read", "no-such-directory"])
+def test_the_exclude_writer_refuses_and_makes_nothing_with_no_common_directory(
+        tmp_path, capsys, common):
+    git = FakeGit()
+    git.seed("git_common_dir", answer=None if common is None else str(tmp_path / common))
+
+    assert died_of(capsys, lambda: exclude_line(["probe/"], git)) == NO_COMMON_DIR
+
+    assert list(tmp_path.iterdir()) == []
