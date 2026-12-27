@@ -418,6 +418,18 @@ def test_a_commit_s_check_run_again_counts_by_its_latest_start_and_keeps_its_sui
                     "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z", 1)]
 
 
+def test_the_commits_with_checks_are_those_with_a_check_stored_unless_seeded_to_fail(seed):
+    seed.commit_checks("a" * 40, ("fail", "suite"))
+    seed.commit_checks("b" * 40)
+    asked = ["a" * 40, "b" * 40, "c" * 40]
+
+    assert fake(seed).commits_with_checks(asked) == {"a" * 40}
+
+    seed.fail("adapter_commits_with_checks", "HTTP 502")
+    with pytest.raises(GhFailed):
+        fake(seed).commits_with_checks(asked)
+
+
 def test_the_prs_merged_by_commits_are_the_stored_ones_with_that_merge_commit_and_base(seed):
     for n, state, base, sha in [(6, "merged", "main", "a"), (7, "merged", "main", "b"),
                                 (8, "merged", "uat", "a"), (9, "open", "main", "a"),
