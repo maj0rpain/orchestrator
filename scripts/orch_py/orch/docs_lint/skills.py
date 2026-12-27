@@ -314,7 +314,8 @@ SIDE_CHECKOUT_SENTENCE = ("One made for a quick implementation records that impl
 def scan_side_checkout_issue(root: str) -> List[str]:
     """One line per break of the recorded-issue rule. The glossary entry is
     read through orch.glossary's show_file, so its grammar is never
-    re-derived here."""
+    re-derived here. A missing or unreadable GLOSSARY.md reads as one with no
+    entries, so it gives the entry's line, not a missing or unread one."""
     def judge_quick(path: str, lines: List[str]) -> List[str]:
         found: List[str] = []
         step = flat_lines(md_section(lines, "## 1. Require a linked issue"))
