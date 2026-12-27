@@ -2740,33 +2740,6 @@ def test_an_answer_that_is_no_authored_pr_is_unparsed(fixture_gh, answer):
         real_gh(fixture_gh).pr_authored(12)
 
 
-MERGEABILITY = ["pr", "view", "12", "--json", "mergeable,mergeStateStatus",
-                "--jq", ".mergeable, .mergeStateStatus"]
-
-
-@pytest.mark.parametrize("mergeable, state, computed, blocked", [
-    ("MERGEABLE", "CLEAN", True, False),
-    ("MERGEABLE", "UNSTABLE", True, False),
-    ("MERGEABLE", "BLOCKED", True, True),
-    ("CONFLICTING", "DIRTY", True, False),
-    ("UNKNOWN", "UNKNOWN", False, False),
-    ("MERGEABLE", "UNKNOWN", False, False),
-])
-def test_a_pr_s_mergeability_says_whether_it_is_computed_yet_and_blocked(
-        fixture_gh, mergeable, state, computed, blocked):
-    fixture_gh.reply(MERGEABILITY, "%s\n%s\n" % (mergeable, state))
-
-    assert real_gh(fixture_gh).pr_mergeability(12) == Mergeability(computed, blocked)
-
-
-@pytest.mark.parametrize("answer", ["\n", "MERGEABLE\n", "MERGEABLE\nODD\n", "ODD\nCLEAN\n"])
-def test_a_mergeability_github_does_not_name_is_unparsed(fixture_gh, answer):
-    fixture_gh.reply(MERGEABILITY, answer)
-
-    with pytest.raises(Unparsed):
-        real_gh(fixture_gh).pr_mergeability(12)
-
-
 COMMIT_CHECKS = [
     "api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
     "-f", "oid=" + SHA,
@@ -2910,6 +2883,21 @@ def test_a_look_at_a_pr_with_no_checks_yet_and_no_mergeability_answers_so(fixtur
     assert (look.required, look.checks, look.mergeability.computed) == ([], [], False)
 
 
+@pytest.mark.parametrize("mergeable, merge_state, computed, blocked", [
+    ("MERGEABLE", "CLEAN", True, False),
+    ("MERGEABLE", "UNSTABLE", True, False),
+    ("MERGEABLE", "BLOCKED", True, True),
+    ("CONFLICTING", "DIRTY", True, False),
+    ("UNKNOWN", "UNKNOWN", False, False),
+    ("MERGEABLE", "UNKNOWN", False, False),
+])
+def test_a_look_says_whether_a_pr_s_mergeability_is_computed_yet_and_blocked(
+        fixture_gh, mergeable, merge_state, computed, blocked):
+    fixture_gh.reply(PR_LOOK, look_page(mergeable=mergeable, merge_state=merge_state))
+
+    assert real_gh(fixture_gh).pr_look(12).mergeability == Mergeability(computed, blocked)
+
+
 def test_a_look_counts_a_check_of_any_page_by_its_latest_run(fixture_gh):
     # gh prints the pages one after another, each with the PR's own fields.
     fixture_gh.reply(PR_LOOK, look_page((True, check_line("build", "FAILURE")))
@@ -2923,9 +2911,11 @@ def test_a_look_counts_a_check_of_any_page_by_its_latest_run(fixture_gh):
 
 
 @pytest.mark.parametrize("answer", [
-    "", "[]\n", look_page(mergeable="PERHAPS"),
+    "", "[]\n", look_page(mergeable=""), look_page(mergeable="ODD"), look_page(merge_state=""),
+    look_page(merge_state="ODD"),
     json.dumps(["OPEN", SHA, ["orch:merge"], "MERGEABLE", "CLEAN", [["true", []]]]) + "\n",
-], ids=["nothing", "no fields", "an unknown mergeability", "a check with no flag"])
+], ids=["nothing", "no fields", "no mergeability", "an unknown mergeability", "no merge state",
+        "an unknown merge state", "a check with no flag"])
 def test_an_answer_that_is_no_look_at_a_pr_is_unparsed(fixture_gh, answer):
     fixture_gh.reply(PR_LOOK, answer)
 

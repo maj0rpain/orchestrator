@@ -17,14 +17,14 @@ blamed for it. Only the fix, the PR that repairs that base breakage, is not
 held: it goes first, and its base's CI is left out of account.
 A PR whose head is in the base already is left alone, since GitHub has yet to show
 it as merged. One whose head lacks the base's tip is synced first
-(orch/merge_sync.py). Then it reads the PR's counted checks, by `review ci`'s
-rule, on a head that contains that tip, and whether the base's protection blocks its merge. A wait on
-such a PR has a limit, after which it is set aside: the caller times it
-(orch/merge_wait.py). A turn that ends in a write is judged before the claim is
-taken, so under the claim the caller judges it again and acts only on the same
-Turn, reads the PR once more just before the write (Approver.still_queued, in
-orch/merge_approval.py), and before a merge the base's tip last of all
-(base_tip, in orch/base_ci.py). A git read that fails raises GhFailed with git's
+(orch/merge_sync.py). Then one look at the PR (pr_look) gives its counted checks,
+by `review ci`'s rule, on a head that contains that tip, and whether the base's
+protection blocks its merge. A wait on such a PR has a limit, after which it is
+set aside: the caller times it (orch/merge_wait.py). A turn that ends in a write
+is judged before the claim is taken, so under the claim the caller judges it
+again and acts only on the same Turn, reads the PR once more just before the
+write (Approver.still_queued, in orch/merge_approval.py), and before a merge the
+base's tip last of all (base_tip, in orch/base_ci.py). A git read that fails raises GhFailed with git's
 reason, as the gh adapter's claim reads do, so a failed read is one thing to the
 caller.
 """
@@ -36,7 +36,7 @@ from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple, 
 from orch.base_ci import BaseReadings
 from orch.batch_pr import BatchPr
 from orch.ci import (PENDING_BUCKETS, VERDICT_FAILING, VERDICT_NONE, VERDICT_PENDING, check_span,
-                     checks_in, ci_classify, ci_counted)
+                     checks_in, ci_look_classify, ci_look_counted)
 from orch.gh import GhFailed
 from orch.markdown import code_span
 from orch.merge_approval import QueuedPr
@@ -173,12 +173,12 @@ def turn_of(gh, bases: BaseReadings, pr: Union[QueuedPr, BatchPr], grace: float,
     # Commits GitHub cannot compare are the sync's to judge.
     if compared is None or not compared.contains:
         return Turn(Move.SYNC)
-    checks = ci_counted(gh, pr.number)
-    verdict = ci_classify(checks, "")
+    look = gh.pr_look(pr.number)
+    verdict = ci_look_classify(look)
     if verdict.word == VERDICT_NONE:
         return Turn(Move.WAIT_LIMITED, NO_CHECKS, grace, own=True, barred=True)
     failed = verdict.details
-    pending = checks_in(checks, PENDING_BUCKETS)
+    pending = checks_in(ci_look_counted(look), PENDING_BUCKETS)
     if verdict.word == VERDICT_PENDING or (failure_waits_for_pending and pending):
         why = WAITED_OUT + "checks are still pending: " + ", ".join(map(check_span, pending))
         if failed:
@@ -191,12 +191,11 @@ def turn_of(gh, bases: BaseReadings, pr: Union[QueuedPr, BatchPr], grace: float,
             return Turn(Move.WAIT_LIMITED, why, WAIT_MAX, ci=VERDICT_FAILING,
                         failed=failed)
         return Turn(Move.SET_ASIDE, why, ci=VERDICT_FAILING, failed=failed)
-    mergeability = gh.pr_mergeability(pr.number)
-    if not mergeability.computed:
+    if not look.mergeability.computed:
         return Turn(Move.WAIT_LIMITED,
                     WAITED_OUT + "GitHub has still not computed whether it can be merged", WAIT_MAX,
                     own=True, barred=True)
     # GitHub would not refuse this merge to an admin the protection exempts.
-    if mergeability.blocked:
+    if look.mergeability.blocked:
         return Turn(Move.SET_ASIDE, PROTECTED % code_span(pr.base), barred=True)
     return Turn(Move.MERGE, tip=base.tip)

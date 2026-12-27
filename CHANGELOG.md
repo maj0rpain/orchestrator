@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.15.34
+
+The watcher judges the turn of a PR that is up to date with its base from one look at the PR, the same request it makes between two ticks and as it builds a merge batch (#6995). It asked GitHub up to three times before: for the required checks, for every check where none is required, and for whether the PR can be merged. A merge, which is judged once before the claim and once under it, now takes two of these requests where it took four to six, and a PR's checks and its mergeability are of one moment. What the merge queue waits for, merges, sets aside and says does not change.
+
 ## 7.15.33
 
 An idle watcher starts no process between two ticks any more (#6989). `orch.sh autopilot watch` started a whole `orch.sh autopilot tick --queue` every 15 seconds, also when the merge queue waited for nothing. It now checks every 15 seconds for the file that says what there is to look at, `.orchestrator/autopilot/queue-look` in the main checkout, and starts the command only while the file is there. The file is written only when it names a PR waited for or a base branch yet to settle, no longer for PRs that are done with until the next tick. PRs the queue waits for are looked at as often as before.
