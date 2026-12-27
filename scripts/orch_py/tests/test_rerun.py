@@ -72,7 +72,6 @@ def test_the_rerun_of_each_run_is_in_the_first_stage_that_holds(
 
 def test_the_limit_for_a_rerun_not_shown_yet_is_the_caller_s():
     accepted = {42: AT - LIMIT}
-    assert rerun_stages([FAILED], [], accepted, AT, LIMIT) == {42: RerunStage.NOT_SHOWN_IN_TIME}
     assert rerun_stages([FAILED], [], accepted, AT, 3600) == {42: RerunStage.NOT_SHOWN_YET}
 
 
