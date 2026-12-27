@@ -127,7 +127,7 @@ def _unarmed_fast_path(stdin_text: str, env: Mapping[str, str]) -> bool:
     <env>, avoiding importing `json` on the common unguarded Edit/Write path.
     Returns False (deferring to full JSON parsing) on any ambiguity, escape,
     duplicate key or existing grilling marker."""
-    if "\\u" in stdin_text:
+    if core.holds_json_escape(stdin_text):
         return False
     key = '"rootConversationId"' if core.payload_host(env) == ANTIGRAVITY else '"session_id"'
     idx = stdin_text.find(key)

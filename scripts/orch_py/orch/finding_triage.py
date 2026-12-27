@@ -5,7 +5,7 @@ run(argv, context) takes the arguments after `finding-triage`, as orch.sh hands
 them on, and returns the exit code; a usage error, a refusal or a failed gh call
 dies through orch.common.die, every death exit 1. Every verb keeps the bash
 noun's usage lines, the order it checks its arguments in, its stdout and its
-`orch:` messages, with six exceptions. A new bundle reads every member before
+`orch:` messages, with seven exceptions. A new bundle reads every member before
 its stricter state and category checks, so of two failing members the later
 one's member check can be the error named. A new bundle reads no member's
 comments, so it prints none of that read's notices - the untrusted-authors
@@ -19,7 +19,11 @@ whole where it checks it, so one that cannot be read dies `could not read
 <path>` before any GitHub call, where bash had gh fail on it at the create.
 And a scan with no finding to print a line for exits 0 before it looks up or
 fetches the default branch, where bash fetched it first and died `could not
-fetch origin/<branch>` when that failed.
+fetch origin/<branch>` when that failed. And apply and a new bundle create the
+repo's label for the outcome or state they are about to apply where the repo
+lacks it, where bash died at the relabel or the create; so an apply that adds
+only that label reads the repo's labels first, and dies when the read fails,
+where bash read none.
 
 The scan reads what became of each finding's lines through a Lines fate
 function it is handed - orch.lines_fate's own unless a test hands in another -
@@ -46,6 +50,7 @@ from orch.filed_finding import (
     filed_severity_label_or_die,
     filing_labels_ready,
     finding_body_parse,
+    triage_role_label,
 )
 from orch.gh import (
     COMPLETED,
@@ -228,25 +233,29 @@ class FindingTriage:
         issue carries other than the one the outcome sets, and either closes
         it (close-fixed: completed; wontfix: not planned, labelled wontfix)
         or labels it with its state, keeping review:<severity> and leaving
-        exactly the one category asked for. An outcome that adds a category
-        the issue does not carry reads the repo's labels, once, after those
-        checks and before the comment, and creates the category's label only
-        when the read does not list it; any other outcome reads no labels,
-        since a label the issue carries is on the repo. A failed read dies
-        leaving the finding as it was. Only a failed category-label create
-        is forgiven; any other failed gh call dies."""
+        exactly the one category asked for. When the relabel adds a label
+        the issue does not carry - the repo's label for ready-for-agent,
+        ready-for-human or wontfix, or the category - the repo's labels are
+        read, once, after those checks and before the comment, and each such
+        label is created only when the read does not list it. Otherwise no
+        repo labels are read, since a label the issue carries is on the repo;
+        close-fixed adds none. A failed read dies leaving the finding as it
+        was. Only a failed label create is forgiven; any other failed gh call
+        dies."""
         issue, outcome, category, path = apply_args(args)
         n = int(issue)
         labels, _ = open_issue_read(self.gh, issue, NOT_OPEN % issue)
         filed_severity_label_or_die(issue, labels)
-        if category and not label_listed(labels, category):
-            filing_labels_ready(self.gh, [category_label(category)])
+        adds = self.outcome_labels(outcome, category)
+        missing = [label for label in adds if not label_listed(labels, label.name)]
+        if missing:
+            filing_labels_ready(self.gh, missing)
+        add = [label.name for label in adds]
         # Remove only what the issue carries: gh refuses to remove a label
         # the repo does not have at all.
         remove = [label for label in (self.triage_labels.label(role) for role in TRIAGE_ROLES
                                       if role != outcome)
                   if label_listed(labels, label)]
-        outcome_label = self.triage_labels.label(outcome)
         if not self.triage_comment_posted(issue, path):
             gh_or_die("comment on issue #" + issue, self.triage_comment_post, issue, path)
         relabel = "relabel issue #" + issue
@@ -255,15 +264,24 @@ class FindingTriage:
             gh_or_die(relabel, self.gh.issue_relabel, n, remove=remove)
             gh_or_die(close, self.gh.issue_close, n, reason=COMPLETED)
         elif outcome == "wontfix":
-            gh_or_die(relabel, self.gh.issue_relabel, n, add=[outcome_label], remove=remove)
+            gh_or_die(relabel, self.gh.issue_relabel, n, add=add, remove=remove)
             gh_or_die(close, self.gh.issue_close, n, reason="not planned")
         else:
             stale = category_other(category)
             if label_listed(labels, stale):
                 remove.append(stale)
-            gh_or_die(relabel, self.gh.issue_relabel, n, add=[outcome_label, category],
-                      remove=remove)
+            gh_or_die(relabel, self.gh.issue_relabel, n, add=add, remove=remove)
         return 0
+
+    def outcome_labels(self, outcome: str, category: str) -> List[FilingLabel]:
+        """The labels apply's relabel adds: the repo's label for <outcome>,
+        then <category>'s where one is given; none for close-fixed."""
+        if outcome == "close-fixed":
+            return []
+        adds = [triage_role_label(outcome, self.triage_labels.label(outcome))]
+        if category:
+            adds.append(category_label(category))
+        return adds
 
     # --- bundle ---
 
@@ -285,17 +303,18 @@ class FindingTriage:
         into it. Every member is checked before any write; the state and
         category may be stricter than the members', never looser. Then one
         read of the repo's labels, before the create, and each of the
-        finding-bundle and category labels created when the read does not
-        list its name in any A-Z casing - the finding-bundle label is the
+        finding-bundle, state and category labels created when the read does
+        not list its name in any A-Z casing - the finding-bundle label is the
         plugin's, but never rewritten, as the repo's own are; a failed read
         dies touching no member."""
         body = self.bundle_new_args_body(title, path, state, category, members)
         pending = self.bundle_members_read(members)
         self.bundle_stricter_check(state, category, pending)
-        filing_labels_ready(self.gh, [BUNDLE_LABEL, category_label(category)], hint=UNTOUCHED)
+        bundle_labels = [BUNDLE_LABEL, triage_role_label(state, self.triage_labels.label(state)),
+                         category_label(category)]
+        filing_labels_ready(self.gh, bundle_labels, hint=UNTOUCHED)
         b = gh_or_die("create the bundle issue", self.gh.issue_create, title,
-                      labels=[BUNDLE_LABEL.name, self.triage_labels.label(state), category],
-                      body=body, hint=UNTOUCHED)
+                      labels=[label.name for label in bundle_labels], body=body, hint=UNTOUCHED)
         print(b)
         self.bundle_members_close(str(b), members, fresh=True)
         return 0

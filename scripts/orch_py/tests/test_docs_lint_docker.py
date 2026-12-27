@@ -44,8 +44,36 @@ def test_a_gitignore_with_no_secrets_block_is_flagged(tmp_path, gitignore):
     assert scan_dockerignore_secrets(str(tmp_path)) == [".gitignore: no # Secrets block"]
 
 
-def test_a_root_with_no_gitignore_is_flagged_for_its_secrets_block(tmp_path):
+def test_an_empty_gitignore_is_flagged_for_its_secrets_block(tmp_path):
+    write(tmp_path, ".gitignore", raw="")
+    write(tmp_path, ".dockerignore", raw="")
+
     assert scan_dockerignore_secrets(str(tmp_path)) == [".gitignore: no # Secrets block"]
+
+
+def test_a_root_with_neither_ignore_file_is_flagged_for_both(tmp_path):
+    assert scan_dockerignore_secrets(str(tmp_path)) == [
+        ".gitignore: missing", ".dockerignore: missing"]
+
+
+@pytest.mark.parametrize("missing", [".gitignore", ".dockerignore"])
+def test_a_missing_ignore_file_is_the_only_line_flagged(tmp_path, missing):
+    write(tmp_path, ".gitignore", *GITIGNORE)
+    write(tmp_path, ".dockerignore", raw="")
+    (tmp_path / missing).unlink()
+
+    assert scan_dockerignore_secrets(str(tmp_path)) == [missing + ": missing"]
+
+
+@pytest.mark.parametrize("unread, what", [(".gitignore", "its # Secrets block"),
+                                          (".dockerignore", "its secrets patterns")])
+def test_an_unreadable_ignore_file_is_the_only_line_flagged(tmp_path, monkeypatch, unread, what):
+    write(tmp_path, ".gitignore", *GITIGNORE)
+    write(tmp_path, ".dockerignore", raw="")
+    unreadable(monkeypatch, str(tmp_path / unread))
+
+    assert scan_dockerignore_secrets(str(tmp_path)) == [
+        "%s: could not be read, so %s is unchecked" % (unread, what)]
 
 
 # --- build args are in the env example (#1569) --------------------------------
@@ -163,6 +191,7 @@ def test_an_empty_env_example_names_no_build_arg(tmp_path):
 NO_CPUS = "docker/compose.yaml: autopilot has no cpus: ${ORCH_CPUS:-0} line"
 NO_MEM = "docker/compose.yaml: autopilot has no mem_limit: ${ORCH_MEMORY:-0} line"
 NO_SWAP = "docker/compose.yaml: autopilot has no memswap_limit: ${ORCH_MEMORY:-0} line"
+NO_MENTION = "docker/.env.example: does not mention ORCH_MEMORY"
 
 
 @pytest.mark.parametrize("line", ["cpus: ${ORCH_CPUS:-0}", "    cpus: ${ORCH_CPUS:-1}",
@@ -185,9 +214,42 @@ def test_compose_limit_breaks_flags_missing_memory_keys_and_spares_conforming_fi
           "    memswap_limit: ${ORCH_MEMORY:-0}")
     assert compose_limit_breaks(str(tmp_path), "ORCH_MEMORY", "mem_limit", "memswap_limit") == []
 
-    assert compose_limit_breaks(str(tmp_path / "empty"), "ORCH_MEMORY", "mem_limit",
-                                "memswap_limit") == [
-        NO_MEM, NO_SWAP, "docker/.env.example: does not mention ORCH_MEMORY"]
+    write(tmp_path, "docker/compose.yaml", raw="")
+    write(tmp_path, "docker/.env.example", raw="")
+    assert compose_limit_breaks(str(tmp_path), "ORCH_MEMORY", "mem_limit", "memswap_limit") == [
+        NO_MEM, NO_SWAP, NO_MENTION]
+
+
+@pytest.mark.parametrize("missing, found", [
+    (("docker/compose.yaml",), ["docker/compose.yaml: missing", NO_MENTION]),
+    (("docker/.env.example",), [NO_MEM, NO_SWAP, "docker/.env.example: missing"]),
+    (("docker/compose.yaml", "docker/.env.example"),
+     ["docker/compose.yaml: missing", "docker/.env.example: missing"]),
+], ids=["the compose file", "the env example", "both"])
+def test_a_missing_docker_file_draws_one_limit_line_and_the_other_is_still_judged(
+        tmp_path, missing, found):
+    for name in ("docker/compose.yaml", "docker/.env.example"):
+        if name not in missing:
+            write(tmp_path, name, raw="")
+
+    assert compose_limit_breaks(str(tmp_path), "ORCH_MEMORY", "mem_limit",
+                                "memswap_limit") == found
+
+
+@pytest.mark.parametrize("unread, found", [
+    ("docker/compose.yaml", ["docker/compose.yaml: could not be read, so its ORCH_MEMORY limits"
+                             " is unchecked", NO_MENTION]),
+    ("docker/.env.example", [NO_MEM, NO_SWAP, "docker/.env.example: could not be read, so its"
+                                              " ORCH_MEMORY mention is unchecked"]),
+], ids=["the compose file", "the env example"])
+def test_an_unreadable_docker_file_draws_one_limit_line_and_the_other_is_still_judged(
+        tmp_path, monkeypatch, unread, found):
+    for name in ("docker/compose.yaml", "docker/.env.example"):
+        write(tmp_path, name, raw="")
+    unreadable(monkeypatch, str(tmp_path / unread))
+
+    assert compose_limit_breaks(str(tmp_path), "ORCH_MEMORY", "mem_limit",
+                                "memswap_limit") == found
 
 
 # --- every autopilot setting's variable is in the env example (#3103) --------
@@ -224,6 +286,18 @@ def test_the_real_settings_list_is_read_when_the_rule_runs(tmp_path):
 
     assert "docker/.env.example: does not name ORCH_GITHUB_RESERVE" in scan_autopilot_env(
         str(tmp_path))
+
+
+def test_a_missing_env_example_draws_one_line_in_place_of_a_line_per_setting(tmp_path):
+    assert scan_autopilot_env(str(tmp_path)) == ["docker/.env.example: missing"]
+
+
+def test_an_unreadable_env_example_draws_one_line_in_place_of_a_line_per_setting(
+        tmp_path, monkeypatch):
+    unreadable(monkeypatch, str(write(tmp_path, "docker/.env.example", raw="")))
+
+    assert scan_autopilot_env(str(tmp_path)) == [
+        "docker/.env.example: could not be read, so its autopilot setting names is unchecked"]
 
 
 # --- the clone directory is one path everywhere (#3046) ----------------------
@@ -327,8 +401,34 @@ def test_an_image_directory_that_is_not_the_pin_is_flagged(tmp_path, monkeypatch
         "docker/Dockerfile: the directory the image creates (%s) is not the pinned /home/r" % shown]
 
 
-def test_a_root_with_no_docker_files_is_flagged_for_its_pin_and_mount(tmp_path, monkeypatch):
-    monkeypatch.setattr(autopilot_container, "CLONE_DIR_DEFAULT", "/home/r")
+def test_empty_docker_files_are_flagged_for_the_pin_and_mount(tmp_path, monkeypatch):
+    clone_dir_root(tmp_path, monkeypatch)
+    write(tmp_path, "docker/compose.yaml", raw="")
+    write(tmp_path, "docker/Dockerfile", raw="")
 
     assert scan_clone_dir(str(tmp_path)) == [
         NO_PIN, "docker/compose.yaml: autopilot does not mount the repo volume"]
+
+
+def test_a_root_with_no_docker_files_is_flagged_for_the_compose_file_and_dockerfile(tmp_path):
+    assert scan_clone_dir(str(tmp_path)) == [
+        "docker/compose.yaml: missing", "docker/Dockerfile: missing"]
+
+
+@pytest.mark.parametrize("missing", ["docker/compose.yaml", "docker/Dockerfile"])
+def test_a_missing_clone_directory_file_is_the_only_line_flagged(tmp_path, monkeypatch, missing):
+    clone_dir_root(tmp_path, monkeypatch, mount="/home/other", image="/home/other")
+    (tmp_path / missing).unlink()
+
+    assert scan_clone_dir(str(tmp_path)) == [missing + ": missing"]
+
+
+@pytest.mark.parametrize("unread, what", [("docker/compose.yaml", "its autopilot service"),
+                                          ("docker/Dockerfile", "its clone directory")])
+def test_an_unreadable_clone_directory_file_is_the_only_line_flagged(
+        tmp_path, monkeypatch, unread, what):
+    clone_dir_root(tmp_path, monkeypatch, mount="/home/other", image="/home/other")
+    unreadable(monkeypatch, str(tmp_path / unread))
+
+    assert scan_clone_dir(str(tmp_path)) == [
+        "%s: could not be read, so %s is unchecked" % (unread, what)]

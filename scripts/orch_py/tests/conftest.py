@@ -1857,10 +1857,10 @@ def sub_issue_line(parent, n, state, blockers="", reason="", repo="acme/widgets"
                       "%sacme/widgets/issues/%d" % (repos, parent)))
 
 
-def blocker_line(n, state, repo="acme/widgets"):
+def blocker_line(n, repo="acme/widgets"):
     """The line gh prints for blocker #n of <repo>, in BLOCKERS_JQ's
     fields."""
-    return "%d\t%s\thttps://api.github.com/repos/%s" % (n, state, repo)
+    return "%d\thttps://api.github.com/repos/%s" % (n, repo)
 
 
 def issue_blocker_line(n, state, repo="acme/widgets"):
@@ -2135,7 +2135,8 @@ def assert_listing_unparsed(read):
 # The modules whose bytes read unreadable blocks: orch.common's, the one its
 # read_bytes and read_raw look up, and each module that imports
 # read_bytes_opt by name for a read a test makes unreadable.
-BYTES_READERS = ("orch.common", "orch.docs_lint.skills", "orch.lens_bench")
+BYTES_READERS = ("orch.common", "orch.docs_lint.skills", "orch.docs_lint.width",
+                 "orch.lens_bench")
 
 
 def unreadable(monkeypatch, *paths):
