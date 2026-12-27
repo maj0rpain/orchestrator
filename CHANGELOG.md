@@ -1,5 +1,11 @@
 # Changelog
 
+## 7.15.33
+
+An idle watcher starts no process between two ticks any more (#6989). `orch.sh autopilot watch` started a whole `orch.sh autopilot tick --queue` every 15 seconds, also when the merge queue waited for nothing. It now checks every 15 seconds for the file that says what there is to look at, `.orchestrator/autopilot/queue-look` in the main checkout, and starts the command only while the file is there. The file is written only when it names a PR waited for or a base branch yet to settle, no longer for PRs that are done with until the next tick. PRs the queue waits for are looked at as often as before.
+
+Three things differ besides. A watch started where the checkouts cannot be read says so and exits 1, where it ran on while each tick failed. A settings error that appears while there is nothing to look at is reported by the next tick, not by a failed look. And where the main checkout is moved while a watch runs, there are no looks until the watch is restarted; its ticks go on.
+
 ## 7.15.32
 
 The watcher no longer gives a PR up after two failed syncs that lie far apart (#6985). The hour after which it stops the issue, in the merge queue and for a recovery sync, ran by wall clock from the first failed sync, so time in which no sync was tried - the base was failing, the watcher was stopped, its host was suspended - counted as failing. Now a sync that fails more than an hour after the last failed one starts the hour again and is tried again by the next tick. A PR whose syncs do fail for an hour is still given up, with the same words. A wait file written before this change starts its hour again once.
