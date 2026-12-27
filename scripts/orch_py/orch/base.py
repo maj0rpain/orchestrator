@@ -304,7 +304,7 @@ def set_verb(argv: List[str], adapters: LookupAdapters, root: str,
     checked and origin asked, which doubles as its readability check. An
     invalid name writes nothing and asks origin nothing. The default branch
     is read at most once, through the lookup's adapters <adapters>."""
-    from orch.flow_state import STATE_UNREADABLE_MSG, flow_state_file, flow_state_get_many
+    from orch.flow_state import flow_state_file, require_state_read
     branch, flow = "", False
     for arg in argv:
         if arg == "--flow" and not flow:
@@ -321,9 +321,7 @@ def set_verb(argv: List[str], adapters: LookupAdapters, root: str,
         return set_flow(branch, git, state_file, env)
     state = {"phase": "done", "base": "", "slug": ""}
     if os.path.isfile(state_file):
-        state = flow_state_get_many(state_file, ("phase", "base", "slug"))
-        if state is None:
-            die(STATE_UNREADABLE_MSG)
+        state = require_state_read(state_file, env, ("phase", "base", "slug"), 1)
     require_on_origin(git, branch)
     found = default_branch(adapters)
     if branch == found.name and found.source != FALLBACK:
@@ -367,12 +365,10 @@ def set_flow(branch: str, git, state_file: str, env: Mapping[str, str]) -> int:
     fails reported and nothing written unless all pass: a flow to correct,
     its state readable, the flow not done, no branch, then require_on_origin's
     two: a valid branch name, origin's answer that it has it."""
-    from orch.flow_state import STATE_UNREADABLE_MSG, flow_state_get_many, state_write_many
+    from orch.flow_state import require_state_read, state_write_many
     if not os.path.isfile(state_file):
         die("no active flow - nothing was set")
-    state = flow_state_get_many(state_file, ("branch", "slug", "phase"))
-    if state is None:
-        die(STATE_UNREADABLE_MSG)
+    state = require_state_read(state_file, env, ("branch", "slug", "phase"), 1)
     if state["phase"] == "done":
         die("no active flow - nothing was set")
     if state["branch"]:

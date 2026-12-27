@@ -1976,6 +1976,30 @@ def test_a_handoff_with_an_empty_section_fails_naming_it(capsys, seed, tmp_path)
     assert run.code == 1
 
 
+def test_a_handoff_without_host_fallbacks_fails_where_the_state_requires_the_section(
+        capsys, seed, tmp_path):
+    flow(tmp_path, host_fallbacks=True)
+
+    run = flow_doctor(capsys, seed, tmp_path)
+
+    assert flow_lines(run)[-2:] == [
+        "FAIL  handoff 01-plan.md: missing section: ## Host fallbacks", INDENT + REDO]
+    assert run.code == 1
+
+
+def test_a_handoff_file_that_cannot_be_read_fails_with_the_redo_remedy(
+        capsys, seed, tmp_path, monkeypatch):
+    flow(tmp_path)
+    plan = tmp_path / ".orchestrator" / "handoff" / "01-plan.md"
+    unreadable(monkeypatch, str(plan))
+
+    run = flow_doctor(capsys, seed, tmp_path)
+
+    assert flow_lines(run)[-2:] == ["FAIL  handoff 01-plan.md: could not read %s" % plan,
+                                    INDENT + REDO]
+    assert run.code == 1
+
+
 PLAN_AUTOPILOT = "## Autopilot\n\nRounds: 2\nBudget: 3\n"
 
 
@@ -2012,6 +2036,18 @@ def test_an_autopilot_flow_s_handoffs_are_its_posted_comments(capsys, seed, tmp_
                                   "ok    handoff 02-spec.md complete"]
     assert seed.comment_reads() == 1
     assert run.code == 0
+
+
+def test_an_autopilot_plan_comment_with_no_autopilot_block_fails_naming_it(
+        capsys, seed, tmp_path):
+    autopilot_flow(seed, tmp_path, posted=("02-spec",))
+    handoff_comment(seed, "01-plan", complete_text("01-plan.md"))
+
+    run = autopilot_doctor(capsys, seed, tmp_path)
+
+    assert handoff_lines(run) == ["FAIL  handoff 01-plan.md: missing section: ## Autopilot",
+                                  "ok    handoff 02-spec.md complete"]
+    assert run.code == 1
 
 
 def test_a_handoff_comment_missing_fails_naming_the_issue(

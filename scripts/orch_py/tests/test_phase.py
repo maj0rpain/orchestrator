@@ -228,6 +228,21 @@ def test_advance_refuses_a_handoff_with_a_repeated_required_section_leaving_the_
     assert state_of(root) == "spec"
 
 
+def test_advance_requires_host_fallbacks_only_where_the_state_says_so(root, seed, capsys):
+    flow(root, "spec")
+    path = write(root, ".orchestrator/handoff/02-spec.md", "## Spec issue", "#7.")
+
+    assert died_of(capsys, lambda: orch_phase(root, seed, "advance")) == (
+        1, "FAIL  missing section: ## Host fallbacks\n",
+        "orch: %s is not valid - fix it, then run phase advance again; the flow stays at spec\n"
+        % path)
+    assert state_of(root) == "spec"
+    hold_flow(root, phase="spec", issue=7)
+
+    assert orch_phase(root, seed, "advance") == 0
+    assert state_of(root) == "implement"
+
+
 def test_advance_refuses_to_leave_spec_with_no_issue_recorded(root, seed, capsys):
     flow(root, "spec", issue=None)
     complete(handoff(root, "02-spec.md"))

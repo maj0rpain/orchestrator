@@ -91,9 +91,9 @@ from typing import (Callable, List, Mapping, NamedTuple, NoReturn, Optional, Seq
 from orch import comments
 from orch.blockers import open_blockers, open_references, waiting_loop
 from orch.common import die, plain_number, read_raw, stdout_write, text_file_append
-from orch.flow_state import phase_write_try, recorded_number
+from orch.flow_state import flow_state_get_many, phase_write_try, recorded_number
 from orch.gh import ClaimRow, FlowRow, GhFailed, gh_or_die, gh_reason, label_listed
-from orch.handoff import handoff_comment_post_url, handoff_read_checked
+from orch.handoff import handoff_comment_post_url, handoff_read_checked, handoff_rule
 from orch.issue_timeline import (timeline_has_body, timeline_limit_count, timeline_read,
                                  timeline_reentry_count)
 from orch.markdown import after_label, code_span, fence_closed
@@ -882,8 +882,7 @@ def standing_limit_stop(chain: Chain, phase: str, reset: str, pause: str, rc: in
 # --- start ----------------------------------------------------------------------
 
 
-def standing_start(gh, issue: str, plan_file: str, ready: str, state_file: str,
-                   env: Mapping[str, str]) -> None:
+def standing_start(gh, issue: str, plan_file: str, ready: str, state_file: str) -> None:
     """`autopilot start <issue> <plan-file>`, bash standing_start: the
     planning close's last step. Refuses an issue that is not a plain number,
     a missing plan file, an issue whose read fails, a closed issue, one
@@ -896,7 +895,8 @@ def standing_start(gh, issue: str, plan_file: str, ready: str, state_file: str,
     for an issue with an open blocker, a third naming each. An issue in a loop
     of open blockers, which no watcher would ever start, and a failed blocker
     read are refused before the post. <state_file> is the flow state the
-    plan's check reads."""
+    plan's rule is built from, in one read; one that is missing or cannot be
+    read is no refusal."""
     if not plain_number(issue):
         die("issue must be a plain issue number, got: " + issue)
     if not os.path.isfile(plan_file):
@@ -908,9 +908,10 @@ def standing_start(gh, issue: str, plan_file: str, ready: str, state_file: str,
     if standing.phase_labels:
         die("issue #%s already carries the phase label %s - it is already an autopilot flow"
             % (issue, standing.phase_labels.split(" ", 1)[0]))
+    rule = handoff_rule(flow_state_get_many(state_file, ("host_fallbacks",)),
+                        autopilot_block=True)
     with contextlib.redirect_stdout(sys.stderr):
-        status, text = handoff_read_checked(plan_file, state_file, env, "", "01-plan.md",
-                                            "autopilot")
+        status, text = handoff_read_checked(plan_file, "01-plan.md", rule)
     if status != 0:
         die("plan %s is not valid - nothing posted" % plan_file)
     number = int(issue)

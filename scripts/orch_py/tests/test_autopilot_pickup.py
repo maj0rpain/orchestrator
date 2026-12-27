@@ -31,7 +31,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import API_LIMIT, PROC_START, hold_flow, stat_of
+from conftest import API_LIMIT, PROC_START, hold_flow, stat_of, write
 from orch.gh_fake import FakeStore
 from orch.git import GitFailure
 from orch.side_checkout import short_slug
@@ -757,6 +757,24 @@ def test_the_minimal_plan_is_posted_with_no_usable_temp_directory(p, tmp_path, m
     assert plan.startswith("<!-- orch:handoff 01-plan -->\n## Decisions\n")
     assert "## Autopilot\n\nRounds: 2\nBudget: 3\n" in plan
     assert p.runs() == ["7"]
+
+
+@pytest.mark.parametrize("state, required", [
+    (None, True),
+    ("not json", True),
+    ('{"phase": "done", "host_fallbacks": true}', True),
+    ('{"phase": "done"}', False),
+], ids=["no-state", "unreadable-state", "host-fallbacks-required", "older-flow"])
+def test_the_minimal_plan_holds_host_fallbacks_unless_the_watcher_s_state_spares_it(
+        p, state, required):
+    if state is not None:
+        write(Path(p.main), ".orchestrator/state.json", raw=state)
+    p.issue(7, "Add the widget")
+
+    assert p.tick() == 0
+    [plan] = p.seed.comments_of(7)
+    assert ("\n## Host fallbacks\n\nNone\n" in plan) is required
+    assert "\n## Autopilot\n" in plan
 
 
 def test_the_minimal_plan_gives_the_repo_s_own_rounds_and_budget(p):
