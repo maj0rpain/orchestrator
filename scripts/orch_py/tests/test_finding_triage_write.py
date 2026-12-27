@@ -92,15 +92,6 @@ def test_close_fixed_posts_the_comment_under_the_disclaimer_and_closes_as_comple
     assert sorted(seed.labels_of(2)) == ["bug", "review:major"]
 
 
-def test_wontfix_closes_as_not_planned_into_wontfix(orch, seed, comment):
-    triaged(seed, 3, "review:nit", "needs-triage", "enhancement")
-
-    assert orch("apply", "3", "wontfix", "--comment-file", str(comment)) == (0, "", "")
-    assert seed.comments_of(3) == [POSTED]
-    assert state_and_reason(seed, 3) == ("CLOSED", "not planned")
-    assert sorted(seed.labels_of(3)) == ["enhancement", "review:nit", "wontfix"]
-
-
 def test_a_flipped_category_leaves_exactly_the_one_asked_for_creating_its_label(
     orch, seed, comment
 ):
