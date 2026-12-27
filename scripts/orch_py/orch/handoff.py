@@ -65,8 +65,8 @@ from orch.autopilot_session import autopilot_active
 from orch.common import (ORCH_DIR_NAME, die, file_write_atomic, is_positive_int,
                          lines_print, move_files_aside, read_existing_or_die, read_raw, rm_f,
                          stdout_write, trim, warn)
-from orch.flow_state import (STATE_UNREADABLE_MSG, flow_state_file, flow_state_get_many,
-                             recorded_number, require_issue, require_value)
+from orch.flow_state import (flow_state_file, recorded_number, require_issue,
+                             require_state_read, require_value)
 from orch.gh import GhFailed, adapter_of, gh_reason
 from orch.issue_timeline import (Entry, timeline_body, timeline_die, timeline_handoff, timeline_read,
                                  timeline_read_or_die)
@@ -710,9 +710,9 @@ def validate_verb(argv: List[str], env: Mapping[str, str], root: str) -> int:
     passes; an unreadable one dies."""
     path = _args_or_usage(argv, 1, "validate <file>")[0]
     state_file = flow_state_file(root)
-    state = flow_state_get_many(state_file, ("host_fallbacks",))
-    if state is None and os.path.isfile(state_file):
-        die(STATE_UNREADABLE_MSG)
+    state = None
+    if os.path.isfile(state_file):
+        state = require_state_read(state_file, env, ("host_fallbacks",), 1)
     rule = handoff_rule(state, autopilot_block=autopilot_active(env))
     status, _ = handoff_read_checked(path, os.path.basename(path), rule, show_ok=True)
     return 0 if status == 0 else 1

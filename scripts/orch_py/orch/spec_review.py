@@ -55,7 +55,7 @@ from orch import spec_review_apply
 from orch.common import (ORCH_DIR_NAME, canonical_number, capture, die, err_line, lines_of,
                          lines_print, plain_number, read_existing_or_die, read_raw,
                          require_poll_knobs, rm_f_or_die, stdout_write, text_file_write, warn)
-from orch.flow_state import STATE_UNREADABLE_MSG, flow_state_file, flow_state_get_many
+from orch.flow_state import flow_state_file, require_state_read
 from orch.gh import adapter_of
 from orch.handoff import handoff_store
 from orch.host import flow_cmd
@@ -111,9 +111,7 @@ def begin(argv: List[str], env: Mapping[str, str], root: str) -> int:
     issue = canonical_number(issue)
     state_file = flow_state_file(root)
     if os.path.isfile(state_file):
-        state = flow_state_get_many(state_file, ("phase", "issue"))
-        if state is None:
-            die(STATE_UNREADABLE_MSG)
+        state = require_state_read(state_file, env, ("phase", "issue"), 1)
         phase = state["phase"]
         if phase != "done" and state["issue"] == issue:
             if phase == "spec":
