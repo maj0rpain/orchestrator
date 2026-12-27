@@ -223,7 +223,8 @@ def test_a_stopped_commit_is_not_looked_at_again_and_a_new_failing_one_is_stoppe
     t.seed.labels(7, "orch:done")
 
     assert t.tick(gh_class=CountingGh) == 0
-    assert (t.labels(7), len(t.seed.comments_of(7)), t.gh.commits_read) == (["orch:done"], 1, [])
+    assert (t.labels(7), len(t.seed.comments_of(7))) == (["orch:done"], 1)
+    assert (t.gh.readings, t.gh.commits_read) == ([], [])
     assert capsys.readouterr() == ("", "")
 
     moved_on(t, OLDEST)

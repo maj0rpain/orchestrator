@@ -14,7 +14,7 @@ from test_autopilot_base_breakage import failed
 from test_autopilot_breakage_end import NOON, Ending, LateFailingGh, closed
 from test_autopilot_breakage_issue import FILED, breakage_issue
 from test_autopilot_merge_queue import OLDER, PASSED, RUNNING, TIP
-from test_autopilot_status_file import OperationsGh
+from test_autopilot_status_file import BASE_CI_READS, OperationsGh
 
 # Commits after TIP, the newest last.
 FOURTH, FIFTH, SIXTH = "4" * 40, "5" * 40, "6" * 40
@@ -382,4 +382,4 @@ def test_a_github_limit_met_by_one_duplicate_s_close_leaves_the_rest_to_a_later_
     assert a.tick(gh_class=OperationsGh) == 0
     assert (a.state(51), a.state(52)) == ("OPEN", "OPEN")
     assert a.gh.operations.count("adapter_issue_close") == 1
-    assert "adapter_commit_checks" not in a.gh.operations
+    assert not BASE_CI_READS & set(a.gh.operations)

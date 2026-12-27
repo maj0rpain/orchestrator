@@ -36,16 +36,23 @@ BASE_COMMITS = 20
 class BaseCommits:
     """The newest commits of a base branch's first-parent chain, <shas>, its
     tip first, and each one's checks, read from GitHub when first asked for
-    and kept, so that every judgement made of them rests on one reading."""
+    and kept, so that every judgement made of them rests on one reading. One
+    read before the first tells which of them have checks at all, and only
+    those have theirs read."""
 
     def __init__(self, gh, shas: Sequence[str]) -> None:
         self.shas = list(shas)
         self._gh = gh
+        self._with_checks: Optional[Set[str]] = None
         self._checks: Dict[str, List[CommitCheck]] = {}
 
     def checks(self, sha: str) -> List[CommitCheck]:
-        """The checks of the commit <sha>. Raises GhFailed on a failed
-        read."""
+        """The checks of <sha>, one of these commits. Raises GhFailed on a
+        failed read."""
+        if self._with_checks is None:
+            self._with_checks = self._gh.commits_with_checks(self.shas)
+        if sha not in self._with_checks:
+            return []
         if sha not in self._checks:
             self._checks[sha] = self._gh.commit_checks(sha)
         return self._checks[sha]

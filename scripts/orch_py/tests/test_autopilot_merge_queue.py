@@ -776,11 +776,12 @@ def test_wait_files_that_cannot_be_listed_are_warned_of_and_the_queue_goes_on(t,
 
 
 @pytest.mark.parametrize("operation", [
-    "adapter_prs_open_labelled", "adapter_issues_state_labels", "adapter_commit_checks",
-    "adapter_commits_compared", "adapter_pr_checks"])
+    "adapter_prs_open_labelled", "adapter_issues_state_labels", "adapter_commits_with_checks",
+    "adapter_commit_checks", "adapter_commits_compared", "adapter_pr_checks"])
 def test_a_failed_read_neither_starts_nor_ends_a_wait(t, operation):
     t.unwatched()
     t.approved(7, 12)
+    t.seed.commit_checks(TIP, PASSED)
     t.seed.checks(12, "all", "pending")
     t.seed.fail_times(operation, 1, "HTTP 502")
     assert t.tick() == 0
@@ -1052,12 +1053,14 @@ def test_an_unanswered_merge_that_did_not_land_is_made_by_the_next_tick(t, capsy
     (lambda t: t.git.seed("fetch_branch", "main", answer=GitFailure(128, "fatal: no route\n")),
      "could not fetch main: fatal: no route"),
     (lambda t: t.base(), "git could not list the commits of main"),
-    (lambda t: t.seed.fail("adapter_commit_checks", "HTTP 502"), "HTTP 502"),
+    (lambda t: t.seed.fail("adapter_commits_with_checks", "HTTP 502"), "HTTP 502"),
+    (lambda t: (t.seed.commit_checks(TIP, PASSED),
+                t.seed.fail("adapter_commit_checks", "HTTP 502")), "HTTP 502"),
     (lambda t: t.seed.fail("adapter_commits_compared", "HTTP 502"), "HTTP 502"),
     (lambda t: t.seed.fail("adapter_pr_checks", "HTTP 502"), "HTTP 502"),
     (lambda t: t.seed.fail("adapter_pr_mergeability", "HTTP 502"), "HTTP 502"),
-], ids=["the fetch", "the base's commits", "the base's checks", "the comparison",
-        "the PR's checks", "the mergeability"])
+], ids=["the fetch", "the base's commits", "which base commits have checks",
+        "the base's checks", "the comparison", "the PR's checks", "the mergeability"])
 def test_a_failed_read_changes_nothing_and_logs_one_line(t, capsys, fail, reason):
     t.unwatched()
     t.approved(7, 12)

@@ -304,8 +304,8 @@ import socket
 import stat
 import time
 import zlib
-from typing import (Callable, Dict, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Tuple,
-                    Union)
+from typing import (Callable, Dict, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Set,
+                    Tuple, Union)
 
 from orch import gh as real
 from orch.autopilot_session import epoch_iso
@@ -2247,6 +2247,11 @@ class FakeGh:
                           "%s/%s/job/%s" % (_RUNS, check.run, check.job) if check.run else "",
                           int(check.attempt) if check.attempt else None)
             for check in stored])
+
+    def commits_with_checks(self, shas: Sequence[str]) -> Set[str]:
+        """Those of <shas> with a check stored."""
+        self._failing("adapter_commits_with_checks")
+        return {sha for sha in shas if _lines(_commit_checks_path(self.store, sha))}
 
     def prs_merged_by(self, shas: Sequence[str], base: str) -> List[int]:
         """The stored PRs merged into <base> whose merge commit is one of
