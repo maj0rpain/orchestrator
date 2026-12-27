@@ -312,8 +312,8 @@ from orch.common import (canonical_number, file_lines, file_write, plain_number,
 from orch.gh import (COMPLETED, ApprovalPr, AuthoredIssue, AuthoredPr, Authorship, CandidateRow,
                      Check, Checks, Commit, CommitCheck, Comparison, FlowRow, GhFailed, IssueRow,
                      LabelAddition, LabelledBody, LabelledPr, Limits, ListedPr, MergedPr,
-                     MergedPrCreated, MergedPrHead, Mergeability, Merged, MergeRefusal, OpenPr,
-                     OpenPrBody, PrLook, PrStateRefs, StateRow, Unparsed)
+                     MergedPrCreated, MergedPrHead, Merged, MergeRefusal, OpenPr, OpenPrBody,
+                     PrLook, PrStateRefs, StateRow, Unparsed)
 from orch.git import Git
 from orch.repo import owner_name, repo_host
 
@@ -2250,14 +2250,10 @@ class FakeGh:
         merged = {_merge_commit(self.store, n): n for n in self._merged_into(base, "")}
         return [merged[sha] for sha in shas if sha in merged]
 
-    def pr_mergeability(self, n: int) -> Mergeability:
-        self._failing("adapter_pr_mergeability")
-        self._pr_known(n)
-        return real.mergeability_of(_mergeable(self.store, n), _merge_state(self.store, n))
-
     def pr_look(self, n: int) -> PrLook:
-        """The stored PR as pr_for_approval and pr_mergeability answer it, and
-        for each scope the checks its next pr_checks would, consuming none."""
+        """The stored PR as pr_for_approval answers it, its Mergeability by the
+        stored mergeable and merge state files, and for each scope the checks its
+        next pr_checks would, consuming none."""
         self._failing("adapter_pr_look")
         self._pr_known(n)
         pr = _approval_pr(self.store, n)

@@ -13,7 +13,7 @@ import os
 import pytest
 
 from orch.common import rm_rf_or_raise
-from orch.gh import GhFailed
+from orch.gh import Check, GhFailed
 from orch.gh_fake import SeededCheck
 from orch.git import GitFailure
 from test_autopilot_batch_conflicts import conflict
@@ -63,11 +63,21 @@ class Splits(Batches):
         t = self
 
         class FaultyGh(gh_class):
-            def pr_checks(self, n, scope):
-                """The checks of a PR's turn alone, and of a batch PR."""
-                if n in t.at_fault:
-                    t.seed.checks(n, "all", "failing", "green")
-                return super().pr_checks(n, scope)
+            """A GitHub on which a PR at fault fails its checks in its turn alone,
+            which has its head compared with the base's tip, as no other look at it
+            does."""
+
+            compared = ()
+
+            def commits_compared(self, base, head):
+                self.compared += (head,)
+                return super().commits_compared(base, head)
+
+            def pr_look(self, n):
+                look = super().pr_look(n)
+                if n not in t.at_fault or look.head_oid not in self.compared:
+                    return look
+                return look._replace(checks=[Check("fail", "build", "")])
 
         return super().tick(*argv, gh_class=FaultyGh)
 
