@@ -184,7 +184,7 @@ def test_an_unreadable_command_is_reported_in_place_of_its_route(tmp_path, monke
 
     assert scan_command_routes(str(tmp_path)) == [
         "commands/deep.md: routes to a missing orch-y section: Deep run",
-        "commands/doctor.md: could not be read, so its route is unchecked",
+        "commands/doctor.md: could not be read, so its route's skill and section is unchecked",
         "commands/none.md: routes to no orch- skill",
         "commands/w.md: routes to a missing skill: orch-w"]
 

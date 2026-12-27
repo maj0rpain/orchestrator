@@ -83,7 +83,7 @@ def scan_command_routes(root: str) -> List[str]:
         return []
 
     commands = [relative(root, path) for path in command_files(root)]
-    return judge_files(root, commands, "its route", judge)
+    return judge_files(root, commands, "its route's skill and section", judge)
 
 
 # --- sub-issue endpoints (#179) -----------------------------------------------
