@@ -228,8 +228,8 @@ stop rather than doing anything destructive:
   `/orchestrator:next`. It refuses while the PR's checks have failed or cannot
   be read, so if it refuses again, look at the checks.
 
-Once confirmed terminal, it runs without asking anything further - retiring
-and closing are not destructive: the old branch is renamed aside
+Once a bounded stop is confirmed, it runs without asking anything further -
+retiring and closing are not destructive: the old branch is renamed aside
 (`orch/<issue>-<slug>-redo-N`, never force-pushed over), the old draft PR is
 closed with a comment pointing at the redo, the old loop's
 `.orchestrator/review/iteration-NN.md` records move into `pre-redo-N/`,
