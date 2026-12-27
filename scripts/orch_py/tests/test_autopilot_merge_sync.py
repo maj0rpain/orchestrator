@@ -678,7 +678,7 @@ def tick_unreached(t, seconds=0):
 
 
 def test_a_push_that_did_not_land_is_made_by_a_later_tick(t, capsys):
-    assert t.tick(push_through=unanswered_push(lands=False)) == 0
+    tick_unreached(t)
     assert t.pr_tip() == t.approved_tip
     assert_approval_stands(t, t.approved_tip)
     assert capsys.readouterr().err == (
@@ -691,19 +691,16 @@ def test_a_push_that_did_not_land_is_made_by_a_later_tick(t, capsys):
 
 
 def test_an_hour_of_syncs_not_reaching_origin_sets_the_pr_aside_with_the_last_reason(t):
-    assert t.tick(push_through=unanswered_push(lands=False)) == 0
-    t.after(HOUR - 1)
-    assert t.tick(push_through=unanswered_push(lands=False)) == 0
+    tick_unreached(t)
+    tick_unreached(t, HOUR - 1)
     assert t.seed.comments_of(7) == []
-    t.after(HOUR)
-    assert t.tick(push_through=unanswered_push(lands=False)) == 0
+    tick_unreached(t, HOUR)
 
-    assert_set_aside(t, "for an hour it could not be synced with `main`; the last reason: "
-                     + UNANSWERED)
+    assert_set_aside(t, NOT_REACHED)
 
     # Tried again, it has a fresh hour.
     t.seed.labels(7, "orch:done")
-    assert t.tick(push_through=unanswered_push(lands=False)) == 0
+    tick_unreached(t, HOUR)
     assert len(t.seed.comments_of(7)) == 1
 
 
@@ -1104,7 +1101,7 @@ def test_a_side_checkout_on_another_branch_than_the_pr_s_is_set_aside_before_any
 
 
 def test_a_wait_file_of_syncs_goes_once_the_sync_lands(t):
-    assert t.tick(push_through=unanswered_push(lands=False)) == 0
+    tick_unreached(t)
     assert t.kept("merge-wait") != []
 
     assert t.tick() == 0

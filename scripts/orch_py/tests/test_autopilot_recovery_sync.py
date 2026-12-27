@@ -241,7 +241,7 @@ def test_a_push_that_does_not_reach_origin_is_warned_of_and_made_by_the_next_tic
     t.failing(WIDGET)
     before = t.pr_tip()
 
-    assert t.tick(push_through=unanswered_push(lands=False)) == 0
+    tick_unreached(t)
     assert t.pr_tip() == before
     assert_untouched(t)
     assert capsys.readouterr() == ("", (
