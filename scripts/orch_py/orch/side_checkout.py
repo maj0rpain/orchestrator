@@ -944,8 +944,8 @@ def _worktree_make(main: BoundCheckout, add: _SideAdd, base: str) -> None:
         _failed_add_dies(main.git, add)
     gitdir = BoundCheckout.at(main.git, add.path).git_dir()
     if gitdir is None or not _marker_written(gitdir, add.issue):
-        # A freshly added worktree holds nothing of anyone's, so no force is
-        # needed.
+        # Never with force, so git can refuse, as over a file a post-checkout
+        # hook left there.
         refused = main.git.worktree_remove(add.path)
         if refused is not None:
             die("could not write the side-checkout marker, and git would not remove the new"

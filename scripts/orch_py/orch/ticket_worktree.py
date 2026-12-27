@@ -254,11 +254,12 @@ def add(args: List[str], checkout: BoundCheckout) -> None:
         die("could not create branch %s" % own_branch)
     if git_failed(git.worktree_add(path, own_branch)) \
             or git_failed(branch_record_set(git, own_branch, ticket_parent=facts.parent)):
-        # A freshly added worktree holds nothing of anyone's, so no force is
-        # needed to take it back out; -D deletes the branch's config section
-        # too, and is tried after a refused removal as well, since git can drop
-        # its record of a worktree whose directory it fails to delete. What git
-        # answers to both is kept for the message.
+        # Never with force, as for every ticket worktree (ADR-0036), so git can
+        # refuse the removal, as over a file a post-checkout hook left there.
+        # -D deletes the branch's config section too, and is tried after a
+        # refused removal as well, since git can drop its record of a worktree
+        # whose directory it fails to delete. What git answers to both is kept
+        # for the message.
         not_removed = git.worktree_remove(path) if os.path.exists(path) else None
         not_deleted = git.branch_delete(own_branch)
         die("could not add ticket worktree %s%s"
