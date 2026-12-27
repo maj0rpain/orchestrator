@@ -94,8 +94,8 @@ NAMELESS_CHECK = "a check with no name"
 
 
 def check_words(name: str) -> str:
-    """The check <name> as printed output names it: as it is, or, for a blank
-    name, the words NAMELESS_CHECK."""
+    """The check <name> as plain text names it: as it is, or, for a blank name,
+    the words NAMELESS_CHECK."""
     return name if name.strip() else NAMELESS_CHECK
 
 
@@ -109,8 +109,7 @@ def ci_names_block(names: Sequence[str]) -> str:
     """The checks <names> as a comment lists them: one a line in a code block,
     so that a name, which others chose, @mentions nobody, and a blank one said
     in words."""
-    return code_block(["- " + (" ".join(name.split()) or NAMELESS_CHECK) for name in names],
-                      "text")
+    return code_block(["- " + check_words(" ".join(name.split())) for name in names], "text")
 
 
 # The verdict words, printed as they are: every Verdict carries one. A
