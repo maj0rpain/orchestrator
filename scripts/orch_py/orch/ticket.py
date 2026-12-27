@@ -69,7 +69,7 @@ from orch.branch import discard_own_branch_work
 from orch.branch_record import branch_issue_of, branch_record
 from orch.breakdown_save_point import BreakdownSavePoint
 from orch.checkout import (BoundCheckout, branch_checkout, require_flow_branch,
-                           ticket_worktrees_under)
+                           ticket_worktrees_among, worktree_list_or_die)
 from orch.common import (canonical_number, die, file_or_die, file_write_atomic, lines_of,
                          lines_print, mkdir_p_or_die, nonempty_file, plain_number, read_raw,
                          state_word, stdout_write, subshell, without_cr)
@@ -726,13 +726,16 @@ def _merge(args: List[str], _gh_of, checkout: BoundCheckout, _env: Mapping[str, 
     ticket_merge(checkout, _one_arg(args, "usage: orch.sh ticket merge <n>"))
 
 
-def ticket_reclaim_close(gh, n: str, parent: str) -> None:
+def ticket_reclaim_close(gh, n: str, parent: str, listing: Sequence[SubIssue]) -> None:
     """Closes ticket <n> as completed if it is still open and is not
     <parent> itself - a collapsed breakdown's spec issue is never closed -
-    and says so."""
+    and says so. Its state is the one in <listing>, <parent>'s sub-issues;
+    only a ticket <listing> does not hold has its state read."""
     if n == parent:
         return
-    if gh_or_die("read ticket #" + n, gh.issue_state, int(n)) != "OPEN":
+    state = (ticket_listing_state(listing, n)
+             or gh_or_die("read ticket #" + n, gh.issue_state, int(n)))
+    if state != "OPEN":
         return
     gh_or_die("close ticket #" + n, gh.issue_close, int(n), reason=COMPLETED)
     stdout_write("closed ticket #%s\n" % n)
@@ -803,7 +806,10 @@ def ticket_reclaim(args: List[str], gh_of, checkout: BoundCheckout,
     worktree (a conflict prints `conflict <n>` and exits 3, both branches at
     their prior tips, later leftovers untouched); anything else, discard it
     so it is rebuilt, its saved report first, then its worktree and branch.
-    One line per action; a failed write dies naming the ticket."""
+    One line per action; a failed write dies naming the ticket.
+    The worktree list is read once, after the current branch's discard, for
+    the gathering and every leftover's facts; `ticket merge` and a ticket
+    worktree's discard each still make their own read."""
     parent = _one_arg(args, "usage: orch.sh ticket reclaim <parent>")
     if not plain_number(parent):
         die(PARENT_NOT_PLAIN + parent)
@@ -833,7 +839,9 @@ def ticket_reclaim(args: List[str], gh_of, checkout: BoundCheckout,
     # is gone.
     if not subs and reported(parent):
         leftovers.append(parent)
-    leftovers += [n for n, _ in ticket_worktrees_under(git, directory)]
+    worktrees = worktree_list_or_die(git)
+    leftovers += [n for n, _ in ticket_worktrees_among([worktree.path for worktree in worktrees],
+                                                       directory)]
     leftovers += ticket_branches_of(git, branch)
     # Numerically, each once, as bash's sort -un keeps the first of a run.
     first: Dict[int, str] = {}
@@ -841,14 +849,14 @@ def ticket_reclaim(args: List[str], gh_of, checkout: BoundCheckout,
         first.setdefault(int(n), n)
     for number in sorted(first):
         n = first[number]
-        facts = ticket_facts(checkout, n)
+        facts = ticket_facts(checkout, n, worktrees, branch)
         is_reported = reported(n)
         merged = ticket_branch_merged(git, facts.own_branch) if facts.own_exists \
             else is_reported
         if is_reported and merged:
             if n == parent:
                 stdout_write("ticket #%s already landed\n" % n)
-            ticket_reclaim_close(gh, n, parent)
+            ticket_reclaim_close(gh, n, parent, subs)
             ticket_reclaim_remove(checkout, facts)
         elif is_reported and facts.worktree == WORKTREE:
             BoundCheckout.at(git, facts.path).discard("ticket #" + n)
@@ -859,7 +867,7 @@ def ticket_reclaim(args: List[str], gh_of, checkout: BoundCheckout,
             if status != 0:
                 die("ticket #%s: could not merge its branch" % n)
             stdout_write("merged ticket #%s\n" % n)
-            ticket_reclaim_close(gh, n, parent)
+            ticket_reclaim_close(gh, n, parent, subs)
             ticket_reclaim_remove(checkout, facts)
         else:
             # The report goes first: a discard cut short after it leaves an

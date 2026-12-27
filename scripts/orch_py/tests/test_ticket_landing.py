@@ -24,10 +24,10 @@ from pathlib import Path
 import pytest
 
 from conftest import (AUTOPILOT, CLAUDE, FOREIGN_LEFT_OUT, GH_502, GITHUB_ORIGIN, RECLAIM_ACTIVE,
-                      RECLAIM_DONE, TICKET7, TICKET_PARENT, CloseReasonsRecorded, added, am_stopped,
+                      RECLAIM_DONE, TICKET7, TICKET_PARENT, CloseReasonsRecorded, CountingGit, added, am_stopped,
                       committed, conflicting, died_of, fake, git_dir_of, git_repo, has_branch,
                       has_report, hold_flow, lock_ref, mid_rebase, move_elsewhere, orch_tw,
-                      read_only, rebasing, report_path, run_git, save_report, seed_foreign_12,
+                      read_only, rebasing, report_path, run_git, run_git_failing, save_report, seed_foreign_12,
                       stopped_am, tip, write, wt_dir, wt_path)
 from orch import ticket
 from orch.cli import run_context
@@ -507,6 +507,23 @@ def test_a_reported_worktree_left_mid_rebase_is_reset_then_its_conflict_reported
     assert not rebasing(wt_path(ticket7_repo, 7))
 
 
+def test_a_reported_worktree_whose_rebase_stopped_without_a_conflict_is_reset_then_landed(
+        ticket7_repo, seed, capsys):
+    reclaim_setup(ticket7_repo, seed, capsys, 1)
+    save_report(ticket7_repo, 7)
+    wt = wt_path(ticket7_repo, 7)
+    work(ticket7_repo, "other.txt", "landed-first")
+    run_git_failing(wt, "rebase", "-q", "--exec", "false", TICKET_PARENT)
+    assert rebasing(wt)
+
+    assert reclaim(seed) == 0
+
+    assert capsys.readouterr() == ("merged ticket #7\nclosed ticket #7\n" + removed(7), "")
+    assert subjects(ticket7_repo, TICKET_PARENT, 1) == ["t7.txt: work 7"]
+    assert seed.state_of(7) == "CLOSED"
+    assert not has_worktree(ticket7_repo, 7) and not has_branch(ticket7_repo, TICKET7)
+
+
 def test_unreported_worktrees_are_discarded_leaving_their_tickets_open(ticket7_repo, seed, capsys):
     reclaim_setup(ticket7_repo, seed, capsys, 2)
     (wt_dir(ticket7_repo, 8) / "untracked.txt").write_text("junk\n")
@@ -606,6 +623,20 @@ def test_a_collapsed_ticket_already_landed_keeps_its_report_and_the_spec_open(ti
     assert seed.state_of(SPEC) == "OPEN"
 
 
+def test_a_closed_spec_issue_s_saved_report_still_makes_it_a_leftover_its_state_never_read(
+        ticket_repo, seed, capsys):
+    reclaim_setup(ticket_repo, seed, capsys, 0)
+    seed.issue(SPEC, "closed")
+    save_report(ticket_repo, SPEC)
+    seed.fail("adapter_issue_state", GH_502)
+    gh = CloseReasonsRecorded(seed)
+
+    assert orch_ticket(seed, "reclaim", str(SPEC), gh=gh) == 0
+
+    assert capsys.readouterr() == ("ticket #90 already landed\n", "")
+    assert gh.closes == []
+
+
 def test_reclaim_leaves_the_local_issue_a_foreign_sub_issue_shares_its_number_with(
         ticket_repo, seed, capsys):
     seed.issue(12, "open")
@@ -633,6 +664,41 @@ def test_a_failed_close_dies_naming_the_ticket_touching_no_later_leftover(ticket
     assert died_of(capsys, lambda: reclaim(seed)) == (
         1, "", "orch: gh could not close ticket #7: HTTP 502: Bad Gateway\n")
     assert (has_worktree(ticket7_repo, 8), seed.state_of(8)) == (True, "OPEN")
+
+
+def test_a_leftover_the_listing_holds_is_closed_with_no_state_read_of_its_own(ticket7_repo, seed,
+                                                                              capsys):
+    reclaim_setup(ticket7_repo, seed, capsys, 1)
+    save_report(ticket7_repo, 7)
+    seed.fail("adapter_issue_state", GH_502)
+
+    assert reclaim(seed) == 0
+
+    assert capsys.readouterr() == ("merged ticket #7\nclosed ticket #7\n" + removed(7), "")
+    assert seed.state_of(7) == "CLOSED"
+
+
+def test_a_leftover_the_listing_lacks_whose_state_read_fails_once_merged_is_closed_by_a_rerun(
+        ticket7_repo, seed, capsys):
+    reclaim_setup(ticket7_repo, seed, capsys, 0)
+    seed.issue(7, "open")
+    work(wt_path(ticket7_repo, 7), "t7.txt", "work 7")
+    save_report(ticket7_repo, 7)
+    seed.fail("adapter_issue_state", GH_502)
+
+    assert died_of(capsys, lambda: reclaim(seed)) == (
+        1, "merged ticket #7\n", "orch: gh could not read ticket #7: HTTP 502: Bad Gateway\n")
+    assert seed.state_of(7) == "OPEN"
+    assert has_worktree(ticket7_repo, 7) and has_branch(ticket7_repo, TICKET7)
+    assert has_report(ticket7_repo, 7)
+
+    seed.unfail()
+    assert reclaim(seed) == 0
+
+    assert capsys.readouterr() == ("closed ticket #7\n" + removed(7), "")
+    assert seed.state_of(7) == "CLOSED"
+    assert not has_worktree(ticket7_repo, 7) and not has_branch(ticket7_repo, TICKET7)
+    assert has_report(ticket7_repo, 7)
 
 
 def branch_alone(repo):
@@ -699,6 +765,25 @@ def test_a_closed_ticket_s_merged_branch_with_no_worktree_is_deleted_discarding_
     assert capsys.readouterr() == ("deleted the branch of ticket #7\n", "")
     assert not has_branch(ticket7_repo, TICKET7)
     assert (has_report(ticket7_repo, 7), seed.state_of(7)) == (True, "CLOSED")
+
+
+def test_leftover_branches_cost_no_more_worktree_list_and_branch_reads_than_none(ticket_repo, seed,
+                                                                                capsys):
+    reclaim_setup(ticket_repo, seed, capsys, 0)
+    for n in (7, 8, 9):
+        run_git(ticket_repo, "branch", "-q", "%s--t%d" % (TICKET_PARENT, n))
+
+    def reads():
+        git = CountingGit(Git())
+        assert ticket.run(["reclaim", str(SPEC)], run_context(git, CLAUDE), gh=fake(seed)) == 0
+        return (capsys.readouterr().out.count("discarded ticket"),
+                git.by_method["worktree_list"], git.by_method["current_branch"])
+
+    discarded, *with_leftovers = reads()
+    discarded_again, *with_none = reads()
+
+    assert (discarded, discarded_again) == (3, 0)
+    assert with_leftovers == with_none
 
 
 def test_a_branch_that_is_no_ticket_s_of_the_run_s_branch_is_left_alone(ticket_repo, seed, capsys):
