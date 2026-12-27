@@ -1,19 +1,20 @@
 """The Clone record module, a concept module with no noun: how a record the watcher
-keeps of its clone, a file in the clone's autopilot directory, is named, read, dated
-and written.
+keeps of its clone, a file in the clone's autopilot directory, is named, read, dated,
+written, removed and listed.
 
 A record that is lost or unreadable, or whose epoch is no epoch or still to come, holds
-nothing, and one that cannot be written is warned of: none of them ends a tick. The
-module that keeps a record says what it holds and what losing it costs.
+nothing, and one that cannot be written, removed or listed is warned of: none of them
+ends a tick. The module that keeps a record says what it holds and what losing it costs.
 """
 from __future__ import annotations
 
+import os
 import re
-from typing import Optional
+from typing import List, Optional
 from urllib.parse import quote
 
 from orch.autopilot_session import autopilot_dir
-from orch.common import file_write_atomic, read_text, warn
+from orch.common import file_write_atomic, read_text, rm_f_or_raise, warn
 
 # An epoch as a record's text spells it. Twelve digits at most: a longer number is no
 # epoch, and int may refuse it.
@@ -35,17 +36,36 @@ def epoch_in(text: str, at: int) -> Optional[int]:
     return epoch if epoch_holds(epoch, at) else None
 
 
+def _folder_path(main: str, folder: str) -> str:
+    """Where the records in <folder> of the autopilot directory of the main checkout
+    <main> are kept: that directory itself where <folder> is ""."""
+    directory = autopilot_dir(main)
+    return "%s/%s" % (directory, folder) if folder else directory
+
+
+def record_names(main: str, words: str, folder: str) -> List[str]:
+    """The names of the files in <folder> of the autopilot directory of the main
+    checkout <main>, sorted: the records there, each of which a message calls <words>.
+    No name where there is no such folder, or, warned of, where it cannot be listed."""
+    directory = _folder_path(main, folder)
+    try:
+        return sorted(os.listdir(directory))
+    except FileNotFoundError:
+        return []
+    except OSError as failed:
+        warn("could not list the %ss in %s: %s - the next tick tries again"
+             % (words, directory, failed.strerror))
+        return []
+
+
 class CloneRecord:
     """A record of the clone of the main checkout <main>, which a message calls
     <words>: the file <name>, percent-encoded, in <folder> of the autopilot
     directory, or in that directory itself where <folder> is ""."""
 
     def __init__(self, main: str, words: str, name: str, folder: str = "") -> None:
-        directory = autopilot_dir(main)
-        if folder:
-            directory = "%s/%s" % (directory, folder)
         self.words = words
-        self.path = "%s/%s" % (directory, quote(name, safe=""))
+        self.path = "%s/%s" % (_folder_path(main, folder), quote(name, safe=""))
 
     def text(self) -> str:
         """The record's text without its trailing newlines, "" where it cannot be
@@ -59,6 +79,17 @@ class CloneRecord:
             return True
         warn("could not write the %s %s: %s" % (self.words, self.path, follows))
         return False
+
+    def remove(self, follows: str = "") -> bool:
+        """Removes the record. Whether it is gone, one that was not there among them:
+        where it is not, a warning gives the reason and ends in <follows>."""
+        try:
+            rm_f_or_raise(self.path)
+        except OSError as failed:
+            warn("could not remove the %s %s: %s%s"
+                 % (self.words, self.path, failed.strerror, follows))
+            return False
+        return True
 
 
 class EpochRecord(CloneRecord):

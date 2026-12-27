@@ -1,12 +1,15 @@
 """orch.clone_record, at its own interface on a temporary directory: what a record
 of a clone answers, the file it is kept in and what is told of one that cannot be
-written. What each record's loss costs the watcher is in the tick's tests."""
+written, removed or listed. What each record's loss costs the watcher is in the tick's
+tests."""
 from __future__ import annotations
+
+import os
 
 import pytest
 
 from conftest import read_only, unreadable
-from orch.clone_record import EpochRecord
+from orch.clone_record import EpochRecord, record_names
 from orch.common import file_write
 
 NOW = 1_700_000_000
@@ -67,3 +70,57 @@ def test_a_write_that_cannot_be_made_is_told_and_leaves_the_record_as_it_was(tmp
         "orch: could not write the refusal file %s/.orchestrator/autopilot/batch-refusal/main:"
         " a batch is tried again\n" % tmp_path)
     assert record.since(NOW + 60) == NOW
+
+
+def test_a_removal_takes_the_file_away_and_answers_that_it_is_gone(tmp_path, capsys):
+    record = refusal_file(tmp_path)
+    record.start(NOW, "a batch is tried again")
+
+    assert record.remove()
+    assert record.since(NOW) is None
+    assert not os.path.exists(record.path)
+    assert capsys.readouterr().err == ""
+
+
+def test_a_removal_of_a_record_that_is_not_there_answers_that_it_is_gone(tmp_path, capsys):
+    assert refusal_file(tmp_path).remove()
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("follows", ["", " - the next tick tries again"],
+                         ids=["no words that follow", "words that follow"])
+def test_a_removal_that_cannot_be_made_is_told_and_leaves_the_record(tmp_path, capsys, follows):
+    record = refusal_file(tmp_path)
+    record.start(NOW, "a batch is tried again")
+
+    with read_only(tmp_path / ".orchestrator" / "autopilot" / "batch-refusal"):
+        assert not record.remove(follows)
+
+    assert capsys.readouterr().err == (
+        "orch: could not remove the refusal file %s/.orchestrator/autopilot/batch-refusal/main:"
+        " Permission denied%s\n" % (tmp_path, follows))
+    assert record.since(NOW) == NOW
+
+
+def test_a_listing_gives_the_names_in_the_folder_sorted(tmp_path):
+    for base in ("main", "develop", "release/1"):
+        refusal_file(tmp_path, base=base).start(NOW, "a batch is tried again")
+
+    assert record_names(str(tmp_path), "refusal file", "batch-refusal") == [
+        "develop", "main", "release%2F1"]
+
+
+def test_a_listing_of_no_folder_has_no_name(tmp_path, capsys):
+    assert record_names(str(tmp_path), "refusal file", "batch-refusal") == []
+    assert capsys.readouterr().err == ""
+
+
+def test_a_listing_that_cannot_be_made_is_told_and_has_no_name(tmp_path, capsys):
+    # A file in the folder's place, which holds no names.
+    folder = tmp_path / ".orchestrator" / "autopilot" / "batch-refusal"
+    file_write(str(folder), "")
+
+    assert record_names(str(tmp_path), "refusal file", "batch-refusal") == []
+    assert capsys.readouterr().err == (
+        "orch: could not list the refusal files in %s: Not a directory"
+        " - the next tick tries again\n" % folder)

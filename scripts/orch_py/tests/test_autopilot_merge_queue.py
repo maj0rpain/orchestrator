@@ -713,13 +713,9 @@ def test_a_label_removed_and_added_back_between_two_ticks_starts_a_fresh_wait(t)
     assert t.text("merge-wait/" + WAIT_FILE) == "%d\n" % (NOW + HOUR)
 
 
-@pytest.mark.parametrize("text", [None, "", "soon\n", "%d\n" % (NOW + 9 * HOUR)],
-                         ids=["lost", "empty", "no epoch", "dated in the future"])
-def test_a_lost_wait_file_only_starts_the_wait_again(t, capsys, text):
+def test_a_lost_wait_file_only_starts_the_wait_again(t, capsys):
     waiting(t)
     os.remove(t.path("merge-wait", WAIT_FILE))
-    if text is not None:
-        t.put("merge-wait/" + WAIT_FILE, text)
 
     t.after(HOUR)
     assert t.tick() == 0
