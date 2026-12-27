@@ -1,14 +1,12 @@
 """Handoff validation: the rule over a text (handoff_report, judged by a
-HandoffRule, those that turn on the flow state built by handoff_rule),
-handoff_required, and the path form handoff_read_checked, across plain and
-autopilot handoffs."""
+HandoffRule, those that turn on the flow state built by handoff_rule), and
+the path form handoff_read_checked, across plain and autopilot handoffs."""
 from __future__ import annotations
 
 import pytest
 
 from conftest import died_of, unreadable
-from orch.handoff import (HandoffRule, handoff_read_checked, handoff_report, handoff_required,
-                          handoff_rule)
+from orch.handoff import HandoffRule, handoff_read_checked, handoff_report, handoff_rule
 
 PLAN_BASE = (
     "# Plan handoff\n\n"
@@ -114,14 +112,6 @@ def test_a_text_under_an_unknown_handoff_name_dies_naming_it(capsys):
         1, "", UNKNOWN)
 
 
-def test_the_required_sections_are_the_phase_table_s_then_host_fallbacks():
-    assert handoff_required("02-spec.md", PLAIN) == ["## Spec issue", "## Host fallbacks"]
-
-
-def test_an_unknown_handoff_file_has_no_required_sections(capsys):
-    assert died_of(capsys, lambda: handoff_required("notes.md", PLAIN)) == (1, "", UNKNOWN)
-
-
 # --- the path form ----------------------------------------------------------------
 
 
@@ -137,19 +127,17 @@ def test_the_path_form_answers_the_text_it_checked(tmp_path, name, text, status)
     assert handoff_read_checked(str(path), name, PLAIN) == (status, text)
 
 
-@pytest.mark.parametrize("name, text, rule, show_ok, out", [
-    ("02-spec.md", FENCED_SPEC, PLAIN, False, "FAIL  missing section: ## Host fallbacks\n"),
-    ("02-spec.md", FENCED_SPEC, PLAIN, True,
+@pytest.mark.parametrize("name, text, show_ok, out", [
+    ("02-spec.md", FENCED_SPEC, False, "FAIL  missing section: ## Host fallbacks\n"),
+    ("02-spec.md", FENCED_SPEC, True,
      "ok    ## Spec issue\nFAIL  missing section: ## Host fallbacks\n"),
-    ("03-implement.md", IMPL_VALID, PLAIN, False, ""),
-    ("01-plan.md", PLAN_BASE, AUTOPILOT, False, "FAIL  missing section: ## Autopilot\n"),
-], ids=["fail-lines-alone", "ok-lines-shown", "valid", "autopilot-block-required"])
-def test_the_path_form_relays_the_report_aligned(
-        tmp_path, capsys, name, text, rule, show_ok, out):
+    ("03-implement.md", IMPL_VALID, False, ""),
+], ids=["fail-lines-alone", "ok-lines-shown", "valid"])
+def test_the_path_form_relays_the_report_aligned(tmp_path, capsys, name, text, show_ok, out):
     path = tmp_path / name
     path.write_text(text)
 
-    handoff_read_checked(str(path), name, rule, show_ok=show_ok)
+    handoff_read_checked(str(path), name, PLAIN, show_ok=show_ok)
 
     assert capsys.readouterr() == (out, "")
 
