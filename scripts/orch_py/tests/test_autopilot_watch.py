@@ -8,9 +8,10 @@ warned, the looks at the merge queue between two ticks, each a fresh `orch.sh
 autopilot tick --queue`, with when they start, the look record they start only
 with, one that fails and a stop during or after one, the main checkout read once
 or not to be read, the waits for each tick and the sleeps between them from the
-scripted fake wakeup - but for one case on the real wakeup, a real INT in the sleep
-after a failed tick - INT and TERM during a tick, TERM as it starts and during
-the sleep, a second one changing nothing, the INT and TERM handlers put back
+scripted fake wakeup - but for two cases on the real wakeup, a real INT in the sleep
+after a failed tick and a real stop that also ends the main checkout's read - INT
+and TERM during a tick, TERM as it starts and during the sleep, a second one
+changing nothing, the INT and TERM handlers put back
 also when another signal's handler raises as they are restored, and the pidfile
 removed on any other exit, a wakeup that cannot be armed's included. Ported
 from the bash autopilot watch section, save the cases of orch.autopilot's
@@ -407,7 +408,8 @@ def test_where_the_checkouts_cannot_be_read_the_watch_dies_leaving_no_pidfile(
         root, seed, common, env, pidfile, capsys):
     starter = Starter()
 
-    code = watch(seed, checkout(root, common, checkouts_read=False), env, starter, Wakeup())
+    git = checkout(root, common, checkouts_read=False)
+    code = watch(seed, git, env, starter, Wakeup(sleeps=[None]))
 
     assert (code, capsys.readouterr()) == (
         1, ("", "orch: could not read the checkouts - git worktree list failed\n"))
@@ -614,6 +616,25 @@ def test_a_real_sigint_in_the_sleep_after_a_failed_tick_ends_the_watch_with_exit
     assert (code, capsys.readouterr()) == (0, (
         "", "orch: autopilot watch: the tick failed (exit 1); trying again in 300s\n"))
     assert not pidfile.exists()
+
+
+@SIGNALS
+def test_a_signal_that_also_ends_the_main_checkout_s_read_exits_0_silently(
+        root, seed, common, env, pidfile, capsys, signum):
+    git = checkout(root, common)
+
+    def read_ended():
+        """The read whose git process the signal, sent to the terminal's
+        whole process group, ended too."""
+        signal.raise_signal(signum)
+        return None
+    git.main_checkout = read_ended
+    starter = Starter()
+
+    code = watch(seed, git, env, starter, RealWakeup)
+
+    assert (code, capsys.readouterr()) == (0, ("", ""))
+    assert (starter.starts, pidfile.exists()) == ([], False)
 
 
 def test_a_stop_between_installing_the_two_handlers_is_recorded_and_both_come_back(

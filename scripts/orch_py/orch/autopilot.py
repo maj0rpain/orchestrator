@@ -188,7 +188,7 @@ from orch.breakage_end import (DUPLICATE_KIND, Work, aftermath, base_stop_holds,
 from orch.breakage_issue import (BROKEN_LABEL, BROKEN_LABEL_ENTRY, BUG, BreakageIssue,
                                  OpenBreakages, breakage_body, breakage_issue_of, breakage_labels,
                                  breakage_read, breakage_title)
-from orch.checkout import checkout_has_flow, main_checkout_or_die
+from orch.checkout import checkout_has_flow, checkouts_unreadable, main_checkout_or_die
 from orch.ci import (FAILING_BUCKETS, VERDICT_FAILING, VERDICT_RUNNING, ci_counted_failed,
                      ci_grace_or_die)
 from orch.ci_stop import ci_stop_detail, fix_ci_stop_detail
@@ -1061,22 +1061,29 @@ def watch_verb(ap: Autopilot, every: int) -> int:
     them, which a signal that has already arrived still cuts short, and
     nothing raises between starting a tick and holding it. Under them,
     before the first tick, it reads the main checkout, once for the whole
-    watch, and dies where the checkouts cannot be read. On INT or TERM it
-    releases its pidfile, TERMs the tick it holds and waits for it, or ends
-    its sleep, and exits 0; a second signal changes nothing. A refused TERM
-    dies with exit 1, naming the tick's pid and the error, without the wait.
-    On every exit it restores the previous handlers, then leaves the wakeup,
-    then releases its pidfile: on any other exit, and when the wakeup cannot
-    be armed, whose error passes on. Releasing removes only the pidfile this
-    watch holds, and a second release does nothing. Each tick is a fresh
-    orch.sh process, so a tick that dies takes nothing else with it."""
+    watch, and dies where the checkouts cannot be read, unless a stop came
+    by then. On INT or TERM it releases its pidfile, TERMs the tick it holds
+    and waits for it, or ends its sleep or that failed read, and exits 0; a
+    second signal changes nothing. A refused TERM dies with exit 1, naming
+    the tick's pid and the error, without the wait. On every exit it
+    restores the previous handlers, then leaves the wakeup, then releases
+    its pidfile: on any other exit, and when the wakeup cannot be armed,
+    whose error passes on. Releasing removes only the pidfile this watch
+    holds, and a second release does nothing. Each tick is a fresh orch.sh
+    process, so a tick that dies takes nothing else with it."""
     gate(ap)
     pidfile_hold = liveness.watch_begin(liveness.watch_pidfile(ap.git), ap.env)
     if pidfile_hold is None:
         return 1
     try:
         with ap.wakeup() as wakeup, stops_recorded():
-            main = main_checkout_or_die(ap.git)
+            main = ap.git.main_checkout()
+            if main is None:
+                # A Ctrl-C reaches the read's git process too and fails the
+                # read, so a recorded stop is that failure's cause.
+                if wakeup.sleep(0):
+                    return 0
+                checkouts_unreadable()
             watch = Watch(ap, wakeup, look_record_path(main))
             watch.until_stopped(every)
             liveness.watch_end(pidfile_hold)
