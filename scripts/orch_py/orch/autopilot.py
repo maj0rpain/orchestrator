@@ -176,8 +176,8 @@ from typing import (Any, Callable, Dict, FrozenSet, List, Mapping, NamedTuple,
 from orch import history, liveness
 from orch.accepted_rerun import accepted_reruns, accepted_reruns_add
 from orch.agent import autopilot_setting_check, default_plugin_root
-from orch.autopilot_session import (LimitPause, autopilot_active, autopilot_dir, early_pause,
-                                    epoch_iso, github_pause, iso_epoch, usage_pause)
+from orch.autopilot_session import (LimitPause, autopilot_active, early_pause, epoch_iso,
+                                    github_pause, iso_epoch, usage_pause)
 from orch.base import LookupAdapters, base_branch_into, default_branch
 from orch.base_breakage import (FailingCommit, failing_commit, newest_green, rerun_results,
                                 reruns_due)
@@ -197,10 +197,11 @@ from orch.checkout import checkout_has_flow, checkouts_unreadable, main_checkout
 from orch.ci import (FAILING_BUCKETS, VERDICT_FAILING, VERDICT_RUNNING, ci_counted_failed,
                      ci_grace_or_die)
 from orch.ci_stop import ci_stop_detail, fix_ci_stop_detail
+from orch.clone_record import EpochRecord
 from orch.common import (canonical_number, capture, capture_quiet, comment_file_or_die, die,
-                         epoch_kept, err_line, exit_status, file_or_die, file_write_atomic,
-                         is_positive_int, lines_of, list_join, lines_print, plain_number, read_raw,
-                         rm_f, stderr_write, stdout_write, step_reason, subshell, warn)
+                         err_line, exit_status, file_or_die, file_write_atomic, is_positive_int,
+                         lines_of, list_join, lines_print, plain_number, read_raw, rm_f,
+                         stderr_write, stdout_write, step_reason, subshell, warn)
 from orch.filed_finding import filing_labels_ready, finding_untriaged, triage_role_label
 from orch.flow_state import (flow_state_file, flow_state_get_many, require_state_exists,
                              state_write_many)
@@ -2166,9 +2167,9 @@ HOUSEKEEPING_EVERY = 3600
 
 def housekeeping(tick: Tick) -> None:
     """The tick's hourly housekeeping, bash autopilot_housekeeping. The
-    housekeeping stamp (<autopilot dir>/housekeeping, the epoch of the last
-    run) gates it: a missing stamp, one that does not parse as an epoch,
-    one dated in the future and one more than an hour old each run it. The
+    housekeeping stamp, an epoch record of the Clone record module
+    (orch/clone_record.py), holds the epoch of the last run and gates it: a
+    stamp that holds nothing and one more than an hour old each run it. The
     label check of <tick> runs first, its death ending the tick with the
     stamp unwritten, so the next tick's housekeeping is due again. Then the
     stamp is written; when it cannot be, the step warns and is skipped. The
@@ -2177,14 +2178,13 @@ def housekeeping(tick: Tick) -> None:
     then the finished sweep /orchestrator:finish runs, its report on stderr,
     a failed sweep warned and never failing the step."""
     ap, main = tick.run.ap, tick.run.main
-    stamp = autopilot_dir(main) + "/housekeeping"
+    stamp = EpochRecord(main, "housekeeping stamp", "housekeeping")
     now = int(ap.clock())
-    last = epoch_kept(stamp, now)
+    last = stamp.since(now)
     if last is not None and now - last <= HOUSEKEEPING_EVERY:
         return
     tick.labels_check()
-    if not file_write_atomic(stamp, "%d\n" % now):
-        warn("could not write the housekeeping stamp %s: housekeeping is skipped" % stamp)
+    if not stamp.start(now, "housekeeping is skipped"):
         return
     liveness.logs_prune(main, ap.clock())
     unpruned = history.history_prune(main, now, ap.sleep)

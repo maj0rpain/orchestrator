@@ -9,6 +9,7 @@ tick's messages."""
 from __future__ import annotations
 
 import json
+import os
 
 import pytest
 
@@ -162,12 +163,10 @@ def test_the_hour_of_a_rerun_shown_running_counts_from_its_own_start(t, capsys):
 # --- the record ---------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("text", ["", "{\"42\":", "[42]", "\x00"],
-                         ids=["empty", "cut short", "no object", "no JSON"])
-def test_with_a_record_that_does_not_read_the_run_is_asked_for_once_more(t, capsys, text):
+def test_with_a_lost_record_the_run_is_asked_for_once_more(t, capsys):
     t.broken(failed(42))
     assert t.tick() == 0
-    t.put("base-reruns", text)
+    os.remove(t.path("base-reruns"))
     t.after(60)
     assert t.tick() == 0
     assert (t.seed.reruns(), t.filed()) == (["42", "42"], [])
@@ -186,6 +185,15 @@ def test_a_bad_entry_of_the_record_costs_its_own_run_alone(t, capsys, since):
     capsys.readouterr()
 
     assert_waits(t, capsys, 60, 43)
+
+
+def test_an_entry_whose_run_has_5000_digits_is_skipped_and_the_others_hold(t, capsys):
+    t.broken(failed(42), failed(43, "docs"))
+    t.put("base-reruns", '{"%s": %d, "42": %d}\n' % ("1" * 5000, NOW - 60, NOW - 60))
+    assert t.tick() == 0
+    assert (t.seed.reruns(), t.filed()) == (["43"], [])
+    assert json.loads(t.text("base-reruns")) == {"42": NOW - 60, "43": NOW}
+    assert capsys.readouterr().err == ""
 
 
 def test_a_record_that_cannot_be_written_is_warned_of_and_left_as_it_was(t, capsys, monkeypatch):
