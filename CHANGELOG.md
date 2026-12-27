@@ -1,5 +1,23 @@
 # Changelog
 
+## 7.15.36
+
+One module, the Clone record module (`clone_record`), now owns how the watcher's small records of a clone are named, read, dated, written, removed and listed (#7005). The refusal file, the wait files, the settle file, the suspects record, the look record, the landing records, the record of accepted reruns and the hourly housekeeping stamp each spelled that out before. File names, formats and warnings are as they were, so an updated watcher reads the records the old one left. Only a number of absurdly many digits is taken differently: an epoch file with one of more than twelve digits holds nothing, and an accepted rerun whose run number has more than twenty is skipped on its own. Either could raise an error before.
+
+## 7.15.35
+
+In the watcher's status file, and so on the dashboard, a claim that a step of a tick leaves held is now shown with the claim's own start, the one the claim on origin has (#7003). Before, it was the time at which the tick recorded the claim, a little later. Two rare cases differ too, both on an issue whose claim was freed while the tick ran and which a step of the same tick then claimed. Where the step released its claim, the issue is no longer listed as running, and waits in up next for the next tick. Where that claim stayed held, the issue is listed as running once, not twice. Inside the watcher, what the steps of a tick share, the claims held among it, now stands in one record. Which steps the watcher takes, and its messages, claims, labels and comments, do not change.
+
+## 7.15.34
+
+The watcher judges the turn of a PR that is up to date with its base from one look at the PR, the same request it makes between two ticks and as it builds a merge batch (#6995). It asked GitHub up to three times before: for the required checks, for every check where none is required, and for whether the PR can be merged. A merge, which is judged once before the claim and once under it, now takes two of these requests where it took four to six, and a PR's checks and its mergeability are of one moment. What the merge queue waits for, merges, sets aside and says does not change.
+
+## 7.15.33
+
+An idle watcher starts no process between two ticks any more (#6989). `orch.sh autopilot watch` started a whole `orch.sh autopilot tick --queue` every 15 seconds, also when the merge queue waited for nothing. It now checks every 15 seconds for the file that says what there is to look at, `.orchestrator/autopilot/queue-look` in the main checkout, and starts the command only while the file is there. The file is written only when it names a PR waited for or a base branch yet to settle, no longer for PRs that are done with until the next tick. PRs the queue waits for are looked at as often as before.
+
+Three things differ besides. A watch started where the checkouts cannot be read says so and exits 1, where it ran on while each tick failed. A settings error that appears while there is nothing to look at is reported by the next tick, not by a failed look. And where the main checkout is moved while a watch runs, there are no looks until the watch is restarted; its ticks go on.
+
 ## 7.15.32
 
 The watcher no longer gives a PR up after two failed syncs that lie far apart (#6985). The hour after which it stops the issue, in the merge queue and for a recovery sync, ran by wall clock from the first failed sync, so time in which no sync was tried - the base was failing, the watcher was stopped, its host was suspended - counted as failing. Now a sync that fails more than an hour after the last failed one starts the hour again and is tried again by the next tick. A PR whose syncs do fail for an hour is still given up, with the same words. A wait file written before this change starts its hour again once.

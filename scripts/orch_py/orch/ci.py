@@ -4,16 +4,16 @@ is marked ready, and the wait `review ci` makes. The review noun's `review ci`
 parses its arguments and builds the call (CiCall) and hands it to ci_once or
 ci_wait; its `review rerun`, `review ci-log` and `review ready`, and the pr
 noun's `pr ready`, read the rest here, and doctor's CI check reads ci_probe.
-The merge queue reads here too: the Merge queue module the counted checks of a
-PR and their classification, the Merge approval module one look at them
-(ci_counted_probe), the Queue look module the classification of the checks one
-look at a PR read (ci_look_classify, ci_look_counted), and autopilot's tick the grace
-(ci_grace_or_die) and the failed ones of a PR's counted checks
-(ci_counted_failed), which `review base-ci` reads too. The Base CI module
-answers in this module's verdict words. The
+The merge queue reads here too: the Merge queue and Queue look modules the
+counted checks of one look at a PR and their classification (ci_look_counted,
+ci_look_classify), the Batch step module that classification alone, the Merge
+approval module one read of a PR's counted checks and nothing else
+(ci_counted_probe), and autopilot's tick the grace (ci_grace_or_die) and the
+failed ones of a PR's counted checks (ci_counted_failed), which `review base-ci`
+reads too. The Base CI module answers in this module's verdict words. The
 Actions run and the job a check's link names are read here (linked_run,
-linked_job): the run for `review rerun` and the Base breakage module, the job
-for `review ci-log` and the Breakage issue module.
+linked_job): the run for `review rerun` and the Rerun and Base breakage
+modules, the job for `review ci-log` and the Breakage issue module.
 
 `review ci [--no-wait] [<pr>]` waits on the flow's PR or the one given: the
 grace counted from the push, read from the head's remote-tracking reflog

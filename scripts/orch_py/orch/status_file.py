@@ -48,7 +48,7 @@ from __future__ import annotations
 
 import json
 import os
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from orch import liveness
 from orch.autopilot_session import autopilot_dir
@@ -70,7 +70,10 @@ PARTS = (RUNNING, NEEDS_HUMAN, UP_NEXT, PAUSES, MERGE_QUEUE)
 # Why an issue of up_next was not started: no free place under the cap (or, for
 # a sync request, the sync slots), its open blockers, a Limit pause, an earlier
 # session of this clone still ending, or a held pickup: its PR's CI and its
-# base's are failing, or could not be read.
+# base's are failing, or could not be read. NO_PLACE is also the reason of an
+# issue whose claim, listed by the tick's claims read, was freed since, and
+# which a step of the tick then claimed and released: it waits for the next
+# tick, even where the cap has room.
 NO_PLACE, BLOCKED, PAUSED, ENDING, CI = "no-place", "blocked", "pause", "ending", "ci"
 
 
@@ -192,14 +195,15 @@ class StatusFile:
         self.claims = [claim for claim in claims if plain_number(claim.issue)]
         self.claims_read_at = now(self.clock)
 
-    def claims_released(self, issues: Iterable[str]) -> None:
-        """The claims on <issues> are gone."""
-        gone = set(issues)
-        self.claims = [claim for claim in self.claims or [] if claim.issue not in gone]
+    def claim_gone(self, issue: str) -> None:
+        """The claim on <issue> is gone."""
+        self.claims = [claim for claim in self.claims or [] if claim.issue != issue]
 
     def claim_taken(self, claim: ClaimRow) -> None:
-        """The tick took <claim>, and it is still held."""
-        self.claims = [*(self.claims or []), claim]
+        """The tick took <claim>, which takes the place of any other on its issue: one
+        the claims read listed there was freed since."""
+        self.claim_gone(claim.issue)
+        self.claims.append(claim)
 
     def issues_listed(self, rows: Sequence[Union[StateRow, FlowRow]]) -> None:
         """A listing answered <rows>: their titles, and which carry needs-human."""
@@ -237,8 +241,9 @@ class StatusFile:
                     blocked: Sequence[Tuple[FlowRow, str]]) -> None:
         """The tick ranked <ranked>, (issue, phase word) each, and found
         <blocked>, (row, phase word) each, held back by an open blocker
-        alone. Each ranked one waits for a free place until the tick says
-        otherwise."""
+        alone. Until the tick says otherwise, each ranked one has the reason
+        NO_PLACE: it waits for a free place, or for the next tick where its
+        listed claim was freed and a step then claimed and released it."""
         items = [self._next_item(int(issue), phase, NO_PLACE) for issue, phase in ranked]
         for row, phase in blocked:
             names = [reference(blocker) for blocker in open_blockers(row.blockers)]

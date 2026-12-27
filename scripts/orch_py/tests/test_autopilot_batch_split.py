@@ -7,12 +7,13 @@ asserts the reruns asked for, the batches built, the PRs' states and comments, t
 labels left, the work under way in the status file, and the tick's messages."""
 from __future__ import annotations
 
+import json
 import os
 
 import pytest
 
 from orch.common import rm_rf_or_raise
-from orch.gh import GhFailed
+from orch.gh import Check, GhFailed
 from orch.gh_fake import SeededCheck
 from orch.git import GitFailure
 from test_autopilot_batch_conflicts import conflict
@@ -20,6 +21,7 @@ from test_autopilot_merge_batch import Batches, assert_given_up, each_leaving, u
 from test_autopilot_merge_queue import (GRACE, HOUR, LOOK, ODD_NAMES, OLDER, PASSED,
                                         PENDING_TOO_LONG, RUNNING, TIP, between, fixture_at_tip,
                                         stop_text)
+from test_autopilot_session import refuse_replace_onto
 from test_autopilot_status_file import OperationsGh, status
 from test_autopilot_tick import NOW, TickCountingGh, head_of
 
@@ -61,11 +63,21 @@ class Splits(Batches):
         t = self
 
         class FaultyGh(gh_class):
-            def pr_checks(self, n, scope):
-                """The checks of a PR's turn alone, and of a batch PR."""
-                if n in t.at_fault:
-                    t.seed.checks(n, "all", "failing", "green")
-                return super().pr_checks(n, scope)
+            """A GitHub on which a PR at fault fails its checks in its turn alone,
+            which has its head compared with the base's tip, as no other look at it
+            does."""
+
+            compared = ()
+
+            def commits_compared(self, base, head):
+                self.compared += (head,)
+                return super().commits_compared(base, head)
+
+            def pr_look(self, n):
+                look = super().pr_look(n)
+                if n not in t.at_fault or look.head_oid not in self.compared:
+                    return look
+                return look._replace(checks=[Check("fail", "build", "")])
 
         return super().tick(*argv, gh_class=FaultyGh)
 
@@ -179,8 +191,9 @@ def test_a_rerun_with_no_answer_is_asked_for_again_by_the_next_tick(t, capsys):
     assert_going_on(t, batch)
 
 
-def refused(t):
-    t.seed.fail_times(RERUN, 1, "gh: Resource not accessible (HTTP 403)")
+def refused(t, times=1):
+    """GitHub refuses the next <times> reruns."""
+    t.seed.fail_times(RERUN, times, "gh: Resource not accessible (HTTP 403)")
 
 
 @pytest.mark.parametrize("answer, checks, change, names", [
@@ -254,6 +267,67 @@ def test_an_accepted_rerun_not_shown_yet_is_waited_for_where_another_run_s_is_ov
     assert_going_on(t, batch)
 
 
+def test_two_failed_runs_are_both_asked_for_again_once_the_grace_of_the_accepted_one_is_over(t):
+    batch = under_test(t)
+    answers(t, batch, "tworuns", *BOTH_FAILED)
+    refused(t)
+    assert t.tick() == 0
+    assert t.seed.reruns() == [OTHER_RUN]
+
+    t.after(GRACE - 1)
+    assert t.tick() == 0
+    assert t.seed.reruns() == [OTHER_RUN]
+    t.after(GRACE)
+    assert t.tick() == 0
+    assert t.seed.reruns() == [OTHER_RUN, RUN, OTHER_RUN]
+    assert_going_on(t, batch)
+
+
+def test_two_failed_runs_both_refused_once_the_grace_is_over_split_the_batch_at_the_limit(t):
+    batch = under_test(t)
+    answers(t, batch, "tworuns", *BOTH_FAILED)
+    refused(t)
+    assert t.tick() == 0
+
+    for since in (GRACE, HOUR - 1):
+        t.after(since)
+        refused(t, times=2)
+        assert t.tick() == 0
+        assert_going_on(t, batch)
+    t.after(HOUR)
+    refused(t, times=2)
+    assert t.tick() == 0
+    assert t.seed.reruns() == [OTHER_RUN]
+    assert_given_up(t, batch, "its checks failed: `build`, `test`")
+
+
+def test_a_check_that_failed_again_splits_the_batch_beside_an_unfinished_one_of_its_run(t):
+    # The unfinished check is not required, so the failure counts.
+    batch = under_test(t)
+    t.seed.checks(batch, "required", "failing")
+    answers(t, batch, "failing", build("fail", 2),
+            SeededCheck("pending", "docs", attempt="2", run=RUN))
+
+    assert t.tick() == 0
+    assert t.seed.reruns() == []
+    assert_given_up(t, batch, FAILED_AGAIN)
+
+
+@pytest.mark.parametrize("answer, others, names", [
+    ("failing", [], "`build`"),
+    ("tworuns", [SeededCheck("fail", "test", run=OTHER_RUN)], "`build`, `test`"),
+], ids=["alone", "beside a run not rerun yet"])
+def test_a_check_that_failed_again_splits_the_batch_where_its_link_names_no_run(
+        t, answer, others, names):
+    batch = under_test(t)
+    answers(t, batch, answer, SeededCheck("fail", "build", attempt="2"), *others)
+
+    assert t.tick() == 0
+    assert t.seed.reruns() == []
+    assert_given_up(t, batch,
+                    "its checks failed: %s, also after a rerun of its failed jobs" % names)
+
+
 def test_a_failed_check_whose_run_is_not_over_is_waited_for(t, capsys):
     # GitHub refuses to rerun a run in progress, here for a check that is not required.
     batch = under_test(t)
@@ -313,14 +387,114 @@ def test_only_after_an_accepted_rerun_is_the_batch_pr_looked_at_between_two_tick
 
 def test_every_wait_on_a_batch_merged_after_a_rerun_is_over_with_the_next_tick(t, capsys):
     batch = rerun_batch(t, capsys)
-    wait = "%d-%s-rerun" % (batch, t.head(batch))
-    assert t.kept("batch-wait") == [wait, "%s-%s" % (wait, RUN)]
+    assert t.kept("batch-wait") == ["%d-%s-rerun" % (batch, t.head(batch))]
 
     answers(t, batch, "green", build("pass", 2), PASSED)
     assert t.tick() == 0
     assert t.merged(batch) == [True]
     assert t.tick() == 0
     assert t.kept("batch-wait") == []
+
+
+# --- the record of the accepted reruns --------------------------------------------
+
+
+def test_a_batch_whose_record_is_lost_is_asked_for_again_at_once_and_split_where_refused(
+        t, capsys):
+    batch = failing_batch(t, capsys)
+    assert t.tick() == 0
+
+    os.remove(t.path("base-reruns"))
+    t.after(GRACE - 2)
+    assert t.tick() == 0
+    assert t.seed.reruns() == [RUN] * 2
+    assert_going_on(t, batch)
+
+    os.remove(t.path("base-reruns"))
+    t.after(GRACE - 1)
+    refused(t)
+    assert t.tick() == 0
+    assert t.seed.reruns() == [RUN] * 2
+    assert_given_up(t, batch, "its checks failed: `build`")
+
+
+def test_an_accepted_rerun_that_cannot_be_recorded_is_warned_of_and_a_refused_repeat_ends_the_batch(
+        t, capsys, monkeypatch):
+    batch = failing_batch(t, capsys)
+    refuse_replace_onto(monkeypatch, t.path("base-reruns"))
+
+    assert t.tick() == 0
+    assert_going_on(t, batch)
+    assert capsys.readouterr().err == (
+        "orch: could not write the record of accepted reruns %s: the runs just rerun are judged"
+        " by what GitHub shows\n" % t.path("base-reruns"))
+
+    refused(t)
+    assert t.tick() == 0
+    assert_given_up(t, batch, "its checks failed: `build`")
+
+
+def test_a_rerun_accepted_between_two_ticks_is_not_asked_for_again_within_the_grace(t, capsys):
+    batch = under_test(t)
+    # The tick that finds its checks pending has the PR looked at between two ticks.
+    assert t.tick() == 0
+    answers(t, batch, "failing", build("fail"), PASSED)
+
+    between(t)
+    assert t.seed.reruns() == [RUN]
+    t.after(15 + GRACE - 1)
+    assert t.tick() == 0
+    assert t.seed.reruns() == [RUN]
+    assert_going_on(t, batch)
+
+
+def older_version_s_file(t, batch):
+    """The wait file an older version wrote for the accepted rerun of the batch PR
+    #<batch>'s failed run, accepted at NOW: its name."""
+    name = "%d-%s-rerun-%s" % (batch, t.head(batch), RUN)
+    t.put("batch-wait/" + name, "%d\n" % NOW)
+    return name
+
+
+def test_the_wait_file_an_older_version_left_for_an_accepted_rerun_is_not_read(t, capsys):
+    batch = failing_batch(t, capsys)
+    older_version_s_file(t, batch)
+
+    t.after(1)
+    assert t.tick() == 0
+    assert t.seed.reruns() == [RUN]
+    assert_going_on(t, batch)
+
+
+def test_the_wait_file_an_older_version_left_is_removed_once_its_batch_pr_is_closed(t):
+    batch = under_test(t)
+    left = older_version_s_file(t, batch)
+    assert t.tick() == 0
+    assert left in t.kept("batch-wait")
+
+    t.seed.pr(batch, "closed", "orch-batch/main", "main")
+    assert t.tick() == 0
+    assert t.kept("batch-wait") == []
+
+
+def test_a_base_that_fails_beside_a_batch_waiting_for_its_rerun_gets_its_own_rerun(t):
+    t.base(OLDER, name="uat")
+    t.open_pr(20, 21, base="uat", checks="pending")
+    t.seed.next_issue(100)
+    batch = under_test(t)
+    answers(t, batch, "failing", build("fail"), PASSED)
+    assert t.tick() == 0
+    assert t.seed.reruns() == [RUN]
+
+    t.seed.commit_checks(OLDER, SeededCheck("fail", "suite", run="42"))
+    for since in (1, 2, GRACE - 1):
+        t.after(since)
+        assert t.tick() == 0
+        assert t.seed.reruns() == [RUN, "42"]
+    assert sorted(json.loads(t.text("base-reruns"))) == ["42", RUN]
+    # No issue is filed for uat.
+    assert t.seed.state_of(100) is None
+    assert_going_on(t, batch)
 
 
 # --- when a failure counts --------------------------------------------------------
@@ -443,12 +617,6 @@ def the_first_clock_starts_at_the_next_wait(t, batch):
     assert_given_up(t, batch, PENDING_TOO_LONG + "`build`")
 
 
-def a_refused_repeat_ends_the_batch(t, batch):
-    refused(t)
-    assert t.tick() == 0
-    assert_given_up(t, batch, "its checks failed: `build`")
-
-
 def the_rerun_is_told_as_ci(t, batch):
     rerun_pending(t, batch, 60)
     assert_told_as_ci(t, batch)
@@ -461,13 +629,10 @@ NO_NEW_LIMIT = ("gets no new wait limit for its rerun, and may be told in the st
 @pytest.mark.parametrize("failed_batch, suffix, lost, assert_lost", [
     (waited_for_before_it_failed, "-rerun", NO_NEW_LIMIT, the_first_clock_counts_on),
     (failing_batch, "-rerun", NO_NEW_LIMIT, the_first_clock_starts_at_the_next_wait),
-    (failing_batch, "-rerun-" + RUN,
-     "may be given up before the rerun of Actions run %s is over" % RUN,
-     a_refused_repeat_ends_the_batch),
     (unanswered_rerun, "-rerun-unanswered",
      "may be told in the status file as waiting for CI, not for a rerun",
      the_rerun_is_told_as_ci),
-], ids=["the clock, after a first one", "the clock, with no first one", "an accepted run",
+], ids=["the clock, after a first one", "the clock, with no first one",
         "an unanswered rerun"])
 def test_a_rerun_file_that_cannot_be_written_is_warned_of_with_what_is_lost(
         t, capsys, failed_batch, suffix, lost, assert_lost):
@@ -768,13 +933,22 @@ def rewritten(text):
     return lambda t: t.put("batch-suspects", text)
 
 
+def test_the_suspects_of_a_record_in_the_format_on_disk_are_split(t):
+    for pr in (11, 12, 13, 14):
+        t.approved(pr - 10, pr)
+    t.put("batch-suspects",
+          '{"main": [[1, 11, "%s"], [2, 12, "%s"], [3, 13, "%s"], [4, 14, "%s"]]}\n'
+          % tuple(head_of(pr) for pr in (11, 12, 13, 14)))
+
+    t.ticks(1)
+    assert t.built == [[11, 12]]
+
+
 @pytest.mark.parametrize("lose", [
     lambda t: rm_rf_or_raise(t.path("batch-suspects")),
-    rewritten("{"),
     rewritten('{"main": [[1, 11]]}'),
     rewritten('{"main": [["1", 11, "%s"]]}' % head_of(11)),
-    rewritten("[]"),
-], ids=["lost", "cut off", "no head", "no number", "of another shape"])
+], ids=["lost", "no head", "no number"])
 def test_with_a_lost_record_of_the_suspects_a_full_batch_is_tried_again(t, lose):
     suspects(t, 11, 12, 13, 14)
     lose(t)

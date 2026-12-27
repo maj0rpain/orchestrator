@@ -1,9 +1,9 @@
 """The Base CI module, a concept module with no noun: a base branch's newest
 commits (BaseCommits), whether one of them can be judged, is green or is failing
-(CommitVerdict, commit_verdict), its own CI (BaseCi, base_ci_read), one tick's
-readings of it (BaseReadings), and which of those commits the CI of a PR into it
-rests on, so that a failure the PR inherited from its base can be told from its
-own. It only reads; the merge queue, the watch over the bases, sync detection and
+(CommitVerdict, commit_verdict), the newest green one (newest_green), the
+branch's own CI (BaseCi, base_ci_read), one tick's readings of it (BaseReadings),
+and which of those commits the CI of a PR into it rests on, so that a failure the
+PR inherited from its base can be told from its own. It only reads; the merge queue, the watch over the bases, sync detection and
 pickup judge by it, and `review base-ci` answers from it (orch/review.py).
 
 A base branch's own CI is every check on the newest commit whose checks have all
@@ -149,6 +149,18 @@ def commit_verdict(checks: Sequence[CommitCheck]) -> CommitVerdict:
         return CommitVerdict(judged=False, failed=[])
     failed = [check for check in checks if being_rerun(check) or check.bucket in FAILING_BUCKETS]
     return CommitVerdict(judged=True, failed=failed)
+
+
+def newest_green(commits: BaseCommits, since: str = "") -> str:
+    """The newest green commit among <commits>, "" for none; with <since>, only
+    that commit, which a later rerun may have turned green, or a newer one
+    counts. Raises GhFailed on a failed read."""
+    for sha in commits.shas:
+        if commit_verdict(commits.checks(sha)).green:
+            return sha
+        if sha == since:
+            break
+    return ""
 
 
 def base_ci_read(gh, git, base: str) -> BaseCi:

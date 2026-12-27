@@ -1281,6 +1281,20 @@ def test_a_claim_held_after_a_failed_pickup_stop_still_counts_against_the_cap(p)
     assert p.seed.claim_held(8) is False
 
 
+def test_an_issue_whose_pickup_is_stopped_still_uses_its_place_under_the_cap_in_that_tick(p):
+    p.set("cap", "1")
+    p.issue(7, "Stopped place 7", "orch:spec")
+    p.flowing(8)
+    p.children.fails["init"] = "orch: not ready\n"
+
+    assert p.tick() == 0
+    assert_stopped_once(p, 7)
+    assert (p.runs(), p.seed.claim_held(8)) == ([], False)
+
+    assert p.tick() == 0
+    assert p.runs() == ["8"]
+
+
 # --- the run's detached start --------------------------------------------------------
 
 
