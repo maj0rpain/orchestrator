@@ -138,8 +138,10 @@ How it exits:
   answer `apply` cannot read is asked again.
 - **Any other exit, a failed write**: the message names the write that
   failed and every write that already landed, and says the review stops
-  here. Stop the review, as **Rounds** says; `apply` refuses to run again
-  in that directory.
+  here. Stop the review, as **Rounds** says. A plain `apply` refuses to run
+  again in that directory; `spec-review apply <dir> --resume --round <k>/<n>`
+  finishes the round. A standalone `spec-review begin` refuses the issue until
+  the round is resumed or dropped.
 
 A standalone review adds `--issue <issue>`, and with host fallbacks to
 record, `--host-fallbacks <file>` holding them. `apply` then uses the

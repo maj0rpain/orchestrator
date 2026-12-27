@@ -28,8 +28,10 @@ jobs:
       - uses: actions/checkout@v7
         with:
           # Full history, so docs_lint.py's fragment rule finds the merge-base
-          # with main.
+          # with main. Blobless, since the rule reads few files: old versions'
+          # contents are left out, and git fetches on demand any the rule shows.
           fetch-depth: 0
+          filter: blob:none
       # Sets CHANGELOG_BASE, main's commit, for docs_lint.py's changelog
       # fragment rule, on every PR to main, and NO_VERSION_BUMP=1 when the PR
       # carries the no-version-bump label, which waives only its one-fragment

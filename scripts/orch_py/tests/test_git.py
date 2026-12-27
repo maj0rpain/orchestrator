@@ -11,8 +11,9 @@ import subprocess
 
 import pytest
 
-from conftest import (GLOBAL_CONFIG, TOP_LEVEL_LOOKUP, CountingGit, ReadCountingGit, am_stopped,
-                      append_git_config, commit_of, committed, conflict_edits, copied_origin,
+from conftest import (FLAG_ECHOED, GLOBAL_CONFIG, TOP_LEVEL_LOOKUP, CountingGit, ReadCountingGit,
+                      am_stopped, append_git_config, commit_of, committed, common_dir_git,
+                      conflict_edits, copied_origin,
                       died_of, exclude_orchestrator, fresh_loaded, git_argv, git_bytes,
                       git_identity, git_repo, origin_clone, run_git, run_git_failing, stopped_am,
                       tip, worktree_add, wrapped_git, write_staged, wt_dir)
@@ -1371,6 +1372,16 @@ def test_a_bound_worktree_s_absolute_git_dir_reads_the_same_from_a_real_repo_and
     assert fails_alike(git.at(str(tmp_path / "gone")), "absolute_git_dir") is None
 
 
+def test_a_git_dir_flag_git_echoes_is_no_git_dir(read_only_worked, tmp_path):
+    # A git older than 2.13 does not know the flag: it prints it and exits 0.
+    git, _ = wrapped_git(
+        tmp_path,
+        'case "$*" in *--absolute-git-dir*) echo --absolute-git-dir; exit 0;; esac\n'
+        'exec "$REAL" "$@"', cwd=read_only_worked)
+
+    assert git.absolute_git_dir() is None
+
+
 # --- the edit guard's operations ----------------------------------------------
 
 
@@ -1425,6 +1436,15 @@ def test_the_common_dir_reads_the_same_absolute_one_from_a_real_repo_and_the_fak
     expected = str((read_only_worked / ".git").resolve())
 
     assert alike(adapter(read_only_worked, where), "git_common_dir") == expected
+
+
+@pytest.mark.parametrize("printed", [FLAG_ECHOED, (".git",), ()],
+                         ids=["flag-echoed", "relative", "nothing"])
+def test_a_common_dir_git_does_not_print_as_an_absolute_path_is_none(
+        read_only_worked, tmp_path, printed):
+    git = common_dir_git(tmp_path, *printed, cwd=read_only_worked)
+
+    assert git.git_common_dir() is None
 
 
 # --- the review pass's operation ------------------------------------------------

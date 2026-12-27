@@ -823,7 +823,10 @@ is built on it, until its newest commit is one that came after the merge, or 30
 seconds have passed since the merge. The first tick, or run between two ticks
 (see below), that finds the base settled syncs the next PR. In a repo where
 nothing is pushed after a merge, or where GitHub's answer named no merge commit,
-the 30 seconds always pass; they are not a setting. The queues of other base
+the 30 seconds always pass; they are not a setting. While the base settles and
+is not failing, with two or more PRs free for a batch, no PR has its turn alone
+either, except one that goes before any batch: one whose turn has begun, or a
+suspect that is the only one of the half to test. The queues of other base
 branches go on. When the base cannot be fetched, the watcher's log says so and
 the base counts as not settled until the 30 seconds are over. The last merge
 into each base is kept in a file under `.orchestrator/autopilot/merge-settle/`
@@ -1766,8 +1769,10 @@ the session's marker file when
 changing. The guard arms on Claude Code and on Antigravity. On Antigravity
 it covers `agy`'s write and edit tools, guards the root session's subagents
 too, and lifts on a `read_file` of this plugin's own
-`orch-quick-implement/SKILL.md` or a prompt naming `/orch-quick-implement`;
-its deny names that file and `/orch-flow` (ADR-0072). Through T3 Code it arms
+`orch-quick-implement/SKILL.md` by a path that, as the call gives it, names
+`orch-quick-implement`, or on a prompt naming `/orch-quick-implement`; a read
+through an alias that does not name it may leave the guard armed. Its deny
+names that file and `/orch-flow` (ADR-0072). Through T3 Code it arms
 only from a workspace install at `.agents/plugins/orchestrator/`. The guard
 does not arm on Junie (ADR-0025): there the planning message and the
 snippet's standing planning section steer planning away from source edits,

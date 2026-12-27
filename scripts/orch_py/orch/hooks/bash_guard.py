@@ -187,7 +187,7 @@ def _cannot_be_in_scope(stdin_text: str, env: Mapping[str, str]) -> bool:
     parse, since hook.py's `--host` alone names Antigravity."""
     if core.payload_host(env) == ANTIGRAVITY or _autopilot_active(env):
         return False
-    return "orch-" not in stdin_text and "\\u" not in stdin_text
+    return not core.raw_text_may_hold(stdin_text, "orch-")
 
 
 def _command_in_scope(payload: core.Payload, env: Mapping[str, str]) -> Optional[str]:

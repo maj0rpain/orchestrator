@@ -132,7 +132,7 @@ def test_a_pr_that_is_not_failing_is_reviewed_while_its_base_fails(r, capsys, ch
     r.seed.commit_checks(TIP, FAILED)
 
     assert r.tick(gh_class=CountingGh) == 0
-    assert (r.runs(), r.gh.commits_read) == (["7"], [])
+    assert (r.runs(), r.gh.readings, r.gh.commits_read) == (["7"], [], [])
     assert capsys.readouterr().err == ""
 
 
@@ -178,16 +178,19 @@ def test_sync_detection_s_readings_of_the_prs_and_the_base_are_taken_over(r):
 
     assert r.tick(gh_class=CountingGh) == 0
     assert r.runs() == []
-    assert (r.gh.commits_read, r.gh.open_pr_reads) == ([TIP], 1)
+    assert (r.gh.readings, r.gh.commits_read, r.gh.open_pr_reads) == ([[TIP]], [TIP], 1)
 
 
 @pytest.mark.parametrize("break_read, reason", [
     (lambda r: r.seed.fail("adapter_prs_open_mergeability", "HTTP 502"), "HTTP 502"),
     (lambda r: r.seed.fail("adapter_pr_checks", "HTTP 502"), "HTTP 502"),
-    (lambda r: r.seed.fail("adapter_commit_checks", "HTTP 502"), "HTTP 502"),
+    (lambda r: r.seed.fail("adapter_commits_with_checks", "HTTP 502"), "HTTP 502"),
+    (lambda r: (r.seed.commit_checks(TIP, PASSED),
+                r.seed.fail("adapter_commit_checks", "HTTP 502")), "HTTP 502"),
     (lambda r: r.git.seed("fetch_branch", "main", answer=GitFailure(1, "fatal: no route\n")),
      "could not fetch main: fatal: no route"),
-], ids=["the open PRs", "the pr's checks", "the base's checks", "the base's commits"])
+], ids=["the open PRs", "the pr's checks", "which base commits have checks", "the base's checks",
+        "the base's commits"])
 def test_a_failed_read_warns_and_leaves_the_review_for_the_next_tick(r, capsys, break_read,
                                                                      reason):
     r.unwatched()

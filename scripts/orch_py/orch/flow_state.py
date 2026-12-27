@@ -58,9 +58,10 @@ if TYPE_CHECKING:
 # Python init writes, or arg where init supplies the value at run time
 # (flow_state_seed's arg_values). owner: - for a key `state set` may write;
 # otherwise the reason it refuses, printed as "state set refuses <key>:
-# <owner>". Only the keys skill prose sets are settable: every other key has a
-# command that owns it, and that command's guard is the point - a phase set
-# here would skip the handoff phase advance validates.
+# <owner>". A settable key also needs its value rule in orch.state's
+# VALUE_RULES. Only the keys skill prose sets are settable: every other key
+# has a command that owns it, and that command's guard is the point - a phase
+# set here would skip the handoff phase advance validates.
 STATE_KEYS = (
     ("slug", "", "arg", "init seeds it"),
     # The seed holds the spec phase, the phase table's first, so init writes

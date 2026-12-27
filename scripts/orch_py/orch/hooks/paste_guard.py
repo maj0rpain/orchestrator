@@ -112,6 +112,10 @@ NEEDLE = "; it is saved in "
 # search and its decode both read it.
 APPLY = "spec-review apply"
 
+# The payload keys that name a transcript, Claude Code's and Antigravity's: a
+# payload whose raw text may hold neither has nothing for either leg to read.
+TRANSCRIPT_KEYS = ("transcript_path", "transcriptPath")
+
 # agy's transcript file, which its payload's transcriptPath leads to.
 TRANSCRIPT_FULL = "transcript_full.jsonl"
 
@@ -513,8 +517,7 @@ def main(stdin_text: str, env: Mapping[str, str],
     """PreToolUse on the ask tool, AskUserQuestion or Antigravity's
     ask_question: denies the ask while the guard is armed and the view is
     not pasted."""
-    if ("transcript_path" not in stdin_text and "transcriptPath" not in stdin_text
-            and "\\u" not in stdin_text):
+    if not core.raw_text_may_hold(stdin_text, *TRANSCRIPT_KEYS):
         return core.Result()
     payload = core.read_payload(stdin_text, env)
     # Not on Junie, whose pass line's nudge is the whole enforcement there.
@@ -530,8 +533,7 @@ def stop_main(stdin_text: str, env: Mapping[str, str],
               sleep: Callable[[float], None] = time.sleep) -> core.Result:
     """Stop: blocks the turn's end while the guard is armed and the final
     reply does not hold the view."""
-    if ("transcript_path" not in stdin_text and "transcriptPath" not in stdin_text
-            and "\\u" not in stdin_text):
+    if not core.raw_text_may_hold(stdin_text, *TRANSCRIPT_KEYS):
         return core.Result()
     payload = core.read_payload(stdin_text, env)
     if _going_on(payload):

@@ -1,6 +1,7 @@
 """The Dashboard data module, a concept module with no noun: what the
-dashboard's page shows, read from the autopilots' volumes at each call, the
-session logs among them through orch.dashboard_logs.
+dashboard's page shows, read from the autopilots' volumes. The status files are
+read at each call, a history file only once it has changed (HistoryReader), and
+the session logs through orch.dashboard_logs, which does the same.
 
 The volumes stand side by side under one directory, each a clone's main
 checkout in a directory named for its autopilot's compose project. Of a volume
@@ -81,13 +82,13 @@ autopilot's data, and a history file only what is taken from it.
 """
 from __future__ import annotations
 
-import functools
 import itertools
 import json
 import os
 import re
 import stat
-from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
+from typing import (Any, BinaryIO, Collection, Dict, List, Mapping, NamedTuple, Optional, Sequence,
+                    Tuple)
 
 from orch.autopilot_session import iso_epoch
 from orch.dashboard_logs import (LogFile, LogReader, Step, Usage, log_files,
@@ -118,7 +119,8 @@ RECENT_SECONDS = 24 * 60 * 60
 TYPICAL_SECONDS = 30 * 24 * 60 * 60
 
 # An issue as orch.blockers' reference names it: #<n>, or <owner>/<name>#<n>.
-REFERENCE = re.compile("(?P<repo>%s)?#(?P<number>[0-9]+)" % PRINTABLE_NAME_PATTERN)
+# Nine digits at most: a longer number is no issue's, and int may refuse it.
+REFERENCE = re.compile("(?P<repo>%s)?#(?P<number>[0-9]{1,9})" % PRINTABLE_NAME_PATTERN)
 
 
 class Status(NamedTuple):
@@ -135,11 +137,14 @@ class Status(NamedTuple):
 
 class History(NamedTuple):
     """What an autopilot's history file tells: its <state>, KNOWN, or
-    NEEDS_UPDATE or BROKEN as a status file's, and its <lines>, empty where
-    the file cannot be used."""
+    NEEDS_UPDATE or BROKEN as a status file's, its <lines>, the done <flows>
+    among them, and the <titles> by issue, all empty where the file cannot be
+    used. Requests share it, so nothing may change what it holds."""
 
     state: str
     lines: Sequence[HistoryLine] = ()
+    flows: Sequence[DoneFlow] = ()
+    titles: Mapping[int, str] = {}
 
 
 class Volume(NamedTuple):
@@ -200,22 +205,22 @@ def _reference_link(repo: Optional[str], name: str) -> Dict[str, Optional[str]]:
 # --- reading a volume -----------------------------------------------------------
 
 
-def _own_text(volume: str, path: str) -> str:
-    """The text of the file <path> of the clone at <volume>. An OSError where
-    it cannot be read, and where it is no regular file in the volume's own
+def _own_open(volume: str, path: str) -> BinaryIO:
+    """The file <path> of the clone at <volume>, opened to be read. An OSError
+    where it cannot be, and where it is no regular file in the volume's own
     autopilot directory: a link could lead to any other file."""
     own_path_check(volume, path)
     # Asked before it is opened: opening a named pipe would wait for a writer.
     if not stat.S_ISREG(os.stat(path).st_mode):
         raise OSError("%s is no regular file" % path)
-    with open(path, "rb") as f:
-        return f.read().decode("utf-8", "replace")
+    return open(path, "rb")
 
 
 def _status_read(volume: str, now: float) -> Status:
     """What the status file of the clone at <volume> tells at <now>."""
     try:
-        status = json.loads(_own_text(volume, status_path(volume)))
+        with _own_open(volume, status_path(volume)) as f:
+            status = json.loads(f.read().decode("utf-8", "replace"))
     except (FileNotFoundError, NotADirectoryError):
         return Status(NEEDS_UPDATE)
     except (OSError, ValueError, RecursionError):
@@ -234,21 +239,51 @@ def _status_read(volume: str, now: float) -> Status:
                   _text(status.get("repo")), _text(status.get("version")), parts)
 
 
-# A history of a year is long and changes only when a session ends, while every
-# open page asks six times a minute.
-_history_lines = functools.lru_cache(maxsize=32)(history_lines)
+def _history_told(text: str) -> History:
+    """What the history file's <text> tells."""
+    lines = history_lines(text)
+    if lines is None:
+        return History(NEEDS_UPDATE)
+    titles = {line.issue: line.title for line in lines if line.title}
+    return History(KNOWN, lines, flows_done(lines), titles)
 
 
-def _history_read(volume: str) -> History:
-    """What the history file of the clone at <volume> tells."""
-    try:
-        lines = _history_lines(_own_text(volume, history_path(volume)))
-    except (FileNotFoundError, NotADirectoryError):
-        return History(KNOWN)
-    except OSError:
-        # The page shows the state.
-        return History(BROKEN)
-    return History(NEEDS_UPDATE) if lines is None else History(KNOWN, lines)
+class HistoryReader:
+    """Reads the volumes' history files, and keeps what each told until it
+    changes: a history of a year is long and changes only when a session ends,
+    while every open page asks six times a minute. One caller at a time may
+    use it."""
+
+    def __init__(self) -> None:
+        # By volume: the file's size and last change in nanoseconds, and what it told.
+        self._kept: Dict[str, Tuple[Tuple[int, int], History]] = {}
+
+    def told(self, volume: str) -> History:
+        """What the history file of the clone at <volume> tells. One that is
+        missing or cannot be read is tried again the next time."""
+        try:
+            # Opened even where what it told is kept: one that no longer opens is broken.
+            with _own_open(volume, history_path(volume)) as f:
+                # Taken before the read, so that a line added during it is read the next time.
+                found = os.fstat(f.fileno())
+                mark = (found.st_size, found.st_mtime_ns)
+                kept = self._kept.get(volume)
+                if kept is not None and kept[0] == mark:
+                    return kept[1]
+                text = f.read().decode("utf-8", "replace")
+        except (FileNotFoundError, NotADirectoryError):
+            return History(KNOWN)
+        except OSError:
+            # The page shows the state.
+            return History(BROKEN)
+        told = _history_told(text)
+        self._kept[volume] = (mark, told)
+        return told
+
+    def keep_only(self, volumes: Collection[str]) -> None:
+        """Forgets what the history of every volume but <volumes>, those there
+        now, told."""
+        self._kept = {volume: kept for volume, kept in self._kept.items() if volume in volumes}
 
 
 def _projects(directory: str) -> List[str]:
@@ -403,19 +438,18 @@ def _unapproved_items(volume: Volume) -> List[Dict[str, Any]]:
     return [_pr_fields(item, volume) for item in items]
 
 
-def _ended_items(volume: Volume, flows: Sequence[DoneFlow],
+def _ended_items(volume: Volume,
                  now: float) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-    """What <volume>'s history tells of the last 24 hours: those of its done
-    <flows> that became done then, and every other session that ended then."""
+    """What <volume>'s history tells of the last 24 hours: the flows that
+    became done then, and every other session that ended then."""
     oldest = int(now) - RECENT_SECONDS
-    titles = {line.issue: line.title for line in volume.history.lines if line.title}
 
     def shown(issue: int, end: int) -> Dict[str, Any]:
         return {"project": volume.project, "issue": issue,
-                "url": _issue_url(volume.status.repo, issue), "title": titles.get(issue),
+                "url": _issue_url(volume.status.repo, issue), "title": volume.history.titles.get(issue),
                 "age": max(0, int(now) - end)}
 
-    recent = [flow for flow in flows if flow.done_at >= oldest]
+    recent = [flow for flow in volume.history.flows if flow.done_at >= oldest]
     counted = {session for flow in recent for session in flow.sessions}
     done = [{**shown(flow.issue, flow.done_at), "times": flow.times._asdict()} for flow in recent]
     others = [{**shown(line.issue, line.end), "phase": line.phase, "result": line.result,
@@ -424,9 +458,10 @@ def _ended_items(volume: Volume, flows: Sequence[DoneFlow],
     return done, others
 
 
-def _typical_entry(volume: Volume, flows: Sequence[DoneFlow], now: float) -> Dict[str, Any]:
-    """The typical times of <volume>'s repo, from its done <flows>."""
-    recent = [flow for flow in flows if flow.done_at >= int(now) - TYPICAL_SECONDS]
+def _typical_entry(volume: Volume, now: float) -> Dict[str, Any]:
+    """The typical times of <volume>'s repo, from its done flows."""
+    oldest = int(now) - TYPICAL_SECONDS
+    recent = [flow for flow in volume.history.flows if flow.done_at >= oldest]
     times = typical_times(recent)
     return {"project": volume.project, "flows": len(recent),
             "times": times and {name: typical and typical._asdict()
@@ -478,21 +513,23 @@ def _usage_shown(usage: Optional[Usage], now: float) -> Optional[Dict[str, Any]]
             "age": max(0, int(now) - usage.read_at)}
 
 
-def dashboard_data(directory: str, reader: LogReader, now: float,
-                   changelog: Optional[Changelog]) -> Dict[str, Any]:
+def dashboard_data(directory: str, log_reader: LogReader, history_reader: HistoryReader,
+                   now: float, changelog: Optional[Changelog]) -> Dict[str, Any]:
     """What the page shows at <now> of the volumes under <directory>, their
-    versions measured by <changelog>, as the module's docstring says. <reader>
-    reads the session logs, and is the same at each call, so that a log that
-    has not changed is not read again."""
+    versions measured by <changelog>, as the module's docstring says.
+    <log_reader> reads the session logs and <history_reader> the histories.
+    Both are the same at each call, so that a file that has not changed is not
+    read again."""
     volumes = []
     logs: List[LogFile] = []
-    for project in _projects(directory):
-        path = os.path.join(directory, project)
+    paths = {project: os.path.join(directory, project) for project in _projects(directory)}
+    history_reader.keep_only(paths.values())
+    for project, path in paths.items():
         status, own_logs = _status_read(path, now), log_files(path)
-        volumes.append(Volume(project, status, _history_read(path),
-                              _running_steps(status, own_logs, reader)))
+        volumes.append(Volume(project, status, history_reader.told(path),
+                              _running_steps(status, own_logs, log_reader)))
         logs.extend(own_logs.values())
-    reader.keep_only(logs)
+    log_reader.keep_only(logs)
 
     def by_repo(name: str) -> List[List[Dict[str, Any]]]:
         return [_issue_items(volume, name, now) for volume in volumes]
@@ -503,15 +540,14 @@ def dashboard_data(directory: str, reader: LogReader, now: float,
     for volume in volumes:
         if volume.history.state != KNOWN:
             continue
-        flows = flows_done(volume.history.lines)
-        repo_done, repo_others = _ended_items(volume, flows, now)
+        repo_done, repo_others = _ended_items(volume, now)
         done += repo_done
         others += repo_others
-        typical.append(_typical_entry(volume, flows, now))
+        typical.append(_typical_entry(volume, now))
     return {
         "repos": [_repo_entry(volume, now, changelog) for volume in volumes],
         "newest": _newest_entry(changelog, now),
-        "usage": _usage_shown(reader.newest_usage(logs), now),
+        "usage": _usage_shown(log_reader.newest_usage(logs), now),
         RUNNING: _oldest_first(list(itertools.chain(*running))),
         NEEDS_HUMAN: _oldest_first(list(itertools.chain(*by_repo(NEEDS_HUMAN)))),
         UP_NEXT: _in_turns(by_repo(UP_NEXT)),
