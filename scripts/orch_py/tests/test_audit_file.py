@@ -507,6 +507,7 @@ def test_the_triage_label_is_the_repo_s_name_for_needs_triage(seed, root, batch)
 
     assert seed.labels_of(40) == ["triage me", "bug"]
     assert [name for name, _, _ in seed.repo_labels()] == ["needs-triage", "triage me", "bug"]
+    assert ("triage me", "e4e669", "Not yet triaged") in seed.repo_labels()
 
 
 @pytest.mark.parametrize("twin, state", [

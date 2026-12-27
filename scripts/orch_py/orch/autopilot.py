@@ -200,7 +200,7 @@ from orch.common import (canonical_number, capture, capture_quiet, comment_file_
                          epoch_kept, err_line, exit_status, file_or_die, file_write_atomic,
                          is_positive_int, lines_of, list_join, lines_print, plain_number, read_raw,
                          rm_f, stderr_write, stdout_write, step_reason, subshell, warn)
-from orch.filed_finding import filing_labels_ready, finding_untriaged, ready_label
+from orch.filed_finding import filing_labels_ready, finding_untriaged, triage_role_label
 from orch.flow_state import (flow_state_file, flow_state_get_many, require_state_exists,
                              state_write_many)
 from orch.gh import (COMPLETED, LABEL_READ_LIMIT, POOL_NAMES, CandidateRow, ClaimRow, FlowRow,
@@ -1727,7 +1727,8 @@ def breakage_file(watch: BasesWatch, base: str, ci: BaseCi, failing: FailingComm
     watch.labels_check()
     ready = TriageLabels(lambda: tick_run.main).label("ready-for-agent")
     unready = subshell(lambda: filing_labels_ready(
-        gh, [BUG, ready_label(ready)], hint="no issue is filed for %s this tick" % base))
+        gh, [BUG, triage_role_label("ready-for-agent", ready)],
+        hint="no issue is filed for %s this tick" % base))
     if unready:
         return None
     try:
