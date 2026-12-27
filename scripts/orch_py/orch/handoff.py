@@ -1,10 +1,12 @@
 """The handoff noun - `orch.sh handoff <path|post|fetch|validate|section>`,
 its contract as the bash cmd_handoff had it, the bash module gone at the
 noun's cutover - and the handoff concept the other nouns read: handoff
-validation (handoff_required, host_fallbacks_required), its rule stated over
-a text (handoff_report_text, handoff_check_text), with the path forms that
-read a file once and call it (handoff_report, handoff_check, and
-handoff_read_checked, which answers the text it checked too), pinned by
+validation, a function of a text, its handoff's name and a HandoffRule, the
+conditional sections required (handoff_report, over handoff_required's
+headings), which reads no file, flow state or environment: each caller builds
+the rule from its own one state read (handoff_rule). Beside it are the relay
+that prints a report (report_relay) and the one path form, which reads a file
+once and answers the text it checked too (handoff_read_checked), pinned by
 tests/test_handoff_report.py, with the plan's `## Autopilot` block report
 (autopilot_block_report) and its value reader (autopilot_block_values), which
 the autopilot noun's rounds and budget read.
@@ -56,14 +58,15 @@ from __future__ import annotations
 import enum
 import functools
 import os
-from typing import Callable, List, Mapping, NoReturn, Optional, Sequence, Tuple, Union
+from typing import (Callable, List, Mapping, NamedTuple, NoReturn, Optional, Sequence, Tuple,
+                    Union)
 
 from orch.autopilot_session import autopilot_active
 from orch.common import (ORCH_DIR_NAME, die, file_write_atomic, is_positive_int,
                          lines_print, move_files_aside, read_existing_or_die, read_raw, rm_f,
                          stdout_write, trim, warn)
-from orch.flow_state import (flow_state_file, flow_state_get_many, recorded_number,
-                             require_issue, require_state_readable, require_value)
+from orch.flow_state import (STATE_UNREADABLE_MSG, flow_state_file, flow_state_get_many,
+                             recorded_number, require_issue, require_value)
 from orch.gh import GhFailed, adapter_of, gh_reason
 from orch.issue_timeline import (Entry, timeline_body, timeline_die, timeline_handoff, timeline_read,
                                  timeline_read_or_die)
@@ -149,60 +152,48 @@ def handoff_file_for(phase: str) -> str:
     return handoff
 
 
-def host_fallbacks_required(state_file: str) -> bool:
-    """Whether a handoff must carry `## Host fallbacks`: required unless the
-    state file at <state_file> reads and holds no host_fallbacks true. A
-    missing state file has no older flow to spare, and one that cannot be
-    read - not exactly one JSON object - is never guessed to be one: both
-    require the section. Only a readable state from before 1.0.0, with no
-    host_fallbacks true, keeps validating without it."""
-    state = flow_state_get_many(state_file, ("host_fallbacks",))
-    return state is None or state["host_fallbacks"] == "true"
+class HandoffRule(NamedTuple):
+    """Which conditional sections a handoff must carry: <host_fallbacks>,
+    its `## Host fallbacks` section, and <autopilot_block>, the plan
+    handoff's valid `## Autopilot` block, which no other handoff is asked
+    for."""
+
+    host_fallbacks: bool
+    autopilot_block: bool
 
 
-def _required_sections(name: str, state_file: str) -> Optional[List[str]]:
-    """The headings the handoff file <name> must hold - its phase table
-    row's sections, then `## Host fallbacks` where host_fallbacks_required -
-    or None when no row consumes <name>."""
+def handoff_rule(state: Optional[Mapping[str, str]], autopilot_block: bool) -> HandoffRule:
+    """The rule under the flow state values <state> a caller read, its
+    host_fallbacks among them, or None for a state that is missing or cannot
+    be read. A missing state has no older flow to spare, and one that cannot
+    be read is never guessed to be one: both require `## Host fallbacks`.
+    Only a state from before 1.0.0, with no host_fallbacks true, keeps
+    validating without it."""
+    return HandoffRule(host_fallbacks=state is None or state["host_fallbacks"] == "true",
+                       autopilot_block=autopilot_block)
+
+
+def handoff_required(name: str, rule: HandoffRule) -> List[str]:
+    """The headings the handoff file <name> must hold under <rule>, in
+    order: its phase table row's sections, then `## Host fallbacks` where
+    the rule asks for it. Dies on a name no phase table row consumes."""
     sections = handoff_sections(name)
     if sections is None:
-        return None
+        die("unknown handoff file: " + name)
     required = ["## " + section for section in sections]
-    if host_fallbacks_required(state_file):
+    if rule.host_fallbacks:
         required.append("## Host fallbacks")
     return required
 
 
-def handoff_required(name: str, state_file: str) -> List[str]:
-    """The headings the handoff file <name> must hold, in order, as bash's
-    handoff_required printed them; dies on a name no phase table row
-    consumes."""
-    required = _required_sections(name, state_file)
-    if required is None:
-        die("unknown handoff file: " + name)
-    return required
-
-
-def _unknown_handoff(name: str) -> Tuple[List[str], int]:
-    """The report of a handoff file name no phase table row consumes: no
-    lines and status 1, after its line on stderr."""
-    warn("unknown handoff file: " + name)
-    return [], 1
-
-
-def handoff_report_text(text: str, state_file: str, env: Mapping[str, str], name: str,
-                        autopilot: str = "") -> Tuple[List[str], int]:
-    """The single statement of what a valid handoff is: one line per
-    required section of the handoff <text>, each `ok <heading>` or `FAIL
-    <problem>`, and status 1 when any failed, else 0.
-    <name> is the handoff file name the sections are looked up by. The
-    plan's `## Autopilot` block (autopilot_block_report) is checked, and
-    required, in an autopilot session or when <autopilot> is `autopilot`. A
-    name no row consumes is no lines and status 1, after an `orch: unknown
-    handoff file` line on stderr - never a death."""
-    required = _required_sections(name, state_file)
-    if required is None:
-        return _unknown_handoff(name)
+def handoff_report(text: str, name: str, rule: HandoffRule) -> Tuple[List[str], int]:
+    """The single statement of what a valid handoff is: one line per section
+    <rule> requires of the handoff <text>, each `ok <heading>` or `FAIL
+    <problem>`, and status 1 when any failed, else 0. <name> is the handoff
+    file name the sections are looked up by; an unknown one dies
+    (handoff_required). The plan's `## Autopilot` block
+    (autopilot_block_report) is checked only where the rule requires it."""
+    required = handoff_required(name, rule)
     sections = sections_of(text)
     lines = []
     for heading in required:
@@ -214,87 +205,46 @@ def handoff_report_text(text: str, state_file: str, env: Mapping[str, str], name
         else:
             lines.append("ok " + heading)
     failed = any(line.startswith("FAIL ") for line in lines)
-    if name == "01-plan.md" and (autopilot_active(env) or autopilot == "autopilot"):
+    if name == "01-plan.md" and rule.autopilot_block:
         block, block_failed = autopilot_block_report(sections)
         lines += block
         failed = failed or block_failed == 1
     return lines, 1 if failed else 0
 
 
-def _file_report(path: str, state_file: str, env: Mapping[str, str], name: str,
-                 autopilot: str) -> Tuple[List[str], int, Optional[str]]:
-    """handoff_report's lines and status, with the text its one read of
-    <path> gave: None when it read none, for an unknown name or a file that
-    cannot be read."""
-    base = name or os.path.basename(path)
-    if handoff_sections(base) is None:
-        lines, status = _unknown_handoff(base)
-        return lines, status, None
-    text = read_raw(path)
-    if text is None:
-        return ["FAIL could not read " + path], 2, None
-    lines, status = handoff_report_text(text, state_file, env, base, autopilot)
-    return lines, status, text
-
-
-def handoff_report(path: str, state_file: str, env: Mapping[str, str], name: str = "",
-                   autopilot: str = "") -> Tuple[List[str], int]:
-    """handoff_report_text's lines and status for the handoff at <path>, as
-    bash's handoff_report gave them. <name> is the file's own basename
-    unless given: an autopilot scratch file is not named as its handoff. The
-    file is read once, after the name is known: one that cannot be read is
-    the one line `FAIL could not read <path>` and status 2, while an empty
-    one reports its sections as any other."""
-    lines, status, _ = _file_report(path, state_file, env, name, autopilot)
-    return lines, status
-
-
-def _report_relay(lines: List[str], show_ok: str) -> None:
+def report_relay(lines: List[str], show_ok: bool = False) -> None:
     """Prints a report's <lines> on stdout in the aligned `ok    ` /
-    `FAIL  ` form: every FAIL line, and the ok lines too when <show_ok> is
-    `ok`."""
+    `FAIL  ` form: every FAIL line, and the ok lines too under <show_ok>."""
     shown = []
     for line in lines:
-        if line.startswith("ok ") and show_ok == "ok":
+        if line.startswith("ok ") and show_ok:
             shown.append("ok    %s" % line[3:])
         elif line.startswith("FAIL "):
             shown.append("FAIL  %s" % line[5:])
     lines_print(shown)
 
 
-def handoff_check_text(text: str, state_file: str, env: Mapping[str, str], name: str,
-                       show_ok: str = "", autopilot: str = "") -> int:
-    """Checks the handoff <text> and relays handoff_report_text's verdict on
-    stdout (_report_relay): its status, 0 for a valid handoff and 1 for an
-    invalid one or an unknown <name>. It never dies."""
-    lines, status = handoff_report_text(text, state_file, env, name, autopilot)
-    _report_relay(lines, show_ok)
-    return status
-
-
-def handoff_read_checked(path: str, state_file: str, env: Mapping[str, str], show_ok: str = "",
-                         name: str = "", autopilot: str = "") -> Tuple[int, Optional[str]]:
-    """Checks the handoff at <path> and relays the verdict on stdout, as
-    handoff_check_text does: its status, and the text its one read gave, so
-    a caller posts the very text that was checked. A missing file is one
-    FAIL line and status 2, as is one that cannot be read (`FAIL  could not
-    read <path>`); an invalid handoff is status 1, a valid one 0. The text
-    is None when none was read: a missing or unreadable file, or an unknown
-    name. It never dies - the status is the verdict. <name> is
-    handoff_report's, <autopilot> handoff_report_text's."""
+def handoff_read_checked(path: str, name: str, rule: HandoffRule,
+                         show_ok: bool = False) -> Tuple[int, Optional[str]]:
+    """Checks the handoff at <path> as the handoff file <name> under <rule>
+    and relays handoff_report's verdict on stdout (report_relay): its status,
+    0 for a valid handoff and 1 for an invalid one, and the text its one read
+    gave, so a caller posts the very text that was checked. A missing file is
+    one FAIL line, status 2 and no text, as is one that cannot be read. An
+    unknown <name> dies, after the missing file and before the read."""
     if not os.path.isfile(path):
-        stdout_write("FAIL  handoff not found: %s\n" % path)
+        report_relay(["FAIL handoff not found: " + path])
         return 2, None
-    lines, status, text = _file_report(path, state_file, env, name, autopilot)
-    _report_relay(lines, show_ok)
+    # Called for its refusal alone: an unknown name is told before a file
+    # that cannot be read.
+    handoff_required(name, rule)
+    text = read_raw(path)
+    if text is None:
+        report_relay(["FAIL could not read " + path])
+        return 2, None
+    lines, status = handoff_report(text, name, rule)
+    report_relay(lines, show_ok)
     return status, text
-
-
-def handoff_check(path: str, state_file: str, env: Mapping[str, str], show_ok: str = "",
-                  name: str = "", autopilot: str = "") -> int:
-    """handoff_read_checked's status, for a caller that needs no text, as
-    bash's handoff_check gave it."""
-    return handoff_read_checked(path, state_file, env, show_ok, name, autopilot)[0]
 
 
 class Readiness(enum.Enum):
@@ -658,8 +608,10 @@ class CommentStore:
 
 def recorded_issue(root: str, env: Mapping[str, str], code: int = 1) -> str:
     """The flow's recorded issue in the checkout at <root>, the require_issue
-    read of its flow state under <env>, the one spelling of that read: dies,
-    exit <code>, with no state, an unreadable one, or no issue recorded."""
+    read of its flow state under <env> for a caller that needs no other key;
+    `handoff post`, which needs host_fallbacks too, makes that read itself.
+    Dies, exit <code>, with no state, an unreadable one, or no issue
+    recorded."""
     return require_issue(flow_state_file(root), env, code=code)["issue"]
 
 
@@ -728,9 +680,10 @@ def post_verb(argv: List[str], gh_of, env: Mapping[str, str], root: str) -> int:
     handoff_name_check(name)
     if not os.path.isfile(path):
         die("handoff not found: " + path)
-    issue = recorded_issue(root, env)
-    state_file = flow_state_file(root)
-    status, text = handoff_read_checked(path, state_file, env, name=name + ".md")
+    state = require_issue(flow_state_file(root), env, ("host_fallbacks",))
+    issue = state["issue"]
+    rule = handoff_rule(state, autopilot_block=autopilot_active(env))
+    status, text = handoff_read_checked(path, name + ".md", rule)
     if status != 0:
         die("handoff %s is not valid - nothing posted" % path)
     return 0 if handoff_comment_post(gh_of(), issue, name, text) else 1
@@ -757,8 +710,12 @@ def validate_verb(argv: List[str], env: Mapping[str, str], root: str) -> int:
     passes; an unreadable one dies."""
     path = _args_or_usage(argv, 1, "validate <file>")[0]
     state_file = flow_state_file(root)
-    require_state_readable(state_file)
-    return 0 if handoff_check(path, state_file, env, show_ok="ok") == 0 else 1
+    state = flow_state_get_many(state_file, ("host_fallbacks",))
+    if state is None and os.path.isfile(state_file):
+        die(STATE_UNREADABLE_MSG)
+    rule = handoff_rule(state, autopilot_block=autopilot_active(env))
+    status, _ = handoff_read_checked(path, os.path.basename(path), rule, show_ok=True)
+    return 0 if status == 0 else 1
 
 
 def section_verb(argv: List[str]) -> int:

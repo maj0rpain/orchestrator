@@ -18,8 +18,9 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import (CLAUDE, FOREIGN_PARENT_NONE, GH_502, died_of, flow_state, labels_doc,
-                      orch_autopilot, readable_once, snapshot, unreadable, write_labels_doc)
+from conftest import (CLAUDE, FOREIGN_PARENT_NONE, GH_502, died_of, flow_state, hold_flow,
+                      labels_doc, orch_autopilot, readable_once, snapshot, unreadable, write,
+                      write_labels_doc)
 from orch import autopilot
 from orch.cli import run_context
 from orch.gh_fake import FakeGh
@@ -418,6 +419,49 @@ def test_start_refuses_a_closed_issue_before_a_plan_with_no_autopilot_block_post
             capsys.readouterr()) == (
         1, ("", stderr.format(bad=bad)))
     assert snapshot(store) == before
+
+
+@pytest.fixture
+def plan_without_host_fallbacks(tmp_path):
+    """A plan file complete but for its `## Host fallbacks` section: its
+    path."""
+    text = plan_text("Rounds: 4\nBudget: 5")
+    path = tmp_path / "no-fallbacks.md"
+    path.write_text(text.replace("## Host fallbacks\nPlaceholder for Host fallbacks.\n\n", ""))
+    return path
+
+
+@pytest.mark.parametrize("state", ['{"host_fallbacks": true}', "not json"],
+                         ids=["required", "unreadable-state"])
+def test_start_refuses_a_plan_missing_the_host_fallbacks_its_state_requires(
+        root, seed, store, capsys, plan_without_host_fallbacks, state):
+    write(root, ".orchestrator/state.json", raw=state)
+    seed.issue(7, "open", "ready-for-agent")
+    before = snapshot(store)
+
+    assert (orch_autopilot(seed, checkout(root), CLAUDE, "start", "7",
+                           str(plan_without_host_fallbacks)), capsys.readouterr()) == (
+        1, ("", "FAIL  missing section: ## Host fallbacks\n"
+                "orch: plan %s is not valid - nothing posted\n" % plan_without_host_fallbacks))
+    assert snapshot(store) == before
+
+
+def test_start_accepts_a_plan_without_host_fallbacks_under_an_older_flow_s_state(
+        root, seed, plan_without_host_fallbacks):
+    hold_flow(root)
+    seed.issue(7, "open", "ready-for-agent")
+
+    assert orch_autopilot(seed, checkout(root), CLAUDE, "start", "7",
+                          str(plan_without_host_fallbacks)) == 0
+    assert seed.comments_of(7) == [PLAN_MARKER + plan_without_host_fallbacks.read_text()]
+
+
+def test_start_posts_a_complete_plan_under_a_state_file_that_cannot_be_read(root, seed, plan):
+    write(root, ".orchestrator/state.json", raw="not json")
+    seed.issue(7, "open", "ready-for-agent")
+
+    assert orch_autopilot(seed, checkout(root), CLAUDE, "start", "7", str(plan)) == 0
+    assert seed.comments_of(7) == [PLAN_MARKER + plan.read_text()]
 
 
 def test_start_refuses_an_issue_that_is_not_a_plain_number(

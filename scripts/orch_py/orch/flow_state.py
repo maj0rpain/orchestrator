@@ -23,7 +23,7 @@ the guard a branch or issue an active flow holds answers to (ADR-0029),
 STATE_UNREADABLE_MSG, the refusal an unreadable state.json earns,
 require_state_exists, the refusal when there is no flow, require_state, the
 refusal of no flow or an unreadable one, require_state_readable, the refusal
-of a state file that exists but cannot be read, which handoff validate makes,
+of a state file that exists but cannot be read, which state set makes,
 require_state_read, a command's entry read of the keys it needs,
 require_value, the refusal of a required field left empty, and require_issue,
 the entry read of the flow's issue a command that needs one makes; then what
@@ -86,8 +86,8 @@ STATE_KEYS = (
     # could not become an infinite retry loop.
     ("flake_rerun_used", "false", "false", "-"),
     ("redo_count", "0", "0", "a redo that retires a branch counts it"),
-    # Marks a flow whose handoffs must record Host fallbacks (handoff.py reads
-    # it); an older flow without it reads false.
+    # Marks a flow whose handoffs must record Host fallbacks (handoff.py's
+    # handoff_rule); an older flow without it reads false.
     ("host_fallbacks", "false", "true", "init seeds it"),
     ("created", "", "arg", "init seeds it"),
     ("updated", "", "arg", "every state change stamps it"),
