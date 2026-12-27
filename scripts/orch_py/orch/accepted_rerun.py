@@ -16,21 +16,22 @@ accepted rerun writes the record without the entry.
 """
 from __future__ import annotations
 
-import re
 from typing import Any, Dict, Sequence
 
 from orch.clone_record import JsonRecord, epoch_holds
+from orch.common import is_positive_int
 
 # How long an accepted rerun is kept on record, in seconds.
 KEPT_FOR = 24 * 3600
-# An Actions run as an entry's key spells it. Twenty digits at most, as many as a 64-bit
-# number has: a longer one is no run, and int may refuse it.
-RUN_TEXT = re.compile(r"[0-9]{1,20}")
+# The most digits of an Actions run, as many as a 64-bit number has: a longer number is no
+# run, and int may refuse it.
+RUN_DIGITS = 20
 
 
 def _is_run(text: str) -> bool:
     """Whether <text>, an entry's key, spells an Actions run: a number above zero."""
-    return RUN_TEXT.fullmatch(text) is not None and int(text) > 0
+    # The length first: is_positive_int hands the text to int.
+    return len(text) <= RUN_DIGITS and is_positive_int(text)
 
 
 def _reruns_in(kept: Any) -> Dict[int, int]:

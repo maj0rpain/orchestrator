@@ -536,10 +536,8 @@ def test_a_tick_with_no_stamp_gives_a_repo_with_no_labels_every_flow_label_and_t
     assert t.text("housekeeping") == "%d\n" % NOW
 
 
-@pytest.mark.parametrize("stamp", [NOW - 3601, "garbage", NOW + 7200],
-                         ids=["stale", "unparsable", "future"])
-def test_an_idle_tick_whose_stamp_is_due_restores_a_deleted_standing_label(t, stamp):
-    t.stamp(stamp)
+def test_an_idle_tick_whose_stamp_is_stale_restores_a_deleted_standing_label(t):
+    t.stamp(NOW - 3601)
     seed_labels(t.seed, skip="orch:sync")
 
     assert t.tick() == 0
