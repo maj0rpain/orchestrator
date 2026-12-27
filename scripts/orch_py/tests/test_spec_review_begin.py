@@ -223,7 +223,7 @@ def test_a_round_whose_apply_died_is_refused_naming_its_resume_and_how_to_drop_i
     assert not exclude_of(root).exists()
 
 
-# --- a round whose writes landed with no saved answer -------------------------------------
+# --- an unfinished round whose writes landed with no saved answer -------------------------
 
 
 def seed_stranded(root):

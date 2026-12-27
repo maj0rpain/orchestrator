@@ -10,11 +10,11 @@ phase and issue, and never writes it: the issue number is the caller's, and
 the guard only compares. Every refusal comes before any write. After the guard
 it asks the round's owner (orch/spec_round.py's Round) where the directory's
 round stands: one whose apply died, its answer saved, is refused, naming what
-landed, the resume and how to drop the round; one whose writes landed with no
-saved answer to resume them starts over, with a warning naming what landed. It
-adds the plugin's git exclude lines before the reset, as no init may have run
-in the clone. With --carry, given on rounds 2 and later, the reset keeps what
-a round hands the next (orch/spec_round.py's dir_reset).
+landed, the resume and how to drop the round; an unfinished one whose writes
+landed with no saved answer to resume them starts over, with a warning naming
+what landed. It adds the plugin's git exclude lines before the reset, as no
+init may have run in the clone. With --carry, given on rounds 2 and later, the
+reset keeps what a round hands the next (orch/spec_round.py's dir_reset).
 
 wait is the session's one blocking call for a round's lenses, run in the
 response that starts them, so a lens's hand-back queues behind it instead of

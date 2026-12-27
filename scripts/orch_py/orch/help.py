@@ -1166,10 +1166,10 @@ orch.sh - deterministic operations for the orchestrator flow
                               resume and how to drop it; otherwise
                               git-exclude .orchestrator/ in the clone's shared
                               info/exclude, empty .orchestrator/spec-review/<n>/
-                              and print its path, warning what landed when the
-                              round there cannot be resumed. --carry, on rounds
-                              2 and later, keeps its map-implementability.md
-                              and settled.md
+                              and print its path, warning what landed when it
+                              holds an unfinished round whose writes landed.
+                              --carry, on rounds 2 and later, keeps its
+                              map-implementability.md and settled.md
                               through the wipe, each when it exists. Either
                               way the directory then holds a new round-token,
                               the lens wait's own file.
