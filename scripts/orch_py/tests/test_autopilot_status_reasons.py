@@ -388,11 +388,11 @@ def test_the_reasons_and_the_work_under_way_cost_a_queue_part_no_github_call(t):
     assert t.tick(gh_class=OperationsGh) == 0
     assert reasons(t) == {11: "approved-later", 12: None, 13: "base-conflict", 14: None}
     assert work(t) == [item("ci", 12, 14, batch=batch)]
-    # From the listing of the approvals to the checks of the batch PR, its required ones
-    # and all, and then the tick's listing of the issues to pick up.
+    # From the listing of the approvals to the one look at the batch PR, and then the
+    # tick's listing of the issues to pick up.
     start = t.gh.operations.index("adapter_prs_open_labelled")
     assert t.gh.operations[start:] == [
         "adapter_prs_open_labelled", "adapter_issues_state_labels", "adapter_user_permission",
         "adapter_pr_authored", "adapter_user_permission", "adapter_pr_comments",
-        "adapter_commits_with_checks", "adapter_commits_compared", "adapter_pr_checks",
-        "adapter_pr_checks", "adapter_issues_any_labelled_rows"]
+        "adapter_commits_with_checks", "adapter_commits_compared", "adapter_pr_look",
+        "adapter_issues_any_labelled_rows"]
