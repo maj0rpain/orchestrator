@@ -1500,8 +1500,11 @@ def duplicates_close(watch: BasesWatch, issues: List[BreakageIssue]) -> List[Bre
     holding ends the step."""
     left = issues[:1]
     for issue in issues[1:]:
-        if github_paused(watch.tick_run) or not duplicate_close(watch, issue, issues[0]):
-            left.append(issue)
+        if not github_paused(watch.tick_run):
+            # An `if` of its own, since the call writes: it comments on the issue and closes it.
+            if duplicate_close(watch, issue, issues[0]):
+                continue
+        left.append(issue)
     return left
 
 
@@ -1514,7 +1517,10 @@ def duplicate_close(watch: BasesWatch, issue: BreakageIssue, older: BreakageIssu
     except GhFailed as failed:
         work_unread_warn(issue, failed)
         return False
-    return work is Work.NONE and breakage_close(
+    if work is not Work.NONE:
+        return False
+    # A `return` of its own, since the call writes: it comments on the issue and closes it.
+    return breakage_close(
         watch, issue, duplicate_text(issue.base, older.number), duplicate_of=older.number)
 
 
