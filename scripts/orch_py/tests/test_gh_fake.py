@@ -20,13 +20,6 @@ def test_a_lagged_single_record_read_seeded_no_stale_answer_is_unparsed(seed):
     assert_listing_unparsed(lambda: fake(seed).issue_title_labels(162))
 
 
-def test_the_open_blockers_read_of_an_unstored_issue_fails_as_gh_does(seed):
-    seed.issue(162, "open")
-
-    with pytest.raises(GhFailed):
-        fake(seed).issue_open_blockers(163)
-
-
 @pytest.mark.parametrize("cap, limit", [(2, "5"), (None, "2")],
                          ids=["search-cap-cuts", "list-limit-cuts"])
 def test_a_labelled_listing_is_cut_at_the_lower_of_the_search_cap_and_the_list_limit(
@@ -219,7 +212,7 @@ def test_a_failed_pr_comments_read_spends_no_lag(seed):
 def test_a_lagged_blockers_read_refuses_a_stale_blocker_of_another_repository(seed):
     seed.issue(162, "open")
     seed.lag("adapter_blockers", 1, "\n".join((
-        blocker_line(11, "OPEN"), blocker_line(12, "OPEN", "other-owner/other-repo"))))
+        blocker_line(11), blocker_line(12, "other-owner/other-repo"))))
 
     with pytest.raises(GhFailed) as failed:
         fake(seed).blockers(162)
@@ -255,7 +248,7 @@ def test_issue_blockers_answers_what_the_real_adapter_answers(seed):
     assert fake(seed).issue_blockers(5) == BLOCKER_LISTING
 
 
-def test_the_flow_issue_and_candidate_reads_answer_the_blockers_the_real_adapter_answers(seed):
+def test_each_listing_that_carries_blockers_answers_the_ones_the_real_adapter_answers(seed):
     seed_blocked_issue(seed, "orch:spec")
     seed.issue(7, "open", "orch:done", "orch:sync")
     seed.title(5, "Five")
@@ -263,6 +256,8 @@ def test_the_flow_issue_and_candidate_reads_answer_the_blockers_the_real_adapter
 
     gh = fake(seed)
     assert gh.issues_any_labelled_rows("orch:spec", "orch:sync") == FLOW_LISTING
+    assert [row.blockers for row in gh.issues_titled_rows("orch:spec")] == [
+        FLOW_LISTING[0].blockers]
     assert [gh.issue_flow_row(n) for n in (5, 7)] == FLOW_LISTING
     assert {row.number: row.blockers for row in gh.issues_open_candidate_rows()} == {
         5: FLOW_LISTING[0].blockers, 7: [], 4: []}

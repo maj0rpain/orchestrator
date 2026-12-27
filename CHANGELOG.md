@@ -1,5 +1,15 @@
 # Changelog
 
+## 7.15.29
+
+A command that keeps the plugin's directories out of `git status` now refuses, with `orch: could not find the clone's git common directory`, when git does not say where that directory is (#6987). Before, on a git older than 2.31, which has no `--path-format` option, it wrote the exclude lines into a junk directory it made in the checkout and reported success. When the read failed, it tried to write `/info/exclude`. Doctor's git-exclude check now warns that the lines are missing even when such a junk file holds them, and the edit guard no longer takes git's unusable answer for a path. A junk directory an earlier run left is not removed. Where git names the directory, nothing changes.
+
+## 7.15.28
+
+Five kinds of `orch.sh` command ask GitHub or git once where they asked several times (#6993). `pr release` reads the state of the referenced issues alone, 100 to a request, in place of every open issue of the repo. `issue labels` reads all its issues the same way. `issue block` and `issue unblock` read each `--by` issue once. `issue next` takes each ready issue's blockers from its one listing. `ticket reclaim` takes the state of each listed ticket from the sub-issue listing, and reads git's worktree list once for all it finds left over; `ticket merge` and the discard of a ticket worktree still make their own read.
+
+Two answers change. `issue labels` prints every line or none: a failed read prints nothing, and a number that is no issue, a PR's included, is refused by name. `issue next` passes over an issue with an open blocker in another repository, as the watcher and quick autopilot do, where it could stop with exit 2 before.
+
 ## 7.15.27
 
 An origin URL that carries a query, a fragment or any other character no GitHub host, owner or repo name can hold no longer resolves to a repo (#6988). With origin `https://github.com/o/r?access_token=XYZ`, `orch.sh repo show` printed the query, credential included, and every `gh` call failed on gh's own format error. Now every command that needs a repo ends with "no GitHub repo to work on", which names `GH_REPO` as the way out and prints nothing of the URL. Every proper clone URL resolves as before, and so does an SSH Host alias, however it is spelled. The autopilot container's check of `REPO` relies on the same parser instead of a guard of its own, and its messages keep their wording.
