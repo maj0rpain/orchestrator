@@ -224,7 +224,8 @@ def front_step(run: QueueRun, pr: QueuedPr) -> None:
     claim the turn is judged again, and one that comes out otherwise is left to
     the next tick."""
     tick, readings = run.tick, run.tick.readings
-    ap, main, gh = tick.run
+    tick_run = tick.run
+    ap, main, gh = tick_run.ap, tick_run.main, tick_run.gh
     issue = str(pr.issue)
     if pr_in_session(run, pr):
         pr_left_in(run, pr, WorkState.CONFLICT if pr.syncing else WorkState.SESSION)
