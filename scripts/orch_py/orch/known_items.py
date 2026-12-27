@@ -6,11 +6,13 @@ loop read (`review known-items`).
 
 An entry is a top-level `- ` bullet joined with its indented continuation
 lines by single spaces, its leading `- ` stripped, or a non-blank line at the
-margin that is no bullet. A line inside a code fence (orch.markdown.fenced),
-its delimiters included, is a continuation of the open bullet whatever its
-column, and with no bullet open an entry of its own: it never ends an entry
-or opens one. An entry reading None, None. or None declined. is a source
-saying it has nothing, and is dropped.
+margin that is no bullet. A bullet's text may start on its continuation line,
+after a marker alone on its own line, with or without a trailing space; an
+empty bullet, which no text follows, is no entry. A line inside a code fence
+(orch.markdown.fenced), its delimiters included, is a continuation of the open
+bullet whatever its column, and with no bullet open an entry of its own: it
+never ends an entry or opens one. An entry reading None, None. or None
+declined. is a source saying it has nothing, and is dropped.
 
 The appenders return their bullet lines, which the caller concatenates.
 """
@@ -44,14 +46,15 @@ def text_entries(lines: Iterable[str]) -> List[str]:
             continue
         if fence or line[0] in SPACE:
             if bullet:
-                entry += " " + line.lstrip(SPACE)
+                separator = " " if entry else ""
+                entry += separator + line.lstrip(SPACE)
             else:
                 flush()
                 entry = line.lstrip(SPACE)
                 flush()
-        elif line.startswith("- "):
+        elif line == "-" or line.startswith("- "):
             flush()
-            entry = line[2:].lstrip(SPACE)
+            entry = line[1:].lstrip(SPACE)
             bullet = True
         else:
             flush()
