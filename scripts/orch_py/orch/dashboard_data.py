@@ -118,7 +118,8 @@ RECENT_SECONDS = 24 * 60 * 60
 TYPICAL_SECONDS = 30 * 24 * 60 * 60
 
 # An issue as orch.blockers' reference names it: #<n>, or <owner>/<name>#<n>.
-REFERENCE = re.compile("(?P<repo>%s)?#(?P<number>[0-9]+)" % PRINTABLE_NAME_PATTERN)
+# Nine digits at most: a longer number is no issue's, and int may refuse it.
+REFERENCE = re.compile("(?P<repo>%s)?#(?P<number>[0-9]{1,9})" % PRINTABLE_NAME_PATTERN)
 
 
 class Status(NamedTuple):
