@@ -72,11 +72,12 @@ posts the text it read then, where bash left the file to gh at the post. (10)
 `sync-finish` and `sync-dropped` first move the PR's merge approval to the
 pushed commit, warning when that fails, where bash knew no approval. (11)
 `watch` holds its pidfile by a lock, so its refusal may name no pid and a failed
-lock is a death of its own, where bash went by the pidfile's record alone; and a
-tick that refuses TERM is a death naming its pid, where bash ignored it. A
-pidfile that cannot be written, like a run record `run` cannot write, ends the
-verb with an `orch:` line naming the file, where bash showed the shell's own
-error.
+lock is a death of its own, where bash went by the pidfile's record alone;
+checkouts that cannot be read are a death before its first tick, unless a stop
+came by then, where bash ran on while each tick failed; and a tick that refuses
+TERM is a death naming its pid, where bash ignored it. A pidfile that cannot be
+written, like a run record `run` cannot write, ends the verb with an `orch:`
+line naming the file, where bash showed the shell's own error.
 
 The records and the pauses: (12) a claim is told as this clone's by its claim
 identity, where bash went by the hostname alone (ORCH_HOST_ID replaces either),
