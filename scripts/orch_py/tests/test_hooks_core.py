@@ -372,5 +372,9 @@ def test_the_entry_point_check_refuses_a_bare_string_as_its_names():
     name = "orch-quick-implement"
 
     with pytest.raises(TypeError, match=BARE_NAMES_REFUSAL):
-        core.names_entry_point("/%s 1" % name,
-                               lambda: core.entry_pattern((name,)), name)
+        core.names_entry_point("/%s 1" % name, name)
+
+
+def test_a_prompt_naming_an_entry_point_builds_its_pattern(no_entry_pattern):
+    with pytest.raises(AssertionError, match="entry pattern built for"):
+        core.names_entry_point("/orch-quick-implement 1", ("orch-quick-implement",))
