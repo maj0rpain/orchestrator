@@ -46,7 +46,7 @@ from orch.checkout import (BoundCheckout, ticket_worktrees_dir, ticket_worktrees
                            worktree_list_or_die)
 from orch.common import (ORCH_DIR_NAME, die, lines_print, plain_positive_number, rm_f_or_die,
                          stdout_write, warn)
-from orch.git import GitFailure, git_failed, git_reason
+from orch.git import GitFailure, Worktree, git_failed, git_reason
 from orch.git_helpers import exclude_orch_dirs
 
 TYPE_CHECKING = False
@@ -131,14 +131,18 @@ def ticket_branches_of(git, parent: str) -> List[str]:
     return [suffix for suffix in suffixes if plain_positive_number(suffix)]
 
 
-def ticket_facts(checkout: BoundCheckout, n: str) -> TicketFacts:
+def ticket_facts(checkout: BoundCheckout, n: str, worktrees: Optional[List[Worktree]] = None,
+                 branch: Optional[str] = None) -> TicketFacts:
     """Reads everything about ticket <n> (already validated) under the
-    checkout <checkout>, and writes nothing.
-    Reads git's record of the checkouts on every call and dies, exit 1, only
-    when it cannot be read, never reading that as none."""
+    checkout <checkout>, and writes nothing. <worktrees>, git's record of the
+    checkouts, and <branch>, the branch checked out in <checkout>, come from
+    a caller that has already read them; each left out is read here. Dies,
+    exit 1, only when that record cannot be read, never reading that as
+    none."""
     git = checkout.git
     path = ticket_worktree_path(checkout.directory, n)
-    worktrees = worktree_list_or_die(git)
+    if worktrees is None:
+        worktrees = worktree_list_or_die(git)
     entry = next((worktree for worktree in worktrees if worktree.path == path), None)
     state, wt_branch = NONE, ""
     if git.at(path).toplevel() == path:
@@ -146,7 +150,9 @@ def ticket_facts(checkout: BoundCheckout, n: str) -> TicketFacts:
         wt_branch = (entry.branch or "") if entry is not None else ""
     elif entry is not None:
         state = OCCUPIED if os.path.lexists(path) else GONE
-    parent = checkout.branch() or ""
+    if branch is None:
+        branch = checkout.branch()
+    parent = branch or ""
     own_branch = branch_name_ticket(parent, n) if parent else ""
     own_exists = bool(own_branch) and git.branch_exists(own_branch)
     return TicketFacts(n, checkout.root, path, state, wt_branch, parent, own_branch, own_exists)

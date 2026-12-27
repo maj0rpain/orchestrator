@@ -1842,10 +1842,10 @@ def sub_issue_line(parent, n, state, blockers="", reason="", repo="acme/widgets"
                       "%sacme/widgets/issues/%d" % (repos, parent)))
 
 
-def blocker_line(n, state, repo="acme/widgets"):
+def blocker_line(n, repo="acme/widgets"):
     """The line gh prints for blocker #n of <repo>, in BLOCKERS_JQ's
     fields."""
-    return "%d\t%s\thttps://api.github.com/repos/%s" % (n, state, repo)
+    return "%d\thttps://api.github.com/repos/%s" % (n, repo)
 
 
 def issue_blocker_line(n, state, repo="acme/widgets"):
