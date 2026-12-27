@@ -14,11 +14,11 @@ loop section, while every caller invokes it and orch-review keeps no copy
 from __future__ import annotations
 
 import re
-from typing import List
+from typing import List, Sequence, Tuple
 
-from orch.common import file_lines, trim
-from orch.docs_lint.markdown import (file_text, flat_lines, flat_text, md_section,
-                                     md_section_first_block, skill_body, skill_description)
+from orch.common import trim
+from orch.docs_lint.markdown import (flat_lines, judge_files, md_section, md_section_first_block,
+                                     skill_body_of, skill_description_of)
 from orch.docs_lint.skills import QUICK, quick_step_refers
 from orch.docs_lint.tokens import Site, scan_names_token
 
@@ -42,10 +42,11 @@ def scan_review_pass(root: str) -> List[str]:
                                 "section"))
 
 
-def first_block(root: str, name: str, heading: str) -> str:
-    """The first fenced block of <name>'s <heading> section, its lines joined
-    by newlines and its trailing newlines dropped."""
-    return "\n".join(md_section_first_block(file_lines(root + "/" + name), heading)).rstrip("\n")
+def holds_prompt(lines: List[str], heading: str, prompt: Sequence[str]) -> bool:
+    """The first fenced block of the <heading> section of <lines>, any blank
+    lines ending it dropped, is the lines of <prompt>."""
+    block = "\n".join(md_section_first_block(lines, heading)).rstrip("\n")
+    return block == "\n".join(prompt)
 
 
 # The reviewers hear of earlier passes only through the known-items file: the
@@ -61,12 +62,14 @@ PASS_PROMPT = ("Base SHA: <base SHA>", "Spec issue: #<issue>", "Iteration: <NN>"
 def scan_previously_declined(root: str) -> List[str]:
     """One line per break of that rule, and one when the pass's reviewer
     prompt is not the seven variables."""
-    found = (scan_names_token(root, (STANDALONE,), "pr comments")
-             + scan_names_token(root, (STANDALONE,), "**Previously declined**"))
-    if first_block(root, PASS, "## Review pass") != "\n".join(PASS_PROMPT):
-        found.append("%s: ## Review pass step 3's reviewer prompt is not the seven variables"
-                     % PASS)
-    return found
+    def judge(path: str, lines: List[str]) -> List[str]:
+        if holds_prompt(lines, "## Review pass", PASS_PROMPT):
+            return []
+        return ["%s: ## Review pass step 3's reviewer prompt is not the seven variables" % path]
+
+    return (scan_names_token(root, (STANDALONE,), "pr comments")
+            + scan_names_token(root, (STANDALONE,), "**Previously declined**")
+            + judge_files(root, (PASS,), "its ## Review pass prompt block", judge))
 
 
 # The review loop's reviewers get the same seven variables, with the loop's own
@@ -80,9 +83,12 @@ LOOP_PROMPT = ("Base SHA: <this iteration's base SHA>", "Spec issue: #<spec issu
 def scan_review_loop_prompt(root: str) -> List[str]:
     """One line when orch-review's ## The reviewers prompt block is not those
     seven lines."""
-    if first_block(root, REVIEW, "## The reviewers") == "\n".join(LOOP_PROMPT):
-        return []
-    return ["%s: ## The reviewers prompt is not the seven variables" % REVIEW]
+    def judge(path: str, lines: List[str]) -> List[str]:
+        if holds_prompt(lines, "## The reviewers", LOOP_PROMPT):
+            return []
+        return ["%s: ## The reviewers prompt is not the seven variables" % path]
+
+    return judge_files(root, (REVIEW,), "its ## The reviewers prompt block", judge)
 
 
 REVIEW_PASS_COMMAND = "commands/review-pass.md"
@@ -102,13 +108,15 @@ STANDALONE_SMELL_TOKENS = ("--no-smells", "hidden (--no-smells).", "zen of pytho
 def scan_standalone_smells(root: str) -> List[str]:
     """One line per token the standalone section drops, and one when the
     argument-hint drops the flag."""
+    def judge(path: str, lines: List[str]) -> List[str]:
+        hints = [line for line in lines if line.startswith("argument-hint:")]
+        if any("--no-smells" in line for line in hints):
+            return []
+        return ["%s: argument-hint does not name --no-smells" % path]
+
     found = [line for token in STANDALONE_SMELL_TOKENS
              for line in scan_names_token(root, (STANDALONE,), token)]
-    hints = [line for line in file_lines(root + "/" + REVIEW_PASS_COMMAND)
-             if line.startswith("argument-hint:")]
-    if not any("--no-smells" in line for line in hints):
-        found.append("%s: argument-hint does not name --no-smells" % REVIEW_PASS_COMMAND)
-    return found
+    return found + judge_files(root, (REVIEW_PASS_COMMAND,), "its argument-hint", judge)
 
 
 # The agents that write tests carry one rule for test cost: a paragraph led by
@@ -119,12 +127,12 @@ TDD = "## Test-driven development"
 CHEAPEST = "**Cheapest sufficient test.**"
 
 
-def cheapest_paragraph(path: str) -> str:
-    """The paragraph of the file's Test-driven development section that a
+def cheapest_paragraph(lines: List[str]) -> str:
+    """The paragraph of the Test-driven development section of <lines> that a
     line beginning **Cheapest sufficient test.** leads, up to the next blank
     line, flattened to one line; "" when absent."""
     paragraph: List[str] = []
-    for line in md_section(file_lines(path), TDD) or []:
+    for line in md_section(lines, TDD) or []:
         if line.startswith(CHEAPEST):
             paragraph.append(line)
         elif paragraph and not trim(line):
@@ -136,18 +144,22 @@ def cheapest_paragraph(path: str) -> str:
 
 def scan_cheapest_test(root: str) -> List[str]:
     """One line per Test-driven development section with no such
-    paragraph, and one when the copies differ."""
-    found: List[str] = []
-    first = None
-    for name in TDD_AGENTS:
-        paragraph = cheapest_paragraph(root + "/" + name)
+    paragraph, and one when the copies differ. An agent missing or unreadable
+    gives its own line and is compared with nothing; the other's paragraph is
+    still checked for being there."""
+    copies: List[Tuple[str, str]] = []
+
+    def judge(path: str, lines: List[str]) -> List[str]:
+        paragraph = cheapest_paragraph(lines)
         if not paragraph:
-            found.append("%s: %s has no paragraph led by %s" % (name, TDD, CHEAPEST))
-        elif first is None:
-            first = (name, paragraph)
-        elif paragraph != first[1]:
-            found.append("%s: the %s paragraph differs from %s's" % (name, CHEAPEST, first[0]))
-    return found
+            return ["%s: %s has no paragraph led by %s" % (path, TDD, CHEAPEST)]
+        copies.append((path, paragraph))
+        first_path, first_paragraph = copies[0]
+        if paragraph == first_paragraph:
+            return []
+        return ["%s: the %s paragraph differs from %s's" % (path, CHEAPEST, first_path)]
+
+    return judge_files(root, TDD_AGENTS, "its %s paragraph" % CHEAPEST, judge)
 
 
 # The Standards reviewer carries four test-cost smells in a section of its own,
@@ -162,18 +174,21 @@ def scan_test_cost_smells(root: str) -> List[str]:
     ## Test-cost smells section, or named in bold inside its ## Smell
     baseline, and one when the section is missing - a missing section then
     leaving every smell unnamed."""
-    lines = file_lines(root + "/" + STANDARDS)
-    base = flat_lines(md_section(lines, "## Smell baseline"))
-    section = md_section(lines, "## Test-cost smells")
-    found = [] if section is not None else ["%s: no ## Test-cost smells section" % STANDARDS]
-    body = flat_lines(section)
-    for smell in TEST_COST_SMELLS:
-        bold = "**%s**" % smell
-        if bold not in body:
-            found.append("%s: ## Test-cost smells does not name %s" % (STANDARDS, bold))
-        if bold in base:
-            found.append("%s: %s is inside the ## Smell baseline" % (STANDARDS, bold))
-    return found
+    def judge(path: str, lines: List[str]) -> List[str]:
+        base = flat_lines(md_section(lines, "## Smell baseline"))
+        section = md_section(lines, "## Test-cost smells")
+        found = [] if section is not None else ["%s: no ## Test-cost smells section" % path]
+        body = flat_lines(section)
+        for smell in TEST_COST_SMELLS:
+            bold = "**%s**" % smell
+            if bold not in body:
+                found.append("%s: ## Test-cost smells does not name %s" % (path, bold))
+            if bold in base:
+                found.append("%s: %s is inside the ## Smell baseline" % (path, bold))
+        return found
+
+    return judge_files(root, (STANDARDS,),
+                       "its ## Test-cost smells and ## Smell baseline sections", judge)
 
 
 # A case the spec's Testing Decisions name outranks a test-cost finding
@@ -206,34 +221,36 @@ _ORCH_REVIEW = re.compile("(^|[^a-z0-9-])orch-review([^a-z0-9-]|$)")
 
 
 def names_orch_review(text: str) -> bool:
-    """A line of <text> names the orch-review skill as a whole token -
-    orch-review or orchestrator:orch-review, never orch-review-pass or
-    orch-reviewer-spec."""
-    return any(_ORCH_REVIEW.search(line) for line in text.split("\n"))
+    """<text>, flattened to one line, names the orch-review skill as a whole
+    token - orch-review or orchestrator:orch-review, never orch-review-pass
+    or orch-reviewer-spec."""
+    return _ORCH_REVIEW.search(text) is not None
 
 
 def scan_review_pass_self_contained(root: str) -> List[str]:
     """One line per reference from orch-review-pass into orch-review, and per
     missing reviewer-start or description token."""
-    path = root + "/" + PASS
-    raw = file_text(path)
-    text = flat_text(raw)
-    bold = _BOLD.findall(text)
-    found = ["%s: names orch-review's loop-only **%s**" % (PASS, name)
-             for name in REVIEW_LOOP_ONLY
-             if any(span == name or span.startswith(name + ":") for span in bold)]
-    if names_orch_review(raw):
-        found.append("%s: names the orch-review skill" % PASS)
-    if not names_with_bold(text, "`docs/host-capabilities.md`", "Start a fresh subagent"):
-        found.append("%s: does not name docs/host-capabilities.md's **Start a fresh subagent**"
-                     % PASS)
-    if "subagent_type" not in text:
-        found.append("%s: does not name subagent_type" % PASS)
-    description = skill_description(path)
-    for token in ("/orchestrator:review-pass", "orch-quick-implement"):
-        if token not in description:
-            found.append("%s: description does not name %s" % (PASS, token))
-    return found
+    def judge(path: str, lines: List[str]) -> List[str]:
+        text = flat_lines(lines)
+        bold = _BOLD.findall(text)
+        found = ["%s: names orch-review's loop-only **%s**" % (path, name)
+                 for name in REVIEW_LOOP_ONLY
+                 if any(span == name or span.startswith(name + ":") for span in bold)]
+        if names_orch_review(text):
+            found.append("%s: names the orch-review skill" % path)
+        if not names_with_bold(text, "`docs/host-capabilities.md`", "Start a fresh subagent"):
+            found.append("%s: does not name docs/host-capabilities.md's **Start a fresh subagent**"
+                         % path)
+        if "subagent_type" not in text:
+            found.append("%s: does not name subagent_type" % path)
+        description = skill_description_of(lines)
+        for token in ("/orchestrator:review-pass", "orch-quick-implement"):
+            if token not in description:
+                found.append("%s: description does not name %s" % (path, token))
+        return found
+
+    return judge_files(root, (PASS,), "its orch-review references, reviewer start and description",
+                       judge)
 
 
 def follows_standalone_pass(text: str, prefix: str) -> List[str]:
@@ -255,31 +272,44 @@ def scan_review_pass_callers(root: str) -> List[str]:
     """One line per caller of the pass that does not name orch-review-pass and
     the section it follows, or names orch-review. Quick implementation's step
     6 is named by scan_review_pass."""
-    found = follows_standalone_pass(flat_text(file_text(root + "/" + REVIEW_PASS_COMMAND)),
-                                    REVIEW_PASS_COMMAND + ":")
-    if names_orch_review(flat_lines(md_section(file_lines(root + "/" + QUICK), "## 6. Review"))):
-        found.append("%s: step 6 names the orch-review skill" % QUICK)
-    offer = flat_lines(md_section(file_lines(root + "/" + SYNC), "## 3. Offer a review pass"))
-    return found + follows_standalone_pass(offer, SYNC + ": step 3")
+    def judge_command(path: str, lines: List[str]) -> List[str]:
+        return follows_standalone_pass(flat_lines(lines), path + ":")
+
+    def judge_quick(path: str, lines: List[str]) -> List[str]:
+        if names_orch_review(flat_lines(md_section(lines, "## 6. Review"))):
+            return ["%s: step 6 names the orch-review skill" % path]
+        return []
+
+    def judge_sync(path: str, lines: List[str]) -> List[str]:
+        offer = flat_lines(md_section(lines, "## 3. Offer a review pass"))
+        return follows_standalone_pass(offer, path + ": step 3")
+
+    return (judge_files(root, (REVIEW_PASS_COMMAND,), "its **Standalone review pass** reference",
+                        judge_command)
+            + judge_files(root, (QUICK,), "its ## 6. Review section's orch-review reference",
+                          judge_quick)
+            + judge_files(root, (SYNC,), "its ## 3. Offer a review pass section", judge_sync))
 
 
 def scan_review_loop_sheds_pass(root: str) -> List[str]:
     """One line per copy of the pass left in orch-review, or per missing
     pointer to orch-review-pass."""
-    path = root + "/" + REVIEW
-    lines = file_lines(path)
-    text = flat_text(file_text(path))
-    found: List[str] = []
-    for heading in ("Review pass", "Standalone review pass"):
-        if md_section(lines, "## " + heading) is not None:
-            found.append("%s: holds a ## %s section" % (REVIEW, heading))
-        if "**%s**" % heading in text:
-            found.append("%s: names **%s**" % (REVIEW, heading))
-    description = skill_description(path)
-    if "orch-review-pass" not in description:
-        found.append("%s: description does not name orch-review-pass" % REVIEW)
-    if "/orchestrator:review-pass" in description:
-        found.append("%s: description names /orchestrator:review-pass" % REVIEW)
-    if "orch-review-pass" not in "\n".join(skill_body(path)):
-        found.append("%s: body does not name orch-review-pass" % REVIEW)
-    return found
+    def judge(path: str, lines: List[str]) -> List[str]:
+        text = flat_lines(lines)
+        found: List[str] = []
+        for heading in ("Review pass", "Standalone review pass"):
+            if md_section(lines, "## " + heading) is not None:
+                found.append("%s: holds a ## %s section" % (path, heading))
+            if "**%s**" % heading in text:
+                found.append("%s: names **%s**" % (path, heading))
+        description = skill_description_of(lines)
+        if "orch-review-pass" not in description:
+            found.append("%s: description does not name orch-review-pass" % path)
+        if "/orchestrator:review-pass" in description:
+            found.append("%s: description names /orchestrator:review-pass" % path)
+        if "orch-review-pass" not in "\n".join(skill_body_of(lines)):
+            found.append("%s: body does not name orch-review-pass" % path)
+        return found
+
+    return judge_files(root, (REVIEW,), "its review pass copies and orch-review-pass pointers",
+                       judge)
