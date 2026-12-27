@@ -500,7 +500,7 @@ def test_a_base_that_cannot_be_fetched_as_it_settles_is_warned_of_once_and_still
 
     # Origin becomes unreachable as the checks of main's tip are read, which is once the
     # step has fetched it.
-    before_first_call(monkeypatch, TickCountingGh, "commit_checks", lambda: t.git.seed(
+    before_first_call(monkeypatch, TickCountingGh, "commits_with_checks", lambda: t.git.seed(
         "fetch_branch", "main", answer=GitFailure(128, "fatal: no route\n")))
     assert t.tick() == 0
     assert capsys.readouterr().err == NOT_FETCHED
