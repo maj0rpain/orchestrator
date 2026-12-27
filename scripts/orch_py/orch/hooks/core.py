@@ -27,7 +27,7 @@ from orch.jq import jq_alternative, jq_tostring
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from typing import Callable, Mapping, Optional, Pattern, Sequence
+    from typing import Mapping, Optional, Pattern, Sequence
 
 
 Result = namedtuple("Result", ("out", "err", "status"), defaults=("", "", 0))
@@ -265,8 +265,7 @@ def entry_pattern(names: Sequence[str], exact: Optional[str] = None) -> Pattern[
     matched only as written, for a command such as orchestrator:interview,
     because a bare /interview is not ours. One grammar for the grilling
     trigger, the orch-interview pointer check and the quick-implementation
-    lift, so they cannot drift; each hook builds it in a getter that
-    names_entry_point calls."""
+    lift, so they cannot drift."""
     _refuse_bare_names(names)
     # Imported here: only a hook that names an entry point builds a pattern,
     # and every hook imports this module.
@@ -288,12 +287,13 @@ def holds_entry_name(text: str, names: Sequence[str], exact: Optional[str] = Non
     return any(name in text for name in names) or bool(exact and exact in text)
 
 
-def names_entry_point(prompt: str, build_pattern: Callable[[], Pattern[str]],
-                      names: Sequence[str], exact: Optional[str] = None) -> bool:
-    """Whether <prompt> names one of <names>, or <exact>, as an entry point:
-    <build_pattern>, the getter of their entry_pattern, is called and
-    searched only once the prompt holds a name, so most prompts build none."""
-    return holds_entry_name(prompt, names, exact) and bool(build_pattern().search(prompt))
+def names_entry_point(prompt: str, names: Sequence[str],
+                      exact: Optional[str] = None) -> bool:
+    """Whether <prompt> names one of <names>, or <exact>, as an entry point.
+    Their entry_pattern is built only once the prompt holds one of them, so
+    most prompts build none. A bare str as <names> raises TypeError."""
+    return (holds_entry_name(prompt, names, exact)
+            and bool(entry_pattern(names, exact).search(prompt)))
 
 
 def holds_json_escape(stdin_text: str) -> bool:
