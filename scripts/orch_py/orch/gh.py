@@ -1694,15 +1694,18 @@ BLOCKED_BY_JQ_FIELDS = (
     " | [.number, .repository.nameWithOwner, .state, .stateReason]]"
 )
 BLOCKED_BY_CHECKS = (_json_filled_string, _json_list)
-# A flow issue as its GraphQL reads take it: the query's selection and the --jq
-# that writes one issue as a JSON array, FlowRow's facts as GitHub gives them,
-# the blockers as BLOCKED_BY_JQ_FIELDS.
+# An issue as the flow issue reads and the ready listing (TITLED_ROWS_QUERY, whose
+# issues need be no flow issue) take it: the query's selection and the fields the
+# --jq writes it in, FlowRow's facts as GitHub gives them, the blockers as
+# BLOCKED_BY_JQ_FIELDS. The ready listing adds the parent to both. FLOW_ROW_JQ
+# writes one flow issue as a JSON array of those fields alone.
 FLOW_ROW_SELECTION = (
     "number state title labels(first: 100) { nodes { name } } " + BLOCKED_BY_SELECTION
 )
-FLOW_ROW_JQ = (
-    "[.number, .state, .title, [.labels.nodes[].name], " + BLOCKED_BY_JQ_FIELDS + "] | tojson"
+FLOW_ROW_JQ_FIELDS = (
+    ".number, .state, .title, [.labels.nodes[].name], " + BLOCKED_BY_JQ_FIELDS
 )
+FLOW_ROW_JQ = "[" + FLOW_ROW_JQ_FIELDS + "] | tojson"
 # The GraphQL query and --jq behind issues_any_labelled_rows: the open issues
 # carrying any label of $labels, matched in any letter case, oldest first, 100 a
 # page.
@@ -1828,8 +1831,7 @@ TITLED_ROWS_QUERY = (
     + FLOW_ROW_SELECTION + " " + PARENT_SELECTION + " } } } }"
 )
 TITLED_ROWS_JQ = (
-    LISTED_ISSUES_JQ + " | [.number, .state, .title, [.labels.nodes[].name], "
-    + BLOCKED_BY_JQ_FIELDS + ", " + PARENT_JQ_FIELDS + "] | tojson"
+    LISTED_ISSUES_JQ + " | [" + FLOW_ROW_JQ_FIELDS + ", " + PARENT_JQ_FIELDS + "] | tojson"
 )
 
 
