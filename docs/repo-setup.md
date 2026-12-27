@@ -124,7 +124,9 @@ it has none.
   `docs/agents/triage-labels.md`. A role the table does not name keeps its
   canonical name, and that name must exist on the repo.
 - **Missing**: with no mapping doc, the canonical names apply. A label the repo
-  lacks stops the spec phase after its exchange is spent.
+  lacks stops the spec phase after its exchange is spent. Finding triage
+  instead creates the label of the outcome or bundle state it sets, under the
+  repo's name for it, where the repo lacks it.
 - **Unreadable**: a mapping doc that lists no triage labels is a `FAIL`.
 - **Doctor line**: "N triage labels documented in ..." or "no
   docs/agents/triage-labels.md" (`ok`), where N counts the roles the table
@@ -137,6 +139,9 @@ it has none.
   `docs/how-it-works.md`).
 - The phase, category and bundle labels: created on first use (see
   `docs/how-it-works.md`).
+- The label of the outcome or bundle state finding triage sets: created where
+  the repo lacks it. The other commands that apply a triage label still need
+  it set up (see "Triage labels").
 - The base branch: resolved by `orch.sh base` (see `docs/how-it-works.md`).
 - Agent settings: `orch.sh agent` reads them, and doctor reports them (see
   `docs/how-it-works.md`).

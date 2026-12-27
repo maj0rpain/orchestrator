@@ -125,6 +125,113 @@ def test_a_flipped_category_leaves_exactly_the_one_asked_for_creating_its_label(
     assert ("enhancement", "a2eeef", "New feature or request") in seed.repo_labels()
 
 
+# Each outcome that labels a finding, with its label's colour and description.
+OUTCOME_LABELS = [
+    pytest.param("ready-for-agent", "0e8a16", "Fully specified, ready for an agent",
+                 id="ready-for-agent"),
+    pytest.param("ready-for-human", "1d76db", "Requires human implementation",
+                 id="ready-for-human"),
+    pytest.param("wontfix", "ffffff", "This will not be worked on", id="wontfix"),
+]
+
+
+@pytest.mark.parametrize("triage_outcome, colour, description", OUTCOME_LABELS)
+def test_an_outcome_s_label_the_repo_lacks_is_created_and_the_outcome_finished(
+    orch, seed, comment, triage_outcome, colour, description
+):
+    triaged(seed, 2, "review:major", "needs-triage", "bug")
+
+    assert orch("apply", "2", triage_outcome, *outcome_args(triage_outcome),
+                "--comment-file", str(comment)) == (0, "", "")
+    assert seed.repo_labels() == [(triage_outcome, colour, description)]
+    assert sorted(seed.labels_of(2)) == sorted(["bug", "review:major", triage_outcome])
+    assert seed.comments_of(2) == [POSTED]
+
+
+def test_an_outcome_s_label_is_created_under_the_repo_s_name_for_its_role(orch, seed, comment):
+    orch.labels_doc(("ready-for-human", "hitl"))
+    triaged(seed, 2, "review:major", "needs-triage", "bug")
+
+    assert orch("apply", "2", "ready-for-human", "--category", "bug",
+                "--comment-file", str(comment)) == (0, "", "")
+    assert seed.repo_labels() == [("hitl", "1d76db", "Requires human implementation")]
+    assert sorted(seed.labels_of(2)) == ["bug", "hitl", "review:major"]
+
+
+def test_a_missing_outcome_label_and_category_are_created_from_one_label_read(
+    orch, seed, comment
+):
+    triaged(seed, 2, "review:major", "needs-triage", "bug")
+    seed.fail_after("adapter_labels_detail", 1, GH_502)
+
+    assert orch("apply", "2", "ready-for-agent", "--category", "enhancement",
+                "--comment-file", str(comment)) == (0, "", "")
+    assert seed.repo_labels() == [
+        ("ready-for-agent", "0e8a16", "Fully specified, ready for an agent"),
+        ("enhancement", "a2eeef", "New feature or request")]
+
+
+@pytest.mark.parametrize("triage_outcome, listed", [
+    pytest.param("ready-for-agent", "ready-for-agent", id="ready-for-agent"),
+    pytest.param("ready-for-human", "Ready-For-Human", id="ready-for-human-in-another-casing"),
+    pytest.param("wontfix", "WontFix", id="wontfix-in-another-casing"),
+])
+def test_an_outcome_s_label_the_repo_has_is_never_written(
+    orch, seed, comment, label_writes, triage_outcome, listed
+):
+    triaged(seed, 2, "review:major", "needs-triage", "bug")
+    seed.label(listed, "123456", "The repo's own")
+
+    assert orch("apply", "2", triage_outcome, *outcome_args(triage_outcome),
+                "--comment-file", str(comment)) == (0, "", "")
+    assert label_writes == []
+    assert seed.repo_labels() == [(listed, "123456", "The repo's own")]
+    assert sorted(seed.labels_of(2)) == sorted(["bug", "review:major", listed])
+
+
+def test_a_rerun_after_a_failed_label_create_and_relabel_finishes_with_one_comment(
+    orch, seed, comment
+):
+    triaged(seed, 2, "review:major", "needs-triage", "bug")
+    seed.fail("adapter_label_create", GH_502)
+    seed.fail("adapter_issue_relabel", GH_502)
+    call = ("apply", "2", "ready-for-human", "--category", "bug", "--comment-file", str(comment))
+
+    assert orch(*call) == (
+        1, "", "orch: gh could not relabel issue #2: HTTP 502: Bad Gateway\n")
+    assert seed.comments_of(2) == [POSTED]
+    assert seed.repo_labels() == []
+
+    seed.unfail()
+    assert orch(*call) == (0, "", "")
+    assert seed.repo_labels() == [("ready-for-human", "1d76db", "Requires human implementation")]
+    assert sorted(seed.labels_of(2)) == ["bug", "ready-for-human", "review:major"]
+    assert seed.comments_of(2) == [POSTED]
+
+
+def test_a_label_created_before_a_failed_comments_read_is_not_written_again_by_the_rerun(
+    orch, seed, comment, label_writes
+):
+    triaged(seed, 2, "review:major", "needs-triage", "bug")
+    seed.fail("adapter_issue_comments", GH_502)
+    call = ("apply", "2", "wontfix", "--comment-file", str(comment))
+    created = [("wontfix", "ffffff", "This will not be worked on")]
+
+    assert orch(*call) == (
+        1, "", "orch: gh could not read issue #2's comments: HTTP 502: Bad Gateway\n")
+    assert seed.repo_labels() == created
+    assert state_and_reason(seed, 2) == ("OPEN", None)
+    assert sorted(seed.labels_of(2)) == ["bug", "needs-triage", "review:major"]
+
+    seed.unfail()
+    assert seed.comments_of(2) == []
+    assert orch(*call) == (0, "", "")
+    assert label_writes == [("create", "wontfix")]
+    assert seed.repo_labels() == created
+    assert state_and_reason(seed, 2) == ("CLOSED", "not planned")
+    assert seed.comments_of(2) == [POSTED]
+
+
 def test_a_finding_filed_with_no_category_gets_the_one_asked_for(orch, seed, comment):
     triaged(seed, 4, "review:nit", "needs-triage")
 
@@ -151,26 +258,28 @@ def test_a_flipped_category_s_label_create_that_fails_is_forgiven(orch, seed, co
     assert seed.repo_labels() == []
 
 
-@pytest.mark.parametrize("triage_outcome, category, carried", [
-    pytest.param("ready-for-agent", "bug", "bug", id="category-kept"),
-    pytest.param("ready-for-human", "bug", "Bug", id="category-kept-in-another-casing"),
-    pytest.param("close-fixed", None, "bug", id="close-fixed"),
-    pytest.param("wontfix", None, "bug", id="wontfix"),
+@pytest.mark.parametrize("triage_outcome, carried", [
+    pytest.param("ready-for-agent", ["ready-for-agent", "bug"], id="state-carried"),
+    pytest.param("ready-for-human", ["Ready-For-Human", "Bug"],
+                 id="state-carried-in-another-casing"),
+    pytest.param("close-fixed", ["bug"], id="close-fixed"),
+    pytest.param("wontfix", ["wontfix", "bug"], id="wontfix-carried"),
 ])
-def test_an_outcome_adding_no_category_reads_and_writes_no_label(
-    orch, seed, comment, triage_outcome, category, carried
+def test_an_outcome_adding_no_label_the_finding_lacks_reads_and_writes_no_label(
+    orch, seed, comment, triage_outcome, carried
 ):
-    triaged(seed, 2, "review:major", "needs-triage", carried)
+    triaged(seed, 2, "review:major", "needs-triage", *carried)
     seed.fail("adapter_labels_detail", GH_502)
-    given = ["--category", category] if category else []
 
-    assert orch("apply", "2", triage_outcome, *given, "--comment-file", str(comment))[0] == 0
+    assert orch("apply", "2", triage_outcome, *outcome_args(triage_outcome),
+                "--comment-file", str(comment))[0] == 0
     assert seed.repo_labels() == []
 
 
 def test_a_flipped_category_the_repo_has_makes_no_label_write(orch, seed, comment, label_writes):
     triaged(seed, 2, "review:major", "needs-triage", "bug")
     seed.label("enhancement", "123456", "The repo's own")
+    seed.label("ready-for-agent", "654321", "The repo's own state")
     labels = seed.repo_labels()
 
     assert orch("apply", "2", "ready-for-agent", "--category", "enhancement",
@@ -179,12 +288,18 @@ def test_a_flipped_category_the_repo_has_makes_no_label_write(orch, seed, commen
     assert label_writes == []
 
 
-def test_a_failed_label_read_dies_before_the_comment_leaving_the_finding(orch, seed, comment):
+@pytest.mark.parametrize("triage_outcome, given", [
+    pytest.param("ready-for-agent", ["--category", "enhancement"], id="category-flipped"),
+    pytest.param("ready-for-human", ["--category", "bug"], id="category-carried"),
+    pytest.param("wontfix", [], id="wontfix"),
+])
+def test_a_failed_label_read_dies_before_the_comment_leaving_the_finding(
+    orch, seed, comment, triage_outcome, given
+):
     triaged(seed, 2, "review:major", "needs-triage", "bug")
     seed.fail("adapter_labels_detail", GH_502)
 
-    assert orch("apply", "2", "ready-for-agent", "--category", "enhancement",
-                "--comment-file", str(comment)) == (
+    assert orch("apply", "2", triage_outcome, *given, "--comment-file", str(comment)) == (
         1, "", "orch: gh could not read the repo's labels: HTTP 502: Bad Gateway\n")
     assert seed.comments_of(2) == []
     assert sorted(seed.labels_of(2)) == ["bug", "needs-triage", "review:major"]
@@ -488,6 +603,21 @@ def test_bundle_files_the_bundle_and_closes_each_member_into_it(
     assert sorted(seed.labels_of(13)) == ["enhancement", "ready-for-human", "review:nit"]
 
 
+def test_a_bundle_stricter_than_its_members_creates_the_state_label_the_repo_lacks(
+    seed, new_bundle, label_writes
+):
+    triaged(seed, 11, "review:major", "ready-for-agent", "bug")
+    triaged(seed, 13, "review:nit", "ready-for-agent", "bug")
+    seed.label("ready-for-agent", "123456", "The repo's own")
+    seed.next_issue(20)
+
+    assert new_bundle("ready-for-human", "bug", "11", "13") == (0, "20\n", "")
+    assert ("ready-for-human", "1d76db", "Requires human implementation") in seed.repo_labels()
+    assert ("create", "ready-for-agent") not in label_writes
+    assert sorted(seed.labels_of(20)) == ["bug", "finding-bundle", "ready-for-human"]
+    assert [closed_into(seed, m)[2] for m in (11, 13)] == [20, 20]
+
+
 BUNDLE_USAGE = (
     "orch: usage: orch.sh finding-triage bundle --title <t> --body-file <f> --state"
     " <ready-for-agent|ready-for-human> --category <bug|enhancement> <member>...\n"
@@ -629,18 +759,19 @@ def test_members_in_the_repos_own_labels_are_checked_and_applied(orch, seed, new
     assert sorted(seed.labels_of(22)) == ["bug", "finding-bundle", "hitl"]
 
 
-@pytest.mark.parametrize("bundle_label, category_label, carried", [
-    pytest.param("finding-bundle", "bug", ["bug", "finding-bundle", "ready-for-agent"],
-                 id="as-named"),
-    pytest.param("Finding-Bundle", "BUG", ["BUG", "Finding-Bundle", "ready-for-agent"],
-                 id="in-another-casing"),
+@pytest.mark.parametrize("bundle_label, state_label, category_label, carried", [
+    pytest.param("finding-bundle", "ready-for-agent", "bug",
+                 ["bug", "finding-bundle", "ready-for-agent"], id="as-named"),
+    pytest.param("Finding-Bundle", "Ready-For-Agent", "BUG",
+                 ["BUG", "Finding-Bundle", "Ready-For-Agent"], id="in-another-casing"),
 ])
-def test_a_repo_with_both_labels_makes_no_label_write(
-    seed, new_bundle, label_writes, bundle_label, category_label, carried
+def test_a_repo_with_every_label_of_the_bundle_makes_no_label_write(
+    seed, new_bundle, label_writes, bundle_label, state_label, category_label, carried
 ):
     triaged(seed, 15, "review:major", "ready-for-agent", "bug")
     triaged(seed, 16, "review:nit", "ready-for-agent", "bug")
     seed.label(bundle_label, "123456", "The repo's own")
+    seed.label(state_label, "abcdef", "The repo's own state")
     seed.label(category_label, "654321", "The repo's own bug")
     labels = seed.repo_labels()
     seed.next_issue(21)
@@ -660,7 +791,7 @@ def test_a_failed_label_create_is_forgiven(seed, new_bundle, label_writes):
     seed.next_issue(21)
 
     assert new_bundle("ready-for-agent", "bug", "15", "16") == (0, "21\n", "")
-    assert label_writes == [("create", "finding-bundle")]
+    assert label_writes == [("create", "finding-bundle"), ("create", "ready-for-agent")]
     assert sorted(seed.labels_of(21)) == ["bug", "finding-bundle", "ready-for-agent"]
     assert [closed_into(seed, m)[2] for m in (15, 16)] == [21, 21]
     assert seed.repo_labels() == [("bug", "654321", "The repo's own bug")]
@@ -692,6 +823,30 @@ def test_a_failed_bundle_create_dies_touching_no_member(seed, new_bundle):
     for m in (17, 18):
         assert state_and_reason(seed, m) == ("OPEN", None)
         assert seed.comments_of(m) == []
+
+
+def test_a_state_label_created_before_a_failed_bundle_create_is_not_written_again_by_the_rerun(
+    seed, new_bundle, label_writes
+):
+    triaged(seed, 17, "review:major", "ready-for-agent", "bug")
+    triaged(seed, 18, "review:nit", "ready-for-agent", "bug")
+    seed.fail("adapter_issue_create", GH_502)
+    state_label = ("ready-for-human", "1d76db", "Requires human implementation")
+
+    assert new_bundle("ready-for-human", "bug", "17", "18") == (
+        1, "", "orch: gh could not create the bundle issue: HTTP 502: Bad Gateway"
+               " - no member was touched\n")
+    assert state_label in seed.repo_labels()
+    for m in (17, 18):
+        assert state_and_reason(seed, m) == ("OPEN", None)
+        assert seed.comments_of(m) == []
+
+    seed.unfail()
+    seed.next_issue(22)
+    assert new_bundle("ready-for-human", "bug", "17", "18") == (0, "22\n", "")
+    assert label_writes.count(("create", "ready-for-human")) == 1
+    assert state_label in seed.repo_labels()
+    assert [closed_into(seed, m)[2] for m in (17, 18)] == [22, 22]
 
 
 def test_a_new_bundle_closes_its_members_reading_none_of_their_comments(seed, new_bundle):
