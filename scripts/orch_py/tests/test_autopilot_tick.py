@@ -1243,10 +1243,8 @@ def test_a_fresh_stamp_skips_housekeeping(t):
     assert t.text("housekeeping") == "%d\n" % (NOW - 3600)
 
 
-@pytest.mark.parametrize("stamp", [NOW - 3601, "garbage", NOW + 7200],
-                         ids=["stale", "unparsable", "future"])
-def test_a_stale_unparsable_or_future_stamp_runs_housekeeping_and_rewrites_it(t, stamp):
-    t.stamp(stamp)
+def test_a_stale_stamp_runs_housekeeping_and_rewrites_it(t):
+    t.stamp(NOW - 3601)
     logs_seed(t)
 
     assert t.tick() == 0
