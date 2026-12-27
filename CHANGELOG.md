@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.15.27
+
+An origin URL that carries a query, a fragment or any other character no GitHub host, owner or repo name can hold no longer resolves to a repo (#6988). With origin `https://github.com/o/r?access_token=XYZ`, `orch.sh repo show` printed the query, credential included, and every `gh` call failed on gh's own format error. Now every command that needs a repo ends with "no GitHub repo to work on", which names `GH_REPO` as the way out and prints nothing of the URL. Every proper clone URL resolves as before, and so does an SSH Host alias, however it is spelled. The autopilot container's check of `REPO` relies on the same parser instead of a guard of its own, and its messages keep their wording.
+
 ## 7.15.26
 
 After the watcher has merged a PR, it no longer builds a merge batch on the base branch before that base has settled, only to throw it away (#6996). The merge queue's step there now ends as soon as it finds the base unsettled, which saves a GitHub read and several git processes for each approved PR, and leaves no unused merge commits in the clone. The batch, also that of the first half of a failed batch's suspects, is built once, when the base has settled. While a base that is not failing settles, with two or more PRs free for a batch, a PR whose turn has not begun is no longer merged alone; it waits for the base, at most 30 seconds after the merge.
