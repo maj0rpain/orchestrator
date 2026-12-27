@@ -67,6 +67,17 @@ def test_a_failing_pr_up_to_date_with_a_green_base_is_stopped_naming_checks_and_
     assert capsys.readouterr() == ("", "")
 
 
+def test_a_pr_whose_only_failed_check_has_no_name_is_stopped_listing_it_in_words(t, capsys):
+    t.pr(7, 12, checks="namelessfail")
+    t.seed.commit_checks(head_of(12), check("fail", "", 10), check("pass", "lint", 10))
+    t.seed.commit_checks(TIP, check("pass", "build", 0))
+    t.holds(12, TIP)
+
+    assert t.tick() == 0
+    assert_stopped(t, passed(TIP), "a check with no name")
+    assert capsys.readouterr() == ("", "")
+
+
 def test_a_base_sync_s_merge_failing_behind_a_newer_tip_is_stopped_naming_the_tested_commit(t):
     t.base(NEWEST, TIP, OLDER)
     failing(t)

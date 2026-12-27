@@ -148,6 +148,10 @@ def _refuse_unstopped(terminal: Terminal, i: str, budget: str, env: Mapping[str,
             % (i, terminal.record, terminal.detail))
     if word == "unreadable":
         die("cannot read the review loop's terminal state: " + terminal.detail)
+    if word == "ready":
+        die("the review loop's last iteration (%s) ended ready, not in a bounded stop - redo is"
+            " only for a loop that stopped. Finish the flow with orch.sh review ready, which"
+            " refuses while the PR's checks have failed or cannot be read." % i)
     die("review_terminal answered something redo does not know: " + word)
 
 

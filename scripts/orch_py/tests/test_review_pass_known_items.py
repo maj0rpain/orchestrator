@@ -161,15 +161,22 @@ def test_a_pr_edited_on_the_web_reads_as_its_lf_twin(seed, git, files_dir, issue
     )
 
 
-def test_the_deviations_file_takes_the_place_of_the_pr_body_s_deviations(seed, git, files_dir, pr):
-    (files_dir / "dev.md").write_text(lines("- Built the key from the slug,",
-                                            "  not from the member"))
+@pytest.fixture
+def deviations_side(seed, git, files_dir, issue):
+    """Runs known-items on a deviations file holding <record>, answering what
+    the written file has under `## Deviations`."""
+    def written(record):
+        (files_dir / "dev.md").write_text(record)
+        assert known_items(seed, git, "21", str(files_dir / "known.md"),
+                           "--deviations", str(files_dir / "dev.md")) == 0
+        text = (files_dir / "known.md").read_text()
+        return text[len("## Deviations\n"):text.index("## Known items\n")]
+    return written
 
-    assert known_items(seed, git, "21", str(files_dir / "known.md"),
-                       "--deviations", str(files_dir / "dev.md")) == 0
-    text = (files_dir / "known.md").read_text()
-    assert text[:text.index("## Known items\n")] == lines(
-        "## Deviations", "- Built the key from the slug, not from the member")
+
+def test_the_deviations_file_takes_the_place_of_the_pr_body_s_deviations(deviations_side, pr):
+    assert deviations_side(lines("- Built the key from the slug,", "  not from the member")) \
+        == lines("- Built the key from the slug, not from the member")
 
 
 def test_a_fenced_heading_or_bullet_is_never_structure(seed, git, files_dir, pr):
@@ -240,6 +247,30 @@ def test_with_no_entry_either_heading_reads_none(seed, git, files_dir, issue):
                        "--deviations", str(files_dir / "empty.md")) == 0
     assert (files_dir / "known.md").read_text() == lines(
         "## Deviations", "None.", "## Known items", "None.")
+
+
+@pytest.mark.parametrize("marker", ["-", "- "], ids=["bare", "trailing-space"])
+def test_an_empty_bullet_alone_is_no_entry(deviations_side, marker):
+    assert deviations_side(lines(marker)) == "None.\n"
+
+
+def test_an_empty_bullet_between_two_others_costs_neither(deviations_side):
+    assert deviations_side(lines("- Kept the cache", "- ", "- Built the key,", "  from the slug")) \
+        == lines("- Kept the cache", "- Built the key, from the slug")
+
+
+def test_a_bullet_whose_text_starts_on_its_next_line_is_one_entry(deviations_side):
+    assert deviations_side(lines("-", "  Built the key from the slug,", "  not from the member")) \
+        == lines("- Built the key from the slug, not from the member")
+
+
+def test_a_bullet_whose_next_line_text_is_none_is_dropped(deviations_side):
+    assert deviations_side(lines("-", "  None.")) == "None.\n"
+
+
+def test_a_lone_dash_in_a_code_fence_stays_fence_text(deviations_side):
+    assert deviations_side(lines("- Kept a fence:", "```", "-", "```", "- Kept the cache")) \
+        == lines("- Kept a fence: ``` - ```", "- Kept the cache")
 
 
 def test_issue_rulings_drop_none_and_lose_a_leading_bullet(seed, git, files_dir, issue):
