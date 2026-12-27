@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.15.35
+
+In the watcher's status file, and so on the dashboard, a claim that a step of a tick leaves held is now shown with the claim's own start, the one the claim on origin has (#7003). Before, it was the time at which the tick recorded the claim, a little later. Two rare cases differ too, both on an issue whose claim was freed while the tick ran and which a step of the same tick then claimed. Where the step released its claim, the issue is no longer listed as running, and waits in up next for the next tick. Where that claim stayed held, the issue is listed as running once, not twice. Inside the watcher, what the steps of a tick share, the claims held among it, now stands in one record. Which steps the watcher takes, and its messages, claims, labels and comments, do not change.
+
 ## 7.15.34
 
 The watcher judges the turn of a PR that is up to date with its base from one look at the PR, the same request it makes between two ticks and as it builds a merge batch (#6995). It asked GitHub up to three times before: for the required checks, for every check where none is required, and for whether the PR can be merged. A merge, which is judged once before the claim and once under it, now takes two of these requests where it took four to six, and a PR's checks and its mergeability are of one moment. What the merge queue waits for, merges, sets aside and says does not change.

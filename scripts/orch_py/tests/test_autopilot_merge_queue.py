@@ -22,7 +22,7 @@ from orch.gh_fake import SeededCheck
 from orch.git import GitFailure
 from orch.merge_approval import withdrawal_text
 from test_autopilot_merge import LABEL, record_text
-from test_autopilot_status_file import OperationsGh
+from test_autopilot_status_file import OperationsGh, assert_running_as_on_origin, status
 from test_autopilot_tick import (NOW, TickCountingGh, Ticker, assert_untouched, head_of,
                                  unreadable_pause)
 
@@ -1201,6 +1201,15 @@ def test_a_release_that_fails_is_warned_of_and_tried_again_by_each_next_tick(t, 
     assert_untouched(t)
 
 
+def test_a_claim_a_step_leaves_held_started_when_the_claim_on_origin_says(t):
+    t.approved(7, 12)
+    t.seed.fail_times("adapter_claim_delete", 1, "HTTP 500 push")
+    t.ticking()
+
+    assert t.tick() == 0
+    assert_running_as_on_origin(t, 7)
+
+
 def test_a_step_s_claim_takes_no_place_from_a_session_unless_it_stays_held(t):
     t.set("cap", "1")
     t.approved(7, 12)
@@ -1289,6 +1298,19 @@ def test_a_waiting_pr_is_merged_once_its_checks_have_finished(t, capsys):
     between(t)
     assert (t.merged(12), t.seed.claim_held(7), t.kept("merge-wait")) == ([True], False, [])
     assert capsys.readouterr() == ("PR #12: merged into main at %s\n" % head_of(12), "")
+
+
+def test_a_claim_a_step_leaves_held_between_two_ticks_leaves_running_as_the_last_tick_wrote_it(t):
+    t.claim(99, host="other-host")
+    waiting(t)
+    before = status(t)["running"]
+    t.seed.checks(12, "all", "green")
+    t.seed.fail_times("adapter_claim_delete", 1, "HTTP 500 push")
+
+    between(t)
+    assert (t.merged(12), t.seed.claim_held(7)) == ([True], True)
+    assert [item["issue"] for item in before["items"]] == [99]
+    assert status(t)["running"] == before
 
 
 def test_a_waiting_pr_is_merged_while_a_check_that_is_not_required_is_pending(t):
@@ -1658,13 +1680,13 @@ def test_a_usage_pause_file_that_cannot_be_read_does_not_hold_the_look(t, monkey
 
 def test_a_github_limit_a_look_meets_is_recorded_and_ends_the_looks(t):
     two_waiting(t)
-    status = t.text("status.json")
+    before = t.text("status.json")
     t.seed.checks(13, "all", "green")
     t.seed.fail_times(LOOK, 1, API_LIMIT + "\n")
 
     assert between(t) == [LOOK]
     assert t.text("github-limit") is not None
-    assert t.text("status.json") == status
+    assert t.text("status.json") == before
     assert t.merged(13) == [False]
 
 
