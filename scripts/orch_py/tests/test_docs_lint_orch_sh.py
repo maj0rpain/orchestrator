@@ -40,6 +40,7 @@ RUN = 'Run `bash "$ORCH" status`.'
 STRAY_ROOT = "Read `${CLAUDE_PLUGIN_ROOT}/docs`."
 STRAY = ": CLAUDE_PLUGIN_ROOT outside the ORCH= line and its fallback"
 UNREAD_RESOLUTION = ": could not be read, so its orch.sh resolution is unchecked"
+UNREAD_STOP_TEXT = ": could not be read, so its skills-only stop text is unchecked"
 UNREAD_PLACEHOLDERS = ": could not be read, so its <plugin root>/ placeholders is unchecked"
 
 
@@ -414,3 +415,30 @@ def test_a_claude_code_only_skill_is_skipped_and_flagged_when_it_carries_any_sto
              " (which is unverified).")
     assert scan_stop_text(str(tmp_path)) == [
         "skills/orch-cc/SKILL.md: Claude Code only skill carries skills-only stop text"]
+
+
+def test_a_missing_orch_flow_skill_is_reported_alone(tmp_path):
+    write(tmp_path, "skills/orch-other/SKILL.md", STOP)
+
+    assert scan_stop_text(str(tmp_path)) == ["skills/orch-flow/SKILL.md: missing"]
+
+
+def test_an_unreadable_orch_flow_skill_is_reported_alone(tmp_path, monkeypatch):
+    write(tmp_path, "skills/orch-flow/SKILL.md", STOP)
+    write(tmp_path, "skills/orch-none/SKILL.md", "No stop text here.")
+    unreadable(monkeypatch, str(tmp_path / "skills/orch-flow/SKILL.md"))
+
+    assert scan_stop_text(str(tmp_path)) == ["skills/orch-flow/SKILL.md" + UNREAD_STOP_TEXT]
+
+
+def test_an_unreadable_skill_beside_orch_flow_is_reported_in_place_of_its_stop_text(
+        tmp_path, monkeypatch):
+    write(tmp_path, "skills/orch-flow/SKILL.md", STOP)
+    for name in ("orch-a", "orch-b", "orch-c"):
+        write(tmp_path, "skills/%s/SKILL.md" % name, "No stop text here.")
+    unreadable(monkeypatch, str(tmp_path / "skills/orch-b/SKILL.md"))
+
+    assert scan_stop_text(str(tmp_path)) == [
+        "skills/orch-a/SKILL.md: skills-only stop text differs from orch-flow's",
+        "skills/orch-b/SKILL.md" + UNREAD_STOP_TEXT,
+        "skills/orch-c/SKILL.md: skills-only stop text differs from orch-flow's"]
