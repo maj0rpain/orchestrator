@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.15.37
+
+In the watcher, one module now holds the rule for rerunning failed GitHub Actions jobs once, for a failing base branch and for a failed merge batch: how far each rerun is, the request to GitHub and the record of the reruns GitHub accepted (#7004). Before, a base and a batch each had a copy of the rule and a record of their own. When the watcher reruns, waits, files an issue or splits a batch stays as it was, but the accepted reruns of a batch are now kept in `.orchestrator/autopilot/base-reruns` beside those of the bases, no longer in a wait file per run. When that record cannot be written, the log says so for a batch as for a base, and when it is lost, a batch's rerun may be asked for again at once and the batch split where GitHub refuses that. A batch whose accepted rerun GitHub does not show yet at the very update to this version may have it asked for again once, at the same cost. The wait files an older version left are removed with their batch PR's others.
+
 ## 7.15.36
 
 One module, the Clone record module (`clone_record`), now owns how the watcher's small records of a clone are named, read, dated, written, removed and listed (#7005). The refusal file, the wait files, the settle file, the suspects record, the look record, the landing records, the record of accepted reruns and the hourly housekeeping stamp each spelled that out before. File names, formats and warnings are as they were, so an updated watcher reads the records the old one left. Only a number of absurdly many digits is taken differently: an epoch file with one of more than twelve digits holds nothing, and an accepted rerun whose run number has more than twenty is skipped on its own. Either could raise an error before.

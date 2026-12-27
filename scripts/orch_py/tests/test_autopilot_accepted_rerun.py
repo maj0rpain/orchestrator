@@ -1,11 +1,11 @@
 """`orch.sh autopilot tick` waiting for a rerun of a base's failed jobs that GitHub
 accepted and does not show yet: which Actions runs it asks for again, when it files
 the issue and what that says of the rerun, and what a record of the accepted reruns
-that is damaged or cannot be written costs - run in-process through autopilot.run on
-the tick fixture of test_autopilot_breakage_issue.py, against the gh fake, which
-leaves a commit's checks as seeded after a rerun, and the git fake. Each case moves
-the clock between ticks and asserts the Actions runs rerun, the issues filed and the
-tick's messages."""
+that is lost or cannot be written costs; the record itself is test_rerun.py's - run
+in-process through autopilot.run on the tick fixture of
+test_autopilot_breakage_issue.py, against the gh fake, which leaves a commit's checks
+as seeded after a rerun, and the git fake. Each case moves the clock between ticks and
+asserts the Actions runs rerun, the issues filed and the tick's messages."""
 from __future__ import annotations
 
 import json
@@ -173,27 +173,6 @@ def test_with_a_lost_record_the_run_is_asked_for_once_more(t, capsys):
     capsys.readouterr()
 
     assert_waits(t, capsys, 120, 42, 42)
-
-
-@pytest.mark.parametrize("since", ["soon", None, True, 0, NOW + 0.5, NOW + 9999],
-                         ids=["a text", "null", "a boolean", "zero", "a fraction", "in the future"])
-def test_a_bad_entry_of_the_record_costs_its_own_run_alone(t, capsys, since):
-    t.broken(failed(42), failed(43, "docs"))
-    t.put("base-reruns", json.dumps({"42": int(NOW) - 60, "43": since}))
-    assert t.tick() == 0
-    assert (t.seed.reruns(), t.filed()) == (["43"], [])
-    capsys.readouterr()
-
-    assert_waits(t, capsys, 60, 43)
-
-
-def test_an_entry_whose_run_has_5000_digits_is_skipped_and_the_others_hold(t, capsys):
-    t.broken(failed(42), failed(43, "docs"))
-    t.put("base-reruns", '{"%s": %d, "42": %d}\n' % ("1" * 5000, NOW - 60, NOW - 60))
-    assert t.tick() == 0
-    assert (t.seed.reruns(), t.filed()) == (["43"], [])
-    assert json.loads(t.text("base-reruns")) == {"42": NOW - 60, "43": NOW}
-    assert capsys.readouterr().err == ""
 
 
 def test_a_record_that_cannot_be_written_is_warned_of_and_left_as_it_was(t, capsys, monkeypatch):

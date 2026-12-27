@@ -16,8 +16,7 @@ from __future__ import annotations
 import enum
 from typing import List, NamedTuple, Optional, Sequence
 
-from orch.base_breakage import newest_green
-from orch.base_ci import BaseCommits
+from orch.base_ci import BaseCommits, newest_green
 from orch.branch import branch_name_flow
 from orch.breakage_issue import BROKEN_LABEL, BreakageIssue, trusted_breakage
 from orch.gh import AuthoredIssue, MergedPr, OpenPr, label_listed

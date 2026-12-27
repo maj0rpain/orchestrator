@@ -4,24 +4,27 @@ branch asks of the watcher. It reruns the failed checks once per failing stretch
 reruns_due) - and holds the base for broken once no such rerun is
 still running and a check there still fails (rerun_results). It only reads; the
 autopilot noun's `tick` asks for the reruns and files the issue, which the
-Breakage issue module writes (orch/breakage_issue.py). The Batch step module
-(orch/batch_step.py) finds the runs to rerun for a failed merge batch here too.
+Breakage issue module writes (orch/breakage_issue.py).
 
-An Actions run counts as rerun (counts_as_rerun) once GitHub shows it, by an attempt
-number above 1, whoever asked for it, or once it is one of the accepted reruns the
-tick hands in, by run when GitHub accepted each (orch/accepted_rerun.py), which
-GitHub may not show yet. Once GitHub shows a rerun, only what it shows counts. A
-failed read raises GhFailed.
+Which Actions runs count as rerun, and the stage each one's rerun is in, the Rerun
+module says (orch/rerun.py), by what GitHub shows and the accepted reruns the tick
+hands in. This module gives it the limit for a rerun not shown yet, and says what a
+base does with a stage: a run that is due is rerun, whatever the others came to, and
+the base waits while one is running or not shown yet. A rerun not shown in time is
+final and not asked for again, since a base's next step is an issue for a human; a
+failed merge batch, which holds up the merge queue, asks again (orch/batch_step.py).
+A failed read raises GhFailed.
 """
 from __future__ import annotations
 
-from typing import Dict, Iterator, List, Mapping, NamedTuple, Optional, Sequence
+from typing import Iterator, List, Mapping, NamedTuple, Optional
 
 from orch.autopilot_session import iso_epoch
-from orch.base_ci import BaseCommits, being_rerun, commit_verdict, was_rerun
+from orch.base_ci import BaseCommits, commit_verdict
 from orch.ci import check_span, linked_run
 from orch.gh import CommitCheck, GhFailed, refusal_reason
 from orch.markdown import code_span
+from orch.rerun import RerunStage, actions_runs, counts_as_rerun, rerun_stages
 
 # How long after its start a rerun counts as still running, and how long after it was
 # accepted one that GitHub does not show is waited for, in seconds; and that limit in
@@ -33,38 +36,17 @@ RERUN_MAX_WORDS = "an hour"
 class FailingCommit(NamedTuple):
     """The base commit <sha> that a failing stretch's one rerun is on, and its
     failed <checks>, those being rerun among them; the <first> commit of that
-    stretch; and the <accepted> reruns the commit was chosen by, all that
-    failing_commit was given: by Actions run, the epoch second GitHub accepted its
-    rerun at."""
+    stretch; and the <stages>, of the rerun of each Actions run behind those checks."""
 
     sha: str
     checks: List[CommitCheck]
     first: str
-    accepted: Mapping[int, int]
-
-
-def actions_runs(checks: Sequence[CommitCheck]) -> Dict[int, List[CommitCheck]]:
-    """Each Actions run behind one of <checks>, with those of them it is behind."""
-    behind: Dict[int, List[CommitCheck]] = {}
-    for check in checks:
-        run = linked_run(check.link)
-        if run:
-            behind.setdefault(int(run), []).append(check)
-    return behind
-
-
-def counts_as_rerun(run: int, checks: Sequence[CommitCheck],
-                    accepted: Mapping[int, int]) -> bool:
-    """Whether the Actions run <run>, behind <checks>, counts as rerun: it is one of
-    the <accepted> reruns, or one of those checks shows a rerun of it."""
-    return run in accepted or any(map(was_rerun, checks))
+    stages: Mapping[int, RerunStage]
 
 
 def reruns_due(failing: FailingCommit) -> List[int]:
-    """The Actions runs behind the failed checks of <failing> that do not count as
-    rerun, given its accepted reruns."""
-    return [run for run, checks in actions_runs(failing.checks).items()
-            if not counts_as_rerun(run, checks, failing.accepted)]
+    """The Actions runs behind the failed checks of <failing> whose rerun is due."""
+    return [run for run, stage in failing.stages.items() if stage is RerunStage.DUE]
 
 
 def failing_stretch(commits: BaseCommits, fixed_at: str) -> Iterator[str]:
@@ -82,26 +64,14 @@ def failing_stretch(commits: BaseCommits, fixed_at: str) -> Iterator[str]:
             return
 
 
-def newest_green(commits: BaseCommits, since: str = "") -> str:
-    """The newest green commit among <commits>, "" for none; with <since>, only
-    that commit, which a later rerun may have turned green, or a newer one
-    counts. Raises GhFailed on a failed read."""
-    for sha in commits.shas:
-        if commit_verdict(commits.checks(sha)).green:
-            return sha
-        if sha == since:
-            break
-    return ""
-
-
-def failing_commit(commits: BaseCommits, fixed_at: str,
-                   accepted: Mapping[int, int]) -> Optional[FailingCommit]:
+def failing_commit(commits: BaseCommits, fixed_at: str, accepted: Mapping[int, int],
+                   now: float) -> Optional[FailingCommit]:
     """The FailingCommit of the failing stretch among <commits>, a base's
     newest, the last fix merged by <fixed_at> (failing_stretch): its newest
     commit with an Actions run, behind any of its checks, that counts as rerun,
-    given the <accepted> reruns, else its newest one. It carries those reruns, all
-    of them. None where no commit since that fix fails. Raises GhFailed on a failed
-    read."""
+    given the <accepted> reruns, else its newest one. The stages of its reruns are those
+    at <now>, epoch seconds. None where no commit since that fix fails. Raises GhFailed
+    on a failed read."""
     stretch = list(failing_stretch(commits, fixed_at))
     if not stretch:
         return None
@@ -109,8 +79,11 @@ def failing_commit(commits: BaseCommits, fixed_at: str,
              if any(counts_as_rerun(run, checks, accepted)
                     for run, checks in actions_runs(commits.checks(sha)).items()))
     commit = next(rerun, stretch[0])
-    return FailingCommit(commit, commit_verdict(commits.checks(commit)).failed, stretch[-1],
-                         accepted)
+    failed = commit_verdict(commits.checks(commit)).failed
+    # No unfinished checks are given: a run still in progress is asked for all the same,
+    # and GitHub's refusal is its answer.
+    stages = rerun_stages(failed, [], accepted, now, RERUN_MAX)
+    return FailingCommit(commit, failed, stretch[-1], stages)
 
 
 def unfinished_result(gh, run: int, now: float) -> str:
@@ -127,33 +100,25 @@ def unfinished_result(gh, run: int, now: float) -> str:
     return "The rerun of Actions run %d did not finish within %s." % (run, RERUN_MAX_WORDS)
 
 
-def unshown_result(run: int, accepted_at: int, now: float) -> str:
-    """What the rerun of Actions run <run>, which GitHub accepted at <accepted_at> and
-    does not show, came to at <now>, both epoch seconds: "" while it is waited for, for
-    RERUN_MAX seconds."""
-    if now - accepted_at < RERUN_MAX:
-        return ""
-    return "GitHub accepted the rerun of Actions run %d but showed none within %s." % (
-        run, RERUN_MAX_WORDS)
-
-
 def rerun_results(gh, failing: FailingCommit, refused: Mapping[int, str],
                   now: float) -> Optional[List[str]]:
     """What the one rerun of the checks of <failing> came to at <now>, epoch
     seconds, a sentence for each Actions run and for each check outside
-    Actions, once every run counts as rerun, given the accepted reruns of <failing>,
-    or is one of those <refused>, by GitHub's reason; None while a rerun is still
-    running or, being accepted, is waited for to show. Raises GhFailed on a failed
-    read."""
+    Actions, once no run is due but those <refused>, by GitHub's reason; None while a
+    rerun is still running or, being accepted, is waited for to show. Raises GhFailed on
+    a failed read."""
     results = []
-    for run, checks in actions_runs(failing.checks).items():
+    for run, stage in failing.stages.items():
         if run in refused:
             result = ("Actions run %d was not rerun: GitHub refused: %s"
                       % (run, code_span(refused[run])))
-        elif any(map(being_rerun, checks)):
+        elif stage is RerunStage.RUNNING:
             result = unfinished_result(gh, run, now)
-        elif run in failing.accepted and not any(map(was_rerun, checks)):
-            result = unshown_result(run, failing.accepted[run], now)
+        elif stage is RerunStage.NOT_SHOWN_YET:
+            result = ""
+        elif stage is RerunStage.NOT_SHOWN_IN_TIME:
+            result = ("GitHub accepted the rerun of Actions run %d but showed none within %s."
+                      % (run, RERUN_MAX_WORDS))
         else:
             result = "The failed jobs of Actions run %d were rerun once and failed again." % run
         if not result:
