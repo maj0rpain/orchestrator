@@ -5,6 +5,7 @@ orch-quick-implement SKILL.md lifts it, and so does a turn's prompt naming
 /orch-quick-implement (ADR-0072)."""
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -41,6 +42,24 @@ def test_another_skill_leaves_the_marker_alone(hook_env):
 
     assert quick_implement.main(skill_event("mattpocock-skills:tdd", "s1"), hook_env) \
         == ("", "", 0)
+    assert grilling.exists()
+
+
+def test_a_skill_name_spelled_through_an_escape_deletes_the_marker(hook_env):
+    grilling = marker(hook_env)
+    payload = skill_event("orchestrator:orch-quick-implement", "s1").replace(
+        "orch-quick-implement", "orch\\u002dquick\\u002dimplement")
+
+    assert quick_implement.main(payload, hook_env) == ("", "", 0)
+    assert not grilling.exists()
+
+
+def test_another_skill_naming_it_in_its_arguments_leaves_the_marker_alone(hook_env):
+    grilling = marker(hook_env)
+    fields = json.loads(skill_event("mattpocock-skills:tdd", "s1"))
+    fields["tool_input"]["args"] = "then /orch-quick-implement"
+
+    assert quick_implement.main(json.dumps(fields), hook_env) == ("", "", 0)
     assert grilling.exists()
 
 
@@ -102,6 +121,18 @@ def test_on_antigravity_a_read_through_a_symlink_to_the_plugin_lifts_the_guard(
     assert not grilling_marker.exists()
 
 
+def test_on_antigravity_a_read_through_an_alias_not_naming_the_skill_lifts_nothing(
+        tmp_path, agy_env):
+    grilling_marker = marker(agy_env, session="a3")
+    alias = tmp_path / "alias.md"
+    alias.symlink_to(OWN_SKILL)
+    payload = agy_read(alias, "a3")
+
+    assert "orch-quick-implement" not in payload and "\\u" not in payload
+    assert quick_implement.main(payload, agy_env) == ("", "", 0)
+    assert grilling_marker.exists()
+
+
 @pytest.mark.parametrize("path, tool", [
     ("/elsewhere/checkout/skills/orch-quick-implement/SKILL.md", "read_file"),
     (OWN_SKILL, "view_file"),
@@ -137,7 +168,11 @@ def test_on_antigravity_a_prompt_not_naming_it_as_its_own_word_lifts_nothing(agy
 
 def test_on_antigravity_a_prompt_naming_no_entry_point_builds_no_pattern(agy_env,
                                                                          no_entry_pattern):
-    assert quick_implement.main(agy_prompt("hello", "a7"), agy_env) == ("", "", 0)
+    # A non-ASCII prompt reaches the hook as a \u escape, so it is parsed.
+    payload = agy_prompt("h\u00e9llo", "a7")
+
+    assert "h\\u00e9llo" in payload
+    assert quick_implement.main(payload, agy_env) == ("", "", 0)
 
 
 def test_on_antigravity_a_lift_is_not_undone_by_a_later_call_of_the_same_turn(hook_repo,

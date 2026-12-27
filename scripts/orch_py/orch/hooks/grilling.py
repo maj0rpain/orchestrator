@@ -25,9 +25,8 @@ the names it matches (ENTRY_NAMES or orchestrator:interview for the
 trigger, orch-interview for the pointer check). Each wrapper calls
 core.names_entry_point, which calls the getter only once a plain substring
 test shows the prompt holds one of those names, so most prompts build
-neither. Off
-Antigravity, main first scans the raw stdin text with core.holds_entry_name,
-the same substring test: with no \\u escape, no entry point's name and no
+neither. Off Antigravity, main first tests the raw stdin text with
+core.raw_text_may_hold: with no \\u escape, no entry point's name and no
 plan-confirmed prompt in it, nothing can be sent, so it returns before the
 payload is parsed and loads neither json nor re.
 
@@ -115,10 +114,10 @@ def _nothing_to_send(stdin_text: str, env: Mapping[str, str]) -> bool:
     parsed: it holds no entry point's name, no plan-confirmed prompt and no
     \\u escape, which could spell either. Antigravity is never judged here,
     as a pending planning marker sends with no name in the payload."""
-    if core.payload_host(env) == ANTIGRAVITY or "\\u" in stdin_text:
+    if core.payload_host(env) == ANTIGRAVITY:
         return False
-    return PLAN_CONFIRMED not in stdin_text and \
-        not core.holds_entry_name(stdin_text, ENTRY_NAMES, ORCH_INTERVIEW_COMMAND)
+    return not core.raw_text_may_hold(stdin_text, PLAN_CONFIRMED, ORCH_INTERVIEW_COMMAND,
+                                      *ENTRY_NAMES)
 
 
 class Flow:
