@@ -163,7 +163,7 @@ def test_the_hour_of_a_rerun_shown_running_counts_from_its_own_start(t, capsys):
 # --- the record ---------------------------------------------------------------------
 
 
-def test_with_a_record_that_is_lost_the_run_is_asked_for_once_more(t, capsys):
+def test_with_a_lost_record_the_run_is_asked_for_once_more(t, capsys):
     t.broken(failed(42))
     assert t.tick() == 0
     os.remove(t.path("base-reruns"))

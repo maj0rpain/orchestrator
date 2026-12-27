@@ -13,32 +13,33 @@ whoever asked for it, or once it is an accepted rerun: one GitHub accepted from 
 watcher, whether or not GitHub shows it yet, which can take longer than one tick.
 Once GitHub shows a rerun, only what it shows counts.
 
-The accepted reruns are kept in one record of this clone, <autopilot
-dir>/base-reruns, a JSON object from run id to the epoch seconds GitHub accepted its
-rerun at. A run id is unique in a repo, so one record serves every base branch and
-every merge batch: despite its name, which stays so that an update of the plugin
-loses no rerun in flight, the file holds a batch's runs too. Only the clone's one
-watcher writes it, so it takes no lock. A record that is lost or does not read as one
-holds nothing, and neither does an entry that is no run and epoch or is dated in the
-future: its run is judged by what GitHub shows alone, and the next accepted rerun
-writes the record without it.
+The accepted reruns are kept in the record of accepted reruns, a JSON record of the
+Clone record module (orch/clone_record.py) named base-reruns: an object from run id to
+the epoch seconds GitHub accepted its rerun at. A run id is unique in a repo, so one
+record serves every base branch and every merge batch: despite its name, which stays so
+that an update of the plugin loses no rerun in flight, the file holds a batch's runs
+too. Only the clone's one watcher writes it, so it takes no lock. An entry that is no
+run and epoch, or whose epoch does not hold, costs its own run alone: that run is
+judged by what GitHub shows alone, as every run is while the record holds nothing, and
+the next accepted rerun writes the record without the entry.
 """
 from __future__ import annotations
 
 import enum
-import json
-from typing import Dict, List, Mapping, NamedTuple, Optional, Sequence
+from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Sequence
 
-from orch.autopilot_session import autopilot_dir
 from orch.base_ci import being_rerun, was_rerun
 from orch.ci import linked_run
-from orch.common import (file_write_atomic, is_positive_int, json_object, read_text, stdout_write,
-                         warn)
+from orch.clone_record import JsonRecord, epoch_holds
+from orch.common import is_positive_int, stdout_write, warn
 from orch.gh import CommitCheck, GhFailed, gh_reason
 from orch.tick_step import TickRun, github_paused
 
 # How long an accepted rerun is kept on record, in seconds.
 KEPT_FOR = 24 * 3600
+# The most digits of an Actions run, as many as a 64-bit number has: a longer number is no
+# run, and int may refuse it.
+RUN_DIGITS = 20
 
 
 # --- the stage of a rerun -------------------------------------------------------
@@ -152,17 +153,29 @@ def failed_jobs_rerun(tick_run: TickRun, fails: str, runs: Sequence[int]) -> Rer
 # --- the record of the accepted reruns ------------------------------------------
 
 
-def _record_path(main: str) -> str:
+def _is_run(text: str) -> bool:
+    """Whether <text>, an entry's key, spells an Actions run: a number above zero."""
+    # The length first: is_positive_int hands the text to int.
+    return len(text) <= RUN_DIGITS and is_positive_int(text)
+
+
+def _reruns_in(kept: Any) -> Dict[int, int]:
+    """The epoch of each Actions run that the JSON value <kept> gives, an entry that is
+    no run and epoch left out. Raises AttributeError where <kept> is no object."""
+    return {int(run): since for run, since in kept.items()
+            if _is_run(run) and type(since) is int}
+
+
+def _reruns_record(main: str) -> JsonRecord[Dict[int, int]]:
     """The record of the accepted reruns under the main checkout <main>."""
-    return autopilot_dir(main) + "/base-reruns"
+    return JsonRecord(main, "record of accepted reruns", "base-reruns", _reruns_in)
 
 
 def accepted_reruns(main: str, at: int) -> Dict[int, int]:
     """The accepted reruns on record under <main>, as read at the epoch <at>: by
     Actions run, when GitHub accepted its rerun."""
-    kept = json_object(read_text(_record_path(main)) or "")
-    return {int(run): since for run, since in kept.items()
-            if is_positive_int(run) and type(since) is int and 0 < since <= at}
+    kept = _reruns_record(main).read() or {}
+    return {run: since for run, since in kept.items() if epoch_holds(since, at)}
 
 
 def _record_add(main: str, runs: Sequence[int], at: int) -> None:
@@ -172,7 +185,4 @@ def _record_add(main: str, runs: Sequence[int], at: int) -> None:
     kept = {run: since for run, since in accepted_reruns(main, at).items()
             if at - since <= KEPT_FOR}
     kept.update(dict.fromkeys(runs, at))
-    path = _record_path(main)
-    if not file_write_atomic(path, json.dumps(kept) + "\n"):
-        warn("could not write the record of accepted reruns %s: the runs just rerun are judged by"
-             " what GitHub shows" % path)
+    _reruns_record(main).keep(kept, "the runs just rerun are judged by what GitHub shows")

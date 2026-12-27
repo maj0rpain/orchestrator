@@ -933,13 +933,22 @@ def rewritten(text):
     return lambda t: t.put("batch-suspects", text)
 
 
+def test_the_suspects_of_a_record_in_the_format_on_disk_are_split(t):
+    for pr in (11, 12, 13, 14):
+        t.approved(pr - 10, pr)
+    t.put("batch-suspects",
+          '{"main": [[1, 11, "%s"], [2, 12, "%s"], [3, 13, "%s"], [4, 14, "%s"]]}\n'
+          % tuple(head_of(pr) for pr in (11, 12, 13, 14)))
+
+    t.ticks(1)
+    assert t.built == [[11, 12]]
+
+
 @pytest.mark.parametrize("lose", [
     lambda t: rm_rf_or_raise(t.path("batch-suspects")),
-    rewritten("{"),
     rewritten('{"main": [[1, 11]]}'),
     rewritten('{"main": [["1", 11, "%s"]]}' % head_of(11)),
-    rewritten("[]"),
-], ids=["lost", "cut off", "no head", "no number", "of another shape"])
+], ids=["lost", "no head", "no number"])
 def test_with_a_lost_record_of_the_suspects_a_full_batch_is_tried_again(t, lose):
     suspects(t, 11, 12, 13, 14)
     lose(t)

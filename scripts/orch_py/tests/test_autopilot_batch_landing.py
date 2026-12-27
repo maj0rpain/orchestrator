@@ -16,8 +16,9 @@ from orch.gh import GhFailed
 from orch.gh_fake import FakeGh
 from test_autopilot_merge import LABEL, record_text
 from test_autopilot_merge_batch import Batches, ready
-from test_autopilot_merge_queue import MERGE_COMMIT, OLDEST, TIP, fixture_at_tip
-from test_autopilot_tick import TickCountingGh, assert_untouched, head_of
+from test_autopilot_merge_queue import HOUR, MERGE_COMMIT, OLDEST, TIP, fixture_at_tip
+from test_autopilot_session import refuse_replace_onto
+from test_autopilot_tick import NOW, TickCountingGh, assert_untouched, head_of
 
 
 class Landings(Batches):
@@ -192,9 +193,8 @@ def untitled(t, batch):
 
 @pytest.mark.parametrize("lose", [
     lambda t, batch: rm_rf_or_raise(t.path("batch-landing")),
-    lambda t, batch: t.put("batch-landing/%d" % batch, "{"),
     untitled,
-], ids=["gone", "unreadable", "a PR with no title"])
+], ids=["gone", "a PR with no title"])
 def test_a_lost_record_costs_only_the_comments_still_missing(t, capsys, lose):
     batch = ready(t, capsys)
     t.seed.fail_times("adapter_pr_comment", 1, "HTTP 502")
@@ -204,6 +204,54 @@ def test_a_lost_record_costs_only_the_comments_still_missing(t, capsys, lose):
     assert t.tick() == 0
     assert [t.notes(pr) for pr in (12, 13, 14)] == [[], [merged_note(batch)], [merged_note(batch)]]
     assert t.kept("batch-landing") == []
+
+
+def test_an_unreadable_record_is_warned_of_and_dropped(t, capsys):
+    t.put("batch-landing/50", "{")
+
+    assert t.tick() == 0
+    assert capsys.readouterr().err == (
+        "orch: could not read the landing record %s: what was owed to the PRs of the batch PR #50"
+        " is given up\n" % t.path("batch-landing/50"))
+    assert t.kept("batch-landing") == []
+
+
+def test_a_record_that_cannot_be_written_is_warned_of_and_the_batch_merged_and_told(
+        t, capsys, monkeypatch):
+    batch = ready(t, capsys)
+    path = t.path("batch-landing/%d" % batch)
+    refuse_replace_onto(monkeypatch, path)
+
+    assert t.tick() == 0
+    assert t.merged(12, 13, 14, batch) == [True] * 4
+    assert [t.notes(pr) for pr in (12, 13, 14)] == [[merged_note(batch)]] * 3
+    # Written before the merge, and again once the comments are posted.
+    assert capsys.readouterr().err == (
+        "orch: could not write the landing record %s: a PR of the batch PR #%d may get no comment"
+        " or stay open\n" % (path, batch)) * 2
+
+
+def test_records_that_cannot_be_listed_are_warned_of(t, capsys):
+    # A file in the folder's place, which holds no names.
+    t.put("batch-landing", "")
+
+    assert t.tick() == 0
+    assert capsys.readouterr().err == (
+        "orch: could not list the landing records in %s: Not a directory - the next tick tries"
+        " again\n" % t.path("batch-landing"))
+
+
+def test_a_record_dated_in_the_future_is_kept_and_the_comments_it_owes_are_posted(t, capsys):
+    batch = ready(t, capsys)
+    assert t.tick(gh_class=unanswered(t, merges=True)) == 0
+    record = json.loads(t.text("batch-landing/%d" % batch))
+    t.put("batch-landing/%d" % batch, json.dumps({**record, "at": NOW + HOUR}))
+    capsys.readouterr()
+
+    assert t.tick() == 0
+    assert [t.notes(pr) for pr in (12, 13, 14)] == [[merged_note(batch)]] * 3
+    assert t.kept("batch-landing") == [str(batch)]
+    assert capsys.readouterr().err == ""
 
 
 # --- a PR GitHub still shows open -------------------------------------------------

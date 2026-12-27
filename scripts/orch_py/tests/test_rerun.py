@@ -168,6 +168,15 @@ def test_an_entry_of_no_run_costs_no_other(t):
     assert t.accepted() == {42: AT - 60}
 
 
+def test_an_entry_whose_run_has_5000_digits_is_skipped_and_the_others_hold(t, capsys):
+    t.on_record(("1" * 5000, AT - 60), ("42", AT - 60))
+    assert t.accepted() == {42: AT - 60}
+
+    t.ask(43)
+    assert json.loads(t.text("base-reruns")) == {"42": AT - 60, "43": AT}
+    assert capsys.readouterr().err == ""
+
+
 def test_a_record_that_cannot_be_written_is_warned_of_and_left_as_it_was(
         t, monkeypatch, capsys):
     t.on_record(("43", AT - 60))
