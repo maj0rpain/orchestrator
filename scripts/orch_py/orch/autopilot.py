@@ -72,11 +72,12 @@ posts the text it read then, where bash left the file to gh at the post. (10)
 `sync-finish` and `sync-dropped` first move the PR's merge approval to the
 pushed commit, warning when that fails, where bash knew no approval. (11)
 `watch` holds its pidfile by a lock, so its refusal may name no pid and a failed
-lock is a death of its own, where bash went by the pidfile's record alone; and a
-tick that refuses TERM is a death naming its pid, where bash ignored it. A
-pidfile that cannot be written, like a run record `run` cannot write, ends the
-verb with an `orch:` line naming the file, where bash showed the shell's own
-error.
+lock is a death of its own, where bash went by the pidfile's record alone;
+checkouts that cannot be read are a death before its first tick, unless a stop
+came by then, where bash ran on while each tick failed; and a tick that refuses
+TERM is a death naming its pid, where bash ignored it. A pidfile that cannot be
+written, like a run record `run` cannot write, ends the verb with an `orch:`
+line naming the file, where bash showed the shell's own error.
 
 The records and the pauses: (12) a claim is told as this clone's by its claim
 identity, where bash went by the hostname alone (ORCH_HOST_ID replaces either),
@@ -155,9 +156,9 @@ claims held, and their helpers are the Tick step module's (orch/tick_step.py),
 those ported from bash among them; their departures are named here.
 
 The orch.sh children it starts: the watch's fresh `orch.sh autopilot tick` per
-tick and `orch.sh autopilot tick --queue` every 15 seconds between two, a
-tick's init, `base set --flow` and redo in a side checkout, its runs, and a
-run's `verification stop`.
+tick and, between two, `orch.sh autopilot tick --queue` at each 15-second mark
+that finds the look record (orch/queue_look.py) there, a tick's init, `base set
+--flow` and redo in a side checkout, its runs, and a run's `verification stop`.
 """
 from __future__ import annotations
 
@@ -192,7 +193,7 @@ from orch.breakage_end import (DUPLICATE_KIND, Work, aftermath, base_stop_holds,
 from orch.breakage_issue import (BROKEN_LABEL, BROKEN_LABEL_ENTRY, BUG, BreakageIssue,
                                  breakage_body, breakage_issue_of, breakage_labels,
                                  breakage_read, breakage_title)
-from orch.checkout import checkout_has_flow, main_checkout_or_die
+from orch.checkout import checkout_has_flow, checkouts_unreadable, main_checkout_or_die
 from orch.ci import (FAILING_BUCKETS, VERDICT_FAILING, VERDICT_RUNNING, ci_counted_failed,
                      ci_grace_or_die)
 from orch.ci_stop import ci_stop_detail, fix_ci_stop_detail
@@ -229,8 +230,8 @@ from orch.merged_close import close_missed_issues
 from orch.needs_human import may_need_human, pending_of
 from orch.phases import PHASES, STAGES
 from orch.plugin_manifest import plugin_version
-from orch.queue_look import (LookRecord, WaitedPr, look_ends_wait, look_record_read,
-                             look_record_remove, look_record_write)
+from orch.queue_look import (LookRecord, WaitedPr, look_ends_wait, look_record_path,
+                             look_record_read, look_record_remove, look_record_write)
 from orch.queue_status import DoneListing
 from orch.queue_steps import queue_steps
 from orch.repo import REPO_REMEDY, RepoPin, owner_name
@@ -298,8 +299,9 @@ def setting_variable(name: str) -> str:
 
 # The seconds watch waits between ticks unless --every names others.
 AUTOPILOT_WATCH_EVERY_DEFAULT = 60
-# The seconds between two starts of `tick --queue` in watch's pause between two
-# ticks. No setting names others.
+# The seconds between two checks for the look record in watch's pause between two
+# ticks, each starting `tick --queue` where the record is there. No setting names
+# others.
 AUTOPILOT_WATCH_QUEUE_EVERY = 15
 
 # The git config section every setting lives under, and the pattern that
@@ -953,12 +955,14 @@ def orch_sh() -> str:
 
 
 class Watch:
-    """One watch: the run it serves, the armed wakeup it waits through, and
-    the tick it holds, a full one or the queue's alone, None between them."""
+    """One watch: the run it serves, the armed wakeup it waits through, the
+    path of the look record it checks for between two ticks, and the tick it
+    holds, a full one or the queue's alone, None between them."""
 
-    def __init__(self, ap: Autopilot, wakeup: Wakeup) -> None:
+    def __init__(self, ap: Autopilot, wakeup: Wakeup, look_record: str) -> None:
         self.ap = ap
         self.wakeup = wakeup
+        self.look_record = look_record
         self.tick = None
 
     def until_stopped(self, every: int) -> None:
@@ -977,26 +981,37 @@ class Watch:
 
     def stopped_in_pause(self, every: int) -> bool:
         """The pause between two ticks, <every> seconds from now: whether a
-        wait in it read a stop. In it `tick --queue` is started every
-        AUTOPILOT_WATCH_QUEUE_EVERY seconds, one that fails warned of, and
-        its run counts into the pause. One that runs past the next start, or
-        past the pause's end, is waited for, and what is due then follows at
-        once."""
+        wait in it read a stop. In it a look is due every
+        AUTOPILOT_WATCH_QUEUE_EVERY seconds, which starts `tick --queue` only
+        while there is something to look at (stopped_in_look), and its run
+        counts into the pause. One that runs past the next look, or past the
+        pause's end, is waited for, and what is due then follows at once."""
         pause_start = self.wakeup.now()
         tick_due = pause_start + every
         queue_due = pause_start + AUTOPILOT_WATCH_QUEUE_EVERY
         while queue_due < tick_due:
             if self.stopped_before(queue_due):
                 return True
-            started_at = self.wakeup.now()
-            stops, status = self.tick_status("--queue")
-            if stops:
+            looked_at = self.wakeup.now()
+            if self.stopped_in_look():
                 return True
-            if status != 0:
-                warn("autopilot watch: the look at the merge queue failed (exit %d); the next"
-                     " tick sees to it" % status)
-            queue_due = max(started_at + AUTOPILOT_WATCH_QUEUE_EVERY, self.wakeup.now())
+            queue_due = max(looked_at + AUTOPILOT_WATCH_QUEUE_EVERY, self.wakeup.now())
         return self.stopped_before(tick_due)
+
+    def stopped_in_look(self) -> bool:
+        """One look at the merge queue: runs `tick --queue`, one that fails
+        warned of, where the look record is there, and starts nothing where it
+        is not. Whether the wait for it read a stop. Only a regular file is a
+        record: anything else at its path, or a path that cannot be checked,
+        counts as none, silently, since it costs only looks and a tick warns
+        of a record it cannot write."""
+        if not os.path.isfile(self.look_record):
+            return False
+        stops, status = self.tick_status("--queue")
+        if status != 0:
+            warn("autopilot watch: the look at the merge queue failed (exit %d); the next"
+                 " tick sees to it" % status)
+        return bool(stops)
 
     def stopped_before(self, due: float) -> bool:
         """Sleeps through the wakeup until its clock reads <due>, not at all
@@ -1039,31 +1054,42 @@ class Watch:
 
 def watch_verb(ap: Autopilot, every: int) -> int:
     """Repeats tick every <every> seconds until interrupted, bash
-    autopilot_watch, after the gate, with `tick --queue` every 15 seconds
-    between two ticks, which bash had not. Holds the clone's watch pidfile by
-    the watch lock for its whole loop (liveness.watch_begin): refuses while
-    another watch of this clone holds it or is alive, replaces a pidfile
-    whose process is gone, reports a failed tick on stderr and carries on.
-    It then arms the wakeup and installs do-nothing INT and TERM handlers,
-    so a stop is read from the waits for each tick, `tick --queue` among
-    them, and the sleeps between them, which a signal that has already
-    arrived still cuts short, and nothing raises between starting a tick and
-    holding it. On INT or TERM
-    it releases its pidfile, TERMs the tick it holds and waits for it, or
-    ends its sleep, and exits 0; a second signal changes nothing. A refused
-    TERM dies with exit 1, naming the tick's pid and the error, without the
-    wait. On every exit it restores the previous handlers, then leaves the
-    wakeup, then releases its pidfile: on any other exit, and when the
-    wakeup cannot be armed, whose error passes on. Releasing removes only the pidfile this
-    watch holds, and a second release does nothing. Each tick is a fresh
-    orch.sh process, so a tick that dies takes nothing else with it."""
+    autopilot_watch, after the gate, with a check for the look record
+    (orch/queue_look.py) every 15 seconds between two ticks, which starts
+    `tick --queue` where the record is there and which bash had not. Holds
+    the clone's watch pidfile by the watch lock for its whole loop
+    (liveness.watch_begin): refuses while another watch of this clone holds
+    it or is alive, replaces a pidfile whose process is gone, reports a
+    failed tick on stderr and carries on. It then arms the wakeup and
+    installs do-nothing INT and TERM handlers, so a stop is read from the
+    waits for each tick, `tick --queue` among them, and the sleeps between
+    them, which a signal that has already arrived still cuts short, and
+    nothing raises between starting a tick and holding it. Under them,
+    before the first tick, it reads the main checkout, once for the whole
+    watch, and dies where the checkouts cannot be read, unless a stop came
+    by then. On INT or TERM it releases its pidfile, TERMs the tick it holds
+    and waits for it, or ends its sleep or that failed read, and exits 0; a
+    second signal changes nothing. A refused TERM dies with exit 1, naming
+    the tick's pid and the error, without the wait. On every exit it
+    restores the previous handlers, then leaves the wakeup, then releases
+    its pidfile: on any other exit, and when the wakeup cannot be armed,
+    whose error passes on. Releasing removes only the pidfile this watch
+    holds, and a second release does nothing. Each tick is a fresh orch.sh
+    process, so a tick that dies takes nothing else with it."""
     gate(ap)
     pidfile_hold = liveness.watch_begin(liveness.watch_pidfile(ap.git), ap.env)
     if pidfile_hold is None:
         return 1
     try:
         with ap.wakeup() as wakeup, stops_recorded():
-            watch = Watch(ap, wakeup)
+            main = ap.git.main_checkout()
+            if main is None:
+                # A Ctrl-C reaches the read's git process too and fails the
+                # read, so a recorded stop is that failure's cause.
+                if wakeup.sleep(0):
+                    return 0
+                checkouts_unreadable()
+            watch = Watch(ap, wakeup, look_record_path(main))
             watch.until_stopped(every)
             liveness.watch_end(pidfile_hold)
             watch.stop_tick()
@@ -2654,9 +2680,9 @@ def tick_verb(ap: Autopilot) -> int:
     steps are over and once all is, a tick a pause ended early included, but at no
     end of one that dies; nothing about it stops the tick. The look record
     (orch/queue_look.py), which `tick --queue` reads, is removed as the tick starts
-    and written once it is over, but not by one that dies or leaves a GitHub or early
-    pause holding (github_or_early_held); a base it says has yet to settle stays in it
-    until a step finds the base settled."""
+    and written once it is over where it left something to look at, but not by one that
+    dies or leaves a GitHub or early pause holding (github_or_early_held); a base it
+    says has yet to settle stays in it until a step finds the base settled."""
     settings, main = tick_set_up(ap)
     status = status_file_of(ap, main, settings.cap, settings.slots)
     status.begin()
@@ -2705,10 +2731,10 @@ def queue_tick_verb(ap: Autopilot) -> int:
     and nothing else of one. The GitHub limit pause and the early pauses hold
     it (github_or_early_held), silently, with the record left as it is; a usage pause does
     not. With no PR to look at and no base settled it makes no GitHub call. With anything to
-    look at it removes the record before it looks and writes it again as it
-    ends, so one that dies leaves nothing to look at. A PR whose look failed, or
-    started the queue part, is done with until the next tick, whatever the queue
-    part says of it, and a base found settled starts it once. The status file is
+    look at it removes the record before it looks and, where anything is left to
+    look at, writes it again as it ends, so one that dies leaves nothing to look
+    at. A PR whose look failed, or started the queue part, is done with until the
+    next tick, whatever the queue part says of it, and a base found settled starts it once. The status file is
     written as that part is over, its merge_queue alone (StatusFile.queue_part_over),
     and left alone where there was none."""
     settings, main = tick_set_up(ap)
