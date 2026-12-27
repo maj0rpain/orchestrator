@@ -87,7 +87,7 @@ import os
 import time
 
 from orch.hooks import core
-from orch.host import ANTIGRAVITY, JUNIE
+from orch.host import ANTIGRAVITY, HOSTS, JUNIE
 from orch.jq import JQ_WHITESPACE, JqUnreadable, jq_alternative, jq_field
 
 TYPE_CHECKING = False
@@ -353,7 +353,8 @@ def _applies(call) -> bool:
     """Whether agy's tool call <call> is a run_command whose CommandLine
     holds APPLY. Raises JqUnreadable on a call or args that is no object."""
     command = jq_field(jq_field(call, "args"), "CommandLine")
-    return jq_field(call, "name") == core.ANTIGRAVITY_SHELL_TOOL and APPLY in core.jq_text_or_empty(command)
+    return (jq_field(call, "name") == HOSTS[ANTIGRAVITY].shell_tool
+            and APPLY in core.jq_text_or_empty(command))
 
 
 def agy_scan(transcript: str) -> Optional[Tuple[str, List[str]]]:
@@ -520,7 +521,7 @@ def main(stdin_text: str, env: Mapping[str, str],
         return core.Result()
     payload = core.read_payload(stdin_text, env)
     # Not on Junie, whose pass line's nudge is the whole enforcement there.
-    if payload.host == JUNIE or payload.tool != core.ASK_TOOLS[payload.host]:
+    if payload.host == JUNIE or payload.tool != HOSTS[payload.host].ask_tool:
         return core.Result()
     view = _check_host_transcript(payload, env, sleep)
     if view is None:

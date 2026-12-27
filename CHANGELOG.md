@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.15.30
+
+Each host's tool names now stand on its row of the host table, `HOSTS` in `scripts/orch_py/orch/host.py`: its ask tool and, for Antigravity, its read, shell, write and edit tools (#7001). The hooks, the agent noun's tool map and the docs linter read them from there; before, each spelled its own copies. A new test compares the tool matchers of Antigravity's root `hooks.json` with that row, so a name changed on one side alone fails the suite. What the hooks answer, what an agent copy holds and what the docs linter reports do not change.
+
 ## 7.15.29
 
 A command that keeps the plugin's directories out of `git status` now refuses, with `orch: could not find the clone's git common directory`, when git does not say where that directory is (#6987). Before, on a git older than 2.31, which has no `--path-format` option, it wrote the exclude lines into a junk directory it made in the checkout and reported success. When the read failed, it tried to write `/info/exclude`. Doctor's git-exclude check now warns that the lines are missing even when such a junk file holds them, and the edit guard no longer takes git's unusable answer for a path. A junk directory an earlier run left is not removed. Where git names the directory, nothing changes.

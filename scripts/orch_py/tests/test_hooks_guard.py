@@ -42,7 +42,8 @@ def assert_denied(reason, expected):
     elif kind == "agy_source":
         assert "'%s' should not be edited yet." % rel in reason
         assert "/orch-flow" in reason
-        assert "%s/skills/orch-quick-implement/SKILL.md" % PLUGIN_ROOT in reason
+        assert ("read %s/skills/orch-quick-implement/SKILL.md with the read_file tool."
+                % PLUGIN_ROOT) in reason
     elif kind == "agy_flow_state":
         assert "'%s' is flow state" % rel in reason
         assert "run /orch-flow." in reason
