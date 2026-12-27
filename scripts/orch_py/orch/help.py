@@ -1361,8 +1361,9 @@ orch.sh - deterministic operations for the orchestrator flow
                               (close-fixed) or as not planned labelled wontfix,
                               or label it with that state, keeping
                               review:<severity> and leaving exactly the one
-                              category - created only where missing, never
-                              with --force. --category is required on the open
+                              category - the outcome's label and the category
+                              each created only where missing, never with
+                              --force. --category is required on the open
                               outcomes and refused on the closing ones; state
                               labels are the repo's names for the roles
   finding-triage bundle --title <t> --body-file <f> --state <ready-for-agent|ready-for-human>
@@ -1370,9 +1371,9 @@ orch.sh - deterministic operations for the orchestrator flow
   finding-triage bundle --into <B> <member>...
                               group already-triaged filed findings: create
                               one bundle issue, titled <t> with <f> as its
-                              body, labelled finding-bundle (created where
-                              missing), the state and the category - never a
-                              review: label - and print its number; then
+                              body, labelled finding-bundle, the state and the
+                              category, each created only where missing -
+                              never a review: label - and print its number; then
                               comment each member "Bundled into #B" under the
                               AI disclaimer and close it as a duplicate of the
                               bundle (gh 2.102 or newer), keeping its labels.
