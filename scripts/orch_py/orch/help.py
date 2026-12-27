@@ -1161,10 +1161,15 @@ orch.sh - deterministic operations for the orchestrator flow
                               start a standalone spec review of issue <n>:
                               refuse while an active flow holds <n> - at spec
                               (pointing at next) or at implement or review
-                              (pointing at redo) - and otherwise empty
-                              .orchestrator/spec-review/<n>/ and print its
-                              path. --carry, on rounds 2 and later, keeps
-                              its map-implementability.md and settled.md
+                              (pointing at redo) - or while its directory
+                              holds a round whose apply died, naming the
+                              resume and how to drop it; otherwise
+                              git-exclude .orchestrator/ in the clone's shared
+                              info/exclude, empty .orchestrator/spec-review/<n>/
+                              and print its path, warning what landed when the
+                              round there cannot be resumed. --carry, on rounds
+                              2 and later, keeps its map-implementability.md
+                              and settled.md
                               through the wipe, each when it exists. Either
                               way the directory then holds a new round-token,
                               the lens wait's own file.
