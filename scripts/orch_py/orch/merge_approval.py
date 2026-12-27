@@ -804,7 +804,11 @@ class Approver:
         having written nothing."""
         if base_holds(git, seen.pr.base, seen.pr.head_oid):
             return ""
-        return self.comment(seen.number, "its withdrawal", text) or self.label_off(seen)
+        unposted = self.comment(seen.number, "its withdrawal", text)
+        if unposted:
+            return unposted
+        # A `return` of its own, since the call writes: it takes the label off the PR.
+        return self.label_off(seen)
 
     def label_off(self, seen: Seen) -> str:
         """Takes the label off the PR of <seen>, whose withdrawal is posted,
