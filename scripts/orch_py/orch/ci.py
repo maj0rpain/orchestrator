@@ -399,10 +399,12 @@ class CiCall:
         """The PR's refs read; a failed read leaves the head "" and gh's
         stderr in <unread>, None after a read that worked."""
         try:
-            self.head, self.head_ref, self.base = self.gh.pr_refs(self.n)
+            read = self.gh.pr_state_refs(self.n)
         except GhFailed as failed:
             self.head = ""
             self.unread = failed.stderr
+            return
+        self.head, self.head_ref, self.base = read.head_oid, read.head, read.base
 
     def unread_verdict(self) -> Optional[Verdict]:
         """The `unreachable` Verdict, gh's reason in its detail, the call

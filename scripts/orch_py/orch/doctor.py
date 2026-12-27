@@ -331,10 +331,10 @@ def flow_pr_read(gh, recorded: str) -> "PrRead":
     read once through <gh>; gh's stderr in place of both where it does not
     answer."""
     try:
-        state, draft = gh.pr_state_draft(recorded_number(recorded))
+        read = gh.pr_state_refs(recorded_number(recorded))
     except GhFailed as failed:
         return PrRead("", False, failed.stderr)
-    return PrRead(state, draft, "")
+    return PrRead(read.state, read.draft, "")
 
 
 # The state keys the flow checks read, in the probe's one read.

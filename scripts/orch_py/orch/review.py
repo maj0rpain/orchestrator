@@ -324,14 +324,14 @@ def base_ci_verdict(gh, git, pr: int) -> Verdict:
     commits is; none, none of the base's newest commits has a check; running,
     one of the two still runs some; and green."""
     try:
-        head, branch, base = gh.pr_refs(pr)
-        base_now = base_ci_read(gh, git, base)
+        read = gh.pr_state_refs(pr)
+        base_now = base_ci_read(gh, git, read.base)
         failed = ci_counted_failed(gh, pr)
-        contains = contained_commit(git, base_now.tip, pr, head)
-        pr_commits = base_commits_of(gh, base_now.commits, pr, head, contains, failed)
+        contains = contained_commit(git, base_now.tip, pr, read.head_oid)
+        pr_commits = base_commits_of(gh, base_now.commits, pr, read.head_oid, contains, failed)
         verdict = _verdict_of(base_now, base_commits_ci(base_now.commits, pr_commits))
         if verdict.word != VERDICT_GREEN and is_fix_among(
-                open_breakage_issues(gh), flow_issue_of(branch), base):
+                open_breakage_issues(gh), flow_issue_of(read.head), read.base):
             return Verdict(VERDICT_GREEN)
     except GhFailed as failure:
         return ci_unreachable(gh_reason(failure.stderr))
