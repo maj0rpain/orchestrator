@@ -1205,14 +1205,13 @@ def backstop_line(log: str) -> str:
     return lines[-1] if lines else ""
 
 
-def dead_session(main: str, claim: ClaimRow, backstop: str) -> Optional[history.HistoryLine]:
+def dead_session(claim: ClaimRow, log: str, backstop: str) -> Optional[history.HistoryLine]:
     """The history line of the session whose wrapper died holding <claim>,
-    <backstop> the backstop line of the newest session log of the claim's
-    issue and phase: failed, from the start the name of the claim's log
-    (liveness.claim_log) gives to its last change, with no title, as the tick
-    has none. None when the claim's run started no session: the claim has no
-    log, or the backstop line says that no session ran."""
-    log = liveness.claim_log(main, claim.issue, claim.phase, claim.started)
+    <log> the claim's own session log (liveness.claim_log), "" when it has
+    none, and <backstop> that log's backstop line: failed, from the start the
+    log's name gives to its last change, with no title, as the tick has none.
+    None when the claim's run started no session: the claim has no log, or
+    the backstop line says that no session ran."""
     started_at = liveness.log_start(log)
     if started_at is None:
         return None
@@ -1233,7 +1232,8 @@ def cleanup_stale(tick_run: TickRun, claims, labels_check: Callable[[], None],
     """Stale claims released, bash autopilot_cleanup_stale: every claim of
     <claims> - as read when the tick began - held by this clone (its claim identity,
     standing.host_id) whose process is gone (liveness's to name) is a
-    failure stop, quoting its session log's backstop line when it has one,
+    failure stop, naming the claim's own session log (liveness.claim_log),
+    never an earlier session's, and quoting its backstop line when it has one,
     and both of the issue's records go with the claim. The tick's
     <labels_check> runs just before each stop, ahead of its stop record, so
     a check that dies ends the tick with the claim held, the issue not
@@ -1270,7 +1270,7 @@ def cleanup_stale(tick_run: TickRun, claims, labels_check: Callable[[], None],
         unknown = " - no exit code is known"
         detail = ("the session's process (pid %s) is gone and the claim was never released%s"
                   % (gone_pid or "unknown", unknown))
-        log = liveness.latest_log(main, claim.issue, claim.phase)
+        log = liveness.claim_log(main, claim.issue, claim.phase, claim.started)
         backstop = backstop_line(log) if log else ""
         if backstop:
             detail = '%s - the session log says: "%s"' % (
@@ -1279,7 +1279,7 @@ def cleanup_stale(tick_run: TickRun, claims, labels_check: Callable[[], None],
         tail = ("the next tick tries again; if the issue is gone for good, delete the claim ref"
                 " by hand: git push origin :" + claim_ref(int(claim.issue)))
         labels_check()
-        dead = dead_session(main, claim, backstop)
+        dead = dead_session(claim, log, backstop)
         if dead is not None:
             unrecorded = history.history_add(main, dead, ap.sleep)
             if unrecorded:
