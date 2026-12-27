@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import (ABSENT, CHECKOUT, FOREIGN_BLOCKER, FOREIGN_PARENT_NONE, GH_502, checkout,
+from conftest import (ABSENT, CHECKOUT, FOREIGN_PARENT_NONE, GH_502, checkout,
                       comments_answer, git_repo, labels_doc, move_elsewhere, orch_issue,
                       write_labels_doc)
 from orch import audit, issue
@@ -211,22 +211,17 @@ def test_an_issue_whose_only_blocker_is_closed_is_next(seed, capsys):
     assert capsys.readouterr().out == "110\tClosed blocker\n"
 
 
-def test_with_no_dependency_summary_the_blocked_by_listing_decides(seed, capsys):
-    titled(seed, 120, "No summary, open blocker", "open", "ready-for-agent")
-    titled(seed, 121, "No summary, closed blocker", "open", "ready-for-agent")
-    titled(seed, 122, "Open blocker", "open", "needs-triage")
-    titled(seed, 123, "Closed blocker", "closed", "needs-triage")
-    seed.blocked_by(120, 122)
-    seed.blocked_by(121, 123)
-    seed.no_dependency_summary(120)
-    seed.no_dependency_summary(121)
+def test_next_passes_over_an_issue_with_an_open_blocker_in_another_repository_not_a_closed_one(
+        seed, capsys):
+    titled(seed, 120, "Open blocker elsewhere", "open", "ready-for-agent")
+    titled(seed, 121, "Closed blocker elsewhere", "open", "ready-for-agent")
+    seed.foreign_blocker(120, "other-owner/other-repo", 12)
+    seed.foreign_blocker(121, "other-owner/other-repo", 13)
+    seed.foreign_issue("other-owner/other-repo", 12, "open", "Open there")
+    seed.foreign_issue("other-owner/other-repo", 13, "closed", "Closed there")
 
     assert orch_issue(seed, "next") == 0
-    assert capsys.readouterr().out == "121\tNo summary, closed blocker\n"
-
-    seed.blocked_by(120)
-    assert orch_issue(seed, "next") == 0
-    assert capsys.readouterr().out == "120\tNo summary, open blocker\n"
+    assert capsys.readouterr() == ("121\tClosed blocker elsewhere\n", "")
 
 
 def test_needs_human_and_a_review_label_do_not_stop_an_issue_being_next(seed, capsys):
@@ -256,60 +251,37 @@ def test_a_closed_issue_a_late_listing_still_carries_is_never_next(seed, capsys)
     titled(seed, 160, "Closed a moment ago", "closed", "ready-for-agent")
     titled(seed, 161, "Still open", "open", "ready-for-agent")
     seed.lag("adapter_issues_titled_rows", 1, (
-        '[160,"CLOSED","Closed a moment ago",["ready-for-agent"],"o/r",null,null]\n'
-        '[161,"OPEN","Still open",["ready-for-agent"],"o/r",null,null]'
+        '[160,"CLOSED","Closed a moment ago",["ready-for-agent"],"o/r",[],"o/r",null,null]\n'
+        '[161,"OPEN","Still open",["ready-for-agent"],"o/r",[],"o/r",null,null]'
     ))
 
     assert orch_issue(seed, "next") == 0
     assert capsys.readouterr().out == "161\tStill open\n"
 
 
-@pytest.mark.parametrize("operation, message", [
-    ("adapter_issues_titled_rows", "list the open issues labelled ready-for-agent"),
-    ("adapter_issue_open_blockers", "read the dependency summary of issue #140"),
-])
-def test_a_failed_next_read_exits_2_with_nothing_on_stdout(seed, capsys, operation, message):
+def test_a_failed_next_listing_exits_2_with_nothing_on_stdout(seed, capsys):
     titled(seed, 140, "Only", "open", "ready-for-agent")
-    seed.fail(operation, GH_502)
+    seed.fail("adapter_issues_titled_rows", GH_502)
 
     assert orch_issue(seed, "next") == 2
     assert capsys.readouterr() == (
-        "", "orch: gh could not %s: HTTP 502: Bad Gateway\n" % message
-    )
+        "", "orch: gh could not list the open issues labelled ready-for-agent:"
+            " HTTP 502: Bad Gateway\n")
 
 
-def test_next_makes_no_per_issue_read_of_a_sub_issue(seed, capsys):
+def test_next_makes_no_per_issue_read(seed, capsys):
     titled(seed, 141, "Sub", "open", "ready-for-agent")
+    titled(seed, 142, "Blocked", "open", "ready-for-agent")
     titled(seed, 143, "The parent", "open", "needs-triage")
+    titled(seed, 144, "Unblocked", "open", "ready-for-agent")
     seed.sub_issue(143, 141)
-    seed.fail("adapter_issue_open_blockers", GH_502)
-    seed.fail("adapter_issue_parent", GH_502)
+    seed.blocked_by(142, 143)
+    for operation in ("issue_parent", "issue_blockers", "blockers", "issue_flow_row",
+                      "issue_state", "issue_state_labels"):
+        seed.fail("adapter_" + operation, GH_502)
 
-    assert orch_issue(seed, "next") == 1
-    assert capsys.readouterr() == ("", "")
-
-
-def test_a_failed_blocked_by_listing_exits_2(seed, capsys):
-    titled(seed, 120, "No summary", "open", "ready-for-agent")
-    seed.no_dependency_summary(120)
-    seed.fail("adapter_blockers_states", GH_502)
-
-    assert orch_issue(seed, "next") == 2
-    assert capsys.readouterr() == (
-        "", "orch: gh could not read the blockers of issue #120: HTTP 502: Bad Gateway\n"
-    )
-
-
-def test_with_no_dependency_summary_a_blocker_of_another_repository_exits_2_naming_it(
-        seed, capsys):
-    titled(seed, 120, "No summary", "open", "ready-for-agent")
-    seed.no_dependency_summary(120)
-    seed.issue(12, "closed")
-    seed.foreign_blocker(120, "other-owner/other-repo", 12)
-
-    assert orch_issue(seed, "next") == 2
-    assert capsys.readouterr() == (
-        "", "orch: gh could not read the blockers of issue #120: %s\n" % (FOREIGN_BLOCKER % 120))
+    assert orch_issue(seed, "next") == 0
+    assert capsys.readouterr() == ("144\tUnblocked\n", "")
 
 
 def test_next_with_no_repo_exits_2_with_the_remedy(seed, capsys):

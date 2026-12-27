@@ -31,8 +31,8 @@ import os
 from typing import Callable, List, Mapping, Optional, Tuple
 
 from orch import audit, comments, marked_comment, standing, trust
-from orch.blockers import (blocker_args, blocker_usage, blockers_named, own_blockers, reference,
-                           waiting_loop)
+from orch.blockers import (blocker_args, blocker_usage, blockers_named, open_blockers, own_blockers,
+                           reference, waiting_loop)
 from orch.common import (
     canonical_number,
     comment_text_or_die,
@@ -225,13 +225,10 @@ class Issue:
         the ready-for-agent role's label and no phase label, that has no
         parent issue in the repo and no open blocker. Prints nothing and
         exits 1 when none qualifies; a usage error, no repo or a failed read
-        exits 2 with nothing on stdout. The listing carries each issue's parent, so the
-        sub-issues of an issue of the repo are dropped with the rows not
-        listed open and those with a phase label before any per-issue read; a
-        sub-issue of another repository's issue stays in. Each issue left, in listing
-        order, gets one read of its open-blocker count, stopping at the first
-        that qualifies; with no dependency summary, the blocked-by listing is
-        read."""
+        exits 2 with nothing on stdout. The listing carries each issue's
+        parent and blockers, so no issue is read on its own. A sub-issue of
+        another repository's issue stays in; an open blocker in another
+        repository holds an issue back as one of the repo does."""
         if args:
             die("usage: orch.sh issue next", 2)
         if not self.gh.pin():
@@ -239,19 +236,11 @@ class Issue:
         ready = self.triage_labels.label("ready-for-agent")
         rows = gh_or_die("list the open issues labelled %s" % ready,
                          self.gh.issues_titled_rows, ready, code=2)
-        survivors = [row for row in rows
-                     if row.state == "OPEN" and row.parent is None
-                     and not standing.phase_labels_in(row.labels)]
-        for row in survivors:
-            n = row.number
-            open_count = gh_or_die("read the dependency summary of issue #%d" % n,
-                                   self.gh.issue_open_blockers, n, code=2)
-            if open_count is None:
-                states = gh_or_die("read the blockers of issue #%d" % n,
-                                   self.gh.blockers_states, n, code=2)
-                open_count = sum(1 for _, state in states if state == "OPEN")
-            if open_count == 0:
-                print("%d\t%s" % (n, row.title))
+        for row in rows:
+            if (row.state == "OPEN" and row.parent is None
+                    and not standing.phase_labels_in(row.labels)
+                    and not open_blockers(row.blockers)):
+                print("%d\t%s" % (row.number, row.title))
                 return 0
         return 1
 
