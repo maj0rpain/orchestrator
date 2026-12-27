@@ -149,7 +149,9 @@ def ticket_facts(checkout: BoundCheckout, n: str, worktrees: Optional[List[Workt
         wt_branch = (entry.branch or "") if entry is not None else ""
     elif entry is not None:
         state = OCCUPIED if os.path.lexists(path) else GONE
-    parent = branch or checkout.branch() or ""
+    if branch is None:
+        branch = checkout.branch()
+    parent = branch or ""
     own_branch = branch_name_ticket(parent, n) if parent else ""
     own_exists = bool(own_branch) and git.branch_exists(own_branch)
     return TicketFacts(n, checkout.root, path, state, wt_branch, parent, own_branch, own_exists)
