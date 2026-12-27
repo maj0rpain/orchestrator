@@ -15,9 +15,9 @@ from conftest import API_LIMIT, breakage_issue_body, iso
 from orch.common import file_write
 from orch.gh_fake import SeededCheck
 from test_autopilot_base_breakage import RERUN, failed
-from test_autopilot_base_ci import notice_text
+from test_autopilot_base_ci import CountingGh, notice_text
 from test_autopilot_merge_queue import OLDER, OLDEST, PASSED, TIP, Queue
-from test_autopilot_status_file import OperationsGh
+from test_autopilot_status_file import BASE_CI_READS, OperationsGh
 from test_autopilot_tick import NOW, head_of
 
 # The number of the first issue a tick files.
@@ -336,6 +336,17 @@ def test_with_no_green_commit_among_those_read_the_issue_says_so_and_lists_what_
         " one:\n\n- #13\n- #12" % (OLDER, OLDEST))
 
 
+def test_check_less_commits_between_the_failing_tip_and_the_green_one_are_not_read(t):
+    t.base("4" * 40, TIP, OLDER, OLDEST)
+    t.seed.commit_checks("4" * 40, failed(42, attempt=2))
+    t.seed.commit_checks(OLDEST, PASSED)
+
+    assert t.tick(gh_class=CountingGh) == 0
+    assert t.gh.commits_read == ["4" * 40, OLDEST]
+    assert t.section("Where it broke").startswith(
+        "- First failing commit: %s\n- Last green commit: %s\n" % ("4" * 40, OLDEST))
+
+
 def test_commits_no_pr_of_the_repository_merged_are_said_to_have_none(t):
     t.broken()
 
@@ -508,8 +519,7 @@ def test_off_with_no_open_issue_makes_the_listing_and_nothing_else(t):
 
     assert t.tick(gh_class=OperationsGh) == 0
     assert (t.filed(), t.gh.operations.count(LISTING)) == ([], 1)
-    assert not {"adapter_commit_checks", "adapter_prs_open_mergeability", RERUN} & set(
-        t.gh.operations)
+    assert not (BASE_CI_READS | {"adapter_prs_open_mergeability", RERUN}) & set(t.gh.operations)
 
 
 def test_a_failed_listing_leaves_every_base_and_the_tick_goes_on(t, capsys):

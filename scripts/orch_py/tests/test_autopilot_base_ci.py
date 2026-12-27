@@ -212,7 +212,7 @@ def test_a_failed_check_that_is_not_required_is_no_failing_pr_and_its_base_is_no
     t.seed.commit_checks(TIP, FAILED)
 
     assert t.tick(gh_class=CountingGh) == 0
-    assert (t.gh.commits_read, t.seed.pr_comments_of(12)) == ([], [])
+    assert (t.gh.readings, t.gh.commits_read, t.seed.pr_comments_of(12)) == ([], [], [])
     assert capsys.readouterr().err == ""
 
 
@@ -242,11 +242,18 @@ def test_a_cancelled_check_under_a_commit_with_none_and_one_still_running_holds_
 
 
 class CountingGh(TickCountingGh):
-    """The gh fake, keeping the commits whose checks were read, in order."""
+    """The gh fake, keeping, in order, the commits whose checks were read and
+    the commits each read of which have checks asked for, one such read a
+    reading of a base's CI."""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.commits_read = []
+        self.readings = []
+
+    def commits_with_checks(self, shas):
+        self.readings.append(list(shas))
+        return super().commits_with_checks(shas)
 
     def commit_checks(self, sha):
         self.commits_read.append(sha)
@@ -259,7 +266,27 @@ def test_with_no_failing_or_conflicting_pr_neither_checks_nor_base_are_read(t):
     t.pr(9, 14, checks="none")
 
     assert t.tick(gh_class=CountingGh) == 0
-    assert (t.gh.commits_read, [t.seed.checks_reads(pr) for pr in (12, 13, 14)]) == ([], [0, 0, 0])
+    assert (t.gh.readings, t.gh.commits_read) == ([], [])
+    assert [t.seed.checks_reads(pr) for pr in (12, 13, 14)] == [0, 0, 0]
+
+
+def test_a_base_with_no_checks_costs_one_read_and_none_of_a_single_commit_s_checks(t):
+    t.base(TIP, OLDER, OLDEST)
+    t.pr(7, 12, "CONFLICTING")
+
+    assert t.tick(gh_class=CountingGh) == 0
+    assert (t.gh.readings, t.gh.commits_read) == ([[TIP, OLDER, OLDEST]], [])
+    assert t.labels(7) == ["orch:done", "orch:sync"]
+
+
+def test_of_check_less_commits_before_a_checked_one_only_the_checked_one_is_read(t):
+    t.base(TIP, OLDER, OLDEST)
+    t.seed.commit_checks(OLDEST, FAILED)
+    t.pr(7, 12)
+
+    assert t.tick(gh_class=CountingGh) == 0
+    assert (t.gh.readings, t.gh.commits_read) == ([[TIP, OLDER, OLDEST]], [OLDEST])
+    assert t.seed.pr_comments_of(12) == [notice_text(head_of(12), OLDEST, "suite")]
 
 
 def test_the_prs_on_one_base_share_one_reading_of_its_ci(t):
@@ -269,7 +296,7 @@ def test_the_prs_on_one_base_share_one_reading_of_its_ci(t):
     t.seed.commit_checks(TIP, FAILED)
 
     assert t.tick(gh_class=CountingGh) == 0
-    assert t.gh.commits_read == [TIP]
+    assert (t.gh.readings, t.gh.commits_read) == ([[TIP]], [TIP])
     assert [len(t.seed.pr_comments_of(pr)) for pr in (12, 13, 14)] == [1, 1, 1]
 
 
@@ -279,7 +306,7 @@ def test_the_merge_queue_s_reading_of_the_base_is_taken_over(t, capsys):
     t.seed.commit_checks(TIP, FAILED)
 
     assert t.tick(gh_class=CountingGh) == 0
-    assert t.gh.commits_read == [TIP]
+    assert (t.gh.readings, t.gh.commits_read) == ([[TIP]], [TIP])
     assert t.seed.pr_comments_of(12) == [notice_text(head_of(12), TIP, "suite")]
 
 
@@ -304,6 +331,7 @@ def test_a_base_the_queue_merged_into_is_read_again_and_its_new_tip_counts(t, an
     assert t.tick(gh_class=Merging) == 0
     assert t.merged(11) == [True]
     # The queue read the base twice, the second time under its claim.
+    assert t.gh.readings == [[TIP], [TIP], [NEWEST, TIP]]
     assert t.gh.commits_read == [TIP, TIP, NEWEST]
     assert t.seed.pr_comments_of(12) == [notice_text(head_of(12), NEWEST, "suite")]
 
@@ -314,10 +342,12 @@ def test_a_base_the_queue_merged_into_is_read_again_and_its_new_tip_counts(t, an
 @pytest.mark.parametrize("break_read, reason", [
     (lambda t: t.seed.fail("adapter_pr_checks", "HTTP 502"), "HTTP 502"),
     (lambda t: t.seed.fail("adapter_commit_checks", "HTTP 502"), "HTTP 502"),
+    (lambda t: t.seed.fail("adapter_commits_with_checks", "HTTP 502"), "HTTP 502"),
     (lambda t: t.git.seed("fetch_branch", "main", answer=GitFailure(1, "fatal: no route\n")),
      "could not fetch main: fatal: no route"),
     (lambda t: t.seed.fail("adapter_pr_comments", "HTTP 502"), "HTTP 502"),
-], ids=["the pr's checks", "the base's checks", "the base's commits", "the pr's comments"])
+], ids=["the pr's checks", "the base's checks", "which base commits have checks",
+        "the base's commits", "the pr's comments"])
 def test_a_failed_read_warns_and_changes_nothing(t, capsys, break_read, reason):
     t.pr(7, 12)
     t.seed.commit_checks(TIP, FAILED)
@@ -330,14 +360,16 @@ def test_a_failed_read_warns_and_changes_nothing(t, capsys, break_read, reason):
         "orch: PR #12: could not judge its CI: %s - the next tick tries again\n" % reason)
 
 
-def test_a_conflicting_pr_whose_base_cannot_be_read_gets_no_sync_request(t, capsys):
+@pytest.mark.parametrize("operation", ["adapter_commits_with_checks", "adapter_commit_checks"])
+def test_a_conflicting_pr_whose_base_cannot_be_read_gets_no_sync_request(t, capsys, operation):
     t.pr(7, 12, "CONFLICTING")
     t.pr(8, 13, "CONFLICTING")
-    t.seed.fail("adapter_commit_checks", "HTTP 502")
+    t.seed.commit_checks(TIP, PASSED)
+    t.seed.fail(operation, "HTTP 502")
 
     assert t.tick(gh_class=CountingGh) == 0
     assert (t.labels(7), t.labels(8)) == (["orch:done"], ["orch:done"])
-    assert t.gh.commits_read == [TIP]
+    assert t.gh.readings == [[TIP]]
     assert capsys.readouterr().err == "".join(
         "orch: PR #%d: could not judge its CI: HTTP 502 - the next tick tries again\n" % pr
         for pr in (12, 13))

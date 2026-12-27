@@ -1,9 +1,8 @@
-"""The handoff noun - `orch.sh handoff <path|post|fetch|validate|section>`,
-its contract as the bash cmd_handoff had it, the bash module gone at the
-noun's cutover - and the handoff concept the other nouns read: handoff
-validation (handoff_required, host_fallbacks_required), its rule stated over
-a text (handoff_report_text, handoff_check_text), with the path forms that
-read a file once and call it (handoff_report, handoff_check, and
+"""The handoff noun - `orch.sh handoff <path|post|fetch|validate|section>` -
+and the handoff concept the other nouns read: handoff validation
+(handoff_required, host_fallbacks_required), its rule stated over a text
+(handoff_report_text, handoff_check_text), with the path forms that read a
+file once and call it (handoff_report, handoff_check, and
 handoff_read_checked, which answers the text it checked too), pinned by
 tests/test_handoff_report.py, with the plan's `## Autopilot` block report
 (autopilot_block_report) and its value reader (autopilot_block_values), which
@@ -107,13 +106,16 @@ def autopilot_block_values(text: str, key: str) -> List[str]:
 
 def autopilot_block_report(sections: Mapping[str, Section]) -> Tuple[List[str], int]:
     """The `## Autopilot` block of the plan parsed as <sections>, in
-    handoff_report's lines, as bash's autopilot_block_report gave it:
-    `ok ## Autopilot`, or one FAIL line per problem with status 1. The block
-    is `Rounds` and `Budget`, each one line holding a whole number of 1 or
-    more."""
+    handoff_report's lines: `ok ## Autopilot`, or one FAIL line per problem
+    with status 1. The block stands exactly once - one missing or repeated is
+    that one FAIL line, no key checked - and is `Rounds` and `Budget`, each
+    one line holding a whole number of 1 or more."""
     block = heading_section(sections, AUTOPILOT_HEADING)
     if block.count == 0:
         return ["FAIL missing section: " + AUTOPILOT_HEADING], 1
+    # The parser joins the blocks' bodies, so their keys say nothing reliable.
+    if block.count > 1:
+        return ["FAIL repeated section: " + AUTOPILOT_HEADING], 1
     lines = []
     for key in AUTOPILOT_BLOCK_KEYS:
         values = _block_values(block.body, key)
@@ -194,7 +196,9 @@ def handoff_report_text(text: str, state_file: str, env: Mapping[str, str], name
                         autopilot: str = "") -> Tuple[List[str], int]:
     """The single statement of what a valid handoff is: one line per
     required section of the handoff <text>, each `ok <heading>` or `FAIL
-    <problem>`, and status 1 when any failed, else 0.
+    <problem>`, and status 1 when any failed, else 0. A required section
+    stands exactly once and holds content: one whose heading is repeated
+    reports the repeat alone, empty or not.
     <name> is the handoff file name the sections are looked up by. The
     plan's `## Autopilot` block (autopilot_block_report) is checked, and
     required, in an autopilot session or when <autopilot> is `autopilot`. A
@@ -209,6 +213,8 @@ def handoff_report_text(text: str, state_file: str, env: Mapping[str, str], name
         section = heading_section(sections, heading)
         if section.count == 0:
             lines.append("FAIL missing section: " + heading)
+        elif section.count > 1:
+            lines.append("FAIL repeated section: " + heading)
         elif not trim("".join(section.body)):
             lines.append("FAIL empty section: " + heading)
         else:
@@ -239,12 +245,12 @@ def _file_report(path: str, state_file: str, env: Mapping[str, str], name: str,
 
 def handoff_report(path: str, state_file: str, env: Mapping[str, str], name: str = "",
                    autopilot: str = "") -> Tuple[List[str], int]:
-    """handoff_report_text's lines and status for the handoff at <path>, as
-    bash's handoff_report gave them. <name> is the file's own basename
-    unless given: an autopilot scratch file is not named as its handoff. The
-    file is read once, after the name is known: one that cannot be read is
-    the one line `FAIL could not read <path>` and status 2, while an empty
-    one reports its sections as any other."""
+    """handoff_report_text's lines and status for the handoff at <path>.
+    <name> is the file's own basename unless given: an autopilot scratch file
+    is not named as its handoff. The file is read once, after the name is
+    known: one that cannot be read is the one line `FAIL could not read
+    <path>` and status 2, while an empty one reports its sections as any
+    other."""
     lines, status, _ = _file_report(path, state_file, env, name, autopilot)
     return lines, status
 
@@ -292,8 +298,7 @@ def handoff_read_checked(path: str, state_file: str, env: Mapping[str, str], sho
 
 def handoff_check(path: str, state_file: str, env: Mapping[str, str], show_ok: str = "",
                   name: str = "", autopilot: str = "") -> int:
-    """handoff_read_checked's status, for a caller that needs no text, as
-    bash's handoff_check gave it."""
+    """handoff_read_checked's status, for a caller that needs no text."""
     return handoff_read_checked(path, state_file, env, show_ok, name, autopilot)[0]
 
 

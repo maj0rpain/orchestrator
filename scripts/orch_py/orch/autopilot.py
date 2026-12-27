@@ -129,15 +129,19 @@ tick.
 What the reads under them answer: (24) a plan with CRLF line ends, in a comment
 or in `start`'s file, reads as its LF twin, and a line that opens with an inline
 span in three backticks opens no code fence, where bash found no section in the
-one and read all below the other as fenced; and `start` reports a plan it cannot
+one and read all below the other as fenced; `start` reports a plan it cannot
 read in one FAIL line, `could not read <path>`, where bash gave FAIL lines for
-every section. In a checkout whose flow state.json exists but cannot be read,
-`start` refuses a plan with no `## Host fallbacks` section and Pickup's minimal
-plan carries one, where bash took that state for a flow's from before 1.0.0 and
-required none. (25) Stale cleanup's stop names, as the session's log, only a
-file named in full as one, `<issue>-<phase>-<stamp>.log`, where bash took any
-`<issue>-<phase>-*.log`. (26) A stop gives the reason of a captured Pickup
-step (settled), the path of a side checkout whose state cannot be read
+every section; and `start` refuses a plan that repeats a required section or its
+`## Autopilot` block, in the FAIL line `repeated section: ## <heading>`, where
+bash read the repeats as one section. In a checkout whose flow state.json exists
+but cannot be read, `start` refuses a plan with no `## Host fallbacks` section
+and Pickup's minimal plan carries one, where bash took that state for a flow's
+from before 1.0.0 and required none. (25) Stale cleanup's stop names and quotes,
+as the session's log, only a file named in full as one,
+`<issue>-<phase>-<stamp>.log`, and none stamped before the claim's start, where
+that start reads as a time, where bash took the newest `<issue>-<phase>-*.log`,
+one from before the claim included. (26) A stop gives the reason of a captured
+Pickup step (settled), the path of a side checkout whose state cannot be read
 (flow_values), the reason the plan's Budget could not be recorded, the
 session log's path and a session's final reply each as one code span, where bash
 gave the reasons and the paths as they came and set the reply in asterisks. The
@@ -196,7 +200,7 @@ from orch.common import (canonical_number, capture, capture_quiet, comment_file_
                          epoch_kept, err_line, exit_status, file_or_die, file_write_atomic,
                          is_positive_int, lines_of, list_join, lines_print, plain_number, read_raw,
                          rm_f, stderr_write, stdout_write, step_reason, subshell, warn)
-from orch.filed_finding import filing_labels_ready, finding_untriaged, ready_label
+from orch.filed_finding import filing_labels_ready, finding_untriaged, triage_role_label
 from orch.flow_state import (flow_state_file, flow_state_get_many, require_state_exists,
                              state_write_many)
 from orch.gh import (COMPLETED, LABEL_READ_LIMIT, POOL_NAMES, CandidateRow, ClaimRow, FlowRow,
@@ -1205,14 +1209,13 @@ def backstop_line(log: str) -> str:
     return lines[-1] if lines else ""
 
 
-def dead_session(main: str, claim: ClaimRow, backstop: str) -> Optional[history.HistoryLine]:
+def dead_session(claim: ClaimRow, log: str, backstop: str) -> Optional[history.HistoryLine]:
     """The history line of the session whose wrapper died holding <claim>,
-    <backstop> the backstop line of the newest session log of the claim's
-    issue and phase: failed, from the start the name of the claim's log
-    (liveness.claim_log) gives to its last change, with no title, as the tick
-    has none. None when the claim's run started no session: the claim has no
-    log, or the backstop line says that no session ran."""
-    log = liveness.claim_log(main, claim.issue, claim.phase, claim.started)
+    <log> the claim's own session log (liveness.claim_log), "" when it has
+    none, and <backstop> that log's backstop line: failed, from the start the
+    log's name gives to its last change, with no title, as the tick has none.
+    None when the claim's run started no session: the claim has no log, or
+    the backstop line says that no session ran."""
     started_at = liveness.log_start(log)
     if started_at is None:
         return None
@@ -1233,8 +1236,10 @@ def cleanup_stale(tick_run: TickRun, claims, labels_check: Callable[[], None],
     """Stale claims released, bash autopilot_cleanup_stale: every claim of
     <claims> - as read when the tick began - held by this clone (its claim identity,
     standing.host_id) whose process is gone (liveness's to name) is a
-    failure stop, quoting its session log's backstop line when it has one,
-    and both of the issue's records go with the claim. The tick's
+    failure stop, naming the claim's own session log (liveness.claim_log),
+    never one stamped before the claim's start, where that start reads as a
+    time, and quoting its backstop line when it has one, and both of the
+    issue's records go with the claim. The tick's
     <labels_check> runs just before each stop, ahead of its stop record, so
     a check that dies ends the tick with the claim held, the issue not
     stopped and no stop record left. A stop that cannot land is contained:
@@ -1270,7 +1275,7 @@ def cleanup_stale(tick_run: TickRun, claims, labels_check: Callable[[], None],
         unknown = " - no exit code is known"
         detail = ("the session's process (pid %s) is gone and the claim was never released%s"
                   % (gone_pid or "unknown", unknown))
-        log = liveness.latest_log(main, claim.issue, claim.phase)
+        log = liveness.claim_log(main, claim.issue, claim.phase, claim.started)
         backstop = backstop_line(log) if log else ""
         if backstop:
             detail = '%s - the session log says: "%s"' % (
@@ -1279,7 +1284,7 @@ def cleanup_stale(tick_run: TickRun, claims, labels_check: Callable[[], None],
         tail = ("the next tick tries again; if the issue is gone for good, delete the claim ref"
                 " by hand: git push origin :" + claim_ref(int(claim.issue)))
         labels_check()
-        dead = dead_session(main, claim, backstop)
+        dead = dead_session(claim, log, backstop)
         if dead is not None:
             unrecorded = history.history_add(main, dead, ap.sleep)
             if unrecorded:
@@ -1722,7 +1727,8 @@ def breakage_file(watch: BasesWatch, base: str, ci: BaseCi, failing: FailingComm
     watch.labels_check()
     ready = TriageLabels(lambda: tick_run.main).label("ready-for-agent")
     unready = subshell(lambda: filing_labels_ready(
-        gh, [BUG, ready_label(ready)], hint="no issue is filed for %s this tick" % base))
+        gh, [BUG, triage_role_label("ready-for-agent", ready)],
+        hint="no issue is filed for %s this tick" % base))
     if unready:
         return None
     try:
@@ -3104,8 +3110,9 @@ def claim_release_only(tick_run: TickRun, issue: str, fallback: str, closing: st
 def review_budget_record(ap: Autopilot, gh, side: str) -> None:
     """Records the plan's Budget as the side checkout <side>'s review
     budget: the plan read through the gh adapter <gh> for that checkout's
-    issue, as `autopilot budget` run there reads it, then written with
-    `state set budget`'s refusals. Dies with the step's own reason."""
+    issue, as `autopilot budget` run there reads it, already checked as 1 or
+    more, then written with `state set`'s refusals of no flow and of a failed
+    write. Dies with the step's own reason."""
     budget = plan_number(ap, gh, side, "Budget")
     state_file = flow_state_file(side)
     require_state_exists(state_file, ap.env)

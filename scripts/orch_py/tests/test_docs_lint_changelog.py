@@ -86,11 +86,44 @@ def test_a_plugin_json_with_no_version_is_flagged_alone(tmp_path):
     assert scan_changelog(str(root)) == [".claude-plugin/plugin.json: no version"]
 
 
-def test_a_missing_antigravity_manifest_is_flagged(tmp_path):
+def test_a_missing_plugin_json_is_flagged_alone(tmp_path):
+    root = changelog_root(tmp_path, "3.2.0", "# Changelog")
+    (root / MANIFESTS[0]).unlink()
+
+    assert scan_changelog(str(root)) == [".claude-plugin/plugin.json: missing"]
+
+
+def test_an_unreadable_plugin_json_is_flagged_alone(tmp_path, monkeypatch):
+    root = changelog_root(tmp_path, "3.2.0", "# Changelog")
+    unreadable(monkeypatch, str(root / MANIFESTS[0]))
+
+    assert scan_changelog(str(root)) == [
+        ".claude-plugin/plugin.json: could not be read, so its version is unchecked"]
+
+
+def test_an_antigravity_manifest_with_no_version_is_flagged(tmp_path):
     root = changelog_root(tmp_path, "3.2.0", "# Changelog", "", "## 3.2.0", "", "New.")
-    (root / MANIFESTS[1]).unlink()
+    write(root, MANIFESTS[1], raw="")
 
     assert scan_changelog(str(root)) == [".antigravity-plugin/plugin.json: no version"]
+
+
+def test_a_missing_antigravity_manifest_is_flagged_and_the_changelog_still_judged(tmp_path):
+    root = changelog_root(tmp_path, "3.2.0", "# Changelog", "", "## 3.2.0")
+    (root / MANIFESTS[1]).unlink()
+
+    assert scan_changelog(str(root)) == [
+        ".antigravity-plugin/plugin.json: missing", "CHANGELOG.md: the ## 3.2.0 entry is empty"]
+
+
+def test_an_unreadable_antigravity_manifest_is_flagged_and_the_changelog_still_judged(
+        tmp_path, monkeypatch):
+    root = changelog_root(tmp_path, "3.2.0", "# Changelog", "", "## 3.2.0")
+    unreadable(monkeypatch, str(root / MANIFESTS[1]))
+
+    assert scan_changelog(str(root)) == [
+        ".antigravity-plugin/plugin.json: could not be read, so its version is unchecked",
+        "CHANGELOG.md: the ## 3.2.0 entry is empty"]
 
 
 def test_a_drifted_antigravity_version_is_flagged(tmp_path):
