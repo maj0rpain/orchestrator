@@ -1366,9 +1366,16 @@ def git_of(root, *args):
         return ""
 
 
+def loose_tip(root, branch):
+    """The commit local branch <branch> of the repository at <root> is at,
+    read from its loose ref file with no process started; None when the ref
+    is packed or absent."""
+    return _loose_ref(Path(root), "refs/heads/" + branch)
+
+
 def has_branch(root, branch):
     """Whether local branch <branch> exists in the repository at <root>."""
-    if _loose_ref(Path(root), "refs/heads/" + branch) is not None:
+    if loose_tip(root, branch) is not None:
         return True
     return git_of(root, "rev-parse", "--verify", "--quiet", "refs/heads/" + branch) != ""
 
@@ -1376,7 +1383,7 @@ def has_branch(root, branch):
 def tip(root, branch):
     """The commit local branch <branch> of the repository at <root> is at,
     named in full so a same-named tag is never read."""
-    sha = _loose_ref(Path(root), "refs/heads/" + branch)
+    sha = loose_tip(root, branch)
     if sha is not None:
         return sha
     return run_git(root, "rev-parse", "refs/heads/" + branch)
