@@ -96,7 +96,7 @@ class Machine:
 @contextlib.contextmanager
 def served(server):
     """<server> answering requests while entered, and closed on leaving."""
-    thread = threading.Thread(target=server.serve_forever, args=(0.01,))
+    thread = threading.Thread(target=server.serve_forever, args=(0.001,))
     thread.start()
     try:
         yield
