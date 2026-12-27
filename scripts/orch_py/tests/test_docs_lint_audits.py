@@ -51,6 +51,17 @@ def test_a_batch_call_outside_the_hand_off_step_is_flagged(tmp_path):
     assert scan_hand_off_batch(str(tmp_path), DOCS) == [DOCS + NO_BATCH]
 
 
+def test_a_missing_audit_skill_is_reported_missing_by_the_hand_off_rule(tmp_path):
+    assert scan_hand_off_batch(str(tmp_path), DOCS) == [DOCS + ": missing"]
+
+
+def test_an_unreadable_audit_skill_leaves_its_hand_off_step_unchecked(tmp_path, monkeypatch):
+    unreadable(monkeypatch, str(write(tmp_path, DOCS, "# A")))
+
+    assert scan_hand_off_batch(str(tmp_path), DOCS) == [
+        DOCS + ": could not be read, so its Hand off step is unchecked"]
+
+
 # --- the Hunt step reads agent get auditor -------------------------------------
 
 NO_AUDITOR = ": the Hunt step does not name agent get auditor"
