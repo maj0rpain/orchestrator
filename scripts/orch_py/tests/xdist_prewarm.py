@@ -8,7 +8,8 @@ On the xdist controller alone:
 1. Size `-n auto` to two more than the physical cores (at most the logical
    count, at least 4) on hosts with more than 4 CPUs (preserving full logical
    count on small CI runners with <= 4 CPUs) so worker startup and import
-   contention do not thrash physical cores.
+   contention do not thrash physical cores. PYTEST_XDIST_AUTO_NUM_WORKERS,
+   when set, is left to xdist, which takes the count from it.
 2. Pytest-rewrite `tests/test_*.py` and `tests/conftest.py`, and plain-compile
    `orch/**/*.py`, the other `tests/*.py` and the entry scripts beside
    `tests/`, once in parallel into a private temporary `PYTHONPYCACHEPREFIX`
@@ -56,7 +57,10 @@ def _physical_cores() -> int:
 @pytest.hookimpl(tryfirst=True)
 def pytest_xdist_auto_num_workers(config):
     """Size `-n auto` near physical cores on hyperthreaded hosts while keeping
-    full logical parallelism on small runners."""
+    full logical parallelism on small runners. None, which leaves the count to
+    xdist's own hook, when PYTEST_XDIST_AUTO_NUM_WORKERS is set."""
+    if os.environ.get("PYTEST_XDIST_AUTO_NUM_WORKERS"):
+        return None
     logical = os.cpu_count() or 1
     physical = _physical_cores()
     if logical <= 4:
