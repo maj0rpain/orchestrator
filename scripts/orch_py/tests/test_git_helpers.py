@@ -1,4 +1,6 @@
-"""orch.git_helpers' git exclude writer, on a real repository."""
+"""orch.git_helpers' git exclude writer and its missing-lines question, on a
+real repository, but for the writer's refusals on a failed read and on a common
+directory that is not there, which run on FakeGit."""
 from __future__ import annotations
 
 import pytest
