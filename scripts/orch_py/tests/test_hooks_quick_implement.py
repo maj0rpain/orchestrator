@@ -1,8 +1,8 @@
 """Tests for orch.hooks.quick_implement: the orch-quick-implement skill loading
 deletes the session's grilling marker, lifting the edit guard (ADR-0006). On
 Antigravity, which has no Skill tool, a read_file of this plugin's own
-orch-quick-implement SKILL.md lifts it, and so does a turn's prompt naming
-/orch-quick-implement (ADR-0072)."""
+orch-quick-implement SKILL.md, by a path that names the skill, lifts it, and so
+does a turn's prompt naming /orch-quick-implement (ADR-0072)."""
 from __future__ import annotations
 
 import json
@@ -88,9 +88,10 @@ def test_a_failed_deletion_exits_1_naming_the_marker(hook_env):
 # --- Antigravity --------------------------------------------------------------
 #
 # On agy the hook lifts the guard on a PostToolUse read_file of this plugin's
-# own orch-quick-implement SKILL.md (ADR-0023), and on a PreInvocation whose
-# lastUserInput names /orch-quick-implement. Markers are keyed on
-# rootConversationId, so a subagent's read lifts its root's guard.
+# own orch-quick-implement SKILL.md (ADR-0023), by a path that names the skill,
+# and on a PreInvocation whose lastUserInput names /orch-quick-implement.
+# Markers are keyed on rootConversationId, so a subagent's read lifts its
+# root's guard.
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[3]
 OWN_SKILL = PLUGIN_ROOT / "skills" / "orch-quick-implement" / "SKILL.md"
