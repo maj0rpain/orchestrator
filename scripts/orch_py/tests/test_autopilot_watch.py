@@ -5,11 +5,13 @@ pidfile in liveness's record format (its process start read from a fake /proc
 under ORCH_PROC_DIR), the refusal while another watch is alive, each tick a
 fresh `orch.sh autopilot tick` from the fake process starter with a failed one
 warned, the looks at the merge queue between two ticks, each a fresh `orch.sh
-autopilot tick --queue`, with when they start, one that fails and a stop during
-or after one, the waits for each tick and the sleeps between them from the
-scripted fake wakeup - but for one case on the real wakeup, a real INT in the sleep
-after a failed tick - INT and TERM during a tick, TERM as it starts and during
-the sleep, a second one changing nothing, the INT and TERM handlers put back
+autopilot tick --queue`, with when they start, the look record they start only
+with, one that fails and a stop during or after one, the main checkout read once
+or not to be read, the waits for each tick and the sleeps between them from the
+scripted fake wakeup - but for two cases on the real wakeup, a real INT in the sleep
+after a failed tick and a real stop that also ends the main checkout's read - INT
+and TERM during a tick, TERM as it starts and during the sleep, a second one
+changing nothing, the INT and TERM handlers put back
 also when another signal's handler raises as they are restored, and the pidfile
 removed on any other exit, a wakeup that cannot be armed's included. Ported
 from the bash autopilot watch section, save the cases of orch.autopilot's
@@ -28,8 +30,8 @@ import subprocess
 
 import pytest
 
-from conftest import (OTHER_STOP, PROC_START as START, SIGNALS, STOPS, Interrupted,
-                      orch_autopilot, proc_add, raise_interrupted, raised_before,
+from conftest import (OTHER_STOP, PROC_START as START, SIGNALS, STOPS, CountingGit,
+                      Interrupted, orch_autopilot, proc_add, raise_interrupted, raised_before,
                       stop_raised_once_set)
 from orch import autopilot
 from orch.git_fake import FakeGit
@@ -66,11 +68,29 @@ def pidfile(common):
     return common / "orchestrator" / "autopilot-watch.pid"
 
 
-def checkout(root, common, mode="dontAsk"):
+@pytest.fixture
+def look_record(root):
+    """The path of the clone's look record, in its autopilot directory, with
+    nothing there yet."""
+    path = root / ".orchestrator" / "autopilot" / "queue-look"
+    path.parent.mkdir(parents=True)
+    return path
+
+
+@pytest.fixture
+def looks_due(look_record):
+    """The look record in place, so there is something to look at between two
+    ticks. The watch does not read what it holds."""
+    look_record.write_text("")
+
+
+def checkout(root, common, mode="dontAsk", checkouts_read=True):
     git = FakeGit({"origin": ORIGIN}, toplevel=str(root),
                   local_config={} if mode is None else {MODE_KEY: mode})
     if common is not None:
         git.seed("git_common_dir", answer=str(common))
+    if checkouts_read:
+        git.seed("main_checkout", answer=str(root))
     return git
 
 
@@ -196,10 +216,10 @@ def watch(seed, git, env, starter, wakeup, *args):
 # --- --every ---------------------------------------------------------------------
 
 
-def starts_timed(seed, git, env, children, *args):
+def starts_timed(seed, git, env, children, *args, wakeup_class=Wakeup):
     """What the watch starts, `tick` or `look`, and at which second, handing out
-    <children> in order until a sleep after the last of them."""
-    wakeup = Wakeup(sleeps=[None] * (2 * len(children)))
+    <children> in order until it starts one more or its sleeps run out."""
+    wakeup = wakeup_class(sleeps=[None] * (4 * len(children)))
     hand_out = Starter(*children)
     timed = []
 
@@ -221,7 +241,7 @@ def starts_timed(seed, git, env, children, *args):
     (("--every", "5"), [(0, "tick"), (5, "tick"), (10, "tick")])],
                          ids=["default-60", "20", "15", "5"])
 def test_the_watch_ticks_every_seconds_and_looks_at_the_queue_every_15_between(
-        root, seed, common, env, args, timed):
+        root, seed, common, env, looks_due, args, timed):
     children = [Tick() for _ in timed]
 
     assert starts_timed(seed, checkout(root, common), env, children, *args) == timed
@@ -235,10 +255,68 @@ def test_the_watch_ticks_every_seconds_and_looks_at_the_queue_every_15_between(
                          ids=["counted-from-the-tick-s-end", "a-look-past-the-next-one",
                               "a-look-past-the-pause"])
 def test_a_look_s_time_counts_into_the_pause_and_nothing_starts_while_it_runs(
-        root, seed, common, env, seconds, timed):
+        root, seed, common, env, looks_due, seconds, timed):
     children = [Tick(seconds=taken) for taken in seconds]
 
     assert starts_timed(seed, checkout(root, common), env, children) == timed
+
+
+def test_with_no_look_record_a_pause_starts_nothing_and_the_next_tick_is_on_time(
+        root, seed, common, env):
+    children = [Tick(), Tick(), Tick()]
+
+    timed = starts_timed(seed, checkout(root, common), env, children, "--every", "40")
+
+    assert timed == [(0, "tick"), (40, "tick"), (80, "tick")]
+
+
+def test_a_directory_at_the_look_record_s_path_counts_as_no_record(
+        root, seed, common, env, look_record, capsys):
+    look_record.mkdir()
+
+    timed = starts_timed(seed, checkout(root, common), env, [Tick(), Tick()])
+
+    assert timed == [(0, "tick"), (60, "tick")]
+    assert capsys.readouterr() == ("", "")
+
+
+def test_a_look_record_gone_after_a_look_ends_the_looks_of_that_pause(
+        root, seed, common, env, look_record, looks_due):
+    children = [Tick(), Tick(), Tick(during=look_record.unlink), Tick()]
+
+    timed = starts_timed(seed, checkout(root, common), env, children)
+
+    assert timed == [(0, "tick"), (15, "look"), (30, "look"), (60, "tick")]
+
+
+def test_a_look_record_written_during_a_pause_is_looked_at_from_the_next_mark(
+        root, seed, common, env, look_record):
+    class WrittenMeanwhile(Wakeup):
+        """A wakeup in whose sleep from second 15 to 30 the record is written,
+        as by a tick run by hand."""
+
+        def sleep(self, seconds):
+            if self.now() == 15:
+                look_record.write_text("")
+            return super().sleep(seconds)
+
+    children = [Tick() for _ in range(4)]
+
+    timed = starts_timed(seed, checkout(root, common), env, children,
+                         wakeup_class=WrittenMeanwhile)
+
+    assert timed == [(0, "tick"), (30, "look"), (45, "look"), (60, "tick")]
+
+
+def test_the_watch_reads_the_main_checkout_once_over_pauses_with_looks_and_without(
+        root, seed, common, env, look_record, looks_due):
+    git = CountingGit(checkout(root, common))
+    children = [Tick(), Tick(), Tick(during=look_record.unlink), Tick(), Tick()]
+
+    timed = starts_timed(seed, git, env, children)
+
+    assert [name for _, name in timed] == ["tick", "look", "look", "tick", "tick"]
+    assert git.by_method["main_checkout"] == 1
 
 
 @pytest.mark.parametrize("every", ["0", "abc"])
@@ -260,7 +338,9 @@ def test_with_no_permission_mode_the_watch_dies_naming_the_key(
         root, seed, common, env, pidfile, capsys):
     starter = Starter()
 
-    code = watch(seed, checkout(root, common, mode=None), env, starter, Wakeup())
+    # Refused before the checkouts are read.
+    git = checkout(root, common, mode=None, checkouts_read=False)
+    code = watch(seed, git, env, starter, Wakeup())
 
     assert (code, capsys.readouterr()) == (1, (
         "", "orch: %s is not set - choose how headless sessions run (git config %s "
@@ -302,7 +382,9 @@ def test_while_another_watch_is_alive_the_watch_is_refused_naming_its_pid(
     pidfile.write_text("%d %s\n" % (OTHER, START))
     starter = Starter()
 
-    code = watch(seed, checkout(root, common), env, starter, Wakeup())
+    # Refused before the checkouts are read.
+    git = checkout(root, common, checkouts_read=False)
+    code = watch(seed, git, env, starter, Wakeup())
 
     assert (code, capsys.readouterr()) == (1, (
         "", "orch: another autopilot watch (pid %d) is already running in this clone\n"
@@ -313,11 +395,25 @@ def test_while_another_watch_is_alive_the_watch_is_refused_naming_its_pid(
 def test_with_no_git_common_directory_the_watch_dies(root, seed, env, capsys):
     starter = Starter()
 
-    code = watch(seed, checkout(root, None), env, starter, Wakeup())
+    # Refused before the checkouts are read.
+    git = checkout(root, None, checkouts_read=False)
+    code = watch(seed, git, env, starter, Wakeup())
 
     assert (code, capsys.readouterr()) == (
         1, ("", "orch: could not find the clone's git common directory\n"))
     assert starter.starts == []
+
+
+def test_where_the_checkouts_cannot_be_read_the_watch_dies_leaving_no_pidfile(
+        root, seed, common, env, pidfile, capsys):
+    starter = Starter()
+
+    git = checkout(root, common, checkouts_read=False)
+    code = watch(seed, git, env, starter, Wakeup(sleeps=[None]))
+
+    assert (code, capsys.readouterr()) == (
+        1, ("", "orch: could not read the checkouts - git worktree list failed\n"))
+    assert (starter.starts, pidfile.exists()) == ([], False)
 
 
 def test_an_unreadable_own_start_time_ends_the_watch_with_exit_1_and_no_pidfile(
@@ -336,7 +432,7 @@ def test_an_unreadable_own_start_time_ends_the_watch_with_exit_1_and_no_pidfile(
 
 
 def test_each_tick_and_look_is_a_fresh_orch_sh_autopilot_tick_its_stdout_dropped(
-        root, seed, common, env, capsys):
+        root, seed, common, env, looks_due, capsys):
     starter = Starter(Tick(), Tick())
 
     with pytest.raises(Ended):
@@ -359,7 +455,8 @@ def test_a_failed_tick_is_warned_and_the_watch_ticks_again(
         "orch: autopilot watch: the tick failed (exit 3); trying again in 5s\n"))
 
 
-def test_a_failed_look_is_warned_of_and_the_watch_goes_on(root, seed, common, env, capsys):
+def test_a_failed_look_is_warned_of_and_the_watch_goes_on(
+        root, seed, common, env, looks_due, capsys):
     children = [Tick(), Tick(3), Tick(), Tick()]
 
     timed = starts_timed(seed, checkout(root, common), env, children, "--every", "40")
@@ -403,7 +500,7 @@ def test_a_signal_during_a_tick_terms_it_waits_for_it_and_exits_0(
 
 @SIGNALS
 def test_a_signal_during_a_look_terms_it_waits_for_it_and_exits_0(
-        root, seed, common, env, pidfile, capsys, signum):
+        root, seed, common, env, looks_due, pidfile, capsys, signum):
     tick, look = Tick(), Tick(code=-15)
     starter = Starter(tick, look)
     wakeup = Wakeup(waits=[lambda ended: (frozenset(), ended.wait()), arriving(signum)],
@@ -480,7 +577,7 @@ def test_a_signal_during_the_sleep_cuts_it_short_and_exits_0(
 
 @pytest.mark.parametrize("slept", [1, 3], ids=["before-the-next-look", "before-the-next-tick"])
 def test_a_signal_in_the_wait_after_a_look_exits_0_starting_nothing_more(
-        root, seed, common, env, pidfile, capsys, slept):
+        root, seed, common, env, looks_due, pidfile, capsys, slept):
     starter = Starter(*[Tick() for _ in range(slept + 1)])
     wakeup = Wakeup(sleeps=[None] * slept + [signal.SIGTERM])
 
@@ -488,6 +585,18 @@ def test_a_signal_in_the_wait_after_a_look_exits_0_starting_nothing_more(
 
     assert (code, capsys.readouterr()) == (0, ("", ""))
     assert [argv for argv, _ in starter.starts] == [TICK] + [LOOK] * slept
+    assert not pidfile.exists()
+
+
+def test_a_signal_later_in_a_pause_with_no_look_record_exits_0_starting_nothing_more(
+        root, seed, common, env, pidfile, capsys):
+    starter = Starter(Tick())
+    wakeup = Wakeup(sleeps=[None, None, signal.SIGTERM])
+
+    code = watch(seed, checkout(root, common), env, starter, wakeup)
+
+    assert (code, capsys.readouterr()) == (0, ("", ""))
+    assert [argv for argv, _ in starter.starts] == [TICK]
     assert not pidfile.exists()
 
 
@@ -507,6 +616,25 @@ def test_a_real_sigint_in_the_sleep_after_a_failed_tick_ends_the_watch_with_exit
     assert (code, capsys.readouterr()) == (0, (
         "", "orch: autopilot watch: the tick failed (exit 1); trying again in 300s\n"))
     assert not pidfile.exists()
+
+
+@SIGNALS
+def test_a_signal_that_also_ends_the_main_checkout_s_read_exits_0_silently(
+        root, seed, common, env, pidfile, capsys, signum):
+    git = checkout(root, common)
+
+    def read_ended():
+        """The read whose git process the signal, sent to the terminal's
+        whole process group, ended too."""
+        signal.raise_signal(signum)
+        return None
+    git.main_checkout = read_ended
+    starter = Starter()
+
+    code = watch(seed, git, env, starter, RealWakeup)
+
+    assert (code, capsys.readouterr()) == (0, ("", ""))
+    assert (starter.starts, pidfile.exists()) == ([], False)
 
 
 def test_a_stop_between_installing_the_two_handlers_is_recorded_and_both_come_back(
