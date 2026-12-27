@@ -402,7 +402,8 @@ orch.sh - deterministic operations for the orchestrator flow
   handoff fetch <name> <file> in an autopilot flow: write the newest such
                               comment's body, marker stripped, to <file>; a
                               newest one tagged retired is no handoff
-  handoff validate <file>     check required sections exist and are non-empty
+  handoff validate <file>     check each required section stands exactly once
+                              and is non-empty
   handoff section <file> <heading>
                               print the body of the section headed
                               `## <heading>`, blank lines trimmed; a missing

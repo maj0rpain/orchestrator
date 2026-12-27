@@ -54,8 +54,19 @@ UNKNOWN = "orch: unknown handoff file: notes.md\n"
     ("03-implement.md", IMPL_VALID, AUTOPILOT,
      ["ok ## PR", "ok ## Spec issue", "ok ## Base SHA", "ok ## Deviations",
       "ok ## Verification", "ok ## Host fallbacks"], 0),
+    ("02-spec.md", "# Spec\n\n## Spec issue\n\n#7\n\n## Host fallbacks\n\nNone.\n\n"
+     "## Spec issue\n\n#8\n", PLAIN,
+     ["FAIL repeated section: ## Spec issue", "ok ## Host fallbacks"], 1),
+    ("02-spec.md", "# Spec\n\n## Spec issue\n\n## Spec issue\n\n## Host fallbacks\n\nNone.\n", PLAIN,
+     ["FAIL repeated section: ## Spec issue", "ok ## Host fallbacks"], 1),
+    ("01-plan.md", PLAN_BASE + "\n## Suggested skills\n\n- tdd\n\n## Suggested skills\n\n- tdd\n",
+     PLAIN, PLAN_OK, 0),
+    ("01-plan.md", PLAN_BASE + "\n## Autopilot\n\nRounds: 3\n\n## Autopilot\n\nBudget: 4\n",
+     PLAIN, PLAN_OK, 0),
 ], ids=["valid-implement", "plan-outside-autopilot", "missing-section", "empty-section",
-        "fenced-heading", "empty-handoff", "autopilot-block-on-another-handoff"])
+        "fenced-heading", "empty-handoff", "autopilot-block-on-another-handoff",
+        "repeated-section", "repeated-empty-section", "repeated-section-not-required",
+        "two-blocks-not-required"])
 def test_a_handoff_reports_its_expected_lines_and_status(name, text, rule, expected, status):
     assert handoff_report(text, name, rule) == (expected, status)
 
@@ -84,11 +95,16 @@ def test_the_flow_state_says_whether_host_fallbacks_is_required(state, expected,
         "FAIL ## Autopilot Rounds is three - it must be a whole number of 1 or more",
         "FAIL ## Autopilot Budget is 0 - it must be a whole number of 1 or more",
     ], 1),
-    ("\n## Autopilot\n\nRounds: 3\nBudget: 4\nBudget: 5\n\n## Autopilot\n\nRounds: 6\n", [
+    ("\n## Autopilot\n\nRounds: 3\nBudget: 4\nBudget: 5\nRounds: 6\n", [
         "FAIL ## Autopilot repeats its Rounds line",
         "FAIL ## Autopilot repeats its Budget line",
     ], 1),
-], ids=["good", "missing", "no-lines", "non-numeric", "repeated"])
+    ("\n## Autopilot\n\nRounds: 3\n\n## Autopilot\n\nBudget: 4\n",
+     ["FAIL repeated section: ## Autopilot"], 1),
+    ("\n## Autopilot\n\nRounds: 3\nBudget: 4\nBudget: 5\n\n## Autopilot\n\nRounds: 6\n",
+     ["FAIL repeated section: ## Autopilot"], 1),
+], ids=["good", "missing", "no-lines", "non-numeric", "repeated-lines",
+        "two-blocks-keys-split", "two-blocks-keys-repeated"])
 def test_an_autopilot_plan_reports_its_autopilot_block(tail, tail_lines, status):
     assert handoff_report(PLAN_BASE + tail, "01-plan.md", AUTOPILOT) == (
         PLAN_OK + tail_lines, status)

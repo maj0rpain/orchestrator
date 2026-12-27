@@ -1,12 +1,11 @@
-"""The handoff noun - `orch.sh handoff <path|post|fetch|validate|section>`,
-its contract as the bash cmd_handoff had it, the bash module gone at the
-noun's cutover - and the handoff concept the other nouns read: handoff
-validation, a function of a text, its handoff's name and a HandoffRule, the
-conditional sections required (handoff_report, over handoff_required's
-headings), which reads no file, flow state or environment: each caller builds
-the rule from its own one state read (handoff_rule). Beside it are the relay
-that prints a report (report_relay) and the one path form, which reads a file
-once and answers the text it checked too (handoff_read_checked), pinned by
+"""The handoff noun - `orch.sh handoff <path|post|fetch|validate|section>` -
+and the handoff concept the other nouns read: handoff validation, a function
+of a text, its handoff's name and a HandoffRule, the conditional sections
+required (handoff_report, over handoff_required's headings), which reads no
+file, flow state or environment: each caller builds the rule from its own one
+state read (handoff_rule). Beside it are the relay that prints a report
+(report_relay) and the one path form, which reads a file once and answers the
+text it checked too (handoff_read_checked), pinned by
 tests/test_handoff_report.py, with the plan's `## Autopilot` block report
 (autopilot_block_report) and its value reader (autopilot_block_values), which
 the autopilot noun's rounds and budget read.
@@ -110,13 +109,16 @@ def autopilot_block_values(text: str, key: str) -> List[str]:
 
 def autopilot_block_report(sections: Mapping[str, Section]) -> Tuple[List[str], int]:
     """The `## Autopilot` block of the plan parsed as <sections>, in
-    handoff_report's lines, as bash's autopilot_block_report gave it:
-    `ok ## Autopilot`, or one FAIL line per problem with status 1. The block
-    is `Rounds` and `Budget`, each one line holding a whole number of 1 or
-    more."""
+    handoff_report's lines: `ok ## Autopilot`, or one FAIL line per problem
+    with status 1. The block stands exactly once - one missing or repeated is
+    that one FAIL line, no key checked - and is `Rounds` and `Budget`, each
+    one line holding a whole number of 1 or more."""
     block = heading_section(sections, AUTOPILOT_HEADING)
     if block.count == 0:
         return ["FAIL missing section: " + AUTOPILOT_HEADING], 1
+    # The parser joins the blocks' bodies, so their keys say nothing reliable.
+    if block.count > 1:
+        return ["FAIL repeated section: " + AUTOPILOT_HEADING], 1
     lines = []
     for key in AUTOPILOT_BLOCK_KEYS:
         values = _block_values(block.body, key)
@@ -189,10 +191,12 @@ def handoff_required(name: str, rule: HandoffRule) -> List[str]:
 def handoff_report(text: str, name: str, rule: HandoffRule) -> Tuple[List[str], int]:
     """The single statement of what a valid handoff is: one line per section
     <rule> requires of the handoff <text>, each `ok <heading>` or `FAIL
-    <problem>`, and status 1 when any failed, else 0. <name> is the handoff
-    file name the sections are looked up by; an unknown one dies
-    (handoff_required). The plan's `## Autopilot` block
-    (autopilot_block_report) is checked only where the rule requires it."""
+    <problem>`, and status 1 when any failed, else 0. A required section
+    stands exactly once and holds content: one whose heading is repeated
+    reports the repeat alone, empty or not. <name> is the handoff file name
+    the sections are looked up by; an unknown one dies (handoff_required).
+    The plan's `## Autopilot` block (autopilot_block_report) is checked only
+    where the rule requires it."""
     required = handoff_required(name, rule)
     sections = sections_of(text)
     lines = []
@@ -200,6 +204,8 @@ def handoff_report(text: str, name: str, rule: HandoffRule) -> Tuple[List[str], 
         section = heading_section(sections, heading)
         if section.count == 0:
             lines.append("FAIL missing section: " + heading)
+        elif section.count > 1:
+            lines.append("FAIL repeated section: " + heading)
         elif not trim("".join(section.body)):
             lines.append("FAIL empty section: " + heading)
         else:

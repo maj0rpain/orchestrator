@@ -129,14 +129,17 @@ tick.
 What the reads under them answer: (24) a plan with CRLF line ends, in a comment
 or in `start`'s file, reads as its LF twin, and a line that opens with an inline
 span in three backticks opens no code fence, where bash found no section in the
-one and read all below the other as fenced; and `start` reports a plan it cannot
+one and read all below the other as fenced; `start` reports a plan it cannot
 read in one FAIL line, `could not read <path>`, where bash gave FAIL lines for
-every section. In a checkout whose flow state.json exists but cannot be read,
-`start` refuses a plan with no `## Host fallbacks` section and Pickup's minimal
-plan carries one, where bash took that state for a flow's from before 1.0.0 and
-required none. (25) Stale cleanup's stop names, as the session's log, only a
-file named in full as one, `<issue>-<phase>-<stamp>.log`, where bash took any
-`<issue>-<phase>-*.log`. (26) A stop gives the reason of a captured Pickup
+every section; and `start` refuses a plan that repeats a required section or its
+`## Autopilot` block, in the FAIL line `repeated section: ## <heading>`, where
+bash read the repeats as one section. In a checkout whose flow state.json exists
+but cannot be read, `start` refuses a plan with no `## Host fallbacks` section
+and Pickup's minimal plan carries one, where bash took that state for a flow's
+from before 1.0.0 and required none. (25) Stale cleanup's stop names, as the
+session's log, only a file named in full as one, `<issue>-<phase>-<stamp>.log`,
+where bash took any `<issue>-<phase>-*.log`. (26) A stop gives the reason of
+a captured Pickup
 step (settled), the path of a side checkout whose state cannot be read
 (flow_values), the reason the plan's Budget could not be recorded, the
 session log's path and a session's final reply each as one code span, where bash

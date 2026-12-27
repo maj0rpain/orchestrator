@@ -1,7 +1,7 @@
 """The handoff noun's entry, run in-process in a FakeGit checkout under
 tmp_path against the gh fake on a tmp_path store - or, for a handed checkout
 read from another repository's directory, a real one, against a fixture gh - the cases of the deleted
-bash handoff sections, each verb's contract as the bash cmd_handoff had it:
+bash handoff sections:
 `path` through each Handoff store, `validate` (state readable, a missing
 state file passing), `section`'s trim and refusals, `post` and `fetch` in an
 autopilot session and their refusals in bash's order, and the usage lines of

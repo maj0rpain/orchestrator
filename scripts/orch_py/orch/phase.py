@@ -8,7 +8,10 @@ which phase advance runs and review ready calls in process.
 run(argv, context) takes the arguments after `phase`, as orch.sh hands them on,
 and the run's context, and returns the exit code; every error dies through orch.common.die. It keeps the
 bash noun's stdout, exit codes and `orch:` messages, in a plain and an autopilot
-(ORCH_AUTOPILOT=1) session.
+(ORCH_AUTOPILOT=1) session, save one departure: `phase advance` refuses a
+handoff that repeats a required section, in the FAIL line
+`repeated section: ## <heading>`, where bash read the repeats as one section and
+advanced.
 """
 from __future__ import annotations
 
