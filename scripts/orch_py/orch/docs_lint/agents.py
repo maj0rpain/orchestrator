@@ -16,9 +16,9 @@ from typing import List, Optional, Pattern, Sequence, Tuple
 from orch import agent
 from orch.common import SPACE
 from orch.docs_lint.markdown import (NotRead, agent_files, flat_lines, judge_files, md_section,
-                                     missing_finding, name_line_of, read_file, relative,
-                                     skill_description_of, skill_md_lines, skill_top_files,
-                                     sorted_glob, tree_files, unread_finding)
+                                     missing_finding, name_line_of, not_read_finding, read_file,
+                                     relative, skill_description_of, skill_md_lines,
+                                     skill_top_files, sorted_glob, tree_files)
 
 # The implementer's report lines. Its contract's one copy is
 # agents/orch-implementer.md, so a skill naming five or more of them is a
@@ -251,10 +251,8 @@ def scan_lens_briefs(root: str) -> List[str]:
                    if os.path.isfile(path)]
     for name in skill_files:
         lines = read_file(root, name)
-        if lines is NotRead.MISSING:
-            found.append(missing_finding(name))
-        elif lines is NotRead.UNREAD:
-            found.append(unread_finding(name, "its lens brief headings"))
+        if isinstance(lines, NotRead):
+            found.append(not_read_finding(name, lines, "its lens brief headings"))
         else:
             spec_review.append((name, lines))
     for lens in LENSES:

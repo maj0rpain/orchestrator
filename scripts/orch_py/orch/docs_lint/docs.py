@@ -11,9 +11,9 @@ from typing import List, Pattern
 
 from orch.common import SPACE
 from orch.docs_lint.markdown import (NotRead, judge_files, md_section, md_section_first_block,
-                                     missing_finding, read_file, relative,
+                                     not_read_finding, read_file, relative,
                                      skill_and_agent_tree_files, sorted_glob, text_lines,
-                                     tree_files, unread_finding)
+                                     tree_files)
 from orch.space_class import SPACE_CLASS
 
 # --- docs/ paths resolve (#901) -----------------------------------------------
@@ -69,21 +69,16 @@ def scan_driver_loop(root: str) -> List[str]:
     found: List[str] = []
     lacking: List[str] = []
     doc = read_file(root, DRIVER_LOOP)
-    if doc is NotRead.MISSING:
-        found.append(missing_finding(DRIVER_LOOP))
-    elif doc is NotRead.UNREAD:
-        found.append(unread_finding(DRIVER_LOOP, LABELS_PART))
+    if isinstance(doc, NotRead):
+        found.append(not_read_finding(DRIVER_LOOP, doc, LABELS_PART))
     else:
         lacking = [label for label in LOOP_LABELS if not any(label in line for line in doc)]
     hits_by_label = {label: [] for label in LOOP_LABELS}
     for full in skill_and_agent_tree_files(root):
         rel = relative(root, full)
         lines = read_file(root, rel, text_lines)
-        if lines is NotRead.MISSING:
-            found.append(missing_finding(rel))
-            continue
-        if lines is NotRead.UNREAD:
-            found.append(unread_finding(rel, LABELS_PART))
+        if isinstance(lines, NotRead):
+            found.append(not_read_finding(rel, lines, LABELS_PART))
             continue
         for label in LOOP_LABELS:
             hits_by_label[label].extend(

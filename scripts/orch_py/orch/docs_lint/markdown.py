@@ -11,12 +11,14 @@ The judged readers give a rule that answer. judge_files judges each file on its
 own. judge_together judges files compared with each other. matched_findings
 greps a file list through matching_lines, and passes over a path that is no
 file on disk. A rule none of those fits calls read_file, which tells the three
-cases apart, and words the first two with missing_finding and unread_finding.
+cases apart, and words the first two with not_read_finding.
 skill_md_lines reads the SKILL.md beside a file a rule judges.
 
 The line readers read one file: readable_lines, and text_lines, which reads as
-grep does. Each answers None for a failed read, so judge_files and read_file
-take either as their reader.
+grep does. Each answers None for a file on disk that cannot be read, so
+judge_files and read_file take either as their reader. For a path that is no
+file on disk text_lines gives no lines, as for an empty file, so read_file
+checks for one before it calls its reader.
 
 The section readers take lines, never a path: md_section,
 md_section_first_block and step_section_of. So do the frontmatter readers,
@@ -120,6 +122,13 @@ class NotRead(enum.Enum):
     UNREAD = "unread"
 
 
+def not_read_finding(name: str, why: NotRead, what: str) -> str:
+    """The finding for the file <name>, root-relative, that read_file read
+    nothing of for the reason <why>: its missing_finding or its
+    unread_finding, <what> being the part a rule would have judged."""
+    return missing_finding(name) if why is NotRead.MISSING else unread_finding(name, what)
+
+
 # What a reader reads a file as: its lines, or its bytes.
 _Read = TypeVar("_Read")
 
@@ -161,16 +170,14 @@ def judge_files(root: str, paths: Iterable[str], what: str,
     lines."""
     first: List[str] = []
     found: List[str] = []
-    missing = first if missing_first else found
     for path in paths:
         value = read_file(root, path, reader)
-        if value is NotRead.MISSING:
-            if required:
-                missing.append(missing_finding(path))
-        elif value is NotRead.UNREAD:
-            found.append(unread_finding(path, what))
-        else:
+        if not isinstance(value, NotRead):
             found += judge(path, value)
+        elif value is NotRead.UNREAD or required:
+            goes_first = missing_first and value is NotRead.MISSING
+            place = first if goes_first else found
+            place.append(not_read_finding(path, value, what))
     return first + found
 
 

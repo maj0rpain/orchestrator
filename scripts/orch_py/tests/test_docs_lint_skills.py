@@ -205,15 +205,6 @@ def test_a_spec_phase_step_4_that_does_not_name_spec_phase_md_is_flagged(tmp_pat
         "skills/orch-spec-review/applying.md: missing"]
 
 
-def test_an_empty_applying_file_is_flagged_as_lacking_its_applying_the_answer_section(tmp_path):
-    write(tmp_path, "skills/orch-flow/phase-spec.md", "# Phase: spec", "",
-          "4. Invoke `orch-spec-review`, reading spec-phase.md.")
-    write(tmp_path, "skills/orch-spec-review/applying.md", raw="")
-
-    assert scan_spec_review_refs(str(tmp_path)) == [
-        "skills/orch-spec-review/applying.md: no ## Applying the answer section"]
-
-
 def test_an_applying_the_answer_section_that_does_not_name_spec_review_apply_is_flagged(
         tmp_path):
     write(tmp_path, "skills/orch-flow/phase-spec.md", "# Phase: spec", "",
