@@ -6,10 +6,10 @@ also tells that the PR's turn has begun at that head (wait_since). It is kept in
 a wait file, an epoch record of the Clone record module (orch/clone_record.py), in the
 folder merge-wait by the name <pr>-<head SHA>, so each head has its own; for a batch
 PR in the folder batch-wait, by the same names, where the rerun of a failed batch's
-jobs starts its wait afresh, in the file of that name ending in -rerun, and each
-Actions run whose rerun GitHub accepted has one of its own, ending in -rerun-<run>. A
-rerun GitHub did not answer has the file ending in -rerun-unanswered, which limits no
-wait and only tells the status file of that rerun.
+jobs starts its wait afresh, in the file of that name ending in -rerun. A rerun GitHub
+did not answer has the file ending in -rerun-unanswered, which limits no wait and only
+tells the status file of that rerun. When GitHub accepted the rerun of each Actions run
+is not kept here but in the Rerun module's record (orch/rerun.py).
 
 A head's syncs that a later tick is to finish have a wait of their own, in the file
 of that name ending in -sync, and for a recovery sync in the folder recovery-wait by
@@ -31,12 +31,10 @@ a batch PR, of whatever kind, end in one place alone: that same sweep, which the
 steps module (orch/queue_steps.py) makes over those of each batch PR no longer open.
 A file that holds nothing only starts the wait again, except the rerun files. Without
 a batch's rerun clock (-rerun), its first clock counts on, or starts the next time a
-tick has to wait on the batch where it has none yet. Without an accepted run's file
-(-rerun-<run>), the rerun may be asked for again, and the batch given up where GitHub
-refuses that.
-Without the unanswered rerun's file (-rerun-unanswered), no wait changes. The status
-file tells the batch as waiting for CI, not for a rerun, once neither the rerun clock
-nor the unanswered rerun's file is there.
+tick has to wait on the batch where it has none yet. Without the unanswered rerun's
+file (-rerun-unanswered), no wait changes. The status file tells the batch as waiting
+for CI, not for a rerun, once neither the rerun clock nor the unanswered rerun's file
+is there.
 """
 from __future__ import annotations
 
@@ -82,14 +80,10 @@ ON_RERUN_UNANSWERED = WaitOn(BATCH_WAITS, "-rerun-unanswered",
 ON_RECOVERY = WaitOn(RECOVERY_WAITS, "")
 
 
-def on_rerun_of(run: int) -> WaitOn:
-    """The wait on a batch PR since GitHub accepted the rerun of the failed jobs of its
-    Actions run <run>."""
-    return WaitOn(BATCH_WAITS, "%s-%d" % (ON_RERUN.suffix, run),
-                  "may be given up before the rerun of Actions run %d is over" % run)
-
-
-# A wait file's name; anything else in a folder is left alone.
+# A wait file's name; anything else in a folder is left alone. The names ending in
+# -rerun-<run> are of files that only an older version wrote, one for each Actions run
+# whose rerun GitHub accepted: nothing reads them, and the sweep (waits_end_but) removes
+# them with the other waits on their batch PR.
 WAIT_NAME = re.compile(r"(?P<pr>[0-9]+)-(?P<head>[0-9a-f]+)(?:%s|%s|%s(?:-[0-9]+)?)?"
                        % (ON_SYNC.suffix, ON_RERUN_UNANSWERED.suffix, ON_RERUN.suffix))
 

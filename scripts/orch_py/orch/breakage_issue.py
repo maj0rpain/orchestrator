@@ -8,7 +8,9 @@ commit (breakage_issue_of), and as the steps of one tick share them
 (is_fix_among); and what a new one says: its facts read from GitHub (breakage_read), its
 title and its body (breakage_title, breakage_body). It writes nothing; the
 autopilot noun's `tick` files the issue. A failed read raises GhFailed, but for
-a job's log, which the issue says it could not read.
+a job's log, which the issue says it could not read. The Tick step module
+(orch/tick_step.py) imports this one, and the Base breakage module imports that through
+the Rerun module, so this one imports the Base breakage module for type checking only.
 
 What others chose - the checks' names, the branch's, GitHub's reasons and the
 log - stands in the body as code, so that it @mentions nobody. The marker is
@@ -20,8 +22,7 @@ import re
 import unicodedata
 from typing import List, NamedTuple, Optional, Sequence, Tuple
 
-from orch.base_breakage import FailingCommit, newest_green
-from orch.base_ci import BaseCi
+from orch.base_ci import BaseCi, newest_green
 from orch.ci import check_span, check_words, linked_job
 from orch.common import first_line
 from orch.filed_finding import category_label
@@ -30,6 +31,10 @@ from orch.markdown import code_block, code_span
 from orch.phases import STAGES
 from orch.standing import phase_label
 from orch.trust import authorship_check
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from orch.base_breakage import FailingCommit
 
 BROKEN_LABEL = "base-broken"
 # The label as a label check makes it exist: name, colour, description.

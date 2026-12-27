@@ -174,15 +174,13 @@ from typing import (Any, Callable, Dict, FrozenSet, List, Mapping, NamedTuple,
                     Optional, Sequence, Set, Tuple)
 
 from orch import history, liveness
-from orch.accepted_rerun import accepted_reruns, accepted_reruns_add
 from orch.agent import autopilot_setting_check, default_plugin_root
 from orch.autopilot_session import (LimitPause, autopilot_active, early_pause, epoch_iso,
                                     github_pause, iso_epoch, usage_pause)
 from orch.base import LookupAdapters, base_branch_into, default_branch
-from orch.base_breakage import (FailingCommit, failing_commit, newest_green, rerun_results,
-                                reruns_due)
+from orch.base_breakage import FailingCommit, failing_commit, rerun_results, reruns_due
 from orch.base_ci import (BaseCi, base_commits_ci, base_commits_of, base_synced,
-                          contained_commit)
+                          contained_commit, newest_green)
 from orch.base_notice import base_notice_posted, base_notice_text
 from orch.batch_landing import landings_tend
 from orch.blockers import open_references
@@ -236,6 +234,7 @@ from orch.queue_look import (LookRecord, WaitedPr, look_ends_wait, look_record_p
 from orch.queue_status import DoneListing
 from orch.queue_steps import queue_steps
 from orch.repo import REPO_REMEDY, RepoPin, owner_name
+from orch.rerun import accepted_reruns, failed_jobs_rerun
 from orch.session_log import log_append, log_warn, session_log_read
 from orch.side_checkout import (SideCheckoutRun, finished_sweep, side_checkout_add,
                                 side_checkout_for_issue, side_checkout_free_slug,
@@ -252,9 +251,9 @@ from orch.standing import (STANDING_BASE_PHASE, STANDING_CI_PHASE, STANDING_HUMA
                            standing_start, standing_stop, standing_sync_dropped,
                            standing_sync_finish, standing_sync_request, startable_standing)
 from orch.status_file import StatusFile
-from orch.tick_step import (Tick, TickRun, claim_now, failed_jobs_rerun, github_paused,
-                            hit_conflict_sync_request, step_claim, step_claim_release, step_stop,
-                            still_due, stop_contained, sync_unfinished)
+from orch.tick_step import (Tick, TickRun, claim_now, github_paused, hit_conflict_sync_request,
+                            step_claim, step_claim_release, step_stop, still_due, stop_contained,
+                            sync_unfinished)
 from orch.triage_labels import TriageLabels
 from orch.trust import Untrusted, authorship_check, issue_check, trust_read, writer_text
 from orch.wakeup import Wakeup, stops_recorded
@@ -1559,8 +1558,9 @@ def failing_base_step(watch: BasesWatch, base: str, ci: BaseCi) -> None:
         warn("%s: nothing is rerun or filed until %s has been green again, since issue #%d was"
              " filed for this breakage" % (fails, base, left.number))
         return
-    accepted = accepted_reruns(watch.tick.run.main, int(watch.tick.run.ap.clock()))
-    failing = failing_commit(ci.commits, fixed_at, accepted)
+    now = watch.tick.run.ap.clock()
+    accepted = accepted_reruns(watch.tick.run.main, int(now))
+    failing = failing_commit(ci.commits, fixed_at, accepted, now)
     if failing is None:
         # The last fix is merged, and no commit since has failed.
         return
@@ -1676,15 +1676,12 @@ def base_rerun(watch: BasesWatch, base: str,
                failing: FailingCommit) -> Optional[Dict[int, str]]:
     """<watch>'s asking GitHub to rerun the failed jobs of each Actions run that is
     due on the branch <base> at <failing> (failed_jobs_rerun): the one rerun of its
-    failing stretch. The runs GitHub accepted now go on record. Each run GitHub refused,
-    with its reason; None where it accepted or did not answer one, whose result is still
-    to come. The next tick, which finds a run refused or not answered still due, asks
-    again."""
+    failing stretch. Each run GitHub refused, with its reason; None where it accepted or
+    did not answer one, whose result is still to come. The next tick, which finds a run
+    refused or not answered still due, asks again."""
     tick_run = watch.tick.run
     reruns = failed_jobs_rerun(tick_run, failing_ci_text(base, failing.sha),
                                reruns_due(failing))
-    if reruns.accepted:
-        accepted_reruns_add(tick_run.main, reruns.accepted, int(tick_run.ap.clock()))
     return None if reruns.accepted or reruns.unanswered else reruns.refused
 
 

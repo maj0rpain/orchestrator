@@ -485,11 +485,13 @@ whatever the other runs came to.
 
 When GitHub accepted each rerun is kept for a day at least, in the file
 `.orchestrator/autopilot/base-reruns` in the main checkout, so a restarted
-watcher still knows of them. Losing the file, or damaging it, costs no more than
-an early issue: the watcher then goes by what GitHub shows, asks for a rerun not
-shown yet once more, and takes a refusal of that for an answer. The next
-accepted rerun writes the file anew, so it needs no repair. One that cannot be
-written is named in the watcher's log.
+watcher still knows of them. Despite its name, the one file holds the accepted
+reruns of the base branches and of the merge batches (below). When the file is
+lost, damaged or cannot be written, the watcher goes by what GitHub shows, asks
+for a rerun not shown yet once more, and takes a refusal of that for an answer.
+For a base that costs no more than an early issue; for a batch, no more than a
+split. The next accepted rerun writes the file anew, so it needs no repair. One
+that cannot be written is named in the watcher's log.
 
 For a **base breakage** the watcher files one issue, which @mentions the handle.
 It has the labels `base-broken`, `bug` and the repo's label for
@@ -890,14 +892,13 @@ One that cannot be written or removed is named in the watcher's log; while it
 cannot be written, the queue waits, but for a failed sync whose clock on file
 has already run an hour: that PR is set aside. The clock of a batch's rerun is
 an exception to both: without it the batch PR's first clock counts on, or starts
-at the next wait where it has none yet, so the wait stays limited. Two more
-files in `batch-wait/` do not limit the batch's wait. The one of an Actions run
-whose rerun GitHub accepted times the grace before that rerun is asked for
-again, and keeps the batch waiting, up to its limit, where GitHub refuses that.
-Without it, the rerun may be asked for again at once, and the batch given up
-where GitHub refuses it. Without the one of a rerun GitHub did not answer, no
-wait changes. Once neither that file nor the rerun's clock is there, the status
-file tells the batch as waiting for CI, not for a rerun.
+at the next wait where it has none yet, so the wait stays limited. One more file
+in `batch-wait/`, that of a rerun GitHub did not answer, does not limit the
+batch's wait, and without it no wait changes. Once neither that file nor the
+rerun's clock is there, the status file tells the batch as waiting for CI, not
+for a rerun. When GitHub accepted a batch's rerun is kept in the file
+`base-reruns` (above). It times the grace before that rerun is asked for again,
+and keeps the batch waiting, up to its limit, where GitHub refuses that.
 
 Between two ticks, `autopilot watch` checks every 15 seconds whether there is
 anything to look at, and only then starts `orch.sh autopilot tick --queue`. That
