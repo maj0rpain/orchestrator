@@ -207,6 +207,12 @@ def test_an_unreadable_contributing_file_draws_its_unread_line_alone(tmp_path, m
         "CONTRIBUTING.md: could not be read, so its Layout map is unchecked"]
 
 
+def test_a_root_with_no_docs_directory_is_spared(tmp_path):
+    write(tmp_path, "CONTRIBUTING.md", "# C")
+
+    assert scan_layout_map(str(tmp_path)) == []
+
+
 def test_a_missing_contributing_file_is_spared_with_no_docs_directory(tmp_path):
     assert scan_layout_map(str(tmp_path)) == []
 
