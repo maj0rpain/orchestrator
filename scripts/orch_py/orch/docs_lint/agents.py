@@ -19,6 +19,7 @@ from orch.docs_lint.markdown import (NotRead, agent_files, flat_lines, judge_fil
                                      name_line, read_file, relative, skill_description_of,
                                      skill_md_lines, skill_top_files, sorted_glob, tree_files,
                                      unread_finding)
+from orch.host import CLAUDE, HOSTS
 
 # The implementer's report lines. Its contract's one copy is
 # agents/orch-implementer.md, so a skill naming five or more of them is a
@@ -304,7 +305,7 @@ def scan_lens_description_starters(root: str) -> List[str]:
 # that is not one, or a forbidden tool, is reported once, by the rule's own
 # check; any other refusal shows once the line passes both checks.
 # Auditors are picked by the auditor role's name shape in orch.agent, not by a list.
-FORBIDDEN_TOOLS = ("Agent", "Skill", "AskUserQuestion")
+FORBIDDEN_TOOLS = ("Agent", "Skill", HOSTS[CLAUDE].ask_tool)
 IMPLEMENTER_COPIES = ("orch-fixer", "orch-closer")
 AUDITOR_TOOLS = "tools: [Read, Grep, Glob, Write]"
 # A word of the tools: list, split as bash splits an unquoted expansion.

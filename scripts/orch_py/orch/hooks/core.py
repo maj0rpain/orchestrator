@@ -1,8 +1,7 @@
 """What every hook shares: the payload reader, the hook-host rule
-(payload_host), the deny, block and context output each host reads, each
-host's ask tool, agy's read and shell tools, marker paths, the tool-path
-handling, the plugin root and its skill files, and the entry-point grammar of
-the grilling and quick-implementation hooks.
+(payload_host), the deny, block and context output each host reads, marker
+paths, the tool-path handling, the plugin root and its skill files, and the
+entry-point grammar of the grilling and quick-implementation hooks.
 
 Every hook reads the same JSON payload from stdin and, when it decides or
 injects context, writes one JSON object. Hosts differ in both: Junie's
@@ -21,7 +20,7 @@ import os
 from collections import namedtuple
 
 from orch.common import json_object
-from orch.host import ANTIGRAVITY, CLAUDE, JUNIE, hook_host
+from orch.host import ANTIGRAVITY, hook_host
 from orch.jq import jq_alternative, jq_tostring
 
 TYPE_CHECKING = False
@@ -293,18 +292,6 @@ def names_entry_point(prompt: str, build_pattern: Callable[[], Pattern[str]],
     <build_pattern>, the getter of their entry_pattern, is called and
     searched only once the prompt holds a name, so most prompts build none."""
     return holds_entry_name(prompt, names, exact) and bool(build_pattern().search(prompt))
-
-
-# The tool each host asks the human a question with, by read_payload's host
-# name: the planning message names it, and the paste guard refuses it.
-ASK_TOOLS = {CLAUDE: "AskUserQuestion", JUNIE: "ask_user", ANTIGRAVITY: "ask_question"}
-
-# Antigravity's (agy's) read tool and shell tool, each named once: the edit
-# guard's deny tells the model to lift it with the read tool, and the hooks
-# that check a read or a shell call on agy compare the payload's tool, or a
-# transcript call's name, to these.
-ANTIGRAVITY_READ_TOOL = "read_file"
-ANTIGRAVITY_SHELL_TOOL = "run_command"
 
 
 # The two marker kinds: grilling, which arms the edit guard, and planning,

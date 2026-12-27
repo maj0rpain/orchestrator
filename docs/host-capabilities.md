@@ -27,11 +27,13 @@ Adding a host means adding a column here, giving it a host-name constant in
 `scripts/orch_py/orch/host.py` beside `CLAUDE`, `JUNIE` and `ANTIGRAVITY`, the
 one name every host comparison in the plugin reads, adding its `Host` row to
 the host table, `HOSTS` in the same file, which holds every per-host fact the
-plugin uses (its install lines among them, #132), plus its `HostSpec` row in
-the agent noun's `HOST_SPECS` (`scripts/orch_py/orch/agent.py`) when the host
-has agent settings, and teaching the plugin to detect it
-(`host_detect` in `scripts/orch_py/orch/host.py` for a host told apart by its
-environment, and `hook_host` in the same file for the hooks: it names
+plugin uses (its install lines, #132, and the names of its tools among them),
+but for the facts only the agent noun uses, such as `agy`'s search tools,
+plus its `HostSpec` row in the agent noun's `HOST_SPECS`
+(`scripts/orch_py/orch/agent.py`) when the host has agent settings, and
+teaching the plugin to detect it (`host_detect` in
+`scripts/orch_py/orch/host.py` for a host told apart by its environment, and
+`hook_host` in the same file for the hooks: it names
 Antigravity outright from the `--host` that `hook.py` is run with from that
 host's own root `hooks.json`, else tells a host apart by its hook payload
 through `host_from_project_path`).

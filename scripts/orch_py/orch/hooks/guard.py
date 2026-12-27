@@ -7,8 +7,8 @@ rejection lands back in the model's context as a correction.
 
 Claude Code and Antigravity CLI; it does not arm on Junie (ADR-0025). On
 Antigravity the root hooks.json runs it with `--host antigravity`, on
-PreToolUse for each of agy's write tools, ANTIGRAVITY_WRITE_TOOLS, whose
-names it checks itself, the path from the call's Path, else TargetFile. The
+PreToolUse for each of agy's write and edit tools, whose names, the host
+table's, it checks itself, the path from the call's Path, else TargetFile. The
 grilling marker under rootConversationId arms it, so a subagent is guarded
 by its root session's planning. Its denies take agy's shape and
 name /orch-flow to start a flow, and the absolute path of this plugin's
@@ -24,7 +24,7 @@ from __future__ import annotations
 import os
 
 from orch.hooks import core
-from orch.host import ANTIGRAVITY
+from orch.host import ANTIGRAVITY, HOSTS
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -71,11 +71,12 @@ def repo_root(env: Mapping[str, str], directory: str) -> Optional[str]:
     return os.path.realpath(parent)
 
 
-# agy's write and edit tools, the CLI's and the IDE's, each a PreToolUse
-# group of the root hooks.json; the guard checks the name itself too, so a
-# matcher agy ignores cannot widen it.
-ANTIGRAVITY_WRITE_TOOLS = ("write_file", "edit_file", "replace_file_content",
-                           "multi_replace_file_content", "write_to_file")
+def _is_antigravity_write(tool: str) -> bool:
+    """Whether <tool> is one of agy's write and edit tools, the CLI's and the
+    IDE's, each a PreToolUse group of the root hooks.json. The guard checks
+    the name itself too, so a matcher agy ignores cannot widen it."""
+    agy = HOSTS[ANTIGRAVITY]
+    return tool in (agy.write_tool, agy.edit_tool, *agy.more_edit_tools)
 
 
 def _start_flow(host: str) -> str:
@@ -94,7 +95,7 @@ def _lift(host: str, env: Mapping[str, str]) -> str:
         from orch.hooks.quick_implement import SKILL as QUICK_IMPLEMENT
 
         return "read %s with the %s tool." % (core.skill_file(env, QUICK_IMPLEMENT),
-                                              core.ANTIGRAVITY_READ_TOOL)
+                                              HOSTS[ANTIGRAVITY].read_tool)
     from orch.hooks.quick_implement import SKILL as QUICK_IMPLEMENT
 
     return "call the Skill tool with \"orchestrator:%s\"." % QUICK_IMPLEMENT
@@ -161,7 +162,7 @@ def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
         return core.Result()
     payload = core.read_payload(stdin_text, env)
     host = payload.host
-    if host == ANTIGRAVITY and payload.tool not in ANTIGRAVITY_WRITE_TOOLS:
+    if host == ANTIGRAVITY and not _is_antigravity_write(payload.tool):
         return core.Result()
     # Only sessions the grilling hook has marked as planning are guarded. A
     # payload with no session_id is never guarded. On Junie the grilling hook
