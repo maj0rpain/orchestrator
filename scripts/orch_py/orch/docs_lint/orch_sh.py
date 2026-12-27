@@ -14,7 +14,6 @@ import os
 import re
 from typing import List
 
-from orch.common import file_lines
 from orch.docs_lint.markdown import (command_files, flat_lines, judge_files, readable_lines,
                                      relative, skill_description_of, skill_md_lines,
                                      skill_top_files, sorted_glob)
@@ -191,8 +190,7 @@ BASH_DOCS = ("README.md", "CONTRIBUTING.md", "docs/how-it-works.md", "docs/junie
 def scan_orch_bash(root: str) -> List[str]:
     """Each line of a skill file, command or bash-run doc naming $ORCH or
     ${ORCH} other than as bash "$ORCH", with its file and line and the line
-    with its bash runs taken out; for a file that cannot be read, one unread
-    finding in place of its lines."""
+    with its bash runs taken out."""
     def judge(path: str, lines: List[str]) -> List[str]:
         found: List[str] = []
         for number, line in enumerate(lines, 1):
@@ -213,8 +211,7 @@ PLACEHOLDER = "<plugin root>/"
 
 def scan_plugin_root_placeholder(root: str) -> List[str]:
     """Each line of a skill file or command holding a <plugin root>/
-    placeholder, with its file and line; for a file that cannot be read, one
-    unread finding in place of its lines."""
+    placeholder, with its file and line."""
     def judge(path: str, lines: List[str]) -> List[str]:
         return ["%s:%d: %s placeholder" % (path, number, PLACEHOLDER)
                 for number, line in enumerate(lines, 1) if PLACEHOLDER in line]
@@ -230,18 +227,19 @@ def scan_plugin_root_placeholder(root: str) -> List[str]:
 # (#121), every copy must change together, so they may not drift apart. The
 # stop text is located by its first and last lines - the copy-match's anchor,
 # not a pinned phrase.
+STOP_SOURCE = "skills/orch-flow/SKILL.md"
 STOP_FIRST = re.compile(r"^If `orch.sh` is at none of these paths")
 STOP_LAST = re.compile(r"which is unverified\)\.$")
 
 
-def stop_text(path: str) -> str:
-    """The stop text of the file at <path>: each run of lines from one its
-    first line pattern matches to the next its last line pattern matches (or
-    the file's end), as awk's range pattern prints them, trailing newlines
-    dropped; "" when it has none."""
+def stop_text(lines: List[str]) -> str:
+    """The stop text of <lines>: each run of them from one its first line
+    pattern matches to the next its last line pattern matches (or the last of
+    <lines>), as awk's range pattern prints them, trailing newlines dropped;
+    "" when they have none."""
     kept: List[str] = []
     inside = False
-    for line in file_lines(path):
+    for line in lines:
         if not inside and STOP_FIRST.search(line):
             inside = True
         if inside:
@@ -251,18 +249,27 @@ def stop_text(path: str) -> str:
 
 
 def scan_stop_text(root: str) -> List[str]:
-    """Each skill whose stop text is not orch-flow's word for word, each
-    Claude-Code-only skill carrying any, or orch-flow itself when it carries
-    none to match."""
-    reference = stop_text(root + "/skills/orch-flow/SKILL.md")
-    if not reference:
-        return ["skills/orch-flow/SKILL.md: carries no skills-only stop text"]
-    found: List[str] = []
-    for path in sorted_glob(root, "skills/*/SKILL.md"):
-        name = relative(root, path)
-        if claude_code_only(file_lines(path)):
-            if stop_text(path):
-                found.append(name + ": Claude Code only skill carries skills-only stop text")
-        elif stop_text(path) != reference:
-            found.append(name + ": skills-only stop text differs from orch-flow's")
-    return found
+    """Each skill whose stop text is not orch-flow's word for word, and each
+    Claude-Code-only skill carrying any. With no stop text of orch-flow's to
+    match, its skill missing or unreadable or carrying none, the line saying
+    so is returned alone."""
+    what = "its skills-only stop text"
+
+    def judge_source(source: str, source_lines: List[str]) -> List[str]:
+        reference = stop_text(source_lines)
+        if not reference:
+            return [source + ": carries no skills-only stop text"]
+
+        def judge(path: str, lines: List[str]) -> List[str]:
+            copy = stop_text(lines)
+            if claude_code_only(lines):
+                return ([path + ": Claude Code only skill carries skills-only stop text"]
+                        if copy else [])
+            if copy != reference:
+                return [path + ": skills-only stop text differs from orch-flow's"]
+            return []
+
+        paths = [relative(root, path) for path in sorted_glob(root, "skills/*/SKILL.md")]
+        return judge_files(root, paths, what, judge)
+
+    return judge_files(root, (STOP_SOURCE,), what, judge_source)

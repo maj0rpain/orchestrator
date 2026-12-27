@@ -14,9 +14,9 @@ import re
 from typing import List, Optional, Pattern, Sequence, Tuple
 
 from orch import agent
-from orch.common import SPACE, file_lines
+from orch.common import SPACE
 from orch.docs_lint.markdown import (NotRead, agent_files, flat_lines, judge_files, md_section,
-                                     missing_finding, name_line, read_file, relative,
+                                     missing_finding, name_line_of, read_file, relative,
                                      skill_description_of, skill_md_lines, skill_top_files,
                                      sorted_glob, tree_files, unread_finding)
 
@@ -40,8 +40,7 @@ def scan_dispatch_copies(root: str) -> List[str]:
     """Each skill file that restates the implementer's report lines, and one
     line per paragraph of it that restates the general-purpose-agent tier: a
     general-purpose agent briefed with a plugin agent's file. A
-    general-purpose agent named with no agent file is not the tier. A file
-    that cannot be read gets one unread finding in place of its copies."""
+    general-purpose agent named with no agent file is not the tier."""
     def judge(path: str, lines: List[str]) -> List[str]:
         found: List[str] = []
         text = "".join(line + "\n" for line in lines)
@@ -174,9 +173,8 @@ def scan_agent_settings(root: str) -> List[str]:
     **Agent settings**, and each role it starts without naming `agent get
     <role>`. A sibling skill file is read with its own SKILL.md, the
     entrypoint always loaded ahead of it, never with other sibling files, so a
-    role started there can read its setting once in SKILL.md. A file that
-    cannot be read gets one unread finding in place of its starts, and a
-    readable sibling whose SKILL.md cannot be read is not judged."""
+    role started there can read its setting once in SKILL.md. A readable
+    sibling whose SKILL.md cannot be read is not judged."""
     shapes = name_shapes()
     if not shapes:
         return [SHAPES_MODULE + ": no AGENT_NAME_SHAPES read"]
@@ -242,11 +240,10 @@ def scan_lens_briefs(root: str) -> List[str]:
     briefs' wording: every lens agent has a non-empty ## Brief, and no
     orch-spec-review .md file has a **<Lens> brief.** heading. A lens writes
     its findings to one file (#1115), so it also has Write in its tools: list
-    and a ## The findings file section saying which file. A lens agent file
-    that exists but cannot be read gets its failed-read finding alone, in its
-    lens's group; an orch-spec-review file that cannot be read gets one
-    unread finding in place of its headings, or its missing line when it is
-    gone by the time it is read, ahead of every lens's group."""
+    and a ## The findings file section saying which file. A missing lens
+    agent file gives nothing here, as scan_lens_description_starters reports
+    it. The missing or unread line of an orch-spec-review file comes ahead of
+    every lens's group."""
     found: List[str] = []
     spec_review: List[Tuple[str, List[str]]] = []
     skill_files = [relative(root, path)
@@ -273,12 +270,10 @@ def scan_lens_briefs(root: str) -> List[str]:
 
 
 def scan_lens_description_starters(root: str) -> List[str]:
-    """Each lens agent file missing, and each skill its frontmatter
-    description does not name: orch-flow for every lens, orch-quick-implement
+    """Each lens agent file missing, all of them first, and each skill a
+    lens agent's frontmatter description does not name: orch-flow for every lens, orch-quick-implement
     for every lens but Fidelity. Junie's capability filter sees the
-    description, so it must name the skill that runs the spec review. A lens
-    agent file that exists but cannot be read gets its failed-read finding
-    alone."""
+    description, so it must name the skill that runs the spec review."""
     def judge(path: str, lines: List[str]) -> List[str]:
         description = skill_description_of(lines)
         starters = ["orch-flow"]
@@ -305,10 +300,42 @@ def scan_lens_description_starters(root: str) -> List[str]:
 # check; any other refusal shows once the line passes both checks.
 # Auditors are picked by the auditor role's name shape in orch.agent, not by a list.
 FORBIDDEN_TOOLS = ("Agent", "Skill", "AskUserQuestion")
-IMPLEMENTER_COPIES = ("orch-fixer", "orch-closer")
+IMPLEMENTER = "agents/orch-implementer.md"
+IMPLEMENTER_COPIES = ("agents/orch-fixer.md", "agents/orch-closer.md")
 AUDITOR_TOOLS = "tools: [Read, Grep, Glob, Write]"
 # A word of the tools: list, split as bash splits an unquoted expansion.
 _WORD_BREAK = re.compile("[ \t\n]+")
+
+
+def _frontmatter_faults(path: str, lines: List[str]) -> List[str]:
+    """Each way the agent file <path>, root-relative, of <lines> is off the
+    rule on its own, the implementer's list left out."""
+    agent_name = os.path.basename(path)[:-len(".md")]
+    role = agent.agent_role_of(agent_name)
+    where = path + ": "
+    found: List[str] = []
+    name = name_line_of(lines)
+    if name != agent_name:
+        found.append(where + "name: is '%s', not its file" % name)
+    tools = first_line(lines, "tools:")
+    if tools is None:
+        found.append(where + "declares no tools:")
+        return found
+    flow_list = tools.startswith("tools: [") and tools.endswith("]")
+    if not flow_list:
+        found.append(where + "tools: is not a YAML flow list")
+    listed = tools[len("tools: "):] if tools.startswith("tools: ") else tools
+    words = _WORD_BREAK.split(listed.translate(UNLISTED).replace(",", " "))
+    forbidden = [tool for tool in words if tool in FORBIDDEN_TOOLS]
+    found.extend(where + "lists " + tool for tool in forbidden)
+    if flow_list and not forbidden and role is not None:
+        try:
+            agent.antigravity_copy_content("\n".join(lines), "inherit")
+        except agent.UntranslatableAgentError as refusal:
+            found.append(where + "agent sync refuses its Antigravity copy: %s" % refusal)
+    if role == "auditor" and tools != AUDITOR_TOOLS:
+        found.append(where + "tools: is not exactly Read, Grep, Glob, Write")
+    return found
 
 
 def scan_agent_frontmatter(root: str) -> List[str]:
@@ -320,37 +347,28 @@ def scan_agent_frontmatter(root: str) -> List[str]:
     implementer's, or an auditor's is not exactly Read, Grep, Glob, Write.
     Each but the translator reads the file's
     first name: and tools: lines; the translator runs only on a tools: line
-    that is a flow list naming no forbidden tool."""
-    found: List[str] = []
-    implementer = first_line(file_lines(root + "/agents/orch-implementer.md"), "tools:") or ""
-    for path in agent_files(root):
-        agent_name = os.path.basename(path)[:-len(".md")]
-        role = agent.agent_role_of(agent_name)
-        where = "agents/%s.md: " % agent_name
-        lines = file_lines(path)
-        name = name_line(path)
-        if name != agent_name:
-            found.append(where + "name: is '%s', not its file" % name)
+    that is a flow list naming no forbidden tool. The fixer's and the
+    closer's lists are compared only with an implementer that was read: an
+    unreadable one gives its own unread line alone, and a missing one its
+    missing line, first, when either has a list to compare."""
+    implementer = read_file(root, IMPLEMENTER)
+    listing_copies: List[str] = []
+
+    def judge(path: str, lines: List[str]) -> List[str]:
+        found = _frontmatter_faults(path, lines)
         tools = first_line(lines, "tools:")
-        if tools is None:
-            found.append(where + "declares no tools:")
-            continue
-        flow_list = tools.startswith("tools: [") and tools.endswith("]")
-        if not flow_list:
-            found.append(where + "tools: is not a YAML flow list")
-        listed = tools[len("tools: "):] if tools.startswith("tools: ") else tools
-        words = _WORD_BREAK.split(listed.translate(UNLISTED).replace(",", " "))
-        forbidden = [tool for tool in words if tool in FORBIDDEN_TOOLS]
-        found.extend(where + "lists " + tool for tool in forbidden)
-        if flow_list and not forbidden and role is not None:
-            try:
-                agent.antigravity_copy_content("\n".join(lines), "inherit")
-            except agent.UntranslatableAgentError as refusal:
-                found.append(where + "agent sync refuses its Antigravity copy: %s" % refusal)
-        if agent_name in IMPLEMENTER_COPIES and tools != implementer:
-            found.append(where + "tools: is not the implementer's")
-        if role == "auditor" and tools != AUDITOR_TOOLS:
-            found.append(where + "tools: is not exactly Read, Grep, Glob, Write")
+        if path not in IMPLEMENTER_COPIES or tools is None:
+            return found
+        listing_copies.append(path)
+        if (not isinstance(implementer, NotRead)
+                and tools != (first_line(implementer, "tools:") or "")):
+            found.append(path + ": tools: is not the implementer's")
+        return found
+
+    paths = [relative(root, path) for path in agent_files(root)]
+    found = judge_files(root, paths, "its name: and tools: lines", judge)
+    if implementer is NotRead.MISSING and listing_copies:
+        return [missing_finding(IMPLEMENTER)] + found
     return found
 
 
@@ -373,9 +391,12 @@ def scan_closer_filing(root: str) -> List[str]:
     """Each labelled body line the closer's ## Filing section does not name,
     read flattened so a label wrapped across lines still counts, or, once
     per label, the section itself when it is missing."""
-    section = md_section(file_lines(root + "/" + CLOSER), FILING)
-    if section is None:
-        return ["%s: no %s section" % (CLOSER, FILING)] * len(FILING_LINES)
-    body = flat_lines(section)
-    return ["%s: %s does not name %s" % (CLOSER, FILING, label)
-            for label in FILING_LINES if label not in body]
+    def judge(path: str, lines: List[str]) -> List[str]:
+        section = md_section(lines, FILING)
+        if section is None:
+            return ["%s: no %s section" % (path, FILING)] * len(FILING_LINES)
+        body = flat_lines(section)
+        return ["%s: %s does not name %s" % (path, FILING, label)
+                for label in FILING_LINES if label not in body]
+
+    return judge_files(root, (CLOSER,), "its %s section" % FILING, judge)

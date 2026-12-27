@@ -128,6 +128,41 @@ def test_a_file_grep_prints_no_line_of_draws_no_driver_loop_line(tmp_path, linel
         "skills/orch-b/SKILL.md:1: driver loop step label outside docs/driver-loop.md"]
 
 
+def test_a_missing_doc_draws_one_line_first_and_labels_outside_it_are_still_flagged(
+        tmp_path, monkeypatch):
+    write(tmp_path, "skills/orch-a/SKILL.md", "- **a. Entry check.** List.")
+    write(tmp_path, "skills/orch-b/SKILL.md", "Unread.")
+    unreadable(monkeypatch, str(tmp_path / "skills/orch-b/SKILL.md"))
+
+    assert scan_driver_loop(str(tmp_path)) == [
+        "docs/driver-loop.md: missing",
+        "skills/orch-b/SKILL.md: could not be read, so its driver loop step labels is unchecked",
+        "skills/orch-a/SKILL.md:1: driver loop step label outside docs/driver-loop.md"]
+
+
+def test_an_unreadable_doc_draws_one_line_first_and_labels_outside_it_are_still_flagged(
+        tmp_path, monkeypatch):
+    write(tmp_path, "docs/driver-loop.md", "# Doc")
+    write(tmp_path, "skills/orch-a/SKILL.md", "- **a. Entry check.** List.")
+    write(tmp_path, "skills/orch-b/SKILL.md", "Unread.")
+    unreadable(monkeypatch, str(tmp_path / "docs/driver-loop.md"),
+               str(tmp_path / "skills/orch-b/SKILL.md"))
+
+    assert scan_driver_loop(str(tmp_path)) == [
+        "docs/driver-loop.md: could not be read, so its driver loop step labels is unchecked",
+        "skills/orch-b/SKILL.md: could not be read, so its driver loop step labels is unchecked",
+        "skills/orch-a/SKILL.md:1: driver loop step label outside docs/driver-loop.md"]
+
+
+def test_a_doc_holding_a_nul_byte_is_judged_on_its_labels(tmp_path):
+    write(tmp_path, "docs/driver-loop.md", "- **a. Entry check.**", "- **b. Pick the path.**",
+          "- **c. Fill the free slots.**", "- **d. As each report returns**",
+          "- **e. On a merge conflict**", "\0")
+
+    assert scan_driver_loop(str(tmp_path)) == [
+        "docs/driver-loop.md: missing loop step label **f. Verify the combined branch**"]
+
+
 # --- docs/ in the Layout map (#1008) ------------------------------------------
 
 def test_unlisted_docs_files_and_directories_are_flagged_and_listed_ones_spared(tmp_path):
@@ -160,6 +195,25 @@ def test_a_directory_with_unlisted_nested_files_names_each_of_them(tmp_path):
 def test_a_root_with_no_docs_directory_is_spared(tmp_path):
     write(tmp_path, "CONTRIBUTING.md", "# C")
 
+    assert scan_layout_map(str(tmp_path)) == []
+
+
+def test_a_missing_contributing_file_draws_its_missing_line_alone(tmp_path):
+    write(tmp_path, "docs/a.md")
+
+    assert scan_layout_map(str(tmp_path)) == ["CONTRIBUTING.md: missing"]
+
+
+def test_an_unreadable_contributing_file_draws_its_unread_line_alone(tmp_path, monkeypatch):
+    write(tmp_path, "docs/a.md")
+    write(tmp_path, "CONTRIBUTING.md", "# C")
+    unreadable(monkeypatch, str(tmp_path / "CONTRIBUTING.md"))
+
+    assert scan_layout_map(str(tmp_path)) == [
+        "CONTRIBUTING.md: could not be read, so its Layout map is unchecked"]
+
+
+def test_a_missing_contributing_file_is_spared_with_no_docs_directory(tmp_path):
     assert scan_layout_map(str(tmp_path)) == []
 
 
@@ -203,5 +257,19 @@ def test_extra_branch_lines_yield_each_fault_line_once(tmp_path):
     assert scan_repo_verification(str(tmp_path)) == [BARE, OUTSIDE]
 
 
-def test_a_root_with_no_claude_md_is_flagged_for_its_missing_section(tmp_path):
+def test_a_root_with_no_claude_md_is_flagged_for_the_missing_file(tmp_path):
+    assert scan_repo_verification(str(tmp_path)) == ["CLAUDE.md: missing"]
+
+
+def test_an_empty_claude_md_is_flagged_for_its_missing_section(tmp_path):
+    write(tmp_path, "CLAUDE.md", raw="")
+
     assert scan_repo_verification(str(tmp_path)) == ["CLAUDE.md: has no ## Testing section"]
+
+
+def test_an_unreadable_claude_md_draws_its_unread_line_alone(tmp_path, monkeypatch):
+    write(tmp_path, "CLAUDE.md", "Branch verification:")
+    unreadable(monkeypatch, str(tmp_path / "CLAUDE.md"))
+
+    assert scan_repo_verification(str(tmp_path)) == [
+        "CLAUDE.md: could not be read, so its verification lines is unchecked"]

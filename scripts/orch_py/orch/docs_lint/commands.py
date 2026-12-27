@@ -15,12 +15,10 @@ import re
 from typing import Iterator, List
 
 from orch import cli
-from orch.common import file_lines
-from orch.docs_lint.markdown import (NotRead, command_files, file_text, flat_lines, flat_text,
-                                     judge_files, matched_findings, md_section, read_file,
-                                     relative, skill_and_agent_top_files,
-                                     skill_and_agent_tree_files, text_lines, unread_finding,
-                                     walked_files)
+from orch.docs_lint.markdown import (NotRead, command_files, flat_lines, judge_files,
+                                     matched_findings, md_section, read_file, relative,
+                                     skill_and_agent_top_files, skill_and_agent_tree_files,
+                                     text_lines, unread_finding, walked_files)
 from orch.docs_lint.orch_sh import USES_ORCH
 from orch.markdown import FENCE_DELIMITER, fenced
 from orch.space_class import SPACE_CLASS
@@ -37,8 +35,7 @@ ROUTE_SECTION = re.compile(r".*follow its \*\*([^*]*)\*\* section")
 def scan_offered_commands(root: str) -> List[str]:
     """Each plugin command a skill or agent offers that has no
     commands/<cmd>.md, once per file, in byte order. That file is the route
-    scan_command_routes checks reaches a skill section. A file that cannot
-    be read gets one unread finding in place of its offered commands."""
+    scan_command_routes checks reaches a skill section."""
     def judge(path: str, lines: List[str]) -> List[str]:
         offered = {name for line in lines for name in OFFERED.findall(line)}
         return ["%s: offers /orchestrator:%s, which has no commands/%s.md" % (path, name, name)
@@ -52,8 +49,7 @@ def scan_offered_commands(root: str) -> List[str]:
 
 def scan_command_runs_orch(root: str) -> List[str]:
     """Each command that runs orch.sh itself rather than leaving the work to
-    the skill it routes to. A command that cannot be read gets one unread
-    finding in place of its orch.sh runs, in scan_orch_bash's words."""
+    the skill it routes to."""
     def judge(command: str, lines: List[str]) -> List[str]:
         if any(USES_ORCH.search(line) for line in lines):
             return [command + ": runs orch.sh itself"]
@@ -68,29 +64,27 @@ def scan_command_routes(root: str) -> List[str]:
     skill, or to a missing section of its skill. The route may wrap across
     lines, so the file is read as one line. A routed skill that exists but
     cannot be read gets its failed-read line in place of the section check."""
-    found: List[str] = []
-    for path in command_files(root):
-        name = relative(root, path)
-        match = ROUTE.search(flat_text(file_text(path)))
+    def judge(command: str, lines: List[str]) -> List[str]:
+        match = ROUTE.search(flat_lines(lines))
         if not match:
-            found.append(name + ": routes to no orch- skill")
-            continue
+            return [command + ": routes to no orch- skill"]
         route = match.group(0)
         skill = route[len("`orchestrator:"):].split("`")[0]
         section = ROUTE_SECTION.fullmatch(route)
         skill_file = "skills/%s/SKILL.md" % skill
-        lines = read_file(root, skill_file)
-        if lines is NotRead.MISSING:
-            found.append("%s: routes to a missing skill: %s" % (name, skill))
-            continue
+        skill_lines = read_file(root, skill_file)
+        if skill_lines is NotRead.MISSING:
+            return ["%s: routes to a missing skill: %s" % (command, skill)]
         if not section:
-            continue
-        if lines is NotRead.UNREAD:
-            found.append(unread_finding(skill_file, name + "'s routed section"))
-        elif md_section(lines, "## " + section.group(1)) is None:
-            found.append("%s: routes to a missing %s section: %s"
-                         % (name, skill, section.group(1)))
-    return found
+            return []
+        if skill_lines is NotRead.UNREAD:
+            return [unread_finding(skill_file, command + "'s routed section")]
+        if md_section(skill_lines, "## " + section.group(1)) is None:
+            return ["%s: routes to a missing %s section: %s" % (command, skill, section.group(1))]
+        return []
+
+    commands = [relative(root, path) for path in command_files(root)]
+    return judge_files(root, commands, "its route", judge)
 
 
 # --- sub-issue endpoints (#179) -----------------------------------------------
@@ -102,8 +96,7 @@ SUBISSUE_CALL = re.compile("gh api[^`]*(/parent|sub_issues)|issues/[^ ]*/(parent
 
 def scan_subissue_endpoints(root: str) -> List[str]:
     """Each line of a file under agents/ or skills/, at any depth, that calls
-    a sub-issue endpoint, as "<file>:<line>: calls a sub-issue endpoint". A
-    file that cannot be read gets one unread finding in place of its calls."""
+    a sub-issue endpoint, as "<file>:<line>: calls a sub-issue endpoint"."""
     files = walked_files(root, "agents") + walked_files(root, "skills")
     return matched_findings(
         root, files, SUBISSUE_CALL, (), "its sub-issue endpoint calls",
@@ -159,8 +152,7 @@ def gh_call_texts(lines: List[str]) -> Iterator[str]:
 
 def scan_unpinned_gh(root: str) -> List[str]:
     """Each gh call in a skill or agent file that passes no -R, as "<file>:
-    gh call without -R: <call>"; for a file that cannot be read, one unread
-    finding in place of its calls."""
+    gh call without -R: <call>"."""
     def judge(path: str, lines: List[str]) -> List[str]:
         return ["%s: gh call without -R: %s" % (path, call)
                 for text in gh_call_texts(lines)
@@ -230,10 +222,9 @@ def bare_bullet(exceptions: List[str]) -> str:
 _TABLE_NOUN = re.compile(SPACE_CLASS + r"*\|" + SPACE_CLASS + r"*`([^`]+)`")
 
 
-def scan_cli_nouns(root: str) -> List[str]:
-    """Each routed noun in neither the Current nouns table nor the Exceptions
-    section, and each verb out of step with its noun's row or Exceptions."""
-    lines = file_lines(root + "/" + CONVENTIONS)
+def _cli_noun_faults(path: str, lines: List[str]) -> List[str]:
+    """Each routed noun, and each verb, out of step with the CLI conventions
+    file <path>, root-relative, of <lines>."""
     rows_by_noun = {}
     for line in md_section(lines, "## Current nouns") or []:
         if TABLE_ROW.match(line):
@@ -250,7 +241,7 @@ def scan_cli_nouns(root: str) -> List[str]:
         if not row:
             if not ("`%s`" % noun in exceptions or "`%s " % noun in exceptions):
                 found.append("%s: routed noun %s is in neither the Current nouns table nor"
-                             " Exceptions" % (CONVENTIONS, noun))
+                             " Exceptions" % (path, noun))
                 continue
             if "`%s`" % noun in bare:
                 continue
@@ -259,9 +250,16 @@ def scan_cli_nouns(root: str) -> List[str]:
         for verb in verbs:
             if verb not in row_verbs and "`%s %s`" % (noun, verb) not in exceptions:
                 found.append("%s: %s verb %s is dispatched but in neither its Current nouns row"
-                             " nor Exceptions" % (CONVENTIONS, noun, verb))
+                             " nor Exceptions" % (path, noun, verb))
         for verb in row_verbs:
             if verb not in verbs:
                 found.append("%s: %s verb %s is in its Current nouns row but %s no longer"
-                             " dispatches it" % (CONVENTIONS, noun, verb, noun_module(noun)))
+                             " dispatches it" % (path, noun, verb, noun_module(noun)))
     return found
+
+
+def scan_cli_nouns(root: str) -> List[str]:
+    """Each routed noun in neither the Current nouns table nor the Exceptions
+    section, and each verb out of step with its noun's row or Exceptions."""
+    return judge_files(root, (CONVENTIONS,), "its Current nouns table and Exceptions section",
+                       _cli_noun_faults)
