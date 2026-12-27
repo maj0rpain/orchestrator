@@ -93,6 +93,12 @@ let timer = null;
 
 // --- words -------------------------------------------------------------------
 
+// What <table> holds for <word>, a volume's, else <fallback>. Only the table's own
+// keys count: every object inherits others, such as valueOf.
+function wordOf(table, word, fallback) {
+  return Object.hasOwn(table, word) ? table[word] : fallback;
+}
+
 function duration(seconds) {
   const minutes = Math.floor(seconds / 60);
   const hours = Math.floor(minutes / 60);
@@ -220,7 +226,7 @@ function stagesBar(times, longest) {
 
 function pauseText({ kind, until }) {
   const end = new Date(until ?? NaN);
-  const word = PAUSES[kind] ?? "pause";
+  const word = wordOf(PAUSES, kind, "pause");
   return Number.isNaN(end.getTime()) ? word : `${word} until ${clockTime(end)}`;
 }
 
@@ -375,7 +381,7 @@ function showVersions() {
 }
 
 function needsHumanDetails(item) {
-  const kind = link(KINDS[item.kind] ?? "needs you", item.comment_url);
+  const kind = link(wordOf(KINDS, item.kind, "needs you"), item.comment_url);
   return item.age === null ? [[kind]] : [[kind], [ago(item.age)]];
 }
 
@@ -408,7 +414,7 @@ function runningSteps(item) {
 }
 
 function upNextDetails(item) {
-  const reason = REASONS[item.reason] ?? "not started";
+  const reason = wordOf(REASONS, item.reason, "not started");
   return [item.blockers.length ? [`${reason} `, ...links(item.blockers)] : [reason]];
 }
 
@@ -465,7 +471,7 @@ function unapprovedWords({ length }) {
 function approvedEntry(item, repo) {
   const details = [[`into ${item.base}`]];
   if (item.in_batch) details.push(["in the batch being tested"]);
-  if (item.reason !== null) details.push([LEFT_OUT[item.reason] ?? "left out"]);
+  if (item.reason !== null) details.push([wordOf(LEFT_OUT, item.reason, "left out")]);
   return prEntry(item, repo, details);
 }
 
@@ -473,7 +479,7 @@ function approvedEntry(item, repo) {
 // being split, the state in words, and for how long.
 function workWords(item) {
   const of = item.prs.length ? `${item.base}'s` : "its";
-  const state = WORK_STATES[item.state] ?? (() => "at work");
+  const state = wordOf(WORK_STATES, item.state, () => "at work");
   const words = [state({ of, failing: item.failing })];
   if (item.splitting && item.state !== "splitting") words.unshift(WORK_STATES.splitting());
   if (item.failing.length && item.state !== "held") {
@@ -546,7 +552,7 @@ function doneEntry(item, repo, longest) {
 function sessionEntry(item, repo) {
   return element("li", "",
     issueLine(item),
-    quietLine([[repoName(repo)], [phaseText(item)], [RESULTS[item.result] ?? RESULTS.unknown],
+    quietLine([[repoName(repo)], [phaseText(item)], [wordOf(RESULTS, item.result, RESULTS.unknown)],
       [`ran ${duration(item.time)}`], [`ended ${ago(item.age)}`]]));
 }
 
