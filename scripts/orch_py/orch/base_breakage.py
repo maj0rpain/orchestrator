@@ -64,18 +64,6 @@ def failing_stretch(commits: BaseCommits, fixed_at: str) -> Iterator[str]:
             return
 
 
-def newest_green(commits: BaseCommits, since: str = "") -> str:
-    """The newest green commit among <commits>, "" for none; with <since>, only
-    that commit, which a later rerun may have turned green, or a newer one
-    counts. Raises GhFailed on a failed read."""
-    for sha in commits.shas:
-        if commit_verdict(commits.checks(sha)).green:
-            return sha
-        if sha == since:
-            break
-    return ""
-
-
 def failing_commit(commits: BaseCommits, fixed_at: str, accepted: Mapping[int, int],
                    now: float) -> Optional[FailingCommit]:
     """The FailingCommit of the failing stretch among <commits>, a base's

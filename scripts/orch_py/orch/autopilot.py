@@ -178,10 +178,9 @@ from orch.agent import autopilot_setting_check, default_plugin_root
 from orch.autopilot_session import (LimitPause, autopilot_active, autopilot_dir, early_pause,
                                     epoch_iso, github_pause, iso_epoch, usage_pause)
 from orch.base import LookupAdapters, base_branch_into, default_branch
-from orch.base_breakage import (FailingCommit, failing_commit, newest_green, rerun_results,
-                                reruns_due)
+from orch.base_breakage import FailingCommit, failing_commit, rerun_results, reruns_due
 from orch.base_ci import (BaseCi, base_commits_ci, base_commits_of, base_synced,
-                          contained_commit)
+                          contained_commit, newest_green)
 from orch.base_notice import base_notice_posted, base_notice_text
 from orch.batch_landing import landings_tend
 from orch.blockers import open_references
