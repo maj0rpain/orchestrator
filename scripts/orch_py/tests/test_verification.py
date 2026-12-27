@@ -9,9 +9,13 @@ planted as a record (bash_record); real processes stay wherever process
 lifetime is what is tested. A group surviving the KILL, which no
 real process can show, is made with os.killpg monkeypatched to signal
 nothing. The cases of how often a waiting call looks at its run put the
-module on a clock only its own sleeps move (on_clock). Two refusals run on FakeGit instead: a git config git cannot read,
-since a real broken config fails an earlier read before the ceiling read, and
-a working tree git cannot read, since a file's mode denies root nothing."""
+module on a clock only its own sleeps move (on_clock). Those of them that need
+the runner alive, or found dead, at a chosen moment of that clock answer the
+liveness reads themselves (on_clock's <alive>), since a real process lives and
+dies in real time. Two refusals run on FakeGit instead: a git config git
+cannot read, since a real broken config fails an earlier read before the
+ceiling read, and a working tree git cannot read, since a file's mode denies
+root nothing."""
 from __future__ import annotations
 
 import os
@@ -385,12 +389,12 @@ def test_a_runner_found_dead_only_as_the_block_is_spent_is_never_said_to_be_stil
     assert (code, capsys.readouterr(), records(repo), clock.now) == (1, ("", ENDED), [], 2.5)
 
 
-def finish(record):
+def write_status(record):
     (record / "status").write_text("0\n")
 
 
 @pytest.mark.parametrize("between, outcome", [
-    (finish, (0, ("done\n", ""))),
+    (write_status, (0, ("done\n", ""))),
     (shutil.rmtree, (1, ("", ENDED))),
 ], ids=["status-written", "record-removed"])
 def test_a_run_s_end_between_two_liveness_reads_is_noticed_on_the_next_turn(
