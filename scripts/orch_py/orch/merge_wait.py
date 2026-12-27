@@ -67,7 +67,9 @@ class WaitOn(NamedTuple):
 
 # The merge queue's waits, on an up-to-date PR, on its syncs, on a batch PR, on one
 # since its failed jobs were rerun and since GitHub did not answer a request for that,
-# and the wait on a PR's recovery syncs.
+# and the wait on a PR's recovery syncs. The files of the two waits on failed syncs,
+# ON_SYNC and ON_RECOVERY, hold two epochs and not a start, so only
+# sync_failed_and_over reads and writes them.
 ON_PR = WaitOn(QUEUE_WAITS, "")
 ON_SYNC = WaitOn(QUEUE_WAITS, "-sync")
 ON_BATCH = WaitOn(BATCH_WAITS, "")
@@ -103,13 +105,15 @@ def wait_path(main: str, pr: int, head: str, on: WaitOn) -> str:
 
 def wait_since(main: str, pr: int, head: str, on: WaitOn, at: int) -> Optional[int]:
     """When the wait <on> of PR #<pr> at <head> began, by its file as read at the
-    epoch <at>; None where it has no start."""
+    epoch <at>; None where it has no start. Not for a wait on failed syncs, whose
+    file sync_failed_and_over alone reads."""
     return epoch_kept(wait_path(main, pr, head, on), at)
 
 
 def wait_start(main: str, pr: int, head: str, on: WaitOn, at: int) -> bool:
     """Starts the wait <on> of PR #<pr> at <head> at the epoch <at>. False, warned
-    of, where its file cannot be written."""
+    of, where its file cannot be written. Not for a wait on failed syncs, whose
+    file sync_failed_and_over alone writes."""
     return _wait_file_write(main, pr, head, on, "%d\n" % at)
 
 
@@ -127,7 +131,8 @@ def wait_started_and_over(main: str, pr: int, head: str, on: WaitOn, limit: floa
                           at: int) -> bool:
     """Whether the wait <on> of PR #<pr> at <head> has lasted <limit> seconds at
     the epoch <at>, starting it then where it has no start. A start that cannot be
-    written is warned of, and the wait is not over."""
+    written is warned of, and the wait is not over. Not for a wait on failed syncs,
+    which sync_failed_and_over judges."""
     since = wait_since(main, pr, head, on, at)
     if since is not None:
         return at - since >= limit
