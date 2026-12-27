@@ -190,13 +190,34 @@ def test_a_skill_directory_off_the_prefix_or_its_name_line_is_flagged(tmp_path):
     write(tmp_path, "skills/orch-x/SKILL.md", "---", "name: orch-y", "---", "name: orch-x")
     write(tmp_path, "skills/orch-ok/SKILL.md", "---", "name: orch-ok", "---")
     write(tmp_path, "skills/orch-ok/ref.md", "A reference file with no name: line.")
-    (tmp_path / "skills" / "orch-bare").mkdir()
+    write(tmp_path, "skills/orch-empty/SKILL.md", raw="")
     write(tmp_path, "skills/orch-file", "not a directory")
 
     assert scan_skill_names(str(tmp_path)) == [
         "skills/flow/: no orch- prefix",
-        "skills/orch-bare/SKILL.md: name: is '', not its directory",
+        "skills/orch-empty/SKILL.md: name: is '', not its directory",
         "skills/orch-x/SKILL.md: name: is 'orch-y', not its directory"]
+
+
+def test_a_skill_directory_with_no_skill_md_gives_its_missing_line_after_any_prefix_line(tmp_path):
+    (tmp_path / "skills" / "bare").mkdir(parents=True)
+    (tmp_path / "skills" / "orch-bare").mkdir()
+
+    assert scan_skill_names(str(tmp_path)) == [
+        "skills/bare/: no orch- prefix",
+        "skills/bare/SKILL.md: missing",
+        "skills/orch-bare/SKILL.md: missing"]
+
+
+def test_an_unreadable_skill_md_leaves_its_name_line_unchecked_after_any_prefix_line(
+        tmp_path, monkeypatch):
+    unreadable(monkeypatch, *(str(write(tmp_path, "skills/%s/SKILL.md" % skill, "name: other"))
+                              for skill in ("flow", "orch-x")))
+
+    assert scan_skill_names(str(tmp_path)) == [
+        "skills/flow/: no orch- prefix",
+        "skills/flow/SKILL.md: could not be read, so its name: line is unchecked",
+        "skills/orch-x/SKILL.md: could not be read, so its name: line is unchecked"]
 
 
 # --- orch- names resolve (#285) ----------------------------------------------

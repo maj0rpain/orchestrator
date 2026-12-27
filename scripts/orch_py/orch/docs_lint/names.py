@@ -9,7 +9,7 @@ import os
 import re
 from typing import List, Pattern, Sequence
 
-from orch.docs_lint.markdown import (command_files, judge_files, matched_findings, name_line,
+from orch.docs_lint.markdown import (command_files, judge_files, matched_findings, name_line_of,
                                      sorted_glob, text_lines, walked_files)
 from orch.git import Git
 
@@ -80,9 +80,7 @@ def tracked_pattern_lines(root: str, label: str, pattern: Pattern[str],
     When git cannot list the tracked files - a failing git, or <root> in no
     repository - one "<scope>: git could not list its tracked files, so the
     <label> scan is unchecked" finding, scanning nothing: <scope> is the
-    pathspecs not ':(exclude)' ones, each with a trailing slash, or "./". A
-    file that cannot be read gives "<file>: could not be read, so its
-    <label>s is unchecked" instead, at its place in that order."""
+    pathspecs not ':(exclude)' ones, each with a trailing slash, or "./"."""
     paths = Git(cwd=root).tracked_paths(pathspecs)
     if paths is None:
         scope = " ".join(spec + "/" for spec in pathspecs if not spec.startswith(":(exclude)"))
@@ -95,12 +93,10 @@ def tracked_pattern_lines(root: str, label: str, pattern: Pattern[str],
 
 def scan_old_names(root: str) -> List[str]:
     """Each old skill or command name in a tracked file outside history, and
-    each old command file or skill directory. A tracked file that cannot be
-    read gives its unread finding, "its old skill or command names" unchecked,
-    at its place among the names. When git cannot list the tracked files, a
-    "./: git could not list its tracked files, so the old skill or command
-    name scan is unchecked" finding stands for the names, and the old command
-    file and skill directory checks still run."""
+    each old command file or skill directory. When git cannot list the
+    tracked files, a "./: git could not list its tracked files, so the old
+    skill or command name scan is unchecked" finding stands for the names, and
+    the old command file and skill directory checks still run."""
     found = tracked_pattern_lines(root, "old skill or command name", OLD_NAMES, HISTORY,
                                   needles=_OLD_NAME_NEEDLES)
     found += [path + ": old command file" for path in OLD_COMMAND_FILES
@@ -159,9 +155,7 @@ OLD_GLOSSARY_NAMES = re.compile(r"CONTEXT(-MAP)?\.md")
 
 def scan_old_glossary_names(root: str) -> List[str]:
     """Each CONTEXT.md or CONTEXT-MAP.md in a tracked file under skills/ or
-    agents/, and a tracked file there that cannot be read as its unread
-    finding, "its old glossary names" unchecked, at its place among them;
-    when git cannot list the tracked files, the one finding "skills/
+    agents/; when git cannot list the tracked files, the one finding "skills/
     agents/: git could not list its tracked files, so the old glossary name
     scan is unchecked"."""
     return tracked_pattern_lines(root, "old glossary name", OLD_GLOSSARY_NAMES,
@@ -170,15 +164,20 @@ def scan_old_glossary_names(root: str) -> List[str]:
 
 def scan_skill_names(root: str) -> List[str]:
     """Each skill directory off the rule: it carries the orch- prefix, and
-    its SKILL.md declares the directory's name."""
+    its SKILL.md declares the directory's name. A missing or unread SKILL.md's
+    line comes after its directory's prefix line."""
+    def judge(path: str, lines: List[str]) -> List[str]:
+        name = name_line_of(lines)
+        if name == os.path.basename(os.path.dirname(path)):
+            return []
+        return ["%s: name: is '%s', not its directory" % (path, name)]
+
     found: List[str] = []
     for path in sorted_glob(root, "skills/*/"):
         skill = os.path.basename(path.rstrip("/"))
         if not skill.startswith("orch-"):
             found.append("skills/%s/: no orch- prefix" % skill)
-        name = name_line(os.path.join(path, "SKILL.md"))
-        if name != skill:
-            found.append("skills/%s/SKILL.md: name: is '%s', not its directory" % (skill, name))
+        found += judge_files(root, ("skills/%s/SKILL.md" % skill,), "its name: line", judge)
     return found
 
 
@@ -192,9 +191,7 @@ ORCH_NAME_PLACES = ("skills", "agents", "commands", "docs", "README.md", "CONTRI
 def scan_orch_names(root: str) -> List[str]:
     """Each backticked orch- name, every one on a line, in skills/, agents/,
     commands/, docs/ outside docs/adr/, README.md or CONTRIBUTING.md that
-    resolves to neither a skill nor an agent, with its file and line. A file
-    that cannot be read gives its unread finding instead, at its place among
-    the files."""
+    resolves to neither a skill nor an agent, with its file and line."""
     def resolves(name: str) -> bool:
         return (os.path.isdir(os.path.join(root, "skills", name))
                 or os.path.isfile(os.path.join(root, "agents", name + ".md")))

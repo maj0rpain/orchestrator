@@ -2120,7 +2120,8 @@ def assert_listing_unparsed(read):
 # The modules whose bytes read unreadable blocks: orch.common's, the one its
 # read_bytes and read_raw look up, and each module that imports
 # read_bytes_opt by name for a read a test makes unreadable.
-BYTES_READERS = ("orch.common", "orch.docs_lint.skills", "orch.lens_bench")
+BYTES_READERS = ("orch.common", "orch.docs_lint.skills", "orch.docs_lint.width",
+                 "orch.lens_bench")
 
 
 def unreadable(monkeypatch, *paths):

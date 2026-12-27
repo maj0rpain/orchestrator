@@ -13,8 +13,7 @@ from __future__ import annotations
 
 from typing import List, NamedTuple, Optional, Sequence
 
-from orch.common import file_lines
-from orch.docs_lint.markdown import file_text, flat_lines, flat_text, md_section
+from orch.docs_lint.markdown import flat_lines, judge_files, md_section
 
 
 class Site(NamedTuple):
@@ -87,19 +86,23 @@ ZEN_SITES = (Site("agents/orch-reviewer-standards.md"), Site("agents/orch-implem
 ZEN_PREFIX = "zen of python | possible"
 
 
+def _site_findings(root: str, site: Site, token: str) -> List[str]:
+    """scan_names_token's lines for the one <site>."""
+    def judge(path: str, lines: List[str]) -> List[str]:
+        if not site.heading:
+            named = token in flat_lines(lines)
+            return [] if named else ["%s: does not name %s" % (path, token)]
+        section = md_section(lines, site.heading)
+        if section is None:
+            return ["%s: no %s section" % (path, site.heading)]
+        named = token in flat_lines(section)
+        return [] if named else ["%s: %s does not name %s" % (path, site.heading, token)]
+
+    what = "its %s section" % site.heading if site.heading else "whether it names " + token
+    return judge_files(root, (site.file,), what, judge)
+
+
 def scan_names_token(root: str, sites: Sequence[Site], token: str) -> List[str]:
     """For each of <sites>: one line when its section is missing, or when its
     file, or that section of it, never names <token>."""
-    found: List[str] = []
-    for site in sites:
-        path = root + "/" + site.file
-        if not site.heading:
-            if token not in flat_text(file_text(path)):
-                found.append("%s: does not name %s" % (site.file, token))
-            continue
-        section = md_section(file_lines(path), site.heading)
-        if section is None:
-            found.append("%s: no %s section" % (site.file, site.heading))
-        elif token not in flat_lines(section):
-            found.append("%s: %s does not name %s" % (site.file, site.heading, token))
-    return found
+    return [line for site in sites for line in _site_findings(root, site, token)]
