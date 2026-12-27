@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.15.36
+
+One module, the Clone record module (`clone_record`), now owns how the watcher's small records of a clone are named, read, dated, written, removed and listed (#7005). The refusal file, the wait files, the settle file, the suspects record, the look record, the landing records, the record of accepted reruns and the hourly housekeeping stamp each spelled that out before. File names, formats and warnings are as they were, so an updated watcher reads the records the old one left. Only a number of absurdly many digits is taken differently: an epoch file with one of more than twelve digits holds nothing, and an accepted rerun whose run number has more than twenty is skipped on its own. Either could raise an error before.
+
 ## 7.15.35
 
 In the watcher's status file, and so on the dashboard, a claim that a step of a tick leaves held is now shown with the claim's own start, the one the claim on origin has (#7003). Before, it was the time at which the tick recorded the claim, a little later. Two rare cases differ too, both on an issue whose claim was freed while the tick ran and which a step of the same tick then claimed. Where the step released its claim, the issue is no longer listed as running, and waits in up next for the next tick. Where that claim stayed held, the issue is listed as running once, not twice. Inside the watcher, what the steps of a tick share, the claims held among it, now stands in one record. Which steps the watcher takes, and its messages, claims, labels and comments, do not change.
